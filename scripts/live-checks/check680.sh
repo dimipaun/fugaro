@@ -45,13 +45,14 @@
 #     anyway — a pre-flight that named the rolled-back image in (a), and a
 #     refusal that is NOT that sentence in (b), can only come from a CLI that
 #     read the file this check rewrote;
-#   * **the published policy** the review-only job's account gate serves, through
-#     `fugaro project policy show --json` (read-only: it writes nothing and
-#     launches nothing): the node's `default_claude_account`, which is the
-#     precondition below. It is the NODE and not the config file's own key,
-#     because a publish resolves the file into the node and a diagnosis meets the
-#     node — a file naming an account the node has not been republished with is
-#     not what a launch is refused for;
+#   * **the checkout's own `fugaro.yaml`**, read by python3 for the single
+#     workflow's `checkout:` (read-only: it writes nothing and launches nothing).
+#     A cloud diagnosis resolves one workflow and runs its image, and part (a) is
+#     measurable only where that workflow reads `checkout: clone`: only there is
+#     the image judged by the LOCAL CONFIG this check rolls back. A `baked` (or
+#     absent) or `shared` workflow takes its image from the runs bucket's build
+#     record, which this check does not doctor, so its launch would not be
+#     refused. This is the precondition below;
 #   * **the newest failed log** the CLI would pick itself (`<state>/fugaro/logs/
 #     <command>-<14 digits>-<pid>.log`, its closing line `Failed in …` or `Left
 #     for you in …`): the subject the three parts diagnose. The check passes its
@@ -87,31 +88,19 @@
 # in part (a) is refused by the gate before anything of it exists — which is why
 # part (a) proves the gate is the judge BEFORE it launches (below).
 #
-# A PRECONDITION ON WHICH ACCOUNT THE INSTALLATION REVIEWS AS. A cloud diagnosis
-# launches with no account of its own — its task carries none, which the launch
-# path spells as the unsuffixed `default` — and the review-only job it runs on
-# serves ONE account: the project's own default as the PUBLISHED policy names it
-# (implicitReviewServedAccount). Where that is another account, the account gate
-# refuses the diagnosis, and the refusal is the launch's rather than the
-# pre-flight's: the tier prints that gate's sentence raw, with none of D2401's
-# around it, so part (a) stops reading a gate this check never arranged — which is
-# what the owner's run of 2026-12-02 met. Neither side of that comparison is in
-# the ONE file this check writes: the diagnosis names no account it could doctor,
-# and the check publishes no policy. So the precondition is the owner's, and the
-# check reads the NODE itself — `fugaro project policy show --json`, which writes
-# nothing — and refuses BEFORE its first write when the node names anything but
-# `default`. The config file's own `default_claude_account` is deliberately NOT
-# what it refuses on: a publish resolves the file into the node, so a file naming
-# an account the node has not been republished with is not what a diagnosis
-# meets, and a refusal read off the file would stop a check that would have run.
-# The fix is a publish of this machine's own config: `fugaro settings set
-# default_claude_account default` writes the key into this file and publishes the
-# node for it — and where the file already reads `default` while the node does
-# not, that set is a no-op that publishes nothing, so the node is republished
-# from the config with `fugaro project policy publish` instead. A policy read
-# that fails is refused too: an unauthenticated gcloud or a database that is not
-# there leaves the account a launch would meet unknown, and a check that guessed
-# would report a gate it never arranged.
+# A PRECONDITION ON THE WORKFLOW'S `checkout:`. Part (a) is measurable only on a
+# `checkout: clone` workflow: only there is the job image judged by the LOCAL
+# CONFIG's base image line, which is the one thing this check can roll back. A
+# `baked` (or absent: baked is what the key defaults to) or `shared` workflow
+# takes its image from the runs bucket's build record, which this check does not
+# doctor, so its launch would not be refused and (a) would report a gate it never
+# arranged. `fugaro troubleshoot` resolves the workflow with no --workflow — the
+# single one of the repository's own `fugaro.yaml` (resolveWorkflow) — so that
+# file is the judge, and this check reads it (read-only: it writes nothing and
+# launches nothing) and refuses BEFORE its first write unless the one workflow it
+# finds reads `checkout: clone`. It does not hold the decline's own judge against
+# it: the judge is known only from the tier's decline, read after the tier has
+# run, and where the two disagree the launch is refused and the row records it.
 #
 # A NOTE ON THE LAUNCH IN PART (a). `fugaro run` has no dry-run: a launch that
 # is not refused starts a real run on the sandbox. So the check refuses to launch
@@ -131,7 +120,8 @@
 # reads FAIL on tier 'cloud', whose row names that job as paid for over an
 # arrangement this check could not make. Part (a) is measurable only on a
 # `checkout: clone` workflow, whose job image is the installation's own base
-# image, and that is what the sandbox repository's workflow is.
+# image — and the precondition above reads the sandbox checkout's own workflow to
+# refuse on it before this check writes anything.
 #
 # A NOTE ON WHAT IS NEVER PRINTED: no credential, no token and no secret value
 # of any kind — the check reads none. What it prints of the diagnosis is the
@@ -212,8 +202,8 @@
 #             decline named the build record as the judge of the workflow's image
 #             rather than the local config (a current record is not that case: the
 #             tier then ANSWERS over it, which is a FAIL and one launched job),
-#             the installation reviews as another default Claude account and the
-#             published policy could not be read (both above), the config file
+#             the checkout's workflow does not read `checkout: clone`, so the
+#             roll-back could not be what refuses a launch, the config file
 #             could not be found or held to the CLI's reading, the executions
 #             could not be listed, the record names no execution or one the list
 #             it is read against contradicts. A key
@@ -569,6 +559,53 @@ for raw in text.splitlines():
 PY
 }
 
+# workflow_checkout FILE: the workflows a checkout's own fugaro.yaml defines and
+# the `checkout:` value of each, walked the way yaml_fields walks (indentation,
+# then the key) — nothing else of the file is read. A `checkout:` the file
+# leaves out is the value the launch reads, `baked` (config.CheckoutBaked), so
+# an absent key answers `baked` rather than nothing. It answers `count`, and —
+# only when the file defines exactly one workflow, the number `fugaro
+# troubleshoot` resolves with no --workflow (resolveWorkflow) — that workflow's
+# `name` and `checkout`; a file with several would be refused by the launch
+# (`cannot tell which workflow to run`), and the check refuses it the same way
+# rather than guess which one it would run.
+workflow_checkout() { # workflow_checkout FILE
+  python3 - "$1" <<'PY'
+import re, sys
+try:
+    text = open(sys.argv[1]).read()
+except Exception as exc:
+    print("error=%s" % exc)
+    raise SystemExit(0)
+print("error=")
+names, values = set(), {}
+stack = []
+for raw in text.splitlines():
+    if not raw.strip() or raw.lstrip().startswith("#"):
+        continue
+    m = re.match(r"^(\s*)([A-Za-z0-9_.-]+):(?:[ \t]+(.*))?$", raw)
+    if not m:
+        continue
+    indent, key, value = len(m.group(1)), m.group(2), (m.group(3) or "")
+    while stack and stack[-1][0] >= indent:
+        stack.pop()
+    value = value.split(" #")[0].strip()
+    if value in ("", "|", ">"):
+        stack.append((indent, key))
+        continue
+    path = [k for _, k in stack] + [key]
+    if len(path) >= 2 and path[0] == "workflows":
+        names.add(path[1])
+        if path[2:] == ["checkout"]:
+            values[path[1]] = value.strip("\"'")
+print("count=%d" % len(names))
+if len(names) == 1:
+    name = next(iter(names))
+    print("name=%s" % name)
+    print("checkout=%s" % values.get(name, "baked"))
+PY
+}
+
 # yaml_set FILE DOTTED_KEY OLD NEW: one scalar of the file rewritten, by literal
 # substitution on the line that holds it and nowhere else. The line is found the
 # way yaml_fields walks (indentation, then the key), the old value has to be on
@@ -712,28 +749,6 @@ for line in answer.splitlines():
         first = " ".join(line.split())
         break
 print("answer_first=%s" % first[:200])
-PY
-}
-
-policy_fields() { # policy_fields FILE — the one key this check reads of the published policy
-  python3 - "$1" <<'PY'
-import json, sys
-try:
-    doc = json.load(open(sys.argv[1]))
-except Exception as exc:
-    print("error=%s" % exc)
-    raise SystemExit(0)
-if not isinstance(doc, dict):
-    print("error=the document is not an object")
-    raise SystemExit(0)
-print("error=")
-print("project=%s" % (doc.get("project") or ""))
-# The account the review-only job serves (implicitReviewServedAccount): the
-# node's own default_claude_account, and the unsuffixed one where the node names
-# none — which is also what a policy-less project publishes (`"policy": null`).
-p = doc.get("policy")
-account = p.get("default_claude_account") if isinstance(p, dict) else None
-print("default_claude_account=%s" % (account if isinstance(account, str) else ""))
 PY
 }
 
@@ -1039,7 +1054,32 @@ step_setup() {
   */*/*) stop "the checkout's origin does not read as owner/name ('$REPO'): pass --repo <owner/name>" ;;
   "") stop "the checkout's origin could not be read, so the repository is unknown: pass --repo <owner/name>" ;;
   esac
-  fact checkout PASS "the checkout is $CHECKOUT (git rev-parse --show-toplevel) and its origin is $REPO, which is the repository both the deliberately refused launch and the three diagnoses are scoped to (D2409)"
+  # The workflow's checkout, read before ANY write (see the precondition in this
+  # file's header): part (a) is measurable only on a `checkout: clone` workflow,
+  # whose job image the pre-flight judges from the LOCAL CONFIG this check rolls
+  # back. `fugaro troubleshoot` resolves that workflow with no --workflow — the
+  # single one of the repository's own fugaro.yaml (resolveWorkflow) — so this
+  # reads that file itself (read-only: it writes nothing and launches nothing)
+  # and refuses here unless the one workflow it finds reads `checkout: clone`.
+  workflow_checkout "$CHECKOUT/fugaro.yaml" >"$SCRATCH/workflow.txt"
+  local wf_error wf_count wf_name wf_checkout
+  wf_error=$(field "$SCRATCH/workflow.txt" error)
+  wf_count=$(field "$SCRATCH/workflow.txt" count)
+  wf_name=$(field "$SCRATCH/workflow.txt" name)
+  wf_checkout=$(field "$SCRATCH/workflow.txt" checkout)
+  if [ -n "$wf_error" ]; then
+    unmeasured checkout "$CHECKOUT/fugaro.yaml could not be read ($wf_error): the workflow a cloud diagnosis would run cannot be told, so whether part (a) could be measured cannot be told either. Nothing was read and nothing was written"
+    stop "the checkout's fugaro.yaml could not be read, so the workflow a diagnosis resolves is unknown"
+  fi
+  if [ "$wf_count" != 1 ]; then
+    unmeasured checkout "$CHECKOUT/fugaro.yaml defines ${wf_count:-no} workflows, and a cloud diagnosis resolves the SINGLE workflow of the repository's file with no --workflow (a file with $wf_count of them is refused, 'cannot tell which workflow of $REPO to run'): this check cannot tell which workflow's image the pre-flight judges, so it will not run a launch it cannot show will be refused. Measure (a) from a checkout whose fugaro.yaml defines one 'checkout: clone' workflow. Nothing was read and nothing was written"
+    stop "the checkout's fugaro.yaml does not define exactly one workflow, so the workflow a diagnosis resolves is unknown"
+  fi
+  if [ "$wf_checkout" != clone ]; then
+    unmeasured checkout "$CHECKOUT/fugaro.yaml's single workflow '$wf_name' reads checkout: '$wf_checkout' (an absent key is 'baked'), not 'clone': a cloud diagnosis would run that workflow, whose job image comes from the runs bucket's build record rather than the LOCAL CONFIG this check rolls back, so the roll-back would not be what refuses its launch and part (a) could only report a gate this check never arranged. Measure (a) from a checkout whose single workflow reads 'checkout: clone', then run the check again. Nothing was read and nothing was written"
+    stop "the checkout's workflow is not checkout: clone, so no refused launch could be arranged here"
+  fi
+  fact checkout PASS "the checkout is $CHECKOUT (git rev-parse --show-toplevel) and its origin is $REPO, which is the repository both the deliberately refused launch and the three diagnoses are scoped to (D2409). Its fugaro.yaml defines one workflow, '$wf_name', and it reads checkout: clone — the one shape part (a) is measurable on, because the pre-flight judges that workflow's job image from the LOCAL CONFIG this check rolls back (read-only: this check writes nothing to $CHECKOUT/fugaro.yaml)"
 
   # The installation: named, or the one whose own record remembers this checkout,
   # or the only one there is. More than one match, or several installations and
@@ -1114,41 +1154,12 @@ step_setup() {
     unmeasured config "$CONFIG records no base_images.base${cfg_error:+ ($cfg_error)}: that ref is the image a checkout: clone workflow runs and the one part (a) rolls back, and a config without one has nothing to arrange"
     stop "the installation records no base image, so part (a) could not be arranged"
   fi
-  # The PATH every `fugaro` call runs with, built before the first of them: the
-  # policy read below is the first call this check makes, and an empty PATH there
-  # would make it fail with the tool not found rather than with the template's
-  # refusal. It is also what "this machine has no local login" means to the tier.
+  # The PATH every `fugaro` call below runs with, built before the first of the
+  # calls that must see no local login: an empty PATH there would make it fail
+  # with the tool not found rather than with the tier's refusal. It is also what
+  # "this machine has no local login" means to the tier.
   build_noclaude_path
 
-  # The account gate, read before ANY write (see the precondition in this file's
-  # header). A cloud diagnosis launches with no account of its own — the task
-  # carries none, so the launch path spells it as the unsuffixed `default` — and
-  # the review-only job serves the project's own default as the PUBLISHED policy
-  # names it. Where that is another account, the launch is refused by a gate this
-  # check cannot arrange (the check publishes no policy), and the refusal reaches
-  # the tier raw, as a launch failure rather than D2401's decline, so part (a)
-  # could only report a gate it never arranged. The node is what the gate reads,
-  # so the node is what this reads (read-only: it writes nothing and launches
-  # nothing); the config file's own key is deliberately not the judge, because a
-  # publish resolves the file into the node.
-  local pol_status=0
-  fg_bounded project policy show --json >"$SCRATCH/policy.json" 2>"$SCRATCH/policy.err" || pol_status=$?
-  if [ "$pol_status" != 0 ]; then
-    unmeasured config "\`fugaro project policy show --json\` exited $pol_status over $NAME's published policy ($(last_lines "$SCRATCH/policy.err")): that node's default_claude_account is the account the review-only job serves, and without it the account a diagnosis's launch would meet is unknown, so part (a) cannot be read. Nothing of yours was written: no copy of the config was taken and no execution was read"
-    stop "the published policy could not be read, so the account the diagnosis would launch against is unknown"
-  fi
-  policy_fields "$SCRATCH/policy.json" >"$SCRATCH/policy.txt"
-  local pol_error pol_account
-  pol_error=$(field "$SCRATCH/policy.txt" error)
-  if [ -n "$pol_error" ]; then
-    unmeasured config "\`fugaro project policy show --json\` answered no document this check can read ($pol_error): the published policy's default_claude_account is the account the review-only job serves and the one a diagnosis's launch is refused on, and nothing of yours was written"
-    stop "the published policy's document could not be read"
-  fi
-  pol_account=$(field "$SCRATCH/policy.txt" default_claude_account)
-  if [ -n "$pol_account" ] && [ "$pol_account" != default ]; then
-    unmeasured config "$NAME's PUBLISHED policy names '$pol_account' as the project's default Claude account, and not the unsuffixed 'default': a cloud diagnosis launches with no account of its own, so the review-only job's account gate reads it as 'default', refuses the launch on this installation, and answers the tier with its own sentence rather than D2401's — part (a) would stop on a gate this check did not arrange and cannot (2026-12-02). Settle it by publishing the policy for the unsuffixed default: \`fugaro settings set default_claude_account default\` writes the local project config and publishes the policy for it — and where the config already reads \`default\` while the node does not, that set is a no-op that publishes nothing, so \`fugaro project policy publish\` republishes the node from the config instead — or run this check on an installation whose published default Claude account is the unsuffixed one. Nothing of yours was written and nothing was launched: no copy of the config was taken, \`fugaro project policy show\` writes nothing, and no execution was read"
-    stop "the installation's published default Claude account is $pol_account, so the cloud diagnosis's launch would be refused by the account gate before part (a) could read the image gate"
-  fi
   if [ -n "$cfg_gcp" ]; then HAS_GCP_LINE=yes; fi
   if grep -qE '^[[:space:]]*rtdb_url[[:space:]]*:' "$CONFIG"; then HAS_RTDB_LINE=yes; fi
   if grep -qE '^[[:space:]]*firebase_project[[:space:]]*:' "$CONFIG"; then HAS_FP_LINE=yes; fi
@@ -1323,8 +1334,8 @@ step_decline() {
     esac
     ;;
   *)
-    unmeasured a-decline "the reason is not D2401's decline ('the cloud diagnosis is not available: <the gate's sentence>. The evidence follows.'): it reads '$(one_line "$reason")'. The tier wraps the PRE-FLIGHT's refusal in that sentence and nothing else, so a reason without it means either the tier was declined before the pre-flight — the plan's own decline (D2409), the source tree, the credential, none of which this check arranged — or the pre-flight passed and a step BEHIND it refused the launch: the upload, the read-back, or the launch path's own gates. The account gate is the one this check meets by accident — a diagnosis launches with no account of its own, so the review-only job's gate reads it as the unsuffixed 'default' and refuses the launch where the published policy names another default. Read the sentence above for the gate it names, settle what that gate asks, and run the check again"
-    stop "the decline is not D2401's sentence, so the tier got past the launch path's gates and something behind them refused the launch"
+    fact a-decline FAIL "the reason is not D2401's decline ('the cloud diagnosis is not available: <the gate's sentence>. The evidence follows.'): it reads '$(one_line "$reason")'. The tier wraps the PRE-FLIGHT's refusal in that sentence and nothing else, so a reason without it is not the pre-flight's image gate. The pre-flight runs FIRST — its image gates are answered before the upload, before the task is created and before the launch path's own account gate — so a refusal this late means the PRE-FLIGHT PASSED despite the roll-back: either the launch path's account gate refused the diagnosis (it launches as the unsuffixed 'default', which an installation whose published default account is another one refuses), or another step behind the pre-flight did. Either way the roll-back of $CONFIG's base line to $BAD_RELEASE did not decline the tier, which is D2401's own case"
+    stop "the decline is not D2401's sentence, so the pre-flight passed over the rolled-back image and something behind it refused the launch"
     ;;
   esac
   case "$reason" in
@@ -1344,7 +1355,7 @@ step_decline() {
 
 step_launch() {
   if [ "$JUDGE" != clone ]; then
-    unmeasured a-launch "the tier's decline named the BUILD RECORD as the judge of $REPO's job image ('$(one_line "$GATE_SENTENCE")'): this workflow is not checkout: clone, so its image comes from the runs bucket's build record — the roll-back this check made in the local config is not what its launch meets, and a launch here would not be refused. This check does not doctor the runs bucket and will not run a launch it cannot show will be refused. Measure (a) on a checkout: clone workflow (the sandbox repository's own, whose base image is the installation's), then run the check again"
+    unmeasured a-launch "the tier's decline named the BUILD RECORD as the judge of $REPO's job image ('$(one_line "$GATE_SENTENCE")'): this check read the checkout's single workflow as checkout: clone, whose image the pre-flight judges from the LOCAL CONFIG, yet the decline names the runs bucket's build record — so the roll-back this check made in the local config is not what its launch meets, and a launch here would not be refused. This check does not doctor the runs bucket and will not run a launch it cannot show will be refused. Measure (a) on a checkout whose workflow reads checkout: clone and whose build record is not the judge, then run the check again"
     stop "the workflow's image is judged from the build record, so no refused launch could be arranged here"
   fi
   local status=0
@@ -1737,7 +1748,7 @@ plan() {
   say "  [fugaro, read-only, offline, no credential] config list --json — the installations of this machine, and the one that remembers this checkout (name, GCP project, region)"
   say "  [git, read-only] rev-parse --show-toplevel and remote get-url origin — the checkout and the repository (owner/name) everything is scoped to"
   say "  [local, read-only] \$XDG_CONFIG_HOME/fugaro/projects/<name>.yaml, read by python3 for base_images.base, gcp_project, runs_bucket, the budget block and every other value that names the project: the ONE file this check writes"
-  say "  [fugaro, read-only, no launch] the PUBLISHED policy's default_claude_account, through \`fugaro project policy show --json\` (which writes nothing and launches nothing): a cloud diagnosis launches with no account of its own, so the review-only job's account gate reads it as the unsuffixed 'default' and refuses the launch where the NODE names another account — the check STOPS here, before its first write, and \`fugaro settings set default_claude_account default\` (or \`fugaro project policy publish\` where the config already reads \`default\`) is what settles it"
+  say "  [local, read-only] the checkout's own fugaro.yaml, read by python3 for the workflow's checkout: — a cloud diagnosis resolves the SINGLE workflow of that file with no --workflow and runs its image, and part (a) is measurable only where that workflow reads checkout: clone (its image is judged by the LOCAL CONFIG this check rolls back). A baked (or absent) or shared workflow takes its image from the runs bucket's build record, which this check does not doctor, so the check STOPS here, before its first write"
   say "  [local, read-only] the newest failed log under <state>/fugaro/logs (the CLI's own rule: a closing line 'Failed in …' or 'Left for you in …') — the failure the three parts diagnose"
   say "  [gcloud, read-only] run jobs executions list --project <p> --region <r> --sort-by '~metadata.creationTimestamp' --limit <n> — the moment the window every part below is read against opened: nothing was created since it, so (a) and (b) read 'no execution created since' and (c) reads exactly one"
   say "  [local, WOULD WRITE, PUT BACK] base_images.base rolled back to $BAD_RELEASE in the config file (a copy beside it first; the exit trap puts it back whatever happens)"
