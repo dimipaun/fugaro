@@ -40,7 +40,7 @@ const PAGE_CLAUSES = [
   'a second model session rather than a run',
   'its spend is billed to your own model account and not to Fugaro\'s caps',
   'run caps are not what bounds it',
-  'its own cap is the installation\'s',
+  'Its own cap is the installation\'s',
   'the conversation expires with your mailbox',
 ];
 
