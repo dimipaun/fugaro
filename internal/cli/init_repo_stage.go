@@ -243,16 +243,16 @@ func (s *repositoryStage) Check(ctx context.Context) (initflow.Status, error) {
 	case a == authNeeded && !s.e.r.o.enrolling():
 		// A door that does not enrol leaves one line naming the door that
 		// does, and never the typed question: there is nothing for this run to
-		// type (D5).
-		detail := unknownDetailNotEnrolled(s.e.lc.Name, s.tg.origin, s.e.r.o.doorName())
+		// type (D5). It is the stage's own stop and not a held repository: what
+		// the repository is missing is the project's name for it, which no
+		// stage behind this one can supply, and the checkout stage already runs
+		// its one step past it for the project's other repositories
+		// (repositoryStopped).
 		lf := enrolLeft(s.e.r.o.doorName())
-		s.hold(s.tg.repo, detail)
-		return initflow.Status{State: initflow.NeedsYou, Detail: detail, Left: &lf}, nil
+		return initflow.Status{State: initflow.NeedsYou, Detail: unknownDetailNotEnrolled(s.e.lc.Name, s.tg.origin, s.e.r.o.doorName()), Left: &lf}, nil
 	case a == authNeeded:
-		detail := unknownDetail(s.e.lc.Name, s.tg.origin, convergeOptIn(s.e.lc, s.tg.origin))
 		lf := onboardLeft(s.tg.origin, s.e.r.o.doorName())
-		s.hold(s.tg.repo, detail)
-		return initflow.Status{State: initflow.NeedsYou, Detail: detail, Left: &lf}, nil
+		return initflow.Status{State: initflow.NeedsYou, Detail: unknownDetail(s.e.lc.Name, s.tg.origin, convergeOptIn(s.e.lc, s.tg.origin)), Left: &lf}, nil
 	}
 	return initflow.Status{State: initflow.Todo, Detail: "onboards " + repo + "; plans when applied"}, nil
 }
@@ -272,10 +272,8 @@ func (s *repositoryStage) authorize(ctx context.Context, env initflow.Env) error
 	case err != nil:
 		return err
 	case a == authNeeded && !e.r.o.enrolling():
-		s.hold(s.tg.repo, unknownDetailNotEnrolled(s.e.lc.Name, s.tg.origin, s.e.r.o.doorName()))
 		return &initflow.NeedsYouError{Left: enrolLeft(s.e.r.o.doorName())}
 	case a == authNeeded || (a == authAsk && !env.Interactive):
-		s.hold(s.tg.repo, unknownDetail(s.e.lc.Name, s.tg.origin, convergeOptIn(s.e.lc, s.tg.origin)))
 		return &initflow.NeedsYouError{Left: onboardLeft(s.tg.origin, s.e.r.o.doorName())}
 	case a == authAsk:
 		ok, err := e.confirmRepo(s.tg.root, s.tg.origin)
@@ -283,7 +281,6 @@ func (s *repositoryStage) authorize(ctx context.Context, env initflow.Env) error
 			return err
 		}
 		if !ok {
-			s.hold(s.tg.repo, unknownDetail(s.e.lc.Name, s.tg.origin, convergeOptIn(s.e.lc, s.tg.origin)))
 			return &initflow.NeedsYouError{Left: onboardLeft(s.tg.origin, s.e.r.o.doorName())}
 		}
 	}
