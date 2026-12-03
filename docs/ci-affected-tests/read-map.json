@@ -12995,12 +12995,17 @@
       "reads": [
         "cmd/fugaro/**",
         "deploy/terraform/**",
+        "docs/ci-affected-tests/read-map.json",
         "docs/plans/*",
         "docs/release-streams.yaml",
         "ee/ab/**",
         "ee/ab/cli/**",
         "ee/coordinator/**",
         "ee/coordinator/cli/**",
+        "ee/coordinator/cli/testdata/coordinator_mint_refused.json",
+        "ee/coordinator/cli/testdata/coordinator_no_requests.json",
+        "ee/coordinator/cli/testdata/coordinator_read_token.json",
+        "ee/coordinator/cli/testdata/coordinator_token.json",
         "ee/coordinator/mcpauth/**",
         "ee/governance/**",
         "ee/graph/**",
@@ -13146,8 +13151,7 @@
         "internal/workspace/**",
         "internal/yamledit/**",
         "testdata/fixture-repo/**"
-      ],
-      "any": true
+      ]
     },
     {
       "package": "./internal/identitywire",
@@ -18148,12 +18152,17 @@
       "reads": [
         "cmd/fugaro/**",
         "deploy/terraform/**",
+        "docs/ci-affected-tests/read-map.json",
         "docs/plans/*",
         "docs/release-streams.yaml",
         "ee/ab/**",
         "ee/ab/cli/**",
         "ee/coordinator/**",
         "ee/coordinator/cli/**",
+        "ee/coordinator/cli/testdata/coordinator_mint_refused.json",
+        "ee/coordinator/cli/testdata/coordinator_no_requests.json",
+        "ee/coordinator/cli/testdata/coordinator_read_token.json",
+        "ee/coordinator/cli/testdata/coordinator_token.json",
         "ee/coordinator/mcpauth/**",
         "ee/governance/**",
         "ee/graph/**",
@@ -18299,8 +18308,7 @@
         "internal/workspace/**",
         "internal/yamledit/**",
         "testdata/fixture-repo/**"
-      ],
-      "any": true
+      ]
     },
     {
       "package": "./internal/projectpolicy",

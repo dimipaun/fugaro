@@ -373,8 +373,8 @@ func TestSelectTheReadMapNarrowingIsPinned(t *testing.T) {
 		// A source file: the reverse import graph and the reads of a helper
 		// spread over everything that imports it, which no `any` flag causes and
 		// no finite list can narrow.
-		{"internal/policy/policy.go", 144},
-		{"internal/cli/creds.go", 144},
+		{"internal/policy/policy.go", 146},
+		{"internal/cli/creds.go", 146},
 		// A document: the readers alone (R7), which is the map and nothing else.
 		{"docs/design/v1.md", 16},
 		// A script no Go file names: the map's walkers, narrowed from 141.
@@ -464,7 +464,7 @@ func TestReads(t *testing.T) { _, _ = os.ReadFile("../../docs/` + doc + `.md") }
 // change its own list does not name — unless every changed path is one its walk
 // states it steps out of, which is the only way such a package stands down.
 // That is the direction the selector may not fail in (the plan's first global
-// constraint), and the committed map still marks 54 of its 152 packages `any`, so
+// constraint), and the committed map still marks 54 of its 154 packages `any`, so
 // a rule that stopped holding would silently run fewer tests than a full run
 // would have failed on.
 func TestSelectAnAnyEntryRunsUnlessEveryChangedPathIsIgnored(t *testing.T) {
