@@ -1135,6 +1135,19 @@ type ModelRouting struct {
 	// service resolves a source of kind pool against: a pool's members, its
 	// rule, its threshold and the principal it belongs to.
 	Pools []config.Pool `json:"pools,omitempty"`
+	// MigratedRelease is the release of model-credentials-routing whose
+	// migration last wrote this table, and it is the marker that tells release
+	// 1's migration from release 2's: RT4 publishes the key in release 1 and
+	// leaves this member unset, and release 2's X3 sets it to 2 as it empties
+	// the retired members in place (R25). The presence of the key is release
+	// 1's own marker (contract-pools.md; credsvc's `migrated`), so a reader
+	// that waits on release 2 — the job-model switch's gate — cannot use it.
+	//
+	// A member inside the key and not a top-level key of its own, for the
+	// reason the key itself is one: a reader that knows `model_routing`
+	// tolerates a member it does not (contract-table.md), so this refuses
+	// nothing for release 1 and is read by the release that asks for it.
+	MigratedRelease int `json:"migrated_release,omitempty"`
 }
 
 // ModelRoutingProblems is routing.Problems asked of this node's table (RT3):

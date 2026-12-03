@@ -24,11 +24,13 @@ import (
 // what a test judges is the state the update leaves and not a mapping a test
 // hand-built.
 
-// jobModelRoutedNode is the published node of a migrated installation: the
-// fixture's own node with the member model-credentials-routing release 2
-// publishes, which is the marker the credentials service reads (credsvc's
-// `migrated`). The entries are a table of one and nothing resolves through it
-// here — presence is the whole of what the piece is.
+// jobModelRoutedNode is the published node of an installation migrated to
+// model-credentials-routing release 1: the key RT4 publishes, with the member
+// release 2's X3 adds left off. The key is release 1's own marker — what the
+// credentials service reads (credsvc's `migrated`) — and NOT the release-2
+// marker the job switch waits on, which is why this is the node a
+// release-1-migrated installation carries. The entries are a table of one and
+// nothing resolves through it here.
 func jobModelRoutedNode() map[string]any {
 	n := staleBudgetNode()
 	n["model_routing"] = map[string]any{
@@ -40,6 +42,15 @@ func jobModelRoutedNode() map[string]any {
 	return n
 }
 
+// jobModelRoutedNodeRelease2 is jobModelRoutedNode with release 2's own
+// migration marker set: what X3 writes on the node as it empties the retired
+// members in place, and what the job switch's fourth piece reads.
+func jobModelRoutedNodeRelease2() map[string]any {
+	n := jobModelRoutedNode()
+	n["model_routing"].(map[string]any)["migrated_release"] = 2
+	return n
+}
+
 // jobModelGateRig runs the migration the gate judges — IM7's own, on the
 // fixture's Bitbucket repository, whose yaml the migration's tests spell — and
 // leaves the run with every piece of D3604's gate except the ones named in off.
@@ -48,6 +59,15 @@ func jobModelRoutedNode() map[string]any {
 // It answers the rig and the entry the migration wrote, which is the name an
 // assertion about the mapping or the record needs.
 func jobModelGateRig(t *testing.T, off []string, built bool) (*migrationRig, string) {
+	t.Helper()
+	return jobModelGateRigNode(t, off, built, jobModelRoutedNodeRelease2())
+}
+
+// jobModelGateRigNode is jobModelGateRig with the published node the
+// model-credentials-routing release 2 piece reads spelled out, so a case can
+// hand it a release-1 node (the key alone, no release-2 marker) and ask what
+// the switch does with it.
+func jobModelGateRigNode(t *testing.T, off []string, built bool, routed map[string]any) (*migrationRig, string) {
 	t.Helper()
 	f := newProjectFixture(t, "")
 	h := newMigrationRig(t, f, &initOptions{})
@@ -80,9 +100,9 @@ func jobModelGateRig(t *testing.T, off []string, built bool) (*migrationRig, str
 			e.lc.Repos[name] = repo
 		}
 	}
-	// model-credentials-routing release 2: the published node's own member.
+	// model-credentials-routing release 2: the published node's own marker.
 	if on("model-credentials-routing release 2") {
-		f.db.Set(projectpolicy.PathShared(), jobModelRoutedNode())
+		f.db.Set(projectpolicy.PathShared(), routed)
 	}
 
 	useJobModelRepos(t, jobModelView("bitbucket", "acme/other", jobModelDockerfileYAML,
@@ -208,6 +228,24 @@ func TestUpdateSkipsWithMissingPiece(t *testing.T) {
 		}
 		if got := h.s.e.lc.WorkflowImages; len(got) != 0 {
 			t.Errorf("the mapping was kept with the App-key piece half there: %v", got)
+		}
+	})
+
+	t.Run("a node migrated to release 1 alone", func(t *testing.T) {
+		// The key RT4 publishes is release 1's own marker (credsvc's
+		// `migrated`), not release 2's: a node that carries `model_routing` and
+		// nothing release 2's X3 writes has not had the removals, so the switch
+		// must still wait even though every other piece is recorded.
+		h, _ := jobModelGateRigNode(t, nil, true, jobModelRoutedNode())
+		if h.s.e.jobModelSwitch(t.Context()) {
+			t.Fatalf("the gate switched on a node migrated to release 1 alone:\n%s", h.out.String())
+		}
+		want := "the job switch waits on model-credentials-routing release 2"
+		if out := h.out.String(); !strings.Contains(out, want) {
+			t.Errorf("the skip does not name release 2:\n%s", out)
+		}
+		if got := h.s.e.lc.WorkflowImages; len(got) != 0 {
+			t.Errorf("the mapping was kept on a release-1 node: %v", got)
 		}
 	})
 

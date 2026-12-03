@@ -244,9 +244,16 @@ func jobModelAppKeyServed() jobModelSwitchPiece {
 }
 
 // modelRoutingMigrated is piece four as the published node answers it:
-// model-credentials-routing release 2 publishes the node's `model_routing`
-// member (X6, X7 and X9 are taken here, after this switch), and presence is the
-// whole of what the service reads (credsvc's `migrated`).
+// model-credentials-routing release 2's OWN migration marker, and not the
+// node's `model_routing` member. That member is release 1's marker — RT4
+// publishes it, and presence is the whole of what the credentials service reads
+// (credsvc's `migrated`) — so the key alone would let the switch move launches
+// onto the profile jobs for an installation whose release-2 removals (X1-X5,
+// X8, X10) have not landed, the early switch D3604's order forbids.
+//
+// The member release 2's X3 writes is `migrated_release`, set as it empties the
+// retired members in place (R25); release 1 leaves it unset, so an installation
+// migrated to release 1 alone stays off here until that task lands.
 //
 // A project that has published no node at all has not migrated, which is the
 // answer for a node that is not there rather than a read to hide.
@@ -259,8 +266,14 @@ func (e *initEngine) modelRoutingMigrated(ctx context.Context) jobModelSwitchPie
 	if err != nil {
 		return jobModelSwitchPiece{name: name, readErr: err}
 	}
-	return jobModelSwitchPiece{name: name, on: p != nil && p.ModelRouting != nil}
+	on := p != nil && p.ModelRouting != nil && p.ModelRouting.MigratedRelease >= jobModelRoutingRelease2
+	return jobModelSwitchPiece{name: name, on: on}
 }
+
+// jobModelRoutingRelease2 is the value release 2's X3 writes into the published
+// node's `migrated_release`; release 1 leaves the member unset, so a node that
+// carries it is the one whose removals have run.
+const jobModelRoutingRelease2 = 2
 
 // dropJobModelMapping takes the mapping out of this run's config: a written map
 // with no entry, which is the one spelling that takes a published map away
