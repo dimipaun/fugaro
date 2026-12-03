@@ -204,8 +204,11 @@ func TestVerifyRunsThePackagesTheChangeReaches(t *testing.T) {
 				if !run.ran("-junitfile reports/cli-update.xml", "-run ^TestU ./internal/cli/") {
 					t.Errorf("calls = %v, want the cli update half", run.calls)
 				}
-				if !run.ran("-junitfile reports/cli-rest.xml", "-run ^Test[^U] ./internal/cli/") {
-					t.Errorf("calls = %v, want the cli rest half", run.calls)
+				if !run.ran("-junitfile reports/cli-rest-a.xml", "-run ^Test[A-M] ./internal/cli/") {
+					t.Errorf("calls = %v, want the cli rest half A-M", run.calls)
+				}
+				if !run.ran("-junitfile reports/cli-rest-b.xml", "-run ^Test[^A-MU] ./internal/cli/") {
+					t.Errorf("calls = %v, want the cli rest half N-Z", run.calls)
 				}
 			} else if run.ran("./internal/cli") {
 				t.Errorf("calls = %v, want no cli invocation for a change that does not reach it", run.calls)
