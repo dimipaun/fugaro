@@ -65,6 +65,13 @@ type StalledReading struct {
 	// PRNumber is the pull request's number, and it is what a follow-up is told
 	// to push forward and what a landing merges.
 	PRNumber int
+	// Head is the head the pull request is at as the reading made it. It is
+	// what a landing is bound to: the rule's landing is decided on the run that
+	// left this commit verified and shipped, and a merge that named no head
+	// would land whatever the pull request had moved to since (D1243, D1245).
+	// The lander refuses a head it cannot bind to, and that refusal is a stop
+	// rather than a merge nobody read.
+	Head string
 	// Runs are the pull request's runs, oldest first, as its records state them.
 	// A review run belongs here too and is not an attempt (stalled.Run).
 	Runs []stalled.Run
@@ -74,8 +81,10 @@ type StalledReading struct {
 }
 
 // StalledReader gathers the reading for one item. An error is a read that did
-// not happen and ends the cycle; an item whose runs cannot be read at all is a
-// reading with Read false, which the step leaves alone.
+// not happen: it ends that item's turn, is carried as the cycle's own warning
+// (Report.StalledErr) and never ends the cycle, and the item is read again next
+// cycle. An item whose runs cannot be read at all is a reading with Read false,
+// which the step leaves alone.
 type StalledReader interface {
 	StalledFacts(ctx context.Context, item WorkItem) (StalledReading, error)
 }
@@ -102,11 +111,19 @@ type StalledLauncher interface {
 	LaunchStalled(ctx context.Context, req StalledRequest) error
 }
 
-// StalledLander merges the pull request as it is. The item needs no record of
-// its own here: the merge read is what moves an item whose pull request merged
-// to done (D2705), and a landing is a merge like any other.
+// StalledLander merges the pull request as it is, bound to the head the rule
+// judged (StalledReading.Head): a push since the reading refuses the merge
+// rather than landing a commit nobody read (D1243, D1245). The item needs no
+// record of its own here: the merge read is what moves an item whose pull
+// request merged to done (D2705), and a landing is a merge like any other.
+//
+// A refusal — the head moved, the host holds no merge credential, the pull
+// request is no longer open — is a stop with a question, never a cycle that
+// fails: the host would not act, and a person is who can (mergeRefusalCode
+// names the refusals). An outage that is not one is a warning, and the next
+// cycle tries it again.
 type StalledLander interface {
-	LandStalled(ctx context.Context, item WorkItem, prNumber int) error
+	LandStalled(ctx context.Context, item WorkItem, prNumber int, head string) error
 }
 
 // stalled is one cycle's turn at the stalled pull requests of the node it is
@@ -142,11 +159,13 @@ func (c *cycle) stalled(ctx context.Context) error {
 // again rather than carried in from the caller, because every act this cycle
 // makes is a write and a write replaces the node the item came from.
 //
-// Three items are left alone before the rule is asked, and each is somebody
-// else's work: an item with an attempt that has not reported, whose recovery is
-// the loop's; an item the ladder is carrying, whose rung is the ladder's
-// decision; and an item whose pull request is not stalled, which the reader
-// itself reports as Read false.
+// Five items are left alone before the rule is asked, and none of them is
+// this step's to move: an item with an attempt that has not reported, whose
+// recovery is the loop's; an item the ladder is carrying, whose rung is the
+// ladder's decision; an item whose stop is already recorded, whose question is
+// a person's; an item nothing of ours has ever run for, which has no pull
+// request to read; and an item whose pull request is not stalled, which the
+// reader itself reports as Read false.
 func (c *cycle) stalledItem(ctx context.Context, id string) error {
 	w, ok := c.state.Item(id)
 	if !ok || w.Phase.Done() {
@@ -164,9 +183,29 @@ func (c *cycle) stalledItem(ctx context.Context, id string) error {
 		// head a rung 0 rebase or a rung 2 pass is working on.
 		return nil
 	}
+	if _, asked := c.state.Decision(stalledQuestionID(w.ID)); asked {
+		// The stop stands and the question is on the node: the line the write
+		// left is the answer until a person acts on it, and reading the pull
+		// request again every cycle answers nothing they have not already been
+		// told. The question's resolution is the person's, and a resolved
+		// question is off the node, which is what puts the item back in reach.
+		return nil
+	}
+	if attemptsCommitted(c.state, w.ID) == 0 {
+		// Nothing of ours has run for the item: a launch is what puts a pull
+		// request of ours on it, so there is none to read and none to follow
+		// up (stalled.Run). Reading it would be a host call per never-launched
+		// item per cycle for an answer the rule has no run to give.
+		return nil
+	}
 	read, err := c.tick.Stalled.Read.StalledFacts(ctx, w)
 	if err != nil {
-		return err
+		// A read that did not happen is this item's turn over, and never the
+		// cycle's: the items beside it and the plan and nodes after it are
+		// other work, and one pull request nobody could read must not hold the
+		// whole cadence back. The item is read again next cycle.
+		c.rep.StalledErr = errors.Join(c.rep.StalledErr, err)
+		return nil
 	}
 	if !read.Read || read.PRNumber <= 0 {
 		return nil
@@ -177,7 +216,7 @@ func (c *cycle) stalledItem(ctx context.Context, id string) error {
 	case stalled.Land:
 		return c.stalledLand(ctx, w, read)
 	default:
-		return c.stalledStop(ctx, w, d, read)
+		return c.stalledStop(ctx, w, stalledStopNote(d, read), stalledStopQuestion(w, d, read.Runs))
 	}
 }
 
@@ -194,6 +233,16 @@ func (c *cycle) stalledItem(ctx context.Context, id string) error {
 func (c *cycle) stalledFollowUp(ctx context.Context, w WorkItem, read StalledReading) error {
 	a, ok := nextAttempt(c.state, c.cross, w)
 	if !ok {
+		if w.Phase == PhaseReview {
+			// The rule asked for a follow-up and the item waits in review,
+			// where no attempt starts from (startable): the runs say the pull
+			// request has something left to try, and the phase says the item is
+			// waiting on a merge of that same pull request. Neither moves on its
+			// own — a draft never merges — so the stop is recorded and the
+			// person is told, rather than the step doing nothing about it every
+			// cycle (F69's "must say so, not stop silently").
+			return c.stalledStop(ctx, w, stalledNoStartNote(read), stalledNoStartQuestion(w))
+		}
 		// The loop holds nothing for the item either — no standing approval, an
 		// item a run is moving through, a dependency still open — so the
 		// follow-up is not this cycle's to start. Nothing is recorded: the rule
@@ -244,39 +293,66 @@ func (l stalledLaunch) Launch(ctx context.Context, spec Spec, runID string) (str
 	return runID, nil
 }
 
-// stalledLand merges the pull request the rule said may be merged. Nothing is
-// written on the node: the merge read is what moves an item whose pull request
-// merged to done, and a landing that already happened reads as any other merge
-// the cycle after this one.
+// stalledLand merges the pull request the rule said may be merged, at the head
+// the rule judged and no other. Nothing is written on the node: the merge read
+// is what moves an item whose pull request merged to done, and a landing that
+// already happened reads as any other merge the cycle after this one.
+//
+// A refusal and an outage are told apart, the way a rung 3 landing already
+// tells them (mergeRefusalCode): a host that would not take the merge is a stop
+// with a question, because no cycle changes what the host answered and the item
+// must not poll it every cycle; a host that did not answer is a warning, and
+// the next cycle tries again.
 func (c *cycle) stalledLand(ctx context.Context, w WorkItem, read StalledReading) error {
-	if err := c.tick.Stalled.Land.LandStalled(ctx, w, read.PRNumber); err != nil {
-		return err
+	err := c.tick.Stalled.Land.LandStalled(ctx, w, read.PRNumber, read.Head)
+	if err == nil {
+		c.rep.Stalled++
+		return nil
 	}
-	c.rep.Stalled++
+	if code := mergeRefusalCode(err); code != "" {
+		return c.stalledStop(ctx, w, stalledLandRefusedNote(read, code), stalledLandRefusedQuestion(w, code))
+	}
+	c.rep.StalledErr = errors.Join(c.rep.StalledErr, err)
 	return nil
 }
 
-// stalledStop records the stop, once per item: why nothing will be tried again,
-// the failure class of each of its attempts, and the one setting a person
-// changes. The line is the item's own — what the document carries about a
-// stopped pull request, in closed codes a reader outside the daemon can read —
-// and the question beside it asks the person, which is the whole of what a stop
-// does (stalled.Stop).
+// stalledStop records the stop, once per item: the note the item carries and
+// the question a person is asked. The note is the item's own — what the
+// document carries about a stopped pull request, in closed codes a reader
+// outside the daemon can read (SF5) — and the question beside it is the same
+// stop as a sentence, which is the whole of what a stop does (stalled.Stop).
+//
+// The approval goes with the stop wherever a plan could still start from the
+// item (startable), which is what makes the stop the whole answer rather than a
+// line beside the launch it exists to prevent (D3623): with nothing to approve
+// an attempt, the plan finds no action and starts nothing. An item in `review`
+// keeps its approval — no plan starts from there anyway — so a person is not
+// put further from the attempt the item still owes.
 //
 // One question per item and not one per stop: the answer a person gives is what
 // has to change before another run could end otherwise, and the line is what
 // says so until they do. A cycle that re-read the same stopped pull request
 // therefore asks nothing more, and neither does one after the person's read of
 // it — the question is on the node and the resolution is theirs.
-func (c *cycle) stalledStop(ctx context.Context, w WorkItem, d stalled.Decision, read StalledReading) error {
+func (c *cycle) stalledStop(ctx context.Context, w WorkItem, note, question string) error {
 	id := stalledQuestionID(w.ID)
 	if _, ok := c.state.Decision(id); ok {
 		return nil
 	}
-	note := stalledStopNote(d, read)
-	question := stalledStopQuestion(w, d, read.Runs)
+	op := WorkItemOp{ID: w.ID, Note: &note}
+	if startable(w.Phase) {
+		// The item is one a plan could still start from, so the approval goes
+		// with the stop: `nextAttempt` starts nothing without one, and a stop
+		// that left it standing would have the plan launch in this same cycle
+		// the follow-up the stop exists to prevent (D3623). An item whose phase
+		// a launch cannot start from — `review` — is left its approval: there
+		// is nothing to prevent, and taking it off would only put the item
+		// beyond a person's next attempt.
+		clear := true
+		op.ClearApproval = &clear
+	}
 	ops := []Op{
-		{Op: OpWorkItemUpsert, WorkItem: &WorkItemOp{ID: w.ID, Note: &note}},
+		{Op: OpWorkItemUpsert, WorkItem: &op},
 		{Op: OpDecisionAdd, Decision: &DecisionOp{ID: id, Question: question, WaitingOn: OnPerson}},
 	}
 	next, err := Apply(c.state, Patch{BaseRev: c.state.Rev, Ops: ops}, Actor{Class: Daemon, Now: c.now})
@@ -337,6 +413,36 @@ func stalledStopReason(r stalled.Reason) string {
 	default:
 		return "no run of ours is on it"
 	}
+}
+
+// stalledNoStartNote is the stop a follow-up cannot start from: the rule says
+// the pull request's runs still have something to try, and the item waits in
+// `review`, where no attempt starts from (startable). It is a stop and not a
+// silence because nothing about the item moves on its own — a draft pull
+// request never merges — so a person is who the item waits on (F69).
+func stalledNoStartNote(read StalledReading) string {
+	return "stopped: pull request " + strconv.Itoa(read.PRNumber) +
+		" is stalled and will not be tried again; the follow-up cannot start while the item is in review"
+}
+
+// stalledNoStartQuestion is that stop as the question a person is asked.
+func stalledNoStartQuestion(w WorkItem) string {
+	return "The pull request of " + w.ID + " is stalled and its runs still have something to try, " +
+		"but the item waits in review, where no follow-up starts. Read it and decide what happens to it."
+}
+
+// stalledLandRefusedNote is the stop a host's own refusal of the merge leaves:
+// the code is mergeRefusalCode's, a closed word and never the host's sentence,
+// so the note stays codes a reader may show (SF5).
+func stalledLandRefusedNote(read StalledReading, code string) string {
+	return "stopped: pull request " + strconv.Itoa(read.PRNumber) +
+		" is stalled and will not be tried again; the host would not take the merge (" + code + ")"
+}
+
+// stalledLandRefusedQuestion is that refusal as the question a person is asked.
+func stalledLandRefusedQuestion(w WorkItem, code string) string {
+	return "The host would not merge the pull request of " + w.ID + " (" + code +
+		"), so it is still open. Read it and decide what happens to it."
 }
 
 // stalledRunClasses is the failure class of each of the pull request's attempts,

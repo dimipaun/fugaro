@@ -3,11 +3,13 @@ package orchestrator_test
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/failure"
+	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/stalled"
@@ -21,17 +23,30 @@ import (
 // follow-up is told to push forward, and which failure class a stop line names.
 
 // stalledSeams is the three seams the step acts through, as a test sets them:
-// one reading for every item, and the follow-ups and landings it was asked for.
+// one reading for every item (or one per item where a test needs them to
+// differ), and the follow-ups and landings it was asked for. A landing records
+// the head it was bound to, because that head is what makes the merge one
+// nobody has pushed past (D1243).
 type stalledSeams struct {
-	read    orchestrator.StalledReading
-	readErr error
-	asked   []string
-	launch  []orchestrator.StalledRequest
-	land    []int
+	read     orchestrator.StalledReading
+	readErr  error
+	reads    map[string]orchestrator.StalledReading
+	errs     map[string]error
+	landErr  map[int]error
+	asked    []string
+	launch   []orchestrator.StalledRequest
+	land     []int
+	landHead []string
 }
 
 func (s *stalledSeams) StalledFacts(_ context.Context, item orchestrator.WorkItem) (orchestrator.StalledReading, error) {
 	s.asked = append(s.asked, item.ID)
+	if err, ok := s.errs[item.ID]; ok {
+		return orchestrator.StalledReading{}, err
+	}
+	if read, ok := s.reads[item.ID]; ok {
+		return read, nil
+	}
 	return s.read, s.readErr
 }
 
@@ -40,23 +55,40 @@ func (s *stalledSeams) LaunchStalled(_ context.Context, req orchestrator.Stalled
 	return nil
 }
 
-func (s *stalledSeams) LandStalled(_ context.Context, _ orchestrator.WorkItem, pr int) error {
+func (s *stalledSeams) LandStalled(_ context.Context, _ orchestrator.WorkItem, pr int, head string) error {
 	s.land = append(s.land, pr)
-	return nil
+	s.landHead = append(s.landHead, head)
+	return s.landErr[pr]
 }
 
 func (s *stalledSeams) seams() orchestrator.StalledSeams {
 	return orchestrator.StalledSeams{Read: s, Launch: s, Land: s}
 }
 
+// stalledHead is the head these readings name: an ordinary commit the lander
+// binds a merge to.
+const stalledHead = "abc1234"
+
 // stalledOnce is a reading of one pull request whose run carried the class the
 // caller names, oldest first.
 func stalledOnce(pr int, classes ...failure.Class) orchestrator.StalledReading {
-	read := orchestrator.StalledReading{Read: true, PRNumber: pr}
+	read := orchestrator.StalledReading{Read: true, PRNumber: pr, Head: stalledHead}
 	for _, class := range classes {
 		read.Runs = append(read.Runs, stalled.Run{Class: class, Outcome: runstore.OutcomeDraft})
 	}
 	return read
+}
+
+// stalledDraft is a reading of one pull request whose single attempt left a
+// draft — the run reported succeeded, so the item folded to `review`, and the
+// pull request is stalled because its review did not ship it (F_finding's case).
+func stalledDraft(pr int) orchestrator.StalledReading {
+	return orchestrator.StalledReading{
+		Read:     true,
+		PRNumber: pr,
+		Head:     stalledHead,
+		Runs:     []stalled.Run{{Outcome: runstore.OutcomeDraft}},
+	}
 }
 
 // heldElsewhere is a claims seam another orchestrator holds every item of: what
@@ -73,6 +105,7 @@ func stalledShipped(pr int, security bool) orchestrator.StalledReading {
 	return orchestrator.StalledReading{
 		Read:         true,
 		PRNumber:     pr,
+		Head:         stalledHead,
 		SecurityPath: security,
 		Runs: []stalled.Run{
 			{Outcome: runstore.OutcomeDraft, Verified: true, Verdict: runstore.VerdictShip},
@@ -82,14 +115,25 @@ func stalledShipped(pr int, security bool) orchestrator.StalledReading {
 
 // stalledQuietItem is an item the plan holds nothing for — its attempts are
 // spent and no approval stands — so every act a cycle makes over it is the
-// step's own and not the plan's beside it.
-func stalledQuietItem(now time.Time) orchestrator.WorkItem {
+// step's own and not the plan's beside it. It carries the one attempt it spent,
+// because an item nothing has ever run for is one the step does not read at all
+// (stalledItem).
+func stalledQuietItem(now time.Time) (orchestrator.WorkItem, orchestrator.Intent) {
 	w := o6Item("wi-1", orchestrator.PhaseFailed, now.Add(-time.Hour))
 	at := now.Add(-time.Hour).UTC()
 	w.Approved = nil
 	w.SpentApprovalAt = &at
 	w.Attempts = orchestrator.ApprovalAttempts
-	return w
+	w.RunID = "20261107-090000-abcd"
+	it := orchestrator.Intent{
+		ID:         orchestrator.IntentID("wi-1", 1),
+		RunID:      w.RunID,
+		SpecDigest: orchestrator.SpecDigest(w),
+		ApprovalAt: at,
+		At:         at,
+		Outcome:    orchestrator.OutcomeFailed,
+	}
+	return w, it
 }
 
 // TestATickFollowsAStalledPullRequestUp is the rule's launch, carried out: a
@@ -211,6 +255,56 @@ func TestTwoVerifyTimeoutsStop(t *testing.T) {
 	if again := h.state(); len(again.Decisions) != len(after.Decisions) {
 		t.Errorf("the second tick left %d question(s) where the first left %d", len(again.Decisions), len(after.Decisions))
 	}
+	if len(seams.asked) != 1 {
+		t.Errorf("the step read %v across the two ticks, and a stopped item's reading is the same one the question answers", seams.asked)
+	}
+}
+
+// TestANoCredentialStopStartsNothing is the blocker the review found: the rule
+// stops a pull request whose last attempt ran out of credential — the class a
+// person has to clear (D3623) — and the item is one a plan could still start
+// from: failed, with an attempt left under a two-attempt approval. A stop that
+// wrote only the note and the question would leave that approval standing, and
+// the plan this cycle makes after the step would launch the ordinary retry in
+// the very cycle the stop exists to prevent — one failure, and a second run
+// that repeats it.
+func TestANoCredentialStopStartsNothing(t *testing.T) {
+	now := o6Now()
+	approvedAt := now.Add(-time.Hour)
+	w, it := o6FailedItem("wi-1", approvedAt, now.Add(-30*time.Minute))
+	h := newHarness(t, tickState(t, now, []orchestrator.WorkItem{w}, []orchestrator.Intent{it}), now)
+	seams := &stalledSeams{read: stalledOnce(42, failure.NoCredential)}
+	h.tick.Stalled = seams.seams()
+
+	rep := h.step()
+
+	if rep.Stalled != 1 {
+		t.Fatalf("the tick acted on %d stalled pull request(s) where the node carries one", rep.Stalled)
+	}
+	if len(seams.launch) != 0 {
+		t.Fatalf("the step started %v, and the class needs a person before a run can end otherwise", seams.launch)
+	}
+	if len(h.launcher.asked) != 0 {
+		t.Fatalf("the plan started %v after the stop, and the approval the stop cleared is what the retry would have run on", h.launcher.asked)
+	}
+	after := h.state()
+	w1, ok := after.Item("wi-1")
+	if !ok {
+		t.Fatalf("the node no longer carries wi-1")
+	}
+	if w1.Approved != nil {
+		t.Errorf("the item still carries the approval the stop cleared, and a later plan could launch the retry on it")
+	}
+	if w1.Note == "" || !strings.Contains(w1.Note, "needs_a_person") {
+		t.Errorf("the item's stop line is %q, and it is not one about the class a person has to clear", w1.Note)
+	}
+	d, ok := after.Decision("wi-1-stalled")
+	if !ok {
+		t.Fatal("no question was raised, and the class is a person's to clear")
+	}
+	if !strings.Contains(d.Question, "credentials") {
+		t.Errorf("the question %q does not name the setting a person changes", d.Question)
+	}
 }
 
 // TestAFollowUpAnotherOrchestratorHoldsIsSkipped pins what the step does when
@@ -252,7 +346,8 @@ func TestAFollowUpAnotherOrchestratorHoldsIsSkipped(t *testing.T) {
 // the merge read is what moves the item to done, the cycle after.
 func TestALandingLandsThePullRequestTheRuleAnswered(t *testing.T) {
 	now := o6Now()
-	h := newHarness(t, tickState(t, now, []orchestrator.WorkItem{stalledQuietItem(now)}, nil), now)
+	w, it := stalledQuietItem(now)
+	h := newHarness(t, tickState(t, now, []orchestrator.WorkItem{w}, []orchestrator.Intent{it}), now)
 	seams := &stalledSeams{read: stalledShipped(42, false)}
 	h.tick.Stalled = seams.seams()
 
@@ -263,6 +358,9 @@ func TestALandingLandsThePullRequestTheRuleAnswered(t *testing.T) {
 	}
 	if len(seams.land) != 1 || seams.land[0] != 42 {
 		t.Fatalf("the step landed %v, and the rule asked for pull request 42", seams.land)
+	}
+	if len(seams.landHead) != 1 || seams.landHead[0] != stalledHead {
+		t.Errorf("the landing was bound to %v, and the rule judged the head %q", seams.landHead, stalledHead)
 	}
 	if len(seams.launch) != 0 {
 		t.Errorf("the step started %v beside the landing, and the landing is the whole of the answer", seams.launch)
@@ -292,7 +390,8 @@ func TestALandingLandsThePullRequestTheRuleAnswered(t *testing.T) {
 // decides on it — a step that dropped it would merge what only a person may.
 func TestAStalledSecurityPathIsNotLanded(t *testing.T) {
 	now := o6Now()
-	h := newHarness(t, tickState(t, now, []orchestrator.WorkItem{stalledQuietItem(now)}, nil), now)
+	w, it := stalledQuietItem(now)
+	h := newHarness(t, tickState(t, now, []orchestrator.WorkItem{w}, []orchestrator.Intent{it}), now)
 	seams := &stalledSeams{read: stalledShipped(42, true)}
 	h.tick.Stalled = seams.seams()
 
@@ -338,7 +437,8 @@ func TestAnItemWhosePullRequestIsNotStalledIsLeftAlone(t *testing.T) {
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			h := newHarness(t, tickState(t, now, []orchestrator.WorkItem{stalledQuietItem(now)}, nil), now)
+			w, it := stalledQuietItem(now)
+			h := newHarness(t, tickState(t, now, []orchestrator.WorkItem{w}, []orchestrator.Intent{it}), now)
 			seams := &stalledSeams{read: tt.read}
 			h.tick.Stalled = seams.seams()
 
@@ -391,7 +491,8 @@ func TestAStalledQuestionAndALadderQuestionAreTwoNames(t *testing.T) {
 // because a step that has not reached the rule has read nothing to decide on.
 func TestAStalledStepActsNothingWhileTheDaemonIsStopped(t *testing.T) {
 	now := o6Now()
-	base := tickState(t, now, []orchestrator.WorkItem{stalledQuietItem(now)}, nil)
+	quiet, quietIntent := stalledQuietItem(now)
+	base := tickState(t, now, []orchestrator.WorkItem{quiet}, []orchestrator.Intent{quietIntent})
 
 	t.Run("the kill switch", func(t *testing.T) {
 		h := newHarness(t, base, now)
@@ -465,9 +566,9 @@ func TestAnItemWithARunGoingIsNotFollowedUp(t *testing.T) {
 // answer.
 func TestAnItemTheLadderCarriesIsNotFollowedUp(t *testing.T) {
 	now := o6Now()
-	w := stalledQuietItem(now)
+	w, it := stalledQuietItem(now)
 	w.Escalation = r2Ledger(now, "abc1234", 1)
-	h := newHarness(t, tickState(t, now, []orchestrator.WorkItem{w}, nil), now)
+	h := newHarness(t, tickState(t, now, []orchestrator.WorkItem{w}, []orchestrator.Intent{it}), now)
 	seams := &stalledSeams{read: stalledOnce(42, failure.VerifyTimeout)}
 	h.tick.Stalled = seams.seams()
 
@@ -481,21 +582,188 @@ func TestAnItemTheLadderCarriesIsNotFollowedUp(t *testing.T) {
 	}
 }
 
-// TestAStalledReadThatFailedEndsTheCycle pins the seam's failure direction: a
+// TestAStalledReadThatFailedIsAWarning pins the seam's failure direction: a
 // reading that could not be made is not a reading of a pull request with
-// nothing to say, and a step that swallowed it would leave the pull request to
-// a next cycle with nothing recorded. It ends the cycle instead, where the log
-// and the next tick pick it up, and it acts on nothing on the way out.
-func TestAStalledReadThatFailedEndsTheCycle(t *testing.T) {
+// nothing to say, and it is the one item's turn that ends — the items beside
+// it and the plan after it are other work, and the warning is what the loop's
+// log reads (Report.StalledErr). A step that ended the cycle here would hold
+// every other launch of the project back over one pull request nobody could
+// read, which is the direction a repository's own merge read already refuses.
+func TestAStalledReadThatFailedIsAWarning(t *testing.T) {
 	now := o6Now()
-	h := newHarness(t, tickState(t, now, []orchestrator.WorkItem{stalledQuietItem(now)}, nil), now)
-	seams := &stalledSeams{readErr: errors.New("the runs could not be read")}
+	approvedAt := now.Add(-time.Hour)
+	quiet, quietIntent := stalledQuietItem(now)
+	live, liveIntent := o6FailedItem("wi-2", approvedAt, now.Add(-30*time.Minute))
+	const followID = "20261107-120500-ff04"
+	h := newHarness(t, tickState(t, now,
+		[]orchestrator.WorkItem{quiet, live}, []orchestrator.Intent{quietIntent, liveIntent}), now, followID)
+	seams := &stalledSeams{
+		errs:  map[string]error{"wi-1": errors.New("the runs could not be read")},
+		reads: map[string]orchestrator.StalledReading{"wi-2": stalledOnce(7, failure.VerifyTimeout)},
+	}
 	h.tick.Stalled = seams.seams()
 
-	if _, err := h.tick.Step(context.Background()); err == nil {
-		t.Fatal("the tick ended without error over a reading that failed")
+	rep := h.step()
+
+	if rep.StalledErr == nil || !strings.Contains(rep.StalledErr.Error(), "could not be read") {
+		t.Errorf("the cycle's warning is %v, and a read that failed is what the loop's log reads", rep.StalledErr)
 	}
-	if len(seams.launch) != 0 || len(seams.land) != 0 {
-		t.Errorf("the step started %v and landed %v over a reading that failed", seams.launch, seams.land)
+	if len(seams.launch) != 1 || seams.launch[0].Item.ID != "wi-2" {
+		t.Fatalf("the step started %v, and the item beside the failed read is the one to follow up", seams.launch)
+	}
+	if rep.Stalled != 1 {
+		t.Errorf("the tick acted on %d stalled pull request(s), and one of the two had a reading", rep.Stalled)
+	}
+	failed, _ := h.state().Item("wi-1")
+	if failed.Note != "" {
+		t.Errorf("the item whose read failed carries the note %q, and a read that did not happen is not a stop", failed.Note)
+	}
+}
+
+// TestARefusedLandingDoesNotBlockAnotherItemsLaunch pins what a host that will
+// not take a merge costs: the item's own turn, and never the cycle. The refusal
+// is recorded as a stop with the host's own closed code, and the item beside it
+// — whose rule asks for a follow-up — starts its run all the same. A cycle that
+// ended here would stop every launch of the project over one pull request the
+// host would not merge.
+func TestARefusedLandingDoesNotBlockAnotherItemsLaunch(t *testing.T) {
+	now := o6Now()
+	approvedAt := now.Add(-time.Hour)
+	refused, refusedIntent := stalledQuietItem(now)
+	live, liveIntent := o6FailedItem("wi-2", approvedAt, now.Add(-30*time.Minute))
+	const followID = "20261107-120500-ff05"
+	h := newHarness(t, tickState(t, now,
+		[]orchestrator.WorkItem{refused, live}, []orchestrator.Intent{refusedIntent, liveIntent}), now, followID)
+	seams := &stalledSeams{
+		reads: map[string]orchestrator.StalledReading{
+			"wi-1": stalledShipped(42, false),
+			"wi-2": stalledOnce(7, failure.VerifyTimeout),
+		},
+		landErr: map[int]error{42: gitprov.ErrHeadMoved},
+	}
+	h.tick.Stalled = seams.seams()
+
+	rep := h.step()
+
+	if len(seams.land) != 1 || seams.land[0] != 42 {
+		t.Fatalf("the step landed %v, and the rule asked for pull request 42", seams.land)
+	}
+	if len(seams.launch) != 1 || seams.launch[0].Item.ID != "wi-2" {
+		t.Fatalf("the step started %v, and a refused landing must not hold the item beside it back", seams.launch)
+	}
+	if rep.Stalled != 2 {
+		t.Errorf("the tick acted on %d pull request(s), and a refused landing is a stop counted beside the follow-up", rep.Stalled)
+	}
+	d, ok := h.state().Decision("wi-1-stalled")
+	if !ok {
+		t.Fatalf("a refused landing raised no question, and the host's refusal is a person's to read")
+	}
+	if !strings.Contains(d.Question, "head_moved") {
+		t.Errorf("the question %q does not name the host's refusal", d.Question)
+	}
+}
+
+// TestAStalledPullRequestInReviewRecordsAStop is the case the fold leaves in
+// `review` with a stall: a run that reported succeeded and left a draft pull
+// request — a review with a blocking finding, the common shape — folds to
+// `review`, and no plan starts a follow-up from a phase that waits on a merge.
+// The step does nothing silently every cycle instead, which F69 refuses: the
+// item's runs still have something to try, so the stop is recorded and the
+// person is told the follow-up cannot start from where the item stands.
+func TestAStalledPullRequestInReviewRecordsAStop(t *testing.T) {
+	now := o6Now()
+	approvedAt := now.Add(-time.Hour)
+	w := o6Item("wi-1", orchestrator.PhaseReview, approvedAt)
+	w.RunID = "20261107-090000-abcd"
+	w.Attempts = 1
+	it := orchestrator.Intent{
+		ID:         orchestrator.IntentID("wi-1", 1),
+		RunID:      w.RunID,
+		SpecDigest: orchestrator.SpecDigest(w),
+		ApprovalAt: approvedAt.UTC(),
+		At:         now.Add(-30 * time.Minute).UTC(),
+		Outcome:    orchestrator.OutcomeSucceeded,
+	}
+	h := newHarness(t, tickState(t, now, []orchestrator.WorkItem{w}, []orchestrator.Intent{it}), now)
+	seams := &stalledSeams{read: stalledDraft(42)}
+	h.tick.Stalled = seams.seams()
+
+	rep := h.step()
+
+	if rep.Stalled != 1 {
+		t.Fatalf("the tick acted on %d stalled pull request(s) where the node carries one", rep.Stalled)
+	}
+	if len(seams.launch) != 0 || len(h.launcher.asked) != 0 {
+		t.Fatalf("the step started %v and the plan %v from an item in review", seams.launch, h.launcher.asked)
+	}
+	after := h.state()
+	d, ok := after.Decision("wi-1-stalled")
+	if !ok {
+		t.Fatal("a stalled pull request in review recorded nothing, and that silence is what F69 refuses")
+	}
+	if d.WaitingOn != orchestrator.OnPerson || !strings.Contains(d.Question, "review") {
+		t.Errorf("the question is %+v, and it waits on a person and names the review the item is in", d)
+	}
+	if w1, ok := after.Item("wi-1"); !ok || !strings.Contains(w1.Note, "follow-up cannot start") {
+		t.Errorf("the item's note is %q, and it is not a line about the follow-up that cannot start", w1.Note)
+	}
+}
+
+// TestItemsNothingHasRunForAndStoppedItemsAreNotRead pins the two reads the
+// step must not make: an item nothing has ever run for has no pull request of
+// ours to read, and an item whose stop is recorded has a question standing that
+// answers the same reading every cycle. Reading either is a host call per item
+// per cycle for an answer nothing acts on.
+func TestItemsNothingHasRunForAndStoppedItemsAreNotRead(t *testing.T) {
+	now := o6Now()
+	approvedAt := now.Add(-time.Hour)
+	at := approvedAt.UTC()
+	var items []orchestrator.WorkItem
+	var intents []orchestrator.Intent
+	for i := range 6 {
+		// Unapproved and unlaunched: nothing of ours ever ran for the item, so
+		// it has no pull request to read.
+		w := o6Item("wi-fresh-"+strconv.Itoa(i), orchestrator.PhaseQueued, approvedAt)
+		w.Approved = nil
+		items = append(items, w)
+	}
+	for i := range 6 {
+		// The stop already stands: the item carries the attempt it spent and the
+		// question the stop wrote, so the reading is the same one the question
+		// answers. The reading here would launch, so only the skip keeps the
+		// step from acting on it.
+		id := "wi-stopped-" + strconv.Itoa(i)
+		w := o6Item(id, orchestrator.PhaseFailed, approvedAt)
+		w.Approved = nil
+		w.SpentApprovalAt = &at
+		w.Attempts = orchestrator.ApprovalAttempts
+		w.RunID = "20261107-090000-abcd"
+		items = append(items, w)
+		intents = append(intents, orchestrator.Intent{
+			ID:         orchestrator.IntentID(id, 1),
+			RunID:      w.RunID,
+			SpecDigest: orchestrator.SpecDigest(w),
+			ApprovalAt: at,
+			At:         at,
+			Outcome:    orchestrator.OutcomeFailed,
+		})
+	}
+	s := tickState(t, now, items, intents)
+	for i := range 6 {
+		s.Decisions = append(s.Decisions, orchestrator.Decision{
+			ID: "wi-stopped-" + strconv.Itoa(i) + "-stalled", Question: "stopped", WaitingOn: orchestrator.OnPerson, At: now,
+		})
+	}
+	h := newHarness(t, s, now)
+	seams := &stalledSeams{read: stalledOnce(42, failure.VerifyTimeout)}
+	h.tick.Stalled = seams.seams()
+
+	rep := h.step()
+
+	if len(seams.asked) != 0 {
+		t.Errorf("the step read %v, and none of these items has a pull request the step must read", seams.asked)
+	}
+	if rep.Stalled != 0 || len(seams.launch) != 0 || len(seams.land) != 0 {
+		t.Errorf("the step acted on %d pull request(s), started %v and landed %v, and there was nothing to read", rep.Stalled, seams.launch, seams.land)
 	}
 }

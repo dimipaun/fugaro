@@ -304,6 +304,13 @@ type Report struct {
 	// that cannot be resumed must not hold the daemon's other work back — and
 	// it is what the loop's log reads.
 	ResumeErr error
+	// StalledErr is a reading the stalled step could not make, or a landing it
+	// could not carry out, for one item. It never fails the cycle: one item's
+	// reading is that item's turn, and the other items of the node and the plan
+	// and nodes beside it carry on — the direction a repository's own merge read
+	// takes, where a read that did not happen warns rather than ending the
+	// cadence. It is what the loop's log reads.
+	StalledErr error
 }
 
 // Step runs one cycle.
