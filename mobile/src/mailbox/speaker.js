@@ -32,12 +32,15 @@
 // it was not -- an interrupted utterance, a missing audio route, a text the
 // engine cannot voice. A refusal is not an error to log: the client's answer
 // is to leave the message unacked, so the next pass tries again. The optional
-// second argument is the client's word on WHAT it is saying -- today only the
-// refusal sentence the app says to the owner when their message was not sent
-// (`client.js`'s `REFUSAL_SPEECH`) -- and it is provenance rather than audio:
-// a port that does not keep a conversation ignores it, and the one that does
+// second argument is the client's word on WHAT it is saying: the refusal
+// sentence the app says to the owner when their message was not sent
+// (`client.js`'s `REFUSAL_SPEECH`), and, on a verified reply, the agent that
+// answered (`{ agent: { id, name } }`, P5.4.7 -- the agent D161 has the
+// installation advertise). It is provenance rather than audio: a port that does
+// not keep a conversation ignores it, and the one that does
 // (`src/text/transcript.js`) uses it to leave the app's own words out of the
-// agent's. Nothing in this module reads a clock, a device or a network.
+// agent's and to say which agent a turn came from. Nothing in this module reads
+// a clock, a device or a network.
 
 /** A speak that did not happen, and the one input refusal. */
 export const SPEAK_CODES = Object.freeze({

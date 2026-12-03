@@ -22,6 +22,7 @@
 {"type":"stage","name":"unit","state":"skipped","detail":"the login unit is written by a run you are watching at your own terminal: this one has nobody at it, so nothing is written (fugaro orchestrator install writes one by hand)","after":"","undone":false,"repos":[]}
 {"type":"done","exit_code":0}
 {"type":"step","stage":"preflight","name":"preflight","detail":""}
+{"type":"heartbeat"}
 {"type":"stage","name":"preflight","state":"done","detail":"","after":"","undone":false,"repos":[]}
 {"type":"step","stage":"installation","name":"installation","detail":""}
 {"type":"left_for_you","stage":"installation","kind":"prompt","text":"in your own terminal window, not through a coding agent or a pipe, run the command below: it asks you nothing and the apply goes ahead","commands":["fugaro setup"]}

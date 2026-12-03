@@ -6,7 +6,7 @@ Fugaro runs each task you hand it as its own throwaway job in your cloud project
 
 A ✓ under Community, Team or Enterprise means the feature is included there, and a dash means it is not.
 
-as_of: v0.32.0
+as_of: v0.32.3
 
 | Feature | What it does | Status | Community | Team | Enterprise |
 | --- | --- | --- | --- | --- | --- |
@@ -59,7 +59,7 @@ as_of: v0.32.0
 ```json
 {
   "version": 1,
-  "as_of": "v0.32.0",
+  "as_of": "v0.32.3",
   "rows": [
     {
       "id": "run-a-task",

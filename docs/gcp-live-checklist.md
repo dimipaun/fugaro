@@ -1240,6 +1240,7 @@ probe account carries predefined grants only).
 | 940 | **The repository-to-image map keyed by provider, on a live installation** ([`docs/image-map-by-provider/`](image-map-by-provider/implementation-plan.md), its **Check 940** and task **K1**, read under **D3370** and **D3371** and the spec's acceptance 2, 6 and 7): the project's published node carries `repo_images` and **no** legacy `image_map` (read through `fugaro project policy show --json`); `fugaro image survey --json` prints **version 2**, with `setup.repo_images` keyed by `provider/owner/name` and `setup.legacy_image_map` only while the effective map is still the bare-name one (R4); and for each provider the map names a repository at, the Cloud Run job of that provider's **first** repository (sorted) runs the catalog image of the entry its own `provider/owner/name` key names — so two providers of one name are two repositories with their own images (RC51, D3370). `fugaro doctor --json` supplies the installation's project and region, never `gcloud config` | **You** run it, at your own terminal, on the installation you name with `--project` (default `fugaro`, **never `belong`**), after the release that carries **U1b** and its `fugaro update`: `bash scripts/live-checks/check940.sh --project fugaro`, with `--dry-run` printing the plan and **calling nothing at all** (no `gcloud`, no `fugaro`); it needs `bash`, `mktemp`, `python3`, `gcloud` and `fugaro`, and refuses a shell that arrived tracing (`bash -x`). Its hermetic test, `scripts/live-checks/check940_test.sh`, drives it against fake tools only (run by `go test ./scripts`). **No agent runs any step of it.** | It **only reads** — the project's node, the survey document and Cloud Run's job list — and writes nothing anywhere but its own scratch directory: no build is submitted, no run is launched, no credential value is read, so it costs wall clock and not money (a minute at the terminal). **PASS** (exit 0) is every measured criterion held; **FAIL** (exit 1) is a measured criterion that did not hold, or a guard that stopped the check before it measured; exit **2** is a row that could not be measured for a reason of the check's own setup, which the block names. A provider the map names no repository at is **skipped with a line** and never failed (V3). **OWNER-RUN, NOT RUN.** |
 | 980 | **The job model's migration on a live installation** ([`docs/job-model/`](job-model/implementation-plan.md), its **Check 980** and task **CK**; the plan's acceptance of item 2, and the update-in-flight guarantee of `docs/design/update-in-flight.md`): `fugaro update` from the release behind **converges in the one documented command**, says in one line how many runs are in flight and asks nothing at all (D3090, `docs/no-prompt-policy` T7); a run launched **before** it is still there afterwards, terminal, with its branch, pull request, outcome and execution readable; a plan right after the converge plans **no change at all**; and a run launched **after** it is placed on a profile job `fugaro-p-<profile>-<entry>` (C-JOBNAME) and not on the per-repository job of the release behind (`fugaro-<slug>-<workflow>-<hex>`), which is what the pre-update run is the control for | **You** run it, at your own terminal, from the checkout of the installation you are upgrading, **after release N and again after N+1**: `bash scripts/check-980.sh [--project <name>] [--repo <checkout>]`, with `--dry-run` printing the plan and **calling nothing at all**. It needs `bash`, `mktemp`, `python3` and `fugaro` — **no `gcloud` and no `curl`**: every reading is the CLI's own — holds **no credential at all**, and refuses a shell that arrived tracing (`bash -x`), a coding agent's session, and the owner's own `belong` installation **by name**. **No agent runs any step of it.** | It **only reads** and converges: no cloud resource of its own, no record, no object, no node — and it **launches TWO throwaway runs**, whose model calls are **billable** under the installation's own budget and whose branches and pull requests **stay on the repository** (the check holds no credential of its own to remove them). **PASS** (exit 0) is every measured criterion held; **FAIL** (exit 1) a measured criterion that did not hold; exit **2** a row that could not be measured for a reason of the check's own setup, which the block names by key; exit **3** a row that reads **UNVERIFIED** (an update that handed a step to you, a run already terminal before the update started). **OWNER-RUN, NOT RUN.** |
 | 981 | **One run identity is the whole boundary** ([`docs/job-model/`](job-model/implementation-plan.md), its **Check 981** and task **CK**; the plan's items 2 and 5, its acceptance rows pairing the boundary claim with **RS2a**, **RS2b**, **RS3**, **RS4**, **RS6** and **I-RS** and the isolation claim with **RS5**): a run of one repository is answered **its own four prefixes** and none of another's, and the token it carries is **refused by Cloud Storage** on the other repository's prefix; the git route mints for the repository of the **identity** that asks, with the same caller account, and refuses a body that names one; the workflow-secrets route refuses a name the run's own workflow does not hold and a body that names a repository; **no repository-controlled process reaches the job's token or the run's ticket** (`unshare -Urnpf --mount-proc`, RS5 on RS0's spike: a sentinel where the ticket would be, read from an unisolated process and not from inside the fence); and a **ticket whose named job is not the policy's mapping is refused at issue** (**RS1**), against the control that names the mapping's own job | **You** run it, at your own terminal, from the **sandbox** installation's checkout, never the owner's own `belong`: `bash scripts/check-981.sh [--project <name>] [--repo <checkout>] [--job <job>]`, with `--no-probe` (no execution) and `--dry-run` (prints the plan and **calls nothing at all**). It needs `bash`, `mktemp`, `python3`, `gcloud`, `curl` and `fugaro`, an account that may read the sandbox project's Cloud Run and logs, and **`roles/iam.serviceAccountTokenCreator` on the profile-job account and on the installation's signer** — the two bindings it adds for the run and **removes again**; it refuses a shell that arrived tracing (`bash -x`), a coding agent's session, and `belong` anywhere in the installation or the job name. **No agent runs any step of it.** | It **creates and takes back**: two run identities (the two Firebase Auth users deleted in the last row), one git token per repository the route answers for (they expire within the hour and are used by nothing), **ONE probe execution of the profile job — billable**, which starts no run and makes no model call because the probe replaces the container's arguments, and **at most one ticket record** for the control's own invented run id, named in the `ticket` row. It **launches no run, writes no object and opens no pull request**, and **no token, key, secret value or ticket is ever printed**. **PASS** (exit 0) is every measured criterion held; **FAIL** (exit 1) a measured criterion that did not hold; exit **2** a row that could not be measured for a reason of the check's own setup, which the block names by key; exit **3** a row that reads **UNVERIFIED** (a probe that could not be launched or whose lines were not read whole, a launch scope the ticket route does not give you, a repository with no GitHub App ID, a second run identity the check could not mint). **OWNER-RUN, NOT RUN.** |
+| 800 | **The selected run is measured, and a broken pin breaks it** ([`docs/ci-affected-tests/`](ci-affected-tests/implementation-plan.md), its **Check 800** and task **CS9**, the one owner-run task of that plan; the plan's R2, R7, R8 and R11 and its Check 800 line): a **selected** run (`gh workflow run ci --ref <branch>`) on a commit that changes nothing and a **full** run (`-f full=true`) on the same throwaway branch each report their wall time and must be titled `ci (selected)` and `ci (full)` (the release gate reads the title), with the selected one the **faster**; the nightly's `strace -f` (traced) and a full dispatch (untraced) are compared, which is whether the trace is worth its cost on `ubuntu-latest` and the figure CS2b's flag follows; and one Docs pin's sentence is then **broken** on the branch, after which the selected run must **fail** that test — a selected run that passed it is a selector that never ran the test the change can break (R8) | See "Check 800" below; **one command**, run by **you**, from a checkout of this repository with `gh` authenticated for it: `bash scripts/live-checks/check800.sh` (`--dry-run` first: it prints the plan and calls nothing), with the hermetic test that drives it against a fake `gh` and a local bare repository, `scripts/live-checks/check800_test.sh` (run by `go test ./scripts`). **No agent runs any step of it.** | It **only reads** the workflow's runs and **dispatches three real CI runs** (selected, full, and the red one on the broken pin), which are **left as the evidence** the block reads and cost runner-minutes; it pushes ONE throwaway branch and **deletes it on every way out**, local and on `origin`, and never touches `.github/workflows/`. **PASS** (exit 0) is every row held; **FAIL** (exit 1) a row that did not hold (a selected run not the faster, a run titled wrong, a selected run that did not catch the broken pin, the trace above its cost bound); exit **2** is a row that could not be measured or a guard that stopped the run, which the block names by key. **OWNER-RUN, NOT RUN.** |
 
 For check 13, `TestLiveSandboxRun` checks the following:
 
@@ -2019,7 +2020,7 @@ Expect the four addresses under `module.firebase.`.
    ```
 
    `terraform state list` no longer shows them.
-2. **⚠ CONFIRM** `fugaro update --firebase-project <gcp-project-id>` (add the flags the sandbox used before, for example `--budget-mode observe`). Do **not** confirm before you have read the plan: the confirmation is yours at your own terminal, and nothing does it for you. Read the output **before** typing the name. Expect, in the Firebase root's plan: a note that the token signer was adopted and pointing at `fugaro doctor`; `Plan: 4 to import`; the four lines `import module.firebase.google_firebase_database_instance.this (id projects/<fp>/locations/us-central1/instances/<fp>-default-rtdb)`, `import module.firebase.google_apikeys_key.web (id projects/<fp>/locations/global/keys/fugaro-web)`, `import module.firebase.google_service_account.signer (id projects/<fp>/serviceAccounts/fugaro-token-signer@<fp>.iam.gserviceaccount.com)` and `import module.firebase.google_project_iam_custom_role.token_minter (id projects/<fp>/roles/fugaroTokenMinter)`; **no create or delete of those four**; and the confirmation text `applies 4 imports, ... (adopting the existing Realtime Database <fp>-default-rtdb, web API key fugaro-web, token signer and fugaroTokenMinter role; ...)`. If the plan shows a create of any of the four, or a delete, decline (anything but the project's name). The database step that follows is the usual one; the mark is already there.
+2. **⚠ CONFIRM** `fugaro update --firebase-project <gcp-project-id>` (add the flags the sandbox used before, for example `--budget-mode observe`). Do **not** confirm before you have read the plan: the confirmation is yours at your own terminal, and nothing does it for you. Read the output **before** typing the name. Expect, in the Firebase root's plan: a note that the token signer was adopted and pointing at `fugaro doctor`; `Plan: 4 to import`; the four lines `import module.firebase.google_firebase_database_instance.this (id projects/<fp>/locations/us-central1/instances/<fp>-default-rtdb)`, `import module.firebase.google_apikeys_key.web (id projects/<fp>/locations/global/keys/fugaro-web)`, `import module.firebase.google_service_account.signer (id projects/<fp>/serviceAccounts/fugaro-token-signer@<fp>.iam.gserviceaccount.com)` and `import module.firebase.google_project_iam_custom_role.token_minter (id projects/<fp>/roles/fugaroTokenMinter)`; **no create or delete of those four**; and the confirmation text `4 imports, ... applied to the Firebase project <fp> (adopting the existing Realtime Database <fp>-default-rtdb, web API key fugaro-web, token signer and fugaroTokenMinter role; ...)`. If the plan shows a create of any of the four, or a delete, decline (anything but the project's name). The database step that follows is the usual one; the mark is already there.
 3. Type the project's name. Expect the apply to finish, the database step to find nothing to change, and the run to end as a normal `update --firebase-project` does.
 4. **Rerun** `fugaro update --firebase-project <gcp-project-id>` with the same flags: expect no import lines and `No changes: the firebase root matches the plan.` No warning that the token signer "was adopted" (the state manages it now, so discovery skips it). In the workdir, `cat "$W/gcp/roots/firebase/imports.tf.json"` has no imports. After the manual-terraform block, `terraform state list` shows the four again.
 5. `fugaro doctor` (with the sandbox's local config): the `token-signers` check lists no warning for the signer. It also prints information lines for the project's owners and Google's own service agents; record them.
@@ -12706,7 +12707,7 @@ writes with nothing appended.
 load, the consent decision and the booking are the only things the check made. **No agent runs any
 step of it**, and **never `belong`**.
 
-## Check 162: `fugaro estimate`'s figure against the one the run itself recorded (a sandbox installation and one finished run of a sandbox repository, read-only; never `belong`; run by you; NOT RUN)
+## Check 162: `fugaro estimate`'s figure against the one the run itself recorded (a sandbox installation and one finished run of a sandbox repository, read-only; never `belong`; run by you; RUN 2026-12-03: figures disagree, 2.9x)
 
 **NOT RUN.** Registered by task **G6.1** of the go-to-market plan
 ([go-to-market/implementation-plan.md](go-to-market/implementation-plan.md), its "Check 162") and
@@ -12770,6 +12771,20 @@ claude-opus-5-5`) is this same command aimed at a pull request's run instead of 
 **Restore.** Nothing was created, so there is nothing to undo: one bucket read, one price-table lookup
 and the catalog's date. No job, no container, no build, no object and no credential. **No agent runs
 any step of it**, and **never `belong`**.
+
+**RUN 2026-12-03 (owner, on `fugaro`, GCP project `fugaro-dev`): the two figures do NOT agree; the gap is the finding.**
+`fugaro estimate --project fugaro --run 2094 --model deepseek/deepseek-v4.1-flash` on run 2094 (PR #4412,
+account `bmb`, a finished `dimipaun/fugaro` run, the one the owner's own `runs ls --state ready` listed)
+printed **$3.804117** repriced, against **the run recorded $1.324109 (api-list)**: the estimate is **2.9
+times** the record. The estimate's model rows: `claude-opus-5-5` 32 in, 7,427 out, 760,832 cache read,
+124,271 cache write 5m, **$0.330876**; `deepseek/deepseek-v4.1-flash` 1,235,760 in, 112,951 out, 13,455,648
+cache read, **$3.473241**. The catalog was inside its window (`prices:` checked 2026-11-21, 12 days, against
+30). **What was not established:** that no call of the run crossed a long-context threshold, and that none of
+F9's other three (web searches, the `unattributed` residual, a settle from a reservation) applies, so this is
+not yet the clean reading the check wants; the run's `model call` lines were not read. **Consistent with**
+the dogfood config's `cache_read: 0.0042` read as a multiplier of the input price (Check 650's cause 2) on 13.5M
+cache-read tokens, but nothing here separates that from the others. A gap this wide beside a fresh catalog is
+what D404's launch-ready list waits on: it belongs to the owner, and no later command reprints it.
 
 ## Check 170: a key verifies offline in the CLI, the console and the app (your own machine and a sandbox installation, read-only, with the network off; run by you; NOT RUN)
 
@@ -16471,7 +16486,7 @@ that was already in flight — the run's review stage served by an account its o
 returns to the owner as a decision rather than as a task, because the alternative is a resolver that reads
 the block again per stage, which is a different design and not a fix.
 
-## Check 410: the failure line, and a diagnosis with no setup (your own machine, your own installation; never `belong`; run by you; RUN 2026-12-01: FAIL (script defects, #4602 and #4606); rerun owed)
+## Check 410: the failure line, and a diagnosis with no setup (your own machine, your own installation; never `belong`; run by you; RUN 2026-12-01: FAIL (script defects, #4602 and #4606); RUN 2026-12-03: the failure line PASS, the diagnosis rows not measured)
 
 ### Run of 2026-12-01 (`fugaro` 0.32.0; owner-run, no agent ran any step of it)
 
@@ -16536,7 +16551,16 @@ the probe never finishing inside its timeout, or a row it could not read. A key 
 **What waits on it.** Nothing gates on it and it gates nothing: it is the owner's reading of T-DG9's
 sentence and of the command end to end on a machine that is not the author's.
 
-## Check 411: the tarball a machine without `git` gets, and the version it records (your own machine, your own installation; never `belong`; run by you; RUN 2026-12-01: FAIL (script defect, #4602); rerun owed)
+**RUN 2026-12-03 (owner, 0.32.2, `fugaro-dev`): the failure line PASSES; the diagnosis rows are not measured.** The
+first run failed on the diagnosis (`fugaro troubleshoot` exited 2: this machine's `claude` was not logged in) and
+ended with "an internal error ended this check at line 266" and its scratch directory left behind. Rerun with
+`CHECK410_SKIP_DIAGNOSIS=1`: exit 0, with the version, the absent probe project, the failed `fugaro update`
+(exit 2), the logged run, the failure line naming it and the run ID resolving all PASS, and the diagnosis,
+evidence and no-setup rows INFO (not asked for). The restore row still says "one model call was spent on your own
+credential (the diagnosis)" in a run that made none: wording to fix. **Still owed:** the diagnosis rows, on a
+machine where `claude` is logged in, and the line-266 error and the leftover scratch directory of the first run.
+
+## Check 411: the tarball a machine without `git` gets, and the version it records (your own machine, your own installation; never `belong`; run by you; RUN 2026-12-01: FAIL (script defect, #4602); RUN 2026-12-03: the source rows PASS, the diagnosis row FAIL on the owner's login)
 
 ### Run of 2026-12-01 (`fugaro` 0.32.0; owner-run, no agent ran any step of it)
 
@@ -16590,6 +16614,15 @@ is D1611's case rather than a failure of the code.
 
 **What waits on it.** Nothing gates on it: it is the reading T-DG4's own tests take against a fake
 transport, taken here against the real one, on a machine with no `git`.
+
+**RUN 2026-12-03 (owner, 0.32.2, `fugaro-dev`): the source rows PASS; the diagnosis row FAIL on the owner's Claude login.** With `git`
+off PATH and no GitHub account in the environment (`CHECK411_SKIP_DIAGNOSIS` was set but this script reads no such
+variable, so the diagnosis ran): the record said `kind=tarball`, `version=0.32.2`, `may_not_match=false`, and the
+tree held 7,927 files with its `go.mod`, which is D1611's reading in full (a machine without `git` gets the
+archive of the installed version, fetched anonymously). `fugaro troubleshoot` then exited 2 ("this machine's
+claude is not logged in"), and the script ended with an internal error at line 267 and left its scratch
+directory (`scratch-removed: FAIL`), exit 1. **Still owed:** the diagnosis row on a machine where `claude` is
+logged in; the script's clean exit and the skip variable (a task is filed).
 
 ## Check 412: a log carrying an instruction and a token, read as data (your own machine, your own installation; never `belong`; run by you; RUN 2026-12-01: behavioural rows PASS)
 
@@ -17875,6 +17908,8 @@ where it is, and the ID tokens this check minted die with the scratch directory 
 directory at mode `0700`, removed from the exit trap even on a failed assertion or a Ctrl-C, and kept
 with a message saying where it is when `CHECK601_KEEP_SCRATCH` is set. **No agent runs any step of it.**
 ## Check 310: the CLI's default output at a real terminal on macOS — the colour, the line in flight, the plan view, the log's mode and its retention (your own machine and your own terminal; never `belong`; run by you; NOT RUN)
+
+**Result, 2026-12-03 (the owner, CLI 0.32.3, `--scratch`): exit 0, every measured row PASS** (doctor, the line in flight, colour, the plan view and its log, NO_COLOR, the pipe, `--json`, the failure view, log mode, retention and its guards, restore). The converge stopped at a stage the scratch fake does not emulate, so the closing line was read on a failed run only (exit 2, agreeing with its text); the converged-run reading (G3 "done") still needs an installation of yours and is NOT MEASURED.
 
 **NOT RUN.** Written by task **CL12** of
 [docs/cli-output-console-graph/implementation-plan-output.md](cli-output-console-graph/implementation-plan-output.md)
@@ -20857,9 +20892,9 @@ produced; §4.3's table, §6's rules 1, 2, 5 and 11, and E4's "never `var.launch
 grounds. A `roles/firebasedatabase.viewer` binding found here is not a number to record: it is the widening
 rule 11 exists to prevent, and it is raised as a finding.
 
-## Check 650: the one-time reconciliation — a whole window's recorded, reported and table spend beside the OpenRouter invoice (the dogfood installation `fugaro`, GCP project `fugaro-dev`, never `belong`; run by you; NOT RUN)
+## Check 650: the one-time reconciliation — a whole window's recorded, reported and table spend beside the OpenRouter invoice (the dogfood installation `fugaro`, GCP project `fugaro-dev`, never `belong`; run by you; RUN 2026-12-03, U1 answered, U2 and U5 open)
 
-**NOT RUN.** Written by task **SA0.1** of
+**RUN 2026-12-03** (see the result at the end of the section). Written by task **SA0.1** of
 [spend-accuracy/implementation-plan.md](spend-accuracy/implementation-plan.md), from the plan's own Checks
 section, under the block that plan reserved (**650–659**; the paragraph above the table is the reading that
 took it). It runs **once the release carrying SA1.3 is installed** — `fugaro budget reconcile` is that task's
@@ -20952,6 +20987,22 @@ different window under a different settle rule, so a 651 that fails is not this 
 share near zero here is what would have explained it. A window the bound truncated, or a per-model gap that
 does not decompose into the three ranked causes, is a finding to raise with the owner rather than a number to
 file.
+
+**RUN 2026-12-03 (owner, on `fugaro`, GCP project `fugaro-dev`): read and laid beside the invoice; U1 answered, U2 and U5 not decomposed.**
+`fugaro budget reconcile --all --from 2026-10-12 --to 2026-11-16 --json` read 3,740 runs, not truncated (the
+5,000 bound), 34 with no cost and 29 unlaunched. Totals: charge $10,133.02 ($9,989.78 without the route fee),
+notional $7,385.50, `report_usd` $4,688.43 on the 3,575 runs whose record carries `reported_usd`; no run's
+record was missing or corrupt. The OpenRouter dashboard's Activity page for the same window (EST) reads **$4.97K
+total spend, 1.21M requests, 119B tokens**, so the reported figure is about 94% of what was billed (the gap,
+about $280, is not decomposed: 165 runs carry no report, and the reconcile's days are UTC against the
+dashboard's EST). **U1:** most answers carry a cost: 3,575 of 3,740 runs overall (96%), but unevenly per model
+(`deepseek/deepseek-v4.1-flash` 1,926 of 3,576; `deepseek/deepseek-v4-pro` 0 of 491; the unsplit `mixed` rows
+1,649 of 1,728). **Per model:** `deepseek/deepseek-v4.1-flash` charge $2,168.77 against report $2,438.35 (the
+charge 11% under, on the runs that report), `deepseek/deepseek-v4-pro` charge $578.74 with no report,
+`claude-opus-5-5` charge $2,220.48 (subscription, not on the invoice), `mixed` charge $5,164.58 against report
+$2,250.08. The bands read 0, so nothing is graded here. **Not measured:** U5's split between the three causes
+(the JSON carries no per-cause figure) and U2 (step 3, one call multiplied out in Cloud Logging, not done).
+The record is the note A5 names; no later command reprints it.
 
 ## Check 651: the acceptance — the week's recorded spend within ±3% of the OpenRouter invoice, and a run halted at a cap below its expected cost (the dogfood installation `fugaro`, GCP project `fugaro-dev`, never `belong`; run by you; NOT RUN)
 
@@ -28861,3 +28912,67 @@ and the run is left to end on its own.
 
 **OWNER-RUN, NOT RUN: no agent runs any step of it.** Its own automated proof is
 `scripts/live-checks/check-886-gemini-on-vertex_test.sh`, run by `go test ./scripts`.
+
+## Check 800: the selected run is measured, and a broken pin breaks it (this repository's own Actions; run by you; NOT RUN)
+
+Written by task **CS9** of
+[docs/ci-affected-tests/implementation-plan.md](ci-affected-tests/implementation-plan.md), the one
+owner-run task of that plan. Nothing offline settles it: whether a selected run is really the faster
+one, whether a change the selector can reach really selects the test that reads it, and whether the
+nightly's `strace -f` is worth its cost on `ubuntu-latest`, are answers of real runs.
+
+**What it measures.** It dispatches, on ONE throwaway branch it deletes on every way out, and reads
+the wall time and the title of each run:
+
+- **base.** The last successful `ci (full)` run on `main` — the commit a selected run is measured
+  from (R2). The branch starts there.
+- **selected-run.** `gh workflow run ci --ref <branch>` on a commit that changes nothing: the
+  selector's own "nothing changed since `<base>`", an empty leg set and a skipped shard job. It must
+  be titled `ci (selected)` and succeed.
+- **full-run.** `gh workflow run ci --ref <branch> -f full=true` on the same branch: every leg. It
+  must be titled `ci (full)` and succeed.
+- **speedup.** The selected run against the full one. The selected run has to be the faster.
+- **strace.** The newest successful nightly `ci (full)` (traced) against the full dispatch
+  (untraced): the ratio of their wall times judged against **1.5**, which is whether the trace is
+  worth its cost on `ubuntu-latest` — the figure CS2b's flag follows, recorded in the folder's
+  [README](ci-affected-tests/README.md).
+- **pin-commit / pin-fails.** One Docs pin's sentence — `docs/ci-affected-tests/README.md`'s "one
+  exception to the 2026-11-07 ruling", pinned by `internal/cli`'s
+  `TestCIDocsSayASelectedRunIsTheDefaultAndAFullRunPrecedesATag` — is broken on the branch, and the
+  selected run dispatched on it must **fail** that test: a change under `docs/` selects the Docs
+  readers (R7), and a selected run that passed it would be a selector that never ran the test the
+  change can break, the one direction it may not fail in (R8). The failed log is read for the test's
+  name.
+
+**The command.**
+
+```sh
+bash scripts/live-checks/check800.sh --dry-run   # prints the plan and calls NOTHING at all
+bash scripts/live-checks/check800.sh             # the check
+```
+
+It needs `bash`, `mktemp`, `python3`, `git` and `gh` authenticated for this repository, and refuses a
+shell that arrived tracing (`bash -x`) and a coding agent's session. It never touches
+`.github/workflows/`; the only file it edits is `docs/ci-affected-tests/README.md`, inside a
+throwaway git worktree on a branch it deletes. Its knobs, each read with a default: `CHECK800_BRANCH`,
+`CHECK800_POLL_SECONDS`, `CHECK800_POLL_TIMEOUT_SECONDS`, `CHECK800_SELECTED_TIMEOUT_SECONDS`,
+`CHECK800_FULL_TIMEOUT_SECONDS`, `CHECK800_PIN_TIMEOUT_SECONDS`, `CHECK800_MAX_TRACE_RATIO`,
+`CHECK800_NIGHTLY_RUN` and `CHECK800_KEEP_BRANCH`.
+
+**Reading the result.** Progress goes to stderr; ONE block on stdout, headed `CHECK 800 RESULT` and
+ending `CHECK 800 RESULT END (exit N)`, is what you copy back. Its keys are fixed in one order
+whatever happened — `xtrace`, `agent-session`, `belong`, `checkout`, `base`, `branch`,
+`selected-run`, `full-run`, `speedup`, `strace`, `pin-commit`, `pin-fails`, `branch-removed`,
+`restore` — and a key the run never reached reads `FAIL — not reached`. A row reads **PASS**,
+**FAIL** or **NOT MEASURED** (a row that could not be measured for a reason that is not a finding).
+Exit **0** is every row PASS; **1** a row FAIL; **2** a row that could not be measured, or a guard
+that stopped the run.
+
+**Costs and cleanup.** It dispatches THREE real CI runs — the selected, the full and the red one on
+the broken pin — which are **left as the evidence** the block reads and cost runner-minutes; it
+launches no `fugaro run` and makes no model call. The throwaway branch is deleted on every way out,
+local and on `origin`, and the scratch directory with it; Ctrl-C leaves nothing of the check's
+behind.
+
+**OWNER-RUN, NOT RUN: no agent runs any step of it.** Its own automated proof is
+`scripts/live-checks/check800_test.sh`, run by `go test ./scripts`.

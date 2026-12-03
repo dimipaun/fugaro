@@ -8,10 +8,11 @@ package agent
 //     run (EnvSpec.ChainServed, C1's gateway.ChainServed), the environment
 //     carries no subscription token and no key of the job's, whatever the
 //     file's auth says, and presents the gateway's own per-run token instead.
-//   - TestAnUnmigratedRepositoryKeepsTheOldEnvironment — the same spec with the
-//     fact false is the environment this release already builds for a
-//     repository the table does not serve: an oauth run's own token, and the
-//     oauth arm's refusal of a gateway.
+//
+// The fact false is the local invocation alone in release 2 (X1): its
+// environment is the file's own, and the test of the release-1 branch this file
+// used to carry is gone with the branch — what is left of that shape is a local
+// run, and TestAnOAuthRunIsUnchanged (env_always_test.go) pins it.
 //
 // The fact is the option's own name (C1) rather than a runner path: nothing in
 // this package knows how a run reached its model path. The runner passes it in
@@ -104,34 +105,5 @@ func TestTheAgentHoldsNoCredentialUnderAChain(t *testing.T) {
 				t.Errorf("a served %s run did not register the job's key for redaction: %v", auth, secretValues)
 			}
 		})
-	}
-}
-
-// TestAnUnmigratedRepositoryKeepsTheOldEnvironment (CS7): with the fact false —
-// a repository the installation's table does not serve, on the image this
-// release ships — the environment is exactly the one this release built before
-// it: an oauth run presents its own token, a gateway is refused for it, and a
-// declared mount of the token is what the stage runs on. X1 (release 2) deletes
-// this branch; until then the migration lands one repository at a time, and
-// this is the half that has not migrated.
-func TestAnUnmigratedRepositoryKeepsTheOldEnvironment(t *testing.T) {
-	token := "oauth-" + strings.ReplaceAll(t.Name(), "/", "-")
-	parent := []string{"PATH=/bin", "CLAUDE_CODE_OAUTH_TOKEN=" + token}
-
-	env, secretValues, err := BuildEnv(parent, EnvSpec{Auth: "oauth"})
-	if err != nil {
-		t.Fatalf("an unmigrated oauth run: %v", err)
-	}
-	if got := envValue(env, "CLAUDE_CODE_OAUTH_TOKEN"); got != token {
-		t.Errorf("CLAUDE_CODE_OAUTH_TOKEN = %q, want the run's own token", got)
-	}
-	if !slices.Contains(secretValues, token) {
-		t.Errorf("the run's own token is not registered for redaction: %v", secretValues)
-	}
-	if envValue(env, "ANTHROPIC_BASE_URL") != "" || envValue(env, "ANTHROPIC_API_KEY") != "" {
-		t.Errorf("an unmigrated oauth run carries a routing variable: %v", env)
-	}
-	if _, _, err := BuildEnv(parent, EnvSpec{Auth: "oauth", Gateway: testGateway}); err == nil || !strings.Contains(err.Error(), "oauth never goes through the gateway") {
-		t.Errorf("oauth with a gateway err = %v, want the unchanged refusal", err)
 	}
 }
