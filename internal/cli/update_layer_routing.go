@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
@@ -51,8 +52,9 @@ import (
 //
 // It asks nothing, it is the update door's alone — `fugaro setup` creates an
 // installation rather than moving one, and a run that only planned wrote
-// nothing — and a coding agent's session rewrites neither layer document, the
-// offer above being the one thing it still gets.
+// nothing — and a coding agent's session rewrites neither layer document. The
+// offer is not gated by the session (it writes nothing), but a session's
+// enrolled read is refused (D3352), so there it has no file to show.
 
 // The step's lines, each a constant because a person reads them and their
 // length is pinned (TestMessagesAreLaconic, CLAUDE.md's bound on what a command
@@ -76,6 +78,10 @@ const (
 	layerRoutingFileWarn   = "the local layer file still writes %s: %s (%s)"
 	layerRoutingObjectLine = "rewrote %s without %s: no release reads it any more"
 	layerRoutingFileLine   = "rewrote %s without %s (the file this run replaced is at %s)"
+	// And the copies of the object this step wrote: a repository's copy keeps
+	// the retired key without one, and doctor reports every one of them. The
+	// per-repository lines above it name which.
+	layerRoutingCopyWarn = "the project layer was rewritten, but %d repository copy(ies) did not land: doctor reports them until a build writes one"
 	// And the session that may neither publish the object nor be asked about it.
 	// It names the keys the layer still writes, so it is said only where the
 	// read found some (rewriteTheLayer), and the command is interpolated, as it
@@ -145,9 +151,9 @@ func (e *initEngine) rewriteLayerRouting(ctx context.Context) {
 		return
 	}
 	// The repositories' files first: they are the offer, which no state of the
-	// layer's own read can take away. It writes nothing, so a coding agent's
-	// session prints it like any other run (rewriteTheLayer is where the
-	// session's own refusal is decided).
+	// layer's own read can take away. It is not gated by the session — it writes
+	// nothing — though a session's enrolled read is refused, so there it shows
+	// no file (rewriteTheLayer is where the session's own refusal is decided).
 	e.offerRetiredKeyRemoval(ctx)
 	e.rewriteTheLayer(ctx)
 }
@@ -249,20 +255,37 @@ func (e *initEngine) rewriteTheLayer(ctx context.Context) {
 	// belong to the refusal that points at them ("shown above"), which is the
 	// only path they are read on.
 	var held bytes.Buffer
-	if _, err := publishLayer(ctx, &held, b, l, false, at, rec, nil); err != nil {
+	gen, err = publishLayer(ctx, &held, b, l, false, at, rec, nil)
+	if err != nil {
 		fmt.Fprint(r.w, held.String())
 		r.warn(fmt.Sprintf(layerRoutingWriteWarn, names, config.LayerKey, safetext.FieldErr(err)))
 		// The record is the one failure that comes after the bytes landed
-		// (errLayerWritten), and the file is stripped on that path too: the
-		// object IS the stripped document, and a file left writing the key
-		// beside it is the difference the next update publishes straight back.
+		// (errLayerWritten): the object IS the stripped document, so the file
+		// and the repositories' copies are written on this path too — a file
+		// still writing the key is the difference the next update publishes
+		// straight back, and a copy still writing it is what doctor reports.
 		if errors.Is(err, errLayerWritten) {
+			e.fanOutTheLayerCopies(ctx, b, lc, l, gen)
 			e.stripTheLocalLayerFile(names)
 		}
 		return
 	}
 	fmt.Fprintf(r.w, layerRoutingObjectLine+"\n", config.LayerKey, names)
+	e.fanOutTheLayerCopies(ctx, b, lc, l, gen)
 	e.stripTheLocalLayerFile(names)
+}
+
+// fanOutTheLayerCopies writes each repository's copy of the layer this run
+// rewrote, the way every other publisher of the object does (the layer stage,
+// the explicit door): without it the copies keep the retired key and doctor's
+// project-layer-copy check reports every repository until a build rewrites
+// one. A copy that did not land is a warning over fanOutLayer's own
+// per-repository lines, never the update's failure: the keys are out of the
+// object, which is what this step is for (the HARD RULE).
+func (e *initEngine) fanOutTheLayerCopies(ctx context.Context, b *blobx.Bucket, lc *localcfg.Config, l *config.ProjectLayer, gen int64) {
+	if failed := fanOutLayer(ctx, nil, e.r.w, &cloudEnv{lc: lc, bucket: b}, l, gen); failed > 0 {
+		e.r.warn(fmt.Sprintf(layerRoutingCopyWarn, failed))
+	}
 }
 
 // stripTheLocalLayerFile takes the same keys out of this machine's local layer

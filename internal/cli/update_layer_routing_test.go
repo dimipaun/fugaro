@@ -4,8 +4,10 @@ import (
 	"context"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
+	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
@@ -53,6 +55,67 @@ func TestUpdateRewritesThePublishedLayer(t *testing.T) {
 	}
 	if got := readFileString(t, filepath.Join(r.runs, filepath.FromSlash(config.LayerKey))); got != first {
 		t.Errorf("a repeat update rewrote the project layer:\n%s", lineDiff(first, got))
+	}
+}
+
+// TestUpdateFansTheStrippedLayerOutToTheRepositoryCopies: the object this step
+// rewrites is the one every repository of the project resolves against, and the
+// per-repository copies under builds/ are read by the daily image check. The
+// layer stage and `fugaro config publish` both fan a publish out to them, so a
+// rewrite that did not would leave each copy writing the retired key and
+// doctor's project-layer-copy check reporting it until a build rewrote one
+// (X5).
+func TestUpdateFansTheStrippedLayerOutToTheRepositoryCopies(t *testing.T) {
+	r := newLayerRig(t, testProjectLayer)
+	fakeTerminal(t)
+
+	if _, errOut, err := executeStdin(t, "", "update"); err != nil {
+		t.Fatalf("fugaro update failed: %v\n%s", err, errOut)
+	}
+	copies, err := filepath.Glob(filepath.Join(r.runs, "builds", "*", "project-layer.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(copies) == 0 {
+		t.Fatalf("the update wrote no repository copy of the layer under %s", r.runs)
+	}
+	for _, p := range copies {
+		got := readFileString(t, p)
+		if strings.Contains(got, "auth: api-key") {
+			t.Errorf("the copy %s still writes the retired key:\n%s", p, got)
+		}
+		if !strings.Contains(got, "claude-sonnet-5-5") {
+			t.Errorf("the copy %s lost the rest of the layer:\n%s", p, got)
+		}
+	}
+}
+
+// TestARefusedLayerFanOutWarnsAndDoesNotFailTheUpdate: the fan-out this step
+// added is the one thing in it that reaches every repository of the project, so
+// a copy a concurrent publisher already wrote must be a warning naming the
+// state, never the update's failure — the keys ARE out of the object, which is
+// what the step is for (the HARD RULE; fanOutLayer's errNewerLayerCopy, X5).
+func TestARefusedLayerFanOutWarnsAndDoesNotFailTheUpdate(t *testing.T) {
+	r := newLayerRig(t, testProjectLayer)
+	fakeTerminal(t)
+	old := layerCopyWriteRace
+	t.Cleanup(func() { layerCopyWriteRace = old })
+	var once sync.Once
+	layerCopyWriteRace = func(ctx context.Context, b *blobx.Bucket, key string) {
+		// A faster publisher's copy lands between writeLayerCopy's read and its
+		// conditional write, which is what writeLayerCopy refuses.
+		once.Do(func() { _ = b.Put(ctx, key, []byte(minimalAnchored), "application/yaml") })
+	}
+
+	out, errOut, err := executeStdin(t, "", "update")
+	if err != nil {
+		t.Fatalf("a refused fan-out failed the update: %v\n%s%s", err, out, errOut)
+	}
+	if got := out + errOut; !strings.Contains(got, "repository copy(ies) did not land") {
+		t.Errorf("the update does not warn that a copy did not land:\n%s", got)
+	}
+	if got := readFileString(t, filepath.Join(r.runs, filepath.FromSlash(config.LayerKey))); strings.Contains(got, "auth: api-key") {
+		t.Errorf("the object still writes the retired key:\n%s", got)
 	}
 }
 
@@ -106,10 +169,15 @@ func TestTheOfferedRemovalDiffIsBounded(t *testing.T) {
 // TestUpdateOffersTheRemovalButNeverRewritesTheLayerInAnAgentsSession: the
 // retired routing keys are a cloud write this step may not make in a coding
 // agent's session (the layer stage's own rule for the object), so a run there
-// still prints the offer — it writes nothing — and names the key it would have
-// taken out, with the command to run. A layer with nothing to rewrite earns no
-// line: the step's own read is what decides, and a session is not told to run a
-// command for a key there is none of (X5).
+// names the key it would have taken out, with the command to run, and leaves
+// the object as it is. A layer with nothing to rewrite earns no line: the
+// step's own read is what decides, and a session is not told to run a command
+// for a key there is none of (X5).
+//
+// The offer is not gated by the session — it writes nothing — and these tests
+// read the enrolled files through TestMain's seam, which the marker does not
+// gate, so its diff prints here; in a real session the enrolled read is refused
+// and there is no file to offer.
 func TestUpdateOffersTheRemovalButNeverRewritesTheLayerInAnAgentsSession(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -136,8 +204,9 @@ func TestUpdateOffersTheRemovalButNeverRewritesTheLayerInAnAgentsSession(t *test
 			e.rewriteLayerRouting(theUpdateLeavesTheRemoval(t.Context()))
 
 			seen := out.String()
-			// The offer is printed in a session like in any run: it writes
-			// nothing.
+			// The offer is not gated by the session (it writes nothing);
+			// TestMain's enrolled-read seam is what lets it show a file
+			// here.
 			if !strings.Contains(seen, "  - agent: { auth: oauth }") {
 				t.Fatalf("the session printed no diff of the file removal:\n%s", seen)
 			}
