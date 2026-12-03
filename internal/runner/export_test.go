@@ -20,6 +20,9 @@ import (
 // ToolchainHash exposes toolchainHash to the runner_test package.
 var ToolchainHash = toolchainHash
 
+// MiseFailureLine exposes miseFailureLine to the runner_test package.
+var MiseFailureLine = miseFailureLine
+
 // SetRestoreBound makes cache restore time out after d for the rest of t.
 func SetRestoreBound(t *testing.T, d time.Duration) {
 	prev := restoreBound

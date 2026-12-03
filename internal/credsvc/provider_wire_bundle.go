@@ -22,4 +22,15 @@ package credsvc
 // last and put the stub back over the real reader. With the stub gone there is
 // nothing left to guard against, and a second assignment anywhere would make
 // which reader answers depend on file names.
-func init() { ReadProviderKey = readProviderKey }
+//
+// ResolveProviderKey is wired here too, for the same reason and from the same
+// place: it is the accessor the offering and the provider route read a
+// provider's key through, and what it answers is readProviderKey widened by the
+// project's per-provider family (D3670, D3671, resolveProviderKey). Its own
+// assignment is one line beside ReadProviderKey's, because the two are the same
+// fact — which reader answers a caller — and a reader looking for where the
+// service's provider route gets its entries lands here for both.
+func init() {
+	ReadProviderKey = readProviderKey
+	ResolveProviderKey = resolveProviderKey
+}

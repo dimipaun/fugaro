@@ -657,9 +657,8 @@ func cloudBuildSpec(rs infra.RepoSpec, cfg *config.Config, name, base, machineTy
 // every later stage with it, after the apply has landed. A repository-level
 // secret whose own container DOES hold a version keeps its mount, and its job
 // reads the value — Readiness's version check comes before the ruling's branch
-// — so a build that dropped it by the name's kind alone, which is what asking
-// workflowSecretMountID does, would build the image without a credential the
-// job is using.
+// — so a build that dropped it by the name's kind alone would build the image
+// without a credential the job is using.
 //
 // MountSecretID is the container of a mount, resolved by the precedence the
 // plan's own merge takes (modules/repo/workflows.tf: the project's copy first,

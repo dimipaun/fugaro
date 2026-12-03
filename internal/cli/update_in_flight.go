@@ -457,6 +457,10 @@ func (e *initEngine) inFlightSteps(ctx context.Context, db *rtdb.Client, paused 
 		steps = append(steps, inFlightStep{
 			line: "retirement: takes a migrated repository's root apart; a job with a run waits"})
 	}
+	if e.jobModelSwitched {
+		steps = append(steps, inFlightStep{
+			line: "job model switch: a paused run resumes on the profile jobs"})
+	}
 	if e.projectJobRetires(ctx) {
 		steps = append(steps, inFlightStep{
 			line: "shared jobs: a job no profile names is deleted; a run's job is kept"})

@@ -1966,6 +1966,16 @@ func checkImageSinceDev(ctx context.Context, env *cloudEnv, slug string, spec *t
 	if entry, ok := launchCatalogEntry(ctx, env, slug, spec); ok {
 		return checkCatalogEntrySince(ctx, env, b, slug, spec, entry, since, subject, knows, warn)
 	}
+	// A launch the shared path moved onto a project job runs that job's image:
+	// launchCatalogEntry answered no entry above, so it is the installation's
+	// base image, which projectJobImage gives a shared job when the project
+	// marks no catalog default (F15, R7). The base image is the judge then,
+	// exactly as for a checkout: clone launch, and this repository's own build
+	// record is never read: a repository on a shared job writes none, and
+	// judging it would refuse a launch on an image nothing runs.
+	if _, shared := launchTargetJob(ctx, env, slug, spec); shared {
+		return checkBaseImageSince(env.lc, spec, since, subject, knows, "the shared job image", alt, warn)
+	}
 	data, _, err := b.Read(ctx, imagecheck.RecordKey(slug, spec.Workflow))
 	switch {
 	case errors.Is(err, blobx.ErrNotExist):
@@ -2309,27 +2319,37 @@ func recordBaseRelease(ctx context.Context, env *cloudEnv, slug string, spec *ta
 	return releaseOf(rec.BaseRef)
 }
 
-// checkCloneImageSince is checkImageSince for a checkout: clone workflow:
-// its job has no derived image and so no build record to judge (it is
-// never built, only base_images.base's ref, run as is); the judge is that
-// ref itself. A non-release ref (dev, hand-pushed, or --image-source
-// without a release tag) only warns, same as checkImageSince, UNLESS since
-// is cloneSince itself and cloneShipped is false: no build of any release
-// or otherwise reads FUGARO_CHECKOUT then, so a dev or hand-pushed image
-// could not make a checkout: clone launch work either, and letting it
-// through on a warning (review finding, 0.7.0 safety fix round 2) would
-// fail the run at bootstrap exactly like an old release would. A
-// repository with no base image at all is refused outright (there is
-// nothing for the job to run). cloneShipped is true since 0.9.0, so both
-// of cloneSince's special cases are inert and this threshold gets the same
-// "upgrade your base image" refusal (or warning) as any other — the
-// branches stay for the flip-back the constant's comment describes.
+// checkCloneImageSince is checkBaseImageSince for a checkout: clone workflow.
 func checkCloneImageSince(lc *localcfg.Config, spec *task.Spec, since, subject, knows, alt string, warn io.Writer) error {
+	return checkBaseImageSince(lc, spec, since, subject, knows, "the checkout: clone job image", alt, warn)
+}
+
+// checkBaseImageSince is checkImageSince for a launch whose job runs the
+// installation's base image and no derived one: a checkout: clone workflow,
+// whose job has no build record to judge (it is never built, only
+// base_images.base's ref, run as is) — and a workflow a shared project job
+// serves in a project that published no image catalog, which projectJobImage
+// hands the base image too (F15, R7). where names the job image in the refusal
+// and the warning, and the fix is the base image either way. A non-release ref
+// (dev, hand-pushed, or --image-source without a release tag) only warns, same
+// as checkImageSince, UNLESS since is cloneSince itself and cloneShipped is
+// false: no build of any release or otherwise reads FUGARO_CHECKOUT then, so a
+// dev or hand-pushed image could not make a checkout: clone launch work either,
+// and letting it through on a warning (review finding, 0.7.0 safety fix round
+// 2) would fail the run at bootstrap exactly like an old release would. A
+// repository with no base image at all is refused outright (there is nothing
+// for the job to run). cloneShipped is true since 0.9.0, so both of cloneSince's
+// special cases are inert and this threshold gets the same "upgrade your base
+// image" refusal (or warning) as any other — the branches stay for the
+// flip-back the constant's comment describes, and they fire on
+// `since == cloneSince` alone so a shared-job launch, asked about another key,
+// never hears the clone-specific cure.
+func checkBaseImageSince(lc *localcfg.Config, spec *task.Spec, since, subject, knows, where, alt string, warn io.Writer) error {
 	ref := lc.BaseImage(config.BaseKind)
 	refuse := func(why string) error {
-		return userErr("%s needs a job image whose runner knows %s (fugaro %s or later), but the checkout: clone job image of %s workflow %s %s. "+
+		return userErr("%s needs a job image whose runner knows %s (fugaro %s or later), but %s of %s workflow %s %s. "+
 			"Run fugaro update --base base in your own terminal window to move the installation's base image to a current release%s",
-			subject, knows, since, spec.Repo, spec.Workflow, why, alt)
+			subject, knows, since, where, spec.Repo, spec.Workflow, why, alt)
 	}
 	// notShipped is cloneSince's own refusal, used whether the image
 	// predates cloneSince (a known, too-old release) or its release is not
@@ -2354,8 +2374,8 @@ func checkCloneImageSince(lc *localcfg.Config, spec *task.Spec, since, subject, 
 	case !ok && since == cloneSince && !cloneShipped:
 		return notShipped(pluginwire.Printable(ref) + ", which is not a release base image")
 	case !ok:
-		fmt.Fprintf(warn, "warning: the checkout: clone job image of %s workflow %s is %s, which is not a release base image; whether its runner knows %s is not checked\n",
-			spec.Repo, spec.Workflow, pluginwire.Printable(ref), knows)
+		fmt.Fprintf(warn, "warning: %s of %s workflow %s is %s, which is not a release base image; whether its runner knows %s is not checked\n",
+			where, spec.Repo, spec.Workflow, pluginwire.Printable(ref), knows)
 	case imagePredates(rel, since) && since == cloneSince && !cloneShipped:
 		return notShipped(fmt.Sprintf("%s, release %s", pluginwire.Printable(ref), rel))
 	case imagePredates(rel, since):

@@ -71,20 +71,24 @@ workflows:
       # branch reaches through the reverse import graph and the read map
       # (scripts/ci-affected, the same selector docs/ci-affected-tests plans for CI). How
       # far that narrows depends on the change. A documents-only change reaches only the
-      # packages that read the document: 14 of this tree's 167, for docs/design/v1.md. A
-      # change to a source file still runs most of the tree but not all of it:
-      # ./internal/policy/policy.go selects 136 packages, and the tree invocation below
-      # carries 131 against the whole tree's 159 -- ./scripts, this step's largest, among
-      # the 131, and 31 of the whole tree's left out, ./internal/redact, ./internal/safetext,
+      # packages that read the document: docs/design/v1.md selects 16, and the tree
+      # invocation below carries 13 of them. A change to a Go source file still runs most of
+      # the tree: ./internal/policy/policy.go selects 144 packages, and the tree invocation
+      # carries 139 against the whole tree's 166 -- ./scripts, this step's largest, among the
+      # 139, and 32 of the whole tree's left out, ./internal/redact, ./internal/safetext,
       # ./internal/streams and the selector's own ./scripts/ci-select among them, because
-      # they reach nothing the change touches. Three the whole tree drops by substring --
-      # ./internal/imagebake, ./internal/imagecheck and ./internal/imagesurvey, under its
-      # `-e /internal/image` -- run here: the two lists differ by net 28 and not 31. What
-      # would make a source change cheap is the read map's `any` set, which marks nearly
-      # every package and so puts a walker in nearly every selection (R4; narrowing it is
-      # CS2b of that plan). The whole tree below is also the answer to every doubt the
-      # selector cannot place, and CI, which the merge waits on, still runs every package on
-      # every push.
+      # they reach nothing the change touches. Five of the 139 are not in the whole tree's
+      # list: ./internal/imagebake, ./internal/imagecheck and ./internal/imagesurvey, dropped
+      # there by substring under its `-e /internal/image`, ./internal/runner/runnertest under
+      # its `-e /internal/runner`, and ./ee/keyservice/terraform, which its `go list ./...`
+      # leaves out. What a Go source
+      # change cannot narrow further is the reverse import graph and not the read map: the map
+      # marks 54 of its 152 packages `any`, and clearing every one of them would take
+      # policy.go from 144 to 140 (R4). Where the map is the only signal a change reaches, it
+      # is what narrows: scripts/retry.sh selects 57 packages where it selected 141 before the
+      # map named the walkers that read it. The
+      # whole tree below is also the answer to every doubt the selector cannot place, and CI,
+      # which the merge waits on, still runs every package on every push.
       # One test is left out with them, and it is the one that made ./scripts too big for
       # this step: TestLiveCheckScripts, which runs the bash tests of scripts/live-checks,
       # each driving a check's own script against fake tools on PATH. It is the bulk of the
@@ -180,17 +184,23 @@ workflows:
         # packages this step never runs: those four are CI's, and a change that reaches only
         # them is answered the same way, with everything this step does run.
         # Where the change is measured from (D3501). The engine names the commit the last
-        # test verify passed on -- an ancestor of HEAD -- through FUGARO_VERIFY_BASE while
-        # the scope it names is `since`, the run's in-between verifies; a final verify is
-        # handed the scope `run` and no base, because it measures the whole change the way
-        # a run that knows nothing of scopes always has. So: the named commit where both
-        # arrive, the base branch otherwise, and a command that reads neither variable
-        # behaves as it did before they existed. A commit this checkout no longer carries
-        # is the selector's own doubt, and the whole tree runs.
+        # test verify passed on -- an ancestor of HEAD -- through FUGARO_VERIFY_BASE and the
+        # scope `since`, the run's in-between verifies. A final verify is handed the scope
+        # `run` and no base, because it measures the whole change the way a run that knows
+        # nothing of scopes always has -- unless the step before it failed and this commit
+        # has moved past it, which hands it the scope `retry` and the failing record's head
+        # instead; the failed tests themselves are re-run by commands.rerun_failed before
+        # this command starts. A failing record on this very commit makes no retry: there is
+        # no change since it to measure, so the verify runs the selection it would have run
+        # anyway. So: the
+        # named commit where the scope arrives with it, the base branch otherwise, and a
+        # command that reads neither variable behaves as it did before they existed. A
+        # commit this checkout no longer carries is the selector's own doubt, and the whole
+        # tree runs.
         base=origin/main
-        if [ "${FUGARO_VERIFY_SCOPE:-}" = since ] && [ -n "${FUGARO_VERIFY_BASE:-}" ]; then
-          base=$FUGARO_VERIFY_BASE
-        fi
+        case "${FUGARO_VERIFY_SCOPE:-}" in
+          since|retry) if [ -n "${FUGARO_VERIFY_BASE:-}" ]; then base=$FUGARO_VERIFY_BASE; fi ;;
+        esac
         reached=$(go run ./scripts/ci-affected --base "$base")
         # The four are dropped from the answer rather than the answer being dropped for
         # them, the way the whole tree below drops them: a change that reaches one of them
@@ -239,6 +249,13 @@ workflows:
           if [ -r "$f" ]; then echo "peak memory: $(( $(cat "$f") / 1048576 )) MiB ($f)"; break; fi
         done
         exit $rc
+      # What `fugaro verify test` runs when the step before it failed: every failed test ID
+      # of that record, one argument, through scripts/verify-rerun.sh -- the Go ID shape
+      # (`pkg.Test`) turned into a `go test -run` name and package. It is what makes the
+      # next verify a `retry` (D3501) rather than the failing step's whole selection again,
+      # so a fix re-runs the tests it broke and the packages it reached, and not the 40,000
+      # tests run 9c22 ran twice.
+      rerun_failed: { command: "sh scripts/verify-rerun.sh", each: "{id}" }
       # The reports the wrapper writes, under the gitignored reports/ the .gitignore
       # explains. Naming them here is what keeps this workflow off config.DefaultReports,
       # whose Java-shaped globs (**/junit*.xml, **/build/test-results/**/*.xml) would
