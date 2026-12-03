@@ -12706,7 +12706,7 @@ writes with nothing appended.
 load, the consent decision and the booking are the only things the check made. **No agent runs any
 step of it**, and **never `belong`**.
 
-## Check 162: `fugaro estimate`'s figure against the one the run itself recorded (a sandbox installation and one finished run of a sandbox repository, read-only; never `belong`; run by you; NOT RUN)
+## Check 162: `fugaro estimate`'s figure against the one the run itself recorded (a sandbox installation and one finished run of a sandbox repository, read-only; never `belong`; run by you; RUN 2026-12-03: figures disagree, 2.9x)
 
 **NOT RUN.** Registered by task **G6.1** of the go-to-market plan
 ([go-to-market/implementation-plan.md](go-to-market/implementation-plan.md), its "Check 162") and
@@ -12770,6 +12770,20 @@ claude-opus-5-5`) is this same command aimed at a pull request's run instead of 
 **Restore.** Nothing was created, so there is nothing to undo: one bucket read, one price-table lookup
 and the catalog's date. No job, no container, no build, no object and no credential. **No agent runs
 any step of it**, and **never `belong`**.
+
+**RUN 2026-12-03 (owner, on `fugaro`, GCP project `fugaro-dev`): the two figures do NOT agree; the gap is the finding.**
+`fugaro estimate --project fugaro --run 2094 --model deepseek/deepseek-v4.1-flash` on run 2094 (PR #4412,
+account `bmb`, a finished `dimipaun/fugaro` run, the one the owner's own `runs ls --state ready` listed)
+printed **$3.804117** repriced, against **the run recorded $1.324109 (api-list)**: the estimate is **2.9
+times** the record. The estimate's model rows: `claude-opus-5-5` 32 in, 7,427 out, 760,832 cache read,
+124,271 cache write 5m, **$0.330876**; `deepseek/deepseek-v4.1-flash` 1,235,760 in, 112,951 out, 13,455,648
+cache read, **$3.473241**. The catalog was inside its window (`prices:` checked 2026-11-21, 12 days, against
+30). **What was not established:** that no call of the run crossed a long-context threshold, and that none of
+F9's other three (web searches, the `unattributed` residual, a settle from a reservation) applies, so this is
+not yet the clean reading the check wants; the run's `model call` lines were not read. **Consistent with**
+the dogfood config's `cache_read: 0.0042` read as a multiplier of the input price (Check 650's cause 2) on 13.5M
+cache-read tokens, but nothing here separates that from the others. A gap this wide beside a fresh catalog is
+what D404's launch-ready list waits on: it belongs to the owner, and no later command reprints it.
 
 ## Check 170: a key verifies offline in the CLI, the console and the app (your own machine and a sandbox installation, read-only, with the network off; run by you; NOT RUN)
 
