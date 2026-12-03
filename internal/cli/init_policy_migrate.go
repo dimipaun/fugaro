@@ -376,7 +376,11 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 // is admitted by, so a release that moves the map does not reach it while it
 // stays held. A held repository the node does not map is taken out of the
 // config's map rather than published for the first time — the run does not
-// decide the held repository's entry in either direction.
+// decide the held repository's entry in either direction. The entry comes from
+// the map the node serves, which is the legacy member on a node this run is
+// migrating (nodeEntryFor): the held repository is mapped there and nowhere
+// else, and dropping it would leave the publish's own repo_images — which wins
+// over the legacy member as a whole (R2) — with no entry for it at all.
 //
 // A config that states no repo_images is returned as it is: the publish's own
 // keep rule then hands the node's map back whole (repoImagesForPublish), so the
@@ -388,11 +392,16 @@ func carryHeldRepoImages(lc *localcfg.Config, node *projectpolicy.Policy, held [
 	if len(held) == 0 || node == nil || lc.RepoImages == nil {
 		return lc
 	}
+	effective, canonicalKeys := node.EffectiveRepoImages()
 	out := *lc
 	out.RepoImages = make(map[string]string, len(lc.RepoImages)+len(held))
 	for key, entry := range lc.RepoImages {
-		if _, ok := node.RepoImages[key]; ok || !heldRepoKey(key, held) {
+		if !heldRepoKey(key, held) {
 			out.RepoImages[key] = entry
+			continue
+		}
+		if carried, ok := nodeEntryFor(effective, canonicalKeys, key); ok {
+			out.RepoImages[key] = carried
 		}
 	}
 	for key, entry := range node.RepoImages {
@@ -401,6 +410,27 @@ func carryHeldRepoImages(lc *localcfg.Config, node *projectpolicy.Policy, held [
 		}
 	}
 	return &out
+}
+
+// nodeEntryFor is the entry the node serves the repository a repo_images key
+// names, looked up by the key the config states: directly where the node
+// answers from repo_images, and under the repository's own bare name where it
+// answers from the legacy image_map — the upgrade this run may be doing, in
+// which the held repository is mapped on the node there and nowhere else (R2,
+// D3372). Dropping that entry instead would leave the held repository with none
+// at all, because the repo_images this run publishes wins over the legacy
+// member as a whole.
+func nodeEntryFor(effective map[string]string, canonicalKeys bool, key string) (string, bool) {
+	if canonicalKeys {
+		entry, ok := effective[key]
+		return entry, ok
+	}
+	_, slug, ok := strings.Cut(key, "/")
+	if !ok {
+		return "", false
+	}
+	entry, ok := effective[slug]
+	return entry, ok
 }
 
 // heldRepoKey is whether a repo_images key — the canonical provider/owner/name —

@@ -85,6 +85,38 @@ func TestAHeldRepositoryKeepsItsPolicyEntry(t *testing.T) {
 	}
 }
 
+// TestAHeldRepositoryKeepsItsLegacyMapEntry is O4 at the upgrade a run does
+// while the node still serves the legacy member (U1b): the node maps the held
+// repository there and nowhere else, so the entry the migration carries into
+// repo_images has to be the node's own. Before this, the held key was dropped
+// from the published map — and repo_images wins over image_map as a whole (R2),
+// so the held repository was left with no effective entry at all, this release's
+// credentials service, redeployed by the same update, among its readers.
+func TestAHeldRepositoryKeepsItsLegacyMapEntry(t *testing.T) {
+	f := newProjectFixture(t, "image_map:\n  acme/app: universal\n  acme/other: universal\n")
+	node := currentPolicyNode()
+	node["image_map"] = policyMapBlockOn(t, projectpolicy.ImageMap{"acme/app": "universal", "acme/other": "universal"})
+	f.db.Set(projectpolicy.PathShared(), node)
+	h := newMigrationRig(t, f, &initOptions{})
+	h.s.Held([]string{"acme/app"})
+
+	out, err := h.apply(t, true)
+	if err != nil {
+		t.Fatalf("the policy stage refused a run that holds a repository the node maps with the legacy member: %v\n%s", err, out)
+	}
+	p := publishedPolicy(t, f)
+	effective, fromRepoImages := p.EffectiveRepoImages()
+	if !fromRepoImages {
+		t.Fatalf("the migration left the node on the legacy member: %+v", p.ImageMap)
+	}
+	if got := effective["github/acme/app"]; got != "universal" {
+		t.Errorf("the held repository's effective entry is %q, want the entry the node carries (universal): the migration dropped it from repo_images, which wins over the legacy member as a whole: %+v", got, effective)
+	}
+	if got := effective["bitbucket/acme/other"]; got != "universal" {
+		t.Errorf("the repository this run does not hold maps to %q, want the config's universal: the migration did not reach it: %+v", got, effective)
+	}
+}
+
 // TestAHeldRepositoryKeepsItsImageMap is O4's red step at the image-map
 // retirement (D3644 as amended): the removal takes the legacy member off the
 // node for every repository it does not hold, and leaves the held one's key
