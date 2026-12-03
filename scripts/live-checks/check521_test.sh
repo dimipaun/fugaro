@@ -699,6 +699,23 @@ test_a_validate_that_does_not_answer_is_not_measured() {
   assert_no_cancel "$dir" "a validate that did not answer"
 }
 
+test_a_validate_that_prints_an_unreadable_document_is_not_measured() {
+  # The row says whether the vision refusal is reachable from what validate
+  # printed, so a document this check cannot read is a row it could not measure:
+  # a run launched on it would be a reading the check cannot place, and it may
+  # not launch what it cannot read.
+  local dir=$work/badvalidate
+  prepare "$dir"
+  printf 'not a json document\n' >"$dir/json/validate.json"
+  run_check "$dir"
+  expect_status "$status" 2 "a validate document this check cannot read"
+  expect_contains "$out" "FACT gateway: FAIL" "a validate document this check cannot read: the row"
+  expect_contains "$out" "printed a document this check could not read" "a validate document this check cannot read: what it found"
+  expect_contains "$err" "could NOT measure gateway" "a validate document this check cannot read: the exit names the row"
+  assert_no_run "$dir" "a validate document this check cannot read"
+  assert_no_cancel "$dir" "a validate document this check cannot read"
+}
+
 test_a_set_vision_slot_stops_the_check_as_one_it_cannot_measure() {
   # The slot set is Check 520's state: the run would run the picture on that
   # model rather than being refused, which is a different check's reading — and
@@ -918,7 +935,11 @@ test_a_config_invalid_refusal_for_another_cause_is_not_measured() {
   expect_contains "$out" "FACT refused: FAIL" "a config_invalid refusal for another cause: the row"
   expect_contains "$out" "not the vision refusal this check measures" "a config_invalid refusal for another cause: what it found"
   expect_contains "$out" "which needs budget.mode enforce" "a config_invalid refusal for another cause: the cause it names"
-  expect_contains "$err" "could NOT measure refused" "a config_invalid refusal for another cause: the exit names the row"
+  # The sentence row reads the same reason, so it too is a row the check could
+  # not measure: grading another cause's wording would be a finding about a
+  # sentence the release never wrote for it.
+  expect_contains "$out" "FACT sentence: FAIL" "a config_invalid refusal for another cause: the sentence row is unmeasured too"
+  expect_contains "$err" "could NOT measure refused, sentence" "a config_invalid refusal for another cause: the exit names both rows"
   assert_no_cancel "$dir" "a config_invalid refusal for another cause"
 }
 
@@ -1094,6 +1115,7 @@ t test_a_doctor_without_the_vision_check_is_a_finding
 t test_a_coder_that_reads_images_itself_is_a_finding
 t test_a_configuration_the_runs_gateway_refuses_is_not_measured
 t test_a_validate_that_does_not_answer_is_not_measured
+t test_a_validate_that_prints_an_unreadable_document_is_not_measured
 t test_a_set_vision_slot_stops_the_check_as_one_it_cannot_measure
 t test_an_unrecognised_doctor_sentence_is_a_finding
 t test_a_launch_that_fails_is_a_finding
