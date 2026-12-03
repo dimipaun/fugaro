@@ -3069,11 +3069,12 @@ func TestReviewAgainstTaskKeyGatedOnImage(t *testing.T) {
 	t.Run("fugaro review", func(t *testing.T) {
 		f := newReviewFixture(t)
 		admitSharedJobBaked(t)
-		older := "ghcr.io/dimipaun/fugaro-base:" + shiftRelease(t, reviewSpecSince, -1)
-		// Every workflow is baked now (CF2c, D3440): the review's job image is
-		// the image this project builds for the repository, which the gate
-		// judges by its build record.
-		writeBuildRecord(t, f.cloudFixture, mustSlug("github", "acme/app"), "web", older)
+		older := shiftRelease(t, reviewSpecSince, -1)
+		// Every workflow is baked now (CF2c, D3440) and a baked launch lands on
+		// the shared job (AS9): with no catalog the job runs the installation's
+		// base image, which the gate judges and never this repository's build
+		// record.
+		f.rewriteConfig(t, "fugaro-base:"+nodeRelease, "fugaro-base:"+older)
 		projectJobCheckoutYAML(t, strings.Replace(bakedOAuthRepoYAML(t),
 			"  auth: oauth\n", "  auth: oauth\n  review_against_task: false\n", 1))
 		_, _, err := reviewCLI(t, "--pr", "7")
@@ -3083,8 +3084,9 @@ func TestReviewAgainstTaskKeyGatedOnImage(t *testing.T) {
 		for _, want := range []string{
 			"fugaro.yaml's agent.review_against_task of acme/app",
 			"needs a job image whose runner knows " + reviewAgainstTaskKnows,
-			older,
-			imageGateRemedy,
+			"the shared job image of acme/app workflow web is ",
+			"fugaro-base:" + older,
+			"Run fugaro update --base base",
 		} {
 			if !strings.Contains(err.Error(), want) {
 				t.Errorf("%v lacks %q", err, want)
