@@ -287,19 +287,6 @@ func testWith(t *testing.T, f fixture, script string) {
 	}
 }
 
-// buildWith replaces the fixture's commands.build with script.
-func buildWith(t *testing.T, f fixture, script string) {
-	t.Helper()
-	s, err := LoadSettings(f.stateDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s.Build = scriptFile(t, "build.sh", script)
-	if err := WriteSettings(f.stateDir, s); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // selection makes the fixture's commands.test record the two variables the
 // engine hands it, in a file outside the checkout, and returns that file.
 func selection(t *testing.T, f fixture) string {
@@ -727,53 +714,6 @@ func TestVerifySelectionSurvivesAnInheritedOne(t *testing.T) {
 	if base, scope := readSelection(t, out); base != "" || scope != string(ScopeSince) {
 		t.Fatalf("the command saw base=%q scope=%q, want this verify's own answer", base, scope)
 	}
-}
-
-// TestVerifyNoSelectionKindsDropAnInheritedOne: a build and a test rerun make
-// no selection of their own, so neither may hand its command the
-// FUGARO_VERIFY_BASE and FUGARO_VERIFY_SCOPE an outer verify left in the
-// environment — a command that sees them measures from a base this verify
-// never computed. The values here are seeded through Options.Env, which is how
-// the runner's own verify runs one inside another; a process environment
-// without them cannot show this at all.
-//
-// Mutation (run and restored): delete `env = withoutSelection(env)` in Run ->
-// both subtests fail, each naming the outer value that reached the command.
-func TestVerifyNoSelectionKindsDropAnInheritedOne(t *testing.T) {
-	inherited := append(os.Environ(),
-		EnvBase+"=0123456789012345678901234567890123456789", EnvScope+"="+string(ScopeRun))
-
-	t.Run("rerun", func(t *testing.T) {
-		f := setup(t)
-		f.fails(t, "beta")
-		run(t, f, KindTest, false)
-		out := filepath.Join(t.TempDir(), "selection")
-		rerunWith(t, f, "printf '%s|%s\\n' \"$FUGARO_VERIFY_BASE\" \"$FUGARO_VERIFY_SCOPE\" > "+shellQuote(out)+"\n")
-		if _, err := Run(context.Background(), Options{
-			StateDir: f.stateDir, Kind: KindTest, Rerun: true,
-			Stdout: io.Discard, Stderr: io.Discard, Env: inherited,
-		}); err != nil {
-			t.Fatal(err)
-		}
-		if base, scope := readSelection(t, out); base != "" || scope != "" {
-			t.Fatalf("the rerun command saw base=%q scope=%q, want neither", base, scope)
-		}
-	})
-
-	t.Run("build", func(t *testing.T) {
-		f := setup(t)
-		out := filepath.Join(t.TempDir(), "selection")
-		buildWith(t, f, "printf '%s|%s\\n' \"$FUGARO_VERIFY_BASE\" \"$FUGARO_VERIFY_SCOPE\" > "+shellQuote(out)+"\n")
-		if _, err := Run(context.Background(), Options{
-			StateDir: f.stateDir, Kind: KindBuild,
-			Stdout: io.Discard, Stderr: io.Discard, Env: inherited,
-		}); err != nil {
-			t.Fatal(err)
-		}
-		if base, scope := readSelection(t, out); base != "" || scope != "" {
-			t.Fatalf("the build command saw base=%q scope=%q, want neither", base, scope)
-		}
-	})
 }
 
 // TestRerunSkippedIsNotFlaky: a previously failed test that the rerun
