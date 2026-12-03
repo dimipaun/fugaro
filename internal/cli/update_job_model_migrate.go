@@ -13,6 +13,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/dimipaun/fugaro/internal/catalog"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/image"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
@@ -20,11 +21,14 @@ import (
 )
 
 // update_job_model_migrate.go is plan task IM7 of docs/job-model (D3606 as
-// amended, D3608, D3609, D3610, D3614): `fugaro update` maps every workflow
-// that carries an image definition of its own onto a catalog entry, records
-// which entry each workflow runs in the project layer, starts the build of
-// every entry the catalog gained, and offers the workflow's own cleanup as a
-// line — never a prompt, and never something a run waits for.
+// amended, D3608, D3609, D3610, D3614), widened by plan task AS6 of
+// docs/always-shared (D3680): `fugaro update` maps every workflow onto a
+// catalog entry — one that carries an image definition of its own becomes an
+// entry the migration builds, and every other takes the entry `catalog.JobImage`
+// resolves, or the project's default image where the resolver answers SourceRepo
+// or SourceBase — records which entry each workflow runs in the project layer,
+// starts the build of every entry the catalog gained, and offers the workflow's
+// own cleanup as a line — never a prompt, and never something a run waits for.
 //
 // It runs before the converge loop, beside writeDefaultCatalogEntry: the
 // catalog and the mapping are part of this machine's config, which the policy
@@ -59,8 +63,22 @@ type jobModelMapping struct {
 	Workflow  string
 	Entry     string
 	// Cleanup is what the workflow's own fugaro.yaml drops or changes once the
-	// mapping is what decides its image, with the values it carries.
+	// mapping is what decides its image, with the values it carries. A workflow
+	// that newly maps (AS6) is owed none: it states no image definition of its
+	// own, so the mapping decides its job and its file is left as it is.
 	Cleanup []string
+}
+
+// jobModelInput is what the mapping is computed over: the catalog the project
+// has, the repository-to-image map and which keyspace it is in, and the backend
+// the resolver judges a docker tag against (catalog.JobImage). It is one value
+// so the step and the tests name the same facts, and so the resolver is asked
+// the way the launcher and the deployer ask it (F21).
+type jobModelInput struct {
+	Catalog        *config.Catalog
+	RepoImages     map[string]string
+	FromRepoImages bool
+	Backend        catalog.Backend
 }
 
 // jobModelSkip is one workflow the migration could not map, with the reason it
@@ -105,9 +123,18 @@ func (e *initEngine) migrateJobModelImages(ctx context.Context) {
 		r.warn("no workflow was mapped: the project publishes an image catalog this config does not hold; nothing to do")
 		return
 	}
-	entries, mappings, skips := jobModelPlans(views, e.lc.ImageCatalogEffective(published))
+	images, fromRepoImages := e.lc.RepoImagesEffective(p)
+	entries, mappings, skips, warnings := jobModelPlans(views, jobModelInput{
+		Catalog:        e.lc.ImageCatalogEffective(published),
+		RepoImages:     images,
+		FromRepoImages: fromRepoImages,
+		Backend:        catalog.Backend(e.lc.Backend()),
+	})
 	for _, s := range skips {
 		r.warn(fmt.Sprintf("%s: workflows.%s keeps the image it runs today (%s)", pluginwire.Printable(s.Repo), pluginwire.Printable(s.Workflow), s.Reason))
+	}
+	for _, w := range warnings {
+		r.warn(w)
 	}
 	if len(mappings) == 0 {
 		return
@@ -272,17 +299,20 @@ func jobModelDockerfilePaths(views []repoView) []string {
 	return slices.Compact(out)
 }
 
-// jobModelWorkflow reports whether the migration maps this workflow: it carries
-// an image definition of its own — a dockerfile:, an image: block, or a shared
-// checkout, which is a dependency layer of its own (D3606) — rather than
-// running the project's default entry.
+// jobModelWorkflow reports whether the migration gives this workflow an entry
+// of its own: it carries an image definition — a dockerfile:, an image: block,
+// or a shared checkout, which is a dependency layer of its own (D3606) — rather
+// than running one of the project's entries. A workflow that states none is
+// mapped all the same, to the entry the resolver gives it (AS6); this one is
+// what decides whether the migration creates a catalog entry for it.
 func jobModelWorkflow(w config.Workflow) bool {
 	return w.Dockerfile != "" || !w.Image.IsZero() || w.Checkout == config.CheckoutShared
 }
 
 // jobModelPlans is the whole decision, taken over the project's repositories
 // and the catalog they have: one entry per distinct source, one mapping per
-// workflow, and one skip per workflow it could not map.
+// workflow, one skip per workflow it could not map, and the warnings the
+// resolver wrote for a workflow it answered SourceRepo or SourceBase for.
 //
 // A workflow with a dockerfile: becomes a dockerfile entry on that repository,
 // at its default branch, with the repository as the build's context: it keeps
@@ -299,18 +329,41 @@ func jobModelWorkflow(w config.Workflow) bool {
 // when there is no Dockerfile, and never after the repository (D3608); the
 // source's digest is appended, so two different files at one path are two
 // entries and a rerun of the same read reuses the entry the run before wrote.
-func jobModelPlans(views []repoView, cat *config.Catalog) (entries []jobModelEntry, mappings []jobModelMapping, skips []jobModelSkip) {
+//
+// Every other workflow maps to the entry catalog.JobImage resolves for it — its
+// image_name:, the tag-cover rule over its needs:, or the project's map (AS6,
+// D3680) — so that a launch, which reads this map to pick a profile job, moves
+// every workflow and not only the ones with an image of their own. A workflow
+// the resolver answers SourceRepo or SourceBase for runs the project's default
+// image (projectJobImage), so it maps to the default entry's name; its warning
+// (defaultSetAside) rides back out with the mapping. Such a workflow is owed no
+// cleanup: it states no image definition of its own, and the mapping, not its
+// file, is what decides its job.
+func jobModelPlans(views []repoView, in jobModelInput) (entries []jobModelEntry, mappings []jobModelMapping, skips []jobModelSkip, warnings []string) {
 	byFold := map[string]int{}    // fold key -> index in entries
 	byName := map[string]string{} // entry name -> fold key it was taken for
+	// The project's default entry, resolved once: every workflow the resolver
+	// answers SourceRepo or SourceBase for maps to it.
+	defaultEntry := jobModelDefaultEntry(in)
 	for _, v := range jobModelOrder(views) {
 		canonical, cerr := projectpolicy.Canonical(v.Provider, v.Repo)
 		for _, name := range slices.Sorted(maps.Keys(v.Cfg.Workflows)) {
 			w := v.Cfg.Workflows[name]
-			if !jobModelWorkflow(w) {
-				continue
-			}
 			if cerr != nil {
 				skips = append(skips, jobModelSkip{Repo: v.Repo, Workflow: name, Reason: oneLineCLI(cerr.Error())})
+				continue
+			}
+			if !jobModelWorkflow(w) {
+				entry, warns, err := jobModelResolvedEntry(v, w, in, defaultEntry)
+				if err != nil {
+					skips = append(skips, jobModelSkip{Repo: v.Repo, Workflow: name, Reason: oneLineCLI(err.Error())})
+					continue
+				}
+				warnings = append(warnings, warns...)
+				mappings = append(mappings, jobModelMapping{
+					Repo: v.Repo, Provider: v.Provider, Canonical: canonical,
+					Workflow: name, Entry: entry,
+				})
 				continue
 			}
 			src, content, slug, err := jobModelSource(v, name, w)
@@ -321,7 +374,7 @@ func jobModelPlans(views []repoView, cat *config.Catalog) (entries []jobModelEnt
 			fold := jobModelFoldKey(src, content)
 			at, ok := byFold[fold]
 			if !ok {
-				entry, added := jobModelName(cat, byName, slug, fold, src)
+				entry, added := jobModelName(in.Catalog, byName, slug, fold, src)
 				if entry == "" {
 					skips = append(skips, jobModelSkip{
 						Repo: v.Repo, Workflow: name,
@@ -340,7 +393,54 @@ func jobModelPlans(views []repoView, cat *config.Catalog) (entries []jobModelEnt
 			})
 		}
 	}
-	return entries, mappings, skips
+	return entries, mappings, skips, warnings
+}
+
+// jobModelResolvedEntry is the entry a workflow with no image definition of its
+// own runs, asked of the one resolver (catalog.JobImage, F21) with the same
+// facts the launcher and the deployer ask it: the catalog, the repository map,
+// the workflow's reference and needs, and the backend. A catalog entry is the
+// entry it resolves; anything else — SourceRepo or SourceBase — is the
+// project's default image, whose entry name defaultEntry is, because a shared
+// job runs projectJobImage and not the repository's derived image or the base
+// (R7). The resolver's warnings ride back with the mapping: a defaultSetAside
+// workflow keeps the sentence that says so.
+func jobModelResolvedEntry(v repoView, w config.Workflow, in jobModelInput, defaultEntry string) (string, []string, error) {
+	req := catalog.ImageRequest{
+		Catalog:   in.Catalog,
+		Provider:  v.Provider,
+		Canonical: v.Repo,
+		Workflow:  w,
+		Backend:   in.Backend,
+	}
+	if in.FromRepoImages {
+		req.RepoImages = in.RepoImages
+	} else {
+		req.LegacyMap = in.RepoImages
+	}
+	sel, err := catalog.JobImage(req)
+	if err != nil {
+		return "", nil, err
+	}
+	if sel.Source == catalog.SourceCatalog {
+		return sel.Entry.Name, sel.Warnings, nil
+	}
+	return defaultEntry, sel.Warnings, nil
+}
+
+// jobModelDefaultEntry is the name of the entry a workflow runs when the
+// resolver answers SourceRepo or SourceBase for it: the project's default image
+// (projectJobImage). It is catalog.JobImage's own answer for a job that names
+// no entry, so this mapping and the deployer's shared-job image cannot come
+// apart, and config.DefaultCatalogEntry when the project's catalog names no
+// default — the name every profile job carries whatever the mapping says
+// (projectpolicy.ProfileJobEntries).
+func jobModelDefaultEntry(in jobModelInput) string {
+	sel, err := catalog.JobImage(catalog.ImageRequest{Catalog: in.Catalog, Backend: in.Backend})
+	if err == nil && sel.Source == catalog.SourceCatalog {
+		return sel.Entry.Name
+	}
+	return config.DefaultCatalogEntry
 }
 
 // jobModelCleanup is what one workflow's own fugaro.yaml drops once the mapping

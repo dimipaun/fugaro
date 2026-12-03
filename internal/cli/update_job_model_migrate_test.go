@@ -299,7 +299,7 @@ func TestIdenticalSourcesFold(t *testing.T) {
 // renamed or folded must not carry it into either (D3608).
 func TestEntryNeverNamedAfterRepo(t *testing.T) {
 	plans := func(views ...repoView) ([]jobModelEntry, []jobModelMapping) {
-		entries, mappings, skips := jobModelPlans(views, nil)
+		entries, mappings, skips, _ := jobModelPlans(views, jobModelInput{})
 		if len(skips) != 0 {
 			t.Fatalf("the migration skipped %+v", skips)
 		}
@@ -336,5 +336,136 @@ func TestEntryNeverNamedAfterRepo(t *testing.T) {
 	}
 	if entries[0].Source.Kind != config.SourceInline {
 		t.Errorf("the entry's source is %q, want the rendered Dockerfile an image: workflow becomes", entries[0].Source.Kind)
+	}
+}
+
+// The plain workflows AS6 maps: one that names nothing at all, one that asks
+// for a tag, and one that clones. None carries an image definition of its own,
+// so the migration creates no entry for it.
+const jobModelPlainYAML = "version: 1\nproject: " + initProjectName + "\n" +
+	"git: { provider: bitbucket }\n" +
+	"workflows:\n  web:\n    commands: { build: sh build.sh, test: sh test.sh }\n"
+
+const jobModelNeedsYAML = "version: 1\nproject: " + initProjectName + "\n" +
+	"git: { provider: bitbucket }\n" +
+	"workflows:\n  web:\n    needs: [node]\n    commands: { build: sh build.sh, test: sh test.sh }\n"
+
+const jobModelCloneYAML = "version: 1\nproject: " + initProjectName + "\n" +
+	"git: { provider: bitbucket }\n" +
+	"workflows:\n  web:\n    checkout: clone\n    commands: { build: sh build.sh, test: sh test.sh }\n"
+
+// jobModelInlineEntry is one catalog entry the resolver can choose: an inline
+// source, so the entry is one this project builds rather than a prebuilt image.
+func jobModelInlineEntry(name string, tags []string, def bool) config.Entry {
+	return config.Entry{Name: name, Tags: tags, Default: def,
+		Source: config.Source{Kind: config.SourceInline, Inline: "FROM scratch\n"}}
+}
+
+// TestUpdateMapsEveryWorkflow is AS6's red step and its whole point: a plain
+// baked workflow — one that names no dockerfile:, image: or shared checkout and
+// so was left out of the map before — is mapped all the same, to the entry the
+// one resolver gives it (D3680). It creates no catalog entry and starts no
+// build: there is no image of its own to migrate, and the mapping, not its
+// fugaro.yaml, is what decides the job it runs.
+func TestUpdateMapsEveryWorkflow(t *testing.T) {
+	r := newInitRig(t)
+	e := repoJobImagesEngine(t, r)
+	e.lc.ImageCatalog = &config.Catalog{Entries: []config.Entry{jobModelInlineEntry("tools", nil, true)}}
+	useJobModelRepos(t, jobModelView("bitbucket", "acme/plain", jobModelPlainYAML, nil))
+	built := recordJobModelBuilds(t)
+
+	e.migrateJobModelImages(t.Context())
+
+	// The resolver's answer for a workflow that names no entry and needs no
+	// tag is the catalog's default entry.
+	if got := e.lc.WorkflowImages["bitbucket/acme/plain/web"]; got != "tools" {
+		t.Errorf("workflow_images[bitbucket/acme/plain/web] = %q, want the catalog's default entry tools\n%s", got, e.r.w.(*syncBuf).String())
+	}
+	if names := entryNames(e.lc.ImageCatalog); len(names) != 1 || names[0] != "tools" {
+		t.Errorf("the catalog holds %v, want the one entry it had: a workflow with no image of its own creates none", names)
+	}
+	if got := built(); len(got) != 0 {
+		t.Errorf("the builds started are %v, want none: no entry was added", got)
+	}
+	out := e.r.w.(*syncBuf).String()
+	if line := "workflows.web: add image_name: tools"; !strings.Contains(out, line) {
+		t.Errorf("the run does not map the workflow:\n%s", out)
+	}
+	// A newly mapped workflow is owed no cleanup: it states no image definition
+	// the mapping replaces.
+	if line := "workflows.web: add image_name: tools;"; strings.Contains(out, line) {
+		t.Errorf("the run offers a cleanup for a workflow that states no image definition:\n%s", out)
+	}
+	// A second update changes nothing: the migration is idempotent, so a plain
+	// workflow already mapped stays on the same entry and adds no catalog entry.
+	before := entryNames(e.lc.ImageCatalog)
+	e.migrateJobModelImages(t.Context())
+	if got := e.lc.WorkflowImages["bitbucket/acme/plain/web"]; got != "tools" {
+		t.Errorf("a second update moved the workflow to %q, want the same entry tools", got)
+	}
+	if after := entryNames(e.lc.ImageCatalog); !slices.Equal(before, after) {
+		t.Errorf("a second update changed the catalog from %v to %v", before, after)
+	}
+}
+
+// TestUnpinnedWorkflowMapsToTheResolversEntry: a workflow that names no entry
+// but asks for a tag maps to the entry the tag-cover rule chooses for it
+// (catalog.JobImage, D3680), and not to the default.
+func TestUnpinnedWorkflowMapsToTheResolversEntry(t *testing.T) {
+	r := newInitRig(t)
+	e := repoJobImagesEngine(t, r)
+	e.lc.ImageCatalog = &config.Catalog{Entries: []config.Entry{
+		jobModelInlineEntry("base", nil, true),
+		jobModelInlineEntry("node", []string{"node"}, false),
+	}}
+	useJobModelRepos(t, jobModelView("bitbucket", "acme/app", jobModelNeedsYAML, nil))
+	recordJobModelBuilds(t)
+
+	e.migrateJobModelImages(t.Context())
+
+	if got := e.lc.WorkflowImages["bitbucket/acme/app/web"]; got != "node" {
+		t.Errorf("workflow_images[bitbucket/acme/app/web] = %q, want the entry the needs: match chooses (node)\n%s", got, e.r.w.(*syncBuf).String())
+	}
+	if names := entryNames(e.lc.ImageCatalog); len(names) != 2 {
+		t.Errorf("the catalog holds %v, want the two entries it had", names)
+	}
+}
+
+// TestCloneWorkflowMapsToTheDefaultEntry: a checkout: clone workflow runs the
+// project's default image on a shared job (R7), so it maps to the default
+// entry's name and not to the base image's own.
+func TestCloneWorkflowMapsToTheDefaultEntry(t *testing.T) {
+	r := newInitRig(t)
+	e := repoJobImagesEngine(t, r)
+	e.lc.ImageCatalog = &config.Catalog{Entries: []config.Entry{jobModelInlineEntry("tools", nil, true)}}
+	useJobModelRepos(t, jobModelView("bitbucket", "acme/app", jobModelCloneYAML, nil))
+	recordJobModelBuilds(t)
+
+	e.migrateJobModelImages(t.Context())
+
+	if got := e.lc.WorkflowImages["bitbucket/acme/app/web"]; got != "tools" {
+		t.Errorf("workflow_images[bitbucket/acme/app/web] = %q, want the project's default entry tools, not the base image\n%s", got, e.r.w.(*syncBuf).String())
+	}
+}
+
+// TestRepoSourceWorkflowMapsToTheDefaultImage: a workflow the resolver answers
+// SourceRepo for — the project's catalog marks no default, so there is no entry
+// to give it — maps to the project's default image, which is the base image
+// with no catalog default (R7), named by config.DefaultCatalogEntry.
+func TestRepoSourceWorkflowMapsToTheDefaultImage(t *testing.T) {
+	r := newInitRig(t)
+	e := repoJobImagesEngine(t, r)
+	e.lc.ImageCatalog = &config.Catalog{Entries: []config.Entry{jobModelInlineEntry("tools", []string{"node"}, false)}}
+	useJobModelRepos(t, jobModelView("bitbucket", "acme/app", jobModelPlainYAML, nil))
+	recordJobModelBuilds(t)
+
+	e.migrateJobModelImages(t.Context())
+
+	if got := e.lc.WorkflowImages["bitbucket/acme/app/web"]; got != config.DefaultCatalogEntry {
+		t.Errorf("workflow_images[bitbucket/acme/app/web] = %q, want %q, the project's default image\n%s",
+			got, config.DefaultCatalogEntry, e.r.w.(*syncBuf).String())
+	}
+	if names := entryNames(e.lc.ImageCatalog); len(names) != 1 || names[0] != "tools" {
+		t.Errorf("the catalog holds %v, want the one entry it had: a SourceRepo workflow creates none", names)
 	}
 }
