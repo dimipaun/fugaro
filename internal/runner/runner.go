@@ -890,6 +890,13 @@ const storageTokenPath = credsvc.StorageTokenPath
 // own service timeouts, and github's serviceMintTimeout).
 const storageTokenTimeout = 30 * time.Second
 
+// storageIdentityRefreshMargin is how long before the run's own Firebase ID
+// token expires a storage-token ask replaces it: the margin budget/token's
+// Keep refreshes its own session by (its RefreshBefore default), so the two
+// refreshes of one identity leave the same room. A change to that default
+// belongs here too.
+const storageIdentityRefreshMargin = 5 * time.Minute
+
 // errStorageRouteAbsent is the answer of a credentials service that does not
 // serve the storage route at all: a release-behind installation, whose jobs
 // still grant their runs the bucket (C-RS, `slipRouteAbsent`).
@@ -1022,7 +1029,9 @@ func OpenRunBucket(ctx context.Context, cfg RunBucketConfig) (*blobx.Bucket, str
 // presents the same two identities every other call to the service does: the
 // job's own Google ID token on the bearer, which is what Cloud Run IAM admits
 // and what the service verifies the caller AS, and the run's Firebase ID token
-// beside it, which is what the claim set is read from.
+// beside it, which is what the claim set is read from. That identity is
+// refreshed first when it is close to expiry (identityTokenForAsk), because a
+// run outlives the one-hour token it bootstrapped with.
 //
 // The answer is checked against the boundary this run holds to —
 // identitywire.StoragePrefixes of its own repository — before its token is
@@ -1030,7 +1039,10 @@ func OpenRunBucket(ctx context.Context, cfg RunBucketConfig) (*blobx.Bucket, str
 // credential reaching further than the contract says, and holding it is the
 // one thing the runner can still do about an answer it disagrees with.
 func (r *run) storageToken(ctx context.Context, serviceURL string) (string, time.Time, error) {
-	run := r.runIDToken()
+	run, err := r.identityTokenForAsk(ctx)
+	if err != nil {
+		return "", time.Time{}, err
+	}
 	if run == "" {
 		return "", time.Time{}, errors.New("this run's own identity token is not available, so the credentials service cannot be asked for its storage token")
 	}
@@ -1231,7 +1243,24 @@ func Run(ctx context.Context, d Deps) (rec *runstore.Record, err error) {
 		wctx, cancelWrite := context.WithTimeout(context.WithoutCancel(ctx), recordWriteTimeout)
 		defer cancelWrite()
 		final := r.recordSnapshot()
-		if werr := writeRecord(d.Store, wctx, final); werr != nil {
+		werr := writeRecord(d.Store, wctx, final)
+		if werr != nil && wctx.Err() == nil {
+			// The run's work is done and this is the only object that can
+			// still carry it: a write that failed on the storage token -- the
+			// ask at the credentials service refused at the moment the run
+			// outlived the identity it bootstrapped with -- is tried once
+			// more, with the cached token dropped so the retry asks the
+			// service for a fresh one (Bucket.InvalidateToken), which the ask
+			// itself mints from the identity it keeps fresh
+			// (identityTokenForAsk). A failure that is not the token's -- a
+			// refusal, a bucket that is gone -- fails the same way the second
+			// time, and one retry is where this stops.
+			if d.Bucket != nil {
+				d.Bucket.InvalidateToken()
+			}
+			werr = writeRecord(d.Store, wctx, final)
+		}
+		if werr != nil {
 			if err == nil {
 				err = fmt.Errorf("writing run record: %w", werr)
 			}
@@ -2303,6 +2332,52 @@ func (r *run) runIDToken() string {
 		return tok.Token()
 	}
 	return ""
+}
+
+// identityTokenForAsk returns the run's own Firebase ID token for a call made
+// after the budget session may have taken over: the current token, refreshed
+// first when it is close to expiry.
+//
+// The run's identity is a Firebase ID token and lives one hour; a run's time
+// budget can outlast it. A call made through the live budget session presents
+// that session's token, which the session's Keep keeps fresh -- but the
+// storage token's ask is made on the identity this process exchanged before
+// the session existed (OpenRunBucket's own run, whose session nothing else
+// keeps), so past the hour it would present an expired token and the service
+// would refuse the mint (403), stopping every read and write of a run that
+// had outlived its first identity. This is where that identity is kept fresh,
+// refreshed the way the budget session refreshes its own: with the refresh
+// token the exchange answered.
+//
+// An empty answer is not a fallback (runIDToken): a run with neither session
+// cannot be verified by the service, and the ask refuses rather than calling
+// under the job's identity alone.
+func (r *run) identityTokenForAsk(ctx context.Context) (string, error) {
+	r.mu.Lock()
+	sess, tok := r.sess, r.ident.tok
+	r.mu.Unlock()
+	if sess != nil {
+		return sess.IDToken()(), nil
+	}
+	if tok == nil {
+		return "", nil
+	}
+	now := r.d.Now
+	if now == nil {
+		now = time.Now
+	}
+	if tok.Expiry().Sub(now()) > storageIdentityRefreshMargin {
+		return tok.Token(), nil
+	}
+	if err := tok.Refresh(ctx); err != nil {
+		// Refresh installs nothing on error, so the token already in hand is
+		// kept: if it still has life the ask is made with it rather than
+		// failing here, and only an expired one makes the refresh an error.
+		if !tok.Expiry().After(now()) {
+			return "", fmt.Errorf("this run's identity token could not be refreshed for the storage token's ask: %w", err)
+		}
+	}
+	return tok.Token(), nil
 }
 
 // branchClaim is the branch the run's identity may push (fb), "" for one that
@@ -4466,9 +4541,10 @@ func (r *run) bootstrap(ctx context.Context) error {
 		// whatever its environment holds.
 		ImageEnv: r.imageEnv(secretEnvs, wfSecretEnvs),
 		Gateway:  r.gateway(), Compression: r.compression,
-		// The credentials service serves this run's calls, which is the fact
-		// the gateway's own options are built from (chainServed, gateway.go):
-		// the environment is then the cascade's whatever the file's auth says.
+		// A job's agent is built as the cascade's whatever the file's auth says,
+		// so it holds no model credential of its own (agentenv's chainServed,
+		// X1): only a local invocation and a vertex job — whose own arm holds no
+		// credential either — keep their document's own auth.
 		ChainServed: r.chainServed(),
 		// Docker stays false here, so the agent's environment has no
 		// DOCKER_HOST: nothing yet tells this runner that its workflow asked

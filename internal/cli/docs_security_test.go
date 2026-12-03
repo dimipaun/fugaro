@@ -654,6 +654,10 @@ func TestSecurityMdStatesTheCredentialsService(t *testing.T) {
 		"**A repository on `backend: cloud-batch` is served like any other (D3104, D3107):**",
 		"a Batch job mounts nothing at all",
 		"a launch of a repository the service does not serve is refused before the job is created",
+		// The exception's own supersession, stated where the mount it kept is
+		// described: D2075 is what a reader of the older table would still
+		// expect to hold, and D3107 is what ends it (BR15, D3104).
+		"**D3107 supersedes D2075**",
 		// The flip itself (IS6, D3324, D3328, D3333), which IS11 states where
 		// a person meets it. Each fact is pinned separately, because each is
 		// one a reader acts on: the mount that is gone, the container the

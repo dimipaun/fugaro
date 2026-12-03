@@ -352,6 +352,49 @@ const (
 	vaultNameKnows   = "the by-name fetch (version 2 of the credentials service's workflow-secrets route, answered from the project record out of the fugaro_p_ grammar)"
 )
 
+// tableServedSince is the first fugaro release whose runner serves a
+// repository's model calls through the project's routing table (X1, release 1;
+// D3171, R25): the table names a chain for each of its models, a source of the
+// chain admits this repository (ChainPlanFor's Serves), and from this release
+// on the job of such a repository mounts no model credential of its own at all
+// (infra's credentialsServiceOn reads CredentialsServiceServesChains). A runner
+// older than this release knows neither the table nor the service that serves
+// the chain: it makes every call on the key or the token its job no longer
+// mounts, so it dies at the provider with the launch already paid for.
+//
+// The launch gate is tableServedGate, judged with serviceAuthGate in
+// launch_budget.go, the way every other *Since gate is (checkImageSince, or
+// checkCloneImageSince for a checkout: clone workflow). It carries no shipped
+// flag, on serviceAuthSince's reasoning: refusing every image that predates it
+// is exactly the direction the gate wants, since a table-served run on an older
+// runner cannot work at all.
+//
+// A repository the table does not serve is not judged (ChainPlanFor's Serves,
+// the condition chainRoutingGate already reads): it is on the release-1 bridge,
+// its job keeps every mount it had, and an older image of it runs as its file
+// says (R25).
+//
+// It names 0.32.0, release 1's own number — the release whose runner carries
+// the table and the flips that take the mounts away — and NOT release 2's,
+// which is the release this gate is written in: the mounts go with release 1,
+// so the images an installation already holds are the ones to judge, and a
+// value naming release 2 would refuse every one of them until the next rebuild
+// (a fugaro release alone rebuilds no job image; imagecheck's epoch, VS3b).
+// Its number is a release already cut, so docs/release.md's Before-you-tag
+// list owes it no bullet (it verifies the release about to be tagged).
+const tableServedSince = "0.32.0"
+
+// tableServedSubject and tableServedKnows are this gate's two names in the
+// family's sentence (checkImageSince): what is refused (a launch whose run
+// holds no model credential because the table serves it) and what its job
+// image's runner has to know (the table as the source of its model calls). The
+// refusal carries no alt: the chain is the whole of what a model call travels
+// on, so there is no other way for an older image to be given one.
+const (
+	tableServedSubject = "a run of a repository the project's routing table serves (its job mounts no model credential of its own)"
+	tableServedKnows   = "the routing table as the source of its model calls (the chain each model is served from)"
+)
+
 // policySince is the first fugaro release whose launcher and runner read the
 // project's policy (the release phase 1 of the project-centric model ships
 // in, R4). Like cloneSince and unlike the policy's own integer `version` or

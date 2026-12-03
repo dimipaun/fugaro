@@ -160,6 +160,9 @@ func startServices() error {
 // runChild runs the child as the namespace's init: it stays between the child
 // and the signals the runner sends the process group, so a stop reaches the
 // child the way it does outside a fence, and it exits with the child's status.
+// As the namespace's init it also reaps every child the kernel reparents to it
+// — see waitChild — so a process group the runner kills leaves no zombies
+// behind for the namespace's whole life.
 func runChild(argv []string) int {
 	path := argv[0]
 	if p, err := exec.LookPath(path); err == nil {
@@ -178,18 +181,11 @@ func runChild(argv []string) int {
 			_ = cmd.Process.Signal(s)
 		}
 	}()
-	err := cmd.Wait()
-	var ee *exec.ExitError
-	switch {
-	case errors.As(err, &ee):
-		if st, ok := ee.Sys().(syscall.WaitStatus); ok && st.Signaled() {
-			return 128 + int(st.Signal())
-		}
-		return ee.ExitCode()
-	case err != nil:
+	code, err := waitChild(cmd)
+	if err != nil {
 		return fail(fmt.Errorf("fence: %w", err))
 	}
-	return 0
+	return code
 }
 
 func fail(err error) int {

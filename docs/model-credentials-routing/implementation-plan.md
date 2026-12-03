@@ -398,7 +398,14 @@ The keys plan's KS13 waits on that plan's I1; A1 re-points it at this plan's I1.
 - Reviewer tier: opus, with a mandatory independent review (`fugaro review --pr N`).
 - Owner-run: The owner runs `bash scripts/live-checks/check-880-token-utilisation.sh` in his own session against the dev installation. No agent runs it.
 
-### PL8: the usage threshold rule
+### PL8: the usage threshold rule (withdrawn 2026-12-01: Check 880 not run)
+
+*Withdrawn 2026-12-01: the gate below is unmet. The owner has not run Check 880 — he deferred it
+2026-11-26 — so no utilisation figure has been found and the reconciliation's U1 stands
+UNVERIFIED. The rule's whole premise is that figure, and the contract forbids guessing it
+(contract-pools.md, "The threshold (D3178, U1)"), so nothing is written against it. The section is
+kept as the record; the task comes back only by a plan edit after the check is run and finds one
+(D3178).*
 
 - Module: `pools`.
 - Acceptance: A pool with `threshold: 0.8` moves off a member once the utilisation the provider last reported for it reaches the threshold, before a limit is hit, and comes back when the window resets; with no figure reported the rule does nothing and says so once in the audit line.
@@ -1269,7 +1276,7 @@ plan, a release cut, an owner's check) can hold a task past its level; each is o
 | 9 | PL5 |
 | 10 | PL9 |
 | 11 | PL10, MG4, PR3 |
-| 12 | PL8, MG6, PR10 |
+| 12 | MG6, PR10 |
 | 13 | I1 |
 | 14 | GV4, I2, X5 |
 | 15 | DOC1, X1 |
@@ -1290,7 +1297,7 @@ in the only safe order (the old path, its callers, the plans, the function, the 
 
 **What holds a task besides its edges:** CS1 and MG2 wait on always-a-budget's I1 and the keys
 plan's KS12 (D3071, kept); CS5, CS6 and CS7 on always-a-budget's AB1b; CS11 and RT7 on
-always-a-budget's AB15; PR4 on launcher-does-not-mint's I1; PL8 on the result of Check 880; DOC1 is not
+always-a-budget's AB15; PR4 on launcher-does-not-mint's I1; DOC1 is not
 live beside the keys plan's KS13; X1 waits on release 1 being cut and on KS13; X5 on release 1
 being cut. **Release 1 is not cut before DOC1 to DOC4 have merged**: until DOC1, `SECURITY.md`
 still says Vertex has no dollar cap. OpenRouter for a Claude model waits on Check 50 (R3) and
@@ -1331,13 +1338,11 @@ through another task. A change to any task's Files re-checks this table.
 | `internal/cli/update_routing_migrate.go` | MG2, X3 | MG2 then X3 |
 | `internal/cli/validate.go` | RT6, CS5 | CS5 then RT6 |
 | `internal/config/craft.go` | PL1, X3 | PL1 then X3 |
-| `internal/creds/marks.go` | PL7, PL8 | PL7 then PL8 |
-| `internal/creds/poolrule.go` | PL3, PL8 | PL3 then PL8 |
 | `internal/creds/poolrule_stub.go` | C2, I1 | C2 then I1 |
 | `internal/creds/slips.go` | CS14, PR3 | CS14 then PR3 |
 | `internal/credsvc/cascade.go` | CS1, PR3 | CS1 then PR3 |
 | `internal/credsvc/chain_stub.go` | C1, I1 | C1 then I1 |
-| `internal/credsvc/forward.go` | PL7, PL8, PL10, CS4 | CS4 then PL7 then PL10 then PL8 |
+| `internal/credsvc/forward.go` | PL7, PL10, CS4 | CS4 then PL7 then PL10 |
 | `internal/credsvc/launcherpool.go` | PL4, PL6 | PL4 then PL6 |
 | `internal/credsvc/launcherpool_stub.go` | C2, I1 | C2 then I1 |
 | `internal/credsvc/legacy_auth.go` | MG3, X4 | MG3 then X4 |
@@ -1454,8 +1459,6 @@ integration task named, which deletes the contract's stubs.
 | PL6 → PL4 | one file, `launcherpool.go`, and it extends that lookup |
 | PL6 → CS14 | Behaviour: it resolves a service account from the grant CS14 teaches to admit that class |
 | PL7 → CS4 | one file, `forward.go` |
-| PL8 → PL3 | one file, `poolrule.go`, and it extends that picker |
-| PL8 → PL10 | two files, `forward.go` and `marks.go` through PL7 |
 | PL9 → PL5 | two files, `secrets_intake.go` and the generated `cli-reference.md` |
 | PL9 → PL2 | one file, `accounts_add.go` |
 | PL9 → PL4 | one file, `server.go` |
@@ -1570,7 +1573,7 @@ script that prints no value.
 
 | Check | What it measures | Script from | When |
 | --- | --- | --- | --- |
-| 880 | Whether an answer on a subscription token carries a utilisation figure (U1); the script reads the header names the service recorded and makes no call | PL7 | After any run on a subscription token; gates PL8 |
+| 880 | Whether an answer on a subscription token carries a utilisation figure (U1); the script reads the header names the service recorded and makes no call | PL7 | After any run on a subscription token; it gates PL8, which is withdrawn 2026-12-01 because this check has not been run |
 | 881 | A live chain falls through from an exhausted pool to the key, flagged and counted | CK1 | After release 1 is installed by `fugaro update` |
 | 882 | The service serves each mapped Claude model on Vertex, priced and settled against the run's cap (U5); a call from inside a job straight to Vertex on an `enforce` project is refused | CK1 | After release 1 |
 | 883 | A run pauses and the orchestrator resumes it on the original launcher's pool | CK2 | After release 1 |

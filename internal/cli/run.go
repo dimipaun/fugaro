@@ -2858,6 +2858,13 @@ func freshLaunchGates(ctx context.Context, env *cloudEnv, o *runOptions, slug st
 	if err := env.serviceAuthGate(ctx, slug, spec, kind, clone, warn); err != nil {
 		return config.Inputs{}, err
 	}
+	// The other side of that gate (X1, release 2): an `oauth` launch the
+	// service does not serve is refused rather than started, because this
+	// release's runner hands a job's agent no subscription token of its own
+	// and the run would stop at its first stage with nothing to call with.
+	if err := env.oauthServiceGate(ctx, spec); err != nil {
+		return config.Inputs{}, err
+	}
 	// The provider keys' gate (KS13, R12, release A): the drop takes every
 	// model mount off a ready repository's job, the provider's included, so a
 	// run whose job carries R12's fact has to be launched on an image whose

@@ -140,6 +140,59 @@ func TestRunTokenRefresh(t *testing.T) {
 	}
 }
 
+// TestBucketInvalidateTokenRefetches: a bucket opened on the run's own token
+// drops its cached one on InvalidateToken, so the write a refused token failed
+// is retried on a fresh token instead of presenting the same refused one
+// again. A bucket that holds no token of its own is unaffected.
+//
+// Mutation (run, restore): have InvalidateToken do nothing, and this test
+// fails: the second write presents the first token again.
+func TestBucketInvalidateTokenRefetches(t *testing.T) {
+	ts := newTokenServer(t)
+	t.Setenv("STORAGE_EMULATOR_HOST", "")
+
+	var mu sync.Mutex
+	fetches := 0
+	fetch := func(context.Context) (string, time.Time, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		fetches++
+		return fmt.Sprintf("token-%d", fetches), time.Now().Add(30 * time.Minute), nil
+	}
+	ctx := context.Background()
+	b, err := blobx.OpenOnToken(ctx, "gs://runs", blobx.RunTokenSource(ctx, fetch), option.WithEndpoint(ts.srv.URL+"/storage/v1/"))
+	if err != nil {
+		t.Fatalf("OpenOnToken: %v", err)
+	}
+	defer b.Close()
+	b.GCSName = "runs"
+
+	if _, err := b.Create(ctx, "probe", []byte("x"), "text/plain"); err != nil {
+		t.Fatalf("first write: %v", err)
+	}
+	b.InvalidateToken()
+	if _, err := b.Create(ctx, "probe", []byte("x"), "text/plain"); err != nil {
+		t.Fatalf("write after the retry: %v", err)
+	}
+	presented := ts.presented()
+	if len(presented) == 0 {
+		t.Fatal("the bucket made no request")
+	}
+	last := presented[len(presented)-1]
+	if last != "Bearer token-2" {
+		t.Fatalf("the write after InvalidateToken presented %q, want the freshly fetched token", last)
+	}
+
+	// A bucket opened on a token source that is not the run's own has no
+	// cached token to drop, and asking it is harmless.
+	s, err := blobx.OpenOnToken(ctx, "gs://runs", oauth2TokenSource("static"), option.WithEndpoint(ts.srv.URL+"/storage/v1/"))
+	if err != nil {
+		t.Fatalf("OpenOnToken on a static token: %v", err)
+	}
+	defer s.Close()
+	s.InvalidateToken()
+}
+
 // TestOpenOnTokenRefusesOtherSchemes: the run's storage token reaches a gs://
 // bucket, and a caller that asked to open a local one with it is refused
 // rather than handed a bucket with no credential at all.

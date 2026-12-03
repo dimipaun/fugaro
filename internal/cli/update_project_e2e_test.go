@@ -342,11 +342,24 @@ func TestOneUpdateCoversEveryRepository(t *testing.T) {
 // pu2Settle runs the door once over the fixture and throws the result away, so
 // that the runs the acceptance measures are over an installation that has
 // nothing left to settle (NU3's settle).
+//
+// It files its log in a state directory of its own, and the one the acceptance
+// runs in is put back behind it. A log is named after the command, the second
+// it was opened and this process's pid (report.OpenLog), and the acceptance is
+// the second `fugaro update` in this one process: in one state directory it
+// lands in the same second as this run, finds the name taken, and files no log
+// — and a run with no log prints the detail it would have filed on the terminal
+// instead (detailOut), which is the long STALE line the acceptance's --repo
+// assertion reads. This run's own output is thrown away, so it is the one that
+// logs elsewhere.
 func pu2Settle(t *testing.T, r *pu2ProjectUpdateRig) {
 	t.Helper()
+	home := os.Getenv("XDG_STATE_HOME")
+	isolateState(t)
 	if _, errOut, err := executeStdin(t, "aurora\n", "update"); err != nil {
 		t.Fatalf("the settling run stopped (exit %d):\n%s", ExitCode(err), errOut)
 	}
+	t.Setenv("XDG_STATE_HOME", home)
 }
 
 // pu2ResetWorld puts the fixture back to the state the acceptance is about:
