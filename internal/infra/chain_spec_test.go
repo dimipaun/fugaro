@@ -11,10 +11,10 @@ package infra
 //   - TestTheServiceIsPlannedVertexWhereNamed — the installation plans Vertex
 //     wherever a chain names it, which is the one fact the Vertex AI API and
 //     the credentials service's own custom role are both gated on.
-//   - TestNoJobVertexGrantUnderEnforce — no job account and no shared project
-//     job's account is planned the Vertex permission on a project that
-//     enforces, while an `observe` project keeps it until release 2 (X8), so an
-//     `observe` run in flight is not broken.
+//   - TestNoJobAccountHoldsVertex — X8's release-2 clause: no job account and
+//     no shared project job's account is planned the Vertex permission in any
+//     budget mode, while the repository still reaches Vertex (the service calls
+//     it on its own identity, CS11's own role).
 //
 // The Terraform halves are deploy/terraform's own (TestTheServiceVertexRoleIsItsOwn,
 // TestCredentialsServiceGrantsAreTheOneBundle, TestCredentialsServiceResourcesAreCounted)
@@ -307,51 +307,45 @@ func TestTheServiceIsPlannedVertexWhereNamed(t *testing.T) {
 	}
 }
 
-// TestNoJobVertexGrantUnderEnforce is CS11's third clause: on a project whose
-// budget mode is `enforce` a job's account and the shared project job's account
-// are planned no Vertex permission, and on an `observe` project they keep it
-// until release 2 (X8).
+// TestNoJobAccountHoldsVertex is X8's release-2 clause: no job's account and no
+// shared project job's account is planned roles/aiplatform.user, in any budget
+// mode. Only the credentials service's account holds it, through its custom
+// role (CS11), and the repository still reaches Vertex — the API stays enabled
+// and the service keeps its own permission.
 //
-// The reason the split is safe is the split's own: a Vertex run under
-// `budget.mode: enforce` is refused at bootstrap (runner.VertexBudgetRefusal,
-// internal/runner's checkBudget), so no run in flight can hold the permission
-// release 1 takes away — while an `observe` project's in-flight run really does
-// authenticate to Vertex with its own job account, and a plan that took the
-// permission away there would break it mid-flight.
-//
-// The SERVICE keeps Vertex either way, which is the half that is not a detail:
-// the service is what calls Vertex for a run of a table-served repository
-// (D3174), so the API has to stay enabled and its own permission planned
-// exactly where the jobs' grant goes away — the two are read from the one
-// installation fact, and the assertions below pin them together.
-func TestNoJobVertexGrantUnderEnforce(t *testing.T) {
-	for _, tc := range []struct {
-		mode string
-		want bool
-	}{
-		{config.BudgetObserve, true},
-		{config.BudgetEnforce, false},
-	} {
-		t.Run(tc.mode, func(t *testing.T) {
+// Release 1 (CS11) took the grant away under `budget.mode: enforce` alone,
+// where a Vertex run is refused at bootstrap anyway, and left it on `observe`,
+// where an in-flight run really did authenticate to Vertex with its own job
+// account. Release 2 takes it away there too, which is safe only because no
+// image that calls Vertex on the job's identity may still launch: X1's
+// image-age gate refuses such an image before it starts.
+func TestNoJobAccountHoldsVertex(t *testing.T) {
+	// The repository job, read through the served chain (the table, not the
+	// repository's own record), in each budget mode.
+	for _, mode := range []string{config.BudgetObserve, config.BudgetEnforce} {
+		t.Run(mode, func(t *testing.T) {
 			budget := observeBudgetLC
-			if tc.mode == config.BudgetEnforce {
+			if mode == config.BudgetEnforce {
 				budget = enforceBudgetLC
 			}
-			rs := repoRootServed(t, repoRootVertexAgent, vertexRecordOf(repoRootLC)+budget, tc.mode)
+			rs := repoRootServed(t, repoRootVertexAgent, vertexRecordOf(repoRootLC)+budget, mode)
+			if len(rs.Workflows) == 0 {
+				t.Fatal("the fixture plans no job: the assertions below would be vacuous")
+			}
 			for _, name := range slices.Sorted(maps.Keys(rs.Workflows)) {
-				if got := rs.Workflows[name].Vertex; got != tc.want {
-					t.Errorf("the %s job's account is planned the Vertex permission = %v on a %s project, want %v: a Vertex run under enforce is refused at bootstrap, so no run in flight can hold it there, and the two Vertex names in the job's environment go with the grant", name, got, tc.mode, tc.want)
+				if got := rs.Workflows[name].Vertex; got {
+					t.Errorf("the %s job's account is still planned the Vertex permission on a %s project: module.repo.module.workflow's google_project_iam_member.vertex is the grant release 2 removes, and an image that calls Vertex on that identity is already refused by X1's image-age gate", name, mode)
 				}
 			}
+			// The service's half is the other half of the same fact: if the
+			// spec stopped saying the repository reaches Vertex, the API would
+			// be disabled and the service planned no permission at all, and a
+			// table-served repository's calls could not be made (D3174).
 			if !rs.UsesVertex() {
-				t.Errorf("the spec stops saying the repository reaches Vertex on a %s project: the installation would disable the API and plan the service no permission, and the calls the service is meant to make could not be made at all", tc.mode)
+				t.Errorf("the spec stops saying the repository reaches Vertex on a %s project: the installation would disable the API and plan the service no permission", mode)
 			}
-			if tc.want {
-				return
-			}
-			// The module's own address set is the other half of the grant: a
-			// plan that took the role away and left google_project_iam_member
-			// .vertex in the root's addresses is a root whose apply fails.
+			// The module's address set is the other half of the removed grant:
+			// an address left behind is a root whose apply fails.
 			if got := rs.Addresses(); slices.ContainsFunc(got, func(a string) bool { return strings.HasSuffix(a, "google_project_iam_member.vertex[0]") }) {
 				t.Errorf("the root's addresses still hold google_project_iam_member.vertex[0]: %v", got)
 			}
@@ -360,19 +354,12 @@ func TestNoJobVertexGrantUnderEnforce(t *testing.T) {
 
 	// The installation's own plan, which is where the shared project jobs are:
 	// the same mode, read from the config the installation holds rather than
-	// from a published node. The shared job's account is planned the permission
-	// on an observe project and none on an enforcing one, and the API stays
-	// enabled either way.
-	for _, tc := range []struct {
-		mode string
-		want bool
-	}{
-		{config.BudgetObserve, true},
-		{config.BudgetEnforce, false},
-	} {
-		t.Run("shared jobs/"+tc.mode, func(t *testing.T) {
+	// from a published node. No shared job holds the permission either, and the
+	// API stays enabled so the service can.
+	for _, mode := range []string{config.BudgetObserve, config.BudgetEnforce} {
+		t.Run("shared jobs/"+mode, func(t *testing.T) {
 			budget := observeBudgetLC
-			if tc.mode == config.BudgetEnforce {
+			if mode == config.BudgetEnforce {
 				budget = enforceBudgetLC
 			}
 			s, err := Installation(parseLC(t, chainProjectLC(budget)), InstallOptions{})
@@ -386,8 +373,8 @@ func TestNoJobVertexGrantUnderEnforce(t *testing.T) {
 				t.Fatal("the fixture plans no shared project job")
 			}
 			for _, name := range slices.Sorted(maps.Keys(s.ProjectJobs)) {
-				if got := s.ProjectJobs[name].Vertex; got != tc.want {
-					t.Errorf("the shared %s job's account is planned the Vertex permission = %v on a %s project, want %v: the grant is what modules/project/sa.tf's one aiplatform member is gated on", name, got, tc.mode, tc.want)
+				if got := s.ProjectJobs[name].Vertex; got {
+					t.Errorf("the shared %s job's account is still planned the Vertex permission on a %s project: module.project's google_project_iam_member.vertex is the grant release 2 removes", name, mode)
 				}
 			}
 		})
