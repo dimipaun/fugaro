@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"strings"
@@ -67,6 +68,19 @@ import (
 // is Terraform's own refusal to follow (RefuseProjectJobDeletes names the
 // address it refuses).
 //
+// # The switch retires both project axes whole (J5a, D3602)
+//
+// Once the job model's switch is on, an installation's launches run on the
+// profile jobs (J4), and the per-account coding jobs and their review twins
+// have no caller left: they are what this step retires, whether or not the
+// configuration still names their triple. The switch is read from the mapping
+// the update publishes (jobModelSwitchOn), the two keys the old axes are
+// declared under leave the document this run plans (infra.WithoutOldProjectJobs)
+// so the plan neither produces nor deletes their instances, and everything
+// below — the in-flight skip, the carry, the state removal — is the rule this
+// file has always applied. A skipped switch keeps the old jobs: they are what
+// that installation still launches on.
+//
 // # Why the plan is not the source, and the document is
 //
 // What this run stops managing is read from the STATE and from the document
@@ -82,6 +96,17 @@ import (
 // installation with nothing half-done, which is what the retirement is for.
 func retiresProjectJobs(door string) bool {
 	return door == updateDoor.name || door == accountsSwitchDoor
+}
+
+// jobModelSwitchOn is whether this installation's launches already moved to
+// the profile jobs (J4): the workflow-to-entry mapping this run's config
+// carries, which is the one record of the switch that outlives the update that
+// made it. J4 publishes a mapping it kept and drops one it did not, so the
+// mapping an update reads back is the switch's own state — an installation
+// whose switch was skipped carries none, and the old jobs it still launches on
+// stay (J5a, D3602).
+func jobModelSwitchOn(lc *localcfg.Config) bool {
+	return lc != nil && len(lc.WorkflowImages) > 0
 }
 
 // retireProjectJobs retires the project jobs the document this run applies no
@@ -109,6 +134,23 @@ func (r *initRun) retireProjectJobs(ctx context.Context, c *infra.Clients, t *tf
 	vars, err := wd.Vars()
 	if err != nil {
 		return nil, userErr("reading the installation's tfvars: %v", err)
+	}
+	// The switch is the record that outlives the update that made it: the
+	// workflow-to-entry mapping J4 kept is published, and this run reads it
+	// back. A mapping absent is a skipped switch, and the old jobs then stay —
+	// they are what that installation still launches on — so the two project
+	// axes keep the document's own rule and nothing below this line applies.
+	if jobModelSwitchOn(r.lc) {
+		next, err := infra.WithoutOldProjectJobs(vars)
+		if err != nil {
+			return nil, userErr("%v", err)
+		}
+		if !bytes.Equal(next, vars) {
+			if err := wd.WriteVars(next); err != nil {
+				return nil, userErr("writing the installation's tfvars: %v", err)
+			}
+			vars = next
+		}
 	}
 	declared, err := infra.DeclaredProjectJobs(vars)
 	if err != nil {

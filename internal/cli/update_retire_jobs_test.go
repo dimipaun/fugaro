@@ -25,6 +25,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/task"
 )
 
 // retireJobsAccountYAML is the installation's own local config for these
@@ -173,6 +174,184 @@ func retireJobsRig(t *testing.T) (r *convergeRig, gone, kept string) {
 	// One answer for every state read: the retirement removes the addresses
 	// once, and a fixture whose second answer had them gone would say nothing
 	// about the removal either way.
+	r.script["show -json@installation"] = map[string]any{"stdout": projectJobStateDoc(t,
+		projectJobState{Name: gone, Labels: projectJobStateLabels("standard", "github", "team-a")},
+		projectJobState{Name: kept, Labels: projectJobStateLabels("standard", "github", "team-b")})}
+	for name, account := range map[string]string{gone: "team-a", kept: "team-b"} {
+		r.run.AddProjectJob(name, "standard", "github", account, "2", "8Gi")
+		r.run.SetJob(name, projectJobStateLabels("standard", "github", account), "image")
+	}
+	r.save(t)
+	return r, gone, kept
+}
+
+// TestUpdateRetiresOldJobs is J5a's own acceptance: on an installation whose
+// switch is on, one `fugaro update` retires the old job families whole — the
+// per-account coding job and its review twin — whether or not the
+// configuration still names their triples, because nothing launches on them any
+// more. The switch is the published mapping this run reads back (J4), and the
+// fixture is an installation at the release that switched: its profile still
+// declares team-a's and team-b's triples, and the cloud still runs both jobs.
+//
+// Before this task those jobs are kept ("they are kept": nothing retires a job
+// the document still declares), which is the red step.
+func TestUpdateRetiresOldJobs(t *testing.T) {
+	r, gone, kept := switchedJobsRig(t)
+
+	out := convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
+
+	deletes := r.run.JobDeletes()
+	for _, name := range []string{gone, kept} {
+		if !slices.Contains(deletes, name) {
+			t.Errorf("deleted jobs = %v; want %s: the switch moved launches off it", deletes, name)
+		}
+		if r.run.HasJob(name) {
+			t.Errorf("the %s job is gone from the cloud; want it retired", name)
+		}
+	}
+	// The two instances' protected rows leave Terraform's state, so the plan
+	// neither produces nor deletes them; the accounts and the grants are not
+	// protected and stay for the ordinary apply, exactly as the rule this file
+	// has always applied.
+	removed := stateRemovals(t, r)
+	for _, addr := range []string{
+		`module.project["` + gone + `"].google_cloud_run_v2_job.this`,
+		`module.project["` + kept + `"].google_cloud_run_v2_job.this`,
+	} {
+		if !slices.Contains(removed, addr) {
+			t.Errorf("terraform state rm was handed %v; want %s", removed, addr)
+		}
+	}
+	for _, addr := range []string{
+		`module.project["` + gone + `"].google_service_account.job`,
+		`module.project["` + kept + `"].google_service_account.job`,
+	} {
+		if slices.Contains(removed, addr) {
+			t.Errorf("terraform state rm was handed %v; want %s left: an ordinary apply deletes it", removed, addr)
+		}
+	}
+	if !strings.Contains(out, "retired project jobs: 2 deleted, 0 left for a later update") {
+		t.Errorf("the run did not report the retirement:\n%s", out)
+	}
+	// The document this run planned names neither old key: the plan produces no
+	// address of them, and a leftover key would have it create what was just
+	// removed.
+	if _, ok := r.tfvars(t)[infra.ProjectJobsKey]; ok {
+		t.Errorf("the document this run planned still declares project_jobs: %v", r.tfvars(t)[infra.ProjectJobsKey])
+	}
+	if _, ok := r.tfvars(t)[infra.ProfileJobsKey]; !ok {
+		t.Errorf("the document this run planned lost its profile jobs: %v", r.tfvars(t))
+	}
+}
+
+// TestRetireSkipsJobInFlight: deleting a job cancels the executions on it, so
+// the switch's retirement asks JobInFlight first and skips a job a run is on,
+// naming the count it left in the same line as the one it deleted. The run is
+// whole rather than half-taken: its state rows stay and its job goes back into
+// the document, so the next update retires it once the execution has finished.
+func TestRetireSkipsJobInFlight(t *testing.T) {
+	r, gone, kept := switchedJobsRig(t)
+	r.run.Start(gone)
+
+	out := convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
+
+	deletes := r.run.JobDeletes()
+	if slices.Contains(deletes, gone) {
+		t.Errorf("deleted jobs = %v; want %s kept: a run in flight is on it", deletes, gone)
+	}
+	if !slices.Contains(deletes, kept) {
+		t.Errorf("deleted jobs = %v; want %s deleted: nothing is running on it", deletes, kept)
+	}
+	if !r.run.HasJob(gone) {
+		t.Errorf("the %s job is gone; want a job a run is on left exactly as it is", gone)
+	}
+	if !strings.Contains(out, "a run in flight is on it, so it is not destroyed; a later update retires it") {
+		t.Errorf("the run did not say why the job stayed:\n%s", out)
+	}
+	if !strings.Contains(out, "retired project jobs: 1 deleted, 1 left for a later update") {
+		t.Errorf("the run did not name the count it left:\n%s", out)
+	}
+	// Nothing of the instance a run is on leaves Terraform's state, and its job
+	// goes back into the document, whole: the plan produces no address of it.
+	removed := stateRemovals(t, r)
+	if slices.Contains(removed, `module.project["`+gone+`"].google_cloud_run_v2_job.this`) {
+		t.Errorf("terraform state rm was handed %v; want nothing of the instance a run is on", removed)
+	}
+	if _, ok := r.tfvars(t)[infra.ProjectJobsKey].(map[string]any)[gone]; !ok {
+		t.Errorf("the document this run planned does not name %s again: %v", gone, r.tfvars(t)[infra.ProjectJobsKey])
+	}
+}
+
+// TestConvergesFromReleaseN: the whole-upgrade rule (CLAUDE.md), asked of the
+// installation the switch has reached. One `fugaro update` at this release ends
+// with doctor clean — no second command, no leftover step — and retires the old
+// jobs in the same run, which is what D3602's "one release after the switch"
+// means when the release that follows is this binary.
+func TestConvergesFromReleaseN(t *testing.T) {
+	r, gone, kept := switchedJobsRig(t)
+
+	out := convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
+
+	if r.run.HasJob(gone) || r.run.HasJob(kept) {
+		t.Errorf("an old job survives the converge: %s or %s is still there", gone, kept)
+	}
+	if !strings.Contains(out, "retired project jobs: 2 deleted, 0 left for a later update") {
+		t.Errorf("the converge did not retire the old jobs:\n%s", out)
+	}
+	if !strings.Contains(out, convergeRelease) {
+		t.Errorf("the run did not name the release it converged to:\n%s", out)
+	}
+}
+
+// switchedJobsRig is retireJobsRig with the job model's switch on: the
+// installation carries the workflow-to-entry mapping the switch published (J4)
+// and every piece D3604 sequences before it, so this run keeps the mapping and
+// the old jobs are the ones with no caller left. Its profile declares both
+// triples — release N's own shape — which is exactly what makes the retirement
+// the switch's and not the config's.
+func switchedJobsRig(t *testing.T) (r *convergeRig, gone, kept string) {
+	t.Helper()
+	r = newConvergeRigYAML(t, jobModelRoutedNodeRelease2(), retireCopiesYAML)
+	r.appendConfig(t, strings.Replace(retireJobsAccountYAML, "claude_accounts: [team-b]", "claude_accounts: [team-a, team-b]", 1))
+	// The mapping the switch publishes, and the App key list it needs: both are
+	// records of a release that ran, not something this run derives.
+	r.appendConfig(t, "workflow_images: {github/acme/app/app: base}\n")
+	prev := config.ServiceHeldSecretNames
+	config.ServiceHeldSecretNames = []string{config.GitHubAppKeySecret}
+	t.Cleanup(func() { config.ServiceHeldSecretNames = prev })
+	rewriteRigConfig(t, r.imagesRig, func(lc *localcfg.Config) {
+		lc.CredentialsService = &localcfg.CredentialsService{URL: credentialsServiceURL}
+		for _, name := range []string{"acme/app"} {
+			repo := lc.Repos[name]
+			repo.ProviderKeysServed = localcfg.RecordSwitch(true)
+			lc.Repos[name] = repo
+		}
+	})
+	registerInstallation(t, r.initRig)
+	slug, err := task.Slug("github", "acme/app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := gcp.CatalogRecordKey(slug, "base")
+	if err != nil {
+		t.Fatal(err)
+	}
+	records[key] = `{"entry":"base"}`
+	seedAccountTokens(t, r, "team-a", "team-b")
+
+	gone = gcp.ProjectJobName("standard", "github", "team-a")
+	kept = gcp.ProjectJobName("standard", "github", "team-b")
+	// The record this machine holds of the installation, which is what the
+	// carry of an instance a run is on writes back into the document the plan
+	// is made from: release N's own tfvars named both jobs, and the
+	// launcher-does-not-mint piece of the switch is the same record.
+	writePrevVars(t, r, map[string]any{
+		"people_minter": false,
+		infra.ProjectJobsKey: map[string]any{
+			gone: map[string]any{"profile": "standard", "provider": "github", "account": "team-a", "job": gone},
+			kept: map[string]any{"profile": "standard", "provider": "github", "account": "team-b", "job": kept},
+		},
+	})
 	r.script["show -json@installation"] = map[string]any{"stdout": projectJobStateDoc(t,
 		projectJobState{Name: gone, Labels: projectJobStateLabels("standard", "github", "team-a")},
 		projectJobState{Name: kept, Labels: projectJobStateLabels("standard", "github", "team-b")})}
