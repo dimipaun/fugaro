@@ -43,7 +43,7 @@ CI runs the whole suite on every dispatch: 27 shards, about 175 runner-minutes, 
 | `./internal/diagnoseagent` | Walks a tree a helper it calls was handed (`evidenceRead(dir)`). |
 | `./internal/digest` | Walks a tree a helper it calls was handed (`importsOf(dir)`). |
 | `./internal/e2e` | Walks a tree a helper it calls was handed (`lgwBareRepos(dir)`). |
-| `./internal/eeboundary` | Walks a directory named at run time — `filepath.WalkDir(abs)` over a `t.TempDir()`. |
+| `./internal/eeboundary` | Walks `filepath.Abs(root)` — a helper's parameter behind a call the scan does not read — so the tree stays unplaceable. |
 | `./internal/gateway` | Walks the repository root itself: `filepath.WalkDir("../..")`. |
 | `./internal/gitops` | Lists or walks a directory named at run time. |
 | `./internal/gitprov` | Walks the repository through a helper handed `testutil.ModuleRoot()`. |
@@ -54,7 +54,7 @@ CI runs the whole suite on every dispatch: 27 shards, about 175 runner-minutes, 
 | `./internal/issues` | Lists or walks a directory named at run time. |
 | `./internal/localcfg` | Lists or walks a directory named at run time. |
 | `./internal/mailbox` | Reads a file under `shared/` named at run time. |
-| `./internal/orchestrator` | Runs the go command with a package argument it builds at run time (`append` of a `go list` argument list). |
+| `./internal/orchestrator` | Runs `go list` with an argument list built by `append`, which the scan reads as naming no package. |
 | `./internal/orchestrator/sensitivity` | Reads `filepath.Join("..", "..", "..", rel)`, a path a table names. |
 | `./internal/plan` | Reads `filepath.Join("..", "..", ArtifactPath(plan))`, a plan the document names at run time. |
 | `./internal/pluginwire` | Lists or walks a directory named at run time. |
