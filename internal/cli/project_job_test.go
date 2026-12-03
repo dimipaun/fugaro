@@ -1872,7 +1872,7 @@ func TestProjectJobSentinelRefusedOnAPerRepositoryJob(t *testing.T) {
 	if ExitCode(err) != ExitUserError {
 		t.Fatalf("a launch naming the project's own key on a baked workflow: %v", err)
 	}
-	for _, want := range []string{config.AnthropicKeyAccount, "job of its own", "clone", "no claim was taken"} {
+	for _, want := range []string{config.AnthropicKeyAccount, "job of its own", "serve this repository from a profile", "no claim was taken"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the refusal does not name %q: %v", want, err)
 		}
