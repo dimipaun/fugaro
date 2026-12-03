@@ -504,7 +504,7 @@ guard_xtrace() {
 }
 
 # guard_agent_session: the check is the owner's, and it drives commands whose
-# writes a coding agent's session is refused (`fugaro creds ls` among them).
+# writes a coding agent's session is refused (`fugaro creds set` among them).
 # Refusing here rather than letting each command refuse one at a time is what
 # makes the block say why: a session that ran this far would report the refusals
 # as findings about the release.

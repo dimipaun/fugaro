@@ -202,8 +202,8 @@ const stageAccountServedSince = "0.27.0"
 // all, and it is false wherever the bundle was not read: a coding agent's
 // session and a Fugaro run's own process, where it is not opened — its
 // document holds every model credential the service issues, and `fugaro creds
-// ls/set` make the same refusal before their first call (credsOwnerOnly,
-// internal/cli/creds.go) — and every failed read above. The callers leave each
+// set` makes the same refusal before its first call (credsOwnerOnly,
+// internal/cli/creds.go; `ls` refuses a run's process alone) — and every failed read above. The callers leave each
 // entry's own record as the person's last run wrote it then. Answering false
 // in either of those states instead would be a write no reading produced: it
 // would switch a repository off, or keep it off, on a session's word alone,

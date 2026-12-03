@@ -646,7 +646,7 @@ test_xtrace_refused() {
 
 test_a_coding_agents_session_is_refused() {
   # The check drives commands whose writes a coding agent's session is refused
-  # (`fugaro creds ls` among them): refusing here is what keeps the block from
+  # (`fugaro creds set` among them): refusing here is what keeps the block from
   # reporting those refusals as findings about the release.
   local dir=$work/agent
   prepare "$dir"

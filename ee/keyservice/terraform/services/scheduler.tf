@@ -49,7 +49,7 @@ resource "google_service_account" "scheduler" {
 # computed and mailed once, so the run is monthly and the day is the first.
 resource "google_cloud_scheduler_job" "statements" {
   project     = var.project
-  region      = var.region
+  region      = var.scheduler_region
   name        = var.statement_job
   description = "The monthly statements run: posts to the API's statement route, which mails each reseller its month (P6.3). Paused until the deploy ships that route."
   schedule    = "0 3 1 * *"
@@ -75,7 +75,7 @@ resource "google_cloud_scheduler_job" "statements" {
 # on its own day, and an unpaid binding comes due on its own day.
 resource "google_cloud_scheduler_job" "reminders" {
   project     = var.project
-  region      = var.region
+  region      = var.scheduler_region
   name        = var.reminder_job
   description = "The renewal and binding reminder run: posts to the API's reminder route, which mails the owners whose keys or bindings come due (P7.1). Paused until the deploy ships that route."
   schedule    = "0 7 * * *"

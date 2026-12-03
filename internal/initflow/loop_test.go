@@ -2566,3 +2566,119 @@ func TestStageGateStopsAtTheStageBoundary(t *testing.T) {
 		t.Errorf("exit %d, want 2", res.ExitCode())
 	}
 }
+
+// holding is a stage that holds a repository while it works: it keeps a
+// Ledger, so the line a held repository shows and the set the loop reads are
+// built through the same Hold (D3644).
+type holding struct {
+	*fake
+	*Ledger
+}
+
+// heldReader is a stage that reads the repositories the run held before it
+// (Held): the loop hands it the set when it reaches the stage.
+type heldReader struct {
+	*fake
+	held []string
+}
+
+func (s *heldReader) Held(held []string) { s.held = held }
+
+// TestAHeldRepositoryDoesNotBlockLaterStages: a stage that stopped over a
+// repository it held stops only that repository — every later stage runs and
+// is told the held set (Held), so it leaves the held repository alone (D3644)
+// — where a stage that stopped over anything else still blocks them.
+func TestAHeldRepositoryDoesNotBlockLaterStages(t *testing.T) {
+	var log []string
+	ledger := &Ledger{}
+	ledger.Hold("acme/app", "the job listing answered 403")
+	repo := &holding{fake: &fake{name: Repository, log: &log, status: Status{State: NeedsYou, Detail: "acme/app is on another branch"}}, Ledger: ledger}
+	// Rules is the stage right behind the repository stage and tolerates no
+	// stop of it (RunsPastStop): only the held-repository exception lets it run.
+	later := &heldReader{fake: &fake{name: Rules, log: &log}}
+	res, err := Run(context.Background(), []Stage{repo, later}, yesOpts())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := states(res)[Rules]; got != Changed {
+		t.Errorf("the stage behind the held repository is %s, want changed: a held repository blocks only itself", got)
+	}
+	if len(later.held) != 1 || later.held[0] != "acme/app" {
+		t.Errorf("the later stage was handed %v, want [acme/app]: it reads the held set to leave the repository alone", later.held)
+	}
+	if got := states(res)[Repository]; got != NeedsYou {
+		t.Errorf("the holding stage is %s, want needs you: the repository is held and the stage says so", got)
+	}
+}
+
+// TestAHeldRepositoryStillFailsTheUpdate: a run that held a repository has not
+// converged — every later stage ran and the repository was left as it was —
+// and the exit status stays non-zero, so a script does not read the update as
+// done (D3644).
+func TestAHeldRepositoryStillFailsTheUpdate(t *testing.T) {
+	var log []string
+	ledger := &Ledger{}
+	ledger.Hold("acme/app", "the job listing answered 403")
+	s := &holding{fake: &fake{name: Repository, log: &log}, Ledger: ledger}
+	res, err := Run(context.Background(), []Stage{s}, yesOpts())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := res.ExitCode(); got == 0 {
+		t.Errorf("the run exited 0, want non-zero: a held repository is a step the owner still owes")
+	}
+}
+
+// TestAHeldRepositoryThatAlsoFailsStillBlocksLaterStages: only the stop a
+// stage's own check leaves over held repositories alone is not a stop
+// (heldStop, heldOnly). A stage that held a repository and then failed, or
+// blocked, for a reason of its own is the stop it always was, and every later
+// stage waits behind it — the held lines on its result exempt nothing.
+func TestAHeldRepositoryThatAlsoFailsStillBlocksLaterStages(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		mk   func(*fake)
+	}{
+		{"fails", func(f *fake) { f.applyErr = errors.New("the bucket is gone") }},
+		{"blocks", func(f *fake) { f.status = Status{State: Blocked, Detail: "waits for the account"} }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var log []string
+			ledger := &Ledger{}
+			ledger.Hold("acme/app", "the job listing answered 403")
+			f := &fake{name: Repository, log: &log}
+			tc.mk(f)
+			repo := &holding{fake: f, Ledger: ledger}
+			later := &heldReader{fake: &fake{name: Rules, log: &log}}
+			res, err := Run(context.Background(), []Stage{repo, later}, yesOpts())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := states(res)[Rules]; got != Blocked {
+				t.Errorf("the stage behind one that held a repository and %s is %s, want blocked: a held repository does not exempt a stop of the stage's own", tc.name, got)
+			}
+			if slices.Contains(log, "apply "+Rules) {
+				t.Errorf("the later stage applied behind one that held a repository and %s: a held repository does not exempt a stop of the stage's own\nlog: %v", tc.name, log)
+			}
+		})
+	}
+}
+
+// TestAHeldRepositoryDoesNotBlockWhenTheStageNeedsYouAtApply: a stage that
+// holds a repository while it applies and then returns its needs-you error is
+// the same stop as one whose check says so: it holds only itself (D3644).
+func TestAHeldRepositoryDoesNotBlockWhenTheStageNeedsYouAtApply(t *testing.T) {
+	var log []string
+	ledger := &Ledger{}
+	ledger.Hold("acme/app", "the job listing answered 403")
+	f := &fake{name: Repository, log: &log, applyErr: &NeedsYouError{Left: Left{Stage: Repository, Kind: LeftPrompt, Text: "acme/app needs you"}}}
+	repo := &holding{fake: f, Ledger: ledger}
+	later := &heldReader{fake: &fake{name: Rules, log: &log}}
+	res, err := Run(context.Background(), []Stage{repo, later}, yesOpts())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := states(res)[Rules]; got != Changed {
+		t.Errorf("the stage behind the held repository is %s, want changed", got)
+	}
+}

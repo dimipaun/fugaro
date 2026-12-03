@@ -46,6 +46,47 @@ type RepoReporter interface {
 	RepoLines() []RepoLine
 }
 
+// HeldReporter is a stage that held one or more repositories: the loop reads
+// the slugs off it and carries them into the stage's result (Held) and to
+// every stage after it (Held), so a stage that held a repository stops nothing
+// and every stage behind it leaves that repository alone. A stage that held
+// none does not implement it.
+type HeldReporter interface {
+	Holds() []string
+}
+
+// Ledger collects a stage's per-repository work: the lines it read (Add), and
+// the repositories it could not finish and held for the owner (Hold). A stage
+// keeps one and hands it to the loop through RepoLines and Holds; the loop
+// reads both where it settles the stage (reposOf) and redacts them like every
+// other line of the run.
+type Ledger struct {
+	lines []RepoLine
+	held  []string
+}
+
+// Add records one line about one repository.
+func (l *Ledger) Add(line RepoLine) { l.lines = append(l.lines, line) }
+
+// Hold records that the stage could not finish its work for one repository:
+// the repository is left as it was, its line says so in the contract's own
+// needs-you state with the reason, and the set names it so that no later stage
+// touches it (HeldReporter, Held). It is the per-repository counterpart of a
+// stage's own needs-you — one repository is held, never the project (D3644) —
+// and it reuses the needs-you state rather than adding one, so the output
+// contract is unchanged.
+func (l *Ledger) Hold(slug, reason string) {
+	l.lines = append(l.lines, RepoLine{Repo: slug, State: RepoNeedsYou, Detail: reason})
+	l.held = append(l.held, slug)
+}
+
+// RepoLines is the lines the ledger collected (RepoReporter).
+func (l *Ledger) RepoLines() []RepoLine { return l.lines }
+
+// Holds is the repositories the stage held, in the order it held them
+// (HeldReporter).
+func (l *Ledger) Holds() []string { return l.held }
+
 // StageNote is a stage that has one line of its own to add to the result the
 // loop settles about it, beside the lines it reported: what it did not run
 // here, and why. The lines the stage reports say how each repository was left
