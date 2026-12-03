@@ -173,6 +173,9 @@ func TestDocsCheck1000NumberIsFreeAtMerge(t *testing.T) {
 		"990 to 999",
 		"release-safety-audit",
 		"a **claim, settled at this merge**",
+		// The plan's Question 6: the number is read rather than assumed, and
+		// 110 — named by the voice work and by PR #632 — is not settled here.
+		"110 is not settled here",
 	} {
 		if !strings.Contains(flat, want) {
 			t.Errorf("%s: the Check %s section's own reading of its number does not say %q: the number is a claim settled at this merge, and the section is where that is recorded", liveChecksDoc, check1000Number, want)
