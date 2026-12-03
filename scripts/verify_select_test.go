@@ -248,6 +248,22 @@ func TestVerifySelectMeasuresFromTheGivenBase(t *testing.T) {
 	}
 }
 
+// TestVerifySelectMeasuresFromTheGivenBaseOnARetry: the scope of a retry
+// arrives with the failing record's head too (internal/verify.Run), so the
+// command must measure from it — what changed since the failure — and not from
+// the base branch, which would run the whole change again.
+func TestVerifySelectMeasuresFromTheGivenBaseOnARetry(t *testing.T) {
+	run := verifyDriveWith(t, "./internal/config", true, false, []string{
+		"FUGARO_VERIFY_BASE=" + verifyBase, "FUGARO_VERIFY_SCOPE=retry",
+	})
+	if !run.ran("run ./scripts/ci-affected --base", verifyBase) {
+		t.Errorf("calls = %v, want the selector asked for the diff against %s", run.calls, verifyBase)
+	}
+	if run.ran("origin/main") {
+		t.Errorf("calls = %v, want no measurement from the base branch on a retry", run.calls)
+	}
+}
+
 // TestVerifySelectWithoutABaseIsToday: without the two variables the command
 // measures from the base branch, exactly as it did before they existed. So does
 // every other combination the engine can hand it -- a scope of `run`, a base
@@ -263,6 +279,7 @@ func TestVerifySelectWithoutABaseIsToday(t *testing.T) {
 	}{
 		{name: "neither variable"},
 		{name: "the scope alone", env: []string{"FUGARO_VERIFY_SCOPE=since"}},
+		{name: "the retry scope alone", env: []string{"FUGARO_VERIFY_SCOPE=retry"}},
 		{name: "the base alone", env: []string{"FUGARO_VERIFY_BASE=" + verifyBase}, named: verifyBase},
 		{name: "the run scope beside a base", named: verifyBase, env: []string{
 			"FUGARO_VERIFY_SCOPE=run", "FUGARO_VERIFY_BASE=" + verifyBase}},

@@ -290,11 +290,11 @@ func TestNoPushWithoutVerifiedTest(t *testing.T) {
 }
 
 // TestAFailedFirstRoundPushesNothingWithCheckpointsOff: with checkpoints off
-// nothing is pushed and no draft opens while the stages run — a first round
-// whose tests fail least of all, and a stage's verify (the change since the
-// last passing one, TV2) is no proof of the branch either — so the pull
-// request opens at finalize, ready, once the fix and the run's own last
-// verify have passed.
+// nothing is pushed and no draft opens while a round's tests fail, and a
+// stage's verify of the change since the last passing one is no proof of the
+// branch either. The fix's verify is the retry of the failures plus everything
+// since them, which is the whole change's proof, so the pull request opens
+// right after it, ready.
 func TestAFailedFirstRoundPushesNothingWithCheckpointsOff(t *testing.T) {
 	h := prHarness(t, prCfg(t, 3, ", checkpoints: false"))
 	h.fails(t, "beta")
@@ -315,7 +315,7 @@ func TestAFailedFirstRoundPushesNothingWithCheckpointsOff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if afterFirst != 0 || afterFix != 0 || rec.Outcome != runstore.OutcomeReady || onlyPR(t, h.provider).Draft {
+	if afterFirst != 0 || afterFix != 1 || rec.Outcome != runstore.OutcomeReady || onlyPR(t, h.provider).Draft {
 		t.Fatalf("PRs after the first round %d, after the fix %d; rec = %+v", afterFirst, afterFix, rec)
 	}
 }

@@ -1,0 +1,54 @@
+package cli
+
+import (
+	"os"
+	"strings"
+	"testing"
+)
+
+// TestDocsUpdateInFlightDefaultProfilesRowCarriesTheJobSwitch (J4, D3602,
+// D3604): the job-model switch runs inside the default-profiles step —
+// createDefaultProfiles — and the note prints one line for it, so
+// docs/design/update-in-flight.md's row for that step has to name the reach.
+// The reach is the paused run alone: a running run keeps the execution and the
+// job it started on, and the mapping is read only at a launch, which is what a
+// resume is.
+//
+// The row and the line are held together the way the mount drop's are: a row
+// about a reach the note never mentions is a reach the note's own contract
+// ("the note names every one this run can take") does not carry, and a line
+// without a row is a step the table, which is the audit of every update step,
+// does not judge.
+func TestDocsUpdateInFlightDefaultProfilesRowCarriesTheJobSwitch(t *testing.T) {
+	const path = "docs/design/update-in-flight.md"
+	doc := readDoc(t, path)
+	var row string
+	for _, line := range strings.Split(doc, "\n") {
+		if strings.HasPrefix(line, "| default profiles |") {
+			row = line
+			break
+		}
+	}
+	if row == "" {
+		t.Fatalf("%s has no `| default profiles |` row: the table is the audit of every update step, and the step the job-model switch runs in is gone", path)
+	}
+	for _, want := range []string{
+		"J4", "D3604", "jobModelSwitch", "update_job_model.go",
+		"workflow-to-catalog-entry", "profile jobs", "per-account jobs", "paused",
+	} {
+		if !strings.Contains(row, want) {
+			t.Errorf("%s's default-profiles row does not say %q: the job-model switch runs in that step, and the row is where a reader learns that a paused run resumes onto the profile jobs while a running one keeps the job it started on\n\nrow: %s", path, want, row)
+		}
+	}
+
+	// The line the note prints for it is the step's own gate, so the two files
+	// have to name one another: the note is one short line per step that can
+	// reach a run.
+	src, err := os.ReadFile("../../internal/cli/update_in_flight.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(src), "job model switch: a paused run resumes on the profile jobs") {
+		t.Errorf("internal/cli/update_in_flight.go prints no line for the job-model switch %s's default-profiles row names: the note is one short line per step that can reach a run (J4)", path)
+	}
+}

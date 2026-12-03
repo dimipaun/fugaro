@@ -1074,9 +1074,11 @@ func TestDocsComputeBackendSecuritySensitiveSetIsComplete(t *testing.T) {
 // fact about CI — the compute root is already in the terraform job's root loop,
 // so the design's staged `docs/pending-workflows/ci.yml` request is satisfied
 // for `compute` and no task in the plan re-stages it — and on a disagreement it
-// records rather than edits: `CONTRIBUTING.md` still tells a contributor the
-// compute root is the one CI does not reach until that staged file is copied
-// in.
+// recorded rather than edited: `CONTRIBUTING.md` used to tell a contributor the
+// compute root was the one CI did not reach until that staged file was copied
+// in. The release-safety-audit's TF2 corrected both lines in the change that
+// touched `CONTRIBUTING.md` next, as the plan said it would, and the plan's
+// Global Constraint 3 is amended to quote the corrected words.
 //
 // All three are checkable, and each is the kind of fact that moves silently:
 // the loop can lose the name, the contributor rule can be corrected, and a
@@ -1118,13 +1120,16 @@ func TestDocsComputeBackendCIReachMatchesTheTree(t *testing.T) {
 	// numbers, because the plan quotes each line's own sentence: `:25` and `:32`
 	// say the same thing in different words, and a single "somewhere in the file"
 	// assertion would hold the file to neither of them — which is exactly how the
-	// plan came to attribute `:25`'s sentence to `:32` in the first place.
+	// plan came to attribute `:25`'s sentence to `:32` in the first place. The
+	// release-safety-audit's TF2 corrected both lines (they said CI did not reach
+	// `compute` until a staged `ci.yml` was copied in), so the expected words are
+	// the corrected ones.
 	for _, want := range []struct {
 		line int
 		text string
 	}{
-		{25, "is the one CI does not reach until the staged `docs/pending-workflows/ci.yml` is copied in"},
-		{32, "`compute` is added by the staged `docs/pending-workflows/ci.yml`, so until that file is copied in the new root is validated locally only"},
+		{25, "CI reaches all five"},
+		{32, "the job's `for r in installation firebase repo compute workspace; do` loop"},
 	} {
 		lines := strings.Split(readDoc(t, "CONTRIBUTING.md"), "\n")
 		if want.line > len(lines) {

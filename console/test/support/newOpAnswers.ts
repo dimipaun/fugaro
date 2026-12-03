@@ -88,7 +88,7 @@ const SETUP_PLAN_LINES: readonly JSONObject[] = Object.freeze([
   {"type":"stage","name":"workspace-project","state":"skipped","detail":"this installation declares no workspace of its own: aurora's project config carries neither workspace_members nor workspace_cap, so there is no workspace service account to create and no database grant to make here (a member's project holds no grant on the workspace's project, spec §5)","after":"","undone":false,"repos":[]},
   {"type":"stage","name":"workspace","state":"skipped","detail":"the project aurora declares no workspace: it has no workspace_members table and no workspace_cap, so it publishes no workspace record — a member's config names the workspace it joined (workspace: and workspace_pin:) and never publishes one","after":"","undone":false,"repos":[]},
   {"type":"stage","name":"credentials-route","state":"skipped","detail":"the project's config names no Firebase budget backend, so there is no database to publish the credential route in","after":"","undone":false,"repos":[]},
-  {"type":"stage","name":"lift","state":"skipped","detail":"the runs bucket (gs://fugaro-runs-proj-1234) could not be read, so this run migrates nothing: fugaro: test tried to open the real gs:// bucket gs://fugaro-runs-proj-1234; use a bucket_url: file:// fixture or override openRecordBucket","after":"","undone":true,"repos":[]},
+  {"type":"stage","name":"lift","state":"skipped","detail":"the runs bucket (gs://fugaro-runs-proj-1234) could not be read, so this run names nothing: fugaro: test tried to open the real gs:// bucket gs://fugaro-runs-proj-1234; use a bucket_url: file:// fixture or override openRecordBucket","after":"","undone":true,"repos":[]},
   {"type":"stage","name":"layer","state":"skipped","detail":"the project layer's bucket (gs://fugaro-runs-proj-1234) could not be read, so this run leaves the project layer and its local layer file as they are: fugaro: test tried to open the real gs:// bucket gs://fugaro-runs-proj-1234; use a bucket_url: file:// fixture or override openRecordBucket","after":"","undone":true,"repos":[]},
   {"type":"stage","name":"checkout","state":"skipped","detail":"a development build has no release to refresh to","after":"","undone":false,"repos":[]},
   {"type":"stage","name":"unit","state":"skipped","detail":"the login unit is written by a run you are watching at your own terminal: this one has nobody at it, so nothing is written (fugaro orchestrator install writes one by hand)","after":"","undone":false,"repos":[]},
@@ -97,9 +97,13 @@ const SETUP_PLAN_LINES: readonly JSONObject[] = Object.freeze([
 
 /** SETUP_APPLY_LINES is its second: the apply, which finished `done` with
  * `exit_code` 1 -- the steps left for the operator, which is a finished run and
- * not a failure (the contract's rule 2). */
+ * not a failure (the contract's rule 2). Its first step carries one `heartbeat`
+ * line, the line a step still in flight gets a minute after it starts (CO2c):
+ * a run that finishes inside a test never spends the minute, so the recording
+ * takes the line where a real one lands. */
 const SETUP_APPLY_LINES: readonly JSONObject[] = Object.freeze([
   {"type":"step","stage":"preflight","name":"preflight","detail":""},
+  {"type":"heartbeat"},
   {"type":"stage","name":"preflight","state":"done","detail":"","after":"","undone":false,"repos":[]},
   {"type":"step","stage":"installation","name":"installation","detail":""},
   {"type":"left_for_you","stage":"installation","kind":"prompt","text":"in your own terminal window, not through a coding agent or a pipe, run the command below: it asks you nothing and the apply goes ahead","commands":["fugaro setup"]},
@@ -136,13 +140,11 @@ export const SETUP_REFUSED_LINES: readonly JSONObject[] = Object.freeze([
   {"type":"error","stage":"","error":"fugaro setup does not take --check: that is fugaro update's (it reports what a converge that has already run would do, and a first run has nothing to report: fugaro setup --check has no installation to read)","fix":"","exit_code":1},
 ])
 
-/** SETUP_HEARTBEAT_LINE is the `heartbeat` line the feed will carry once a step
- * has been running a while (D3436, D3453): liveness, not a stage of the run.
- * The console accepts it and draws nothing for it, and CO2c is the CLI task that
- * starts writing it -- so no recording carries one yet, and `type` is the only
- * member the console may rely on. A fixture with members is the shape CO2c's own
- * golden will fix, and `new-ops.test.ts` reads one with members the reader does
- * not know to pin that they ride along. */
+/** SETUP_HEARTBEAT_LINE is the `heartbeat` line the feed carries once a step has
+ * been running a while (D3436, D3453): liveness, not a stage of the run. The
+ * console accepts it and draws nothing for it, and `type` is the only member it
+ * may rely on -- the apply recording above carries one bare. `new-ops.test.ts`
+ * reads one with members the reader does not know, to pin that they ride along. */
 export const SETUP_HEARTBEAT_LINE: JSONObject = Object.freeze({ type: 'heartbeat' })
 
 /** WHOAMI_DOCUMENT is `user ls --me --json`'s answer, as written: the caller's

@@ -1529,7 +1529,7 @@ func TestUpgradeNoteNamesTheStage(t *testing.T) {
 		"agent.auth: cascade",
 		"must mount no model credential at all",
 		"fugaro update --firebase-project",
-		"fugaro update --repo .",
+		"One `fugaro update` of the project reaches every other repository of it",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the note lacks %q:\n%s", want, out)
@@ -1555,7 +1555,7 @@ func TestUpgradeNoteCredentialsClauseIsSilentWithoutCascade(t *testing.T) {
 	}
 	cfg := &config.Config{}
 	cfg.Agent.Auth = config.AuthCascade
-	if got := jobConfigCopyCredentialsNote(cfg); !strings.Contains(got, "fugaro update --firebase-project") || !strings.Contains(got, "fugaro update --repo .") {
+	if got := jobConfigCopyCredentialsNote(cfg); !strings.Contains(got, "fugaro update --firebase-project") || !strings.Contains(got, "One `fugaro update` of the project reaches every other repository of it") {
 		t.Errorf("the clause does not name the steps for %s: %q", config.AuthCascade, got)
 	}
 }

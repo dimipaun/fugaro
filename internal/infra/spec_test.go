@@ -596,9 +596,8 @@ func TestSpecCloneWorkflowRunsTheBase(t *testing.T) {
 
 // TestSpecCloneVariantsRunTheBase: with a named Claude account allowed for
 // the repository, an oauth checkout: clone workflow gets one job per account
-// (gcp.WorkflowVariant), and every one of them runs base_images.base with
-// FUGARO_CHECKOUT=clone, never a derived :latest tag; the daily check still
-// never lists the clone workflow.
+// (gcp.WorkflowVariant), and every one of them runs base_images.base, never a
+// derived :latest tag; the daily check still never lists the clone workflow.
 func TestSpecCloneVariantsRunTheBase(t *testing.T) {
 	in := cloneInputs(t)
 	in.Cfg.Agent.Auth = "oauth"
@@ -626,8 +625,11 @@ repos:
 		if !ok {
 			t.Fatalf("no job spec %q: %v", key, slices.Sorted(maps.Keys(rs.Workflows)))
 		}
-		if ws.Image != want || ws.Checkout != config.CheckoutClone || ws.Env[CheckoutEnv] != config.CheckoutClone {
-			t.Errorf("%s: image %q, checkout %q, %s=%q; want %q, clone, clone", key, ws.Image, ws.Checkout, CheckoutEnv, ws.Env[CheckoutEnv], want)
+		if ws.Image != want || ws.Checkout != config.CheckoutClone {
+			t.Errorf("%s: image %q, checkout %q; want %q, clone", key, ws.Image, ws.Checkout, want)
+		}
+		if _, ok := ws.Env[runner.CheckoutEnv]; ok {
+			t.Errorf("%s carries %s, want no such key: the deploy marks no checkout mode (CF2a, D3440)", key, runner.CheckoutEnv)
 		}
 	}
 	if rs.Check == nil || slices.Contains(rs.Check.Workflows, "web") || slices.Contains(rs.Check.Workflows, variant) {
@@ -635,28 +637,49 @@ repos:
 	}
 }
 
-// TestSpecCloneSetsCheckoutEnv (review finding 2, MED; plan Task 17 says to
-// add this to Task 16's spec change if it is not there): a checkout: clone
-// workflow's job gets FUGARO_CHECKOUT=clone, which the runner's bootstrap
-// (plan Task 17, not yet merged) will read to decide to clone blobless
-// instead of moving a baked-in checkout; a baked workflow's spec carries no
-// such key at all, so every baked workflow's env stays exactly what it was
-// before checkout: clone existed (golden tfvars unchanged, TestRepoRootVars
-// MatchModule's own sandbox fixture has none).
+// TestJobSpecHasNoCheckoutEnv (CF2a, D3440): the deploy no longer marks a
+// job's checkout mode, so no workflow job carries FUGARO_CHECKOUT any more —
+// a clone, shared or baked job and a job whose image is a prebuilt catalog
+// entry alike. The runner decides from the tree the image holds, and the one
+// marker a job whose image holds no checkout still needs is FUGARO_REMOTE: a
+// clone, shared and prebuilt job carries it, a baked job carries neither.
 //
-// Mutation (run, restore): delete the `if w.Checkout == config.CheckoutClone
-// { ws.Env[CheckoutEnv] = config.CheckoutClone }` block in workflow() — this
-// test then fails: web's env lacks FUGARO_CHECKOUT.
-func TestSpecCloneSetsCheckoutEnv(t *testing.T) {
-	rs, err := Repo(cloneInputs(t))
+// Mutation (run, restore): write ws.Env[runner.CheckoutEnv] = w.Checkout in
+// workflow() again — this test then fails on every clone, shared and prebuilt
+// job.
+func TestJobSpecHasNoCheckoutEnv(t *testing.T) {
+	clone, err := Repo(cloneInputs(t))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := rs.Workflows["web"].Env[CheckoutEnv]; got != config.CheckoutClone {
-		t.Errorf("web's %s = %q, want %q", CheckoutEnv, got, config.CheckoutClone)
+	shared, err := Repo(sharedInputs(t))
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, ok := rs.Workflows["api"].Env[CheckoutEnv]; ok {
-		t.Errorf("api (baked) carries %s = %q, want no such key", CheckoutEnv, rs.Workflows["api"].Env[CheckoutEnv])
+	prebuilt, err := Repo(catalogInputs(t, &config.Catalog{Entries: prebuiltCatalogEntries()}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name       string
+		rs         RepoSpec
+		wantRemote map[string]bool
+	}{
+		{"clone", clone, map[string]bool{"web": true, "api": false}},
+		{"shared", shared, map[string]bool{"web": true, "api": false}},
+		{"prebuilt", prebuilt, map[string]bool{"api": true, "web": true, "bare": true, "pinned": true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, wf := range slices.Sorted(maps.Keys(tc.rs.Workflows)) {
+				ws := tc.rs.Workflows[wf]
+				if got, ok := ws.Env[runner.CheckoutEnv]; ok {
+					t.Errorf("%s job %s carries %s = %q, want no such key: the deploy marks no checkout mode (CF2a, D3440)", tc.name, wf, runner.CheckoutEnv, got)
+				}
+				if _, ok := ws.Env[RemoteEnv]; ok != tc.wantRemote[wf] {
+					t.Errorf("%s job %s carries %s = %v, want %v", tc.name, wf, RemoteEnv, ok, tc.wantRemote[wf])
+				}
+			}
+		})
 	}
 }
 
@@ -891,20 +914,19 @@ func sharedInputs(t *testing.T) Inputs {
 	return in
 }
 
-// TestSpecSharedWorkflowCarriesCloneMarkers (design
+// TestSpecSharedWorkflowCarriesRemoteMarker (design
 // forge-authorship-images/shared-images.md §1, §6): a shared job's image
 // holds the dependency layer alone, so the run has to clone the source
-// itself — the job says so in FUGARO_CHECKOUT, whose value is the
-// workflow's own kind, and names where from in FUGARO_REMOTE. One writer
-// writes both, the same code that writes them for a clone job, and a baked
-// sibling's job carries neither: that is the whole of the job's clone
-// shape, and the refresh that moves a shared repository's job onto the
-// shared digest has nothing else to write.
+// itself, and the job names where from in FUGARO_REMOTE. One writer writes it,
+// the same code that writes it for a clone job, and a baked sibling's job
+// carries none: the job no longer marks its kind (CF2a, D3440), and the
+// refresh that moves a shared repository's job onto the shared digest has
+// nothing else to write.
 //
 // Mutation (run, restore): drop config.CheckoutShared from the writer's
 // condition in workflow() — this test then fails: web's env has no
-// FUGARO_CHECKOUT and no FUGARO_REMOTE.
-func TestSpecSharedWorkflowCarriesCloneMarkers(t *testing.T) {
+// FUGARO_REMOTE.
+func TestSpecSharedWorkflowCarriesRemoteMarker(t *testing.T) {
 	rs, err := Repo(sharedInputs(t))
 	if err != nil {
 		t.Fatal(err)
@@ -913,13 +935,10 @@ func TestSpecSharedWorkflowCarriesCloneMarkers(t *testing.T) {
 	if ws.Checkout != config.CheckoutShared {
 		t.Fatalf("web's Checkout = %q, want %q", ws.Checkout, config.CheckoutShared)
 	}
-	if got := ws.Env[CheckoutEnv]; got != config.CheckoutShared {
-		t.Errorf("web's %s = %q, want %q: a shared job's image holds no source, so the run clones", CheckoutEnv, got, config.CheckoutShared)
-	}
 	if got := ws.Env[RemoteEnv]; got != "https://github.com/acme/webapp.git" {
 		t.Errorf("web's %s = %q, want the repository's clone URL", RemoteEnv, got)
 	}
-	for _, env := range []string{CheckoutEnv, RemoteEnv} {
+	for _, env := range []string{runner.CheckoutEnv, RemoteEnv} {
 		if _, ok := rs.Workflows["api"].Env[env]; ok {
 			t.Errorf("api (baked) carries %s = %q, want no such key", env, rs.Workflows["api"].Env[env])
 		}
@@ -5382,18 +5401,32 @@ func TestSpecBakedWorkflowRunsTheCatalogsChoice(t *testing.T) {
 	}
 }
 
-// A prebuilt catalog entry used to reach a job here, and #1752's two tests —
-// TestSpecPrebuiltCatalogEntryCarriesTheRemoteEnv and
-// TestSpecPrebuiltCatalogEntryRemoteIsCredentialFree — pinned the clone shape
-// that job carried (FUGARO_REMOTE and no FUGARO_CHECKOUT). R1 (#1698, D1191)
-// refuses a prebuilt entry on a baked workflow where the spec is built, and
-// the only two checkout kinds that leave the catalog inert — clone and shared
-// — are the resolver's base and shared layers, so jobImage returns an empty
-// entry for them and WorkflowSpec.CatalogPrebuilt is never set from this path:
-// the remote's `|| ws.CatalogPrebuilt` clause is unreachable, and no allowed
-// configuration exercises it. The behaviour those tests were about — the
-// remote on a job whose image holds no checkout, credential-free — stays
-// covered by TestSpecCloneSetsRemoteEnv and TestSpecSharedRemoteIsCredentialFree.
+// TestSpecPrebuiltCatalogEntryCarriesTheRemoteEnv: a prebuilt entry's image is
+// the operator's own reference, shared by every repository that names the
+// entry, so it can carry no repository's checkout and the run has to clone one.
+// #1752 pinned this shape (FUGARO_REMOTE and no FUGARO_CHECKOUT); R1 (#1698,
+// D1191) refused a prebuilt entry on a baked workflow before the job was built,
+// which left the clause unreachable, and CF2a (D3440) took that refusal with
+// the checkout mode: the entry reaches the job again, carrying the remote and
+// the entry's own stamp.
+func TestSpecPrebuiltCatalogEntryCarriesTheRemoteEnv(t *testing.T) {
+	rs, err := Repo(catalogInputs(t, &config.Catalog{Entries: prebuiltCatalogEntries()}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"api", "web", "bare", "pinned"} {
+		ws := rs.Workflows[name]
+		if !ws.CatalogPrebuilt {
+			t.Fatalf("workflow %s runs a built entry: this test would prove nothing", name)
+		}
+		if got, want := ws.Env[RemoteEnv], "https://github.com/acme/webapp.git"; got != want {
+			t.Errorf("%s carries %s = %q, want the repository's credential-free clone URL %q", name, RemoteEnv, got, want)
+		}
+		if got, ok := ws.Env[runner.CheckoutEnv]; ok {
+			t.Errorf("%s carries %s = %q, want no such key: the deploy marks no checkout mode (CF2a, D3440)", name, runner.CheckoutEnv, got)
+		}
+	}
+}
 
 // TestSpecBuiltCatalogEntryCarriesNoRemoteEnv (#1752): the remote is for a job
 // whose image bakes no checkout, and a built entry's image is this
@@ -5449,8 +5482,8 @@ func TestSpecRefusesAJobNoCatalogEntryCovers(t *testing.T) {
 // TestSpecCatalogIsTheProjectsOwnWhenTheLocalConfigWritesOne is D1140's keep
 // rule at this seam: a local config that writes a catalog is what the specs
 // are computed from, and the published node is not consulted for it. Both
-// entries of the local catalog are built ones, because a prebuilt entry could
-// not reach a baked workflow's job at all (D1191).
+// entries of the local catalog are built ones, so the assertion reads the
+// catalog's own image name and not an entry's raw reference.
 func TestSpecCatalogIsTheProjectsOwnWhenTheLocalConfigWritesOne(t *testing.T) {
 	in := catalogInputs(t, &config.Catalog{Entries: catalogEntries()})
 	in.LC.ImageCatalog = &config.Catalog{Entries: []config.Entry{
@@ -5471,9 +5504,9 @@ func TestSpecCatalogIsTheProjectsOwnWhenTheLocalConfigWritesOne(t *testing.T) {
 }
 
 // prebuiltCatalogEntries are the same three entries with a prebuilt image
-// source: nothing in Fugaro builds them, so a baked workflow whose image one
-// of them would be is refused (D1191) and there is nothing of theirs for a
-// check to rebuild either.
+// source: nothing in Fugaro builds them, so a job whose image one of them is
+// carries no checkout and clones one at run time, and there is nothing of
+// theirs for a check to rebuild either.
 func prebuiltCatalogEntries() []config.Entry {
 	return []config.Entry{
 		{Name: "minimal", Tags: []string{"postgres", "redis"}, Source: config.Source{Kind: config.SourceImage, Image: "example.invalid/catalog-minimal:1"}},
@@ -5490,8 +5523,9 @@ func prebuiltCatalogEntries() []config.Entry {
 // workflow runs a catalog entry needs no base_images entry at all and
 // fugaro update --repo must not refuse it for one (issue 1661 item 3).
 //
-// The entries are built ones only: a prebuilt entry on a baked workflow is
-// refused before any of this is computed (D1191).
+// The entries are built ones only: a built entry is what a repository that
+// needs no per-repository image runs, and a prebuilt entry's job is one the
+// catalog's own build cannot speak for either.
 func TestSpecCatalogOnlyRepoNeedsNoBaseImage(t *testing.T) {
 	in := catalogInputs(t, &config.Catalog{Entries: catalogEntries()})
 	delete(in.LC.BaseImages, config.BaseKind)
@@ -5516,8 +5550,9 @@ func TestSpecCatalogOnlyRepoNeedsNoBaseImage(t *testing.T) {
 // bare — the workflow that names nothing — is pinned instead of left alone.
 //
 // Every entry here is one Fugaro builds, so that the one workflow the check
-// covers is not the catalog's for the reason this test is about: a prebuilt
-// entry on a baked workflow is refused before any of this is computed (D1191).
+// covers is not the catalog's for the reason this test is about: a built
+// entry's image is the catalog's own to rebuild, and the check's own rules are
+// what this test reads.
 func TestSpecCheckCoversTheWorkflowsWithoutACatalogImage(t *testing.T) {
 	entries := catalogEntries()
 	for i := range entries {
@@ -5542,81 +5577,56 @@ func TestSpecCheckCoversTheWorkflowsWithoutACatalogImage(t *testing.T) {
 	}
 }
 
-// TestBakedWorkflowRefusesAPrebuiltCatalogEntry: a checkout: baked job's image
-// has to hold this repository's checkout, and a prebuilt catalog entry is the
-// one source kind nothing guarantees that of (D1191). The refusal belongs where
-// the spec is built, because the entry is chosen and the image written there
-// (F7, F14): the job a repository without it gets holds no checkout and no
-// remote and fails at bootstrap, with nothing naming the entry it runs
-// (unbuiltOnBaked's own comment).
+// TestBakedWorkflowRunsAPrebuiltCatalogEntry (CF2a, D3440): a prebuilt catalog
+// entry reaches a baked workflow's job now that D1191's refusal is gone. The
+// job runs the entry's own reference and carries FUGARO_REMOTE, so the run
+// clones the repository rather than failing at bootstrap, and it carries no
+// FUGARO_CHECKOUT: the entry's own stamp (FUGARO_IMAGE_ENTRY) is what names the
+// image's origin.
 //
 // The three shapes are the three ways an entry reaches a workflow's job — a
-// pin, the tag-cover rule and the project's default — because the refusal reads
-// the entry the selection chose and not the key the workflow wrote: an entry
-// the catalog gains after this refusal was written is refused by it too.
-//
-// The fourth states the checkout kind as the empty value, which is the reading
-// the refusal has to take: every workflow a config file produces carries
-// baked, clone or shared by the time it is validated (applyDefaults writes
-// baked for an empty one), so the empty value is what a config that never met
-// the loader's defaults carries — and it is a job the runner provisions as
-// baked, which is why a guard asking equality with baked would deploy the very
-// job this rule exists to stop.
-func TestBakedWorkflowRefusesAPrebuiltCatalogEntry(t *testing.T) {
-	for _, tt := range []struct{ name, workflow, entry, checkout string }{
-		{"a pinned entry", "pinned", "minimal", config.CheckoutBaked},
-		{"an entry the tags chose", "api", "minimal", config.CheckoutBaked},
-		{"the project's default", "bare", "standard", config.CheckoutBaked},
-		{"a checkout the loader's defaults never filled in", "bare", "standard", ""},
+// pin, the tag-cover rule and the project's default.
+func TestBakedWorkflowRunsAPrebuiltCatalogEntry(t *testing.T) {
+	for _, tt := range []struct{ name, workflow, entry, image string }{
+		{"a pinned entry", "pinned", "minimal", "example.invalid/catalog-minimal:1"},
+		{"an entry the tags chose", "api", "minimal", "example.invalid/catalog-minimal:1"},
+		{"the project's default", "bare", "standard", "example.invalid/catalog-standard:1"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			in := catalogInputs(t, &config.Catalog{Entries: prebuiltCatalogEntries()})
 			w := in.Cfg.Workflows[tt.workflow]
-			w.Checkout = tt.checkout
 			in.Cfg.Workflows = map[string]config.Workflow{tt.workflow: w}
-			_, err := Repo(in)
-			if err == nil {
-				t.Fatalf("the workflow %s runs the prebuilt entry %s and was accepted, so its job would deploy on an image that holds no checkout", tt.workflow, tt.entry)
+			rs, err := Repo(in)
+			if err != nil {
+				t.Fatalf("Repo = %v, want no error: a prebuilt entry's job clones the source (CF2a, D3440)", err)
 			}
-			var ue *UserError
-			if !errors.As(err, &ue) {
-				t.Fatalf("err = %v, want a UserError: the fix is the project's catalog", err)
+			ws := rs.Workflows[tt.workflow]
+			if !ws.CatalogPrebuilt || ws.CatalogEntry != tt.entry {
+				t.Errorf("the workflow runs entry %q (prebuilt %v), want %q prebuilt", ws.CatalogEntry, ws.CatalogPrebuilt, tt.entry)
 			}
-			for _, want := range []string{
-				"workflow " + tt.workflow,
-				"the catalog entry " + tt.entry,
-				"source kind image",
-				"checkout: clone",
-				// The clone half has to name the keys it costs: a workflow the
-				// refusal sends to clone may be carrying image_name: or needs:,
-				// and checkout: clone refuses both, so a refusal that did not
-				// say so would send its reader to a config validate: refuses
-				// next.
-				"image_name: or needs:",
-				"a catalog entry Fugaro builds",
-			} {
-				if !strings.Contains(err.Error(), want) {
-					t.Errorf("the refusal %q does not carry %q", err.Error(), want)
-				}
+			if ws.Image != tt.image {
+				t.Errorf("the job's image = %q, want the entry's own reference %q", ws.Image, tt.image)
+			}
+			if got, want := ws.Env[RemoteEnv], "https://github.com/acme/webapp.git"; got != want {
+				t.Errorf("the job carries %s = %q, want the repository's clone URL %q", RemoteEnv, got, want)
+			}
+			if got, ok := ws.Env[runner.CheckoutEnv]; ok {
+				t.Errorf("the job carries %s = %q, want no such key: the deploy marks no checkout mode (CF2a, D3440)", runner.CheckoutEnv, got)
 			}
 		})
 	}
 }
 
-// TestBakedWorkflowKeepsItsOwnImageBesideAPrebuiltDefault is the refusal
-// above read against this release's D1900, and the shape the HARD RULE on
-// `fugaro update` is about: the same prebuilt default and the same baked
-// workflow, with one difference — the workflow wrote a dockerfile: of its own.
-// On the release behind such a workflow was left out of the catalog entirely
-// and ran the image this project builds for it; D1900 routes it through the
-// catalog, so without the resolver's fallback this configuration would be
-// refused here and `fugaro update` would stop and ask for a manual config edit.
+// TestBakedWorkflowKeepsItsOwnImageBesideAPrebuiltDefault is D1900's fallback
+// read against a prebuilt default, and the shape the HARD RULE on `fugaro
+// update` is about: a baked workflow that wrote a dockerfile: of its own keeps
+// the image this project builds for it even when the project's catalog default
+// is a prebuilt entry.
 //
 // What it asserts is that the workflow keeps its own image — the derived tag
-// this repository's build writes, with no catalog entry and no refusal — and
-// that the warning says which of the two answers the job's image is: the
-// person reading a run has to know that the catalog's default was set aside
-// for this workflow.
+// this repository's build writes, with no catalog entry — and that the warning
+// says which of the two answers the job's image is: the person reading a run
+// has to know that the catalog's default was set aside for this workflow.
 func TestBakedWorkflowKeepsItsOwnImageBesideAPrebuiltDefault(t *testing.T) {
 	in := catalogInputs(t, &config.Catalog{Entries: prebuiltCatalogEntries()})
 	w := in.Cfg.Workflows["bare"]
@@ -5624,11 +5634,11 @@ func TestBakedWorkflowKeepsItsOwnImageBesideAPrebuiltDefault(t *testing.T) {
 	in.Cfg.Workflows = map[string]config.Workflow{"bare": w}
 	rs, err := Repo(in)
 	if err != nil {
-		t.Fatalf("Repo = %v, want no error: a workflow that wrote a dockerfile: of its own keeps the image this project builds for it, while the project's prebuilt default is refused for a workflow that wrote none (D1191, D1900, the HARD RULE on update)", err)
+		t.Fatalf("Repo = %v, want no error: a workflow that wrote a dockerfile: of its own keeps the image this project builds for it (D1900, the HARD RULE on update)", err)
 	}
 	ws := rs.Workflows["bare"]
 	if ws.CatalogEntry != "" {
-		t.Errorf("the workflow runs catalog entry %q, want none: the prebuilt default holds no checkout of this repository, so it is set aside for a job that wrote an image of its own", ws.CatalogEntry)
+		t.Errorf("the workflow runs catalog entry %q, want none: it wrote a dockerfile: of its own, so the project's default is set aside for it", ws.CatalogEntry)
 	}
 	if !strings.Contains(ws.Image, "acme-webapp") || !strings.HasSuffix(ws.Image, ":latest") {
 		t.Errorf("the workflow's image = %q, want this repository's own derived tag", ws.Image)
@@ -5636,27 +5646,30 @@ func TestBakedWorkflowKeepsItsOwnImageBesideAPrebuiltDefault(t *testing.T) {
 	if len(ws.Warnings) != 1 || !strings.Contains(ws.Warnings[0], "dockerfile:") || !strings.Contains(ws.Warnings[0], "standard") {
 		t.Errorf("the workflow's warnings = %q, want the one naming its dockerfile: and the default entry it set aside", ws.Warnings)
 	}
-	// The refusal above still holds for the same workflow with the key taken
-	// away: the fallback is a workflow's own image, not a relaxation of D1191.
+	// The fallback is a workflow's own image, not a refusal of the default: the
+	// same workflow with the key taken away runs the project's prebuilt default
+	// and is accepted, cloning the source at run time (CF2a, D3440).
 	without := in.Cfg.Workflows["bare"]
 	without.Dockerfile = ""
 	in.Cfg.Workflows = map[string]config.Workflow{"bare": without}
-	if _, err := Repo(in); err == nil {
-		t.Fatal("the same workflow without the dockerfile: was accepted, so the control above proves nothing about the fallback")
+	rs2, err := Repo(in)
+	if err != nil {
+		t.Fatalf("the same workflow without the dockerfile: was refused, want the project's prebuilt default (CF2a, D3440): %v", err)
+	}
+	if got := rs2.Workflows["bare"].CatalogEntry; got != "standard" {
+		t.Errorf("the workflow without a dockerfile: runs entry %q, want the project's default standard", got)
 	}
 }
 
-// TestCloneWorkflowAcceptsAPrebuiltCatalogEntry is the control for the refusal
-// above, and the reason it is not "prebuilt entries are refused": what the
-// refusal is about is the baked checkout kind. The workflow is `bare` — one
-// that names no entry and needs nothing — because checkout: clone and a catalog
-// reference are refused together (internal/config), so a control built on the
-// pinned or tag-covering workflow the refusal above covers would be refused
-// before the catalog was asked. The check below holds that: the configuration
-// this control runs on is one a repository can write, and the same one with a
-// reference added is not. Its job runs the installation's base image and the
-// catalog does not speak for it at all (the resolver's shared layer), so the
-// entry the test above refuses is inert here and the spec is built.
+// TestCloneWorkflowAcceptsAPrebuiltCatalogEntry: the catalog does not speak
+// for a clone workflow at all — its job runs the installation's base image —
+// so a prebuilt entry in the project's catalog is inert for it and the spec is
+// built. The workflow is `bare` — one that names no entry and needs nothing —
+// because checkout: clone and a catalog reference are refused together
+// (internal/config), so a control built on the pinned or tag-covering workflow
+// would be refused before the catalog was asked. The check below holds that:
+// the configuration this control runs on is one a repository can write, and the
+// same one with a reference added is not.
 func TestCloneWorkflowAcceptsAPrebuiltCatalogEntry(t *testing.T) {
 	in := catalogInputs(t, &config.Catalog{Entries: prebuiltCatalogEntries()})
 	w := in.Cfg.Workflows["bare"]
@@ -5674,7 +5687,7 @@ func TestCloneWorkflowAcceptsAPrebuiltCatalogEntry(t *testing.T) {
 	}
 	rs, err := Repo(in)
 	if err != nil {
-		t.Fatalf("Repo = %v, want no error: the refusal is a baked workflow's (D1191)", err)
+		t.Fatalf("Repo = %v, want no error: the catalog does not speak for a clone workflow", err)
 	}
 	if got, want := rs.Workflows["bare"].Image, in.LC.BaseImage(config.BaseKind); got != want {
 		t.Errorf("the clone workflow's image = %q, want the installation's base image %q", got, want)
@@ -5684,17 +5697,17 @@ func TestCloneWorkflowAcceptsAPrebuiltCatalogEntry(t *testing.T) {
 	}
 }
 
-// TestPlanWorkflowJobMovesACatalogJobsImage: a baked job whose image the
-// project's catalog chose is the third shape the mover accepts, and the only
-// baked one (D1152, PIC5). Both halves of the move have to be catalog images,
-// so the refusal a baked job's job gets before the catalog — never onto the
-// base image, which holds no checkout of this repository — is unchanged.
+// TestPlanWorkflowJobMovesACatalogJobsImage: a job whose image the project's
+// catalog chose has its image moved when the catalog moves which entry a
+// workflow runs (D1152, PIC5). The mover reads FUGARO_REMOTE, never a checkout
+// mark (CF2a, D3440): a job that carries the marker its run clones from moves
+// anywhere, and one that carries none moves only between catalog images, whose
+// entry baked the checkout into the image.
 func TestPlanWorkflowJobMovesACatalogJobsImage(t *testing.T) {
 	shared := installationOutputs().RegistryHost + "/" + gcp.SharedRegistryRepoID() + "/catalog-"
 	old, next := shared+"standard:latest", shared+"universal:latest"
 	f, _, ws, owner := workflowJobCloud(t, func(j map[string]any) {
 		container(j)["image"] = old
-		envEntry(j)["value"] = config.CheckoutBaked
 	})
 	u, err := PlanWorkflowJob(context.Background(), f.c, "proj-1234", "us-east5", ws.Job, ws.Name, next, owner)
 	if err != nil {
@@ -5707,15 +5720,25 @@ func TestPlanWorkflowJobMovesACatalogJobsImage(t *testing.T) {
 		t.Fatalf("image = %v, want %s left alone by a plan", img, old)
 	}
 
-	// A catalog job's image must not move to the base image: the base holds
-	// no checkout of this repository, whatever the job's own image is.
+	// The same job moves onto the installation's base image: it carries
+	// FUGARO_REMOTE, so a run on an image with no bake clones one.
 	f, _, ws, owner = workflowJobCloud(t, func(j map[string]any) {
 		container(j)["image"] = old
-		envEntry(j)["value"] = config.CheckoutBaked
 	})
 	u, err = PlanWorkflowJob(context.Background(), f.c, "proj-1234", "us-east5", ws.Job, ws.Name, oldBase, owner)
-	if !errors.Is(err, ErrCheckJobShape) || u != nil {
-		t.Fatalf("base image: %v %+v, want a shape refusal", err, u)
+	if err != nil || u == nil || u.NewImage() != oldBase {
+		t.Fatalf("base image: %v %+v, want the move accepted", err, u)
+	}
+
+	// A job with no remote moves between two catalog images: each holds the
+	// checkout the build baked for it, so the move keeps the job startable.
+	f, _, ws, owner = workflowJobCloud(t, func(j map[string]any) {
+		container(j)["image"] = old
+		delete(container(j), "env")
+	})
+	u, err = PlanWorkflowJob(context.Background(), f.c, "proj-1234", "us-east5", ws.Job, ws.Name, next, owner)
+	if err != nil || u == nil || u.NewImage() != next {
+		t.Fatalf("catalog to catalog: %v %+v, want the move accepted", err, u)
 	}
 }
 

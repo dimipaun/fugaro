@@ -130,6 +130,38 @@ export const SPEAKER_WORD = Object.freeze({
 });
 
 /**
+ * The word one line is drawn under.
+ *
+ * The person's own line is `You`. An agent's line says the agent's **spoken
+ * name** where the transcript carries one (P5.4.7, D161): the reply's `agent`
+ * is read against the advertised list the heartbeat verified, so the word is
+ * the one the installation gave for the agent that answered -- which is how a
+ * front agent's turn and an orchestrator's prompt are told apart on one
+ * screen, both of them the app's `agent` half. A line with no agent, or with
+ * an `agent` this function cannot read, is drawn under the plain `Agent`: the
+ * transcript's own bound is not re-checked here, because this screen draws
+ * what it was handed and **invents no name**.
+ */
+export function lineSpeaker(line) {
+  const who = line !== null && typeof line === 'object' ? line.who : null;
+  if (who !== TRANSCRIPT_WHO.AGENT) {
+    return Object.hasOwn(SPEAKER_WORD, who) ? SPEAKER_WORD[who] : SPEAKER_WORD[TRANSCRIPT_WHO.AGENT];
+  }
+  const agent = line.agent;
+  if (agent === null || typeof agent !== 'object' || Array.isArray(agent)) {
+    return SPEAKER_WORD[TRANSCRIPT_WHO.AGENT];
+  }
+  return typeof agent.name === 'string' && agent.name !== '' ? agent.name : SPEAKER_WORD[TRANSCRIPT_WHO.AGENT];
+}
+
+/** The agent id a line names, for the tree's own props: `null` when it names none. */
+function lineAgent(line) {
+  const agent = line === null || typeof line !== 'object' ? null : line.agent;
+  if (agent === null || typeof agent !== 'object' || Array.isArray(agent)) return null;
+  return typeof agent.id === 'string' && agent.id !== '' ? agent.id : null;
+}
+
+/**
  * How many lines of the conversation one screen shows: the most recent ones, in
  * the order they were said. The transcript itself keeps every line -- a lost
  * line is the one thing it may not do -- so this is the screen's bound and not
@@ -260,12 +292,15 @@ function promptLine(entry) {
  *     in the caller's order (P6.5's `pendingAcross` accounts and the app's
  *     summaries). Nothing is summed across them;
  *   * `conversation` -- the one transcript's lines (`transcript.entries()`),
- *     oldest first: `{ id, at, who, source, text, engine }` as `transcript.js`
- *     records them. The most recent `CONVERSATION_LIMIT` of them are drawn, and
- *     the source of a line (voice, text, the outbox) is **read by nothing
- *     here**: which door the words came through is D2788's record and not a
- *     difference the owner should see, because the whole point of one
- *     transcript is that a line is a line. The screen is handed a list rather
+ *     oldest first: `{ id, at, who, source, text, engine, agent }` as
+ *     `transcript.js` records them. The most recent `CONVERSATION_LIMIT` of them
+ *     are drawn, and the source of a line (voice, text, the outbox) is **read
+ *     by nothing here**: which door the words came through is D2788's record
+ *     and not a difference the owner should see, because the whole point of one
+ *     transcript is that a line is a line. The `agent` of a line is read, and
+ *     only for the word above it (`lineSpeaker`): an agent's name where the
+ *     installation advertised one, so two agents on one screen are two
+ *     speakers. The screen is handed a list rather
  *     than the transcript, so it stays a pure function of its props -- the
  *     caller appends and re-renders;
  *   * `confirmation` -- `null`, or the read-back to show (`{ readBack,
@@ -368,8 +403,12 @@ export function createTextScreen({ React, View, Text, TextInput }) {
             // The transcript's ids are its own, and a caller may hand this
             // screen a list it built; the position is the one key that is
             // always here and always unique within one render.
-            { key: `conversation:${index}`, type: SCREEN.LINE, who: one.who },
-            el(Text, { key: 'who', type: SCREEN.LINE_WHO }, SPEAKER_WORD[one.who]),
+            // `agent` is the id the line is attributed to (D161) and `who` the
+            // half of the conversation it belongs to: the word above the words
+            // is the name, and these two are what a test reads to tell one
+            // agent's turn from another's without matching on a sentence.
+            { key: `conversation:${index}`, type: SCREEN.LINE, who: one.who, agent: lineAgent(one) },
+            el(Text, { key: 'who', type: SCREEN.LINE_WHO }, lineSpeaker(one)),
             el(Text, { key: 'text', type: SCREEN.LINE_TEXT }, one.text),
           ),
         );

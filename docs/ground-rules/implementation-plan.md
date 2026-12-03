@@ -284,6 +284,23 @@ was dropped with D3424's amendment.
   installation one release behind still retires its roots. An installation that skips that release
   removes its leftover roots by hand: UO6's release notes (`docs/releases/vX.Y.Z.md`) name the release
   to install first (D3457).
+- **Blocked 2026-12-02 (nothing is done).** D3451's premise does not hold on `main`. UO2 admitted every
+  enrolled repository to a shared profile (`infra.SharedRepo`), but `RepoSpec.Shared` is
+  `repoCtx.sharedRepo` (`internal/infra/spec.go`), which answers false for any repository with a
+  `checkout: baked` workflow while `infra.SharedJobBaked` is false — and baked is the default
+  (`internal/config/defaults.go`). Such a repository still applies its per-repository root, so
+  `repoEngine`'s workdir (`internal/cli/init.go`) and `retireSharedRoot` (`internal/cli/init_retire.go`)
+  still need `roots/repo` and `modules/repo`. Deleting them fails `fugaro update` at once with
+  `terraform version: chdir .../gcp/roots/repo: no such file or directory` (the HARD RULE);
+  `TestABakedRepoIsNotMarkedSharedUntilTheSharedJobCarriesItsTools` pins why a baked repository keeps
+  its root: it is not marked shared while the shared job carries no baked image.
+- **The unlanded gate is the `infra.SharedJobBaked` flip itself, and no task names it.** It is `false`
+  on `main`, and nothing flipped it: `shared-jobs-default` is 32/32 merged — S10 (#3186, 2026-11-18),
+  which its doc comment says flips it, did not, and M7 (#3183) with it — and the gate was added later
+  (#3699, 2026-11-23) carrying that stale comment. UO6 waits on any change that makes `spec.Shared` true
+  for every admitted repository. The Files list is also short of three writers the deletion touches:
+  `internal/cli/init.go`, `internal/cli/init_retire.go`, and
+  `internal/cli/docs_repo_image_removal_test.go` (which pins `modules/repo/registry.tf`).
 - Commit: `ground-rules UO6: the per-repository Terraform goes (D3451)`
 - Reviewer tier: opus (Terraform).
 ### CV1: the versioned loader

@@ -120,6 +120,9 @@ func (p *PaddleClient) CreateTransaction(ctx context.Context, checkout Checkout)
 		// event is admitted by (F15). Both are this service's own records, read
 		// before the call, so a value a body could set never arrives here.
 		CustomData map[string]string `json:"custom_data"`
+		// CustomerID pre-fills the overlay with the buyer; empty leaves the
+		// buyer to type the address, as before.
+		CustomerID string `json:"customer_id,omitempty"`
 	}
 	asked := transaction{
 		Items: []item{{PriceID: checkout.PriceID, Quantity: checkout.Seats}},
@@ -127,6 +130,7 @@ func (p *PaddleClient) CreateTransaction(ctx context.Context, checkout Checkout)
 			"org_id":       checkout.Organisation,
 			"workspace_id": checkout.Workspace,
 		},
+		CustomerID: p.customerFor(ctx, checkout.Email),
 	}
 	var answer struct {
 		Data struct {
@@ -141,6 +145,44 @@ func (p *PaddleClient) CreateTransaction(ctx context.Context, checkout Checkout)
 		return Transaction{}, errors.New("the merchant answered a transaction with no id, so the overlay would have nothing to open")
 	}
 	return Transaction{ID: answer.Data.ID, CustomerID: answer.Data.CustomerID}, nil
+}
+
+// customerFor answers the Paddle customer that owns an address, made when there
+// is none, so the overlay opens with the buyer already named. It is a
+// convenience and never a condition of the sale: a merchant that cannot find or
+// make the customer (an archived one holds its address, a call times out) is
+// answered with no customer, and the buyer types the address as they did before.
+func (p *PaddleClient) customerFor(ctx context.Context, email string) string {
+	email = strings.TrimSpace(email)
+	if email == "" {
+		return ""
+	}
+	var found struct {
+		Data []struct {
+			ID     string `json:"id"`
+			Status string `json:"status"`
+		} `json:"data"`
+	}
+	if err := p.call(ctx, http.MethodGet, "/customers?email="+url.QueryEscape(email), nil, &found); err != nil {
+		return ""
+	}
+	for _, one := range found.Data {
+		if one.Status == "active" && strings.TrimSpace(one.ID) != "" {
+			return one.ID
+		}
+	}
+	var made struct {
+		Data struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	asked := struct {
+		Email string `json:"email"`
+	}{Email: email}
+	if err := p.call(ctx, http.MethodPost, "/customers", asked, &made); err != nil {
+		return ""
+	}
+	return made.Data.ID
 }
 
 // PortalSession mints one customer-portal session and answers the URL a person
