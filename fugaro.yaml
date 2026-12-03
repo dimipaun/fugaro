@@ -240,7 +240,10 @@ workflows:
         fi
         if [ -n "$cli" ]; then
           w --junitfile reports/cli-update.xml go test $json -timeout 15m -p 2 -run '^TestU' ./internal/cli/ || rc=$?
-          w --junitfile reports/cli-rest.xml go test $json -timeout 30m -p 2 -run '^Test[^U]' ./internal/cli/ || rc=$?
+          # The rest is two shards by first letter (A-M, then N-Z but U), each about half the
+          # tests: one 30m shard could hit its cap with no failure and read as red.
+          w --junitfile reports/cli-rest-a.xml go test $json -timeout 20m -p 2 -run '^Test[A-M]' ./internal/cli/ || rc=$?
+          w --junitfile reports/cli-rest-b.xml go test $json -timeout 20m -p 2 -run '^Test[^A-MU]' ./internal/cli/ || rc=$?
         fi
         for pid in $pids; do wait "$pid" || rc=$?; done
         # The container's high-water memory since it started, the agent and the build cache
