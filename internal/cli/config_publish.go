@@ -352,7 +352,7 @@ func publishLayer(ctx context.Context, w io.Writer, b *blobx.Bucket, l *config.P
 			fmt.Fprintf(w, "replacing the project layer (sha256 %s -> %s): the published layer is invalid (%d problem(s)); every executable key counts as changed\n", config.LayerSum(old), l.SHA256, len(invalid))
 		default:
 			prev = op
-			fmt.Fprintf(w, "replacing the project layer (sha256 %s -> %s):\n%s", config.LayerSum(old), l.SHA256, layerDiffText(string(old), string(l.Raw)))
+			fmt.Fprintf(w, "replacing the project layer (sha256 %s -> %s):\n%s", config.LayerSum(old), l.SHA256, cappedDiffText(string(old), string(l.Raw)))
 		}
 	case errors.Is(rerr, blobx.ErrNotExist):
 	case errors.Is(rerr, blobx.ErrTooLarge):
@@ -442,14 +442,16 @@ func layerGenerationRecord(w io.Writer, path string, lc *localcfg.Config, gen in
 }
 
 // diffMaxCells caps lineDiff's longest-common-subsequence table (len(a's
-// lines) * len(b's lines) int entries): two 64 KiB objects of short lines
-// would need gigabytes. Past the cap, the banner says so instead of
-// building the table.
+// lines) * len(b's lines) int entries): a 1 MiB file of short lines — a
+// repository's own fugaro.yaml is one (gitprov.MaxContentsBytes) — would need
+// terabytes. Past the cap, the caller says so instead of building the table.
 const diffMaxCells = 1_000_000
 
-// diffText is the banner's line diff of a project layer's old and new
-// text, or a note instead of one too large to build safely.
-func layerDiffText(a, b string) string {
+// cappedDiffText is printableLines(lineDiff(a, b)) where the two texts' table
+// fits, or the note that says it was skipped. Every caller that diffs text it
+// did not author goes through here: a project layer (publishLayer's banner) and
+// a repository's own file (X5's removal offer, update_layer_routing.go).
+func cappedDiffText(a, b string) string {
 	x, y := splitLines(a), splitLines(b)
 	if n := len(x) * len(y); n > diffMaxCells {
 		return fmt.Sprintf("  (the diff is skipped: %d and %d lines would need a table of %d cells)\n", len(x), len(y), n)

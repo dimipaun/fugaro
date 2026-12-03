@@ -284,7 +284,6 @@
 "note: this machine's project config names no image catalog, so this entry is written as the project's whole catalog: if the project already has one published, it is replaced by this file's rather than added to"
 "the entry has no tags, so only this pin picks it: give it tags in the project config (fugaro image ls prints the entries) if other repositories' needs: should choose it\n"
 "fugaro image promote copies the definition of the repository whose checkout it is run from, and this one is %s, not %s: run it from %s's checkout"
-"the workflow %s of %s runs the installation's own image (checkout: %s) and builds nothing of its own, so there is no definition to copy into the catalog"
 "the workflow %s of %s already names the catalog entry %s: fugaro image ls lists the entries, and fugaro image add writes one nothing is pointed at yet"
 "the workflow %s of %s sets neither image: nor dockerfile:, so it has no definition of its own to copy: give it one, or write the entry by hand with fugaro image add"
 "    nothing is built and no job moves until one of the three choices is named: %s=fork builds a new image for this key and moves only this repository's job; %s=adopt=<repository> moves this repository onto an image listed above; %s=pin keeps the image it is on and changes nothing\n"

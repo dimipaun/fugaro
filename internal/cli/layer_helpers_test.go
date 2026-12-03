@@ -85,6 +85,20 @@ func layerReplacing(t *testing.T, with string) string {
 	return out
 }
 
+// layerAfterUpdate is a layer document as one `fugaro update` leaves it: the
+// retired routing keys out of it, everything else as it was (X5,
+// update_layer_routing.go). A fixture that means to read the layer a converged
+// installation holds is built with it, because release 2 no longer reads the
+// key the fixtures still write.
+func layerAfterUpdate(t *testing.T, text string) string {
+	t.Helper()
+	out, _, err := retiredKeysRemoved([]byte(text), config.InProject)
+	if err != nil {
+		t.Fatalf("stripping the retired routing keys from:\n%s\n%v", text, err)
+	}
+	return string(out)
+}
+
 // layerWithDefaults is testProjectLayer with extra lines (indented two
 // spaces) added under defaults:.
 func layerWithDefaults(extra string) string {

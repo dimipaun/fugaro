@@ -1209,8 +1209,8 @@ func TestProjectSecretFetchedEndToEnd(t *testing.T) {
 		t.Fatalf("the record's entry for %s is %+v, want this repository and nothing else", psSecretName, rule)
 	}
 	r.converge(t)
-	if got := r.v1Record(t); got[psSecretEnv] != psCopyID() {
-		t.Fatalf("the version-1 record is %v, want %s -> %s", got, psSecretEnv, psCopyID())
+	if got := r.v1Record(t); len(got) != 0 {
+		t.Fatalf("the version-1 record is %v, want none: update no longer writes it (UO7b)", got)
 	}
 	r.newerGrammar(t, psGrammarValue)
 
@@ -1297,8 +1297,16 @@ func TestUncopiedNameFallsBackToV1EndToEnd(t *testing.T) {
 		t.Fatalf("the grammar container is there (%q), want the uncopied state", v)
 	}
 	r.converge(t)
-	if got := r.v1Record(t); got[psSecretEnv] != psCopyID() {
-		t.Fatalf("the version-1 record is %v, want %s -> %s", got, psSecretEnv, psCopyID())
+	if got := r.v1Record(t); len(got) != 0 {
+		t.Fatalf("the version-1 record is %v, want none: update no longer writes it (UO7b)", got)
+	}
+	// The record an installation updated before UO7b still holds: the fallback
+	// reads it until the release that deletes it.
+	seed := creds.WorkflowSecrets{Version: creds.WorkflowSecretsVersion, Workflows: map[string][]creds.WorkflowSecret{
+		psWorkflow: {{Env: psSecretEnv, ID: psCopyID()}},
+	}}
+	if err := creds.PutWorkflowSecrets(context.Background(), r.client, psSlug, seed); err != nil {
+		t.Fatal(err)
 	}
 
 	leg := r.newRun(t)

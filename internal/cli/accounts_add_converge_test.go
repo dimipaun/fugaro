@@ -460,6 +460,13 @@ func TestAccountsAddReportNamesTheProfileTheRunResolved(t *testing.T) {
 // reads and this stage will not settle for the owner. The Policy stage is then
 // blocked behind it, and both the NeedsYou reason and the Blocked stages are in
 // the Left and the stage list the run reports.
+//
+// The rule is the stage's own stop and never a repository the stage HELD (D3644
+// as amended): a stop over held repositories alone blocks nothing, and the
+// publishing stages run past it and leave each held repository's entry as the
+// node carries it (O4, update_held_publish_test.go). This test is the other half
+// — a stage left for the user for a reason that is not a held repository still
+// stops the publish.
 func TestAccountsAddFailsWhenAStageIsLeftForTheOwner(t *testing.T) {
 	r := newAddRigWith(t, addRigLocal)
 	ownerAtTheTerminal(t)

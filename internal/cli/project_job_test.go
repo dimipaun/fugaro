@@ -2224,6 +2224,10 @@ func TestLaunchKeepsAnotherProvidersRepositoryOnItsOwnJob(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Every workflow is baked now (CF2c, D3440): the per-repository job runs an
+	// image this project builds, so the policy's image gate judges that image's
+	// build record.
+	writeBuildRecord(t, f.cloudFixture, bbSlug, "web", nodeRelease)
 	perRepo := gcp.JobName(bbSlug, "web")
 	f.run.AddJob(perRepo, "4", "8Gi")
 	// The project admits the repository: what decides its job is the provider.
@@ -2271,6 +2275,9 @@ func TestLaunchRefusesARepositoryTheProfileDoesNotAdmit(t *testing.T) {
 	publishPolicy(t, f.launchBudgetFixture, `{"version":9,"allow_repos":["github/acme/*"],`+
 		`"profiles":{"standard":{`+shape+`},"restricted":{`+shape+`,"allow_repos":["github/acme/other"]}}}`)
 	f.run.AddProjectJob(gcp.ProjectJobName("restricted", "github", ""), "restricted", "github", "", "2", "4Gi")
+	// A baked workflow's job runs the repository's own derived image, so the
+	// policy's image gate judges that image's build record.
+	writeBuildRecord(t, f.cloudFixture, mustSlug("github", otherRepo), "web", nodeRelease)
 	yaml := strings.Replace(projectJobRepoYAML, "  web:\n", "  web:\n    job_profile: restricted\n", 1)
 	projectJobCheckoutYAML(t, yaml)
 
@@ -2352,6 +2359,10 @@ func TestLaunchKeepsABitbucketProfileOnThePerRepositoryJob(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Every workflow is baked now (CF2c, D3440): the per-repository job runs an
+	// image this project builds, so the policy's image gate judges that image's
+	// build record.
+	writeBuildRecord(t, f.cloudFixture, bbSlug, "web", nodeRelease)
 	perRepo := gcp.JobName(bbSlug, "web")
 	f.run.AddJob(perRepo, "4", "8Gi")
 	// A policy a project with repositories on both providers publishes: the
@@ -2604,6 +2615,9 @@ func TestLaunchProjectJobServesBitbucket(t *testing.T) {
 	job := gcp.ProjectJobName(bitbucketProfile, "bitbucket", "")
 	f.run.AddProjectJob(job, bitbucketProfile, "bitbucket", "", "2", "4Gi")
 	f.run.SetJobTimeout(job, projectJobTimeout+backend.TaskTimeoutSlack)
+	// A baked workflow's job runs the repository's own derived image, so the
+	// policy's image gate judges that image's build record.
+	writeBuildRecord(t, f.cloudFixture, mustSlug("bitbucket", bbRepo), "web", nodeRelease)
 	bitbucketCheckout(t, bbRepo, "    job_profile: "+bitbucketProfile+"\n")
 
 	if _, _, err := execute(t, "run", "--repo", bbRepo, "--run-id", "20261114-130002-cccc", "Add a feature"); err != nil {
@@ -2651,12 +2665,18 @@ func TestUnnamedWorkflowResolvesTheProfileOfItsProvider(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newProjectJobFixture(t)
+			// Every workflow is baked now (CF2c, D3440), so the shared job is
+			// the one decision the image switch still gates (sharedJobBaked).
 			provider := "github"
 			if tc.repo != "acme/app" {
 				provider = "bitbucket"
 				admitSharedJobProvider(t, "bitbucket")
 				addRepoToConfig(t, f.cloudFixture, tc.repo, "bitbucket")
 				bitbucketCheckout(t, tc.repo, "")
+				// A baked workflow's job runs the repository's own derived
+				// image, so the policy's image gate judges that image's build
+				// record.
+				writeBuildRecord(t, f.cloudFixture, mustSlug("bitbucket", tc.repo), "web", nodeRelease)
 			} else {
 				projectJobCheckout(t)
 			}
@@ -2711,6 +2731,8 @@ func TestRunnerCandidatesMatchTheLauncher(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newProjectJobFixture(t)
+			// Every workflow is baked now (CF2c, D3440), so both cases are the
+			// shared job's once the image switch admits them.
 			provider := "bitbucket"
 			if tc.repo == "acme/app" {
 				provider = "github"
@@ -2719,6 +2741,9 @@ func TestRunnerCandidatesMatchTheLauncher(t *testing.T) {
 				admitSharedJobProvider(t, provider)
 				addRepoToConfig(t, f.cloudFixture, tc.repo, provider)
 				bitbucketCheckout(t, tc.repo, "")
+				// A baked workflow's job runs the repository's own derived image,
+				// so the policy's image gate judges that image's build record.
+				writeBuildRecord(t, f.cloudFixture, mustSlug("bitbucket", tc.repo), "web", nodeRelease)
 			} else {
 				baked := strings.Replace(projectJobRepoYAML, "checkout: clone", "checkout: baked", 1)
 				projectJobCheckoutYAML(t, baked)
@@ -2866,40 +2891,6 @@ func TestCheckoutWithoutTheFileReadsTheRefsObjects(t *testing.T) {
 	}
 	if profile, provider, _ := launchedProjectJob(t, f.cloudFixture); profile != "standard" || provider != "github" {
 		t.Fatalf("the launch ran on %s/%s, want the standard/github project job the ref's fugaro.yaml selects", profile, provider)
-	}
-}
-
-// TestCheckoutWithoutTheFileStillJudgesTheCloneGate is the case the launch
-// document exists for: a checkout whose working tree has no fugaro.yaml, whose
-// ref does carry one, on an installation whose base image predates cloneSince
-// (0.7.5). The ref's document runs a checkout: clone workflow, so this launch
-// is refused by the clone gate — exactly as the same launch is with the file
-// in the tree. Before the launch resolved its document once for every reader
-// of it, the gates read only the working tree, judged the launch a non-clone
-// workflow and passed it, and the decision below read the ref's document and
-// put the run on the shared job: every clone gate (cloneSince, seal, recipe,
-// rigor, governance, compression) skipped, with a claim and a budget token
-// taken on the way.
-//
-// Mutation (run, restore): drop withLaunchDocument from finishLaunch — the
-// launch succeeds on the shared job and this test fails on the refusal, with a
-// jobs.run call where the third assertion wants none.
-func TestCheckoutWithoutTheFileStillJudgesTheCloneGate(t *testing.T) {
-	f := newProjectJobFixture(t)
-	rewriteConfig(t, "fugaro-base:"+nodeRelease, "fugaro-base:0.7.0")
-	dir := projectJobCheckout(t)
-	if err := os.Remove(filepath.Join(dir, "fugaro.yaml")); err != nil {
-		t.Fatal(err)
-	}
-	_, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261110-095000-aaaa", "Add a feature")
-	if ExitCode(err) != ExitUserError {
-		t.Fatalf("err = %v, want a user error", err)
-	}
-	if !strings.Contains(err.Error(), "how to provision a blobless clone (FUGARO_CHECKOUT)") || !strings.Contains(err.Error(), "0.7.0") {
-		t.Errorf("the refusal is not the clone gate's: %v", err)
-	}
-	if calls := f.run.RunRequests(); len(calls) != 0 {
-		t.Errorf("the refused launch asked Cloud Run for %d job(s): %+v", len(calls), calls)
 	}
 }
 
@@ -3624,47 +3615,6 @@ func TestLaunchWithoutCheckoutReadsTheRefThroughTheService(t *testing.T) {
 	}
 	if mints, reads := s.counts(); mints != 1 || reads != 1 {
 		t.Errorf("the launch made %d mint(s) and %d read(s), want exactly one of each: one read, held for the command and written nowhere", mints, reads)
-	}
-}
-
-// TestLaunchWithoutCheckoutJudgesACloneWorkflowByTheCloneGates is the gates'
-// half of source 3 (spec.md §2, D902), and the reason the read cannot be the
-// job decision's alone: the image gates a launch passes are judged by the
-// workflow's own kind and checkout mode, and a checkout: clone workflow runs
-// the installation's base image — it is never built per repository, so it has
-// no build record for a derived image's gates to find (image_refresh.go). The
-// job decision reads that same document for a question of its own (which
-// profile the workflow's selection names, and so which job the launch runs
-// on), so a launch from outside the checkout whose ref selects a clone
-// workflow is judged by the clone gates, which it reaches only through the one
-// read the two readers share.
-//
-// The fixture's build record is removed for exactly this: with it there, the
-// derived-image gates pass a clone workflow on a record the fixture wrote and
-// no real repository has, so the launch looks fine while it is judged as the
-// wrong kind of workflow.
-//
-// Mutation (run, restore): read the document in launchProjectJobFor alone, as
-// the job decision's own — the launch is refused, "has no build record".
-func TestLaunchWithoutCheckoutJudgesACloneWorkflowByTheCloneGates(t *testing.T) {
-	f := newProjectJobFixture(t)
-	s := newServiceReadFixture(t)
-	s.use(t, f.cloudFixture)
-	isolateCache(t)
-	testutil.IsolateGit(t)
-	t.Chdir(t.TempDir())
-	if err := removeBuildRecord(f.cloudFixture); err != nil {
-		t.Fatal(err)
-	}
-
-	if _, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261110-130005-ffff", "Add a feature"); err != nil {
-		t.Fatalf("a launch of a checkout: clone workflow from outside its checkout: %v", err)
-	}
-	if profile, provider, _ := launchedProjectJob(t, f.cloudFixture); profile != "standard" || provider != "github" {
-		t.Fatalf("the launch ran on %s/%s, want the standard/github project job the ref's clone workflow selects", profile, provider)
-	}
-	if mints, reads := s.counts(); mints != 1 || reads != 1 {
-		t.Errorf("the launch made %d mint(s) and %d read(s), want one of each: the gates and the job decision share the one read", mints, reads)
 	}
 }
 

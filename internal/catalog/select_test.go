@@ -352,39 +352,6 @@ func mustImage(t *testing.T, req ImageRequest) Selection {
 	return sel
 }
 
-// TestMayApplyIsWhichWorkflowsTheSelectionCouldSpeakFor pins the half of the
-// question that reads no project at all, because doctor asks it for a project
-// whose catalog it could not read: whether the image selection could speak for
-// a workflow, without asking the catalog whether it marks a default or the map
-// whether it names this repository. The two checkout kinds whose image is the
-// installation's own are the ones it refuses; every other workflow is one the
-// selection may speak for, whatever its keys say.
-//
-// Mutation (refuse a workflow that keeps its own image definition): doctor
-// would read a repository outside the catalog's reach as one it is judging,
-// where the whole point of the question in that state is that the node nobody
-// read may still give it an entry (D1900).
-func TestMayApplyIsWhichWorkflowsTheSelectionCouldSpeakFor(t *testing.T) {
-	for name, tt := range map[string]struct {
-		w    config.Workflow
-		want bool
-	}{
-		"a repository that needs a tag":   {config.Workflow{Checkout: config.CheckoutBaked, Needs: []string{"node"}}, true},
-		"a repository that pins an entry": {config.Workflow{Checkout: config.CheckoutBaked, ImageName: "backend"}, true},
-		"a repository that names nothing": {config.Workflow{Checkout: config.CheckoutBaked}, true},
-		"its own image definition":        {config.Workflow{Checkout: config.CheckoutBaked, Image: config.Image{Apt: []string{"jq"}}}, true},
-		"its own Dockerfile":              {config.Workflow{Checkout: config.CheckoutBaked, Dockerfile: "docker/Dockerfile"}, true},
-		"a clone workflow":                {config.Workflow{Checkout: config.CheckoutClone, Needs: []string{"node"}}, false},
-		"a shared workflow":               {config.Workflow{Checkout: config.CheckoutShared, Needs: []string{"node"}}, false},
-	} {
-		t.Run(name, func(t *testing.T) {
-			if got := MayApply(tt.w); got != tt.want {
-				t.Fatalf("MayApply = %v, want %v", got, tt.want)
-			}
-		})
-	}
-}
-
 // TestJobImageIgnoresRepoLevelConfig is D1900's rule in the resolver: a
 // repository's own image definition is not what its job runs while the project
 // gives it an image, and every key that asked for one says so once.
@@ -660,36 +627,6 @@ func TestJobImageNoDefaultFallsBack(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			if got := mustImage(t, req); got.Source != SourceRepo {
 				t.Fatalf("resolved %+v, want the repository's own image", got)
-			}
-		})
-	}
-}
-
-// TestJobImageCheckoutKindsAreTheInstallationsImages: the two checkout kinds
-// whose image is not a project image at all — the base image a clone job runs
-// and the shared dependency layer a shared job runs — are answered before any
-// of the project's configuration is read, so a catalog entry, a map or a
-// default cannot move them.
-func TestJobImageCheckoutKindsAreTheInstallationsImages(t *testing.T) {
-	cat := testCatalog()
-	cat.Entries[1].Default = true
-	for name, tt := range map[string]struct {
-		w    config.Workflow
-		want Source
-	}{
-		"clone":  {config.Workflow{Checkout: config.CheckoutClone}, SourceBase},
-		"shared": {config.Workflow{Checkout: config.CheckoutShared}, SourceShared},
-	} {
-		t.Run(name, func(t *testing.T) {
-			sel := mustImage(t, ImageRequest{
-				Catalog:   &cat,
-				LegacyMap: map[string]string{"acme/api": "backend"},
-				Workflow:  tt.w,
-				Backend:   CloudRun,
-				Canonical: "acme/api",
-			})
-			if sel.Source != tt.want || sel.Entry.Name != "" {
-				t.Fatalf("resolved %+v, want source %s and no entry", sel, tt.want)
 			}
 		})
 	}

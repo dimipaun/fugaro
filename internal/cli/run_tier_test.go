@@ -6,9 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/runstore"
-	"github.com/dimipaun/fugaro/internal/testutil"
 	"github.com/dimipaun/fugaro/internal/tier"
 )
 
@@ -203,31 +201,6 @@ func TestRunTierIsGatedOnTheJobImage(t *testing.T) {
 	writeBuildRecord(t, f, appSlug, "web", releaseTier)
 	if _, _, err := execute(t, "run", "--repo", "acme/app", "Fix the flaky test."); err != nil {
 		t.Fatalf("a launch carrying no tier was gated: %v", err)
-	}
-}
-
-// TestRunTierIsGatedOnACloneWorkflow: a checkout: clone workflow has no build
-// record to judge, so the same gate is judged against base_images.base itself —
-// the other half of the check.
-func TestRunTierIsGatedOnACloneWorkflow(t *testing.T) {
-	f := newCloudFixture(t)
-	f.appendConfig(t, "base_images: {base: ghcr.io/dimipaun/fugaro-base:0.7.5}\n")
-	testutil.IsolateGit(t)
-	other := mustSlug("github", "acme/other")
-	f.run.AddJob(gcp.JobName(other, "svc"), "2", "4Gi")
-	dir := t.TempDir()
-	testutil.Git(t, dir, "init", "-q")
-	testutil.Git(t, dir, "remote", "add", "origin", "git@github.com:acme/other.git")
-	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": "version: 1\nproject: aurora\ngit: { provider: github, base_branch: develop }\nworkflows:\n" +
-		"  svc: { checkout: clone, commands: { build: sh build.sh, test: sh test.sh } }\n"})
-	t.Chdir(dir)
-	_, _, err := execute(t, "run", "--run-id", "20261008-100000-abcd", "--tier", "small", "A task")
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "the run's own tier request (--tier) needs a job image whose runner knows the tier (fugaro "+governanceSince+" or later)") ||
-		!strings.Contains(err.Error(), "ghcr.io/dimipaun/fugaro-base:0.7.5, release 0.7.5") {
-		t.Fatalf("err = %v", err)
-	}
-	if n := len(f.run.Executions()); n != 0 {
-		t.Fatalf("%d executions, want none", n)
 	}
 }
 

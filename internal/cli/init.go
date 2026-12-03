@@ -4267,12 +4267,7 @@ func (r *initRun) rootUnchanged(ctx context.Context, c *infra.Clients, bucket st
 	// this root in one run is asked about (D3477).
 	moved := r.rootMovedInput(fp.Root, vars)
 	r.noteRootTFVars(fp.Root, vars)
-	if c == nil || c.Storage == nil {
-		return infra.Fingerprint{}, false
-	}
-	store := rootFingerprints(c, bucket)
-	stored, updated, ok, err := store.Read(ctx, fp.Root)
-	if err == nil && ok && stored.Hash == fp.Hash && !infra.FingerprintStale(updated, time.Now()) {
+	if stored, ok := r.storedRootFingerprint(ctx, c, bucket, fp); ok {
 		return stored, true
 	}
 	if moved != "" {
@@ -4280,6 +4275,29 @@ func (r *initRun) rootUnchanged(ctx context.Context, c *infra.Clients, bucket st
 		// made of it is stale: it is planned once more, and the log names what
 		// moved (D3477).
 		fmt.Fprintf(r.w, "the installation root's %s moved since this run planned it: planning it once more\n", moved)
+	}
+	return infra.Fingerprint{}, false
+}
+
+// storedRootFingerprint is the store's own decision, on a fingerprint this run
+// has already computed: does the record the last converged run wrote for fp's
+// root hash to fp's own inputs, is it under 24 hours old by the object's own
+// server time, and does it name a state generation that has not moved since
+// (NU1's store answers all three)?
+//
+// It reads and writes no run state — no tfvars digest, no "moved" line — which
+// is what lets the images edge's probe ask it (initEngine.installationRootCovered)
+// without perturbing the bookkeeping the root's own plan reads (D3477, D3475).
+// A read that failed, a store this run has no client for, or a mismatch is not
+// a match.
+func (r *initRun) storedRootFingerprint(ctx context.Context, c *infra.Clients, bucket string, fp infra.Fingerprint) (infra.Fingerprint, bool) {
+	if c == nil || c.Storage == nil {
+		return infra.Fingerprint{}, false
+	}
+	store := rootFingerprints(c, bucket)
+	stored, updated, ok, err := store.Read(ctx, fp.Root)
+	if err == nil && ok && stored.Hash == fp.Hash && !infra.FingerprintStale(updated, time.Now()) {
+		return stored, true
 	}
 	return infra.Fingerprint{}, false
 }
@@ -4371,42 +4389,51 @@ func (r *initRun) install(ctx context.Context, c *infra.Clients, t *tf.TF, wd *i
 	return r.writeConfig(ctx, lc, spec, outs, path, old, r.res.Applied)
 }
 
-// installRoot is the installation root's discovery, plan, guard, confirmation
-// and apply, and its outputs. stop means the run ends here (--plan-only).
-// fugaro update --firebase-project runs it twice more, as the first and third of its
-// applies.
-func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, wd *infra.Workdir, lc *localcfg.Config, spec infra.InstallationSpec) (outs infra.InstallationOutputs, stop bool, err error) {
-	// This call's own outcome, cleared before it speaks: every reader of the
-	// pair (update_orchestrator.go's orchestratorApplied) asks about THIS call,
-	// and a value left over from the stage before it would answer for a plan
-	// that stage made.
-	r.rootPlanEmpty, r.rootApplied, r.rootSkipped, r.rootDeferred = false, false, false, false
-	r.rootDeferredLine = ""
+// installationPlanInputs is every input the installation root's tfvars and plan
+// are made from: the spec refined from the cloud as this run finds it, the
+// discovery that comes with it, this run's effective verifier list and the
+// project copies D3325 retires. installRoot calls it to plan and apply the root;
+// the probe that decides the images edge (initEngine.installationRootCovered,
+// D3475) calls it with retire false to ask what tfvars this run's root would be
+// planned from, without the destructive retirement the probe must not make and
+// the plan a run with copies to retire makes anyway.
+//
+// The refine is exactly the one main has always done inside installRoot,
+// in the same order: what a spec is refined from and when is the plan's own
+// account of the installation, not a detail a second caller may reorder.
+func (r *initRun) installationPlanInputs(ctx context.Context, c *infra.Clients, lc *localcfg.Config, spec infra.InstallationSpec, retire bool) (infra.InstallationSpec, infra.Imports, []string, []infra.ProjectCopy, error) {
 	// The project's schedules, read before anything of this run is planned or
 	// applied: see publishedJobsPaused, which is the half of the setting the
 	// local layer file cannot answer where this run's layer stage will not keep
 	// its bytes — a file that is not there, or one the published object has
 	// moved past (D854).
 	spec = r.publishedJobsPaused(ctx, lc, spec)
+	var err error
 	if spec, err = r.historyJob(ctx, c, lc, spec); err != nil {
-		return outs, false, err
+		return spec, infra.Imports{}, nil, nil, err
 	}
 	if spec, err = r.coordinatorJob(ctx, c, lc, spec); err != nil {
-		return outs, false, err
+		return spec, infra.Imports{}, nil, nil, err
 	}
 	if spec, err = r.licenceJob(lc, spec); err != nil {
-		return outs, false, err
+		return spec, infra.Imports{}, nil, nil, err
 	}
 	if spec, err = r.carriedBudget(ctx, c, spec); err != nil {
-		return outs, false, err
+		return spec, infra.Imports{}, nil, nil, err
 	}
 	// The project copies D3325 retires, marked before discovery reads the
 	// project's containers: the mark is what takes a retired copy out of the
-	// union that keeps for_each from shrinking (IS13).
-	retiredCopies := r.retireProjectCopies(ctx, c, lc, spec)
+	// union that keeps for_each from shrinking (IS13). The probe makes no such
+	// mark — it writes the cloud's containers, which a step that only asks
+	// whether a root is converged must never do — and it is the run's own
+	// retirement that plans the root it is skipped under.
+	var retiredCopies []infra.ProjectCopy
+	if retire {
+		retiredCopies = r.retireProjectCopies(ctx, c, lc, spec)
+	}
 	im, err := infra.DiscoverInstallation(ctx, c, spec)
 	if err != nil {
-		return outs, false, initErr(err)
+		return spec, infra.Imports{}, nil, nil, initErr(err)
 	}
 	spec.AdoptLegacyRegistry = im.AdoptLegacyRegistry
 	// The installation module's project-wide secret containers: the config's
@@ -4424,10 +4451,10 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 	// The catalog check's git credentials name a project container only when
 	// the plan holds it, which is known only now.
 	if spec.OwnGitSecrets, err = infra.LiveGitSecrets(ctx, c, lc); err != nil {
-		return outs, false, initErr(err)
+		return spec, infra.Imports{}, nil, nil, initErr(err)
 	}
 	if spec, err = spec.WithPlannedProjectSecrets(lc); err != nil {
-		return outs, false, err
+		return spec, infra.Imports{}, nil, nil, err
 	}
 	// Whether this installation uses managed projects, which is what the
 	// module's managed_deployer_scoped turns on: the deployer's seven scoped
@@ -4450,14 +4477,11 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 	// managedScope and managedForgetRefusal.)
 	spec.ManagedDeployerScoped, err = r.managedScope(ctx, c)
 	if err != nil {
-		return outs, false, err
-	}
-	for _, n := range im.Notes {
-		r.warn(n)
+		return spec, infra.Imports{}, nil, nil, err
 	}
 	verifiers, err := r.effectiveVerifiers(ctx, lc)
 	if err != nil {
-		return outs, false, err
+		return spec, infra.Imports{}, nil, nil, err
 	}
 	// The roles step's derive, taken again here and never earlier (F29a): the
 	// two lists this apply carries are read off the grants node at the last
@@ -4470,7 +4494,7 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 	if r.accessDerive != nil {
 		operators, admins, ok, err := r.accessDerive(ctx)
 		if err != nil {
-			return outs, false, err
+			return spec, infra.Imports{}, nil, nil, err
 		}
 		if ok {
 			spec.Launchers, spec.Operators = operators, admins
@@ -4489,6 +4513,27 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 	// field and no other (RefreshProjectJobCredentialsService, G17), and it is
 	// a no-op for every run whose records have not moved.
 	spec.ProjectJobs = infra.RefreshProjectJobCredentialsService(spec.ProjectJobs, lc)
+	return spec, im, verifiers, retiredCopies, nil
+}
+
+// installRoot is the installation root's discovery, plan, guard, confirmation
+// and apply, and its outputs. stop means the run ends here (--plan-only).
+// fugaro update --firebase-project runs it twice more, as the first and third of its
+// applies.
+func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, wd *infra.Workdir, lc *localcfg.Config, spec infra.InstallationSpec) (outs infra.InstallationOutputs, stop bool, err error) {
+	// This call's own outcome, cleared before it speaks: every reader of the
+	// pair (update_orchestrator.go's orchestratorApplied) asks about THIS call,
+	// and a value left over from the stage before it would answer for a plan
+	// that stage made.
+	r.rootPlanEmpty, r.rootApplied, r.rootSkipped, r.rootDeferred = false, false, false, false
+	r.rootDeferredLine = ""
+	spec, im, verifiers, retiredCopies, err := r.installationPlanInputs(ctx, c, lc, spec, true)
+	if err != nil {
+		return outs, false, err
+	}
+	for _, n := range im.Notes {
+		r.warn(n)
+	}
 	backend, err := prepare(wd, spec, im, verifiers, false)
 	if err != nil {
 		return outs, false, err
@@ -6608,12 +6653,6 @@ func (r *initRun) repoEngine(ctx context.Context, dir, bin string, embedded bool
 	// operator holding one workspace or project access token stores it
 	// project-wide by hand, through the allow-list; that is the exception,
 	// not the default.)
-	//
-	// The workflow secrets record is written from the same spec and for the
-	// same reason (D2073, F33): the container each of this repository's
-	// workflow secrets is read from is the one THIS plan mounts, and `ready`
-	// is the decision MountSecretID reads back (update_workflowsecrets.go).
-	r.writeWorkflowSecrets(ctx, lc, ready, cfg)
 	versions, err := infra.SecretVersions(ctx, c, ready)
 	if err != nil {
 		return r.retireLeftover(spec, initErr(err))
@@ -7652,19 +7691,12 @@ func (r *initRun) checkCheckImageKnowsGitSecretID(ready infra.RepoSpec) error {
 	return nil
 }
 
-// cloneWorkflowNames are the distinct workflow names among ws whose
-// resolved checkout is clone, sorted. ws may hold one WorkflowSpec per
-// Claude account variant of the same fugaro.yaml workflow
-// (gcp.WorkflowVariant, keyed by the variant, not the plain name), so this
-// dedupes by WorkflowSpec.Name rather than the map key.
+// cloneWorkflowNames are the distinct workflow names among ws whose resolved
+// checkout is clone, sorted. The checkout mode retires (CF2c, D3440): every
+// workflow is baked now, so the answer is empty, and the gate that reads it is
+// a no-op.
 func cloneWorkflowNames(ws map[string]infra.WorkflowSpec) []string {
-	seen := map[string]bool{}
-	for _, w := range ws {
-		if w.Checkout == config.CheckoutClone {
-			seen[w.Name] = true
-		}
-	}
-	return slices.Sorted(maps.Keys(seen))
+	return nil
 }
 
 // cloudBuilder is the Cloud Build client the builds need. Tests replace
@@ -8029,12 +8061,7 @@ func (r *initRun) forgetSharedRepo(ctx context.Context, lc *localcfg.Config, rep
 // repository's onboarding is once its root is not applied. The profile's
 // allow_repos, the project sync and the policy are the writeRepoConfig below
 // (its publishSharedConfig is the project sync, and the profile's list is
-// derived from the config it writes); the credentials service's two records
-// are written from THIS spec rather than from Readiness' output, which only an
-// apply produces — and they are right without one, because a shared job mounts
-// the profile's secrets and the project's copies of this repository's, so the
-// container a name is read from is the project's whatever this repository's
-// own containers hold (update_workflowsecrets.go's D2313 half).
+// derived from the config it writes).
 //
 // Nothing of the repository root is reached: no plan, no first image build and
 // no flip drop (there is no apply that could take a mount away). The root a
@@ -8050,7 +8077,6 @@ func (r *initRun) enrolSharedRepo(ctx context.Context, lc *localcfg.Config, spec
 	for _, p := range config.RepoSecretsWarnings(cfg) {
 		r.warn(p.Path + ": " + p.Message)
 	}
-	r.writeWorkflowSecrets(ctx, lc, spec, cfg)
 	r.enrolmentNote = fmt.Sprintf("enrolled %s with no repository-level Terraform: it runs on the project's shared jobs, so this run planned and applied nothing of its own (D2312)", oneLineCLI(spec.Name))
 	if r.o.planOnly {
 		r.enrolmentNote = fmt.Sprintf("enrols %s with no repository-level Terraform: it runs on the project's shared jobs (D2312)", oneLineCLI(spec.Name))

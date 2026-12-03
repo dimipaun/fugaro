@@ -231,9 +231,6 @@ func runImageBuildLocal(cmd *cobra.Command, o imageBuildOptions) error {
 	if err != nil {
 		return err
 	}
-	if cfg.Workflows[name].Checkout == config.CheckoutClone {
-		return &ExitError{Code: ExitUserError, Err: errors.New("this workflow runs the base image (checkout: clone): there is nothing to build")}
-	}
 	base := o.base
 	if base == "" {
 		if base, err = image.BaseRef(Version); err != nil {
@@ -318,9 +315,6 @@ func runImageBuildCloud(cmd *cobra.Command, o imageBuildOptions) error {
 		return err
 	}
 	cfg := rf.Cfg
-	if cfg.Workflows[name].Checkout == config.CheckoutClone {
-		return userErr("this workflow runs the base image (checkout: clone): there is nothing to build")
-	}
 	origin, err := originRepo(ctx)
 	if err != nil {
 		return err
@@ -663,9 +657,8 @@ func cloudBuildSpec(rs infra.RepoSpec, cfg *config.Config, name, base, machineTy
 // every later stage with it, after the apply has landed. A repository-level
 // secret whose own container DOES hold a version keeps its mount, and its job
 // reads the value — Readiness's version check comes before the ruling's branch
-// — so a build that dropped it by the name's kind alone, which is what asking
-// workflowSecretMountID does, would build the image without a credential the
-// job is using.
+// — so a build that dropped it by the name's kind alone would build the image
+// without a credential the job is using.
 //
 // MountSecretID is the container of a mount, resolved by the precedence the
 // plan's own merge takes (modules/repo/workflows.tf: the project's copy first,

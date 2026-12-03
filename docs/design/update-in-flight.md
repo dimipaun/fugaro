@@ -312,21 +312,15 @@ exactly as long as that count
 and no longer — plus the lines that are not steps and carry the facts the
 count's own sentence cannot: how many of the runs in flight are held by a pause
 that still stands (PR6, because a suspended run's execution has ended and left
-the registry the count otherwise reads — R12), R5's, and MG3's. R5's is printed where this machine's config still says the
-word (`budgetOffRunFinishes`): a run that started with the budget off has no
+the registry the count otherwise reads — R12), and R5's. R5's is printed where
+this machine's config still says the word (`budgetOffRunFinishes`): a run that
+started with the budget off has no
 session for the mode to bound and holds its key already, so what the note owes
-the person is that such a run finishes. MG3's says that this release keeps
-writing the repository's old access record beside the routing table, which is
-what a run whose image predates the table resolves from (`repoAuthSources`,
-`internal/cli/update_repoauth.go`; `legacy_auth.go`, `internal/credsvc`) — and it
-counts those runs, because the image a run is running is a fact this machine
-does hold: the run's own record carries it (`ImageInfo`, written at bootstrap out
-of the statement the image makes about itself), so the line reads each run of the
-registry against the moment the table reached the branch (`chainIntroduced`,
-`runsOnTheOldRecord`) and says how many of the count above are its readers. A
-record that names no build time, and one that cannot be read at all, count —
-the direction the image-age gate takes for an image it cannot place — and the
-line is printed only when the number is not zero.
+the person is that such a run finishes. The lines a release behind printed for
+MG3's old access record are gone with the write: this release stops writing
+`creds/repoauth/<slug>`, and the image-age gate (X1) keeps a job image old enough
+to need the record from launching, so no run in flight resolves from a record the
+note no longer maintains.
 Beyond those lines the note is as short as the count: the same feedback
 could not find what it was after in the paragraph this used to be, and what each
 line stands for — the question its step is gated on — is written where that

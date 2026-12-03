@@ -171,7 +171,6 @@ func TestTheCredentialsServiceURLReachesTheJobEnv(t *testing.T) {
 // TestFilledServiceServedAuthsKeepsProviderKeys are the plan's half of that
 // pair — a provider key stays mounted either way, R6, D1634).
 //
-// A node nobody published, a node that says the word and a node in either live
 // mode are one answer here: the fourth condition the launch's answer used to
 // carry was the published node's budget mode (D2071), and AB15 took it out
 // (D3009) — every run has the gateway the service is reached through, so what
@@ -191,7 +190,6 @@ func TestLaunchEnvCarriesTheURLForASwitchedAPIKeyRepository(t *testing.T) {
 		"an api-key repository where the budget is enforced":          {apiKeyLaunchYAML, config.BudgetEnforce, true, true, true},
 		"an oauth repository where the budget is observed":            {oauthLaunchYAML, config.BudgetObserve, true, true, true},
 		"an oauth repository where the budget is enforced":            {oauthLaunchYAML, config.BudgetEnforce, true, true, true},
-		"an api-key repository where the budget says the word":        {apiKeyLaunchYAML, "off", true, true, true},
 		"an api-key repository on a project that published no policy": {apiKeyLaunchYAML, "", false, true, true},
 	} {
 		plain, secret := launchWithCredentialsServiceMode(t, tc.yaml, launchCredsURL, tc.ready, tc.mode, tc.published)

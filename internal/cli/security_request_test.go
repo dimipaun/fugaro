@@ -114,30 +114,6 @@ func TestRunDoesNotGateASecurityRequestItWasNotGiven(t *testing.T) {
 	}
 }
 
-// TestRunRefusesTheSecurityRequestOnACloneWorkflowsOlderBaseImage: a checkout:
-// clone workflow has no build record to judge (it runs the installation's base
-// image as it is), so the same gate is judged against base_images.base itself —
-// the shape every other request gate has in that branch.
-func TestRunRefusesTheSecurityRequestOnACloneWorkflowsOlderBaseImage(t *testing.T) {
-	f := newCloudFixture(t)
-	older := "ghcr.io/dimipaun/fugaro-base:" + shiftRelease(t, securityRequestSince, -1)
-	f.appendConfig(t, "base_images: {base: "+older+"}\n")
-	configSkewCheckout(t, f, configSkewHead+
-		"workflows:\n  svc: { checkout: clone, commands: { build: sh build.sh, test: sh test.sh } }\n")
-	_, _, err := execute(t, "run", "--run-id", "20261112-120000-abcd", "--security", "A task")
-	if ExitCode(err) != ExitUserError {
-		t.Fatalf("err = %v, want the launch refused", err)
-	}
-	for _, want := range []string{securityRequestSubject, "Run fugaro update --base base", older} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("%v lacks %q", err, want)
-		}
-	}
-	if n := len(f.run.Executions()); n != 0 {
-		t.Fatalf("%d executions, want none", n)
-	}
-}
-
 // TestSecurityRequestSinceHasAReleaseBullet: securityRequestSince names 0.23.0,
 // which is not tagged, so docs/release.md's Before-you-tag list is what holds
 // the constant to the release actually cut — the job every other *Since
@@ -219,36 +195,6 @@ func TestRunRefusesTheLayersSecurityRequestOnAnOlderBaseImage(t *testing.T) {
 				t.Errorf("%d executions, want none", n)
 			}
 		})
-	}
-}
-
-// TestRunRefusesTheLayersSecurityRequestOnACloneWorkflowsOlderBaseImage: a
-// checkout: clone workflow runs the installation's base image as it is, so the
-// switch's gate is judged against base_images.base itself, the shape every
-// other request gate has in that branch.
-func TestRunRefusesTheLayersSecurityRequestOnACloneWorkflowsOlderBaseImage(t *testing.T) {
-	f := newCloudFixture(t)
-	isolateCache(t)
-	publishedLayer(t, f, layerWithSecurity("security: { always_level_3: true }\n"))
-	older := "ghcr.io/dimipaun/fugaro-base:" + shiftRelease(t, securityRequestSince, -1)
-	dir := layerCheckout(t, f, minimalAnchored+
-		"workflows:\n  default: { checkout: clone, commands: { build: sh build.sh, test: sh test.sh } }\n")
-	registerOtherLocally(t, f)
-	// After registerOtherLocally, which appends its repos: entry: a top-level
-	// key appended before an indented one leaves the file unparseable.
-	f.appendConfig(t, "base_images: {base: "+older+"}\n")
-	commitRef(t, dir, "main")
-	_, _, err := execute(t, "run", "--run-id", "20261112-120000-abcd", "A task")
-	if ExitCode(err) != ExitUserError {
-		t.Fatalf("err = %v, want the launch refused", err)
-	}
-	for _, want := range []string{securitySwitchSubject, "Run fugaro update --base base", older} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("%v lacks %q", err, want)
-		}
-	}
-	if n := len(f.run.Executions()); n != 0 {
-		t.Fatalf("%d executions, want none", n)
 	}
 }
 
