@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/dimipaun/fugaro/main/schemas/runs-show.schema.json",
   "title": "Fugaro runs show",
-  "description": "The document `fugaro runs show --json` prints: one run, the chain it belongs to and what is left of the chain's limits (docs/run-limit-carry-over spec §7, D1055, D1056). A chain is the unit of work whose runs share one limit (D1045): `chain` is the run that began it — not the run being shown — `run_count` is how many runs the link reached, and each `limits[]` row is one dimension the chain's own limit bounds, with what the chain has used of it and what is left. The limit is the figure the root launch was given (D1041) and is read out of that run's stored task; what has been used is read off the chain's runs — the dollars and tokens from the budget database's per-run ledgers, the wall time and review rounds from the run records (D1046, D1047). With the installation's budget off there is no ledger, the records are the figures, `enforced` is false — the spec's UNENFORCED — and the token dimension is reported unmeasured rather than approximated: `used` and `remaining` are null there, because no run record carries a whole-run token total (D1046, D1051). Members are only ever added within a version, so a renamed or re-meant member is a new member under a new name and the old one is kept, and removing or retyping one bumps version. No object here is closed for that reason: additionalProperties is left true everywhere, because a consumer that refused a member this schema does not know would refuse a newer CLI's document. The launch reply's `chain` and `limits[]` (D1056) are this same block, so the two cannot drift.",
+  "description": "The document `fugaro runs show --json` prints: one run, the chain it belongs to and what is left of the chain's limits (docs/run-limit-carry-over spec §7, D1055, D1056). A chain is the unit of work whose runs share one limit (D1045): `chain` is the run that began it — not the run being shown — `run_count` is how many runs the link reached, and each `limits[]` row is one dimension the chain's own limit bounds, with what the chain has used of it and what is left. The limit is the figure the root launch was given (D1041) and is read out of that run's stored task; what has been used is read off the chain's runs — the dollars and tokens from the budget database's per-run ledgers, the wall time and review rounds from the run records (D1046, D1047). With the installation's budget off there is no ledger, the records are the figures, `enforced` is false — the spec's UNENFORCED — and the token dimension is reported unmeasured rather than approximated: `used` and `remaining` are null there, because no run record carries a whole-run token total (D1046, D1051). Members are only ever added within a version, so a renamed or re-meant member is a new member under a new name and the old one is kept, and removing or retyping one bumps version. No object here is closed for that reason: additionalProperties is left true everywhere, because a consumer that refused a member this schema does not know would refuse a newer CLI's document. Alongside the chain, the document carries the run's own `status` as `runs ls` judges it (so the two can never disagree), the `outcome` its record states and the `pr` it is on when there is one — each of the last two absent until it is known (D3648). The launch reply's `chain` and `limits[]` (D1056) are this same block, so the two cannot drift.",
   "type": "object",
   "required": [
     "version",
@@ -28,6 +28,20 @@
       "type": "string",
       "minLength": 1,
       "description": "The run shown, as `<storage-slug>/<run-id>` — the same form a row of runs ls carries and the launch reply reports, so a consumer reads the repository's storage key (the bucket prefix its objects live under) and the run id in one member. The `chain` member beside it is a bare run id: a chain is one repository's runs, and this is that repository."
+    },
+    "status": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The run as `runs ls` judges it (docs/runview's row, D3648): the listing's status string — `running`, `succeeded`, `failed`, `halted`, `cancelled`, `infra_error` for a run whose execution ended without a final record, and the rest of runview's vocabulary. It is the listing's own reading of the run — the run's objects joined with the backend's execution — so `runs show` and `runs ls` can never disagree about the same run. Not an enum: a status this schema has never heard of is a newer CLI's, and a consumer reads it for what it is rather than refusing the document. Not required, so a document written before this member existed is still valid."
+    },
+    "outcome": {
+      "type": "string",
+      "description": "The ending the run's record states — `ready`, `draft`, `none`, `reviewed` or `artifacts` (runstore.Outcome) — the same value a row of `runs ls` carries. Absent while the run is going: only a run that has ended has an ending to report, and an outcome on a running one would be a claim about work not yet finished. Absent, never empty, so a consumer branches on the member."
+    },
+    "pr": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "The number of the pull request the run is on, when there is one: the record's own number, else the launching task's for a follow-up whose pull request is known before its run (runview.Row.PR). Absent when the run is on no pull request, and absent, never zero, so a consumer branches on the member."
     },
     "chain": {
       "type": "string",
