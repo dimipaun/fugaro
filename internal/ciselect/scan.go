@@ -357,18 +357,23 @@ func (s *scanner) scanGo() error {
 	// file is called where the scan cannot see, so its demand must stay
 	// unanswered and the package `any` (R4).
 	s.markIndirect()
-	// A helper's demands are answered now that every file's calls are known: a
-	// walk, read or build of a parameter is the union of what its call sites
-	// pass, and only a demand no site can answer leaves the file `any` (R4).
-	for i := range files {
-		s.resolveDemands(&files[i].got)
-	}
 	// Two passes: every import edge is known before any closure is taken, so a
 	// package that follows the file naming it in the tree counts like any other.
 	for _, f := range files {
 		for _, imp := range f.got.imports {
 			s.pkg(f.dir).imports[imp] = true
 		}
+	}
+	// A helper's demands are answered now that every file's calls are known and
+	// every import edge is recorded: a walk, read or build of a parameter is the
+	// union of what its call sites pass, and only a demand no site can answer
+	// leaves the file `any` (R4). The imports come first because a build demand
+	// answers through builds(): its closure walks the built package's imports,
+	// which are empty until the loop above has run, and a demand answered over an
+	// empty closure would name the built directory alone and select fewer tests
+	// than the change can break — the direction R4 forbids.
+	for i := range files {
+		s.resolveDemands(&files[i].got)
 	}
 	for _, f := range files {
 		p := s.pkg(f.dir)

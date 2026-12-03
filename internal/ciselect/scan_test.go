@@ -711,6 +711,49 @@ func TestBuild(t *testing.T) { testutil.Build("example.com/m/internal/z/gen") }
 	}
 }
 
+func TestScanFollowsABuildOfAParameterByImportPath(t *testing.T) {
+	// A helper that builds its pkg parameter reaches the built package and
+	// everything it imports: the demand is answered from the call site, and the
+	// answer is the import closure. The imports must be recorded before the
+	// demands are answered, or the closure is empty and the map names the built
+	// package's own directory alone, selecting fewer tests than the change can
+	// break (R4).
+	m := scanTree(t, map[string]string{
+		"go.mod": goMod,
+		"internal/z/gen/main.go": `package main
+
+import "example.com/m/internal/z/gen/dep"
+
+func main() { dep.Do() }
+`,
+		"internal/z/gen/dep/dep.go": "package dep\n\nfunc Do() {}\n",
+		"internal/testutil/build.go": `package testutil
+
+import "os/exec"
+
+func Build(pkg string) {
+	_ = exec.Command("go", "build", pkg).Run()
+}
+`,
+		"internal/a/a_test.go": `package a
+
+import (
+	"testing"
+
+	"example.com/m/internal/testutil"
+)
+
+func TestBuild(t *testing.T) { testutil.Build("example.com/m/internal/z/gen") }
+`,
+	})
+
+	a := entry(t, m, "./internal/a")
+	wantReads(t, a, "internal/z/gen/**", "internal/z/gen/dep/**")
+	if a.Any {
+		t.Errorf("./internal/a is any, want the closure of the built package: %v", a.Reads)
+	}
+}
+
 func TestScanMarksAWalkOfTheRootThroughAHelperAny(t *testing.T) {
 	m := scanTree(t, map[string]string{
 		"go.mod":           goMod,
