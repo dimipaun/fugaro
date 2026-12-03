@@ -121,6 +121,15 @@ func (h *harness) fakeMise(t *testing.T, exit int) string {
 		"  exit \"${MISE_LS_EXIT:-0}\" ;;\n" +
 		"install)\n" +
 		"  if [ -f \"$MISE_HANG\" ]; then sleep 30; fi\n" +
+		// MISE_FAILURE=trailer prints the shape a real non-verbose mise ends
+		// with: the cause, then the version and the --verbose pointer that
+		// say nothing about it (TestCloneProvisionReasonKeepsMiseError).
+		"  if [ \"$MISE_FAILURE\" = trailer ]; then\n" +
+		"    echo 'mise ERROR Failed to install core:node@24: no such tool node' >&2\n" +
+		"    echo 'mise ERROR Version: 2026.10.4 linux-x64 (2026-10-07)' >&2\n" +
+		"    echo 'mise ERROR Run with --verbose or MISE_VERBOSE=1 for more information' >&2\n" +
+		"    exit 1\n" +
+		"  fi\n" +
 		"  test " + strconv.Quote(st) + " -eq 0 || {\n" +
 		"    echo 'mise: no such tool node' >&2\n" +
 		"    echo \"mise: github api said: token $GITHUB_TOKEN\" >&2\n" +
@@ -629,6 +638,70 @@ func TestCloneProvisionFailureIsInfraError(t *testing.T) {
 	}
 	if provisionTiming(rec) == nil {
 		t.Fatalf("a failed provision was not timed: %+v", rec.Stages)
+	}
+	if len(h.agent.calls) != 0 {
+		t.Fatalf("the agent ran anyway: %+v", h.agent.calls)
+	}
+}
+
+// TestMiseFailureLineKeepsTheCause: a failed mise is reported with its own
+// diagnosis, not with the trailer that only points at --verbose. The two
+// sandbox web runs of 2026-12-03 both ended naming that trailer alone, which
+// told nobody what had gone wrong.
+func TestMiseFailureLineKeepsTheCause(t *testing.T) {
+	// The exact shape mise 2026.10.4 writes to stderr on a failed install
+	// (captured from the pinned build), and its --verbose spelling, whose
+	// trace ends in DEBUG lines.
+	nonVerbose := "mise by @jdx – installing 1 tool\n" +
+		"mise WARN  mise-versions endpoint=version_list tool=node outcome=failed status=0 fallback=true error=\"error sending request\"\n" +
+		"mise ✗ node@24  0ms · failed: error sending request\n" +
+		"mise ERROR Failed to install core:node@24: error sending request: dns error\n" +
+		"mise ERROR Version: 2026.10.4 linux-x64 (2026-10-07)\n" +
+		"mise ERROR Run with --verbose or MISE_VERBOSE=1 for more information\n"
+	for _, tc := range []struct {
+		name string
+		out  string
+		want string
+	}{
+		{"non-verbose", nonVerbose, "mise ERROR Failed to install core:node@24: error sending request: dns error"},
+		{"debug tail", "mise ERROR Failed to install core:node@24: no such tool node\n" +
+			"DEBUG exiting with code: 1\n",
+			"mise ERROR Failed to install core:node@24: no such tool node"},
+		{"trailer only", "mise ERROR Version: 2026.10.4 linux-x64 (2026-10-07)\n" +
+			"mise ERROR Run with --verbose or MISE_VERBOSE=1 for more information\n",
+			"mise ERROR Version: 2026.10.4 linux-x64 (2026-10-07)"},
+		{"pointer only", "mise ERROR Run with --verbose or MISE_VERBOSE=1 for more information\n",
+			"mise ERROR Run with --verbose or MISE_VERBOSE=1 for more information"},
+		{"empty", "", "mise said nothing"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := runner.MiseFailureLine(tc.out); got != tc.want {
+				t.Fatalf("runner.MiseFailureLine() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestCloneProvisionReasonKeepsMiseError (the sandbox web job of 2026-12-03):
+// a run whose mise install fails ends with mise's real error line in the
+// reason, never with its --verbose trailer, so the log says what went wrong.
+func TestCloneProvisionReasonKeepsMiseError(t *testing.T) {
+	h := newHarnessFiles(t, cloneYAML, nil, map[string]string{"mise.toml": "[tools]\nnode = \"24\"\n"})
+	h.fakeMise(t, 1)
+	h.cloneJob(t)
+	h.deps.Env = append(h.deps.Env, "MISE_FAILURE=trailer")
+	rec, err := h.run(t, implement("feature"))
+	if err == nil {
+		t.Fatal("a failed mise install did not fail the run")
+	}
+	if rec.Status != runstore.StatusInfraError {
+		t.Fatalf("record = %+v", rec)
+	}
+	if !strings.Contains(rec.Reason, "Failed to install core:node@24") {
+		t.Fatalf("reason = %q, want mise's own error line", rec.Reason)
+	}
+	if strings.Contains(rec.Reason, "Run with --verbose") {
+		t.Fatalf("reason = %q, still mise's --verbose trailer", rec.Reason)
 	}
 	if len(h.agent.calls) != 0 {
 		t.Fatalf("the agent ran anyway: %+v", h.agent.calls)
