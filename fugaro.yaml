@@ -120,12 +120,11 @@ workflows:
       build: |
         set -e
         # The same trade the test command's block below documents, and for the same
-        # reason: these two invocations compile the tree a change reaches, and the job's
-        # memory and its disk are one limit (the resources line below). Without them the step
-        # carried the compiler's defaults -- GOGC=100 and one build per CPU -- and one run of
-        # it in the job's own container was killed in the middle of internal/cli: the whole
-        # step fails, and it says nothing about a test. -p 1 because nothing else here
-        # compiles at once.
+        # reason: these two invocations compile the tree a change reaches, and the compile is
+        # where the step's memory goes. Under the compiler's defaults -- GOGC=100 and one
+        # build per CPU -- a run of this step in the job's own container was killed in the
+        # middle of internal/cli: the whole step fails, and it says nothing about a test.
+        # -p 1 because nothing else here compiles at once.
         export GOGC=50
         export GOMAXPROCS=2
         go build -p 1 ./...
@@ -159,8 +158,8 @@ workflows:
           w() { shift 2; "$@"; }
           json=
         fi
-        # What the compile may take. The step's memory peak is here, and the job's memory is
-        # also its disk (the resources line below; docs/test-time/measurement.md):
+        # What the compile may take. The compile is where this step's memory goes, and on
+        # Cloud Run the job's disk is memory too (docs/test-time/measurement.md):
         # GOGC sizes a shorter GC cycle for
         # every go process below -- the two `go run`s and each test binary included -- and
         # GOMAXPROCS is how many of its own threads one of them may run at once, which is
@@ -245,16 +244,5 @@ workflows:
       # whose Java-shaped globs (**/junit*.xml, **/build/test-results/**/*.xml) would
       # otherwise be the paths a reader was told to look under.
       reports: ["reports/**/*.xml"]
-    # 16Gi, not the 8Gi every workflow defaults to. On Cloud Run the writable layer is
-    # memory, so the job's disk and its memory are one 8 GiB: `df /` in the job's own
-    # container read 8.0G with 6.5G used and 1.6G free, the Go build cache this step and the
-    # agent wrote being most of it, and the container peaked at 7657 MiB of 8192 (a run of
-    # this repository, 2026-12-02; docs/test-time/measurement.md measured 7663 MiB of 8192
-    # on 2026-11-17). At that ceiling the step's compiles and its largest tests do not fit
-    # beside each other: that run's `^Test[^U]` half was killed -- `signal: killed` on
-    # TestIndexedReadsConstantRequests, which builds a 350,000-entry index -- while the tree
-    # invocation compiled beside it. Option (f) of that measurement is this line, and it
-    # puts it first: a bigger limit buys cache room as well as compiler room, and it costs
-    # no coverage. 16Gi is the most 4 CPUs may carry (docs/design/v1.md).
-    resources: { cpu: 4, memory: 16Gi }
+    resources: { cpu: 4, memory: 8Gi }
     timeouts: { total: 4h, stage: 3h, verify: 60m, finalize_reserve: 5m }
