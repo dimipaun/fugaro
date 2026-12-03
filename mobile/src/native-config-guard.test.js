@@ -243,4 +243,23 @@ test('the share target is registered, and its iOS names derive from the app’s 
   const bare = entryOf(resolveConfig(EXPO, {}))[1];
   assert.equal('iosAppGroupIdentifier' in bare, false, 'no identity, no invented App Group');
   assert.equal('iosShareExtensionBundleIdentifier' in bare, false, 'and no invented extension identifier');
+
+  // ... and the app carries the URL scheme the extension reopens it with. The
+  // iOS share extension hands a share back by opening `<scheme>://dataUrl=...`,
+  // so a build with no `scheme` has an extension that captures a share and
+  // cannot return it (the M0 spike set `fugarospike733` for exactly this,
+  // `mobile/spike/app.json`). It is the app's own fact and not the
+  // environment's, so it is on every resolution -- a build and a dev/lint run
+  // alike -- and it is non-reverse-DNS: a reverse-DNS string is the identity
+  // `app.json` must not hold (`src/app-config.test.js`).
+  for (const [what, env] of [
+    ['a build', build({ [NATIVE_CONFIG_VARIABLES.android]: androidFile, [NATIVE_CONFIG_VARIABLES.ios]: iosFile })],
+    ['a dev/lint run', {}],
+  ]) {
+    const scheme = resolveConfig(EXPO, env).scheme;
+    assert.equal(scheme, 'fugaro', what);
+    assert.equal(typeof scheme, 'string', what);
+    assert.equal(/^[a-z][a-z0-9+.-]*$/.test(scheme), true, `${what}: a scheme is lower-case and carries no dot`);
+    assert.equal(scheme.includes('.'), false, `${what}: not reverse-DNS, which is the identity app.json must not hold`);
+  }
 });

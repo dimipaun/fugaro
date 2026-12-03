@@ -17,11 +17,12 @@
 //
 // **It never sends.** The composer is X2's store and holds the draft; the send
 // is `src/mailbox`'s client (the app's one write path, D113), and this module
-// holds no client, no mailbox and no transport: `receive` calls
-// `composer.change` and nothing else. The shared bytes are the owner's to send,
-// and a share that sent itself would spend the owner's session on a spec they
-// never read -- the one behaviour the task's acceptance forbids, and the
-// first test in `receive.test.js` is written around it.
+// holds no client, no mailbox and no send: `receive` writes the composer
+// through `composer.change` and reaches nothing off the phone -- the one file
+// it reads is the owner's own share, through `file-text.js`. The shared bytes
+// are the owner's to send, and a share that sent itself would spend the owner's
+// session on a spec they never read -- the one behaviour the task's acceptance
+// forbids, and the first test in `receive.test.js` is written around it.
 //
 // **Why the prefix is editable text and not an injected command.** Z0 (Check
 // 732, `docs/mobile-identity-pairing/context-spike.md`) found that a slash
@@ -30,12 +31,22 @@
 // loaded as plain editable text in the composer: the owner may edit or drop it,
 // and nothing reaches the session until they press send.
 //
-// **A shared file has no readable bytes here, and the draft says so.** The
-// plugin hands a shared file as a path, not as content, and this module reads
-// no file system -- the approved package list adds no reader. So the file route
-// loads the prefix and one line naming each shared file. That the session
-// cannot open a phone path is a limitation of the mobile text route, named
-// here and in the task's pull request rather than hidden.
+// **A shared file's text is read, and its name is the fallback.** The plugin
+// hands a shared file as a `file://` URI and not as content, so `receive` reads
+// it through `file-text.js` -- React Native's own `fetch`, and no new
+// dependency -- and loads the file's text under the prefix. A file whose text
+// cannot be read (it moved, the URI names nothing) is named instead
+// (`Shared file: <name>`), so a share the phone cannot open is still a share
+// the owner can see. That this reader is the phone's own file and never the
+// network is `file-text.js`'s, and `src/boundary.test.js` names it there.
+//
+// **The owner's existing draft is kept.** `composer.change` replaces the whole
+// value, so a share that landed while the owner was typing would throw their
+// text away. `receive` appends the share after whatever is already there (an
+// empty composer loads the share alone), so a share adds to the draft and never
+// replaces it -- the same loss this route exists to avoid.
+
+import { readFileText } from './file-text.js';
 
 /** The prompt prefix a shared item is loaded under, as F21 settled it. */
 export const SHARE_PREFIX = '/fugaro:spec-to-pr';
@@ -44,7 +55,7 @@ export const SHARE_PREFIX = '/fugaro:spec-to-pr';
 export const SHARE_KINDS = Object.freeze({
   /** A selection or a URL: the text is the share. */
   TEXT: 'text',
-  /** One or more files, whose content this route cannot read (see the header). */
+  /** One or more files, whose text is read where it can be (see the header). */
   FILE: 'file',
   /** Nothing arrived, or nothing this route understands. */
   NONE: 'none',
@@ -106,24 +117,55 @@ export function readShare(raw) {
 }
 
 /**
+ * A shared file's text, or `null` when its URI names nothing readable. A reader
+ * that throws is the same as one that read nothing: the draft then names the
+ * file rather than the share failing.
+ *
+ * @param {object} file one entry of the plugin's `files` list
+ * @param {(uri: string) => Promise<string|null>} readFile
+ * @returns {Promise<string|null>}
+ */
+async function readSharedFile(file, readFile) {
+  const uri = isNonEmptyString(file?.path) ? file.path : '';
+  if (uri === '') return null;
+  try {
+    const text = await readFile(uri);
+    return typeof text === 'string' ? text : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The body of a file share: each file's text where it can be read, else its name. */
+async function fileBody(files, readFile) {
+  const parts = [];
+  for (const file of files) {
+    const text = await readSharedFile(file, readFile);
+    if (text !== null) {
+      parts.push(text);
+      continue;
+    }
+    const name = fileName(file);
+    parts.push(name === null ? 'A file was shared, but the phone did not name it.' : `Shared file: ${name}`);
+  }
+  return parts.join('\n');
+}
+
+/**
  * The draft a share loads into the composer: the prefix, then the shared text
- * (or one line per file, since a file's bytes are not readable here). `''` for
- * a payload that carries nothing -- the composer is then left exactly as it was.
+ * (or, for a file, its text where it can be read and its name where it cannot).
+ * `''` for a payload that carries nothing -- the composer is then left exactly
+ * as it was.
  *
  * @param {unknown} raw the payload `expo-share-intent` handed over
  * @param {string} prefix the prompt prefix
- * @returns {string}
+ * @param {(uri: string) => Promise<string|null>} readFile reads a shared file's text
+ * @returns {Promise<string>}
  */
-export function shareDraft(raw, prefix = SHARE_PREFIX) {
+export async function shareDraft(raw, prefix = SHARE_PREFIX, readFile = readFileText) {
   const read = readShare(raw);
   if (read.kind === SHARE_KINDS.TEXT) return `${prefix}\n\n${read.text}`;
-  if (read.kind === SHARE_KINDS.FILE) {
-    const named = read.files.map(fileName).filter((name) => name !== null);
-    const body = named.length > 0
-      ? named.map((name) => `Shared file: ${name}`).join('\n')
-      : 'A file was shared, but the phone did not name it.';
-    return `${prefix}\n\n${body}`;
-  }
+  if (read.kind === SHARE_KINDS.FILE) return `${prefix}\n\n${await fileBody(read.files, readFile)}`;
   return '';
 }
 
@@ -131,30 +173,35 @@ export function shareDraft(raw, prefix = SHARE_PREFIX) {
  * Build the receiver a screen hands a share to.
  *
  * `composer` is X2's store (`src/text/composer.js`); `prefix` overrides
- * `SHARE_PREFIX` only for a test that wants a distinct one. Nothing else is an
- * argument, and that is the point: with no client, no transport and no mailbox
- * in its closure, `receive` has no way to send the draft it loads.
+ * `SHARE_PREFIX` only for a test that wants a distinct one; `readFile` reads a
+ * shared file's text (`file-text.js` by default, and a test injects its own).
+ * There is still no client, no mailbox and no send in its closure: the one
+ * reader opens a local file and names no host, so `receive` has no way to send
+ * the draft it loads.
  *
- * @param {{composer: object, prefix?: string}} options
- * @returns {{receive: (raw: unknown) => object}} the receiver, with `receive`
- *   as its only door
- * @throws {TypeError} for a composer that is not X2's, or a prefix that is not one
+ * @param {{composer: object, prefix?: string, readFile?: (uri: string) => Promise<string|null>}} options
+ * @returns {{receive: (raw: unknown) => Promise<object>}} the receiver, with
+ *   `receive` as its only door
+ * @throws {TypeError} for a composer that is not X2's, a prefix that is not one,
+ *   or a reader that is not a function
  */
-export function createShareReceiver({ composer, prefix = SHARE_PREFIX } = {}) {
-  if (!isObject(composer) || typeof composer.change !== 'function') {
+export function createShareReceiver({ composer, prefix = SHARE_PREFIX, readFile = readFileText } = {}) {
+  if (!isObject(composer) || typeof composer.change !== 'function' || typeof composer.text !== 'function') {
     throw new TypeError("createShareReceiver: X2's composer is required");
   }
   if (!isNonEmptyString(prefix)) throw new TypeError('createShareReceiver: a prefix is required');
+  if (typeof readFile !== 'function') throw new TypeError('createShareReceiver: a reader is required');
 
   /**
-   * Load one share into the composer, and answer what was loaded. The only
-   * write is `composer.change`; a payload that carries nothing writes nothing.
+   * Load one share into the composer -- appended after whatever draft is
+   * already there -- and answer what was loaded. The only write is
+   * `composer.change`; a payload that carries nothing writes nothing.
    *
    * @param {unknown} raw
-   * @returns {{ok: true, kind: string, loaded: boolean, length: number}
-   *   | {ok: false, code: string, field: string|null}}
+   * @returns {Promise<{ok: true, kind: string, loaded: boolean, length: number}
+   *   | {ok: false, code: string, field: string|null}>}
    */
-  function receive(raw) {
+  async function receive(raw) {
     if (raw !== null && raw !== undefined && !isObject(raw)) {
       return Object.freeze({ ok: false, code: SHARE_CODES.BAD_SHARE, field: null });
     }
@@ -162,12 +209,17 @@ export function createShareReceiver({ composer, prefix = SHARE_PREFIX } = {}) {
     if (read.kind === SHARE_KINDS.NONE) {
       return Object.freeze({ ok: true, kind: read.kind, loaded: false, length: 0 });
     }
-    const draft = shareDraft(raw, prefix);
-    const changed = composer.change(draft);
+    const draft = await shareDraft(raw, prefix, readFile);
+    // The owner's draft is kept: a share adds to it, and an empty composer
+    // loads the share alone. `change` replaces the whole value, and the store
+    // cannot tell a share from a keystroke, so the join is here.
+    const existing = composer.text();
+    const next = isNonEmptyString(existing) ? `${existing}\n\n${draft}` : draft;
+    const changed = composer.change(next);
     if (changed?.ok !== true) {
       return Object.freeze({ ok: false, code: SHARE_CODES.COMPOSER_REFUSED, field: 'composer' });
     }
-    return Object.freeze({ ok: true, kind: read.kind, loaded: true, length: draft.length });
+    return Object.freeze({ ok: true, kind: read.kind, loaded: true, length: next.length });
   }
 
   return Object.freeze({ receive });

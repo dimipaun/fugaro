@@ -63,8 +63,11 @@
 // shared from another app reaches the app's one composer through
 // `expo-share-intent`'s `useShareIntent` hook and `src/share`'s receiver, and
 // the composer view (`src/text/`, X2) is drawn in the body beside the first
-// screen. The receiver loads the prefix and the shared text and calls nothing
-// else -- no client, no mailbox and no send -- so the owner still presses send.
+// screen. The receiver loads the prefix and the shared text -- a shared file's
+// text, read from the phone, or its name where it cannot be read -- and calls
+// nothing else: no client, no mailbox and no send, so the owner still presses
+// send. It appends after whatever draft is already there, so a share never
+// throws the owner's typing away.
 //
 // **The voice session's wiring, added 2026-11-13 (VS1.3).** The session is
 // built here too, and *only* here: §5's port is handed in and never imported
@@ -166,13 +169,33 @@ registerRootComponent(startup.root(() => {
     useEffect(() => {
       if (hasShareIntent !== true) return;
       // The draft lives in the composer, which outlives the view, so the
-      // plugin's own copy is cleared at once: a later render loads nothing
-      // twice, and a share already loaded is not lost when the hook resets.
-      const received = shareReceiver.receive(shareIntent);
-      if (received.ok !== true) {
-        setNotice('The shared content could not be loaded. Copy it and paste it into the field below.');
-      }
-      resetShareIntent();
+      // plugin's own copy is cleared once the share has landed: a later render
+      // loads nothing twice, and a share already loaded is not lost when the
+      // hook resets. `receive` is async now -- it reads a shared file's text
+      // through `src/share/file-text.js` -- so the reset waits for it, and a
+      // `cancelled` flag keeps a late answer from setting state after the view
+      // is gone (`.claude/rules/mobile.md`: cancel the previous request).
+      let cancelled = false;
+      const load = async () => {
+        let received;
+        try {
+          received = await shareReceiver.receive(shareIntent);
+        } catch {
+          // `receive` answers rather than throws, so this is unreachable with
+          // the real wiring; it is here so a thrown read cannot become an
+          // unhandled rejection the app has no logger to show.
+          received = null;
+        }
+        if (cancelled) return;
+        if (received?.ok !== true) {
+          setNotice('The shared content could not be loaded. Copy it and paste it into the field below.');
+        }
+        resetShareIntent();
+      };
+      load();
+      return () => {
+        cancelled = true;
+      };
     }, [hasShareIntent, shareIntent, resetShareIntent]);
     return createElement(textScreen, {
       draft,
