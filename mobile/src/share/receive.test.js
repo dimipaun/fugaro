@@ -62,6 +62,14 @@ test('the red step: a shared spec waits in the composer and is never sent', () =
   assert.equal(/\.send\s*\(/.test(code), false, 'and calls no send');
 });
 
+test('the prefix is the one the acceptance names, verbatim', () => {
+  // The acceptance (and this file's header) name the literal
+  // `/fugaro:spec-to-pr`, but every other assertion compares against the
+  // imported constant -- so without this pin a rename of `SHARE_PREFIX` would
+  // regress the one string the task is about and pass unseen.
+  assert.equal(SHARE_PREFIX, '/fugaro:spec-to-pr');
+});
+
 // ---------------------------------------------------------------------------
 // 2. Text, a URL and a file all load under the prefix.
 // ---------------------------------------------------------------------------

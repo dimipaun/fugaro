@@ -185,7 +185,10 @@ test('the composer screen is drawn in the body when the entry supplies one (X3)'
   const TextBody = function TextBody() {};
   screens.text = TextBody;
 
-  const body = nodesOfType(shellFor({ screens }), SHELL.BODY);
+  // `SHELL.BODY` names the body view AND the account line drawn inside it
+  // (`root.js` tags both), so the walk finds two; the view is the one drawn
+  // first and the one the composer hangs on, so it is selected before counting.
+  const body = nodesOfType(shellFor({ screens }), SHELL.BODY).filter((node) => node.type === View);
   assert.equal(body.length, 1);
   assert.equal(body[0].children.some((child) => child.type === TextBody), true, 'the composer view is in the body');
 

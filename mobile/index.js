@@ -154,8 +154,15 @@ registerRootComponent(startup.root(() => {
   /** The composer view: the draft, and the one place a share enters the app. */
   const composerBody = () => {
     const draft = useSyncExternalStore(subscribeDraft, composer.text);
-    const { hasShareIntent, shareIntent, resetShareIntent } = useShareIntent({ resetOnBackground: false });
+    const { hasShareIntent, shareIntent, resetShareIntent, error } = useShareIntent({ resetOnBackground: false });
     const [notice, setNotice] = useState(null);
+    // The plugin's own read failure: nothing reaches `receive` at all, so the
+    // owner is told the share could not be read rather than left with a silent
+    // no-op (`.claude/rules/mobile.md`: a failure the owner started is shown).
+    useEffect(() => {
+      if (error === undefined || error === null) return;
+      setNotice('The share could not be read. Copy it and paste it into the field below.');
+    }, [error]);
     useEffect(() => {
       if (hasShareIntent !== true) return;
       // The draft lives in the composer, which outlives the view, so the
