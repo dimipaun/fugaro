@@ -16455,7 +16455,7 @@ that was already in flight — the run's review stage served by an account its o
 returns to the owner as a decision rather than as a task, because the alternative is a resolver that reads
 the block again per stage, which is a different design and not a fix.
 
-## Check 410: the failure line, and a diagnosis with no setup (your own machine, your own installation; never `belong`; run by you; RUN 2026-12-01: FAIL (script defects, #4602 and #4606); rerun owed)
+## Check 410: the failure line, and a diagnosis with no setup (your own machine, your own installation; never `belong`; run by you; RUN 2026-12-01: FAIL (script defects, #4602 and #4606); RUN 2026-12-03: the failure line PASS, the diagnosis rows not measured)
 
 ### Run of 2026-12-01 (`fugaro` 0.32.0; owner-run, no agent ran any step of it)
 
@@ -16519,6 +16519,15 @@ the probe never finishing inside its timeout, or a row it could not read. A key 
 
 **What waits on it.** Nothing gates on it and it gates nothing: it is the owner's reading of T-DG9's
 sentence and of the command end to end on a machine that is not the author's.
+
+**RUN 2026-12-03 (owner, 0.32.2, `fugaro-dev`): the failure line PASSES; the diagnosis rows are not measured.** The
+first run failed on the diagnosis (`fugaro troubleshoot` exited 2: this machine's `claude` was not logged in) and
+ended with "an internal error ended this check at line 266" and its scratch directory left behind. Rerun with
+`CHECK410_SKIP_DIAGNOSIS=1`: exit 0, with the version, the absent probe project, the failed `fugaro update`
+(exit 2), the logged run, the failure line naming it and the run ID resolving all PASS, and the diagnosis,
+evidence and no-setup rows INFO (not asked for). The restore row still says "one model call was spent on your own
+credential (the diagnosis)" in a run that made none: wording to fix. **Still owed:** the diagnosis rows, on a
+machine where `claude` is logged in, and the line-266 error and the leftover scratch directory of the first run.
 
 ## Check 411: the tarball a machine without `git` gets, and the version it records (your own machine, your own installation; never `belong`; run by you; RUN 2026-12-01: FAIL (script defect, #4602); rerun owed)
 
