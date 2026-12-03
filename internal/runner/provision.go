@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -287,11 +288,11 @@ func (r *run) miseTimeout() time.Duration {
 // miseInstall runs `mise install` in the checkout, bounded by miseTimeout,
 // checks that nothing the config declares is still missing, and reports
 // either failure as an error naming mise's own diagnosis (miseFailureLine).
-// Its environment
-// is the runner's with the model credentials (and the gateway's provider
-// keys) removed — a tool's own install script is repository-chosen code (a
-// mise backend such as cargo: or go: runs one), and must never see either —
-// and with GITHUB_TOKEN set only when provisionGitToken allows it.
+// Its environment is the runner's with the model credentials (and the
+// gateway's provider keys) removed — a tool's own install script is
+// repository-chosen code (a mise backend such as cargo: or go: runs one),
+// and must never see either — and with GITHUB_TOKEN set only when
+// provisionGitToken allows it.
 func (r *run) miseInstall(ctx context.Context, configs []string) error {
 	bound := r.miseTimeout()
 	mctx, cancel := context.WithTimeout(ctx, bound)
@@ -500,17 +501,18 @@ func lastLine(out string) string {
 }
 
 // miseFailureLine is the line a failed mise is reported with: its own
-// diagnosis, never the trailer that only points at --verbose.
+// diagnosis, never the trailer that closes its output.
 //
-// mise prints the cause above its closing lines — `mise ERROR Failed to
-// install core:node@24: …`, then `mise ERROR Version: …` and `mise ERROR Run
-// with --verbose or MISE_VERBOSE=1 for more information` — so the last line
-// of its non-verbose stderr says nothing about what went wrong, and a run
-// that reported it blamed nothing at all (the two runs of the sandbox web job
-// on 2026-12-03, both ended naming only the pointer). Running mise with
-// --verbose does not help: that trace ends in a DEBUG dump, so the cause is
-// selected here instead. A failure with nothing but trailer lines falls back
-// to the last one it printed (mise's version), never to nothing.
+// Non-verbose, mise prints the cause above its closing lines — `mise ERROR
+// Failed to install core:node@24: …`, then `mise ERROR Version: …` and `mise
+// ERROR Run with --verbose or MISE_VERBOSE=1 for more information` — so the
+// last line says nothing about what went wrong, and a run that reported it
+// blamed nothing at all (the two runs of the sandbox web job on 2026-12-03,
+// both ended naming only the pointer). Verbose (MISE_VERBOSE=1, or -v, either
+// of which the job's own environment may carry) mise prints an anyhow report
+// instead, whose numbered lines carry the cause above `Location:`, `Version:`
+// and a DEBUG dump. miseDiagnosis reads both shapes; a failure that prints
+// neither falls back to the last line mise wrote, never to nothing.
 func miseFailureLine(out string) string {
 	lines := strings.Split(strings.TrimSpace(out), "\n")
 	fallback := ""
@@ -522,10 +524,9 @@ func miseFailureLine(out string) string {
 		if fallback == "" {
 			fallback = l
 		}
-		if miseTrailer(l) {
-			continue
+		if miseDiagnosis(l) {
+			return logtail.Clip(safetext.OneLine(l), logtail.DefaultLineBytes)
 		}
-		return logtail.Clip(safetext.OneLine(l), logtail.DefaultLineBytes)
 	}
 	if fallback != "" {
 		return logtail.Clip(safetext.OneLine(fallback), logtail.DefaultLineBytes)
@@ -533,23 +534,23 @@ func miseFailureLine(out string) string {
 	return lastLine(out)
 }
 
+// miseDiagnosis reports whether line is mise's own diagnosis rather than a
+// closing trailer. A non-verbose run writes it as `mise ERROR …`, whose one
+// non-diagnosis is the version trailer (`mise ERROR Version: …`); a verbose
+// run writes it as one of the numbered lines of its anyhow report instead.
+func miseDiagnosis(line string) bool {
+	if strings.HasPrefix(line, "mise ERROR ") {
+		return !strings.HasPrefix(line, "mise ERROR Version:")
+	}
+	return miseCauseNumber.MatchString(line)
+}
+
+// miseCauseNumber matches the numbered line a verbose mise report puts its
+// cause on — the anyhow output of mise 2026.10.4, `   0: …`.
+var miseCauseNumber = regexp.MustCompile(`^\d+: `)
+
 // miseVerbosePointer reports whether line is mise's own pointer to a verbose
 // rerun — the one line that says nothing about what went wrong.
 func miseVerbosePointer(line string) bool {
 	return strings.Contains(line, "Run with --verbose") || strings.Contains(line, "MISE_VERBOSE")
-}
-
-// miseTrailer reports whether line closes mise's output rather than saying
-// what happened: the version it prints beside its pointer, the backtrace
-// note, and the DEBUG trace of a verbose run. The pointer itself is skipped
-// before this (miseVerbosePointer), so it never becomes the fallback either.
-func miseTrailer(line string) bool {
-	switch {
-	case miseVerbosePointer(line), strings.Contains(line, "Version: "):
-		return true
-	case strings.HasPrefix(line, "DEBUG"), strings.HasPrefix(line, "Backtrace omitted"),
-		strings.HasPrefix(line, "Run with RUST_BACKTRACE"), strings.HasPrefix(line, "Location:"):
-		return true
-	}
-	return false
 }

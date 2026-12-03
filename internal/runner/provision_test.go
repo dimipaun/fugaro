@@ -683,24 +683,36 @@ func TestCloneProvisionRetriesATransientFailure(t *testing.T) {
 // sandbox web runs of 2026-12-03 both ended naming that trailer alone, which
 // told nobody what had gone wrong.
 func TestMiseFailureLineKeepsTheCause(t *testing.T) {
-	// The exact shape mise 2026.10.4 writes to stderr on a failed install
-	// (captured from the pinned build), and its --verbose spelling, whose
-	// trace ends in DEBUG lines.
+	// The two shapes mise 2026.10.4 writes to stderr on a failed install,
+	// captured from the pinned build: the closing ERROR block of a plain run,
+	// and the anyhow report of a verbose one (MISE_VERBOSE=1, which the job's
+	// own environment may carry), whose cause is a numbered line above the
+	// Location/Version/DEBUG trailer.
 	nonVerbose := "mise by @jdx – installing 1 tool\n" +
 		"mise WARN  mise-versions endpoint=version_list tool=node outcome=failed status=0 fallback=true error=\"error sending request\"\n" +
 		"mise ✗ node@24  0ms · failed: error sending request\n" +
 		"mise ERROR Failed to install core:node@24: error sending request: dns error\n" +
 		"mise ERROR Version: 2026.10.4 linux-x64 (2026-10-07)\n" +
 		"mise ERROR Run with --verbose or MISE_VERBOSE=1 for more information\n"
+	verbose := "DEBUG GET https://mise-versions.jdx.dev/data/node.toml\n" +
+		"WARN  mise-versions endpoint=version_list tool=node outcome=failed status=0 fallback=true error=\"error sending request\"\n" +
+		"WARN  Failed to resolve tool version list for node: [mise.toml] node@24: error sending request\n" +
+		"Error:\n" +
+		"   0: \x1b[91mFailed to install core:node@24: error sending request: dns error\x1b[0m\n" +
+		"Location:\n" +
+		"   \x1b[35msrc/toolset/toolset_install.rs\x1b[0m:\x1b[35m531\x1b[0m\n" +
+		"Version:\n" +
+		"   2026.10.4 linux-x64 (2026-10-07)\n" +
+		"Backtrace omitted. Run with RUST_BACKTRACE=1 environment variable to display it.\n" +
+		"Run with RUST_BACKTRACE=full to include source snippets.\n" +
+		"DEBUG exiting with code: 1\n"
 	for _, tc := range []struct {
 		name string
 		out  string
 		want string
 	}{
 		{"non-verbose", nonVerbose, "mise ERROR Failed to install core:node@24: error sending request: dns error"},
-		{"debug tail", "mise ERROR Failed to install core:node@24: no such tool node\n" +
-			"DEBUG exiting with code: 1\n",
-			"mise ERROR Failed to install core:node@24: no such tool node"},
+		{"verbose", verbose, "0: Failed to install core:node@24: error sending request: dns error"},
 		{"trailer only", "mise ERROR Version: 2026.10.4 linux-x64 (2026-10-07)\n" +
 			"mise ERROR Run with --verbose or MISE_VERBOSE=1 for more information\n",
 			"mise ERROR Version: 2026.10.4 linux-x64 (2026-10-07)"},

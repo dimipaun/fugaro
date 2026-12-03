@@ -74,6 +74,24 @@ func run(t *testing.T, f fixture, kind Kind, rerun bool) Record {
 	return rec
 }
 
+// inheritedSelection is the EnvBase and EnvScope an outer verify hands its
+// command, for the tests that check a verify making no selection of its own
+// never passes one on.
+func inheritedSelection() []string {
+	return []string{EnvBase + "=0123456789012345678901234567890123456789", EnvScope + "=" + string(ScopeRun)}
+}
+
+// runEnv is run with an inherited selection in the environment.
+func runEnv(t *testing.T, f fixture, kind Kind, rerun bool) Record {
+	t.Helper()
+	env := append(os.Environ(), inheritedSelection()...)
+	rec, err := Run(context.Background(), Options{StateDir: f.stateDir, Kind: kind, Rerun: rerun, Env: env, Stdout: io.Discard, Stderr: io.Discard})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rec
+}
+
 func TestBuildPassAndFail(t *testing.T) {
 	f := setup(t)
 	if rec := run(t, f, KindBuild, false); !rec.Passed || rec.N != 1 {
@@ -406,15 +424,16 @@ func TestVerifyFinalOnlyAppliesToATestRun(t *testing.T) {
 
 // TestVerifyRerunMakesNoSelectionOfItsOwn: a rerun runs the failures of the
 // previous test run rather than a selection of its own, so it is handed
-// neither variable and its record carries no scope — the shape every test
-// record had before scopes existed.
+// neither variable, even when an outer verify left one in the environment,
+// and its record carries no scope — the shape every test record had before
+// scopes existed.
 func TestVerifyRerunMakesNoSelectionOfItsOwn(t *testing.T) {
 	f := setup(t)
 	f.fails(t, "beta")
 	run(t, f, KindTest, false)
 	out := filepath.Join(t.TempDir(), "selection")
 	rerunWith(t, f, "printf '%s|%s\\n' \"$FUGARO_VERIFY_BASE\" \"$FUGARO_VERIFY_SCOPE\" > "+shellQuote(out)+"\n")
-	rec := run(t, f, KindTest, true)
+	rec := runEnv(t, f, KindTest, true)
 	if !rec.Rerun {
 		t.Fatalf("record = %+v, want a rerun", rec)
 	}
@@ -423,6 +442,30 @@ func TestVerifyRerunMakesNoSelectionOfItsOwn(t *testing.T) {
 	}
 	if rec.Scope != "" {
 		t.Fatalf("rerun record scope = %q, want none", rec.Scope)
+	}
+}
+
+// TestVerifyBuildAndLintDropAnInheritedSelection: neither makes a selection
+// of its own, so an EnvBase and EnvScope an outer verify left in the
+// environment never reach their command.
+func TestVerifyBuildAndLintDropAnInheritedSelection(t *testing.T) {
+	f := setup(t)
+	out := filepath.Join(t.TempDir(), "selection")
+	script := "printf '%s|%s\\n' \"$FUGARO_VERIFY_BASE\" \"$FUGARO_VERIFY_SCOPE\" > " + shellQuote(out) + "\n"
+	if err := WriteSettings(f.stateDir, Settings{
+		RepoDir: f.repoDir, Build: script, Test: "sh test.sh", Lint: script,
+		RerunFailed: &config.RerunFailed{Command: "sh test.sh", Each: "{id}"},
+		Reports:     []string{"build/test-results/*.xml"}, TimeoutS: 60, ReportsDeclared: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, kind := range []Kind{KindBuild, KindLint} {
+		t.Run(string(kind), func(t *testing.T) {
+			runEnv(t, f, kind, false)
+			if base, scope := readSelection(t, out); base != "" || scope != "" {
+				t.Fatalf("the %s command saw base=%q scope=%q, want neither", kind, base, scope)
+			}
+		})
 	}
 }
 
