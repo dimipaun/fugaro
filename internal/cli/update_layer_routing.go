@@ -241,11 +241,15 @@ func (e *initEngine) rewriteTheLayer(ctx context.Context) {
 	var held bytes.Buffer
 	if _, err := publishLayer(ctx, &held, b, l, false, at, rec, nil); err != nil {
 		fmt.Fprint(r.w, held.String())
-		// The generation record is the one failure that comes after the bytes
-		// landed (errLayerWritten); either way the run goes on (the HARD RULE).
-		if !errors.Is(err, errLayerWritten) {
-			r.warn(fmt.Sprintf(layerRoutingWriteWarn, names, config.LayerKey, safetext.FieldErr(err)))
+		if errors.Is(err, errLayerWritten) {
+			// The bytes landed and only the record did not: the file is stripped
+			// anyway, so the two are still the same document, and the next update
+			// converges over the object it finds instead of publishing the key
+			// back out of the file.
+			e.stripTheLocalLayerFile(names)
+			return
 		}
+		r.warn(fmt.Sprintf(layerRoutingWriteWarn, names, config.LayerKey, safetext.FieldErr(err)))
 		return
 	}
 	fmt.Fprintf(r.w, layerRoutingObjectLine+"\n", config.LayerKey, names)
@@ -256,17 +260,22 @@ func (e *initEngine) rewriteTheLayer(ctx context.Context) {
 // file, so the file and the object this run published stay the same document
 // and no later update republishes a key this one removed. The file a person
 // edits by hand is backed up first, exactly as the reseed of an older file is.
-func (e *initEngine) stripTheLocalLayerFile(names string) {
+//
+// fallback names the keys the object wrote, for the states this file cannot be
+// asked in (the path, the read): the file is a document of its own and may
+// write a different subset, so every line about a write it did make names the
+// keys it really carried.
+func (e *initEngine) stripTheLocalLayerFile(fallback string) {
 	r, lc := e.r, e.lc
 	path, err := localcfg.LayerFile(os.Getenv, lc.Name)
 	if err != nil {
-		r.warn(fmt.Sprintf(layerRoutingFileWarn, names, "the file's path", safetext.FieldErr(err)))
+		r.warn(fmt.Sprintf(layerRoutingFileWarn, fallback, "the file's path", safetext.FieldErr(err)))
 		return
 	}
 	data, err := readLayerFile(path)
 	if err != nil {
 		if !errors.Is(err, os.ErrNotExist) {
-			r.warn(fmt.Sprintf(layerRoutingFileWarn, names, path, safetext.FieldErr(err)))
+			r.warn(fmt.Sprintf(layerRoutingFileWarn, fallback, path, safetext.FieldErr(err)))
 		}
 		return
 	}
@@ -278,14 +287,15 @@ func (e *initEngine) stripTheLocalLayerFile(names string) {
 	if !yamledit.Changed(data, out) {
 		return
 	}
+	names := retiredKeyNames(notes)
 	backup, err := backupFile(path, data, time.Now())
 	if err != nil {
-		r.warn(fmt.Sprintf(layerRoutingFileWarn, retiredKeyNames(notes), path, safetext.FieldErr(err)))
+		r.warn(fmt.Sprintf(layerRoutingFileWarn, names, path, safetext.FieldErr(err)))
 		return
 	}
 	if err := writeFileAtomic(path, out); err != nil {
-		r.warn(fmt.Sprintf(layerRoutingFileWarn, retiredKeyNames(notes), path, safetext.FieldErr(err)))
+		r.warn(fmt.Sprintf(layerRoutingFileWarn, names, path, safetext.FieldErr(err)))
 		return
 	}
-	fmt.Fprintf(r.w, layerRoutingFileLine+"\n", path, retiredKeyNames(notes), backup)
+	fmt.Fprintf(r.w, layerRoutingFileLine+"\n", path, names, backup)
 }
