@@ -351,16 +351,20 @@ func TestUpdateFromADownloadedBinaryStillMovesTheJobImages(t *testing.T) {
 	if !e.checkoutBehind {
 		t.Fatalf("the plugin stage's skip did not say this run is taking the checkout to this release: the checkout would skip its job images, and the canary would pass on the previous runner (O3, F2)")
 	}
-	// The checkout stage as the same run reaches it. The billable build takes
-	// its own fence (T4), so the stage runs its refresh here all the same: what
-	// this test reads is that the skip above did not drop the cloud half.
+	// The checkout stage as the same run reaches it. A run with nobody at it
+	// leaves the cloud half for the user unless --yes takes the step
+	// (checkoutStage.Apply's fence), and this rig's project is not managed, so
+	// --yes is what reaches the step here: what this test reads is that the
+	// plugin stage's skip did not drop checkoutBehind, so a checkout stage the
+	// same run does reach has the cloud half to run rather than reading the
+	// repositories current and building nothing.
 	e.r.o.yes = true
 	res := stageOutcome(t, e, checkoutStageOf(t, e))
 	if res.Failed != nil {
 		t.Fatalf("the checkout stage failed: %+v\n%s", res.Failed, out)
 	}
 	if want := []string{"base", "check job", "builds"}; !slices.Equal(*ran, want) {
-		t.Errorf("the unattended run from a downloaded binary did not move the job images: steps %q, want %q\n%s", *ran, want, out)
+		t.Errorf("the checkout stage did not run the cloud half after the plugin stage's skip set checkoutBehind: steps %q, want %q\n%s", *ran, want, out)
 	}
 }
 
