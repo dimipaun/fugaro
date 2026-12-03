@@ -25957,7 +25957,11 @@ they are launched on, `--gcp-project <id>` and `--production` are the escape hat
 checkout's own `doctor` needs, `--dry-run` makes every guard and prints every command it would run while calling
 nothing; `--preflight` makes the check's own **reads** and evaluates every precondition before anything is
 written or launched, prints every blocker at once with the command that clears it, and writes and launches
-nothing; `--help` prints the script's header. **Prerequisites.** `fugaro`, `gcloud`, `gh`, `git`, `bash`,
+nothing; a repository the enrolment read says is **not yet enrolled** has no `github-app-key` container by
+design — step 1 of the check itself creates it — so an absent container is a note there and blocks only once the
+repository is enrolled, and a container that already holds a version blocks with a fix that says the command
+**disables the repository's live GitHub App key**; `--help` prints the script's header. **Prerequisites.**
+`fugaro`, `gcloud`, `gh`, `git`, `bash`,
 `mktemp` and `python3` on PATH (a missing one stops the run with one line naming it); a `gcloud` login that may
 read the installation's project (Artifact Registry, Secret Manager, Cloud Run) and the runs bucket; a `gh` login
 that may read the repository's installation and pull requests; and the installation at the release or later. **The
