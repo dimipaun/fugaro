@@ -259,11 +259,11 @@ func resolve(data []byte, l *ProjectLayer, refuseLifted bool) (*Config, *Resolut
 	}
 	res.Ignored, res.Unchecked = m.record()
 	out := c
-	if len(lifted) > 0 || len(ignored) > 0 {
+	if len(lifted) > 0 || len(retired) > 0 || len(ignored) > 0 {
 		// The config a run carries: the same merge over the file the drop
 		// left, whose sources are this config's — a dropped key is in no
-		// Sources entry, and no reader downstream sees a lifted or an ignored
-		// value. Its tighten record is this merge's too, since a lifted key is
+		// Sources entry, and no reader downstream sees a lifted, retired or
+		// ignored value. Its tighten record is this merge's too, since a lifted key is
 		// one the repository's file wrote and the carried config does not
 		// honour.
 		m = &mergeState{sources: map[string]string{}}

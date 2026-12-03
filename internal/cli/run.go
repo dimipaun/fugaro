@@ -5117,6 +5117,14 @@ func releaseBRefusal(ctx context.Context, env *cloudEnv, spec *task.Spec, warn i
 	if len(notes) > 0 {
 		return userErr("%s (the default branch of %s)", notes[0].Why, repo)
 	}
+	// The retired keys of model-credentials-routing's release 2 (X2), refused on
+	// the default branch beside the lifted ones: a file that writes agent.auth, a
+	// craft's or a grade's access or agent.oauth_token is one the repository has
+	// to fix before a run bootstraps from it, and the fix is the row's own
+	// sentence. The sentence names no path, so the refusal names the key.
+	if ps := config.RetiredKeyRefusals(db.data, config.InRepo); len(ps) > 0 {
+		return userErr("%s: %s (the default branch of %s)", ps[0].Path, ps[0].Message, repo)
+	}
 	if emptyRigorBlock(db.cfg) {
 		return userErr("%s (the default branch of %s)", config.RigorEmptyWhy(), repo)
 	}

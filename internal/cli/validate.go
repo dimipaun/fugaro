@@ -276,6 +276,18 @@ func resolutionNotesAndRefusals(res *config.Resolution, refuseLifted bool) (note
 		}
 		notes = append(notes, config.Problem{Message: n.Why})
 	}
+	// The retired keys (X2): release 2 refuses them on the default branch with
+	// the row's own sentence and names them anywhere else, as the lifted keys
+	// above are. The sentence carries no path of its own (ScopeRow.RetiredWhy),
+	// so the problem names the key it is about.
+	for _, n := range res.Retired {
+		p := config.Problem{Path: n.Path, Message: n.Why, Code: config.CodeRetiredRefused}
+		if refuseLifted {
+			problems = append(problems, p)
+			continue
+		}
+		notes = append(notes, p)
+	}
 	for _, ig := range res.IgnoredKeys {
 		// The same shape as C1's, for the same reason (IgnoredKeyNote.Why).
 		notes = append(notes, config.Problem{Message: ig.Why})

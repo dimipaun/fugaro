@@ -4776,6 +4776,11 @@ func (r *run) resolveConfig(data []byte) (*config.Config, error) {
 	// launcher prints the same sentence for the launch, and release B refuses
 	// the file where the runner reads the default branch's.
 	r.noteLifted(out.Res.Lifted)
+	// The retired keys of model-credentials-routing's release 2 (X2), on every
+	// ref a run reads this way: the drop is silent in the config a run carries
+	// (config.Resolve reads them as ignored off the default branch), so this line
+	// is where a person reads what the file said and the run does not honour.
+	r.noteRetired(out.Res.Retired)
 	// The layer's claims are merged here, before anything reads a route:
 	// bootstrap reaches this at runner.go's own first step, and the plan that
 	// reads a claim — planOf's FirstLineOn about the reviewer, derived after
@@ -4844,6 +4849,22 @@ func (r *run) noteLifted(notes []config.RetiredKeyNote) {
 	}
 	for _, n := range notes {
 		r.d.Log.Warn("a lifted key is written in fugaro.yaml and not honoured", "key", n.Path, "why", n.Why)
+	}
+}
+
+// noteRetired names every key model-credentials-routing's release 2 retires that
+// the file a run resolved still writes, off the default branch: the drop is
+// silent in the configuration that comes out (config.Resolve reads it as
+// ignored), so the log line is where a person reads what the repository's file
+// says and the run does not honour (X2, F46). The sentence is the row's own, the
+// same one `fugaro validate` prints and a default-branch launch refuses the
+// file with.
+func (r *run) noteRetired(notes []config.RetiredKeyNote) {
+	if r.d.Log == nil {
+		return
+	}
+	for _, n := range notes {
+		r.d.Log.Warn("a retired key is written in fugaro.yaml and ignored", "key", n.Path, "why", n.Why)
 	}
 }
 

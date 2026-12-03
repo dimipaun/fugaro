@@ -178,7 +178,10 @@ type Checks struct {
 func Problems(in Checks) (problems, warnings []Problem) {
 	problems = tableProblems(in)
 	problems = append(problems, modelProblems(in)...)
-	warnings = loneSubscriptionProblems(in)
+	// Release 2 refuses what release 1 reported (X2, D3176): a subscription token
+	// in no pool is a problem now, so no run is launched on a table whose lone
+	// account no call is served by.
+	problems = append(problems, loneSubscriptionProblems(in)...)
 	return dedupeProblems(problems), dedupeProblems(warnings)
 }
 
