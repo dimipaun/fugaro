@@ -16477,8 +16477,16 @@ this check exists for.
 - **The diagnosis.** `fugaro troubleshoot <id>` as the line printed it, in the same scratch environment,
   with no setup of any kind. A pass is the block's own reading: an outcome line, and an evidence folder
   holding the run's log, the doctor's output, the version and the effective configuration — the files the
-  command says it sends. `CHECK410_SKIP_DIAGNOSIS=1` leaves the diagnosis out and says so in its rows
-  rather than claiming anything about them, which is the whole of what this check measures at no cost.
+  command says it sends. The command's own non-zero exit is read as **data, never as an error that ends
+  the check**: a diagnosis that refuses is a row, not an internal error. Where its stderr is claude's
+  refusal that this machine is not logged in, the row reads **NOT MEASURED** and names the fix —
+  check the login with `claude auth status`, and run `claude` once in a terminal to use `/login` — because
+  that is a fact
+  about the machine rather than a finding about the product; the run then ends as one that could not
+  measure (exit `2`), the restore row says no model call was spent, and the scratch directory is removed
+  all the same. `CHECK410_SKIP_DIAGNOSIS=1` leaves the diagnosis out and says so in its rows
+  rather than claiming anything about them — and the restore row then says no model call was made —
+  which is the whole of what this check measures at no cost.
 
 **What a run costs.** Nothing billable and nothing created: no job, no build, no container, no binding and
 no account — the project does not exist, so no call the probe makes can create, change or delete anything.
@@ -16500,8 +16508,10 @@ else. **Exit `0`** is every criterion holding; **`1`** is a measured criterion t
 that stopped the check — a line naming no run, a diagnosis that did not answer, an evidence folder missing
 a file, or a probe whose own `fugaro update` **succeeded** where a real failure is what this check reads;
 **`2`** is the check not being able to measure: a tool missing, the made-up project turning out to exist,
-the probe never finishing inside its timeout, or a row it could not read. A key the run never reached reads
-`FAIL — not reached`.
+the probe never finishing inside its timeout, a diagnosis that refused because this machine's claude is
+not logged in (its row reads `NOT MEASURED`), or a row it could not read. A key the run never reached reads
+`FAIL — not reached`. However the run ended, the scratch directory is removed from the exit trap and the
+`scratch-removed` row is measured after that removal.
 
 **What waits on it.** Nothing gates on it and it gates nothing: it is the owner's reading of T-DG9's
 sentence and of the command end to end on a machine that is not the author's.
@@ -16545,18 +16555,28 @@ read back rather than assumed.
   the fetched source must never be.
 - **The order.** The fetch happens **before** the credential is acted on (T-DG8's order), so an offline
   diagnosis still writes its record and its tree. The check reads the record either way, and `diagnosis`
-  records the offline path as such rather than as a finding.
+  records the offline path as such rather than as a finding. The command's own non-zero exit is read as
+  **data, never as an error that ends the check**, and where its stderr is claude's refusal that this
+  machine is not logged in, the `diagnosis` row reads **NOT MEASURED** and names the fix — check the login
+  with `claude auth status`, and run `claude` once in a terminal to use `/login` — since that is a fact
+  about the machine, not a finding about the product; the source rows above stand either way, and the
+  restore row says no model call was spent.
 
 **What a run costs.** As 410's: nothing created, one anonymous tarball read, and **one model call** on your
 own credential unless the run takes the offline path.
 
 **The commands.** As 410's, with `check-411.sh`; the knobs are `CHECK411_DRY_RUN`, `CHECK411_KEEP_SCRATCH`,
-`CHECK411_STAMP`, `CHECK411_PROJECT`, `CHECK411_UPDATE_TIMEOUT_SECONDS` (300) and
-`CHECK411_DIAGNOSIS_TIMEOUT_SECONDS` (900). Exit `0` is every criterion holding, `1` a measured criterion
+`CHECK411_STAMP`, `CHECK411_PROJECT`, `CHECK411_UPDATE_TIMEOUT_SECONDS` (300),
+`CHECK411_DIAGNOSIS_TIMEOUT_SECONDS` (900) and `CHECK411_SKIP_DIAGNOSIS` (1: leave the whole command out —
+its fetch and its model call are one, so no source record is written and no model call is made — and the
+rows it would have measured read as not asked for, as 410's own skip does). Exit `0` is every criterion
+holding, `1` a measured criterion
 that did not hold or a guard that stopped the check (a clone where the tarball was expected, a version that
 is not the build's, a tree with no `go.mod`, or a probe whose own `fugaro update` succeeded where a real
 failure is what this check reads), `2` the check not being able to measure — among them a `dev` build, which
-is D1611's case rather than a failure of the code.
+is D1611's case rather than a failure of the code, and a diagnosis that refused because this machine's
+claude is not logged in (its row reads `NOT MEASURED`). However the run ended, the scratch directory is
+removed from the exit trap and the `scratch-removed` row is measured after that removal.
 
 **What waits on it.** Nothing gates on it: it is the reading T-DG4's own tests take against a fake
 transport, taken here against the real one, on a machine with no `git`.
