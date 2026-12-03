@@ -112,6 +112,18 @@ type Tick struct {
 	// the direction a daemon that was given no run store, no provider and no
 	// log fails in.
 	Ladder LadderSeams
+	// Stalled is what this cycle does about an item whose pull request is
+	// stalled (SF4 of docs/stalled-pr-follow-up): the reading its runs and paths
+	// are gathered through, the launcher its follow-up is started by, and the
+	// lander its pull request is merged by. Left unset the cycle follows nothing
+	// up, lands nothing and records no stop, which is the direction a seam that
+	// was never wired fails in.
+	//
+	// No production caller sets it yet: newTick builds every other seam and none
+	// of these, so a daemon follows nothing up until a task implements the three
+	// and wires them. The launcher is where that is not plumbing — the pull
+	// request an item's follow-up pushes forward is not a fact its Spec carries.
+	Stalled StalledSeams
 	// Decide is what this cycle reaches the decision agent through (O13): the
 	// agent itself and the log the fence is read from. Left unset the cycle
 	// judges nothing, which is where a daemon that was not started with
@@ -261,6 +273,12 @@ type Report struct {
 	// those in a row would reach the breaker's threshold and pause the node over
 	// a wait the item's own question ends (D1228, mergeRetryWindow).
 	Waited int
+	// Stalled is how many of the cycle's items a stalled pull request was acted
+	// on for: the follow-up started, the landing made, the stop recorded. All
+	// three are work — the stop is a write, and it is the write that keeps the
+	// cycle from reading the same stalled pull request again — so a cycle whose
+	// only news is one of them is not a cycle that did nothing (outcome).
+	Stalled int
 	// Decided is how many judgements the cycle made: the cases it handed the
 	// decision agent and had answered. It is one a cycle at most (the decide
 	// step is one call per cycle by design).
@@ -286,6 +304,13 @@ type Report struct {
 	// that cannot be resumed must not hold the daemon's other work back — and
 	// it is what the loop's log reads.
 	ResumeErr error
+	// StalledErr is a reading the stalled step could not make, or a landing it
+	// could not carry out, for one item. It never fails the cycle: one item's
+	// reading is that item's turn, and the other items of the node and the plan
+	// and nodes beside it carry on — the direction a repository's own merge read
+	// takes, where a read that did not happen warns rather than ending the
+	// cadence. It is what the loop's log reads.
+	StalledErr error
 }
 
 // Step runs one cycle.
@@ -1232,6 +1257,17 @@ func (c *cycle) run(ctx context.Context) error {
 	// D2022 (a)) — and a workspace's refusal folded above is one this same cycle
 	// has to stop on, which is why the reading is here and not at the load.
 	c.paused = c.anyNode(func(s State) bool { return BreakerOpen(s, c.now) })
+	// The stalled pull requests come before the plan, and that order is the whole
+	// of why the step can act: the follow-up the rule asks for is the attempt the
+	// plan would start itself (nextAttempt), so a step that ran after the plan
+	// would find the item's allowance already spent by a retry the runs' own
+	// class never reached, and a stop would be written beside a launch it was
+	// there to prevent. The step commits the intent before it starts anything, so
+	// the plan this cycle makes afterwards reads the room as spent and does not
+	// start the same follow-up a second time (stalledFollowUp).
+	if err := c.stalled(ctx); err != nil {
+		return c.settled(err)
+	}
 	if err := c.carry(ctx, view); err != nil {
 		return c.settled(err)
 	}
@@ -1261,6 +1297,9 @@ func (c *cycle) run(ctx context.Context) error {
 	// work a person queued there before the imported plans and the backlog.
 	for i := 1; i < len(c.nodes); i++ {
 		c.bind(i)
+		if err := c.stalled(ctx); err != nil {
+			return c.settled(err)
+		}
 		if err := c.carry(ctx, view); err != nil {
 			return c.settled(err)
 		}
@@ -1580,7 +1619,7 @@ func (c *cycle) resume(ctx context.Context) error {
 // is progress whatever the call beside it came to.
 func (c *cycle) outcome() CycleOutcome {
 	switch {
-	case c.rep.Folded > 0 || c.rep.Carried > 0 || c.rep.Triaged > 0 || c.rep.Escalated > 0 || c.rep.Decided > 0 || c.rep.Merged > 0 || c.rep.Blocked > 0 || c.rep.Resumed > 0:
+	case c.rep.Folded > 0 || c.rep.Carried > 0 || c.rep.Triaged > 0 || c.rep.Escalated > 0 || c.rep.Stalled > 0 || c.rep.Decided > 0 || c.rep.Merged > 0 || c.rep.Blocked > 0 || c.rep.Resumed > 0:
 		return CycleProgress
 	case c.rep.DecideOutcome != "":
 		return c.rep.DecideOutcome

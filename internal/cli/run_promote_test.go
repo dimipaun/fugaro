@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
@@ -289,48 +288,6 @@ func TestRunPromoteRefusesAJobImageThatPredatesTheBlock(t *testing.T) {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the refusal does not say %q:\n%v", want, err)
 		}
-	}
-}
-
-// TestRunPromoteIsGatedOnACloneWorkflow: a checkout: clone workflow has no
-// build record to judge, so the promote block's gate is judged against
-// base_images.base itself — the other half of the check, and the half a
-// mutation can drop without the test above noticing.
-//
-// Mutation (drop the Promote block from finishLaunch's clone branch): the
-// launch goes through on an image whose runner refuses the whole task at
-// bootstrap, which is the failure the gate exists to prevent.
-//
-// The image is release0160 and not the older one the rigor test uses: the
-// area this launch resolves comes from the checkout's own `rigor:` block, and
-// a base older than rigorSince is refused by that block's gate before the
-// promote block is ever judged. 0.16.0 passes the config gates and the level-3
-// request, and is older than promoteSince — so the refusal below is the promote
-// block's and nothing else's.
-func TestRunPromoteIsGatedOnACloneWorkflow(t *testing.T) {
-	f := newCloudFixture(t)
-	f.appendConfig(t, "base_images: {base: "+release0160+"}\n")
-	testutil.IsolateGit(t)
-	other := mustSlug("github", "acme/other")
-	f.run.AddJob(gcp.JobName(other, "svc"), "2", "4Gi")
-	dir := t.TempDir()
-	testutil.Git(t, dir, "init", "-q")
-	testutil.Git(t, dir, "remote", "add", "origin", "git@github.com:acme/other.git")
-	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": publishFilePins(t, f,
-		"version: 1\nproject: aurora\ngit: { provider: github, base_branch: develop }\nworkflows:\n"+
-			"  svc: { checkout: clone, commands: { build: sh build.sh, test: sh test.sh } }\n"+areaPromoteYAML)})
-	t.Chdir(dir)
-	_, _, err := execute(t, "run", "--run-id", "20261122-130600-abcd", "--promote", "ledger", "--mode", "critical")
-	if ExitCode(err) != ExitUserError {
-		t.Fatalf("err = %v, want the job image refused", err)
-	}
-	for _, want := range []string{"--promote ledger", "the promote block", "fugaro " + promoteSince + " or later", release0160 + ", release 0.16.0"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal does not say %q:\n%v", want, err)
-		}
-	}
-	if n := len(f.run.Executions()); n != 0 {
-		t.Fatalf("%d executions, want none", n)
 	}
 }
 

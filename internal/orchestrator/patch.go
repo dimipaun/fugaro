@@ -122,6 +122,13 @@ type WorkItemOp struct {
 	// the second because only the daemon knows which runs it adopted (D2702).
 	External *string `json:"external,omitempty"`
 	Adopted  *bool   `json:"adopted,omitempty"`
+	// ClearApproval takes the standing approval off an item. It is the
+	// daemon's alone, and it is how a stop leaves an item no plan will start
+	// (stalledStop): an approval a stop left standing is one nextAttempt would
+	// launch the follow-up from. It never writes an approval — an approval
+	// comes from work_item_approve and nowhere else — and an item that carries
+	// none is unchanged by it.
+	ClearApproval *bool `json:"clear_approval,omitempty"`
 }
 
 // IntentOp declares the attempt a launch is for, or records how one ended.
@@ -261,9 +268,9 @@ func applyOp(s *State, op Op, a Actor) error {
 // where a merge happens (G12).
 func applyUpsert(s *State, op WorkItemOp, a Actor) error {
 	daemonOnly := op.Phase != nil || op.RunID != nil || op.SpentApprovalAt != nil || op.Attempts != nil ||
-		op.Intent != nil || op.Escalation != nil || op.External != nil || op.Adopted != nil
+		op.Intent != nil || op.Escalation != nil || op.External != nil || op.Adopted != nil || op.ClearApproval != nil
 	if daemonOnly && a.Class != Daemon {
-		return fmt.Errorf("%w: a %s may not write a work item's phase, run id, spent approval, attempts, intent, escalation, external id or adoption mark", ErrActorNotAllowed, a.Class)
+		return fmt.Errorf("%w: a %s may not write a work item's phase, run id, spent approval, attempts, intent, escalation, external id, adoption or clear-approval mark", ErrActorNotAllowed, a.Class)
 	}
 	i, exists := s.indexOf(op.ID)
 	w := WorkItem{ID: op.ID, Phase: PhaseQueued, DependsOn: []string{}}
@@ -350,6 +357,14 @@ func applyUpsert(s *State, op WorkItemOp, a Actor) error {
 	}
 	if op.Adopted != nil {
 		w.Adopted = *op.Adopted
+	}
+	if op.ClearApproval != nil && *op.ClearApproval {
+		// A stop is a write that leaves nothing for a plan to start
+		// (stalledStop, D3623): it is not an edit, so the digest rule above has
+		// not taken the approval off, and a stop that left it standing is one
+		// nextAttempt would launch the follow-up from. What opens another
+		// attempt is a person's new approval.
+		w.Approved = nil
 	}
 	if op.Intent != nil {
 		if err := commitIntent(s, &w, *op.Intent, a); err != nil {

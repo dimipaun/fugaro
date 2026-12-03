@@ -244,6 +244,22 @@ accounts_add() { # accounts_add NAME TYPE
     printf 'fugaro: This creates the credential credentials.%s, and a managed project'\''s owner is the one who creates credentials.\nRun this in your own terminal.\n' "$name" >&2
     exit 1
   fi
+  # What terminal THIS command is standing at, read by the command itself on its
+  # own three fds: the declaration's whole point is a real terminal on the run's
+  # input and on its output (accountsAddOwnTerminal), and the check's own claims
+  # about it are not that reading. The device a fd names, and not just isatty():
+  # a pty MASTER answers isatty() true on Linux and false on macOS, so the fd a
+  # runner hands the command can be the master of a pty it just made and no
+  # reading of the check's own rows would notice. Nothing here redirects fd 2:
+  # what this command's stderr is IS the reading.
+  python3 -c 'import os, sys
+def dev(fd):
+    try:
+        return os.ttyname(fd) if os.isatty(fd) else "-"
+    except OSError:
+        return "?"
+open(sys.argv[1], "a").write("in=%s out=%s err=%s\n" % (dev(0), dev(1), dev(2)))' \
+    "$FAKE_LOG_DIR/terminal" || true
   if [ "$mode" = add-fails ]; then
     printf 'fugaro: the value is shorter than 16 bytes, too short to redact from logs\n' >&2
     exit 1
@@ -573,6 +589,62 @@ while time.time() < deadline:
 PY
 }
 
+# write_runner_driver writes the driver a case runs the check's OWN runner with:
+# the file check631.sh writes for each declaration, driven here on its own so
+# what it does with the terminal it is handed is read directly. Two runs — a
+# pty of the driver's own (a terminal, the way a person's is) and a file (which
+# is not one) — each printing the runner's exit status and, for the terminal,
+# the tiny child's own isatty() reading of fds 0 and 1.
+write_runner_driver() { # dir
+  cat >"$1/runner.py" <<'PY'
+import os
+import pty
+import sys
+
+runner, work = sys.argv[1], sys.argv[2]
+
+
+def run(dev, tag):
+    cap_out = os.path.join(work, "runner-%s.out" % tag)
+    cap_err = os.path.join(work, "runner-%s.err" % tag)
+    screen = os.path.join(work, "runner-%s.screen" % tag)
+    for path in (cap_out, cap_err, screen):
+        if os.path.exists(path):
+            os.remove(path)
+    # fd 4 is the screen the runner relays a command's output to; it needs one
+    # open for the run either way.
+    fd4 = os.open(screen, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    child = ('import os, sys\n'
+             'sys.stdout.write("0=%s 1=%s\\n" % (os.isatty(0), os.isatty(1)))\n')
+    pid = os.fork()
+    if pid == 0:
+        os.dup2(fd4, 4)
+        os.close(fd4)
+        os.execvp("python3", ["python3", runner, "5", "sk-ant-[A-Za-z0-9_-]*",
+                              cap_out, cap_err, dev, "python3", "-c", child])
+        os._exit(127)
+    os.close(fd4)
+    _, status = os.waitpid(pid, 0)
+
+    def read(path):
+        return open(path).read().strip() if os.path.exists(path) else ""
+
+    return os.WEXITSTATUS(status), read(cap_out), read(screen)
+
+
+master, slave = pty.openpty()
+status, command, _ = run(os.ttyname(slave), "tty")
+print("terminal: exit=%s command=%r" % (status, command))
+os.close(master)
+os.close(slave)
+plain = os.path.join(work, "runner-not-a-terminal")
+with open(plain, "w") as handle:
+    handle.write("not a terminal\n")
+status, command, cause = run(plain, "file")
+print("not a terminal: exit=%s command=%r cause=%r" % (status, command, cause))
+PY
+}
+
 # ------------------------------------------------------------------ documents
 write_record() { # json-dir NAME RUN STATUS OUTCOME CREDENTIAL
   cat >"$1/$2" <<JSON
@@ -640,6 +712,7 @@ prepare() { # dir
   write_home "$1"
   write_state "$1"
   write_feeder "$1"
+  write_runner_driver "$1"
 }
 
 # ------------------------------------------------------------------- the pty
@@ -846,6 +919,69 @@ test_the_happy_path_at_a_terminal() {
   if grep -q "$anthropic" "$dir/state/creds.tsv" || grep -q "$openrouter" "$dir/state/creds.tsv"; then
     fail "the happy path: a credential this check declared is still declared"
   fi
+}
+
+# The declaration's whole point is a real terminal on the command's own input
+# and on its output (accountsAddOwnTerminal): the value travels from the
+# terminal this check holds to the command on the command's own fd 0 — so the
+# check holds nothing — and the command's two streams are terminals too. What
+# this case reads is the COMMAND's view of its own fds, which the fake writes at
+# every run of accounts add that gets past the gate: the device each fd names,
+# and not the check's own claim about it.
+test_the_command_stands_at_the_checks_own_terminal() {
+  local dir=$work/command-terminal
+  prepare "$dir"
+  need_pty || return 0
+  start_feeder "$dir" \
+    "declaring the Anthropic-key credential" "${CHECK631_TEST_VALUE_ONE:-$value_one}" \
+    "declaring the OpenRouter credential" "${CHECK631_TEST_VALUE_TWO:-$value_two}"
+  local tty=$FEEDER_TTY
+  run_check "$dir"
+  stop_feeder
+  expect_status "$status" 0 "the command's terminal"
+  local seen
+  seen=$(cat "$dir/logs/terminal" 2>/dev/null || true)
+  [ -n "$seen" ] || fail "the command's terminal: the two declarations reported no terminal at all (the fake writes $dir/logs/terminal)"
+  expect_contains "$seen" "in=$tty " "the command's terminal: the command's own INPUT is the terminal this check holds ($tty)"
+  expect_absent "$seen" "in=-" "the command's terminal: the command's own input is a terminal, not a file or a pipe"
+  expect_absent "$seen" "out=-" "the command's terminal: the command's own output is a terminal"
+  expect_absent "$seen" "err=-" "the command's terminal: the command's own stderr is a terminal"
+  expect_absent "$seen" "ptmx" "the command's terminal: no fd of the command is a pty master"
+  [ "$(grep -c 'in=' "$dir/logs/terminal")" = 2 ] ||
+    fail "the command's terminal: both declarations must report it; the file reads: $seen"
+}
+
+# The runner the check hands each declaration is a file the check writes, and
+# what it does with the terminal it is given is measured here on its own, with a
+# tiny child of this case's own instead of the fake fugaro. A device that is a
+# terminal is handed to that child as its OWN input, and its output is a
+# terminal the runner made; a device that is NOT one stops the runner before the
+# command is started. The second half is what a declaration at a runner that
+# handed over the pty MASTER it had just made would otherwise read: isatty() is
+# true for a master on Linux and false on macOS, where the command then refuses
+# the owner's own run in the owner's own words and names a cause that is not the
+# one — which is what a real run reported from a macOS terminal.
+test_the_runner_hands_over_a_terminal_and_refuses_what_is_not_one() {
+  local dir=$work/runner-checks
+  prepare "$dir"
+  need_pty || return 0
+  # The check's own runner, out of a dry run that keeps its scratch directory:
+  # the kept directory fails the check's own scratch-removed row and exits 1,
+  # which is a row of that run and nothing this case reads.
+  run_check "$dir" CHECK631_DRY_RUN=1 CHECK631_KEEP_SCRATCH=1
+  expect_status "$status" 1 "the runner: the dry run that keeps it"
+  [ -n "$scratch" ] || fail "the runner: the dry run named no scratch directory"
+  local runner=$scratch/at_terminal.py
+  [ -f "$runner" ] ||
+    { fail "the runner: the check wrote no runner at $runner"; return 0; }
+  local seen
+  seen=$(python3 "$dir/runner.py" "$runner" "$dir" 2>&1 || true)
+  expect_contains "$seen" "terminal: exit=0 command='0=True 1=True'" \
+    "the runner: the command it runs has a terminal on its input and on its output, by its own isatty()"
+  expect_contains "$seen" "not a terminal: exit=3 command=''" \
+    "the runner: a device that is not a terminal stops it before the command is started"
+  expect_contains "$seen" "runner-not-a-terminal is not a terminal" \
+    "the runner: the cause it prints names the device it was given"
 }
 
 test_no_key_shape_reaches_a_file_or_a_history() {
@@ -1438,6 +1574,8 @@ t() {
 t test_help
 t test_dry_run_needs_no_terminal
 t test_the_happy_path_at_a_terminal
+t test_the_command_stands_at_the_checks_own_terminal
+t test_the_runner_hands_over_a_terminal_and_refuses_what_is_not_one
 t test_no_key_shape_reaches_a_file_or_a_history
 t test_a_key_shape_the_check_adds_to_the_config_directory_is_a_finding
 t test_a_key_shape_the_check_adds_to_a_shell_history_is_a_finding

@@ -6,12 +6,10 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"os"
 	"slices"
 	"strings"
 	"time"
 
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/imagecheck"
@@ -338,77 +336,13 @@ func shortKeys(keys []string) []string {
 	return out
 }
 
-// refreshSharedImages is step 4's shared half: every selected workflow the
-// repository declares as `checkout: shared` is refreshed onto the shared image
-// its resolved set keys. It runs before the baked rebuilds and never stops
-// them: the two are independent per-workflow actions bundled into one step
-// only because neither touches Terraform, as refreshCloneJobs' own note says.
-//
-// It is a no-op on every plan today, and every plan of the shared half is
-// unreachable with it: config refuses a `checkout: shared` workflow until the
-// images ship, so no repository can declare one. The order, the refusals and
-// the lock writes are here rather than behind that gate so that the flip is a
-// gate and a build, not a rewrite.
+// refreshSharedImages was step 4's shared half: it refreshed every `checkout:
+// shared` workflow onto the shared image its resolved set keys. The checkout
+// mode retires (CF2c, D3440): no repository declares a shared workflow any
+// more, so there is nothing to refresh here. It stays, and stays named, for
+// the converge's own citation of it.
 func (r *initRun) refreshSharedImages(ctx context.Context, p *refreshPlan, t *refreshTarget) error {
-	var shared []string
-	for _, wf := range p.workflows {
-		if t.cfg.Workflows[wf].Checkout == config.CheckoutShared {
-			shared = append(shared, wf)
-		}
-	}
-	if len(shared) == 0 {
-		return nil
-	}
-	if err := refuseSharedNotShipped(t.spec.Name, "fugaro image refresh", shared); err != nil {
-		return err
-	}
-	choice, err := parseOnDivergence(p.onDivergence)
-	if err != nil {
-		return err
-	}
-	tree, err := sharedTree(ctx, p, t)
-	if err != nil {
-		return err
-	}
-	cloud, err := r.newSharedCloud(ctx, t)
-	if err != nil {
-		return err
-	}
-	defer cloud.Close()
-	host, err := infra.RegistryHost(t.lc)
-	if err != nil {
-		return userErr("%v", err)
-	}
-	baseRef, baseDigest := splitBase(t.lc.BaseImage(config.BaseKind))
-	agent := agentMarker(os.Getenv, r.stdinTerminal())
-	var first error
-	for _, wf := range shared {
-		resolved, err := imagecheck.Resolve(t.cfg, wf, tree, baseRef, baseDigest)
-		if err != nil {
-			var unkeyed *imagecheck.UnkeyedError
-			if errors.As(err, &unkeyed) {
-				// §2.5: a set that does not reduce leaves the repository
-				// unkeyed, on its own per-workflow image, as it is today.
-				fmt.Fprintf(r.stageDetail(), "  %s: %v: this repository is unkeyed, so it keeps its own per-workflow image and is on no shared one\n", wf, unkeyed)
-				continue
-			}
-			return userErr("%v", err)
-		}
-		key := imagecheck.Key(resolved)
-		image, err := gcp.SharedImageName(host, key)
-		if err != nil {
-			return userErr("%v", err)
-		}
-		s := &sharedRefresh{
-			repo: t.spec.Name, workflow: wf, job: t.spec.Workflows[wf].Job,
-			key: key, image: image, resolved: resolved, choice: choice, agent: agent,
-			cloud: cloud, out: r.w, detail: r.stageDetail(), warn: r.warn, now: time.Now,
-		}
-		if err := s.run(ctx); err != nil {
-			first = errors.Join(first, err)
-		}
-	}
-	return first
+	return nil
 }
 
 // sharedTree is the tree the key is computed from: the checkout at the base

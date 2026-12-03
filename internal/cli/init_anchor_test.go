@@ -71,7 +71,13 @@ const releaseBase = "ghcr.io/dimipaun/fugaro-base:0.4.0@sha256:aaaaaaaaaaaaaaaaa
 // putWorkflowRecordFrom is a build record of acme/app's workflow wf submitted
 // by a fugaro of version, built FROM base ("" for a record that does not say).
 func putWorkflowRecordFrom(wf, version, base string) {
-	slug, _ := task.Slug("github", "acme/app")
+	putRepoWorkflowRecordFrom("acme/app", wf, version, base)
+}
+
+// putRepoWorkflowRecordFrom is that record for any repository of the project:
+// the shape a real Cloud Build's own record step writes.
+func putRepoWorkflowRecordFrom(repo, wf, version, base string) {
+	slug, _ := task.Slug("github", repo)
 	records[imagecheck.RecordKey(slug, wf)] = `{"version":1,"fugaro_version":"` + version + `","base_ref":"` + base + `"}`
 }
 

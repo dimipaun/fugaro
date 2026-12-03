@@ -278,7 +278,7 @@ func TestResolveRepoTargetResolvesTheLayerForTheSelectedProject(t *testing.T) {
 	publishedLayer(t, f, testProjectLayer)
 	dir := repoCheckout(t, "https://github.com/acme/app.git", minimalAnchored)
 	t.Chdir(dir)
-	tgt, status := resolveRepoTarget(context.Background(), "")
+	tgt, _, status := resolveRepoTarget(context.Background(), "")
 	if tgt == nil || tgt.cfg == nil {
 		t.Fatalf("target %+v, status %+v", tgt, status)
 	}

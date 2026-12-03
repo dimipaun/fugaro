@@ -445,12 +445,6 @@ func (s Selection) Image(im Images) string {
 // to the refusal, because there is no image of its own to keep.
 func JobImage(req ImageRequest) (Selection, error) {
 	w := req.Workflow
-	switch w.Checkout {
-	case config.CheckoutClone:
-		return Selection{Source: SourceBase}, nil
-	case config.CheckoutShared:
-		return Selection{Source: SourceShared}, nil
-	}
 	sel := Selection{}
 	switch {
 	case w.ImageName != "" || len(w.Needs) > 0:
@@ -658,25 +652,6 @@ func rebuildWritten(r config.Rebuild) bool {
 func UnknownMappedEntryError(repo, name string) error {
 	return fmt.Errorf("%w: the repository-to-image map (`repo_images`) of this project points %s at %q, which its image catalog does not hold; fugaro image ls lists the entries the catalog has, and fugaro image map set changes the mapping",
 		ErrUnknownEntry, repo, name)
-}
-
-// MayApply reads neither the catalog nor the map: whether req is a job the
-// image selection could speak for at all — a baked checkout, whose image is
-// one this project builds or a catalog entry's, and not a clone or shared
-// checkout, whose image is the installation's own. It is for a caller holding
-// a project whose image selection it could not read, where what JobImage would
-// ask — whether the catalog marks a default, whether the map names this
-// repository — is exactly what is not known, and a workflow that names nothing
-// runs a project image when the node says so. Such a caller treats the
-// workflow as the selection's when MayApply says so; the two checkout kinds it
-// refuses are not the selection's in any state.
-//
-// Whether the selection is what decides a job whose configuration IS readable
-// is JobImage's own answer and not a second reading of the same keys: a caller
-// asks it and switches on Source, and a selection it refuses is not one the
-// catalog decides.
-func MayApply(w config.Workflow) bool {
-	return w.Checkout != config.CheckoutClone && w.Checkout != config.CheckoutShared
 }
 
 // Default is the entry the catalog marks as its default, and whether it

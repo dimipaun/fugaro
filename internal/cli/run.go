@@ -2119,9 +2119,7 @@ func launchWorkflowShape(ctx context.Context, env *cloudEnv, spec *task.Spec) (c
 	}
 	if w, ok := co.Workflows[spec.Workflow]; ok {
 		kind = w.BaseKind()
-		clone = w.Checkout == config.CheckoutClone
-		shared = w.Checkout == config.CheckoutShared
-		m := clone
+		m := false
 		mode = &m
 	}
 	return co, kind, clone, shared, mode, nil
@@ -6826,7 +6824,7 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	// installation was never asked for; the launch stops here instead, before
 	// the claim, as the account gate's refusals do.
 	if job == nil && config.AxisNonAccountValue(spec.OAuthToken) {
-		return res, userErr("this launch names %s (%s) as the run's own account, and this repository runs on a job of its own: the value is not a Claude account and no per-repository job holds it, so the job this launch derived from the name is one no installation was ever asked for. The jobs it names are the shared project job of a profile that lists it and that job's review-only variant, and a repository reaches them when the published policy serves a profile for its provider and its workflow runs on a shared job — which a repository the policy serves no profile for does not, and neither does a `checkout: baked` workflow before a shared job carries the image it needs. Nothing was launched: no claim was taken, no budget token was minted and Cloud Run was not called. Have the published policy serve this repository from a profile of its provider, run it from a clone workflow, or launch without --token",
+		return res, userErr("this launch names %s (%s) as the run's own account, and this repository runs on a job of its own: the value is not a Claude account and no per-repository job holds it, so the job this launch derived from the name is one no installation was ever asked for. The jobs it names are the shared project job of a profile that lists it and that job's review-only variant, and a repository reaches them when the published policy serves a profile for its provider and its workflow runs on a shared job — which a repository the policy serves no profile for does not. Nothing was launched: no claim was taken, no budget token was minted and Cloud Run was not called. Have the published policy serve this repository from a profile of its provider, or launch without --token",
 			nonAccountPhrase(spec.OAuthToken), spec.OAuthToken)
 	}
 	// The workflow variant is the per-repository job's name, so it is derived

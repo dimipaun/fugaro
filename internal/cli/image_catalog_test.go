@@ -637,8 +637,7 @@ func TestImageRmRefusesAnEntryTheMapGivesARepositoryThisMachineDoesNotList(t *te
 // TestImageRmAllowsAnEntryAListedRepositoriesJobDoesNotRun: the sweep over the
 // map's values is for the repositories this machine's config does not list, and
 // a repository it DOES list was already judged by the resolver asked above it:
-// a workflow's own image_name: beats the map (T1 b), and a clone or shared
-// workflow runs the installation's own image and never an entry. A sweep that
+// a workflow's own image_name: beats the map (T1 b). A sweep that
 // read a listed key as a claim too refused the removal of an entry no job runs
 // — the direction D1145 does not forbid, and the entry the person is removing
 // because nothing uses it.
@@ -654,7 +653,6 @@ func TestImageRmAllowsAnEntryAListedRepositoriesJobDoesNotRun(t *testing.T) {
 		// base is the catalog's default and another entry of the catalog, so
 		// the workflow's job runs an image no removal here touches.
 		{"a workflow that names another entry", "version: 1\nproject: aurora\ngit: { provider: github }\nworkflows:\n  app: { image_name: base, commands: { build: sh build.sh, test: sh test.sh } }\n"},
-		{"a clone workflow", "version: 1\nproject: aurora\ngit: { provider: github }\nworkflows:\n  app: { checkout: clone, commands: { build: sh build.sh, test: sh test.sh } }\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			publishedMapFixture(t)

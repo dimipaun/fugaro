@@ -31,7 +31,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/gcpfake"
@@ -240,13 +239,7 @@ func noopMutatedNoRunAdmin(t *testing.T, surfaces []noopSurface, out string) {
 // that is not the door's own update lease. The lease is the run's and not a
 // step's: it is taken before the first stage and given back after the last, and
 // a run that finds nothing to do takes it like any other (UP1b), which is the
-// exception the acceptance names.
-//
-// The two records of a repository's own credentials, creds/workflowsecrets and
-// creds/repoauth, are the excluded step's writes rather than a tail step's:
-// they come from the plan the repository stage takes on every run, which is the
-// finding this file's header states. It returns how many lease writes it
-// excused.
+// exception the acceptance names. It returns how many lease writes it excused.
 func noopWritesOnlyTheLease(t *testing.T, surfaces []noopSurface, out string) int {
 	t.Helper()
 	leases := 0
@@ -262,19 +255,9 @@ func noopWritesOnlyTheLease(t *testing.T, surfaces []noopSurface, out string) in
 				leases++
 				continue
 			}
-			if noopRepoCredential(rq) {
-				continue
-			}
 			t.Errorf("the repeat run wrote %s to %s (body %.160s): a repeat update writes no bucket or RTDB object other than its own lease, and nothing else at all (D3464, NU3)\n%s",
 				rq.Method, s.name+" "+rq.Path, rq.Body, out)
 		}
 	}
 	return leases
-}
-
-// noopRepoCredential is whether a request is one of the two credential records
-// the repository stage writes from its plan: the workflow secrets and the
-// repository's own access token, both in the project's database under creds/.
-func noopRepoCredential(rq gcpfake.Request) bool {
-	return strings.HasPrefix(rq.Path, "/creds/workflowsecrets/") || strings.HasPrefix(rq.Path, "/creds/repoauth/")
 }

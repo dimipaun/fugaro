@@ -112,11 +112,6 @@ const twoEntryCatalogYAML = sandboxCatalogYAML + `    - name: sandbox-svc
       source: { kind: inline, inline: "FROM scratch" }
 `
 
-// cloneRepoYAML is a fugaro.yaml whose web workflow runs the installation's
-// base image (checkout: clone): the file's own answer for the job, which the
-// project's map does not move onto an entry (JobImage's order, T1 b).
-const cloneRepoYAML = "version: 1\nproject: aurora\ngit: { provider: github }\nworkflows:\n  web: { checkout: clone, commands: { build: sh b.sh, test: sh t.sh } }\n"
-
 // launchOutsideAnyCheckout puts the test in a directory that is not a
 // checkout of anything: the `fugaro run --repo` a person or the desktop
 // console makes from anywhere, which is the launch with no workflow file to
@@ -259,33 +254,6 @@ func TestImageSinceKeepsTheWorkflowRecordForAnUnmappedRepoWithoutACheckout(t *te
 				}
 			}
 		})
-	}
-}
-
-// A launch with a checkout of the repository is decided by the file, the map
-// or no map: a workflow that runs the installation's base image
-// (checkout: clone) keeps this repository's own record even where the
-// project's map names the entry whose image the fixture's job carries — the
-// map is the project's answer for a repository whose file says nothing about
-// the image, and the fallback that reads it without a checkout must not
-// override a file this launcher has (JobImage's own order, T1 b).
-func TestImageSinceKeepsTheFileDecidingWithACheckout(t *testing.T) {
-	const (
-		stale   = "ghcr.io/dimipaun/fugaro-base:0.22.1"
-		current = "ghcr.io/dimipaun/fugaro-base:0.24.0"
-	)
-	spec := &task.Spec{Version: 1, RunID: "20261124-100000-a1b2", Repo: "acme/app", Ref: "main", Workflow: "web", Task: "Add a feature"}
-	f := newCloudFixture(t)
-	f.appendConfig(t, sandboxCatalogYAML)
-	f.appendConfig(t, mappedToSandboxWeb)
-	baseBranchCheckout(t, "acme/app", cloneRepoYAML, "main")
-	writeBuildRecord(t, f, appSlug, "web", stale)
-	writeEntryBaseRecord(t, f, appSlug, "sandbox-web", current)
-	env := fileEnv(t, f)
-	env.be = deployedJob{codec: backend.CloudRunCodec(), image: catalogImageOf("sandbox-web")}
-	err := checkImageSince(context.Background(), env, appSlug, spec, "", "0.24.0", "x", "y", "", io.Discard)
-	if err == nil || !strings.Contains(err.Error(), "fugaro update") {
-		t.Fatalf("err = %v, want the per-workflow refusal naming fugaro update, the file's own answer kept", err)
 	}
 }
 

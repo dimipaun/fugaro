@@ -103,7 +103,7 @@ func TestUpdateSeedsTheLocalLayerFromThePublishedOne(t *testing.T) {
 	if rerr != nil {
 		t.Fatalf("the local layer file was not seeded: %v\n%s%s", rerr, out, errOut)
 	}
-	if string(data) != testProjectLayer {
+	if string(data) != layerAfterUpdate(t, testProjectLayer) {
 		t.Errorf("the local layer file is not the published layer:\n%s", data)
 	}
 	info, err := os.Stat(path)
@@ -278,10 +278,10 @@ func TestUpdateSeedWritesNothingWhenTheLocalFileExists(t *testing.T) {
 	if err != nil {
 		t.Fatalf("fugaro update refused an owner's own layer file: %v\n%s%s", err, out, errOut)
 	}
-	if data, _ := os.ReadFile(path); string(data) != localEdit {
+	if data, _ := os.ReadFile(path); string(data) != layerAfterUpdate(t, localEdit) {
 		t.Errorf("the seed overwrote the owner's layer file:\n%s", data)
 	}
-	if got, ok := layerObject(t, r); !ok || got != localEdit {
+	if got, ok := layerObject(t, r); !ok || got != layerAfterUpdate(t, localEdit) {
 		t.Errorf("the owner's file was not published: %q %v\n%s%s", got, ok, out, errOut)
 	}
 }
@@ -319,7 +319,7 @@ func TestUpdatePublishesTheProjectLayerWhenItIsUnpublished(t *testing.T) {
 	if err != nil {
 		t.Fatalf("fugaro update did not publish the local layer file: %v\n%s%s", err, out, errOut)
 	}
-	if got, ok := layerObject(t, r); !ok || got != localEdit {
+	if got, ok := layerObject(t, r); !ok || got != layerAfterUpdate(t, localEdit) {
 		t.Errorf("the object is not the local layer file: %q %v", got, ok)
 	}
 	all := out + errOut
@@ -336,7 +336,7 @@ func TestUpdatePublishesTheProjectLayerWhenItIsUnpublished(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(r.runs, filepath.FromSlash(config.LayerCopyKey(slug)))); err != nil {
 		t.Errorf("the fan-out did not write the repository's copy: %v\n%s", err, all)
 	}
-	if data, _ := os.ReadFile(path); string(data) != localEdit {
+	if data, _ := os.ReadFile(path); string(data) != layerAfterUpdate(t, localEdit) {
 		t.Errorf("the publish rewrote the local layer file:\n%s", data)
 	}
 }
@@ -383,10 +383,14 @@ func TestUpdatePublishesALayerFileAWriterJustWrote(t *testing.T) {
 	if !strings.Contains(got, "max_budget_usd: 30") {
 		t.Errorf("the published object does not carry the entry the writer wrote:\n%s", got)
 	}
-	if got != string(wrote) {
-		t.Errorf("the published object is not the file the writer wrote:\nobject:\n%s\nfile:\n%s", got, wrote)
+	// The retired routing key is X5's and not the writer's: the publish hands
+	// the file over as it is, and the same run's tail strips it from the object
+	// and from the file (update_layer_routing.go).
+	converged := layerAfterUpdate(t, string(wrote))
+	if got != converged {
+		t.Errorf("the published object is not the file the writer wrote:\nobject:\n%s\nfile:\n%s", got, converged)
 	}
-	if data, _ := os.ReadFile(path); string(data) != string(wrote) {
+	if data, _ := os.ReadFile(path); string(data) != converged {
 		t.Errorf("the publish rewrote the writer's file:\n%s", data)
 	}
 
@@ -413,10 +417,11 @@ func TestUpdatePublishesALayerFileAWriterJustWrote(t *testing.T) {
 // interface names, and the reason a writer's `next: fugaro update` is safe to
 // run twice.
 func TestUpdateLayerStageIsANoOpWhenNothingChanged(t *testing.T) {
-	r := newLayerRig(t, testProjectLayer)
+	converged := layerAfterUpdate(t, testProjectLayer)
+	r := newLayerRig(t, converged)
 	fakeTerminal(t)
 	path := localLayerPath(t)
-	recordLayer(t, testProjectLayer, "0")
+	recordLayer(t, converged, "0")
 
 	out, errOut, err := executeStdin(t, "", "update")
 	if err != nil {
@@ -434,10 +439,10 @@ func TestUpdateLayerStageIsANoOpWhenNothingChanged(t *testing.T) {
 			t.Errorf("a run with nothing to do asked to write:\n%s", all)
 		}
 	}
-	if got, ok := layerObject(t, r); !ok || got != testProjectLayer {
+	if got, ok := layerObject(t, r); !ok || got != converged {
 		t.Errorf("the object moved under a run with nothing to do: %q", got)
 	}
-	if data, _ := os.ReadFile(path); string(data) != testProjectLayer {
+	if data, _ := os.ReadFile(path); string(data) != converged {
 		t.Errorf("the file moved under a run with nothing to do:\n%s", data)
 	}
 }
@@ -486,10 +491,10 @@ func TestUpdateLayerStageSkipsWhenNoLayerFile(t *testing.T) {
 		if _, log := onlyLog(t, "update"); !strings.Contains(log, "this run seeds it from the published project layer") {
 			t.Errorf("the stage does not do the one thing it can do without a file:\n%s", log)
 		}
-		if got, ok := layerObject(t, r); !ok || got != testProjectLayer {
+		if got, ok := layerObject(t, r); !ok || got != layerAfterUpdate(t, testProjectLayer) {
 			t.Errorf("the run published with no local layer file: %q", got)
 		}
-		if data, rerr := os.ReadFile(localLayerPath(t)); rerr != nil || string(data) != testProjectLayer {
+		if data, rerr := os.ReadFile(localLayerPath(t)); rerr != nil || string(data) != layerAfterUpdate(t, testProjectLayer) {
 			t.Errorf("the published layer was not seeded into the local file: %v\n%s", rerr, data)
 		}
 	})
@@ -634,7 +639,7 @@ func TestUpdateLayerStageRefusesWhenThePublishedGenerationIsNewer(t *testing.T) 
 	if err != nil {
 		t.Fatalf("fugaro update: %v\n%s%s", err, out, errOut)
 	}
-	if got, _ := layerObject(t, r); got != testProjectLayer {
+	if got, _ := layerObject(t, r); got != layerAfterUpdate(t, testProjectLayer) {
 		t.Errorf("the object was overwritten from the older local file: %q", got)
 	}
 	all := out + errOut
@@ -644,7 +649,7 @@ func TestUpdateLayerStageRefusesWhenThePublishedGenerationIsNewer(t *testing.T) 
 		!strings.Contains(all, config.LayerSum([]byte(localEdit))) {
 		t.Errorf("the three-way state was not shown:\n%s", all)
 	}
-	if data, _ := os.ReadFile(path); string(data) != testProjectLayer {
+	if data, _ := os.ReadFile(path); string(data) != layerAfterUpdate(t, testProjectLayer) {
 		t.Errorf("the local layer file was not re-seeded from the published one:\n%s", data)
 	}
 	backups, err := filepath.Glob(path + ".bak-*")
@@ -672,7 +677,7 @@ func TestUpdateLayerStageAdoptsTheGenerationWhenNothingIsRecorded(t *testing.T) 
 	if err != nil {
 		t.Fatalf("fugaro update refused an installation with no record: %v\n%s%s", err, out, errOut)
 	}
-	if got, _ := layerObject(t, r); got != localEdit {
+	if got, _ := layerObject(t, r); got != layerAfterUpdate(t, localEdit) {
 		t.Errorf("the local layer file was not published: %q", got)
 	}
 	if all := out + errOut; !strings.Contains(all, "adopts") {
@@ -707,10 +712,14 @@ func TestInstallationAtThePreviousVersionConverges(t *testing.T) {
 	if err != nil {
 		t.Fatalf("fugaro update left an installation at the previous version behind: %v\n%s%s", err, out, errOut)
 	}
-	if got, ok := layerObject(t, r); !ok || got != testProjectLayer {
+	// Release 2's one convergence over release 1's layer is X5's own: the
+	// retired routing key is out of the object and out of the file, and the
+	// layer is still published with the generation adopted.
+	converged := layerAfterUpdate(t, testProjectLayer)
+	if got, ok := layerObject(t, r); !ok || got != converged {
 		t.Errorf("the local layer was not published: %q %v\n%s%s", got, ok, out, errOut)
 	}
-	if data, _ := os.ReadFile(path); string(data) != testProjectLayer {
+	if data, _ := os.ReadFile(path); string(data) != converged {
 		t.Errorf("the local layer file was not left as it is:\n%s", data)
 	}
 }
@@ -1236,7 +1245,7 @@ func TestUpdateLayerStageRefusesWhenTheRecordIsAheadOfThePublishedGeneration(t *
 	if err != nil {
 		t.Fatalf("fugaro update: %v\n%s%s", err, out, errOut)
 	}
-	if got, _ := layerObject(t, r); got != testProjectLayer {
+	if got, _ := layerObject(t, r); got != layerAfterUpdate(t, testProjectLayer) {
 		t.Errorf("the object was overwritten from a file written from another generation: %q", got)
 	}
 	all := out + errOut
@@ -1244,7 +1253,7 @@ func TestUpdateLayerStageRefusesWhenTheRecordIsAheadOfThePublishedGeneration(t *
 		!strings.Contains(all, "generation 7 published") {
 		t.Errorf("the three-way state was not shown:\n%s", all)
 	}
-	if data, _ := os.ReadFile(path); string(data) != testProjectLayer {
+	if data, _ := os.ReadFile(path); string(data) != layerAfterUpdate(t, testProjectLayer) {
 		t.Errorf("the local layer file was not re-seeded from the published one:\n%s", data)
 	}
 }

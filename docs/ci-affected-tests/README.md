@@ -17,6 +17,67 @@ CI runs the whole suite on every dispatch: 27 shards, about 175 runner-minutes, 
 
 **The one exception to the 2026-11-07 ruling, and the read-map's refresh.** CI is dispatch-only by the owner's ruling of 2026-11-07 (no run per push, no run per pull request), and D3041's nightly full run is the one exception to it: a `schedule:` trigger is neither a push nor a pull request, so what the ruling protected — a run for every push — stays out, and the nightly is what a selected run measures itself against and weighs its shards with. `ci.yml`'s `run-name` and its selector branch on `github.event_name == 'schedule'`, so the nightly names itself `ci (full)` and takes no input (R11). The committed read-map, `read-map.json`, is refreshed from that run's artifacts by a **normal pull request and never by a push from CI** (R10): download the run's `reads-*` artifacts and merge them in with `go run ./scripts/ci-readmap --from-artifact <dir>`.
 
+**What the map still marks `any`, and why.** The scan answers a helper's file, directory or import path from its call sites, so a package is `any` only where nothing finite can be named: 54 of the 154 packages. Every one of them is named here with the site that keeps it open.
+
+| `any` package | why the scan can name no finite list |
+| --- | --- |
+| `./deploy/terraform` | Walks one repository directory per table entry (`filepath.WalkDir(filepath.Join(root, dir))`), so no single tree is named. |
+| `./ee/clidoc` | Reads `"../../" + name`; the only knowable part is the repository root. |
+| `./ee/coordinator/cli` | Walks a tree a helper it calls was handed (`fileHolding(root)`, `coordinatorTree(dir)`), and a call site's argument is one the scan cannot read. |
+| `./ee/keyservice` | Reads `../portal/schemas/` + a name built at run time. |
+| `./ee/keyservice/terraform` | Walks a tree a helper it calls was handed (`tfTerraformFiles(root)`). |
+| `./ee/register` | Walks the repository root itself: `filepath.WalkDir("../..")` in `governance_test.go` and `coordinator_test.go`. |
+| `./ee/report/cli` | Reads `filepath.Join("../../..", cite)`, a citation named at run time. |
+| `./images` | Walks a tree through two helpers' parameters: `repoFiles("..")` calls `walkFiles(root)`, and the scan answers one level of that. |
+| `./internal/agent` | Lists or walks a directory named at run time — a `t.TempDir()`, a tree a helper returned, an embedded `fs.FS`. |
+| `./internal/backend/gcp` | Walks a tree a helper it calls was handed (`dirPaths(root)`). |
+| `./internal/backlog` | Lists or walks a directory named at run time. |
+| `./internal/billing` | Walks the repository root itself: `filepath.WalkDir(root)` with `root := filepath.Join("..", "..")`. |
+| `./internal/cli` | Writes the globs `*` and `**`, so it is selected for every change. |
+| `./internal/clidoc` | Reads `"../../" + name`; the only knowable part is the repository root. |
+| `./internal/cmdlog` | Lists or walks a directory named at run time. |
+| `./internal/config` | Walks the repository root itself (`filepath.WalkDir(root)`). |
+| `./internal/coordpath` | Walks the repository root itself: `filepath.WalkDir("../..")`. |
+| `./internal/creds` | Walks the repository through a helper that returns the root: `eachGoFile(moduleRoot(t), …)`. |
+| `./internal/credsvc` | Walks the repository root itself: `filepath.WalkDir(root)` with `root := filepath.Join("..", "..")`. |
+| `./internal/diagnoseagent` | Walks a tree a helper it calls was handed (`evidenceRead(dir)`). |
+| `./internal/digest` | Walks a tree a helper it calls was handed (`importsOf(dir)`). |
+| `./internal/e2e` | Walks a tree a helper it calls was handed (`lgwBareRepos(dir)`). |
+| `./internal/eeboundary` | Walks `filepath.Abs(root)` — a helper's parameter behind a call the scan does not read — so the tree stays unplaceable. |
+| `./internal/gateway` | Walks the repository root itself: `filepath.WalkDir("../..")`. |
+| `./internal/gitops` | Lists or walks a directory named at run time. |
+| `./internal/gitprov` | Walks the repository through a helper handed `testutil.ModuleRoot()`. |
+| `./internal/image` | Lists or walks a directory named at run time. |
+| `./internal/imagecheck` | Walks a git tree under `<module root>/images/` built at run time. |
+| `./internal/infra` | Reads a golden file under `deploy/terraform/gcp/roots/repo/tests/testdata/` named at run time. |
+| `./internal/infra/tf` | Reads files under `deploy/terraform/gcp/modules/` named at run time. |
+| `./internal/issues` | Lists or walks a directory named at run time. |
+| `./internal/localcfg` | Lists or walks a directory named at run time. |
+| `./internal/mailbox` | Reads a file under `shared/` named at run time. |
+| `./internal/orchestrator` | Runs `go list` with an argument list built by `append`, which the scan reads as naming no package. |
+| `./internal/orchestrator/sensitivity` | Reads `filepath.Join("..", "..", "..", rel)`, a path a table names. |
+| `./internal/plan` | Reads `filepath.Join("..", "..", ArtifactPath(plan))`, a plan the document names at run time. |
+| `./internal/pluginwire` | Lists or walks a directory named at run time. |
+| `./internal/policy` | Walks the repository through a helper handed `testutil.ModuleRoot()`. |
+| `./internal/pricing/catalog/gencatalog` | Reads files under `internal/pricing/catalog/gencatalog/testdata/openrouter/` named at run time. |
+| `./internal/report` | Walks a tree a helper it calls was handed (`logNames(dir)`). |
+| `./internal/rigor` | Lists an embedded `fs.FS` (`fs.ReadDir(personaFS, "personas")`). |
+| `./internal/runcache` | Walks a tree a helper it calls was handed (`entryFiles(dir)`). |
+| `./internal/runner` | Walks a tree a helper it calls was handed (`secretRoots(dir)`). |
+| `./internal/runstore` | Walks the repository root itself (`filepath.WalkDir(root)`). |
+| `./internal/runview` | Walks the repository root itself (`filepath.WalkDir(root)`). |
+| `./internal/selfupgrade` | Lists or walks a directory named at run time. |
+| `./internal/srctree` | Walks a tree a helper it calls was handed (`treeNames(dir)`). |
+| `./internal/testutil` | Lists a `t.TempDir()` its own helper returned: `os.ReadDir(filepath.Dir(calls))`. |
+| `./internal/triage` | Lists an embedded `fs.FS` (`fs.ReadDir(personaFS, "personas")`). |
+| `./internal/workspace` | Reads a file under `schemas/` named at run time. |
+| `./plugin` | Walks the repository root itself: `os.ReadDir("..")` and `filepath.WalkDir("../..")`, with no stated skips. |
+| `./schemas` | Reads `"../" + config.MigrationDoc`; the only knowable prefix is the repository root. |
+| `./scripts` | Walks a tree a helper it calls was handed (`licenceFiles(dir)`), and reads paths under the module root built at run time. |
+| `./scripts/runindexchecks` | Reads paths under `<module root>/scripts/` built at run time. |
+
+A walker's own skips are the entry's `ignores` — `./ee/register` carries `.git`, `node_modules` and `testdata`, `./internal/creds` carries `_` and `testdata` — so a change inside one does not run that package, while a walker with no stated skips runs for any change.
+
 **Already landed, and what it taught.** #3301 put the longest shards first and gated the live-script shards on what they read; the next run showed GitHub does not honour the matrix order and the slowest live shard (11m40) set the wall time. That gate is replaced by the selector (R9).
 
 **The `strace -f` trace's cost, and the choice CS2b's flag follows.** The trace is CS2b's refinement of the read-map: `strace -f` records the files a test process and its children opened, and those paths are merged into the map as `reads`. It runs behind `ci.yml`'s `trace` output, which is the event name, so the trace is the nightly's alone — the safe default, every dispatch untraced. Check 800 measures whether it is worth its cost on `ubuntu-latest`: the newest successful nightly `ci (full)` (traced) against a full dispatch of the same workflow (untraced) are both full runs of the same legs, so the ratio of their wall times is the trace's cost, judged against 1.5. Under the bound, the trace is worth it; over it, the trace stays the nightly's, which is what the default already does.
