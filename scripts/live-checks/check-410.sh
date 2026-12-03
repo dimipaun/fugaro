@@ -199,9 +199,17 @@ remove_scratch() {
     say "CHECK410_KEEP_SCRATCH is set: $SCRATCH is kept"
     return 0
   fi
+  # srctree leaves the fetched source tree read-only (0555 directories), and
+  # removing an entry needs the write bit on the directory that holds it, so
+  # take the write bit back before the first rm.
+  chmod -R u+w "$SCRATCH" 2>/dev/null || true
   rm -rf "$SCRATCH" 2>/dev/null || true
   # A child the diagnosis started can write its cache once more after the first pass.
-  if [ -e "$SCRATCH" ]; then sleep 2; rm -rf "$SCRATCH" 2>/dev/null || true; fi
+  if [ -e "$SCRATCH" ]; then
+    sleep 2
+    chmod -R u+w "$SCRATCH" 2>/dev/null || true
+    rm -rf "$SCRATCH" 2>/dev/null || true
+  fi
   if [ ! -e "$SCRATCH" ]; then SCRATCH_REMOVED=yes; fi
 }
 

@@ -168,8 +168,15 @@ troubleshoot)
     printf '{"version":"%s","commit":"","kind":"%s","may_not_match":%s}\n' \
       "$recorded" "$kind" "$anchored" >"$cache/record.json"
     if [ "$mode" != no-tree ]; then
-      mkdir -p "$cache/tree"
-      : >"$cache/tree/go.mod"
+      # srctree leaves the fetched tree read-only (0555 directories, files with
+      # no write bit), so a removal has to widen it first: the fake leaves one
+      # the same way, which is what makes the scratch-removed row fail on a
+      # non-root runner.
+      mkdir -p "$cache/tree/internal/cli"
+      printf 'module example\n' >"$cache/tree/go.mod"
+      : >"$cache/tree/internal/cli/cli.go"
+      chmod 444 "$cache/tree/go.mod" "$cache/tree/internal/cli/cli.go"
+      chmod 555 "$cache/tree/internal/cli" "$cache/tree/internal" "$cache/tree"
     fi
   fi
   if [ "$mode" = diag-no-login ]; then

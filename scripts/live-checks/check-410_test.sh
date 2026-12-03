@@ -140,6 +140,16 @@ update)
   exit 2
   ;;
 troubleshoot)
+  # The real command fetches the source before it reads the credential, and
+  # srctree leaves that tree read-only (0555 directories, files with no write
+  # bit), so a removal has to widen it first. The fake leaves one the same way,
+  # which is what makes the scratch-removed row fail on a non-root runner.
+  tree=${XDG_CACHE_HOME:-$HOME/.cache}/fugaro/source/tree
+  mkdir -p "$tree/internal/cli"
+  printf 'module example\n' >"$tree/go.mod"
+  : >"$tree/internal/cli/cli.go"
+  chmod 444 "$tree/go.mod" "$tree/internal/cli/cli.go"
+  chmod 555 "$tree/internal/cli" "$tree/internal" "$tree"
   if [ "$mode" = diag-no-login ]; then
     # claude's own refusal for a machine with no login, printed as the real
     # command prints it: the sentence, on stderr, and a non-zero exit.
