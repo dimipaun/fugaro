@@ -690,6 +690,12 @@ type fileScanner struct {
 	// fn is the top-level function being read, empty between them. A demand a
 	// helper raises is named by it.
 	fn string
+	// assigned is every name the function being read assigns to. The body is
+	// read once and in order, so a walk written before an assignment would be
+	// answered from the caller's argument although the function runs it again
+	// after the assignment with another value; a parameter in this set is left
+	// unanswerable and keeps the reading the rule below would have written (R4).
+	assigned map[string]bool
 	// imports maps a package name as this file writes it — the last segment of
 	// the import path, or its alias — to the repository directory, so a call
 	// like testutil.Build is tied to the function it names.
@@ -749,7 +755,45 @@ func (f *fileScanner) decl(d *ast.FuncDecl) {
 	f.declares(d.Recv)
 	f.declares(d.Type.Params)
 	f.declares(d.Type.Results)
+	outer := f.assigned
+	f.assigned = assignedNames(d.Body)
+	defer func() { f.assigned = outer }()
 	f.body(d.Body)
+}
+
+// assignedNames is every name a function body assigns to: the left side of an
+// assignment or op-assignment that is a bare name — a short declaration too,
+// which reassigns a parameter it redeclares — `x++`/`x--`, and `&x`, which
+// hands the address out to be written through. A function literal's body is
+// walked too: it can write a name its enclosing function declared, and the
+// enclosing function's own parameters are what the demand rule reads.
+func assignedNames(body *ast.BlockStmt) map[string]bool {
+	names := map[string]bool{}
+	if body == nil {
+		return names
+	}
+	ast.Inspect(body, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.AssignStmt:
+			for _, lhs := range n.Lhs {
+				if id, ok := lhs.(*ast.Ident); ok && id.Name != "_" {
+					names[id.Name] = true
+				}
+			}
+		case *ast.IncDecStmt:
+			if id, ok := n.X.(*ast.Ident); ok && id.Name != "_" {
+				names[id.Name] = true
+			}
+		case *ast.UnaryExpr:
+			if n.Op == token.AND {
+				if id, ok := n.X.(*ast.Ident); ok && id.Name != "_" {
+					names[id.Name] = true
+				}
+			}
+		}
+		return true
+	})
+	return names
 }
 
 // paramNames is a signature's parameter names in order, which is how a demand's
@@ -941,9 +985,11 @@ func (f *fileScanner) callee(e ast.Expr) (dir, name string, ok bool) {
 // helper reaches is what its call sites pass, and not `any` (F2's
 // build-by-import-path case, generalized to a parameter). strict is whether the
 // reading this replaces was `any`, and ignores the paths a walk states it
-// skips.
+// skips. A parameter the function itself assigns to raises no demand: the body
+// is read once and in order, so the caller's argument is not what the name
+// holds by the time a later pass reads it (R4).
 func (f *fileScanner) demand(v value, kind string, strict bool, ignores map[string]bool) bool {
-	if v.param == "" || v.known || f.fn == "" {
+	if v.param == "" || v.known || f.fn == "" || f.assigned[v.param] {
 		return false
 	}
 	f.out.demands = append(f.out.demands, demand{

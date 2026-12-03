@@ -507,6 +507,40 @@ func TestWalks(t *testing.T) { walkUp("../../docs") }
 	}
 }
 
+func TestScanKeepsAWalkOfAReassignedParameterAny(t *testing.T) {
+	// The body is read once and in order, so the walk written before the name
+	// moves is answered from the caller's argument — but the loop runs it again
+	// with the new value, so an answer from that argument names the tree of the
+	// first pass and misses the ones the later passes reach (R4).
+	m := scanTree(t, map[string]string{
+		"go.mod":        goMod,
+		"docs/a.md":     "a\n",
+		"docs/sub/b.md": "b\n",
+		"internal/loop/loop_test.go": `package loop
+
+import (
+	"io/fs"
+	"path/filepath"
+	"testing"
+)
+
+// walkUp walks what it is handed, then the directory above it, and so on.
+func walkUp(root string) {
+	for root != "." {
+		_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error { return nil })
+		root = filepath.Dir(root)
+	}
+}
+
+func TestWalks(t *testing.T) { walkUp("../../docs/sub") }
+`,
+	})
+
+	if p := entry(t, m, "./internal/loop"); !p.Any {
+		t.Errorf("./internal/loop reads %v and is not any, want any: the walk runs again after the name is reassigned", p.Reads)
+	}
+}
+
 func TestScanKeepsAnInstantiatedHelperAny(t *testing.T) {
 	// A generic helper called by a plain name — its type argument inferred —
 	// has a call site the scan records, and the same helper instantiated by
