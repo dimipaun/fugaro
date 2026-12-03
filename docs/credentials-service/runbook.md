@@ -89,7 +89,7 @@ fugaro creds ls
    | `the bundle in <id> is not a document the credentials service accepts: <class>` | The loader refused the document — the same loader the service reads it with, so the service is refusing the same document. | Fix the document with `fugaro creds set NAME`; the class names what is wrong. (The sentence begins `nothing was written` here too: one message serves both commands.) |
    | `this identity may not read the bundle container <id> in project <gcp-project>` | The read is the owner's own project IAM — `secretmanager.versions.get`, and Project Owner or Editor carries it. | Run it as an operator; nothing was read. |
 
-   Two failures the table does not cover, because neither is about the bundle: the command is refused outright in a coding agent's session (the header), and any answer of the project's API that the command does not recognise comes back as the server's own text, bounded to one printable field — a read that failed for a reason of its own, not a bundle state.
+   Two failures the table does not cover, because neither is about the bundle: the command is refused outright in a run's process (the header), and any answer of the project's API that the command does not recognise comes back as the server's own text, bounded to one printable field — a read that failed for a reason of its own, not a bundle state. A coding agent's session may run this one command, which lists names and non-secret facts and never a value; the owner's ruling of 2026-12-02 excepts it.
 5. **The rules marker.** `creds_rules_denied` is a *deployed rules* problem, not a service problem: see §5.
 
 ## 4. A run halted for a missing credential

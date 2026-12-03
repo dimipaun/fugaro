@@ -403,6 +403,45 @@ const PLUGIN_ENTRIES = Object.freeze([
   FIREBASE_PACKAGES[2],
 ]);
 
+/**
+ * The share target's package (X3; M0's U7; the owner's approval of 2026-12-01).
+ * `expo-share-intent` is what M0's spike built on and what the how-to names
+ * (`docs/mobile-identity-pairing/app-spike-howto.md`): its config plugin adds
+ * the iOS share extension and the Android `ACTION_SEND` filter at prebuild, the
+ * one thing Expo's managed config cannot deliver by itself.
+ *
+ * The two iOS names the plugin needs are derived from the app's own bundle
+ * identifier -- `<bundle>.share` for the extension and `group.<bundle>` for the
+ * App Group, the convention the spike's `.env.example` used -- so a build needs
+ * no variable beyond the identity it already sets.
+ */
+export const SHARE_PACKAGE = 'expo-share-intent';
+
+/**
+ * The share target's plugin entry: the activation rules that let a text, a URL
+ * and a file in, and the two iOS names when an identity is present. Derived
+ * rather than configured, and omitted in a dev/lint run with no identity, so
+ * the plugin's own defaults stand there (as they do in the spike) rather than
+ * an identifier built from `undefined`.
+ */
+export function sharePlugin(ios) {
+  const options = {
+    iosActivationRules: {
+      NSExtensionActivationSupportsText: true,
+      NSExtensionActivationSupportsFileWithMaxCount: 1,
+      NSExtensionActivationSupportsWebURLWithMaxCount: 1,
+    },
+    iosShareExtensionName: 'Fugaro Share',
+    androidIntentFilters: ['text/*'],
+  };
+  const bundle = ios?.bundleIdentifier;
+  if (typeof bundle === 'string' && bundle !== '') {
+    options.iosAppGroupIdentifier = `group.${bundle}`;
+    options.iosShareExtensionBundleIdentifier = `${bundle}.share`;
+  }
+  return [SHARE_PACKAGE, options];
+}
+
 /** A plugin entry's name, whether it is a bare string or a `[name, options]` pair. */
 function pluginName(entry) {
   return Array.isArray(entry) ? entry[0] : entry;
@@ -414,10 +453,10 @@ function pluginName(entry) {
  * one this file owns, so one that `app.json` (or a future base config) already
  * named is left exactly as it was found.
  */
-function appendingPlugins(list) {
+function appendingPlugins(list, extra = []) {
   const entries = Array.isArray(list) ? list : [];
   const named = new Set(entries.map(pluginName));
-  return [...entries, ...PLUGIN_ENTRIES.filter((entry) => !named.has(pluginName(entry)))];
+  return [...entries, ...[...PLUGIN_ENTRIES, ...extra].filter((entry) => !named.has(pluginName(entry)))];
 }
 
 /**
@@ -443,16 +482,17 @@ function blockingAdId(permissions) {
 }
 
 /**
- * The two platform sections with the Firebase wiring merged in: the plugin list,
- * each native config file that the environment supplied, and Android's
- * advertising-id permission removal. Written as one function because both
- * resolution modes apply all three -- what differs between them is the
- * identities, not the SDK.
+ * The two platform sections with the Firebase and share wiring merged in: the
+ * plugin list (the Firebase entries, and the share target's entry, whose iOS
+ * names come from the resolved identity), each native config file that the
+ * environment supplied, and Android's advertising-id permission removal.
+ * Written as one function because both resolution modes apply all of it -- what
+ * differs between them is the identities, not the SDK or the share target.
  */
 function withFirebase(config, ios, android, env) {
   return {
     ...config,
-    plugins: appendingPlugins(config.plugins),
+    plugins: appendingPlugins(config.plugins, [sharePlugin(ios)]),
     ios: { ...ios, ...nativeConfigFile('ios', env) },
     android: {
       ...android,

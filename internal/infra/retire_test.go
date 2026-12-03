@@ -348,7 +348,7 @@ workflows:
 // Design row E, both directions, for a check job the STATE still holds. The
 // label half — a check job the state has lost but the cloud still has — is
 // Task 4's Orphans pair; this is the half a state can answer alone.
-func TestRetirementsBakedCloneCheckJob(t *testing.T) {
+func TestRetirementsCheckJobWhenEveryCheckIsOff(t *testing.T) {
 	check := []string{
 		"module.repo.google_cloud_run_v2_job.check[0]",
 		"module.repo.google_cloud_run_v2_job_iam_member.check_invoker[0]",
@@ -362,30 +362,30 @@ func TestRetirementsBakedCloneCheckJob(t *testing.T) {
 		"module.repo.google_cloud_scheduler_job.check[0]",
 	}
 
-	// baked -> clone, and the only workflow was the checked one: the spec
-	// has no check any more.
-	clone := `version: 1
+	// checked -> every workflow's check off, and the only workflow was the
+	// checked one: the spec has no check any more.
+	unchecked := `version: 1
 project: aurora
 git: { provider: github, base_branch: main }
 agent: { auth: oauth }
 workflows:
   go:
-    checkout: clone
+    rebuild: { check: off }
     commands: { build: npm run build, test: npm test }
 `
 	out := installationOutputs()
 	out.Operators = []string{originMember}
 	out.Launchers = []string{originMember}
-	spec, err := Repo(Inputs{LC: originLC(t), Repo: "acme/webapp", Cfg: parseCfg(t, []byte(clone)), Installation: out})
+	spec, err := Repo(Inputs{LC: originLC(t), Repo: "acme/webapp", Cfg: parseCfg(t, []byte(unchecked)), Installation: out})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if spec.Check != nil {
-		t.Fatalf("fixture bug: a checkout: clone workflow must not be checked, got %+v", spec.Check)
+		t.Fatalf("fixture bug: a workflow with its check off must not be checked, got %+v", spec.Check)
 	}
 	rets := Retirements(state, spec)
 	if len(rets) != 3 {
-		t.Fatalf("baked -> clone retired %d addresses (%v), want the check job and its two companions", len(rets), rets)
+		t.Fatalf("checked -> unchecked retired %d addresses (%v), want the check job and its two companions", len(rets), rets)
 	}
 	wantKind := map[string]string{
 		"module.repo.google_cloud_run_v2_job.check[0]":                    "check job",
@@ -415,7 +415,7 @@ workflows:
 	}
 	for _, r := range Retirements(state, baked) {
 		if slices.Contains(check, r.Address) {
-			t.Errorf("clone -> baked retired %s; the check job is still produced", r.Address)
+			t.Errorf("unchecked -> checked retired %s; the check job is still produced", r.Address)
 		}
 	}
 }

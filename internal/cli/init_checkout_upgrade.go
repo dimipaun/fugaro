@@ -60,10 +60,18 @@ type checkoutStage struct {
 	// pastStops are the stops this run is running past this stage
 	// (initflow.PastStops), the repository stage's needs-you stop when it has
 	// one: the stage's cloud step builds from the repositories this run
-	// onboards, so the run that is running past the stop drops it rather than
-	// building out of order, and says so in its own line rather than leaving
-	// the reader to guess what became of the images.
+	// onboards, so the run that is running past the stop drops it for the one
+	// repository the stop is about (repositoryStopped) rather than building out
+	// of order, and says so in its own line rather than leaving the reader to
+	// guess what became of the images.
 	pastStops []string
+	// held is the repositories the run held before this stage (initflow.Held,
+	// D3644): the cloud step builds from the repository the run onboarded, so a
+	// repository the repository stage could not finish is one this stage builds
+	// nothing for. It is a slug list and not a stop: the hold already stops only
+	// that repository, and the loop hands every later stage the same set so each
+	// leaves it alone (UR5).
+	held []string
 	// lines is what this run said about each repository it read: one line per
 	// repository, built as the plan and the apply answer for them (C1). The
 	// loop reads them off the stage through RepoLines (U13).
@@ -93,6 +101,12 @@ func (*checkoutStage) Name() string { return initflow.Checkout }
 // move the world, and the repository stage's anchor edits a repository's
 // fugaro.yaml in the run that onboarded it.
 func (s *checkoutStage) PastStops(stops []string) { s.pastStops = stops }
+
+// Held is the repositories the run held before this stage (initflow.Held): the
+// cloud step builds a repository's job images from the repository the run
+// onboarded, so a repository the repository stage held is one whose images are
+// not refreshed here — its own line says so and the rest go on (D3644, UR5).
+func (s *checkoutStage) Held(held []string) { s.held = held }
 
 // SelfConfirming: the steps keep their own confirmations — the cloud step's
 // per-step and per-build ones — which is what lets the stage run where the loop
@@ -191,14 +205,16 @@ func (s *checkoutStage) plan(ctx context.Context) ([]repoPlace, string) {
 func (s *checkoutStage) placeFor(v repoView) repoPlace {
 	p := repoPlace{step: checkoutSteps[0], view: v, state: initflow.RepoDone}
 	switch {
+	case slices.Contains(s.held, v.Repo):
+		p.skip, p.clause, p.state = "held for you in this run, so its job images are not refreshed here: the next "+s.e.r.o.doorProgram()+" that finishes its repository refreshes them", "it is held for you in this run", initflow.RepoNeedsYou
 	case !v.Read():
 		p.skip, p.clause, p.state = v.Unread, "the repository could not be read", initflow.RepoUnread
 	case v.Cfg == nil:
 		p.skip, p.clause, p.state = "its fugaro.yaml could not be parsed from its default branch", "its fugaro.yaml could not be parsed", initflow.RepoUnread
 	case !s.thisProject(v):
 		p.skip, p.clause, p.state = "its fugaro.yaml names another project (or none), not "+pluginwire.Printable(s.e.lc.Name)+": its job images are not refreshed here", "its fugaro.yaml names another project", initflow.RepoSkipped
-	case s.repositoryStopped() != "":
-		p.skip, p.clause, p.state = s.repositoryStopped(), "the repository stage stopped for the user in this run", initflow.RepoSkipped
+	case s.repositoryStopped(v) != "":
+		p.skip, p.clause, p.state = s.repositoryStopped(v), "the repository stage stopped for the user in this run", initflow.RepoSkipped
 	case !buildableHere(s.e.lc, v):
 		p.skip, p.clause, p.state = "this machine has no local config entry saying which provider serves it, so its job images cannot be built from here: onboard it here first ("+selfCommand()+" update --repo <its checkout>)", "this machine has no local config entry for it", initflow.RepoNeedsYou
 	default:
@@ -227,17 +243,22 @@ func buildableHere(lc *localcfg.Config, v repoView) bool {
 	return ok && e.Provider != ""
 }
 
-// repositoryStopped is why the cloud step is dropped: this run stopped at the
-// repository stage for the user, and the job images this step builds are that
-// stage's — built for the repositories it onboards, off the layer and the
-// fugaro.yaml it just touched — so a run that did not get them onboarded builds
-// nothing. The stop is the run's own (PastStops), never a fresh look at a
-// repository: the repository stage's own answers move the world under it — its
-// anchor writes gcp_project: into a repository's fugaro.yaml in the very run
-// that onboarded it, which leaves that repository's working tree different from
-// its default branch — and a stage that re-derived the stop from that would
-// drop the refresh of a repository the run had just onboarded, on that run and
-// on every run until the edit is merged (#1836).
+// repositoryStopped is why the cloud step is dropped for one repository: this
+// run stopped at the repository stage for the user, and that repository is the
+// one the stop is about (initEngine.repoStopRepo), so its own job images are
+// not refreshed here. Every other repository of the project was onboarded or
+// read on its own default branch, so its job images move with this run whatever
+// the stop — one repository's refusal no longer leaves the whole project on its
+// old image (the owner's rule of 2026-10-30, one fugaro update is the whole
+// upgrade).
+//
+// The stop is the run's own (PastStops), never a fresh look at a repository:
+// the repository stage's own answers move the world under it — its anchor
+// writes gcp_project: into a repository's fugaro.yaml in the very run that
+// onboarded it, which leaves that repository's working tree different from its
+// default branch — and a stage that re-derived the stop from that would drop
+// the refresh of a repository the run had just onboarded, on that run and on
+// every run until the edit is merged (#1836).
 //
 // It is every needs-you stop of that stage, not only the ones about a file:
 // a repository the run may not onboard — an unlisted one, an agent's refusal,
@@ -245,15 +266,18 @@ func buildableHere(lc *localcfg.Config, v repoView) bool {
 // and the build submitted over it fails at the job's own steps and leaves the
 // user a second command this door may not name.
 //
-// The stop names no repository (initflow.PastStops is the stage's answer), so
-// it drops the step for every repository of the project; a run that stopped on
-// one of them is a stop to tell apart per repository, which is the reader's
-// list to carry when it lands (I1).
-func (s *checkoutStage) repositoryStopped() string {
-	if slices.Contains(s.pastStops, initflow.Repository) {
-		return "the repository stage stopped for the user in this run, and this stage's job images are built for the repositories it onboards: they are not refreshed here, and the next " + s.e.r.o.doorProgram() + " that gets past that stage refreshes them"
+// A stop that names no repository — a checkout with no origin the run could
+// read — drops the step for every repository: the run cannot tell which one
+// the stop is about, and building none is the direction that never submits a
+// build over the repository the run was refused.
+func (s *checkoutStage) repositoryStopped(v repoView) string {
+	if !slices.Contains(s.pastStops, initflow.Repository) {
+		return ""
 	}
-	return ""
+	if s.e.repoStopRepo != "" && !sameRepo(v.Repo, s.e.repoStopRepo) {
+		return ""
+	}
+	return "the repository stage stopped for the user in this run, and this stage's job images are built for the repositories it onboards: they are not refreshed here, and the next " + s.e.r.o.doorProgram() + " that gets past that stage refreshes them"
 }
 
 // detail is the stage's one line, in both the read-only view and the plan: the

@@ -1520,11 +1520,12 @@ dropped by name now, and the two reporters (TAP's `not ok N - name` and the spec
 reporter's `✖ name`) yield the same list. And the table itself had gone stale:
 two rows named two of the three tests their mutation really reddens, because the
 third test was added to the suite after those rows were written. The whole table
-was regenerated from the script's output, and all 49 rows now agree with it
-name for name (the last seven are P6.12's, added with
-the dialogue below) -- which is the comparison a reader can repeat, so it is worth
-repeating after any change to this suite. That script runs this module's own
-suite (`node --test 'src/voice/*.test.js'`, from `mobile/`) and not the app's
+was regenerated from the script's output, and all 54 rows now agree with it
+name for name (the seven before P5.4.7's are P6.12's, and the last five are
+P5.4.7's own -- the gate a go passes through) -- which is the comparison a
+reader can repeat, so it is worth repeating after any change to this suite. That
+script runs this module's own suite (`node --test 'src/voice/*.test.js'`, from
+`mobile/`) and not the app's
 whole one, because the mutations are all here and a failure in a neighbouring
 module would be indistinguishable from a killed guard; it **finds a working
 node** rather than assuming one (the base carries no node: it comes from
@@ -1598,6 +1599,11 @@ the two apart -- so it is written down here rather than claimed as a kill.
 | `a timed-out read-back is not offered again` (P6.12) | `the plan, sentence four: a timeout says so and drops the action` |
 | `a moved target is re-proposed and read back again` (P6.12) | `the plan, sentence five: a merge read back at one head speaks the head that is there now` |
 | `a question is marked heard only when its announcement played out` (P6.12) | `the pause speaks the interrupt policy’s reason, in the phone’s words` and `a sentence that did not play out marks nothing heard` |
+| `a costly go is handed on without asking for the phone's lock` (P5.4.7) | `a costly go asks the phone's lock before it is handed on, and a refused one is never written (P5.4.7)` |
+| `the mode on the action record is not the one the gate reads` (P5.4.7) | `a costly go asks the phone's lock before it is handed on, and a refused one is never written (P5.4.7)` and `a costly start asks the phone's lock, and hands the go on once the owner is authenticated` and `the mode the gate reads is the one the action record carries (P6.3)` and `a costly start with the switch off is read back and not locked (D2786)` and `a re-auth that did not happen leaves the go un-handed-on` and `a costly go is refused when the screen has no way to ask for the lock` and `an unreadable policy is the stricter one, which is the policy module's own reading` |
+| `a record go is not asked about, only a bare launch verb` (P5.4.7) | `a costly go asks the phone's lock before it is handed on, and a refused one is never written (P5.4.7)` |
+| `a costly start with no way to ask for the lock is allowed through` (P5.4.7) | `a costly go is refused when the screen has no way to ask for the lock` |
+| `the lock's own refusal is not honoured` (P5.4.7) | `a costly go asks the phone's lock before it is handed on, and a refused one is never written (P5.4.7)` and `a re-auth that did not happen leaves the go un-handed-on` |
 
 ### The spoken confirmation (P6.12)
 

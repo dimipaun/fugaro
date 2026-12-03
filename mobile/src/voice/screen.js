@@ -87,6 +87,7 @@
 // died mid-run silence the owner's phone -- a failure mode worse than the one
 // it prevents, and a policy the plan does not ask for.
 
+import { VERB } from '../../../shared/confirm/index.js';
 import { SEVERITY_ORDER } from '../../../shared/digest/index.js';
 import { emptyLeaseState, readLease, releaseLease as release, takeLease as take } from '../../../shared/lease/index.js';
 import { STATE } from '../../../shared/presence/index.js';
@@ -155,6 +156,22 @@ function freezeList(items) {
   return Object.freeze([...items]);
 }
 
+/** Whether `value` is the options object `accept` is about to send with. */
+function isOptions(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/** Whether these options are a go: a launch, in either of the two shapes this
+ * tree sends one -- D162's pass-through, which carries the verb, and the action
+ * record a start that was read back carries (P6.3). The gate reads the mode off
+ * it; this screen decides only whether to ask, and reads the two the same way
+ * the gate does (an action record wins over the top-level verb). */
+function isGo(options) {
+  if (!isOptions(options)) return false;
+  if (isOptions(options.action)) return options.action.verb === VERB.LAUNCH;
+  return options.verb === VERB.LAUNCH;
+}
+
 /**
  * The badge a direction shows when the switch has not answered, built by the
  * voice switch's own fail-closed function rather than drawn here: the words
@@ -210,6 +227,9 @@ function isBadge(answer) {
  * @param {object} [options.transcript] the one conversation voice and text
  *   share (X1's `createTranscript`); absent means nothing is recorded and a
  *   snapshot's `conversation` is empty
+ * @param {object} [options.turn] P5.4.7's gate for a go (`createVoiceTurn`'s
+ *   `{ allow(go) }`); absent means the screen asks nothing before it hands a
+ *   launch on, which is P3.5's screen
  * @returns {object} the screen
  * @throws {TypeError} for a port, a value source or a setting that cannot be used
  */
@@ -224,6 +244,7 @@ export function createVoiceScreen({
   indicator: badgeSource = null,
   engine: engineOf = null,
   transcript = null,
+  turn: gate = null,
 } = {}) {
   if (!isVoicePipeline(pipeline)) throw new TypeError('pipeline is a VoicePipeline');
   // `licenceRefusal` is the third name this screen needs (S6.3): the offline
@@ -251,6 +272,9 @@ export function createVoiceScreen({
   }
   if (transcript !== null && !isTranscript(transcript)) {
     throw new TypeError('transcript is X1\'s createTranscript value, or absent');
+  }
+  if (gate !== null && (typeof gate !== 'object' || typeof gate.allow !== 'function')) {
+    throw new TypeError('turn is P5.4.7\'s createVoiceTurn value (with allow()), or absent');
   }
 
   /** D127's setting, in memory and nowhere else: it is never written down. */
@@ -470,8 +494,12 @@ export function createVoiceScreen({
    * `options` is the classification the caller already made, handed on to the
    * client unchanged: P6.12's dialogue passes `{ verb: 'launch' }` for D162's
    * pass-through, because the client cannot tell a launch from chatter and the
-   * lapse (S6.3) refuses the one and keeps the other. A caller with nothing to
-   * classify passes nothing, and this screen classifies nothing itself.
+   * lapse (S6.3) refuses the one and keeps the other -- and a confirmed start
+   * arrives as `{ action: { verb: 'launch', mode, target } }`, P6.3's record,
+   * which is the shape that names a mode (P5.4.6's handoff is what delivers
+   * one). A caller with nothing to classify passes nothing, and this screen
+   * classifies nothing itself: it reads the two shapes only to know whether the
+   * go is one (`isGo`).
    *
    * @param {unknown} text what the owner said
    * @param {{action?: object, verb?: string}} [options] what the caller knows
@@ -493,6 +521,18 @@ export function createVoiceScreen({
       // follows too).
       if (refusedByLicence !== null) return refusedByLicence;
       return noteRefusal(refuse(SCREEN_CODES.OFFLINE, 'presence'));
+    }
+    // The go is the one utterance the phone confirms before it is handed on
+    // (P5.4.7, D2786): a start the session calls costly asks for the owner's
+    // own lock first, and a refused re-auth writes NOTHING -- the gate is asked
+    // before the send, so there is no message to undo. It is asked after the
+    // offline refusal on purpose: a lock screen for an utterance that was never
+    // going to be sent is one prompt too many. Both shapes of a launch reach it
+    // (`isGo`): the action record a start that was read back carries is the one
+    // that names a mode, and D162's pass-through names none.
+    if (gate !== null && isGo(options)) {
+      const allowed = await gate.allow(options);
+      if (allowed.ok !== true) return noteRefusal(allowed);
     }
     const sent = await client.send(text, options);
     if (!sent.ok) return sent;

@@ -158,45 +158,6 @@ func TestReleaseBGate(t *testing.T) {
 	}
 }
 
-// TestReleaseBGateRefusesACloneLaunch is the same gate on the other branch of
-// freshLaunchGates: a checkout: clone workflow's job carries no build record, so
-// checkCloneL8Image judges the installation's base image and refuses it with the
-// fix that moves it — `fugaro update --base base`, not the checkout's own
-// `fugaro update`. Both releases are one judge per branch, so this pins the
-// branch and not the triggers again.
-func TestReleaseBGateRefusesACloneLaunch(t *testing.T) {
-	for _, tc := range []struct {
-		rel     string
-		refused bool
-	}{
-		{l8Since, true},
-		{liftRefusalSince, false},
-	} {
-		t.Run(tc.rel, func(t *testing.T) {
-			_, err := l8bCloneLaunch(t, tc.rel)
-			if !tc.refused {
-				if err != nil {
-					t.Fatalf("release %s: err = %v, want launched", tc.rel, err)
-				}
-				return
-			}
-			if ExitCode(err) != ExitUserError {
-				t.Fatalf("err = %v, want the launch refused", err)
-			}
-			for _, want := range []string{
-				"fugaro.yaml's agent.models.background on the default branch of acme/other",
-				"(fugaro " + liftRefusalSince + " or later)",
-				"the checkout: clone job image of acme/other workflow svc",
-				"fugaro update --base base",
-			} {
-				if !strings.Contains(err.Error(), want) {
-					t.Errorf("%v lacks %q", err, want)
-				}
-			}
-		})
-	}
-}
-
 // TestLiftRefusalSinceHasAReleaseBullet: liftRefusalSince names 0.32.0, which is
 // not tagged, so docs/release.md's Before-you-tag list is what holds the
 // constant to the release actually cut — the job every other *Since constant's

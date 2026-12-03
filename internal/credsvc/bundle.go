@@ -253,18 +253,20 @@ func BundleRefusal(err error) string {
 // consumer's name to share.
 const BitbucketReadConsumerSecret = "bitbucket-read-consumer"
 
-// Kind is what a bundle entry is for. The bundle holds seven kinds of thing:
+// Kind is what a bundle entry is for. The bundle holds eight kinds of thing:
 // the model credentials the cascade selects, each with a tier, the GitHub
 // App's private key, which the mint signs with, the upstream Bitbucket
 // credential the git proxy forwards with (D506), the per-account
 // review-signing keys the verdict routes compute a MAC with (D1069), the
 // Bitbucket read consumer the read mint exchanges for a token (F21), the
 // project's provider key, which a call to a third-party provider is forwarded
-// with (AK6b, F15), and one repository's own named credentials (R2, D3008) —
-// the first is what a coding caller's cascade is offered, and the last six are
+// with (AK6b, F15), one repository's own named credentials (R2, D3008), and
+// the project's own provider credential for one provider (D3670, D3671) — the
+// first is what a coding caller's cascade is offered, and the last seven are
 // candidates for nothing (C2.1, B1.2): each is reached by a path that names it
 // — the mint, the git proxy, a verdict route, the read mint, the provider
-// forward — and the seventh is read by name through C1's accessor alone.
+// forward — and the last two are read by name, a repository's own through C1's
+// accessor and the project's through the resolver (ResolveProviderKey).
 type Kind string
 
 const (
@@ -372,6 +374,32 @@ const (
 	// probe. What a coding caller is served of this family it is served through
 	// the accessor, by name, and never as a candidate (KS3).
 	KindRepoCredential Kind = "repo-credential"
+	// KindProviderProject is the project's provider credential for ONE provider
+	// (D3670, D3671): the document key ProjectProviderKey builds from the
+	// provider's name, `provider-key--<provider>`, which serves any repository
+	// of the project the published policy admits. It exists BESIDE the single
+	// project key (KindProvider, config.ProviderKeySecret) rather than in place
+	// of it and beside one repository's own named entry (KindRepoCredential),
+	// which is the override a repository whose key differs keeps (D3672).
+	//
+	// It is a kind of its own and not KindProvider, because the loader refuses
+	// a second document key of KindProvider's kind as a duplicate while this
+	// family holds one entry per provider — a kind of its own is what lets the
+	// bundle hold several, indexed by the provider the key names. Its value is
+	// the same mapping a provider key's entry is (providerValue): the
+	// credential and the two routing facts a call to that provider needs, with
+	// no copy marker, because the project's entry is written for the project
+	// and not copied out of a repository's container.
+	//
+	// Its TIER is the reserved third-party one (creds.TierC), exactly as the
+	// single project key and a repository's own provider key carry it. It is
+	// not in byName, for KindProvider's reason read one step further: an
+	// account may legally be named after any of these keys, and the index is
+	// keyed by the PROVIDER instead (projectProviders), which is the one
+	// spelling the family's read-back defines. It is in NEITHER Credentials nor
+	// a probe: what a caller is served of this family it is served through the
+	// resolver (ResolveProviderKey), by name, and never as a candidate.
+	KindProviderProject Kind = "provider-project"
 )
 
 // readConsumer is the value of the read consumer's entry (F21, D361): the
@@ -557,6 +585,14 @@ type Bundle struct {
 	// repositories carry the same, so a map keyed by it could hold one of them
 	// (KindRepoCredential).
 	repoCredentials map[string]int
+	// projectProviders indexes the project's provider entries
+	// (KindProviderProject) by the PROVIDER their key names
+	// (ProjectProviderByKey) — a provider, not a document key, because the
+	// provider is the one spelling the family's read-back defines and the
+	// resolver asks by it (ResolveProviderKey). One entry per provider, and a
+	// second document key of the family for one provider is a duplicate the
+	// loader refuses.
+	projectProviders map[string]int
 }
 
 // Len is how many credentials the document holds.
@@ -806,6 +842,28 @@ func (b *Bundle) repoCredential(slug, credential string) (Entry, bool) {
 	return b.entries[i], true
 }
 
+// projectProvider answers the project's provider entry one provider is held
+// under (KindProviderProject, D3670, D3671): the entry whose document key
+// ProjectProviderKey builds from the provider's name. found=false is a provider
+// the document holds no project entry for, and it is the answer for a name the
+// naming rule refuses too — the same answer, because the resolver's caller can
+// do nothing different with the two (ResolveProviderKey's "neither entry").
+//
+// It is read by the resolver (resolveProviderKey) and by nothing else. The
+// provider is a name of the call's own header, held to ValidProviderName before
+// it arrives, so this read cannot reach an entry the family's rule would not
+// build.
+func (b *Bundle) projectProvider(provider string) (Entry, bool) {
+	if b == nil {
+		return Entry{}, false
+	}
+	i, ok := b.projectProviders[provider]
+	if !ok {
+		return Entry{}, false
+	}
+	return b.entries[i], true
+}
+
 // readProviderKey is C1's accessor read against a parsed bundle: the entry one
 // repository's named credential is held under (R2, D3008), which the service's
 // provider route and the offering KS3 builds both go through. It is the reader
@@ -945,20 +1003,24 @@ func (b *Bundle) LogValue() slog.Value { return slog.StringValue(b.String()) }
 // (config.BitbucketSecret, D506), the Bitbucket read consumer
 // (BitbucketReadConsumerSecret, F21), the project's provider key
 // (config.ProviderKeySecret, AK6b), the per-account review-signing keys
-// (config.ReviewSigningKeySecret's family, D1069) and one repository's own
-// named credentials (RepoCredentialPrefix's family, R2, D3008) — the last six
-// are the keys that are not model credentials: their kinds are KindGitHubApp,
-// KindGit, KindBitbucketReadConsumer, KindProvider, KindReviewSigning and
-// KindRepoCredential, because the mint signs a JWT with one, the proxy forwards
-// another, the read mint exchanges the third for a token, a provider's endpoint
-// is reached with the fourth, the sign route computes a MAC with the fifth and
-// the sixth is the credential of the repository a verified run belongs to,
-// rather than any of them being offered to a coding caller's cascade. Four of
-// the six have no tier — none of them is spent on an Anthropic call — and the
-// two that do are the ones a provider call is spent with: the project's provider
-// key is creds.TierC (a route this release does not serve), and a named entry's
-// tier is read off its credential half — TierC for a provider's key, TierB for
-// the repository's own Anthropic key.
+// (config.ReviewSigningKeySecret's family, D1069), one repository's own
+// named credentials (RepoCredentialPrefix's family, R2, D3008) and the
+// project's own provider entry for one provider (ProjectProviderPrefix's
+// family, D3670, D3671) — the last seven are the keys that are not model
+// credentials: their kinds are KindGitHubApp, KindGit,
+// KindBitbucketReadConsumer, KindProvider, KindReviewSigning, KindRepoCredential
+// and KindProviderProject, because the mint signs a JWT with one, the proxy
+// forwards another, the read mint exchanges the third for a token, a provider's
+// endpoint is reached with the fourth, the sign route computes a MAC with the
+// fifth, the sixth is the credential of the repository a verified run belongs to
+// and the seventh is the project's own entry for a provider, offered where the
+// repository holds none, rather than any of them being offered to a coding
+// caller's cascade. Four of the seven have no tier — none of them is spent on an
+// Anthropic call — and the three that do are the ones a provider call is spent
+// with: the project's provider key is creds.TierC (a route this release does not
+// serve), a named entry's tier is read off its credential half — TierC for a
+// provider's key, TierB for the repository's own Anthropic key — and a project
+// provider entry is creds.TierC as well.
 func CredentialKey(key string) (name string, kind Kind, tier creds.Tier, ok bool) {
 	switch {
 	case key == config.GitHubAppKeySecret:
@@ -1034,6 +1096,24 @@ func CredentialKey(key string) (name string, kind Kind, tier creds.Tier, ok bool
 		// does not serve, so the reserved third-party tier the project's provider
 		// key carries too (KindProvider).
 		return key, KindRepoCredential, creds.TierC, true
+	case strings.HasPrefix(key, ProjectProviderPrefix):
+		// The project's provider credential for one provider (KindProviderProject,
+		// D3670, D3671): the family ProjectProviderKey builds from the provider's
+		// name, read back with ProjectProviderByKey so the loader and the naming
+		// rule cannot drift into disagreeing about which key is which entry. A
+		// name the read-back refuses — a provider ValidProviderName does not admit,
+		// or the reserved provider "project", whose key is config.ProviderKeyAccount
+		// — is refused whole, which is the answer for a document holding a name no
+		// writer of this family can build.
+		//
+		// The name is the DOCUMENT KEY, for the named family's reason (R5): the
+		// provider's bare name is a name a document key carries rather than the key
+		// itself, and the key is what an audit line and an answer's credential
+		// header speak. Its tier is the reserved third-party one (creds.TierC).
+		if _, ok := ProjectProviderByKey(key); !ok {
+			return "", "", "", false
+		}
+		return key, KindProviderProject, creds.TierC, true
 	case key == config.AnthropicSecret:
 		return config.AnthropicSecret, KindModel, creds.TierB, true
 	case config.KeyCredentialSecret(key):
@@ -1182,7 +1262,7 @@ func ParseBundle(raw []byte) (*Bundle, error) {
 	if n := len(root.Content) / 2; n > MaxBundleCredentials {
 		return nil, bundleErr(ErrBundleTooMany, "")
 	}
-	b := &Bundle{entries: make([]Entry, 0, len(root.Content)/2), byName: make(map[string]int, len(root.Content)/2), appKey: -1, gitToken: -1, bitbucketTokens: make(map[string]int, 1), providerKey: -1, reviewSigning: make(map[string]int, 1), repoCredentials: make(map[string]int, 1)}
+	b := &Bundle{entries: make([]Entry, 0, len(root.Content)/2), byName: make(map[string]int, len(root.Content)/2), appKey: -1, gitToken: -1, bitbucketTokens: make(map[string]int, 1), providerKey: -1, reviewSigning: make(map[string]int, 1), repoCredentials: make(map[string]int, 1), projectProviders: make(map[string]int, 1)}
 	for i := 0; i+1 < len(root.Content); i += 2 {
 		k, v := root.Content[i], root.Content[i+1]
 		if k.Kind != yaml.ScalarNode || k.Tag != "!!str" {
@@ -1256,6 +1336,18 @@ func ParseBundle(raw []byte) (*Bundle, error) {
 			if _, dup := b.repoCredentials[k.Value]; dup {
 				return nil, bundleErr(ErrBundleUnknownKey, k.Value)
 			}
+		} else if kind == KindProviderProject {
+			// One entry per provider, and the provider is the one spelling the
+			// family's read-back defines: the document key is built from it
+			// (ProjectProviderKey), so two keys of one provider cannot exist and
+			// the provider alone is what a duplicate is read off.
+			provider, ok := ProjectProviderByKey(k.Value)
+			if !ok {
+				return nil, bundleErr(ErrBundleUnknownKey, k.Value)
+			}
+			if _, dup := b.projectProviders[provider]; dup {
+				return nil, bundleErr(ErrBundleUnknownKey, k.Value)
+			}
 		} else if _, dup := b.byName[name]; dup {
 			return nil, bundleErr(ErrBundleUnknownKey, k.Value)
 		}
@@ -1273,12 +1365,16 @@ func ParseBundle(raw []byte) (*Bundle, error) {
 			}
 			b.readConsumer = rc
 			value = rc.value.value
-		} else if kind == KindProvider {
+		} else if kind == KindProvider || kind == KindProviderProject {
 			// The provider key's entry is a mapping too, of the credential and
 			// the two routing facts a provider call needs (providerValue). Only
 			// the credential half is the entry's value, so it is what every path
 			// that scrubs an Entry covers; the base URL and the auth shape are
-			// facts and are carried beside it.
+			// facts and are carried beside it. The project's per-provider entry
+			// (KindProviderProject) carries the same three and no copy marker: it
+			// is written for the project and copied out of no repository's
+			// container — a document that spells a marker into it is refused as an
+			// unknown field, which is what withSource=false makes providerValue do.
 			pv, err := providerValue(k.Value, v)
 			if err != nil {
 				return nil, err
@@ -1335,6 +1431,14 @@ func ParseBundle(raw []byte) (*Bundle, error) {
 			// KindRepoCredential gives: the credential's bare name is a name two
 			// repositories' entries carry, so byName could hold one of them.
 			b.repoCredentials[k.Value] = len(b.entries)
+		case KindProviderProject:
+			// The family's own index, keyed by the PROVIDER and not the document
+			// key: the resolver asks by the provider (ResolveProviderKey), and
+			// ProjectProviderByKey is the one spelling that turns a key into it.
+			// It is not in byName, for KindProvider's reason: an account may
+			// legally be named after any of these keys.
+			provider, _ := ProjectProviderByKey(k.Value)
+			b.projectProviders[provider] = len(b.entries)
 		default:
 			b.byName[name] = len(b.entries)
 		}

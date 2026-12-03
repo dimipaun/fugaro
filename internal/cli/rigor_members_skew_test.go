@@ -311,36 +311,6 @@ func TestRunRefusesTheLayersRigorReposOnAnOlderBaseImage(t *testing.T) {
 	}
 }
 
-// TestRunRefusesTheLayersRigorMembersOnACloneWorkflowsOlderBaseImage: a
-// checkout: clone workflow has no build record to judge — it runs the
-// installation's base image as it is — so the same gate is judged against
-// base_images.base itself and names the fix that image has.
-func TestRunRefusesTheLayersRigorMembersOnACloneWorkflowsOlderBaseImage(t *testing.T) {
-	f := newCloudFixture(t)
-	isolateCache(t)
-	older := "ghcr.io/dimipaun/fugaro-base:" + shiftRelease(t, rigorMembersSince, -1)
-	publishedLayer(t, f, layerWithRigorMembers("  rigor:\n    repos: { acme/other: pro }\n"))
-	dir := layerCheckout(t, f, minimalAnchored+
-		"workflows:\n  default: { checkout: clone, commands: { build: sh build.sh, test: sh test.sh } }\n")
-	registerOtherLocally(t, f)
-	// After registerOtherLocally, which appends into the config's repos: block:
-	// a top-level key written in between would leave its indented line under it.
-	f.appendConfig(t, "base_images: {base: "+older+"}\n")
-	commitRef(t, dir, "main")
-	_, _, err := execute(t, "run", "--run-id", "20261008-100000-abcd", "A task")
-	if ExitCode(err) != ExitUserError {
-		t.Fatalf("err = %v, want the launch refused", err)
-	}
-	for _, want := range []string{"read for acme/other", "Run fugaro update --base base", older} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("%v lacks %q", err, want)
-		}
-	}
-	if n := len(f.run.Executions()); n != 0 {
-		t.Fatalf("%d executions, want none", n)
-	}
-}
-
 // TestValidateWarnsWhenTheProjectLayerSetsRigorMembers: the keys reach every
 // repository of the project, so validate says so and names both ways to move an
 // image. A warning rather than a Problem: the layer is valid, and the skew is

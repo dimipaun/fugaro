@@ -742,12 +742,13 @@ const VaultSecretClassWorkflow = "workflow"
 // filled in one commit.
 //
 // What keeps the fill from stranding a run is not this list but two other
-// things, both of which have to hold before a run can be launched: `fugaro
-// update` writes the repository's workflow-secrets record (B3.1, D2073) before
-// the root that drops the mount is applied, so the service has something to
-// serve, and the launcher refuses a switched repository's run on a job image
-// older than vaultSince (0.26.0, the release whose runner knows the fetch) so
-// no run reaches a job that mounts nothing without a runner that can fetch it.
+// things, both of which have to hold before a run can be launched: the
+// credentials service reads the repository's own `fugaro.yaml` at fetch (UO7,
+// D3459) so it has the names to serve without a written record (`fugaro update`
+// writes none any more, UO7b), and the launcher refuses a switched repository's
+// run on a job image older than vaultSince (0.26.0, the release whose runner
+// knows the fetch) so no run reaches a job that mounts nothing without a runner
+// that can fetch it.
 var VaultFetchedSecretClasses = []string{VaultSecretClassWorkflow}
 
 // VaultFetchesClass reports whether the credentials service fetches the secrets

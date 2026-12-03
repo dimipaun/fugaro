@@ -54,6 +54,7 @@ import { QUEUE_CAP, SCREEN_CODES, createVoiceScreen } from './screen.js';
 import { DIALOGUE_OUTCOME, createVoiceDialogue } from './dialogue.js';
 import { INTERRUPT_SWITCH } from './interrupt.js';
 import { createPipelineSpeaker } from './speaker.js';
+import { createVoiceTurn } from './turn.js';
 import { createTranscript } from '../text/index.js';
 
 /** A mailbox id shaped like an Auth uid, and never a real one. */
@@ -155,6 +156,7 @@ async function harness(options = {}) {
     // X1's conversation (D2788): wired only where a test asks for one, because
     // the store is the test's own and the screen is handed its list.
     ...(options.transcript === undefined ? {} : { transcript: options.transcript }),
+    ...(options.turn === undefined ? {} : { turn: options.turn }),
   });
   return {
     audioIn,
@@ -423,6 +425,80 @@ test('a live orchestrator is what lifts the refusal, and it is P1.4 that says so
     'the message is written, by the client, to the client\'s own path',
   );
   assert.equal(h.screen.state().refused, null, 'and there is no refusal to show');
+});
+
+test('a costly go asks the phone\'s lock before it is handed on, and a refused one is never written (P5.4.7)', async () => {
+  // D2786's sentence is about consequences, and this is the half of it the
+  // phone owns: the go is held until the owner has unlocked the phone, and a
+  // lock screen that was cancelled writes NOTHING -- the gate is asked before
+  // the send, so there is no message to undo and no launch in flight.
+  const locked = (answer) => {
+    const asked = [];
+    return {
+      asked,
+      turn: createVoiceTurn({
+        askBiometric: async () => {
+          asked.push(true);
+          return answer;
+        },
+        costlyModes: ['pro'],
+        biometricOnCostly: true,
+      }),
+    };
+  };
+  // The go is the shape the handoff sends for a start the owner confirmed: the
+  // action record (P6.3), which is the only shape of a launch that names a mode.
+  const go = (mode) => ({ action: { id: 'a-2', verb: 'launch', mode, target: { repo: 'fugaro/mobile' } } });
+  const unlocked = locked({ ok: true });
+  const h = await harness({ turn: unlocked.turn });
+  await h.plantHeartbeat();
+  await h.screen.poll();
+
+  const sent = await h.screen.accept('kick off the release', go('pro'));
+  await settle();
+  assert.equal(sent.ok, true, 'the owner unlocked the phone, so the go goes');
+  assert.deepEqual(unlocked.asked, [true], 'the lock was asked exactly once');
+  assert.deepEqual(
+    h.pathsWritten().filter((path) => path.includes('/inbox/')),
+    [`mailbox/${UID}/inbox/m-1`],
+    'and the go reached the session through the client, the app\'s one write path',
+  );
+
+  // Cancelled, or any answer that is not the port's own `ok`: the message is
+  // not written and the refusal is what the screen shows.
+  const cancelled = locked({ ok: false, code: 'cancelled' });
+  const refused = await harness({ turn: cancelled.turn });
+  await refused.plantHeartbeat();
+  await refused.screen.poll();
+  const stopped = await refused.screen.accept('kick off the release', go('pro'));
+  await settle();
+  assert.deepEqual({ ...stopped }, { ok: false, code: 'biometric-refused', field: 'biometric' });
+  assert.equal(refused.pathsWritten().filter((path) => path.includes('/inbox/')).length, 0,
+    'and NOTHING was written: the go never reached the mailbox');
+  assert.deepEqual(refused.screen.state().refused, { code: 'biometric-refused', field: 'biometric' },
+    'so the screen has something to show for it');
+
+  // A start the session does not call costly, and D162's own pass-through: the
+  // first names a mode the list does not hold, the second names none at all,
+  // and neither is locked or held up. A cancel is not a go either, whatever
+  // verb travels beside it.
+  const plain = locked({ ok: true });
+  const unhurried = await harness({ turn: plain.turn });
+  await unhurried.plantHeartbeat();
+  await unhurried.screen.poll();
+  const through = await unhurried.screen.accept('kick off the release', go('quick'));
+  await settle();
+  assert.equal(through.ok, true);
+  const passThrough = await unhurried.screen.accept('kick off the release', { verb: 'launch' });
+  await settle();
+  assert.equal(passThrough.ok, true);
+  const stoppedRun = await unhurried.screen.accept('stop the run', {
+    action: { id: 'a-3', verb: 'cancel', target: { run: 'run-42' }, confirmation: { id: 'c-1', at: T0 } },
+    verb: 'launch',
+  });
+  await settle();
+  assert.equal(stoppedRun.ok, true);
+  assert.deepEqual(plain.asked, [], 'and no lock screen for any of them');
 });
 
 test('the refusal a screen shows is the last one, and the message that is accepted clears it', async () => {

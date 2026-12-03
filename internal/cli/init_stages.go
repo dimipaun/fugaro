@@ -18,6 +18,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/safetext"
 	"github.com/dimipaun/fugaro/internal/workspace"
@@ -57,6 +58,11 @@ type initEngine struct {
 	fpChecked  string // "", "yes" or "no": the Firebase project's verification, once
 	defaulted  string // the member a new config's launchers and operators defaulted to (init_members.go)
 	newMachine string // set when the installation stage wrote a new machine's config from an existing installation instead of applying
+	// rootCovered is the images edge's answer, memoized: whether this run's own
+	// installation-root inputs are already covered by the fingerprint the
+	// installation's last converged run stored (installationRootCovered,
+	// D3475). A pointer so "not asked yet" is distinct from "asked and no".
+	rootCovered *bool
 
 	// What the record owed as this run found it, read before the first stage
 	// plans (readOwedBefore): the update door clears only the entries of the
@@ -104,6 +110,16 @@ type initEngine struct {
 	// stands now (init_plugin_stage.go's Check, init_checkout_upgrade.go's).
 	checkoutBehind bool
 
+	// repoStopRepo is the repository the repository stage stopped for the user
+	// on (NeedsYou), as the checkout's own origin names it: the checkout stage
+	// drops its cloud step for that one repository and builds every other, so
+	// one repository's refusal no longer leaves the whole project on its old
+	// job images. Empty when the stop names no repository the checkout can read
+	// (a checkout with no origin), and the stage then builds none of them
+	// rather than guess. Set by the repository stage's resolve (which its Check
+	// runs) and read by the checkout stage, which runs after it.
+	repoStopRepo string
+
 	redact, held []string // the loop's redaction list, and the slots at its end a stage fills with a value it holds
 
 	// accessDB is the grants node's database as the roles step found it
@@ -132,6 +148,14 @@ type initEngine struct {
 	// lists the node has never held: the two are one state otherwise, and RS6c's
 	// gates would then never run on it. Cleared by the landing, as accessSeed is.
 	accessMark bool
+
+	// jobModelSwitched is whether this run's job-model gate kept the
+	// workflow-to-entry mapping and the policy stage will publish it
+	// (update_job_model.go, J4): a launch after this update targets a profile
+	// job. Set by the gate during createDefaultProfiles and read by the door's
+	// note about the runs in flight, which runs after it — the reach that note
+	// names is the paused run that resumes onto a profile job.
+	jobModelSwitched bool
 
 	// reposState is the run's per-repository state: the enrolled list every
 	// stage reads (memoized here, so one command reads the repositories once)
@@ -238,6 +262,15 @@ func (e *initEngine) options() initflow.Options {
 		Yes: o.yes, NonInteractive: o.nonInteractive, PlanOnly: o.planOnly,
 		Terminal: r.stdinTerminal(), JSON: o.asJSON, Agent: agentMarker(os.Getenv, r.stdinTerminal()), Out: r.w,
 		Program: o.loopProgram(),
+		// Every stage of this door drives one machine's state — this engine,
+		// its clients, its workdir, the run's writer, and the run's own
+		// options, which a stage sets while it runs so the engines below it
+		// read what the loop said (engineStage.with) — and none of it is
+		// re-entrant. So the loop settles a wave in the canonical order and
+		// runs it one stage at a time: the graph buys this door the order and
+		// the account today, and two stages of it in the cloud at once wait
+		// for the engine to become a value per stage rather than one per run.
+		SharedState: true,
 		// The run's account: one line per stage and the closing line, in place
 		// of the result header and the plan view (CL5b). A run that has no
 		// reporter — --print-vars, --forget, --config-only, or a test's
@@ -401,9 +434,10 @@ func initStages(e *initEngine) []initflow.Stage {
 	// installation it is published for (init_layer_stage.go).
 	//
 	// The lift stage comes immediately before it: it names what each repository
-	// of the project still writes that release B refuses — its lines are the
-	// first thing this run says about a repository, before any stage writes
-	// anything — and it writes nothing itself (update_lift.go, L8, D3305).
+	// of the project still writes that release B refuses — in an applying run
+	// its lines print in the execution pass, after the repository stage has
+	// held what it could not finish — and it writes nothing itself
+	// (update_lift.go, L8, D3305).
 	e.lift = newLiftStage(e)
 	stages = append(stages, e.lift)
 	e.layer = newLayerStage(e)
@@ -1210,11 +1244,23 @@ type engineStage struct {
 	// user can give leaves it as a *initflow.NeedsYouError instead, and one
 	// that changed something says it with did.
 	declined func() string
+	// held is the repositories the run held before this stage
+	// (initflow.HeldReporter, D3644), which the loop hands it at the stage's
+	// own Check (Held). It is the stage's own record of them because the set
+	// is read before Check and used again in Apply, and only the
+	// credentials-service stage reads it: every other engine stage leaves it
+	// as the zero value and is unaffected.
+	held []string
 }
 
 func (s *engineStage) Name() string                 { return s.name }
 func (s *engineStage) SelfConfirming()              {}
 func (s *engineStage) Verify(context.Context) error { return nil }
+
+// Held is the repositories the run held before this stage (initflow.Held): the
+// credentials-service stage leaves the shared project jobs of the profiles that
+// serve them as the installation holds them (newCredentialsStage's run).
+func (s *engineStage) Held(held []string) { s.held = slices.Clone(held) }
 func (s *engineStage) Left() initflow.Left {
 	if s.leftFor != nil {
 		return s.leftFor()
@@ -2487,6 +2533,56 @@ func (e *initEngine) budgetDatabaseKnown() bool {
 	return e.lc.Budget != nil && e.lc.Budget.RTDBURL != ""
 }
 
+// installationRootCovered reports whether this run's own installation-root
+// inputs are already covered by the fingerprint the installation's last
+// converged run stored: the images stage may then submit its builds before the
+// root is planned, because the root it would otherwise wait for plans nothing
+// (D3475). It is the fingerprint match the plan asks for, and never the
+// machine's mere record of a database: an upgrade moves the release, which is a
+// fingerprint input, so a run whose root the record does not cover — one whose
+// plan may add the registry repository, the deployer's grants or the outputs
+// the builds read — waits for it as every other stage does.
+//
+// It refines this run's spec exactly as installRoot does (installationPlanInputs,
+// retire false), writes the same tfvars through prepare, and asks the same store
+// rootUnchanged asks (rootFingerprint, storedRootFingerprint). Any error — the
+// spec that will not refine, the tfvars that will not write, the fingerprint
+// that will not compute — answers false: planning a root that did not need it is
+// cheap, and submitting builds before a root that then applies is the one thing
+// not to do.
+//
+// The answer is memoized: every converge of the same run asks once, and the
+// tfvars the probe writes are the ones installRoot's own prepare writes again.
+func (e *initEngine) installationRootCovered(ctx context.Context) bool {
+	if e.rootCovered != nil {
+		return *e.rootCovered
+	}
+	covered := func() bool {
+		if err := e.setup(ctx); err != nil {
+			return false
+		}
+		spec, im, verifiers, _, err := e.r.installationPlanInputs(ctx, e.c, e.lc, e.spec, false)
+		if err != nil {
+			return false
+		}
+		if _, err := prepare(e.wd, spec, im, verifiers, false); err != nil {
+			return false
+		}
+		vars, err := e.wd.Vars()
+		if err != nil {
+			return false
+		}
+		fp, err := e.r.rootFingerprint(e.wd, vars)
+		if err != nil {
+			return false
+		}
+		_, ok := e.r.storedRootFingerprint(ctx, e.c, spec.StateBucket, fp)
+		return ok
+	}()
+	e.rootCovered = &covered
+	return covered
+}
+
 // budgetBackendOn reports whether the installation has a budget backend at all:
 // the switch the installation root's `enable_budget` is set from — this run's
 // --firebase-project, or a config that records the backend, by its address or by
@@ -2704,7 +2800,11 @@ func newInstallation2Stage(e *initEngine) *engineStage {
 // an apply rather than the sentence, and the root is planned once more with the
 // switch re-derived (installRoot).
 func newCredentialsStage(e *initEngine) *engineStage {
-	return &engineStage{e: e, name: initflow.CredentialsService, isolate: true,
+	// Declared before its literal, not with it: the run closure below reads
+	// the held set off the stage (Held), and a variable is not in scope
+	// inside its own initializer.
+	var st *engineStage
+	st = &engineStage{e: e, name: initflow.CredentialsService, isolate: true,
 		skip: func() string {
 			if m := agentMarker(os.Getenv, e.r.stdinTerminal()); m != "" {
 				return credentialsSessionHeld
@@ -2790,7 +2890,16 @@ func newCredentialsStage(e *initEngine) *engineStage {
 					fmt.Fprintf(e.r.w, "the runs' identity grant stays where it is: %s\n", why)
 				}
 			}
-			_, _, err = e.r.installRoot(ctx, e.c, e.t, e.wd, e.lc, e.spec)
+			// The shared project jobs of the profiles that serve a repository the
+			// run held are left exactly as the installation holds them: this run's
+			// records for that repository are the run's own and may have moved
+			// without the work the move belongs to finishing, so the switch is not
+			// re-derived from them (heldServiceCarriedProfiles).
+			spec := e.spec
+			if carried := heldServiceCarriedProfiles(e.lc, st.held, e.wd.PrevVars); len(carried) > 0 {
+				spec = heldServiceKeptSpec(spec, carried)
+			}
+			_, _, err = e.r.installRoot(ctx, e.c, e.t, e.wd, e.lc, spec)
 			if err := e.orchestratorApplied(wrote, err); err != nil {
 				return err
 			}
@@ -2802,6 +2911,103 @@ func newCredentialsStage(e *initEngine) *engineStage {
 		},
 		left: promptLeft(initflow.CredentialsService, "run the command below: it asks you nothing and moves the credentials service onto this release's image", e.r.o.doorName()),
 	}
+	return st
+}
+
+// heldServiceCarriedProfiles is the profiles whose shared project job the
+// credentials-service stage leaves exactly as the installation holds it,
+// because a repository the run held is served by the profile.
+//
+// A held repository is one the repository stage could not finish and left for
+// the owner (initflow.HeldReporter, D3644). The job's credentials_service
+// switch is derived from the local config's per-repository records, and a
+// repository the run held is one whose record the run may have moved without
+// finishing the work that moved it — so re-deriving the switch from it would
+// rewrite the deployment of a repository this run is not allowed to touch. The
+// job is carried whole from the installation's own record instead
+// (infra.CarriedProjectJobs), and the plan proposes no change to it.
+//
+// The profile→repository rule is the credentials service's own admission, read
+// as CredentialsServiceServesProfile reads it: a profile serves a repository of
+// its provider when it names no allow_repos, or its list admits the
+// repository's canonical name. A profile is carried only when the installation
+// actually holds its job (heldDefaultProfiles' own rule, init_policy_migrate.go):
+// a profile the installation never deployed has nothing to keep, and dropping
+// its job would be the plan that destroys it.
+func heldServiceCarriedProfiles(lc *localcfg.Config, held []string, prev []byte) []string {
+	if lc == nil || len(held) == 0 {
+		return nil
+	}
+	deployed, err := infra.ProjectJobProfilesOf(prev)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, name := range slices.Sorted(maps.Keys(lc.Profiles)) {
+		pr := lc.Profiles[name]
+		if !infra.SharedJobProvider(pr.Provider) || !deployed[name] {
+			continue
+		}
+		if !profileServesAHeldRepo(lc, pr, held) {
+			continue
+		}
+		out = append(out, name)
+	}
+	return out
+}
+
+// profileServesAHeldRepo reports whether pr serves one of the held
+// repositories: the profile's provider must match the repository's, and its
+// allow_repos must admit it — or name none, which is the machine's own list
+// admitting every repository of the provider.
+func profileServesAHeldRepo(lc *localcfg.Config, pr config.JobProfile, held []string) bool {
+	for _, slug := range held {
+		entry, ok := lc.Repos[slug]
+		if !ok || entry.Provider != pr.Provider {
+			continue
+		}
+		canonical, err := projectpolicy.Canonical(entry.Provider, slug)
+		if err != nil {
+			continue
+		}
+		if len(pr.AllowRepos) == 0 || projectpolicy.AdmitRepo(pr.AllowRepos, canonical) {
+			return true
+		}
+	}
+	return false
+}
+
+// heldServiceKeptSpec is spec with the named profiles' shared jobs left out of
+// what this run composes, and the profiles named for the carry
+// (infra.CarriedProjectJobs): prepare puts each job back whole from the
+// installation's own tfvars, so the run deploys it exactly as the release
+// behind left it.
+func heldServiceKeptSpec(spec infra.InstallationSpec, profiles []string) infra.InstallationSpec {
+	kept := make(map[string]bool, len(profiles))
+	for _, name := range profiles {
+		kept[name] = true
+	}
+	spec.ProjectJobs = withoutProfileJobs(spec.ProjectJobs, kept)
+	spec.ProjectReviewJobs = withoutProfileJobs(spec.ProjectReviewJobs, kept)
+	spec.CarriedProjectJobs = append(slices.Clone(spec.CarriedProjectJobs), profiles...)
+	return spec
+}
+
+// withoutProfileJobs is jobs less every entry whose profile is in kept. It is
+// nil when nothing is left, so the composed document omits the key rather than
+// writing an empty map.
+func withoutProfileJobs(jobs map[string]infra.ProjectJob, kept map[string]bool) map[string]infra.ProjectJob {
+	var out map[string]infra.ProjectJob
+	for name, job := range jobs {
+		if kept[job.Profile] {
+			continue
+		}
+		if out == nil {
+			out = make(map[string]infra.ProjectJob, len(jobs))
+		}
+		out[name] = job
+	}
+	return out
 }
 
 // catalogJobAwaitsItsBase reports whether the catalog check job is what this

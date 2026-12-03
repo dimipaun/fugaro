@@ -541,12 +541,15 @@ run_bounded() { # run_bounded SECONDS KEY DIR CMD...
 # command prints is captured, its two streams apart, and relayed to this
 # check's own stderr, which is the screen the person at the terminal is reading
 # the prompt on — with a key shape redacted, since that screen and the transcript
-# of it are exactly what the acceptance's "nothing echoed" clause is about.
+# of it are exactly what the acceptance's "nothing echoed" clause is about. The
+# terminal itself is handed over as the DEVICE (TTY_DEV, the one open_terminal
+# read) and not as an fd number: the runner opens it and checks what it opened,
+# for the reason write_terminal_runner states.
 run_at_terminal() { # run_at_terminal SECONDS KEY DIR CMD...
   local secs=$1 key=$2 dir=$3
   shift 3
   ( trap - ERR; cd "$dir" || exit 1
-    exec python3 "$SCRATCH/at_terminal.py" "$secs" "$KEY_SHAPE" "$SCRATCH/$key.out" "$SCRATCH/$key.err" "$@" ) &
+    exec python3 "$SCRATCH/at_terminal.py" "$secs" "$KEY_SHAPE" "$SCRATCH/$key.out" "$SCRATCH/$key.err" "$TTY_DEV" "$@" ) &
   ACTIVE_RUNNER=$!
   bound_loop "$secs" "$ACTIVE_RUNNER"
   ACTIVE_RUNNER=""
@@ -579,11 +582,20 @@ end_active_runner() {
 }
 
 # write_terminal_runner is the child that runs one declaration at the owner's
-# terminal. fd 5 is that terminal (open_terminal); fd 4 is this check's stderr,
-# the screen the command's own output is relayed to. Each of the command's
-# output streams gets a terminal of its own, and everything written to it is
-# appended to that stream's capture file as well, so the command sees the
-# terminal the door asks for while this check can still read what it printed.
+# terminal. The terminal is the DEVICE this runner is given (TTY_DEV, the one
+# open_terminal read), and the runner opens it here and checks what it opened:
+# an fd number is not a promise. Where fd 5 was not the terminal — a shell, a
+# launcher or a pty that took the number — the pty opened below takes fd 5 for
+# its MASTER and the command's input becomes a pty master, which isatty() calls
+# a terminal on Linux and not on macOS: the command then reads its value from
+# something that is not the owner's terminal, refuses it in the owner's own
+# words, and names a cause that is not the one. So a device that is not a
+# terminal stops this runner (NO_TERMINAL) before the command is started.
+# fd 4 is this check's stderr, the screen the command's own output is relayed
+# to. Each of the command's output streams gets a terminal of its own, and
+# everything written to it is appended to that stream's capture file as well, so
+# the command sees the terminal the door asks for while this check can still
+# read what it printed.
 # The screen gets a redacted copy of what is relayed: a command that echoed the
 # value it stores puts it in the capture this check reads — which is the finding
 # the nothing-echoed row is — and never on the screen the person is typing at.
@@ -611,18 +623,56 @@ def output_terminal():
     return master, slave
 
 
+# The status this runner ends on where the terminal it was given is not one:
+# the check's own, not the command's (the command is not started at all).
+NO_TERMINAL = 3
+
+
+def owner_terminal(dev):
+    """The owner's terminal, opened and checked here, or -1.
+
+    An fd number inherited from the shell is not a promise (this runner's doc
+    comment in check631.sh): the device the check read is, so it is opened here
+    before the pty below exists and what came back is checked to be a terminal.
+    """
+    if not dev:
+        return -1
+    try:
+        fd = os.open(dev, os.O_RDWR | os.O_NOCTTY)
+    except OSError:
+        return -1
+    if os.isatty(fd):
+        return fd
+    os.close(fd)
+    return -1
+
+
 secs = float(sys.argv[1])
 key_shape = re.compile(sys.argv[2].encode())
 out_path, err_path = sys.argv[3], sys.argv[4]
-argv = sys.argv[5:]
+tty_dev = sys.argv[5]
+argv = sys.argv[6:]
 
-# The command takes the echo off fd 5, the owner's terminal, while it reads a
-# value (x/term's ReadPassword) and puts it back when that read returns. A command
-# this check ends at its bound cannot do that, and a terminal left without echo is
-# a person typing at a screen that shows nothing: the settings are taken here,
-# before the command starts, and put back on every way out of this runner.
+tty = owner_terminal(tty_dev)
+if tty < 0:
+    cause = ("check 631's runner: %s is not a terminal, so the declaration was not run"
+             % (tty_dev or "<no device>"))
+    try:
+        with open(err_path, "wb") as fh:
+            fh.write(cause.encode() + b"\n")
+        with open(os.dup(4), "wb", 0) as screen:
+            screen.write(cause.encode() + b"\n")
+    except OSError:
+        pass
+    sys.exit(NO_TERMINAL)
+
+# The command takes the echo off the terminal while it reads a value (x/term's
+# ReadPassword) and puts it back when that read returns. A command this check
+# ends at its bound cannot do that, and a terminal left without echo is a person
+# typing at a screen that shows nothing: the settings are taken here, before the
+# command starts, and put back on every way out of this runner.
 try:
-    TERMINAL_AT_START = termios.tcgetattr(5)
+    TERMINAL_AT_START = termios.tcgetattr(tty)
 except termios.error:
     TERMINAL_AT_START = None
 
@@ -633,7 +683,7 @@ def restore_terminal():
     try:
         # TCSANOW and not TCSAFLUSH: the owner's own input is not this runner's to
         # throw away.
-        termios.tcsetattr(5, termios.TCSANOW, TERMINAL_AT_START)
+        termios.tcsetattr(tty, termios.TCSANOW, TERMINAL_AT_START)
     except termios.error:
         pass
 
@@ -661,7 +711,7 @@ def end_at_the_bound(signum, frame):
 
 signal.signal(signal.SIGTERM, end_at_the_bound)
 env = dict(os.environ, NO_COLOR="1")
-child = subprocess.Popen(argv, stdin=5, stdout=out_slave, stderr=err_slave,
+child = subprocess.Popen(argv, stdin=tty, stdout=out_slave, stderr=err_slave,
                          env=env, start_new_session=True, close_fds=True)
 os.close(out_slave)
 os.close(err_slave)
@@ -1087,6 +1137,13 @@ step_add_anthropic() {
     unmeasured add-anthropic "fugaro accounts add ${ANTHROPIC} --type anthropic did not finish inside ${DECLARE_TIMEOUT}s and was ended: what it printed is in $SCRATCH/add-anthropic.out and $SCRATCH/add-anthropic.err"
     return 0
   fi
+  # 3 is the runner's own "no terminal" (at_terminal.py's NO_TERMINAL): the
+  # command was never started, so there are no words of its own to read here,
+  # and the runner's cause is in the capture it wrote.
+  if [ "$BOUNDED_STATUS" = 3 ]; then
+    fact add-anthropic FAIL "fugaro accounts add ${ANTHROPIC} --type anthropic was not run: $(head -n 1 "$SCRATCH/add-anthropic.err" 2>/dev/null || true). A command given anything but your terminal refuses it in your own words and names a cause that is not the one"
+    return 0
+  fi
   if [ "$BOUNDED_STATUS" != 0 ]; then
     fact add-anthropic FAIL "fugaro accounts add ${ANTHROPIC} --type anthropic exited ${BOUNDED_STATUS} in ${SANDBOX}: the credential the acceptance's sandbox run is served by was not declared. Its own words are in $SCRATCH/add-anthropic.err — it never quotes a value"
     return 0
@@ -1142,6 +1199,10 @@ step_add_openrouter() {
   run_at_terminal "$DECLARE_TIMEOUT" add-openrouter "$SANDBOX" "$FUGARO_BIN" accounts add "$OPENROUTER" --type openrouter
   if [ "$BOUNDED_TIMED_OUT" = yes ]; then
     unmeasured add-openrouter "fugaro accounts add ${OPENROUTER} --type openrouter did not finish inside ${DECLARE_TIMEOUT}s and was ended: what it printed is in $SCRATCH/add-openrouter.out and $SCRATCH/add-openrouter.err"
+    return 0
+  fi
+  if [ "$BOUNDED_STATUS" = 3 ]; then
+    fact add-openrouter FAIL "fugaro accounts add ${OPENROUTER} --type openrouter was not run: $(head -n 1 "$SCRATCH/add-openrouter.err" 2>/dev/null || true). A command given anything but your terminal refuses it in your own words and names a cause that is not the one"
     return 0
   fi
   if [ "$BOUNDED_STATUS" != 0 ]; then
