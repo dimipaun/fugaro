@@ -260,6 +260,8 @@ func Run(ctx context.Context, o Options) (Record, error) {
 			return Record{}, err
 		}
 		env = envWithSelection(env, base, scope)
+	} else {
+		env = stripSelection(env)
 	}
 
 	var command string
@@ -549,20 +551,27 @@ func lastPassingHead(ctx context.Context, repo *gitops.Repo, stateDir, head stri
 	return "", nil
 }
 
-// envWithSelection is env with EnvBase and EnvScope set — base may be empty,
-// which says the command measures from the base branch. An entry the
-// environment already carries is replaced rather than left beside the new one:
-// a command must see the value this verify computed, never one an outer verify
-// left behind. Nothing is written through to env.
-func envWithSelection(env []string, base string, scope Scope) []string {
-	out := make([]string, 0, len(env)+2)
+// stripSelection is env without EnvBase and EnvScope, for a command that makes
+// no selection of its own: it is handed neither variable, never one an outer
+// verify left in the environment this one inherited.
+func stripSelection(env []string) []string {
+	out := make([]string, 0, len(env))
 	for _, e := range env {
 		if name, _, _ := strings.Cut(e, "="); name == EnvBase || name == EnvScope {
 			continue
 		}
 		out = append(out, e)
 	}
-	return append(out, EnvBase+"="+base, EnvScope+"="+string(scope))
+	return out
+}
+
+// envWithSelection is env with EnvBase and EnvScope set — base may be empty,
+// which says the command measures from the base branch. An entry the
+// environment already carries is replaced rather than left beside the new one:
+// a command must see the value this verify computed, never one an outer verify
+// left behind. Nothing is written through to env.
+func envWithSelection(env []string, base string, scope Scope) []string {
+	return append(stripSelection(env), EnvBase+"="+base, EnvScope+"="+string(scope))
 }
 
 func lastTest(stateDir string) (*Record, error) {
