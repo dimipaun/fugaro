@@ -923,7 +923,7 @@ func (e *cloudEnv) oauthServiceGate(ctx context.Context, spec *task.Spec) error 
 	if len(credentialsServiceLaunchEnv(e.lc, "", spec.Repo, auth, e.policyMode(ctx), false)) > 0 {
 		return nil
 	}
-	return userErr("agent.auth: oauth cannot run here: this installation has no credentials service, so this release's runner would give the run's agent nothing to call with and it would stop at its first stage. Run '%s update' in your own terminal to deploy the credentials service, then launch again",
+	return userErr("agent.auth: oauth needs the credentials service, which is not deployed: run '%s update' in your own terminal, then launch again",
 		selfCommand())
 }
 
