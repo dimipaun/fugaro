@@ -1122,10 +1122,17 @@ def lines_cmd(path):
         "clears": raw.count(b"\r\x1b[K"),
     }
     steps = waits = plan_rows = context = 0
-    closing = header = full_output = diagnose = odd = last = errline = ""
+    closing = header = full_output = diagnose = odd = last = errline = failedstep = ""
     failed_block = False
+    grab = 0
     for line in real_lines(text):
         last = line
+        if grab and re.match(r"^ {2,}\S", line):
+            failedstep += " | " + line.strip()[:300]
+            grab -= 1
+        elif len(line) > 1 and line[0] in "\u2716x" and line[1] == " " and not failedstep:
+            failedstep = line[:300]
+            grab = 3
         if re.match(r"^(Done|Left for you|Failed) in ", line):
             closing = line
         elif re.match(r"^fugaro (setup|update): project ", line):
@@ -1184,8 +1191,9 @@ def lines_cmd(path):
         "odd": odd,
         "last": last,
         "errline": errline,
+        "failedstep": failedstep,
     })
-    for key in ("closing", "header", "full_output", "diagnose", "odd", "last", "errline"):
+    for key in ("closing", "header", "full_output", "diagnose", "odd", "last", "errline", "failedstep"):
         fields[key] = fields[key].replace("\n", " ")
     print_lines(fields)
 
@@ -1698,7 +1706,7 @@ step_tty() {
     detail="the run exited $TTY_STATUS$(status_note "$TTY_STATUS"), which is none of the three outcomes (0 done or only planned, 1 a step left for you, 2 a failed stage), and its closing line read '$closing'"
   elif [ "$kind" != "$want" ]; then
     verdict=FAIL
-    detail="the closing line says '$kind' and the run exited $TTY_STATUS: the account and the exit status disagree (G3 — 0 done, 1 left for you, 2 failed); the CLI said: $(field errline)"
+    detail="the closing line says '$kind' and the run exited $TTY_STATUS: the account and the exit status disagree (G3 — 0 done, 1 left for you, 2 failed); the CLI said: $(field failedstep) / $(field errline)"
   elif [ -z "$count" ]; then
     verdict=FAIL
     detail="the closing line carries no step count: '$closing'"
@@ -1829,7 +1837,7 @@ judge_stream() {
   2) want=failed ;;
   esac
   if [ -z "$want" ] || [ "$kind" != "$want" ]; then
-    fact "$key" FAIL "fugaro update $what exited $status$(status_note "$status") and its closing line says '$kind' ('$closing'): the account and the exit status disagree (G3); the CLI said: $(field errline)"
+    fact "$key" FAIL "fugaro update $what exited $status$(status_note "$status") and its closing line says '$kind' ('$closing'): the account and the exit status disagree (G3); the CLI said: $(field failedstep) / $(field errline)"
     return 0
   fi
   if [ -n "$count" ] && [ "$count" -lt "$steps" ]; then
@@ -2001,7 +2009,7 @@ SHIM_EOF
     detail="the update printed no step line at all, so the failure never reached a stage (its exit status was $TTY_STATUS$(status_note "$TTY_STATUS")). Its last line was: $(field last)"
   elif [ "$TTY_STATUS" != 2 ]; then
     verdict=FAIL
-    detail="the update exited $TTY_STATUS$(status_note "$TTY_STATUS") with a stage's failure in it: a failed stage is exit 2 (G3), and the closing line read '$closing'; the CLI said: $(field errline)"
+    detail="the update exited $TTY_STATUS$(status_note "$TTY_STATUS") with a stage's failure in it: a failed stage is exit 2 (G3), and the closing line read '$closing'; the CLI said: $(field failedstep) / $(field errline)"
   elif [ "$kind" != failed ]; then
     verdict=FAIL
     detail="the update closed with '$closing' while a stage had failed: the closing line has to say Failed (G3)"
