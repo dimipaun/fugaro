@@ -179,10 +179,17 @@ func TestDocsMobileFrontAgentDisclosureIsStated(t *testing.T) {
 		// turns on: the operator's own model account, outside every cap Fugaro has.
 		"the front agent holds no model credential of its own",
 		"what the conversation spends is the operator's own model account, and it is outside every cap Fugaro has",
-		"the front agent's own cap lives in the installation's config and is enforced by the host",
-		// What it reads, and the retention.
+		// The cap is the design's recommendation and not a fact: the review of
+		// P5.4.8 found the section stating one that does not exist, and the pin
+		// below is what keeps the disclosure honest about it.
+		"no cap Fugaro enforces bounds it yet",
+		"is the design's recommendation (question 9) and not built",
+		// What it reads, and the retention as it is: the session's own record
+		// stays on the host, and a conversation abandoned before the "go" is
+		// never ended -- the claim that the session is deleted was false.
 		"What the session reads is the brief and the transcript, and nothing else",
-		"the host's session is deleted when the conversation ends",
+		"The host's own record of the session is not deleted",
+		"Deleting that file is not built yet",
 		"72 hours",
 	} {
 		if !strings.Contains(section, want) {

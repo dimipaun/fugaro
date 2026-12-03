@@ -40,8 +40,9 @@ const PAGE_CLAUSES = [
   'a second model session rather than a run',
   'its spend is billed to your own model account and not to Fugaro\'s caps',
   'run caps are not what bounds it',
-  'Its own cap is the installation\'s',
-  'the conversation expires with your mailbox',
+  'No cap of Fugaro\'s bounds it yet',
+  'Its turns live in your mailbox and expire with it',
+  'the session\'s own record stays on the host',
 ];
 
 /** The tags that end a paragraph or a block, which is where the page's prose is

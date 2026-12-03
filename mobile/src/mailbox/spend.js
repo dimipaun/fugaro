@@ -7,9 +7,10 @@
 // conversation on the operator's own model account, outside Fugaro's caps, and
 // answers that with a disclosure on the phone's screen rather than with a
 // budget: the conversation is not a run, so it has no lease and no gateway, and
-// the caps that bound a run are not the ones that bound it. The phone is
-// exactly where a reader would otherwise assume they are -- the app is where a
-// run's own caps are visible -- so the sentence belongs on that screen.
+// no cap bounds it -- the installation's own cap is the design's recommendation
+// (question 9) and is not built. The phone is exactly where a reader would
+// otherwise assume the run caps cover it -- the app is where a run's own caps
+// are visible -- so the sentence belongs on that screen.
 //
 // **Why the text is the privacy page's own, held to it here.** A second copy of
 // a sentence is a second sentence, so this module does not paraphrase the page:
@@ -27,8 +28,9 @@
 /**
  * The disclosure the phone's screen shows, in the privacy page's own words: a
  * conversation with the front agent is a second model session rather than a
- * run, its spend is the operator's own model account and not Fugaro's caps, and
- * the conversation expires with the mailbox.
+ * run, its spend is the operator's own model account and not Fugaro's caps, no
+ * cap Fugaro enforces bounds it yet, and the turns expire with the mailbox
+ * while the session's own record stays on the host.
  *
  * A constant and not a parameter, for the reason `../telemetry/notice.js`
  * gives: a caller that composed its own sentence would be a second statement
@@ -36,5 +38,5 @@
  */
 export const SPEND_STATEMENT = 'A conversation with the front agent is a second model session '
   + 'rather than a run: the run caps are not what bounds it, and its spend is billed to your '
-  + 'own model account and not to Fugaro\'s caps. Its own cap is the installation\'s, and the '
-  + 'conversation expires with your mailbox.';
+  + 'own model account and not to Fugaro\'s caps. No cap of Fugaro\'s bounds it yet. Its turns '
+  + 'live in your mailbox and expire with it, and the session\'s own record stays on the host.';
