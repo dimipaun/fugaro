@@ -96,6 +96,92 @@ func RetiredKeyNotes(data []byte, doc Scope) []RetiredKeyNote {
 	return notes
 }
 
+// CodeRetiredRefused is the Code of release 2's refusal (X2): the problem a
+// document earns for a retired key it writes, wherever the refusal is judged
+// with the document's own bytes. Every refusal carries it, so a caller tells one
+// from a problem with the file without reading a sentence (RefusesRetiredKeys).
+const CodeRetiredRefused = "retired_refused"
+
+// retiredRefusals is release 2's answer for a document that writes retired keys
+// (X2): one problem per note, in path order, each with the row's own sentence as
+// its message and the key's path — the fix a person reads, and the same sentence
+// release 1 printed as a note. It is empty for a document that writes none.
+func retiredRefusals(notes []RetiredKeyNote) []Problem {
+	ps := make([]Problem, 0, len(notes))
+	for _, n := range notes {
+		ps = append(ps, Problem{Path: n.Path, Message: n.Why, Code: CodeRetiredRefused})
+	}
+	return ps
+}
+
+// RetiredKeyRefusals is retiredRefusals for a caller outside this package that
+// holds a document's own bytes and knows it is release 2's question (X2): the
+// problems a repository's file (doc = InRepo) or a project layer (doc =
+// InProject) earns for the retired keys it writes. A default-branch launch reads
+// it off the file it refused; `fugaro update` names them for a repository whose
+// default branch still writes one.
+func RetiredKeyRefusals(data []byte, doc Scope) []Problem {
+	return retiredRefusals(RetiredKeyNotes(data, doc))
+}
+
+// RefusesRetiredKeys is whether ps holds release 2's refusal rather than a
+// problem with the file: a caller that resolves a default branch — the runner's
+// own read, which must not bootstrap a run from a file a repository has to fix —
+// tells the one from the other here (Problem.Code), never by matching a
+// sentence.
+func RefusesRetiredKeys(ps []Problem) bool {
+	for _, p := range ps {
+		if p.Code == CodeRetiredRefused {
+			return true
+		}
+	}
+	return false
+}
+
+// dropRetiredKeys is tree with every retired key a repository's file writes
+// removed (R2 of docs/credentials-belong-to-models/reconciliation.md, X2):
+// release 2 reads the key as ignored on any ref but the default branch, so no
+// reader downstream honours a value the project's routing table and pools
+// replace. It is dropLiftedKeys' sibling, and the answer is a copy: tree stays
+// as written, so the file's own problems are still judged on the file as its
+// author wrote it, while what a run carries comes from the file the drop left.
+func dropRetiredKeys(tree map[string]any) (map[string]any, []RetiredKeyNote) {
+	out := copyTree(tree)
+	notes, _ := dropRetired(out, "")
+	return out, notes
+}
+
+// dropRetired is dropRetiredKeys at one mapping: it takes every key whose
+// Scopes row is retired in a repository's file, and reports whether anything
+// under m was dropped.
+func dropRetired(m map[string]any, path string) ([]RetiredKeyNote, bool) {
+	var notes []RetiredKeyNote
+	dropped := false
+	for _, k := range sortedKeys(m) {
+		p := k
+		if path != "" {
+			p = path + "." + k
+		}
+		if row, ok := scopeRow(starWorkflow(p)); ok && row.Retired&InRepo != 0 {
+			delete(m, k)
+			notes = append(notes, RetiredKeyNote{Path: p, Why: row.RetiredWhy})
+			dropped = true
+			continue
+		}
+		sub, ok := m[k].(map[string]any)
+		if !ok {
+			continue
+		}
+		subNotes, subDropped := dropRetired(sub, p)
+		notes = append(notes, subNotes...)
+		dropped = dropped || subDropped
+		if subDropped && len(sub) == 0 {
+			delete(m, k)
+		}
+	}
+	return notes, dropped
+}
+
 // IgnoredKeyNote is a key a repository's file may still write that the
 // resolution drops: the path as the file writes it and the sentence a person
 // reads. It is RetiredKeyNote's sibling for the other half of the keys a file

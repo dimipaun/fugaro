@@ -1748,7 +1748,18 @@ func AgentOf(data []byte) (Agent, bool) {
 	if len(ps) > 0 {
 		return Agent{}, false
 	}
-	if dropped, notes := dropLiftedKeys(tree); len(notes) > 0 {
+	cur := tree
+	if dropped, notes := dropLiftedKeys(cur); len(notes) > 0 {
+		cur = dropped
+		if c, ps = decodeTree(cur); len(ps) > 0 {
+			return Agent{}, false
+		}
+	}
+	// The retired keys are dropped here too (X2): release 2 reads agent.auth and
+	// agent.oauth_token as ignored, so a launcher judging a file at a ref it
+	// never checks out — and a run of any ref but the default branch — honours
+	// neither.
+	if dropped, notes := dropRetiredKeys(cur); len(notes) > 0 {
 		if c, ps = decodeTree(dropped); len(ps) > 0 {
 			return Agent{}, false
 		}
