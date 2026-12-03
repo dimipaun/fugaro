@@ -1002,20 +1002,24 @@ func (b *Bundle) LogValue() slog.Value { return slog.StringValue(b.String()) }
 // (config.BitbucketSecret, D506), the Bitbucket read consumer
 // (BitbucketReadConsumerSecret, F21), the project's provider key
 // (config.ProviderKeySecret, AK6b), the per-account review-signing keys
-// (config.ReviewSigningKeySecret's family, D1069) and one repository's own
-// named credentials (RepoCredentialPrefix's family, R2, D3008) — the last six
-// are the keys that are not model credentials: their kinds are KindGitHubApp,
-// KindGit, KindBitbucketReadConsumer, KindProvider, KindReviewSigning and
-// KindRepoCredential, because the mint signs a JWT with one, the proxy forwards
-// another, the read mint exchanges the third for a token, a provider's endpoint
-// is reached with the fourth, the sign route computes a MAC with the fifth and
-// the sixth is the credential of the repository a verified run belongs to,
-// rather than any of them being offered to a coding caller's cascade. Four of
-// the six have no tier — none of them is spent on an Anthropic call — and the
-// two that do are the ones a provider call is spent with: the project's provider
-// key is creds.TierC (a route this release does not serve), and a named entry's
-// tier is read off its credential half — TierC for a provider's key, TierB for
-// the repository's own Anthropic key.
+// (config.ReviewSigningKeySecret's family, D1069), one repository's own
+// named credentials (RepoCredentialPrefix's family, R2, D3008) and the
+// project's own provider entry for one provider (ProjectProviderPrefix's
+// family, D3670, D3671) — the last seven are the keys that are not model
+// credentials: their kinds are KindGitHubApp, KindGit,
+// KindBitbucketReadConsumer, KindProvider, KindReviewSigning, KindRepoCredential
+// and KindProviderProject, because the mint signs a JWT with one, the proxy
+// forwards another, the read mint exchanges the third for a token, a provider's
+// endpoint is reached with the fourth, the sign route computes a MAC with the
+// fifth, the sixth is the credential of the repository a verified run belongs to
+// and the seventh is the project's own entry for a provider, offered where the
+// repository holds none, rather than any of them being offered to a coding
+// caller's cascade. Four of the seven have no tier — none of them is spent on an
+// Anthropic call — and the three that do are the ones a provider call is spent
+// with: the project's provider key is creds.TierC (a route this release does not
+// serve), a named entry's tier is read off its credential half — TierC for a
+// provider's key, TierB for the repository's own Anthropic key — and a project
+// provider entry is creds.TierC as well.
 func CredentialKey(key string) (name string, kind Kind, tier creds.Tier, ok bool) {
 	switch {
 	case key == config.GitHubAppKeySecret:
