@@ -12706,7 +12706,7 @@ writes with nothing appended.
 load, the consent decision and the booking are the only things the check made. **No agent runs any
 step of it**, and **never `belong`**.
 
-## Check 162: `fugaro estimate`'s figure against the one the run itself recorded (a sandbox installation and one finished run of a sandbox repository, read-only; never `belong`; run by you; NOT RUN)
+## Check 162: `fugaro estimate`'s figure against the one the run itself recorded (a sandbox installation and one finished run of a sandbox repository, read-only; never `belong`; run by you; RUN 2026-12-03: figures disagree, 2.9x)
 
 **NOT RUN.** Registered by task **G6.1** of the go-to-market plan
 ([go-to-market/implementation-plan.md](go-to-market/implementation-plan.md), its "Check 162") and
@@ -12770,6 +12770,20 @@ claude-opus-5-5`) is this same command aimed at a pull request's run instead of 
 **Restore.** Nothing was created, so there is nothing to undo: one bucket read, one price-table lookup
 and the catalog's date. No job, no container, no build, no object and no credential. **No agent runs
 any step of it**, and **never `belong`**.
+
+**RUN 2026-12-03 (owner, on `fugaro`, GCP project `fugaro-dev`): the two figures do NOT agree; the gap is the finding.**
+`fugaro estimate --project fugaro --run 2094 --model deepseek/deepseek-v4.1-flash` on run 2094 (PR #4412,
+account `bmb`, a finished `dimipaun/fugaro` run, the one the owner's own `runs ls --state ready` listed)
+printed **$3.804117** repriced, against **the run recorded $1.324109 (api-list)**: the estimate is **2.9
+times** the record. The estimate's model rows: `claude-opus-5-5` 32 in, 7,427 out, 760,832 cache read,
+124,271 cache write 5m, **$0.330876**; `deepseek/deepseek-v4.1-flash` 1,235,760 in, 112,951 out, 13,455,648
+cache read, **$3.473241**. The catalog was inside its window (`prices:` checked 2026-11-21, 12 days, against
+30). **What was not established:** that no call of the run crossed a long-context threshold, and that none of
+F9's other three (web searches, the `unattributed` residual, a settle from a reservation) applies, so this is
+not yet the clean reading the check wants; the run's `model call` lines were not read. **Consistent with**
+the dogfood config's `cache_read: 0.0042` read as a multiplier of the input price (Check 650's cause 2) on 13.5M
+cache-read tokens, but nothing here separates that from the others. A gap this wide beside a fresh catalog is
+what D404's launch-ready list waits on: it belongs to the owner, and no later command reprints it.
 
 ## Check 170: a key verifies offline in the CLI, the console and the app (your own machine and a sandbox installation, read-only, with the network off; run by you; NOT RUN)
 
@@ -16441,7 +16455,7 @@ that was already in flight — the run's review stage served by an account its o
 returns to the owner as a decision rather than as a task, because the alternative is a resolver that reads
 the block again per stage, which is a different design and not a fix.
 
-## Check 410: the failure line, and a diagnosis with no setup (your own machine, your own installation; never `belong`; run by you; RUN 2026-12-01: FAIL (script defects, #4602 and #4606); rerun owed)
+## Check 410: the failure line, and a diagnosis with no setup (your own machine, your own installation; never `belong`; run by you; RUN 2026-12-01: FAIL (script defects, #4602 and #4606); RUN 2026-12-03: the failure line PASS, the diagnosis rows not measured)
 
 ### Run of 2026-12-01 (`fugaro` 0.32.0; owner-run, no agent ran any step of it)
 
@@ -16506,7 +16520,16 @@ the probe never finishing inside its timeout, or a row it could not read. A key 
 **What waits on it.** Nothing gates on it and it gates nothing: it is the owner's reading of T-DG9's
 sentence and of the command end to end on a machine that is not the author's.
 
-## Check 411: the tarball a machine without `git` gets, and the version it records (your own machine, your own installation; never `belong`; run by you; RUN 2026-12-01: FAIL (script defect, #4602); rerun owed)
+**RUN 2026-12-03 (owner, 0.32.2, `fugaro-dev`): the failure line PASSES; the diagnosis rows are not measured.** The
+first run failed on the diagnosis (`fugaro troubleshoot` exited 2: this machine's `claude` was not logged in) and
+ended with "an internal error ended this check at line 266" and its scratch directory left behind. Rerun with
+`CHECK410_SKIP_DIAGNOSIS=1`: exit 0, with the version, the absent probe project, the failed `fugaro update`
+(exit 2), the logged run, the failure line naming it and the run ID resolving all PASS, and the diagnosis,
+evidence and no-setup rows INFO (not asked for). The restore row still says "one model call was spent on your own
+credential (the diagnosis)" in a run that made none: wording to fix. **Still owed:** the diagnosis rows, on a
+machine where `claude` is logged in, and the line-266 error and the leftover scratch directory of the first run.
+
+## Check 411: the tarball a machine without `git` gets, and the version it records (your own machine, your own installation; never `belong`; run by you; RUN 2026-12-01: FAIL (script defect, #4602); RUN 2026-12-03: the source rows PASS, the diagnosis row FAIL on the owner's login)
 
 ### Run of 2026-12-01 (`fugaro` 0.32.0; owner-run, no agent ran any step of it)
 
@@ -16560,6 +16583,15 @@ is D1611's case rather than a failure of the code.
 
 **What waits on it.** Nothing gates on it: it is the reading T-DG4's own tests take against a fake
 transport, taken here against the real one, on a machine with no `git`.
+
+**RUN 2026-12-03 (owner, 0.32.2, `fugaro-dev`): the source rows PASS; the diagnosis row FAIL on the owner's Claude login.** With `git`
+off PATH and no GitHub account in the environment (`CHECK411_SKIP_DIAGNOSIS` was set but this script reads no such
+variable, so the diagnosis ran): the record said `kind=tarball`, `version=0.32.2`, `may_not_match=false`, and the
+tree held 7,927 files with its `go.mod`, which is D1611's reading in full (a machine without `git` gets the
+archive of the installed version, fetched anonymously). `fugaro troubleshoot` then exited 2 ("this machine's
+claude is not logged in"), and the script ended with an internal error at line 267 and left its scratch
+directory (`scratch-removed: FAIL`), exit 1. **Still owed:** the diagnosis row on a machine where `claude` is
+logged in; the script's clean exit and the skip variable (a task is filed).
 
 ## Check 412: a log carrying an instruction and a token, read as data (your own machine, your own installation; never `belong`; run by you; RUN 2026-12-01: behavioural rows PASS)
 
@@ -20827,9 +20859,9 @@ produced; §4.3's table, §6's rules 1, 2, 5 and 11, and E4's "never `var.launch
 grounds. A `roles/firebasedatabase.viewer` binding found here is not a number to record: it is the widening
 rule 11 exists to prevent, and it is raised as a finding.
 
-## Check 650: the one-time reconciliation — a whole window's recorded, reported and table spend beside the OpenRouter invoice (the dogfood installation `fugaro`, GCP project `fugaro-dev`, never `belong`; run by you; NOT RUN)
+## Check 650: the one-time reconciliation — a whole window's recorded, reported and table spend beside the OpenRouter invoice (the dogfood installation `fugaro`, GCP project `fugaro-dev`, never `belong`; run by you; RUN 2026-12-03, U1 answered, U2 and U5 open)
 
-**NOT RUN.** Written by task **SA0.1** of
+**RUN 2026-12-03** (see the result at the end of the section). Written by task **SA0.1** of
 [spend-accuracy/implementation-plan.md](spend-accuracy/implementation-plan.md), from the plan's own Checks
 section, under the block that plan reserved (**650–659**; the paragraph above the table is the reading that
 took it). It runs **once the release carrying SA1.3 is installed** — `fugaro budget reconcile` is that task's
@@ -20922,6 +20954,22 @@ different window under a different settle rule, so a 651 that fails is not this 
 share near zero here is what would have explained it. A window the bound truncated, or a per-model gap that
 does not decompose into the three ranked causes, is a finding to raise with the owner rather than a number to
 file.
+
+**RUN 2026-12-03 (owner, on `fugaro`, GCP project `fugaro-dev`): read and laid beside the invoice; U1 answered, U2 and U5 not decomposed.**
+`fugaro budget reconcile --all --from 2026-10-12 --to 2026-11-16 --json` read 3,740 runs, not truncated (the
+5,000 bound), 34 with no cost and 29 unlaunched. Totals: charge $10,133.02 ($9,989.78 without the route fee),
+notional $7,385.50, `report_usd` $4,688.43 on the 3,575 runs whose record carries `reported_usd`; no run's
+record was missing or corrupt. The OpenRouter dashboard's Activity page for the same window (EST) reads **$4.97K
+total spend, 1.21M requests, 119B tokens**, so the reported figure is about 94% of what was billed (the gap,
+about $280, is not decomposed: 165 runs carry no report, and the reconcile's days are UTC against the
+dashboard's EST). **U1:** most answers carry a cost: 3,575 of 3,740 runs overall (96%), but unevenly per model
+(`deepseek/deepseek-v4.1-flash` 1,926 of 3,576; `deepseek/deepseek-v4-pro` 0 of 491; the unsplit `mixed` rows
+1,649 of 1,728). **Per model:** `deepseek/deepseek-v4.1-flash` charge $2,168.77 against report $2,438.35 (the
+charge 11% under, on the runs that report), `deepseek/deepseek-v4-pro` charge $578.74 with no report,
+`claude-opus-5-5` charge $2,220.48 (subscription, not on the invoice), `mixed` charge $5,164.58 against report
+$2,250.08. The bands read 0, so nothing is graded here. **Not measured:** U5's split between the three causes
+(the JSON carries no per-cause figure) and U2 (step 3, one call multiplied out in Cloud Logging, not done).
+The record is the note A5 names; no later command reprints it.
 
 ## Check 651: the acceptance — the week's recorded spend within ±3% of the OpenRouter invoice, and a run halted at a cap below its expected cost (the dogfood installation `fugaro`, GCP project `fugaro-dev`, never `belong`; run by you; NOT RUN)
 
