@@ -14,7 +14,9 @@
         "prediction": true,
         "paths": [
           "internal/cli/project_job.go",
-          "internal/cli/project_job_test.go"
+          "internal/cli/project_job_test.go",
+          "internal/cli/troubleshoot_preflight_test.go",
+          "internal/cli/run_oauth_shared_test.go"
         ]
       }
     },
@@ -47,7 +49,6 @@
         "prediction": true,
         "paths": [
           "internal/cli/init_retire.go",
-          "internal/cli/update_in_flight.go",
           "docs/design/update-in-flight.md",
           "internal/cli/init_retire_agent_test.go"
         ]
@@ -66,7 +67,8 @@
           "internal/infra/spec.go",
           "internal/infra/spec_test.go",
           "internal/cli/init_policy_migrate.go",
-          "internal/cli/review.go"
+          "internal/cli/review.go",
+          "internal/cli/update_default_entry_test.go"
         ]
       }
     },
@@ -82,6 +84,8 @@
         "paths": [
           "docs/checkout.md",
           "docs/project-layer.md",
+          "docs/git-providers.md",
+          "internal/cli/docs_project_wide_git_test.go",
           "docs/ground-rules/implementation-plan.md"
         ]
       }
@@ -118,7 +122,7 @@
     },
     {
       "id": "AS7",
-      "title": "the baked-only keys warn",
+      "title": "the ignored keys warn on every shared launch",
       "run": null,
       "version": null,
       "tier": "small",
@@ -126,10 +130,10 @@
       "footprint": {
         "prediction": true,
         "paths": [
-          "internal/config/baked_keys.go",
-          "internal/config/baked_keys_test.go",
+          "internal/catalog/select.go",
+          "internal/catalog/select_test.go",
           "internal/config/validate.go",
-          "internal/cli/init.go"
+          "internal/cli/validate_test.go"
         ]
       }
     },
@@ -143,14 +147,34 @@
       "footprint": {
         "prediction": true,
         "paths": [
-          "internal/cli/project_job.go",
           "internal/cli/run.go",
           "internal/cli/project_job_gone_test.go"
+        ]
+      }
+    },
+    {
+      "id": "AS9",
+      "title": "the launch gates read the job the launch targets",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/run.go",
+          "internal/cli/recipes_skew.go",
+          "internal/cli/run_shared_gates_test.go"
         ]
       }
     }
   ],
   "edges": [
+    {
+      "task": "AS1",
+      "needs": "AS9",
+      "reason": "behaviour: the gates judge the target job before a baked launch moves"
+    },
     {
       "task": "AS2",
       "needs": "AS1",
@@ -172,6 +196,11 @@
       "reason": "the last readers of RepoSpec.Shared leave first; one build"
     },
     {
+      "task": "AS4",
+      "needs": "AS3",
+      "reason": "the comments AS4's grep finds leave first"
+    },
+    {
       "task": "AS5",
       "needs": "AS3",
       "reason": "behaviour: the documents describe it"
@@ -183,13 +212,13 @@
     },
     {
       "task": "AS7",
-      "needs": "AS2",
-      "reason": "one file: internal/cli/init.go"
+      "needs": "AS1",
+      "reason": "behaviour: the keys are ignored only once a baked workflow moves"
     },
     {
       "task": "AS8",
-      "needs": "AS1",
-      "reason": "one file: internal/cli/project_job.go"
+      "needs": "AS9",
+      "reason": "one file: internal/cli/run.go"
     }
   ],
   "decoupling": [],
