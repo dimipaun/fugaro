@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "printf '%s\\n' 'Load the `working` skill before reporting on runs.' 'A run is its short ID — the last four characters, one more while two runs share them.' 'A plan task is its plan name.' 'A full run ID goes only inside a command, in the form its help asks for — never a placeholder.'"
+          }
+        ]
+      }
+    ]
+  }
+}

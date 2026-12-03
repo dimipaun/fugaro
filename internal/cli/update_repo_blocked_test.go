@@ -257,6 +257,11 @@ func dropAppID(t *testing.T, r *convergeRig) {
 // one that installs it — the step the line used to point at was the checkout
 // stage's and is this stage's own.
 func TestUpdatePluginLineDoesNotReadCurrentWhileTheInstallIsBehind(t *testing.T) {
+	// The machine's own fugaro: this is the line a person's update reads, and
+	// the plugin stage maintains this machine's plugin for the binary a release
+	// installed, not for a copy under a temporary directory (PL1 of
+	// docs/release-safety-audit, O3).
+	installedBinary(t)
 	r := newConvergeRigYAML(t, v7Node(), convergeLegacyYAML)
 	currentRelease(t)
 	skillWarned.Store(false)

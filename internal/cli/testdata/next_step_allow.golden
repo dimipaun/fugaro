@@ -82,7 +82,6 @@ image_refresh.go	with fugaro update
 image_refresh_rules.go	rerun %s. To keep your own base image, rebuild from it with fugaro image build
 image_refresh_rules.go	with fugaro image build
 image_refresh_steps.go	next fugaro update
-image_refresh_steps.go	run fugaro update
 image_survey.go	fugaro update publishes it
 imagecheck.go	run fugaro config publish
 imagecheck.go	run fugaro update
@@ -193,9 +192,10 @@ update_check.go	run fugaro update
 update_marker_version.go	next fugaro update
 update_repos_read.go	run fugaro update
 update_selfflag.go	Run fugaro update
+upgrade_cloud.go	fugaro update deploys it
+upgrade_cloud.go	next fugaro update
 upgrade_cloud.go	re-run fugaro update
-upgrade_cloud.go	run fugaro update
-upgrade_cloud.go	run picks a mount change up on the next fugaro update
+upgrade_cloud.go	run picks a mount change up at the next fugaro update
 upgrade_cloud.go	run. An ordinary fugaro update
 user.go	next fugaro update
 user_grant.go	next fugaro update

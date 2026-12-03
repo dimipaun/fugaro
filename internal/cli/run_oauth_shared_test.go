@@ -56,6 +56,7 @@ func TestOAuthLaunchOntoASharedProjectJobIsRefusedBeforeLaunch(t *testing.T) {
 	// minting on whatever the local mode says (budgetMintOn) — so a launch
 	// that got past the refusal mints in either mode.
 	f := newProjectJobFixtureMode(t, "enforce")
+	admitSharedJobBaked(t)
 	projectJobCheckoutYAML(t, projectJobOAuthRepoYAML)
 
 	// The claim is the first thing a launch spends, and everything the

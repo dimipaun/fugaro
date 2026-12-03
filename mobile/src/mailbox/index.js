@@ -51,4 +51,6 @@ export { MemoryConnection } from './connection.js';
 
 export { SPEAK_CODES, MemorySpeaker } from './speaker.js';
 
+export { SPEND_STATEMENT } from './spend.js';
+
 export { REDACT_CODES, outboundRedactor } from './redact.js';

@@ -1178,7 +1178,9 @@ func TestCapDeferralsNeedACapAndAnOptIn(t *testing.T) {
 // only the change since the last passing verify: it is no answer to "tests
 // passed on the final commit". A record written before the scopes existed
 // carries none, and keeps the meaning it always had — it is read as the
-// whole-run verify it was.
+// whole-run verify it was. A retry stands for the whole change too: it re-ran
+// the failures the last verification left and the change since its head, so
+// nothing it does not cover was left unpassed.
 func TestASinceRecordDoesNotMakeAPullRequestReady(t *testing.T) {
 	ship := &runstore.ReviewSummary{Round: 1, Verdict: "ship"}
 	cases := []struct {
@@ -1189,6 +1191,7 @@ func TestASinceRecordDoesNotMakeAPullRequestReady(t *testing.T) {
 	}{
 		{"a since record does not make the pull request ready", verify.ScopeSince, false, ReasonNoVerifiedTest},
 		{"the run's own final verify does", verify.ScopeRun, true, ""},
+		{"a retry stands for the whole change", verify.ScopeRetry, true, ""},
 		{"a record with no scope keeps today's meaning", "", true, ""},
 	}
 	for _, tc := range cases {

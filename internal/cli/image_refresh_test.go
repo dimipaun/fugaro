@@ -106,43 +106,6 @@ func TestRefreshPreflightPlans(t *testing.T) {
 	}
 }
 
-// TestRefreshClonePicksAndPinsTheBaseKind (review finding 3, MED test
-// gap): a checkout: clone workflow's kind, for refresh's base step, is
-// always config.BaseKind ("base"), never the legacy kind a bare w.Base
-// (empty: a clone workflow sets no base:) would give.
-//
-// Mutation (run, restore): in refreshPreflight's clone branch
-// (image_refresh.go, building set), change `set[config.BaseKind] = true`
-// to `set[cfg.Workflows[w].Base] = true` — this test then fails: p.kinds is
-// [""], not ["base"], and the base step pins no image at all (an empty
-// kind resolves nothing).
-func TestRefreshClonePicksAndPinsTheBaseKind(t *testing.T) {
-	r := newImagesRig(t, "1.2.3")
-	r.appendConfig(t, "  acme/app: { provider: github, workflows: [app] }\n")
-	t.Chdir(repoCheckout(t, githubOrigin, cloneRefreshYAML))
-	p, err := refreshPreflight(t.Context(), refreshOptions{repo: "acme/app"}, &initOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Join(p.kinds, ",") != "base" {
-		t.Fatalf("kinds = %v, want [base]", p.kinds)
-	}
-	if p.want["base"] != "" || p.atPin["base"] {
-		t.Fatalf("want[base] = %q, atPin %v; the pin is a digest, which preflight cannot compute offline", p.want["base"], p.atPin["base"])
-	}
-	e := rigEngine(t, r.initRig, &initOptions{})
-	out := atTerminal(t, e, initProjectName+"\n")
-	if err := e.r.refreshBase(t.Context(), e, p.kinds); err != nil {
-		t.Fatalf("%v\n%s", err, out.String())
-	}
-	if got := r.localConfig(t).BaseImages["base"]; got != r.pinnedBase("base", "1.2.3") {
-		t.Fatalf("the base kind was not pinned: %v", got)
-	}
-	if r.dst.puts != 0 {
-		t.Fatalf("the base kind was copied: %d write(s)", r.dst.puts)
-	}
-}
-
 func TestRefreshRefusesCustomBase(t *testing.T) {
 	useVersion(t, "0.5.1")
 	useSelf(t)

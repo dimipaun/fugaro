@@ -633,16 +633,7 @@ func Readiness(ctx context.Context, c *Clients, spec RepoSpec, ex Existing, plan
 			}
 		}
 		var built bool
-		if ws.Checkout == config.CheckoutClone {
-			// A clone workflow's image is the installation's base
-			// (base_images.base), never a tag in the repository's own
-			// registry: there is nothing for hasLatest to check, and the
-			// job is ready as soon as the local config names one.
-			built = ws.Image != ""
-			if !built {
-				reasons = append(reasons, gate{MissingImage, fmt.Sprintf("the local config has no base_images.%s, which workflow %s's checkout: clone job runs: fugaro update --base %s", config.BaseKind, ws.Name, config.BaseKind)})
-			}
-		} else if entry := workflowCatalogEntry(ws); entry != "" {
+		if entry := workflowCatalogEntry(ws); entry != "" {
 			// A catalog image is not a tag in the repository's own registry
 			// (spec.go's jobImage routes a workflow that pins an entry
 			// through the installation's shared one), so hasLatest's question
@@ -708,10 +699,7 @@ func Readiness(ctx context.Context, c *Clients, spec RepoSpec, ex Existing, plan
 					// never a gcp.WorkflowVariant key.
 					what := fmt.Sprintf("%s is not built yet", ws.Image)
 					fix := fmt.Sprintf("build it (fugaro image build --repo %s --workflow %s)", spec.Name, ws.Name)
-					if ws.Checkout == config.CheckoutClone {
-						what = fmt.Sprintf("the local config has no base_images.%s", config.BaseKind)
-						fix = fmt.Sprintf("set it (fugaro update --base %s)", config.BaseKind)
-					} else if entry := workflowCatalogEntry(ws); entry != "" {
+					if entry := workflowCatalogEntry(ws); entry != "" {
 						what = fmt.Sprintf("the project image catalog's entry %s is not built yet", entry)
 						fix = fmt.Sprintf("build it (fugaro image build %s)", entry)
 						if !imageCatalogShipped {

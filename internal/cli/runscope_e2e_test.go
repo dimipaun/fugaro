@@ -346,10 +346,11 @@ func (w *rsE2EWorld) value(provider, repo, workflow string) string {
 	return w.values[w.container(provider, repo, workflow)]
 }
 
-// seedWorkflowSecrets writes each repository its own record — its two
-// workflows, each holding one variable out of its own container — through the
-// writer the CLI's own update path uses (creds.PutWorkflowSecrets), so the
-// route reads back a document this release really writes.
+// seedWorkflowSecrets writes each repository the record a run of the release
+// behind left — its two workflows, each holding one variable out of its own
+// container — through creds.PutWorkflowSecrets, so the route reads back a
+// document a version-1 installation really wrote: `update` writes none of
+// these any more (D3459), and the record is what the route falls back to.
 func (w *rsE2EWorld) seedWorkflowSecrets(t *testing.T) {
 	t.Helper()
 	for _, r := range []struct{ provider, repo string }{

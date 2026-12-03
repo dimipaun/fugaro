@@ -59,6 +59,16 @@
 // imports below are the whole of the demo's reach into the app, and the demo
 // reaches no further than a reviewer's tap.
 //
+// **The share target's wiring, added 2026-12-02 (X3, D2788).** A text or a file
+// shared from another app reaches the app's one composer through
+// `expo-share-intent`'s `useShareIntent` hook and `src/share`'s receiver, and
+// the composer view (`src/text/`, X2) is drawn in the body beside the first
+// screen. The receiver loads the prefix and the shared text -- a shared file's
+// text, read from the phone, or its name where it cannot be read -- and calls
+// nothing else: no client, no mailbox and no send, so the owner still presses
+// send. It appends after whatever draft is already there, so a share never
+// throws the owner's typing away.
+//
 // **The voice session's wiring, added 2026-11-13 (VS1.3).** The session is
 // built here too, and *only* here: §5's port is handed in and never imported
 // (`src/voice-session/port.js` says why), this is the file that hands one in,
@@ -69,8 +79,9 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { registerRootComponent } from 'expo';
 import * as SecureStore from 'expo-secure-store';
-import React, { createElement, useSyncExternalStore } from 'react';
-import { Platform, Pressable, Text, View } from 'react-native';
+import { useShareIntent } from 'expo-share-intent';
+import React, { createElement, useEffect, useState, useSyncExternalStore } from 'react';
+import { Platform, Pressable, Text, TextInput, View } from 'react-native';
 
 import { asyncStoragePort } from './src/accounts/expo-async-storage.js';
 import { expoSecureStorePort } from './src/accounts/expo-secure-store.js';
@@ -86,6 +97,8 @@ import { createGuardedStartup } from './src/app/startup.js';
 import { FakeAudioIn, FakeStt, FakeTts, createVoicePipeline } from './src/audio/index.js';
 import { createDemoMode } from './src/demo/index.js';
 import { createDemoScreen } from './src/demo/screen.js';
+import { createShareReceiver } from './src/share/index.js';
+import { createComposer, createTextScreen } from './src/text/index.js';
 import { createVoiceScreen } from './src/voice/index.js';
 import { FakeVoiceSessionNative } from './src/voice-session/fake.js';
 import * as machine from './src/voice-session/index.js';
@@ -116,6 +129,80 @@ registerRootComponent(startup.root(() => {
   // source, which is why a demo that could read this phone's Keychain does not
   // exist to be written. `src/demo/safety.test.js` is the fence around both.
   const demo = createDemoMode();
+
+  // **The share target's wiring (X3, D2788), and the whole of it.** One
+  // composer (X2's store) is built here, the receiver is handed it, and the
+  // plugin's `useShareIntent` hook -- the package M0 names -- hands a share
+  // from another app to `receive`. `receive` loads the prefix and the shared
+  // text into the composer and calls nothing else: no client, no mailbox, no
+  // send (D113), so the shared spec waits for the owner's press of send. The
+  // composer view is the text screen (`src/text/`), drawn by the shell below;
+  // a share that could not be loaded puts one sentence on it rather than
+  // failing unseen, because the app has no logger (`.claude/rules/mobile.md`).
+  const composer = createComposer();
+  const shareReceiver = createShareReceiver({ composer });
+  const textScreen = createTextScreen({ React: { createElement }, View, Text, TextInput });
+
+  // `useSyncExternalStore` wants its subscribe to return the teardown function;
+  // the composer's `subscribe` answers C2's `{ok, unsubscribe}` instead, so this
+  // door hands back the teardown -- otherwise the listener is never removed and
+  // survives every unmount of the composer view (entering the demo). React
+  // always passes a function listener, so the refusal branch is unreachable; it
+  // answers with a no-op rather than returning `undefined` to the hook.
+  const subscribeDraft = (listener) => {
+    const subscribed = composer.subscribe(listener);
+    return subscribed.ok === true ? subscribed.unsubscribe : () => {};
+  };
+
+  /** The composer view: the draft, and the one place a share enters the app. */
+  const composerBody = () => {
+    const draft = useSyncExternalStore(subscribeDraft, composer.text);
+    const { hasShareIntent, shareIntent, resetShareIntent, error } = useShareIntent({ resetOnBackground: false });
+    const [notice, setNotice] = useState(null);
+    // The plugin's own read failure: nothing reaches `receive` at all, so the
+    // owner is told the share could not be read rather than left with a silent
+    // no-op (`.claude/rules/mobile.md`: a failure the owner started is shown).
+    useEffect(() => {
+      if (error === undefined || error === null) return;
+      setNotice('The share could not be read. Copy it and paste it into the field below.');
+    }, [error]);
+    useEffect(() => {
+      if (hasShareIntent !== true) return;
+      // The draft lives in the composer, which outlives the view, so the
+      // plugin's own copy is cleared once the share has landed: a later render
+      // loads nothing twice, and a share already loaded is not lost when the
+      // hook resets. `receive` is async now -- it reads a shared file's text
+      // through `src/share/file-text.js` -- so the reset waits for it, and a
+      // `cancelled` flag keeps a late answer from setting state after the view
+      // is gone (`.claude/rules/mobile.md`: cancel the previous request).
+      let cancelled = false;
+      const load = async () => {
+        let received;
+        try {
+          received = await shareReceiver.receive(shareIntent);
+        } catch {
+          // `receive` answers rather than throws, so this is unreachable with
+          // the real wiring; it is here so a thrown read cannot become an
+          // unhandled rejection the app has no logger to show.
+          received = null;
+        }
+        if (cancelled) return;
+        if (received?.ok !== true) {
+          setNotice('The shared content could not be loaded. Copy it and paste it into the field below.');
+        }
+        resetShareIntent();
+      };
+      load();
+      return () => {
+        cancelled = true;
+      };
+    }, [hasShareIntent, shareIntent, resetShareIntent]);
+    return createElement(textScreen, {
+      draft,
+      onChangeText: (value) => composer.change(value),
+      notice,
+    });
+  };
 
   // **The voice session (VS1.3), and every stand-in it is built from.** VS1.2's
   // fake answers §5's port where a phone will, exactly as P3.4's three fakes
@@ -216,6 +303,9 @@ registerRootComponent(startup.root(() => {
       Pressable,
       onConfirm: startup.guard('confirming the demo command', () => demo.confirm()),
     }),
+    // X3's composer view, in the body beside the first screen: the draft a
+    // share loaded, editable, and nothing that sends it.
+    text: composerBody,
   };
 
   // The four modules are passed in rather than imported by `src/`, which is what

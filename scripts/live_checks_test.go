@@ -690,7 +690,16 @@ import (
 // credentials service's own switch, then the read the tier makes in its own
 // project -- which is what lets a case arrange an installation by writing that
 // file, and its `troubleshoot` answers the tier the judgement allows while
-// appending an execution line the way a launched job would; the fake `gcloud`
+// appending an execution line the way a launched job would. The check's
+// precondition reads the checkout's own fugaro.yaml -- the SINGLE workflow a
+// cloud diagnosis resolves with no --workflow -- and refuses before its first
+// write unless that workflow reads `checkout: clone`: a case arms the other
+// shapes by rewriting that file, since part (a) is measurable only where the
+// pre-flight judges the workflow's image from the local config the check rolls
+// back. The launch path's own account gate is a gate BEHIND the pre-flight, and
+// a case arms it to pin the row a RAW refusal produces -- a launch refusal, not
+// D2401's decline, which the pre-flight's passing over the rolled-back image
+// makes a finding. The fake `gcloud`
 // serves the project's executions, `projects describe` and a mini object store
 // the bucket's reads come out of; the fake `git` gives a checkout's toplevel and
 // its origin. So a case says what each of D2408's three parts read -- the
@@ -977,6 +986,7 @@ var liveCheckScripts = []struct {
 	{"check940.sh", "check940_test.sh"},
 	{"check-850.sh", "check-850_test.sh"},
 	{"check-851.sh", "check-851_test.sh"},
+	{"check800.sh", "check800_test.sh"},
 }
 
 // liveCheckTimeout is each shard's own deadline. The scripts are independent

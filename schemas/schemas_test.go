@@ -1147,9 +1147,10 @@ func TestResultSchemaAcceptsRunnerRecords(t *testing.T) {
 		// a bounced run, catalog recipes included.
 		Reviews: []runstore.ReviewSummary{{Round: 1, Tier: runstore.TierFirst, Verdict: "changes", Findings: 2}, {Round: 1, Tier: runstore.TierSenior, Verdict: "ship"}, {Round: 2, Tier: runstore.TierFirst, Verdict: "ship", Bounce: 1}},
 		Verify: []verify.Record{{
-			N: 1, Kind: verify.KindTest, Rerun: true, HeadSHA: "abcdef1234567", CleanTree: true, ExitCode: 1,
-			TimedOut: true, Tests: 3, Failures: 1, Skipped: 1, Failed: []string{"pkg.A"}, Flaky: []string{"pkg.B"},
-			Warning: "w", StartedAt: at, DurationS: 1.5,
+			N: 1, Kind: verify.KindTest, Rerun: true, Scope: verify.ScopeRetry, HeadSHA: "abcdef1234567",
+			CleanTree: true, ExitCode: 1, TimedOut: true, Tests: 3, Failures: 1, Skipped: 1,
+			Failed: []string{"pkg.A"}, Flaky: []string{"pkg.B"}, Retried: []string{"pkg.A"},
+			Selection: "the tests that failed", Warning: "w", StartedAt: at, DurationS: 1.5,
 		}, {
 			// The selection an in-between verify measured from (D3501):
 			// every test verify that is not a rerun carries a scope, so a
