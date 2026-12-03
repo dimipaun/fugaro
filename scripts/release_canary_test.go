@@ -349,8 +349,11 @@ func TestCanaryUpdatesWithNoTerminalAndNoJSON(t *testing.T) {
 }
 
 // TestCanaryIsRedWhenTheUpdateFailsOrTheStampIsOld: the canary is red unless
-// the update exits 0 and doctor reads the installation at the tag, and it
-// launches no run when either fails.
+// the update exits 0 and doctor confirms the binary it ran is the tag's own
+// build (doctor --json's release.tag), and it launches no run when either
+// fails. The tag is the downloaded binary's build tag, not the project's
+// required-CLI stamp: reading the stamp is deferred (CN1's Deferred line), so
+// what doctor holds the canary to here is the archive's identity.
 func TestCanaryIsRedWhenTheUpdateFailsOrTheStampIsOld(t *testing.T) {
 	t.Run("the update fails", func(t *testing.T) {
 		f := newCanaryFixture(t)
@@ -360,7 +363,7 @@ func TestCanaryIsRedWhenTheUpdateFailsOrTheStampIsOld(t *testing.T) {
 			t.Errorf("a run was launched although the update failed: %v", calls)
 		}
 	})
-	t.Run("the installation is not at the tag", func(t *testing.T) {
+	t.Run("the binary is not the tag's release", func(t *testing.T) {
 		f := newCanaryFixture(t)
 		r := runCanary(t, f, []string{"FAKE_FUGARO_DOCTOR_TAG=v0.11.4"}, canaryTag)
 		canaryRefuse(t, r)
@@ -368,7 +371,7 @@ func TestCanaryIsRedWhenTheUpdateFailsOrTheStampIsOld(t *testing.T) {
 			t.Errorf("the refusal does not name the release doctor read:\n%s", r.out)
 		}
 		if calls := canaryFugaroCalls(t, f); canaryCallStarting(t, calls, "run") != "" {
-			t.Errorf("a run was launched although the installation is not at the tag: %v", calls)
+			t.Errorf("a run was launched although the binary is not the tag's release: %v", calls)
 		}
 	})
 }

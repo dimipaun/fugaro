@@ -11,7 +11,14 @@
 # checksums.txt lists: integrity, not provenance (O5). That archive's own CLI
 # then runs `fugaro update --project …` with no terminal and no --json (F33,
 # F35), and the canary is red unless it exits 0 and `fugaro doctor --project …
-# --json` reads the installation at vX.Y.Z. A brief whose first line is
+# --json` confirms it acted on the sandbox and ran the release's own build.
+#
+# What this does NOT check is the installation's version stamp: doctor --json's
+# release.tag is the running binary's build tag, not the project's
+# config/policy/required_cli node, so it cannot tell whether the update raised
+# the stamp. That read is deferred (CN1's Deferred line, reconciliation U6); the
+# check below is the binary's identity, not the installation's stamp. A brief
+# whose first line is
 # `# Task: release canary vX.Y.Z` is launched on dimipaun/fugaro-rehearsal (no
 # --total-timeout: the repository's own timeouts.total is the bound), the wait
 # reads the run BY ID with `fugaro runs show` for at most CANARY_TIMEOUT_MINUTES
@@ -163,12 +170,18 @@ chmod +x "$fugaro"
 update_status=0
 "$fugaro" update --project "$project" </dev/null >"$scratch/update.out" 2>&1 || update_status=$?
 if [ "$update_status" != 0 ]; then
-  red "fugaro update --project $project exited $update_status (output: $scratch/update.out): the installation is not at $tag"
+  red "fugaro update --project $project exited $update_status (output: $scratch/update.out): $tag is not canaried green"
 fi
 
-# doctor reads the installation back: the sandbox, and the release this CLI is.
-# It is red otherwise, whatever doctor's exit status (a warning is not this
-# canary's question).
+# doctor answers the two things this canary can hold the update to: that it
+# acted on the sandbox project, and that the binary it ran is the release's own
+# build (doctor --json's release.tag is the running binary's build tag). It is
+# red on either, whatever doctor's exit status (a warning is not this canary's
+# question).
+#
+# The project's required-CLI stamp is NOT read: doctor --json does not report
+# config/policy/required_cli, so nothing here tells whether the update raised
+# it. That read is deferred (CN1's Deferred line, reconciliation U6).
 "$fugaro" doctor --project "$project" --json >"$scratch/doctor.json" 2>"$scratch/doctor.err" || true
 doc_gcp=$(jq -r '.project.gcp_project // empty' "$scratch/doctor.json" 2>/dev/null || true)
 doc_tag=$(jq -r '.release.tag // empty' "$scratch/doctor.json" 2>/dev/null || true)
@@ -176,7 +189,7 @@ if [ "$doc_gcp" != "$sandbox_gcp_project" ]; then
   red "fugaro doctor --project $project did not name the sandbox (gcp_project '${doc_gcp:-none}'): the update did not act on the installation this canary is for"
 fi
 if [ "$doc_tag" != "$tag" ]; then
-  red "fugaro doctor --project $project reads the installation's release as '${doc_tag:-none}', not $tag: the update did not bring $project to $tag"
+  red "fugaro doctor --project $project reports this CLI's release as '${doc_tag:-none}', not $tag: the downloaded binary is not the release's build"
 fi
 
 brief=$scratch/brief.md
@@ -234,7 +247,7 @@ fi
 
 if [ "$outcome" = ready ]; then
   write_record green
-  printf '%s: %s is green: the update brought %s to %s, and its canary run %s ended ready\n' "$prog" "$tag" "$project" "$tag" "$run_id"
+  printf '%s: %s is green: its update of %s exited 0, and the canary run %s ended ready\n' "$prog" "$tag" "$project" "$run_id"
   exit 0
 fi
 if [ "$timed_out" = 1 ]; then
