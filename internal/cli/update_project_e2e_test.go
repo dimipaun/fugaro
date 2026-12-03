@@ -329,10 +329,22 @@ func TestOneUpdateCoversEveryRepository(t *testing.T) {
 	// The per-repository root's own stale-config-copy note is the one thing
 	// taken out by name, and it is not this acceptance's: this release still
 	// keeps a root per repository (ground-rules UO2 retires them, and PU2 waits
-	// on it), and that note is the root's alone. Any other line naming --repo
-	// still fails here, so the day that note goes the assertion only tightens.
-	if rest := strings.ReplaceAll(first, "note: "+jobConfigCopyStaleLine, ""); strings.Contains(rest, "--repo") {
-		t.Errorf("the update names --repo, so the project still takes a command per repository:\n%s", rest)
+	// on it), and that note is the root's alone. That note is two lines — the
+	// brief line a person reads, and the longer account the log would have held
+	// but which reaches the terminal too where this run opened no log — so both
+	// shapes are dropped, whichever the run printed. Any other line naming
+	// --repo still fails here, so the day that note goes the assertion only
+	// tightens.
+	var rest strings.Builder
+	for _, line := range strings.Split(first, "\n") {
+		if strings.HasPrefix(line, "note: the deployed job's") {
+			continue
+		}
+		rest.WriteString(line)
+		rest.WriteByte('\n')
+	}
+	if strings.Contains(rest.String(), "--repo") {
+		t.Errorf("the update names --repo, so the project still takes a command per repository:\n%s", rest.String())
 	}
 
 	// And a second update of the same project touches nothing but its own lease.
