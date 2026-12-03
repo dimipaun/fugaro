@@ -99,7 +99,23 @@ func (s *repositoryStage) wrongBranch() bool {
 
 func (s *repositoryStage) resolve(ctx context.Context) {
 	if s.tg == nil && s.st == (initflow.Status{}) {
-		s.tg, s.st = resolveRepoTarget(ctx, s.e.lc.Name)
+		var repo string
+		s.tg, repo, s.st = resolveRepoTarget(ctx, s.e.lc.Name)
+		if s.tg != nil {
+			// The checkout stage drops its cloud step for one repository only
+			// (initEngine.repoStopRepo), and every needs-you stop this stage raises
+			// for a resolved target is about that target: Check's two arms, the
+			// App ID authorize refuses (a missing GitHub App ID), and the loop's
+			// own agent refusal. Setting it here is why each of those is a
+			// per-repository stop and not one for every repository.
+			s.e.repoStopRepo = s.tg.repo
+		} else if s.st.State == initflow.NeedsYou {
+			// resolveRepoTarget returns no target for a refusal at the checkout
+			// itself, and the repository it read (its second value) is what
+			// names it. The stage never reads the working directory itself: R10
+			// lets the read live in resolveRepoTarget alone.
+			s.e.repoStopRepo = repo
+		}
 		if s.tg == nil && s.e.r.o.githubAppID != "" && !s.warned && !(s.walks() && s.covers()) {
 			s.warned = true
 			s.e.r.warn("--github-app-id is not used: the repository stage is " + string(s.st.State) + " (" + oneLineCLI(s.st.Detail) + ")")

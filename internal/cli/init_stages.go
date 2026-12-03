@@ -110,6 +110,16 @@ type initEngine struct {
 	// stands now (init_plugin_stage.go's Check, init_checkout_upgrade.go's).
 	checkoutBehind bool
 
+	// repoStopRepo is the repository the repository stage stopped for the user
+	// on (NeedsYou), as the checkout's own origin names it: the checkout stage
+	// drops its cloud step for that one repository and builds every other, so
+	// one repository's refusal no longer leaves the whole project on its old
+	// job images. Empty when the stop names no repository the checkout can read
+	// (a checkout with no origin), and the stage then builds none of them
+	// rather than guess. Set by the repository stage's resolve (which its Check
+	// runs) and read by the checkout stage, which runs after it.
+	repoStopRepo string
+
 	redact, held []string // the loop's redaction list, and the slots at its end a stage fills with a value it holds
 
 	// accessDB is the grants node's database as the roles step found it
