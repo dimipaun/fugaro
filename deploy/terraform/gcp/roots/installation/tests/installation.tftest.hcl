@@ -2329,9 +2329,9 @@ run "project_secrets" {
 # What each grant is: the launchers may start THIS job with overrides
 # (fugaroJobRunner, the same role and permission the per-repository path
 # grants); the operators may act as the job's account, which deploying the job
-# needs; and a Vertex profile's job account may call aiplatform. None of the
-# three is a project-level widening — the launcher's role is on the job, and
-# the actAs is on the account.
+# needs. Neither is a project-level widening — the launcher's role is on the
+# job, and the actAs is on the account. A Vertex profile's job account holds no
+# aiplatform grant any more: X8's release 2 plans no job's account it.
 run "project_job_grants" {
   command = plan
 
@@ -2413,12 +2413,11 @@ run "project_job_grants" {
     google_service_account_iam_member.operator["user:operator@example.com"].service_account_id == google_service_account.job.name)
     error_message = "each operator may act as this job's own account, which deploying the job needs"
   }
-  assert {
-    condition = (length(google_project_iam_member.vertex) == 1 &&
-      google_project_iam_member.vertex[0].role == "roles/aiplatform.user" &&
-    google_project_iam_member.vertex[0].member == google_service_account.job.member)
-    error_message = "a Vertex profile's job account, and only it, may call aiplatform"
-  }
+  # The job carries vertex = true and still holds no aiplatform member: X8's
+  # release 2 plans no job's account roles/aiplatform.user in any budget mode,
+  # so modules/project declares no vertex member to assert on. The absence is
+  # pinned where its files are read
+  # (deploy/terraform/terraform_test.go's TestJobAccountsProjectRolesAreExactly).
 }
 
 # The managed deployer's seven conditioned roles and their seven conditioned

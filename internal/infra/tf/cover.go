@@ -307,9 +307,9 @@ var grantRules = map[string]map[string]who{
 		// own role, holding aiplatform.endpoints.predict and nothing else,
 		// bound to the service's own account in credentials.tf and to nothing
 		// else. A chain whose models are served on Vertex calls it as this
-		// service, so the reach has to be this account's and no job's; the
-		// jobs' own roles/aiplatform.user is the release-1 path CS11 keeps
-		// only under budget.mode: observe (X8 retires it).
+		// service, so the reach has to be this account's and no job's —
+		// roles/aiplatform.user is not in this table at all, because X8's
+		// release 2 plans no job's account it in any budget mode.
 		customKey + CredentialsVertexRole: toCredentials,
 		// The dynamic-delivery class (D1931, DS2.2). fugaroIntakeSecrets is
 		// create, version-add and delete of the grammar's containers, held by
@@ -340,7 +340,6 @@ var grantRules = map[string]map[string]who{
 		// credentials account alone — a job account holding a project-wide
 		// secretAccessor is precisely what DS2.2 exists to stop.
 		"roles/secretmanager.secretAccessor": toCredentials,
-		"roles/aiplatform.user":              toAccounts,
 		"roles/batch.agentReporter":          toAccounts,
 		"roles/batch.jobsEditor":             toPeople, // only under the Fugaro job-name condition (jobsCondition); never an account
 		"roles/datastore.user":               toAccounts,
@@ -2122,10 +2121,11 @@ var RolePermissions = map[string][]string{
 	CredentialsDatabaseRole: {"firebasedatabase.instances.get", "firebasedatabase.instances.update"},
 	// The service's Vertex role (CS11, D3174): the one permission a :rawPredict
 	// on one of the installation project's Claude endpoints needs, and nothing
-	// else. roles/aiplatform.user — the release-1 grant a job holds under
-	// budget.mode: observe — carries endpoints.predict plus the platform's
-	// reads, model deployments, tuning and pipelines, which is exactly the
-	// surface a chain-serving credential holder must not have.
+	// else. The predefined roles/aiplatform.user a job held in release 1
+	// carries endpoints.predict plus the platform's reads, model deployments,
+	// tuning and pipelines, which is exactly the surface a chain-serving
+	// credential holder must not have, and no job's account holds it in any
+	// budget mode (X8's release 2).
 	// deploy/terraform's TestTheServiceVertexRoleIsItsOwn is the pin that reads
 	// this entry against the module.
 	CredentialsVertexRole: {"aiplatform.endpoints.predict"},

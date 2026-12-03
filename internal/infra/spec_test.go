@@ -483,15 +483,30 @@ func TestGitHubSpec(t *testing.T) {
 	}
 }
 
+// TestVertexSpec: a `vertex` repository still reaches Vertex — the API stays
+// enabled and the credentials service keeps its own permission — while no job's
+// spec carries the grant or the two environment names that went with it (X8's
+// release 2): the service, not the job, is the account that calls Vertex
+// (D3174), so an agent that still read CLOUD_ML_REGION or
+// ANTHROPIC_VERTEX_PROJECT_ID would authenticate as an account holding no
+// permission.
 func TestVertexSpec(t *testing.T) {
 	rs, err := Repo(webappInputs(t))
 	if err != nil {
 		t.Fatal(err)
 	}
+	if !rs.UsesVertex() {
+		t.Fatal("the repository stops reaching Vertex: the installation would disable the API and plan the service no permission, and its calls could not be made at all")
+	}
 	for _, name := range []string{"web", "api"} {
 		ws := rs.Workflows[name]
-		if !ws.Vertex || ws.Env["CLOUD_ML_REGION"] != "us-east5" || ws.Env["ANTHROPIC_VERTEX_PROJECT_ID"] != "proj-1234" {
-			t.Errorf("%s: vertex %v, env %v", name, ws.Vertex, ws.Env)
+		if ws.Vertex {
+			t.Errorf("%s: the job's account is planned the Vertex permission, want none in any budget mode", name)
+		}
+		for _, env := range []string{"CLOUD_ML_REGION", "ANTHROPIC_VERTEX_PROJECT_ID"} {
+			if got, ok := ws.Env[env]; ok {
+				t.Errorf("%s carries %s=%q: the two names go with the grant", name, env, got)
+			}
 		}
 		for env := range ws.SecretEnv {
 			if env == "CLAUDE_CODE_OAUTH_TOKEN" || env == "ANTHROPIC_API_KEY" {
@@ -2581,21 +2596,24 @@ workflows:
 	}
 }
 
-// The vertex grant exists only for agent.auth: vertex, so the oauth
-// fixture can never pin it: the vertex fixture does, and the oauth one is
-// the negative half.
+// No spec's addresses name a job's Vertex grant: X8's release 2 plans no job's
+// account roles/aiplatform.user in any budget mode, so modules/workflow declares
+// no member for Addresses to name — neither for agent.auth: vertex nor for an
+// oauth repository. The vertex fixture keeps its one workflow (no named
+// variants), which is the shape this test still reads.
 func TestRepoAddressesVertexIsNotUnderOAuth(t *testing.T) {
 	const vertexGrant = `google_project_iam_member.vertex`
-	oauth := repoRootSpec(t, repoRootOAuthAgent).Addresses()
-	if slices.ContainsFunc(oauth, func(a string) bool { return strings.Contains(a, vertexGrant) }) {
-		t.Error("the oauth spec's addresses name a vertex grant")
+	for name, spec := range map[string]RepoSpec{
+		"oauth":  repoRootSpec(t, repoRootOAuthAgent),
+		"vertex": repoRootSpec(t, repoRootVertexAgent),
+	} {
+		if slices.ContainsFunc(spec.Addresses(), func(a string) bool { return strings.Contains(a, vertexGrant) }) {
+			t.Errorf("the %s spec's addresses name a vertex grant, which no module declares any more", name)
+		}
 	}
 	vertex := repoRootSpec(t, repoRootVertexAgent)
 	if got, want := variantKeys(vertex.Addresses()), []string{"web"}; !slices.Equal(got, want) {
 		t.Errorf("vertex variant keys = %v, want %v (vertex has no named variants)", got, want)
-	}
-	if !slices.Contains(vertex.Addresses(), `module.repo.module.workflow["web"].`+vertexGrant+`[0]`) {
-		t.Error("the vertex spec's addresses are missing the vertex grant")
 	}
 }
 
