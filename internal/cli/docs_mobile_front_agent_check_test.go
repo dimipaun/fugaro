@@ -59,6 +59,22 @@ func check1000Section(t *testing.T, register string) string {
 func TestDocsCheck1000IsRegistered(t *testing.T) {
 	register := readDoc(t, liveChecksDoc)
 
+	// The row is a row of the summary table, not a paragraph that reads like
+	// one: the register's summary is a single table, so the line above it is a
+	// row too. A blank line before it ends the table, and the row then renders
+	// as a headerless paragraph no reader can place — which the raw-text match
+	// below cannot see.
+	lines := strings.Split(register, "\n")
+	for i, l := range lines {
+		if !strings.HasPrefix(l, "| "+check1000Number+" |") {
+			continue
+		}
+		if i == 0 || !strings.HasPrefix(lines[i-1], "| ") {
+			t.Errorf("%s: the line above the | %s | row is not a table row: a blank line there ends the summary table and the row renders as a headerless paragraph", liveChecksDoc, check1000Number)
+		}
+		break
+	}
+
 	row := strings.ToLower(flattenDoc(registerRow(t, register, check1000Number)))
 	for _, want := range []string{
 		// The register's own marker for an owner-run check that has not been
