@@ -28,6 +28,14 @@ Acceptance — `doctor` and `fugaro update` name every repository that pins a Cl
 provider, with the fix, before release A stops it — and the owner's run of Check 50 is no longer a
 task's wait. D3013, F40, R3 and O10 are marked in place.
 
+**Amended 2026-12-02 by [one provider key](../one-provider-key/README.md) (D3674).** D3008 is
+amended, not reversed: a provider key is held once for the project, under
+`provider-key--<provider>`, and a repository's own entry is kept only where its value differs,
+as the override D3672 names; the reader prefers the override and falls back to the project's.
+One key per provider replaces one entry per repository, the entry a repository holds becoming
+that override. D3015's narrowing stands: an account's OAuth token is entered once under the
+account's name. The entries below that named D3008's rule are marked in place.
+
 ## 1. What the spec asks for, and what the repository already has
 
 | The spec's concept | What the repository has |
@@ -392,7 +400,7 @@ All answered by the owner on 2026-11-19, D3012 to D3015 on 2026-11-20.
 | **D3005** | What happens to an old key secret once its value is in the bundle (F20)? | **`fugaro update` deletes it.** | added by review round 1; **not the recommendation** (which was to drop it from Terraform and keep it). **It reverses the owner's ruling of 2026-11-06 for this class of secret** |
 | **D3006** | Who runs the copy, and who sets a provider key afterwards (F21)? | A project owner only. An operator's `fugaro update` skips the copy, keeps the mounts and says the owner must run it. Operators still never read a value | added by review round 1; as recommended |
 | **D3007** | May a repository on another auth mode pin a provider model? | **The owner's own answer:** "There shouldn't be any repo tie-in to keys. Api-keys, oauth tokens etc are there for the models only which should use the most appropriate way to authenticate." | added by review round 1; **not either option** |
-| **D3008** | How are a repository's own Anthropic key and OAuth token, and a key several repositories share, entered in the bundle (F34)? | One entry per repository. A key shared today is copied once for each repository that uses it | added by review round 2; as recommended |
+| **D3008** | How are a repository's own Anthropic key and OAuth token, and a key several repositories share, entered in the bundle (F34)? | One entry per repository. A key shared today is copied once for each repository that uses it | added by review round 2; as recommended; **amended 2026-12-02 (D3674): a provider key is held once for the project, `provider-key--<provider>`, and a per-repository entry is kept only as D3672's override; the one-entry-per-repository rule stands for a repository's own Anthropic key** |
 | **D3009** | A budget-off run held on its mounts keeps a key in the agent's environment. Acceptable? | **The owner's own answer:** "I don't think we should have this no-budget case", and then "Yes let's remove it. We should always have a budget. If anyone doesn't care, they can set a high number." Budget mode off is removed | added by review round 2; **not either option; it withdraws D3002 and D3004** |
 | **D3010** | With off gone, does `observe` stay (F38)? | Yes. Two modes remain, and `fugaro update` rewrites off to `observe`, so no run starts being refused by a cap nobody chose | added by review round 2; as recommended |
 | **D3011** | Where does the removal of off live (F38)? | In a spec of its own, "always a budget", written next. This plan drops its budget-off tasks | added by review round 2; as recommended |
@@ -421,11 +429,13 @@ plan. It is O4, for the owner.
   service checks the name against the member's published policy for the calling repository before
   it attaches anything, so a run cannot name a credential its policy does not give it. Contract C1.
 - **R2. One entry per repository and provider credential, and the caller never names an entry.**
-  *(Amended by review rounds 1 and 2: F33, D3008.)* Every provider key is entered under a name of
-  a new family that carries the repository and the provider credential's name, whichever of its
-  three sources it came from (F27). No provider key is entered as `credential-<name>-key`, which
-  the deployed service reads as an Anthropic key. A key several repositories share is entered once
-  for each. The wire carries the provider's name only. The service derives the
+  *(Amended by review rounds 1 and 2: F33, D3008; 2026-12-02: D3674.)* Every provider key is
+  entered under a name of a new family that carries the repository and the provider credential's
+  name, whichever of its three sources it came from (F27). No provider key is entered as
+  `credential-<name>-key`, which the deployed service reads as an Anthropic key. **A provider key
+  is held once for the project, `provider-key--<provider>`; the repository-carrying entry is the
+  override a repository's own differing value is kept under (2026-12-02, D3674).** The wire
+  carries the provider's name only. The service derives the
   entry from the run's verified repository, so a run cannot ask for another repository's key.
 - **R3. The gate, narrowed.** The service refuses a provider credential for a Claude model until
   Check 50 passes, with the refusal that names the check, and serves it for any other model
@@ -527,7 +537,9 @@ One tension was found and settled: D3006 (an operator's update keeps the mounts)
 - **O7.** A hand-built call escapes the cap for a provider model (D3003), stated in `SECURITY.md`.
 - **O8.** D3008 multiplies the bundle's entries by the repositories that share a key, and rotating
   a shared key becomes one write per repository. `fugaro creds set` takes the repositories to
-  write in one command (KS2), and KS1's worst case is counted that way (U5).
+  write in one command (KS2), and KS1's worst case is counted that way (U5). *(Amended
+  2026-12-02, D3674: a provider key is held once for the project, so this cost falls away for
+  provider keys; only a repository whose own value differs holds an entry of its own.)*
 - **O10.** *(Amended 2026-11-26.)* Release A ships with Check 50 not run: the gate stands, and
   KS20's `doctor` check and update notice name every repository it stops, before the release stops
   them. The check's result flips the gate in a change of its own, so the wait D3013 first wrote —
