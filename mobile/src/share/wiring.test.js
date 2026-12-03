@@ -32,6 +32,13 @@ function wired(text) {
     overComposer: /createShareReceiver\s*\(\s*\{\s*composer\s*\}\s*\)/.test(src),
     receive: /shareReceiver\.receive\s*\(\s*shareIntent\s*\)/.test(src),
     drawn: /textScreen\b/.test(src) && /text:\s*composerBody\b/.test(src),
+    // The hook needs a subscribe that returns its teardown. `composer.subscribe`
+    // answers C2's `{ok, unsubscribe}`, so handing it to `useSyncExternalStore`
+    // straight would return the wrong thing and leak the listener past every
+    // unmount -- the door must be `subscribeDraft`, and it must return the
+    // composer's `unsubscribe`.
+    subscribeDoor: /useSyncExternalStore\(\s*subscribeDraft\s*,\s*composer\.text\s*\)/.test(src),
+    unsubscribe: /subscribed\.ok === true \? subscribed\.unsubscribe/.test(src),
   };
 }
 
@@ -52,6 +59,21 @@ test('the checker is controlled: a source missing the hook is caught', () => {
   assert.equal(wired(planted).hook, false);
   assert.equal(wired(ENTRY).hook, true);
   assert.equal(wired(ENTRY.replace('shareReceiver.receive(shareIntent)', 'noop()')).receive, false);
+  // The teardown must be the door's, not `composer.subscribe` itself, and the
+  // door must return the composer's `unsubscribe` rather than the wrapper.
+  assert.equal(wired(ENTRY).subscribeDoor, true);
+  assert.equal(wired(ENTRY).unsubscribe, true);
+  assert.equal(
+    wired(ENTRY.replace(
+      'useSyncExternalStore(subscribeDraft, composer.text)',
+      'useSyncExternalStore(composer.subscribe, composer.text)',
+    )).subscribeDoor,
+    false,
+  );
+  assert.equal(
+    wired(ENTRY.replace('subscribed.ok === true ? subscribed.unsubscribe', 'subscribed')).unsubscribe,
+    false,
+  );
 });
 
 test('the share path sends nothing', () => {
