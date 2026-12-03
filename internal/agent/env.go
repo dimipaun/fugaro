@@ -76,23 +76,25 @@ type EnvSpec struct {
 	// reason the existing oauth-vs-gateway refusal is -- the point closest
 	// to the real credential refuses the combination itself.
 	Compression *CompressionProxy
-	// ChainServed is C1's fact — gateway.ChainServed — for a run whose model
-	// calls the installation's credentials service serves: the service holds
-	// every credential and attaches one per call, so this run has no credential
-	// of its own to hand the agent (D143, D3171). Where it is set the
-	// environment is built as the cascade's whatever Auth says — no
-	// subscription token, no key of the job's, the gateway required and its own
-	// per-run token presented — because the credential the file names is the
-	// service's to attach and never the agent's to hold. False is the release-1
-	// environment of a repository the table does not serve: Auth's own arm, the
-	// token where the gateway does not serve the run (X1 deletes that branch).
+	// ChainServed is the fact that this run's agent is built as the cascade's:
+	// set for every job that has a credential to remove (X1), because the
+	// credentials service holds every model credential and attaches one per
+	// call, so a job has no credential of its own to hand the agent (D143,
+	// D3171). Where it is set the environment is built as the cascade's
+	// whatever Auth says — no subscription token, no key of the job's, the
+	// gateway required and its own per-run token presented — because the
+	// credential the file names is the service's to attach and never the
+	// agent's to hold. False is a local invocation (fugaro exec), the one run
+	// that is not a job: it runs on the developer's own credentials, so its
+	// environment is Auth's own arm (D3073). It is false for a `vertex` job
+	// too, whose own arm holds no credential either (it authenticates with the
+	// job's GCP identity), so nothing is removed by building it the vertex way.
 	//
-	// The runner passes it in its EnvSpec literal, from the same predicate the
-	// gateway's own options are built from (model-credentials-routing CS6,
-	// runner.go and gateway.go): a served run also reaches here with Auth
-	// already spelled cascade (the runner's servedAuth), which builds the same
-	// environment, and this field is the name the fact is passed under rather
-	// than a second path.
+	// The runner passes it in its EnvSpec literal (model-credentials-routing
+	// CS6 then X1, runner.go and agentenv.go). It is not gateway.ChainServed:
+	// that fact is the runner's serviceModelPath, which decides whether the
+	// gateway reads a chain, and a job whose calls reach no service is built the
+	// cascade's way here all the same.
 	ChainServed bool
 	// Docker is whether this run's workflow asked for `docker: true`
 	// (design compute-backend.md §4.2): the one fact that lets DOCKER_HOST
@@ -112,9 +114,11 @@ type EnvSpec struct {
 // (OAuthStageEnv), which is what keeps the coder's own environment an
 // allow-list: the account's token is in no environment this function returns,
 // whatever the runner's own environment holds
-// (docs/mixed-credentials/spec.md §11). A run the credentials service serves is
-// built as the cascade's instead and holds no credential of the job's at all
-// (EnvSpec.ChainServed, D3171).
+// (docs/mixed-credentials/spec.md §11). A job is built as the cascade's instead
+// and holds no credential of its own at all (EnvSpec.ChainServed, D3171): the
+// credentials service serves every job's calls, so the arm that mounted a job's
+// own token or key is gone. A local invocation, and a `vertex` job whose own arm
+// holds no credential either, is built its own auth's way.
 func BuildEnv(parent []string, spec EnvSpec) (env, secretValues []string, err error) {
 	p := map[string]string{}
 	for _, kv := range parent {
@@ -176,11 +180,27 @@ func BuildEnv(parent []string, spec EnvSpec) (env, secretValues []string, err er
 			// agent, whatever a workflow declares.
 			return nil, nil, fmt.Errorf("secret %s is a provider key, which the agent never gets", k)
 		}
-		if auth == config.AuthCascade && config.IsModelSecretEnv(k) {
+		if !config.IsModelSecretEnv(k) {
+			continue
+		}
+		switch {
+		case auth == config.AuthCascade:
 			// A cascade run's agent gets no model credential at all (D143):
 			// the credentials service holds them and attaches one per call,
 			// so a declared mount of one is refused rather than mounted.
 			return nil, nil, fmt.Errorf("secret %s is a model credential and agent.auth is %s, which holds none: the credentials service attaches a credential per call and this agent never gets one (D143)", k, config.AuthCascade)
+		case k == "ANTHROPIC_API_KEY" && (spec.Gateway != nil || auth == "api-key"):
+			// The key's own arm is the api-key one (AB1b): under a gateway the
+			// mount is registered for redaction below and put in no
+			// environment, the gateway's per-run token standing in for it, and
+			// without one that arm refuses the run before this point of the
+			// environment is reached.
+		default:
+			// Every other declared model credential is refused, whatever the
+			// auth: the credential the agent runs on is the one its auth
+			// delivers -- the run's own, through the arm below -- and a mount is
+			// never a second way to hand it one.
+			return nil, nil, fmt.Errorf("secret %s is a model credential, and this agent mounts none: the credential is the one the run's own auth delivers", k)
 		}
 	}
 	// Provider keys are in the runner's environment (the gateway reads them)
@@ -258,9 +278,10 @@ func BuildEnv(parent []string, spec EnvSpec) (env, secretValues []string, err er
 		return nil, nil, fmt.Errorf("unknown agent auth %q", spec.Auth)
 	}
 	for _, k := range secretNames {
-		if spec.Gateway != nil && k == "ANTHROPIC_API_KEY" {
-			// A declared secret of the same name would put the real key
-			// back; the gateway's token stands in for it.
+		if k == "ANTHROPIC_API_KEY" {
+			// A declared secret of the same name reaches no environment: the
+			// gateway's token stands in for it, and the declaration loop above
+			// admits this name only where a gateway is there to stand in.
 			if v := p[k]; len(v) >= 4 && !slices.Contains(secretValues, v) {
 				secretValues = append(secretValues, v)
 			}
@@ -268,12 +289,9 @@ func BuildEnv(parent []string, spec EnvSpec) (env, secretValues []string, err er
 		}
 		v := p[k]
 		if v == "" {
-			// The one name that used to have a sentence of its own is
-			// ANTHROPIC_API_KEY, for the api-key run that had no gateway and
-			// therefore made every call on the key itself (AB1b, F15): no such
-			// run exists, and the branch above keeps that name out of this
-			// loop -- the gateway's token stands in for any declared mount of
-			// it -- so the plain sentence is the whole of it.
+			// One sentence for every name: the branch above is the only name
+			// that could have had a sentence of its own, and it never reaches
+			// this line.
 			return nil, nil, fmt.Errorf("secret %s is not set in the runner environment", k)
 		}
 		if slices.Contains(spec.FileSecrets, k) {

@@ -523,6 +523,10 @@ type Checkout struct {
 	Organisation string
 	Workspace    string
 	Seats        int
+	// Email is the buyer's address as the membership carries it. It is what the
+	// overlay is pre-filled with: the merchant is asked for the customer that
+	// owns it, and the transaction is opened under that customer.
+	Email string
 }
 
 // Transaction is what the merchant answers a checkout with: the id the overlay

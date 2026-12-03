@@ -11,6 +11,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/claudeplugin"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
+	"github.com/dimipaun/fugaro/internal/safetext"
 )
 
 // The plugin stage (stage 8): the plugin installed, or updated, in the user's
@@ -52,9 +53,11 @@ type pluginStage struct {
 	// this machine's, at user scope, and the directory claude is spawned in is
 	// a cwd it needs and nothing more.
 	loc pluginwire.Location
-	// installStep is whether the stage's own something-to-do is the install
-	// half's (Check): it is this run taking the machine's plugin to this
-	// release, and the checkout's own cloud half moves with it.
+	// installStep is whether this run is taking this release's checkout with it
+	// (Check reads it into initEngine.checkoutBehind): either the stage's own
+	// something-to-do is the install half's, or the run leaves this machine's
+	// plugin alone because it is a binary a release installed nowhere near it
+	// (PL1). Either way the checkout's own cloud half moves with it.
 	installStep bool
 }
 
@@ -89,14 +92,15 @@ func (s *pluginStage) locate() {
 func pluginInstallDir() string { return os.TempDir() }
 
 // Check is status plus the one fact a later stage reads off this stage: a
-// plugin stage whose install half has something to do is this run taking this
-// machine's plugin — and the checkout — to this release, and the checkout's own
-// cloud half, the job images built FROM the base the images stage pins in this
-// same run, is what moves with it (init_checkout_upgrade.go's Check reads
-// initEngine.checkoutBehind). Set and never cleared, which is why the flag is
-// not simply assigned: the run's own write moves what it was read from — the
-// install that clears the version behind it — and the execution pass checks
-// this stage again after the apply that changed it.
+// plugin stage that leaves installStep set is this run taking the checkout —
+// and, where the stage has something of its own to do, this machine's plugin —
+// to this release, and the checkout's own cloud half, the job images built FROM
+// the base the images stage pins in this same run, is what moves with it
+// (init_checkout_upgrade.go's Check reads initEngine.checkoutBehind). Set and
+// never cleared, which is why the flag is not simply assigned: the run's own
+// write moves what it was read from — the install that clears the version
+// behind it — and the execution pass checks this stage again after the apply
+// that changed it.
 func (s *pluginStage) Check(ctx context.Context) (initflow.Status, error) {
 	st, err := s.status(ctx)
 	if err == nil && s.installStep {
@@ -120,7 +124,13 @@ func (s *pluginStage) status(ctx context.Context) (initflow.Status, error) {
 	switch {
 	case inst.state == stepStale:
 		// The plugin in Claude Code is a release behind what this fugaro
-		// installs: something to do (#1836c).
+		// installs: something to do (#1836c) — unless this run is a fugaro a
+		// release installed nowhere near this machine, which would stop an
+		// unattended update over a plugin it is not here to maintain (PL1 of
+		// docs/release-safety-audit, O3, F35).
+		if st, left, err := s.leavesThisMachinesPluginAlone(); err != nil || left {
+			return st, err
+		}
 		s.installStep = true
 		return initflow.Status{State: initflow.Todo, Detail: behindLine(inst)}, nil
 	case !s.installs():
@@ -132,10 +142,23 @@ func (s *pluginStage) status(ctx context.Context) (initflow.Status, error) {
 		// compare — neither reads as current, which is what --check's own
 		// answer words as a skip because it is about the plugin the machine
 		// already has, where this stage has the install itself to make.
+		if st, left, err := s.leavesThisMachinesPluginAlone(); err != nil || left {
+			return st, err
+		}
 		s.installStep = true
 		return initflow.Status{State: initflow.Todo, Detail: "installs the plugin in Claude Code: " + inst.reason}, nil
 	}
 	return initflow.Status{State: initflow.Done, Detail: "No changes: " + inst.reason}, nil
+}
+
+// pluginLeavesTheMachineAlone is the stage's line when this run is not a fugaro
+// a release installed — a downloaded copy in a temporary directory, as the
+// release canary runs (PL1 of docs/release-safety-audit, O3). The plugin this
+// stage maintains is the machine's own, so nothing is written, and the command
+// that installs it deliberately is named with it.
+func pluginLeavesTheMachineAlone(binary string) string {
+	return "leaves this machine's plugin in Claude Code alone: this run is " + safetext.Field(binary) +
+		" — a binary in a temporary directory, not a fugaro a release installed: nothing was installed or updated here, and `" + selfCommand() + " update-skills` installs it deliberately"
 }
 
 // behindLine is the stage's line when Claude Code's own record of the installed
@@ -154,6 +177,48 @@ func behindLine(inst stepResult) string {
 func (s *pluginStage) installs() bool {
 	_, err := pluginwire.Tag(Version)
 	return err == nil
+}
+
+// stopsWithoutAConfirmation is whether this run would stop at the plugin stage
+// for want of a confirmation: no --yes, no terminal to answer at, and no coding
+// agent's session (where the loop applies this stage itself, LocalUnderAgent).
+// A plan-only run stops at nothing and is never one. It is the loop's own
+// condition for this stage (internal/initflow/loop.go, the NoTerminalError
+// arm), read here because the plugin stage is where an unattended update from a
+// fugaro nobody installed must not stop — the release canary's run (PL1 of
+// docs/release-safety-audit, O3, F35).
+func (s *pluginStage) stopsWithoutAConfirmation() bool {
+	o, c := s.e.r.o, s.e.r.conditions()
+	return !o.planOnly && !o.yes && c.Agent == "" && !(c.Terminal && !c.NonInteractive)
+}
+
+// leavesThisMachinesPluginAlone is the install's own first question, asked
+// wherever this stage would write the machine's plugin: may this run touch it
+// at all? A run nobody is at, from a fugaro a release installed nowhere near
+// this machine — the download the release canary runs (PL1 of
+// docs/release-safety-audit, O3, F35) — may not, and its answer is the stage's
+// skip: this plugin is the machine's own, so an unattended update leaves it
+// where it is rather than dying over it. Every other run answers no and the
+// stage goes on with today's behaviour, the installed binary included.
+//
+// The skip still sets installStep: the flag is what Check reads to say this run
+// is taking the checkout to this release (initEngine.checkoutBehind), and the
+// checkout's job images are built FROM this release's base. Leaving the
+// machine's plugin alone must not drop the checkout's own refresh, or the
+// canary's run would pass on the previous release's runner (PL1, O3, F2).
+func (s *pluginStage) leavesThisMachinesPluginAlone() (initflow.Status, bool, error) {
+	if !s.stopsWithoutAConfirmation() {
+		return initflow.Status{}, false, nil
+	}
+	binary, err := orchestratorBinaryPath()
+	if err != nil {
+		return initflow.Status{}, false, err
+	}
+	if unitMayNameThisBinary(binary) {
+		return initflow.Status{}, false, nil
+	}
+	s.installStep = true
+	return initflow.Status{State: initflow.Skipped, Detail: pluginLeavesTheMachineAlone(binary)}, true, nil
 }
 
 // pluginTag is this release's plugin tag, or "" for a build that has none

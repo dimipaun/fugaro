@@ -2357,6 +2357,12 @@ func (e *initEngine) createDefaultProfiles(ctx context.Context) {
 	// run in flight meets neither (the map is what the profile-job launcher
 	// reads, F29).
 	e.migrateJobModelImages(ctx)
+	// J4's gate, on the mapping that step just computed (update_job_model.go):
+	// the mapping is what moves launches onto the profile jobs, and it is kept
+	// only where this installation records every piece D3604 sequences before
+	// the switch. A mapping dropped here is one this run does not publish, which
+	// is also how a published one is taken away.
+	e.jobModelSwitch(ctx)
 	if len(created) == 0 {
 		return
 	}

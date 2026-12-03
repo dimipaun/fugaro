@@ -249,6 +249,7 @@ var exemptAnswers = map[string]string{
 	"accounts pool withdraw":     "withdraws the caller's own contribution to a pool through the intake, and prints the answer it got",
 	"artifacts get":              "downloads a run's artifacts into a directory and prints where they landed",
 	"backends":                   "prints its own help: the reading is the backends ls beside it",
+	"backends opt-out":           "withdraws the installation's Cloud Batch opt-in in this machine's project config and publishes it, and prints what it leaves",
 	"backends use":               "writes one backend key into this machine's project config, and prints the backend it selected",
 	"completion bash":            "cobra's own generated script, which cobra writes rather than this package",
 	"completion fish":            "cobra's own generated script, which cobra writes rather than this package",

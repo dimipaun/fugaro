@@ -61,7 +61,7 @@ func (f *fakeKeyRing) AsymmetricSign(_ context.Context, req *kmspb.AsymmetricSig
 		VerifiedDataCrc32C: !f.skipVerified,
 	}
 	if f.signWithOther {
-		answer.Name = strings.TrimSuffix(f.name, "/cryptoVersions/1") + "/cryptoVersions/2"
+		answer.Name = strings.TrimSuffix(f.name, "/cryptoKeyVersions/1") + "/cryptoKeyVersions/2"
 	}
 	if f.skipSignature {
 		return answer, nil
@@ -90,7 +90,7 @@ func fakeKeyRingFor(t *testing.T) (*fakeKeyRing, ed25519.PublicKey) {
 	// The name is a key version's resource name, which is what the minter's own
 	// configuration carries (FUGARO_SIGNER_KEY_VERSION).
 	return &fakeKeyRing{
-		name: "projects/portal/locations/europe-west1/keyRings/fugaro-keys/cryptoKeys/licence/cryptoVersions/1",
+		name: "projects/portal/locations/europe-west1/keyRings/fugaro-keys/cryptoKeys/licence/cryptoKeyVersions/1",
 		key:  priv,
 	}, pub
 }

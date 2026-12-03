@@ -37,6 +37,7 @@ cmd	artifacts ls
 cmd	backend
 cmd	backends
 cmd	backends ls
+cmd	backends opt-out
 cmd	backends use
 cmd	backlog
 cmd	backlog add
@@ -410,6 +411,9 @@ flag	backends ls	value		--config
 flag	backends ls	value		--gcp-project
 flag	backends ls	value		--project
 flag	backends ls	value		--region
+flag	backends opt-out	bool	-h	--help
+flag	backends opt-out	value		--config
+flag	backends opt-out	value		--project
 flag	backends use	bool	-h	--help
 flag	backends use	value		--config
 flag	backends use	value		--project

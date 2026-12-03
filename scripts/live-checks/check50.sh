@@ -177,7 +177,6 @@ RESTORED=no
 RUN_ID=""
 RUN_REF=""
 RUN_STATUS=""
-RUN_TERMINAL=""
 RUN_STAGE=""
 RUN_OUTCOME=""
 EXECUTION=""
@@ -317,6 +316,13 @@ elif what == "record":
     print("reported_usd=%s" % text(cost.get("reported_usd", 0)))
     print("unreported_calls=%s" % text(cost.get("unreported_calls", 0)))
     print("route_by=%s" % ";".join(sorted((cost.get("route_by") or {}).keys())))
+elif what == "show":
+    # `fugaro runs show RUN --json` (RS1): the run by id, never out of a listing,
+    # so a run a reindex left out of `runs ls` is still read. `status` is the same
+    # judgement `runs ls` makes and `outcome` is absent while the run is going.
+    print("status=%s" % text(doc.get("status")))
+    print("outcome=%s" % text(doc.get("outcome")))
+    print("run=%s" % text(doc.get("run")))
 elif what == "project":
     policy = doc.get("policy")
     if policy is None:
@@ -492,12 +498,15 @@ field() { # field FILE KEY
   sed -n "s/^$2=//p" "$1" 2>/dev/null | head -n 1
 }
 
-# row_field FILE COLUMN — one column of the run this check launched, out of the
-# `fugaro runs ls --json` read in FILE. The run's own id is the only row that
-# counts: a list read by position alone could be another run's.
-row_field() { # row_field FILE COLUMN
-  [ -f "$1" ] || return 0
-  awk -F'\t' -v id="$RUN_ID" -v col="$2" '$1 == "row" && $2 == id { print $col; exit }' "$1" 2>/dev/null
+# run_status_terminal STATUS: whether the status `runs show` reports is one the
+# run will not leave. runview.Join marks a row terminal for every status but
+# four (internal/runview/runview.go), so the check switches on exactly them; an
+# empty status is nothing read yet and is not terminal either.
+run_status_terminal() { # run_status_terminal STATUS
+  case "$1" in
+  "" | pending | launching | unlaunched | running) return 1 ;;
+  *) return 0 ;;
+  esac
 }
 
 # last_lines FILE: the tail of a command's own error output, for a row that has
@@ -1004,7 +1013,7 @@ step_direct_routed() {
   dserved=$(field "$SCRATCH/$key-calls.txt" served)
   dpriced=$(field "$SCRATCH/$key-calls.txt" priced)
   if [ "${dcount:-0}" = 0 ]; then
-    unmeasured direct-run "${RUN_ID} ended '${RUN_STATUS}' (stage ${RUN_STAGE:-unknown}) and its reviewer stage produced NO 'model call' line at all in the last 30 days of Cloud Logging for its execution ${EXECUTION:-none}: the register's rule is that this is recorded as *not produced*, not as a zero and not as a pass — the two runs' reviewer calls are what the comparison is made of, and a stage whose line never reached the log cannot be compared. Read the run's record in $SCRATCH/$key-record.json and its stages, and watch it with 'fugaro watch ${RUN_ID}'"
+    unmeasured direct-run "${RUN_ID} ended '${RUN_STATUS}' (stage ${RUN_STAGE:-unknown}) and its reviewer stage produced NO 'model call' line at all in the last 30 days of Cloud Logging for its execution ${EXECUTION:-none}: the register's rule is that this is recorded as *not produced*, not as a zero and not as a pass — the two runs' reviewer calls are what the comparison is made of, and a stage whose line never reached the log cannot be compared. Read the run's record in $SCRATCH/$key-record.json and its stages, and follow it with 'fugaro runs show ${RUN_ID}' and read its log with 'fugaro logs ${RUN_ID}'"
     unmeasured routed-run "the direct run's reviewer stage produced no 'model call' line, so there is nothing to compare the routed run against"
     return 0
   fi
@@ -1035,7 +1044,7 @@ step_direct_routed() {
   rpriced=$(field "$SCRATCH/$key-calls.txt" priced)
   rerrors=$(field "$SCRATCH/$key-calls.txt" errors)
   if [ "${rcount:-0}" = 0 ]; then
-    unmeasured routed-run "${RUN_ID} ended '${RUN_STATUS}' (stage ${RUN_STAGE:-unknown}) and its reviewer stage produced NO 'model call' line at all in the last 30 days of Cloud Logging for its execution ${EXECUTION:-none}: recorded as *not produced*, which is neither a zero nor a pass. Read $SCRATCH/$key-record.json and watch the run with 'fugaro watch ${RUN_ID}'"
+    unmeasured routed-run "${RUN_ID} ended '${RUN_STATUS}' (stage ${RUN_STAGE:-unknown}) and its reviewer stage produced NO 'model call' line at all in the last 30 days of Cloud Logging for its execution ${EXECUTION:-none}: recorded as *not produced*, which is neither a zero nor a pass. Read $SCRATCH/$key-record.json and follow the run with 'fugaro runs show ${RUN_ID}' and read its log with 'fugaro logs ${RUN_ID}'"
     return 0
   fi
   if [ "${rrouted:-0}" = 0 ]; then
@@ -1379,15 +1388,16 @@ read_jobs() { # read_jobs KEY
 }
 
 # launch_run KEY TASK: launch one run from the sandbox checkout, follow it to
-# terminal, read its record out of the runs bucket and the reviewer stage's own
-# model call lines out of Cloud Logging. It sets RUN_ID, RUN_STATUS, RUN_STAGE,
-# RUN_OUTCOME, RUN_REF and EXECUTION, and leaves them in $SCRATCH/$KEY-*.txt;
-# LAUNCH_NOTE is what to say when it could not. It never fails the shell: the
-# caller decides what a missing reading is.
+# terminal by reading it BY ID (`fugaro runs show`, never a listing), read its
+# record out of the runs bucket and the reviewer stage's own model call lines out
+# of Cloud Logging. It sets RUN_ID, RUN_STATUS, RUN_STAGE, RUN_OUTCOME, RUN_REF
+# and EXECUTION, and leaves them in $SCRATCH/$KEY-*.txt; LAUNCH_NOTE is what to
+# say when it could not. It never fails the shell: the caller decides what a
+# missing reading is.
 LAUNCH_NOTE=""
 launch_run() { # launch_run KEY TASK
   local key=$1 task=$2
-  RUN_ID=""; RUN_REF=""; RUN_STATUS=""; RUN_TERMINAL=""; RUN_STAGE=""; RUN_OUTCOME=""; EXECUTION=""
+  RUN_ID=""; RUN_REF=""; RUN_STATUS=""; RUN_STAGE=""; RUN_OUTCOME=""; EXECUTION=""
   LAUNCH_NOTE=""
   say "launching one run from ${SANDBOX}: ${task}"
   run_bounded "$LAUNCH_TIMEOUT" "$key-launch" "$SANDBOX" "$FUGARO_BIN" run "$task" \
@@ -1410,25 +1420,31 @@ launch_run() { # launch_run KEY TASK
     return 1
   fi
   RUNS_LAUNCHED="${RUNS_LAUNCHED:+$RUNS_LAUNCHED, }$RUN_ID"
+  # The run is read BY ID, never out of a listing: a reindex can leave a freshly
+  # launched run out of `runs ls`, so a wait that read the listing would never
+  # see the run end (spec item 8, D3648). `runs show` joins the run's own record
+  # with the backend's execution, so `status` is the same judgement `runs ls`
+  # makes and `outcome` is absent while the run is going; the loop ends on an
+  # outcome or on a status the run will not leave.
   local waited=0
   while [ "$waited" -lt "$RUN_TIMEOUT" ]; do
-    run_bounded "$CLI_TIMEOUT" "$key-rows" "$SANDBOX" "$FUGARO_BIN" runs ls --repo "$REPO" --json --limit 10
-    if [ "$BOUNDED_STATUS" = 0 ] && read_json rows "$SCRATCH/$key-rows.out" "$SCRATCH/$key-rows.txt"; then
-      RUN_STATUS=$(row_field "$SCRATCH/$key-rows.txt" 3)
-      RUN_TERMINAL=$(row_field "$SCRATCH/$key-rows.txt" 4)
-      RUN_STAGE=$(row_field "$SCRATCH/$key-rows.txt" 5)
-      RUN_REF=$(row_field "$SCRATCH/$key-rows.txt" 6)
-      if [ "$RUN_TERMINAL" = true ]; then break; fi
+    run_bounded "$CLI_TIMEOUT" "$key-show" "$SANDBOX" "$FUGARO_BIN" runs show "$RUN_ID" \
+      --repo "$REPO" --json --project "$PROJECT"
+    if [ "$BOUNDED_STATUS" = 0 ] && read_json show "$SCRATCH/$key-show.out" "$SCRATCH/$key-show.txt"; then
+      RUN_STATUS=$(field "$SCRATCH/$key-show.txt" status)
+      RUN_OUTCOME=$(field "$SCRATCH/$key-show.txt" outcome)
+      RUN_REF=$(field "$SCRATCH/$key-show.txt" run)
+      if [ -n "$RUN_OUTCOME" ] || run_status_terminal "$RUN_STATUS"; then break; fi
     fi
     sleep "$POLL_SECONDS"
     waited=$((waited + POLL_SECONDS))
   done
-  if [ "$RUN_TERMINAL" != true ]; then
-    LAUNCH_NOTE="${RUN_ID} had not ended after ${RUN_TIMEOUT}s (last row: status=${RUN_STATUS:-unknown}, stage=${RUN_STAGE:-unknown}): it is a real run and is not cancelled by this check — watch it with 'fugaro watch ${RUN_ID}' and read its own row again"
+  if [ -z "$RUN_OUTCOME" ] && ! run_status_terminal "$RUN_STATUS"; then
+    LAUNCH_NOTE="${RUN_ID} had not ended after ${RUN_TIMEOUT}s (last status=${RUN_STATUS:-unknown}): it is a real run and is not cancelled by this check — follow it with 'fugaro runs show ${RUN_ID}' and read its log with 'fugaro logs ${RUN_ID}'"
     return 1
   fi
   if [ -z "$RUN_REF" ]; then
-    LAUNCH_NOTE="${RUN_ID} ended '${RUN_STATUS}' and its own row names no ref this check could take a bucket key from, so its record was not read"
+    LAUNCH_NOTE="${RUN_ID} ended '${RUN_STATUS}' and runs show named no ref this check could take a bucket key from, so its record was not read"
     return 1
   fi
   run_bounded "$CLI_TIMEOUT" "$key-record" "$SANDBOX" gcloud storage cat \
@@ -1438,6 +1454,7 @@ launch_run() { # launch_run KEY TASK
     return 1
   fi
   cp "$SCRATCH/$key-record.out" "$SCRATCH/$key-record.json" 2>/dev/null || true
+  RUN_STAGE=$(field "$SCRATCH/$key-record.txt" stage)
   RUN_OUTCOME=$(field "$SCRATCH/$key-record.txt" outcome)
   EXECUTION=$(field "$SCRATCH/$key-record.txt" execution)
   read_run_calls "$key"

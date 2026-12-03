@@ -133,6 +133,14 @@ type initEngine struct {
 	// gates would then never run on it. Cleared by the landing, as accessSeed is.
 	accessMark bool
 
+	// jobModelSwitched is whether this run's job-model gate kept the
+	// workflow-to-entry mapping and the policy stage will publish it
+	// (update_job_model.go, J4): a launch after this update targets a profile
+	// job. Set by the gate during createDefaultProfiles and read by the door's
+	// note about the runs in flight, which runs after it — the reach that note
+	// names is the paused run that resumes onto a profile job.
+	jobModelSwitched bool
+
 	// reposState is the run's per-repository state: the enrolled list every
 	// stage reads (memoized here, so one command reads the repositories once)
 	// and the lines each stage and step reported about them
@@ -401,9 +409,10 @@ func initStages(e *initEngine) []initflow.Stage {
 	// installation it is published for (init_layer_stage.go).
 	//
 	// The lift stage comes immediately before it: it names what each repository
-	// of the project still writes that release B refuses — its lines are the
-	// first thing this run says about a repository, before any stage writes
-	// anything — and it writes nothing itself (update_lift.go, L8, D3305).
+	// of the project still writes that release B refuses — in an applying run
+	// its lines print in the execution pass, after the repository stage has
+	// held what it could not finish — and it writes nothing itself
+	// (update_lift.go, L8, D3305).
 	e.lift = newLiftStage(e)
 	stages = append(stages, e.lift)
 	e.layer = newLayerStage(e)

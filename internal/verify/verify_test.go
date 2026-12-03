@@ -65,6 +65,21 @@ func (f fixture) lint(t *testing.T, cmd string) {
 	}
 }
 
+// noRerun rewrites the fixture's settings without commands.rerun_failed, which
+// is what makes a verify after a failure fall back to measuring the change
+// since the last passing record rather than retry the failures.
+func (f fixture) noRerun(t *testing.T) {
+	t.Helper()
+	s, err := LoadSettings(f.stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.RerunFailed = nil
+	if err := WriteSettings(f.stateDir, s); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func run(t *testing.T, f fixture, kind Kind, rerun bool) Record {
 	t.Helper()
 	rec, err := Run(context.Background(), Options{StateDir: f.stateDir, Kind: kind, Rerun: rerun, Stdout: io.Discard, Stderr: io.Discard})
@@ -141,6 +156,29 @@ func TestRerunMarksFlaky(t *testing.T) {
 	rec := run(t, f, KindTest, true)
 	if !rec.Passed || !rec.Rerun || rec.Tests != 3 || len(rec.Failed) != 0 || !slices.Equal(rec.Flaky, []string{"pkg.Suite.beta"}) {
 		t.Fatalf("rerun record = %+v", rec)
+	}
+}
+
+// TestRerunClearsAPackageResultItsPackageOutgrew: a package that produced no
+// case at all is recorded as one bracketed case -- gotestjunit's
+// "[build failed]" or "[no test results]" -- which no later report can name
+// again, so read by name alone it stayed failed for every rerun, a final
+// verify among them that follows a fix for that very build. The package's own
+// cases speak for it instead. A package that is broken again writes its
+// bracketed case afresh, and that one stands.
+func TestRerunClearsAPackageResultItsPackageOutgrew(t *testing.T) {
+	prev := []string{"pkg.[build failed]", "pkg.Suite.beta", "quiet.[no test results]", "boom.[build failed]"}
+	cases := []TestCase{
+		{ID: "pkg.Suite.alpha"},
+		{ID: "pkg.Suite.beta"},
+		{ID: "boom.[build failed]", Failed: true},
+	}
+	flaky, failed := compareRerun(prev, cases)
+	if want := []string{"pkg.[build failed]", "pkg.Suite.beta"}; !slices.Equal(flaky, want) {
+		t.Fatalf("flaky = %v, want %v", flaky, want)
+	}
+	if want := []string{"quiet.[no test results]", "boom.[build failed]"}; !slices.Equal(failed, want) {
+		t.Fatalf("failed = %v, want %v", failed, want)
 	}
 }
 
@@ -303,7 +341,9 @@ func TestVerifyPassesTheLastPassingHeadAsBase(t *testing.T) {
 
 // TestVerifyBaseIsTheLastPassingRecordNotTheLastOne: a failing test record
 // newer than the passing one is no place to measure from, so the search walks
-// past it to the commit that did pass.
+// past it to the commit that did pass. The retry is what turns that failing
+// record into a base in its own right, so this is the fallback a repository
+// without commands.rerun_failed keeps.
 func TestVerifyBaseIsTheLastPassingRecordNotTheLastOne(t *testing.T) {
 	f := setup(t)
 	run(t, f, KindTest, false)
@@ -313,6 +353,7 @@ func TestVerifyBaseIsTheLastPassingRecordNotTheLastOne(t *testing.T) {
 	if rec := run(t, f, KindTest, false); rec.Passed {
 		t.Fatal("the fixture test passed although beta was set to fail")
 	}
+	f.noRerun(t)
 	commit(t, f, "later.txt")
 
 	out := selection(t, f)
@@ -404,25 +445,256 @@ func TestVerifyFinalOnlyAppliesToATestRun(t *testing.T) {
 	}
 }
 
-// TestVerifyRerunMakesNoSelectionOfItsOwn: a rerun runs the failures of the
-// previous test run rather than a selection of its own, so it is handed
-// neither variable and its record carries no scope — the shape every test
-// record had before scopes existed.
-func TestVerifyRerunMakesNoSelectionOfItsOwn(t *testing.T) {
+// TestVerifyRerunMakesTheFailuresItsSelection: a rerun runs the tests that
+// failed rather than a selection of its own, but it is a selection all the
+// same — what it measures is the failure list, so it is handed the failing
+// record's head as its base and the scope `retry`, and its record names both
+// the failures it re-ran and what it measured. This is what changed in the
+// old TestVerifyRerunMakesNoSelectionOfItsOwn, which pinned the opposite: a
+// rerun was handed neither variable and recorded no scope, and the step after
+// a failure had nothing to measure from but the whole change (D3501, run 9c22).
+func TestVerifyRerunMakesTheFailuresItsSelection(t *testing.T) {
 	f := setup(t)
+	// The case an agent's own `fugaro verify` puts a rerun in: the outer verify's
+	// choice is already in the environment, and the rerun must not pass it on.
+	t.Setenv(EnvScope, string(ScopeSince))
+	t.Setenv(EnvBase, strings.Repeat("a", 40))
 	f.fails(t, "beta")
 	run(t, f, KindTest, false)
+	failing := testutil.Git(t, f.repoDir, "rev-parse", "HEAD")
 	out := filepath.Join(t.TempDir(), "selection")
 	rerunWith(t, f, "printf '%s|%s\\n' \"$FUGARO_VERIFY_BASE\" \"$FUGARO_VERIFY_SCOPE\" > "+shellQuote(out)+"\n")
-	rec := run(t, f, KindTest, true)
+	// The environment carries the pair an outer verify left, which is the
+	// environment this process has when the verify step's own test run is what
+	// started this test: the rerun must still be handed neither.
+	rec, err := Run(context.Background(), Options{
+		StateDir: f.stateDir, Kind: KindTest, Rerun: true, Stdout: io.Discard, Stderr: io.Discard,
+		Env: append(os.Environ(), inheritedSelection...),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if !rec.Rerun {
 		t.Fatalf("record = %+v, want a rerun", rec)
 	}
+	if base, scope := readSelection(t, out); base != failing || scope != string(ScopeRetry) {
+		t.Fatalf("the rerun command saw base=%q scope=%q, want the failing record's head %q and %q", base, scope, failing, ScopeRetry)
+	}
+	if rec.Scope != ScopeRetry || !slices.Equal(rec.Retried, []string{"pkg.Suite.beta"}) {
+		t.Fatalf("rerun record = %+v, want scope %q retrying the failed test", rec, ScopeRetry)
+	}
+	if rec.Selection != selectionFailed {
+		t.Fatalf("rerun record selection = %q, want %q", rec.Selection, selectionFailed)
+	}
+}
+
+// TestVerifyRetriesAfterAFailure: a plain test verify that follows a failed
+// one runs the failures first and then the repository's own test command,
+// which, handed the failing record's head as its base and the scope `retry`,
+// runs what the change since that head reaches and not the failing step's
+// whole selection (D3501, run 9c22).
+func TestVerifyRetriesAfterAFailure(t *testing.T) {
+	f := setup(t)
+	f.fails(t, "beta")
+	run(t, f, KindTest, false)
+	failing := testutil.Git(t, f.repoDir, "rev-parse", "HEAD")
+	commit(t, f, "fix.txt")
+	f.fails(t, "")
+
+	out := selection(t, f)
+	rec := run(t, f, KindTest, false)
+	if base, scope := readSelection(t, out); base != failing || scope != string(ScopeRetry) {
+		t.Fatalf("the command saw base=%q scope=%q, want the failing record's head %q and %q", base, scope, failing, ScopeRetry)
+	}
+	if rec.Scope != ScopeRetry || !slices.Equal(rec.Retried, []string{"pkg.Suite.beta"}) {
+		t.Fatalf("record = %+v, want scope %q retrying the failed test", rec, ScopeRetry)
+	}
+	if want := selectionFailed + ", then the change since " + shortSHA(failing); rec.Selection != want {
+		t.Fatalf("record selection = %q, want %q", rec.Selection, want)
+	}
+	if !rec.Passed || !slices.Equal(rec.Flaky, []string{"pkg.Suite.beta"}) {
+		t.Fatalf("record = %+v, want the failed test re-run and now passing", rec)
+	}
+}
+
+// TestVerifyRetryNeedsAChangeSinceTheFailingRecord: a failure on the current
+// commit has nothing committed since it, so the second phase of a retry would
+// have nothing to measure. The verify then makes no retry: it runs the
+// repository's own test command, the selection it would have run before a
+// failing step could hand it anything, and re-runs the failures by name not at
+// all.
+func TestVerifyRetryNeedsAChangeSinceTheFailingRecord(t *testing.T) {
+	f := setup(t)
+	f.fails(t, "beta")
+	run(t, f, KindTest, false)
+	marker := filepath.Join(t.TempDir(), "delta")
+	testWith(t, f, "touch "+shellQuote(marker)+"\n")
+	f.fails(t, "")
+
+	rec := run(t, f, KindTest, false)
+	if rec.Scope != ScopeSince || len(rec.Retried) != 0 {
+		t.Fatalf("record = %+v, want no retry from a record on this commit", rec)
+	}
+	if _, err := os.Stat(marker); err != nil {
+		t.Fatal("the repository's own test command did not run")
+	}
+}
+
+// TestVerifyFinalOnTheFailingRecordsCommitRunsTheWholeSelection: the same
+// holds for the run's last verify, which is the one the tests of
+// internal/runner's log tail read: with the failing record on the final commit
+// its command is the repository's own, so the tail in the draft report is the
+// suite's output rather than a re-run of the failures.
+func TestVerifyFinalOnTheFailingRecordsCommitRunsTheWholeSelection(t *testing.T) {
+	f := setup(t)
+	f.fails(t, "beta")
+	run(t, f, KindTest, false)
+	marker := filepath.Join(t.TempDir(), "delta")
+	testWith(t, f, "touch "+shellQuote(marker)+"\n")
+	f.fails(t, "")
+
+	rec, err := Run(context.Background(), Options{
+		StateDir: f.stateDir, Kind: KindTest, Final: true, Stdout: io.Discard, Stderr: io.Discard,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.Scope != ScopeRun || len(rec.Retried) != 0 {
+		t.Fatalf("record = %+v, want the whole change and no retry", rec)
+	}
+	if _, err := os.Stat(marker); err != nil {
+		t.Fatal("the repository's own test command did not run")
+	}
+}
+
+// TestVerifyFinalRetriesAfterAFailure: the run's last verify is a test step
+// like any other, so when the one before it failed it is the retry too — the
+// failures and the change since the failing record, not the whole change
+// against the base branch. It is the cost run 9c22 was spent on: its final
+// verify re-ran the whole selection a second time.
+func TestVerifyFinalRetriesAfterAFailure(t *testing.T) {
+	f := setup(t)
+	f.fails(t, "beta")
+	run(t, f, KindTest, false)
+	failing := testutil.Git(t, f.repoDir, "rev-parse", "HEAD")
+	commit(t, f, "fix.txt")
+	f.fails(t, "")
+
+	out := selection(t, f)
+	rec, err := Run(context.Background(), Options{
+		StateDir: f.stateDir, Kind: KindTest, Final: true, Stdout: io.Discard, Stderr: io.Discard,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if base, scope := readSelection(t, out); base != failing || scope != string(ScopeRetry) {
+		t.Fatalf("the command saw base=%q scope=%q, want the failing record's head %q and %q", base, scope, failing, ScopeRetry)
+	}
+	if rec.Scope != ScopeRetry || !rec.Passed {
+		t.Fatalf("record = %+v, want a passing record of scope %q", rec, ScopeRetry)
+	}
+}
+
+// TestVerifyWithoutARerunCommandMakesNoRetry: a repository that cannot re-run
+// a failure makes no retry, so the verify after one measures the change since
+// the last passing record the way it always did.
+func TestVerifyWithoutARerunCommandMakesNoRetry(t *testing.T) {
+	f := setup(t)
+	f.fails(t, "beta")
+	run(t, f, KindTest, false)
+	f.noRerun(t)
+	commit(t, f, "change.txt")
+
+	out := selection(t, f)
+	rec := run(t, f, KindTest, false)
+	if base, scope := readSelection(t, out); scope != string(ScopeSince) {
+		t.Fatalf("the command saw base=%q scope=%q, want no retry (scope %q)", base, scope, ScopeSince)
+	}
+	if rec.Scope != ScopeSince || len(rec.Retried) != 0 {
+		t.Fatalf("record = %+v, want no retry", rec)
+	}
+}
+
+// TestVerifyRetryRequiresTheFailingRecordOnTheBranch: a failing record an
+// amend left off the branch names a commit this HEAD no longer contains, so
+// there is no change to measure from it and the retry does not happen.
+func TestVerifyRetryRequiresTheFailingRecordOnTheBranch(t *testing.T) {
+	f := setup(t)
+	commit(t, f, "change.txt")
+	f.fails(t, "beta")
+	run(t, f, KindTest, false)
+	f.fails(t, "")
+	testutil.Git(t, f.repoDir, "commit", "--quiet", "--amend", "-m", "amended")
+
+	rec := run(t, f, KindTest, false)
+	if rec.Scope != ScopeSince || len(rec.Retried) != 0 {
+		t.Fatalf("record = %+v, want no retry from a record off the branch", rec)
+	}
+}
+
+// inheritedSelection is what an outer verify leaves in a command's
+// environment: a base commit and a scope. A command that makes no selection of
+// its own must never see either.
+var inheritedSelection = []string{
+	EnvBase + "=0123456789012345678901234567890123456789",
+	EnvScope + "=" + string(ScopeRun),
+}
+
+// TestVerifyBuildMakesNoSelectionOfItsOwn: a build chooses nothing, so the
+// pair an outer verify left in the environment reaches neither its command nor
+// its record.
+func TestVerifyBuildMakesNoSelectionOfItsOwn(t *testing.T) {
+	f := setup(t)
+	out := filepath.Join(t.TempDir(), "selection")
+	s, err := LoadSettings(f.stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Build = scriptFile(t, "build.sh", "printf '%s|%s\\n' \"$FUGARO_VERIFY_BASE\" \"$FUGARO_VERIFY_SCOPE\" > "+shellQuote(out)+"\n")
+	if err := WriteSettings(f.stateDir, s); err != nil {
+		t.Fatal(err)
+	}
+	rec, err := Run(context.Background(), Options{
+		StateDir: f.stateDir, Kind: KindBuild, Stdout: io.Discard, Stderr: io.Discard,
+		Env: append(os.Environ(), inheritedSelection...),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if base, scope := readSelection(t, out); base != "" || scope != "" {
-		t.Fatalf("the rerun command saw base=%q scope=%q, want neither", base, scope)
+		t.Fatalf("the build command saw base=%q scope=%q, want neither", base, scope)
 	}
 	if rec.Scope != "" {
-		t.Fatalf("rerun record scope = %q, want none", rec.Scope)
+		t.Fatalf("build record scope = %q, want none", rec.Scope)
+	}
+}
+
+// TestVerifyLintMakesNoSelectionOfItsOwn: a lint chooses nothing, so the pair
+// an outer verify left in the environment reaches neither its command nor its
+// record.
+func TestVerifyLintMakesNoSelectionOfItsOwn(t *testing.T) {
+	f := setup(t)
+	out := filepath.Join(t.TempDir(), "selection")
+	s, err := LoadSettings(f.stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Lint = scriptFile(t, "lint.sh", "printf '%s|%s\\n' \"$FUGARO_VERIFY_BASE\" \"$FUGARO_VERIFY_SCOPE\" > "+shellQuote(out)+"\n")
+	if err := WriteSettings(f.stateDir, s); err != nil {
+		t.Fatal(err)
+	}
+	rec, err := Run(context.Background(), Options{
+		StateDir: f.stateDir, Kind: KindLint, Stdout: io.Discard, Stderr: io.Discard,
+		Env: append(os.Environ(), inheritedSelection...),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if base, scope := readSelection(t, out); base != "" || scope != "" {
+		t.Fatalf("the lint command saw base=%q scope=%q, want neither", base, scope)
+	}
+	if rec.Scope != "" {
+		t.Fatalf("lint record scope = %q, want none", rec.Scope)
 	}
 }
 
