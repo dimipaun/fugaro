@@ -883,6 +883,50 @@ func (e *cloudEnv) serviceAuthGate(ctx context.Context, slug string, spec *task.
 	return checkImageSince(ctx, e, slug, spec, kind, serviceAuthSince, subject, knows, "", warn)
 }
 
+// oauthServiceGate refuses a launch of an `oauth` repository the credentials
+// service does not serve (X1, release 2): this release's runner hands a job's
+// agent no subscription token of its own (agentenv's chainServed), and an oauth
+// run the service does not serve has no gateway to reach it through, so the run
+// would stop at bootstrap with nothing to call with. Refused here, before the
+// claim and the task like every gate in this file, with the update that deploys
+// the service.
+//
+// It is the other side of serviceAuthGate's question: that gate refuses an old
+// image for a repository the service serves, and this one refuses the launch
+// that would need the service and has none. The two together are the whole of
+// "an oauth job is served or it does not run".
+//
+// The condition is the launch's own: the document's auth — read through
+// launchFileConfig and checkoutAgentAuth, the two repoServiceAuth reads it with
+// — is `oauth`, and credentialsServiceLaunchEnv, the same call that writes the
+// execution's environment, hands this repository's own job no address.
+// repoServiceAuth is not used, and deliberately: it answers "" when the
+// installation carries no service at all (its first guard), which is exactly
+// the launch this gate is about, and the guard would hide the auth it is asked
+// to judge. A repository this launcher cannot read leaves the auth unknown and
+// is not judged, and a review launch is not judged either: its variant carries
+// the address from its own deployment. `api-key` is deliberately not here: its
+// gateway exists whatever the service says (GatewayOn), so an unserved api-key
+// run still has a gateway to carry its key and holds no credential in the
+// agent's environment.
+func (e *cloudEnv) oauthServiceGate(ctx context.Context, spec *task.Spec) error {
+	if servedGatesOff {
+		return nil
+	}
+	if spec.Mode == recipe.ModeReview || spec.ReviewClass {
+		return nil
+	}
+	auth := checkoutAgentAuth(launchFileConfig(ctx, e, spec))
+	if auth != config.AuthOAuth {
+		return nil
+	}
+	if len(credentialsServiceLaunchEnv(e.lc, "", spec.Repo, auth, e.policyMode(ctx), false)) > 0 {
+		return nil
+	}
+	return userErr("agent.auth: oauth cannot run here: this installation has no credentials service, so this release's runner would give the run's agent nothing to call with and it would stop at its first stage. Run '%s update' in your own terminal to deploy the credentials service, then launch again",
+		selfCommand())
+}
+
 // providerServedGate refuses a launch of a repository whose provider keys the
 // credentials service serves (R12's first fact, KS5, KS19) on a job image whose
 // runner predates the service as their source (providerServedSince, release A):

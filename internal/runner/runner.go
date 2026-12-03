@@ -4468,8 +4468,8 @@ func (r *run) bootstrap(ctx context.Context) error {
 		Gateway:  r.gateway(), Compression: r.compression,
 		// A job's agent is built as the cascade's whatever the file's auth says,
 		// so it holds no model credential of its own (agentenv's chainServed,
-		// X1): every job is served, and only a local invocation keeps its
-		// document's own auth.
+		// X1): only a local invocation and a vertex job — whose own arm holds no
+		// credential either — keep their document's own auth.
 		ChainServed: r.chainServed(),
 		// Docker stays false here, so the agent's environment has no
 		// DOCKER_HOST: nothing yet tells this runner that its workflow asked

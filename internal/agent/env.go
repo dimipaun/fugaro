@@ -77,17 +77,18 @@ type EnvSpec struct {
 	// to the real credential refuses the combination itself.
 	Compression *CompressionProxy
 	// ChainServed is the fact that this run's agent is built as the cascade's:
-	// set for every job (X1), because the credentials service holds every model
-	// credential and attaches one per call, so a job has no credential of its
-	// own to hand the agent (D143, D3171). Where it is set the environment is
-	// built as the cascade's whatever Auth says — no subscription token, no key
-	// of the job's, the gateway required and its own per-run token presented —
-	// because the credential the file names is the service's to attach and never
-	// the agent's to hold. False is a local invocation (fugaro exec), the one
-	// run that is not a job: it runs on the developer's own credentials, so its
-	// environment is Auth's own arm (D3073). No job reaches here false (X1): the
-	// runner hands every job this fact, and the arm that gave a job the token or
-	// the key its file named is gone.
+	// set for every job that has a credential to remove (X1), because the
+	// credentials service holds every model credential and attaches one per
+	// call, so a job has no credential of its own to hand the agent (D143,
+	// D3171). Where it is set the environment is built as the cascade's
+	// whatever Auth says — no subscription token, no key of the job's, the
+	// gateway required and its own per-run token presented — because the
+	// credential the file names is the service's to attach and never the
+	// agent's to hold. False is a local invocation (fugaro exec), the one run
+	// that is not a job: it runs on the developer's own credentials, so its
+	// environment is Auth's own arm (D3073). It is false for a `vertex` job
+	// too, whose own arm holds no credential either (it authenticates with the
+	// job's GCP identity), so nothing is removed by building it the vertex way.
 	//
 	// The runner passes it in its EnvSpec literal (model-credentials-routing
 	// CS6 then X1, runner.go and agentenv.go). It is not gateway.ChainServed:
@@ -116,8 +117,8 @@ type EnvSpec struct {
 // (docs/mixed-credentials/spec.md §11). A job is built as the cascade's instead
 // and holds no credential of its own at all (EnvSpec.ChainServed, D3171): the
 // credentials service serves every job's calls, so the arm that mounted a job's
-// own token or key is gone. A local invocation is the one run built its own
-// auth's way.
+// own token or key is gone. A local invocation, and a `vertex` job whose own arm
+// holds no credential either, is built its own auth's way.
 func BuildEnv(parent []string, spec EnvSpec) (env, secretValues []string, err error) {
 	p := map[string]string{}
 	for _, kv := range parent {

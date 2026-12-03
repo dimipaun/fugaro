@@ -122,7 +122,7 @@ func (r *run) imageEnv(declared, held []string) map[string]string {
 // chainServed is the fact the agent's environment is built from: a run it is
 // true of is built as the cascade's whatever the file's auth says
 // (agent.BuildEnv, EnvSpec.ChainServed), so its agent is handed no credential
-// of its own.
+// of its own and the gateway's per-run token stands in for one.
 //
 // Every job is served (X1, release 2): the credentials service holds the model
 // credentials and attaches one per call, so no job's agent is handed one of its
@@ -132,15 +132,18 @@ func (r *run) imageEnv(declared, held []string) map[string]string {
 // the developer's own credentials, so its document's auth is the whole of its
 // model path (D149, D3073).
 //
-// It is asked of the run's own shape and never of its model path, and that
-// separation is X1's point: serviceModelPath answers where this run's CALLS go
-// — the gateway's upstream, and the account rules that go where the credentials
-// service serves them (accountWalkApplies, resolveMixedStages) — while a run
-// whose calls the service does not serve (a `vertex` one, one whose job carries
-// no service address, the release-1 bridge of a repository the table does not
-// serve yet) is still not a run whose agent may hold a model credential. Such a
-// run is built the cascade's way too, and one that has no gateway to build it
-// with is refused rather than handed the credential its file names.
+// A `vertex` job is the one exception, and only because its own arm holds no
+// credential to remove: a Vertex run authenticates with the job's GCP identity,
+// which the credentials service does not hold in this release (D3174,
+// vertexServedByTheService), so it keeps the vertex arm. Building it as the
+// cascade's instead would point Claude Code at the gateway as an Anthropic
+// client while the gateway forwards to Vertex, and every model call would 404.
+//
+// An `oauth` job the service does not serve is the shape neither arm serves: it
+// has no gateway to build the cascade's environment with, and its own arm would
+// hand the agent the very token X1 takes away. The launcher refuses that shape
+// before it starts (oauthServiceGate, internal/cli) rather than let the run
+// stop at bootstrap having already spent a launch.
 //
 // The agent's environment reads it once, as agent.EnvSpec's ChainServed, which
 // the EnvSpec literal fills in from here (model-credentials-routing CS6). It is
@@ -148,7 +151,7 @@ func (r *run) imageEnv(declared, held []string) map[string]string {
 // as: the gateway's is serviceModelPath's (gateway.go, a run whose calls reach
 // no service is read no chain), and servedAuth spells cascade only for a
 // switched or review-class run, not for every job.
-func (r *run) chainServed() bool { return !r.d.Local }
+func (r *run) chainServed() bool { return !r.d.Local && r.modelAuth() != "vertex" }
 
 // resolveMixedStages answers the run's stage accounts: the stages of the one
 // mix the owner's B0 ruling admits, and the account each of them runs on

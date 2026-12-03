@@ -1515,6 +1515,46 @@ func TestTableServedGateLeavesAReviewLaunchAlone(t *testing.T) {
 	}
 }
 
+// TestOAuthServiceGateRefusesAnUnservedOAuthLaunch is X1's launcher half: this
+// release's runner builds every job's agent as the cascade's (agentenv's
+// chainServed), so a job's agent holds no subscription token of its own. An
+// `oauth` repository the credentials service does not serve has no gateway to
+// reach the service through, so the run would stop at its first stage with
+// nothing to call with; the launch is refused — before the claim and the task —
+// with the update that deploys the service, rather than started and paid for.
+//
+// Its two ends are the servable repository, whose job is handed the service's
+// address (credentialsServiceLaunchEnv) and is admitted, and the review launch,
+// which is not judged at all: a review run's variant carries the address from
+// its own deployment (O1) — the same exemption the table's gate gives it.
+func TestOAuthServiceGateRefusesAnUnservedOAuthLaunch(t *testing.T) {
+	old := selfCommand
+	selfCommand = func() string { return "fugaro" }
+	t.Cleanup(func() { selfCommand = old })
+	f := newLaunchBudget(t, "enforce")
+	strictServedGates(t)
+	projectJobCheckoutYAML(t, oauthLaunchYAML)
+	spec := &task.Spec{Version: 1, RunID: budgetRun, Repo: "acme/app", Ref: "main", Workflow: "web", Task: "Add a feature"}
+	if err := fileEnv(t, f.cloudFixture).oauthServiceGate(context.Background(), spec); err != nil {
+		t.Fatalf("an oauth repository this installation's service serves was refused: %v", err)
+	}
+	f.noCredentialsService(t)
+	env := fileEnv(t, f.cloudFixture)
+	err := env.oauthServiceGate(context.Background(), spec)
+	if err == nil {
+		t.Fatal("an oauth launch with no credentials service was admitted: this release's runner hands a job's agent no subscription token of its own (X1), so the run would stop at its first stage with nothing to call with")
+	}
+	for _, want := range []string{"oauth", "credentials service", "fugaro update"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal does not name %q: %v", want, err)
+		}
+	}
+	spec.Mode = recipe.ModeReview
+	if err := env.oauthServiceGate(context.Background(), spec); err != nil {
+		t.Errorf("a review launch of an oauth repository was refused by the oauth gate: a review run's variant carries the service's address from its own deployment (O1): %v", err)
+	}
+}
+
 // vaultLaunchYAML is oauthLaunchYAML's shape with the one thing B3.8's gate
 // reads and no other launch test declares: a workflow whose own `secrets:`
 // names a value. The declaration is the whole of the worked half — the gate
