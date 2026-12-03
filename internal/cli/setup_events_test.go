@@ -422,6 +422,12 @@ func TestSetupEventsNotice(t *testing.T) {
 // step in flight writes none, and the feed a consumer reads is the step, the
 // heartbeats, then the stage that settled it.
 func TestEventsHeartbeat(t *testing.T) {
+	// The shipped cadence is the minute D3436 names; the override below moves it
+	// for this test only, so the default is read here, where it is still the
+	// writer's own.
+	if heartbeatEventsInterval != time.Minute {
+		t.Fatalf("the heartbeat interval is %s, want the minute D3436 names", heartbeatEventsInterval)
+	}
 	was := heartbeatEventsInterval
 	heartbeatEventsInterval = time.Millisecond
 	t.Cleanup(func() { heartbeatEventsInterval = was })

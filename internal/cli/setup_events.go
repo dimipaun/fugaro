@@ -233,9 +233,14 @@ func (e *setupEvents) startHeartbeat() {
 	e.stopHeartbeat()
 	stop, done := make(chan struct{}), make(chan struct{})
 	e.stop, e.done = stop, done
+	// The interval is read here, once, rather than inside the goroutine: it is a
+	// variable a test replaces, and a read of it after that test restored the old
+	// value would race with the write (internal/report's spinner reads its own
+	// interval the same way).
+	interval := heartbeatEventsInterval
 	go func() {
 		defer close(done)
-		t := time.NewTicker(heartbeatEventsInterval)
+		t := time.NewTicker(interval)
 		defer t.Stop()
 		for {
 			select {
