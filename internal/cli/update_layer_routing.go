@@ -77,11 +77,13 @@ const (
 	layerRoutingObjectLine = "rewrote %s without %s: no release reads it any more"
 	layerRoutingFileLine   = "rewrote %s without %s (the file this run replaced is at %s)"
 	// And the session that may neither publish the object nor be asked about it.
-	// The command is interpolated, as it is in the two steps beside this one
-	// (update_workflowsecrets.go, update_retire_copies.go): a message's literal
-	// naming `fugaro update` as the reader's next move is what AP9's lint
-	// refuses, and the %s is what these three share.
-	layerRoutingAgentWarn = "the project layer was not rewritten: a coding agent's session makes no cloud writes. Run `%s update` in your own terminal"
+	// It names the keys the layer still writes, so it is said only where the
+	// read found some (rewriteTheLayer), and the command is interpolated, as it
+	// is in the two steps beside this one (update_workflowsecrets.go,
+	// update_retire_copies.go): a message's literal naming `fugaro update` as
+	// the reader's next move is what AP9's lint refuses, and the %s is what
+	// these three share.
+	layerRoutingAgentWarn = "the project layer still writes %s: a coding agent's session makes no cloud writes. Run `%s update` in your own terminal"
 )
 
 // retiredKeysRemoved is data without every retired key doc still writes, and the
@@ -143,19 +145,10 @@ func (e *initEngine) rewriteLayerRouting(ctx context.Context) {
 		return
 	}
 	// The repositories' files first: they are the offer, which no state of the
-	// layer's own read can take away.
+	// layer's own read can take away. It writes nothing, so a coding agent's
+	// session prints it like any other run (rewriteTheLayer is where the
+	// session's own refusal is decided).
 	e.offerRetiredKeyRemoval(ctx)
-	// Then the session: this step publishes the object every repository of the
-	// project resolves against, so a coding agent's session rewrites neither
-	// document — the layer stage's own rule for the same object (its Apply
-	// refuses a marker before anything else, and what the gate admits a session
-	// to is the converge the marks say has already happened, not a layer write).
-	// The offer above stands, because it writes nothing, and the key a session
-	// leaves behind is one this release still reads and names (D3063).
-	if agentMarker(os.Getenv, r.stdinTerminal()) != "" {
-		r.warn(fmt.Sprintf(layerRoutingAgentWarn, selfCommand()))
-		return
-	}
 	e.rewriteTheLayer(ctx)
 }
 
@@ -186,7 +179,7 @@ func (e *initEngine) offerRetiredKeyRemoval(ctx context.Context) {
 		}
 		line := newRepoLine(v.Repo, initflow.RepoNeedsYou, repoNoticeYAMLFile+": "+layerRoutingEdit)
 		lines = append(lines, line)
-		offers = append(offers, offered{line: line, diff: printableLines(lineDiff(string(v.YAML), string(out)))})
+		offers = append(offers, offered{line: line, diff: cappedDiffText(string(v.YAML), string(out))})
 	}
 	if len(lines) == 0 {
 		return
@@ -226,6 +219,18 @@ func (e *initEngine) rewriteTheLayer(ctx context.Context) {
 		return
 	}
 	names := retiredKeyNames(notes)
+	// Then the session: this step publishes the object every repository of the
+	// project resolves against, so a coding agent's session rewrites neither
+	// document — the layer stage's own rule for the same object (its Apply
+	// refuses a marker before anything else, and what the gate admits a session
+	// to is the converge the marks say has already happened, not a layer write).
+	// The read above is what decides whether there is anything to say: a layer
+	// with no retired key earns no line, and the key one does write is what the
+	// warning names, because this release still reads and names it (D3063).
+	if agentMarker(os.Getenv, r.stdinTerminal()) != "" {
+		r.warn(fmt.Sprintf(layerRoutingAgentWarn, names, selfCommand()))
+		return
+	}
 	l, ps := projectLayerProblems(out, lc)
 	if len(ps) > 0 {
 		r.warn(fmt.Sprintf(layerRoutingUnwrittenWarn, names, pluginwire.Printable(layerProblemsText(ps))))

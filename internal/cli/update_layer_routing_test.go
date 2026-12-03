@@ -1,12 +1,14 @@
 package cli
 
 import (
+	"context"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/initflow"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 )
 
 // TestUpdateRewritesThePublishedLayer: one `fugaro update` takes the retired
@@ -77,5 +79,74 @@ func TestTheFileRemovalIsOfferedAsADiff(t *testing.T) {
 	}
 	if got := convergeRead(t, filepath.Join(root, repoNoticeYAMLFile)); got != refreshYAML {
 		t.Errorf("%s after the step:\n%s\nwant it left exactly as the repository committed it", repoNoticeYAMLFile, got)
+	}
+}
+
+// TestTheOfferedRemovalDiffIsBounded: a repository's own file is input this run
+// does not control (gitprov.MaxContentsBytes), and the offer's diff may not
+// build lineDiff's quadratic table over one: a file with the retired key beside
+// enough lines that the table would be enormous gets the skip note instead of
+// the diff, so the update cannot be OOMed by a checkout (X5).
+func TestTheOfferedRemovalDiffIsBounded(t *testing.T) {
+	root := repoCheckout(t, githubOrigin, refreshYAML+strings.Repeat("# filler\n", 4000))
+	t.Chdir(root)
+	e, out := checkoutEngine(t, nil)
+
+	e.rewriteLayerRouting(theUpdateLeavesTheRemoval(t.Context()))
+
+	seen := out.String()
+	if !strings.Contains(seen, "the diff is skipped") {
+		t.Fatalf("the offer built the full diff for a file whose table would be enormous:\n%s", seen)
+	}
+	if strings.Contains(seen, "  - agent: { auth: oauth }") {
+		t.Errorf("the offer printed the diff it meant to skip:\n%s", seen)
+	}
+}
+
+// TestUpdateOffersTheRemovalButNeverRewritesTheLayerInAnAgentsSession: the
+// retired routing keys are a cloud write this step may not make in a coding
+// agent's session (the layer stage's own rule for the object), so a run there
+// still prints the offer — it writes nothing — and names the key it would have
+// taken out, with the command to run. A layer with nothing to rewrite earns no
+// line: the step's own read is what decides, and a session is not told to run a
+// command for a key there is none of (X5).
+func TestUpdateOffersTheRemovalButNeverRewritesTheLayerInAnAgentsSession(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		// layer is the published object this run finds.
+		layer string
+		// wantWarn is whether the session names the key it left behind.
+		wantWarn bool
+	}{
+		{"a layer still writing the key", testProjectLayer, true},
+		{"a layer with nothing to rewrite", layerAfterUpdate(t, testProjectLayer), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := repoCheckout(t, githubOrigin, refreshYAML)
+			t.Chdir(root)
+			e, out := checkoutEngine(t, nil)
+			noAgentSession(t)
+			t.Setenv(agentMarkers[0], "1")
+			read := layerPublishedRead
+			t.Cleanup(func() { layerPublishedRead = read })
+			layerPublishedRead = func(context.Context, *localcfg.Config, string) ([]byte, int64, bool, error) {
+				return []byte(tc.layer), 1, true, nil
+			}
+
+			e.rewriteLayerRouting(theUpdateLeavesTheRemoval(t.Context()))
+
+			seen := out.String()
+			// The offer is printed in a session like in any run: it writes
+			// nothing.
+			if !strings.Contains(seen, "  - agent: { auth: oauth }") {
+				t.Fatalf("the session printed no diff of the file removal:\n%s", seen)
+			}
+			if got := strings.Contains(seen, "still writes defaults.agent.auth"); got != tc.wantWarn {
+				t.Errorf("the session warned=%v, want %v:\n%s", got, tc.wantWarn, seen)
+			}
+			if strings.Contains(seen, "rewrote "+config.LayerKey) {
+				t.Errorf("the session rewrote the project layer:\n%s", seen)
+			}
+		})
 	}
 }
