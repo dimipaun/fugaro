@@ -410,6 +410,10 @@ func TestVerifyFinalOnlyAppliesToATestRun(t *testing.T) {
 // record had before scopes existed.
 func TestVerifyRerunMakesNoSelectionOfItsOwn(t *testing.T) {
 	f := setup(t)
+	// The case an agent's own `fugaro verify` puts a rerun in: the outer verify's
+	// choice is already in the environment, and the rerun must not pass it on.
+	t.Setenv(EnvScope, string(ScopeSince))
+	t.Setenv(EnvBase, strings.Repeat("a", 40))
 	f.fails(t, "beta")
 	run(t, f, KindTest, false)
 	out := filepath.Join(t.TempDir(), "selection")
