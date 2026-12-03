@@ -28,7 +28,6 @@ import (
 // defect this test exists to catch rather than to assume away.
 func TestLauncherRunnerInfraAgree(t *testing.T) {
 	f := newMappedProjectJobFixture(t)
-	admitSharedJobBaked(t)
 	f.appendConfig(t, "workflow_images:\n  github/acme/app/web: "+projectJobMappedEntry+"\n")
 	projectJobCheckout(t)
 	job := mappedProjectJob(t, f)

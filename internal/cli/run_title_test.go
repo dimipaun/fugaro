@@ -603,7 +603,6 @@ func TestCreateTaskRefusesASpecWithNoTitle(t *testing.T) {
 // having no title.
 func TestReviewLaunchWithNoTitleIsNamedAfterThePR(t *testing.T) {
 	f := newReviewFixture(t)
-	admitSharedJobBaked(t)
 	projectJobCheckoutYAML(t, projectJobOAuthRepoYAML)
 	if _, _, err := reviewCLI(t, "--pr", "7"); err != nil {
 		t.Fatal(err)

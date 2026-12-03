@@ -102,7 +102,6 @@ const projectJobProfiledOAuthLayer = projectJobOAuthLayer + "profiles:\n  p: { c
 // the credential the job has no token for.
 func TestSharedJobRefusalUsesTheLayerTheRunCarries(t *testing.T) {
 	f := newProjectJobFixture(t)
-	admitSharedJobBaked(t)
 	isolateCache(t)
 	publishedLayer(t, f.cloudFixture, projectJobOAuthLayer)
 	projectJobCheckoutYAML(t, projectJobAnchoredRepoYAML)
@@ -161,7 +160,6 @@ func TestSharedJobRefusalUsesTheLayerTheRunCarries(t *testing.T) {
 // resolved.
 func TestSharedJobRefusalWhenTheCredentialCannotBeResolved(t *testing.T) {
 	f := newProjectJobFixture(t)
-	admitSharedJobBaked(t)
 	isolateCache(t)
 	publishedLayer(t, f.cloudFixture, strings.Replace(projectJobOAuthLayer, "auth: oauth", "auth: api-key", 1))
 	projectJobCheckoutYAML(t, projectJobAnchoredRepoYAML)
@@ -206,7 +204,6 @@ func TestSharedJobRefusalWhenTheCredentialCannotBeResolved(t *testing.T) {
 // invalid" and the run below never starts.
 func TestSharedJobRefusalIgnoresALayerThatDoesNotApply(t *testing.T) {
 	f := newProjectJobFixture(t)
-	admitSharedJobBaked(t)
 	isolateCache(t)
 	publishedLayer(t, f.cloudFixture, projectJobOAuthLayer)
 	projectJobCheckoutYAML(t, projectJobAnchoredRepoYAML)
@@ -263,7 +260,6 @@ func TestSharedJobRefusalIgnoresALayerThatDoesNotApply(t *testing.T) {
 // the first attempt already, since the stored layer is never consulted.
 func TestSharedJobRefusalWhenTheCarriedLayerIsInvalid(t *testing.T) {
 	f := newProjectJobFixture(t)
-	admitSharedJobBaked(t)
 	isolateCache(t)
 	publishedLayer(t, f.cloudFixture, projectJobOAuthLayer)
 	projectJobCheckoutYAML(t, projectJobAnchoredRepoYAML)
@@ -387,7 +383,6 @@ func TestSharedJobRefusalWhenTheCheckoutCannotBeFound(t *testing.T) {
 // credential.
 func TestSharedJobRefusalWhenTheCarriedLayerDoesNotResolve(t *testing.T) {
 	f := newProjectJobFixture(t)
-	admitSharedJobBaked(t)
 	isolateCache(t)
 	publishedLayer(t, f.cloudFixture, projectJobProfiledOAuthLayer)
 	projectJobCheckoutYAML(t, projectJobProfiledRepoYAML)

@@ -2994,7 +2994,6 @@ func TestReviewAgainstTaskKeyGatedOnImage(t *testing.T) {
 	} {
 		t.Run(c.rel, func(t *testing.T) {
 			f := newCloudFixture(t)
-			admitSharedJobBaked(t)
 			configSkewCheckout(t, f, configSkewReviewAgainstTask("false")+configSkewWorkflow)
 			writeBuildRecord(t, f, mustSlug("github", "acme/other"), "svc", "ghcr.io/dimipaun/fugaro-base:"+c.rel)
 			_, _, err := execute(t, "run", "--run-id", "20261120-100000-abcd", "A task")
@@ -3068,7 +3067,6 @@ func TestReviewAgainstTaskKeyGatedOnImage(t *testing.T) {
 	// started, like every other launch of it.
 	t.Run("fugaro review", func(t *testing.T) {
 		f := newReviewFixture(t)
-		admitSharedJobBaked(t)
 		older := shiftRelease(t, reviewSpecSince, -1)
 		// Every workflow is baked now (CF2c, D3440) and a baked launch lands on
 		// the shared job (AS9): with no catalog the job runs the installation's
@@ -4151,7 +4149,6 @@ func TestWorkspaceBeatKeyGatedOnImage(t *testing.T) {
 	} {
 		t.Run(c.rel, func(t *testing.T) {
 			f := newCloudFixture(t)
-			admitSharedJobBaked(t)
 			configSkewCheckout(t, f, configSkewWorkspaceBeat("false")+configSkewWorkflow)
 			writeBuildRecord(t, f, mustSlug("github", "acme/other"), "svc", "ghcr.io/dimipaun/fugaro-base:"+c.rel)
 			_, _, err := execute(t, "run", "--run-id", "20261120-100000-abcd", "A task")

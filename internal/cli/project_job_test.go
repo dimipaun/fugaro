@@ -358,7 +358,6 @@ func runCancelRequested(t *testing.T, f *cloudFixture, slug, id string) (bool, e
 // comes.
 func TestMaxParallelCountsExecutionsNotJobs(t *testing.T) {
 	f := newProjectJobFixture(t)
-	admitSharedJobBaked(t)
 	projectJobCheckout(t)
 	// One active execution of the shared job, of the other repository.
 	other := f.run.StartWithEnv(f.job, map[string]string{"FUGARO_RUN": otherSlug + "/20261016-120000-bbbb"})
@@ -408,7 +407,6 @@ func TestMaxParallelCountsExecutionsNotJobs(t *testing.T) {
 // again — the ask falls back to the ten-minute default and this test fails.
 func TestLaunchAsksTheSelectedJobsTimeout(t *testing.T) {
 	f := newProjectJobFixture(t)
-	admitSharedJobBaked(t)
 	projectJobCheckout(t)
 	const run = "20261016-130000-aaaa"
 	start := time.Now()
@@ -473,7 +471,6 @@ func mappedProjectJob(t *testing.T, f *projectJobFixture) string {
 func TestLaunchTargetsProfileEntry(t *testing.T) {
 	t.Run("a mapped workflow runs the job of its entry and default profile", func(t *testing.T) {
 		f := newMappedProjectJobFixture(t)
-		admitSharedJobBaked(t)
 		projectJobCheckout(t)
 		job := mappedProjectJob(t, f)
 		if _, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261130-090000-aaaa", "Add a feature"); err != nil {
@@ -497,7 +494,6 @@ func TestLaunchTargetsProfileEntry(t *testing.T) {
 
 	t.Run("a workflow the project does not map keeps the per-account job", func(t *testing.T) {
 		f := newProjectJobFixture(t)
-		admitSharedJobBaked(t)
 		projectJobCheckout(t)
 		if _, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261130-090001-bbbb", "Add a feature"); err != nil {
 			t.Fatalf("a launch of an unmapped workflow: %v", err)
@@ -516,7 +512,6 @@ func TestLaunchTargetsProfileEntry(t *testing.T) {
 
 	t.Run("a pair no job was deployed for is refused with the fix", func(t *testing.T) {
 		f := newMappedProjectJobFixture(t)
-		admitSharedJobBaked(t)
 		projectJobCheckout(t)
 		_, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261130-090002-cccc", "Add a feature")
 		if err == nil {
@@ -546,7 +541,6 @@ func TestLaunchTargetsProfileEntry(t *testing.T) {
 // rather than the workflow's own clock.
 func TestTimeoutFromWorkflow(t *testing.T) {
 	f := newMappedProjectJobFixture(t)
-	admitSharedJobBaked(t)
 	projectJobCheckout(t)
 	mappedProjectJob(t, f)
 	const run = "20261130-090003-dddd"
@@ -697,7 +691,6 @@ func projectJobRefRepoYAML(auth string) string {
 // which is the failure the account gate exists to refuse.
 func TestSharedJobLaunchJudgesTheRefNotTheWorkingTree(t *testing.T) {
 	f := newProjectJobFixture(t)
-	admitSharedJobBaked(t)
 	isolateCache(t)
 	projectJobCheckoutYAMLAt(t, projectJobRefRepoYAML("api-key"), projectJobRefRepoYAML("oauth"))
 
@@ -727,7 +720,6 @@ func TestSharedJobLaunchJudgesTheRefNotTheWorkingTree(t *testing.T) {
 // is a false refusal on a document the run never reads.
 func TestSharedJobLaunchLaunchesOnTheRefsApiKey(t *testing.T) {
 	f := newProjectJobFixture(t)
-	admitSharedJobBaked(t)
 	isolateCache(t)
 	projectJobCheckoutYAMLAt(t, projectJobRefRepoYAML("oauth"), projectJobRefRepoYAML("api-key"))
 
@@ -777,7 +769,6 @@ func projectJobRefAccountYAML(token string) string {
 func TestProjectJobAccountComesFromTheRef(t *testing.T) {
 	t.Run("the ref names the account the working tree omits", func(t *testing.T) {
 		f := newProjectJobServingFixture(t)
-		admitSharedJobBaked(t)
 		isolateCache(t)
 		projectJobCheckoutYAMLAt(t, projectJobRefAccountYAML(""), projectJobRefAccountYAML("acme-personal"))
 
@@ -795,7 +786,6 @@ func TestProjectJobAccountComesFromTheRef(t *testing.T) {
 	})
 	t.Run("the working tree's account is not the ref's", func(t *testing.T) {
 		f := newProjectJobServingFixture(t)
-		admitSharedJobBaked(t)
 		isolateCache(t)
 		projectJobCheckoutYAMLAt(t, projectJobRefAccountYAML("acme-personal"), projectJobRefAccountYAML(""))
 
@@ -838,7 +828,6 @@ func projectJobLayerAuthRepoYAML(token string) string {
 // claim, and acme-personal's job is never asked for.
 func TestProjectJobNamedAccountJudgedWithTheLayersAuth(t *testing.T) {
 	f := newProjectJobServingFixture(t)
-	admitSharedJobBaked(t)
 	isolateCache(t)
 	publishedLayer(t, f.cloudFixture, projectJobOAuthLayer)
 	projectJobCheckoutYAML(t, projectJobLayerAuthRepoYAML("acme-personal"))
@@ -866,7 +855,6 @@ func TestProjectJobNamedAccountJudgedWithTheLayersAuth(t *testing.T) {
 // on a document whose ref the run may not even have.
 func TestSharedJobLaunchRefusesACheckoutWithoutTheRef(t *testing.T) {
 	f := newProjectJobFixture(t)
-	admitSharedJobBaked(t)
 	isolateCache(t)
 	testutil.IsolateGit(t)
 	dir := t.TempDir()
@@ -1232,7 +1220,6 @@ func TestProjectJobNonOAuthRefusedWhereTheJobTokenIsNotAllowed(t *testing.T) {
 // first assertion fails.
 func TestProjectJobOAuthSelectsAccountJob(t *testing.T) {
 	f := newProjectJobServingFixture(t)
-	admitSharedJobBaked(t)
 	projectJobCheckoutYAML(t, projectJobOAuthRepoYAML)
 
 	if _, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261018-160000-aaaa", "--token", "acme-personal", "Add a feature"); err != nil {
@@ -1267,7 +1254,6 @@ func TestProjectJobOAuthSelectsAccountJob(t *testing.T) {
 // that account's token in a container whose run never uses it.
 func TestNonOAuthNeverTargetsAccountJob(t *testing.T) {
 	f := newProjectJobServingFixture(t)
-	admitSharedJobBaked(t)
 	projectJobCheckout(t) // the repository's own fugaro.yaml: agent.auth: api-key
 
 	if _, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261018-160000-cccc", "Add a feature"); err != nil {
@@ -1314,7 +1300,6 @@ func TestNonOAuthNeverTargetsAccountJob(t *testing.T) {
 // token, while the run's own task.json and the run record name acme-work.
 func TestProjectJobOAuthRefusedAccountNotListed(t *testing.T) {
 	f := newProjectJobServingFixture(t)
-	admitSharedJobBaked(t)
 	projectJobCheckoutYAML(t, projectJobOAuthRepoYAML)
 
 	const run = "20261018-160000-dddd"
@@ -1496,7 +1481,6 @@ func TestProjectJobSentinelResolvesToTheJobAndVariantItDeploys(t *testing.T) {
 // refuses, and the assertion on the token name fails.
 func TestProjectJobSentinelRefusedWhereTheProfileDoesNotServeIt(t *testing.T) {
 	f := newProjectJobFixture(t) // the standard profile serves no account at all
-	admitSharedJobBaked(t)
 	isolateCache(t)
 	projectJobCheckout(t) // the repository's own fugaro.yaml: agent.auth: api-key
 
@@ -1546,7 +1530,6 @@ func TestProjectJobSentinelRefusedWhereTheProfileDoesNotServeIt(t *testing.T) {
 // release exists to serve is unreachable.
 func TestProjectJobSentinelLaunchLandsOnItsOwnJob(t *testing.T) {
 	f := newProjectJobSentinelFixture(t)
-	admitSharedJobBaked(t)
 	isolateCache(t)
 	projectJobCheckout(t) // the repository's own fugaro.yaml: agent.auth: api-key
 
@@ -1587,7 +1570,6 @@ func TestProjectJobSentinelIsAllowedOnlyForAnAPIKeyWorkflow(t *testing.T) {
 	for i, auth := range config.AgentAuths {
 		t.Run(auth, func(t *testing.T) {
 			f := newProjectJobSentinelFixture(t)
-			admitSharedJobBaked(t)
 			isolateCache(t)
 			// The ref's own document carries the auth under test: what the launch
 			// reads is the fugaro.yaml at the ref the run checks out, so the two
@@ -1797,7 +1779,6 @@ func TestProjectJobSentinelRefusedWhenTheRunIsNotAnAPIKeyRun(t *testing.T) {
 		for _, auth := range []string{"vertex", "oauth"} {
 			t.Run(auth, func(t *testing.T) {
 				f := newProjectJobFixture(t)
-				admitSharedJobBaked(t)
 				isolateCache(t)
 				// The layer this command resolves now — the pre-check reads the
 				// sentinel against it — while the repository document itself
@@ -1891,7 +1872,7 @@ func TestProjectJobSentinelRefusedOnAPerRepositoryJob(t *testing.T) {
 	if ExitCode(err) != ExitUserError {
 		t.Fatalf("a launch naming the project's own key on a baked workflow: %v", err)
 	}
-	for _, want := range []string{config.AnthropicKeyAccount, "job of its own", "clone", "no claim was taken"} {
+	for _, want := range []string{config.AnthropicKeyAccount, "job of its own", "serve this repository from a profile", "no claim was taken"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the refusal does not name %q: %v", want, err)
 		}
@@ -2060,7 +2041,6 @@ func TestProviderKeyGetsItsOwnValueOnTheAccountAxis(t *testing.T) {
 func TestProviderKeyIsNotAClaudeAccount(t *testing.T) {
 	t.Run("admissible at the account flag", func(t *testing.T) {
 		f := newProjectJobProviderKeyFixture(t)
-		admitSharedJobBaked(t)
 		isolateCache(t)
 		projectJobCheckout(t) // the repository's own fugaro.yaml: agent.auth: api-key
 
@@ -2238,7 +2218,6 @@ func TestReadViewsRefuseAGoneExecution(t *testing.T) {
 // launchProjectJobFor — the launch goes to the github project job.
 func TestLaunchKeepsAnotherProvidersRepositoryOnItsOwnJob(t *testing.T) {
 	f := newProjectJobFixture(t)
-	admitSharedJobBaked(t)
 	const bbRepo = "acme/bb"
 	addRepoToConfig(t, f.cloudFixture, bbRepo, "bitbucket")
 	bbSlug, err := task.Slug("bitbucket", bbRepo)
@@ -2289,7 +2268,6 @@ func TestLaunchKeepsAnotherProvidersRepositoryOnItsOwnJob(t *testing.T) {
 // on the shared job and arrives at the runner.
 func TestLaunchRefusesARepositoryTheProfileDoesNotAdmit(t *testing.T) {
 	f := newProjectJobFixture(t)
-	admitSharedJobBaked(t)
 	// The project admits both of the fixture's repositories; the profile
 	// admits one of them. The profile is an operator's own, because a default
 	// profile's list is a record and not a gate (D3421).
@@ -2375,7 +2353,6 @@ func TestLaunchRefusesARepositoryTheProfileDoesNotAdmit(t *testing.T) {
 func TestLaunchKeepsABitbucketProfileOnThePerRepositoryJob(t *testing.T) {
 	withholdSharedJobProvider(t, "bitbucket")
 	f := newProjectJobFixture(t)
-	admitSharedJobBaked(t)
 	const bbRepo = "acme/bb"
 	addRepoToConfig(t, f.cloudFixture, bbRepo, "bitbucket")
 	bbSlug, err := task.Slug("bitbucket", bbRepo)
@@ -2460,7 +2437,6 @@ func TestRunRepoWithoutItsCheckoutErrorsClearly(t *testing.T) {
 // targets the shared project job.
 func TestRunRepoFromItsCheckoutUnchanged(t *testing.T) {
 	f := newProjectJobFixture(t)
-	admitSharedJobBaked(t)
 	projectJobCheckout(t)
 	if _, _, err := execute(t, "run", "--repo", "acme/app", "Add a feature"); err != nil {
 		t.Fatalf("launch: %v", err)
@@ -2504,29 +2480,18 @@ func TestRunRepoInItsCheckoutWithNoFugaroYAMLKeepsThePerRepositoryJob(t *testing
 
 // TestLaunchProjectJobServesBakedWorkflows is D2304: a `checkout: baked`
 // workflow runs on a shared project job like every other workflow of its
-// profile, so the checkout mode no longer chooses the job model. What the mode
-// still chooses is the job's *image* — a baked workflow runs the repository's
-// own derived image and the launch's gates judge it by that image's build
-// record (checkImageSince, which the fixture writes) while a clone workflow
-// runs the installation's base image — and the two questions are separate
-// ones: before this, `checkout: clone` was a precondition of the shared job
-// (launchProjectJobFor), so every baked workflow of a migrated project stayed
-// on a per-repository job the retirement then deletes (M2, D2303), and the
-// repository's work ran on a job whose profile its owner had already left.
+// profile, so the checkout mode no longer chooses the job model — it decides
+// only how the run gets its tree (D2304). Before this, `checkout: clone` was a
+// precondition of the shared job (launchProjectJobFor), so every baked workflow
+// of a migrated project stayed on a per-repository job the retirement then
+// deletes (M2, D2303), and the repository's work ran on a job whose profile its
+// owner had already left.
 //
-// The move is admitted for the length of this test and not in the tree: the
-// image that makes it safe to take is S10's (sharedJobBaked, which S10 flips
-// when ProjectJobs deploys the project's catalog default image), so this test
-// is what proves the launcher's half of that decision while
-// TestLaunchProjectJobKeepsBakedWorkflowsOnTheirOwnJob proves the other — that
-// until the flip, a baked workflow keeps the job it has always had.
-//
-// Mutation (run, restore): judge the checkout mode without the switch (return
-// nil, nil for a workflow that is not `checkout: clone`) — the launch goes to
-// the per-repository job and this test fails.
+// Mutation (run, restore): return nil, nil for a workflow that is not
+// `checkout: clone` — the launch goes to the per-repository job and this test
+// fails.
 func TestLaunchProjectJobServesBakedWorkflows(t *testing.T) {
 	f := newProjectJobFixture(t)
-	admitSharedJobBaked(t)
 	baked := strings.Replace(projectJobRepoYAML, "checkout: clone", "checkout: baked", 1)
 	if !strings.Contains(baked, "checkout: baked") {
 		t.Fatal("the fixture has no checkout: clone to put a baked workflow in its place")
@@ -2539,40 +2504,6 @@ func TestLaunchProjectJobServesBakedWorkflows(t *testing.T) {
 	calls := f.run.RunRequests()
 	if len(calls) != 1 || calls[0].Job != f.job {
 		t.Fatalf("the launch made %d jobs.run calls (%+v), want one on the shared job %s: a baked workflow runs on a shared job like any other (D2304)", len(calls), calls, f.job)
-	}
-}
-
-// TestLaunchProjectJobKeepsBakedWorkflowsOnTheirOwnJob is the half of D2304
-// that waits for the image: a shared project job runs the image its profile was
-// deployed with, and the tools a workflow declares (image.apt, image.setup, a
-// dockerfile, the catalog entry its deploy stamps) are in the repository's own
-// derived image and nowhere else, so a `checkout: baked` workflow keeps the
-// per-repository job it has always had until S10 gives the shared job the
-// project's catalog default image. The rest of the launch is the same one
-// TestLaunchProjectJobServesBakedWorkflows makes: the same repository, under a
-// published profile that serves it, with the same derived image built — what
-// holds it on its own job is its checkout and nothing else about it.
-//
-// Mutation (run, restore): drop the switch from launchProjectJobFor's
-// precondition (return nil, nil only for a workflow that is not
-// `checkout: clone`, whatever sharedJobBaked says) — the baked workflow is moved
-// onto the shared job, whose image does not carry the tools it declares, and
-// this test fails.
-func TestLaunchProjectJobKeepsBakedWorkflowsOnTheirOwnJob(t *testing.T) {
-	f := newProjectJobFixture(t)
-	perRepo := gcp.JobName(appSlug, "web")
-	baked := strings.Replace(projectJobRepoYAML, "checkout: clone", "checkout: baked", 1)
-	if !strings.Contains(baked, "checkout: baked") {
-		t.Fatal("the fixture has no checkout: clone to put a baked workflow in its place")
-	}
-	projectJobCheckoutYAML(t, baked)
-
-	if _, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261114-130000-bbbb", "Add a feature"); err != nil {
-		t.Fatalf("a launch of a baked workflow: %v", err)
-	}
-	calls := f.run.RunRequests()
-	if len(calls) != 1 || calls[0].Job != perRepo {
-		t.Fatalf("the launch made %d jobs.run calls (%+v), want one on the per-repository job %s: a shared project job does not carry the tools a baked workflow declares until S10 gives it the project's catalog default image (sharedJobBaked)", len(calls), calls, perRepo)
 	}
 }
 
@@ -2612,27 +2543,6 @@ func withholdSharedJobProvider(t *testing.T, provider string) {
 	prev := sharedJobProvider
 	sharedJobProvider = func(kind string) bool { return kind != provider && prev(kind) }
 	t.Cleanup(func() { sharedJobProvider = prev })
-}
-
-// admitSharedJobBaked admits a `checkout: baked` workflow to a shared project
-// job for the length of the test.
-//
-// The tree does not admit it (sharedJobBaked, project_job.go): the move is
-// D2304's, and the image that makes it safe is S10's, which flips the switch in
-// the change that deploys the project's catalog default image for a profile.
-// Until then a test of the shared half turns it on here rather than waiting for
-// that release, and the two tests that turn it on are the ones that assert the
-// launcher's half of the decision — TestLaunchProjectJobServesBakedWorkflows and
-// the baked case of TestRunnerCandidatesMatchTheLauncher — beside
-// TestLaunchProjectJobKeepsBakedWorkflowsOnTheirOwnJob, which asserts what the
-// tree does today.
-//
-// No test in this package runs in parallel, so replacing the variable is a
-// test-local act.
-func admitSharedJobBaked(t *testing.T) {
-	t.Helper()
-	infra.SharedJobBaked = true
-	t.Cleanup(func() { infra.SharedJobBaked = false })
 }
 
 // The two profiles a project whose repositories are on both providers
@@ -2698,7 +2608,6 @@ func bitbucketCheckout(t *testing.T, repo, workflowKeys string) {
 // fixture has to deploy one for the assertion to be about the launcher at all.
 func TestLaunchProjectJobServesBitbucket(t *testing.T) {
 	f := newProjectJobFixture(t)
-	admitSharedJobBaked(t)
 	admitSharedJobProvider(t, "bitbucket")
 	const bbRepo = "acme/bb"
 	addRepoToConfig(t, f.cloudFixture, bbRepo, "bitbucket")
@@ -2758,7 +2667,6 @@ func TestUnnamedWorkflowResolvesTheProfileOfItsProvider(t *testing.T) {
 			f := newProjectJobFixture(t)
 			// Every workflow is baked now (CF2c, D3440), so the shared job is
 			// the one decision the image switch still gates (sharedJobBaked).
-			admitSharedJobBaked(t)
 			provider := "github"
 			if tc.repo != "acme/app" {
 				provider = "bitbucket"
@@ -2804,7 +2712,7 @@ func TestUnnamedWorkflowResolvesTheProfileOfItsProvider(t *testing.T) {
 // are the two that decide a name: the provider-default rule (a Bitbucket
 // repository whose workflow names no profile) and the checkout mode that no
 // longer decides the job model (a baked workflow of the GitHub repository,
-// admitted here to the shared job as S10's flip of sharedJobBaked admits it).
+// which now runs on the shared job like any other, D2304).
 //
 // Mutation (run, restore): make ProjectJobDefaultProfile answer the project's
 // default profile whatever the provider is — the Bitbucket launch is made on
@@ -2825,7 +2733,6 @@ func TestRunnerCandidatesMatchTheLauncher(t *testing.T) {
 			f := newProjectJobFixture(t)
 			// Every workflow is baked now (CF2c, D3440), so both cases are the
 			// shared job's once the image switch admits them.
-			admitSharedJobBaked(t)
 			provider := "bitbucket"
 			if tc.repo == "acme/app" {
 				provider = "github"
@@ -2838,9 +2745,6 @@ func TestRunnerCandidatesMatchTheLauncher(t *testing.T) {
 				// so the policy's image gate judges that image's build record.
 				writeBuildRecord(t, f.cloudFixture, mustSlug("bitbucket", tc.repo), "web", nodeRelease)
 			} else {
-				// The baked case is the shared job's once the image that makes
-				// the move safe is deployed (sharedJobBaked, S10's flip), which
-				// is the name this case has to agree on with the runner.
 				baked := strings.Replace(projectJobRepoYAML, "checkout: clone", "checkout: baked", 1)
 				projectJobCheckoutYAML(t, baked)
 			}
@@ -2978,7 +2882,6 @@ func TestNoCheckoutBitbucketKeepsItsPerRepositoryJob(t *testing.T) {
 // is refused over a document the checkout holds.
 func TestCheckoutWithoutTheFileReadsTheRefsObjects(t *testing.T) {
 	f := newProjectJobFixture(t)
-	admitSharedJobBaked(t)
 	dir := projectJobCheckout(t)
 	if err := os.Remove(filepath.Join(dir, "fugaro.yaml")); err != nil {
 		t.Fatal(err)
@@ -3421,7 +3324,6 @@ func TestReviewJobVariantIsHandedNoToken(t *testing.T) {
 // job != "".
 func TestLaunchHandsTheServiceURLToASwitchedProjectJob(t *testing.T) {
 	f := newCascadeProjectJobFixture(t, projectJobCascadeRepoYAML)
-	admitSharedJobBaked(t)
 	f.appendConfig(t, "credentials_service:\n  url: "+credentialsServiceFixtureURL+"\n")
 
 	if _, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261116-090000-aaaa", "Add a feature"); err != nil {
@@ -3461,7 +3363,6 @@ func TestLaunchHandsTheServiceURLToASwitchedProjectJob(t *testing.T) {
 // for every launch: the per-repository account is not the shared job's.
 func TestTheSlipOfASwitchedProjectJobNamesTheJobsOwnAccount(t *testing.T) {
 	f := newCascadeProjectJobFixture(t, projectJobCascadeRepoYAML)
-	admitSharedJobBaked(t)
 	f.appendConfig(t, "credentials_service:\n  url: "+credentialsServiceFixtureURL+"\n")
 	var asked credsvc.SlipGrantRequest
 	grants := 0
@@ -3516,7 +3417,6 @@ func TestLaunchKeepsAnUnswitchedProjectJobOffTheService(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newCascadeProjectJobFixture(t, tc.repo)
-			admitSharedJobBaked(t)
 			f.appendConfig(t, "credentials_service:\n  url: "+credentialsServiceFixtureURL+"\n")
 
 			if _, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261116-090001-bbbb", "Add a feature"); err != nil {
@@ -3701,7 +3601,6 @@ func (s *serviceReadFixture) serve(w http.ResponseWriter, r *http.Request) {
 // Red against main, where the launch is refused before any read.
 func TestLaunchWithoutCheckoutReadsTheRefThroughTheService(t *testing.T) {
 	f := newProjectJobFixture(t)
-	admitSharedJobBaked(t)
 	s := newServiceReadFixture(t)
 	s.use(t, f.cloudFixture)
 	isolateCache(t)
@@ -3886,7 +3785,6 @@ func TestLaunchWithoutCheckoutWithoutARecordedAppIDNamesTheRead(t *testing.T) {
 // read, although the entry and the service are both there.
 func TestLaunchWithoutCheckoutFoldsTheRepositoryKeyTheConfigRecords(t *testing.T) {
 	f := newProjectJobFixture(t)
-	admitSharedJobBaked(t)
 	s := newServiceReadFixture(t)
 	s.use(t, f.cloudFixture)
 	// The fixture's own entry, respelled the way an installation that recorded
@@ -4006,7 +3904,6 @@ func TestProjectJobAgentAuthWordsAReadFailureLikeTheDecision(t *testing.T) {
 // before this task.
 func TestLaunchWithACheckoutNeverReadsTheService(t *testing.T) {
 	f := newProjectJobFixture(t)
-	admitSharedJobBaked(t)
 	s := newServiceReadFixture(t)
 	s.use(t, f.cloudFixture)
 	isolateCache(t)
@@ -4209,7 +4106,6 @@ func TestServiceReadDoesNotTouchTheWorkingTree(t *testing.T) {
 // per-repository job.
 func TestServiceReadSelectsTheProfileTheRefNames(t *testing.T) {
 	f := newProjectJobFixture(t)
-	admitSharedJobBaked(t)
 	policy := strings.Replace(projectJobPolicy,
 		`"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"}`,
 		`"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"},`+
@@ -4378,7 +4274,6 @@ func TestFollowUpFromOutsideTheCheckoutReusesThePreviousRunsJob(t *testing.T) {
 func TestRetryOfARunThatNeverLaunchedFallsThroughToTheOtherSources(t *testing.T) {
 	t.Run("no credentials service", func(t *testing.T) {
 		f := newProjectJobFixture(t)
-		admitSharedJobBaked(t)
 		const run = "20261110-120000-aaaa"
 		seedSpec(t, f.cloudFixture, firstRunSpec(run), false)
 		isolateCache(t)
@@ -4400,7 +4295,6 @@ func TestRetryOfARunThatNeverLaunchedFallsThroughToTheOtherSources(t *testing.T)
 	})
 	t.Run("a credentials service", func(t *testing.T) {
 		f := newProjectJobFixture(t)
-		admitSharedJobBaked(t)
 		s := newServiceReadFixture(t)
 		s.use(t, f.cloudFixture)
 		const run = "20261110-120001-bbbb"
