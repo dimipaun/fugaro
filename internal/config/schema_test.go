@@ -48,7 +48,7 @@ func TestCatalogSchemaAcceptsTheNewKeys(t *testing.T) {
 		{"a name over 40 characters", "    image_name: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n", false},
 		{"a tag with a space", "    needs: [\"postgres redis\"]\n", false},
 		{"the same tag twice", "    needs: [node, node]\n", false},
-		{"checkout clone with a reference", "    checkout: clone\n    needs: [node]\n", false},
+		{"a retired checkout with a reference", "    checkout: clone\n    needs: [node]\n", true},
 		// An empty value means none on both surfaces. The decoder cannot tell
 		// an absent key from an empty one, so a dockerfile beside needs: [] or
 		// image_name: "" is a workflow with no catalog reference at all: the
