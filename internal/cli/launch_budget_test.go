@@ -1485,6 +1485,36 @@ func TestAnOlderImageIsRefused(t *testing.T) {
 	}
 }
 
+// TestTableServedGateLeavesAReviewLaunchAlone: a review launch is not judged by
+// X1's gate, because the table takes no mount away from one. A review run does
+// not run on the repository's own job at all: it runs on the review-only
+// variant, whose container mounts nothing and is told the service's address by
+// its own deployment (O1, internal/infra's reviewVariant) — the same shape the
+// vault gate leaves alone. Its own model path is still the service's (CSR13),
+// judged by serviceAuthGate's other arm (serviceAuthSince), so exempting this
+// arm refuses nothing a review run is served by. So the same fixture that is
+// refused as an ordinary launch is admitted as a review one, and the mode is
+// the only difference between the two calls.
+func TestTableServedGateLeavesAReviewLaunchAlone(t *testing.T) {
+	const old = "ghcr.io/dimipaun/fugaro-base:0.31.7"
+	f := newLaunchBudget(t, "enforce")
+	strictServedGates(t)
+	f.appendConfig(t, proxiedBlock)
+	f.appendConfig(t, chainTableYAML)
+	publishPolicy(t, f, cascadePolicyWithMode("enforce"))
+	projectJobCheckoutYAML(t, tableLaunchYAML)
+	writeBuildRecord(t, f.cloudFixture, appSlug, "web", old)
+	env := fileEnv(t, f.cloudFixture)
+	slug, spec := appSlug, &task.Spec{Version: 1, RunID: budgetRun, Repo: "acme/app", Ref: "main", Workflow: "web", Task: "Add a feature"}
+	if err := env.tableServedGate(context.Background(), slug, spec, "", false, io.Discard); err == nil {
+		t.Fatal("the ordinary launch of a table-served repository was admitted on an image below release 1: its job mounts no model credential of its own, so the image has to know the table — and the review half below only means anything because this half refuses first")
+	}
+	spec.Mode = recipe.ModeReview
+	if err := env.tableServedGate(context.Background(), slug, spec, "", false, io.Discard); err != nil {
+		t.Errorf("a review launch of the same repository was refused by the table's gate: a review run mounts no model credential of its own and its job carries no table, so the table takes nothing away from it (O1): %v", err)
+	}
+}
+
 // vaultLaunchYAML is oauthLaunchYAML's shape with the one thing B3.8's gate
 // reads and no other launch test declares: a workflow whose own `secrets:`
 // names a value. The declaration is the whole of the worked half — the gate

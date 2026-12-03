@@ -807,8 +807,19 @@ func (e *cloudEnv) proxyGate(ctx context.Context, slug string, spec *task.Spec, 
 // job hold a model credential of its own?", asked of the bridge's document and
 // of the table — and therefore before the claim and the task like every gate in
 // this file.
+//
+// A REVIEW launch is not judged, and takes no mount away: it runs on the
+// review-only job, whose container mounts nothing at all (O1, reviewVariant),
+// so the table takes nothing from it and it works on an image that predates the
+// table. Its own model path is still the service's, judged by serviceAuthGate's
+// other arm (serviceAuthSince) — which is what a review run really needs — so
+// this exemption refuses nothing a review run is served by. It is the same
+// shape switchedVaultSecrets leaves unjudged, for the same reason.
 func (e *cloudEnv) tableServedGate(ctx context.Context, slug string, spec *task.Spec, kind string, clone bool, warn io.Writer) error {
 	if servedGatesOff {
+		return nil
+	}
+	if spec.Mode == recipe.ModeReview {
 		return nil
 	}
 	if e.lc == nil || !infra.CredentialsServiceServesChains(e.lc.CredentialsService != nil, infra.ChainPlanFor(e.lc, spec.Repo)) {
