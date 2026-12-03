@@ -49,7 +49,7 @@ func claudeGateYAML() string {
 // models does not name runs the provider's own model, so a case that pins one
 // role earns exactly one pin.
 func claudeGateLayer(models string) string {
-	return layerWithAgent("auth: api-key, model: " + gatePinOtherModel + ", models: {" + models + "}")
+	return layerWithAgent("model: " + gatePinOtherModel + ", models: {" + models + "}")
 }
 
 // claudeGateRoutes is the machine's own side: the owner's providers block,

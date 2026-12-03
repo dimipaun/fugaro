@@ -741,7 +741,7 @@ func TestRepoEngineBuildsKeylessProviderOnly(t *testing.T) {
 	// read from the layer: openrouter serves every one of them, and the reviewer
 	// is another model than level 1's, which D721's guard asks of a layer naming
 	// both.
-	layer := layerWithAgent("auth: api-key, model: deepseek/deepseek-v4-flash, " +
+	layer := layerWithAgent("model: deepseek/deepseek-v4-flash, " +
 		"models: { reviewer: deepseek/deepseek-v4-pro, background: deepseek/deepseek-v4-flash }")
 	if err := os.WriteFile(filepath.Join(layerDir, "fugaro", "project-layer.yaml"), []byte(layer), 0o644); err != nil {
 		t.Fatal(err)
@@ -834,7 +834,7 @@ func stageAccountEngine(t *testing.T, mix string) (*initEngine, *syncBuf, *fakeB
 	// The layer's own pins are the same pair as the checkout's: openrouter
 	// serves the coder and the reviewer is the Claude model the account serves,
 	// which is also what D721's guard asks of a layer naming both (they differ).
-	layer := layerWithAgent("auth: api-key, model: deepseek/deepseek-v4-flash, " +
+	layer := layerWithAgent("model: deepseek/deepseek-v4-flash, " +
 		"models: { reviewer: claude-opus-5-5, background: deepseek/deepseek-v4-flash }")
 	if err := os.WriteFile(filepath.Join(layerDir, "fugaro", "project-layer.yaml"), []byte(layer), 0o644); err != nil {
 		t.Fatal(err)

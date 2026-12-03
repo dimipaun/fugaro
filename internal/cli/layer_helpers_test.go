@@ -32,7 +32,7 @@ import (
 // level 2 on one model and every launch of such a layer is refused by D721's
 // guard — a repository whose first-line and senior review would run the same
 // model.
-const testProjectLayerAgent = "  agent: { auth: api-key, " + testProjectLayerRoles + " }\n"
+const testProjectLayerAgent = "  agent: { " + testProjectLayerRoles + " }\n"
 
 // testProjectLayerRoles is the role keys testProjectLayerAgent names, for a
 // test that writes an agent key of its own beside them (layerWithRoles).
@@ -109,16 +109,16 @@ func layerWithProfiles(t *testing.T, extra string) string {
 
 // layerWithRoles is testProjectLayer whose agent block carries extra beside the
 // keys testProjectLayerAgent writes: the layer a test that judges a lifted
-// agent key publishes. extra names keys only — auth: api-key and the three
-// roles are already there, and a second models: key would not decode.
+// agent key publishes. extra names keys only — the three roles are already
+// there, and a second models: key would not decode.
 func layerWithRoles(extra string) string {
-	return layerWithAgent("auth: api-key, " + testProjectLayerRoles + ", " + extra)
+	return layerWithAgent(testProjectLayerRoles + ", " + extra)
 }
 
 // layerWithAgent is testProjectLayer whose agent block is body's own keys: the
 // layer a test publishes where the roles themselves are the point — a layer
-// naming the coder and the reviewer the same model, say. body carries auth:
-// api-key and whatever models it means.
+// naming the coder and the reviewer the same model, say. body carries whatever
+// models it means; a layer may write no retired key (X2).
 func layerWithAgent(body string) string {
 	return strings.Replace(testProjectLayer, testProjectLayerAgent, "  agent: { "+body+" }\n", 1)
 }

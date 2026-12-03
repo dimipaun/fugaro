@@ -1247,7 +1247,7 @@ func TestRecipesSkewRefusesAResolutionThatRefused(t *testing.T) {
 	// The two models are the layer's (S1, D3237): a repository's file decides
 	// no model, and what ResolveLevels refuses on is the configuration the run
 	// resolves, layer included.
-	publishedLayer(t, f, layerWithAgent("auth: api-key, model: deepseek/deepseek-v4-pro, "+
+	publishedLayer(t, f, layerWithAgent("model: deepseek/deepseek-v4-pro, "+
 		"models: { coder: deepseek/deepseek-v4-pro, reviewer: deepseek/deepseek-v4-pro, background: claude-haiku-4-5 }"))
 	checkoutWorkflows(t, "  first_line_review: \"on\"\n",
 		"  web: { commands: { build: sh build.sh, test: sh test.sh } }\n")
