@@ -77,7 +77,11 @@ const (
 	layerRoutingObjectLine = "rewrote %s without %s: no release reads it any more"
 	layerRoutingFileLine   = "rewrote %s without %s (the file this run replaced is at %s)"
 	// And the session that may neither publish the object nor be asked about it.
-	layerRoutingAgentWarn = "the project layer was not rewritten: a coding agent's session makes no cloud writes. Run `fugaro update` at your own terminal"
+	// The command is interpolated, as it is in the two steps beside this one
+	// (update_workflowsecrets.go, update_retire_copies.go): a message's literal
+	// naming `fugaro update` as the reader's next move is what AP9's lint
+	// refuses, and the %s is what these three share.
+	layerRoutingAgentWarn = "the project layer was not rewritten: a coding agent's session makes no cloud writes. Run `%s update` in your own terminal"
 )
 
 // retiredKeysRemoved is data without every retired key doc still writes, and the
@@ -149,7 +153,7 @@ func (e *initEngine) rewriteLayerRouting(ctx context.Context) {
 	// The offer above stands, because it writes nothing, and the key a session
 	// leaves behind is one this release still reads and names (D3063).
 	if agentMarker(os.Getenv, r.stdinTerminal()) != "" {
-		r.warn(layerRoutingAgentWarn)
+		r.warn(fmt.Sprintf(layerRoutingAgentWarn, selfCommand()))
 		return
 	}
 	e.rewriteTheLayer(ctx)

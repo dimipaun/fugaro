@@ -185,9 +185,10 @@ func TestUpdateNamesALiftedKeyStillWritten(t *testing.T) {
 
 // TestReleaseBMigratesNothing is the other half of the acceptance, over a
 // project whose repositories still write every family of lifted key: the run
-// that names them converges and the project is byte for byte the project it was
-// — this release migrates nothing (D3305), and the person is the one who removes
-// what the run named, in their own checkout.
+// that names them converges and no key of any repository's moved into the
+// project — this release migrates nothing (D3305) but X5's retired routing keys
+// — and the person is the one who removes what the run named, in their own
+// checkout.
 func TestReleaseBMigratesNothing(t *testing.T) {
 	r, dir := liftStillWrittenRig(t, liftStillWrittenRepos...)
 
@@ -197,10 +198,12 @@ func TestReleaseBMigratesNothing(t *testing.T) {
 	}
 
 	// The local layer file and the object every run of the project resolves
-	// against: both are the document the fixture published, byte for byte —
-	// nothing of the run reached either — and neither answers at any home this
-	// release's keys would have moved into: no model of a repository's, no
-	// ab.repos entry, no rigor.repos one.
+	// against: both are the document the fixture published with the retired
+	// routing keys out of it — X5's rewrite is the one thing `fugaro update`
+	// does reach them with, and it is not a migration of any repository's key
+	// — and neither answers at any home this release's keys would have moved
+	// into: no model of a repository's, no ab.repos entry, no rigor.repos one.
+	converged := layerAfterUpdate(t, testProjectLayer)
 	text, ok := localLayerText(t)
 	if !ok {
 		t.Fatalf("this run left no local layer file, so the layer stage of this release did not run:\n%s", out)
@@ -213,8 +216,8 @@ func TestReleaseBMigratesNothing(t *testing.T) {
 		what string
 		text string
 	}{{"the local layer file", text}, {"the published project layer", published}} {
-		if tc.text != testProjectLayer {
-			t.Errorf("%s is not the document the project published:\n%s\nwant\n%s", tc.what, tc.text, testProjectLayer)
+		if tc.text != converged {
+			t.Errorf("%s is not the document the project published:\n%s\nwant\n%s", tc.what, tc.text, converged)
 		}
 		layer, ps := config.ParseProjectLayer([]byte(tc.text), config.LayerAnchor{Project: initProjectName, GCPProject: initProject})
 		if len(ps) > 0 {
