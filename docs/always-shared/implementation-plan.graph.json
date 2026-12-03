@@ -40,7 +40,7 @@
     },
     {
       "id": "AS3",
-      "title": "every update retires, and holds what a shared job cannot serve",
+      "title": "every update retires with no question",
       "run": null,
       "version": null,
       "tier": "medium",
@@ -132,7 +132,7 @@
         "paths": [
           "internal/catalog/select.go",
           "internal/catalog/select_test.go",
-          "internal/config/validate.go",
+          "internal/cli/validate.go",
           "internal/cli/validate_test.go"
         ]
       }
@@ -219,6 +219,11 @@
       "task": "AS8",
       "needs": "AS9",
       "reason": "one file: internal/cli/run.go"
+    },
+    {
+      "task": "AS2",
+      "needs": "AS8",
+      "reason": "behaviour: no launch may target a retired per-repository job (R4)"
     }
   ],
   "decoupling": [],

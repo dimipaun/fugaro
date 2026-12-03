@@ -115,7 +115,7 @@ Merged since the last read (pull requests on `main` after `5c52f13d8`): batch-ru
 
 | Spec | State |
 | --- | --- |
-| always-shared | 0 merged; plan only, no task approved (docs/always-shared): AS1 waits on job-model J4 (#4684); it unblocks ground-rules UO6 |
+| always-shared | 0 merged; plan only, no task approved (docs/always-shared): AS1 and AS6 wait on job-model J4 (#4684); it unblocks ground-rules UO6 |
 | gitlab-support | parked by the owner: 0 merged; not built until a named need (a GitLab customer or repository), and then only after its own reconciliation of tokens and `Draft:` semantics (D610); no plan, no reconciliation written, nothing approved |
 | voice-module, collateral, backlog, plans, design | no plan or not a spec (plans holds v1's milestone plans M0 to M6, design holds v1 and update-in-flight) |
 
