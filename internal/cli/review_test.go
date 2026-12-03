@@ -470,8 +470,10 @@ func withGitHubAppID(t *testing.T) {
 }
 
 // bakedOAuthRepoYAML is projectJobOAuthRepoYAML without its checkout: line —
-// a baked workflow, which resolves no shared project job and which a review
-// reaches the implicit default review-only job from.
+// a baked workflow, which resolves the shared project job its profile serves
+// exactly as a clone one does (D2304). A review reaches the implicit default
+// review-only job from it only where no profile is published, as from a clone
+// workflow.
 func bakedOAuthRepoYAML(t *testing.T) string {
 	t.Helper()
 	baked := strings.Replace(projectJobOAuthRepoYAML, "    checkout: clone\n", "", 1)
@@ -636,6 +638,13 @@ func TestReviewRefusesAnImplicitJobTheInstallationDoesNotDeploy(t *testing.T) {
 
 	t.Run("no GitHub App ID is recorded", func(t *testing.T) {
 		f := newReviewFixture(t)
+		// A baked workflow resolves the shared project job its profile serves
+		// (D2304), so the state this refusal is about — a review with no shared
+		// project job to derive a variant from — is a project that publishes no
+		// profile at all: its repositories keep their per-repository jobs and a
+		// review of one reaches the installation's implicit review-only job.
+		rewriteConfigLine(t, projectJobServingProfile, "")
+		publishPolicy(t, f.launchBudgetFixture, `{"version":9,"allow_repos":["github/acme/*"]}`)
 		projectJobCheckoutYAML(t, bakedOAuthRepoYAML(t))
 
 		wantReviewRefused(t, f.cloudFixture, []string{"--pr", "7"},
