@@ -2,6 +2,7 @@ package report
 
 import (
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -78,26 +79,32 @@ func (r *Reporter) startSpinner() {
 // redrawn by going back up over it, so a person watching sees every step that
 // is going and not just the last one opened. Called with the lock held.
 func (r *Reporter) drawRunning() {
-	r.eraseBlock()
-	n := len(r.running)
-	switch {
-	case n == 0:
+	if !r.spin {
 		return
+	}
+	// The erase and the frame it makes room for are one write: a reader of the
+	// writer — a test, a log — never sees the gap between them, where a blank
+	// screen would be.
+	var b strings.Builder
+	r.appendErase(&b)
+	switch n := len(r.running); {
+	case n == 0:
 	case n == 1:
 		s := r.running[0]
 		frame := spinFrames[r.spinFrame%len(spinFrames)]
-		fmt.Fprintf(r.o.Out, "\r%s %s (%s)", r.painted(frame, colourRunning), s.label(), r.elapsedOf(s))
+		fmt.Fprintf(&b, "\r%s %s (%s)", r.painted(frame, colourRunning), s.label(), r.elapsedOf(s))
 		r.blockDrawn = 1
 	default:
 		for i, s := range r.running {
 			if i > 0 {
-				fmt.Fprint(r.o.Out, "\n")
+				b.WriteString("\n")
 			}
 			frame := spinFrames[(r.spinFrame+i)%len(spinFrames)]
-			fmt.Fprintf(r.o.Out, "\r\x1b[K%s %s (%s)", r.painted(frame, colourRunning), s.label(), r.elapsedOf(s))
+			fmt.Fprintf(&b, "\r\x1b[K%s %s (%s)", r.painted(frame, colourRunning), s.label(), r.elapsedOf(s))
 		}
 		r.blockDrawn = n
 	}
+	fmt.Fprint(r.o.Out, b.String())
 }
 
 // eraseBlock takes the block off the screen: back up over the lines that were
@@ -108,17 +115,29 @@ func (r *Reporter) eraseBlock() {
 	if !r.spin || r.blockDrawn == 0 {
 		return
 	}
+	var b strings.Builder
+	r.appendErase(&b)
+	fmt.Fprint(r.o.Out, b.String())
+}
+
+// appendErase writes to b the escape sequence that clears the block, and forgets
+// it: the block's own lines are all that stand above the cursor. Called with the
+// lock held.
+func (r *Reporter) appendErase(b *strings.Builder) {
+	if r.blockDrawn == 0 {
+		return
+	}
 	if r.blockDrawn > 1 {
-		fmt.Fprintf(r.o.Out, "\x1b[%dA", r.blockDrawn-1)
+		fmt.Fprintf(b, "\x1b[%dA", r.blockDrawn-1)
 	}
 	for i := 0; i < r.blockDrawn; i++ {
-		fmt.Fprint(r.o.Out, "\r\x1b[K")
+		b.WriteString("\r\x1b[K")
 		if i < r.blockDrawn-1 {
-			fmt.Fprint(r.o.Out, "\n")
+			b.WriteString("\n")
 		}
 	}
 	if r.blockDrawn > 1 {
-		fmt.Fprintf(r.o.Out, "\x1b[%dA", r.blockDrawn-1)
+		fmt.Fprintf(b, "\x1b[%dA", r.blockDrawn-1)
 	}
 	r.blockDrawn = 0
 }

@@ -137,8 +137,6 @@ type Reporter struct {
 	// Where it is not, the step says it is still running once a minute
 	// instead. The rest is the state of that line, guarded by mu.
 	spin      bool
-	spinName  string
-	spinSince time.Time
 	spinFrame int
 	spinStop  chan struct{}
 	// spinPaused is a line in flight that is down on purpose: a prompt is on
@@ -231,7 +229,6 @@ func (r *Reporter) step(name, shown string) *Step {
 	// two stages the graph runs at once are two steps a person is watching.
 	r.spinPaused = false
 	r.running = append(r.running, s)
-	r.spinName, r.spinSince = s.label(), s.since
 	r.startSpinner()
 	return s
 }
@@ -254,7 +251,7 @@ func (r *Reporter) Summary() Outcome {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.stopSpinner()
-	r.spinName, r.spinPaused = "", false
+	r.spinPaused = false
 	o := Outcome{State: r.state, Steps: r.steps, Changed: r.changed, Unchanged: r.unchanged, Elapsed: r.o.Now().Sub(r.start)}
 	if !r.summarised && o.Steps > 0 {
 		logged, shown := r.closingLine(o)
@@ -500,9 +497,9 @@ func (s *Step) Abandon() {
 
 // dropStep takes a step out of the lines in flight and clears what was drawn
 // for them, so the step's result — and whatever the run prints beside it —
-// takes their place. The line the reporter names for a heartbeat or a pause
-// follows the newest step still in flight, and a run with none in flight has
-// nothing to say about one. Called with the lock held.
+// takes their place. A pause outlives the step it was taken for only while
+// another step is still in flight, and a run with none in flight is no longer
+// paused. Called with the lock held.
 func (r *Reporter) dropStep(s *Step) {
 	for i, x := range r.running {
 		if x == s {
@@ -511,11 +508,9 @@ func (r *Reporter) dropStep(s *Step) {
 		}
 	}
 	r.stopSpinner()
-	if n := len(r.running); n > 0 {
-		r.spinName, r.spinSince = r.running[n-1].label(), r.running[n-1].since
-		return
+	if len(r.running) == 0 {
+		r.spinPaused = false
 	}
-	r.spinName, r.spinPaused = "", false
 }
 
 // resumeDrawing draws the lines still in flight again under what the run has
@@ -677,7 +672,7 @@ func (r *Reporter) waits(names []string, target, shown string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.stopSpinner()
-	r.spinName, r.spinPaused = "", false
+	r.spinPaused = false
 	r.steps += len(names)
 	r.logLine(glyphSkipped.text(r.o.ASCII) + " " + waitText(len(names), target) + "\n")
 	text := waitText(len(names), shownName(target, shown))
