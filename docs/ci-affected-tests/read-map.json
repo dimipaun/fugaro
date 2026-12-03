@@ -8141,6 +8141,7 @@
         "internal/cli/update*.go",
         "internal/cli/update_check.go",
         "internal/cli/update_in_flight.go",
+        "internal/cli/update_job_model.go",
         "internal/cli/update_summary.go",
         "internal/cli/update_unit_stage.go",
         "internal/cli/upgrade_cloud.go",
