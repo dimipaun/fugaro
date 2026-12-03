@@ -598,22 +598,15 @@ func imageConfigChecks(ctx context.Context, env *cloudEnv, rb *blobx.Bucket, rep
 
 // catalogImageChecks names each workflow whose image the project's image
 // catalog gives it and whose entry is not the image a build of the entry
-// would produce now: no build has built it at all, the build that did read
+// would produce now: no build has built it at all, or the build that did read
 // another definition than the runs bucket's copy holds (the daily catalog
-// check's own catalog-definition trigger, D1148), or it ran FROM a base image
-// older than this installation's pin (catalogBaseBehind — the state the daily
-// check's own staleness does not see, and the one that is otherwise silent).
+// check's own catalog-definition trigger, D1148).
 //
 // The fix is the entry's own build, never `fugaro update`: update publishes
 // the catalog and builds no entry of it, so its line would be the loop
 // imageConfigChecks' comment is about. The check's ID is deliberately outside
 // doctorUpdatePrefixes for the same reason — the default view prints the
 // command that does the work.
-//
-// A release leaving an entry on the previous base is not something `update`
-// rebuilds — a release alone is not a stale input (D3445, D3446) — so naming
-// the entry's own build is not an upgrade step here: the entry catches up on
-// the nightly rebuild, and this check names it in the window before it does.
 //
 // Best effort, as the layer checks are: what cannot be read says nothing, and
 // a catalog that was not read — cat nil with catUnknown, the state
@@ -683,23 +676,6 @@ func catalogImageChecks(ctx context.Context, env *cloudEnv, rb *blobx.Bucket, re
 				Fix:     "fugaro image build " + e.Name + " from " + from + " builds it once, and the daily image check rebuilds it from then on"})
 			continue
 		}
-		// An entry's image can be behind the installation's base without its
-		// definition moving: the base its build ran FROM is a build input the
-		// record states (BaseRef), and `fugaro update` re-pins the
-		// installation's base on every release. An entry built from an older
-		// base runs its jobs on a base the installation has moved past — the
-		// 2026-12-01 incident's catalog image, which stayed on FROM
-		// fugaro-base:0.31.0 and died at bootstrap — and neither the definition
-		// comparison below nor the daily check's own staleness
-		// (catalogRecordStale: the epoch and the runner floor) sees it. One
-		// line, ahead of the definition state: a rebuild fixes both, and this
-		// is the one that is otherwise silent.
-		if old, pin := catalogBaseBehind(env.lc, rec); old != "" {
-			out = append(out, doctorCheck{ID: "image-catalog-" + name, Severity: "warning",
-				Problem: fmt.Sprintf("workflow %s runs the project image catalog's entry %s, whose image was built from base image %s, older than this installation's pin %s: its jobs run a base the installation has moved past", name, e.Name, old, pin),
-				Fix:     "fugaro image build " + e.Name + " rebuilds it from this installation's base"})
-			continue
-		}
 		key, err := config.CatalogDockerfileKey(e.Name)
 		if err != nil {
 			continue
@@ -718,26 +694,6 @@ func catalogImageChecks(ctx context.Context, env *cloudEnv, rb *blobx.Bucket, re
 			Fix:     "the daily image check rebuilds it; to do it now: fugaro image build " + e.Name})
 	}
 	return out
-}
-
-// catalogBaseBehind is the base image an entry's record says its build ran
-// FROM, when that base names a release older than the one this installation
-// pins for the base kind, with the pin's own release. It is "" for a record
-// whose base names no release of ours (a dev build, a hand-pushed image) and
-// for one at or ahead of the pin: nothing there is behind, and a base the
-// record cannot place is never judged (baseReleaseUnknown's rule). The two
-// releases come from the same reader (catalogRecordRelease, releaseOf), so a
-// record and a pin that name the same release compare equal.
-func catalogBaseBehind(lc *localcfg.Config, rec *imagecheck.CatalogRecordState) (old, pin string) {
-	built := catalogRecordRelease(rec)
-	if built == "" {
-		return "", ""
-	}
-	pin, ok := releaseOf(lc.BaseImage(config.BaseKind))
-	if !ok || !newer(pin, built) {
-		return "", ""
-	}
-	return built, pin
 }
 
 // prebuiltSmokeChecks judges a workflow whose entry is a prebuilt image: the
