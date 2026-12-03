@@ -37,6 +37,6 @@ func newVerifyCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&rerun, "rerun-failed", false, "rerun only the tests that failed in the previous test run, to detect flaky tests")
-	cmd.Flags().BoolVar(&final, "final", false, "the run's last test verify: measure the whole change against the base branch, not just what changed since the last passing verify")
+	cmd.Flags().BoolVar(&final, "final", false, "the run's last test verify: measure the whole change against the base branch (a retry where the step before it failed), not just the change since the last passing verify")
 	return cmd
 }
