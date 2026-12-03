@@ -375,7 +375,9 @@ func (u *WorkflowJobUpdate) Changes() bool { return u != nil && u.oldImage != u.
 // must already carry FUGARO_REMOTE — the mark spec.go writes on a job whose run
 // fetches its own source — or be moved between catalog images, whose entry
 // baked the checkout into the image. FUGARO_CHECKOUT is gone (CF2a, D3440), so
-// the remote is what says a moved job can still start.
+// the remote is what says a moved job can still start. A job already on the
+// image the caller resolved is not moved: it is returned with no change, and
+// the guard is asked only of a real move.
 func PlanWorkflowJob(ctx context.Context, c *Clients, gcpProject, region, job, workflow, newImage string, owner CheckJobOwner) (*WorkflowJobUpdate, error) {
 	if owner.Repo == "" || owner.Label == "" {
 		return nil, errors.New("planning the workflow job: no owner repository")
@@ -420,17 +422,20 @@ func PlanWorkflowJob(ctx context.Context, c *Clients, gcpProject, region, job, w
 	if image == "" {
 		return nil, shape("has a container with no image")
 	}
+	u := &WorkflowJobUpdate{job: full, oldImage: image, newImage: newImage}
+	if !u.Changes() {
+		return u, nil
+	}
 	// A job the move would leave with no checkout to read must already name a
 	// remote to fetch one — the move does not rewrite the environment — or be
 	// moved between catalog images, whose entry holds the checkout the build
 	// baked for it. The deployed environment is what is read: what the new
 	// image holds is the mover's to know only through the catalog's own name.
+	// A job already on the image the caller resolved is not a move at all, so
+	// the guard is asked only of one that changes the image (above): an update
+	// of a converged repository converges instead of refusing.
 	if !jobRemoteEnv(ct) && (!isCatalogImage(image) || !isCatalogImage(newImage)) {
 		return nil, shape("names no %s, so moving its image would leave a job with no checkout to read and no remote to fetch one", RemoteEnv)
-	}
-	u := &WorkflowJobUpdate{job: full, oldImage: image, newImage: newImage}
-	if !u.Changes() {
-		return u, nil
 	}
 	if etag, _ := j["etag"].(string); etag == "" {
 		return nil, fmt.Errorf("reading Cloud Run job %s: it has no etag, so a concurrent change could not be refused", job)

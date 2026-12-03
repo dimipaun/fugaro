@@ -712,6 +712,25 @@ func TestPlanWorkflowJobRefusesAForeignOrMisshapenJob(t *testing.T) {
 	}
 }
 
+// TestPlanWorkflowJobLeavesAConvergedJobAlone: a job already on the image the
+// caller resolved is not moved, so the guard that refuses moving a job with no
+// remote onto an image with no checkout is not asked of it. An update of a
+// repository whose workflow keeps an image of its own converges instead of
+// refusing the no-op.
+func TestPlanWorkflowJobLeavesAConvergedJobAlone(t *testing.T) {
+	f, _, ws, owner := workflowJobCloud(t, func(j map[string]any) {
+		container(j)["image"] = oldBase
+		delete(container(j), "env")
+	})
+	u, err := PlanWorkflowJob(context.Background(), f.c, "proj-1234", "us-east5", ws.Job, ws.Name, oldBase, owner)
+	if err != nil {
+		t.Fatalf("PlanWorkflowJob = %v, want no error: the image is unchanged, so there is no move to refuse", err)
+	}
+	if u == nil || u.Changes() {
+		t.Fatalf("u = %+v, want a plan that changes nothing", u)
+	}
+}
+
 // A read that fails other than with 404 is an error, not "no job".
 func TestPlanWorkflowJobReportsAFailedRead(t *testing.T) {
 	f, _, ws, owner := workflowJobCloud(t, nil)
