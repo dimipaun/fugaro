@@ -19,7 +19,7 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 script=$here/check-411.sh
 work=$(mktemp -d)
 cleanup_all() {
-  if [ -n "${CHECK411_TEST_KEEP:-}" ]; then echo "kept: $work" >&2; else rm -rf "$work"; fi
+  if [ -n "${CHECK411_TEST_KEEP:-}" ]; then echo "kept: $work" >&2; else chmod -R u+w "$work" 2>/dev/null; rm -rf "$work"; fi
 }
 trap cleanup_all EXIT
 
