@@ -53,9 +53,11 @@ type pluginStage struct {
 	// this machine's, at user scope, and the directory claude is spawned in is
 	// a cwd it needs and nothing more.
 	loc pluginwire.Location
-	// installStep is whether the stage's own something-to-do is the install
-	// half's (Check): it is this run taking the machine's plugin to this
-	// release, and the checkout's own cloud half moves with it.
+	// installStep is whether this run is taking this release's checkout with it
+	// (Check reads it into initEngine.checkoutBehind): either the stage's own
+	// something-to-do is the install half's, or the run leaves this machine's
+	// plugin alone because it is a binary a release installed nowhere near it
+	// (PL1). Either way the checkout's own cloud half moves with it.
 	installStep bool
 }
 
@@ -90,14 +92,15 @@ func (s *pluginStage) locate() {
 func pluginInstallDir() string { return os.TempDir() }
 
 // Check is status plus the one fact a later stage reads off this stage: a
-// plugin stage whose install half has something to do is this run taking this
-// machine's plugin — and the checkout — to this release, and the checkout's own
-// cloud half, the job images built FROM the base the images stage pins in this
-// same run, is what moves with it (init_checkout_upgrade.go's Check reads
-// initEngine.checkoutBehind). Set and never cleared, which is why the flag is
-// not simply assigned: the run's own write moves what it was read from — the
-// install that clears the version behind it — and the execution pass checks
-// this stage again after the apply that changed it.
+// plugin stage that leaves installStep set is this run taking the checkout —
+// and, where the stage has something of its own to do, this machine's plugin —
+// to this release, and the checkout's own cloud half, the job images built FROM
+// the base the images stage pins in this same run, is what moves with it
+// (init_checkout_upgrade.go's Check reads initEngine.checkoutBehind). Set and
+// never cleared, which is why the flag is not simply assigned: the run's own
+// write moves what it was read from — the install that clears the version
+// behind it — and the execution pass checks this stage again after the apply
+// that changed it.
 func (s *pluginStage) Check(ctx context.Context) (initflow.Status, error) {
 	st, err := s.status(ctx)
 	if err == nil && s.installStep {
@@ -197,6 +200,12 @@ func (s *pluginStage) stopsWithoutAConfirmation() bool {
 // skip: this plugin is the machine's own, so an unattended update leaves it
 // where it is rather than dying over it. Every other run answers no and the
 // stage goes on with today's behaviour, the installed binary included.
+//
+// The skip still sets installStep: the flag is what Check reads to say this run
+// is taking the checkout to this release (initEngine.checkoutBehind), and the
+// checkout's job images are built FROM this release's base. Leaving the
+// machine's plugin alone must not drop the checkout's own refresh, or the
+// canary's run would pass on the previous release's runner (PL1, O3, F2).
 func (s *pluginStage) leavesThisMachinesPluginAlone() (initflow.Status, bool, error) {
 	if !s.stopsWithoutAConfirmation() {
 		return initflow.Status{}, false, nil
@@ -208,6 +217,7 @@ func (s *pluginStage) leavesThisMachinesPluginAlone() (initflow.Status, bool, er
 	if unitMayNameThisBinary(binary) {
 		return initflow.Status{}, false, nil
 	}
+	s.installStep = true
 	return initflow.Status{State: initflow.Skipped, Detail: pluginLeavesTheMachineAlone(binary)}, true, nil
 }
 
