@@ -176,7 +176,7 @@ func repoCloudCheck(lc *localcfg.Config, lcPath, repo string, cfg *config.Config
 // (cloudStep), whatever the local config currently holds: an owner who just
 // removed every provider locally still needs to know the job might still
 // carry the old ones, which --check cannot see either.
-const checkJobCopyCaveat = "fugaro update --check makes no cloud call, so it cannot tell whether a deployed job's copy of the local project config is stale; fugaro update converges it"
+const checkJobCopyCaveat = "fugaro update --check makes no cloud call, so it cannot tell whether a deployed job's config copy is stale; fugaro update converges it"
 
 // jobConfigCopyTimeout bounds the cloud work jobConfigCopyNote does (opening
 // the runs bucket to check the project's name, then reading each existing

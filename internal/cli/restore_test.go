@@ -2059,6 +2059,9 @@ func TestRestoreAReadWithNoAnswerRefuses(t *testing.T) {
 // TestRestoreAFailedAnchorSaysWhatWasLeft is LOW 5: past the verification the
 // config stays moved, and a failure of the checkout's edit says so.
 func TestRestoreAFailedAnchorSaysWhatWasLeft(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("the checkout is writable despite its mode (running as root)")
+	}
 	r, _ := newRestoreRig(t)
 	restoreManagedOld(r)
 	calls := recordRestoreApply(t, r)
