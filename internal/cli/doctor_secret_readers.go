@@ -387,8 +387,10 @@ func orchestratorPairingMember(member string, lc *localcfg.Config, s gcp.SecretI
 // projectSecretAccountOwners computes forward from the local config's own
 // repositories (each workflow's job account, each named Claude account's
 // variant of it, the repository's build account), the shared project jobs'
-// accounts, the coordinator's writer, the Batch backend's VM account and the
-// credentials service's own account.
+// accounts, the coordinator's writer and the credentials service's own account.
+// The Batch backend's VM account is not among them: a Batch job mounts nothing
+// and reads no secret, its credentials coming from the credentials service
+// (D3104, D3107), so a grant to it is not one Fugaro creates.
 //
 // Only the classes the config records are known: a repository the local
 // config does not list contributes no account, and its job's grant on a
@@ -411,9 +413,6 @@ func fugaroSecretReaderMembers(lc *localcfg.Config) map[string]bool {
 	}
 	if lc.Terraform.Coordinator {
 		out[email(infra.CoordinatorAccountID)] = true
-	}
-	if lc.Batch != nil && lc.Batch.ServiceAccount != "" {
-		out["serviceAccount:"+lc.Batch.ServiceAccount] = true
 	}
 	if lc.CredentialsService != nil {
 		out[email(infra.CredentialsAccountID)] = true

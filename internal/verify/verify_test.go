@@ -407,16 +407,24 @@ func TestVerifyFinalOnlyAppliesToATestRun(t *testing.T) {
 // TestVerifyRerunMakesNoSelectionOfItsOwn: a rerun runs the failures of the
 // previous test run rather than a selection of its own, so it is handed
 // neither variable and its record carries no scope — the shape every test
-// record had before scopes existed. The environment an outer verify leaves
-// behind is stripped rather than passed on, so the run here injects one.
+// record had before scopes existed.
 func TestVerifyRerunMakesNoSelectionOfItsOwn(t *testing.T) {
 	f := setup(t)
+	// The case an agent's own `fugaro verify` puts a rerun in: the outer verify's
+	// choice is already in the environment, and the rerun must not pass it on.
+	t.Setenv(EnvScope, string(ScopeSince))
+	t.Setenv(EnvBase, strings.Repeat("a", 40))
 	f.fails(t, "beta")
 	run(t, f, KindTest, false)
 	out := filepath.Join(t.TempDir(), "selection")
 	rerunWith(t, f, "printf '%s|%s\\n' \"$FUGARO_VERIFY_BASE\" \"$FUGARO_VERIFY_SCOPE\" > "+shellQuote(out)+"\n")
-	rec, err := Run(context.Background(), Options{StateDir: f.stateDir, Kind: KindTest, Rerun: true, Stdout: io.Discard, Stderr: io.Discard,
-		Env: append(os.Environ(), EnvBase+"=0123456789012345678901234567890123456789", EnvScope+"="+string(ScopeSince))})
+	// The environment carries the pair an outer verify left, which is the
+	// environment this process has when the verify step's own test run is what
+	// started this test: the rerun must still be handed neither.
+	rec, err := Run(context.Background(), Options{
+		StateDir: f.stateDir, Kind: KindTest, Rerun: true, Stdout: io.Discard, Stderr: io.Discard,
+		Env: append(os.Environ(), inheritedSelection...),
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -428,6 +436,72 @@ func TestVerifyRerunMakesNoSelectionOfItsOwn(t *testing.T) {
 	}
 	if rec.Scope != "" {
 		t.Fatalf("rerun record scope = %q, want none", rec.Scope)
+	}
+}
+
+// inheritedSelection is what an outer verify leaves in a command's
+// environment: a base commit and a scope. A command that makes no selection of
+// its own must never see either.
+var inheritedSelection = []string{
+	EnvBase + "=0123456789012345678901234567890123456789",
+	EnvScope + "=" + string(ScopeRun),
+}
+
+// TestVerifyBuildMakesNoSelectionOfItsOwn: a build chooses nothing, so the
+// pair an outer verify left in the environment reaches neither its command nor
+// its record.
+func TestVerifyBuildMakesNoSelectionOfItsOwn(t *testing.T) {
+	f := setup(t)
+	out := filepath.Join(t.TempDir(), "selection")
+	s, err := LoadSettings(f.stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Build = scriptFile(t, "build.sh", "printf '%s|%s\\n' \"$FUGARO_VERIFY_BASE\" \"$FUGARO_VERIFY_SCOPE\" > "+shellQuote(out)+"\n")
+	if err := WriteSettings(f.stateDir, s); err != nil {
+		t.Fatal(err)
+	}
+	rec, err := Run(context.Background(), Options{
+		StateDir: f.stateDir, Kind: KindBuild, Stdout: io.Discard, Stderr: io.Discard,
+		Env: append(os.Environ(), inheritedSelection...),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if base, scope := readSelection(t, out); base != "" || scope != "" {
+		t.Fatalf("the build command saw base=%q scope=%q, want neither", base, scope)
+	}
+	if rec.Scope != "" {
+		t.Fatalf("build record scope = %q, want none", rec.Scope)
+	}
+}
+
+// TestVerifyLintMakesNoSelectionOfItsOwn: a lint chooses nothing, so the pair
+// an outer verify left in the environment reaches neither its command nor its
+// record.
+func TestVerifyLintMakesNoSelectionOfItsOwn(t *testing.T) {
+	f := setup(t)
+	out := filepath.Join(t.TempDir(), "selection")
+	s, err := LoadSettings(f.stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Lint = scriptFile(t, "lint.sh", "printf '%s|%s\\n' \"$FUGARO_VERIFY_BASE\" \"$FUGARO_VERIFY_SCOPE\" > "+shellQuote(out)+"\n")
+	if err := WriteSettings(f.stateDir, s); err != nil {
+		t.Fatal(err)
+	}
+	rec, err := Run(context.Background(), Options{
+		StateDir: f.stateDir, Kind: KindLint, Stdout: io.Discard, Stderr: io.Discard,
+		Env: append(os.Environ(), inheritedSelection...),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if base, scope := readSelection(t, out); base != "" || scope != "" {
+		t.Fatalf("the lint command saw base=%q scope=%q, want neither", base, scope)
+	}
+	if rec.Scope != "" {
+		t.Fatalf("lint record scope = %q, want none", rec.Scope)
 	}
 }
 
