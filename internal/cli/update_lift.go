@@ -89,9 +89,31 @@ type liftStage struct {
 	// them is read once, and the lines are the one thing here that must not be
 	// said twice.
 	said bool
+
+	// held is the repositories the run held before this stage (initflow.Held,
+	// D3644): they are left as they are, so this run names nothing for one of
+	// them and the rest are named as usual (UR5).
+	held []string
 }
 
 func newLiftStage(e *initEngine) *liftStage { return &liftStage{e: e} }
+
+// Held is the repositories the run held before this stage (initflow.Held): the
+// stage names what a repository's default branch still writes, and a held
+// repository is left exactly as it is, so this run names nothing for it and
+// says so in its line (D3644, UR5).
+//
+// The repository stage holds a repository during its apply, after the preview
+// has already read this stage's plan, so the set at the execution pass can be
+// one the plan was not built with. A plan built before that hold names what the
+// held repository writes; it is dropped and read again, and the lines are
+// rebuilt with it (UR5).
+func (s *liftStage) Held(held []string) {
+	if s.planned && !slices.Equal(s.held, held) {
+		s.planned, s.said = false, false
+	}
+	s.held = held
+}
 
 func (liftStage) Name() string { return initflow.Lift }
 
@@ -126,7 +148,7 @@ type liftPlan struct {
 func (s *liftStage) plan(ctx context.Context) (*liftPlan, error) {
 	if !s.planned {
 		s.planned = true
-		s.p, s.err = liftPlanFor(ctx, s.e, s.e.lc)
+		s.p, s.err = liftPlanFor(ctx, s.e, s.e.lc, s.held)
 	}
 	return s.p, s.err
 }
@@ -136,7 +158,7 @@ func (s *liftStage) plan(ctx context.Context) (*liftPlan, error) {
 // as the skipped step it is, and the next update — or the launch, which reads
 // the same folder and the same file at the same ref — is where the repository
 // is met.
-func liftPlanFor(ctx context.Context, e *initEngine, lc *localcfg.Config) (*liftPlan, error) {
+func liftPlanFor(ctx context.Context, e *initEngine, lc *localcfg.Config, held []string) (*liftPlan, error) {
 	p := &liftPlan{}
 	if lc == nil {
 		p.skip = "no project is selected, so there is no repository to read"
@@ -176,6 +198,10 @@ func liftPlanFor(ctx context.Context, e *initEngine, lc *localcfg.Config) (*lift
 	p.nameUnlisted(patterns, repos)
 	for _, r := range repos {
 		if r.Unreadable != "" {
+			continue
+		}
+		if slices.Contains(held, r.Repo) {
+			p.lines = append(p.lines, r.Repo+": held for you in this run, so this run names nothing for it")
 			continue
 		}
 		p.nameRepo(r, store)
@@ -374,9 +400,10 @@ func liftOpener(ctx context.Context, e *initEngine, lc *localcfg.Config) gitprov
 	}
 }
 
-// say prints every line, once, and it is the first thing this stage does with
-// anything it has read: what every repository still writes is on screen before
-// any other stage of the run does anything.
+// say prints every line, once. An applying run prints in the execution pass,
+// once the repository stage has held what it could not finish, so a held
+// repository is left out of the lines; a plan-only run has no execution pass
+// and prints them in its preview.
 func (s *liftStage) say(p *liftPlan) {
 	if s.said {
 		return
@@ -385,6 +412,16 @@ func (s *liftStage) say(p *liftPlan) {
 	for _, ln := range p.lines {
 		fmt.Fprintln(s.e.r.w, ln)
 	}
+}
+
+// executing is whether this check is the run's execution pass. The repository
+// stage holds a repository during its apply, which is after the preview has
+// read the world, so the plan the preview would print names what a repository
+// this run will hold still writes. The preview pass prints nothing and the
+// execution pass prints the final lines; a plan-only run has no execution pass
+// and its preview is the run, so it prints there (UR5).
+func (s *liftStage) executing() bool {
+	return s.e.previewed != nil || s.e.r.o.planOnly
 }
 
 // Check names what the repositories still write and answers Done — this stage
@@ -399,7 +436,9 @@ func (s *liftStage) Check(ctx context.Context) (initflow.Status, error) {
 	if p.skip != "" {
 		return initflow.Status{State: initflow.Skipped, Detail: p.skip, Undone: p.skipUndone}, nil
 	}
-	s.say(p)
+	if s.executing() {
+		s.say(p)
+	}
 	return initflow.Status{State: initflow.Done, Detail: p.detail()}, nil
 }
 
