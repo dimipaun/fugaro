@@ -85,7 +85,11 @@
 #             the installation `fugaro doctor --json` reads, the enrolment and
 #             the empty github-app-key container F11 turns on), prints every
 #             blocker at once with the command that clears it, writes nothing and
-#             launches nothing, and exits non-zero when anything blocks.
+#             launches nothing, and exits non-zero when anything blocks. A
+#             repository the enrolment read says is not yet enrolled has no
+#             container by design — the check's own step 1 creates it — so an
+#             absent container is a note there and blocks only once the
+#             repository is enrolled.
 # Needs:      bash, mktemp, python3 (every `--json` document is read with it),
 #             git (the throwaway checkout and the remote branch), gcloud (the
 #             image, the secret and the runs bucket), gh (the App installation
@@ -682,6 +686,7 @@ version_row() {
 # it makes, and it goes with the exit trap — because the checkout is where the
 # installation is read from and the enrolment's own first step runs.
 step_preflight() {
+  local pf_enrolled=unknown
   if [ -e "$CHECKOUT" ]; then
     die "$CHECKOUT is already there, so this check cannot make its own throwaway checkout from it"
   fi
@@ -728,8 +733,10 @@ step_preflight() {
     enrolled=$(field "$SCRATCH/pf-show.txt" enrolled)
     case ",$enrolled," in
     *",$REPO,"*)
+      pf_enrolled=yes
       preflight_note enrolment "$REPO is already enrolled in $INSTALLATION; the enrolment's own step converges what is there" ;;
     *)
+      pf_enrolled=no
       preflight_note enrolment "$REPO is not yet enrolled in $INSTALLATION, which is what the enrolment's own step reads" ;;
     esac
   else
@@ -755,13 +762,23 @@ step_preflight() {
     id=$(printf '%s' "$row" | awk -F'\t' '{ print $3 }')
     latest=$(printf '%s' "$row" | awk -F'\t' '{ print $5 }')
     if [ -z "$row" ] || [ -z "$id" ]; then
-      preflight_block container \
-        "$REPO has no github-app-key container yet, and F11 is about the empty container Terraform creates for an enrolled repository" \
-        "fugaro project repos add $REPO --project $INSTALLATION"
+      # A repository the enrolment read says is NOT yet enrolled has no
+      # container by design: step 1 of this check itself enrols it, and the
+      # container exists only after that enrolment, so the absent container is
+      # the state this check is about rather than a blocker. It blocks only once
+      # the repository is enrolled (or when the enrolment could not be read and
+      # nothing says it is not), where an absent container is a real gap.
+      if [ "$pf_enrolled" = no ]; then
+        preflight_note container "$REPO is not yet enrolled in $INSTALLATION, so it has no github-app-key container yet: the enrolment's own step 1 creates it, and this check reads it empty at step 2"
+      else
+        preflight_block container \
+          "$REPO has no github-app-key container yet, and F11 is about the empty container Terraform creates for an enrolled repository" \
+          "fugaro project repos add $REPO --project $INSTALLATION"
+      fi
     elif [ -n "$latest" ]; then
       preflight_block container \
         "$REPO's github-app-key container ($id) already holds an enabled version ('$latest'), so there is no empty container to read" \
-        "gcloud secrets versions disable $latest --secret=$id"
+        "gcloud secrets versions disable $latest --secret=$id # this disables $REPO's live GitHub App key"
     else
       preflight_note container "$REPO's github-app-key container ($id) exists and holds no enabled version, which is F11's premise"
     fi
