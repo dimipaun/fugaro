@@ -269,6 +269,17 @@ test('the scan walks the app, and not an empty list', () => {
     // sentence and a third party.
     'src/voice-switch/hop.js',
     'src/voice-switch/egress.js',
+    // The conversation (P5.4.7): the transcript and the screen that draws it,
+    // and the voice gate a spoken go passes through. It is named here because
+    // it is the one place a model's text and a person's own words sit beside a
+    // credential-shaped string -- the app has no logger, and a `console.` that
+    // reached one turn would carry it out of the phone. The rules that cover
+    // it are the everyday ones; naming the doors is what makes a walk that
+    // stopped reaching `src/text/` a failure rather than silence.
+    'src/text/index.js',
+    'src/text/transcript.js',
+    'src/voice/index.js',
+    'src/voice/turn.js',
   ]) {
     assert.ok(files.includes(expected), `${expected} is in the walk`);
   }

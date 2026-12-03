@@ -378,7 +378,7 @@ type MinterConfig struct {
 	Keys        Keys
 	// SignerKeyVersion is the KMS key version the minter signs with, as the
 	// resource name Cloud KMS answers to
-	// (`projects/<p>/locations/<l>/keyRings/<r>/cryptoKeys/<k>/cryptoVersions/<v>`).
+	// (`projects/<p>/locations/<l>/keyRings/<r>/cryptoKeys/<k>/cryptoKeyVersions/<v>`).
 	SignerKeyVersion string
 }
 

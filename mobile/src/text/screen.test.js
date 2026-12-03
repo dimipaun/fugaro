@@ -41,6 +41,7 @@ import {
   TYPE_CUE,
   conversationLines,
   createTextScreen,
+  lineSpeaker,
   recentSummaries,
   typedReadBack,
 } from './index.js';
@@ -458,6 +459,69 @@ test('the conversation is drawn with its speaker and its words, in the order it 
   // And with nothing said, the section says so rather than drawing a blank.
   assert.equal(render(makeScreen(), { conversation: [] }).includes(NO_CONVERSATION), true);
   assert.deepEqual(drawn({ conversation: [] }), []);
+});
+
+test('a turn is drawn with the spoken name of the agent that answered (P5.4.7)', () => {
+  // The conversation is the front agent's and the orchestrator's, and both are
+  // the app's `agent` half: what tells them apart on one screen is the name the
+  // installation advertised for each (D161), which the transcript carries on
+  // the line.
+  const FRONT = Object.freeze({ id: 'front', name: 'Ada' });
+  const ORCHESTRATOR = Object.freeze({ id: 'orchestrator', name: 'Ops' });
+  const conversation = [
+    line('l-1', 'operator', 'what is running?', { agent: null }),
+    line('l-2', 'agent', 'Two runs.', { source: 'outbox', agent: FRONT }),
+    line('l-3', 'agent', 'Run 42 needs a decision.', { source: 'outbox', agent: ORCHESTRATOR }),
+  ];
+  assert.deepEqual(drawn({ conversation }), [
+    [SPEAKER_WORD.operator, 'what is running?'],
+    ['Ada', 'Two runs.'],
+    ['Ops', 'Run 42 needs a decision.'],
+  ]);
+
+  // The id rides on the line element, so one agent's turn is told from
+  // another's by a fact and not by matching on a sentence.
+  assert.deepEqual(
+    elementsOf(makeScreen(), SCREEN.LINE, { conversation }).map((one) => one.props.agent),
+    [null, 'front', 'orchestrator'],
+  );
+
+  // And with no name to draw, the plain word is drawn rather than a guess: a
+  // reply the app could not attribute, and a line whose `agent` is not the
+  // `{id, name}` the transcript records, are both the app's own `Agent`.
+  assert.equal(lineSpeaker(line('l-1', 'agent', 'from nowhere', { agent: null })), SPEAKER_WORD.agent);
+  assert.equal(lineSpeaker(line('l-1', 'agent', 'x', { agent: { id: 'front' } })), SPEAKER_WORD.agent);
+  assert.equal(lineSpeaker(line('l-1', 'agent', 'x', { agent: 'front' })), SPEAKER_WORD.agent);
+  assert.equal(lineSpeaker(line('l-1', 'agent', 'x', { agent: { id: 'front', name: '' } })), SPEAKER_WORD.agent);
+  assert.equal(lineSpeaker(line('l-1', 'operator', 'x', { agent: FRONT })), SPEAKER_WORD.operator);
+  assert.equal(lineSpeaker(null), SPEAKER_WORD.agent);
+});
+
+test('a turn that looks like a secret is drawn as text, and never as an error path', () => {
+  // The app has no logger, so what a turn LOOKS like changes nothing about
+  // where it goes: the words are the line's text and nothing else. A screen
+  // that put them in a prop -- a code, a field, a message -- would be the app
+  // carrying a credential-shaped string into a path built for failures, and a
+  // crash reporter or a screenshot would hold it.
+  // The same fixture shape the client's own tests use for a secret (`src/mailbox`):
+  // a token-shaped string, and one this screen must draw like any other words.
+  const looksLikeAKey = 'the token is synthetic-token-0123456789';
+  const conversation = [line('l-1', 'agent', looksLikeAKey, { source: 'outbox' })];
+
+  assert.deepEqual(drawn({ conversation }), [[SPEAKER_WORD.agent, looksLikeAKey]]);
+
+  const tree = walk(makeScreen()({ conversation }));
+  for (const element of tree) {
+    for (const [key, value] of Object.entries(element.props ?? {})) {
+      assert.equal(
+        typeof value === 'string' && value.includes('synthetic-token'),
+        false,
+        `the words reached the prop \`${key}\``,
+      );
+    }
+  }
+  // Once, in the whole tree: the line itself, and not a second copy somewhere.
+  assert.equal(render(makeScreen(), { conversation }).filter((one) => one === looksLikeAKey).length, 1);
 });
 
 test('the conversation is the most recent lines, and a line it cannot read is dropped', () => {

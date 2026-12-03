@@ -117,6 +117,8 @@ test('the module is exactly these files, at every depth', () => {
     'screen.test.js',
     'speaker.js',
     'speaker.test.js',
+    'turn.js',
+    'turn.test.js',
   ]);
 });
 
@@ -128,9 +130,11 @@ test('the door exports exactly this, and every name is the screen, its switch or
     'INTERRUPT_SWITCH',
     'QUEUE_CAP',
     'SCREEN_CODES',
+    'TURN_CODES',
     'createPipelineSpeaker',
     'createVoiceDialogue',
     'createVoiceScreen',
+    'createVoiceTurn',
     'interruptDecision',
   ]);
   // There is no class on this door, and that is the check for "is this an
@@ -262,7 +266,14 @@ function production(dir = DIR) {
 
 test('the scan reads the module, and not an empty list', () => {
   const files = production();
-  assert.deepEqual(files.map(([file]) => file), ['dialogue.js', 'index.js', 'interrupt.js', 'screen.js', 'speaker.js']);
+  assert.deepEqual(files.map(([file]) => file), [
+    'dialogue.js',
+    'index.js',
+    'interrupt.js',
+    'screen.js',
+    'speaker.js',
+    'turn.js',
+  ]);
   for (const [file, text] of files) {
     assert.ok(text.includes('export'), `${file} is real code, not a comment`);
   }
