@@ -95,7 +95,7 @@ func TestAHeldRepositoryKeepsItsPolicyEntry(t *testing.T) {
 func TestAHeldRepositoryKeepsItsLegacyMapEntry(t *testing.T) {
 	f := newProjectFixture(t, "image_map:\n  acme/app: universal\n  acme/other: universal\n")
 	node := currentPolicyNode()
-	node["image_map"] = policyMapBlockOn(t, projectpolicy.ImageMap{"acme/app": "universal", "acme/other": "universal"})
+	node["image_map"] = policyMapBlockOn(t, projectpolicy.ImageMap{"acme/app": "entry-a", "acme/other": "entry-b"})
 	f.db.Set(projectpolicy.PathShared(), node)
 	h := newMigrationRig(t, f, &initOptions{})
 	h.s.Held([]string{"acme/app"})
@@ -109,11 +109,21 @@ func TestAHeldRepositoryKeepsItsLegacyMapEntry(t *testing.T) {
 	if !fromRepoImages {
 		t.Fatalf("the migration left the node on the legacy member: %+v", p.ImageMap)
 	}
-	if got := effective["github/acme/app"]; got != "universal" {
-		t.Errorf("the held repository's effective entry is %q, want the entry the node carries (universal): the migration dropped it from repo_images, which wins over the legacy member as a whole: %+v", got, effective)
+	if got := effective["github/acme/app"]; got != "entry-a" {
+		t.Errorf("the held repository's effective entry is %q, want the entry the node carries (entry-a): the migration dropped it from repo_images, which wins over the legacy member as a whole: %+v", got, effective)
 	}
 	if got := effective["bitbucket/acme/other"]; got != "universal" {
 		t.Errorf("the repository this run does not hold maps to %q, want the config's universal: the migration did not reach it: %+v", got, effective)
+	}
+	// The legacy member is published beside repo_images while this file states it
+	// (R14, D3376 as amended), so the release behind reads the held repository's
+	// entry there too: the very migration that carries repo_images must not
+	// rewrite it to the config's value.
+	if got := p.ImageMap["acme/app"]; got != "entry-a" {
+		t.Errorf("the node's legacy image_map maps the held repository to %q, want the entry the node carried (entry-a): the migration rewrote the map the release behind reads: %+v", got, p.ImageMap)
+	}
+	if got := p.ImageMap["acme/other"]; got != "universal" {
+		t.Errorf("the node's legacy image_map maps the repository this run does not hold to %q, want the config's universal: %+v", got, p.ImageMap)
 	}
 }
 

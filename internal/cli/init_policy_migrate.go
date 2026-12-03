@@ -371,42 +371,64 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 }
 
 // carryHeldRepoImages is the config this run publishes from with every held
-// repository's repo_images entry left as the published node carries it (O4,
-// D3644 as amended): the repository the run could not finish keeps the entry it
-// is admitted by, so a release that moves the map does not reach it while it
-// stays held. A held repository the node does not map is taken out of the
-// config's map rather than published for the first time — the run does not
-// decide the held repository's entry in either direction. The entry comes from
-// the map the node serves, which is the legacy member on a node this run is
-// migrating (nodeEntryFor): the held repository is mapped there and nowhere
-// else, and dropping it would leave the publish's own repo_images — which wins
-// over the legacy member as a whole (R2) — with no entry for it at all.
+// repository's entry left as the published node carries it (O4, D3644 as
+// amended): the repository the run could not finish keeps the entry it is
+// admitted by, so a release that moves the map does not reach it while it stays
+// held. A held repository the node does not map is taken out of the config's
+// map rather than published for the first time — the run does not decide the
+// held repository's entry in either direction. The entry comes from the map the
+// node serves, which is the legacy member on a node this run is migrating
+// (nodeEntryFor): the held repository is mapped there and nowhere else, and
+// dropping it would leave the publish's own repo_images — which wins over the
+// legacy member as a whole (R2) — with no entry for it at all.
 //
-// A config that states no repo_images is returned as it is: the publish's own
+// Both per-repository members of the node are carried, not just repo_images:
+// the legacy image_map is what the release behind reads, and this stage
+// publishes it too while a file states it (policyNodeForPublish), so a held
+// repository's entry there must stay the node's as well — otherwise the very
+// migration that carries repo_images would rewrite the map the release behind
+// reads for the repository the run could not finish.
+//
+// A config that states neither member is returned as it is: the publish's own
 // keep rule then hands the node's map back whole (repoImagesForPublish), so the
 // held repository's entry is already the node's.
 //
-// A key belongs to the held repository when its canonical name is the slug or
-// ends in "/<slug>" (RepoImages keys carry the provider in front, slugs do not).
+// A repo_images key belongs to the held repository when its canonical name is
+// the slug or ends in "/<slug>" (those keys carry the provider in front, slugs
+// do not); an image_map key is a bare slug and matches the held one directly.
 func carryHeldRepoImages(lc *localcfg.Config, node *projectpolicy.Policy, held []string) *localcfg.Config {
-	if len(held) == 0 || node == nil || lc.RepoImages == nil {
+	if len(held) == 0 || node == nil || (lc.RepoImages == nil && lc.ImageMap == nil) {
 		return lc
 	}
-	effective, canonicalKeys := node.EffectiveRepoImages()
 	out := *lc
-	out.RepoImages = make(map[string]string, len(lc.RepoImages)+len(held))
-	for key, entry := range lc.RepoImages {
-		if !heldRepoKey(key, held) {
-			out.RepoImages[key] = entry
-			continue
+	if lc.RepoImages != nil {
+		effective, canonicalKeys := node.EffectiveRepoImages()
+		out.RepoImages = make(map[string]string, len(lc.RepoImages)+len(held))
+		for key, entry := range lc.RepoImages {
+			if !heldRepoKey(key, held) {
+				out.RepoImages[key] = entry
+				continue
+			}
+			if carried, ok := nodeEntryFor(effective, canonicalKeys, key); ok {
+				out.RepoImages[key] = carried
+			}
 		}
-		if carried, ok := nodeEntryFor(effective, canonicalKeys, key); ok {
-			out.RepoImages[key] = carried
+		for key, entry := range node.RepoImages {
+			if heldRepoKey(key, held) {
+				out.RepoImages[key] = entry
+			}
 		}
 	}
-	for key, entry := range node.RepoImages {
-		if heldRepoKey(key, held) {
-			out.RepoImages[key] = entry
+	if lc.ImageMap != nil {
+		out.ImageMap = make(map[string]string, len(lc.ImageMap))
+		for key, entry := range lc.ImageMap {
+			if !heldRepoKey(key, held) {
+				out.ImageMap[key] = entry
+				continue
+			}
+			if carried, ok := node.ImageMap[key]; ok {
+				out.ImageMap[key] = carried
+			}
 		}
 	}
 	return &out
