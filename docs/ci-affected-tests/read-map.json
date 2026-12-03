@@ -317,7 +317,6 @@
         "internal/cli/**",
         "internal/cli/credentials_serve.go",
         "internal/cli/creds.go",
-        "internal/cli/doctor_batch.go",
         "internal/cli/doctor_brokering.go",
         "internal/cli/initsecrets.go",
         "internal/cli/owner_probe.go",
