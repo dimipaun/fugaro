@@ -209,6 +209,36 @@ func TestOptOutCountsAQueuedBatchRun(t *testing.T) {
 	}
 }
 
+// TestOptOutIsRefusedWhenTheRunsCannotBeRead: the count the fence rests on can
+// itself fail to be read — a transient error, a rules change, a token that will
+// not mint — and that is not an empty count. The removal the opt-out calls down
+// is IAM and cannot be undone, so "could not look" is never "nothing is in
+// flight": the command refuses and writes nothing, the way the retiring update
+// leaves the grants for a later update. The registry is the read denied here,
+// and the Batch run the count would have named is in the bucket as well, so what
+// stands is a run whose launch record is there.
+func TestOptOutIsRefusedWhenTheRunsCannotBeRead(t *testing.T) {
+	r, dir := optOutRig(t, true)
+	launchedBatchRun(t, r, "")
+	buildBudgetForRig(t, r).DenyRead("agents")
+	before := readFileString(t, r.cfg)
+	_, _, err := optOut(t, r)
+	if err == nil {
+		t.Fatal("an opt-out was admitted on a count that could not be read: the update that follows removes grants a Batch run claims with, so a count nobody can read must refuse like the update (R16)")
+	}
+	for _, want := range []string{"refusing to opt out", "could not be read", "the registry", "nothing was written"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal does not say %q: %v", want, err)
+		}
+	}
+	if after := readFileString(t, r.cfg); after != before {
+		t.Errorf("the refused opt-out wrote the file:\n%s", after)
+	}
+	if _, err := os.Stat(sharedObjectPath(dir)); err == nil {
+		t.Errorf("the refused opt-out published the shared config:\n%s", readFileString(t, sharedObjectPath(dir)))
+	}
+}
+
 // TestANonOperatorCannotOptOut: opting the installation out is an operator's
 // answer, like opting it in (R16, R2). An identity the lists do not place is
 // refused, nothing is written and nothing is published. The refusal comes before
