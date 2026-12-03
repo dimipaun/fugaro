@@ -29,6 +29,9 @@ set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 script=$here/check50.sh
+# The RS1 document the fake `runs show` prints (internal/cli runs_show_test.go
+# pins its shape): the check's by-id wait reads the fields this fixture carries.
+show_fixture=$here/../testdata/runs-show-ready.json
 work=$(mktemp -d)
 cleanup_all() {
   if [ -n "${CHECK50_TEST_KEEP:-}" ]; then echo "kept: $work" >&2; else rm -rf "$work"; fi
@@ -71,7 +74,7 @@ write_statectl() { # dir
 #!/usr/bin/env python3
 """The mutable state behind this test's fake fugaro. Commands:
 price, claim, unclaim, allow, routing-set, publish, project-show, launch,
-update-env, jobs."""
+show, update-env, jobs."""
 import json
 import os
 import re
@@ -348,6 +351,42 @@ elif cmd == "publish":
     print("fugaro: + routing.claude" if routing else "fugaro: 0 routing changes")
 elif cmd == "models-doc":
     print(json.dumps(models_doc()))
+elif cmd == "show":
+    # `fugaro runs show RUN --json` (RS1): the document `scripts/testdata/
+    # runs-show-ready.json` is the shape the real command prints, so the fake
+    # builds its answer from that fixture and only patches the run, its status
+    # and its outcome — a fake that invented the shape would test a reader that
+    # parses something no run produces. The status is the record's own, and a
+    # `show-status` file bends it (an `infra_error` run reads terminal with no
+    # outcome).
+    run_id = sys.argv[2]
+    doc = {}
+    fixture = os.environ.get("FAKE_SHOW_FIXTURE", "")
+    if fixture:
+        try:
+            with open(fixture) as fh:
+                doc = json.load(fh)
+        except (OSError, ValueError):
+            doc = {}
+    doc["repo"] = os.environ.get("FAKE_REPO", "edgeappinc/fugarosandbox")
+    doc["run"] = "%s/%s" % (slug, run_id)
+    override = ""
+    try:
+        override = open(os.path.join(state, "show-status")).read().strip()
+    except OSError:
+        override = ""
+    if override:
+        doc["status"] = override
+        doc.pop("outcome", None)
+    else:
+        rec = load(os.path.join("records", run_id + ".json"), None)
+        if isinstance(rec, dict):
+            doc["status"] = rec.get("status", doc.get("status", ""))
+            if rec.get("outcome"):
+                doc["outcome"] = rec["outcome"]
+            else:
+                doc.pop("outcome", None)
+    print(json.dumps(doc))
 elif cmd == "project-show":
     policy = load("policy.json", None)
     print(json.dumps({
@@ -372,6 +411,8 @@ elif cmd == "launch":
         "routed-carries-no-route": "routed",
         "routed-no-call-line": "routed",
         "routed-with-a-cache-read": "routed",
+        "listing-omits": "direct",
+        "infra-error": "direct",
     }
     fake_mode = os.environ.get("FAKE_MODE", "")
     wanted = modes("launch-modes")
@@ -416,7 +457,7 @@ elif cmd == "launch":
     if bend == "routed-with-a-cache-read":
         for entry in calls:
             entry["jsonPayload"]["cache_read"] = 1500
-    if bend == "routed-no-call-line":
+    if bend in ("routed-no-call-line", "infra-error"):
         calls = []
     if bend == "direct-carries-a-route" and calls:
         calls[0]["jsonPayload"]["route"] = "openrouter"
@@ -426,13 +467,17 @@ elif cmd == "launch":
     os.makedirs(os.path.join(state, "calls"), exist_ok=True)
     with open(os.path.join(state, "calls", run_id + ".json"), "w") as fh:
         json.dump(calls, fh)
-    rows = load("runs.json", {"project": "fugaro", "runs": []})
-    rows["runs"].append({
-        "run": "%s/%s" % (slug, run_id), "repo": "edgeappinc/fugarosandbox", "run_id": run_id,
-        "status": "succeeded", "stage": "writeback", "terminal": True,
-        "settled": True, "started_at": "2026-11-20T16:00:00Z",
-    })
-    save("runs.json", rows)
+    # `listing-omits` is the case the check's by-id wait exists for: the run is
+    # NOT written into the listing, so a wait that read the listing would never
+    # see it end. The by-id read finds it all the same.
+    if bend != "listing-omits":
+        rows = load("runs.json", {"project": "fugaro", "runs": []})
+        rows["runs"].append({
+            "run": "%s/%s" % (slug, run_id), "repo": "edgeappinc/fugarosandbox", "run_id": run_id,
+            "status": "succeeded", "stage": "writeback", "terminal": True,
+            "settled": True, "started_at": "2026-11-20T16:00:00Z",
+        })
+        save("runs.json", rows)
     print(json.dumps({"project": "fugaro", "repo": "edgeappinc/fugarosandbox", "run_id": run_id,
                       "branch": "fugaro/20261120-160000-c%03d" % n, "status": "launched"}))
 elif cmd == "update-env":
@@ -603,7 +648,10 @@ validate)
   esac
   ;;
 runs)
-  cat "$state/runs.json"
+  case "${2:-}" in
+  show) statectl show "$3" ;;
+  *) cat "$state/runs.json" ;;
+  esac
   ;;
 run)
   shift 1
@@ -876,6 +924,7 @@ run_check() { # run_check DIR ENV... [-- ARGS...]
     FAKE_STATE_DIR="$dir/state" FAKE_ORIGIN="${fake_origin:-$origin}" \
     FAKE_CLAIM="$claim" FAKE_SLUG="$slug" FAKE_GCP_PROJECT="$project" \
     FAKE_CHECKOUT="$dir/sandbox" \
+    FAKE_SHOW_FIXTURE="$show_fixture" \
     FAKE_CONFIG="$dir/home/.config/fugaro/projects/fugaro.yaml" \
     CHECK50_SANDBOX="$sandbox" \
     CHECK50_RUN_TIMEOUT_SECONDS="${CHECK50_RUN_TIMEOUT_SECONDS:-5}" \
@@ -1176,8 +1225,55 @@ test_a_run_that_never_ends_is_not_measured() {
   expect_status "$status" 2 "a run that had not ended"
   expect_contains "$out" "FACT direct-run: FAIL" "a run that had not ended: the row reads FAIL"
   expect_contains "$out" "had not ended after 0s" "a run that had not ended: the row says the run is not cancelled by the check"
-  expect_contains "$out" "fugaro watch" "a run that had not ended: how to follow it"
+  expect_contains "$out" "fugaro runs show" "a run that had not ended: how to follow it"
+  expect_contains "$out" "fugaro logs" "a run that had not ended: how to read its log"
   assert_config_restored "$dir" "a run that had not ended"
+}
+
+# The wait reads the run BY ID: a reindex can leave a freshly launched run out
+# of `runs ls`, and a wait that read the listing would then never see it end.
+# The fake omits this run from the listing while `runs show` still reports it
+# ended, which is exactly the input the old listing-based wait timed out on.
+test_a_run_the_listing_omits_is_read_by_id() {
+  local dir=$work/omitted
+  prepare "$dir"
+  save_config_before "$dir"
+  run_check "$dir" FAKE_MODE=listing-omits
+  expect_status "$status" 0 "a run the listing omits"
+  expect_contains "$out" "FACT direct-run: PASS" "a run the listing omits: its calls are read and compared anyway"
+  expect_contains "$fugaro_calls" "fugaro runs show run-1-20261120" "a run the listing omits: the wait reads the run by id"
+  expect_absent "$fugaro_calls" "runs ls --repo" "a run the listing omits: the wait does not read the listing"
+  assert_config_restored "$dir" "a run the listing omits"
+  assert_scratch_removed "a run the listing omits"
+}
+
+# An `infra_error` run is terminal: its execution ended with no final record, so
+# `outcome` is never set, and a wait that only looked for an outcome would sit
+# until its bound. The check stops on the status instead.
+test_an_infra_error_run_is_terminal() {
+  local dir=$work/infra-error
+  prepare "$dir"
+  save_config_before "$dir"
+  printf 'infra_error\n' >"$dir/state/show-status"
+  run_check "$dir" FAKE_MODE=infra-error
+  expect_status "$status" 2 "a run whose execution ended without a final record"
+  expect_contains "$out" "FACT direct-run: FAIL" "an infra_error run: the row is measured, not a timeout"
+  expect_contains "$out" "ended 'infra_error'" "an infra_error run: the status is the run's own"
+  expect_absent "$out" "had not ended" "an infra_error run: the wait stopped on the terminal status"
+  assert_config_restored "$dir" "an infra_error run"
+}
+
+# R6: the three `fugaro watch ${RUN_ID}` hints were a bug — `watch` takes no RUN
+# — so each names the by-id read and the log read instead.
+test_the_hints_name_runs_show_and_logs() {
+  local dir=$work/hints
+  prepare "$dir"
+  local show_hints log_hints
+  expect_absent "$(cat "$script")" "fugaro watch" "the hints: the stale watch command is gone"
+  show_hints=$(grep -c 'fugaro runs show ${RUN_ID}' "$script" || true)
+  [ "$show_hints" = 3 ] || fail "the hints: expected three 'fugaro runs show \${RUN_ID}' hints, got ${show_hints:-0}"
+  log_hints=$(grep -c 'fugaro logs ${RUN_ID}' "$script" || true)
+  [ "$log_hints" = 3 ] || fail "the hints: expected three 'fugaro logs \${RUN_ID}' hints, got ${log_hints:-0}"
 }
 
 test_a_checkout_with_an_uncommitted_pin_is_refused() {
@@ -1304,6 +1400,9 @@ cases=(
   test_an_installation_with_no_route_is_not_measured
   test_an_unpriced_senior_is_not_measured
   test_a_run_that_never_ends_is_not_measured
+  test_a_run_the_listing_omits_is_read_by_id
+  test_an_infra_error_run_is_terminal
+  test_the_hints_name_runs_show_and_logs
   test_a_checkout_with_an_uncommitted_pin_is_refused
   test_another_origin_is_refused
   test_another_project_is_refused
