@@ -731,8 +731,10 @@ step_preflight() {
     read_json show "$SCRATCH/pf-show.out" "$SCRATCH/pf-show.txt"; then
     local enrolled
     enrolled=$(field "$SCRATCH/pf-show.txt" enrolled)
+    # The enrolled set is keyed canonically (github/owner/name), the way the
+    # allow-list is; $REPO is owner/name.
     case ",$enrolled," in
-    *",$REPO,"*)
+    *",$CANONICAL,"*)
       pf_enrolled=yes
       preflight_note enrolment "$REPO is already enrolled in $INSTALLATION; the enrolment's own step converges what is there" ;;
     *)
@@ -765,15 +767,18 @@ step_preflight() {
       # A repository the enrolment read says is NOT yet enrolled has no
       # container by design: step 1 of this check itself enrols it, and the
       # container exists only after that enrolment, so the absent container is
-      # the state this check is about rather than a blocker. It blocks only once
-      # the repository is enrolled (or when the enrolment could not be read and
-      # nothing says it is not), where an absent container is a real gap.
-      if [ "$pf_enrolled" = no ]; then
-        preflight_note container "$REPO is not yet enrolled in $INSTALLATION, so it has no github-app-key container yet: the enrolment's own step 1 creates it, and this check reads it empty at step 2"
-      else
+      # the state this check is about rather than a blocker. An absent container
+      # blocks only once the repository IS enrolled, where it is a real gap
+      # (Terraform created none for a repository the installation serves); an
+      # unreadable enrolment is not that, and step 2 measures it either way.
+      if [ "$pf_enrolled" = yes ]; then
         preflight_block container \
           "$REPO has no github-app-key container yet, and F11 is about the empty container Terraform creates for an enrolled repository" \
           "fugaro project repos add $REPO --project $INSTALLATION"
+      elif [ "$pf_enrolled" = no ]; then
+        preflight_note container "$REPO is not yet enrolled in $INSTALLATION, so it has no github-app-key container yet: step 1 enrols it, and step 2 reads it"
+      else
+        preflight_note container "$REPO has no github-app-key container yet; the enrolment read did not answer, and step 1 enrols it before step 2 reads the container"
       fi
     elif [ -n "$latest" ]; then
       preflight_block container \
