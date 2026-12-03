@@ -7873,7 +7873,7 @@ func (r *initRun) writeRepoConfig(ctx context.Context, lc *localcfg.Config, spec
 
 // repoEntryFrom is the local config's repos entry for spec, built from the spec
 // and the repository's own fugaro.yaml. The checkout's door (writeRepoConfig)
-// and a plain update's per-repository pass (convergeEnrolledRecords) are this
+// and a plain update's own enrolment pass (convergeSharedEnrolments) are this
 // one function, so the two doors cannot disagree about an entry.
 //
 // The repository's own account list is carried over, and it is the one other

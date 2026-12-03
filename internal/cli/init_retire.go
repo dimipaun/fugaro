@@ -1814,11 +1814,9 @@ type servedRepo struct {
 //     written with and the project's allow_repos is what it admits through,
 //     DerivedProfileScope, so a repository the project's list names is admitted
 //     however the profile was written). A repository no profile serves keeps
-//     its root, and one line names it and the profile to add (D3458).
-//     A repository this machine's config records no provider for is recorded by
-//     the pass before this loop (convergeEnrolledRecords), so the provider the
-//     admission is read with is the repository's own file's and not a second
-//     command's.
+//     its root, and one line names it and the profile to add (D3458). The
+//     provider the admission is read with is the entry's own, the value the
+//     repository's checkout door wrote (repoProviderOf).
 //   - its workflows can run on the project's shared job (infra.RepoSpec's
 //     Shared, M6): a repository whose workflows need its own image keeps its
 //     root until the shared job carries them.
