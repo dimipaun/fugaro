@@ -324,27 +324,11 @@ func TestOneUpdateCoversEveryRepository(t *testing.T) {
 		t.Errorf("the update submitted %v, want each stale entry once, %v", got, want)
 	}
 	// The one command is one command: nothing in the run's account asks the
-	// person to run a per-repository update for the project's work.
-	//
-	// The per-repository root's own stale-config-copy note is the one thing
-	// taken out by name, and it is not this acceptance's: this release still
-	// keeps a root per repository (ground-rules UO2 retires them, and PU2 waits
-	// on it), and that note is the root's alone. That note is two lines — the
-	// brief line a person reads, and the longer account the log would have held
-	// but which reaches the terminal too where this run opened no log — so both
-	// shapes are dropped, whichever the run printed. Any other line naming
-	// --repo still fails here, so the day that note goes the assertion only
-	// tightens.
-	var rest strings.Builder
-	for _, line := range strings.Split(first, "\n") {
-		if strings.HasPrefix(line, "note: the deployed job's") {
-			continue
-		}
-		rest.WriteString(line)
-		rest.WriteByte('\n')
-	}
-	if strings.Contains(rest.String(), "--repo") {
-		t.Errorf("the update names --repo, so the project still takes a command per repository:\n%s", rest.String())
+	// person to run a per-repository update for the project's work. The
+	// stale-config-copy note no longer names --repo either (it says what the
+	// next update does about the per-repository job), so no line does.
+	if strings.Contains(first, "--repo") {
+		t.Errorf("the update names --repo, so the project still takes a command per repository:\n%s", first)
 	}
 
 	// And a second update of the same project touches nothing but its own lease.
@@ -354,11 +338,24 @@ func TestOneUpdateCoversEveryRepository(t *testing.T) {
 // pu2Settle runs the door once over the fixture and throws the result away, so
 // that the runs the acceptance measures are over an installation that has
 // nothing left to settle (NU3's settle).
+//
+// It files its log in a state directory of its own, and the one the acceptance
+// runs in is put back behind it. A log is named after the command, the second
+// it was opened and this process's pid (report.OpenLog), and the acceptance is
+// the second `fugaro update` in this one process: in one state directory it
+// lands in the same second as this run, finds the name taken, and files no log
+// — and a run with no log prints the detail it would have filed on the terminal
+// instead (detailOut), which is the long STALE line the acceptance's --repo
+// assertion reads. This run's own output is thrown away, so it is the one that
+// logs elsewhere.
 func pu2Settle(t *testing.T, r *pu2ProjectUpdateRig) {
 	t.Helper()
+	home := os.Getenv("XDG_STATE_HOME")
+	isolateState(t)
 	if _, errOut, err := executeStdin(t, "aurora\n", "update"); err != nil {
 		t.Fatalf("the settling run stopped (exit %d):\n%s", ExitCode(err), errOut)
 	}
+	t.Setenv("XDG_STATE_HOME", home)
 }
 
 // pu2ResetWorld puts the fixture back to the state the acceptance is about:

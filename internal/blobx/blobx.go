@@ -39,6 +39,21 @@ import (
 type Bucket struct {
 	*blob.Bucket
 	GCSName string
+	// tokenSrc is the run's own storage token source, when the bucket was
+	// opened on one (OpenOnToken); nil for a bucket opened on the job's own
+	// credentials, which has no token of its own to drop.
+	tokenSrc oauth2.TokenSource
+}
+
+// InvalidateToken drops the storage token this bucket was opened with, if it
+// holds one, so the next request fetches a fresh one from the credentials
+// service. It is how a write a refused token failed is retried: without it
+// the same cached token would be presented again. A bucket opened on the
+// job's own credentials holds no token of its own and this does nothing.
+func (b *Bucket) InvalidateToken() {
+	if s, ok := b.tokenSrc.(*runTokenSource); ok {
+		s.invalidate()
+	}
 }
 
 var (
@@ -144,6 +159,14 @@ type runTokenSource struct {
 	exp time.Time
 }
 
+// invalidate drops the cached token, so the next Token asks fetch again. The
+// caller holds no lock; the source's own guards the write.
+func (s *runTokenSource) invalidate() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.tok, s.exp = "", time.Time{}
+}
+
 func (s *runTokenSource) Token() (*oauth2.Token, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -174,6 +197,14 @@ func (s *runTokenSource) Token() (*oauth2.Token, error) {
 // run's and a test's, they have no credentials to present in the first place,
 // and a caller that reached here with one has confused a local run for a job.
 //
+// The client is given the token source itself rather than an option that
+// packages one: the library caches what a token source hands it and only asks
+// again near that token's expiry, so a token dropped here (InvalidateToken)
+// would still be the one the next request presents. Asked through a
+// transport of our own, the source is consulted on every request, and the
+// source's own margin is what replaces the token — which is what
+// RunTokenSource was built to do.
+//
 // opts are extra client options, passed to storage.NewClient after the token
 // source: a test points the client at a stand-in with one (WithEndpoint), and
 // production passes none.
@@ -183,7 +214,8 @@ func OpenOnToken(ctx context.Context, rawURL string, src oauth2.TokenSource, opt
 	if err != nil || u.Scheme != "gs" || u.Host == "" {
 		return nil, fmt.Errorf("opening bucket %s on the run's token: the run's own storage token reaches a gs:// bucket, and this URL is not one", rawURL)
 	}
-	client, err := storage.NewClient(ctx, append([]option.ClientOption{option.WithTokenSource(src)}, opts...)...)
+	hc := &http.Client{Transport: &oauth2.Transport{Source: src}}
+	client, err := storage.NewClient(ctx, append([]option.ClientOption{option.WithHTTPClient(hc)}, opts...)...)
 	if err != nil {
 		return nil, fmt.Errorf("opening bucket %s on the run's token: %w", rawURL, err)
 	}
@@ -192,7 +224,7 @@ func OpenOnToken(ctx context.Context, rawURL string, src oauth2.TokenSource, opt
 		_ = client.Close()
 		return nil, fmt.Errorf("opening bucket %s on the run's token: %w", rawURL, err)
 	}
-	return &Bucket{Bucket: b, GCSName: u.Host}, nil
+	return &Bucket{Bucket: b, GCSName: u.Host, tokenSrc: src}, nil
 }
 
 // fileURLWithoutSidecars adds metadata=skip to a file:// bucket URL that

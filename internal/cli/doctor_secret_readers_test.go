@@ -172,6 +172,28 @@ func TestDoctorSecretReadersAcceptsFugaroAccounts(t *testing.T) {
 	}
 }
 
+// TestDoctorSecretReadersFlagsAGrantToTheBatchAccount is the sweep's half of
+// D3104 and D3107: a Batch job mounts nothing and reads no secret — its
+// credentials come from the credentials service — so the VM account a Batch
+// block names is not an account Fugaro grants a container, and a grant to it is
+// a finding like any other member's. The world is a provisioned installation
+// whose block really records that account, which is what
+// fugaroSecretReaderMembers must not carry.
+func TestDoctorSecretReadersFlagsAGrantToTheBatchAccount(t *testing.T) {
+	const container = "acme-neighbour-key"
+	r, f := newDoctorRig(t), newBatchFakes(t)
+	batchProvisioned(t, r, f)
+	r.withBatchSelected(t, f, batchBlock, batchLists)
+	vm := "serviceAccount:" + batchRunAccount
+	r.sm.Seed(container, nil, []byte("not-a-real-value"))
+	r.sm.SetPolicy(container, []gcpfake.Binding{{Role: gcp.SecretAccessorRole, Members: []string{vm}}})
+
+	o := r.runDoctorJSON(t)
+	if !readerWarningSaying(o, vm) {
+		t.Errorf("the sweep does not name a grant to the Batch backend's VM account: %+v", readerWarnings(o))
+	}
+}
+
 // TestDoctorSecretReadersPlacesTheOrchestratorsPairingGrant: the resident
 // orchestrator reads its own pairing key's cloud copy and nothing else
 // (deploy/terraform/gcp/modules/installation/orchestrator.tf,

@@ -167,6 +167,126 @@ func TestPaddleClientSellsWhatTheServiceNames(t *testing.T) {
 	}
 }
 
+// customerMerchant is a Paddle that answers by route: the customer list, the
+// customer create and the transaction each have an answer, and every request is
+// kept.
+func customerMerchant(t *testing.T, list, create string) (*PaddleClient, func() []paddleCall) {
+	t.Helper()
+	var mu sync.Mutex
+	var calls []paddleCall
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		calls = append(calls, paddleCall{method: r.Method, path: r.URL.Path, target: r.RequestURI, body: string(raw)})
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/customers":
+			if list == "" {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
+			_, _ = io.WriteString(w, list)
+		case r.Method == http.MethodPost && r.URL.Path == "/customers":
+			if create == "" {
+				w.WriteHeader(http.StatusConflict)
+				_, _ = io.WriteString(w, `{"error":{"code":"conflict","detail":"customer already exists"}}`)
+				return
+			}
+			w.WriteHeader(http.StatusCreated)
+			_, _ = io.WriteString(w, create)
+		default:
+			w.WriteHeader(http.StatusCreated)
+			_, _ = io.WriteString(w, `{"data":{"id":"txn_01","customer_id":"ctm_answer"}}`)
+		}
+	}))
+	t.Cleanup(server.Close)
+	held, err := NewPaddleClient([]byte(paddleTestKey), Staging)
+	if err != nil {
+		t.Fatalf("building the Paddle client: %v", err)
+	}
+	held.base = server.URL
+	held.client.Transport = server.Client().Transport
+	return held, func() []paddleCall {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]paddleCall(nil), calls...)
+	}
+}
+
+// TestPaddleClientOpensTheTransactionUnderTheBuyersCustomer: the overlay is
+// pre-filled by naming the buyer's customer on the transaction. An existing
+// active customer is reused, one is made when there is none, and a merchant that
+// can do neither leaves the transaction without a customer rather than refusing
+// the sale.
+func TestPaddleClientOpensTheTransactionUnderTheBuyersCustomer(t *testing.T) {
+	sent := func(calls []paddleCall) (customer string, found bool) {
+		for _, c := range calls {
+			if c.path == "/transactions" {
+				var body struct {
+					CustomerID string `json:"customer_id"`
+				}
+				if err := json.Unmarshal([]byte(c.body), &body); err != nil {
+					t.Fatalf("reading the transaction request %q: %v", c.body, err)
+				}
+				return body.CustomerID, true
+			}
+		}
+		return "", false
+	}
+	checkout := Checkout{PriceID: "pri_1", Organisation: "org-1", Workspace: "ws-1", Seats: 1, Email: "a+b@example.com"}
+	for _, tc := range []struct {
+		name         string
+		list, create string
+		want         string
+		wantCreate   bool
+	}{
+		{"an active customer is reused", `{"data":[{"id":"ctm_old","status":"archived"},{"id":"ctm_live","status":"active"}]}`, "", "ctm_live", false},
+		{"none is made when there is none", `{"data":[]}`, `{"data":{"id":"ctm_new"}}`, "ctm_new", true},
+		{"a failed lookup sells without one", "", "", "", false},
+		{"an archived holder of the address sells without one", `{"data":[{"id":"ctm_old","status":"archived"}]}`, "", "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client, calls := customerMerchant(t, tc.list, tc.create)
+			if _, err := client.CreateTransaction(context.Background(), checkout); err != nil {
+				t.Fatalf("a customer the merchant could not name stopped the sale: %v", err)
+			}
+			got, ok := sent(calls())
+			if !ok {
+				t.Fatal("no transaction was asked for")
+			}
+			if got != tc.want {
+				t.Errorf("the transaction names the customer %q, want %q", got, tc.want)
+			}
+			created := false
+			for _, c := range calls() {
+				if c.method == http.MethodPost && c.path == "/customers" {
+					created = true
+					if !strings.Contains(c.body, `"a+b@example.com"`) {
+						t.Errorf("the customer was created with %s, want the buyer's address", c.body)
+					}
+				}
+				if c.method == http.MethodGet && !strings.Contains(c.target, "email=a%2Bb%40example.com") {
+					t.Errorf("the customer lookup went as %s, want the address escaped", c.target)
+				}
+			}
+			if created != tc.wantCreate {
+				t.Errorf("a customer was created: %v, want %v", created, tc.wantCreate)
+			}
+		})
+	}
+
+	t.Run("no address asks for no customer", func(t *testing.T) {
+		client, calls := customerMerchant(t, `{"data":[]}`, `{"data":{"id":"ctm_new"}}`)
+		if _, err := client.CreateTransaction(context.Background(), Checkout{PriceID: "pri_1", Organisation: "o", Workspace: "w", Seats: 1}); err != nil {
+			t.Fatalf("creating a transaction: %v", err)
+		}
+		if got := calls(); len(got) != 1 || got[0].path != "/transactions" {
+			t.Errorf("the merchant was asked %+v, want the transaction alone", got)
+		}
+	})
+}
+
 // TestPaddleClientNeverFollowsARedirect: an answer that names another host is
 // refused rather than followed. The key is a bearable-in-one-place secret: a
 // redirect is not the merchant's answer, and following one would send it, on the

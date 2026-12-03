@@ -313,6 +313,62 @@ func TestUpdateRunsTheCheckoutTheCloudStepCannotSee(t *testing.T) {
 	})
 }
 
+// TestUpdateFromADownloadedBinaryStillMovesTheJobImages is PL1's other half
+// (docs/release-safety-audit, O3, F2): the release canary downloads a released
+// CLI into a temporary directory and runs its unattended update from there. PL1
+// makes the plugin stage leave that machine's own plugin alone — Skipped, so the
+// run is not refused over a plugin the downloaded binary has no business
+// maintaining — but the run is still taking the checkout to this release, and
+// the job images are built FROM this release's base. So the skip has to set the
+// same fact the install step does (initEngine.checkoutBehind): the checkout's
+// own cloud half still runs, or the canary's run would pass on the previous
+// release's runner and prove nothing.
+func TestUpdateFromADownloadedBinaryStillMovesTheJobImages(t *testing.T) {
+	r, _ := upgradeRig(t)
+	// The images stage's own write, in the converge this run is part of: this
+	// release's base already pinned, so the refresh's step 2 has nothing to pin
+	// and the step this test reads is step 4's builds.
+	r.appendConfig(t, "image_source: ghcr.io/dimipaun\nbase_images: {base: "+pinnedRef("base", "0.5.1")+"}\n")
+	// The binary the canary downloaded: a copy in the system's temporary
+	// directory, which unitMayNameThisBinary does not admit.
+	oldExe := orchestratorExecutable
+	orchestratorExecutable = func() (string, error) { return filepath.Join(os.TempDir(), "fugaro-canary", "fugaro"), nil }
+	t.Cleanup(func() { orchestratorExecutable = oldExe })
+	ran := fakeSteps(t, "", nil)
+
+	// The run nobody is at: no --yes, no terminal, no agent's session.
+	noTerminal(t)
+	e, out := checkoutEngine(t, &initOptions{})
+	// The plugin stage runs first, as `fugaro update` runs it, and skips: the
+	// downloaded binary leaves this machine's plugin alone rather than dying
+	// over it.
+	st, err := newPluginStage(e).Check(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.State != initflow.Skipped {
+		t.Fatalf("the downloaded binary's run did not skip the plugin stage: %s %q\n%s", st.State, st.Detail, out)
+	}
+	if !e.checkoutBehind {
+		t.Fatalf("the plugin stage's skip did not say this run is taking the checkout to this release: the checkout would skip its job images, and the canary would pass on the previous runner (O3, F2)")
+	}
+	// The checkout stage as the same run reaches it. A run with nobody at it
+	// leaves the cloud half for the user unless --yes takes the step
+	// (checkoutStage.Apply's fence), and this rig's project is not managed, so
+	// --yes is what reaches the step here: what this test reads is that the
+	// plugin stage's skip did not drop checkoutBehind, so a checkout stage the
+	// same run does reach has the cloud half to run rather than reading the
+	// repositories current and building nothing.
+	e.r.o.yes = true
+	res := stageOutcome(t, e, checkoutStageOf(t, e))
+	if res.Failed != nil {
+		t.Fatalf("the checkout stage failed: %+v\n%s", res.Failed, out)
+	}
+	if want := []string{"base", "check job", "builds"}; !slices.Equal(*ran, want) {
+		t.Errorf("the checkout stage did not run the cloud half after the plugin stage's skip set checkoutBehind: steps %q, want %q\n%s", *ran, want, out)
+	}
+}
+
 // The billable build is not covered by the run's one confirmation: the review
 // screen lists it, and a run with no terminal and without --yes leaves the
 // checkout's steps for the user, running nothing.

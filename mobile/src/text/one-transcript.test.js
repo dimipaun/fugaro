@@ -213,13 +213,13 @@ async function harness() {
       nowMs += ms;
     },
     /** Plant the orchestrator's signed heartbeat, the way `fugaro watch` does. */
-    plantHeartbeat: async () => {
-      const base = { at: nowMs - 1_000, boot: 'boot-0001' };
+    plantHeartbeat: async (fields = {}) => {
+      const base = { at: nowMs - 1_000, boot: 'boot-0001', ...fields };
       await db.write(HEARTBEAT, { ...base, mac: macOf(base, MAC_KEY, 'heartbeat') });
     },
     /** Plant a signed reply in the phone's outbox, as the consumer writes it. */
-    plantReply: async (id, text) => {
-      const base = { id, sender: UID, text, at: nowMs - 1_000 };
+    plantReply: async (id, text, fields = {}) => {
+      const base = { id, sender: UID, text, at: nowMs - 1_000, ...fields };
       await db.write(`${OUTBOX}/${id}`, { ...base, mac: macOf(base, MAC_KEY, 'outbox') });
     },
     /** The phone looks, then the owner speaks one utterance into the pipeline. */
@@ -337,6 +337,52 @@ test('a reply read out of the outbox is the agent\'s line, and the third line of
     ['You', 'run the tests'],
     ['Agent', 'Run 42 finished.'],
   ]);
+});
+
+test('each turn is drawn with the spoken name of the agent that answered (P5.4.7)', async () => {
+  // The front agent's conversation and the orchestrator's prompt are both the
+  // app's `agent` half, and what tells them apart on one screen is the name the
+  // installation advertises for each (D161). The name is resolved ONCE, by the
+  // client, against the agent list of the heartbeat it verified, and it rides
+  // the same speak that carried the words.
+  const h = await harness();
+  await h.plantHeartbeat({
+    agents: [
+      { id: 'front', name: 'Ada' },
+      { id: 'orchestrator', name: 'Ops' },
+    ],
+  });
+  await h.screen.poll();
+
+  // One reply per pass: the pipeline speaks one utterance at a time, and the
+  // fake settles when the test says so (the same arrangement the reply test
+  // above uses).
+  await h.plantReply('r-1', 'Two runs are going.', { agent: 'front' });
+  let polling = h.screen.poll();
+  await settle();
+  assert.deepEqual(h.tts.spoken(), ['Two runs are going.']);
+  h.tts.finish();
+  await polling;
+
+  await h.plantReply('r-2', 'Run 42 needs a decision.', { agent: 'orchestrator' });
+  polling = h.screen.poll();
+  await settle();
+  assert.deepEqual(h.tts.spoken(), ['Two runs are going.', 'Run 42 needs a decision.']);
+  h.tts.finish();
+  await polling;
+
+  assert.deepEqual(
+    h.transcript.entries().map((one) => [one.who, one.agent?.id ?? null]),
+    [['agent', 'front'], ['agent', 'orchestrator']],
+    'the line carries the agent the reply named, resolved against the verified list',
+  );
+  assert.deepEqual(drawn(h.transcript.entries()), [
+    ['Ada', 'Two runs are going.'],
+    ['Ops', 'Run 42 needs a decision.'],
+  ]);
+  // And the voice view draws the same list, so the switch is one conversation
+  // read twice here too.
+  assert.deepEqual(h.screen.state().conversation, h.transcript.entries());
 });
 
 // ---------------------------------------------------------------------------

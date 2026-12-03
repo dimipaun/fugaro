@@ -428,7 +428,7 @@ func TestMarkedProjectTakesOneConfirmation(t *testing.T) {
 		}
 	}
 	// The plan of the apply is printed before it, as always.
-	if strings.Index(out, "Review:") > strings.Index(out, "applies 0 imports") {
+	if strings.Index(out, "Review:") > strings.Index(out, "imports, 1 creates, 0 updates applied") {
 		t.Errorf("the review does not come before the apply:\n%s", out)
 	}
 	// A rerun has nothing to do, and asks nothing: no step's banner is printed

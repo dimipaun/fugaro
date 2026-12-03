@@ -2,14 +2,15 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/dimipaun/fugaro/main/schemas/setup-events.schema.json",
   "title": "Fugaro setup --events",
-  "description": "One line of the newline-delimited feed `fugaro setup --events --json` and `fugaro update --events --json` write (docs/console-improvements ST2, D2904): the run `--json` prints as one document, written as one event per line so a surface that drives the CLI draws each stage as it settles instead of holding the whole document before it can draw anything — the console's first-run wizard spawns `setup --plan-only --answers-file - --events --json` and renders the lines as they arrive. The schema is of ONE LINE and not of the feed: a reader validates each line as it reads it, and the feed is the lines in order. The kinds are the console's own closed set (SETUP_EVENT_TYPES, console/src/shared/new-ops.ts, which holds the shape this file and the golden `internal/cli/testdata/setup_events.golden.ndjson` are the authority for): `step` is the run reaching a stage and starting to work on it, `stage` is one stage it settled with the very members the document's `stages` element carries, `left_for_you` is one thing only the user can do — with the step's own line to run, because a surface reading this has no terminal to hand it to — `notice` is one line the run reported outside its stages (a step after the stage loop, an admit pattern the reader could not list: R12, R19) and the last line is `done` with the run's own exit code — including a run that ends with steps left for the user, which is exit 1 and not a failure — or `error` for the run that stopped: the stage it stopped at with the CLI's sentence and fix, or, where it refused before any stage, the refusal itself with `stage` empty. A feed with no last line is an interrupted read, which is the failure a consumer must handle either way — a killed child, a truncated pipe, a cap reached — and no `version` member is carried to answer it: the members here are the contract's own (a version is one the console's copy holds no place for), and a feed's shape changes only by adding a member within it. Members are only ever added for that reason, and no object here is closed: additionalProperties is left true everywhere, because a consumer that refused a member this schema does not know would refuse a newer CLI's feed. Nothing here confirms a step: `--json` confirms none (unconfirmedWhy, internal/cli/init.go), so every step that needs a confirmation arrives as a `left_for_you` line exactly as it is left without the flag, and no member of this feed is a consent — a wizard's yes is its owner's go to run the CLI in their own terminal, never a word the CLI reads.",
+  "description": "One line of the newline-delimited feed `fugaro setup --events --json` and `fugaro update --events --json` write (docs/console-improvements ST2, D2904): the run `--json` prints as one document, written as one event per line so a surface that drives the CLI draws each stage as it settles instead of holding the whole document before it can draw anything — the console's first-run wizard spawns `setup --plan-only --answers-file - --events --json` and renders the lines as they arrive. The schema is of ONE LINE and not of the feed: a reader validates each line as it reads it, and the feed is the lines in order. The kinds are the console's own closed set (SETUP_EVENT_TYPES, console/src/shared/new-ops.ts, which holds the shape this file and the golden `internal/cli/testdata/setup_events.golden.ndjson` are the authority for): `step` is the run reaching a stage and starting to work on it, `stage` is one stage it settled with the very members the document's `stages` element carries, `left_for_you` is one thing only the user can do — with the step's own line to run, because a surface reading this has no terminal to hand it to — `notice` is one line the run reported outside its stages (a step after the stage loop, an admit pattern the reader could not list: R12, R19), `heartbeat` is the feed's own liveness — one a minute for a step still in flight, which a consumer accepts and draws nothing for (D3436, D3453) — and the last line is `done` with the run's own exit code — including a run that ends with steps left for the user, which is exit 1 and not a failure — or `error` for the run that stopped: the stage it stopped at with the CLI's sentence and fix, or, where it refused before any stage, the refusal itself with `stage` empty. A feed with no last line is an interrupted read, which is the failure a consumer must handle either way — a killed child, a truncated pipe, a cap reached — and no `version` member is carried to answer it: the members here are the contract's own (a version is one the console's copy holds no place for), and a feed's shape changes only by adding a member within it. Members are only ever added for that reason, and no object here is closed: additionalProperties is left true everywhere, because a consumer that refused a member this schema does not know would refuse a newer CLI's feed. Nothing here confirms a step: `--json` confirms none (unconfirmedWhy, internal/cli/init.go), so every step that needs a confirmation arrives as a `left_for_you` line exactly as it is left without the flag, and no member of this feed is a consent — a wizard's yes is its owner's go to run the CLI in their own terminal, never a word the CLI reads.",
   "oneOf": [
     { "$ref": "#/$defs/step" },
     { "$ref": "#/$defs/stage" },
     { "$ref": "#/$defs/left_for_you" },
     { "$ref": "#/$defs/notice" },
     { "$ref": "#/$defs/done" },
-    { "$ref": "#/$defs/error" }
+    { "$ref": "#/$defs/error" },
+    { "$ref": "#/$defs/heartbeat" }
   ],
   "$defs": {
     "step": {
@@ -155,6 +156,17 @@
         "detail": {
           "type": "string",
           "description": "The one line a person reads, sanitised by C1's newRepoLine before it was recorded (R12): a repository name or a provider's own sentence can reach it."
+        }
+      }
+    },
+    "heartbeat": {
+      "type": "object",
+      "description": "The feed's own liveness: one line a minute while a step is still in flight, so a surface driving the CLI tells a long step from a stuck one without waiting for the `stage` line that will settle it (D3436, D3453). It carries `type` and nothing else: the console accepts the line and draws nothing for it, so a member here is one no consumer reads, and the step's name and its elapsed time are the terminal's own \"still …\" line rather than part of this contract. A console older than the release that carries the kind refuses the line, so a CLI that writes one needs that console updated.",
+      "required": ["type"],
+      "properties": {
+        "type": {
+          "const": "heartbeat",
+          "$comment": "setupEventHeartbeat in internal/cli/setup_events.go."
         }
       }
     },

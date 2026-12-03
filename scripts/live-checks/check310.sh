@@ -651,6 +651,17 @@ import json
 import os
 import re
 import sys
+import urllib.parse
+
+LEASE = "fugaro/leases/update"
+LEASES = {}
+_gen = [1000]
+
+
+def next_gen():
+    _gen[0] += 1
+    return _gen[0]
+
 
 PORT_FILE, PID_FILE, LOG, PROJECT = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
 NUMBER = "123456789012"
@@ -674,11 +685,34 @@ class Handler(http.server.BaseHTTPRequestHandler):
         pass
 
     def respond(self):
-        size = int(self.headers.get("Content-Length") or 0)
-        body = self.rfile.read(size) if size else b""
+        if "chunked" in (self.headers.get("Transfer-Encoding") or "").lower():
+            body = b""
+            while True:
+                n = int(self.rfile.readline().split(b";")[0].strip() or b"0", 16)
+                if n == 0:
+                    self.rfile.readline()
+                    break
+                body += self.rfile.read(n)
+                self.rfile.readline()
+        else:
+            size = int(self.headers.get("Content-Length") or 0)
+            body = self.rfile.read(size) if size else b""
         path = self.path.split("?")[0]
+        query = urllib.parse.parse_qs(self.path.partition("?")[2])
         with open(LOG, "a") as fh:
             fh.write("%s %s %s\n" % (self.command, path, body[:400]))
+        if self.lease(path, query, body):
+            return
+        if self.command == "GET" and re.match(r"^/storage/v1/b/fugaro-runs-[^/]+/o/fugaro%2Fmanaged\.json$", path):
+            out = json.dumps({"version": 4, "gcp_project": PROJECT,
+                              "budget": {"amount": 100, "currency": "USD"}}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("X-Goog-Generation", "1")
+            self.send_header("Content-Length", str(len(out)))
+            self.end_headers()
+            self.wfile.write(out)
+            return
         code, out = self.route(path)
         out = json.dumps(out).encode()
         self.send_response(code)
@@ -687,12 +721,62 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(out)
 
+    def reply(self, code, obj, headers=None, raw=None):
+        out = raw if raw is not None else (b"" if obj is None else json.dumps(obj).encode())
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        for k, v in (headers or {}).items():
+            self.send_header(k, v)
+        self.send_header("Content-Length", str(len(out)))
+        self.end_headers()
+        self.wfile.write(out)
+
+    def lease(self, path, query, body):
+        """The update lease object in the state bucket, kept in memory: a run
+        takes it, renews it by a metadata patch and releases it, and reads it
+        back at every stage, so a fake that stored nothing would read as a
+        lease that was released under the run."""
+        m = re.match(r"^/(?:upload/)?storage/v1/b/(fugaro-tfstate-[^/]+)/o(?:/(.*))?$", path)
+        if not m:
+            return False
+        name = urllib.parse.unquote(m.group(2) or query.get("name", [""])[0])
+        if not name and self.command == "POST" and LEASE.encode() in body:
+            name = LEASE
+        if name != LEASE:
+            return False
+        want = query.get("ifGenerationMatch", [None])[0]
+        have = LEASES.get(name)
+        if want is not None and int(want) != (have["generation"] if have else 0):
+            self.reply(412, {"error": {"code": 412, "message": "conditionNotMet", "status": "FAILED_PRECONDITION"}})
+            return True
+        meta = lambda o: {"name": name, "bucket": m.group(1), "generation": str(o["generation"]),
+                          "metageneration": str(o["metageneration"])}
+        if self.command == "POST":
+            LEASES[name] = {"generation": next_gen(), "metageneration": 1, "body": body}
+            self.reply(200, meta(LEASES[name]))
+        elif not have:
+            self.reply(404, {"error": {"code": 404, "message": "not found", "status": "NOT_FOUND"}})
+        elif self.command == "GET" and query.get("alt", [""])[0] == "media":
+            self.reply(200, None, {"X-Goog-Generation": str(have["generation"])}, raw=b'{"holder":{}}')
+        elif self.command == "GET":
+            self.reply(200, meta(have))
+        elif self.command == "PATCH":
+            have["metageneration"] += 1
+            self.reply(200, meta(have))
+        elif self.command == "DELETE":
+            del LEASES[name]
+            self.reply(204, None)
+        else:
+            self.reply(200, {})
+        return True
+
     def route(self, path):
         if self.command != "GET":
             return 200, {}
         if path == "/v1/projects/" + PROJECT:
             return 200, {"projectId": PROJECT, "projectNumber": NUMBER,
-                         "lifecycleState": "ACTIVE", "name": PROJECT}
+                         "lifecycleState": "ACTIVE", "name": PROJECT,
+                         "labels": {"fugaro_managed": "true"}}
         if re.match(r"^/storage/v1/b/[^/]+/iam$", path):
             return 200, {"kind": "storage#policy", "resourceId": "projects/_/buckets/x", "bindings": []}
         m = re.match(r"^/storage/v1/b/([^/]+)$", path)
@@ -1111,10 +1195,17 @@ def lines_cmd(path):
         "clears": raw.count(b"\r\x1b[K"),
     }
     steps = waits = plan_rows = context = 0
-    closing = header = full_output = diagnose = odd = last = ""
+    closing = header = full_output = diagnose = odd = last = errline = failedstep = ""
     failed_block = False
+    grab = 0
     for line in real_lines(text):
         last = line
+        if grab and re.match(r"^ {2,}\S", line):
+            failedstep += " | " + line.strip()[:300]
+            grab -= 1
+        elif len(line) > 1 and line[0] in "\u2716x" and line[1] == " " and not failedstep:
+            failedstep = line[:300]
+            grab = 3
         if re.match(r"^(Done|Left for you|Failed) in ", line):
             closing = line
         elif re.match(r"^fugaro (setup|update): project ", line):
@@ -1128,6 +1219,7 @@ def lines_cmd(path):
             # rows: both are drawn two spaces in, and a run prints one or the
             # other and never both.
             failed_block = True
+            errline = errline or line[:300]
         elif re.match(r"^ {2}Log:  ", line):
             full_output = line[2 + len("Log:  "):]
         elif re.match(r"^ {2}Help: fugaro troubleshoot ", line):
@@ -1171,8 +1263,10 @@ def lines_cmd(path):
         "diagnose": diagnose,
         "odd": odd,
         "last": last,
+        "errline": errline,
+        "failedstep": failedstep,
     })
-    for key in ("closing", "header", "full_output", "diagnose", "odd", "last"):
+    for key in ("closing", "header", "full_output", "diagnose", "odd", "last", "errline", "failedstep"):
         fields[key] = fields[key].replace("\n", " ")
     print_lines(fields)
 
@@ -1664,7 +1758,9 @@ step_tty() {
   count=$(field closing_count)
 
   if [ "$steps" = 0 ] && [ -z "$closing" ]; then
-    fact update-tty FAIL "fugaro update printed no step line and no closing line at all, so this run measured nothing about the default view. Its exit status was $TTY_STATUS$(status_note "$TTY_STATUS") and its last line was: $(field last)"
+    local errtail
+    errtail=$(grep -v '^Warning: XDG_' "$TTY_ERR" 2>/dev/null | tail -n 3 | tr '\n' ' ')
+    fact update-tty FAIL "fugaro update printed no step line and no closing line at all, so this run measured nothing about the default view. Its exit status was $TTY_STATUS$(status_note "$TTY_STATUS") and its last line was: $(field last); stderr: ${errtail:-empty}"
     stop "fugaro update printed neither a step line nor a closing line (its own output is above and in the block), so the default view was never measured. Fix what it says and run this check again"
   fi
 
@@ -1683,7 +1779,17 @@ step_tty() {
     detail="the run exited $TTY_STATUS$(status_note "$TTY_STATUS"), which is none of the three outcomes (0 done or only planned, 1 a step left for you, 2 a failed stage), and its closing line read '$closing'"
   elif [ "$kind" != "$want" ]; then
     verdict=FAIL
-    detail="the closing line says '$kind' and the run exited $TTY_STATUS: the account and the exit status disagree (G3 — 0 done, 1 left for you, 2 failed)"
+    detail="the closing line says '$kind' and the run exited $TTY_STATUS: the account and the exit status disagree (G3 — 0 done, 1 left for you, 2 failed); the CLI said: $(field failedstep) / $(field errline)"
+  elif [ "$kind" = failed ]; then
+    # A failed run's closing line names where to resume and carries no count,
+    # so the count rules below are for the two outcomes that have one.
+    if [ -n "$SCRATCH_MODE" ]; then
+      verdict=PASS
+      detail="the converge of the scratch installation stopped at a stage its fake does not emulate ('$closing'; $(field failedstep)), so the default view was measured on a failed run: $steps step line(s), a closing line that agrees with the exit status $TTY_STATUS (G3). The plan's own converged-run reading needs an installation of yours"
+    else
+      verdict=FAIL
+      detail="the update of an installation that should be converged failed: '$closing'; the CLI said: $(field failedstep) / $(field errline)"
+    fi
   elif [ -z "$count" ]; then
     verdict=FAIL
     detail="the closing line carries no step count: '$closing'"
@@ -1814,7 +1920,7 @@ judge_stream() {
   2) want=failed ;;
   esac
   if [ -z "$want" ] || [ "$kind" != "$want" ]; then
-    fact "$key" FAIL "fugaro update $what exited $status$(status_note "$status") and its closing line says '$kind' ('$closing'): the account and the exit status disagree (G3)"
+    fact "$key" FAIL "fugaro update $what exited $status$(status_note "$status") and its closing line says '$kind' ('$closing'): the account and the exit status disagree (G3); the CLI said: $(field failedstep) / $(field errline)"
     return 0
   fi
   if [ -n "$count" ] && [ "$count" -lt "$steps" ]; then
@@ -1986,7 +2092,7 @@ SHIM_EOF
     detail="the update printed no step line at all, so the failure never reached a stage (its exit status was $TTY_STATUS$(status_note "$TTY_STATUS")). Its last line was: $(field last)"
   elif [ "$TTY_STATUS" != 2 ]; then
     verdict=FAIL
-    detail="the update exited $TTY_STATUS$(status_note "$TTY_STATUS") with a stage's failure in it: a failed stage is exit 2 (G3), and the closing line read '$closing'"
+    detail="the update exited $TTY_STATUS$(status_note "$TTY_STATUS") with a stage's failure in it: a failed stage is exit 2 (G3), and the closing line read '$closing'; the CLI said: $(field failedstep) / $(field errline)"
   elif [ "$kind" != failed ]; then
     verdict=FAIL
     detail="the update closed with '$closing' while a stage had failed: the closing line has to say Failed (G3)"
