@@ -3,25 +3,194 @@
   "plan": "docs/always-shared/implementation-plan.md",
   "stream": "cli",
   "nodes": [
-    {"id": "AS1", "title": "the launcher drops the checkout gate", "run": null, "version": null, "tier": "small", "size": 1,
-     "footprint": {"prediction": true, "paths": ["internal/cli/project_job.go", "internal/cli/project_job_test.go"]}},
-    {"id": "AS2", "title": "update applies no per-repository root", "run": null, "version": null, "tier": "medium", "size": 2,
-     "footprint": {"prediction": true, "paths": ["internal/cli/init.go", "internal/cli/init_retire.go", "internal/cli/init_repo_stage_test.go", "internal/cli/init_retire_shared_test.go", "internal/cli/update_retire_root_test.go"]}},
-    {"id": "AS3", "title": "the in-checkout update retires in every mode", "run": null, "version": null, "tier": "small", "size": 1,
-     "footprint": {"prediction": true, "paths": ["internal/cli/init.go", "internal/cli/update_in_flight.go", "internal/cli/init_retire_agent_test.go"]}},
-    {"id": "AS4", "title": "the mark goes", "run": null, "version": null, "tier": "small", "size": 1,
-     "footprint": {"prediction": true, "paths": ["internal/infra/spec.go", "internal/infra/spec_test.go"]}},
-    {"id": "AS5", "title": "the documents say it", "run": null, "version": null, "tier": "trivial", "size": 1,
-     "footprint": {"prediction": true, "paths": ["docs/checkout.md", "docs/project-layer.md", "docs/ground-rules/implementation-plan.md"]}},
-    {"id": "AS6", "title": "every workflow is mapped", "run": null, "version": null, "tier": "medium", "size": 2,
-     "footprint": {"prediction": true, "paths": ["internal/cli/update_job_model_migrate.go", "internal/cli/update_job_model_migrate_test.go"]}}
+    {
+      "id": "AS1",
+      "title": "the launcher drops the checkout gate",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/project_job.go",
+          "internal/cli/project_job_test.go"
+        ]
+      }
+    },
+    {
+      "id": "AS2",
+      "title": "update applies no per-repository root",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/init.go",
+          "internal/cli/init_retire.go",
+          "internal/cli/init_repo_stage_test.go",
+          "internal/cli/init_retire_shared_test.go",
+          "internal/cli/update_retire_root_test.go"
+        ]
+      }
+    },
+    {
+      "id": "AS3",
+      "title": "every update retires, and holds what a shared job cannot serve",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/init_retire.go",
+          "internal/cli/update_in_flight.go",
+          "docs/design/update-in-flight.md",
+          "internal/cli/init_retire_agent_test.go"
+        ]
+      }
+    },
+    {
+      "id": "AS4",
+      "title": "the mark goes",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/infra/spec.go",
+          "internal/infra/spec_test.go",
+          "internal/cli/init_policy_migrate.go",
+          "internal/cli/review.go"
+        ]
+      }
+    },
+    {
+      "id": "AS5",
+      "title": "the documents",
+      "run": null,
+      "version": null,
+      "tier": "trivial",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "docs/checkout.md",
+          "docs/project-layer.md",
+          "docs/ground-rules/implementation-plan.md"
+        ]
+      }
+    },
+    {
+      "id": "AS5b",
+      "title": "the security text",
+      "run": null,
+      "version": null,
+      "tier": "trivial",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "SECURITY.md",
+          "website/content/security.md"
+        ]
+      }
+    },
+    {
+      "id": "AS6",
+      "title": "every workflow is mapped",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/update_job_model_migrate.go",
+          "internal/cli/update_job_model_migrate_test.go"
+        ]
+      }
+    },
+    {
+      "id": "AS7",
+      "title": "the baked-only keys warn",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/config/baked_keys.go",
+          "internal/config/baked_keys_test.go",
+          "internal/config/validate.go",
+          "internal/cli/init.go"
+        ]
+      }
+    },
+    {
+      "id": "AS8",
+      "title": "no launch targets a gone per-repository job",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/project_job.go",
+          "internal/cli/run.go",
+          "internal/cli/project_job_gone_test.go"
+        ]
+      }
+    }
   ],
   "edges": [
-    {"task": "AS3", "needs": "AS2", "reason": "one file: internal/cli/init.go"},
-    {"task": "AS4", "needs": "AS1", "reason": "the last reader of SharedJobBaked leaves first; one build"},
-    {"task": "AS4", "needs": "AS2", "reason": "the last readers of RepoSpec.Shared leave first; one build"},
-    {"task": "AS5", "needs": "AS1", "reason": "behaviour: the documents describe it"},
-    {"task": "AS5", "needs": "AS3", "reason": "behaviour: the documents describe it"}
+    {
+      "task": "AS2",
+      "needs": "AS1",
+      "reason": "behaviour: a root goes only once its launches go to the shared job"
+    },
+    {
+      "task": "AS3",
+      "needs": "AS2",
+      "reason": "one file: internal/cli/init_retire.go"
+    },
+    {
+      "task": "AS4",
+      "needs": "AS1",
+      "reason": "the last reader of SharedJobBaked leaves first; one build"
+    },
+    {
+      "task": "AS4",
+      "needs": "AS2",
+      "reason": "the last readers of RepoSpec.Shared leave first; one build"
+    },
+    {
+      "task": "AS5",
+      "needs": "AS3",
+      "reason": "behaviour: the documents describe it"
+    },
+    {
+      "task": "AS5b",
+      "needs": "AS3",
+      "reason": "behaviour: the security text describes it"
+    },
+    {
+      "task": "AS7",
+      "needs": "AS2",
+      "reason": "one file: internal/cli/init.go"
+    },
+    {
+      "task": "AS8",
+      "needs": "AS1",
+      "reason": "one file: internal/cli/project_job.go"
+    }
   ],
   "decoupling": [],
   "contract_changes": []
