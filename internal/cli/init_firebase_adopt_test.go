@@ -152,7 +152,7 @@ func TestInitFirebaseAdoptFour(t *testing.T) {
 			t.Errorf("no %q in the log\n%s", want, log)
 		}
 	}
-	for _, want := range []string{"applies 4 imports, 2 creates, 0 updates to the Firebase project proj-1234 (adopting the existing Realtime Database proj-1234-default-rtdb, web API key fugaro-web, token signer and fugaroTokenMinter role;"} {
+	for _, want := range []string{"4 imports, 2 creates, 0 updates applied to the Firebase project proj-1234 (adopting the existing Realtime Database proj-1234-default-rtdb, web API key fugaro-web, token signer and fugaroTokenMinter role;"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("no %q in\n%s", want, out)
 		}

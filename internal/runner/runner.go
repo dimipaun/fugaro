@@ -1834,12 +1834,14 @@ func (r *run) declaredSecrets(wf config.Workflow) []config.Secret {
 }
 
 // redactRecords returns records with the text the agent can influence
-// (test names from its reports, the warning quoting them) redacted.
+// (test names from its reports, the retried IDs and the previous record's
+// failed ones they copy, the warning quoting them) redacted.
 func (r *run) redactRecords(records []verify.Record) []verify.Record {
 	out := make([]verify.Record, len(records))
 	for i, v := range records {
 		v.Failed = r.redactAll(v.Failed)
 		v.Flaky = r.redactAll(v.Flaky)
+		v.Retried = r.redactAll(v.Retried)
 		v.Warning = r.redact(v.Warning)
 		out[i] = v
 	}
@@ -4541,9 +4543,10 @@ func (r *run) bootstrap(ctx context.Context) error {
 		// whatever its environment holds.
 		ImageEnv: r.imageEnv(secretEnvs, wfSecretEnvs),
 		Gateway:  r.gateway(), Compression: r.compression,
-		// The credentials service serves this run's calls, which is the fact
-		// the gateway's own options are built from (chainServed, gateway.go):
-		// the environment is then the cascade's whatever the file's auth says.
+		// A job's agent is built as the cascade's whatever the file's auth says,
+		// so it holds no model credential of its own (agentenv's chainServed,
+		// X1): only a local invocation and a vertex job — whose own arm holds no
+		// credential either — keep their document's own auth.
 		ChainServed: r.chainServed(),
 		// Docker stays false here, so the agent's environment has no
 		// DOCKER_HOST: nothing yet tells this runner that its workflow asked

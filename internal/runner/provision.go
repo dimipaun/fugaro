@@ -47,7 +47,7 @@ import (
 // beside the platform names both compute backends reserve: a launch entry
 // naming the stamp is refused on either backend, and neither backend may import
 // this package. This alias is what internal/infra (spec.go) sets the variable
-// from, the way it takes CheckoutEnv.
+// from, the way it takes RemoteEnv.
 const ImageEntryEnv = backend.ImageEntryEnv
 
 // ServicesEnv is the environment variable the launcher sets to the services
@@ -64,16 +64,16 @@ const ImageEntryEnv = backend.ImageEntryEnv
 // reader, and a repository's text cannot add a service to it.
 const ServicesEnv = backend.ServicesEnv
 
-// CheckoutEnv is the job environment variable internal/infra sets to the
-// workflow's own config.Checkout value (clone or shared) on a workflow whose
-// image holds no repository's source, and to nothing on a baked one (design
-// generic-tool.md §2, G3/G4).
+// CheckoutEnv is the retired job environment variable a release before CF2a
+// set to the workflow's own config.Checkout value (clone or shared) on a
+// workflow whose image held no repository's source (design generic-tool.md §2,
+// G3/G4).
 //
-// No run reads it any more (CF1, D3440): whether a run clones is the absence of
-// a usable baked tree, which the runner settles from the tree itself, and a
-// marker a launcher can write must not decide it. The name stays for the
-// deployer — internal/infra (spec.go) still writes it from this constant — until
-// it stops writing one (CF2a).
+// No release writes it and no run reads it (CF1, CF2a, D3440): whether a run
+// clones is the absence of a usable baked tree, which the runner settles from
+// the tree itself, and a marker a launcher can write must not decide it. The
+// name stays because a job an earlier release deployed may still carry it, and
+// the tests that pin the runner ignoring it spell it from here.
 const CheckoutEnv = "FUGARO_CHECKOUT"
 
 // RemoteEnv is the job environment variable internal/infra sets to the
