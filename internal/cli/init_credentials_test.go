@@ -1084,6 +1084,7 @@ func TestUpdateRefreshesTheServicesJobTable(t *testing.T) {
 // service still refuses.
 func TestAnOnboardingConvergeNamesTheNewRepositoriesJobs(t *testing.T) {
 	r := credentialsRig(t)
+	useFakeBuilder(t)
 	r.repoReady(t)
 	r.appendConfig(t, "credentials_service: { url: "+credentialsServiceURL+" }\n")
 	credentialsOutputs(t, r)
@@ -1142,11 +1143,12 @@ func TestAnOnboardingConvergeNamesTheNewRepositoriesJobs(t *testing.T) {
 	t.Cleanup(func() { openRecordBucket = openRecords })
 	openRecordBucket = func(ctx context.Context, _ string) (*blobx.Bucket, error) { return blobx.Open(ctx, "file://"+records) }
 
-	// The workflow runs the base image directly (checkout: clone), so the
-	// checkout stage's cloud step has no build to submit: what this test is
-	// about is the installation apply and the table it writes, and a billable
-	// build of a fixture's own app would only stand between the two.
-	t.Chdir(repoCheckout(t, "https://bitbucket.org/acme/sandbox.git", cloneCheckoutYAML("bitbucket", "cascade", "aurora")))
+	// Every workflow is baked now (CF2c, D3440), so the checkout stage's cloud
+	// step submits the repository's own image build; the fake builder stands in
+	// for Cloud Build. What this test is about is the installation apply and the
+	// table it writes, and a real build of a fixture's own app would only stand
+	// between the two.
+	t.Chdir(repoCheckout(t, "https://bitbucket.org/acme/sandbox.git", onboardingCheckoutYAML("bitbucket", "cascade", "aurora")))
 	out, errOut, err := executeStdin(t, "", "update")
 	s := out + errOut
 	if err != nil {
@@ -2543,11 +2545,11 @@ func TestAFailedPolicyReadKeepsTheVerifierList(t *testing.T) {
 	}
 }
 
-// cloneCheckoutYAML is checkoutYAML for a repository whose one workflow runs
-// the base image directly: no build, so a converge that reaches the checkout
-// stage's cloud step has nothing billable to submit.
-func cloneCheckoutYAML(provider, auth, project string) string {
-	return "version: 1\nproject: " + project + "\ngit: { provider: " + provider + " }\nagent: { auth: " + auth + " }\nworkflows:\n  app: { checkout: clone, commands: { build: sh build.sh, test: sh test.sh } }\n"
+// onboardingCheckoutYAML is checkoutYAML for the repository a converge
+// onboards: one workflow, which every release from this one deploys as a baked
+// job (CF2c, D3440).
+func onboardingCheckoutYAML(provider, auth, project string) string {
+	return "version: 1\nproject: " + project + "\ngit: { provider: " + provider + " }\nagent: { auth: " + auth + " }\nworkflows:\n  app: { commands: { build: sh build.sh, test: sh test.sh } }\n"
 }
 
 // TestUpdateRendersNoPeoplesListOnAnInstallationOfNoWorkspace is one half of

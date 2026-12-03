@@ -179,6 +179,7 @@ func reviewTaskSpec(t *testing.T, f *cloudFixture, slug, id string) *task.Spec {
 // account to pick is the job the review runs on.
 func TestReviewLaunchesOnTheNamedAccount(t *testing.T) {
 	f := newReviewFixture(t)
+	admitSharedJobBaked(t)
 	projectJobCheckoutYAML(t, repoYAMLWithAccount(t, "acme-personal"))
 
 	if _, _, err := reviewCLI(t, "--pr", "7"); err != nil {
@@ -373,6 +374,7 @@ func TestReviewRefusesAnInstallationWhoseServicePredatesTheClass(t *testing.T) {
 // which is the whole of what the constant decides.
 func TestReviewLaunchIsAdmittedWhenTheConstantIsFlipped(t *testing.T) {
 	f := newReviewFixture(t)
+	admitSharedJobBaked(t)
 	projectJobCheckoutYAML(t, repoYAMLWithAccount(t, "acme-personal"))
 
 	if _, errOut, err := reviewCLI(t, "--pr", "7"); err != nil {
@@ -536,10 +538,15 @@ func TestReviewResolvesTheImplicitJobForABakedWorkflow(t *testing.T) {
 	// account runs on the variant of that account's coding job.
 	t.Run("a repository that resolves a shared job keeps its profile-derived variant", func(t *testing.T) {
 		f := newImplicitReviewFixture(t)
+		admitSharedJobBaked(t)
+		// Every workflow is baked now (CF2c, D3440), so the workflow resolves
+		// the shared job and the policy's image gate judges the image this
+		// project builds for the repository.
+		writeBuildRecord(t, f.cloudFixture, mustSlug("github", "acme/app"), "web", nodeRelease)
 		projectJobCheckoutYAML(t, repoYAMLWithAccount(t, "acme-personal"))
 
 		if _, errOut, err := reviewCLI(t, "--pr", "7"); err != nil {
-			t.Fatalf("a review of a clone workflow: %v (stderr %q)", err, errOut)
+			t.Fatalf("a review of a baked workflow: %v (stderr %q)", err, errOut)
 		}
 		calls := f.run.RunRequests()
 		if len(calls) != 1 {
@@ -803,6 +810,7 @@ func TestReviewRefusesAnImplicitJobTheProfileDoesNotAdmit(t *testing.T) {
 // Cloud Run on the github job.
 func TestReviewRefusesABitbucketReviewTheConfigComposesNoJobFor(t *testing.T) {
 	f := newReviewFixture(t)
+	admitSharedJobBaked(t)
 	rewriteConfigLine(t, appRepoEntry, "  acme/app: { base_branch: main, workflows: [web] }\n")
 	// The App ID the github implicit job is deployed for is recorded on the
 	// fixture's other repository, which stays on github (recordedGitHubAppID):
@@ -810,6 +818,7 @@ func TestReviewRefusesABitbucketReviewTheConfigComposesNoJobFor(t *testing.T) {
 	// none of, not for want of a github job to be refused onto.
 	rewriteConfigLine(t, otherRepoEntry, githubAppIDRecordedOn(otherRepoEntry))
 	publishPolicy(t, f.launchBudgetFixture, bitbucketReviewPolicy())
+	bitbucketReviewRecordsImage(t, f)
 	bitbucketReviewCheckout(t, bitbucketReviewClaim, strings.Replace(projectJobRepoYAML, "provider: github", "provider: bitbucket", 1))
 
 	err := wantReviewRefused(t, f.cloudFixture, []string{"--pr", "7"},
@@ -1402,6 +1411,15 @@ func TestFixBriefBuildsTheBriefForFixFirst(t *testing.T) {
 // for, and the one the fixture's local config records beside its GitHub ones.
 const bitbucketReviewClaim = "acme/bb"
 
+// bitbucketReviewRecordsImage writes the build record of the repository's own
+// derived image: every workflow is baked now (CF2c, D3440), so the policy's
+// image gate judges the image this project builds for the repository rather
+// than the installation's base.
+func bitbucketReviewRecordsImage(t *testing.T, f *projectJobFixture) {
+	t.Helper()
+	writeBuildRecord(t, f.cloudFixture, mustSlug("bitbucket", bitbucketReviewClaim), "web", nodeRelease)
+}
+
 // bitbucketReviewPolicy is the fixture's published policy with the Bitbucket
 // repository admitted to the project: the profile and the accounts block stay
 // their own (a project's allow_repos is the gate a per-repository launch — and
@@ -1513,6 +1531,7 @@ func bitbucketReviewCheckout(t *testing.T, repo, yaml string) {
 // TestProviderKindsAgreeWithTheConfigsList holds the lists together.
 func TestReviewLaunchesOnTheImplicitJobOfABitbucketRepository(t *testing.T) {
 	f := newReviewFixture(t)
+	admitSharedJobBaked(t)
 	const bbRepo = bitbucketReviewClaim
 	addRepoToConfig(t, f.cloudFixture, bbRepo, "bitbucket")
 	recordGitHubAppID(t)
@@ -1521,6 +1540,7 @@ func TestReviewLaunchesOnTheImplicitJobOfABitbucketRepository(t *testing.T) {
 	f.run.AddProjectJob(implicit, infra.ImplicitReviewProfile, "bitbucket",
 		config.ReviewVariantAccount("")+config.ReviewVariantSuffix, "2", "4Gi")
 	f.run.SetJobTimeout(implicit, projectJobTimeout+backend.TaskTimeoutSlack)
+	bitbucketReviewRecordsImage(t, f)
 	bitbucketReviewCheckout(t, bbRepo, strings.Replace(projectJobRepoYAML, "provider: github", "provider: bitbucket", 1))
 
 	if _, errOut, err := reviewCLI(t, "--pr", "7"); err != nil {
@@ -1568,12 +1588,14 @@ func TestReviewLaunchesOnTheImplicitJobOfABitbucketRepository(t *testing.T) {
 // looking it up in the composed set. This launch reaches Cloud Run.
 func TestReviewRefusesWhenTheConfigComposesNoImplicitJob(t *testing.T) {
 	f := newReviewFixture(t)
+	admitSharedJobBaked(t)
 	const bbRepo = bitbucketReviewClaim
 	recordGitHubAppID(t)
 	publishPolicy(t, f.launchBudgetFixture, bitbucketReviewPolicy())
 	implicit := infra.ImplicitReviewJobName("bitbucket")
 	f.run.AddProjectJob(implicit, infra.ImplicitReviewProfile, "bitbucket",
 		config.ReviewVariantAccount("")+config.ReviewVariantSuffix, "2", "4Gi")
+	bitbucketReviewRecordsImage(t, f)
 	bitbucketReviewCheckout(t, bbRepo, strings.Replace(projectJobRepoYAML, "provider: github", "provider: bitbucket", 1))
 
 	err := wantReviewRefused(t, f.cloudFixture, []string{"--pr", "7"},
@@ -1599,6 +1621,7 @@ func TestReviewRefusesWhenTheConfigComposesNoImplicitJob(t *testing.T) {
 // another one.
 func TestReviewRefusesANamedAccountOnTheImplicitJob(t *testing.T) {
 	f := newReviewFixture(t)
+	admitSharedJobBaked(t)
 	const bbRepo = bitbucketReviewClaim
 	addRepoToConfig(t, f.cloudFixture, bbRepo, "bitbucket")
 	recordGitHubAppID(t)
@@ -1612,6 +1635,7 @@ func TestReviewRefusesANamedAccountOnTheImplicitJob(t *testing.T) {
 	// installation has not marked: acme-personal is both, and it is what a
 	// repository whose own fugaro.yaml names a named account carries
 	// (agent.oauth_token; the fixture's provider moved to bitbucket).
+	bitbucketReviewRecordsImage(t, f)
 	bitbucketReviewCheckout(t, bbRepo, strings.Replace(repoYAMLWithAccount(t, "acme-personal"), "provider: github", "provider: bitbucket", 1))
 
 	wantReviewRefused(t, f.cloudFixture, []string{"--pr", "7"},
@@ -1785,6 +1809,7 @@ func TestReviewRefusesAnAccountTheProjectDoesNotDefaultTo(t *testing.T) {
 // that cannot read the pull request it was launched for.
 func TestReviewRefusesABitbucketRepositoryTheNodeDoesNotBroker(t *testing.T) {
 	f := newReviewFixture(t)
+	admitSharedJobBaked(t)
 	const bbRepo = bitbucketReviewClaim
 	addRepoToConfig(t, f.cloudFixture, bbRepo, "bitbucket")
 	recordGitHubAppID(t)
@@ -1793,6 +1818,7 @@ func TestReviewRefusesABitbucketRepositoryTheNodeDoesNotBroker(t *testing.T) {
 	f.run.AddProjectJob(implicit, infra.ImplicitReviewProfile, "bitbucket",
 		config.ReviewVariantAccount("")+config.ReviewVariantSuffix, "2", "4Gi")
 	f.run.SetJobTimeout(implicit, projectJobTimeout+backend.TaskTimeoutSlack)
+	bitbucketReviewRecordsImage(t, f)
 	bitbucketReviewCheckout(t, bbRepo, strings.Replace(projectJobRepoYAML, "provider: github", "provider: bitbucket", 1))
 
 	err := wantReviewRefused(t, f.cloudFixture, []string{"--pr", "7"},
@@ -1901,6 +1927,7 @@ func TestReviewSpecFileRedacted(t *testing.T) {
 // job judges the code alone and records why.
 func TestReviewCodeOnlyLaunchesWithoutATask(t *testing.T) {
 	f := newReviewFixture(t)
+	admitSharedJobBaked(t)
 	// The fixture's own base image is as old as the policy node it has to read,
 	// and a review launched onto it has its spec dropped (reviewSpecSkew,
 	// D2933): this test is about the field the flag writes, so the installation
