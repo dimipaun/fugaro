@@ -2,6 +2,7 @@ package orchestrator_test
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -379,5 +380,122 @@ func TestAStalledQuestionAndALadderQuestionAreTwoNames(t *testing.T) {
 		if len(stalled) > orchestrator.MaxNameRunes {
 			t.Errorf("the stalled question about %q is %d runes, and the node refuses a name over %d", itemID, len(stalled), orchestrator.MaxNameRunes)
 		}
+	}
+}
+
+// TestAStalledStepActsNothingWhileTheDaemonIsStopped pins the guard the step
+// shares with the plan: a cycle that is stopped acts on nothing, whatever
+// stopped it. The kill switch is a field on the caps; the breaker's pause is a
+// question on the node and not the process's, so the second case reads it off
+// the state the tick inherited — and either way the reader is not asked,
+// because a step that has not reached the rule has read nothing to decide on.
+func TestAStalledStepActsNothingWhileTheDaemonIsStopped(t *testing.T) {
+	now := o6Now()
+	base := tickState(t, now, []orchestrator.WorkItem{stalledQuietItem(now)}, nil)
+
+	t.Run("the kill switch", func(t *testing.T) {
+		h := newHarness(t, base, now)
+		h.tick.Caps = withCaps(func(c *orchestrator.Caps) { c.KillSwitch = true })
+		seams := &stalledSeams{read: stalledOnce(42, failure.VerifyTimeout)}
+		h.tick.Stalled = seams.seams()
+
+		rep := h.step()
+
+		if rep.Stalled != 0 {
+			t.Errorf("the tick acted on %d stalled pull request(s) under the kill switch", rep.Stalled)
+		}
+		if len(seams.asked) != 0 || len(seams.launch) != 0 || len(seams.land) != 0 {
+			t.Errorf("the step read %v, started %v and landed %v under the kill switch", seams.asked, seams.launch, seams.land)
+		}
+	})
+
+	t.Run("the breaker's question", func(t *testing.T) {
+		var tripped orchestrator.Breaker
+		for range orchestrator.BreakerThreshold {
+			tripped.Observe(orchestrator.CycleEmpty)
+		}
+		op, ok := tripped.Decision(base, now)
+		if !ok {
+			t.Fatal("the tripped breaker had no question to raise")
+		}
+		paused := o6Apply(t, base, op, orchestrator.Actor{Class: orchestrator.Daemon, Now: now})
+		h := newHarness(t, paused, now)
+		seams := &stalledSeams{read: stalledOnce(42, failure.VerifyTimeout)}
+		h.tick.Stalled = seams.seams()
+
+		rep := h.step()
+
+		if rep.Stalled != 0 {
+			t.Errorf("the tick acted on %d stalled pull request(s) while the breaker's question stands", rep.Stalled)
+		}
+		if len(seams.asked) != 0 || len(seams.launch) != 0 || len(seams.land) != 0 {
+			t.Errorf("the step read %v, started %v and landed %v beside the pause", seams.asked, seams.launch, seams.land)
+		}
+	})
+}
+
+// TestAnItemWithARunGoingIsNotFollowedUp pins the five-state word's first
+// clause: an item with an attempt that has not reported is live, whatever its
+// pull request looks like, and the step leaves it to the loop's own recovery.
+// The reader is not asked at all — the open intent on the node is the answer,
+// and asking would be a reading of a pull request a run may already be pushing
+// forward.
+func TestAnItemWithARunGoingIsNotFollowedUp(t *testing.T) {
+	now := o6Now()
+	approvedAt := now.Add(-time.Hour)
+	w, it := o6OpenItem("wi-1", "20261107-090000-abcd", approvedAt, now.Add(-time.Minute))
+	h := newHarness(t, tickState(t, now, []orchestrator.WorkItem{w}, []orchestrator.Intent{it}), now)
+	seams := &stalledSeams{read: stalledOnce(42, failure.VerifyTimeout)}
+	h.tick.Stalled = seams.seams()
+
+	rep := h.step()
+
+	if len(seams.asked) != 0 {
+		t.Errorf("the step read %v, and an item with a run going is not one to read", seams.asked)
+	}
+	if rep.Stalled != 0 || len(seams.launch) != 0 || len(seams.land) != 0 {
+		t.Errorf("the tick acted on %d stalled pull request(s), started %v and landed %v behind a run that is going", rep.Stalled, seams.launch, seams.land)
+	}
+}
+
+// TestAnItemTheLadderCarriesIsNotFollowedUp pins the second item the step
+// leaves alone: an item the ladder is carrying is the ladder's to move, and a
+// follow-up beside its ledger would push a head a rung 0 rebase or a rung 2
+// pass is working on. The reader is not asked, and the ladder's ledger is the
+// answer.
+func TestAnItemTheLadderCarriesIsNotFollowedUp(t *testing.T) {
+	now := o6Now()
+	w := stalledQuietItem(now)
+	w.Escalation = r2Ledger(now, "abc1234", 1)
+	h := newHarness(t, tickState(t, now, []orchestrator.WorkItem{w}, nil), now)
+	seams := &stalledSeams{read: stalledOnce(42, failure.VerifyTimeout)}
+	h.tick.Stalled = seams.seams()
+
+	rep := h.step()
+
+	if len(seams.asked) != 0 {
+		t.Errorf("the step read %v, and the ladder is carrying the item", seams.asked)
+	}
+	if rep.Stalled != 0 || len(seams.launch) != 0 || len(seams.land) != 0 {
+		t.Errorf("the tick acted on %d stalled pull request(s), started %v and landed %v beside the ladder's ledger", rep.Stalled, seams.launch, seams.land)
+	}
+}
+
+// TestAStalledReadThatFailedEndsTheCycle pins the seam's failure direction: a
+// reading that could not be made is not a reading of a pull request with
+// nothing to say, and a step that swallowed it would leave the pull request to
+// a next cycle with nothing recorded. It ends the cycle instead, where the log
+// and the next tick pick it up, and it acts on nothing on the way out.
+func TestAStalledReadThatFailedEndsTheCycle(t *testing.T) {
+	now := o6Now()
+	h := newHarness(t, tickState(t, now, []orchestrator.WorkItem{stalledQuietItem(now)}, nil), now)
+	seams := &stalledSeams{readErr: errors.New("the runs could not be read")}
+	h.tick.Stalled = seams.seams()
+
+	if _, err := h.tick.Step(context.Background()); err == nil {
+		t.Fatal("the tick ended without error over a reading that failed")
+	}
+	if len(seams.launch) != 0 || len(seams.land) != 0 {
+		t.Errorf("the step started %v and landed %v over a reading that failed", seams.launch, seams.land)
 	}
 }
