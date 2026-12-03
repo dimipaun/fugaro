@@ -18,6 +18,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/safetext"
 	"github.com/dimipaun/fugaro/internal/workspace"
@@ -1243,11 +1244,23 @@ type engineStage struct {
 	// user can give leaves it as a *initflow.NeedsYouError instead, and one
 	// that changed something says it with did.
 	declined func() string
+	// held is the repositories the run held before this stage
+	// (initflow.HeldReporter, D3644), which the loop hands it at the stage's
+	// own Check (Held). It is the stage's own record of them because the set
+	// is read before Check and used again in Apply, and only the
+	// credentials-service stage reads it: every other engine stage leaves it
+	// as the zero value and is unaffected.
+	held []string
 }
 
 func (s *engineStage) Name() string                 { return s.name }
 func (s *engineStage) SelfConfirming()              {}
 func (s *engineStage) Verify(context.Context) error { return nil }
+
+// Held is the repositories the run held before this stage (initflow.Held): the
+// credentials-service stage leaves the shared project jobs of the profiles that
+// serve them as the installation holds them (newCredentialsStage's run).
+func (s *engineStage) Held(held []string) { s.held = slices.Clone(held) }
 func (s *engineStage) Left() initflow.Left {
 	if s.leftFor != nil {
 		return s.leftFor()
@@ -2787,7 +2800,11 @@ func newInstallation2Stage(e *initEngine) *engineStage {
 // an apply rather than the sentence, and the root is planned once more with the
 // switch re-derived (installRoot).
 func newCredentialsStage(e *initEngine) *engineStage {
-	return &engineStage{e: e, name: initflow.CredentialsService, isolate: true,
+	// Declared before its literal, not with it: the run closure below reads
+	// the held set off the stage (Held), and a variable is not in scope
+	// inside its own initializer.
+	var st *engineStage
+	st = &engineStage{e: e, name: initflow.CredentialsService, isolate: true,
 		skip: func() string {
 			if m := agentMarker(os.Getenv, e.r.stdinTerminal()); m != "" {
 				return credentialsSessionHeld
@@ -2873,7 +2890,16 @@ func newCredentialsStage(e *initEngine) *engineStage {
 					fmt.Fprintf(e.r.w, "the runs' identity grant stays where it is: %s\n", why)
 				}
 			}
-			_, _, err = e.r.installRoot(ctx, e.c, e.t, e.wd, e.lc, e.spec)
+			// The shared project jobs of the profiles that serve a repository the
+			// run held are left exactly as the installation holds them: this run's
+			// records for that repository are the run's own and may have moved
+			// without the work the move belongs to finishing, so the switch is not
+			// re-derived from them (heldServiceCarriedProfiles).
+			spec := e.spec
+			if carried := heldServiceCarriedProfiles(e.lc, st.held, e.wd.PrevVars); len(carried) > 0 {
+				spec = heldServiceKeptSpec(spec, carried)
+			}
+			_, _, err = e.r.installRoot(ctx, e.c, e.t, e.wd, e.lc, spec)
 			if err := e.orchestratorApplied(wrote, err); err != nil {
 				return err
 			}
@@ -2885,6 +2911,103 @@ func newCredentialsStage(e *initEngine) *engineStage {
 		},
 		left: promptLeft(initflow.CredentialsService, "run the command below: it asks you nothing and moves the credentials service onto this release's image", e.r.o.doorName()),
 	}
+	return st
+}
+
+// heldServiceCarriedProfiles is the profiles whose shared project job the
+// credentials-service stage leaves exactly as the installation holds it,
+// because a repository the run held is served by the profile.
+//
+// A held repository is one the repository stage could not finish and left for
+// the owner (initflow.HeldReporter, D3644). The job's credentials_service
+// switch is derived from the local config's per-repository records, and a
+// repository the run held is one whose record the run may have moved without
+// finishing the work that moved it — so re-deriving the switch from it would
+// rewrite the deployment of a repository this run is not allowed to touch. The
+// job is carried whole from the installation's own record instead
+// (infra.CarriedProjectJobs), and the plan proposes no change to it.
+//
+// The profile→repository rule is the credentials service's own admission, read
+// as CredentialsServiceServesProfile reads it: a profile serves a repository of
+// its provider when it names no allow_repos, or its list admits the
+// repository's canonical name. A profile is carried only when the installation
+// actually holds its job (heldDefaultProfiles' own rule, init_policy_migrate.go):
+// a profile the installation never deployed has nothing to keep, and dropping
+// its job would be the plan that destroys it.
+func heldServiceCarriedProfiles(lc *localcfg.Config, held []string, prev []byte) []string {
+	if lc == nil || len(held) == 0 {
+		return nil
+	}
+	deployed, err := infra.ProjectJobProfilesOf(prev)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, name := range slices.Sorted(maps.Keys(lc.Profiles)) {
+		pr := lc.Profiles[name]
+		if !infra.SharedJobProvider(pr.Provider) || !deployed[name] {
+			continue
+		}
+		if !profileServesAHeldRepo(lc, pr, held) {
+			continue
+		}
+		out = append(out, name)
+	}
+	return out
+}
+
+// profileServesAHeldRepo reports whether pr serves one of the held
+// repositories: the profile's provider must match the repository's, and its
+// allow_repos must admit it — or name none, which is the machine's own list
+// admitting every repository of the provider.
+func profileServesAHeldRepo(lc *localcfg.Config, pr config.JobProfile, held []string) bool {
+	for _, slug := range held {
+		entry, ok := lc.Repos[slug]
+		if !ok || entry.Provider != pr.Provider {
+			continue
+		}
+		canonical, err := projectpolicy.Canonical(entry.Provider, slug)
+		if err != nil {
+			continue
+		}
+		if len(pr.AllowRepos) == 0 || projectpolicy.AdmitRepo(pr.AllowRepos, canonical) {
+			return true
+		}
+	}
+	return false
+}
+
+// heldServiceKeptSpec is spec with the named profiles' shared jobs left out of
+// what this run composes, and the profiles named for the carry
+// (infra.CarriedProjectJobs): prepare puts each job back whole from the
+// installation's own tfvars, so the run deploys it exactly as the release
+// behind left it.
+func heldServiceKeptSpec(spec infra.InstallationSpec, profiles []string) infra.InstallationSpec {
+	kept := make(map[string]bool, len(profiles))
+	for _, name := range profiles {
+		kept[name] = true
+	}
+	spec.ProjectJobs = withoutProfileJobs(spec.ProjectJobs, kept)
+	spec.ProjectReviewJobs = withoutProfileJobs(spec.ProjectReviewJobs, kept)
+	spec.CarriedProjectJobs = append(slices.Clone(spec.CarriedProjectJobs), profiles...)
+	return spec
+}
+
+// withoutProfileJobs is jobs less every entry whose profile is in kept. It is
+// nil when nothing is left, so the composed document omits the key rather than
+// writing an empty map.
+func withoutProfileJobs(jobs map[string]infra.ProjectJob, kept map[string]bool) map[string]infra.ProjectJob {
+	var out map[string]infra.ProjectJob
+	for name, job := range jobs {
+		if kept[job.Profile] {
+			continue
+		}
+		if out == nil {
+			out = make(map[string]infra.ProjectJob, len(jobs))
+		}
+		out[name] = job
+	}
+	return out
 }
 
 // catalogJobAwaitsItsBase reports whether the catalog check job is what this
