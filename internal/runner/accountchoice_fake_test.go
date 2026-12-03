@@ -269,7 +269,7 @@ func TestNoAccountWalk(t *testing.T) {
 	// at all, and no stage's start is refused for an account.
 	served := newAutoFakeRun(t, false, true, autoPolicyNode(), "", nil)
 	served.r.d.Env = append(served.r.d.Env, credentialsServiceURLEnv+"=https://creds.example.run.app")
-	if !served.r.chainServed() {
+	if !served.r.serviceModelPath() {
 		t.Fatal("a run whose model path is the credentials service's is not read as served by it")
 	}
 	served.r.accounts = accountChoice{}

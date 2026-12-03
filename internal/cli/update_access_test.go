@@ -809,22 +809,24 @@ func TestAFlagListThatIsNotAMemberIsRefused(t *testing.T) {
 // change that never happened.
 //
 // The requests are the fake database's, held one at a time so this test can put
-// the other writer's landing exactly inside each window: the two reads the run
-// takes before the installation root's apply -- the roles step's, and the derive
-// the root takes for its own tfvars -- then the fold's own read, then a write
-// and the re-read that follows it, three times. The fold is the installation
-// root's and not the roles step's (landFlagLists): a list named on the command
-// line is landed once the run is past its confirmation, and the read it is
-// conditional on is the one taken there.
+// the other writer's landing exactly inside each window: the three reads the run
+// takes before the installation root's apply -- the roles step's, the derive the
+// images edge's probe takes to ask whether the root is covered
+// (installationRootCovered, D3475), and the derive the root itself takes for its
+// own tfvars -- then the fold's own read, then a write and the re-read that
+// follows it, three times. The fold is the installation root's and not the roles
+// step's (landFlagLists): a list named on the command line is landed once the
+// run is past its confirmation, and the read it is conditional on is the one
+// taken there.
 func TestARunGivesUpWhenEveryWriteLosesTheRace(t *testing.T) {
 	operators := []string{"user:ops@example.com"}
 	_, db := accessRig(t, operators, nil, operators, nil)
 	db.Set(accesslib.PathNode, accessNodeDoc(projectGrant("user:ops@example.com", accesslib.RoleOperator)))
 	others := []string{"user:first@example.com", "user:second@example.com", "user:third@example.com"}
 
-	stamps := make([]<-chan struct{}, 0, 9)
-	release := make([]func(), 0, 9)
-	for range 9 {
+	stamps := make([]<-chan struct{}, 0, 10)
+	release := make([]func(), 0, 10)
+	for range 10 {
 		stamped, rel := db.HoldNext(accesslib.PathNode)
 		stamps = append(stamps, stamped)
 		release = append(release, rel)
@@ -850,18 +852,18 @@ func TestARunGivesUpWhenEveryWriteLosesTheRace(t *testing.T) {
 			t.Fatalf("the run never sent its %s to the grants node:\n%s", what, accessOut(out, errOut, err))
 		}
 	}
-	for i, what := range []string{"roles step's read", "derive's read", "fold's read"} {
+	for i, what := range []string{"roles step's read", "the images edge's derive read", "derive's read", "fold's read"} {
 		step(i, what)
 		release[i]()
 	}
 	for i, other := range others {
-		step(3+2*i, "write of the flag list")
+		step(4+2*i, "write of the flag list")
 		// The other machine's own change lands while this run's write is in
 		// flight, so the conditional write meets a node it did not read.
 		db.Set(accesslib.PathNode, accessNodeDoc(projectGrant(other, accesslib.RoleOperator)))
-		release[3+2*i]()
-		step(4+2*i, "re-read after the lost race")
 		release[4+2*i]()
+		step(5+2*i, "re-read after the lost race")
+		release[5+2*i]()
 	}
 	select {
 	case <-done:
@@ -892,10 +894,12 @@ func TestARunGivesUpWhenEveryWriteLosesTheRace(t *testing.T) {
 // window: it reads the node again, immediately before the tfvars its plan is
 // built from, and the member revoked in between is not in the list that lands.
 //
-// The two reads are the fake database's, held apart so this test can land the
+// The three reads are the fake database's, held apart so this test can land the
 // revoke in exactly the window the finding names: the first hold is released
-// with the node as it was (the roles step reads the member), and the revoke
-// lands while the second read is in flight.
+// with the node as it was (the roles step reads the member), the second is the
+// images edge's own probe (installationRootCovered, D3475) reading the node to
+// ask whether the root is covered, and the revoke lands while the third -- the
+// apply's own derive -- is in flight.
 func TestRevokeIsNotUndoneByAStaleDerive(t *testing.T) {
 	operators := []string{"user:ops@example.com", "user:revoked@example.com"}
 	r, db := accessRig(t, operators, nil, operators, nil)
@@ -905,6 +909,7 @@ func TestRevokeIsNotUndoneByAStaleDerive(t *testing.T) {
 	}})
 	fakeTerminal(t)
 	stampedStep, releaseStep := db.HoldNext(accesslib.PathNode)
+	stampedEdge, releaseEdge := db.HoldNext(accesslib.PathNode)
 	stampedApply, releaseApply := db.HoldNext(accesslib.PathNode)
 	done := make(chan struct{})
 	var out, errOut string
@@ -915,6 +920,15 @@ func TestRevokeIsNotUndoneByAStaleDerive(t *testing.T) {
 	}()
 	<-stampedStep
 	releaseStep()
+	select {
+	case <-stampedEdge:
+	case <-time.After(10 * time.Second):
+		releaseEdge()
+		releaseApply()
+		<-done
+		t.Fatalf("the images edge never read the grants node: the run's stage order is not the one this test holds\n%s", out+errOut)
+	}
+	releaseEdge()
 	select {
 	case <-stampedApply:
 	case <-time.After(10 * time.Second):

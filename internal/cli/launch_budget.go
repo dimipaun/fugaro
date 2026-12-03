@@ -786,12 +786,62 @@ func (e *cloudEnv) proxyGate(ctx context.Context, slug string, spec *task.Spec, 
 	return checkImageSince(ctx, e, slug, spec, kind, proxySince, subject, knows, "", warn)
 }
 
+// tableServedGate refuses a launch of a repository the project's routing table
+// serves (X1, release 2) on a job image whose runner predates the table
+// (tableServedSince, release 1): from release 1's flips on, the job of such a
+// repository mounts no model credential of its own at all
+// (infra.CredentialsServiceServesChains, the switch dropModelMounts reads), so
+// a runner that knows neither the table nor the service that serves its chain
+// makes every call on a key and a token that are not there.
+//
+// The condition is the launch's own, read from the document the launch itself
+// reads and not from a copy of it: the installation carries the service, and
+// the table names a source that admits this repository (infra.ChainPlanFor's
+// Serves, through infra.CredentialsServiceServesChains). It is the same answer
+// chainRoutingGate reads, and the same one infra's own resolve reads before it
+// drops the mounts, so the gate cannot disagree with the job it judges; a
+// repository the table does not serve is on the release-1 bridge, keeps every
+// mount it had, and is judged by every gate it always was (R25).
+//
+// It is judged with serviceAuthGate — the two are one question, "does this
+// job hold a model credential of its own?", asked of the bridge's document and
+// of the table — and therefore before the claim and the task like every gate in
+// this file.
+//
+// A REVIEW launch is not judged, and takes no mount away: it runs on the
+// review-only job, whose container mounts nothing at all (O1, reviewVariant),
+// so the table takes nothing from it and it works on an image that predates the
+// table. Its own model path is still the service's, judged by serviceAuthGate's
+// other arm (serviceAuthSince) — which is what a review run really needs — so
+// this exemption refuses nothing a review run is served by. It is the same
+// shape switchedVaultSecrets leaves unjudged, for the same reason.
+func (e *cloudEnv) tableServedGate(ctx context.Context, slug string, spec *task.Spec, kind string, clone bool, warn io.Writer) error {
+	if servedGatesOff {
+		return nil
+	}
+	if spec.Mode == recipe.ModeReview {
+		return nil
+	}
+	if e.lc == nil || !infra.CredentialsServiceServesChains(e.lc.CredentialsService != nil, infra.ChainPlanFor(e.lc, spec.Repo)) {
+		return nil
+	}
+	if clone {
+		return checkCloneImageSince(e.lc, spec, tableServedSince, tableServedSubject, tableServedKnows, "", warn)
+	}
+	return checkImageSince(ctx, e, slug, spec, kind, tableServedSince, tableServedSubject, tableServedKnows, "", warn)
+}
+
 // serviceAuthGate refuses a launch of a repository whose model credential the
 // credentials service serves (B2.7's flip) on a job image whose runner predates
 // the service as that credential's source (serviceAuthSince): the job such a
 // root deploys mounts neither the Anthropic key nor the Claude OAuth token, so
 // a runner that does not know to call the service has no model credential at
 // all.
+//
+// The table's own arm of the same question is judged here first
+// (tableServedGate): a repository the project's routing table serves holds no
+// model credential of its own either, and the image it may be launched on is
+// judged by the release that carries the table.
 //
 // The condition is the launch's own, asked of the function that answers it for
 // the launch and not of a copy of its clauses, exactly as proxiedRepo asks it:
@@ -815,6 +865,9 @@ func (e *cloudEnv) proxyGate(ctx context.Context, slug string, spec *task.Spec, 
 // `vertex` or `cascade` auth, a document this launcher cannot read — is not
 // judged at all.
 func (e *cloudEnv) serviceAuthGate(ctx context.Context, slug string, spec *task.Spec, kind string, clone bool, warn io.Writer) error {
+	if err := e.tableServedGate(ctx, slug, spec, kind, clone, warn); err != nil {
+		return err
+	}
 	if servedGatesOff {
 		return nil
 	}
@@ -828,6 +881,50 @@ func (e *cloudEnv) serviceAuthGate(ctx context.Context, slug string, spec *task.
 		return checkCloneImageSince(e.lc, spec, serviceAuthSince, subject, knows, "", warn)
 	}
 	return checkImageSince(ctx, e, slug, spec, kind, serviceAuthSince, subject, knows, "", warn)
+}
+
+// oauthServiceGate refuses a launch of an `oauth` repository the credentials
+// service does not serve (X1, release 2): this release's runner hands a job's
+// agent no subscription token of its own (agentenv's chainServed), and an oauth
+// run the service does not serve has no gateway to reach it through, so the run
+// would stop at bootstrap with nothing to call with. Refused here, before the
+// claim and the task like every gate in this file, with the update that deploys
+// the service.
+//
+// It is the other side of serviceAuthGate's question: that gate refuses an old
+// image for a repository the service serves, and this one refuses the launch
+// that would need the service and has none. The two together are the whole of
+// "an oauth job is served or it does not run".
+//
+// The condition is the launch's own: the document's auth — read through
+// launchFileConfig and checkoutAgentAuth, the two repoServiceAuth reads it with
+// — is `oauth`, and credentialsServiceLaunchEnv, the same call that writes the
+// execution's environment, hands this repository's own job no address.
+// repoServiceAuth is not used, and deliberately: it answers "" when the
+// installation carries no service at all (its first guard), which is exactly
+// the launch this gate is about, and the guard would hide the auth it is asked
+// to judge. A repository this launcher cannot read leaves the auth unknown and
+// is not judged, and a review launch is not judged either: its variant carries
+// the address from its own deployment. `api-key` is deliberately not here: its
+// gateway exists whatever the service says (GatewayOn), so an unserved api-key
+// run still has a gateway to carry its key and holds no credential in the
+// agent's environment.
+func (e *cloudEnv) oauthServiceGate(ctx context.Context, spec *task.Spec) error {
+	if servedGatesOff {
+		return nil
+	}
+	if spec.Mode == recipe.ModeReview || spec.ReviewClass {
+		return nil
+	}
+	auth := checkoutAgentAuth(launchFileConfig(ctx, e, spec))
+	if auth != config.AuthOAuth {
+		return nil
+	}
+	if len(credentialsServiceLaunchEnv(e.lc, "", spec.Repo, auth, e.policyMode(ctx), false)) > 0 {
+		return nil
+	}
+	return userErr("agent.auth: oauth needs the credentials service, which is not deployed: run '%s update' in your own terminal, then launch again",
+		selfCommand())
 }
 
 // providerServedGate refuses a launch of a repository whose provider keys the

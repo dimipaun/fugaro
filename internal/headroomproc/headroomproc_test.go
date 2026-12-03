@@ -4,7 +4,6 @@ package headroomproc
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -22,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/testutil"
 	"golang.org/x/sys/unix"
 
 	"github.com/dimipaun/fugaro/internal/logtail"
@@ -300,7 +300,7 @@ func TestStopKillsTheWholeProcessGroup(t *testing.T) {
 	}
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
-		if err := syscall.Kill(pid, 0); errors.Is(err, syscall.ESRCH) {
+		if testutil.ProcessGone(pid) {
 			return
 		}
 		time.Sleep(20 * time.Millisecond)

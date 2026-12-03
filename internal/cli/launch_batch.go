@@ -104,7 +104,22 @@ func batchOptInLaunchRefusal(lc *localcfg.Config, spec *task.Spec) error {
 		return nil
 	}
 	return userErr("a run of %s cannot be launched on cloud-batch: %s. %s -- and a Batch run's identity is a ticket the installation's credentials service issues, so there is no launch to make without the fact and nothing was created; the selection publishes the fact, and '%s update' applies the compute root and deploys the service with it on (R2, R17)",
-		spec.Repo, batchOptInRefusal(lc), batchOptInFix(lc), selfCommand())
+		spec.Repo, batchOptInRefusal(lc), batchOptInLaunchFix(lc), selfCommand())
+}
+
+// batchOptInLaunchFix is batchOptInFix's fix said for a launch, naming the
+// withdrawal apart from the absence: a block that never carried the fact is told
+// to opt in, and one that carries the WRITTEN withdrawal (R16, D3111) to opt in
+// AGAIN -- the person reading it has an installation that chose Batch once and
+// took it back, and the fix is the same selection a second time. The added word
+// is the one a reader looking for what changed needs.
+func batchOptInLaunchFix(lc *localcfg.Config) string {
+	fix := batchOptInFix(lc)
+	if lc.Batch == nil || !lc.Batch.OptInWithdrawn() {
+		return fix
+	}
+	const first = "opt this installation in:"
+	return "opt this installation in again:" + strings.TrimPrefix(fix, first)
 }
 
 // batchJobName is the full resource name of the Cloud Batch job THIS launch is
