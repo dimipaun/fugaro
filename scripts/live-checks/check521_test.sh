@@ -5,14 +5,16 @@
 # directory it was made — so a case can assert what the check did and did not do.
 #
 # The fakes are a small model of one machine: the fake `fugaro` answers the calls
-# the check makes (version, `models use --help`, doctor, the launch, the runs
-# list and the cancel), and the fake `gcloud` serves the run record. The cases
-# that matter are the ones where that model is bent: a build older than the
-# release, a doctor whose sentence says the slot is SET, a run that never ends
-# (which the check has to cancel — this check may launch nothing it cannot stop),
-# a record that is another run's, a run that succeeded instead of being refused,
-# a refusal under another failure class, a sentence that names no price member, a
-# record with a stage in it, and a record that spent money.
+# the check makes (version, `models use --help`, doctor, `validate`, the launch,
+# the runs list and the cancel), and the fake `gcloud` serves the run record. The
+# cases that matter are the ones where that model is bent: a build older than the
+# release, a doctor whose sentence says the slot is SET, a configuration the
+# run's own gateway refuses (so the vision refusal is never reached), a run that
+# never ends (which the check has to cancel — this check may launch nothing it
+# cannot stop), a record that is another run's, a run that succeeded instead of
+# being refused, a refusal for another cause (another class, or config_invalid
+# with a reason that is not the vision sentence), a sentence that names no price
+# member, a record with a stage in it, and a record that spent money.
 #
 # Every command is bounded (see `bounded` below): a check that hangs fails here
 # with the case's own name rather than hanging the suite that runs this file.
@@ -174,6 +176,12 @@ doctor)
   # exits 1 with its document, as the real doctor does when a check is a warning
   [ ! -f "$FAKE_JSON_DIR/doctor.exit" ] || exit "$(cat "$FAKE_JSON_DIR/doctor.exit")"
   ;;
+validate)
+  cat "$FAKE_JSON_DIR/validate.json"
+  # exits 1 with its document, as the real validate does when the file has a
+  # problem
+  [ ! -f "$FAKE_JSON_DIR/validate.exit" ] || exit "$(cat "$FAKE_JSON_DIR/validate.exit")"
+  ;;
 run)
   case "$mode" in
   run-fails)
@@ -236,6 +244,7 @@ write_docs() { # dir
   local dir=$1 json=$1/json
   mkdir -p "$json"
   write_doctor "$dir" "slot-unset"
+  write_validate "$dir" clear
   cat >"$json/launch.json" <<JSON
 {"project":"$project","run":"2000","repo":"acme/sandbox","run_id":"$run_id","branch":"fugaro/20261113-130000-abcd","execution":"exec-1","status":"launched"}
 JSON
@@ -279,6 +288,29 @@ JSON
   cat >"$1/json/doctor.json" <<JSON
 {"version":1,"ok":true,"checks":[{"id":"vision-coder","ok":false,"severity":"warning","problem":"$problem","fix":"$fix"}],"project":{"name":"chk521","gcp_project":"$project","region":"us-east5"}}
 JSON
+}
+
+# write_validate DIR STATE: `fugaro validate --json` in the two states the check
+# has to tell apart. The default is a configuration the run's own gateway does
+# not refuse; `gateway-refused` writes the problem config.CheckProviderGateway
+# reports for a provider-served pin under a mode that does not enforce (the
+# phrase the check matches), and exits 1 with it as the real command does.
+write_validate() { # write_validate DIR STATE
+  local state=$2
+  case "$state" in
+  gateway-refused)
+    cat >"$1/json/validate.json" <<JSON
+{"valid":false,"problems":[{"path":"agent.models.coder","code":"","message":"deepseek/deepseek-v4.1-flash is served by a provider, which needs budget.mode enforce: observe never refuses a call and a provider's calls are real dollars. Set budget.mode: enforce with budget.per_run_usd in the project config and run \`fugaro update\`"}],"warnings":[],"notes":[]}
+JSON
+    printf '1\n' >"$1/json/validate.exit"
+    ;;
+  *)
+    cat >"$1/json/validate.json" <<JSON
+{"valid":true,"problems":[],"warnings":[],"notes":[]}
+JSON
+    rm -f "$1/json/validate.exit"
+    ;;
+  esac
 }
 
 # write_record DIR RUN_ID STATUS CLASS REASON STAGE_MODEL: one record. The reason
@@ -369,6 +401,7 @@ run_one() { # run_one DIR SCRIPT ENV... [-- ARGS...]
     CHECK521_RUN_TIMEOUT_SECONDS=10 CHECK521_POLL_SECONDS=1 \
     CHECK521_CLI_TIMEOUT_SECONDS=20 CHECK521_LAUNCH_TIMEOUT_SECONDS=20 \
     CHECK521_CANCEL_TIMEOUT_SECONDS=20 CHECK521_DOCTOR_TIMEOUT_SECONDS=20 \
+    CHECK521_VALIDATE_TIMEOUT_SECONDS=20 \
     ${args[@]+"${args[@]}"} \
     bash ${bashargs[@]+"${bashargs[@]}"} "$target" ${cli[@]+"${cli[@]}"} >"$dir/out" 2>"$dir/err" || status=$?
   out=$(cat "$dir/out")
@@ -426,10 +459,13 @@ test_dry_run() {
   # A row the plan did not measure reads INFO, never PASS: a plan is not a
   # reading, and a block that said PASS would be one nobody took.
   expect_contains "$out" "FACT premise: INFO — planned" "dry run: a planned row is INFO"
+  expect_contains "$out" "FACT gateway: INFO — planned" "dry run: the model-path row is planned too"
   expect_contains "$out" "FACT cost-zero: INFO — planned" "dry run: the cost row is planned too"
   expect_contains "$err" "FREE" "dry run: the plan says the run costs nothing"
+  expect_contains "$err" "fugaro validate --json" "dry run: the plan names the read the gateway row makes"
   expect_contains "$err" "fugaro cancel <run> --now" "dry run: the plan says what it does to a run that will not end"
-  expect_absent "$(cat "$dir/logs/fugaro.calls")" "doctor" "dry run: the installation is not read"
+  expect_absent "$(cat "$dir/logs/fugaro.calls")" "doctor " "dry run: the installation is not read"
+  expect_absent "$(cat "$dir/logs/fugaro.calls")" "validate " "dry run: the model path is not read"
   expect_absent "$(cat "$dir/logs/gcloud.calls")" "storage" "dry run: the bucket is not read"
   assert_no_run "$dir" "dry run"
   assert_no_cancel "$dir" "dry run"
@@ -445,6 +481,8 @@ test_happy_path() {
   expect_contains "$out" "belongs to ${project}" "happy path: the project it read"
   expect_contains "$out" "FACT premise: PASS" "happy path: the premise"
   expect_contains "$out" "the slot is UNSET" "happy path: what the premise means"
+  expect_contains "$out" "FACT gateway: PASS" "happy path: the run's own model path"
+  expect_contains "$out" "no provider-served pin" "happy path: what the model path read found"
   expect_contains "$out" "FACT run-launched: PASS" "happy path: the launch"
   expect_contains "$out" "launched ${run_id} on acme/sandbox" "happy path: the run it follows"
   expect_contains "$out" "FACT terminal: PASS" "happy path: the run ended"
@@ -464,6 +502,7 @@ test_happy_path() {
   local calls
   calls=$(cat "$dir/logs/fugaro.calls")
   expect_contains "$calls" "doctor --json (in $dir/sandbox)" "happy path: doctor runs in the sandbox checkout"
+  expect_contains "$calls" "validate --json (in $dir/sandbox)" "happy path: the model-path read runs in the sandbox checkout too"
   expect_contains "$calls" "run --repo $dir/sandbox --json" "happy path: the run is launched from the sandbox checkout"
   expect_contains "$calls" "runs ls --repo acme/sandbox --json " "happy path: the run is followed by its own repository"
   expect_absent "$calls" "--limit" "happy path: the listing is read whole, so the run's own row is in it"
@@ -619,6 +658,45 @@ test_a_coder_that_reads_images_itself_is_a_finding() {
   expect_contains "$out" "reads a picture ITSELF" "a coder that reads images itself: what it means"
   assert_no_run "$dir" "a coder that reads images itself"
   assert_no_cancel "$dir" "a coder that reads images itself"
+}
+
+test_a_configuration_the_runs_gateway_refuses_is_not_measured() {
+  # The failure the owner met: the run's own bootstrap refuses the MODELS before
+  # it judges an image — a provider-served pin under a mode that does not
+  # enforce, or a run with no gateway (oauth) resolving observe whatever the
+  # budget says. `fugaro validate --json` runs that very predicate, so the check
+  # refuses to launch at once (exit 2), names the setting (budget.mode), where it
+  # lives and the one command that raises it, and never reads the run's refusal
+  # as the vision refusal.
+  local dir=$work/gateway
+  prepare "$dir"
+  write_validate "$dir" gateway-refused
+  run_check "$dir"
+  expect_status "$status" 2 "a configuration the run's gateway refuses"
+  expect_contains "$out" "FACT gateway: FAIL" "a configuration the run's gateway refuses: the row"
+  expect_contains "$out" "which needs budget.mode enforce" "a configuration the run's gateway refuses: the refusal it read"
+  expect_contains "$out" "budget set --global --mode enforce" "a configuration the run's gateway refuses: the one command"
+  expect_contains "$out" "oauth is the one that carries none" "a configuration the run's gateway refuses: the gateway the mode cannot replace"
+  expect_contains "$out" "FACT run-launched: FAIL" "a configuration the run's gateway refuses: the launch row is not reached"
+  expect_contains "$err" "could NOT measure gateway" "a configuration the run's gateway refuses: the exit names the row"
+  assert_no_run "$dir" "a configuration the run's gateway refuses"
+  assert_no_cancel "$dir" "a configuration the run's gateway refuses"
+}
+
+test_a_validate_that_does_not_answer_is_not_measured() {
+  # The model path is the one thing that says whether the vision refusal is
+  # reachable, so a `fugaro validate --json` that does not answer is a row the
+  # check could not measure: it refuses to launch rather than launching a run
+  # whose ending it cannot place.
+  local dir=$work/novalidate
+  prepare "$dir"
+  printf '2\n' >"$dir/json/validate.exit"
+  run_check "$dir"
+  expect_status "$status" 2 "a validate that did not answer"
+  expect_contains "$out" "FACT gateway: FAIL" "a validate that did not answer: the row"
+  expect_contains "$out" "did not answer in" "a validate that did not answer: what it found"
+  assert_no_run "$dir" "a validate that did not answer"
+  assert_no_cancel "$dir" "a validate that did not answer"
 }
 
 test_a_set_vision_slot_stops_the_check_as_one_it_cannot_measure() {
@@ -808,17 +886,40 @@ test_a_run_that_succeeded_is_a_finding() {
   expect_contains "$out" "its stage's work was paid for and thrown away" "a run that succeeded: what it cost"
 }
 
-test_a_refusal_under_another_class_is_a_finding() {
+test_a_refusal_under_another_class_is_not_measured() {
   # The class is what says which ending it was: a bootstrap refusal of the
   # resolved configuration is recorded config_invalid, so another class is a
-  # different ending and this check may not read it as the refusal.
+  # different ending — a refusal for another cause — and this check may not read
+  # it as the vision refusal. It is a row the check could NOT measure (exit 2),
+  # named with its cause, never a finding about the release.
   local dir=$work/otherclass
   prepare "$dir"
   write_record "$dir" "$run_id" infra_error infra_error "$refusal" none
   run_check "$dir"
-  expect_status "$status" 1 "a refusal under another class"
+  expect_status "$status" 2 "a refusal under another class"
   expect_contains "$out" "FACT refused: FAIL" "a refusal under another class: the row"
   expect_contains "$out" "rather than config_invalid" "a refusal under another class: what it found"
+  expect_contains "$out" "not a reading of the vision refusal" "a refusal under another class: why it is not a finding"
+  expect_contains "$err" "could NOT measure refused" "a refusal under another class: the exit names the row"
+}
+
+test_a_config_invalid_refusal_for_another_cause_is_not_measured() {
+  # The failure the work removes: a run refused config_invalid at bootstrap, but
+  # on the MODELS rather than the image — the gateway refusing a provider-served
+  # pin before any image is judged. The class alone would read it as the vision
+  # refusal; the reason is what tells them apart, and this check may not grade a
+  # sentence the release never wrote for that cause.
+  local dir=$work/othercause
+  prepare "$dir"
+  write_record "$dir" "$run_id" infra_error config_invalid \
+    "bootstrap: the models are not approved for this repository: agent.models.coder: deepseek/deepseek-v4.1-flash is served by a provider, which needs budget.mode enforce: observe never refuses a call and a provider's calls are real dollars" none
+  run_check "$dir"
+  expect_status "$status" 2 "a config_invalid refusal for another cause"
+  expect_contains "$out" "FACT refused: FAIL" "a config_invalid refusal for another cause: the row"
+  expect_contains "$out" "not the vision refusal this check measures" "a config_invalid refusal for another cause: what it found"
+  expect_contains "$out" "which needs budget.mode enforce" "a config_invalid refusal for another cause: the cause it names"
+  expect_contains "$err" "could NOT measure refused" "a config_invalid refusal for another cause: the exit names the row"
+  assert_no_cancel "$dir" "a config_invalid refusal for another cause"
 }
 
 test_a_sentence_that_names_no_price_member_is_a_finding() {
@@ -845,14 +946,19 @@ test_a_sentence_that_names_no_slot_is_a_finding() {
   expect_contains "$out" "agent.models.vision" "a sentence that names no slot: what is missing"
 }
 
-test_a_record_with_no_reason_is_a_finding() {
+test_a_record_with_no_reason_is_not_measured() {
+  # A config_invalid ending whose record carries no reason is a refusal this
+  # check cannot tell apart from any other: it reads as a row it could not
+  # measure (exit 2), named with the cause, not a finding about a sentence that
+  # is not there.
   local dir=$work/noreason
   prepare "$dir"
   write_record "$dir" "$run_id" infra_error config_invalid "" none
   run_check "$dir"
-  expect_status "$status" 1 "a record with no reason"
+  expect_status "$status" 2 "a record with no reason"
   expect_contains "$out" "FACT sentence: FAIL" "a record with no reason: the row"
   expect_contains "$out" "carries no reason at all" "a record with no reason: what it found"
+  expect_contains "$err" "could NOT measure refused" "a record with no reason: the refusal row is unmeasured too"
 }
 
 test_a_record_with_a_stage_is_a_finding() {
@@ -937,9 +1043,10 @@ test_the_refusal_class_row_is_load_bearing() {
   expect_absent "$out" "FACT refused: FAIL" "the mutation: the broken copy does not fail the row"
   expect_status "$status" 0 "the mutation: the broken copy ends clean"
   # And the real script, on the same fixture, fails it — which is the assertion
-  # the copy above shows would have been missed.
+  # the copy above shows would have been missed. It ends as one that could not
+  # measure (exit 2): another class is a refusal for another cause.
   run_check "$dir"
-  expect_status "$status" 1 "the real script: the row fails"
+  expect_status "$status" 2 "the real script: the row fails"
   expect_contains "$out" "FACT refused: FAIL" "the real script: the row"
 }
 
@@ -985,6 +1092,8 @@ t test_a_build_without_the_slot_is_refused
 t test_a_dev_build_is_decided_by_the_feature_probe
 t test_a_doctor_without_the_vision_check_is_a_finding
 t test_a_coder_that_reads_images_itself_is_a_finding
+t test_a_configuration_the_runs_gateway_refuses_is_not_measured
+t test_a_validate_that_does_not_answer_is_not_measured
 t test_a_set_vision_slot_stops_the_check_as_one_it_cannot_measure
 t test_an_unrecognised_doctor_sentence_is_a_finding
 t test_a_launch_that_fails_is_a_finding
@@ -998,10 +1107,11 @@ t test_a_launch_that_does_not_answer_in_time_is_a_finding
 t test_a_record_that_cannot_be_read_is_a_finding
 t test_a_record_of_another_run_is_a_finding
 t test_a_run_that_succeeded_is_a_finding
-t test_a_refusal_under_another_class_is_a_finding
+t test_a_refusal_under_another_class_is_not_measured
+t test_a_config_invalid_refusal_for_another_cause_is_not_measured
 t test_a_sentence_that_names_no_price_member_is_a_finding
 t test_a_sentence_that_names_no_slot_is_a_finding
-t test_a_record_with_no_reason_is_a_finding
+t test_a_record_with_no_reason_is_not_measured
 t test_a_record_with_a_stage_is_a_finding
 t test_a_run_that_spent_money_is_a_finding
 t test_a_cost_split_with_no_dollars_is_a_finding
