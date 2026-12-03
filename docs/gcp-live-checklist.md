@@ -16291,6 +16291,15 @@ stage's work already paid for.
   reads images itself (**D2016**) is the same kind of finding. The task must name an image file, by name or by
   the kind's own word — the two spellings the run's own check matches — and a `--task` that names neither is
   refused before anything is launched, because the refusal this measures is the one the task's text triggers.
+- **The credential the run resolves, from `config show`.** `fugaro config show --json` in the sandbox
+  checkout resolves `agent.auth` over the project layer (the published policy carries none). The run's
+  bootstrap judges an image **only where the gateway carries its calls** (`checkImages` runs after
+  `if !gatewayOn()`), so an `oauth` credential — none the gateway carries — is a run that is **never**
+  refused for the vision gap: it reaches a stage and **spends**, which is the one thing this check promises
+  never to do. The row **refuses to launch** (**exit 2**) unless `agent.auth` is `api-key`, `vertex` or
+  `cascade`, or the document says the project layer could not be read (`layer_unknown`, so the resolved
+  credential is not one the check may trust). A repository the installation's credentials service serves is
+  switched on by its job's environment instead, which no checkout read can see.
 - **The run's own model path, from `validate`.** `fugaro validate --json` in the sandbox checkout runs the
   very predicate the run's bootstrap runs before it judges an image (`config.CheckProviderGateway`): a pin a
   provider serves is refused in every mode but `enforce`, and a run whose model calls do not go through the
@@ -16300,8 +16309,7 @@ stage's work already paid for.
   may not read as the one it measures — so the row **refuses to launch** (**exit 2**) and names the setting
   (`budget.mode`), where it lives (the project config and its published policy) and the one command that
   raises it, `fugaro budget set --global --mode enforce` (with the global caps), or the update that raises
-  the policy (`fugaro update`). A run with **no gateway** needs one beside the mode — `agent.auth` `api-key`,
-  `vertex` or `cascade`; `oauth` is the one that carries none, and the mode alone changes nothing for it.
+  the policy (`fugaro update`).
 - **The run.** One sandbox run launched with `fugaro run --json` from the checkout and followed with
   `fugaro runs ls --json` until it is terminal — the listing is read **whole** and the run's own row is
   picked out of it by its id, because a listing cut to the newest row (`--limit 1`) is not where a run that
@@ -16347,16 +16355,17 @@ Progress goes to stderr and one `CHECK 521 RESULT` block goes to stdout at the e
 here and nothing else. **Exit `0`** is every criterion that was measured holding; **`1`** is a measured
 criterion that did not hold, or a guard that stopped the run — among them a build older than the release,
 a coder that reads images itself, and a run that succeeded; **`2`** is the check not being able to measure
-(a tool missing, the checkout not being one, a record that could not be read, the run's own model path
-refused by its gateway so the vision refusal is never reached, a refusal for another cause, the project's
-`agent.models.vision` already set — a state only the operator can clear — or a run that never ended, or whose
-row the listing never carried, and had to be cancelled). A key the run never reached reads `FAIL — not
-reached`. The knobs are `CHECK521_DRY_RUN`, `CHECK521_KEEP_SCRATCH`, `CHECK521_SANDBOX`,
+(a tool missing, the checkout not being one, a record that could not be read, the run's own credential being
+none the budget gateway carries so the vision refusal is never reached, the run's own model path refused by
+its gateway, a refusal for another cause, the project's `agent.models.vision` already set — a state only the
+operator can clear — or a run that never ended, or whose row the listing never carried, and had to be
+cancelled). A key the run never reached reads `FAIL — not reached`. The knobs are `CHECK521_DRY_RUN`,
+`CHECK521_KEEP_SCRATCH`, `CHECK521_SANDBOX`,
 `CHECK521_TASK` (what the run is launched with; it must name an image file) and `CHECK521_RECIPE`,
 `CHECK521_RELEASE` (0.24.0), `CHECK521_REGION` (us-east5), `CHECK521_RUN_TIMEOUT_SECONDS` (900),
 `CHECK521_POLL_SECONDS` (10), `CHECK521_CLI_TIMEOUT_SECONDS` (180), `CHECK521_LAUNCH_TIMEOUT_SECONDS` (600),
-`CHECK521_CANCEL_TIMEOUT_SECONDS` (300), `CHECK521_DOCTOR_TIMEOUT_SECONDS` (300) and
-`CHECK521_VALIDATE_TIMEOUT_SECONDS` (300).
+`CHECK521_CANCEL_TIMEOUT_SECONDS` (300), `CHECK521_DOCTOR_TIMEOUT_SECONDS` (300),
+`CHECK521_CONFIG_TIMEOUT_SECONDS` (300) and `CHECK521_VALIDATE_TIMEOUT_SECONDS` (300).
 
 **What waits on it.** Every installation that runs a task naming a picture: 521 is the outside reading
 that the refusal D2005 puts at bootstrap really happens there and really costs nothing. A failed 521 stops

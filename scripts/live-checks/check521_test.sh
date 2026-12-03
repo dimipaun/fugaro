@@ -171,6 +171,17 @@ models)
     ;;
   esac
   ;;
+config)
+  case "${2:-}" in
+  show)
+    cat "$FAKE_JSON_DIR/config.json"
+    ;;
+  *)
+    echo "fugaro: unexpected config subcommand ${2:-}" >&2
+    exit 1
+    ;;
+  esac
+  ;;
 doctor)
   cat "$FAKE_JSON_DIR/doctor.json"
   # exits 1 with its document, as the real doctor does when a check is a warning
@@ -244,6 +255,7 @@ write_docs() { # dir
   local dir=$1 json=$1/json
   mkdir -p "$json"
   write_doctor "$dir" "slot-unset"
+  write_config "$dir" gateway
   write_validate "$dir" clear
   cat >"$json/launch.json" <<JSON
 {"project":"$project","run":"2000","repo":"acme/sandbox","run_id":"$run_id","branch":"fugaro/20261113-130000-abcd","execution":"exec-1","status":"launched"}
@@ -311,6 +323,27 @@ JSON
     rm -f "$1/json/validate.exit"
     ;;
   esac
+}
+
+# write_config DIR STATE: `fugaro config show --json` in the states the check
+# has to tell apart. The default is a credential the gateway carries (the check
+# may launch); `no-gateway` is `agent.auth: oauth`, a run the bootstrap never
+# refuses for the vision gap; `unknown-layer` is the document saying the project
+# layer could not be read, so the resolved auth is not one the check may trust;
+# `unreadable` is a document the check cannot parse.
+write_config() { # write_config DIR STATE
+  local state=$2 auth=api-key unknown=false
+  case "$state" in
+  no-gateway) auth=oauth ;;
+  unknown-layer) unknown=true ;;
+  esac
+  if [ "$state" = "unreadable" ]; then
+    printf 'not a json document\n' >"$1/json/config.json"
+    return 0
+  fi
+  cat >"$1/json/config.json" <<JSON
+{"project_layer":null,"layer_unknown":$unknown,"values":[{"path":"agent.auth","value":"$auth","source":"repo"}],"notes":[]}
+JSON
 }
 
 # write_record DIR RUN_ID STATUS CLASS REASON STAGE_MODEL: one record. The reason
@@ -716,6 +749,57 @@ test_a_validate_that_prints_an_unreadable_document_is_not_measured() {
   assert_no_cancel "$dir" "a validate document this check cannot read"
 }
 
+test_an_oauth_sandbox_the_vision_gap_never_reaches_is_not_measured() {
+  # The run's bootstrap judges an image only where the gateway carries its calls
+  # (checkImages runs after `if !gatewayOn()`): an `agent.auth: oauth`
+  # configuration has no gateway, so the run is never refused for the vision gap
+  # — it reaches a stage and spends, which is the one thing this check promises
+  # never to do. The credential is read first and the row refuses to launch.
+  local dir=$work/oauth
+  prepare "$dir"
+  write_config "$dir" no-gateway
+  run_check "$dir"
+  expect_status "$status" 2 "an oauth sandbox"
+  expect_contains "$out" "FACT gateway: FAIL" "an oauth sandbox: the row"
+  expect_contains "$out" "not a credential the budget gateway carries" "an oauth sandbox: what it found"
+  expect_contains "$out" "never refused for the vision gap" "an oauth sandbox: why it may not launch"
+  expect_contains "$err" "could NOT measure gateway" "an oauth sandbox: the exit names the row"
+  assert_no_run "$dir" "an oauth sandbox"
+  assert_no_cancel "$dir" "an oauth sandbox"
+}
+
+test_a_config_document_this_check_cannot_read_is_not_measured() {
+  # The credential decides whether the vision refusal is reachable at all, so a
+  # `fugaro config show --json` document this check cannot read is a row it could
+  # not measure: it may not launch a run whose ending it cannot place.
+  local dir=$work/badconfig
+  prepare "$dir"
+  write_config "$dir" unreadable
+  run_check "$dir"
+  expect_status "$status" 2 "a config document this check cannot read"
+  expect_contains "$out" "FACT gateway: FAIL" "a config document this check cannot read: the row"
+  expect_contains "$out" "printed a document this check could not read" "a config document this check cannot read: what it found"
+  expect_contains "$err" "could NOT measure gateway" "a config document this check cannot read: the exit names the row"
+  assert_no_run "$dir" "a config document this check cannot read"
+  assert_no_cancel "$dir" "a config document this check cannot read"
+}
+
+test_an_unreadable_project_layer_is_not_measured() {
+  # `config show --json` resolves `agent.auth` over the project layer, and its
+  # `layer_unknown` says the layer could not be read: the resolved credential is
+  # then not one the check may trust, and a wrong guess is a run that spends.
+  local dir=$work/unknownlayer
+  prepare "$dir"
+  write_config "$dir" unknown-layer
+  run_check "$dir"
+  expect_status "$status" 2 "an unreadable project layer"
+  expect_contains "$out" "FACT gateway: FAIL" "an unreadable project layer: the row"
+  expect_contains "$out" "could not read" "an unreadable project layer: what it found"
+  expect_contains "$err" "could NOT measure gateway" "an unreadable project layer: the exit names the row"
+  assert_no_run "$dir" "an unreadable project layer"
+  assert_no_cancel "$dir" "an unreadable project layer"
+}
+
 test_a_set_vision_slot_stops_the_check_as_one_it_cannot_measure() {
   # The slot set is Check 520's state: the run would run the picture on that
   # model rather than being refused, which is a different check's reading — and
@@ -1116,6 +1200,9 @@ t test_a_coder_that_reads_images_itself_is_a_finding
 t test_a_configuration_the_runs_gateway_refuses_is_not_measured
 t test_a_validate_that_does_not_answer_is_not_measured
 t test_a_validate_that_prints_an_unreadable_document_is_not_measured
+t test_an_oauth_sandbox_the_vision_gap_never_reaches_is_not_measured
+t test_a_config_document_this_check_cannot_read_is_not_measured
+t test_an_unreadable_project_layer_is_not_measured
 t test_a_set_vision_slot_stops_the_check_as_one_it_cannot_measure
 t test_an_unrecognised_doctor_sentence_is_a_finding
 t test_a_launch_that_fails_is_a_finding
