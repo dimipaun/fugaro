@@ -23,7 +23,7 @@ import (
 // produces can never be on it — and a managed project's refusal names no flag
 // and no command. A plain `fugaro update` on such a project then stopped at a
 // refusal with nothing to do next, which is the defect this file answers: the
-// owner's run of 2026-11-27 read "Next command: fugaro update --repo .
+// owner's run of 2026-11-27 read "Next command: fugaro update
 // --retire", and --retire refused the same addresses, because they are not
 // retirements at all.
 //

@@ -26,7 +26,7 @@ var openRepoJobFiles = OpenProvider
 // and the repository's own job kept the entry it had been deployed on, because
 // a plain update converges the installation and the checkout it runs in and
 // never another repository's root. Moving that job took a second command, from
-// that repository's checkout (`fugaro update --repo .`), which is what the
+// that repository's checkout (`fugaro update`), which is what the
 // HARD RULE ("update is the whole upgrade") forbids.
 //
 // So this step: every enrolled repository is read at its default branch through

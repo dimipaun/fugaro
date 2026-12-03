@@ -116,7 +116,7 @@ type initOptions struct {
 	// planning is whether this run plans an installation, which is what makes a
 	// --region that is not the installation's own a refusal (LP8, D3088 as
 	// amended). Only the runs that plan set it: repoEngine, which is
-	// `fugaro update --repo` and the converge's repository stage both. The
+	// `fugaro update` and the converge's repository stage both. The
 	// loaders are shared with commands that read a checkout's config without
 	// planning anything — `update --check` (through resolveCloudRepo) and
 	// `image refresh` — and those keep --region as the per-invocation override
@@ -788,7 +788,7 @@ type initRun struct {
 	// view is tf.Brief; the standalone door has no loop, so it prints the
 	// repository's own line itself (planBlock) and its refusal is the one a
 	// person reads rather than an agent's (guard) — both are the owner's
-	// feedback of 2026-11-24, whose `fugaro update --repo` printed two init
+	// feedback of 2026-11-24, whose `fugaro update` printed two init
 	// banners, a line per refreshed resource, Terraform's whole plan and an
 	// instruction addressed to a coding agent, at the owner's own terminal.
 	repoDoor bool
@@ -864,7 +864,7 @@ type initRun struct {
 	repoNotices func() []initflow.Notice
 	// enrolmentNote is what the repo engine did for a repository a deployed
 	// profile admits, in one line (M7): the engine prints it where there is no
-	// stage of its own to carry it (the update --repo door), and the converge's
+	// stage of its own to carry it (the update door), and the converge's
 	// repository stage reports it as what the run changed instead of an apply
 	// (repositoryStage's did). "" on every other path, which is every path that
 	// applied a root.
@@ -5803,7 +5803,7 @@ func (r *initRun) forget(ctx context.Context, c *infra.Clients, t *tf.TF, wd *in
 		return initErr(err)
 	}
 	if len(repos) > 0 {
-		return userErr("the state bucket still holds repository state (%s; only *.tfstate objects count, not locks): run fugaro update --repo --forget for each repository first", strings.Join(repos, ", "))
+		return userErr("the state bucket still holds repository state (%s; only *.tfstate objects count, not locks): run fugaro update --forget for each repository first", strings.Join(repos, ", "))
 	}
 	fs := infra.ForgetSpec(spec)
 	// fs.ManagedDeployerScoped stays the zero value, and nothing is carried
@@ -6006,7 +6006,7 @@ func (o *initOptions) checkRepo() error {
 		// and --provision-batch applies the installation's compute root, which
 		// is why the flag's help says it excludes --repo. Accepted, it would
 		// onboard the repository and drop the provisioning the user named.
-		return userErr("--provision-batch provisions the installation's Batch compute backend, which is an apply of the installation's own root: it excludes --repo (run fugaro setup --provision-batch for the installation, then fugaro update --repo for the repository)")
+		return userErr("--provision-batch provisions the installation's Batch compute backend, which is an apply of the installation's own root: it excludes --repo (run fugaro setup --provision-batch for the installation, then fugaro update for the repository)")
 	}
 	if err := o.checkAppID(); err != nil {
 		return err
@@ -6024,7 +6024,7 @@ func (o *initOptions) checkRepo() error {
 		return userErr("--plan-only, --print-vars and --forget exclude one another")
 	}
 	if set := o.installationFlags(); len(set) > 0 {
-		return userErr("%s set(s) up the installation, not a repository: run fugaro setup with it, then fugaro update --repo", strings.Join(set, ", "))
+		return userErr("%s set(s) up the installation, not a repository: run fugaro setup with it, then fugaro update", strings.Join(set, ", "))
 	}
 	return nil
 }
@@ -6202,7 +6202,7 @@ func (r *initRun) repoRedaction() []string {
 // typed confirmation cannot be had. It is one function because it is one
 // prompt, in two wordings that differ only in which command starts it:
 // embedded is the converge's repository stage (the checkout), false is
-// fugaro update --repo. Both are LeftPrompt, and that is the point — the person
+// fugaro update. Both are LeftPrompt, and that is the point — the person
 // types the project's name at the build's own prompt, and there is nothing to
 // paste that would do it for them. The confirmation matrix
 // (setup_refusals_test.go) calls this too, so a change here moves it there.
@@ -6213,7 +6213,7 @@ func billableBuildLeft(embedded bool, door string) initflow.Left {
 	return promptLeft(initflow.Repository, "run the command below: it asks you nothing and builds the images (the first build is billable)", door, "--repo")
 }
 
-// repoEngine is update --repo's engine for the checkout at dir. The converge's
+// repoEngine is update's engine for the checkout at dir. The converge's
 // repository stage runs it too (embedded): then the result is the converge's
 // to print, and bin is the terraform its environment check already found.
 func (r *initRun) repoEngine(ctx context.Context, dir, bin string, embedded bool) error {
@@ -6916,7 +6916,7 @@ func (r *initRun) gateCascadeAuth(o *initOptions, repo string, lc *localcfg.Conf
 	return refuseCascadeSkew(repo, auth, authSource, lc.BaseImage(config.BaseKind), w)
 }
 
-// gateRigor is fugaro update --repo's gate for rigorSince: refuseRigorSkew,
+// gateRigor is fugaro update's gate for rigorSince: refuseRigorSkew,
 // with the same escapes as gateCascadeAuth (--forget and --plan-only deploy
 // nothing; --print-vars is judged, its warnings on stderr). The repository's
 // half is RepoRigorSet rather than RepoRigor != nil: an explicit null
@@ -6934,7 +6934,7 @@ func (r *initRun) gateRigor(o *initOptions, repo string, lc *localcfg.Config, cf
 	return refuseRigorSkew(repo, cfg.RepoRigorSet, cfg.Layer.SetsRigor(), lc.BaseImage(config.BaseKind), w)
 }
 
-// gateRigorSpelling is fugaro update --repo's gate for rigorSpellingSince:
+// gateRigorSpelling is fugaro update's gate for rigorSpellingSince:
 // refuseRigorSpellingSkew, with gateRigor's escapes and for its reason. It is
 // its own gate rather than a wider condition in gateRigor because the two
 // answer different questions about one key: rigorSince is the key being written
@@ -6954,7 +6954,7 @@ func (r *initRun) gateRigorSpelling(o *initOptions, repo string, lc *localcfg.Co
 	return refuseRigorSpellingSkew(repo, cfg.RepoRigorLevelSet, cfg.RepoRigorScalarSet, cfg.Layer.SetsRigorLevel(), lc.BaseImage(config.BaseKind), w)
 }
 
-// gateGovernance is fugaro update --repo's gate for governanceSince:
+// gateGovernance is fugaro update's gate for governanceSince:
 // refuseGovernanceSkew, with gateRigor's escapes and for its reason — the
 // repository's half is the key being written (RepoGovernanceSet) rather than
 // the block being set, because an explicit null (`governance:`) is a line an
@@ -6970,7 +6970,7 @@ func (r *initRun) gateGovernance(o *initOptions, repo string, lc *localcfg.Confi
 	return refuseGovernanceSkew(repo, cfg.RepoGovernanceSet, cfg.Layer.SetsGovernance(), lc.BaseImage(config.BaseKind), w)
 }
 
-// gateRigorMembers is fugaro update --repo's gate for rigorMembersSince:
+// gateRigorMembers is fugaro update's gate for rigorMembersSince:
 // refuseRigorMembersSkew, with gateRigor's escapes and for its reason. The keys
 // are the project layer's alone — a repository's fugaro.yaml refuses members: on
 // one of its own rigor.areas rules and knows no repos: key — so the repository
@@ -6987,7 +6987,7 @@ func (r *initRun) gateRigorMembers(o *initOptions, repo string, lc *localcfg.Con
 	return refuseRigorMembersSkew(repo, cfg.Layer.SetsRigorMembers(), lc.BaseImage(config.BaseKind), w)
 }
 
-// gateJobs is fugaro update --repo's gate for jobsSince: refuseJobsSkew, with
+// gateJobs is fugaro update's gate for jobsSince: refuseJobsSkew, with
 // gateRigor's escapes and for its reason. The key is the project layer's alone
 // — a repository's fugaro.yaml has no jobs: key and refuses an unknown one — so
 // the repository half the other gates carry is absent: what is judged is the
@@ -7007,7 +7007,7 @@ func (r *initRun) gateJobs(o *initOptions, repo string, lc *localcfg.Config, cfg
 	return refuseJobsSkew(repo, cfg.Layer.SetsJobs(), lc.BaseImage(config.BaseKind), w)
 }
 
-// gateGitAuthor is fugaro update --repo's gate for gitAuthorSince:
+// gateGitAuthor is fugaro update's gate for gitAuthorSince:
 // refuseGitAuthorSkew, with gateRigor's escapes and for its reason. The
 // repository's half is the key being written (RepoGitAuthorSet) rather than the
 // value it holds: a runner older than gitAuthorSince refuses git.author
@@ -7026,7 +7026,7 @@ func (r *initRun) gateGitAuthor(o *initOptions, repo string, lc *localcfg.Config
 	return refuseGitAuthorSkew(repo, cfg.RepoGitAuthorSet, lc.BaseImage(config.BaseKind), w)
 }
 
-// gateStopFraction is fugaro update --repo's gate for stopFractionSince:
+// gateStopFraction is fugaro update's gate for stopFractionSince:
 // refuseStopFractionSkew, with gateRigor's escapes and for its reason. Both
 // files can write the key — the repository's agent.review_stop_fraction and the
 // project layer's defaults.agent.review_stop_fraction — and both are decoded
@@ -7048,7 +7048,7 @@ func (r *initRun) gateStopFraction(o *initOptions, repo string, lc *localcfg.Con
 	return refuseStopFractionSkew(repo, cfg.RepoStopFractionSet, cfg.Layer.SetsStopFraction(), lc.BaseImage(config.BaseKind), w)
 }
 
-// gateWorkspaceBeat is fugaro update --repo's gate for workspaceBeatSince:
+// gateWorkspaceBeat is fugaro update's gate for workspaceBeatSince:
 // refuseWorkspaceBeatSkew, with gateStopFraction's shape and for its reason.
 // Both files can write the key — the repository's agent.workspace_beat and the
 // project layer's defaults.agent.workspace_beat — and both are decoded with
@@ -7070,7 +7070,7 @@ func (r *initRun) gateWorkspaceBeat(o *initOptions, repo string, lc *localcfg.Co
 	return refuseWorkspaceBeatSkew(repo, cfg.RepoWorkspaceBeatSet, cfg.Layer.SetsWorkspaceBeat(), lc.BaseImage(config.BaseKind), w)
 }
 
-// gateTriage is fugaro update --repo's gate for triageSince: refuseTriageSkew,
+// gateTriage is fugaro update's gate for triageSince: refuseTriageSkew,
 // with gateRigor's escapes and for its reason. One file can write the key and
 // not two — agent.triage is repo-scope alone (config.Scopes), so there is no
 // layer half here the way gateStopFraction has one, and the layer's own loader
@@ -7092,7 +7092,7 @@ func (r *initRun) gateTriage(o *initOptions, repo string, lc *localcfg.Config, c
 	return refuseTriageSkew(repo, cfg, lc.BaseImage(config.BaseKind), w)
 }
 
-// gateReviewAgainstTask is fugaro update --repo's gate for reviewSpecSince:
+// gateReviewAgainstTask is fugaro update's gate for reviewSpecSince:
 // refuseReviewAgainstTaskSkew, with gateTriage's escapes and for its reason. One
 // file can write the key and not two — agent.review_against_task is repo-scope
 // alone (config.Scopes), so there is no layer half here the way
@@ -7115,7 +7115,7 @@ func (r *initRun) gateReviewAgainstTask(o *initOptions, repo string, lc *localcf
 	return refuseReviewAgainstTaskSkew(repo, cfg, lc.BaseImage(config.BaseKind), w)
 }
 
-// gateSecurity is fugaro update --repo's gate for securitySince:
+// gateSecurity is fugaro update's gate for securitySince:
 // refuseSecuritySkew, with gateRigor's escapes and for its reason. Each half is
 // the key being written rather than the rows it holds: a runner older than
 // securitySince refuses the security: key whatever it holds, so security: {}
@@ -7135,7 +7135,7 @@ func (r *initRun) gateSecurity(o *initOptions, repo string, lc *localcfg.Config,
 	return refuseSecuritySkew(repo, cfg.RepoSecuritySet, cfg.Layer.SetsSecurity(), lc.BaseImage(config.BaseKind), w)
 }
 
-// gatePlanning is fugaro update --repo's gate for planningSince:
+// gatePlanning is fugaro update's gate for planningSince:
 // refusePlanningSkew, with gateRigor's escapes and for its reason. The judged
 // half is the key being written (RepoPlanningSet) and not the value it holds:
 // a runner older than planningSince refuses planning: whatever it says, so an
@@ -7152,7 +7152,7 @@ func (r *initRun) gatePlanning(o *initOptions, repo string, lc *localcfg.Config,
 	return refusePlanningSkew(repo, cfg.RepoPlanningSet, cfg.Layer.SetsPlanning(), lc.BaseImage(config.BaseKind), w)
 }
 
-// gateModelGrades is fugaro update --repo's gate for modelGradesSince:
+// gateModelGrades is fugaro update's gate for modelGradesSince:
 // refuseModelGradesSkew, with gateRigor's escapes and for its reason, and
 // gateWorkflowAB's one-file shape: the key is the project layer's
 // defaults.model_grades, since a repository's own grade models left its file
@@ -7168,7 +7168,7 @@ func (r *initRun) gateModelGrades(o *initOptions, repo string, lc *localcfg.Conf
 	return refuseModelGradesSkew(repo, cfg.Layer.SetsModelGrades(), lc.BaseImage(config.BaseKind), w)
 }
 
-// gateWorkflowAB is fugaro update --repo's gate for workflowABSince:
+// gateWorkflowAB is fugaro update's gate for workflowABSince:
 // refuseWorkflowABSkew, with gateRigor's escapes and for its reason, and
 // gateTriage's one-file shape: a workflow's ab: block is fugaro.yaml's alone
 // (config.WorkflowAB), and the project layer's Profile carries no ab member, so
@@ -7210,11 +7210,11 @@ func checkVertexBudget(lc *localcfg.Config, cfg *config.Config) error {
 	return nil
 }
 
-// printVarsUngated is update --repo --print-vars's warning: the values it
+// printVarsUngated is update --print-vars's warning: the values it
 // prints skip discovery and the readiness gates.
 const printVarsUngated = "these values are ungated: no discovery or readiness check ran, so every workflow has deploy_job = true (and so does the check), " +
 	"its job uses the new image path (which may not be built yet), and its account gets the new display name " +
-	"(an adopted bootstrap account would be renamed); adopt a repository through fugaro update --repo, not by applying these"
+	"(an adopted bootstrap account would be renamed); adopt a repository through fugaro update, not by applying these"
 
 // printVarsUngatedInstallation is fugaro setup --print-vars's warning: the
 // values it prints skip discovery.
@@ -8010,7 +8010,7 @@ func (r *initRun) forgetRepo(ctx context.Context, c *infra.Clients, t *tf.TF, ba
 	}
 	deleted, err := infra.ForgetRepoState(ctx, c, stateBucket, slug)
 	if err != nil {
-		return remote(fmt.Errorf("%w; Terraform no longer manages %s, so rerun fugaro update --repo --forget to finish", err, repo))
+		return remote(fmt.Errorf("%w; Terraform no longer manages %s, so rerun fugaro update --forget to finish", err, repo))
 	}
 	r.res.Forgotten = true
 	r.res.Deleted = deleted
@@ -8072,7 +8072,7 @@ func (r *initRun) enrolSharedRepo(ctx context.Context, lc *localcfg.Config, spec
 	// repository declaring secrets: keeps its containers and mounts, and no run
 	// of it mounts one. `fugaro validate` prints the same sentence, and the
 	// converge's secrets stage says it for the names it therefore does not
-	// take; this is the door's own line, where `fugaro update --repo` has no
+	// take; this is the door's own line, where `fugaro update` has no
 	// stage before it to say it.
 	for _, p := range config.RepoSecretsWarnings(cfg) {
 		r.warn(p.Path + ": " + p.Message)
@@ -8088,7 +8088,7 @@ func (r *initRun) enrolSharedRepo(ctx context.Context, lc *localcfg.Config, spec
 	return r.writeRepoConfig(ctx, lc, spec, cfg, path, old)
 }
 
-// printCeiling says what update --repo is about to apply as the repository's
+// printCeiling says what update is about to apply as the repository's
 // ceiling (the project config's budget) and, when the checkout's fugaro.yaml
 // has a budget block, which of its keys the ceiling would clamp.
 func printCeiling(w io.Writer, lc *localcfg.Config, cfg *config.Config) {

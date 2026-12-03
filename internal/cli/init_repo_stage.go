@@ -10,7 +10,7 @@ import (
 )
 
 // The repository stage (stage 9, design §3.6): onboards the checkout's
-// repository by running today's fugaro update --repo engine as the last step
+// repository by running today's fugaro update engine as the last step
 // of the converge. It applies only when the checkout's default branch has a
 // valid fugaro.yaml naming this project (/fugaro:setup writes it, and its
 // pull request has to be merged first: the runs read fugaro.yaml from the
@@ -20,7 +20,7 @@ import (
 // build's typed, billable confirmation, --yes, --no-build): the stage only
 // asks for the GitHub App's ID first when the engine will need it.
 
-// repositoryStage is stage 9: the update --repo engine, run for the checkout.
+// repositoryStage is stage 9: the update engine, run for the checkout.
 type repositoryStage struct {
 	*engineStage
 	tg     *repoTarget

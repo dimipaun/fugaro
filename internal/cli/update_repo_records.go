@@ -14,7 +14,7 @@ import (
 // a shared profile admits (repoEngine's spec.Shared path), run once per such
 // repository of the project's whole list: the switch a launch reads and R12's
 // two facts (recordCredentialsServiceReady), then the entry and the project
-// sync (enrolSharedRepo over writeRepoConfig). It is what `fugaro update --repo
+// sync (enrolSharedRepo over writeRepoConfig). It is what `fugaro update
 // .` did in each repository's own checkout — the second command the update HARD
 // RULE forbids — composed from the default branch the walk already read, with
 // no checkout of any repository on this machine.

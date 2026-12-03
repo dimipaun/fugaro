@@ -966,7 +966,7 @@ const bitbucketProvider = "bitbucket"
 // git another way — and it is asked for them only when one is deployed.
 //
 // It is the field each GitHub repository records (localcfg.Repo.GitHubAppID),
-// which `fugaro update --repo --github-app-id` writes and the per-repository
+// which `fugaro update --github-app-id` writes and the per-repository
 // path reads to set the same variable (spec.go's ws.Env) — there is no second
 // place an App ID is recorded, and it is not a secret. The key stays the
 // github-app-key Secret Manager secret the profile mounts.
@@ -993,7 +993,7 @@ func projectJobGitHubAppID(lc *localcfg.Config) (string, error) {
 		return "", err
 	}
 	if id == "" {
-		return "", userErr("this project's local config declares a github job profile and records no GitHub App ID: its shared project job therefore cannot be deployed. That job runs on the github provider, and the runner builds that provider from %s (the App's ID, which is not a secret), refusing to start without it — so a job deployed without it would halt every run it started. Record the App's ID by onboarding the repository the App serves (in a checkout of it, fugaro update --repo --github-app-id <id>), which writes it to the local config, then run fugaro update again",
+		return "", userErr("this project's local config declares a github job profile and records no GitHub App ID: its shared project job therefore cannot be deployed. That job runs on the github provider, and the runner builds that provider from %s (the App's ID, which is not a secret), refusing to start without it — so a job deployed without it would halt every run it started. Record the App's ID by onboarding the repository the App serves (in a checkout of it, fugaro update --github-app-id <id>), which writes it to the local config, then run fugaro update again",
 			providers.EnvGitHubAppID)
 	}
 	return id, nil
@@ -1044,7 +1044,7 @@ func recordedGitHubAppID(lc *localcfg.Config) (string, error) {
 // The provider is read from the entry, the way recordedGitHubAppID reads it: an
 // entry that names none is a repository whose kind only its own fugaro.yaml
 // states, and a job deployed on that silence would be a job for a repository
-// this deployer cannot name. `fugaro update --repo` writes the field from the
+// this deployer cannot name. `fugaro update` writes the field from the
 // checkout's own document (init.go's writeRepoConfig), so an onboarded
 // repository carries it.
 func recordedBitbucketRepo(lc *localcfg.Config) bool {

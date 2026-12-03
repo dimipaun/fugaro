@@ -960,7 +960,7 @@ func reposEnrolmentPlan(w io.Writer, lc *localcfg.Config, plan reposEnrolment) {
 	// The build is named because it is the one thing enrolment needs and this
 	// command does NOT do: the question above covers the six steps, and a
 	// person who read "the job" as "its image too" would be surprised by a
-	// bill nobody approved. `fugaro update --repo` leaves the same build for
+	// bill nobody approved. `fugaro update` leaves the same build for
 	// the same reason.
 	fmt.Fprintf(w, "the first image build is not part of this: it is billable and it waits for `fugaro image build <entry>`\n")
 }
@@ -1182,7 +1182,7 @@ func reposEnrolmentWriteAllow(ctx context.Context, out io.Writer, configPath str
 // `fugaro update`'s own registered stages and nothing else.
 //
 // The image build is off (noBuild), and that is the whole of the reason the one
-// confirmation is about what it is: `fugaro update --repo` offers the first
+// confirmation is about what it is: `fugaro update` offers the first
 // build behind its own billable confirmation, and a single question about
 // enrolment may not stand for a bill (D2400).
 func reposEnrolmentStages(ctx context.Context, cmd *cobra.Command, o *projectReposOptions, lc *localcfg.Config, plan reposEnrolment, queued *apply.Pending, names []string) error {

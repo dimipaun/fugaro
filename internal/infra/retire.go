@@ -868,9 +868,9 @@ func RetireAllowDelete(p *tf.Plan, rets []Retirement) []string {
 // is read and NAMED but nothing removes or deletes it for the user — it is a
 // report there — so the guard would refuse the plan's own delete of an address
 // the state holds and this spec no longer produces, and the run would stop with
-// `fugaro update --repo . --retire` (its two typed confirmations) or
+// `fugaro update --retire` (its two typed confirmations) or
 // `--allow-delete <address>` as the only ways past. Neither may be a step a
-// plain `fugaro update --repo` owes for a flip, so the addresses the flips
+// plain `fugaro update` owes for a flip, so the addresses the flips
 // themselves take away are admitted here instead.
 //
 // Nothing else a plan does to any address is touched: the guard judges every

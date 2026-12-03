@@ -60,7 +60,7 @@ const cloneSince = "0.7.5"
 //     an image older than 0.7.5 is refused with the ordinary "upgrade your
 //     base image" line, and a ref with no release tag (a dev build, a
 //     hand-pushed image, an --image-source mirror) is only warned about;
-//   - refuseClonesNotShipped returns nil, so fugaro update --repo and fugaro
+//   - refuseClonesNotShipped returns nil, so fugaro update and fugaro
 //     image refresh deploy and move a checkout: clone workflow's job the
 //     way they do any other.
 //
@@ -453,7 +453,7 @@ const catalogSince = "0.7.5"
 //     (a dev build, a hand-pushed image, an --image-source mirror) is only
 //     warned about, and an installation with no base image at all passes
 //     because infra.Repo then builds the job from this release's own image;
-//   - the key really is deployable end to end: fugaro update --repo and
+//   - the key really is deployable end to end: fugaro update and
 //     fugaro setup --repo carry the value into the job's FUGARO_MODEL_PROVIDERS.
 //
 // Both stay in the tree, behind this constant, for the same reason every other
@@ -1362,10 +1362,10 @@ const baseBranchSince = "0.12.1"
 // built from an older base image refuses either key at bootstrap; the project
 // layer's key does it to every repository of the project at once. Like
 // cascadeSince the judge is the installation's base image and the gate is
-// fugaro update --repo's (refuseRigorSkew); fugaro run gates the launch too
+// fugaro update's (refuseRigorSkew); fugaro run gates the launch too
 // (checkRigorImage, checkCloneRigorImage), but only from a checkout of the
 // repository, where it can read the file the run will, so outside one only
-// fugaro update --repo checks. docs/release.md ("Before you tag") has the
+// fugaro update checks. docs/release.md ("Before you tag") has the
 // checklist verify it equals the release that ships the key.
 const rigorSince = "0.11.0"
 
@@ -1383,11 +1383,11 @@ const rigorSince = "0.11.0"
 // "cannot unmarshal !!str into config.Rigor", both at bootstrap, in a file it
 // decodes with KnownFields, and the project layer's area key does it to every
 // repository of the project at once. Like rigorSince the judge is the
-// installation's base image and the gate is fugaro update --repo's
+// installation's base image and the gate is fugaro update's
 // (refuseRigorSpellingSkew); fugaro run gates the launch too
 // (checkRigorSpellingImage, checkCloneRigorSpellingImage), but only from a
 // checkout of the repository, where it can read the file the run will, so
-// outside one only fugaro update --repo checks.
+// outside one only fugaro update checks.
 //
 // Both spellings are read from the text and never from the parsed
 // configuration, which folds them into the block's own fields (the loader
@@ -1412,7 +1412,7 @@ const rigorSpellingSince = "0.27.0"
 // It is not rigorSince, which is older and answers a different question:
 // that one names the release whose *config reader* knows fugaro.yaml's
 // rigor: block, judged against the installation's base image by fugaro
-// update --repo. This one names the release whose *task reader* knows the
+// update. This one names the release whose *task reader* knows the
 // two fields the flags write, and it is judged against the job's own build
 // record by the launch, exactly as titlesSince is. The gate is the field's,
 // not the flag's: a launch that asks for nothing writes neither field (both
@@ -1457,10 +1457,10 @@ const promoteSince = "0.29.0"
 // a runner built from an older base image refuses either key at bootstrap; the
 // project layer's key does it to every repository of the project at once.
 // Like rigorSince the judge is the installation's base image and the gate is
-// fugaro update --repo's (refuseGovernanceSkew); fugaro run gates the launch
+// fugaro update's (refuseGovernanceSkew); fugaro run gates the launch
 // too (checkGovernanceImage, checkCloneGovernanceImage), but only from a
 // checkout of the repository, where it can read the file the run will, so
-// outside one only fugaro update --repo checks. docs/release.md ("Before you
+// outside one only fugaro update checks. docs/release.md ("Before you
 // tag") has the checklist verify it equals the release that ships the key.
 //
 // It is also the release that ships the expectation tier's task field
@@ -1568,7 +1568,7 @@ const authorSince = "0.14.0"
 // governanceSince the judge is the image that runs the run: the installation's
 // base image for a checkout: clone workflow (its job runs no derived image of
 // its own), the base a workflow's build record was built FROM for a derived
-// one. The gate is fugaro update --repo's (refuseGitAuthorSkew, judged on the
+// one. The gate is fugaro update's (refuseGitAuthorSkew, judged on the
 // installation's base image before any cloud effect) and the launch's
 // (checkGitAuthorImage, checkCloneGitAuthorImage), which runs only where the
 // file the run will read can be read here at all (launchFileConfig).
@@ -1595,7 +1595,7 @@ const gitAuthorSince = "0.14.0"
 // Like rigorSince the judge is the image that runs the run: the installation's
 // base image for a checkout: clone workflow (its job runs no derived image of
 // its own), the base a workflow's build record was built FROM for a derived
-// one. The gate is fugaro update --repo's (refuseSecuritySkew, judged on the
+// one. The gate is fugaro update's (refuseSecuritySkew, judged on the
 // installation's base image before any cloud effect), the launch's
 // (checkSecurityImage, checkCloneSecurityImage), which runs only where the file
 // the run will read can be read here at all (launchFileConfig), and validate's
@@ -3197,7 +3197,7 @@ func stopFractionImageWarnings(c *config.Config) []config.Problem {
 	return []config.Problem{{Path: "agent.review_stop_fraction", Message: subject + " needs fugaro " + stopFractionSince + " or later in the job image that runs it, and in the CLI of everyone who reads this file: an older runner decodes the file strictly and refuses the run at bootstrap. Run fugaro update --base base in your own terminal window to move the installation's base image, and fugaro image refresh for a workflow's own derived image"}}
 }
 
-// refuseStopFractionSkew refuses fugaro update --repo, before any cloud
+// refuseStopFractionSkew refuses fugaro update, before any cloud
 // effect, when the configuration the checkout resolves writes
 // agent.review_stop_fraction and the installation's base image predates
 // stopFractionSince — a runner built from it decodes both files with
@@ -3487,7 +3487,7 @@ func workflowABImageWarnings(c *config.Config) []config.Problem {
 	return ps
 }
 
-// refuseWorkflowABSkew refuses fugaro update --repo, before any cloud effect,
+// refuseWorkflowABSkew refuses fugaro update, before any cloud effect,
 // when the configuration the checkout resolves writes a workflow's ab: block and
 // the installation's base image predates workflowABSince — a runner built from it
 // decodes fugaro.yaml with KnownFields and refuses the run at bootstrap on a key
@@ -3565,7 +3565,7 @@ func triageImageWarnings(c *config.Config) []config.Problem {
 	return []config.Problem{{Path: "agent.triage", Message: "this file's agent.triage needs fugaro " + triageSince + " or later in the job image that runs it, and in the CLI of everyone who reads this file: an older runner decodes the file strictly and refuses the run at bootstrap. Run fugaro update --base base in your own terminal window to move the installation's base image, and fugaro image refresh for a workflow's own derived image"}}
 }
 
-// refuseTriageSkew refuses fugaro update --repo, before any cloud effect, when
+// refuseTriageSkew refuses fugaro update, before any cloud effect, when
 // the configuration the checkout resolves writes agent.triage and the
 // installation's base image predates triageSince — a runner built from it
 // decodes fugaro.yaml with KnownFields and refuses the run at bootstrap on a key
@@ -3663,7 +3663,7 @@ func reviewAgainstTaskImageWarnings(c *config.Config) []config.Problem {
 	return []config.Problem{{Path: "agent.review_against_task", Message: "this file's agent.review_against_task needs fugaro " + reviewSpecSince + " or later in the job image that runs it, and in the CLI of everyone who reads this file: an older runner decodes the file strictly and refuses the run at bootstrap. Run fugaro update --base base in your own terminal window to move the installation's base image, and fugaro image refresh for a workflow's own derived image"}}
 }
 
-// refuseReviewAgainstTaskSkew refuses fugaro update --repo, before any cloud
+// refuseReviewAgainstTaskSkew refuses fugaro update, before any cloud
 // effect, when the configuration the checkout resolves writes
 // agent.review_against_task and the installation's base image predates
 // reviewSpecSince — a runner built from it decodes fugaro.yaml with KnownFields
@@ -3821,7 +3821,7 @@ func workspaceBeatImageWarnings(c *config.Config) []config.Problem {
 	return []config.Problem{{Path: "agent.workspace_beat", Message: subject + " needs fugaro " + workspaceBeatSince + " or later in the job image that runs it, and in the CLI of everyone who reads this file: an older runner decodes the file strictly and refuses the run at bootstrap. Run fugaro update --base base in your own terminal window to move the installation's base image, and fugaro image refresh for a workflow's own derived image"}}
 }
 
-// refuseWorkspaceBeatSkew refuses fugaro update --repo, before any cloud
+// refuseWorkspaceBeatSkew refuses fugaro update, before any cloud
 // effect, when the configuration the checkout resolves writes
 // agent.workspace_beat and the installation's base image predates
 // workspaceBeatSince — a runner built from it decodes both files with
@@ -4084,7 +4084,7 @@ func installationServiceImageOf(lc *localcfg.Config) (image string, ok bool) {
 // reaches that gate at all; if the deployed job happens to be a clone job,
 // the run fails at bootstrap instead. Making it impossible for a clone job
 // to exist while cloneShipped is false closes that gap at the source:
-// fugaro update --repo's planRepo calls this before its Apply, and fugaro
+// fugaro update's planRepo calls this before its Apply, and fugaro
 // image refresh's refreshCloneJobs calls it before moving any job, each
 // naming only the clone workflow(s) it was about to act on — a baked
 // sibling in the same repository is unaffected and unmentioned. cmd names
@@ -4123,7 +4123,7 @@ func switchProviders(providers map[string]config.ModelProvider, repo string) []s
 	return names
 }
 
-// refuseCascadeSkew refuses fugaro update --repo, before any cloud effect, when
+// refuseCascadeSkew refuses fugaro update, before any cloud effect, when
 // the cascade is in effect and the installation's base image predates the
 // release whose config reader accepts the value: the job would be deployed,
 // then die at bootstrap on a file the image refuses.
@@ -4180,7 +4180,7 @@ func cascadeSubject(repo, src string) string {
 	return repo + "'s agent.auth: " + config.AuthCascade + " (set by " + pluginwire.Printable(src) + ")"
 }
 
-// refuseRigorSkew refuses fugaro update --repo, before any cloud effect, when
+// refuseRigorSkew refuses fugaro update, before any cloud effect, when
 // the repository's fugaro.yaml writes a rigor: block (fromRepo) or the project
 // layer it resolves over writes defaults.rigor (fromLayer) and the
 // installation's base image predates rigorSince. The states of ref are read as
@@ -4327,7 +4327,7 @@ func rigorImageWarnings(c *config.Config) []config.Problem {
 	return []config.Problem{{Path: "rigor", Message: subject + " needs fugaro " + rigorSince + " or later in the job image that runs it, and in the CLI of everyone who reads this file: an older runner decodes the file strictly and refuses the run at bootstrap. Run fugaro update --base base in your own terminal window to move the installation's base image, and fugaro image refresh for a workflow's own derived image"}}
 }
 
-// refuseRigorSpellingSkew refuses fugaro update --repo, before any cloud
+// refuseRigorSpellingSkew refuses fugaro update, before any cloud
 // effect, when the configuration the repository resolves over writes one of
 // the two rigor spellings this release adds — the `level:` key of a rigor area
 // rule (fromRepoLevel in the repository's own file, fromLayer in the project
@@ -4478,7 +4478,7 @@ func rigorSpellingLaunchSources(ctx context.Context, env *cloudEnv, spec *task.S
 // (checkRigorMembersImage, checkCloneRigorMembersImage) from a checkout of the
 // repository, where the layer the run will read can be read here at all, and
 // fugaro validate warns (rigorMembersImageWarnings). Outside a checkout only
-// fugaro update --repo checks.
+// fugaro update checks.
 //
 // It names 0.27.0, the release this work is slotted for (docs/release.md's
 // Before-you-tag bullet verifies it against the tag actually cut), which is not
@@ -4496,7 +4496,7 @@ const rigorMembersSince = "0.27.0"
 // repository, where the layer the run will read can be read here at all
 // (checkoutConfig, or the ref's file resolved over the layer the task carries,
 // cascadeRefConfig). Outside one it is nil and nothing is gated, which is the
-// shape rigorSpellingSince and jobsSince have: there only fugaro update --repo
+// shape rigorSpellingSince and jobsSince have: there only fugaro update
 // checks.
 func rigorMembersLayerSet(cfg *config.Config) bool {
 	return cfg != nil && cfg.Layer.SetsRigorMembers()
@@ -4534,7 +4534,7 @@ func rigorMembersImageWarnings(c *config.Config) []config.Problem {
 	return []config.Problem{{Path: "defaults.rigor", Message: rigorMembersKnows + " need fugaro " + rigorMembersSince + " or later in the job image that runs it, and in the CLI of everyone who reads this layer: an older runner decodes the layer strictly and refuses the run at bootstrap. Run fugaro update --base base in your own terminal window to move the installation's base image, and fugaro image refresh for a workflow's own derived image"}}
 }
 
-// refuseRigorMembersSkew refuses fugaro update --repo, before any cloud effect,
+// refuseRigorMembersSkew refuses fugaro update, before any cloud effect,
 // when the project layer the checkout resolves writes members: or repos: and
 // the installation's base image predates rigorMembersSince — a runner built
 // from it decodes the layer with KnownFields and refuses it at bootstrap. The
@@ -4583,7 +4583,7 @@ func checkCloneRigorMembersImage(ctx context.Context, env *cloudEnv, spec *task.
 	return checkCloneImageSince(env.lc, spec, rigorMembersSince, subject, rigorMembersKnows, "; or "+alt, warn)
 }
 
-// refuseGovernanceSkew refuses fugaro update --repo, before any cloud effect,
+// refuseGovernanceSkew refuses fugaro update, before any cloud effect,
 // when the repository's fugaro.yaml writes a governance: block (fromRepo) or
 // the project layer it resolves over writes governance: (fromLayer) and the
 // installation's base image predates governanceSince. The states of ref are
@@ -4703,10 +4703,10 @@ func checkCloneGovernanceImage(ctx context.Context, env *cloudEnv, spec *task.Sp
 // KnownFields, so a runner built from an older base image refuses either key at
 // bootstrap; the project layer's key does it to every repository of the project
 // at once. Like rigorSince and governanceSince the judge is the installation's
-// base image and the gate is fugaro update --repo's (refusePlanningSkew);
+// base image and the gate is fugaro update's (refusePlanningSkew);
 // fugaro run gates the launch too (checkPlanningImage, checkClonePlanningImage),
 // but only from a checkout of the repository, where it can read the file the
-// run will, so outside one only fugaro update --repo checks, and fugaro
+// run will, so outside one only fugaro update checks, and fugaro
 // validate warns (planningImageWarnings).
 //
 // It names 0.22.0, the release the key ships in ("Sloth",
@@ -4819,7 +4819,7 @@ func planningImageWarnings(c *config.Config) []config.Problem {
 	return []config.Problem{{Path: "planning", Message: subject + " needs fugaro " + planningSince + " or later in the job image that runs it, and in the CLI of everyone who reads this file: an older runner decodes the file strictly and refuses the run at bootstrap. Run fugaro update --base base in your own terminal window to move the installation's base image, and fugaro image refresh for a workflow's own derived image"}}
 }
 
-// refusePlanningSkew refuses fugaro update --repo, before any cloud effect,
+// refusePlanningSkew refuses fugaro update, before any cloud effect,
 // when the repository's fugaro.yaml writes a planning: block (fromRepo) or the
 // project layer it resolves over writes defaults.planning (fromLayer) and the
 // installation's base image predates planningSince — a runner built from it
@@ -4876,7 +4876,7 @@ const jobsSince = "0.22.0"
 // will read can be read here at all (checkoutConfig, or the ref's file resolved
 // over the layer the task carries, cascadeRefConfig). Outside one it is nil and
 // nothing is gated, which is the shape governanceSince and rigorSince have:
-// there only fugaro update --repo checks.
+// there only fugaro update checks.
 func jobsLayerSet(cfg *config.Config) bool {
 	return cfg != nil && cfg.Layer.SetsJobs()
 }
@@ -4907,7 +4907,7 @@ func jobsImageWarnings(c *config.Config) []config.Problem {
 	return []config.Problem{{Path: "jobs", Message: "the project layer's jobs: block needs fugaro " + jobsSince + " or later in the job image that runs it, and in the CLI of everyone who reads this layer: an older runner decodes the layer strictly and refuses the run at bootstrap. Run fugaro update --base base in your own terminal window to move the installation's base image, and fugaro image refresh for a workflow's own derived image"}}
 }
 
-// refuseJobsSkew refuses fugaro update --repo, before any cloud effect, when
+// refuseJobsSkew refuses fugaro update, before any cloud effect, when
 // the project layer the checkout resolves writes jobs: and the installation's
 // base image predates jobsSince — a runner built from it decodes the layer with
 // KnownFields and refuses it at bootstrap. The states of ref are read as
@@ -4960,11 +4960,11 @@ func checkCloneJobsImage(ctx context.Context, env *cloudEnv, spec *task.Spec, wa
 // defaults.model_grades (docs/outer-loop-escalation, D2039's E2). The layer is
 // decoded with KnownFields, so a runner built from an older base image refuses
 // the key at bootstrap. Like planningSince, whose home is the same layer, the
-// judge is the installation's base image and the gate is fugaro update --repo's
+// judge is the installation's base image and the gate is fugaro update's
 // (refuseModelGradesSkew); fugaro run gates the launch too
 // (checkModelGradesImage, checkCloneModelGradesImage), but only from a checkout
 // of the repository, where it can read the layer the run will, so outside one
-// only fugaro update --repo checks, and fugaro validate warns
+// only fugaro update checks, and fugaro validate warns
 // (modelGradesImageWarnings).
 //
 // A repository's own fugaro.yaml is not judged: the two grade models left it
@@ -5012,7 +5012,7 @@ func modelGradesSubject(repo string) (subject, alt string) {
 // <this>", and the layer is the one file the key is still written in.
 const modelGradesKnows = "the project layer's defaults.model_grades"
 
-// refuseModelGradesSkew refuses fugaro update --repo, before any cloud effect,
+// refuseModelGradesSkew refuses fugaro update, before any cloud effect,
 // when the project layer the repository resolves over writes
 // defaults.model_grades (fromLayer) and the installation's base image predates
 // modelGradesSince — a runner built from it decodes the layer with KnownFields
@@ -5227,7 +5227,7 @@ func visionKnows(fromRepo, fromLayer bool) string {
 // built image, fugaro update --base base for the installation's own — and the
 // way out the file's author has, from visionSubject.
 //
-// It is a launch gate and not an update --repo one: the slot is read by the
+// It is a launch gate and not an update one: the slot is read by the
 // runner of the job the run launches, so the image that has to know the key is
 // the workflow's own, and the run is refused where that image is known. The
 // node's price member, which the same release carries, is the other half of the
@@ -5376,7 +5376,7 @@ func modelGradesImageWarnings(c *config.Config) []config.Problem {
 // will read can be read here at all (checkoutConfig, or the ref's file resolved
 // over the layer the task carries, cascadeRefConfig). Outside one it is nil and
 // nothing is gated, which is the shape rigorSince's gates have: there only
-// fugaro update --repo checks, and the run's own bootstrap is what meets the
+// fugaro update checks, and the run's own bootstrap is what meets the
 // key then.
 func securityLaunchSources(ctx context.Context, env *cloudEnv, spec *task.Spec) (fromRepo, fromLayer bool) {
 	cfg := launchFileConfig(ctx, env, spec)
@@ -5442,7 +5442,7 @@ func securityImageWarnings(c *config.Config) []config.Problem {
 	return []config.Problem{{Path: "security", Message: subject + " needs fugaro " + securitySince + " or later in the job image that runs it, and in the CLI of everyone who reads this file: an older runner decodes the file strictly and refuses the run at bootstrap. Run fugaro update --base base in your own terminal window to move the installation's base image, and fugaro image refresh for a workflow's own derived image"}}
 }
 
-// refuseSecuritySkew refuses fugaro update --repo, before any cloud effect,
+// refuseSecuritySkew refuses fugaro update, before any cloud effect,
 // when the repository's fugaro.yaml writes the security: block (fromRepo) or
 // the project layer it resolves over writes security: (fromLayer) and the
 // installation's base image predates securitySince — a runner built from it
@@ -5664,7 +5664,7 @@ func governanceLaunchSources(ctx context.Context, env *cloudEnv, spec *task.Spec
 	return cfg.RepoGovernanceSet, cfg.Layer.SetsGovernance()
 }
 
-// refuseCatalogSwitches refuses fugaro update --repo, before any cloud effect,
+// refuseCatalogSwitches refuses fugaro update, before any cloud effect,
 // when a provider that may receive the repository's code sets require_zdr or
 // price_policy and the runner that would read it cannot be known to exist:
 // see catalogSince/catalogShipped above and catalogSwitchSkew below.
@@ -5692,7 +5692,7 @@ func catalogSwitchSkew(repo string, names []string, ref string, shipped bool, wa
 		where = "providers " + strings.Join(names, ", ")
 	}
 	if !shipped {
-		return userErr("fugaro update --repo refuses to deploy %s's %s with require_zdr or price_policy set: no fugaro release reads "+
+		return userErr("fugaro update refuses to deploy %s's %s with require_zdr or price_policy set: no fugaro release reads "+
 			"those route keys yet (they ship at fugaro %s), and FUGARO_MODEL_PROVIDERS is decoded strictly, so an older runner fails "+
 			"the job at bootstrap on a field nobody typed. Leave both unset for now (their defaults are require_zdr: true, "+
 			"price_policy: cheapest), or price the model under model_prices, which replaces the catalog's row and both switches with it",
@@ -5830,7 +5830,7 @@ func gitAuthorImageWarnings(c *config.Config) []config.Problem {
 	return []config.Problem{{Path: "git.author", Message: "this file's git.author needs fugaro " + gitAuthorSince + " or later in the job image that runs it, and in the CLI of everyone who reads this file: an older runner decodes the file strictly and refuses the run at bootstrap. Run fugaro update --base base in your own terminal window to move the installation's base image, and fugaro image refresh for a workflow's own derived image"}}
 }
 
-// refuseGitAuthorSkew refuses fugaro update --repo, before any cloud effect,
+// refuseGitAuthorSkew refuses fugaro update, before any cloud effect,
 // when the repository's fugaro.yaml writes the git.author key and the
 // installation's base image predates gitAuthorSince — a runner built from it
 // decodes the file with KnownFields and refuses the run at bootstrap on a key
