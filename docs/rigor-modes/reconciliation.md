@@ -1097,6 +1097,16 @@ a reader who finds the figure stale should find who moved it.)
 release's reader can be judged against a seal — which moved the *Image-skew `Since` constants* row
 back from 69 to 68. Nothing in this folder changed.)
 
+(Amended 2026-12-02: the model-credentials-routing plan's X1 — release 2's removal of the
+subscription token's old path — added `tableServedSince` to `internal/cli/recipes_skew.go`, which
+moved the *Image-skew `Since` constants* row from 68 to 69. The constant names release 1, whose
+runner serves a repository's models through the project's routing table and whose flips take the
+model mounts off its job, so the launcher refuses a launch of such a repository on a job image
+below it. Its two companion constants, `tableServedSubject` and `tableServedKnows`, are strings
+rather than numbers and carry no literal this row counts. Nothing in this folder changed; the row
+is named here for the reason the ones above are: a reader who finds the figure stale should find
+who moved it.)
+
 | Construct | Count | Command |
 | --- | --- | --- |
 | Catalog recipes | 14 | `ls internal/recipe/catalog/*.yaml \| wc -l` |
@@ -1109,9 +1119,9 @@ back from 69 to 68. Nothing in this folder changed.)
 | Fields of `task.Spec` or `recipe.Step` whose name is a path | 0 | `{ sed -n '/^type Spec struct {/,/^}/p' internal/task/task.go; sed -n '/^type Step struct {/,/^}/p' internal/recipe/recipe.go; } \| grep -cE '^[[:space:]]+[A-Z][A-Za-z]*(Path\|Glob\|Dir)'` |
 | Sites that compare a finding's severity to a value | 1 | `git grep -n 'Severity ==' -- internal/runner ':!*_test.go' \| wc -l` |
 | Files in `internal/runner` that mention `Severity` at all | 6 | `git grep -l 'Severity' -- internal/runner ':!*_test.go' \| wc -l` |
-| Image-skew `Since` constants | 68 | `git grep -hc 'Since = "' internal/cli/recipes_skew.go` |
+| Image-skew `Since` constants | 69 | `git grep -hc 'Since = "' internal/cli/recipes_skew.go` |
 | Run outcomes | 4 | `git grep -ho 'Outcome[A-Za-z]* *= *"[a-z]*"' internal/runstore/runstore.go \| wc -l` |
-| Docs folders that ship their own `internal/cli/docs_*_test.go` pin | 165 | `ls internal/cli/docs_*_test.go \| wc -l` |
+| Docs folders that ship their own `internal/cli/docs_*_test.go` pin | 166 | `ls internal/cli/docs_*_test.go \| wc -l` |
 | Questions the in-job-review folder put to the owner, all answered | 17 | `git grep -hc '^\*\*Q[0-9]*\. ' docs/in-job-review/reconciliation.md` |
 | Published project-policy version | 11 | `sed -n 's/^const Version = //p' internal/projectpolicy/version.go` |
 | Blocks the project layer's `defaults:` may set whose value names a repository | 0 | `sed -n '/^type LayerDefaults struct {/,/^}/p' internal/config/layer.go \| grep -cE '^[[:space:]]+[A-Z][A-Za-z]*(Repo\|Repos\|Repository)'` |

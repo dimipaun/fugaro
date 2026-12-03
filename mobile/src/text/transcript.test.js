@@ -77,7 +77,7 @@ const NO_ID = () => '';
 // A line keeps its place.
 // ---------------------------------------------------------------------------
 
-test('a line carries the caller\'s clock, its own id and the six fields, in the order it was said', () => {
+test('a line carries the caller\'s clock, its own id and the seven fields, in the order it was said', () => {
   const h = makeStore();
   assert.equal(h.transcript.append(said('run the tests')).ok, true);
   h.at(T0 + 5_000);
@@ -91,14 +91,23 @@ test('a line carries the caller\'s clock, its own id and the six fields, in the 
   );
 
   assert.deepEqual(h.transcript.entries(), [
-    { id: 'l-1', at: T0, who: 'operator', source: 'voice', text: 'run the tests', engine: null },
-    { id: 'l-2', at: T0 + 5_000, who: 'agent', source: 'outbox', text: 'Run 42 finished.', engine: null },
+    { id: 'l-1', at: T0, who: 'operator', source: 'voice', text: 'run the tests', engine: null, agent: null },
+    {
+      id: 'l-2',
+      at: T0 + 5_000,
+      who: 'agent',
+      source: 'outbox',
+      text: 'Run 42 finished.',
+      engine: null,
+      agent: null,
+    },
   ]);
   // A typed line's engine is stored as `null` rather than left off, so every
   // line has the same fields and a reader needs no second shape.
   const withEngine = makeStore();
   withEngine.transcript.append(said('say it', { engine: 'local' }));
   assert.deepEqual(Object.keys(withEngine.transcript.entries()[0]).sort(), [
+    'agent',
     'at',
     'engine',
     'id',
@@ -138,6 +147,17 @@ test('a line the transcript cannot read is refused by its own code, and nothing 
     [said(7), TRANSCRIPT_CODES.BAD_FIELD, 'text'],
     [said('x', { engine: 7 }), TRANSCRIPT_CODES.BAD_FIELD, 'engine'],
     [said('x', { engine: '' }), TRANSCRIPT_CODES.BAD_FIELD, 'engine'],
+    // P5.4.7: the agent a line is attributed to is read fail-closed too, and
+    // the field it names is the one inside the agent -- an agent with no name
+    // is not an agent this store will put on a screen.
+    [said('x', { agent: 'agent-1' }), TRANSCRIPT_CODES.BAD_FIELD, 'agent'],
+    [said('x', { agent: [] }), TRANSCRIPT_CODES.BAD_FIELD, 'agent'],
+    [said('x', { agent: { id: 'agent-1' } }), TRANSCRIPT_CODES.BAD_FIELD, 'agent.name'],
+    [said('x', { agent: { id: 'agent-1', name: '' } }), TRANSCRIPT_CODES.BAD_FIELD, 'agent.name'],
+    [said('x', { agent: { id: '', name: 'Ada' } }), TRANSCRIPT_CODES.BAD_FIELD, 'agent.id'],
+    [said('x', { agent: { id: 'a'.repeat(65), name: 'Ada' } }), TRANSCRIPT_CODES.BAD_FIELD, 'agent.id'],
+    [said('x', { agent: { id: 'agent-1', name: 'n'.repeat(65) } }), TRANSCRIPT_CODES.BAD_FIELD, 'agent.name'],
+    [said('x', { agent: { id: 'agent-1', name: 'Ada', extra: 1 } }), TRANSCRIPT_CODES.BAD_FIELD, 'agent.extra'],
   ];
   for (const [line, code, field] of cases) {
     const h = makeStore();
@@ -318,8 +338,42 @@ test('a reply the outbox spoke becomes the agent\'s line, and the verdict is the
       source: 'outbox',
       text: 'Run 42 finished.',
       engine: null,
+      agent: null,
     },
   ]);
+});
+
+test('the agent that answered rides on the speak, and the line carries its name (P5.4.7)', async () => {
+  // The client speaks one reply and hands the port what it knows about the
+  // speech: the agent, read against the advertised list the heartbeat verified
+  // (D161). The transcript records it and resolves nothing itself -- the client
+  // is the one place holding the verified list.
+  const h = makeStore();
+  const speaker = fakeSpeaker();
+  const port = transcriptSpeaker({ transcript: h.transcript, speaker });
+
+  await port.speak('Run 42 finished.', { agent: { id: 'front', name: 'Ada' } });
+
+  assert.deepEqual(h.transcript.entries()[0].agent, { id: 'front', name: 'Ada' });
+  assert.equal(Object.isFrozen(h.transcript.entries()[0].agent), true);
+
+  // A reply with no agent at all -- a session that advertises none -- is still
+  // a line: the words are the agent's whatever it is called.
+  await port.speak('and the linter passed.', {});
+  await port.speak('and the tests ran.', null);
+
+  assert.deepEqual(
+    h.transcript.entries().map((one) => one.agent),
+    [{ id: 'front', name: 'Ada' }, null, null],
+  );
+
+  // Provenance the store cannot read is the store's refusal, not the reply's:
+  // the sentence was said, so the line is recorded with no agent rather than
+  // dropped -- and nothing here throws at the client.
+  await port.speak('a turn from an agent nobody advertised.', { agent: { id: 'front' } });
+  const last = h.transcript.entries().at(-1);
+  assert.equal(last.text, 'a turn from an agent nobody advertised.');
+  assert.equal(last.agent, null);
 });
 
 test('a reply that was not spoken is not a line', async () => {
@@ -419,6 +473,7 @@ test('a typed word the client accepted is the operator\'s line, and the verdict 
       source: 'text',
       text: 'ship the release notes',
       engine: null,
+      agent: null,
     },
   ]);
 });

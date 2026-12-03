@@ -197,6 +197,8 @@ func TestTransactionIsCreatedServerSide(t *testing.T) {
 		t.Errorf("the transaction sells the price %q, want the deployment's %q", asked.PriceID, checkoutPrice)
 	case asked.Seats != checkoutSeats:
 		t.Errorf("the transaction sells %d seat(s), want this service's %d", asked.Seats, checkoutSeats)
+	case asked.Email != danaEmail:
+		t.Errorf("the transaction is opened for the address %q, want the member's own %q", asked.Email, danaEmail)
 	}
 
 	for _, body := range []string{

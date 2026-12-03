@@ -511,7 +511,7 @@ func initOnTTY(t *testing.T, asJSON bool) {
 	// The installation's local config write is the last confirmation before the
 	// secrets stage. Nothing is typed at it (T7): the person at the terminal is
 	// the whole answer, so this only waits for the run to reach it.
-	for deadline := time.Now().Add(10 * time.Second); !strings.Contains(errOut.String()+out.String(), "writes the local config"); time.Sleep(5 * time.Millisecond) {
+	for deadline := time.Now().Add(10 * time.Second); !strings.Contains(errOut.String()+out.String(), "written as shown"); time.Sleep(5 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatalf("the run never reached the local config confirmation: %q", errOut.String())
 		}

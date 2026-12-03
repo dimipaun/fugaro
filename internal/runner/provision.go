@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -46,7 +47,7 @@ import (
 // beside the platform names both compute backends reserve: a launch entry
 // naming the stamp is refused on either backend, and neither backend may import
 // this package. This alias is what internal/infra (spec.go) sets the variable
-// from, the way it takes CheckoutEnv.
+// from, the way it takes RemoteEnv.
 const ImageEntryEnv = backend.ImageEntryEnv
 
 // ServicesEnv is the environment variable the launcher sets to the services
@@ -63,16 +64,16 @@ const ImageEntryEnv = backend.ImageEntryEnv
 // reader, and a repository's text cannot add a service to it.
 const ServicesEnv = backend.ServicesEnv
 
-// CheckoutEnv is the job environment variable internal/infra sets to the
-// workflow's own config.Checkout value (clone or shared) on a workflow whose
-// image holds no repository's source, and to nothing on a baked one (design
-// generic-tool.md §2, G3/G4).
+// CheckoutEnv is the retired job environment variable a release before CF2a
+// set to the workflow's own config.Checkout value (clone or shared) on a
+// workflow whose image held no repository's source (design generic-tool.md §2,
+// G3/G4).
 //
-// No run reads it any more (CF1, D3440): whether a run clones is the absence of
-// a usable baked tree, which the runner settles from the tree itself, and a
-// marker a launcher can write must not decide it. The name stays for the
-// deployer — internal/infra (spec.go) still writes it from this constant — until
-// it stops writing one (CF2a).
+// No release writes it and no run reads it (CF1, CF2a, D3440): whether a run
+// clones is the absence of a usable baked tree, which the runner settles from
+// the tree itself, and a marker a launcher can write must not decide it. The
+// name stays because a job an earlier release deployed may still carry it, and
+// the tests that pin the runner ignoring it spell it from here.
 const CheckoutEnv = "FUGARO_CHECKOUT"
 
 // RemoteEnv is the job environment variable internal/infra sets to the
@@ -286,16 +287,49 @@ func (r *run) miseTimeout() time.Duration {
 
 // miseInstall runs `mise install` in the checkout, bounded by miseTimeout,
 // checks that nothing the config declares is still missing, and reports
-// either failure as an error naming mise's last output line. Its environment
-// is the runner's with the model credentials (and the gateway's provider
-// keys) removed — a tool's own install script is repository-chosen code (a
-// mise backend such as cargo: or go: runs one), and must never see either —
-// and with GITHUB_TOKEN set only when provisionGitToken allows it.
+// either failure as an error naming mise's own diagnosis (miseFailureLine).
+// Its environment is the runner's with the model credentials (and the
+// gateway's provider keys) removed — a tool's own install script is
+// repository-chosen code (a mise backend such as cargo: or go: runs one),
+// and must never see either — and with GITHUB_TOKEN set only when
+// provisionGitToken allows it.
 func (r *run) miseInstall(ctx context.Context, configs []string) error {
 	bound := r.miseTimeout()
 	mctx, cancel := context.WithTimeout(ctx, bound)
 	defer cancel()
 	env := provisionEnv(r.d.Env, r.provisionGitToken())
+	what := strings.Join(configs, " ")
+
+	res := r.runMise(mctx, env)
+	if err := r.miseInstallFailure(ctx, mctx, bound, what, res); err != nil {
+		// A transient failure — the registry, the network, a rate limit —
+		// would otherwise end the run in its first seconds, and mise's
+		// install is idempotent, so a plain non-zero exit is tried once more
+		// inside the same bound. A timeout, a cancel or a spawn error is
+		// not retried: retrying those only spends the bound again.
+		if !canRetryMise(res, ctx, mctx) {
+			return err
+		}
+		r.d.Log.Warn("mise install failed, retrying once within the same bound",
+			"config", what, "err", r.redact(miseFailureLine(res.out)))
+		res = r.runMise(mctx, env)
+		if err = r.miseInstallFailure(ctx, mctx, bound, what, res); err != nil {
+			return err
+		}
+	}
+	return r.miseComplete(ctx, bound, env, configs)
+}
+
+// miseRes is one `mise install` run: its exit code, the error procgroup
+// reported, and the output the failure is reported from.
+type miseRes struct {
+	code   int
+	runErr error
+	out    string
+}
+
+// runMise runs `mise install` once in the checkout.
+func (r *run) runMise(mctx context.Context, env []string) miseRes {
 	// Two buffers, never one: procgroup copies each pipe in its own
 	// goroutine, so one writer shared by both would be a data race.
 	var stdout, stderr strings.Builder
@@ -308,12 +342,33 @@ func (r *run) miseInstall(ctx context.Context, configs []string) error {
 		Stdout: &stdout,
 		Stderr: &stderr,
 	})
-	what := strings.Join(configs, " ")
 	// mise reports what it could not install on stderr; stdout is the
 	// fallback for a mise that says nothing there.
 	out := stderr.String()
 	if strings.TrimSpace(out) == "" {
 		out = stdout.String()
+	}
+	return miseRes{code: code, runErr: runErr, out: out}
+}
+
+// canRetryMise reports whether res is a plain failed install the run may try
+// again: a non-zero exit with both contexts still live and no spawn error.
+func canRetryMise(res miseRes, ctx, mctx context.Context) bool {
+	return res.code != 0 && res.runErr == nil && ctx.Err() == nil && mctx.Err() == nil
+}
+
+// miseInstallFailure is the error res ends the run with, or nil when the
+// install succeeded.
+func (r *run) miseInstallFailure(ctx, mctx context.Context, bound time.Duration, what string, res miseRes) error {
+	// What mise actually said is recorded in the run's log as well as
+	// summarised in the reason: a reason carries one line and cannot hold the
+	// registry, proxy or rate-limit sentence around it, and the two runs of
+	// the sandbox web job on 2026-12-03 left only mise's --verbose pointer
+	// anywhere a later reader could look. The run's own log is where fugaro
+	// diagnose and fugaro logs read (redacted and clipped like every line
+	// published from here).
+	if tail := r.miseLogTail(res.out); tail != "" {
+		r.d.Log.Warn("mise install output", "config", what, "exit", res.code, "output", tail)
 	}
 	switch {
 	case ctx.Err() != nil:
@@ -322,20 +377,20 @@ func (r *run) miseInstall(ctx context.Context, configs []string) error {
 		// provision's, and it must be reported as such — a bare "did not
 		// finish within 10m0s" would blame the wrong clock, and a killed
 		// mise that happened to exit 0 must not read as success.
-		return fmt.Errorf("mise install for %s: %w: %s", what, ctx.Err(), lastLine(out))
-	case runErr != nil && mctx.Err() == nil:
+		return fmt.Errorf("mise install for %s: %w: %s", what, ctx.Err(), miseFailureLine(res.out))
+	case res.runErr != nil && mctx.Err() == nil:
 		// procgroup.Run reports a command killed by ctx as ctx.Err() and
 		// nothing else.
-		return fmt.Errorf("running mise install for %s: %w", what, runErr)
+		return fmt.Errorf("running mise install for %s: %w", what, res.runErr)
 	case mctx.Err() != nil:
 		// The bound fired, not the run's own context (checked above):
 		// procgroup.Run reports the kill as mctx.Err(), the parent context
 		// is still live, and mise's last line is what says where it hung.
-		return fmt.Errorf("mise install for %s did not finish within %s: %s", what, bound, lastLine(out))
-	case code != 0:
-		return fmt.Errorf("mise install failed (exit %d) for %s: %s", code, what, lastLine(out))
+		return fmt.Errorf("mise install for %s did not finish within %s: %s", what, bound, miseFailureLine(res.out))
+	case res.code != 0:
+		return fmt.Errorf("mise install failed (exit %d) for %s: %s", res.code, what, miseFailureLine(res.out))
 	}
-	return r.miseComplete(ctx, bound, env, configs)
+	return nil
 }
 
 // miseComplete checks `mise ls --current --missing` after a successful
@@ -370,13 +425,13 @@ func (r *run) miseComplete(ctx context.Context, bound time.Duration, env []strin
 	what := strings.Join(configs, " ")
 	switch {
 	case ctx.Err() != nil:
-		return fmt.Errorf("checking the mise install for %s: %w: %s", what, ctx.Err(), lastLine(out))
+		return fmt.Errorf("checking the mise install for %s: %w: %s", what, ctx.Err(), miseFailureLine(out))
 	case runErr != nil && mctx.Err() == nil:
 		return fmt.Errorf("checking the mise install for %s: %w", what, runErr)
 	case mctx.Err() != nil:
-		return fmt.Errorf("checking the mise install for %s did not finish within %s: %s", what, bound, lastLine(out))
+		return fmt.Errorf("checking the mise install for %s did not finish within %s: %s", what, bound, miseFailureLine(out))
 	case code != 0:
-		return fmt.Errorf("checking the mise install for %s failed (exit %d): %s", what, code, lastLine(out))
+		return fmt.Errorf("checking the mise install for %s failed (exit %d): %s", what, code, miseFailureLine(out))
 	}
 	missing := strings.TrimSpace(stdout.String())
 	if missing == "" {
@@ -443,8 +498,8 @@ func provisionEnv(env []string, token string) []string {
 	return out
 }
 
-// lastLine is the last non-empty line of out, one-lined and clipped: what a
-// failed command is reported with. The caller redacts it.
+// lastLine is the last non-empty line of out, one-lined and clipped. The
+// caller redacts it.
 func lastLine(out string) string {
 	lines := strings.Split(strings.TrimSpace(out), "\n")
 	for i := len(lines) - 1; i >= 0; i-- {
@@ -453,4 +508,75 @@ func lastLine(out string) string {
 		}
 	}
 	return "mise said nothing"
+}
+
+// miseFailureLine is the line a failed mise is reported with: its own
+// diagnosis, never the trailer that closes its output.
+//
+// Non-verbose, mise prints the cause above its closing lines — `mise ERROR
+// Failed to install core:node@24: …`, then `mise ERROR Version: …` and `mise
+// ERROR Run with --verbose or MISE_VERBOSE=1 for more information` — so the
+// last line says nothing about what went wrong, and a run that reported it
+// blamed nothing at all (the two runs of the sandbox web job on 2026-12-03,
+// both ended naming only the pointer). Verbose (MISE_VERBOSE=1, or -v, either
+// of which the job's own environment may carry) mise prints an anyhow report
+// instead, whose numbered lines carry the cause above `Location:`, `Version:`
+// and a DEBUG dump. miseDiagnosis reads both shapes; a failure that prints
+// neither falls back to the last line mise wrote, never to nothing.
+func miseFailureLine(out string) string {
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	fallback := ""
+	for i := len(lines) - 1; i >= 0; i-- {
+		l := strings.TrimSpace(lines[i])
+		if l == "" || miseVerbosePointer(l) {
+			continue
+		}
+		if fallback == "" {
+			fallback = l
+		}
+		if miseDiagnosis(l) {
+			return logtail.Clip(safetext.OneLine(l), logtail.DefaultLineBytes)
+		}
+	}
+	if fallback != "" {
+		return logtail.Clip(safetext.OneLine(fallback), logtail.DefaultLineBytes)
+	}
+	return lastLine(out)
+}
+
+// miseLogTail is mise's output as the run's log carries it: redacted whole,
+// then clipped per line and bounded to a tail (redactTail, and logtail's own
+// bounds), so a failed install's full diagnosis is in the run itself and not
+// only in the one line the reason keeps. "" for an install that said nothing.
+func (r *run) miseLogTail(out string) string {
+	text := strings.TrimRight(out, "\n")
+	if strings.TrimSpace(text) == "" {
+		return ""
+	}
+	lines := strings.Split(r.redactTail(text), "\n")
+	if len(lines) > logtail.DefaultLines {
+		lines = lines[len(lines)-logtail.DefaultLines:]
+	}
+	return strings.Join(lines, "\n")
+}
+
+// miseDiagnosis reports whether line is mise's own diagnosis rather than a
+// closing trailer. A non-verbose run writes it as `mise ERROR …`, whose one
+// non-diagnosis is the version trailer (`mise ERROR Version: …`); a verbose
+// run writes it as one of the numbered lines of its anyhow report instead.
+func miseDiagnosis(line string) bool {
+	if strings.HasPrefix(line, "mise ERROR ") {
+		return !strings.HasPrefix(line, "mise ERROR Version:")
+	}
+	return miseCauseNumber.MatchString(line)
+}
+
+// miseCauseNumber matches the numbered line a verbose mise report puts its
+// cause on — the anyhow output of mise 2026.10.4, `   0: …`.
+var miseCauseNumber = regexp.MustCompile(`^\d+: `)
+
+// miseVerbosePointer reports whether line is mise's own pointer to a verbose
+// rerun — the one line that says nothing about what went wrong.
+func miseVerbosePointer(line string) bool {
+	return strings.Contains(line, "Run with --verbose") || strings.Contains(line, "MISE_VERBOSE")
 }

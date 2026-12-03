@@ -133,7 +133,6 @@ var secretReaderExceptions = []struct {
 	// come out of: it has no method that reads a payload, and the account it
 	// runs as (E26, DS2.2's) holds no secretAccessor and no secrets.get (F30).
 	{id: "E22", keys: []string{"internal/intake/gcp.go"}},
-	{id: "E23", keys: []string{"internal/cli/doctor_batch.go"}},
 	// The viewer list's project grant (RS4 of docs/roles-scopes): the viewer's
 	// read-only job role carries the launcher's own `secretmanager.secrets.list`
 	// and `secretmanager.versions.list` — the read `fugaro secrets ls` needs —
@@ -178,13 +177,12 @@ var secretReaderExceptions = []struct {
 	// The enrolment view (repos-management RE0, `internal/cli/repos_view.go`):
 	// the fourth member of the group's reads that answers "what is this
 	// repository made of". It reads the same four things doctor's rotation
-	// check reads and one fewer than E23 — the containers carrying a
-	// repository's `fugaro_repo` label, each one's name and labels, whether it
-	// holds an enabled version, and that version's creation time, which is the
-	// rotation age D2415 lets a row print — and no value on any path: a
-	// listing of metadata and a listing of versions, never `versions.access`.
-	// The guard keys on the import, so it is a row of this table for the same
-	// reason E22 is.
+	// check reads — the containers carrying a repository's `fugaro_repo`
+	// label, each one's name and labels, whether it holds an enabled version,
+	// and that version's creation time, which is the rotation age D2415 lets a
+	// row print — and no value on any path: a listing of metadata and a
+	// listing of versions, never `versions.access`. The guard keys on the
+	// import, so it is a row of this table for the same reason E22 is.
 	{id: "E27", keys: []string{"internal/cli/repos_view.go"}},
 	// The licence renewal job's account (K4.2, docs/licence-key-v2): the one
 	// reader of the renewal container, which `update` creates empty and
@@ -275,7 +273,7 @@ var secretReaderExceptions = []struct {
 	// `fugaro setup` list the project's `fugaro=managed` containers to write
 	// down whether they are automatic, regional or both, which is the one row
 	// of the record LP14 keeps that Secret Manager answers (D3087). It is the
-	// read class E23 and E27 make -- a listing by label, as the operator's own
+	// read class E27 makes -- a listing by label, as the operator's own
 	// identity -- and it is a row of its own because it is a file of its own:
 	// no value comes out of it, and a listing answers names, labels and
 	// replication policy and nothing else.
