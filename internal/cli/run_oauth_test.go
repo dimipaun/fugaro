@@ -221,7 +221,7 @@ func TestFollowUpTokenOverrideRefusedWhenAuthNotOAuth(t *testing.T) {
 // falls back to the default job when the new account's variant was never
 // deployed (fugaro update --repo not yet re-run) — the same carry-forward
 // rule TestRunTokenVariantJobMissingNeverFallsBackToDefault pins for a
-// first run.
+// first run, and now the same pre-claim refusal (AS8).
 func TestFollowUpTokenOverrideRefusedWhenVariantJobMissing(t *testing.T) {
 	f := newCloudFixture(t)
 	f.appendConfig(t, appClaudeAccountsConfig)
@@ -229,7 +229,7 @@ func TestFollowUpTokenOverrideRefusedWhenVariantJobMissing(t *testing.T) {
 	// No AddJob for "web_acme-personal": it does not exist yet.
 	seedAppFollowUpRoot(t, f, "")
 	_, _, err := execute(t, "run", "--repo", "acme/app", "--pr", "7", "--run-id", fuID, "--token", "acme-personal", "more work")
-	if ExitCode(err) != ExitRemoteError || !strings.Contains(err.Error(), "fugaro update") {
+	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "fugaro update") {
 		t.Fatalf("err = %v", err)
 	}
 	if n := len(f.run.Executions()); n != 0 {

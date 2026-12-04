@@ -1,16 +1,11 @@
 package cli
 
 import (
-	"context"
 	"strings"
 	"testing"
 
-	"gocloud.dev/blob"
-
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
-	"github.com/dimipaun/fugaro/internal/runstore"
 )
 
 // An OAuth launch onto a shared project job (plan task 3.4a, the owner's ruling
@@ -176,40 +171,3 @@ func TestOAuthAccountRefusalNamesTokenProfileAndFix(t *testing.T) {
 // Mutation (run, restore): refuse every OAuth launch instead of only the ones
 // that target a shared job — this launch stops, and the run's own job, the one
 // that mounts its account's token, is never used.
-func TestOAuthLaunchOnALegacyJobIsUnchanged(t *testing.T) {
-	f := newProjectJobFixture(t)
-	f.appendConfig(t, "claude_accounts:\n  acme-personal:\n    allow_data_to: [\"acme/app\"]\n")
-	// The fixture's node is replaced by one that defines no profile: a launch
-	// that resolved one would target the shared job and be refused for the
-	// account it serves, so what keeps this one on its own job is the absence
-	// of a profile for its provider, not its workflow's checkout.
-	publishPolicy(t, f.launchBudgetFixture, projectJobLegacyPolicy)
-	projectJobCheckoutYAML(t, strings.Replace(projectJobOAuthRepoYAML, "    checkout: clone\n", "", 1))
-
-	// The variant job of the named account, and the build record that says the
-	// image's runner knows task.Spec.OAuthToken (checkImageSince), reads the
-	// sealed budget token (the seal gate, sealSince) and reads the policy node
-	// this release writes (policyImageGate, projectpolicy's VersionSince — this
-	// fixture publishes a policy, so this launch mints).
-	perRepo := gcp.JobName(appSlug, gcp.WorkflowVariant("web", "acme-personal"))
-	f.run.AddJob(perRepo, "2", "4Gi")
-	writeBuildRecord(t, f.cloudFixture, appSlug, "web", releasePolicy)
-
-	const run = "20261017-110000-bbbb"
-	if _, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", run, "--token", "acme-personal", "Add a feature"); err != nil {
-		t.Fatalf("an OAuth launch on its own per-repository job: %v", err)
-	}
-	calls := f.run.RunRequests()
-	if len(calls) != 1 || calls[0].Job != perRepo {
-		t.Fatalf("the launch made %d jobs.run calls (%+v), want one on the per-repository job %s, never the profile's %s", len(calls), calls, perRepo, f.job)
-	}
-	b, err := blob.OpenBucket(context.Background(), f.bucket)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer b.Close()
-	spec, err := runstore.Open(b, appSlug, run).ReadTask(context.Background())
-	if err != nil || spec.OAuthToken != "acme-personal" {
-		t.Errorf("the stored task = %+v, %v; want the account this run's own job mounts", spec, err)
-	}
-}

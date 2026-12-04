@@ -670,8 +670,10 @@ type Profile struct {
 	// InProfile|InRepo): the caps a launcher may attach to a run of the
 	// workflows that start from it.
 	Inputs Inputs `yaml:"inputs"`
-	// Checkout is workflows.*.checkout's value through this profile; "" sets
-	// none (a workflow or the Fugaro default decides).
+	// Checkout is workflows.*.checkout's value through this profile. The key
+	// retires (D3440): it still loads and validation still judges it, but the
+	// runner fetches a usable bake or clones, so ParseProjectLayer drops it
+	// from the tree Resolve merges and it decides nothing downstream.
 	Checkout string `yaml:"checkout,omitempty"`
 }
 
@@ -805,6 +807,23 @@ func ParseProjectLayer(data []byte, a LayerAnchor) (*ProjectLayer, []Problem) {
 	}
 	if ps := rawTextProblems(data); len(ps) > 0 {
 		return nil, ps
+	}
+	// A profile's checkout retires with the repository's (D3440) — but only
+	// the two retired values: checkout: shared is a feature of its own, and the
+	// refusal validation just gave it must stand. The retired pair is dropped
+	// from the tree Resolve merges (Profiles still carries the key, so the
+	// layer decodes what a person wrote), and it names no note, the layer being
+	// the project's own document.
+	if prs, ok := tree["profiles"].(map[string]any); ok {
+		for _, name := range sortedKeys(prs) {
+			p, ok := prs[name].(map[string]any)
+			if !ok {
+				continue
+			}
+			if v, ok := p["checkout"]; ok && (scalarText(v) == CheckoutBaked || scalarText(v) == CheckoutClone) {
+				delete(p, "checkout")
+			}
+		}
 	}
 	l.Raw, l.SHA256, l.tree = slices.Clone(data), LayerSum(data), tree
 	return &l, nil

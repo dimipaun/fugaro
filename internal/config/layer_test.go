@@ -266,19 +266,13 @@ func TestPlanningDecouplingRepoOverridesProject(t *testing.T) {
 // TestCheckoutProfileCorpusOneReason reads each checkout-related
 // testdata/project-layer/invalid fixture from disk and pins that it fails
 // for exactly the one reason it exists to exercise: a schema corpus gap
-// (project-layer.schema.json's checkout enum, its clone-refuses-setup,
-// clone-refuses-skip_build_scripts and clone-refuses-tools rules, each
-// previously uncovered except apt) is only closed if the fixture is this
-// precise.
+// (project-layer.schema.json's checkout enum) is only closed if the fixture
+// is this precise. The clone-refuses-a-build-key fixtures moved to valid/:
+// the retired kind no longer refuses them (D3440).
 func TestCheckoutProfileCorpusOneReason(t *testing.T) {
 	a := LayerAnchor{Project: "aurora", GCPProject: "proj-1234"}
-	const cloneMsg = "checkout: clone runs the base image with no build; use checkout: baked to build an image"
 	for file, want := range map[string]struct{ path, msg string }{
 		"checkout-bad-value-profile":         {"profiles.p.checkout", "must be baked or clone"},
-		"checkout-clone-apt-profile":         {"profiles.p.image.apt", cloneMsg},
-		"checkout-clone-setup-profile":       {"profiles.p.image.setup", cloneMsg},
-		"checkout-clone-skip-build-profile":  {"profiles.p.image.skip_build_scripts", cloneMsg},
-		"checkout-clone-tools-profile":       {"profiles.p.image.tools", cloneMsg},
 		"checkout-clone-legacy-base-profile": {"profiles.p.base", "was removed in 0.7.0"},
 	} {
 		data, err := os.ReadFile(filepath.Join("..", "..", "testdata", "project-layer", "invalid", file+".yaml"))
@@ -350,8 +344,7 @@ func TestParseProjectLayerRefuses(t *testing.T) {
 		{"an inputs cap over its ceiling", head + "profiles:\n  p:\n    inputs: { max_files: 65 }\n", "profiles.p.inputs.max_files: must be at most 64"},
 		{"a negative inputs cap", head + "profiles:\n  p:\n    inputs: { max_bytes: -1 }\n", "profiles.p.inputs.max_bytes: must not be negative"},
 		{"a zero render timeout", head + "profiles:\n  p:\n    timeouts: { render: 0s }\n", "profiles.p.timeouts.render: must be positive"},
-		{"clone refuses apt in a profile", head + "profiles:\n  p: { checkout: clone, image: { apt: [jq] } }\n", "profiles.p.image.apt: checkout: clone runs the base image with no build; use checkout: baked to build an image"},
-		{"clone refuses a legacy base in a profile", head + "profiles:\n  p: { base: go, checkout: clone }\n", "profiles.p.base: was removed in 0.7.0"},
+		{"a legacy base beside a retired checkout", head + "profiles:\n  p: { base: go, checkout: clone }\n", "profiles.p.base: was removed in 0.7.0"},
 		{"oversized", head + "# " + strings.Repeat("x", LayerMaxBytes) + "\n", "over the 64 KiB limit"},
 		// A null profile would otherwise decode as a valid empty Profile
 		// (even as default_profile) with no scope check ever run on it,

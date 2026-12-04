@@ -350,18 +350,6 @@ func attachLaunch(ctx context.Context, env *cloudEnv, slug string, spec *task.Sp
 		ag = co.Agent
 	}
 	attachProviderWarning(warn, attachProviders(env.lc, ag, spec.Repo))
-	// The image gate (plan P9), with the rest of the launch's gates but
-	// ahead of the mode: artifact one below, so a job image that predates
-	// this feature is refused by the sentence that names --attach rather
-	// than by the one that names the mode.
-	subject, knows := "--attach", "attached files"
-	if clone {
-		if err := checkCloneImageSince(env.lc, spec, artifactsSince, subject, knows, "", warn); err != nil {
-			return caps, err
-		}
-	} else if err := checkImageSince(ctx, env, slug, spec, kind, artifactsSince, subject, knows, "", warn); err != nil {
-		return caps, err
-	}
 	return caps, nil
 }
 

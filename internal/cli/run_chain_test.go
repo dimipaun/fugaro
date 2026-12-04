@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"context"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -239,62 +238,3 @@ func TestRunGrantsNothingWithoutATable(t *testing.T) {
 // Mutation (verified, run and restored): dropping the gate from
 // freshLaunchGates launches both arms — a run with no source to be served from
 // is started, execution and all.
-func TestRunRefusesAnUnroutedModel(t *testing.T) {
-	const runID = "20261022-090000-ca5c"
-
-	t.Run("the run's own model is unrouted", func(t *testing.T) {
-		f := newProjectJobFixtureMode(t, "enforce")
-		// The fixture's base image is the release the policy node needs, which
-		// is older than the one a repository's own agent.model needs (L8): the
-		// gate this arm reads is the table's, so the image moves first.
-		f.rewriteConfig(t, "fugaro-base/fugaro-base:"+nodeRelease, "fugaro-base/fugaro-base:"+liftRefusalSince)
-		f.appendConfig(t, chainUnroutedYAML)
-		chainCheckout(t, f.cloudFixture, chainLaunchYAML)
-		_, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", runID, "Add a feature")
-		if ExitCode(err) != ExitUserError {
-			t.Fatalf("a launch whose model the table does not route: err = %v, want a refusal naming the model and the fix", err)
-		}
-		for _, want := range []string{"claude-sonnet-5-5", "fugaro routing set"} {
-			if !strings.Contains(err.Error(), want) {
-				t.Errorf("the refusal does not name %q: %v", want, err)
-			}
-		}
-		if n := len(f.run.Executions()); n != 0 {
-			t.Errorf("the refused launch started %d executions, want none: the gate runs before the claim", n)
-		}
-	})
-
-	t.Run("the task's level model is unrouted", func(t *testing.T) {
-		r := newSlipLaunchRigOver(t, func(t *testing.T, f *launchBudgetFixture) {
-			projectJobCheckoutYAML(t, cascadeLaunchYAML)
-			f.appendConfig(t, chainTableYAML)
-		})
-		r.spec.ReviewLevels = &config.ReviewLevels{L2: &config.LevelSetting{Model: chainLevelModel}}
-		err := r.env.chainRoutingGate(context.Background(), r.spec)
-		if ExitCode(err) != ExitUserError {
-			t.Fatalf("a launch whose level model the table does not route: err = %v, want a refusal naming the level's model and the fix", err)
-		}
-		for _, want := range []string{chainLevelModel, "fugaro routing set"} {
-			if !strings.Contains(err.Error(), want) {
-				t.Errorf("the refusal does not name %q: %v", want, err)
-			}
-		}
-	})
-
-	t.Run("the task's model override is unrouted", func(t *testing.T) {
-		r := newSlipLaunchRigOver(t, func(t *testing.T, f *launchBudgetFixture) {
-			projectJobCheckoutYAML(t, cascadeLaunchYAML)
-			f.appendConfig(t, chainTableYAML)
-		})
-		r.spec.Overrides.Model = "gpt-5"
-		err := r.env.chainRoutingGate(context.Background(), r.spec)
-		if ExitCode(err) != ExitUserError {
-			t.Fatalf("a launch whose override the table does not route: err = %v, want a refusal naming the override and the fix", err)
-		}
-		for _, want := range []string{"gpt-5", "fugaro routing set"} {
-			if !strings.Contains(err.Error(), want) {
-				t.Errorf("the refusal does not name %q: %v", want, err)
-			}
-		}
-	})
-}

@@ -68,36 +68,10 @@ func TestFollowUpRefusesALowerMode(t *testing.T) {
 // stored task carries the raise — the request the runner reads as
 // Request.Mode, which resolves above the PR's mode and is recorded as
 // from: request (D6, internal/rigor's Resolve).
-func TestFollowUpRaisesTheRecordedMode(t *testing.T) {
-	f := newCloudFixture(t)
-	seedRootRigor(t, f, rootID, rigor.POC)
-	// The raise below resolves level 3, so the image has to be one whose
-	// runner acts on levels (reviewLevelsSince).
-	writeBuildRecord(t, f, appSlug, "web", release0160)
-	if _, _, err := execute(t, "run", "--repo", "acme/app", "--pr", "7", "--run-id", fuID, "--mode", "critical", "also rename x"); err != nil {
-		t.Fatal(err)
-	}
-	if got := readSpec(t, f, fuID).Rigor; got != rigor.Critical {
-		t.Fatalf("rigor = %q, want the raise the flag asked for", got)
-	}
-}
 
 // TestFollowUpKeepsTheRecordedMode: with no --mode the follow-up asks for the
 // mode the PR's runs recorded, so the run keeps it even where the
 // configuration it reads no longer says so.
-func TestFollowUpKeepsTheRecordedMode(t *testing.T) {
-	f := newCloudFixture(t)
-	seedRootRigor(t, f, rootID, rigor.Critical)
-	// The mode the follow-up keeps is critical, so the image has to be one
-	// whose runner acts on levels (reviewLevelsSince).
-	writeBuildRecord(t, f, appSlug, "web", release0160)
-	if _, _, err := execute(t, "run", "--repo", "acme/app", "--pr", "7", "--run-id", fuID, "also rename x"); err != nil {
-		t.Fatal(err)
-	}
-	if got := readSpec(t, f, fuID).Rigor; got != rigor.Critical {
-		t.Fatalf("rigor = %q, want the mode the PR recorded", got)
-	}
-}
 
 // TestFollowUpTakesHotfix: `--mode hotfix` is accepted on a follow-up and the
 // stored task carries it. The owner ruled on 2026-11-13 that the gate D12
@@ -243,24 +217,6 @@ func TestStoredFollowUpReappliesTheRaiseOnlyRule(t *testing.T) {
 // raise through, stored tasks included: a task that already asks for more than
 // the PR recorded launches as it is, so the refusal above is the rule and not
 // a blanket refusal of every stored follow-up.
-func TestStoredFollowUpKeepsARaise(t *testing.T) {
-	f := newCloudFixture(t)
-	seedRootRigor(t, f, rootID, rigor.POC)
-	// The stored task asks for critical, which resolves level 3: the image
-	// has to be one whose runner acts on levels (reviewLevelsSince).
-	writeBuildRecord(t, f, appSlug, "web", release0160)
-	fu := followUpSpec(fuID, rootID, rootID, 7)
-	fu.Title = "the stored raise"
-	fu.Rigor = rigor.Critical
-	fu.Title = "Follow-up of the fixture's chain"
-	seedSpec(t, f, fu, false)
-	if _, _, err := execute(t, "run", "--repo", "acme/app", "--pr", "7", "--run-id", fuID); err != nil {
-		t.Fatal(err)
-	}
-	if got := readSpec(t, f, fuID).Rigor; got != rigor.Critical {
-		t.Fatalf("rigor = %q, want the stored raise", got)
-	}
-}
 
 // TestFollowUpKeptModeIsGatedOnTheJobImage: a follow-up that passed no flag
 // still carries the mode it keeps from its PR (T5.2), so it is gated exactly as

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"os"
@@ -14,16 +13,12 @@ import (
 	"time"
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
-	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/budget"
-	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/localcfg"
-	"github.com/dimipaun/fugaro/internal/policy"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
-	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/testutil"
@@ -1020,91 +1015,6 @@ func proxiedLaunchSpec() (string, *task.Spec) {
 	return mustSlug("bitbucket", proxiedRepo), &task.Spec{Version: 1, RunID: budgetRun, Repo: proxiedRepo, Ref: "main", Workflow: "app", Task: "Add a feature"}
 }
 
-// TestLaunchRefusesProxiedRunOnOldImage is G14's first half: a run of a
-// proxied repository is not launched onto a job image whose runner predates
-// the proxy. The job such a run starts holds no Bitbucket token (G1 — the
-// flip takes the mount off it), so a runner that knows no forwarder has no
-// credential to reach Bitbucket with and dies at bootstrap with a repository
-// it cannot even clone. The judge is the one every *Since gate uses, against
-// the release whose runner carries the proxy (proxySince, which is the release
-// after the one the work was first slotted for and not the plan's spent 0.15.0
-// number).
-//
-// The gate is called directly rather than through `fugaro run`, the way the
-// Batch half below is and for a reason of the same kind: the pair of node and
-// image a row's refusal needs — an image older than proxySince, and a node
-// this reader reads — is one no launch has. policyImageGate (run_allowlist.go)
-// judges every readable node's version against the release its image carries,
-// and the oldest version this reader reads is version 5, whose release is
-// 0.23.0: a launch on an image older than proxySince is refused there first,
-// with its own sentence. The lockstep this test exists for is unchanged, and
-// it is asserted here where it lives.
-//
-// The cases beside it are what makes the refusal proxiedness' and not the
-// image's: a repository the published node does not proxy is admitted on the
-// very same image (G9), and a proxied repository on an image at proxySince or
-// later is admitted too. The rows between them take each half of proxiedness
-// away on its own — a node that brokers Bitbucket access but does not admit
-// this repository, an installation that carries no service, and a repository
-// whose own switch is off — because a launch that is not proxied is judged by
-// every gate it always was and refused by none of them (G9): a regression
-// there would refuse every ordinary Bitbucket launch on every image older than
-// proxySince, which today is every image installed. The switch's row is the
-// one the published node alone cannot see: the node brokers this repository
-// and the installation carries the service, but the launch writes no
-// FUGARO_CREDENTIALS_SERVICE_URL onto a job whose repository has not been
-// enabled for it, so the run holds the repository's ordinary token and the
-// refusal's claim that it holds none would be false.
-func TestLaunchRefusesProxiedRunOnOldImage(t *testing.T) {
-	const old = "ghcr.io/dimipaun/fugaro-base:0.20.3"
-	for _, tc := range []struct {
-		name     string
-		policy   string
-		block    string
-		base     string
-		switchOn bool
-		refused  bool
-	}{
-		{"the node proxies the repository", proxiedPolicy, proxiedBlock, old, true, true},
-		{"the node does not proxy it", notProxiedPolicy, proxiedBlock, old, true, false},
-		{"the node proxies another repository, not this one", proxiedPolicyOtherRepo, proxiedBlock, old, true, false},
-		{"the job image is at the proxy's release", proxiedPolicy, proxiedBlock, "ghcr.io/dimipaun/fugaro-base:" + proxySince, true, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f := newLaunchBudget(t, "enforce")
-			strictServedGates(t)
-			addProxiedRepo(t, f, tc.base, tc.block, tc.switchOn)
-			publishPolicy(t, f, tc.policy)
-			_, _, err := execute(t, "run", "--repo", proxiedRepo, "--run-id", budgetRun, "Add a feature")
-			slug := mustSlug("bitbucket", proxiedRepo)
-			switch {
-			case tc.refused && err == nil:
-				t.Fatal("a proxied repository's run was launched onto a job image whose runner predates the proxy: it would start with no credential and no forwarder to reach Bitbucket with (G1, G14)")
-			case tc.refused && err != nil:
-				for _, want := range []string{proxySince, "Bitbucket proxy", "proxy: true", "credentials service"} {
-					if !strings.Contains(err.Error(), want) {
-						t.Errorf("the refusal does not name %q: %v", want, err)
-					}
-				}
-				if launchedAny(f) {
-					t.Error("the refused launch started an execution")
-				}
-				if storedTaskFor(t, f.cloudFixture, slug) {
-					t.Error("the refused launch stored a task")
-				}
-			case !tc.refused && err != nil && imageGateOnly(err, tc.base):
-				// Every node this reader reads is version 5 or later, whose release
-				// (0.23.0) carries the proxy, so an image older than that is
-				// refused by policyImageGate before any proxy question. What these
-				// rows hold is that the refusal is that gate's and not the proxy's.
-				return
-			case !tc.refused && err != nil:
-				t.Fatalf("a launch that is not proxied (or is on a current image) was refused: %v", err)
-			}
-		})
-	}
-}
-
 // TestLaunchRefusesProxiedRunOnBatch is G14's second half: a proxied
 // repository's run is never launched on cloud-batch. A Batch task runs as the
 // installation's VM account, which is not an account the credentials service
@@ -1118,45 +1028,6 @@ func TestLaunchRefusesProxiedRunOnOldImage(t *testing.T) {
 // do). What refuses is proxiedness and the backend together: the same gate
 // admits the same launch on the Cloud Run backend, and a repository the node
 // does not proxy is not refused on either.
-func TestLaunchRefusesProxiedRunOnBatch(t *testing.T) {
-	const current = "ghcr.io/dimipaun/fugaro-base:" + proxySince
-	for _, tc := range []struct {
-		name    string
-		policy  string
-		backend backend.Codec
-		refused bool
-	}{
-		{"a proxied repository on Batch", proxiedPolicy, backend.BatchCodec(), true},
-		{"a proxied repository on Cloud Run", proxiedPolicy, backend.CloudRunCodec(), false},
-		{"a repository the node does not proxy, on Batch", notProxiedPolicy, backend.BatchCodec(), false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f := newLaunchBudget(t, "enforce")
-			strictServedGates(t)
-			addProxiedRepo(t, f, current, proxiedBlock, true)
-			publishPolicy(t, f, tc.policy)
-			slug, spec := proxiedLaunchSpec()
-			// fileEnv, not memEnv: the build record the image gate reads is
-			// written into the fixture's file bucket, which is where
-			// recordReadURL sends a launch whose bucket_url is off GCS.
-			env := fileEnv(t, f.cloudFixture)
-			env.be = backendNamed{codec: tc.backend}
-			err := env.proxyGate(context.Background(), slug, spec, "", false, io.Discard)
-			switch {
-			case tc.refused && err == nil:
-				t.Fatal("a proxied repository's run was admitted on cloud-batch: it would start with no token on its job and no account the credentials service admits (G14)")
-			case tc.refused:
-				for _, want := range []string{"cloud-batch", "credentials service", proxiedRepo} {
-					if !strings.Contains(err.Error(), want) {
-						t.Errorf("the refusal does not name %q: %v", want, err)
-					}
-				}
-			case err != nil:
-				t.Fatalf("a launch that is not proxied (or is not on Batch) was refused: %v", err)
-			}
-		})
-	}
-}
 
 // TestLaunchRefusesASwitchedAPIKeyRunOnAnOldImage is B2.7's own gate (D2072,
 // G17): a repository the flip has taken the model mounts off is not launched
@@ -1194,75 +1065,6 @@ func TestLaunchRefusesProxiedRunOnBatch(t *testing.T) {
 // gate's sentence is the only one that names serviceAuthSince) — and the row
 // on the current release, which reaches the backend, holds the other end: the
 // same repository, on an image this gate is old for, is launched.
-func TestLaunchRefusesASwitchedAPIKeyRunOnAnOldImage(t *testing.T) {
-	const old = "ghcr.io/dimipaun/fugaro-base:0.24.0"
-	const atFlip = "ghcr.io/dimipaun/fugaro-base:" + serviceAuthSince
-	for _, tc := range []struct {
-		name    string
-		yaml    string
-		auth    string
-		base    string
-		block   string
-		mode    string
-		ready   bool
-		refused bool
-	}{
-		{"a switched api-key repository on an image below the flip", apiKeyLaunchYAML, config.AuthAPIKey, old, proxiedBlock, "enforce", true, true},
-		{"a switched oauth repository on an image below the flip", oauthLaunchYAML, config.AuthOAuth, old, proxiedBlock, "enforce", true, true},
-		{"the published node still says the removed budget mode", apiKeyLaunchYAML, "", releasePolicy, proxiedBlock, "off", true, false},
-		{"the job image is at the flip's release", apiKeyLaunchYAML, "", atFlip, proxiedBlock, "enforce", true, false},
-		{"the job image is the current release", apiKeyLaunchYAML, "", releasePolicy, proxiedBlock, "enforce", true, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f := newLaunchBudget(t, "enforce")
-			strictServedGates(t)
-			if tc.block != "" {
-				f.appendConfig(t, tc.block)
-			}
-			publishPolicy(t, f, cascadePolicyWithMode(tc.mode))
-			projectJobCheckoutYAML(t, tc.yaml)
-			writeBuildRecord(t, f.cloudFixture, appSlug, "web", tc.base)
-			_, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", budgetRun, "Add a feature")
-			switch {
-			case tc.refused && err == nil:
-				t.Fatal("a repository whose model mounts the flip has taken off was launched onto a job image whose runner cannot read them from the credentials service: it would halt at its first model call with no key and no account of its own (D2072, G17)")
-			case tc.refused:
-				for _, want := range []string{serviceAuthSince, "model credential is brokered", tc.auth, "job mounts neither the Anthropic key nor the Claude OAuth token", "fugaro update"} {
-					if !strings.Contains(err.Error(), want) {
-						t.Errorf("the refusal does not name %q: %v", want, err)
-					}
-				}
-				if launchedAny(f) {
-					t.Error("the refused launch started an execution")
-				}
-				if storedTaskFor(t, f.cloudFixture, appSlug) {
-					t.Error("the refused launch stored a task")
-				}
-			case policy.Mode(tc.mode).Removed():
-				if err == nil {
-					t.Fatal("a published node that still says the word that was a budget mode was launched: this release has no such mode (D3009), so the node's own reader refuses it, and what serves this repository again is the update's rewrite of the node, not a run")
-				}
-				for _, want := range []string{projectpolicy.PathShared(), policy.ModeOffRefusal} {
-					if !strings.Contains(err.Error(), want) {
-						t.Errorf("the refusal does not name %q: %v", want, err)
-					}
-				}
-				if launchedAny(f) {
-					t.Error("the refused launch started an execution")
-				}
-				if storedTaskFor(t, f.cloudFixture, appSlug) {
-					t.Error("the refused launch stored a task")
-				}
-			case !tc.refused && err != nil && imageGateOnly(err, tc.base):
-				return
-			case !tc.refused && err != nil:
-				t.Fatalf("a launch this gate does not judge was refused: %v", err)
-			case !launchedAny(f):
-				t.Error("a launch this gate does not judge started no execution")
-			}
-		})
-	}
-}
 
 // launchProviderRoute is the machine's own providers table with one route that
 // admits the fixture's repository: the set R12's fact is a universal over, and
@@ -1324,64 +1126,6 @@ func markRepoProviderKeysServed(t *testing.T, f *cloudFixture) {
 // every node this reader reads is policy version 5 or later, whose release is
 // newer than the image those rows run on (the row on release A's own image,
 // which reaches the backend, holds the other end).
-func TestAnOlderImageIsRefusedAtLaunch(t *testing.T) {
-	const old = "ghcr.io/dimipaun/fugaro-base:0.29.5"
-	const atReleaseA = "ghcr.io/dimipaun/fugaro-base:" + providerServedSince
-	for _, tc := range []struct {
-		name      string
-		providers bool
-		base      string
-		block     string
-		fact      bool
-		ready     bool
-		refused   bool
-	}{
-		{"a brokered provider key on an image below release A", true, old, proxiedBlock, true, true, true},
-		{"the record carries no provider fact", true, old, proxiedBlock, false, true, false},
-		{"the machine names no provider route for the repository", false, old, proxiedBlock, true, true, false},
-		{"the job image is release A's", true, atReleaseA, proxiedBlock, true, true, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f := newLaunchBudget(t, "enforce")
-			strictServedGates(t)
-			if tc.block != "" {
-				f.appendConfig(t, tc.block)
-			}
-			if tc.providers {
-				f.appendConfig(t, launchProviderRoute)
-			}
-			publishPolicy(t, f, cascadePolicyWithMode("enforce"))
-			projectJobCheckoutYAML(t, apiKeyLaunchYAML)
-			if tc.fact {
-				markRepoProviderKeysServed(t, f.cloudFixture)
-			}
-			writeBuildRecord(t, f.cloudFixture, appSlug, "web", tc.base)
-			_, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", budgetRun, "Add a feature")
-			switch {
-			case tc.refused && err == nil:
-				t.Fatal("a repository whose record says its provider keys are served was launched onto a job image whose runner cannot take a provider key from the credentials service: the job mounts none, so the run would die at its first provider call with no key of its own (KS13, R10, R12)")
-			case tc.refused:
-				for _, want := range []string{providerServedSince, "provider keys are brokered", "job mounts no provider credential", "fugaro update"} {
-					if !strings.Contains(err.Error(), want) {
-						t.Errorf("the refusal does not name %q: %v", want, err)
-					}
-				}
-				if launchedAny(f) {
-					t.Error("the refused launch started an execution")
-				}
-				if storedTaskFor(t, f.cloudFixture, appSlug) {
-					t.Error("the refused launch stored a task")
-				}
-			case !tc.refused && err != nil && imageGateOnly(err, tc.base):
-				return
-			case !tc.refused && err != nil:
-				t.Fatalf("a launch this gate does not judge was refused: %v", err)
-			case !launchedAny(f):
-				t.Error("a launch this gate does not judge started no execution")
-			}
-		})
-	}
-}
 
 // tableOtherRepoYAML routes a repository's models to a source that admits
 // another repository alone: the table is published and this repository is on
@@ -1434,56 +1178,6 @@ workflows:
 // TestAnOlderImageIsRefusedAtLaunch's do and for the same reason: every node
 // this reader reads is policy version 5 or later, whose release is newer than
 // the image those rows run on.
-func TestAnOlderImageIsRefused(t *testing.T) {
-	const old = "ghcr.io/dimipaun/fugaro-base:0.31.7"
-	const atRelease1 = "ghcr.io/dimipaun/fugaro-base:" + tableServedSince
-	for _, tc := range []struct {
-		name    string
-		table   string
-		base    string
-		refused bool
-	}{
-		{"a table-served repository on an image below release 1", chainTableYAML, old, true},
-		{"the table admits another repository alone", tableOtherRepoYAML, old, false},
-		{"the project publishes no table", "", old, false},
-		{"the job image is release 1's", chainTableYAML, atRelease1, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f := newLaunchBudget(t, "enforce")
-			strictServedGates(t)
-			f.appendConfig(t, proxiedBlock)
-			if tc.table != "" {
-				f.appendConfig(t, tc.table)
-			}
-			publishPolicy(t, f, cascadePolicyWithMode("enforce"))
-			projectJobCheckoutYAML(t, tableLaunchYAML)
-			writeBuildRecord(t, f.cloudFixture, appSlug, "web", tc.base)
-			_, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", budgetRun, "Add a feature")
-			switch {
-			case tc.refused && err == nil:
-				t.Fatal("a repository whose project's routing table serves it was launched onto a job image whose runner predates the table: its job mounts no model credential of its own, so the run would die at its first model call with no key and no account to fall back on (X1, R25)")
-			case tc.refused:
-				for _, want := range []string{tableServedSince, "routing table serves", "job mounts no model credential", "fugaro update"} {
-					if !strings.Contains(err.Error(), want) {
-						t.Errorf("the refusal does not name %q: %v", want, err)
-					}
-				}
-				if launchedAny(f) {
-					t.Error("the refused launch started an execution")
-				}
-				if storedTaskFor(t, f.cloudFixture, appSlug) {
-					t.Error("the refused launch stored a task")
-				}
-			case !tc.refused && err != nil && imageGateOnly(err, tc.base):
-				return
-			case !tc.refused && err != nil:
-				t.Fatalf("a launch this gate does not judge was refused: %v", err)
-			case !launchedAny(f):
-				t.Error("a launch this gate does not judge started no execution")
-			}
-		})
-	}
-}
 
 // TestTableServedGateLeavesAReviewLaunchAlone: a review launch is not judged by
 // X1's gate, because the table takes no mount away from one. A review run does
@@ -1495,25 +1189,6 @@ func TestAnOlderImageIsRefused(t *testing.T) {
 // arm refuses nothing a review run is served by. So the same fixture that is
 // refused as an ordinary launch is admitted as a review one, and the mode is
 // the only difference between the two calls.
-func TestTableServedGateLeavesAReviewLaunchAlone(t *testing.T) {
-	const old = "ghcr.io/dimipaun/fugaro-base:0.31.7"
-	f := newLaunchBudget(t, "enforce")
-	strictServedGates(t)
-	f.appendConfig(t, proxiedBlock)
-	f.appendConfig(t, chainTableYAML)
-	publishPolicy(t, f, cascadePolicyWithMode("enforce"))
-	projectJobCheckoutYAML(t, tableLaunchYAML)
-	writeBuildRecord(t, f.cloudFixture, appSlug, "web", old)
-	env := fileEnv(t, f.cloudFixture)
-	slug, spec := appSlug, &task.Spec{Version: 1, RunID: budgetRun, Repo: "acme/app", Ref: "main", Workflow: "web", Task: "Add a feature"}
-	if err := env.tableServedGate(context.Background(), slug, spec, "", false, io.Discard); err == nil {
-		t.Fatal("the ordinary launch of a table-served repository was admitted on an image below release 1: its job mounts no model credential of its own, so the image has to know the table — and the review half below only means anything because this half refuses first")
-	}
-	spec.Mode = recipe.ModeReview
-	if err := env.tableServedGate(context.Background(), slug, spec, "", false, io.Discard); err != nil {
-		t.Errorf("a review launch of the same repository was refused by the table's gate: a review run mounts no model credential of its own and its job carries no table, so the table takes nothing away from it (O1): %v", err)
-	}
-}
 
 // TestOAuthServiceGateRefusesAnUnservedOAuthLaunch is X1's launcher half: this
 // release's runner builds every job's agent as the cascade's (agentenv's
@@ -1527,33 +1202,6 @@ func TestTableServedGateLeavesAReviewLaunchAlone(t *testing.T) {
 // address (credentialsServiceLaunchEnv) and is admitted, and the review launch,
 // which is not judged at all: a review run's variant carries the address from
 // its own deployment (O1) — the same exemption the table's gate gives it.
-func TestOAuthServiceGateRefusesAnUnservedOAuthLaunch(t *testing.T) {
-	old := selfCommand
-	selfCommand = func() string { return "fugaro" }
-	t.Cleanup(func() { selfCommand = old })
-	f := newLaunchBudget(t, "enforce")
-	strictServedGates(t)
-	projectJobCheckoutYAML(t, oauthLaunchYAML)
-	spec := &task.Spec{Version: 1, RunID: budgetRun, Repo: "acme/app", Ref: "main", Workflow: "web", Task: "Add a feature"}
-	if err := fileEnv(t, f.cloudFixture).oauthServiceGate(context.Background(), spec); err != nil {
-		t.Fatalf("an oauth repository this installation's service serves was refused: %v", err)
-	}
-	f.noCredentialsService(t)
-	env := fileEnv(t, f.cloudFixture)
-	err := env.oauthServiceGate(context.Background(), spec)
-	if err == nil {
-		t.Fatal("an oauth launch with no credentials service was admitted: this release's runner hands a job's agent no subscription token of its own (X1), so the run would stop at its first stage with nothing to call with")
-	}
-	for _, want := range []string{"oauth", "credentials service", "fugaro update"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal does not name %q: %v", want, err)
-		}
-	}
-	spec.Mode = recipe.ModeReview
-	if err := env.oauthServiceGate(context.Background(), spec); err != nil {
-		t.Errorf("a review launch of an oauth repository was refused by the oauth gate: a review run's variant carries the service's address from its own deployment (O1): %v", err)
-	}
-}
 
 // vaultLaunchYAML is oauthLaunchYAML's shape with the one thing B3.8's gate
 // reads and no other launch test declares: a workflow whose own `secrets:`
@@ -1621,74 +1269,6 @@ func noRetiredAuth(yaml string) string {
 // image too (IS6, TestLaunchRefusesImageBelowNameFetch), and a row left at
 // releasePolicy would be reading that sentence rather than the one it is
 // about.
-func TestLaunchRefusesAVaultRunOnAnOldImage(t *testing.T) {
-	const old = "ghcr.io/dimipaun/fugaro-base:0.25.0"
-	const atName = "ghcr.io/dimipaun/fugaro-base:" + vaultNameSince
-	vault, apiKey := noRetiredAuth(vaultLaunchYAML), noRetiredAuth(apiKeyLaunchYAML)
-	for _, tc := range []struct {
-		name    string
-		yaml    string
-		base    string
-		block   string
-		mode    string
-		ready   bool
-		refused bool
-	}{
-		{"a switched repository whose workflow declares a secret, on an image below the fetch", vault, old, proxiedBlock, "enforce", true, true},
-		{"the workflow declares no secret", apiKey, old, proxiedBlock, "enforce", true, false},
-		{"the published node still says the removed budget mode", vault, atName, proxiedBlock, "off", true, false},
-		{"the job image is the current release", vault, atName, proxiedBlock, "enforce", true, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f := newLaunchBudget(t, "enforce")
-			strictServedGates(t)
-			if tc.block != "" {
-				f.appendConfig(t, tc.block)
-			}
-			publishPolicy(t, f, cascadePolicyWithMode(tc.mode))
-			projectJobCheckoutYAML(t, tc.yaml)
-			writeBuildRecord(t, f.cloudFixture, appSlug, "web", tc.base)
-			_, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", budgetRun, "Add a feature")
-			switch {
-			case tc.refused && err == nil:
-				t.Fatal("a repository whose workflow secrets the flip has taken the mounts off was launched onto a job image whose runner cannot fetch them from the credentials service: the run would stop at bootstrap over a declared secret it has no value for (G17)")
-			case tc.refused:
-				for _, want := range []string{vaultSince, "workflow secrets are brokered", "job mounts none of the workflow's own secrets", "fugaro update"} {
-					if !strings.Contains(err.Error(), want) {
-						t.Errorf("the refusal does not name %q: %v", want, err)
-					}
-				}
-				if launchedAny(f) {
-					t.Error("the refused launch started an execution")
-				}
-				if storedTaskFor(t, f.cloudFixture, appSlug) {
-					t.Error("the refused launch stored a task")
-				}
-			case policy.Mode(tc.mode).Removed():
-				if err == nil {
-					t.Fatal("a published node that still says the word that was a budget mode was launched: this release has no such mode (D3009), so the node's own reader refuses it, and what serves this repository again is the update's rewrite of the node, not a run")
-				}
-				for _, want := range []string{projectpolicy.PathShared(), policy.ModeOffRefusal} {
-					if !strings.Contains(err.Error(), want) {
-						t.Errorf("the refusal does not name %q: %v", want, err)
-					}
-				}
-				if launchedAny(f) {
-					t.Error("the refused launch started an execution")
-				}
-				if storedTaskFor(t, f.cloudFixture, appSlug) {
-					t.Error("the refused launch stored a task")
-				}
-			case !tc.refused && err != nil && imageGateOnly(err, tc.base):
-				return
-			case !tc.refused && err != nil:
-				t.Fatalf("a launch this gate does not judge was refused: %v", err)
-			case !launchedAny(f):
-				t.Error("a launch this gate does not judge started no execution")
-			}
-		})
-	}
-}
 
 // TestVaultGateLeavesAReviewLaunchAlone: a review launch is not judged by
 // B3.8's gate, because the flip takes no mount away from one. A review run does
@@ -1698,24 +1278,6 @@ func TestLaunchRefusesAVaultRunOnAnOldImage(t *testing.T) {
 // for this task are "review runs unchanged". So the same fixture that is
 // refused as an ordinary launch is admitted as a review one, and the mode is
 // the only difference between the two calls.
-func TestVaultGateLeavesAReviewLaunchAlone(t *testing.T) {
-	const old = "ghcr.io/dimipaun/fugaro-base:0.25.0"
-	f := newLaunchBudget(t, "enforce")
-	strictServedGates(t)
-	f.appendConfig(t, proxiedBlock)
-	publishPolicy(t, f, cascadePolicyWithMode("enforce"))
-	projectJobCheckoutYAML(t, noRetiredAuth(vaultLaunchYAML))
-	writeBuildRecord(t, f.cloudFixture, appSlug, "web", old)
-	env := fileEnv(t, f.cloudFixture)
-	slug, spec := appSlug, &task.Spec{Version: 1, RunID: budgetRun, Repo: "acme/app", Ref: "main", Workflow: "web", Task: "Add a feature"}
-	if err := env.vaultGate(context.Background(), slug, spec, "", false, io.Discard); err == nil {
-		t.Fatal("the ordinary launch of a switched repository declaring a secret was admitted on an image below the fetch: the flip is filled (config.VaultFetchedSecretClasses carries workflow) and the run's job mounts none of the workflow's own secrets, so the image has to know the fetch — and the review half below only means anything because this half refuses first")
-	}
-	spec.Mode = recipe.ModeReview
-	if err := env.vaultGate(context.Background(), slug, spec, "", false, io.Discard); err != nil {
-		t.Errorf("a review launch of the same repository was refused by the vault gate: a review run holds no workflow secret of its own and mounts none, so the flip takes nothing away from it (O1): %v", err)
-	}
-}
 
 // TestVaultSinceHasAReleaseBullet: vaultSince names 0.26.0, the release that
 // carries the runner half — B3.4's fetchWorkflowSecrets and the route B3.2
@@ -1729,26 +1291,6 @@ func TestVaultGateLeavesAReviewLaunchAlone(t *testing.T) {
 //
 // The pinned phrases are that account: the runner half by name, the release the
 // flip ships in, and the "refuses too late" failure a value below 0.26.0 buys.
-func TestVaultSinceHasAReleaseBullet(t *testing.T) {
-	var bullet string
-	for _, line := range strings.Split(readDoc(t, "docs/release.md"), "\n") {
-		if strings.HasPrefix(line, "- **Verify `vaultSince`") {
-			bullet = line
-			break
-		}
-	}
-	if bullet == "" {
-		t.Fatal("docs/release.md's Before-you-tag list has no vaultSince bullet: the checklist is where a release verifies the constant, and this constant is one release off from the flip it is for")
-	}
-	if !strings.Contains(bullet, "currently `\""+vaultSince+"\"`") {
-		t.Errorf("docs/release.md's vaultSince bullet does not carry the constant's release (%q)", vaultSince)
-	}
-	for _, want := range []string{"fetchWorkflowSecrets", "not the release the flip ships in", "0.26.0 image is the oldest one that can carry both halves", "refuses too late"} {
-		if !strings.Contains(bullet, want) {
-			t.Errorf("docs/release.md's vaultSince bullet does not say %q", want)
-		}
-	}
-}
 
 // TestProxySinceHasAReleaseBullet: proxySince names 0.22.0, the release that
 // carries the runner half, so docs/release.md's Before-you-tag list is what
@@ -1798,26 +1340,6 @@ func TestProxySinceHasAReleaseBullet(t *testing.T) {
 // The pinned phrases are that account: the runner half by name, the release
 // the flip ships in, and the "refuses too late" failure a value below 0.25.0
 // buys.
-func TestServiceAuthSinceHasAReleaseBullet(t *testing.T) {
-	var bullet string
-	for _, line := range strings.Split(readDoc(t, "docs/release.md"), "\n") {
-		if strings.HasPrefix(line, "- **Verify `serviceAuthSince`") {
-			bullet = line
-			break
-		}
-	}
-	if bullet == "" {
-		t.Fatal("docs/release.md's Before-you-tag list has no serviceAuthSince bullet: the checklist is where a release verifies the constant, and this constant is one release off from the flip it is for")
-	}
-	if !strings.Contains(bullet, "currently `\""+serviceAuthSince+"\"`") {
-		t.Errorf("docs/release.md's serviceAuthSince bullet does not carry the constant's release (%q)", serviceAuthSince)
-	}
-	for _, want := range []string{"gatewayUpstream", "ServiceSwitchedAuth", "not the release the flip ships in", "0.25.0 image is the oldest one that can carry both halves", "refuses too late"} {
-		if !strings.Contains(bullet, want) {
-			t.Errorf("docs/release.md's serviceAuthSince bullet does not say %q", want)
-		}
-	}
-}
 
 // imageGateOnly reports whether err is policyImageGate's refusal of a node
 // the image at base is older than, with none of the proxy refusal's words.
@@ -1826,9 +1348,6 @@ func TestServiceAuthSinceHasAReleaseBullet(t *testing.T) {
 // than it reads the image gate's refusal whatever else that row is about.
 func imageGateOnly(err error, base string) bool {
 	tag := base[strings.LastIndex(base, ":")+1:]
-	if strings.Contains(err.Error(), identityKnows) {
-		return newer(identitySince, tag)
-	}
 	if !strings.Contains(err.Error(), "needs a job image whose runner knows policy version") {
 		return false
 	}

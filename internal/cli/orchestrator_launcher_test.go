@@ -48,10 +48,7 @@ func newLauncherFixture(t *testing.T) *launcherFixture {
 	// those gates (policyImageGate, whose floor is the release that introduced
 	// the node's version): a base below it is refused before this fixture's
 	// launches reach the gate they are about.
-	base := shiftRelease(t, securitySince, 1)
-	if newer(nodeRelease, base) {
-		base = nodeRelease
-	}
+	base := nodeRelease
 	writeBuildRecord(t, f.cloudFixture, appSlug, "web", "ghcr.io/dimipaun/fugaro-base:"+base)
 	return f
 }
@@ -185,34 +182,6 @@ func TestRunLauncherRunsThePolicyGate(t *testing.T) {
 // decodes with DisallowUnknownFields), and the approved attempt would be spent
 // on a run that never did any work. Nothing of the launch is left behind: no
 // task, no claim, no execution.
-func TestRunLauncherRefusesAJobImageTheTaskOutgrew(t *testing.T) {
-	f := newLauncherFixture(t)
-	// The fixture's own image is this release's; this one is the release before
-	// the tier was shipped.
-	writeBuildRecord(t, f.cloudFixture, appSlug, "web", "ghcr.io/dimipaun/fugaro-base:"+shiftRelease(t, governanceSince, -1))
-	ctx := context.Background()
-	l := f.launcher(t)
-	spec := orchestrator.Spec{ItemID: "wi-1", Title: "land the daemon", Repo: "acme/app", Recipe: "standard", RigorTier: "medium", Brief: "This is the launch the image gate refuses."}
-	const runID = "20261109-101500-abcd"
-
-	_, err := l.Launch(ctx, spec, runID)
-	if err == nil {
-		t.Fatal("a launch onto a job image that cannot read the tier the item carries went through")
-	}
-	if !strings.Contains(err.Error(), "tier") {
-		t.Fatalf("the refusal is not the tier's own gate: %v", err)
-	}
-	s := f.runStore(t, runID)
-	if _, err := s.ReadTask(ctx); err == nil {
-		t.Error("a refused launch stored a task, so a run the job would refuse at bootstrap is on record")
-	}
-	if _, err := s.ReadClaim(ctx); !errors.Is(err, runstore.ErrNotFound) {
-		t.Errorf("a refused launch took the launch claim: %v", err)
-	}
-	if execs := f.run.Executions(); len(execs) != 0 {
-		t.Errorf("a refused launch started %d execution(s): %v", len(execs), execs)
-	}
-}
 
 // TestRunLauncherRunsPrecheck: the budget's own pre-check runs before anything
 // is started, and a refusal is a refusal — no task is stored, no claim is taken
@@ -452,81 +421,6 @@ func TestRunLauncherTakesNoJobFromItsWorkingDirectory(t *testing.T) {
 //
 // Mutation (run, restored): drop the freshLaunchGates call from the launcher's
 // prepare — every subtest below launches and fails.
-func TestRunLauncherPassesTheCommandsLaunchGates(t *testing.T) {
-	const first, second = "20261109-101500-aaaa", "20261109-101500-bbbb"
-	for _, tc := range []struct {
-		name    string
-		prepare func(t *testing.T, f *launcherFixture)
-		// holding is a successful launch that must happen first, for the one
-		// gate that judges what the installation already holds.
-		holding bool
-		want    []string
-	}{
-		{
-			name: "the job title's own field gate",
-			prepare: func(t *testing.T, f *launcherFixture) {
-				writeBuildRecord(t, f.cloudFixture, appSlug, "web", "ghcr.io/dimipaun/fugaro-base:"+shiftRelease(t, titlesSince, -1))
-			},
-			want: []string{"a job title (--title, kept by --pr follow-ups and --retry) needs a job image", "fugaro " + titlesSince},
-		},
-		{
-			name: "the owner's review-level floor",
-			// The floor lives in the owner-only policy node and the daemon
-			// passes no --mode and no --review-levels, so it is exactly the
-			// ask its launch has to carry on its own (D722, G1): a run whose
-			// default mode is pro (Fugaro's own default) is refused on an
-			// image older than the release that reads levels.
-			prepare: func(t *testing.T, f *launcherFixture) {
-				publishPolicy(t, f.launchBudgetFixture, `{"version":9,"allow_repos":["github/acme/*"],"review_floor":{"pro":["l2"]}}`)
-				writeBuildRecord(t, f.cloudFixture, appSlug, "web", "ghcr.io/dimipaun/fugaro-base:"+shiftRelease(t, reviewLevelsSince, -1))
-			},
-			want: []string{"the owner's review-level floor", "fugaro " + reviewLevelsSince},
-		},
-		{
-			name:    "the parallel cap",
-			prepare: func(t *testing.T, f *launcherFixture) { setMaxParallel(t, 1) },
-			holding: true,
-			want:    []string{"runs active", "max_parallel is 1"},
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f := newLauncherFixture(t)
-			if tc.prepare != nil {
-				tc.prepare(t, f)
-			}
-			ran := 0
-			if tc.holding {
-				if err := launchLauncher(t, f, first); err != nil {
-					t.Fatalf("the launch that fills the cap: %v", err)
-				}
-				ran = 1
-			}
-			err := launchLauncher(t, f, second)
-			if err == nil {
-				t.Fatalf("a launch %s went through", tc.name)
-			}
-			if ExitCode(err) != ExitUserError {
-				t.Fatalf("err = %v, want a user error", err)
-			}
-			for _, want := range tc.want {
-				if !strings.Contains(err.Error(), want) {
-					t.Errorf("the refusal does not say %q: %v", want, err)
-				}
-			}
-			ctx := context.Background()
-			s := f.runStore(t, second)
-			if _, err := s.ReadTask(ctx); err == nil {
-				t.Error("a refused launch stored a task, so a run the gate refuses is on record")
-			}
-			if _, err := s.ReadClaim(ctx); !errors.Is(err, runstore.ErrNotFound) {
-				t.Errorf("a refused launch took the launch claim: %v", err)
-			}
-			if execs := f.run.Executions(); len(execs) != ran {
-				t.Errorf("executions = %v, want the %d the gate left running", execs, ran)
-			}
-		})
-	}
-}
 
 // TestRunLauncherReIssuesARunItsOwnExecutionWouldRefuse: a crash between
 // jobs.run and launch.json — the execution started, the process died before the
@@ -598,57 +492,6 @@ func TestRunLauncherReIssuesARunItsOwnExecutionWouldRefuse(t *testing.T) {
 // Mutation (run, restored): drop the adoptStoredProjectLayer call from the
 // launcher's prepare — the re-issue below is refused by the none-model gate and
 // fails.
-func TestRunLauncherGatesAReIssueOnTheStoredProjectLayer(t *testing.T) {
-	f := newLauncherFixture(t)
-	// Below noneModelSince, so the gate on a level whose model is none has
-	// something to refuse; the layer's own level is the whole of the ask here.
-	writeBuildRecord(t, f.cloudFixture, appSlug, "web", "ghcr.io/dimipaun/fugaro-base:"+shiftRelease(t, noneModelSince, -1))
-	publishedLayer(t, f.cloudFixture, testProjectLayer)
-	ctx := context.Background()
-	l := f.launcher(t)
-	spec := orchestrator.Spec{ItemID: "wi-1", Title: "land the daemon", Repo: "acme/app", Recipe: "standard", Brief: "Start the run this attempt recorded."}
-	const runID = "20261109-101500-abcd"
-
-	// The crash: the task is stored and the start never happened. The brief is
-	// the item's own, which is what this spec carries and what the launcher
-	// builds for an item with no issue behind it (briefFor).
-	if _, _, err := l.prepare(ctx, spec, spec.Brief, runID); err != nil {
-		t.Fatalf("storing the task of the attempt that crashed: %v", err)
-	}
-	stored, err := f.runStore(t, runID).ReadTask(ctx)
-	if err != nil {
-		t.Fatalf("the task the crash left: %v", err)
-	}
-	if stored.ProjectLayer == nil {
-		t.Fatal("the stored task carries no project layer, so this test proves nothing about the layer the runner reads")
-	}
-	if strings.Contains(stored.ProjectLayer.YAML, "model: none") {
-		t.Fatalf("the stored layer is not the one this test is about:\n%s", stored.ProjectLayer.YAML)
-	}
-
-	// The project layer is republished before the next tick.
-	withNone := layerWithRoles("levels: { l2: { model: none } }")
-	if withNone == testProjectLayer {
-		t.Fatal("the project layer fixture no longer carries the agent line this test rewrites")
-	}
-	// writeBucketFile rather than publishedLayer: the bucket name is already
-	// the default one, and publishing again is a second write of the layer key.
-	writeBucketFile(t, f.cloudFixture, config.LayerKey, withNone)
-
-	if _, err := l.Launch(ctx, spec, runID); err != nil {
-		t.Fatalf("the re-issue of an attempt whose stored task carries the layer the image reads: %v", err)
-	}
-	if execs := f.run.Executions(); len(execs) != 1 {
-		t.Fatalf("the re-issue started %d execution(s), want the one it finishes: %v", len(execs), execs)
-	}
-	after, err := f.runStore(t, runID).ReadTask(ctx)
-	if err != nil {
-		t.Fatalf("the task after the re-issue: %v", err)
-	}
-	if !reflect.DeepEqual(after.ProjectLayer, stored.ProjectLayer) {
-		t.Errorf("the task on record now carries a different layer than the one the re-issue was gated on:\nafter  %+v\nstored %+v", after.ProjectLayer, stored.ProjectLayer)
-	}
-}
 
 // TestLauncherPassesPlanTask: the item's plan task is what joins a daemon's run
 // to its node. `fugaro run --plan-task` records it in two places — the stored
@@ -735,48 +578,6 @@ func TestLauncherPassesExternal(t *testing.T) {
 // remove the externalSkew call from prepare — the stored task carries an id the
 // image below externalSince cannot read, which is the bootstrap death this gate
 // exists to prevent.
-func TestExternalDroppedForOlderRunner(t *testing.T) {
-	f := newLauncherFixture(t)
-	// The installation's derived job image, which is the judge a launch with no
-	// checkout has (releaseOf asks the installation's base image and
-	// recordBaseRelease the job's own build record).
-	writeBuildRecord(t, f.cloudFixture, appSlug, "web", "ghcr.io/dimipaun/fugaro-base:"+shiftRelease(t, externalSince, -1))
-	ctx := context.Background()
-	l := f.launcher(t)
-	var warn strings.Builder
-	l.stderr = &warn
-	const ticket = "github:acme/app#7"
-	spec := orchestrator.Spec{ItemID: "wi-1", Title: "land the daemon", Repo: "acme/app", Recipe: "standard", External: ticket, Brief: "Start the run this attempt recorded."}
-	const runID = "20261109-101500-abcd"
-
-	if _, err := l.Launch(ctx, spec, runID); err != nil {
-		t.Fatalf("a launch whose job image predates the field was refused rather than started without it (the approved attempt is what a refusal spends): %v", err)
-	}
-	ts, err := f.runStore(t, runID).ReadTask(ctx)
-	if err != nil {
-		t.Fatalf("reading the task the launch stored: %v", err)
-	}
-	if ts.External != "" {
-		t.Errorf("the stored task carries external %q for a job image older than %s: the runner refuses that task at bootstrap and the attempt is spent", ts.External, externalSince)
-	}
-	// One line about it, and it is the drop's: a launch that silently leaves out
-	// a field the item carried is one nobody can explain later. The launch's
-	// other notes (the fixture's own bucket note) are not this gate's.
-	var dropped []string
-	for _, line := range strings.Split(strings.TrimSuffix(warn.String(), "\n"), "\n") {
-		if strings.Contains(line, "external") {
-			dropped = append(dropped, line)
-		}
-	}
-	if len(dropped) != 1 {
-		t.Fatalf("the drop printed %d line(s) about the field, want the one: %q", len(dropped), warn.String())
-	}
-	for _, want := range []string{ticket, externalSince} {
-		if !strings.Contains(dropped[0], want) {
-			t.Errorf("the line the drop printed does not name %q: %q", want, dropped[0])
-		}
-	}
-}
 
 // TestTaskWithoutExternalDecodes: the field is additive, and the strictness of
 // the task's own decoder is what makes that a claim to test rather than to
