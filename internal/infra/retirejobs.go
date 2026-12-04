@@ -2,6 +2,7 @@ package infra
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -61,6 +62,38 @@ const (
 	ProjectJobRetiredKind = "project job"
 	ProfileJobRetiredKind = "profile job"
 )
+
+// WithoutOldProjectJobs returns the installation root's document vars with the
+// two keys the old project axes are declared under taken out — the per-account
+// coding jobs (module.project) and their review-only twins
+// module.project_review, which the job model retires whole once its switch is on
+// (J5a, D3602). The job model's own family (ProfileJobAxis) is not touched: a
+// (profile, catalog entry) the configuration still names keeps its job under the
+// rule this file has always applied.
+//
+// The keys have to leave the document, not only the state: the retirement
+// removes the instances from Terraform's state, and a plan whose document still
+// declared them would create what that same run has just removed.
+//
+// A document that names neither key is answered unchanged, byte for byte.
+func WithoutOldProjectJobs(vars []byte) ([]byte, error) {
+	doc, err := varsDoc(vars)
+	if err != nil {
+		return nil, fmt.Errorf("the installation's terraform.tfvars.json is not readable: %w", err)
+	}
+	changed := false
+	for _, key := range []string{ProjectJobsKey, ProjectReviewJobsKey} {
+		if _, ok := doc[key]; !ok {
+			continue
+		}
+		delete(doc, key)
+		changed = true
+	}
+	if !changed {
+		return vars, nil
+	}
+	return json.Marshal(doc)
+}
 
 // ProjectJobRetirements is every address the installation's state still holds
 // under one of the installation root's job module instances whose for_each key
