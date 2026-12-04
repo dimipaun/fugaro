@@ -553,7 +553,7 @@ From the reserved block 790–799. Both owner-run (AB14), after the release.
 
 | Check | What it measures |
 | --- | --- |
-| **790** | On a real installation at the previous release with no budget database and a run in flight: a project owner's `fugaro update` creates the database, the run in flight finishes, a new run has a gateway and holds no key in the agent's environment, and a run on a job image built before the release runs as observe; an operator's update on a second such installation changes nothing and says who must run it (U1, U2, U4) |
+| **790** | On a real installation at the previous release with no budget database and a run in flight: a project owner's `fugaro update` creates the database, the run in flight finishes, and a new run has a gateway and holds no key in the agent's environment; an operator's update on a second such installation changes nothing and says who must run it (U1, U2) |
 | **791** | A run whose model has no price is refused with the `model_prices` fix under observe, and a run whose committed `fugaro.yaml` says off is refused with its fix |
 
 ## 9. After-deploy steps

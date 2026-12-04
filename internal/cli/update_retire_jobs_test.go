@@ -37,6 +37,13 @@ import (
 const retireJobsAccountYAML = `claude_accounts:
   team-a: { allow_data_to: [acme/app] }
   team-b: { allow_data_to: [acme/app] }
+credentials:
+  - { name: team-a, type: claude-oauth }
+  - { name: team-b, type: claude-oauth }
+pools:
+  - { name: cascade, members: [team-a, team-b], cascade: true }
+credential_cascade: { fallback: auto }
+routing: { claude: { via: cascade } }
 profiles:
   standard:
     provider: github

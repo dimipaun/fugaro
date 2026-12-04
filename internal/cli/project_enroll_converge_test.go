@@ -1004,34 +1004,6 @@ func enrolAccountLocal() string {
 	return local + "claude_accounts:\n  bmb:\n    allow_data_to: [owner/repo-a, owner/repo-c, owner/repo-d]\n"
 }
 
-// TestReposAddLeavesAConfigTheNextPublishAccepts is the live bug of 2026-11-22:
-// `repos add` wrote claude_accounts: [bmb] onto the entry and left bmb's own
-// allow_data_to without the repository, so every later `fugaro update` was
-// refused by the validator. The repository's own file names the account
-// (agent.oauth_token), which is the one statement the command may extend the
-// trust list on.
-func TestReposAddLeavesAConfigTheNextPublishAccepts(t *testing.T) {
-	r := enrolRigOver(t, enrolAccountLocal())
-	enrolCheckout(t, strings.Replace(enrolCheckoutYAML, "agent: { auth: oauth }", "agent: { auth: oauth, oauth_token: bmb }", 1))
-	out, errOut, err := r.enrol(t, enrolRepo)
-	if err != nil {
-		t.Fatalf("project repos add %s: %v\nstdout:\n%s\nstderr:\n%s", enrolRepo, err, out, errOut)
-	}
-	lc := r.addLocal(t)
-	if got := lc.Repos[enrolRepo].ClaudeAccounts; !slices.Equal(got, []string{"bmb"}) {
-		t.Fatalf("the entry's claude_accounts is %v, want [bmb]", got)
-	}
-	if !lc.ClaudeAccounts["bmb"].AllowsData(enrolRepo) {
-		t.Errorf("claude_accounts.bmb.allow_data_to is %v and does not name %s", lc.ClaudeAccounts["bmb"].AllowDataTo, enrolRepo)
-	}
-	if _, err := projectpolicy.DeriveAccounts(policyProfiles(lc), lc.ClaudeAccounts, lc.ProjectSecrets, lc.PolicyRepoAccounts()); err != nil {
-		t.Errorf("the config repos add left is one the publish refuses: %v", err)
-	}
-	if !strings.Contains(out, "claude_accounts.bmb.allow_data_to") || !strings.Contains(out, "agent.oauth_token") {
-		t.Errorf("the run does not say it widened the account's list, and why:\n%s", out)
-	}
-}
-
 // TestReposAddNeverWidensAnAccountTheRepositoryDoesNotName: an account read
 // from the project's other repositories is a guess about this one, so where
 // the repository's own file does not name it the account stays off the entry

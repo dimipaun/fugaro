@@ -170,12 +170,15 @@ func TestAFileWithNoRetiredKeySaysNothing(t *testing.T) {
 	}
 }
 
-// TestARetiredKeyStillDecodes: release 1 reads the retired keys and they set
-// nothing (D3063), and CM3 changes no reader — so a file that writes every one
-// of them still decodes and still validates, and a project layer that writes
-// defaults.agent.auth does too. The note is an addition to what the file does,
-// never a refusal of it.
-func TestARetiredKeyStillDecodes(t *testing.T) {
+// TestARetiredKeyIsIgnored is release 2's reading of CM3's own fixture (X2):
+// where release 1 decoded the retired keys and set nothing (D3063), release 2
+// reads them as ignored off the default branch — the resolution drops every one
+// and names it, and the config a run carries holds none of the file's values —
+// while the same file on the default branch is refused (ResolveDefaultBranch)
+// and a project layer that writes defaults.agent.auth is refused outright. The
+// note CM3 added is now the refusal's sentence, and the drop is what makes the
+// key decide nothing.
+func TestARetiredKeyIsIgnored(t *testing.T) {
 	const doc = `
 version: 1
 project: aurora
@@ -195,21 +198,25 @@ workflows:
   server:
     commands: {build: b, test: t}
 `
-	cfg, ps := Parse([]byte(doc))
+	cfg, res, ps := Resolve([]byte(doc), nil)
 	if len(ps) > 0 {
-		t.Fatalf("a file that writes the retired keys is refused: %v", ps)
+		t.Fatalf("a file that writes the retired keys is refused on an older ref: %v", ps)
 	}
-	if cfg.Agent.Auth != AuthAPIKey || cfg.Agent.OAuthToken != "bmb" {
-		t.Errorf("agent = %+v, want the retired keys decoded exactly as written", cfg.Agent)
+	if cfg.Agent.Auth == AuthAPIKey || cfg.Agent.OAuthToken == "bmb" {
+		t.Errorf("agent = %+v, want the retired keys dropped, not honoured", cfg.Agent)
 	}
-	if got := cfg.Agent.Crafts.Of(CraftCoder).Access; got != "our-key" {
-		t.Errorf("agent.crafts.coder.access = %q, want our-key", got)
+	if got := cfg.Agent.Crafts.Of(CraftCoder).Access; got != "" {
+		t.Errorf("agent.crafts.coder.access = %q, want it dropped", got)
 	}
-	if cfg.ModelGrades == nil || cfg.ModelGrades.Of(GradeStrong).Access != "our-key" {
-		t.Errorf("model_grades.strong.access = %+v, want our-key", cfg.ModelGrades)
+	if cfg.ModelGrades != nil && cfg.ModelGrades.Of(GradeStrong).Access != "" {
+		t.Errorf("model_grades.strong.access = %+v, want it dropped", cfg.ModelGrades)
 	}
-	if notes := RetiredKeyNotes([]byte(doc), InRepo); len(notes) != 4 {
-		t.Errorf("the same file yields %d notes (%+v), want the four retired keys it writes", len(notes), notes)
+	if len(res.Retired) != 4 {
+		t.Errorf("the resolution names %d retired keys (%+v), want the four the file writes", len(res.Retired), res.Retired)
+	}
+	// The same file on the default branch is refused, naming the key and the fix.
+	if _, _, ps := ResolveDefaultBranch([]byte(doc), nil); !RefusesRetiredKeys(ps) {
+		t.Errorf("a default branch's file that writes the retired keys is not refused: %v", ps)
 	}
 
 	const layer = `
@@ -220,8 +227,8 @@ defaults:
   agent:
     auth: oauth
 `
-	if _, ps := ParseProjectLayer([]byte(layer), LayerAnchor{Project: "aurora", GCPProject: "proj-1234"}); len(ps) > 0 {
-		t.Fatalf("a project layer that writes defaults.agent.auth is refused: %v", ps)
+	if _, ps := ParseProjectLayer([]byte(layer), LayerAnchor{Project: "aurora", GCPProject: "proj-1234"}); len(ps) == 0 {
+		t.Fatal("a project layer that writes defaults.agent.auth is accepted, want the refusal")
 	}
 }
 

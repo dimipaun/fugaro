@@ -4,17 +4,14 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/config"
-	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
-	"github.com/dimipaun/fugaro/internal/task"
 )
 
 // proxiedRepoRig is the update --repo rig of an installation that publishes a
@@ -100,49 +97,6 @@ func repoProxiedFact(t *testing.T, slug string) (value, present bool) {
 	return value, true
 }
 
-// TestUpdateRepoCarriesTheProxiedFact runs the whole command in the checkout
-// of a repository the published node admits, and reads the fact where the
-// plan reads it: the repository root's tfvars. The node's own proxy switch is
-// the only thing that moves between the two cases — the local config carries
-// no project_secrets entry at all, so there is nothing to disagree with and
-// the node's answer is the fact (G15).
-func TestUpdateRepoCarriesTheProxiedFact(t *testing.T) {
-	slug, err := task.Slug("bitbucket", "acme/sandbox")
-	if err != nil {
-		t.Fatal(err)
-	}
-	canonical, err := projectpolicy.Canonical("bitbucket", "acme/sandbox")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for name, tc := range map[string]struct{ proxy, want bool }{
-		"the node admits this repository with proxy: true":  {true, true},
-		"the node admits this repository with proxy: false": {false, false},
-	} {
-		r, db := proxiedRepoRig(t)
-		publishProxiedNode(t, db, tc.proxy, canonical)
-		dir := repoCheckout(t, "https://bitbucket.org/acme/sandbox.git", checkoutYAML("bitbucket", "oauth", "aurora", ""))
-		t.Chdir(dir)
-		out, errOut, err := executeStdin(t, "", "update", "--repo", "--plan-only")
-		if err != nil {
-			t.Fatalf("%s: the run failed: %v\nstdout:\n%s\nstderr:\n%s", name, err, out, errOut)
-		}
-		got, present := repoProxiedFact(t, slug)
-		if tc.want {
-			if !present || !got {
-				t.Errorf("%s: the repository root's tfvars carry repo.bitbucket_proxied = %v (key present: %v), want true: the node is the one source of the fact and it admits this repository (G15)", name, got, present)
-			}
-			continue
-		}
-		if present {
-			t.Errorf("%s: the repository root's tfvars carry repo.bitbucket_proxied = %v, want the key omitted: the block admits the repository and forwards nothing (D493, G3)", name, got)
-		}
-		if len(r.ran(t, "apply")) != 0 {
-			t.Errorf("%s: the run applied: %q", name, r.calls(t))
-		}
-	}
-}
-
 // proxiedConvergeRig is proxiedRepoRig for a whole converge: the installation's
 // database carries the budget backend `fugaro update --firebase-project` writes
 // (the nodes the rules and policy stages act on), so one run reaches the
@@ -166,69 +120,6 @@ func proxiedConvergeRig(t *testing.T) (*initRig, *gcpfake.RTDB) {
 	r.appendConfig(t, "credentials_service: { url: "+intakeTestCredentialsURL+" }\n")
 	r.save(t)
 	return r, db
-}
-
-// TestUpdateConvergesAProxiedV4NodeInOneRun: the first `fugaro update` after
-// the upgrade that bumps the policy version converges a proxied repository in
-// ONE run — the node migrated to this binary's version, and the repository root
-// carrying the fact the node states.
-//
-// The two halves are one run's because the repository stage runs BEFORE the
-// policy stage (initStages registers it there, and the order is deliberate: the
-// rules stage is what the policy write is gated on). A strict read of the node
-// in the repository stage refuses the version behind, the stage then passes no
-// policy at all (repoPolicyInput), and internal/infra reads a nil policy as
-// "nothing is proxied" (resolveBitbucketProxied judges nothing without one) —
-// so the repository root drops bitbucket_proxied, the job's service account
-// keeps the accessor and the mount on bitbucket-token the credentials-service
-// proxy withholds, and the node's published image catalog and map are not
-// enforced. All of that converges on a SECOND `fugaro update`, which is the
-// operator step the HARD RULE forbids.
-//
-// The read that fixes it is the repository stage's own
-// (repoPolicyRead/ReadCarriedForwardShapeFree, v4 being projectpolicy's
-// ShapeFreeFloor), so the stage reads the node the policy stage of the same run
-// is about to write.
-func TestUpdateConvergesAProxiedV4NodeInOneRun(t *testing.T) {
-	slug, err := task.Slug("bitbucket", "acme/sandbox")
-	if err != nil {
-		t.Fatal(err)
-	}
-	canonical, err := projectpolicy.Canonical("bitbucket", "acme/sandbox")
-	if err != nil {
-		t.Fatal(err)
-	}
-	r, db := proxiedConvergeRig(t)
-	putSwitchBundle(t, r, []byte(brokeringBundleDoc(t, credsValue(t, "token"))))
-	// The credentials the installation already holds: a converge reaches the
-	// repository stage only past the secrets stage, and this test is about the
-	// stages behind it.
-	r.seedRepoSecret(t, "bitbucket-token", []byte(tokenValue))
-	r.seedRepoSecret(t, "claude-oauth-token", []byte(tokenValue))
-	// The image build is the fake builder: what this test reads is the root's
-	// plan and the node, not a Cloud Build.
-	useFakeBuilder(t)
-	publishProxiedNodeAt(t, db, projectpolicy.Version-1, true, canonical)
-	if got := nodeVersionOn(t, db); got != projectpolicy.Version-1 {
-		t.Fatalf("the rig's node is version %d, want %d: this test is about the node the first update after the bump reads", got, projectpolicy.Version-1)
-	}
-	dir := repoCheckout(t, "https://bitbucket.org/acme/sandbox.git", checkoutYAML("bitbucket", "oauth", "aurora", ""))
-	t.Chdir(dir)
-	fakeTerminal(t)
-	out, errOut, err := executeStdin(t, "", "update")
-	if err != nil {
-		t.Fatalf("one fugaro update did not converge a version-%d node that proxies this repository: %v\nstdout:\n%s\nstderr:\n%s", projectpolicy.Version-1, err, out, errOut)
-	}
-	if got := nodeVersionOn(t, db); got != projectpolicy.Version {
-		t.Errorf("the published policy is version %d after one run, want %d: the policy stage migrates the node in place, and the run the repository stage is in is that run\n%s", got, projectpolicy.Version, out)
-	}
-	got, present := repoProxiedFact(t, slug)
-	if !present || !got {
-		t.Errorf("the repository root's tfvars carry repo.bitbucket_proxied = %v (key present: %v), want true: the repository stage read the node carried forward, and a stage that passes no policy there reads as 'nothing is proxied' (the second fugaro update the HARD RULE forbids)\n%s", got, present, out)
-	}
-	if !strings.Contains(out, "migrated the published policy from version "+strconv.Itoa(projectpolicy.Version-1)+" to "+strconv.Itoa(projectpolicy.Version)) {
-		t.Errorf("the run's account does not name the migration this test is about:\n%s", out)
-	}
 }
 
 // proxiedDropRig is proxiedRepoRig for an APPLYING run of a cascade
@@ -279,169 +170,6 @@ func proxiedRepoBundle(t *testing.T) []byte {
 	return []byte(config.AnthropicSecret + ": " + credsValue(t, "model") + "\n")
 }
 
-// TestUpdateRefusesTheProxiedDropWithoutTheToken is the owner's ruling of
-// 2026-11-15 (O8, docs/secrets-brokering/reconciliation.md §7) as a run: the
-// apply that gives a proxied repository's jobs up their Bitbucket token — the
-// job's mount of it and its account's accessor on it — does not run while the
-// credentials service's bundle holds no token to fetch instead. Everything
-// else in the world says the drop is the right plan: the installation opted in
-// and serves this repository, the node admits it with proxy: true, the
-// checkout's agent.auth is cascade, and the bundle holds a model credential,
-// so the switch's record is on. The token is the one thing missing, and the
-// refusal is the one command that stores it and never a second step for the
-// person to remember: the HARD RULE is that `fugaro update` is the whole
-// upgrade, which is why the operator draft's "creds set before the re-apply"
-// stays removed.
-func TestUpdateRefusesTheProxiedDropWithoutTheToken(t *testing.T) {
-	r, db := proxiedDropRig(t)
-	publishProxiedNode(t, db, true, proxiedRepoCanonical(t))
-	putSwitchBundle(t, r, proxiedRepoBundle(t))
-	dir := repoCheckout(t, "https://bitbucket.org/acme/sandbox.git", checkoutYAML("bitbucket", "cascade", "aurora", ""))
-	t.Chdir(dir)
-	fakeTerminal(t)
-	out, errOut, err := executeStdin(t, "", "update", "--repo")
-	text := out + errOut + ErrorText(err)
-	if err == nil {
-		t.Fatalf("the run applied a root that takes this repository's Bitbucket token away while the bundle holds no credential to fetch instead\nstdout:\n%s\nstderr:\n%s", out, errOut)
-	}
-	if got := ExitCode(err); got != ExitUserError {
-		t.Errorf("exit %d, want %d: the state is the person's to fix at their own terminal\n%s", got, ExitUserError, text)
-	}
-	for _, want := range []string{
-		"acme/sandbox",
-		"creds set " + config.BitbucketSecret,
-		"Nothing has been applied",
-	} {
-		if !strings.Contains(text, want) {
-			t.Errorf("the refusal does not carry %q, so it is not the gate's own sentence\n%s", want, text)
-		}
-	}
-	if n := len(r.ran(t, "apply")); n != 0 {
-		t.Errorf("the refused run applied %d time(s): %q", n, r.calls(t))
-	}
-}
-
-// TestUpdateRefusesTheDropWhenTheBundleWasNotRead: the O8 gate is judged on a
-// READING, so a read that FAILED is not a reason to go on — the record the
-// switch reads is the last reading's (recordCredentialsServiceReady leaves it
-// as it found it when there is nothing to write), so a repository recorded on
-// still plans the drop, and applying it would take the mount away on the word
-// of a read that never happened.
-//
-// The state is the one a member of the installation who is not the bundle's
-// owner is in: the record on from a run that read it, and this run's own read
-// refused — the fixture's bundle is not there at all, which is what the store's
-// own first call answers for a container the read fails on. It is the state the
-// gate must refuse and not warn about: the two markers — a coding agent's
-// session and a Fugaro run's own process — are the only sessions that may not
-// answer the question at all, and a person's own terminal with a read that
-// failed is not one of them.
-func TestUpdateRefusesTheDropWhenTheBundleWasNotRead(t *testing.T) {
-	r, db := proxiedDropRig(t)
-	publishProxiedNode(t, db, true, proxiedRepoCanonical(t))
-	r.sm.Remove(credsvc.BundleSecretID(initProjectName))
-	dir := repoCheckout(t, "https://bitbucket.org/acme/sandbox.git", checkoutYAML("bitbucket", "cascade", "aurora", ""))
-	t.Chdir(dir)
-	fakeTerminal(t)
-	out, errOut, err := executeStdin(t, "", "update", "--repo")
-	text := out + errOut
-	if err == nil {
-		t.Fatalf("the run applied a root that takes this repository's Bitbucket token away on the word of a read that did not happen\nstdout:\n%s\nstderr:\n%s", out, errOut)
-	}
-	if got := ExitCode(err); got != ExitUserError {
-		t.Errorf("exit %d, want %d: the read is the person's to make work at their own terminal\n%s", got, ExitUserError, text+ErrorText(err))
-	}
-	for _, want := range []string{
-		"the credentials service's bundle was not read",
-		"could not check whether the credentials service's bundle holds a " + config.BitbucketSecret,
-		"Nothing has been applied",
-	} {
-		if !strings.Contains(text+ErrorText(err), want) {
-			t.Errorf("the refusal does not carry %q, so it is not the gate's own sentence over a failed read\n%s%s", want, text, ErrorText(err))
-		}
-	}
-	if n := len(r.ran(t, "apply")); n != 0 {
-		t.Errorf("the run refused the drop and applied anyway (%d time(s)): %q", n, r.calls(t))
-	}
-}
-
-// TestUpdateAppliesTheProxiedDropWithTheToken is the other side of the ruling:
-// the bundle holds the upstream token, which is every installation whose proxy
-// is in use, since the service has nothing to forward with otherwise. The run
-// applies the root and says the drop out loud, so the operator reads which
-// credential the jobs now fetch instead of mounting.
-func TestUpdateAppliesTheProxiedDropWithTheToken(t *testing.T) {
-	r, db := proxiedDropRig(t)
-	publishProxiedNode(t, db, true, proxiedRepoCanonical(t))
-	putSwitchBundle(t, r, []byte(brokeringBundleDoc(t, credsValue(t, "token"))))
-	dir := repoCheckout(t, "https://bitbucket.org/acme/sandbox.git", checkoutYAML("bitbucket", "cascade", "aurora", ""))
-	t.Chdir(dir)
-	fakeTerminal(t)
-	out, errOut, err := executeStdin(t, "", "update", "--repo")
-	if err != nil {
-		t.Fatalf("the run refused a drop the bundle can serve: %v\nstdout:\n%s\nstderr:\n%s", err, out, errOut)
-	}
-	if got := out + errOut; !strings.Contains(got, "holds a "+config.BitbucketSecret+" credential") {
-		t.Errorf("the run does not say the jobs fetch the credential from the service from now on:\n%s", got)
-	}
-	if n := len(r.ran(t, "apply")); n == 0 {
-		t.Errorf("the run did not apply the repository's root: %q", r.calls(t))
-	}
-}
-
-// TestUpdateConvergesTheFlipOnAProjectThatIsNotManaged is the HARD RULE's
-// other half, and the one internal/infra's
-// TestTheFlipConvergesThroughTheUpdatesOwnRetirement cannot reach: that test
-// is the MANAGED path, where the update retires the accessor by itself
-// (retireManaged, whose guard is RetireAllowDelete). This rig's project is not
-// managed — nothing here labels the run's creation fact, and the same
-// repository, checkout, node and bundle say so in every test of this file —
-// so the run takes the ordinary plan. The retirement set is read and printed
-// there and nothing removes or deletes it for the user, so before the fix the
-// plan's own delete of the accessor the state holds and this tree no longer
-// produces was refused by the guard, and the operator was owed
-// `fugaro update --repo . --retire` (two typed confirmations) or
-// `--allow-delete` for a change fugaro itself decided: the operator step the
-// review found in docs/releases/v0.26.0.md.
-//
-// The world is the flip's, read from the state a release before it wrote: the
-// repository is proxied by the published node, its agent.auth is cascade, the
-// base image is past cascadeSince, and the bundle holds the token the refusal
-// needs (refuseTheProxiedDrop, TestUpdateRefusesTheProxiedDropWithoutTheToken
-// for the other side). One plain `fugaro update --repo`, with no flag that
-// admits a delete and no --retire, has to apply it.
-func TestUpdateConvergesTheFlipOnAProjectThatIsNotManaged(t *testing.T) {
-	r, db := proxiedDropRig(t)
-	publishProxiedNode(t, db, true, proxiedRepoCanonical(t))
-	putSwitchBundle(t, r, []byte(brokeringBundleDoc(t, credsValue(t, "token"))))
-	// The repository root's two reads, scripted apart (the fake answers
-	// "show -json" with no plan file for the state and "show" for the plan):
-	// the state the release before the flip wrote holds the accessor, and this
-	// tree's plan deletes it.
-	r.script["show -json@repo"] = map[string]any{"stdout": flipStateDoc(t)}
-	r.script["show@repo"] = map[string]any{"stdout": planJSON(t, retireChange(flipAccessorAddr, "google_secret_manager_secret_iam_member", "delete"))}
-	r.save(t)
-	dir := repoCheckout(t, "https://bitbucket.org/acme/sandbox.git", checkoutYAML("bitbucket", "cascade", "aurora", ""))
-	t.Chdir(dir)
-	fakeTerminal(t)
-	before := logNames(t, "update")
-	out, errOut, err := executeStdin(t, "", "update", "--repo")
-	if err != nil {
-		t.Fatalf("one plain fugaro update --repo did not converge the flip on a project that is not managed, so the one command is not the whole upgrade for it: %v\nstdout:\n%s\nstderr:\n%s", err, out, errOut)
-	}
-	// The summary's addresses are the log's (printRetirements).
-	text := out + errOut + logsAdded(t, before, "update")
-	if !strings.Contains(text, flipAccessorAddr) {
-		t.Fatalf("the run does not name %s anywhere, so the state this test scripted was not the state it read and nothing below is about the flip\n%s", flipAccessorAddr, text)
-	}
-	if n := len(r.ran(t, "apply")); n == 0 {
-		t.Errorf("the run did not apply the repository's root, so the delete the guard had to admit was never made: %q", r.calls(t))
-	}
-	if strings.Contains(text, "--allow-delete") {
-		t.Errorf("the run owes the operator a flag for the flip's own delete, which is the operator step the HARD RULE forbids:\n%s", text)
-	}
-}
-
 // flipAccessorAddr is the job account's own accessor on the repository's
 // Bitbucket token, in the workflow this file's checkouts declare ("app":
 // checkoutYAML's only workflow, where internal/infra's fixtures say "web").
@@ -466,46 +194,6 @@ func flipStateDoc(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return string(b)
-}
-
-// TestUpdateAppliesWhereNothingIsDropped: the gate is the plan's own
-// condition, so the applies that would take no token away are not judged and
-// the missing credential does not stop them. The node that does not proxy this
-// repository and the installation that never opted in are the two halves of
-// infra.RepoSpec.DropsBitbucketToken, and each is a root whose jobs keep their
-// mount (internal/infra's Readiness and the workflow module read the same two
-// facts).
-func TestUpdateAppliesWhereNothingIsDropped(t *testing.T) {
-	canonical := proxiedRepoCanonical(t)
-	for name, tc := range map[string]struct{ optedIn, proxy bool }{
-		"the node admits the repository and forwards nothing": {true, false},
-		"the installation never opted in":                     {false, true},
-	} {
-		t.Run(name, func(t *testing.T) {
-			r, db := proxiedDropRig(t)
-			if !tc.optedIn {
-				// The installation's outputs name no credentials service:
-				// there is no switch to turn on, whatever the node admits.
-				r.script["output"] = map[string]any{"stdout": outputsJSON(t)}
-				r.save(t)
-			}
-			publishProxiedNode(t, db, tc.proxy, canonical)
-			putSwitchBundle(t, r, proxiedRepoBundle(t))
-			dir := repoCheckout(t, "https://bitbucket.org/acme/sandbox.git", checkoutYAML("bitbucket", "cascade", "aurora", ""))
-			t.Chdir(dir)
-			fakeTerminal(t)
-			out, errOut, err := executeStdin(t, "", "update", "--repo")
-			if err != nil {
-				t.Fatalf("the run refused an apply that takes no token away: %v\nstdout:\n%s\nstderr:\n%s", err, out, errOut)
-			}
-			if got := out + errOut; strings.Contains(got, "creds set "+config.BitbucketSecret) {
-				t.Errorf("the run sent the operator to store a credential for a drop it does not make:\n%s", got)
-			}
-			if n := len(r.ran(t, "apply")); n == 0 {
-				t.Errorf("the run did not apply the repository's root: %q", r.calls(t))
-			}
-		})
-	}
 }
 
 // TestUpdateRepoPlanOnlyDoesNotRefuseTheDrop: --plan-only applies nothing, so

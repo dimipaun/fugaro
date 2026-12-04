@@ -51,6 +51,13 @@ type Resolution struct {
 	// the repository wrote and a run no longer honours (S2, S5); a key here is
 	// in no Sources entry, because a dropped key is set by no layer.
 	Lifted []RetiredKeyNote
+	// Retired is every retired key the repository's file wrote, in path order,
+	// each with the sentence a person reads (config.RetiredKeys): the keys
+	// release 2 reads as ignored on any ref but the default branch — the drop
+	// is in every resolution, as Lifted's is — and refuses on the default
+	// branch (X2). A key here is in no Sources entry, because a dropped key is
+	// set by no layer.
+	Retired []RetiredKeyNote
 	// Ignored is every tighten-only value (B4, spec §5.2) the repository's
 	// file wrote that did not tighten the project's, in path order, in the
 	// shape policy.Effective.Ignored uses: Key is the path, Value the text the
@@ -125,7 +132,15 @@ func (c *Config) SHA256() string {
 // keeps this one, and so does every caller that is not the judge of a branch
 // (R2).
 func Resolve(data []byte, l *ProjectLayer) (*Config, *Resolution, []Problem) {
-	return resolve(data, l, false)
+	return resolve(data, l, false, false)
+}
+
+// ResolveKeepingRetired is Resolve for the runner, which still honours the
+// retired keys a non-default ref writes: an unmigrated repository keeps the path
+// its file names (CS6), so the run reads what the file says while the notes of
+// what it wrote still travel in the resolution. Every other reader drops them.
+func ResolveKeepingRetired(data []byte, l *ProjectLayer) (*Config, *Resolution, []Problem) {
+	return resolve(data, l, false, true)
 }
 
 // ResolveDefaultBranch is Resolve for a repository's default branch, where
@@ -139,13 +154,13 @@ func Resolve(data []byte, l *ProjectLayer) (*Config, *Resolution, []Problem) {
 // The two modes differ in this one thing and share everything else, so a file
 // with no lifted key and no empty rigor: block resolves the same either way.
 func ResolveDefaultBranch(data []byte, l *ProjectLayer) (*Config, *Resolution, []Problem) {
-	return resolve(data, l, true)
+	return resolve(data, l, true, false)
 }
 
 // resolve is Resolve and ResolveDefaultBranch: refuseLifted is whether a lifted
 // key or an empty rigor: block is a problem (the default branch) or a note (any
 // other ref).
-func resolve(data []byte, l *ProjectLayer, refuseLifted bool) (*Config, *Resolution, []Problem) {
+func resolve(data []byte, l *ProjectLayer, refuseLifted, keepRetired bool) (*Config, *Resolution, []Problem) {
 	// The version is read first: everything below — the strict decode, the
 	// tree the merge and the drop work on — reads the file at CurrentVersion
 	// (D3422).
@@ -180,9 +195,19 @@ func resolve(data []byte, l *ProjectLayer, refuseLifted bool) (*Config, *Resolut
 	// workflow starts from sizes it in both arms — so a file resolved with no
 	// layer is still the config Parse reads, byte for byte.
 	droppedTree, lifted := dropLiftedKeys(tree)
+	// The retired keys go the same way, on the tree the lift left (X2): release
+	// 2 reads a repository's agent.auth, a craft's or a grade's access and
+	// agent.oauth_token as ignored on any ref but the default branch — the
+	// project's routing table and pools replace them — so no reader downstream
+	// honours one, while the notes of what was dropped travel in the
+	// resolution.
+	retiredTree, retired := dropRetiredKeys(droppedTree)
+	if !keepRetired {
+		droppedTree = retiredTree
+	}
 	droppedTree, ignored := dropIgnoredKeys(droppedTree)
 	dropped := repo
-	if len(lifted) > 0 || len(ignored) > 0 {
+	if len(lifted) > 0 || len(retired) > 0 || len(ignored) > 0 {
 		if dropped, ps = decodeTree(droppedTree); len(ps) > 0 {
 			return nil, nil, ps
 		}
@@ -191,9 +216,14 @@ func resolve(data []byte, l *ProjectLayer, refuseLifted bool) (*Config, *Resolut
 	// for each lifted key it writes and for an empty rigor: block, and resolves
 	// no further. It is judged here, on the drop's own answers and the file the
 	// drop left, so what a run would carry is what the refusal reads, and a file
-	// with neither resolves exactly as it does under Resolve.
+	// with neither resolves exactly as it does under Resolve. Release 2's
+	// refusal of the retired keys is judged at the same place, for the same
+	// reason (X2).
 	if refuseLifted {
-		if ps := liftedRefusals(lifted, dropped, droppedTree); len(ps) > 0 {
+		// Both refusals together: a file that writes a lifted key and a retired
+		// one earns a line for each, so a person fixing one meets the other
+		// rather than resolving only to be refused again.
+		if ps := append(liftedRefusals(lifted, dropped, droppedTree), retiredRefusals(retired)...); len(ps) > 0 {
 			return nil, nil, ps
 		}
 	}
@@ -208,7 +238,7 @@ func resolve(data []byte, l *ProjectLayer, refuseLifted bool) (*Config, *Resolut
 		out := dropped
 		applyDefaults(out)
 		setRepoOwn(out, dropped, droppedTree, tree)
-		res := &Resolution{Sources: map[string]string{}, Lifted: lifted, IgnoredKeys: ignored, Unchecked: uncheckedIn(droppedTree)}
+		res := &Resolution{Sources: map[string]string{}, Lifted: lifted, Retired: retired, IgnoredKeys: ignored, Unchecked: uncheckedIn(droppedTree)}
 		markLeaves(droppedTree, "", SourceRepo, res.Sources)
 		res.ConfigSHA256 = out.SHA256()
 		return out, res, nil
@@ -216,7 +246,7 @@ func resolve(data []byte, l *ProjectLayer, refuseLifted bool) (*Config, *Resolut
 	if ps := anchorProblems(repo, l); len(ps) > 0 {
 		return nil, nil, ps
 	}
-	res := &Resolution{Sources: map[string]string{}, LayerSHA256: l.SHA256, Lifted: lifted, IgnoredKeys: ignored}
+	res := &Resolution{Sources: map[string]string{}, LayerSHA256: l.SHA256, Lifted: lifted, Retired: retired, IgnoredKeys: ignored}
 	m := &mergeState{sources: res.Sources}
 	merged, profileOf, ps := layerMerge(tree, repo, l, m)
 	if len(ps) > 0 {
@@ -240,11 +270,11 @@ func resolve(data []byte, l *ProjectLayer, refuseLifted bool) (*Config, *Resolut
 	}
 	res.Ignored, res.Unchecked = m.record()
 	out := c
-	if len(lifted) > 0 || len(ignored) > 0 {
+	if len(lifted) > 0 || len(retired) > 0 || len(ignored) > 0 {
 		// The config a run carries: the same merge over the file the drop
 		// left, whose sources are this config's — a dropped key is in no
-		// Sources entry, and no reader downstream sees a lifted or an ignored
-		// value. Its tighten record is this merge's too, since a lifted key is
+		// Sources entry, and no reader downstream sees a lifted, retired or
+		// ignored value. Its tighten record is this merge's too, since a lifted key is
 		// one the repository's file wrote and the carried config does not
 		// honour.
 		m = &mergeState{sources: map[string]string{}}

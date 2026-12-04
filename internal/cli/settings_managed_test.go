@@ -454,7 +454,7 @@ func TestSettingsManagedVerdictRefusesAnUnjudgedMember(t *testing.T) {
 	target := settingsManagedLayerTarget(settingsManagedLayerFile(t, minimalAnchored))
 	old := []byte(minimalAnchored)
 	judged := []byte(minimalAnchored + "defaults:\n  agent: { review_rounds: 6 }\n")
-	elsewhere := []byte(minimalAnchored + "defaults:\n  agent: { review_rounds: 6, auth: vertex }\n")
+	elsewhere := []byte(minimalAnchored + "defaults:\n  agent: { review_rounds: 6, model: claude-sonnet-5-5 }\n")
 
 	if err := settingsManagedVerdict(context.Background(), g, "claude-code", target, settingsManagedLayerKey, "", old, judged).Refuse(); err != nil {
 		t.Fatalf("the judged key alone was refused: %v", err)
@@ -489,7 +489,7 @@ func TestSettingsManagedOrdersNoKeyOffTheAllowlist(t *testing.T) {
 	}
 	// Both writes are still held to the other rules: a member no rule reads
 	// changed alongside is refused for a session and for a person.
-	elsewhere := []byte(minimalAnchored + "defaults:\n  agent: { review_rounds: 6, auth: vertex }\n")
+	elsewhere := []byte(minimalAnchored + "defaults:\n  agent: { review_rounds: 6, model: claude-sonnet-5-5 }\n")
 	if err := settingsManagedVerdict(context.Background(), g, "", target, offList, "", old, elsewhere).Refuse(); err == nil {
 		t.Fatal("a person's write that changed an unjudged member was admitted")
 	}

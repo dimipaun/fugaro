@@ -31,7 +31,7 @@ func TestFindLayerReadsTheBucketEveryTime(t *testing.T) {
 	if err != nil || first.Layer == nil || first.Layer.SHA256 != config.LayerSum([]byte(testProjectLayer)) {
 		t.Fatalf("first = %+v, %v", first, err)
 	}
-	v2 := strings.Replace(testProjectLayer, "auth: api-key", "auth: oauth", 1)
+	v2 := strings.Replace(testProjectLayer, "model: claude-sonnet-5-5,", "review_rounds: 2, model: claude-sonnet-5-5,", 1)
 	writeBucketFile(t, f, config.LayerKey, v2)
 	second, err := findLayer(context.Background(), os.Getenv, []byte(minimalAnchored), lc, layerOptions{}, layerNow.Add(time.Minute))
 	if err != nil || second.Layer.SHA256 != config.LayerSum([]byte(v2)) || second.Note != "" {

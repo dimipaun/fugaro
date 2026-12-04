@@ -992,6 +992,13 @@ func scopeProblems(prefix, repoPrefix string, m map[string]any, layer Scope) []P
 		switch {
 		case isRow && row.In&layer == 0:
 			ps = append(ps, Problem{Path: path, Message: fmt.Sprintf("%s may only be set in: %s (%s); the project layer may not set it", row.Key, row.In, row.Why)})
+		case isRow && row.Retired&layer != 0:
+			// A retired key is refused in the document it is retired in (X2):
+			// a layer is the project's own and has no branch, so there is no
+			// ref on which it is merely ignored, and the sentence is the row's
+			// own — the routing table and pools that replace it, and the
+			// `fugaro update` that migrates it.
+			ps = append(ps, Problem{Path: path, Message: row.RetiredWhy, Code: CodeRetiredRefused})
 		case isRow:
 		case isMap && isBlock(key):
 			ps = append(ps, scopeProblems(path, key, sub, layer)...)

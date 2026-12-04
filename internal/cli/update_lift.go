@@ -218,6 +218,14 @@ func (p *liftPlan) nameRepo(r lift.Repo, store map[string]string) {
 		p.lines = append(p.lines, r.Repo+": "+note.Why)
 		named = true
 	}
+	// The retired keys of model-credentials-routing's release 2 (X2), named the
+	// same way: update offers their removal from the checkout's file, which the
+	// repository commits or does not. The sentence carries no path, so the line
+	// leads with the key.
+	for _, n := range config.RetiredKeyNotes(r.Config, config.InRepo) {
+		p.lines = append(p.lines, r.Repo+": "+n.Path+" "+n.Why)
+		named = true
+	}
 	if len(r.Recipes) > 0 {
 		store := recipesStore{provider: r.Provider, repo: r.Repo, sums: store}
 		for _, prob := range liftRecipeCleanupLines(r.Recipes, store) {

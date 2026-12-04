@@ -2,7 +2,6 @@ version: 1
 project: aurora
 git: { provider: github }
 agent:
-  auth: api-key
   max_run_tokens: 2000000
 budget:
   mode: enforce

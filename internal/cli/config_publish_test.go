@@ -104,7 +104,7 @@ func TestPublishRefusesExecutableChangeWithoutFlag(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A change outside the executable keys needs no flag.
-	v2 := strings.Replace(testProjectLayer, "auth: api-key", "auth: oauth", 1)
+	v2 := strings.Replace(testProjectLayer, "model: claude-sonnet-5-5,", "review_rounds: 2, model: claude-sonnet-5-5,", 1)
 	if _, errOut, err := execute(t, "config", "publish", layerFile(t, v2)); err != nil || strings.Contains(errOut, "EXECUTABLE") {
 		t.Fatalf("stderr %q, err %v", errOut, err)
 	}
@@ -118,9 +118,9 @@ func TestPublishRefusesConcurrentPublisher(t *testing.T) {
 	noAgentSession(t)
 	race := layerPublishRace
 	t.Cleanup(func() { layerPublishRace = race })
-	other := strings.Replace(testProjectLayer, "auth: api-key", "auth: vertex", 1)
+	other := strings.Replace(testProjectLayer, "model: claude-sonnet-5-5,", "review_rounds: 3, model: claude-sonnet-5-5,", 1)
 	layerPublishRace = func(context.Context, *blobx.Bucket) { writeBucketFile(t, f, config.LayerKey, other) }
-	v2 := strings.Replace(testProjectLayer, "auth: api-key", "auth: oauth", 1)
+	v2 := strings.Replace(testProjectLayer, "model: claude-sonnet-5-5,", "review_rounds: 2, model: claude-sonnet-5-5,", 1)
 	_, _, err := execute(t, "config", "publish", layerFile(t, v2))
 	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "another publisher changed") {
 		t.Fatalf("err = %v", err)
@@ -352,11 +352,11 @@ func TestWriteLayerCopyLeavesANewerConcurrentCopyAlone(t *testing.T) {
 	fake.Put("fugaro-runs-proj-1234", key, []byte(testProjectLayer))
 	race := layerCopyWriteRace
 	t.Cleanup(func() { layerCopyWriteRace = race })
-	newer := strings.Replace(testProjectLayer, "auth: api-key", "auth: oauth", 1)
+	newer := strings.Replace(testProjectLayer, "model: claude-sonnet-5-5,", "review_rounds: 2, model: claude-sonnet-5-5,", 1)
 	layerCopyWriteRace = func(context.Context, *blobx.Bucket, string) {
 		fake.Put("fugaro-runs-proj-1234", key, []byte(newer))
 	}
-	stale := strings.Replace(testProjectLayer, "auth: api-key", "auth: vertex", 1)
+	stale := strings.Replace(testProjectLayer, "model: claude-sonnet-5-5,", "review_rounds: 3, model: claude-sonnet-5-5,", 1)
 	err := writeLayerCopy(ctx, b, appSlug, []byte(stale))
 	if !errors.Is(err, errNewerLayerCopy) {
 		t.Fatalf("err = %v, want errNewerLayerCopy", err)
@@ -376,7 +376,7 @@ func TestWriteLayerCopyLeavesANewerConcurrentCopyAloneOnCreate(t *testing.T) {
 	key := config.LayerCopyKey(appSlug)
 	race := layerCopyWriteRace
 	t.Cleanup(func() { layerCopyWriteRace = race })
-	newer := strings.Replace(testProjectLayer, "auth: api-key", "auth: oauth", 1)
+	newer := strings.Replace(testProjectLayer, "model: claude-sonnet-5-5,", "review_rounds: 2, model: claude-sonnet-5-5,", 1)
 	layerCopyWriteRace = func(context.Context, *blobx.Bucket, string) {
 		fake.Put("fugaro-runs-proj-1234", key, []byte(newer))
 	}
@@ -410,7 +410,7 @@ func TestFanOutStopsWhenANewerPublisherWonTheCopyRace(t *testing.T) {
 	}
 	race := layerCopyWriteRace
 	t.Cleanup(func() { layerCopyWriteRace = race })
-	newer := []byte(strings.Replace(testProjectLayer, "auth: api-key", "auth: oauth", 1))
+	newer := []byte(strings.Replace(testProjectLayer, "model: claude-sonnet-5-5,", "review_rounds: 2, model: claude-sonnet-5-5,", 1))
 	layerCopyWriteRace = func(context.Context, *blobx.Bucket, string) {
 		fake.Put("fugaro-runs-proj-1234", config.LayerCopyKey(appSlug), newer)
 	}
@@ -682,7 +682,7 @@ func TestFanOutStopsWhenAnotherPublisherReplacedTheLayer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	v2 := strings.Replace(testProjectLayer, "auth: api-key", "auth: oauth", 1)
+	v2 := strings.Replace(testProjectLayer, "model: claude-sonnet-5-5,", "review_rounds: 2, model: claude-sonnet-5-5,", 1)
 	l2 := parseLayerOrFatal(t, v2)
 	if _, err := b.ReplaceIfType(ctx, config.LayerKey, l2.Raw, "application/yaml", genA, l.Raw); err != nil {
 		t.Fatal(err)
