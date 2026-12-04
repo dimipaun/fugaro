@@ -24,6 +24,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/agentenv"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	managedmode "github.com/dimipaun/fugaro/internal/managed"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
@@ -2420,8 +2421,8 @@ func TestAccountsRmRefusesAPoolMember(t *testing.T) {
 	r := providerKeyRig(t, accountsRmKeyPoolLocal)
 	bundleID := bundleFixtureFor(t, r.sm, "aurora", nil)
 	r.add(t, "team-a", "--repos", "owner/repo-a")
-	if v := bundleEntry(t, r.sm, bundleID, mustSlug("github", "owner/repo-a"), "team-a").Value(); v == "" {
-		t.Fatalf("the fixture's bundle holds no entry for owner/repo-a, so the refused delete would prove nothing")
+	if _, key, ok := credsvc.ResolveProviderKey(bundleOf(t, r.sm, bundleID), mustSlug("github", "owner/repo-a"), "team-a"); !ok || key != projectProviderEntry(t, "team-a") {
+		t.Fatalf("the fixture's bundle holds no project entry for team-a, so the refused delete would prove nothing")
 	}
 	before := readFileString(t, r.cfg)
 
