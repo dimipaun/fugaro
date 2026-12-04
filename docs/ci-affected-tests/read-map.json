@@ -9526,8 +9526,6 @@
         "testdata/config/invalid/agent-compression-headroom.yaml",
         "testdata/config/invalid/checkout-bad-value.yaml",
         "testdata/config/invalid/checkout-clone-legacy-base.yaml",
-        "testdata/config/invalid/checkout-clone-skip-build.yaml",
-        "testdata/config/invalid/checkout-clone-tools.yaml",
         "testdata/config/invalid/project-bad-name.yaml",
         "testdata/config/invalid/project-missing.yaml",
         "testdata/config/invalid/rebuild-mixed-sign-age.yaml",

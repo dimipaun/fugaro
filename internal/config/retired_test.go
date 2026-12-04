@@ -308,6 +308,68 @@ func TestRetiredWorkflowResources(t *testing.T) {
 	}
 }
 
+// TestRetiredCheckoutKey is CF2b's red step (docs/ground-rules,
+// implementation-plan.md; D3440): the checkout key is read and ignored. A
+// repository's file may still write workflows.*.checkout and a project layer
+// may still write a profile's checkout — both load — and the resolution drops
+// the value, so the workflow runs the baked default the run decides for itself
+// (a usable bake or a fresh clone), and leaves one note naming it. The
+// clone-only key refusals go with the key: checkout: clone beside image.apt is
+// valid config, because the key no longer decides the build.
+//
+// The file as written is still judged (as for D3421's resources): the enum
+// still refuses a value that is not baked, clone or shared, and only the
+// repository's own key leaves a note — a profile's checkout is dropped with the
+// layer and names nothing, its document being the project's own.
+//
+// Mutation (re-instate the clone refusals, honour the key again, drop the note,
+// or drop the key before the file is judged): this test fails.
+func TestRetiredCheckoutKey(t *testing.T) {
+	const clone = minimalRepo + `git: { provider: github }
+workflows:
+  web:
+    checkout: clone
+    commands: { build: make, test: make test }
+    image: { apt: [jq] }
+`
+	c, res, ps := Resolve([]byte(clone), nil)
+	if len(ps) > 0 {
+		t.Fatalf("checkout: clone beside image.apt is refused: %v", ps)
+	}
+	if got := c.Workflows["web"].Checkout; got != CheckoutBaked {
+		t.Errorf("the resolved checkout is %q, want the baked default the drop leaves", got)
+	}
+	if len(res.IgnoredKeys) != 1 || res.IgnoredKeys[0].Path != "workflows.web.checkout" {
+		t.Fatalf("the resolution names %+v, want the one checkout key the file wrote", res.IgnoredKeys)
+	}
+	if why := res.IgnoredKeys[0].Why; !strings.Contains(why, "checkout") || !strings.Contains(why, "baked") {
+		t.Errorf("the note is %q, want it to name the key and the baked image every run gets", why)
+	}
+
+	// A profile's checkout loads and is dropped with the layer: the workflow
+	// runs the baked default, and the repository's file wrote no key of its own.
+	l := mustLayer(t, "version: 1\nproject: acme\ngcp_project: acme-fugaro\nprofiles:\n  p:\n    checkout: clone\n    commands: { build: make, test: make test }\n")
+	c, res, ps = Resolve([]byte(minimalRepo+`git: { provider: github }
+workflows:
+  web: { profile: p, commands: { build: make, test: make test } }
+`), l)
+	if len(ps) > 0 {
+		t.Fatalf("a workflow whose profile writes checkout: clone is refused: %v", ps)
+	}
+	if got := c.Workflows["web"].Checkout; got != CheckoutBaked {
+		t.Errorf("a profile's checkout reached the resolved config: %q", got)
+	}
+	if len(res.IgnoredKeys) != 0 {
+		t.Errorf("a profile's checkout left the note %+v, want none: the project owns the layer", res.IgnoredKeys)
+	}
+
+	// The drop is not a loosening: the enum still refuses a value that is not a
+	// checkout kind.
+	if _, _, ps := Resolve([]byte(minimalRepo+"git: { provider: github }\nworkflows:\n  web:\n    checkout: sometimes\n    commands: { build: make, test: make test }\n"), nil); len(ps) == 0 {
+		t.Error("a file whose workflows.*.checkout is sometimes resolved: the file as written is still judged")
+	}
+}
+
 // docWriting is a document that writes key and nothing else of fugaro.yaml's: a
 // repository's file for InRepo, a project layer for InProject.
 func docWriting(t *testing.T, key string, doc Scope) []byte {

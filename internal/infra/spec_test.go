@@ -744,8 +744,8 @@ workflows:
 // per-repository name would deploy a job on an image nothing builds.
 //
 // The warning is the person's half of the same rule: one sentence per key
-// written, naming the entry whose image the job now runs, so a repository that
-// meant to keep its own image reads why it did not (D1900).
+// written, naming the key and `fugaro image add`, so a repository that meant to
+// keep its own image reads why it did not (D1900, AS7).
 //
 // Mutation (run, restore): return gcp.ImageName(...) instead of the resolver's
 // answer in workflow() — this test then fails on the derived tag for both
@@ -770,7 +770,7 @@ func TestSpecJobImageIgnoresRepoLevelConfig(t *testing.T) {
 		}
 		var ignored []string
 		for _, w := range ws.Warnings {
-			if strings.HasSuffix(w, "(D1900)") {
+			if strings.Contains(w, "fugaro image add") {
 				ignored = append(ignored, w)
 			}
 		}
@@ -778,8 +778,8 @@ func TestSpecJobImageIgnoresRepoLevelConfig(t *testing.T) {
 			t.Errorf("workflow %s warns %d times about its own keys (%q), want %d: one sentence per key written", name, len(ignored), ignored, wantWarnings[name])
 		}
 		for _, w := range ignored {
-			if !strings.Contains(w, "the entry base") {
-				t.Errorf("workflow %s's warning %q does not name the entry whose image its job runs", name, w)
+			if !strings.Contains(w, "is ignored on a shared job") {
+				t.Errorf("workflow %s's warning %q does not say the key is ignored on a shared job", name, w)
 			}
 		}
 	}
