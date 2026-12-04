@@ -216,7 +216,7 @@ func (s *checkoutStage) placeFor(v repoView) repoPlace {
 	case s.repositoryStopped(v) != "":
 		p.skip, p.clause, p.state = s.repositoryStopped(v), "the repository stage stopped for the user in this run", initflow.RepoSkipped
 	case !buildableHere(s.e.lc, v):
-		p.skip, p.clause, p.state = "this machine has no local config entry saying which provider serves it, so its job images cannot be built from here: onboard it here first ("+selfCommand()+" update --repo <its checkout>)", "this machine has no local config entry for it", initflow.RepoNeedsYou
+		p.skip, p.clause, p.state = "this machine has no local config entry saying which provider serves it, so its job images cannot be built from here: onboard it here first ("+selfCommand()+" update)", "this machine has no local config entry for it", initflow.RepoNeedsYou
 	default:
 		return p
 	}

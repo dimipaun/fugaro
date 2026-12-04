@@ -35,8 +35,7 @@ import (
 // forge the stamp. A run whose job carries an empty stamp passes none
 // of the image's own variables: the fail-closed direction, so a job deployed
 // before this constant existed behaves as it did until its next
-// `fugaro update --repo .` redeploys it — the door that rewrites a
-// repository's jobs, which a plain `fugaro update` does not run.
+// `fugaro update` redeploys it.
 //
 // The value is an entry's own name and nothing else — config.ValidateCatalog
 // checks it, so the runner never parses it, and a name is what a report

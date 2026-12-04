@@ -1204,7 +1204,7 @@ const cloneSince = "0.7.5"
 // reaches that gate at all; if the deployed job happens to be a clone job,
 // the run fails at bootstrap instead. Making it impossible for a clone job
 // to exist while cloneShipped is false closes that gap at the source:
-// fugaro update --repo's planRepo calls this before its Apply, and fugaro
+// fugaro update's planRepo calls this before its Apply, and fugaro
 // image refresh's refreshCloneJobs calls it before moving any job, each
 // naming only the clone workflow(s) it was about to act on — a baked
 // sibling in the same repository is unaffected and unmentioned. cmd names

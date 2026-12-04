@@ -256,7 +256,7 @@ func releaseVersion() string {
 // else the one the local config records, else the built-in default.
 //
 // The record is the fallback because the flag is installation-only (a
-// `fugaro update --repo` run refuses it, and every refresh runs without it):
+// `fugaro update` run refuses it, and every refresh runs without it):
 // with the flag alone, a fork's own recorded pin could not even be resolved
 // on the run that re-pins it, and every reader would fall back to the
 // default owner's images (design §3.6).
@@ -1069,7 +1069,7 @@ func (s *imagesStage) record(ctx context.Context, pl []planned) error {
 	// The trusted owner the pin is checked against is recorded with the pin
 	// (design §3.6): --image-source sets it on the run that pins, and every
 	// later reader takes it from here rather than from the flag, which an
-	// update --repo run does not even accept.
+	// update run does not even accept.
 	next.ImageSource = s.allow()[0]
 	// The project's default catalog entry is the base image this run just
 	// pinned, so it moves with it: an entry left on the release behind is the

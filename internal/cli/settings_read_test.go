@@ -1078,10 +1078,9 @@ func TestSettingsProjectScopeReadsTheLayersDefaults(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	doc := readSettingsJSON(t, "git.provider", "agent.auth", "agent.review_rounds", "agent.max_budget_usd")
+	doc := readSettingsJSON(t, "git.provider", "agent.review_rounds", "agent.max_budget_usd")
 	for _, tc := range []struct{ key, value string }{
 		{"git.provider", "github"},
-		{"agent.auth", "api-key"},
 	} {
 		row := rowOf(t, doc, tc.key, "project")
 		if row.Value == nil || *row.Value != tc.value || row.Wins != "project" {

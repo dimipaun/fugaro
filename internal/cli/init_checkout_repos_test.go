@@ -189,7 +189,7 @@ func TestCheckoutStageNamesARepositoryItCannotBuild(t *testing.T) {
 	if len(lines) != 1 || lines[0].Repo != "beta/web" || lines[0].State != initflow.RepoNeedsYou {
 		t.Fatalf("the stage reported %+v, want one needs-you line naming beta/web", lines)
 	}
-	if !strings.Contains(lines[0].Detail, "no local config entry") || !strings.Contains(lines[0].Detail, selfCommand()+" update --repo") {
+	if !strings.Contains(lines[0].Detail, "no local config entry") || !strings.Contains(lines[0].Detail, selfCommand()+" update") {
 		t.Errorf("the line does not say what is missing and what to run: %q", lines[0].Detail)
 	}
 	if got := stateOf(res, checkoutStageName); got != initflow.Skipped {

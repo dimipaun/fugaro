@@ -14,7 +14,7 @@ import (
 // Guard's own text is written for a reader who acts on an address: it prints
 // every refused change as "<address> (<actions>): <why>". That is the right
 // text for --json and for a script — and it is the wrong text for the person at
-// the terminal who ran `fugaro update --repo` and met, on 2026-11-24, two init
+// the terminal who ran `fugaro update` and met, on 2026-11-24, two init
 // banners, Terraform's whole plan, a "Review these first" list of attribute
 // paths, and a refusal that ended by telling them to go and find the project's
 // owner.

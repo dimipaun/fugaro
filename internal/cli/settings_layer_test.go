@@ -583,7 +583,7 @@ const settingsLayerObject = testProjectLayer
 // own — one file with two of each is a file no reader accepts.
 const settingsLayerOwnFileBody = `defaults:
   git: { provider: github }
-  agent: { auth: api-key }
+  agent: {}
 profiles:
   svc:
     commands: { build: sh build.sh, test: sh test.sh }

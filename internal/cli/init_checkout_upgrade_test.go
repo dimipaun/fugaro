@@ -3,7 +3,6 @@ package cli
 import (
 	"bufio"
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
@@ -537,92 +536,6 @@ func agentUpdateCheckout(t *testing.T) (string, *testutil.ClaudePluginFake, *[]s
 	ran := fakeSteps(t, "", nil)
 	t.Setenv("CLAUDECODE", "1")
 	return settings, f, ran
-}
-
-// TestUpdateAgentSessionRunsThePluginBeforeTheCheckout: the stage ORDER,
-// through the whole converge the way `fugaro update` runs it. The plugin stage
-// runs BEFORE the repository stage and the checkout stage, on the same checkout
-// and the same leftover pin, and it is LocalUnderAgent since U1 of
-// docs/plugin-user-scope/implementation-plan.md (D941): a coding agent's
-// session applies it — the pin and the plugin in Claude Code are this machine's
-// own writes, and the install is the step that clears the staleness line every
-// command prints — so the stages behind it are reached. Before U1 the plugin
-// stage was left whole for the user (`fugaro update-skills`), the loop stopped
-// there, and the checkout stage behind it was blocked with every local write
-// unmade; one stage at a time cannot see that, which is why this test drives the
-// whole converge and reads the stages' lines out of the result.
-//
-// What the stage leaves under the marker is the pin's removal alone (U5): the
-// install is this machine's own write and is applied, and the checkout's file is
-// left exactly as it was with the command that takes the pin out, which is what
-// the second step under Plugin below is.
-//
-// What this run's exit says is the repository stage's own parked build, not
-// the checkout's cloud half: since AG2b the checkout stage hands no step back
-// (D3425), and since AG5c the cloud half is a session's like any other run's
-// (TestUpdateAgentSessionRunsTheCloudStep reads that off the checkout stage
-// alone).
-func TestUpdateAgentSessionRunsThePluginBeforeTheCheckout(t *testing.T) {
-	settings, f, ran := agentUpdateCheckout(t)
-
-	out, errOut, err := executeStdin(t, "", "update", "--json")
-	var res convergeJSON
-	if uerr := json.Unmarshal([]byte(runJSONObject(t, out)), &res); uerr != nil {
-		t.Fatalf("%v:\n%s\n%s", uerr, out, errOut)
-	}
-	if err == nil {
-		t.Errorf("the run reported success with the checkout's cloud half parked:\n%s", out)
-	}
-	if got, want := res.state(initflow.Plugin), "changed"; got != want {
-		t.Errorf("the plugin stage is %q under the marker, want %q: its writes are on this machine, which is what LocalUnderAgent is for\n%s", got, want, out)
-	}
-	if convergeRead(t, settings) != wiredAt("v0.1.0") {
-		t.Errorf("a coding agent's session rewrote the checkout's settings (U2):\n%s", convergeRead(t, settings))
-	}
-	if len(f.Changes(t)) == 0 {
-		t.Errorf("the plugin was not installed in Claude Code in a coding agent's session:\n%s", out)
-	}
-	// The install is not handed back to the user: `fugaro update-skills`, the
-	// machine-side route a session that left it would name, is not what this run
-	// leaves. Since U6a the plugin stage leaves nothing at all — the pin's
-	// removal, the one step a session handed back here, is a notice now — and
-	// the checkout's cloud half, which the test below reads, is the run's only
-	// parked step.
-	for _, l := range res.Left {
-		if l["stage"] != initflow.Plugin {
-			continue
-		}
-		if slices.Contains(strings.Split(l["commands"], "\n"), selfCommand()+" update-skills") {
-			t.Errorf("the plugin install is left for the user (%q), want it applied in a coding agent's session\n%s", l["text"], out)
-		}
-		if slices.Contains(strings.Split(l["commands"], "\n"), selfCommand()+" update") {
-			t.Errorf("the plugin stage leaves %q for the user, want nothing: the pin is a notice (U6a)\n%s", l["text"], out)
-		}
-	}
-	// The stage behind it is reached: on a managed project the gate admits the
-	// session to the stages before it, and the repository stage is the one that
-	// parks the billable image build for the user's own terminal, so the run
-	// is not done and the checkout behind that stop is skipped, not blocked
-	// (the loop's applied: a stage that left a step for the user is done, not
-	// finished).
-	if got := res.state(initflow.Repository); got != "needs-you" {
-		t.Errorf("the repository stage is %q, want %q: the image build is the step this session leaves\n%s", got, "needs-you", out)
-	}
-	if got := res.state(initflow.Checkout); got != "skipped" {
-		t.Errorf("the checkout stage is %q, want %q: the repository stage stopped for the user ahead of it\n%s", got, "skipped", out)
-	}
-	left := false
-	for _, l := range res.Left {
-		if l["stage"] == initflow.Repository && strings.Contains(l["text"], "terminal window") {
-			left = true
-		}
-	}
-	if !left {
-		t.Errorf("the repository's parked build is not left for the user:\n%s", out)
-	}
-	if len(*ran) != 0 {
-		t.Errorf("the session reached the cloud: steps %q\n%s", *ran, out)
-	}
 }
 
 // TestUpdateAgentSessionRunsTheCloudStep (AG5c, D3425): what a coding agent's

@@ -60,7 +60,7 @@ func rigorSkewLayer(t *testing.T) *config.ProjectLayer {
 // governance_skew_test.go's alike: the workflow svc, whose job the fixture
 // has.
 const (
-	configSkewHead     = "version: 1\nproject: aurora\ngit: { provider: github, base_branch: develop }\nagent: { auth: api-key }\n"
+	configSkewHead     = "version: 1\nproject: aurora\ngit: { provider: github, base_branch: develop }\nagent: {}\n"
 	configSkewWorkflow = "workflows:\n  svc: { commands: { build: sh build.sh, test: sh test.sh } }\n"
 )
 
@@ -69,8 +69,8 @@ const (
 // the price rules hold in every mode (AB3, D3020), so a file that names no
 // model is refused there.
 func configSkewPins(head string) string {
-	return strings.Replace(head, "agent: { auth: api-key }",
-		"agent: { auth: api-key, model: claude-sonnet-5-5, models: { background: claude-haiku-4-5 } }", 1)
+	return strings.Replace(head, "agent: {}",
+		"agent: { model: claude-sonnet-5-5, models: { background: claude-haiku-4-5 } }", 1)
 }
 
 // configSkewCheckout makes the working directory a checkout of acme/other whose
@@ -156,7 +156,7 @@ func validateRigor(t *testing.T, rigorLines string) (validateOutput, error) {
 	t.Helper()
 	isolateProjects(t, t.TempDir())
 	dir := t.TempDir()
-	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": "version: 1\nproject: example\ngit: { provider: github, base_branch: main }\nagent: { auth: api-key }\n" +
+	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": "version: 1\nproject: example\ngit: { provider: github, base_branch: main }\nagent: {}\n" +
 		rigorLines + "workflows:\n  app: { commands: { build: go build ./..., test: go test ./... } }\n"})
 	out, _, err := execute(t, "validate", "--json", filepath.Join(dir, "fugaro.yaml"))
 	var doc validateOutput

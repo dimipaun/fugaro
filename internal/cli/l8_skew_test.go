@@ -62,7 +62,7 @@ type l8Launch func(t *testing.T, rel string) (*cloudFixture, error)
 // honours it.
 func l8LiftedKeyLaunch(t *testing.T, rel string) (*cloudFixture, error) {
 	f := newCloudFixture(t)
-	l8Checkout(t, f, map[string]string{"fugaro.yaml": l8Head + "agent: { auth: api-key, models: { background: claude-haiku-4-5 } }\n" + l8Workflow})
+	l8Checkout(t, f, map[string]string{"fugaro.yaml": l8Head + "agent: { models: { background: claude-haiku-4-5 } }\n" + l8Workflow})
 	writeBuildRecord(t, f, mustSlug("github", "acme/other"), "svc", l8Base(rel))
 	_, _, err := execute(t, "run", "--run-id", "20261124-100000-abcd", "A task")
 	return f, err
@@ -75,7 +75,7 @@ func l8LiftedKeyLaunch(t *testing.T, rel string) (*cloudFixture, error) {
 func l8RecipesFolderLaunch(t *testing.T, rel string) (*cloudFixture, error) {
 	f := newCloudFixture(t)
 	l8Checkout(t, f, map[string]string{
-		"fugaro.yaml":               l8Head + "agent: { auth: api-key }\n" + l8Workflow,
+		"fugaro.yaml":               l8Head + "agent: {}\n" + l8Workflow,
 		".fugaro/recipes/team.yaml": "version: 1\nname: team\nsteps:\n  - review: {}\n",
 	})
 	writeBuildRecord(t, f, mustSlug("github", "acme/other"), "svc", l8Base(rel))

@@ -166,7 +166,7 @@ func doctorOpenProvidersCheck(lc *localcfg.Config) *doctorCheck {
 	}
 	return &doctorCheck{ID: "provider-open-to-every-repository", Severity: "info",
 		Problem: strings.Join(lines, "; "),
-		Fix:     "to narrow it, list the repositories in that provider's allow_data_to and run " + selfCommand() + " update --repo in each one (a deployed job keeps the key's mount and the routes it was applied with until then)"}
+		Fix:     "to narrow it, list the repositories in that provider's allow_data_to and run " + selfCommand() + " update in each one (a deployed job keeps the key's mount and the routes it was applied with until then)"}
 }
 
 // doctorProviderSecretNamesCheck is doctor's "provider-secret-name" finding:
@@ -721,7 +721,6 @@ func runDoctor(cmd *cobra.Command, cloudOpts cloudOptions, dir string, pluginOnl
 			}
 		}
 		o.Secrets = repoSecrets
-		token := oauthTokenOf(rf)
 		if repo, err := originRepo(ctx); err == nil {
 			if c := claudeAccountsStoredCheck(lc, repo, o.Secrets, projSecrets, projOK); c != nil {
 				o.Checks = append(o.Checks, *c)
@@ -740,9 +739,6 @@ func runDoctor(cmd *cobra.Command, cloudOpts cloudOptions, dir string, pluginOnl
 					o.Checks = append(o.Checks, doctorBitbucketDirect(ctx, lc, repo, rf.Cfg.Git.Provider, authOf(rf), facts)...)
 				}
 			}
-			if c := oauthTokenAllowedCheck(lc, repo, token, authOf(rf)); c != nil {
-				o.Checks = append(o.Checks, *c)
-			}
 			o.Checks = append(o.Checks, doctorVisionChecks(ctx, co.Root, lc, rf, repo)...)
 		} else {
 			if len(lc.ClaudeAccounts) > 0 {
@@ -755,15 +751,6 @@ func runDoctor(cmd *cobra.Command, cloudOpts cloudOptions, dir string, pluginOnl
 				o.Checks = append(o.Checks, doctorCheck{ID: "claude-accounts-stored", Severity: "warning",
 					Problem: "could not determine this checkout's repository (no origin remote), so whether its named Claude account(s) have a stored token could not be checked",
 					Fix:     "run doctor from a checkout with a parseable owner/name origin remote, or check by hand: " + selfCommand() + " secrets ls --repo OWNER/NAME"})
-			}
-			if token != "" {
-				// Same fail-closed reasoning as claude-accounts-stored just
-				// above: agent.oauth_token is set, but with no resolvable
-				// repository there is nothing to check it against. Warn
-				// rather than stay silent.
-				o.Checks = append(o.Checks, doctorCheck{ID: "oauth-token-allowed", Severity: "warning",
-					Problem: "could not determine this checkout's repository (no origin remote), so whether its agent.oauth_token names an allowed account could not be checked",
-					Fix:     "run doctor from a checkout with a parseable owner/name origin remote, or check fugaro.yaml and the local config's claude_accounts by hand"})
 			}
 		}
 		// This checkout's own notes, beside the file's check: the keys the
@@ -1228,7 +1215,7 @@ func doctorGitHubApps(ctx context.Context, lc *localcfg.Config, notice io.Writer
 				problem = drift.short()
 			}
 			out = append(out, doctorCheck{ID: id, OK: false, Severity: "warning", Problem: problem,
-				Fix: "run " + selfCommand() + " update --repo in " + quoteWord(repo) + "'s checkout to reapply it, so the App's key this check reads and the one its builds read are the same secret"})
+				Fix: "run " + selfCommand() + " update in " + quoteWord(repo) + "'s checkout to reapply it, so the App's key this check reads and the one its builds read are the same secret"})
 			continue
 		}
 		c := checkGitHubApp(ctx, lc, repo, lc.Repos[repo].GitHubAppID, appKeySource{Read: true, SecretID: keyID, Notice: notice})
@@ -1489,7 +1476,7 @@ func doctorRepoSecretsOf(lc *localcfg.Config, rf *resolvedFile, repo string) (do
 	// Whether the optional key is needed at all is the checkout's own answer,
 	// not the local config's: needsAnthropicKey merges the owner's ceiling with
 	// this file and reads the routes the run would take, exactly as init's
-	// prompt, update --repo's missing list and validate's note do.
+	// prompt, update's missing list and validate's note do.
 	facts.keyNeeded = needsAnthropicKey(lc, cfg, repo)
 	return facts, true
 }
@@ -1616,14 +1603,14 @@ func printableNames(names []string) []string {
 // apply. The deployed job's own mounted references are read (metadata only),
 // never the secret's value.
 //
-// A warning (design §7's own reasoning): the next fugaro update --repo fixes
+// A warning (design §7's own reasoning): the next fugaro update fixes
 // it, and a repository mid-move is the expected, transient case. Best
 // effort: a job that could not be read, a name that resolves to nothing, or
 // no Cloud Run endpoint at all says nothing.
 //
 // Only each workflow's default-account job is read, the same limitation
 // jobConfigCopyNote documents (internal/cli/upgrade_cloud.go): the one
-// fugaro update --repo that refreshes the default job refreshes every named
+// fugaro update that refreshes the default job refreshes every named
 // account's variant of it too, so a finding here is never the only one.
 //
 // An installation that does not run on Cloud Run says nothing, and that is
@@ -1699,7 +1686,7 @@ func doctorProjectSecretScopeCheck(ctx context.Context, lc *localcfg.Config, fac
 	}
 	return &doctorCheck{ID: "project-secret-scope-stale", Severity: "warning",
 		Problem: strings.Join(stale, "; ") + ": the deployed job was applied before the secret's scope changed",
-		Fix:     "run " + selfCommand() + " update --repo in " + quoteWord(facts.repo) + "'s checkout, in your own terminal, to reapply the repository, so the next run mounts the copy Fugaro resolves"}
+		Fix:     "run " + selfCommand() + " update in " + quoteWord(facts.repo) + "'s checkout, in your own terminal, to reapply the repository, so the next run mounts the copy Fugaro resolves"}
 }
 
 // doctorSecretScopeChecks are doctor's "secret-scope" pair (plan Task 2.3
@@ -1728,7 +1715,7 @@ func doctorProjectSecretScopeCheck(ctx context.Context, lc *localcfg.Config, fac
 // (design project-secrets.md §5) — the footgun `fugaro secrets set` already
 // warns about at store time (internal/cli/secrets.go's storeSecretValue
 // notes), now visible from a checkout instead of only at the moment of
-// storing. A warning, not red: the next update --repo cannot change which copy
+// storing. A warning, not red: the next update cannot change which copy
 // wins, so the fix is deliberate, and doctor without --strict still passes.
 //
 // It is the stored copies it compares, not a deployed job's mounts: that is
@@ -1813,7 +1800,7 @@ func doctorSecretScopeChecks(facts doctorRepoSecrets, listed []secretEntry, proj
 // eligibility rule no longer lists. Removing a repository from
 // project_secrets, from a provider's allow_data_to or from an account's
 // leaves its job's grant live until that one repository's own apply runs
-// again, and no repository's own fugaro update --repo has reason to look at
+// again, and no repository's own fugaro update has reason to look at
 // another repository's bindings -- noteExtraAccessors only ever compares one
 // repository's spec against its own secrets.
 //
@@ -1859,7 +1846,7 @@ func doctorProjectSecretAccessorChecks(ctx context.Context, lc *localcfg.Config,
 		slices.Sort(extra)
 		cmds := make([]string, len(extra))
 		for i, repo := range extra {
-			cmds[i] = "re-run " + selfCommand() + " update --repo in " + quoteWord(repo) + "'s checkout"
+			cmds[i] = "re-run " + selfCommand() + " update in " + quoteWord(repo) + "'s checkout"
 		}
 		out = append(out, doctorCheck{ID: "project-secret-extra-accessors", Severity: "warning",
 			Problem: fmt.Sprintf("project secret %s can still be read by %s, which its allow_data_to no longer lists: the grant stays live until each of those repositories is applied again",
@@ -2297,64 +2284,6 @@ func projectAccountStoredCheck(lc *localcfg.Config, project []gcp.SecretInfo, pr
 		Problem: problem(fmt.Sprintf("the Claude account job(s) %s mount a token with no stored version in the project's secrets: their runs start without the credential the job hands them",
 			strings.Join(missing, ", "))),
 		Fix: strings.Join(cmds, "; ")}
-}
-
-// oauthTokenAllowedCheck is doctor's "oauth-token-allowed" check (design
-// docs/named-oauth-tokens/spec.md §6f, plan Task 8): the checkout's
-// agent.oauth_token, if set, must name an account config.AllowedClaudeAccounts
-// says repo may actually use, for a workflow whose agent.auth is oauth — a
-// name the local config does not know, one whose allow_data_to omits repo,
-// or one named for a non-oauth workflow (fugaro run already refuses that
-// combination; doctor must not disagree) would otherwise only surface at
-// fugaro run time, after a PR already merged the fugaro.yaml change that
-// sets it. Pure offline: no GCP call of any kind, only the already-loaded
-// local config and the checkout's own already-resolved fugaro.yaml (token,
-// auth). token == "" (the key unset, meaning the repository's default
-// account) makes no check at all: an installation that never sets
-// agent.oauth_token sees no new output. Every name this check echoes is
-// bounded by pluginwire.Printable, since the checkout's fugaro.yaml and the
-// owner's local config are both outside this function's control.
-func oauthTokenAllowedCheck(lc *localcfg.Config, repo, token, auth string) *doctorCheck {
-	if token == "" {
-		return nil
-	}
-	// Mirrors claudeAccountAllowed's own rule (internal/cli/run.go): naming
-	// an account for a workflow whose agent.auth isn't oauth is refused
-	// outright, never merely left unchecked — no secret is ever mounted for
-	// it, so the name would be silently unused. Review finding (round 2):
-	// doctor used to report this combination OK, disagreeing with fugaro
-	// run, which already refuses it.
-	if auth != "oauth" {
-		return &doctorCheck{ID: "oauth-token-allowed",
-			Problem: fmt.Sprintf("fugaro.yaml's agent.oauth_token %s only applies to a workflow whose agent.auth is oauth; %s's agent.auth is %s",
-				pluginwire.Printable(token), pluginwire.Printable(repo), pluginwire.Printable(auth)),
-			Fix: "remove agent.oauth_token, or change agent.auth to oauth"}
-	}
-	allowed := config.AllowedClaudeAccounts(lc.ClaudeAccounts, repo)
-	if slices.Contains(allowed, token) {
-		return &doctorCheck{ID: "oauth-token-allowed", OK: true}
-	}
-	printableAllowed := make([]string, len(allowed))
-	for i, n := range allowed {
-		printableAllowed[i] = pluginwire.Printable(n)
-	}
-	return &doctorCheck{ID: "oauth-token-allowed",
-		Problem: fmt.Sprintf("fugaro.yaml's agent.oauth_token %s is not one %s may use (allowed: %s)",
-			pluginwire.Printable(token), pluginwire.Printable(repo), strings.Join(printableAllowed, ", ")),
-		Fix: fmt.Sprintf("add claude_accounts.%s.allow_data_to: [%s] to the operator's local config, or change agent.oauth_token in fugaro.yaml to one of the allowed names",
-			pluginwire.Printable(token), pluginwire.Printable(repo))}
-}
-
-// oauthTokenOf is token's resolvedFile.Cfg.Agent.OAuthToken, "" when rf
-// (fugaroYAMLCheck's third return) is nil: an invalid fugaro.yaml, or one
-// whose project layer resolution failed, already has its own failing
-// "fugaro-yaml" check, so oauthTokenAllowedCheck simply has nothing to say
-// rather than guessing at a value that was never resolved.
-func oauthTokenOf(rf *resolvedFile) string {
-	if rf == nil || rf.Cfg == nil {
-		return ""
-	}
-	return rf.Cfg.Agent.OAuthToken
 }
 
 // authOf is rf's resolvedFile.Cfg.Agent.Auth, "" when rf is nil: the same
@@ -3048,7 +2977,7 @@ const routingCacheMarkersUndetermined = "whether a routed Claude senior's cost i
 // repository named there is no set of routes to resolve over — and a resolution
 // doctor did not resolve is not printed as one, which is the resolver's own
 // rule (config.RoutingClaudeFor).
-const routingUnresolvedNoRepo = "this machine's project config names no repository, and the routes a run resolves the switch over are the ones that repository is allowed to send code to (allow_data_to); run 'fugaro update --repo' in the repository's checkout to record it here"
+const routingUnresolvedNoRepo = "this machine's project config names no repository, and the routes a run resolves the switch over are the ones that repository is allowed to send code to (allow_data_to); run 'fugaro update' in the repository's checkout to record it here"
 
 // doctorRoutingChecks are doctor's two routing checks (plan task 1b.3 step 2).
 //
@@ -3347,7 +3276,7 @@ func doctorCanonicalRepos(lc *localcfg.Config) []string {
 // credential exists — and the machine that launches them is where the
 // operator finds out first.
 //
-// The names come from the machine's own `repos:` map, the one `update --repo`
+// The names come from the machine's own `repos:` map, the one `update`
 // fills, converted with Canonical exactly as the publish seed converts them
 // (project_cmd.go's seedAllowRepos), so the two cannot spell a repository
 // differently. A repository with no provider recorded is skipped rather than

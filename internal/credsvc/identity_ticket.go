@@ -243,7 +243,7 @@ func (s *Server) identityTicket(ctx context.Context, w http.ResponseWriter, call
 		// as the launch-scope refusal, because "this installation serves no such
 		// repository" and "you may not launch it" are one thing for a caller:
 		// it gets no ticket, and what to do about it is the same (`fugaro
-		// update --repo`, or the roles a person holds).
+		// update`, or the roles a person holds).
 		s.refuseTicket(ctx, w, caller, StatusUnverified, identitywire.RefusalNoLaunchScope, ReasonNotAdmitted,
 			"this installation serves no repository of this ask's slug, so it issues no ticket for it")
 		return

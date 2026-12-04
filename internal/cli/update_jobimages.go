@@ -25,9 +25,9 @@ var openRepoJobFiles = OpenProvider
 // `fugaro image map set acme/app entry` and `fugaro update` published the map,
 // and the repository's own job kept the entry it had been deployed on, because
 // a plain update converges the installation and the checkout it runs in and
-// never another repository's root. Moving that job took a second command, from
-// that repository's checkout (`fugaro update --repo .`), which is what the
-// HARD RULE ("update is the whole upgrade") forbids.
+// never another repository's root. Moving that job took a second command, run
+// from that repository's checkout, which is what the HARD RULE ("update is the
+// whole upgrade") forbids.
 //
 // So this step: every enrolled repository is read at its default branch through
 // the git provider (repofiles, no checkout and no working tree), what its

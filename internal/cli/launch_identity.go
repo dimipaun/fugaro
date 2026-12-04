@@ -352,7 +352,7 @@ func noTicketRefusal(bridge, reason string, spec *task.Spec) error {
 	}
 	switch bridge {
 	case bridgeNoService:
-		return userErr("a run of %s is handed no credentials service address, and only the service issues its identity: run '%s update --repo'", spec.Repo, selfCommand())
+		return userErr("a run of %s is handed no credentials service address, and only the service issues its identity: run '%s update'", spec.Repo, selfCommand())
 	case bridgeNotServed:
 		return userErr("a run of %s cannot be launched: the credentials service holds no issuer.%s Run '%s update' ('%s doctor' reads it)", spec.Repo, said, selfCommand(), selfCommand())
 	default:
@@ -511,14 +511,25 @@ func (e *cloudEnv) launchTicketRequest(ctx context.Context, slug string, spec *t
 		// job's own — and a launcher names one once J3 targets it.
 		Workflow: spec.Workflow, Purpose: purpose,
 	}
-	if e.issuerAttempt != "" {
+	if e.issuerAttempt != "" || spec.Resumes != "" {
 		// An orchestrator's ask may name no context repository at all (D3136),
 		// and LM24's check refuses one that does: the reference it carries is
 		// what makes it an orchestrator's ask, and the run it re-issues is
 		// signed for the run and its branch alone. The plan's decision, not this
 		// file's — and a run the resident re-issues reads no context repository.
+		// A resume is the same class's ask for the same reason (D3189): the
+		// reference to the pause it continues is what makes its ask the
+		// orchestrator's, and what such an ask may be issued is the chain it
+		// continues and nothing beside it.
 		req.ContextRepos = nil
 	}
+	// The pause this launch continues (D3189), which only the orchestrator's
+	// class may name: the service holds the ask to its own record of the node
+	// it wrote for that run (identity_orchestrated.go), and refuses a resume
+	// for a pause it did not write. A resume from any other class is refused
+	// there in the service's own words, which is why a launcher that resumes
+	// one presents the orchestrator's identity and not a person's.
+	req.Resumes = spec.Resumes
 	// Job is the full resource name of the Cloud Batch job this launch is about
 	// to create, and the empty value for a Cloud Run launch — every launch of
 	// that backend names none (R18): the service writes it on the run's record,

@@ -6,7 +6,6 @@ defaults:
     provider: github
     pr: { labels: [fugaro], early_draft: true, checkpoints: true }
   agent:
-    auth: api-key
     model: claude-sonnet-5-5
     models: { coder: claude-sonnet-5-5, reviewer: claude-opus-5-5 }
     review_rounds: 2

@@ -74,7 +74,7 @@ its calls. ` + "`models provider set`" + ` writes the leaves of one entry and
 ` + "`models provider rm`" + ` takes one away whole; ` + "`models ls`" + ` shows the
 routes this project has.
 
-The change reaches a run through ` + "`fugaro update --repo .`" + ` in each
+The change reaches a run through ` + "`fugaro update`" + ` in each
 repository whose code should go down the route: a run routes by the copy of the
 providers block in its own job's environment, and that command writes it.`,
 	}
@@ -107,7 +107,7 @@ func newModelsProviderSetCmd() *cobra.Command {
 			"Four of these leaves widen the route — --base-url, --allow-data-to,\n" +
 			"--require-zdr and --route-fee-pct — so they are the owner's own step and a\n" +
 			"coding agent's session is refused them (D2617).\n\n" +
-			"`fugaro update --repo .` in a repository's own checkout is what puts the\n" +
+			"`fugaro update` in a repository's own checkout is what puts the\n" +
 			"route in that repository's runs.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error { return runModelsProviderSet(cmd, args[0], &o) },
@@ -204,7 +204,7 @@ func runModelsProviderSet(cmd *cobra.Command, name string, o *modelsProviderSetO
 	if err := runAfterWrite(cmd.Context(), cmd, afterWriteChange{Key: "providers." + name + "." + wrote[0], Store: settings.StoreLocal}); err != nil {
 		return err
 	}
-	fmt.Fprintf(cmd.OutOrStdout(), "providers.%s carries %s now, and the policy node this project publishes carries it: a run routes by the copy in its own job's environment, so each repository whose code should go down this route needs its own `fugaro update --repo .` in that checkout\n", name, strings.Join(wrote, ", "))
+	fmt.Fprintf(cmd.OutOrStdout(), "providers.%s carries %s now, and the policy node this project publishes carries it: a run routes by the copy in its own job's environment, so each repository whose code should go down this route needs its own `fugaro update` in that checkout\n", name, strings.Join(wrote, ", "))
 	return nil
 }
 
@@ -433,7 +433,7 @@ func newModelsProviderRmCmd() *cobra.Command {
 			"next run fails at launch with no provider for the model, until the model is\n" +
 			"claimed elsewhere or the pin is changed with `fugaro models use`.\n\n" +
 			"Only the key it removes is rewritten: every comment and every other key of\n" +
-			"the file is kept. `fugaro update --repo .` in a repository's own checkout is\n" +
+			"the file is kept. `fugaro update` in a repository's own checkout is\n" +
 			"what takes the route out of that repository's runs.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error { return runModelsProviderRm(cmd, args[0], &o) },

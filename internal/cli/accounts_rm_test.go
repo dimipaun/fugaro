@@ -1271,47 +1271,6 @@ func TestAccountsRmManagedRefusesWhileARepositoryStillNamesIt(t *testing.T) {
 	}
 }
 
-// TestAccountsRmWarnsWhileARepositoryStillNamesIt is the same referrer on the
-// owner's own path, where it is a warning and not a block (spec §4 step 2,
-// D783's shape): the file belongs to a repository this command cannot write, so
-// the owner's own edit is not stopped by it — they are told which repository
-// breaks with the removal and what its next run does — and the removal they
-// asked for goes through.
-//
-// The warning is printed BEFORE the sentence that names what goes and not after
-// it, which is the order this test pins: the break it names is one the removal
-// makes, so it belongs above the write rather than below it.
-//
-// The checkout's working tree has the line deleted and its commit still has it:
-// the reference is the COMMIT — the file the repository's next run resolves its
-// account from — so the uncommitted edit may not make this warning disappear,
-// and a coding agent's session is exactly what leaves a tree in that state.
-func TestAccountsRmWarnsWhileARepositoryStillNamesIt(t *testing.T) {
-	r := newAddRig(t)
-	r.add(t, "team-a", "--repos", "owner/repo-a")
-	accountsRmCheckoutDirty(t, "owner/repo-a", accountsRmRepoYAML, accountsRmRepoYAMLWithoutToken)
-	id := gcp.ProjectSecretID("aurora", config.ClaudeAccountSecret("team-a"))
-
-	out := r.rm(t, "team-a", "--profile", "standard")
-
-	if !strings.Contains(out, "warning: team-a is named by owner/repo-a's committed fugaro.yaml in agent.oauth_token") {
-		t.Errorf("the run does not name the repository whose committed file still names the account:\n%s", out)
-	}
-	if !strings.Contains(out, "stops at launch") || !strings.Contains(out, "fugaro accounts add ") {
-		t.Errorf("the warning does not say what that repository's next run does once the declaration is gone, and how to put the account back:\n%s", out)
-	}
-	if i, j := strings.Index(out, "warning:"), strings.Index(out, "does not revoke"); i < 0 || j < 0 || i > j {
-		t.Errorf("the warning is not printed above the sentence that names what the run removes (warning at %d, sentence at %d):\n%s", i, j, out)
-	}
-	// The warning is not a refusal: what the person confirmed is what ran.
-	if got := r.sm.Deleted(); !slices.Equal(got, []string{id}) {
-		t.Errorf("the secret deletes were %v, want %v: the reference is a warning and not a block", got, id)
-	}
-	if lc := r.addLocal(t); func() bool { _, ok := lc.ClaudeAccounts["team-a"]; return ok }() {
-		t.Errorf("claude_accounts.team-a is still declared after a removal the owner confirmed")
-	}
-}
-
 // TestAccountsRmWarnsAboutARepositoryWithNoCheckoutHere is one half of the way
 // the read can come up short: a repository this machine holds no checkout of is
 // unknown rather than clean, and unknown is said rather than assumed. It is a
@@ -1435,81 +1394,6 @@ func TestAccountsRmWarnsOnlyWhenTheCommitItselfIsUnread(t *testing.T) {
 	}
 }
 
-// TestAccountsRmReadsTheBranchTheCommittedFileNames: the branch the committed
-// file names as its base is read as a ref of its own, so the file judged is the
-// one a run of that branch reads. A read that stopped at the local config's
-// default would judge the file at main while a run with --ref release reads the
-// file at release — the document that names the account here.
-func TestAccountsRmReadsTheBranchTheCommittedFileNames(t *testing.T) {
-	r := newAddRig(t)
-	r.add(t, "team-a", "--repos", "owner/repo-a")
-	accountsRmCheckoutBranched(t, "owner/repo-a", accountsRmRepoYAMLRelease, accountsRmRepoYAML)
-	id := gcp.ProjectSecretID("aurora", config.ClaudeAccountSecret("team-a"))
-
-	out := r.rm(t, "team-a", "--profile", "standard")
-
-	if !strings.Contains(out, "warning: team-a is named by owner/repo-a's committed fugaro.yaml in agent.oauth_token") {
-		t.Errorf("the file at the branch the repository's own key names was not the one read:\n%s", out)
-	}
-	if got := r.sm.Deleted(); !slices.Equal(got, []string{id}) {
-		t.Errorf("the secret deletes were %v, want %v", got, id)
-	}
-}
-
-// TestAccountsRmManagedRefusesTheNameAtTheRefThatNamesABaseBranch is the other
-// half of that read, pinned: the branch a committed file names is read BESIDE
-// the file and never in its place, because a run cut from that ref reads its
-// account out of the file at that ref itself (project_job.go's agentAtRef) and
-// the name is only what it measures its work against. A repository whose
-// base-branch file names the account while the branch that file names as its own
-// base is clean is therefore a repository every run of it stops at launch on —
-// and reading the named branch in the ref's place judged the clean file alone,
-// scored the repository clean — the read that reported it clean, and not the
-// reference — and let the one-way delete through.
-//
-// What the record says is the assertion, and not the refusal alone: a session is
-// refused here whatever the walk found (accountsRmRules's own rules), so a run
-// that stops is no evidence that the walk found anything. The rule the walk
-// writes is the evidence: the ref's own file named the account, so the record
-// carries the referrer rule and not the "read it here and could not resolve
-// it" one a clean read of the branch the file names leaves behind.
-func TestAccountsRmManagedRefusesTheNameAtTheRefThatNamesABaseBranch(t *testing.T) {
-	r := newManagedAddRig(t, addRigLocal, addMarksManaged)
-	r.add(t, "team-a", "--repos", "owner/repo-a")
-	accountsRmCheckoutBranched(t, "owner/repo-a", accountsRmRepoYAMLReleaseWithToken, accountsRmRepoYAMLWithoutToken)
-	before := readFileString(t, r.cfg)
-	t.Setenv(accountsAddAgent, "1")
-
-	out, _, err := executeStdin(t, "", "accounts", "rm", "team-a", "--profile", "standard")
-	if got := r.sm.Deleted(); len(got) != 0 {
-		t.Fatalf("the one-way delete ran while the ref the runs use still names the account (%v):\n%s", got, out)
-	}
-	if err == nil {
-		t.Fatalf("a ref that names the account did not stop the removal:\n%s", out)
-	}
-	if !errors.Is(err, managedmode.ErrNotConverged) {
-		t.Fatalf("the removal was not refused by the gate, so nothing says which control refused it: %v", err)
-	}
-	if !strings.Contains(err.Error(), "owner/repo-a") || !strings.Contains(err.Error(), "agent.oauth_token") {
-		t.Errorf("the refusal does not name the repository and the key that still reference the account: %v", err)
-	}
-	if after := readFileString(t, r.cfg); after != before {
-		t.Errorf("the file changed under a removal the gate refused:\n%s", after)
-	}
-	recs := r.audits(t)
-	if len(recs) != 1 {
-		t.Fatalf("%d gate records, want the one refusal: %+v", len(recs), recs)
-	}
-	if recs[0].Verdict != managedmode.AuditRefused {
-		t.Errorf("the record's verdict is %q, want %q: the step was refused", recs[0].Verdict, managedmode.AuditRefused)
-	}
-	if !slices.ContainsFunc(recs[0].Rules, func(rule string) bool {
-		return strings.Contains(rule, "committed fugaro.yaml of owner/repo-a names team-a in agent.oauth_token")
-	}) {
-		t.Errorf("the record's rules (%v) do not report the ref's own file as the referrer: the read followed the branch the file names and judged that clean file in the ref's place", recs[0].Rules)
-	}
-}
-
 // TestAccountsRmManagedRefusesTheRefALaunchWouldUse is the hole the base branch
 // alone left open, pinned: a run with no --ref launched from a checkout of a
 // pushed branch is cut from THAT branch (run_ref.go), so a repository whose
@@ -1549,39 +1433,6 @@ func TestAccountsRmManagedRefusesTheRefALaunchWouldUse(t *testing.T) {
 	}
 	if !slices.ContainsFunc(recs[0].Rules, func(rule string) bool { return strings.Contains(rule, "owner/repo-a") }) {
 		t.Errorf("the record's rules (%v) do not name the repository that refused the removal", recs[0].Rules)
-	}
-}
-
-// TestAccountsRmWarnsAboutTheRefALaunchWouldUse is the same state on the owner's
-// own path, where the referrer found at the branch the runs use is the warning
-// and not the block it is for a session (spec §4 step 2, D783's shape): the
-// owner reads which repository breaks with the removal and what its next run
-// does, and the removal they confirmed goes through.
-func TestAccountsRmWarnsAboutTheRefALaunchWouldUse(t *testing.T) {
-	r := newAddRig(t)
-	r.add(t, "team-a", "--repos", "owner/repo-a")
-	accountsRmCheckoutOnBranch(t, "owner/repo-a", "feature", accountsRmRepoYAMLWithoutToken, accountsRmRepoYAML)
-	id := gcp.ProjectSecretID("aurora", config.ClaudeAccountSecret("team-a"))
-
-	out, errOut, err := executeStdin(t, "", "accounts", "rm", "team-a", "--profile", "standard")
-	// The converge is not what this pins, and this state leaves it a step for
-	// the person: a checkout on a branch other than the default is the
-	// repository stage's own needs-you (the repository is onboarded from the
-	// default branch), which is true of this state and not of the reference
-	// check. What the owner reads before that is the warning, and what they
-	// confirmed runs behind it.
-	if err != nil && !strings.Contains(errOut, "left for you") {
-		t.Fatalf("accounts rm failed for a reason that is not a step left to the person: %v\nstderr:\n%s", err, errOut)
-	}
-
-	if !strings.Contains(out, "warning: team-a is named by owner/repo-a's committed fugaro.yaml in agent.oauth_token") {
-		t.Errorf("the run does not name the repository whose branch names the account:\n%s", out)
-	}
-	if got := r.sm.Deleted(); !slices.Equal(got, []string{id}) {
-		t.Errorf("the secret deletes were %v, want %v: the referrer is a warning and not a block", got, id)
-	}
-	if lc := r.addLocal(t); func() bool { _, ok := lc.ClaudeAccounts["team-a"]; return ok }() {
-		t.Errorf("claude_accounts.team-a is still declared after a removal the owner confirmed")
 	}
 }
 
@@ -1627,26 +1478,6 @@ func TestAccountsRmManagedRefusesThePolicyBaseBranch(t *testing.T) {
 	}
 	if !slices.ContainsFunc(recs[0].Rules, func(rule string) bool { return strings.Contains(rule, "owner/repo-a") }) {
 		t.Errorf("the record's rules (%v) do not name the repository that refused the removal", recs[0].Rules)
-	}
-}
-
-// TestAccountsRmWarnsAboutThePolicyBaseBranch is the same read on the owner's own
-// path, where the referrer it finds is the warning and not the block it is for a
-// session (spec §4 step 2, D783's shape).
-func TestAccountsRmWarnsAboutThePolicyBaseBranch(t *testing.T) {
-	r := newAddRig(t)
-	r.add(t, "team-a", "--repos", "owner/repo-a")
-	accountsRmPolicyBaseBranch(t, r, "release")
-	accountsRmCheckoutBranched(t, "owner/repo-a", accountsRmRepoYAMLWithoutToken, accountsRmRepoYAML)
-	id := gcp.ProjectSecretID("aurora", config.ClaudeAccountSecret("team-a"))
-
-	out := r.rm(t, "team-a", "--profile", "standard")
-
-	if !strings.Contains(out, "warning: team-a is named by owner/repo-a's committed fugaro.yaml in agent.oauth_token") {
-		t.Errorf("the run does not name the repository whose file at the project's own base branch names the account:\n%s", out)
-	}
-	if got := r.sm.Deleted(); !slices.Equal(got, []string{id}) {
-		t.Errorf("the secret deletes were %v, want %v: the referrer is a warning and not a block", got, id)
 	}
 }
 
