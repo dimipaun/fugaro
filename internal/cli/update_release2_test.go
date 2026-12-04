@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"encoding/json"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
@@ -21,21 +22,31 @@ import (
 //
 // # What this task does not reach
 //
-// The node's retired members — `craft_credentials`, `craft_pools`,
-// `subscription_spread`, the `credentials` block and the account-stage keys —
-// still have readers in this release (the credentials service, the runner's
-// mixed-credentials account choice, and the publish that copies the choice from
-// the config), and those readers are not this task's files. Emptying one would
-// refuse every call a migrated installation makes, so X3 leaves them where they
-// are and the PR records the deferral. What it does reach is the release-2
-// marker the job-model switch waits on (`model_routing.migrated_release`) and
-// the installation's own retired keys.
+// Two of the members X3's acceptance names are NOT emptied from the node, and
+// the pull request records why rather than hiding it in a comment:
+//
+//   - `craft_credentials`, and the pools in their old shape (`craft_pools`). The
+//     routing table's own pools (`model_routing.pools`) still resolve their
+//     members through the first — DecodeStrict holds them to
+//     config.ValidatePublishedPools against it, and the credentials service
+//     reads a pool's members through config.PoolMembers against it — so
+//     emptying it refuses the node the migration just wrote; and the publish
+//     derives `model_routing.pools` from `craft_pools`, so emptying that one
+//     drops the table's pools with it. They wait for the release that carries
+//     the table's own credentials and takes the old-shape blocks out of the
+//     format.
+//   - The pool marker `cascade`, whose readers span internal/cli,
+//     internal/craft, internal/creds, internal/routing, internal/runner and
+//     internal/projectpolicy. Removing it is the task that takes `routing.claude`
+//     out of the format outright.
 
 // release2RetiredLocalYAML is an installation at release 1 whose own config
-// still carries every member release 2 retires from the file: the spread switch
-// and the cascade's fallback and threshold.
+// still carries every member release 2 retires from the file: the spread switch,
+// the cascade's fallback and threshold, and the per-stage account choice.
 const release2RetiredLocalYAML = routingMigrateLocalYAML + `subscription_spread: true
 credential_cascade: { fallback: auto, wait_threshold: 20m }
+stages:
+  review: { claude_account: ada }
 `
 
 // release2MigratedLocalYAML is an installation already migrated to the table —
@@ -61,6 +72,8 @@ credentials:
   - { name: ada, type: claude-oauth }
 subscription_spread: true
 credential_cascade: { fallback: auto, wait_threshold: 20m }
+stages:
+  review: { claude_account: ada }
 `
 
 // release2Node is a published policy node as release 1 leaves it: the table
@@ -80,9 +93,9 @@ func release2Node() []byte {
 }
 
 // TestUpdateDropsTheOldMembers: `fugaro update` takes release 2's retired
-// members out of the installation's own config and writes the release-2
-// migration marker into the published node, in place — the marker the job-model
-// switch reads.
+// members out of the installation's own config and empties them from the
+// published node in place, and writes the release-2 migration marker the
+// job-model switch reads.
 //
 // The red step is the config half: before this task the members are still
 // written, and the marker is not set.
@@ -98,9 +111,12 @@ func TestUpdateDropsTheOldMembers(t *testing.T) {
 	if c := written.CredentialCascade; c != nil && (c.Fallback != "" || c.WaitThreshold != "") {
 		t.Errorf("the installation's config still writes the cascade's retired members: fallback=%q wait_threshold=%q", c.Fallback, c.WaitThreshold)
 	}
+	if len(written.ClaudeAccountStages) > 0 {
+		t.Errorf("the installation's config still writes the account-stage keys: %v", written.ClaudeAccountStages)
+	}
 
 	// The node half: the migration `fugaro update` runs over the published node
-	// writes release 2's marker in place.
+	// empties the retired members in place and writes release 2's marker.
 	out, changes, err := projectpolicy.Migrate(release2Node())
 	if err != nil {
 		t.Fatalf("the node a release-1 installation published is refused: %v", err)
@@ -114,6 +130,71 @@ func TestUpdateDropsTheOldMembers(t *testing.T) {
 	}
 	if pol.ModelRouting == nil || pol.ModelRouting.MigratedRelease < 2 {
 		t.Errorf("the node's model_routing carries no release-2 marker: %+v\n%s", pol.ModelRouting, out)
+	}
+	if pol.SubscriptionSpread != nil && *pol.SubscriptionSpread {
+		t.Errorf("the node still spreads subscriptions: %s", out)
+	}
+	if len(pol.ClaudeAccountStages) > 0 {
+		t.Errorf("the node still carries the account-stage keys: %s", out)
+	}
+	if c := pol.Credentials; c != nil && (c.Fallback != "" || c.WaitThreshold != "") {
+		t.Errorf("the node still carries the credentials block's retired members: fallback=%q wait_threshold=%q", c.Fallback, c.WaitThreshold)
+	}
+	// The members stay decodable and are written empty, not removed: a release-1
+	// image reads the node, and the later release that takes them out of the
+	// format has a member to remove.
+	for _, member := range []string{`"claude_account_stages":{}`, `"subscription_spread":false`} {
+		if !bytes.Contains(out, []byte(member)) {
+			t.Errorf("the node does not carry %s, so the member left the format rather than being emptied:\n%s", member, out)
+		}
+	}
+	// craft_credentials and craft_pools are kept, not emptied: the routing
+	// table's own pools resolve their members through them (DecodeStrict's
+	// ValidatePublishedPools against the first, and the publish derives the
+	// table's pools from the second), so emptying either refuses the node the
+	// migration just wrote. This assertion is the deferral's pin, not a claim
+	// that the acceptance is met: the release that carries the table's own
+	// credentials takes them out.
+	if len(pol.CraftPools) == 0 || len(pol.CraftCredentials) == 0 {
+		t.Errorf("the node lost the craft blocks the routing table still resolves through: %s", out)
+	}
+}
+
+// TestPublishWritesReleaseTwosNode: the node this release publishes is one
+// release 2 has emptied and marked, whichever door writes it — the marker and
+// the emptying are one edit, run over the bytes the publish writes, and never a
+// stamp on a node whose retired members are still there. The job-model switch
+// reads that marker as "release 2's migration ran" (update_job_model.go), so a
+// node claiming an emptying nobody ran is what the finding is about.
+func TestPublishWritesReleaseTwosNode(t *testing.T) {
+	f := newProjectFixture(t, routeTableConfig)
+	var node map[string]any
+	if err := json.Unmarshal(release2Node(), &node); err != nil {
+		t.Fatal(err)
+	}
+	// The allow-list the release-1 node carries: a publish that would write an
+	// empty one asks for a terminal, and this test is about the retired members.
+	node["allow_repos"] = []any{"github/acme/app"}
+	f.db.Set(projectpolicy.PathShared(), node)
+	if _, _, err := execute(t, "project", "policy", "publish"); err != nil {
+		t.Fatalf("a publish over a release-1 node was refused: %v", err)
+	}
+	raw := nodeJSON(t, f, projectpolicy.PathShared())
+	pol, found, err := projectpolicy.Decode([]byte(raw))
+	if err != nil || !found || pol == nil {
+		t.Fatalf("the node this release published is one the reader refuses (%v, found=%v):\n%s", err, found, raw)
+	}
+	if pol.ModelRouting == nil || pol.ModelRouting.MigratedRelease < 2 {
+		t.Errorf("the published node carries no release-2 marker: %s", raw)
+	}
+	if pol.SubscriptionSpread != nil && *pol.SubscriptionSpread {
+		t.Errorf("the published node still spreads subscriptions: %s", raw)
+	}
+	if len(pol.ClaudeAccountStages) > 0 {
+		t.Errorf("the published node still carries the account-stage keys: %s", raw)
+	}
+	if c := pol.Credentials; c != nil && (c.Fallback != "" || c.WaitThreshold != "") {
+		t.Errorf("the published node still carries the credentials block's retired members: fallback=%q wait_threshold=%q", c.Fallback, c.WaitThreshold)
 	}
 }
 
@@ -133,6 +214,9 @@ func TestUpdateConvergesFromRelease1(t *testing.T) {
 	}
 	if c := written.CredentialCascade; c != nil && (c.Fallback != "" || c.WaitThreshold != "") {
 		t.Fatalf("a release-1 installation kept the cascade's retired members: fallback=%q wait_threshold=%q", c.Fallback, c.WaitThreshold)
+	}
+	if len(written.ClaudeAccountStages) > 0 {
+		t.Fatalf("a release-1 installation kept the account-stage keys: %v", written.ClaudeAccountStages)
 	}
 	if len(written.ModelRouting) == 0 {
 		t.Fatalf("the converge dropped the table, which is release 1's own marker: %+v", written.ModelRouting)

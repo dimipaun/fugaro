@@ -411,53 +411,189 @@ func migrateAtThisVersion(raw json.RawMessage) (out json.RawMessage, changes []C
 // run obeys (internal/cli/update_job_model.go, X3).
 const release2MigratedMember = `"migrated_release": 2`
 
+// release2RetiredMembers are the node's top-level members release 2 empties in
+// place, with the value each is written as: the member stays in the format and
+// is written empty, so a release-1 image, and a paused run that resumes on one,
+// still reads the policy (F63, R25). Taking them out of the format, which bumps
+// its version, is a later release's, with a gate of its own (R25).
+//
+// The credentials block is not here whole: only two of its members are retired,
+// and the block's others (the backoff, the exhaustion stop and the concurrency
+// cap) stay, so it is emptied member by member below.
+//
+// craft_credentials and craft_pools are NOT among them, although X3's
+// acceptance names them (see the step's own comment for why).
+var release2RetiredMembers = []struct{ name, empty string }{
+	{"subscription_spread", "false"},
+	{"claude_account_stages", "{}"},
+}
+
+// release2RetiredCredentialMembers are the two members release 2 empties inside
+// the node's credentials block; the block's other members stay.
+var release2RetiredCredentialMembers = []string{"fallback", "wait_threshold"}
+
 // migrateRelease2 is release 2's step, run at Version rather than across two:
-// it writes the release marker the job-model switch waits on into the node's
-// model_routing, in place, and it leaves the node's version where it is (X3,
-// R25).
+// it empties the node's retired members in place and writes the release marker
+// the job-model switch waits on into the node's model_routing, and it leaves the
+// node's version where it is (X3, R25).
 //
 // The version is not bumped because a release-1 image, and a paused run that
-// resumes on one, refuses a policy version it does not know (F63): a later
-// release takes the retired members out of the format, with a gate of its own
-// (R25).
+// resumes on one, refuses a policy version it does not know (F63): the members
+// are emptied and kept decodable rather than taken out of the format, and a
+// later release removes them for real, with a gate of its own (R25).
 //
-// It writes the marker into the model_routing the node carries, which is the
-// block a release-1 installation publishes: the publisher writes that block only
-// when it carries an entry or a pool (modelRoutingForPublish), and the reader
-// sets ModelRouting from it only then too (policy.go), so the marker lands
-// where the job-model switch can read it. The node's retired members —
-// craft_pools, craft_credentials, subscription_spread, the credentials block and
-// the account-stage keys — are NOT emptied here: every
-// one of them still has a reader in this release (the credentials service and
-// the runner, and the mixed-credentials account choice the runner resolves),
-// and emptying one would refuse every call a migrated installation makes. They
-// wait for the release whose readers drop them, named in this task's pull
-// request.
+// The step is release 2's and it is only a node that carries the routing table's
+// key that is one release 2 emptied: the block a release-1 installation
+// publishes is the migration's own marker of where it ran, and a node with no
+// model_routing at all is one this release's readers do not route by, so nothing
+// here touches it.
 //
-// The edit is confined to that one member: every other member of the node comes
-// back byte for byte, because this is an edit of the owner's document and not a
-// re-encoding of it. A node whose model_routing already carries the marker, and
-// one with no model_routing at all, is not touched — changed says so, and the
-// caller reports no change for it.
+// The edit is confined to the retired members and to the marker: every other
+// member of the node comes back byte for byte, because this is an edit of the
+// owner's document and not a re-encoding of it. A node that already carries the
+// marker and states none of the retired members is not touched — changed says
+// so, and the caller reports no change for it.
 func migrateRelease2(raw json.RawMessage) (out json.RawMessage, ch Change, changed bool, err error) {
 	var doc map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		return raw, Change{}, false, &MalformedError{Why: "it is not a JSON object", Err: err}
 	}
-	ms, me, ok := memberValueSpan(raw, "model_routing")
-	if !ok || IsNull(raw[ms:me]) {
-		return raw, Change{}, false, nil
+	next, emptied, written, marked, err := retireRelease2(raw)
+	if err != nil || (!marked && len(emptied) == 0) {
+		return raw, Change{}, false, err
 	}
-	next, marked := withObjectMember(raw[ms:me], "migrated_release", release2MigratedMember)
-	if !marked {
-		return raw, Change{}, false, nil
+	var wrote []string
+	if len(emptied) > 0 {
+		wrote = append(wrote, "emptied "+strings.Join(emptied, ", "))
 	}
-	return spliceMember(raw, ms, me, next), Change{
+	if marked {
+		wrote = append(wrote, "wrote "+release2MigratedMemberName)
+	}
+	return next, Change{
 		From:    Version,
 		To:      Version,
-		Changed: "release 2: model_routing.migrated_release -> 2",
-		Kept:    keptKeys(doc, "model_routing"),
+		Changed: "release 2: " + strings.Join(wrote, ", "),
+		Kept:    keptKeys(doc, written...),
 	}, true, nil
+}
+
+// RetireRelease2 is release 2's own edit of a node, for the writer outside this
+// package that is about to publish one (internal/cli's policyNodeForPublish):
+// the retired members emptied in place and the release marker written, in one
+// edit and over the same bytes, so a node that carries the marker is a node
+// whose retired members were emptied by the very call that wrote it, and no
+// publish can claim an emptying nobody ran. It is the same edit migrateRelease2
+// is, and the publisher runs it so that the node release 2 publishes and the node
+// release 2's migration leaves are one document — which is also what lets
+// `fugaro update` converge in a single run when the node it meets carries no
+// routing table at all.
+//
+// It answers the bytes and whether it wrote anything; a node with no
+// model_routing block is left exactly as it is, because the marker lives inside
+// that block and a block that carries neither an entry nor a pool is no block to
+// this release's readers (R25).
+func RetireRelease2(raw json.RawMessage) (out json.RawMessage, changed bool, err error) {
+	out, emptied, _, marked, err := retireRelease2(raw)
+	if err != nil {
+		return raw, false, err
+	}
+	return out, marked || len(emptied) > 0, nil
+}
+
+// release2MigratedMemberName is the marker as a person reads it in a change line.
+const release2MigratedMemberName = "model_routing.migrated_release"
+
+// retireRelease2 is release 2's edit itself: the retired members emptied in
+// place (emptyMember, emptyCredentialMembers) and the marker written into the
+// node's model_routing, with the members it emptied and the members it wrote
+// named for the caller's change line.
+//
+// Two of the members X3's acceptance names are deliberately NOT emptied:
+// `craft_credentials` and the pools in their old shape, `craft_pools`. In this
+// release the routing table's own pools (`model_routing.pools`, the NEW shape
+// R21 publishes beside them) still resolve their members through the node's
+// `craft_credentials` — DecodeStrict holds `model_routing.pools` to
+// config.ValidatePublishedPools against that block, and the credentials service
+// reads a pool's members through config.PoolMembers against it too — so emptying
+// it would refuse the very node the migration just wrote and every call the
+// service would serve from it. The publish derives `model_routing.pools` from
+// `craft_pools` (modelRoutingForPublish), so emptying that one drops the table's
+// pools with it. Both wait for the release that carries the table's own
+// credentials and takes the old-shape blocks out of the format, named in this
+// task's pull request.
+func retireRelease2(raw json.RawMessage) (out json.RawMessage, emptied, written []string, marked bool, err error) {
+	ms, me, ok := memberValueSpan(raw, "model_routing")
+	if !ok || IsNull(raw[ms:me]) {
+		return raw, nil, nil, false, nil
+	}
+	out = raw
+	for _, m := range release2RetiredMembers {
+		next, wrote, err := emptyMember(out, m.name, m.empty)
+		if err != nil {
+			return raw, nil, nil, false, err
+		}
+		if wrote {
+			out, emptied, written = next, append(emptied, m.name), append(written, m.name)
+		}
+	}
+	if next, wrote, err := emptyCredentialMembers(out); err != nil {
+		return raw, nil, nil, false, err
+	} else if wrote {
+		out = next
+		emptied = append(emptied, "credentials.fallback", "credentials.wait_threshold")
+		written = append(written, "credentials")
+	}
+	// The block is found again in the bytes this step has already edited: the
+	// splices above moved it.
+	ms, me, ok = memberValueSpan(out, "model_routing")
+	if !ok || IsNull(out[ms:me]) {
+		return raw, nil, nil, false, &MalformedError{Why: "its model_routing block could not be located"}
+	}
+	markedBytes, wrote := withObjectMember(out[ms:me], "migrated_release", release2MigratedMember)
+	if !wrote {
+		return out, emptied, written, false, nil
+	}
+	return spliceMember(out, ms, me, markedBytes), emptied, append(written, "model_routing"), true, nil
+}
+
+// emptyMember returns el with the value of one of its top-level members written
+// as empty, and whether it wrote one: a member the object does not carry, a
+// null one, and one already written empty are all left as they are, so the step
+// is idempotent. The member's name, its colon and every byte around it are the
+// document's own, so this edits the owner's node rather than re-encoding it.
+func emptyMember(el []byte, member, empty string) ([]byte, bool, error) {
+	start, end, ok := memberValueSpan(el, member)
+	if !ok || IsNull(el[start:end]) {
+		return el, false, nil
+	}
+	if string(bytes.TrimSpace(el[start:end])) == empty {
+		return el, false, nil
+	}
+	return spliceMember(el, start, end, json.RawMessage(empty)), true, nil
+}
+
+// emptyCredentialMembers empties release 2's two retired members inside the
+// node's credentials block, in place, and reports whether it wrote one. A node
+// that carries no block, and one that states neither member, is not touched.
+func emptyCredentialMembers(raw []byte) ([]byte, bool, error) {
+	bs, be, ok := memberValueSpan(raw, "credentials")
+	if !ok || IsNull(raw[bs:be]) {
+		return raw, false, nil
+	}
+	block, wrote := raw[bs:be], false
+	for _, name := range release2RetiredCredentialMembers {
+		next, w, err := emptyMember(block, name, `""`)
+		if err != nil {
+			return raw, false, err
+		}
+		if w {
+			block, wrote = next, true
+		}
+	}
+	if !wrote {
+		return raw, false, nil
+	}
+	return spliceMember(raw, bs, be, block), true, nil
 }
 
 // DecodeCarriedForward reads a node that may be written one version behind,

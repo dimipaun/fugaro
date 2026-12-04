@@ -3283,17 +3283,12 @@ func (c *Config) SubscriptionSpreadEffective(published *bool) *bool {
 // The config's members are the ones `fugaro update` owns end to end, so they
 // leave the file it writes; the published node's are emptied in place instead
 // (projectpolicy's migration), because a release-1 image and a paused run that
-// resumes on one still read it (F63). What it clears is the spread switch and
-// the cascade's fallback and wait threshold: the threshold is a value no rule
-// this release ships acts on (PL8), and the fallback is the key the chain now
-// carries (R4).
-//
-// The account-stage keys are NOT among them: the runner still resolves the
-// mixed-credentials account choice off the node's `claude_account_stages`
-// (internal/runner/agentenv.go), and the publish copies it from this file, so
-// clearing it here would take the choice off the node and break the runs that
-// read it. It waits for the release that drops the reader, named in X3's pull
-// request.
+// resumes on one still read it (F63). What it clears is the spread switch, the
+// cascade's fallback and wait threshold, and the account-stage keys: the
+// threshold is a value no rule this release ships acts on (PL8), the fallback is
+// the key the chain now carries (R4), and the per-stage account choice is what a
+// pool's own rule replaces (D3171) — the publish copies it from this file, so a
+// file that keeps it keeps writing a node release 2 emptied.
 //
 // The cascade block is dropped whole when those two were all it stated: an
 // empty block and an absent key are one statement to the publisher's keep rule
@@ -3312,6 +3307,10 @@ func (c *Config) RetireRelease2Members() bool {
 		if !cascadeStated(c.CredentialCascade) {
 			c.CredentialCascade = nil
 		}
+	}
+	if len(c.ClaudeAccountStages) > 0 {
+		c.ClaudeAccountStages = nil
+		changed = true
 	}
 	return changed
 }
