@@ -147,69 +147,46 @@ func TestResolveDropsLiftedKeys(t *testing.T) {
 	}
 }
 
-// TestResolveKeepsMCRRetiredKeys is the other half of R1: model-credentials-
-// routing's retired keys — agent.auth, agent.oauth_token, a craft's access and
-// a grade's access — are named and still honoured until that plan's own release
-// 2, so the drop leaves every one of them exactly as the file wrote it, in the
-// same blocks whose models it takes.
-//
-// The grade's half is read over a layer that states that grade's model, which
-// is where the project keeps it now: a written grade names a model (D2039,
-// ValidateModelGrades), so an entry the drop left with its access alone is
-// refused by that rule wherever no layer states the model — the file's own
-// model being the one the drop took. That refusal is the codebase's and not
-// this drop's, and relaxing it is model-credentials-routing's own business.
-func TestResolveKeepsMCRRetiredKeys(t *testing.T) {
+// TestResolveDropsMCRRetiredKeys is the release-2 half of R1 (X2): the keys
+// model-credentials-routing retired — agent.auth, agent.oauth_token, a craft's
+// access and a grade's access — are dropped on every ref beside the lifted
+// models, so the config a run carries holds neither the file's own auth nor its
+// access, and the resolution names each in its own list.
+func TestResolveDropsMCRRetiredKeys(t *testing.T) {
 	const authAndCraft = "agent:\n  auth: cascade\n  oauth_token: work\n  crafts:\n    coder: {model: repo-9, access: pool-a}\n"
 	const grades = "model_grades:\n  strong: {model: repo-9, access: pool-b}\n"
 	for _, tc := range []struct {
 		what    string
 		file    string
 		layer   *ProjectLayer
-		dropped []string
+		retired []string
 	}{
-		{"without a layer", authAndCraft, nil, []string{"agent.crafts.coder.model"}},
+		{"without a layer", authAndCraft, nil,
+			[]string{"agent.auth", "agent.crafts.coder.access", "agent.oauth_token"}},
 		{"with a layer", authAndCraft + grades,
 			mustLayer(t, liftLayerHead+"defaults: {model_grades: {strong: {model: proj-5}}}\n"),
-			[]string{"agent.crafts.coder.model", "model_grades.strong.model"}},
+			[]string{"agent.auth", "agent.crafts.coder.access", "agent.oauth_token", "model_grades.strong.access"}},
 	} {
 		file := []byte(liftFileHead + tc.file + liftFileWorkflows)
 		cfg, res, ps := Resolve(file, tc.layer)
 		if len(ps) > 0 {
 			t.Fatalf("%s: %v", tc.what, ps)
 		}
-		if cfg.Agent.Auth != AuthCascade {
-			t.Errorf("%s: agent.auth is %q, want the file's own %q: it is retired, not lifted", tc.what, cfg.Agent.Auth, AuthCascade)
+		if cfg.Agent.Auth == AuthCascade {
+			t.Errorf("%s: agent.auth is %q, want it dropped", tc.what, cfg.Agent.Auth)
 		}
-		if cfg.Agent.OAuthToken != "work" {
-			t.Errorf("%s: agent.oauth_token is %q, want the file's own", tc.what, cfg.Agent.OAuthToken)
+		if cfg.Agent.OAuthToken != "" {
+			t.Errorf("%s: agent.oauth_token is %q, want it dropped", tc.what, cfg.Agent.OAuthToken)
 		}
-		// The craft keeps the half that stays, and the model beside it went.
-		if got := cfg.Agent.Crafts.Coder; got != (Craft{Access: "pool-a"}) {
-			t.Errorf("%s: the coder craft is %+v, want the access alone: the access is retired, the model is lifted", tc.what, got)
-		}
-		// The grade keeps its access too, and takes the project's model where
-		// the project states one: the two halves of a block stay apart (R1).
-		if cfg.ModelGrades != nil {
-			if got := cfg.ModelGrades.Strong; got == nil || got.Access != "pool-b" || got.Model != "proj-5" {
-				t.Errorf("%s: the strong grade is %+v, want the project's model and the repository's access", tc.what, got)
-			}
-		} else if strings.Contains(tc.file, "model_grades") {
-			t.Errorf("%s: the grades block was dropped whole, and the retired access beside the model is not this plan's to drop", tc.what)
+		if got := cfg.Agent.Crafts.Coder; got != (Craft{}) {
+			t.Errorf("%s: the coder craft is %+v, want both halves dropped: the model is lifted, the access is retired", tc.what, got)
 		}
 		var got []string
-		for _, n := range res.Lifted {
+		for _, n := range res.Retired {
 			got = append(got, n.Path)
 		}
-		if !slices.Equal(got, tc.dropped) {
-			t.Errorf("%s: the dropped keys are %v, want the models alone, %v", tc.what, got, tc.dropped)
-		}
-		// A retired key is in the resolution's sources, where it is written:
-		// nothing about it was dropped.
-		for _, path := range []string{"agent.crafts.coder.access", "agent.auth", "agent.oauth_token"} {
-			if src := res.SourceOf(path); src != SourceRepo {
-				t.Errorf("%s: %s has source %q, want %q", tc.what, path, src, SourceRepo)
-			}
+		if !slices.Equal(got, tc.retired) {
+			t.Errorf("%s: the retired keys are %v, want %v", tc.what, got, tc.retired)
 		}
 	}
 }
@@ -273,16 +250,15 @@ func TestRepoRigorFlagsSeeNoLiftedKey(t *testing.T) {
 // without Resolve, and the block it hands back is the one a run would use — so
 // it drops the lifted keys too, and what it answers is exactly what the same
 // file with those keys taken out answers. The retired keys of the same blocks
-// stay, as they do in a resolution.
+// go with them (X2): release 2 reads them as ignored, so AgentOf hands back a
+// block that honours neither.
 func TestAgentOfDropsLiftedKeys(t *testing.T) {
 	file := []byte("agent:\n  auth: cascade\n  model: repo-9\n  models: {coder: repo-9, reviewer: repo-9, vision: repo-9}\n" +
 		"  crafts:\n    coder: {model: repo-9, access: pool-a}\n  levels:\n    l1: {model: repo-9, effort: high}\n" +
 		liftFileHead + liftFileWorkflows)
-	// The same file with every lifted key taken out, and nothing else changed:
-	// the emptied models: block goes with its keys, the craft and the level keep
-	// the halves that stay.
-	without := []byte("agent:\n  auth: cascade\n" +
-		"  crafts:\n    coder: {access: pool-a}\n  levels:\n    l1: {effort: high}\n" +
+	// The same file with every lifted key taken out, and the retired ones too
+	// (X2): AgentOf drops both, so the baseline is the file that writes neither.
+	without := []byte("agent:\n  crafts:\n    coder: {}\n  levels:\n    l1: {effort: high}\n" +
 		liftFileHead + liftFileWorkflows)
 	got, ok := AgentOf(file)
 	if !ok {
@@ -293,19 +269,19 @@ func TestAgentOfDropsLiftedKeys(t *testing.T) {
 		t.Fatal("AgentOf does not read the file with the lifted keys taken out")
 	}
 	if !reflect.DeepEqual(got, want) {
-		t.Errorf("AgentOf = %+v, want %+v: the lifted keys are dropped, exactly as a file without them reads", got, want)
+		t.Errorf("AgentOf = %+v, want %+v: the lifted and retired keys are dropped, exactly as a file without them reads", got, want)
 	}
 	if got.Model != "" || got.Models.Coder != "" || got.Models.Reviewer != "" || got.Models.Vision != "" {
 		t.Errorf("AgentOf hands back %+v, and every model of it is lifted", got)
 	}
-	if got.Crafts.Coder != (Craft{Access: "pool-a"}) {
-		t.Errorf("the coder craft reads %+v, want the access alone: the model is lifted, the access is not", got.Crafts.Coder)
+	if got.Crafts.Coder != (Craft{}) {
+		t.Errorf("the coder craft reads %+v, want both halves dropped: the model is lifted, the access is retired", got.Crafts.Coder)
 	}
 	if got.Levels.L1 == nil || got.Levels.L1.Model != "" || got.Levels.L1.Effort != "high" {
 		t.Errorf("l1 reads %+v, want the effort alone", got.Levels.L1)
 	}
-	if got.Auth != AuthCascade {
-		t.Errorf("agent.auth reads %q, want the file's own %q: it is retired, not lifted", got.Auth, AuthCascade)
+	if got.Auth == AuthCascade {
+		t.Errorf("agent.auth reads %q, want it dropped: it is retired", got.Auth)
 	}
 	// A file whose agent block is nothing but lifted keys reads as one that
 	// writes no agent block, auth excepted, which carries the default.

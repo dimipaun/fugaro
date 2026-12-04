@@ -244,7 +244,7 @@ func TestModelsAddNamesTheEndChargedAndWritesNoSwitch(t *testing.T) {
 	// The route names no price_policy, so the note names the dearest end —
 	// what an unset policy charges (D2644) — and the switch that would move
 	// the charge down.
-	for _, want := range []string{"charged the dearest end", "price_policy: cheapest", "fugaro update --repo"} {
+	for _, want := range []string{"charged the dearest end", "price_policy: cheapest", "fugaro update"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the price note does not explain %q:\n%s", want, out)
 		}

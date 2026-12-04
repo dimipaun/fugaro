@@ -1277,7 +1277,7 @@ const AnthropicSecret = "anthropic-api-key"
 // the service holds for the project is the key `fugaro creds set` stores.
 // Saying so is the difference between a reader who fixes the run and one who
 // reruns the same update twice.
-const MissingAnthropicKey = "no Anthropic API key is stored, so this call cannot go to Anthropic: store one with `fugaro secrets set anthropic-api-key` and rerun fugaro update, or route the model through a provider. A run on a shared project job mounts no key of its own where its profile is served by the credentials service: there the key the service hands back is the project's own (`fugaro creds set anthropic-api-key`), and a job of a profile the service does not serve yet is put on it from one of the profile's repositories (`fugaro update --repo` in its checkout, with agent.auth: cascade)"
+const MissingAnthropicKey = "no Anthropic API key is stored, so this call cannot go to Anthropic: store one with `fugaro secrets set anthropic-api-key` and rerun fugaro update, or route the model through a provider. A run on a shared project job mounts no key of its own where its profile is served by the credentials service: there the key the service hands back is the project's own (`fugaro creds set anthropic-api-key`), and a job of a profile the service does not serve yet is put on it from one of the profile's repositories (`fugaro update` in its checkout, with agent.auth: cascade)"
 
 // BitbucketSecret is the logical secret that holds a Bitbucket credential:
 // normally a repository access token, issued for one repository and unusable
@@ -1732,7 +1732,18 @@ func AgentOf(data []byte) (Agent, bool) {
 	if len(ps) > 0 {
 		return Agent{}, false
 	}
-	if dropped, notes := dropLiftedKeys(tree); len(notes) > 0 {
+	cur := tree
+	if dropped, notes := dropLiftedKeys(cur); len(notes) > 0 {
+		cur = dropped
+		if c, ps = decodeTree(cur); len(ps) > 0 {
+			return Agent{}, false
+		}
+	}
+	// The retired keys are dropped here too (X2): release 2 reads agent.auth and
+	// agent.oauth_token as ignored, so a launcher judging a file at a ref it
+	// never checks out — and a run of any ref but the default branch — honours
+	// neither.
+	if dropped, notes := dropRetiredKeys(cur); len(notes) > 0 {
 		if c, ps = decodeTree(dropped); len(ps) > 0 {
 			return Agent{}, false
 		}

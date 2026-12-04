@@ -11,7 +11,7 @@ import (
 // grade models, which D3237 moves to the project (C1, S1), and
 // agent.compression, which no value but off survives (F16) — and the grade rows
 // that stay somebody else's: model-credentials-routing's two `.access` rows,
-// named and still honoured until that plan's own release 2 (R11).
+// named until that plan's own release 2, which drops them (R11, X2).
 //
 // What the drop does is TestResolveDropsLiftedKeys' business, one case per
 // lifted key; what these tests hold is the scope table beside it — which row
@@ -55,12 +55,22 @@ func TestRepoModelGradesModelDropped(t *testing.T) {
 		if want := []string{"model_grades.strong.model", "model_grades.strongest.model"}; !slices.Equal(named, want) {
 			t.Errorf("%s: the resolution names %v, want the two grade models, %v", arm.what, named, want)
 		}
-		// The retired access beside the model is not this plan's to drop (R1).
-		if cfg.ModelGrades == nil {
-			t.Fatalf("%s: the grades block went whole, and the retired access in it is not the drop's", arm.what)
+		// The retired access beside the model goes too (X2, R3): both halves of
+		// the grade are dropped, and the resolution names the access in its own
+		// list.
+		var access string
+		if cfg.ModelGrades != nil {
+			access = cfg.ModelGrades.Of(GradeStrong).Access
 		}
-		if g := cfg.ModelGrades.At(GradeStrong); g == nil || g.Access != "pool-b" {
-			t.Errorf("%s: the strong grade is %+v, want the repository's own access", arm.what, g)
+		if access != "" {
+			t.Errorf("%s: the strong grade's access is %q, want it dropped", arm.what, access)
+		}
+		var retired []string
+		for _, n := range res.Retired {
+			retired = append(retired, n.Path)
+		}
+		if want := []string{"model_grades.strong.access"}; !slices.Equal(retired, want) {
+			t.Errorf("%s: the retired keys are %v, want %v", arm.what, retired, want)
 		}
 	}
 
@@ -84,8 +94,7 @@ func TestRepoModelGradesModelDropped(t *testing.T) {
 // TestModelGradesAccessStaysMCRs: the grade `.access` rows are
 // model-credentials-routing's, retired in a repository's file with that plan's
 // own sentence, and R11 leaves them out of this one — an access is not lifted,
-// so the pair of a grade still resolves with the project's model and the
-// repository's own credential.
+// so the row keeps its own retirement and X2's release 2 drops it.
 //
 // Mutation (lift an access row, retire it in the project layer too, or give it
 // this plan's sentence): this test fails.
@@ -96,7 +105,7 @@ func TestModelGradesAccessStaysMCRs(t *testing.T) {
 			t.Fatalf("%s has no Scopes row", key)
 		}
 		if row.Retired != InRepo {
-			t.Errorf("%s is Retired %v, want %v: the access is retired in a repository's file and honoured there (R11)", key, row.Retired, InRepo)
+			t.Errorf("%s is Retired %v, want %v: the access is retired in a repository's file, which release 2 drops (R11, X2)", key, row.Retired, InRepo)
 		}
 		if row.RetiredWhy != whyRetiredGradeAccess {
 			t.Errorf("%s: the retired sentence is model-credentials-routing's own (MG5), and this row now says %q", key, row.RetiredWhy)

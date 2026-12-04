@@ -1823,8 +1823,7 @@ func (c *repoCtx) workflow(name, token string) (WorkflowSpec, error) {
 	// holds. A run reads an empty stamp as "no entry" and passes none of its
 	// image's own variables, which is the fail-closed direction; a job
 	// deployed before this variable existed behaves as it did, and stays open
-	// to that forgery, until its next `fugaro update --repo .` redeploys it:
-	// the repository stage, which a plain `fugaro update` does not run
+	// to that forgery, until its next apply writes the key
 	// (docs/image-env, reconciliation D1371).
 	ws.Env[ImageEntryEnv] = entry.Name
 	// The job's clone shape: a job whose image holds no checkout of this
@@ -2228,7 +2227,7 @@ func Repo(in Inputs) (RepoSpec, error) {
 //
 // It reads the two facts this context holds and no caller of the predicate
 // alone has -- the repository's provider and the published node -- so the
-// container a job mounts and the container update --repo's secrets stage
+// container a job mounts and the container update's secrets stage
 // stores into are one answer and cannot disagree (SD17).
 func (c *repoCtx) projectSecretCandidates(rs RepoSpec) (map[string]string, map[string]bool) {
 	out := map[string]string{}
@@ -2320,7 +2319,7 @@ func ProjectSecretCandidate(lc *localcfg.Config, logical, repo string) (id strin
 //     an empty list states.
 //
 // A nil node is a caller that read none -- the local-only callers, and
-// update --repo on a machine whose config names no database address -- and
+// update on a machine whose config names no database address -- and
 // then nothing here is added, which is the answer every caller gave before
 // this function existed.
 func ProjectSecretCandidateFromNode(lc *localcfg.Config, logical, repo, provider string, p *projectpolicy.Policy) (id string, ok bool) {
@@ -2659,7 +2658,7 @@ func (c *repoCtx) check(rs RepoSpec, checked []string) (*CheckSpec, error) {
 		// its three addresses and a spec that stopped producing them would
 		// plan a retirement (retire.go), not a quiet release. True here is
 		// what keeps that fail-safe: every ungated reader -- Addresses() on
-		// the fixture specs, `fugaro update --repo --print-vars` -- still
+		// the fixture specs, `fugaro update --print-vars` -- still
 		// describes the job, so the only way to lose it is Readiness saying
 		// so about the cloud.
 		DeployJob: true,

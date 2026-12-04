@@ -80,7 +80,7 @@ const (
 // poolDesignate is the route's handler: verify the launcher, read the body,
 // check the entitlement, and write the caller's own designation.
 func (s *Server) poolDesignate(ctx context.Context, w http.ResponseWriter, r *http.Request) {
-	tok, err := personBearerFromHTTP(r)
+	tok, err := PersonBearerFromHTTP(r)
 	if err != nil {
 		// No line: the call is refused before its caller was verified, which is
 		// the one refusal on this route with nothing to name.

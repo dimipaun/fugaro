@@ -40,7 +40,7 @@ const (
 func claudeGateYAML() string {
 	return "version: 1\nproject: aurora\ngcp_project: proj-1234\ngit: { provider: github }\n" +
 		"budget: { mode: enforce, per_run_usd: 10 }\n" +
-		"agent: { auth: api-key }\n" +
+		"agent: {}\n" +
 		"workflows:\n  app: { commands: { build: sh build.sh, test: sh test.sh } }\n"
 }
 
@@ -49,7 +49,7 @@ func claudeGateYAML() string {
 // models does not name runs the provider's own model, so a case that pins one
 // role earns exactly one pin.
 func claudeGateLayer(models string) string {
-	return layerWithAgent("auth: api-key, model: " + gatePinOtherModel + ", models: {" + models + "}")
+	return layerWithAgent("model: " + gatePinOtherModel + ", models: {" + models + "}")
 }
 
 // claudeGateRoutes is the machine's own side: the owner's providers block,
@@ -171,9 +171,6 @@ func TestDoctorNamesARepositoryTheGateWillStop(t *testing.T) {
 		{"an observing budget", claudeGateLC(claudeGateRoute("acme/app")),
 			claudeGateLayer("coder: " + gatePinModel),
 			strings.Replace(claudeGateYAML(), "mode: enforce", "mode: observe", 1), 0, ""},
-		{"a run that reaches no service", claudeGateLC(claudeGateRoute("acme/app")),
-			claudeGateLayer("coder: " + gatePinModel),
-			strings.Replace(claudeGateYAML(), "auth: api-key", "auth: oauth", 1), 0, ""},
 		{"a level pinned to the routed Claude ID", claudeGateLC(claudeGateRoute("acme/app")),
 			layerWithRoles("levels: { l1: { model: " + gatePinModel + " } }"), claudeGateYAML(), 1, "agent.levels.l1.model"},
 		// The other three role pins and a level that is not the first: each is
@@ -193,8 +190,8 @@ func TestDoctorNamesARepositoryTheGateWillStop(t *testing.T) {
 		// reads the layer's model instead — here the provider's own.
 		{"a file that writes the pin itself", claudeGateLC(claudeGateRoute("acme/app")),
 			claudeGateLayer("coder: " + gatePinOtherModel),
-			strings.Replace(claudeGateYAML(), "agent: { auth: api-key }",
-				"agent: { auth: api-key, models: { coder: "+gatePinModel+" } }", 1), 0, ""},
+			strings.Replace(claudeGateYAML(), "agent: {}",
+				"agent: { models: { coder: "+gatePinModel+" } }", 1), 0, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cacheLayerNow(t, "aurora", tc.layer)

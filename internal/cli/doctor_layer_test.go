@@ -179,7 +179,7 @@ project: aurora
 gcp_project: proj-1234
 defaults:
   git: { provider: github }
-  agent: { auth: api-key }
+  agent: {}
 profiles:
   svc:
     image: { apt: [git] }

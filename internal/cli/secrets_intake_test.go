@@ -368,14 +368,15 @@ func TestTheIntakeFamilyTakesOneLineValues(t *testing.T) {
 // as the deployment it is.
 func TestTheIntakeCallIsTheRoutesOwnCall(t *testing.T) {
 	var (
-		path, auth string
-		body       intake.CreateRequest
-		status     int
-		answer     any
+		path, auth, person string
+		body               intake.CreateRequest
+		status             int
+		answer             any
 	)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
 		path, auth = r.URL.Path, r.Header.Get("Authorization")
+		person = r.Header.Get(credsvc.HeaderPersonIdentity)
 		_ = json.Unmarshal(raw, &body)
 		w.Header().Set("Content-Type", "application/json")
 		switch {
@@ -408,6 +409,13 @@ func TestTheIntakeCallIsTheRoutesOwnCall(t *testing.T) {
 	}
 	if auth != "Bearer "+fakeLauncherToken {
 		t.Errorf("the call presented %q, want the caller's own Google ID token: the intake's launcher class verifies that token and no other identity", auth)
+	}
+	// The token travels in the identity header too: Cloud Run's front end
+	// consumes the ID token in Authorization for the invoker check and hands the
+	// intake that header changed, so the intake reads the person's token here
+	// (credsvc.PersonBearerFromHTTP, the credentials service's own person rule).
+	if person != fakeLauncherToken {
+		t.Errorf("the call presented %s=%q, want the caller's own Google ID token: behind the front end the intake reads it there, not from Authorization", credsvc.HeaderPersonIdentity, person)
 	}
 	if body.Name != req.Name || body.Scope != req.Scope || body.Value != req.Value {
 		t.Errorf("the call sent %+v, want the request it was given (%+v)", body, req)
@@ -447,6 +455,90 @@ func TestTheIntakeCallIsTheRoutesOwnCall(t *testing.T) {
 		t.Errorf("a service that does not serve the intake's routes answered %v, want the refusal that names `fugaro update`", err)
 	}
 
+}
+
+// intakeBehindFrontEnd is a fake intake behind Cloud Run's front end: it
+// replaces Authorization as the front end does and then reads the caller with
+// the rule the intake reads it with (credsvc.PersonBearerFromHTTP), answering
+// 403 for a call that presents no token in the identity header and the route's
+// own document otherwise. It is the deployment the client actually faces, and
+// the whole point of the header the client now sends.
+func intakeBehindFrontEnd(t *testing.T, answer any) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Header.Set("Authorization", "front-end-rewritten")
+		if tok, err := credsvc.PersonBearerFromHTTP(r); err != nil || tok != fakeLauncherToken {
+			credsvc.WriteWireError(w, http.StatusForbidden, credsvc.WireError{Error: intake.ErrorUnverifiedLauncher})
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(answer)
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// TestTheIntakeClientCarriesTheTokenEveryRouteReads: each of the intake's four
+// routes, driven through the real client against a service behind the front
+// end. The call is accepted only because the client sends the caller's token in
+// the identity header beside Authorization, which is what every other person
+// call does (TestPersonCallsPresentTheTokenInBothHeaders).
+func TestTheIntakeClientCarriesTheTokenEveryRouteReads(t *testing.T) {
+	prevIdentity := secretsIntakeIdentity
+	secretsIntakeIdentity = func(context.Context, string, string) (personMint, error) {
+		return personMint{Token: fakeLauncherToken}, nil
+	}
+	t.Cleanup(func() { secretsIntakeIdentity = prevIdentity })
+
+	value := base64.StdEncoding.EncodeToString([]byte(intakeTestValue))
+	for _, tc := range []struct {
+		name   string
+		path   string
+		body   any
+		answer any
+		out    any
+	}{
+		{"create", intake.CreatePath,
+			intake.CreateRequest{Scope: intake.ScopeUser, Name: "github-token", Value: value},
+			intake.SecretAnswer{ID: "fugaro_u_1234_github-token", Version: "1", Created: true}, &intake.SecretAnswer{}},
+		{"version", intake.VersionPath,
+			intake.CreateRequest{Scope: intake.ScopeUser, Name: "github-token", Value: value},
+			intake.SecretAnswer{ID: "fugaro_u_1234_github-token", Version: "2"}, &intake.SecretAnswer{}},
+		{"list", intake.ListPath,
+			intake.ListRequest{Scope: intake.ScopeUser},
+			intake.ListAnswer{Secrets: []intake.ListedSecret{{ID: "fugaro_u_1234_github-token", Name: "github-token", Scope: intake.ScopeUser}}}, &intake.ListAnswer{}},
+		{"delete", intake.DeletePath,
+			intake.DeleteRequest{Scope: intake.ScopeUser, Name: "github-token"},
+			intake.DeleteAnswer{Deleted: []string{"fugaro_u_1234_github-token"}}, &intake.DeleteAnswer{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := intakeBehindFrontEnd(t, tc.answer)
+			if err := secretsIntakeOver(context.Background(), srv.URL, secretsIntakeCall{Path: tc.path, Body: tc.body, Out: tc.out}); err != nil {
+				t.Fatalf("the %s route was refused with the headers the client sends: %v", tc.name, err)
+			}
+		})
+	}
+}
+
+// TestTheIntakeRefusesACallWithoutTheIdentityHeader is the other half: the same
+// service refuses a call that carries only the Authorization the front end
+// replaced, which is every call the client would have made before it sent the
+// identity header.
+func TestTheIntakeRefusesACallWithoutTheIdentityHeader(t *testing.T) {
+	srv := intakeBehindFrontEnd(t, intake.ListAnswer{})
+	req, err := http.NewRequest(http.MethodPost, srv.URL+intake.ListPath, strings.NewReader(`{"scope":"user"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+fakeLauncherToken)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("a call with no %s header: got %d, want 403: the intake reads the token there behind the front end", credsvc.HeaderPersonIdentity, resp.StatusCode)
+	}
 }
 
 // TestTheIntakeCallRefusesAnAnswerItDoesNotReadWhole: the answer is read

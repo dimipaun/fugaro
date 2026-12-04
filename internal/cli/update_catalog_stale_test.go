@@ -48,9 +48,9 @@ const catalogStaleYAML = `image_catalog:
 // catalogBuild is what a test's fixture says one entry's build record states:
 // the epoch the build ran under (0 is a record written before the field
 // existed — no epoch stated, which is stale), how long ago it ran, and the
-// base it names. The last is carried and never read: a record names a base,
-// and a test that puts a release behind's base there is the one that pins the
-// run's answer against it (TestReleaseAloneIsNotStale).
+// base it names. The base is read: a record that names a release older than
+// the base this run would build FROM is stale whatever its epoch says
+// (catalogBaseBehind), which is the 2026-12-04 fix.
 type catalogBuild struct {
 	base  string
 	epoch int
@@ -65,7 +65,8 @@ func thisReleaseBuild() catalogBuild {
 
 // releaseBehindBuild is the record the release before VS3a wrote: built FROM
 // its own base image and stating no epoch at all. It is release A's eager
-// rebuild (D3445), and the release in its base ref is not what makes it stale.
+// rebuild (D3445), and its base is behind this release's too, so it is stale on
+// both counts (catalogRecordStale).
 func releaseBehindBuild() catalogBuild {
 	return catalogBuild{base: pinnedRef(config.BaseKind, convergePrev)}
 }
@@ -75,6 +76,33 @@ func releaseBehindBuild() catalogBuild {
 // rebuild fires on (D3444) and what `update` leaves to it (D3468).
 func oldBuild() catalogBuild {
 	return catalogBuild{base: pinnedRef(config.BaseKind, convergeRelease), epoch: imagecheck.BaseEpoch, age: 365 * 24 * time.Hour}
+}
+
+// TestCustomBaseIsNotRebuiltByUpdate: a base the operator pointed the kind at —
+// one this tool never pinned, so `record` leaves it and every catalog build
+// reads it straight from the config — is never a base the run moves. A record
+// built FROM it is not behind the base the run would build FROM, so it is
+// current and no update rebuilds it. Judged against this binary's release
+// instead (a bare releaseVersion() comparison, the way the 2026-12-04 fix first
+// read it), the entry reads stale on every update and each one submits a
+// billable build per entry that writes the same record again: the loop this
+// pins against.
+func TestCustomBaseIsNotRebuiltByUpdate(t *testing.T) {
+	withVersion(t, convergeRelease)
+	// A custom base — not this installation's pin, and naming the release
+	// behind: exactly the shape that used to rebuild forever.
+	const custom = "ghcr.io/acme-mirror/fugaro-base:" + convergePrev
+	e := &initEngine{lc: refreshLC(map[string]string{config.BaseKind: custom}), r: &initRun{o: &initOptions{}}}
+	s := newImagesStage(e)
+
+	target := s.catalogBaseTarget()
+	if target != convergePrev {
+		t.Fatalf("the base this run would build FROM reads as %q, want the custom base's release %q: the run leaves a custom base alone and builds FROM it, so that release is what a record is judged against", target, convergePrev)
+	}
+	rec := &imagecheck.CatalogRecordState{Entry: "server", BaseRef: custom, Epoch: imagecheck.BaseEpoch}
+	if catalogRecordStale(rec, target) {
+		t.Errorf("a record built FROM the custom base %s reads stale against the base the run would build FROM, so every update submits a build that writes the same record again", custom)
+	}
 }
 
 // catalogStaleRig is the converge rig in that state, with each entry's build

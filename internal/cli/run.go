@@ -4412,6 +4412,14 @@ func releaseBRefusal(ctx context.Context, env *cloudEnv, spec *task.Spec, warn i
 	if len(notes) > 0 {
 		return userErr("%s (the default branch of %s)", notes[0].Why, repo)
 	}
+	// The retired keys of model-credentials-routing's release 2 (X2), refused on
+	// the default branch beside the lifted ones: a file that writes agent.auth, a
+	// craft's or a grade's access or agent.oauth_token is one the repository has
+	// to fix before a run bootstraps from it, and the fix is the row's own
+	// sentence. The sentence names no path, so the refusal names the key.
+	if ps := config.RetiredKeyRefusals(db.data, config.InRepo); len(ps) > 0 {
+		return userErr("%s: %s (the default branch of %s)", ps[0].Path, ps[0].Message, repo)
+	}
 	if emptyRigorBlock(db.cfg) {
 		return userErr("%s (the default branch of %s)", config.RigorEmptyWhy(), repo)
 	}
@@ -4526,10 +4534,10 @@ func contextReposRefusal(ctx context.Context, env *cloudEnv, slug string, spec *
 			// profile's repositories carrying the record — `fugaro update
 			// --repo` in THAT checkout — and this launch's own repository
 			// cannot answer it.
-			return userErr("--context needs the credentials service's address on the job this launch runs on, and this launch runs on %s, the shared project job of profile %s, which is not switched onto the service: the address is written on a shared project job where the installation carries the service, the profile is one this config declares, and one of the repositories the profile admits is on the switch — agent.auth one the service serves (today agent.auth: cascade alone) with a record saying its root was applied with the service on, which is what '%s update --repo' writes in that repository's checkout — and a run of one without it could read no context repository, so this launch stops before any execution exists. Put one of profile %s's repositories on the switch, or run the task in the repository whose files it needs, with no --context",
+			return userErr("--context needs the credentials service's address on the job this launch runs on, and this launch runs on %s, the shared project job of profile %s, which is not switched onto the service: the address is written on a shared project job where the installation carries the service, the profile is one this config declares, and one of the repositories the profile admits is on the switch — agent.auth one the service serves (today agent.auth: cascade alone) with a record saying its root was applied with the service on, which is what '%s update' writes in that repository's checkout — and a run of one without it could read no context repository, so this launch stops before any execution exists. Put one of profile %s's repositories on the switch, or run the task in the repository whose files it needs, with no --context",
 				pluginwire.Printable(jobName), pluginwire.Printable(jobProfile), selfCommand(), pluginwire.Printable(jobProfile))
 		}
-		return userErr("--context needs a credentials service that serves %s, and this installation's does not: the service is what would read a context repository for a run, and the address it is reached at is written on the job only where the installation carries the service and this repository's runs use an auth it serves (today agent.auth: cascade alone). Run '%s update' in your own terminal to deploy the service where the installation can carry it, then set agent.auth: cascade in %s's fugaro.yaml and run '%s update --repo' in that repository's checkout to apply its root with the switch on — or drop --context",
+		return userErr("--context needs a credentials service that serves %s, and this installation's does not: the service is what would read a context repository for a run, and the address it is reached at is written on the job only where the installation carries the service and this repository's runs use an auth it serves (today agent.auth: cascade alone). Run '%s update' in your own terminal to deploy the service where the installation can carry it, then set agent.auth: cascade in %s's fugaro.yaml and run '%s update' in that repository's checkout to apply its root with the switch on — or drop --context",
 			spec.Repo, selfCommand(), spec.Repo, selfCommand())
 	}
 	return nil

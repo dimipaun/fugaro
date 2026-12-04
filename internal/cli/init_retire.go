@@ -684,7 +684,8 @@ func (r *initRun) retireManaged(ctx context.Context, c *infra.Clients, t *tf.TF,
 }
 
 // retireSharedRoot is M2 (D2303): the retirement of the WHOLE root of a
-// repository a deployed profile admits, made by the update that enrols it.
+// repository that now runs on the project's shared jobs, made by the update
+// that enrols it.
 //
 // Why the whole root and not the set difference: the repository root's module
 // is shared with every repository, so no change of this repository's own config
@@ -702,28 +703,53 @@ func (r *initRun) retireManaged(ctx context.Context, c *infra.Clients, t *tf.TF,
 // acceptance is explicit that the confirmation this retirement needs is never a
 // second command. Since UO4a (D3421) that is the plain update and no flag
 // beside it: a run with a person at its terminal takes the retirement, and one
-// that cannot ask reports it and leaves it to the next update (the `act`
-// argument, r.retireByItself).
+// that cannot ask reports it and leaves it to the next update. The `act`
+// argument carries that: the checkout door passes `!--plan-only` and the
+// whole-project walk passes true, and the confirmation itself is asked later
+// (r.canType, rootRetireHolds' own hold).
 //
 // What it deliberately does not do:
 //
 //   - a repository with no state object of its own has no root to retire: one
 //     GCS listing answers that before terraform runs at all, which keeps a
 //     repository that was never applied away from the binary and off a state
-//     read of a root that does not exist (M7's enrolment is apply-free, and
-//     stays so).
-//   - nothing is retired before M2's structural precondition holds: the profile
-//     admitted the repository (this flow's own entry condition, RepoSpec.Shared,
-//     M6's mark read from the published node), the project's image for its
-//     shared jobs resolves, the proxy is on for a Bitbucket repository, and no
-//     execution is running on a job about to be deleted. A job with a run in
-//     flight is retired by a later update.
+//     read of a root that does not exist (enrolment is apply-free, and stays
+//     so).
+//   - nothing is retired before M2's structural precondition holds: a deployed
+//     profile admits the repository on the policy this run read
+//     (infra.SharedRepo, the same admission the launch path asks), the project's
+//     image for its shared jobs resolves, the proxy is on for a Bitbucket
+//     repository, and no execution is running on a job about to be deleted. A
+//     job with a run in flight is retired by a later update.
+//   - nothing is retired on a policy this run could not read: an update with no
+//     policy -- a failed read, or an installation whose local config names no
+//     budget.rtdb_url -- retires nothing and prints the cause the caller read
+//     out of it (policyWhy), never a generic line (R2).
 //   - nothing is retired on a run's own reading: a run that cannot put a typed
 //     confirmation to a person (--yes, --json, --non-interactive, a pipe, a
 //     coding agent's session) prints one line and leaves the retirement to the
 //     next update, exactly as retireManaged refuses to retire for the same
 //     reason.
-func (r *initRun) retireSharedRoot(ctx context.Context, c *infra.Clients, t *tf.TF, wd *infra.Workdir, lc *localcfg.Config, spec infra.RepoSpec, stateBucket, slug string, opts infra.RepoRootOptions, act bool) error {
+func (r *initRun) retireSharedRoot(ctx context.Context, c *infra.Clients, t *tf.TF, wd *infra.Workdir, lc *localcfg.Config, policy *projectpolicy.Policy, policyWhy string, spec infra.RepoSpec, stateBucket, slug string, opts infra.RepoRootOptions, act bool) error {
+	if policy == nil {
+		// R2: no policy means no admission to ask, so nothing is retired. The
+		// cause is the read that failed, or the config that names no database
+		// address (policyWhy, the caller's own reading); a generic line would
+		// hide which.
+		why := policyWhy
+		if why == "" {
+			why = "the project's policy could not be read"
+		}
+		r.noteRootRetireHold(spec, why, "a later update retires it once that read answers")
+		return nil
+	}
+	if !infra.SharedRepo(policy, spec.Provider, spec.Name) {
+		// R1: no deployed profile admits the repository, so no shared job
+		// serves it. It is enrolled and published, and its root is held, not
+		// applied (this is the path a launch no longer falls back from).
+		r.noteUnservedRepo(policy, spec.Name, spec.Provider)
+		return nil
+	}
 	names, err := infra.RepoStateObjects(ctx, c, stateBucket, slug)
 	if err != nil {
 		if act {
@@ -796,7 +822,7 @@ func (r *initRun) retireSharedRoot(ctx context.Context, c *infra.Clients, t *tf.
 		// one that makes it.
 		return nil
 	}
-	holds, err := r.rootRetireHolds(ctx, c, lc, spec, rets, act)
+	holds, err := r.rootRetireHolds(ctx, c, lc, policy, spec, rets, act)
 	if err != nil {
 		return err
 	}
@@ -865,8 +891,8 @@ func (r *initRun) forgetRetiredRoot(ctx context.Context, c *infra.Clients, t *tf
 // rootRetireHolds is M2's structural precondition, and it prints the one line
 // that says why the root is not retired here when it does not hold.
 //
-// Four facts, and every one of them is about the repository having somewhere to
-// run once its own root is gone:
+// Every fact is about the repository having somewhere to run once its own root
+// is gone:
 //
 //   - the project's image for its shared jobs resolves (S10, D2305), asked of
 //     the single resolver the deployer, the launcher and doctor ask
@@ -880,10 +906,14 @@ func (r *initRun) forgetRetiredRoot(ctx context.Context, c *infra.Clients, t *tf
 //     (infra.InFlightJobs): deleting a job kills the run executing on it, and
 //     that is a person's work, so a job with a run in flight is retired by a
 //     later update.
-//   - the profile admitted the repository, which is this flow's own entry
-//     condition: a repository no deployed profile admits never reaches here,
-//     because repoEngine takes the ordinary path and plans its own root
-//     (M6's mark is read from the published node and from nowhere else).
+//   - the profile admitted the repository, which retireSharedRoot asks before
+//     reaching here (infra.SharedRepo over the policy this run read): a
+//     repository no deployed profile admits retires nothing at all.
+//   - the profile's shared jobs serve every Claude account the repository
+//     records (localcfg.Repo.ClaudeAccounts): a launch on a shared job picks the
+//     job its account maps to, so a profile that leaves an account out would
+//     leave the repository with no job for it (R5). The line names each account
+//     left out.
 //
 // The reads fail closed. A listing that could not be made, and a state that
 // names no job to ask about, hold the retirement and say so -- on a run that
@@ -892,7 +922,7 @@ func (r *initRun) forgetRetiredRoot(ctx context.Context, c *infra.Clients, t *tf
 // whole-project walk, which acts on the project's own repositories rather than
 // on a flag -- the read's failure is the run's failure, the rule
 // readRetirements keeps for the same reason.
-func (r *initRun) rootRetireHolds(ctx context.Context, c *infra.Clients, lc *localcfg.Config, spec infra.RepoSpec, rets []infra.Retirement, act bool) (bool, error) {
+func (r *initRun) rootRetireHolds(ctx context.Context, c *infra.Clients, lc *localcfg.Config, policy *projectpolicy.Policy, spec infra.RepoSpec, rets []infra.Retirement, act bool) (bool, error) {
 	why := ""
 	// An image that resolved to nothing is one that does not resolve: the
 	// resolver answers ("", nil) for an installation whose config names no base
@@ -904,6 +934,11 @@ func (r *initRun) rootRetireHolds(ctx context.Context, c *infra.Clients, lc *loc
 	}
 	if why == "" && spec.Provider == "bitbucket" && !spec.BitbucketProxied {
 		why = "the Bitbucket proxy is off"
+	}
+	if why == "" {
+		if missing := accountsNoSharedJobServes(policy, lc, spec); len(missing) > 0 {
+			why = fmt.Sprintf("its shared jobs serve no %s named %s", plural(len(missing), "account", "accounts"), strings.Join(missing, ", "))
+		}
 	}
 	if why != "" {
 		r.noteRootRetireHold(spec, why, "a later update retires it once that holds")
@@ -923,6 +958,51 @@ func (r *initRun) rootRetireHolds(ctx context.Context, c *infra.Clients, lc *loc
 		return false, nil
 	}
 	return true, nil
+}
+
+// accountsNoSharedJobServes is the Claude accounts localcfg.Repo.ClaudeAccounts
+// lists that no shared profile serving the repository covers (R5). A launch on
+// a shared job picks the job its account maps to, so a profile that leaves an
+// account out would leave the repository with no job for a run on that account
+// once its own root is gone.
+//
+// A repository that lists no account, and one whose policy cannot be read, name
+// nothing: the repository's own statement is the whole input, and a policy that
+// admitted it already answered the admission half.
+func accountsNoSharedJobServes(policy *projectpolicy.Policy, lc *localcfg.Config, spec infra.RepoSpec) []string {
+	r, ok := lc.RepoFor(spec.Name)
+	if !ok || len(r.ClaudeAccounts) == 0 {
+		return nil
+	}
+	canonical, err := projectpolicy.Canonical(spec.Provider, spec.Name)
+	if err != nil || policy == nil {
+		return r.ClaudeAccounts
+	}
+	served := map[string]bool{}
+	for _, name := range slices.Sorted(maps.Keys(policy.Profiles)) {
+		pr := policy.Profiles[name]
+		if !infra.SharedJobProvider(pr.Provider) {
+			continue
+		}
+		if ok, err := policy.Admits(name, canonical); err != nil || !ok {
+			continue
+		}
+		for _, a := range config.ProjectJobAccounts(pr.JobProfile) {
+			served[a] = true
+		}
+	}
+	var missing []string
+	for _, a := range r.ClaudeAccounts {
+		norm := a
+		if norm == config.DefaultClaudeAccount {
+			norm = ""
+		}
+		if !served[norm] {
+			missing = append(missing, a)
+		}
+	}
+	slices.Sort(missing)
+	return slices.Compact(missing)
 }
 
 // noteRootRetireHold is the one line an update prints when it leaves the
@@ -1381,13 +1461,13 @@ func retireAborted(rets []infra.Retirement, addr, workdir string) error {
 		return userErr("the plan was refused: %s carries lifecycle.prevent_destroy, so Terraform will not plan its destruction, and this change retires it.%s\nRerun at a terminal: `fugaro update` removes the protected addresses from Terraform's state (destroys nothing), applies, and deletes the orphaned jobs through the Cloud Run API.", addr, where)
 	}
 	if keeps, never := neverDestroyed(addr); never {
-		return userErr("the plan was refused: %s carries lifecycle.prevent_destroy, so Terraform will not plan its destruction.%s\nfugaro read no retirement for this address, so a retirement would remove nothing here and the same plan would abort in the same place. Fugaro never destroys this resource -- the block is that promise, not a line to delete -- so only you can say which side is wrong:\n  - Terraform is holding a resource that should go: leave it in GCP and take it out of Terraform's state: `terraform state rm '%s'` in %s destroys nothing and keeps %s; then rerun `fugaro update --repo`.\n  - the resource should stay: revert the configuration change that asked for its destruction, then rerun.", nonEmpty(addr, "a resource"), where, addr, workdir, keeps)
+		return userErr("the plan was refused: %s carries lifecycle.prevent_destroy, so Terraform will not plan its destruction.%s\nfugaro read no retirement for this address, so a retirement would remove nothing here and the same plan would abort in the same place. Fugaro never destroys this resource -- the block is that promise, not a line to delete -- so only you can say which side is wrong:\n  - Terraform is holding a resource that should go: leave it in GCP and take it out of Terraform's state: `terraform state rm '%s'` in %s destroys nothing and keeps %s; then rerun `fugaro update`.\n  - the resource should stay: revert the configuration change that asked for its destruction, then rerun.", nonEmpty(addr, "a resource"), where, addr, workdir, keeps)
 	}
 	rm := "the address named in Terraform's error"
 	if addr != "" {
 		rm = "'" + addr + "'"
 	}
-	return userErr("the plan was refused: %s carries lifecycle.prevent_destroy, so Terraform will not plan its destruction.%s\nfugaro read no retirement for this address, so a retirement would remove nothing here and the same plan would abort in the same place. Only you can say which side is wrong:\n  - Terraform is holding a resource that should go: take it out of Terraform's state with `terraform state rm %s` in %s -- that destroys nothing; then rerun `fugaro update --repo`.\n  - the resource should stay: revert the configuration change that asked for its destruction, then rerun.", nonEmpty(addr, "a resource"), where, rm, workdir)
+	return userErr("the plan was refused: %s carries lifecycle.prevent_destroy, so Terraform will not plan its destruction.%s\nfugaro read no retirement for this address, so a retirement would remove nothing here and the same plan would abort in the same place. Only you can say which side is wrong:\n  - Terraform is holding a resource that should go: take it out of Terraform's state with `terraform state rm %s` in %s -- that destroys nothing; then rerun `fugaro update`.\n  - the resource should stay: revert the configuration change that asked for its destruction, then rerun.", nonEmpty(addr, "a resource"), where, rm, workdir)
 }
 
 // neverDestroyedTypes are the resource types fugaro never destroys, each
@@ -1817,9 +1897,10 @@ type servedRepo struct {
 //     its root, and one line names it and the profile to add (D3458). The
 //     provider the admission is read with is the entry's own, the value the
 //     repository's checkout door wrote (repoProviderOf).
-//   - its workflows can run on the project's shared job (infra.RepoSpec's
-//     Shared, M6): a repository whose workflows need its own image keeps its
-//     root until the shared job carries them.
+//   - the profile's shared jobs serve every Claude account the repository
+//     records (rootRetireHolds, R5): a launch on a shared job picks the job its
+//     account maps to, so an account no profile serves keeps the root and one
+//     line names each account left out.
 //
 // Everything else the flow already holds: a job with a run in flight, an image
 // that does not resolve and a Bitbucket proxy that is off each leave the
@@ -1844,6 +1925,7 @@ func (r *initRun) retireEnrolledRoots(ctx context.Context, e *initEngine, l *ini
 		return nil
 	}
 	policy := repoPolicyInput(lc, p, found, err)
+	policyHoldCause := repoPolicyHoldCause(lc, err)
 	var served []servedRepo
 	for _, v := range canonicalViews(views) {
 		if !v.Read() {
@@ -1894,7 +1976,7 @@ func (r *initRun) retireEnrolledRoots(ctx context.Context, e *initEngine, l *ini
 	// whatever the retirement's own holds decide about it: the two are the
 	// checkout door's steps in its own order (repoEngine: enrolSharedRepo, then
 	// retireSharedRoot), so one plain update leaves a served repository with
-	// nothing a `fugaro update --repo .` in its checkout would still write.
+	// nothing a `fugaro update` in its checkout would still write.
 	r.convergeSharedEnrolments(ctx, lc, policy, outs, served)
 	retired, holds := 0, 0
 	var rets []infra.Retirement
@@ -1920,12 +2002,8 @@ func (r *initRun) retireEnrolledRoots(ctx context.Context, e *initEngine, l *ini
 			r.warn(fmt.Sprintf("%s's own root is not retired here: its spec could not be composed from its default branch (%v); an update in its checkout retires it", oneLineCLI(s.view.Repo), err))
 			continue
 		}
-		if !spec.Shared {
-			r.warn(fmt.Sprintf("note: %s's own root is not retired here: its workflows need the repository's own image, which the project's shared job cannot run; a later update retires it", oneLineCLI(spec.Name)))
-			continue
-		}
 		r.retired, r.retireWholeRoot, r.retireSet = false, false, nil
-		if err := r.retireSharedRoot(ctx, c, t, wd, lc, spec, inst.StateBucket, slug, infra.RepoRootOptions{}, true); err != nil {
+		if err := r.retireSharedRoot(ctx, c, t, wd, lc, policy, policyHoldCause, spec, inst.StateBucket, slug, infra.RepoRootOptions{}, true); err != nil {
 			holdRepo(l, s.view.Repo, "its own root is not retired here: "+err.Error())
 			continue
 		}

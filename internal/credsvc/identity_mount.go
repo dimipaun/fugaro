@@ -138,12 +138,12 @@ func (s *Server) identityLauncherCaller(ctx context.Context, w http.ResponseWrit
 		s.refuse(w, StatusUnavailable, ErrorStateUnavailable, "this service cannot verify the caller of a ticket ask or a registration")
 		return IdentityCaller{}, false
 	}
-	// personBearerFromHTTP and not bearerFromHTTP: the launcher class already
+	// PersonBearerFromHTTP and not bearerFromHTTP: the launcher class already
 	// reads this header this way (slipGrant's caller), and the two are one
 	// class set — a call that reaches the service without a front end in
 	// between reads Authorization, and one behind the front end reads the
 	// header it forwards the person's own token in.
-	tok, err := personBearerFromHTTP(r)
+	tok, err := PersonBearerFromHTTP(r)
 	if err != nil {
 		s.refuse(w, StatusUnverified, identitywire.RefusalCallerNotAdmitted, err.Error())
 		return IdentityCaller{}, false

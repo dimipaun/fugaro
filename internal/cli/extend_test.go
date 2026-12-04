@@ -616,7 +616,7 @@ func acmeAppCheckoutAtMain(t *testing.T) {
 	dir := t.TempDir()
 	testutil.Git(t, dir, "init", "-q", "-b", "main")
 	testutil.Git(t, dir, "remote", "add", "origin", "https://github.com/acme/app.git")
-	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": "version: 1\nproject: aurora\ngit: { provider: github, base_branch: main }\nagent: { auth: api-key }\nworkflows:\n  web: { commands: { build: sh build.sh, test: sh test.sh } }\n"})
+	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": "version: 1\nproject: aurora\ngit: { provider: github, base_branch: main }\nagent: {}\nworkflows:\n  web: { commands: { build: sh build.sh, test: sh test.sh } }\n"})
 	testutil.Git(t, dir, "add", "fugaro.yaml")
 	testutil.Git(t, dir, "commit", "-q", "-m", "the repository's own file")
 	t.Chdir(dir)

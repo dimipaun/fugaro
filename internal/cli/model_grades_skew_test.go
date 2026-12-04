@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/config"
-	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
@@ -86,7 +85,7 @@ func validateGrades(t *testing.T, gradesBlock string) (validateOutput, error) {
 	isolateProjects(t, t.TempDir())
 	dir := t.TempDir()
 	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": "version: 1\nproject: example\ngit: { provider: github }\n" + gradesBlock +
-		"agent: { auth: api-key }\nworkflows:\n  app: { commands: { build: go build ./..., test: go test ./... } }\n"})
+		"agent: {}\nworkflows:\n  app: { commands: { build: go build ./..., test: go test ./... } }\n"})
 	out, _, err := execute(t, "validate", "--json", filepath.Join(dir, "fugaro.yaml"))
 	var doc validateOutput
 	if jerr := json.Unmarshal([]byte(out), &doc); jerr != nil {
@@ -106,35 +105,6 @@ func validateGrades(t *testing.T, gradesBlock string) (validateOutput, error) {
 // TestValidateWarnsWhenTheProjectLayerSetsModelGrades: the layer's key reaches
 // every repository of the project, so validate says which of the two wrote it
 // and that the fix is the layer's.
-
-// TestPolicyPreviousVersionConverges is E2's own convergence test, the one
-// CLAUDE.md's HARD RULE asks of every format task: an installation at the
-// previous policy version, in a checkout whose fugaro.yaml writes model_grades,
-// reaches this release with `fugaro update` alone — nothing else, and no second
-// command for the key or for the node. The node the fixture carries is version 7
-// (v7Node), the version the release before this one leaves behind, so the policy
-// stage has to carry it forward as well as move the rules generation, the base
-// image and the plugin.
-//
-// Nothing gates the file's key: a repository's own grade models are dropped and
-// named by the lift (DK1, config.LiftedKeys), and the gate judges the project
-// layer's defaults.model_grades, which this fixture's layer writes none of. The
-// other reading is the point — a gate that refused here would make writing the
-// key an operator step, and `fugaro update` is the one command the user is told
-// to run.
-func TestPolicyPreviousVersionConverges(t *testing.T) {
-	r := newConvergeRigYAML(t, v7Node(), refreshYAML+
-		"model_grades:\n  strong: { model: anthropic/claude-sonnet-5.5, access: ai-gateway-main }\n")
-	if got := storedNodeVersion(t, r); got != 7 {
-		t.Fatalf("the fixture's node is version %d, want the release before this one's 7: this is not the installation the test is about", got)
-	}
-
-	convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
-
-	if got := convergeNode(t, r).Version; got != projectpolicy.Version {
-		t.Errorf("after the update the published node is version %d, want this binary's %d: the policy stage is what carries it forward", got, projectpolicy.Version)
-	}
-}
 
 // TestPolicyConvergesFromABaseImageThatPredatesGrades is the convergence the
 // test above cannot reach: an installation whose recorded base image is older

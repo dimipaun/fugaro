@@ -341,7 +341,7 @@ func jobConfigCopyNoteFor(ctx context.Context, lc *localcfg.Config, repo string,
 		// The mount-only case: nothing the diff can see has drifted, but
 		// the mounts are the half it never sees, so the note is still
 		// owed a reader who created or deleted a project secret since
-		// the last update --repo. Nobody holds such a name, though: then
+		// the last update. Nobody holds such a name, though: then
 		// there is nothing this note could tell them and it stays
 		// silent, exactly as it did before the mounts had a clause.
 		if mount == "" && creds == "" {
@@ -362,7 +362,7 @@ func jobConfigCopyNoteFor(ctx context.Context, lc *localcfg.Config, repo string,
 	full := "the deployed job's copy of the local project config is STALE (" + strings.Join(diffs, "; ") + "): a version upgrade never refreshes it"
 	// The policy half (plan task 1.6 step 5): with a policy published, the
 	// keys it governs are read from the node at run time, so drift in them is
-	// no longer a reason to re-run update --repo — and saying which keys still
+	// no longer a reason to re-run update — and saying which keys still
 	// are is the difference between a note the operator acts on and one they
 	// learn to ignore.
 	if p := jobConfigCopyPolicyNote(cctx, lc); p != "" {
