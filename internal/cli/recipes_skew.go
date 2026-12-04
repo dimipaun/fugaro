@@ -285,12 +285,16 @@ const keyCredentialSince = "0.26.0"
 // WHOLE document for a key it does not know, so the release a document is
 // readable by is decided by the newest entry it holds.
 //
-// The guard is no longer one write's: the family has THREE writers (F27) — the
-// key credential's own `fugaro creds set credential-<name>-key`, `fugaro
+// The guard is no longer one write's: a provider key has three writers (F27) —
+// the key credential's own `fugaro creds set credential-<name>-key`, `fugaro
 // accounts add --type openrouter`, and `fugaro secrets set` of a model
-// provider's own secret, at repository scope and project-wide — and all three
-// go through refuseAnEntryTheServiceCannotRead before the value is read
-// (creds.go's providerKeyBundleWrite).
+// provider's own secret — and every one of them goes through
+// refuseAnEntryTheServiceCannotRead before the value is read (creds.go's
+// providerKeyBundleWrite). This constant is the reader of the ONE door that
+// still sets C1's entry, `fugaro secrets set` with `--repo` (D3672), and of any
+// document that already holds an entry of the family, whichever credential the
+// write is about; the three project-wide writes set the project's ONE entry
+// instead and are judged by projectProviderEntrySince below.
 //
 // It names 0.27.0, the release this work ships in, and it is the second
 // constant of this file whose reader has never been in a released image: C1's

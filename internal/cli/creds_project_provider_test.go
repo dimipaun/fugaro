@@ -246,6 +246,115 @@ func assertProjectEntryRefusal(t *testing.T, err error, shown, value string, sm 
 	}
 }
 
+// TestARepositoryScopeWriteIsRefusedForAServiceThatCannotReadItsFamily is the
+// repository half of the guard: `fugaro secrets set <provider-secret> --repo`
+// sets C1's entry (D3672), whose reader is repoCredentialSince, and a service
+// below that release must refuse the write with nothing read and nothing
+// written. The deployed service here is keyCredentialSince — it reads the
+// key-credential family and still cannot read C1's — which is the case the
+// family's own constant exists for.
+//
+// The project-wide half of the guard is
+// TestTheProjectEntryIsRefusedForAServiceBelowItsRelease; this is the write that
+// half does not make, and no other test reaches it.
+func TestARepositoryScopeWriteIsRefusedForAServiceThatCannotReadItsFamily(t *testing.T) {
+	skew := newRunServiceSkew(t)
+	sm := gcpfake.NewSecrets(t)
+	f := newCloudFixture(t, "secret_manager: "+sm.URL+"/")
+	skew.deployedService(credentialsImage(keyCredentialSince), credentialsImage(keyCredentialSince))
+	providerKeyEndpoint(t, f.run, skew)
+	appendConfig(t, providerKeyCloudProvider)
+	bundleID := bundleFixtureFor(t, sm, "aurora", nil)
+	value := "or-not-a-real-key-1234"
+
+	out, errOut, err := executeStdin(t, value, "secrets", "set", "team-a-api-key", "--repo", "acme/app")
+	if err == nil || ExitCode(err) != ExitUserError {
+		t.Fatalf("secrets set --repo against a service that cannot read C1's family: err = %v\n%s", err, errOut)
+	}
+	assertOlderServiceRefusal(t, err, out+errOut, value, credsvc.RepoCredentialPrefix, repoCredentialSince)
+	if raw := sm.Latest(bundleID); raw != nil {
+		t.Errorf("the refused write left a version in %s: a refusal that judged the reader writes nothing", bundleID)
+	}
+}
+
+// TestAWriteIntoABundleHoldingTheProjectEntryIsRefusedForAnOlderService is the
+// other half of the same rule: the document decides which reader is required,
+// not the credential the write is about. A bundle holding
+// provider-key--<provider> (D3671) is one only a service from
+// projectProviderEntrySince on can load, so a write of a credential that is not
+// a provider key at all — here the project's Claude OAuth token — is refused
+// against a service at repoCredentialSince, which reads every other family such
+// a document holds and not this one. The value is read after the guard, so
+// nothing was read from the person either, and the version the bundle already
+// had is left as it was.
+func TestAWriteIntoABundleHoldingTheProjectEntryIsRefusedForAnOlderService(t *testing.T) {
+	r := providerKeyRigAt(t, providerKeyLocal, repoCredentialSince)
+	seed := copyEntryDoc(projectProviderEntry(t, "team-a"), addToken(), providerKeyBaseURL, "bearer", credsvc.ProviderKeySource{})
+	bundleID := bundleFixtureFor(t, r.sm, "aurora", []byte(seed))
+	value := credsValue(t, "replacement")
+
+	out, errOut, err := executeStdin(t, value+"\n", "creds", "set", config.ClaudeOAuthToken)
+	if err == nil || ExitCode(err) != ExitUserError {
+		t.Fatalf("creds set %s over a bundle holding the project entry, against a service that cannot read it: err = %v\n%s", config.ClaudeOAuthToken, err, errOut)
+	}
+	assertOlderServiceRefusal(t, err, out+errOut, value, credsvc.ProjectProviderPrefix, projectProviderEntrySince)
+	if got := string(r.sm.Latest(bundleID)); got != seed {
+		t.Errorf("the refused write changed the document it read:\n%s", got)
+	}
+}
+
+// assertOlderServiceRefusal is the sentence both of those guards share: the
+// family the service cannot read, the release that reads it, the ONE command
+// that moves the service, and no value on either stream. It says nothing about
+// the store, because the two fixtures do not start from the same one: each
+// caller asserts the version state its own world began in.
+func assertOlderServiceRefusal(t *testing.T, err error, shown, value, entry, since string) {
+	t.Helper()
+	for _, want := range []string{entry, since, "fugaro update", "Nothing was read from you and nothing was written"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal does not say %q: %v", want, err)
+		}
+	}
+	if strings.Contains(shown+err.Error(), value) {
+		t.Errorf("the refusal echoed the value: %q", shown+err.Error())
+	}
+}
+
+// TestProjectProviderEntrySinceHasAReleaseBullet is the sibling of the other
+// *Since constants' bullet tests, for the family PK1 and PK2 ship: the constant
+// names the release whose credentials service first reads the project's provider
+// entry, and docs/release.md's Before-you-tag list is where a release verifies it
+// against the tag actually cut — and where the direction that matters (never a
+// raise) is pinned.
+func TestProjectProviderEntrySinceHasAReleaseBullet(t *testing.T) {
+	var bullet string
+	for _, line := range strings.Split(readDoc(t, "docs/release.md"), "\n") {
+		if strings.HasPrefix(line, "- **Verify `projectProviderEntrySince`") {
+			bullet = line
+			break
+		}
+	}
+	if bullet == "" {
+		t.Fatal("docs/release.md's Before-you-tag list has no projectProviderEntrySince bullet: the checklist is where a release verifies the constant")
+	}
+	if !strings.Contains(bullet, "currently `\""+projectProviderEntrySince+"\"`") {
+		t.Errorf("docs/release.md's projectProviderEntrySince bullet does not carry the constant's release (%q)", projectProviderEntrySince)
+	}
+	for _, want := range []string{
+		credsvc.ProjectProviderPrefix,
+		"the release that ships the family",
+		"fugaro creds set",
+		"fugaro accounts add",
+		"fugaro secrets set",
+		"must not raise it",
+		"not tagged yet",
+	} {
+		if !strings.Contains(bullet, want) {
+			t.Errorf("docs/release.md's projectProviderEntrySince bullet does not say %q", want)
+		}
+	}
+}
+
 // TestARotationNamesTheOverridesThatRemain is F19: a project-wide write is ONE
 // write, and it must say in one line which repositories still hold their own
 // entry for the provider — the overrides D3672 keeps, which a rotation of the
