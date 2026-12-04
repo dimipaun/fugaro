@@ -563,7 +563,9 @@ func assertProjectBoundRefusal(t *testing.T, err error, shown, value, outside st
 // TestAProjectWideWriteIsRefusedForAnOpenProvider is the other half of the
 // bound: an open provider (allow_data_to ["*"], D3670) reaches every
 // policy-admitted repository, and no named credential's exact list can cover
-// it, so the project-wide write is refused.
+// it, so the project-wide write is refused — and the one remedy the sentence
+// offers is narrowing the provider's list, because widening the credential's
+// cannot clear an open provider.
 func TestAProjectWideWriteIsRefusedForAnOpenProvider(t *testing.T) {
 	r := providerKeyRig(t, providerKeyOpenProviderLocal)
 	bundleID := bundleFixtureFor(t, r.sm, "aurora", nil)
@@ -576,11 +578,15 @@ func TestAProjectWideWriteIsRefusedForAnOpenProvider(t *testing.T) {
 		"providers.team-a.allow_data_to",
 		"is open",
 		"claude_accounts.team-a.allow_data_to",
+		"narrow the provider's list",
 		"nothing was written",
 	} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the refusal does not say %q: %v", want, err)
 		}
+	}
+	if strings.Contains(err.Error(), "widen") {
+		t.Errorf("the refusal offers widening the credential's list, which cannot clear an open provider: %v", err)
 	}
 	if strings.Contains(out+errOut, value) {
 		t.Errorf("the refusal echoed the value: %q", out+errOut)

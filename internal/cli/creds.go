@@ -2586,7 +2586,9 @@ func providerKeyFacts(lc *localcfg.Config, provider string) (string, string, err
 // A credential with no claude_accounts entry has no list of its own to respect
 // and is left alone (the provider's allow_data_to is then the only bound). An
 // open provider reaches every policy-admitted repository, which no named
-// credential's exact list can cover, and is refused with the same fix.
+// credential's exact list can cover, so that case is refused too, and its one
+// remedy is narrowing the provider's list: widening the credential's cannot
+// help, since an open provider stays open whatever the list says.
 func providerKeyProjectBoundRefusal(lc *localcfg.Config, provider string) error {
 	cred, bound := lc.ClaudeAccounts[provider]
 	if !bound {
@@ -2598,7 +2600,10 @@ func providerKeyProjectBoundRefusal(lc *localcfg.Config, provider string) error 
 		return nil
 	}
 	if p.OpenToEveryRepo() {
-		return userErr("providers.%s.allow_data_to is open, outside claude_accounts.%s.allow_data_to: narrow the provider's list, or widen it; nothing was written",
+		// Widening the credential's list is no remedy here: an open provider
+		// reaches every policy-admitted repository whatever the list says, and no
+		// exact list can cover it, so the provider's list is the one to narrow.
+		return userErr("providers.%s.allow_data_to is open, outside claude_accounts.%s.allow_data_to: narrow the provider's list; nothing was written",
 			pluginwire.Printable(provider), pluginwire.Printable(provider))
 	}
 	var outside []string
