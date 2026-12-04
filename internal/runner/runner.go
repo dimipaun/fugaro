@@ -4721,7 +4721,7 @@ func resolveConfigData(data []byte, pl *task.ProjectLayer, project, base string,
 	if refuseLifted {
 		out.Cfg, out.Res, out.Problems = config.ResolveDefaultBranch(data, layer)
 	} else {
-		out.Cfg, out.Res, out.Problems = config.Resolve(data, layer)
+		out.Cfg, out.Res, out.Problems = config.ResolveKeepingRetired(data, layer)
 	}
 	if base != "" && out.Cfg != nil && out.Res.SourceOf("git.base_branch") != config.SourceRepo {
 		// The file's own value is asked for by its source, never by comparing

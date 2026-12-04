@@ -176,3 +176,18 @@ func namedInNotes(notes []RetiredKeyNote, key string) bool {
 	}
 	return false
 }
+
+// TestResolveKeepingRetiredHonoursTheKeyAndNamesIt: the runner's reader keeps an
+// unmigrated file's agent.auth where every other reader drops it, and the note of
+// what the file wrote travels either way.
+func TestResolveKeepingRetiredHonoursTheKeyAndNamesIt(t *testing.T) {
+	data := []byte("version: 1\nproject: aurora\ngit: { provider: github }\nagent: { auth: api-key }\nworkflows:\n  app: { commands: { build: sh build.sh, test: sh test.sh } }\n")
+	kept, res, ps := ResolveKeepingRetired(data, nil)
+	if len(ps) > 0 || kept.Agent.Auth != "api-key" || len(res.Retired) != 1 {
+		t.Fatalf("kept: auth %q, retired %v, problems %v", kept.Agent.Auth, res.Retired, ps)
+	}
+	dropped, res, ps := Resolve(data, nil)
+	if len(ps) > 0 || dropped.Agent.Auth != DefaultAgentAuth || len(res.Retired) != 1 {
+		t.Fatalf("dropped: auth %q, retired %v, problems %v", dropped.Agent.Auth, res.Retired, ps)
+	}
+}

@@ -6280,7 +6280,7 @@ func (r *initRun) repoEngine(ctx context.Context, dir, bin string, embedded bool
 		}
 	}
 	if !o.forget {
-		if err := checkVertexBudget(lc, cfg); err != nil {
+		if err := checkVertexBudget(lc, cfg, repo); err != nil {
 			return err
 		}
 	}
@@ -6776,16 +6776,12 @@ const vertexBudgetRefusal = runner.VertexBudgetRefusal
 // the agent through Vertex AI (agent.auth: vertex) under a project budget
 // in enforce mode. observe and off are allowed.
 //
-// D3174's lift of this refusal belongs to the run the credentials service
-// serves, so it comes with CS6 ("the run's model path follows the table") and
-// not with this gate: the runner answers the same question off the path the run
-// is on (vertexServedByTheService), and a `vertex` file's coding run is on no
-// such path while the service serves api-key, oauth and cascade runs alone
-// (runner.ServiceSwitchedAuth), so the runner's checkBudget refuses the run at
-// bootstrap. Lifting it here alone would green-light a run that dies —
-// TestTheVertexRefusalAgreesWithTheRunner holds the two answers together.
-func checkVertexBudget(lc *localcfg.Config, cfg *config.Config) error {
-	if cfg.Agent.Auth != "vertex" {
+// D3174's lift: a repository the project's routing table serves is not refused
+// (servedByTheTable). Release 2 has no agent.auth to say otherwise (X2) and no
+// job account holds the Vertex permission (X8), so the job's own uncapped path
+// the refusal exists for is gone; the runner lifts it on the same fact.
+func checkVertexBudget(lc *localcfg.Config, cfg *config.Config, repo string) error {
+	if cfg.Agent.Auth != "vertex" || servedByTheTable(lc, repo) {
 		return nil
 	}
 	// The ceiling's mode and the file's, the stricter of the two, as the

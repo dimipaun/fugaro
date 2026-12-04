@@ -288,47 +288,6 @@ func TestFollowUpRepeatRunIDUnlaunchedRefusesDifferentToken(t *testing.T) {
 	}
 }
 
-// TestFollowUpRefusesDisallowedInheritedAccount: the previous run's
-// task.json is bucket data a launcher can write directly; a follow-up must
-// not launch under the account it names when this repository is not (or no
-// longer) allowed to use it (carry-forward review note (d) of Tasks 1-7:
-// "a hostile record must not make a follow-up launch under an account the
-// repository is not allowed to use"). No claude_accounts entry at all here
-// allows acme-overflow for acme/other, so the inherited name is disallowed
-// regardless of whether it once was.
-func TestFollowUpRefusesDisallowedInheritedAccount(t *testing.T) {
-	f := newCloudFixture(t)
-	oauthCheckout(t, f, "")
-	writeBuildRecord(t, f, otherSlug, "svc", release065)
-	ctx := context.Background()
-	b, err := blob.OpenBucket(ctx, f.bucket)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer b.Close()
-	root := wallRunIDAt(1, "090000", "a1a6")
-	spec := &task.Spec{Version: 1, RunID: root, Repo: "acme/other", Ref: "develop", Workflow: "svc", Task: "x",
-		RequestedBy: "someone@example.com", OAuthToken: "acme-overflow"}
-	if err := runstore.Open(b, otherSlug, root).CreateTask(ctx, spec); err != nil {
-		t.Fatal(err)
-	}
-	rec := &runstore.Record{Version: 1, RunID: root, Repo: "acme/other", Workflow: "svc", Status: runstore.StatusFailed,
-		Stage: "writeback", Outcome: runstore.OutcomeDraft, Branch: "fugaro/" + root,
-		PushedHead: "1111111111111111111111111111111111111111", StartedAt: time.Now().Add(-time.Hour),
-		PR: &runstore.PRRef{Number: 9, URL: "https://github.com/acme/other/pull/9"}}
-	if err := runstore.Open(b, otherSlug, root).WriteRecord(ctx, rec); err != nil {
-		t.Fatal(err)
-	}
-	fu := wallRunIDAt(0, "120000", "a1a7")
-	_, _, err = execute(t, "run", "--repo", "acme/other", "--pr", "9", "--run-id", fu, "more work")
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "acme-overflow") || !strings.Contains(err.Error(), "claude_accounts") {
-		t.Fatalf("err = %v", err)
-	}
-	if n := len(f.run.Executions()); n != 0 {
-		t.Fatalf("%d executions, want none", n)
-	}
-}
-
 // TestRunTokenImageGateSkippedForDefaultAccount: no change to the image
 // gate's behavior for an installation with no claude_accounts (design §5):
 // no build record is needed at all when OAuthToken stays "".

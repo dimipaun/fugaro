@@ -19,7 +19,7 @@ project: aurora
 gcp_project: proj-1234
 defaults:
   git: { provider: github }
-  agent: { auth: api-key, review_rounds: 2, models: { coder: claude-sonnet-5-5, reviewer: claude-opus-5, background: claude-haiku-4-5 } }
+  agent: { review_rounds: 2, models: { coder: claude-sonnet-5-5, reviewer: claude-opus-5, background: claude-haiku-4-5 } }
 profiles:
   app:
     commands:
@@ -35,6 +35,7 @@ default_profile: app
 const layeredRepo = `version: 1
 project: aurora
 gcp_project: proj-1234
+agent: { auth: api-key }
 workflows:
   app:
     profile: app
@@ -48,7 +49,7 @@ workflows:
 // (testutil.MergePins) — a text of its own, and so a sha256 that is not the
 // one a test wrote — and these two tests are about the sha256 a refused layer
 // is recorded by.
-const layerModels = "  agent: { auth: api-key, models: { coder: claude-sonnet-5-5, reviewer: claude-opus-5, background: claude-haiku-4-5 } }\n"
+const layerModels = "  agent: { models: { coder: claude-sonnet-5-5, reviewer: claude-opus-5, background: claude-haiku-4-5 } }\n"
 
 func layerSpec(text string) *task.Spec {
 	return &task.Spec{Version: 1, RunID: runID, Repo: "acme/app", Ref: "main", Task: "Add a feature",
@@ -66,7 +67,7 @@ func TestRunnerRecordsTheLayer(t *testing.T) {
 	if pl == nil || !pl.Applied || pl.SHA256 != config.LayerSum([]byte(runnerLayer)) || pl.Generation != 3 {
 		t.Fatalf("project_layer = %+v", pl)
 	}
-	want, _, ps := config.Resolve([]byte(layeredRepo), mustRunnerLayer(t))
+	want, _, ps := config.ResolveKeepingRetired([]byte(layeredRepo), mustRunnerLayer(t))
 	if len(ps) > 0 || rec.ConfigSHA256 != want.SHA256() || rec.Workflow != "app" {
 		t.Fatalf("config_sha256 = %s, want %s (workflow %s)", rec.ConfigSHA256, want.SHA256(), rec.Workflow)
 	}
@@ -161,7 +162,7 @@ project: aurora
 gcp_project: proj-1234
 defaults:
   git: { provider: github }
-  agent: { auth: api-key, review_rounds: 4, models: { coder: claude-sonnet-5-5, reviewer: claude-opus-5, background: claude-haiku-4-5 } }
+  agent: { review_rounds: 4, models: { coder: claude-sonnet-5-5, reviewer: claude-opus-5, background: claude-haiku-4-5 } }
 profiles:
   app:
     commands:
@@ -215,7 +216,7 @@ func TestFollowUpResolvesOverItsOwnLayer(t *testing.T) {
 	if len(ps) > 0 {
 		t.Fatal(ps)
 	}
-	want, _, ps := config.Resolve([]byte(layeredRepo), layer)
+	want, _, ps := config.ResolveKeepingRetired([]byte(layeredRepo), layer)
 	if len(ps) > 0 {
 		t.Fatal(ps)
 	}

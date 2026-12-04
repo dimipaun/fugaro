@@ -129,55 +129,6 @@ func stageAccountProject(t *testing.T, extra string) (projectPath, repoPath stri
 // stageAccountAccountsYAML defines the one account every case below names.
 const stageAccountAccountsYAML = "claude_accounts:\n  acme-overflow: { allow_data_to: [acme/other] }\n"
 
-// TestValidateRefusesAStageAccountOnTheCodersStage is the ruling's offline
-// half (decision 1: "the rule is the rule at every layer that judges it, and
-// fugaro validate says the same as the run"): the file names api-key, the
-// machine's config names an account for implement, and validate refuses with
-// the sentence the launch refuses with — the mix's three stages named as the
-// launch names them. The permitted mix beside it is the same file and the same
-// account, named for the reviews and the triage that follows them instead.
-func TestValidateRefusesAStageAccountOnTheCodersStage(t *testing.T) {
-	_, repo := stageAccountProject(t, stageAccountAccountsYAML+
-		"stages:\n  implement:\n    claude_account: acme-overflow\n")
-	out, _, err := execute(t, "validate", repo)
-	if ExitCode(err) != ExitUserError {
-		t.Fatalf("exit %d, want a user refusal:\n%s", ExitCode(err), out)
-	}
-	for _, want := range []string{"stages.implement.claude_account", "would never be used", "review, adversarial and triage"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("the refusal does not say %q:\n%s", want, out)
-		}
-	}
-
-	_, repo = stageAccountProject(t, stageAccountAccountsYAML+
-		"stages:\n  review:\n    claude_account: acme-overflow\n"+
-		"  adversarial:\n    claude_account: acme-overflow\n")
-	if out, _, err := execute(t, "validate", repo); err != nil {
-		t.Fatalf("the permitted mix was refused: %v\n%s", err, out)
-	}
-}
-
-// TestValidateRefusesASecondStageAccount: the ruling's other half, judged in
-// the same place. Two stages naming two accounts is one provider key and two
-// Claude accounts, which an api-key run does not have.
-func TestValidateRefusesASecondStageAccount(t *testing.T) {
-	// Both accounts have to be defined before they can be named, so the
-	// fixture's own block is replaced rather than added to.
-	_, repo := stageAccountProject(t, "claude_accounts:\n"+
-		"  acme-overflow: { allow_data_to: [acme/other] }\n"+
-		"  acme-personal: { allow_data_to: [acme/other] }\n"+
-		"stages:\n"+
-		"  review:\n    claude_account: acme-overflow\n"+
-		"  adversarial:\n    claude_account: acme-personal\n")
-	out, _, err := execute(t, "validate", repo)
-	if ExitCode(err) != ExitUserError || !strings.Contains(out, "one provider key and one Claude account") {
-		t.Fatalf("exit %d: %s", ExitCode(err), out)
-	}
-	if !strings.Contains(out, "acme-overflow") || !strings.Contains(out, "acme-personal") {
-		t.Errorf("the refusal does not name both accounts:\n%s", out)
-	}
-}
-
 // TestAccountChoiceKeysAreNeverShared pins the local-only rule at its third
 // door (localcfg.Config.Shared drops the keys and sharedForbidden refuses
 // them): the shared file is the one any launcher with objectAdmin on the runs

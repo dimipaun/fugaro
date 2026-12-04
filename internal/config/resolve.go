@@ -132,7 +132,15 @@ func (c *Config) SHA256() string {
 // keeps this one, and so does every caller that is not the judge of a branch
 // (R2).
 func Resolve(data []byte, l *ProjectLayer) (*Config, *Resolution, []Problem) {
-	return resolve(data, l, false)
+	return resolve(data, l, false, false)
+}
+
+// ResolveKeepingRetired is Resolve for the runner, which still honours the
+// retired keys a non-default ref writes: an unmigrated repository keeps the path
+// its file names (CS6), so the run reads what the file says while the notes of
+// what it wrote still travel in the resolution. Every other reader drops them.
+func ResolveKeepingRetired(data []byte, l *ProjectLayer) (*Config, *Resolution, []Problem) {
+	return resolve(data, l, false, true)
 }
 
 // ResolveDefaultBranch is Resolve for a repository's default branch, where
@@ -146,13 +154,13 @@ func Resolve(data []byte, l *ProjectLayer) (*Config, *Resolution, []Problem) {
 // The two modes differ in this one thing and share everything else, so a file
 // with no lifted key and no empty rigor: block resolves the same either way.
 func ResolveDefaultBranch(data []byte, l *ProjectLayer) (*Config, *Resolution, []Problem) {
-	return resolve(data, l, true)
+	return resolve(data, l, true, false)
 }
 
 // resolve is Resolve and ResolveDefaultBranch: refuseLifted is whether a lifted
 // key or an empty rigor: block is a problem (the default branch) or a note (any
 // other ref).
-func resolve(data []byte, l *ProjectLayer, refuseLifted bool) (*Config, *Resolution, []Problem) {
+func resolve(data []byte, l *ProjectLayer, refuseLifted, keepRetired bool) (*Config, *Resolution, []Problem) {
 	// The version is read first: everything below — the strict decode, the
 	// tree the merge and the drop work on — reads the file at CurrentVersion
 	// (D3422).
@@ -193,7 +201,10 @@ func resolve(data []byte, l *ProjectLayer, refuseLifted bool) (*Config, *Resolut
 	// project's routing table and pools replace them — so no reader downstream
 	// honours one, while the notes of what was dropped travel in the
 	// resolution.
-	droppedTree, retired := dropRetiredKeys(droppedTree)
+	retiredTree, retired := dropRetiredKeys(droppedTree)
+	if !keepRetired {
+		droppedTree = retiredTree
+	}
 	droppedTree, ignored := dropIgnoredKeys(droppedTree)
 	dropped := repo
 	if len(lifted) > 0 || len(retired) > 0 || len(ignored) > 0 {

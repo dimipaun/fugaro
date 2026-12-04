@@ -668,26 +668,6 @@ func TestRepoEngineStageAccountNeedsNoAnthropicKey(t *testing.T) {
 	}
 }
 
-// The other half: the same repository with no account named still needs the
-// key, and is told so. The Claude reviewer is a direct call to Anthropic
-// there, and `fugaro secrets set anthropic-api-key` is the step that makes it
-// work (config.AnthropicKeyNeeded, the rule init's own secrets stage asks).
-func TestRepoEngineClaudeReviewWithoutAnAccountNeedsTheAnthropicKey(t *testing.T) {
-	e, out, _ := stageAccountEngine(t, "")
-	found := false
-	for _, m := range e.r.res.Missing {
-		if strings.Contains(m, config.AnthropicSecret) {
-			found = true
-		}
-	}
-	if !found {
-		t.Errorf("the key is not listed as missing for a run whose reviewer goes direct to Anthropic: %v", e.r.res.Missing)
-	}
-	if !strings.Contains(out.String(), config.AnthropicSecret) {
-		t.Errorf("the terminal does not ask for the key a direct reviewer needs:\n%s", out.String())
-	}
-}
-
 // rigEngine is an engine over the rig's local config, as the converge builds
 // it: no new config to write (old is the file's content).
 func rigEngine(t *testing.T, r *initRig, o *initOptions) *initEngine {

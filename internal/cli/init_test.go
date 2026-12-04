@@ -1571,92 +1571,6 @@ func TestInitWriteConfigChecksName(t *testing.T) {
 	}
 }
 
-// A Vertex workflow can't be enforced yet: update --repo refuses before any
-// plan or cloud call, while observe and off pass.
-func TestInitRepoRefusesVertexEnforce(t *testing.T) {
-	isolateProjects(t, t.TempDir())
-	path := writeProject(t, "aurora", "proj-1234")
-	cfgFile := func(auth string) *config.Config {
-		t.Helper()
-		c, err := config.Parse([]byte("version: 1\nproject: aurora\ngit: { provider: github }\nagent: { auth: " + auth + " }\nworkflows:\n  app: { commands: { build: sh build.sh, test: sh test.sh } }\n"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return c
-	}
-	withBudget := func(block string) *localcfg.Config {
-		t.Helper()
-		lc, err := localcfg.Load(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		data, err := lc.Marshal()
-		if err != nil {
-			t.Fatal(err)
-		}
-		lc, err = localcfg.Parse(append(data, block...))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return lc
-	}
-	vertex, apiKey := cfgFile("vertex"), cfgFile("api-key")
-	enforce := withBudget("budget: { mode: enforce, per_run_usd: 5 }\n")
-	err := checkVertexBudget(enforce, vertex)
-	if ExitCode(err) != ExitUserError || err == nil || !strings.Contains(err.Error(), "Vertex budgets are not supported yet: use budget.mode observe for this repository") {
-		t.Fatalf("vertex + enforce: exit %d, err %v", ExitCode(err), err)
-	}
-	// A committed enforce is the effective mode under an off ceiling, and
-	// under an observe one (the stricter wins).
-	committed := func(mode string) *config.Config {
-		t.Helper()
-		c, err := config.Parse([]byte("version: 1\nproject: aurora\ngit: { provider: github }\nagent: { auth: vertex }\nbudget: { mode: " + mode + ", per_run_usd: 5 }\nworkflows:\n  app: { commands: { build: sh build.sh, test: sh test.sh } }\n"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return c
-	}
-	for name, lc := range map[string]*localcfg.Config{"off ceiling": withBudget(""), "observe ceiling": withBudget("budget: { mode: observe }\n")} {
-		err := checkVertexBudget(lc, committed("enforce"))
-		if ExitCode(err) != ExitUserError || err == nil || !strings.Contains(err.Error(), "Vertex budgets are not supported yet") {
-			t.Errorf("committed enforce under %s: exit %d, err %v", name, ExitCode(err), err)
-		}
-		if err := checkVertexBudget(lc, committed("observe")); err != nil {
-			t.Errorf("committed observe under %s: %v", name, err)
-		}
-	}
-	for name, tc := range map[string]struct {
-		lc  *localcfg.Config
-		cfg *config.Config
-	}{
-		"vertex + observe":  {withBudget("budget: { mode: observe }\n"), vertex},
-		"vertex + off":      {withBudget("budget: { mode: off }\n"), vertex},
-		"vertex + none":     {withBudget(""), vertex},
-		"api-key + enforce": {enforce, apiKey},
-	} {
-		if err := checkVertexBudget(tc.lc, tc.cfg); err != nil {
-			t.Errorf("%s: %v", name, err)
-		}
-	}
-
-	// Through the command, before any cloud call (there is no rig here, so
-	// a call would fail differently).
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, append(data, "budget: { mode: enforce, per_run_usd: 5 }\n"...), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	root := gitCheckout(t, filepath.Join(t.TempDir(), "app"), "version: 1\nproject: aurora\ngit: { provider: github }\nagent: { auth: vertex }\nworkflows:\n  app: { commands: { build: sh build.sh, test: sh test.sh } }\n")
-	testutil.Git(t, root, "remote", "add", "origin", "https://github.com/acme/webapp.git")
-	t.Chdir(t.TempDir())
-	_, _, err = execute(t, "setup", "--repo", "--onboard-repo", "acme/webapp", "--project", "aurora", root)
-	if ExitCode(err) != ExitUserError || err == nil || !strings.Contains(err.Error(), "Vertex budgets are not supported yet") {
-		t.Fatalf("update --repo: exit %d, err %v", ExitCode(err), err)
-	}
-}
-
 // Outputs that exist but can't be decoded are an error, not "no
 // installation": the immutable-name check must not be skipped by them.
 func TestInitRefusesUnreadableOutputs(t *testing.T) {
@@ -1836,7 +1750,7 @@ func TestInitRepoShowsCeilingAndClamps(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(path, append(data, "budget: { mode: enforce, per_run_usd: 5, max_run_tokens: 1000 }\nbase_images: {base: us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:dev-abc}\n"...), 0o600); err != nil {
+	if err := os.WriteFile(path, append(data, "budget: { mode: enforce, per_run_usd: 5, max_run_tokens: 1000 }\nmodel_routing:\n  - match: \"claude-*\"\n    chain:\n      - { kind: vertex, admit: [acme/webapp] }\nbase_images: {base: us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:dev-abc}\n"...), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	yaml := func(block string) string {

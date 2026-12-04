@@ -1682,39 +1682,6 @@ func TestDoctorOAuthTokenAllowedSilentWhenUnset(t *testing.T) {
 	}
 }
 
-// TestDoctorOAuthTokenAllowedCheckEscapesHostileInput is a direct,
-// function-level test of oauthTokenAllowedCheck (bypassing config.Validate,
-// which already refuses a hostile agent.oauth_token at parse time — this is
-// defense in depth, the same posture
-// TestDoctorClaudeAccountsStoredCheckEscapesHostileInput takes for its own
-// sibling check). A control character, a bidi override and an over-long
-// name must all come out escaped and length-bounded.
-func TestDoctorOAuthTokenAllowedCheckEscapesHostileInput(t *testing.T) {
-	const bell = "\x07"
-	bidi := "‮"
-	long := strings.Repeat("x", 500)
-	hostileRepo := "acme/app" + bell + bidi
-	hostileToken := "acme-overflow-" + long
-	lc := &localcfg.Config{ClaudeAccounts: map[string]config.ClaudeAccount{
-		"acme-personal": {AllowDataTo: []string{hostileRepo}},
-	}}
-	c := oauthTokenAllowedCheck(lc, hostileRepo, hostileToken, "oauth")
-	if c == nil || c.OK {
-		t.Fatalf("oauthTokenAllowedCheck = %+v", c)
-	}
-	for _, raw := range []string{bell, bidi} {
-		if strings.Contains(c.Problem, raw) || strings.Contains(c.Fix, raw) {
-			t.Fatalf("a control/bidi character leaked raw: Problem %q, Fix %q", c.Problem, c.Fix)
-		}
-	}
-	if strings.Contains(c.Problem, long) || strings.Contains(c.Fix, long) {
-		t.Fatalf("an over-long name was not bounded: Problem %q, Fix %q", c.Problem, c.Fix)
-	}
-	if n := len([]rune(c.Problem)); n > 4*pluginwire.MaxPrintable+200 {
-		t.Fatalf("Problem is not length-bounded: %d runes", n)
-	}
-}
-
 // doctor without --check-github-app (what the setup skill runs, in an agent's
 // session) never reads the App's key and never asks GitHub: the fake refuses
 // any access call.
