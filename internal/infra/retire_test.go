@@ -783,15 +783,16 @@ func TestRetirementsWorkflowOnlySecretCause(t *testing.T) {
 	}
 }
 
-// The registry's row is a safety net rather than a path this repository's
-// own layout takes: RepoSpec.Addresses produces
-// module.repo.google_artifact_registry_repository.images[0] whenever the
-// repository runs an image of its own, so the set
-// difference can only yield a registry address that the state holds under
-// another root -- a moved module, a hand-written or adopted state. It stays a
-// retirement then, protected and with the promise that no plan deletes an
-// image, which is the direction a destructive flow has to err towards
-// (design §2 row G; review round 4 asked what this row is for).
+// The registry's row is reachable from three states, and stays a retirement
+// in all of them: a state holding it under a root this repository's modules do
+// not use (a moved module, a hand-written or adopted state); this root's own
+// state written before IM3, which holds the un-indexed address the module no
+// longer produces now that the resource is counted; and a repository the
+// catalog covers, which plans no registry at all (R4). It stays a retirement
+// then, protected and with the promise that no plan deletes an image, which is
+// the direction a destructive flow has to err towards (design §2 row G; review
+// round 4 asked what this row is for). registryCause tells the three apart
+// where the operator reads it (TestRegistryRetirementSaysItsCause).
 func TestRetirementsKeepsARegistryAddressUnderAnotherRoot(t *testing.T) {
 	spec := originSpec(t, `agent: { auth: api-key }`)
 	const produced = "module.repo.google_artifact_registry_repository.images[0]"
@@ -814,6 +815,57 @@ func TestRetirementsKeepsARegistryAddressUnderAnotherRoot(t *testing.T) {
 	FillFromState(nil, got)
 	if !got[0].Protected {
 		t.Error("a registry address was left unprotected")
+	}
+}
+
+// TestRegistryRetirementSaysItsCause pins the three reasons the registry's row
+// can be in the set, each in the operator's own words. IM3 moved the address
+// from images to images[0], so both a state written before it and a repository
+// the catalog covers are set differences now, and neither is the path-changed
+// line the row carried when the address could only come from a foreign root.
+// The cause is what the retirement summary prints under "Why:", so a wrong one
+// sends an operator looking for a rename that never happened (CLAUDE.md: a
+// skip says its real cause).
+func TestRegistryRetirementSaysItsCause(t *testing.T) {
+	catalog, err := Repo(budgetInputs(t, catalogBlock))
+	if err != nil {
+		t.Fatal(err)
+	}
+	own := originSpec(t, `agent: { auth: api-key }`)
+	for _, tc := range []struct {
+		name string
+		addr string
+		spec RepoSpec
+		want string
+	}{
+		{
+			name: "the catalog covers the repository",
+			addr: "module.repo.google_artifact_registry_repository.images",
+			spec: catalog,
+			want: "the repository runs no image of its own, so it plans no registry",
+		},
+		{
+			name: "the state predates the counted address",
+			addr: "module.repo.google_artifact_registry_repository.images",
+			spec: own,
+			want: "the registry's address changed, and the same registry is imported at the new one",
+		},
+		{
+			name: "the state holds it under another root",
+			addr: "google_artifact_registry_repository.images",
+			spec: own,
+			want: "the repository's registry path changed",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := Retirements([]string{tc.addr}, tc.spec)
+			if len(got) != 1 {
+				t.Fatalf("Retirements = %+v, want the registry retired", got)
+			}
+			if got[0].Cause != tc.want {
+				t.Errorf("Cause = %q, want %q", got[0].Cause, tc.want)
+			}
+		})
 	}
 }
 

@@ -365,10 +365,8 @@ func retirement(addr string, spec RepoSpec) Retirement {
 		if name != "images" {
 			return genericRetirement(r)
 		}
-		// Unreachable from RepoSpec.Addresses, which always produces this
-		// address under the repo root: see KeptRegistry.
 		r.Kind = "image registry"
-		r.Cause = "the repository's registry path changed"
+		r.Cause = registryCause(addr, spec)
 		r.Kept = KeptRegistry
 	case "google_artifact_registry_repository_iam_member":
 		r.Kind = "IAM member"
@@ -506,6 +504,24 @@ func checkCause(spec RepoSpec) string {
 		return "no workflow is checked any more (rebuild.check: off everywhere)"
 	}
 	return "the daily image check is not deployed any more"
+}
+
+// registryCause is why the registry's address retired, in the user's words
+// (KeptRegistry). The spec produces it only while the repository runs an image
+// of its own (RepoSpec.DerivedImage, IM3/R4), so a repository the catalog
+// covers plans no registry at all and that is the cause. An address the spec
+// does not produce but whose counted form it does is the module having started
+// to count the registry: the same registry is imported at the new address and
+// no image leaves, which is what the operator has to be told. Anything else
+// keeps the words this row always had.
+func registryCause(addr string, spec RepoSpec) string {
+	switch {
+	case !spec.DerivedImage:
+		return "the repository runs no image of its own, so it plans no registry"
+	case slices.Contains(spec.Addresses(), addr+"[0]"):
+		return "the registry's address changed, and the same registry is imported at the new one"
+	}
+	return "the repository's registry path changed"
 }
 
 // FillFromState fills Logical, SecretID, Job, Region and Protected for every
