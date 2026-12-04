@@ -2761,7 +2761,7 @@ func (rs RepoSpec) Addresses() []string {
 	// (RepoSpec.DerivedImage, IM3/R4): a repository the catalog covers plans
 	// neither, so their addresses are not this spec's.
 	if rs.DerivedImage {
-		add(root + "google_artifact_registry_repository.images")
+		add(root + "google_artifact_registry_repository.images[0]")
 		for _, member := range operators {
 			add(root + "google_artifact_registry_repository_iam_member.operator_images[" + q(member) + "]")
 		}
@@ -2771,8 +2771,8 @@ func (rs RepoSpec) Addresses() []string {
 		// mover on it — moving a tag needs artifactregistry.tags.delete, which
 		// the writer role lacks, and a catalog build (D1152) moves both latest
 		// and its content tag there.
-		add(root + "google_artifact_registry_repository_iam_member.build_shared")
-		add(root + "google_artifact_registry_repository_iam_member.build_shared_tag_mover")
+		add(root + "google_artifact_registry_repository_iam_member.build_shared[0]")
+		add(root + "google_artifact_registry_repository_iam_member.build_shared_tag_mover[0]")
 	}
 	// Each of this repository's job accounts reads the shared registry, and
 	// reads it only: a job on a shared image pulls it from there, and the
@@ -2783,19 +2783,19 @@ func (rs RepoSpec) Addresses() []string {
 	}
 	// modules/repo/build.tf
 	if rs.DerivedImage {
-		add(root + "google_service_account.build")
+		add(root + "google_service_account.build[0]")
 		for _, logical := range rs.BuildSecrets {
 			add(root + "google_secret_manager_secret_iam_member.build[" + q(logical) + "]")
 		}
-		add(root + "google_artifact_registry_repository_iam_member.build_images")
-		add(root + "google_artifact_registry_repository_iam_member.build_tag_mover")
-		add(root + "google_artifact_registry_repository_iam_member.build_base")
+		add(root + "google_artifact_registry_repository_iam_member.build_images[0]")
+		add(root + "google_artifact_registry_repository_iam_member.build_tag_mover[0]")
+		add(root + "google_artifact_registry_repository_iam_member.build_base[0]")
 		// #362's remote repository: the build's reader grant on the ghcr.io
 		// mirror.
-		add(root + "google_artifact_registry_repository_iam_member.build_ghcr")
+		add(root + "google_artifact_registry_repository_iam_member.build_ghcr[0]")
 		add(root + `google_project_iam_member.build["log_writer"]`)
 		add(root + `google_project_iam_member.build["build_submitter"]`)
-		add(root + "google_service_account_iam_member.build_self")
+		add(root + "google_service_account_iam_member.build_self[0]")
 		// The build account's own roles/run.invoker on the installation's
 		// credentials service (B4.4, modules/repo/build.tf), on the address
 		// alone (D135, IS6's widening): an installation that has not opted in
@@ -2808,10 +2808,10 @@ func (rs RepoSpec) Addresses() []string {
 		for _, member := range operators {
 			add(root + "google_service_account_iam_member.operator_build[" + q(member) + "]")
 		}
-		add(root + "google_storage_bucket_iam_member.build")
+		add(root + "google_storage_bucket_iam_member.build[0]")
 		// The build account's read of the copied catalog definitions (PIC4,
 		// gcp.CatalogReadCondition).
-		add(root + "google_storage_bucket_iam_member.catalog_read")
+		add(root + "google_storage_bucket_iam_member.catalog_read[0]")
 		// The project's catalog check job's actAs on this repository's build
 		// account (D1148, modules/repo/catalogcheck.tf), gated on the
 		// installation having such a job at all: its account arrives in this

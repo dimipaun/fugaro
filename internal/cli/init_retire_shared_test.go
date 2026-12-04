@@ -33,8 +33,8 @@ const (
 	sharedWorkflowJobAddr = `module.repo.module.workflow["app"].google_cloud_run_v2_job.this[0]`
 	sharedJobSaAddr       = `module.repo.module.workflow["app"].google_service_account.job`
 	sharedCheckJobAddr    = `module.repo.google_cloud_run_v2_job.check[0]`
-	sharedBuildSaAddr     = `module.repo.google_service_account.build`
-	sharedRegistryAddr    = `module.repo.google_artifact_registry_repository.images`
+	sharedBuildSaAddr     = `module.repo.google_service_account.build[0]`
+	sharedRegistryAddr    = `module.repo.google_artifact_registry_repository.images[0]`
 	sharedSecretAddr      = `module.repo.google_secret_manager_secret.this["claude-oauth-token"]`
 
 	sharedWorkflowJobName = "fugaro-acme-sandbox-app"

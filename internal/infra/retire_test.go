@@ -784,8 +784,9 @@ func TestRetirementsWorkflowOnlySecretCause(t *testing.T) {
 }
 
 // The registry's row is a safety net rather than a path this repository's
-// own layout takes: RepoSpec.Addresses always produces
-// module.repo.google_artifact_registry_repository.images, so the set
+// own layout takes: RepoSpec.Addresses produces
+// module.repo.google_artifact_registry_repository.images[0] whenever the
+// repository runs an image of its own, so the set
 // difference can only yield a registry address that the state holds under
 // another root -- a moved module, a hand-written or adopted state. It stays a
 // retirement then, protected and with the promise that no plan deletes an
@@ -793,7 +794,7 @@ func TestRetirementsWorkflowOnlySecretCause(t *testing.T) {
 // (design §2 row G; review round 4 asked what this row is for).
 func TestRetirementsKeepsARegistryAddressUnderAnotherRoot(t *testing.T) {
 	spec := originSpec(t, `agent: { auth: api-key }`)
-	const produced = "module.repo.google_artifact_registry_repository.images"
+	const produced = "module.repo.google_artifact_registry_repository.images[0]"
 	if !slices.Contains(spec.Addresses(), produced) {
 		t.Fatalf("fixture bug: the spec no longer produces %s, so Addresses is not what keeps this row out of the set", produced)
 	}
@@ -1893,7 +1894,7 @@ func TestRootRetirementsReturnsEveryAddressOfTheRoot(t *testing.T) {
 		}
 	}
 	const (
-		registry  = "module.repo.google_artifact_registry_repository.images"
+		registry  = "module.repo.google_artifact_registry_repository.images[0]"
 		container = `module.repo.google_secret_manager_secret.this["claude-oauth-token"]`
 		liveJob   = `module.repo.module.workflow["go"].google_cloud_run_v2_job.this[0]`
 		checkJob  = "module.repo.google_cloud_run_v2_job.check[0]"

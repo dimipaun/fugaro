@@ -366,12 +366,12 @@ func TestTagMoverRoleIsTagsDeleteOnly(t *testing.T) {
 					// The member is the repository's own build account: an
 					// account the module creates, never a person, a job
 					// account or another repository's build.
-					if !hasAttr(blk.body, "member", "google_service_account.build.member") {
+					if !hasAttr(blk.body, "member", "google_service_account.build[0].member") {
 						t.Errorf("%s: %s grants the tag mover to a member that is not the repository's own build account", path, blk.name)
 					}
 					switch path {
 					case "gcp/modules/repo/build.tf":
-						if !hasAttr(blk.body, "repository", "google_artifact_registry_repository.images.repository_id") {
+						if !hasAttr(blk.body, "repository", "google_artifact_registry_repository.images[0].repository_id") {
 							t.Errorf("%s: %s must grant the tag mover on the repository's own registry", path, blk.name)
 						}
 					case "gcp/modules/repo/registry.tf":
@@ -499,7 +499,7 @@ func TestRemoteRepositoryReaderGrants(t *testing.T) {
 		"google_artifact_registry_repository_iam_member.build_identity_ghcr_reader"
 	want := map[string]string{
 		"gcp/modules/installation/iam.tf|google_artifact_registry_repository_iam_member.ghcr_reader": "toset(var.operators)",
-		"gcp/modules/repo/build.tf|google_artifact_registry_repository_iam_member.build_ghcr":        "google_service_account.build.member",
+		"gcp/modules/repo/build.tf|google_artifact_registry_repository_iam_member.build_ghcr":        "google_service_account.build[0].member",
 		identityGhcr: "google_service_account.build_identity[0].member",
 	}
 	seen := map[string]bool{}
@@ -2142,7 +2142,7 @@ var (
 	// internal/infra's TestTheComputeModulesCredentialsAccount pins, value and
 	// count together, since a name-based entry is only as narrow as the local
 	// it names.
-	allowedMemberExprs = regexp.MustCompile(`^(each\.(value|key)(\.member)?|each\.value\.member|google_service_account\.(job|build|scheduler|reaper|preload|fugaro_deployer)\.member|google_service_account\.(history|credentials|coordinator|mcp_server|fugaro_verifier|intake|build_identity|mobile)\[0\]\.member|google_service_account\.(catalog_check|reports|licence|voice)\[0\]\.member|google_service_account\.workspace\.member|local\.cloud_(build|scheduler)_agent|local\.credentials_account|"serviceAccount:\$\{each\.value\}"|"user:\$\{each\.value\}"|"serviceAccount:\$\{var\.(history_account|coordinator_account|mobile_account|workspace_service_account|installation\.scheduler_service_account|installation\.catalog_check_service_account|credentials_service\.account|issuer_account)\}"|"serviceAccount:\$\{var\.orchestrator\.account_id\}@\$\{var\.project\}\.iam\.gserviceaccount\.com"|"serviceAccount:` + identitywire.ProfileJobAccountID + `@\$\{var\.project\}\.iam\.gserviceaccount\.com")$`)
+	allowedMemberExprs = regexp.MustCompile(`^(each\.(value|key)(\.member)?|each\.value\.member|google_service_account\.(job|scheduler|reaper|preload|fugaro_deployer)\.member|google_service_account\.(build|history|credentials|coordinator|mcp_server|fugaro_verifier|intake|build_identity|mobile)\[0\]\.member|google_service_account\.(catalog_check|reports|licence|voice)\[0\]\.member|google_service_account\.workspace\.member|local\.cloud_(build|scheduler)_agent|local\.credentials_account|"serviceAccount:\$\{each\.value\}"|"user:\$\{each\.value\}"|"serviceAccount:\$\{var\.(history_account|coordinator_account|mobile_account|workspace_service_account|installation\.scheduler_service_account|installation\.catalog_check_service_account|credentials_service\.account|issuer_account)\}"|"serviceAccount:\$\{var\.orchestrator\.account_id\}@\$\{var\.project\}\.iam\.gserviceaccount\.com"|"serviceAccount:` + identitywire.ProfileJobAccountID + `@\$\{var\.project\}\.iam\.gserviceaccount\.com")$`)
 
 	// workspaceRolePath and workspaceRoleType name the ONE custom role in this
 	// tree no module creates: the workspace root's own (W3 of the workspaces
@@ -5491,8 +5491,10 @@ func TestBuildAccountInvokesOnlyTheService(t *testing.T) {
 		// The address is the switch's own answer on this side, and the whole of
 		// it: an installation that has not opted in plans no binding at all, and
 		// one that has plans this one — the `vertex` repository included, whose
-		// build fetches where a served one's does (IS6).
-		"count = var.installation.credentials_service == null ? 0 : 1",
+		// build fetches where a served one's does (IS6). It is also gated on
+		// var.repo.derived_image (IM3/R4): a repository the catalog covers has
+		// no build account to invoke the service as.
+		"count = var.repo.derived_image && var.installation.credentials_service != null ? 1 : 0",
 		// The service's own name and the region it runs in: the two values
 		// internal/infra writes (infra.CredentialsServiceName and the
 		// installation's region), and never a URL.
@@ -5500,7 +5502,7 @@ func TestBuildAccountInvokesOnlyTheService(t *testing.T) {
 		"name     = var.installation.credentials_service.name",
 		`role     = "roles/run.invoker"`,
 		// The build account and no other member, ever.
-		"member   = google_service_account.build.member",
+		"member   = google_service_account.build[0].member",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("%s: %s does not hold %q:\n%s", path, name, want, body)
@@ -5543,7 +5545,7 @@ func TestBuildAccountInvokesOnlyTheService(t *testing.T) {
 			// The account however a plan would name it — .member, .email,
 			// .name — so a second binding written the other way round is
 			// caught as well.
-			if !strings.Contains(blk.body, "google_service_account.build.") {
+			if !strings.Contains(blk.body, "google_service_account.build[0].") {
 				continue
 			}
 			if blk.name != name {
@@ -8059,8 +8061,8 @@ func TestBuildServedClassesMatchTheModule(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(code, "for_each = toset(local.build_mounts_served ? [] : var.repo.build_secrets)") {
-		t.Errorf("%s: google_secret_manager_secret_iam_member.build does not read local.build_mounts_served: the build account keeps an accessor on every secret the served request no longer names (D2076, D2077):\n%s", path, code)
+	if !strings.Contains(code, "for_each = toset(var.repo.derived_image && !local.build_mounts_served ? var.repo.build_secrets : [])") {
+		t.Errorf("%s: google_secret_manager_secret_iam_member.build does not read local.build_mounts_served: the build account keeps an accessor on every secret the served request no longer names (D2076, D2077), and plans none at all for a repository the catalog covers (IM3, R4):\n%s", path, code)
 	}
 	if !strings.Contains(stripComments(string(check)), "for_each = local.check_mount_served ? {} : var.repo.check.secret_env") {
 		t.Errorf("gcp/modules/repo/check.tf: the check job's secret_key_ref mounts do not read local.check_mount_served: a repository the service serves would keep a mount whose credential nothing reads, and the accessor it goes with is the build account's own (B4.9, C2.3)")
