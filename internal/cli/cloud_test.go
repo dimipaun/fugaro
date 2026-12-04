@@ -154,14 +154,10 @@ func newCloudFixture(t *testing.T, extraEndpoints ...string) *cloudFixture {
 	f.writeMarker(t, "aurora", "proj-1234")
 	// And the build record of its repository's web workflow: the job image the
 	// launch starts was built from a base image whose runner knows the identity
-	// claim (releaseIdentity and later). Every launch of this installation is
-	// judged against that record (identityGate), because every launch asks the
-	// service for its run's ticket and holds one; a test whose subject is an
-	// image older than that — or the workflow an installation has built nothing
-	// for — says so with its own record (writeBuildRecordAt, removeBuildRecord).
+	// claim (releaseIdentity and later); a test whose subject is a workflow an
+	// installation has built nothing for says so with its own record
+	// (writeBuildRecordAt, removeBuildRecord).
 	writeBuildRecord(t, f, appSlug, "web", releasePolicy)
-	identityGateOff, servedGatesOff = true, true
-	t.Cleanup(func() { identityGateOff, servedGatesOff = false, false })
 	// The ask itself, so that a test launches without reaching the service the
 	// config names (launchAskTicket's own rule) and can read what the launch
 	// asked for (ticketAsks). The record goes with it: every fixture's config
@@ -1253,17 +1249,4 @@ func TestTheWorkflowVariantIsTheNameBothBackendsDeriveFrom(t *testing.T) {
 	if name := gcp.JobName(slug, variant); name == "" || name == gcp.JobName(slug, workflow) {
 		t.Errorf("the Cloud Run job name %q does not carry the variant either", name)
 	}
-}
-
-// strictIdentityGate puts the identity gate back for a test whose subject it is.
-func strictIdentityGate(t *testing.T) {
-	t.Helper()
-	identityGateOff = false
-}
-
-// strictServedGates puts the gates keyed on the service's serving a repository
-// back for a test whose subject they are.
-func strictServedGates(t *testing.T) {
-	t.Helper()
-	servedGatesOff = false
 }

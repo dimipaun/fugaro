@@ -63,7 +63,6 @@ func recipeDirProblems(root string, cfg *config.Config) (problems, warnings []co
 		}
 	}
 	if n := cfg.Agent.Recipe; n != "" {
-		warnings = append(warnings, config.Problem{Path: "agent.recipe", Message: "fugaro before " + recipesSince + " refuses this key: every teammate's CLI, every CI pin and every workflow's job image must be on " + recipesSince + " or later before you merge it"})
 		_, inCatalog := recipe.CatalogText(n)
 		renamedTo, renamed := recipe.Renamed[n]
 		switch {

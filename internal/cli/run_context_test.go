@@ -199,19 +199,6 @@ func contextArgs(repos []string) []string {
 // gate is the field's and never the flag's: a launch that names none is
 // launched onto any image at all, which is what keeps today's launches
 // byte-identical.
-func TestRunContextReposGateTheJobImage(t *testing.T) {
-	f := contextLaunchFixture(t)
-	publishAllowOnly(t, f, "github/acme/*")
-	writeBuildRecord(t, f.cloudFixture, appSlug, "web", "ghcr.io/dimipaun/fugaro-base:"+shiftRelease(t, contextReposSince, -1))
-	wantRefused(t, f.cloudFixture, "read-only context repositories",
-		"run", "--repo", "acme/app", "--run-id", budgetRun, "--context", "acme/lib", "Add a feature")
-
-	plain := contextLaunchFixture(t)
-	writeBuildRecord(t, plain.cloudFixture, appSlug, "web", "ghcr.io/dimipaun/fugaro-base:"+shiftRelease(t, contextReposSince, -1))
-	if _, _, err := runBudget(t); err != nil {
-		t.Fatalf("a launch naming no context repository was gated on the image: %v", err)
-	}
-}
 
 // TestRunContextReposNeedARole: the launcher mints the run's identity with the
 // context repositories in it, and what reads that identity holds the signature

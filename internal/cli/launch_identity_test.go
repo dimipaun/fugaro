@@ -61,11 +61,9 @@ const (
 	ticketRun = "20261124-090000-abcd"
 )
 
-// releaseIdentity is a base image whose runner knows the identity claim
-// (identitySince): the job image a launch that holds a ticket needs, and the
-// image every launch of these tests but the gate's own must be built from
-// (identityGate).
-var releaseIdentity = "ghcr.io/dimipaun/fugaro-base:" + identitySince
+// releaseIdentity is the base image these fixtures build their job images
+// from: a current release, so a launch that holds a ticket reads it.
+var releaseIdentity = "ghcr.io/dimipaun/fugaro-base:" + nodeRelease
 
 // ticketAnswer is one route's answer: a status and a body. A status of zero is
 // a 200.
@@ -555,37 +553,6 @@ func TestNotServedRefusesWithTheFix(t *testing.T) {
 // runner that does not know the claim, so the launch is refused — after the ask,
 // because the ticket is what makes the gate apply (R7) and what a run on the
 // bridge is not judged by.
-func TestLaunchWithATicketRefusesAnOlderImage(t *testing.T) {
-	// The fixture's own build record is a release older than the claim — one
-	// below identitySince, and not the node's own release, which is newer than
-	// the claim now the policy version moves with it (LM21).
-	r := servedTicketWorld(t, "ghcr.io/dimipaun/fugaro-base:"+shiftRelease(t, identitySince, -1), ticketAnswers(time.Now().Add(30*time.Minute)))
-	strictIdentityGate(t)
-	executed, err := r.launch(t)
-	if err == nil {
-		t.Fatal("a launch holding a ticket was admitted on a runner that knows no claim: it would stop at bootstrap with no identity")
-	}
-	if got := ExitCode(err); got != ExitUserError {
-		t.Fatalf("exit %d for %v, want %d: the fix is the operator's own fugaro update", got, err, ExitUserError)
-	}
-	for _, want := range []string{identitySince, "fugaro update"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Fatalf("the refusal %q does not name %q", err, want)
-		}
-	}
-	if asked := r.svc.asked(); len(asked) != 1 {
-		t.Fatalf("the service was asked %v, want the ask made before the gate judges the image", asked)
-	}
-	if n := len(r.f.run.Executions()); n != 0 {
-		t.Fatalf("a refused launch started %d execution(s)", n)
-	}
-	if _, ok := ticketLaunchRecord(t, r.env, r.spec.RunID); ok {
-		t.Fatal("a refused launch wrote the run's launch record")
-	}
-	if executed != nil {
-		t.Fatalf("a refused launch handed an execution an environment: %v", executed)
-	}
-}
 
 // ticketMetadata is the stub metadata server a resident launch reads its own
 // account's token from, and how many times it was read.

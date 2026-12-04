@@ -6,28 +6,17 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
-	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/config"
-	"github.com/dimipaun/fugaro/internal/imagecheck"
-	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
-	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/yamledit"
 )
-
-// gcpProjectFieldSince is the first fugaro release whose fugaro.yaml parser
-// knows gcp_project:. A job image built by an older binary refuses the key.
-// It must equal the release that ships the field: docs/release.md ("Before
-// you tag") has the release checklist verify it.
-const gcpProjectFieldSince = "0.4.0"
 
 var (
 	// A top-level project: line that is safe to insert after: a plain or
@@ -344,105 +333,6 @@ func updateLeavesTheRemoval(ctx context.Context) bool {
 	return on
 }
 
-// The reasons of gcpProjectProblems, one clause each, about one workflow's
-// job image ("it") or the base image its next build would start from.
-
-func reasonNoRecord() string { return "it has no build record" }
-
-func reasonRecordNoVersion() string {
-	return "its build record does not name the fugaro that submitted it"
-}
-
-func reasonRecordVersionOld(version string) string {
-	return fmt.Sprintf("its build record says it was submitted by fugaro %s, older than %s", version, gcpProjectFieldSince)
-}
-
-func reasonDevCLI(version string) string {
-	return fmt.Sprintf("it was built by a development CLI (fugaro_version %s), not a release", version)
-}
-
-func reasonUnreadable(why string) string {
-	return fmt.Sprintf("its build record could not be read (%s), so its age is unknown", why)
-}
-
-func reasonNoBaseRef() string {
-	return "its build record does not say which base image it was built from (a record older than that field), so the fugaro binary in it is unknown"
-}
-
-func reasonBaseRefOld(ref, version string) string {
-	return fmt.Sprintf("it was built from the base image %s, release %s, older than %s, whose fugaro binary it holds", ref, version, gcpProjectFieldSince)
-}
-
-func reasonBaseRefDev(ref string) string {
-	return fmt.Sprintf("it was built from the base image %s, which is not a release (a development or hand-pushed image), whose fugaro binary it holds", ref)
-}
-
-func reasonConfigBaseCustom(ref, kind string) string {
-	return fmt.Sprintf("the local config's base image %s for kind %s is not a release >= %s, and a base image set in the local config is never replaced by fugaro update --base or fugaro image refresh, so the next build would start from it", ref, kind, gcpProjectFieldSince)
-}
-
-func reasonConfigBaseOld(ref, kind, version string) string {
-	return fmt.Sprintf("the local config's base image %s for kind %s is release %s, older than %s, so the next build would start from it", ref, kind, version, gcpProjectFieldSince)
-}
-
-func reasonRegistryHost(kind string, err error) string {
-	return fmt.Sprintf("the registry host is unknown (%s), so the local config's base image for kind %s cannot be checked", oneLineCLI(err.Error()), kind)
-}
-
-// anchorProblemText is the one text about repo's workflow wf (base kind
-// kind, "" when none is known): its reasons, then one ordered fix: the
-// local config's base entry removed first when it is a custom image
-// (customBase), then fugaro image refresh (or fugaro image build when the
-// kind is unknown, since refresh needs one), then the command that writes
-// the gcp_project line — fugaro project repos add, run in that repository's
-// own checkout, which is where the line is offered (R14). lcPath is the
-// local config's file.
-func anchorProblemText(repo, wf, kind, lcPath string, reasons []string, customBase bool) string {
-	var steps []string
-	if customBase {
-		where := "the local config"
-		if lcPath != "" {
-			where = quoteWord(lcPath)
-		}
-		steps = append(steps, fmt.Sprintf("remove base_images.%s from %s (keep a backup)", kind, where))
-	}
-	if kind != "" {
-		steps = append(steps, fmt.Sprintf("fugaro image refresh --repo %s --workflow %s in the checkout, in your own terminal window (never in a coding agent's session; it verifies this release's %s base image and pins it by digest through the installation's remote repository, points the daily image check job at it and rebuilds the image)", repo, wf, kind))
-	} else {
-		steps = append(steps, fmt.Sprintf("fugaro image build --repo %s --workflow %s", repo, wf))
-	}
-	steps = append(steps, "fugaro project repos add "+repo+" in the repository's checkout")
-	for i, s := range steps {
-		steps[i] = fmt.Sprintf("(%d) %s", i+1, s)
-	}
-	return fmt.Sprintf("the job image of %s workflow %s is not ready for gcp_project in fugaro.yaml (runs and the daily image check would refuse the file): %s. In order: %s, before you merge a change that adds gcp_project",
-		repo, wf, strings.Join(reasons, "; "), strings.Join(steps, ", "))
-}
-
-// anchorProblem is one workflow's reasons the gcp_project line is not safe
-// to merge yet, as one text; remote is a cloud read that failed (exit 2 for
-// the write the caller is making).
-type anchorProblem struct {
-	text   string
-	remote bool
-}
-
-// recordVersionReason judges a build record's fugaro version (the CLI that
-// submitted the build): a release at or after gcpProjectFieldSince is fine
-// ("").
-func recordVersionReason(version string) string {
-	v := strings.TrimPrefix(version, "v")
-	switch {
-	case v == "":
-		return reasonRecordNoVersion()
-	case !releaseRE.MatchString(v):
-		return reasonDevCLI(version)
-	case imagePredates(v, gcpProjectFieldSince):
-		return reasonRecordVersionOld(version)
-	}
-	return ""
-}
-
 // baseRefReleaseRE is a release base image of one of config.Bases, on any
 // host (an unset base is the release's own on ghcr.io, and --image-source
 // names another): <host and path>/fugaro-<kind>:<X.Y.Z>, with an optional
@@ -454,125 +344,3 @@ var baseRefReleaseRE = func() *regexp.Regexp {
 	}
 	return regexp.MustCompile(`\A[^\s@]+/fugaro-(` + strings.Join(kinds, "|") + `):v?([0-9]+\.[0-9]+\.[0-9]+)(?:@sha256:[0-9a-f]{64})?\z`)
 }()
-
-// baseRefReason judges the base image a build ran FROM, as its record says:
-// the image holds that base's fugaro binary, whatever CLI submitted it. It
-// must be a release image of the workflow's base kind (when kind is known),
-// at or after gcpProjectFieldSince.
-func baseRefReason(ref, kind string) string {
-	if ref == "" {
-		return reasonNoBaseRef()
-	}
-	m := baseRefReleaseRE.FindStringSubmatch(ref)
-	switch {
-	case m == nil || (kind != "" && m[1] != kind):
-		return reasonBaseRefDev(ref)
-	case imagePredates(m[2], gcpProjectFieldSince):
-		return reasonBaseRefOld(ref, m[2])
-	}
-	return ""
-}
-
-// gcpProjectProblems are the reasons repo's fugaro.yaml may not carry
-// gcp_project yet, one problem per workflow, the one source of the warnings
-// `fugaro project repos add` prints before it writes the line (the anchor the
-// repository stage used to write it through is gone, U9b). bases
-// are the repository's workflows, each with its base kind ("" for none
-// known). For every workflow, its build record in the runs bucket must exist
-// and be readable, name a release at or after gcpProjectFieldSince as the
-// CLI that submitted it, and name a release base image at or after it as the
-// base it was built FROM (the image holds that base's binary); and the
-// local config's base image for its kind, when one is set, must be a
-// release image the converge copied, at or after that release, else the next
-// build regresses. lcPath is the local config's file, for the advice. It
-// reads only the records: no other cloud call.
-func gcpProjectProblems(ctx context.Context, lc *localcfg.Config, lcPath, provider, repo string, bases map[string]string) []anchorProblem {
-	slug, serr := task.Slug(provider, repo)
-	var b *blobx.Bucket
-	var berr error
-	berrRemote := true
-	switch u := recordReadURL(lc); {
-	case serr != nil:
-		berr, berrRemote = serr, false
-	case fakeEndpointsOnGS(lc, u):
-		berr, berrRemote = errors.New("the storage endpoint is a fake, so the real bucket is not read"), false
-	default:
-		if b, berr = openRecordBucket(ctx, u); berr == nil {
-			defer b.Close()
-		}
-	}
-	host, herr := infra.RegistryHost(lc)
-	var ps []anchorProblem
-	for _, wf := range slices.Sorted(maps.Keys(bases)) {
-		var reasons []string
-		remote := false
-		add := func(r string) {
-			if r != "" {
-				reasons = append(reasons, r)
-			}
-		}
-		kind, customBase := bases[wf], false
-		if !slices.Contains(config.Bases, kind) {
-			kind = ""
-		}
-		if berr != nil {
-			add(reasonUnreadable(oneLineCLI(berr.Error())))
-			remote = berrRemote
-		} else {
-			data, _, rerr := b.Read(ctx, imagecheck.RecordKey(slug, wf))
-			switch {
-			case errors.Is(rerr, blobx.ErrNotExist):
-				add(reasonNoRecord())
-			case rerr != nil:
-				add(reasonUnreadable(oneLineCLI(rerr.Error())))
-				remote = true
-			default:
-				if rec, perr := imagecheck.ParseRecord(data); perr != nil {
-					add(reasonUnreadable(oneLineCLI(perr.Error())))
-				} else {
-					add(recordVersionReason(rec.FugaroVersion))
-					add(baseRefReason(rec.BaseRef, kind))
-				}
-			}
-		}
-		if ref := lc.BaseImage(kind); kind != "" && ref != "" {
-			if herr != nil {
-				add(reasonRegistryHost(kind, herr))
-			} else if v, managed := managedVersion(ref, host, kind, baseOwner(lc)); !managed {
-				add(reasonConfigBaseCustom(ref, kind))
-				customBase = true
-			} else if imagePredates(v, gcpProjectFieldSince) {
-				add(reasonConfigBaseOld(ref, kind, v))
-			}
-		}
-		if len(reasons) > 0 {
-			ps = append(ps, anchorProblem{text: anchorProblemText(repo, wf, kind, lcPath, reasons, customBase), remote: remote})
-		}
-	}
-	return ps
-}
-
-// workflowBases are cfg's workflows with their base kinds, plus the names
-// in extra (the local config's list) that cfg lacks, with none known.
-func workflowBases(cfg *config.Config, extra []string) map[string]string {
-	m := map[string]string{}
-	for name, w := range cfg.Workflows {
-		m[name] = w.BaseKind()
-	}
-	for _, n := range extra {
-		if _, ok := m[n]; !ok {
-			m[n] = ""
-		}
-	}
-	return m
-}
-
-// warnOldImages warns of each reason the line is not safe to merge yet
-// (gcpProjectProblems). It is said every run while the line is, or is about
-// to be, in the file: the owner merges it only after the rebuild.
-func (s *repositoryStage) warnOldImages(ctx context.Context) {
-	e, tg := s.e, s.tg
-	for _, p := range gcpProjectProblems(ctx, e.lc, e.path, tg.cfg.Git.Provider, tg.repo, workflowBases(tg.cfg, nil)) {
-		e.r.warn(p.text)
-	}
-}

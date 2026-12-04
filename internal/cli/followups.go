@@ -619,9 +619,8 @@ func followUpsTaskSpec(ctx context.Context, env *cloudEnv, repo, parent string, 
 		// and a repository whose base the installation config or the published
 		// policy names opens the new pull request against a branch the deferred
 		// findings were never left on. specBaseBranch is the rule every launch
-		// writes the field by, so a parent whose own file names the base leaves
-		// the child carrying none, and baseBranchSkew drops it for a job image
-		// that cannot read it.
+		// writes the field by: a parent whose own file names the base leaves
+		// the child carrying none.
 		BaseBranch:  specBaseBranch(parentSpec.BaseBranch),
 		Workflow:    parentSpec.Workflow,
 		Task:        followUpBrief(repo, parent, pr, g),

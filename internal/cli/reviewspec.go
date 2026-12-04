@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/redact"
 	"github.com/dimipaun/fugaro/internal/runview"
@@ -362,64 +361,4 @@ func clipReviewSpecText(text string) string {
 		keep = keep[:i+1]
 	}
 	return keep + note
-}
-
-// reviewSpecSkew drops a launched review's spec when the job's image runs a
-// fugaro older than reviewSpecSince, and says so in one line (D2933): such a
-// runner refuses the whole task at bootstrap (task.Parse decodes with
-// DisallowUnknownFields), so carrying the fields would turn a launch that
-// works today into a run that dies after it was paid for. Nothing is refused:
-// a review whose image predates the check runs code-only, and the launch
-// proceeds — the run is worth more than the check — so the one line names
-// `fugaro update`, the whole upgrade that rebuilds the image.
-//
-// It drops the three fields together, because one release added all three and
-// a runner older than that release reads none of them.
-//
-// The judge is baseBranchSkew's, for the same two shapes: a checkout: clone
-// job runs the installation's base image itself, and a derived image runs the
-// binary of the base its build record was built FROM. clone is nil when the
-// launch read no workflow at all, and both judges are then asked and either
-// one predating drops the fields. An image neither judge can date keeps them,
-// exactly as baseBranchSkew keeps its field: what the image reads cannot be
-// shown, and an installation built from source must not lose its review's
-// spec because no record dates its image. This gate's only power is to omit
-// fields, so a read that fails drops nothing.
-//
-// It returns the reason, once, for the two readers of it: the warning line it
-// writes on stderr and the launch's own --json document (launchResult.
-// ReviewSpecReason), so a caller reading either is told the same thing. The
-// returned string is empty when nothing was dropped.
-func reviewSpecSkew(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec, clone *bool, warn io.Writer) string {
-	if spec.ReviewSpec == nil && !spec.FromFindings {
-		return ""
-	}
-	reason := ""
-	drop := func() {
-		spec.ReviewSpec, spec.FromFindings, spec.OwnText = nil, false, ""
-		reason = fmt.Sprintf("the job image predates %s and cannot read a review's spec, so this review judges the code alone", reviewSpecSince)
-		fmt.Fprintf(warn, "%s; fugaro update in the checkout moves it onto this release's base image\n", reason)
-	}
-	predates := func(rel string, known bool) bool { return known && imagePredates(rel, reviewSpecSince) }
-	if clone == nil {
-		rel, known := releaseOf(env.lc.BaseImage(config.BaseKind))
-		if predates(rel, known) {
-			drop()
-			return reason
-		}
-		if rel, known = recordBaseRelease(ctx, env, slug, spec); predates(rel, known) {
-			drop()
-		}
-		return reason
-	}
-	if *clone {
-		if rel, known := releaseOf(env.lc.BaseImage(config.BaseKind)); predates(rel, known) {
-			drop()
-		}
-		return reason
-	}
-	if rel, known := recordBaseRelease(ctx, env, slug, spec); predates(rel, known) {
-		drop()
-	}
-	return reason
 }
