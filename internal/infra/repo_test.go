@@ -13,6 +13,7 @@ import (
 	terraform "github.com/dimipaun/fugaro/deploy/terraform"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/imagecheck"
+	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
@@ -320,7 +321,7 @@ func TestNeedsBuildIgnoresTheOptionalAnthropicKey(t *testing.T) {
 // the same `fugaro secrets set <name>` its own prompt prints, because
 // that is what storing it by default now means. A name with no
 // project-wide meaning — a repository's own application secret, the bare
-// claude-oauth-token, refused project scope by name, and bitbucket-token,
+// npm-token, refused project scope by name, and bitbucket-token,
 // whose credential is issued for one repository — keeps the
 // repository-copy command, which is the only scope it has.
 //
@@ -332,7 +333,7 @@ func TestNeedsBuildIgnoresTheOptionalAnthropicKey(t *testing.T) {
 // Mutation (run, restore): drop the ProjectSecretCandidates lookup from
 // SecretCommands (always `--repo <name>`) and this test fails on the
 // allow-listed bitbucket-token line; make it unconditional the other way
-// (never `--repo`) and it fails on the claude-oauth-token and
+// (never `--repo`) and it fails on the npm-token and
 // sandbox-probe lines.
 func TestSecretCommandsFollowTheScopeOfEachName(t *testing.T) {
 	versions := map[string]bool{"bitbucket-token": false, "sandbox-probe": false}
@@ -658,18 +659,19 @@ repos:
 // its own service account and its own secret mounts, because the workflow
 // module is what plans all three (spec's "What goes").
 //
-// The workflow module is instantiated by modules/repo/workflows.tf with
-// for_each = var.repo.workflows, so the repository root's tfvars are the only
-// place the plan's job set comes from: a switched root's vars name no workflow,
-// the instance plans nothing, and no file of modules/repo reaches a job any
-// other way (both halves are asserted, because a set this side emptied means
-// nothing if the module plans a job some other way). The switch is the job
-// model's own and not a blanket removal: a repository whose root was never
-// re-applied with it keeps every job it has (G9, D147), which is the other half
-// of this test.
+// The switch is applied to the SPEC (RepoRootSpec) and the tfvars are the same
+// answer, and both halves are asserted here: a root whose plan carries no
+// workflow while its spec still produces the jobs would plan a delete of a
+// deletion-protected job, which no apply makes, and the spec is what the
+// retirement is the difference of. The workflow module is instantiated by
+// modules/repo/workflows.tf with for_each = var.repo.workflows, so the emptied
+// workflow set is the only way the root plans a job at all, and no file of
+// modules/repo reaches one another way. The switch is the job model's own and
+// not a blanket removal: a repository whose root was never re-applied with it
+// keeps every job it has (G9, D147), which is the other half of this test.
 //
 // Mutation (verified, run and restored): drop the empty workflow set from
-// RepoRootVars — a switched root's vars name web and api again and this test
+// RepoRootSpec — a switched root's vars name web and api again and this test
 // fails on it, which is the red step.
 func TestNoPerRepoJobPlanned(t *testing.T) {
 	lc := parseLC(t, noPerRepoJobLC)
@@ -686,6 +688,24 @@ func TestNoPerRepoJobPlanned(t *testing.T) {
 	}
 	if got := repoRootWorkflows(t, kept); !slices.Equal(got, []string{"api", "web"}) {
 		t.Errorf("a repository root applied without the switch names no workflow job (%v): a repository whose root was never re-applied with the switch keeps every job it has", got)
+	}
+	switched := RepoRootSpec(spec, RepoRootOptions{NoPerRepoJobs: true})
+	if len(switched.Workflows) != 0 {
+		t.Errorf("the spec of a switched repository root still holds the workflows %v: its Addresses would keep producing the jobs, the accounts and the mounts the plan no longer carries", slices.Sorted(maps.Keys(switched.Workflows)))
+	}
+	for _, addr := range switched.Addresses() {
+		if strings.Contains(addr, `module.repo.module.workflow[`) || strings.Contains(addr, "job_shared[") {
+			t.Errorf("the spec of a switched repository root still produces %s: an address the spec produces is one the retirement never names, and the plan then deletes it — a job carrying deletion_protection refuses the whole update", addr)
+		}
+	}
+	// What the switch does NOT take: the containers still hold the values a
+	// profile job's fetch reads, and the build account, the registry and the
+	// check job are not this step's (IM3, IM4, IM5).
+	if !slices.Contains(switched.Addresses(), `module.repo.google_secret_manager_secret.this["npm-token"]`) {
+		t.Errorf("the spec of a switched repository root stopped producing its secret containers: %v", switched.Addresses())
+	}
+	if !slices.Contains(switched.Addresses(), "module.repo.google_service_account.build") {
+		t.Errorf("the spec of a switched repository root stopped producing its build account: %v", switched.Addresses())
 	}
 	planned, err := RepoRootVars(spec, RepoRootOptions{NoPerRepoJobs: true})
 	if err != nil {
@@ -723,6 +743,230 @@ func TestNoPerRepoJobPlanned(t *testing.T) {
 			t.Errorf("modules/repo/%s instantiates the workflow module beside workflows.tf: the workflow set is not the only place a per-repository job is planned", f.Name())
 		}
 	}
+}
+
+// TestNoPerRepoJobPlannedRetiresTheReleaseNJobs is J5c's other half, and the
+// convergence an installation at release N needs: the state of a switched
+// repository root still holds every address of its workflow instances, and the
+// spec no longer produces any of them, so each is a retirement — and the
+// retirement, not the plan, is what takes them down.
+//
+// The three things it pins are the ones the switch has to get right at once:
+// the job address is a "workflow job" (the Kind JobDeleteLabels keys the Cloud
+// Run API delete on) and Protected, because its state says deletion_protection
+// is true — so the delete goes through the guarded flow, whose in-flight skip
+// and managed gate it cannot bypass; the state removal (Removals) takes the
+// job's row out before the plan, and the plan then has nothing to destroy; and
+// the work the run leaves behind is the spec it started with, because a second
+// read of the same state finds nothing left to retire. That last one is "an
+// installation at release N converges": one update, no second run, no address
+// of the old jobs left in Terraform's state.
+//
+// The build account, the registry and the secret containers stay: the switch
+// retires the workflow instances and nothing else (IM3, IM4, IM5).
+func TestNoPerRepoJobPlannedRetiresTheReleaseNJobs(t *testing.T) {
+	lc := parseLC(t, noPerRepoJobLC)
+	spec, err := Repo(Inputs{LC: lc, Repo: "acme/webapp", Cfg: parseCfg(t, []byte(webappYAML)), Installation: installationOutputs()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	switched := RepoRootSpec(spec, RepoRootOptions{NoPerRepoJobs: true})
+	st := releaseNRepoState(t)
+	addrs := st.Addresses()
+
+	rets := Retirements(addrs, switched)
+	FillFromState(st, rets)
+	byAddr := make(map[string]Retirement, len(rets))
+	for _, r := range rets {
+		byAddr[r.Address] = r
+	}
+	job := `module.repo.module.workflow["web"].google_cloud_run_v2_job.this[0]`
+	got, ok := byAddr[job]
+	if !ok {
+		t.Fatalf("the state holds %s and the switched spec does not produce it, so it is a retirement; the set is %v", job, addressesOf(rets))
+	}
+	if got.Kind != "workflow job" {
+		t.Errorf("%s is retired as %q, want \"workflow job\": that Kind is what JobDeleteLabels keys the Cloud Run API delete on, and only it can finish a deletion-protected job", job, got.Kind)
+	}
+	if !got.Protected {
+		t.Errorf("%s is not Protected, though its state says deletion_protection is true: the plan would delete it instead of the guarded flow", job)
+	}
+	if got.Job == "" || got.Region == "" {
+		t.Errorf("%s carries no job name or region (%+v): the guarded flow asks whether an execution is running on it by name, and a job nobody can name is a job nobody can ask about", job, got)
+	}
+	for _, addr := range []string{
+		`module.repo.module.workflow["web"].google_service_account.job`,
+		`module.repo.google_artifact_registry_repository_iam_member.job_shared["web"]`,
+		`module.repo.google_artifact_registry_repository_iam_member.job_shared["api"]`,
+	} {
+		if _, ok := byAddr[addr]; !ok {
+			t.Errorf("%s is an address of a workflow instance and the switched spec does not produce it, so it is a retirement; the set is %v", addr, addressesOf(rets))
+		}
+	}
+	for _, addr := range []string{
+		"module.repo.google_service_account.build",
+		"module.repo.google_artifact_registry_repository.images",
+		`module.repo.google_secret_manager_secret.this["npm-token"]`,
+	} {
+		if _, ok := byAddr[addr]; ok {
+			t.Errorf("%s is retired by the switch, and it is not a per-repository job's (IM3, IM4, IM5): the address a profile job's fetch reads its value from, and the build the repository still runs, stay", addr)
+		}
+	}
+	// The job goes through the Cloud Run API delete, not the plan: the plan's
+	// own delete of a deletion-protected job is what refuses the whole update.
+	api, apply, _ := RetireSplit(addrs, switched, rets)
+	if !slices.Contains(addressesOf(api), job) {
+		t.Errorf("the Cloud Run API delete does not finish %s: the API group is %v", job, addressesOf(api))
+	}
+	if slices.Contains(addressesOf(apply), job) {
+		t.Errorf("the plan is handed %s to delete, and its deletion_protection refuses that: the run would stop on prevent_destroy and nothing would converge", job)
+	}
+	if _, ok := JobDeleteLabels(switched, got); !ok {
+		t.Errorf("JobDeleteLabels names no label set for %s: the API delete is judged by the labels the job carries, and one nobody derived is a delete nobody may make", job)
+	}
+	// The state removal is what makes the plan stop producing the address, and
+	// the removal is the protected rows' alone.
+	rows := Removals(addrs, rets)
+	if !slices.Contains(rows, job) {
+		t.Errorf("the state removal does not name %s: its plan delete is the one Terraform refuses, and its row is what has to leave the state before the plan; the rows are %v", job, rows)
+	}
+	// Convergence: the one update acts on every row of the set — the state
+	// removal takes the protected ones out before the plan, the Cloud Run API
+	// delete finishes the jobs, and the apply deletes what the instance owned
+	// beside them — so the state the run leaves holds no address of a workflow
+	// instance, and a second read of it has nothing left to retire.
+	_, _, kept := RetireSplit(addrs, switched, rets)
+	if n := len(api) + len(apply) + len(kept); n != len(rets) {
+		t.Errorf("%d of the %d retirements are in no group (api %d, apply %d, kept %d): a row nothing acts on is one the update leaves behind", n, len(rets), len(api), len(apply), len(kept))
+	}
+	gone := slices.Concat(rows, addressesOf(apply), addressesOf(kept))
+	left := slices.DeleteFunc(slices.Clone(addrs), func(a string) bool { return slices.Contains(gone, a) })
+	if again := Retirements(left, switched); len(again) != 0 {
+		t.Errorf("a switched repository root still has %v to retire after one update: the installation does not converge", addressesOf(again))
+	}
+}
+
+// addressesOf is a retirement set's addresses, for an error that names the set.
+func addressesOf(rets []Retirement) []string {
+	out := make([]string, 0, len(rets))
+	for _, r := range rets {
+		out = append(out, r.Address)
+	}
+	return out
+}
+
+// releaseNRepoState is the state a repository root at release N holds: one
+// workflow instance per workflow of the fixture's config, with the job's
+// deletion_protection left where the module puts it, plus the addresses the
+// switch keeps. It is the state a switched root has to converge FROM, and every
+// value below is one tf.State reads (a job's name and region are what the
+// guarded flow asks about, and its deletion_protection is what decides between
+// the plan's delete and the API's).
+func releaseNRepoState(t *testing.T) *tf.State {
+	t.Helper()
+	const state = `{
+	  "format_version": "1.0",
+	  "values": {
+	    "root_module": {
+	      "child_modules": [
+	        {
+	          "address": "module.repo",
+	          "resources": [
+	            {
+	              "address": "module.repo.google_service_account.build",
+	              "mode": "managed",
+	              "type": "google_service_account",
+	              "name": "build",
+	              "values": {"account_id": "fugaro-build-webapp"}
+	            },
+	            {
+	              "address": "module.repo.google_artifact_registry_repository.images",
+	              "mode": "managed",
+	              "type": "google_artifact_registry_repository",
+	              "name": "images",
+	              "values": {"repository_id": "webapp"}
+	            },
+	            {
+	              "address": "module.repo.google_secret_manager_secret.this[\"npm-token\"]",
+	              "mode": "managed",
+	              "type": "google_secret_manager_secret",
+	              "name": "this",
+	              "index": "npm-token",
+	              "values": {"secret_id": "npm-token"}
+	            },
+	            {
+	              "address": "module.repo.google_artifact_registry_repository_iam_member.job_shared[\"web\"]",
+	              "mode": "managed",
+	              "type": "google_artifact_registry_repository_iam_member",
+	              "name": "job_shared",
+	              "index": "web",
+	              "values": {"role": "roles/artifactregistry.reader"}
+	            },
+	            {
+	              "address": "module.repo.google_artifact_registry_repository_iam_member.job_shared[\"api\"]",
+	              "mode": "managed",
+	              "type": "google_artifact_registry_repository_iam_member",
+	              "name": "job_shared",
+	              "index": "api",
+	              "values": {"role": "roles/artifactregistry.reader"}
+	            }
+	          ],
+	          "child_modules": [
+	            {
+	              "address": "module.repo.module.workflow[\"web\"]",
+	              "resources": [
+	                {
+	                  "address": "module.repo.module.workflow[\"web\"].google_cloud_run_v2_job.this[0]",
+	                  "mode": "managed",
+	                  "type": "google_cloud_run_v2_job",
+	                  "name": "this",
+	                  "index": 0,
+	                  "values": {"name": "fugaro-acme-webapp-web", "location": "us-east5", "deletion_protection": true}
+	                },
+	                {
+	                  "address": "module.repo.module.workflow[\"web\"].google_service_account.job",
+	                  "mode": "managed",
+	                  "type": "google_service_account",
+	                  "name": "job",
+	                  "values": {"account_id": "fugaro-acme-webapp-web"}
+	                },
+	                {
+	                  "address": "module.repo.module.workflow[\"web\"].google_secret_manager_secret_iam_member.job[\"npm-token\"]",
+	                  "mode": "managed",
+	                  "type": "google_secret_manager_secret_iam_member",
+	                  "name": "job",
+	                  "index": "npm-token",
+	                  "values": {"role": "roles/secretmanager.secretAccessor"}
+	                }
+	              ]
+	            },
+	            {
+	              "address": "module.repo.module.workflow[\"api\"]",
+	              "resources": [
+	                {
+	                  "address": "module.repo.module.workflow[\"api\"].google_cloud_run_v2_job.this[0]",
+	                  "mode": "managed",
+	                  "type": "google_cloud_run_v2_job",
+	                  "name": "this",
+	                  "index": 0,
+	                  "values": {"name": "fugaro-acme-webapp-api", "location": "us-east5", "deletion_protection": true}
+	                }
+	              ]
+	            }
+	          ]
+	        }
+	      ]
+	    }
+	  }
+	}`
+	var st tf.State
+	if err := json.Unmarshal([]byte(state), &st); err != nil {
+		t.Fatal(err)
+	}
+	if !st.Managed() {
+		t.Fatal("the fixture state manages nothing")
+	}
+	return &st
 }
 
 // repoRootWorkflows are the workflow names a repository root's tfvars plan a job
