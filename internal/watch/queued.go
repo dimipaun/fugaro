@@ -41,14 +41,16 @@ type QueuedRun struct {
 	// runstore.ClaimTTL with no launch.json, so the row is stuck whatever its
 	// age says.
 	Stale bool
-	// Failed means runview has given the launch up and the run never started:
-	// a launch.json past runstore.ClaimTTL with no record, which is a run
-	// whose runner died on its way up. The row reads `failed` rather than
-	// `queued` -- the same verdict `fugaro runs ls` derives from the
-	// execution this scan never opens (runview.ReasonEndedBeforeStarted) --
-	// and keeps the queued window, where a person sees it, rather than a
-	// finished row's short one.
-	Failed bool
+	// Reason is the verdict runview gave the launch when it gave it up: set
+	// for a launch.json past runstore.ClaimTTL with no record -- a run whose
+	// runner died on its way up, runview.ReasonEndedBeforeStarted -- and ""
+	// for a run still waiting. A row that carries one reads `failed` rather
+	// than `queued`, the same verdict `fugaro runs ls` derives from the
+	// execution this scan never opens, and keeps the queued window, where a
+	// person sees it, rather than a finished row's short one. It stays a
+	// queued row to every reader otherwise: Queued still says the runs bucket
+	// alone knows this run, and a dead run is nothing else.
+	Reason string
 }
 
 // queuedRow is q as a RunRow, aged as of now.
@@ -76,14 +78,21 @@ func queuedRow(q QueuedRun, now time.Time) RunRow {
 		Recipe: clean(q.Recipe), Workflow: clean(q.Workflow), RequestedBy: clean(q.RequestedBy),
 		LaunchedBy: safetext.Field(q.LaunchedBy),
 		Age:        age, HasAge: true,
-		Queued: !q.Failed, Stuck: !q.Failed && (q.Stale || age > QueuedStuckAfter),
-		Failed:    q.Failed,
+		// Queued is set whatever the verdict: this row came from the runs
+		// bucket and no registry entry exists for it, which is all Queued
+		// says and all it ever said. A dead run is not a live one, and the
+		// two facts that tell those apart are Failed and Reason below.
+		Queued: true,
+		// A run nothing is waiting for is not "stuck": it is over.
+		Stuck:     q.Reason == "" && (q.Stale || age > QueuedStuckAfter),
+		Failed:    q.Reason != "",
+		Reason:    clean(q.Reason),
 		StartedAt: q.LaunchedAt.UnixMilli(),
 	}
 	// A run whose runner never started reads `failed`, not `queued`: it is not
 	// waiting for anything, and the STAGE word is where the difference shows
 	// (the row keeps its place and its age, so it stays visible).
-	if q.Failed {
+	if row.Failed {
 		row.Stage = "failed"
 	}
 	return row

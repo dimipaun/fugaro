@@ -303,7 +303,8 @@ func queuedResult(in runview.Input, queuedSince, queuedMinted, now time.Time) sc
 		}
 		return scanResult{IsQueued: true, Queued: watch.QueuedRun{
 			Run: in.RunID, Slug: in.Slug, Title: runTitle(in.Task), Workflow: row.Workflow, Recipe: row.Recipe,
-			RequestedBy: row.RequestedBy, LaunchedBy: row.LaunchedBy, LaunchedAt: at, Failed: true,
+			RequestedBy: row.RequestedBy, LaunchedBy: row.LaunchedBy, LaunchedAt: at,
+			Reason: runview.ReasonEndedBeforeStarted,
 		}}
 	}
 	var stale bool

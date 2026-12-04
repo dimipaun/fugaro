@@ -345,6 +345,8 @@ type queuedJSONRun struct {
 	Stage       string `json:"stage"`
 	Queued      bool   `json:"queued"`
 	Stuck       bool   `json:"stuck"`
+	Failed      bool   `json:"failed"`
+	Reason      string `json:"reason"`
 	Workflow    string `json:"workflow"`
 	RequestedBy string `json:"requested_by"`
 	Recipe      string `json:"recipe"`
@@ -410,8 +412,8 @@ func TestWatchStaleLaunchShowsStuck(t *testing.T) {
 	if r := runs[fresh]; !r.Queued || r.Stuck {
 		t.Fatalf("fresh: want queued, not stuck: %s", out)
 	}
-	if r, ok := runs[lost]; !ok || r.Queued || r.Stage != string(runstore.StatusFailed) {
-		t.Fatalf("%s: want a failed row that is not queued: %s", lost, out)
+	if r, ok := runs[lost]; !ok || !r.Queued || !r.Failed || r.Reason != "ended before it started" || r.Stage != string(runstore.StatusFailed) {
+		t.Fatalf("%s: want a queued row whose verdict is failed/ended before it started: %s", lost, out)
 	}
 	for _, id := range []string{started, old} {
 		if _, ok := runs[id]; ok {
@@ -427,6 +429,69 @@ func TestWatchStaleLaunchShowsStuck(t *testing.T) {
 	}
 	if !strings.Contains(plain, "failed") || !strings.Contains(plain, "ended before it started") {
 		t.Fatalf("plain does not show the dead run as failed:\n%s", plain)
+	}
+}
+
+// The --json shape the console's Live screen reads: a row of runs[] that is
+// not queued is a live run from the registry (runStateOf, and the fleet count
+// that adds those rows to its active agents), so a run whose runner died
+// before it wrote anything -- no registry entry at all -- must not read as
+// one. Its row keeps queued and adds the verdict: failed, and the reason
+// "ended before it started" that `runs ls --json` prints for the same run.
+// A row that is only waiting carries neither, and a live row carries neither
+// queued nor a failure.
+func TestWatchJSONMarksADeadRunQueuedAndFailed(t *testing.T) {
+	f := newBudgetFixture(t, "")
+	seedWatch(f, "mine")
+	dead := runID(11*time.Minute, "b031")
+	f.writeTask(t, appSlug, dead, "")
+	f.writeLaunch(t, appSlug, dead, time.Now().Add(-11*time.Minute))
+	waiting := runID(2*time.Minute, "b032")
+	f.writeTask(t, appSlug, waiting, "")
+	f.writeLaunch(t, appSlug, waiting, time.Now().Add(-2*time.Minute))
+
+	out, _, err := execute(t, "watch", "--once", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Runs []map[string]any `json:"runs"`
+	}
+	if err := json.Unmarshal([]byte(out), &doc); err != nil {
+		t.Fatalf("watch --once --json is not JSON: %v\n%s", err, out)
+	}
+	byRun := map[string]map[string]any{}
+	for _, r := range doc.Runs {
+		id, _ := r["run"].(string)
+		byRun[id] = r
+	}
+	row, ok := byRun[dead]
+	if !ok {
+		t.Fatalf("the dead run %s is missing from runs[]: %s", dead, out)
+	}
+	if row["queued"] != true || row["failed"] != true || row["reason"] != "ended before it started" || row["stage"] != "failed" {
+		t.Errorf("the dead run's row is %v, want queued, failed, reason %q and stage failed: %s",
+			row, "ended before it started", out)
+	}
+	if w, ok := byRun[waiting]; !ok || w["queued"] != true {
+		t.Errorf("the waiting run %s is not a queued row: %s", waiting, out)
+	}
+	// A live row is a registry entry: the two keys that mark a bucket-only
+	// row are absent from it, and absent from a run that is only waiting.
+	for _, id := range []string{"20261002-090000-aaaa", waiting} {
+		r, ok := byRun[id]
+		if !ok {
+			t.Fatalf("%s is missing from runs[]: %s", id, out)
+		}
+		for _, key := range []string{"failed", "reason"} {
+			if v, ok := r[key]; ok {
+				t.Errorf("%s carries %s = %v, want the key absent: %s", id, key, v, out)
+			}
+		}
+	}
+	// The registry row is what `queued == false` still means, exactly.
+	if v, ok := byRun["20261002-090000-aaaa"]["queued"]; ok {
+		t.Errorf("the live row carries queued = %v, want the key absent: %s", v, out)
 	}
 }
 

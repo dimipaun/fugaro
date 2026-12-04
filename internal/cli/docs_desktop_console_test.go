@@ -8097,6 +8097,15 @@ func TestDocsDesktopConsoleScrubVocabularyMatchesTheGoSource(t *testing.T) {
 	sameSet(t, "deadline", sourceValues(t, "internal/watch/json.go", jsonGo, `Deadline\w+: "([a-z]+)"`),
 		tsList(t, scrub, `\bdeadline: \[([^\]]*)\]`, "VOCAB.deadline"))
 
+	// The one verdict a runs[] row carries (`reason`, beside `failed`): the
+	// value internal/runview gives the launch it has given up on, which
+	// internal/cli/watch_queued.go writes onto the queued row of a run whose
+	// runner died before it wrote anything. A single constant and not a set:
+	// no other verdict reaches this key on a run row.
+	sameSet(t, "watch run reason", sourceValues(t, "internal/runview/runview.go",
+		readDoc(t, "internal/runview/runview.go"), `ReasonEndedBeforeStarted = "([^"]*)"`),
+		tsList(t, scrub, `\breason: \[([^\]]*)\]`, "VOCAB.reason"))
+
 	// The statuses and outcomes of a `finished` row. Both are runstore's own
 	// constants; `running` is left out because a finished row is read from a
 	// result.json, which only exists once the run has stopped (internal/watch/

@@ -533,13 +533,16 @@ describe('the scrub: the keys the live run shapes write', () => {
    * LIVE_VALUES is one plausible wire value for every key of `RUN_KEYS` and
    * `FINISHED_KEYS` that `raw()` does not already carry, typed the way
    * `internal/watch/json.go` types it: `queued`, `stuck` and `failed` are
-   * bools, `pr_number` an int, `waiting_until` an instant, the rest strings.
-   * `fill` refuses a key with no value here, so the test cannot pass by having
-   * nothing to say about one.
+   * bools, `pr_number` an int, `waiting_until` an instant, the rest strings --
+   * and `reason` is the CLI's one verdict, which the scrub keeps.
    */
   const LIVE_VALUES: Readonly<Record<string, unknown>> = {
     recipe: 'example-recipe', halted: 'example halt reason', queued: true, stuck: true,
     workflow: 'example-workflow', requested_by: 'redacted@example.invalid',
+    // Watch's verdict on a queued row whose run never started: a word of the
+    // CLI's own table, which the scrub keeps (it is `oneOf(VOCAB.reason)`), so
+    // the value here is the one the CLI writes.
+    reason: 'ended before it started',
     job: 'x-job', profile: 'x-profile', provider: 'x-provider', account: 'x-account',
     launched_by: 'x-launcher', credential: 'x-credential', waiting_until: WAITING,
     plan_task: 'x-plan/x-task',

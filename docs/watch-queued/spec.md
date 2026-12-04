@@ -110,7 +110,12 @@ starting, never queued), no `cancel` marker, no corrupt object, and
   "⚠ not started after N min";
 - `failed` with `ReasonEndedBeforeStarted`: runview has given the launch up
   and the run never started; watch shows it as a failed row
-  (`QueuedRun.Failed`), stage `failed` and flag "ended before it started".
+  (`QueuedRun.Reason`, which the row and `watch --json` carry as `failed` and
+  `reason`), stage `failed` and flag "ended before it started". The row is
+  still a queued row to every reader — `queued` stays set in `--json`, which
+  is what says the runs bucket alone knows this run — and `failed` beside it
+  is what says it is not a run to wait for (the console's fleet count of
+  running agents reads both).
 
 Its age, and the lookback, use the claim's or `launch.json`'s own timestamp.
 A stuck row therefore shows from 10 to 30 minutes after the launch, then
@@ -220,12 +225,12 @@ audience that can see them queued.
 
 ## 6. What changed
 
-- `internal/watch`: `QueuedRun` (with `Stale`), `MergeQueued`,
-  `QueuedStuckAfter` (`queued.go`); `RunRow.Queued/Stuck/Workflow/RequestedBy`
-  and `View.QueuedNote`; the `queued` flags/stage render in `plain.go`,
-  `render.go` (TUI) and `json.go` (`queued`, `stuck`, `workflow`,
-  `requested_by`, `queued_note`, all `omitempty`). All task.json-derived
-  text is sanitised (`clean`).
+- `internal/watch`: `QueuedRun` (with `Stale` and `Reason`), `MergeQueued`,
+  `QueuedStuckAfter` (`queued.go`); `RunRow.Queued/Stuck/Failed/Reason/
+  Workflow/RequestedBy` and `View.QueuedNote`; the `queued` flags/stage render
+  in `plain.go`, `render.go` (TUI) and `json.go` (`queued`, `stuck`, `failed`,
+  `reason`, `workflow`, `requested_by`, `queued_note`, all `omitempty`). All
+  task.json-derived text is sanitised (`clean`).
 - `internal/runstore`: `ListRunIDs(since)` lists from a server-side start
   offset on GCS (same result as before, for `ls` and the budget rollover
   too; only cheaper).
