@@ -425,8 +425,10 @@ No two answers pull against each other.
 - **U2.** What a run in flight does when the database's rules are deployed for the first time
   underneath it. It holds no session, so nothing is expected; Check 790 runs one.
 - **U3.** *Settled by review round 2 (F17):* two sentences are pinned.
-- **U4.** That an older runner under an explicit `observe` on a database created minutes earlier
-  behaves as any observe run. Check 790.
+- **U4.** *Settled by D3441 (with D3446):* the runner re-execs the release its launcher stamped, so a
+  run launched by a current CLI never runs a runner from before it, and the per-key image-age gates
+  are gone. There is no older runner to watch under `observe`, and Check 790's old-image row is
+  removed with them.
 - **U5.** Whether the managed gate's rule on added members admits the Firebase stage's IAM grants
   as it stands, or needs them named (F25, D3028). Settled by AB7's first test.
 - **U6.** Which record says a repository's job was applied before the database existed (R6). The
