@@ -94,6 +94,6 @@ func bundleOwnerProbe(ctx context.Context, store *bundleStore, lc *localcfg.Conf
 // change the answer. It asks nothing (no-prompt spec rule 1) — D3006's fix for
 // an operator is a person's own step, never a question this command waits on.
 func bundleOwnerRefusal(lc *localcfg.Config, did string) error {
-	return userErr("nothing was %s: a provider key is entered in the credentials service's bundle secret, one entry per repository the key is bound to, and that document is the whole project's — so only a PROJECT OWNER writes one (D3006). Your credentials may write versions of the container but not set its IAM policy, which is what tells a project owner from an operator here. Ask a project owner of %s to run this command with the key, or to grant you a role that carries %s on that container",
+	return userErr("nothing was %s: a provider key is entered in the credentials service's bundle secret, once for the whole project, and that document is the whole project's — so only a PROJECT OWNER writes one (D3006). Your credentials may write versions of the container but not set its IAM policy, which is what tells a project owner from an operator here. Ask a project owner of %s to run this command with the key, or to grant you a role that carries %s on that container",
 		did, fmt.Sprintf("project %s", lc.GCPProject), bundleOwnerPermission)
 }

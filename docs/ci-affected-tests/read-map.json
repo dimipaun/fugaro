@@ -8237,6 +8237,7 @@
         "internal/cli/**",
         "internal/cli/**new**",
         "internal/cli/**one**",
+        "internal/cli/**refused**",
         "internal/cli/*.go",
         "internal/cli/*_test.go",
         "internal/cli/*prod*",
