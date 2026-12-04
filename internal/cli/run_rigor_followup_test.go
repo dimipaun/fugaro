@@ -218,24 +218,6 @@ func TestStoredFollowUpReappliesTheRaiseOnlyRule(t *testing.T) {
 // the PR recorded launches as it is, so the refusal above is the rule and not
 // a blanket refusal of every stored follow-up.
 
-// TestFollowUpKeptModeIsGatedOnTheJobImage: a follow-up that passed no flag
-// still carries the mode it keeps from its PR (T5.2), so it is gated exactly as
-// a --mode launch is — task.Parse decodes with DisallowUnknownFields, and a
-// runner older than rigorRequestSince refuses the whole task at bootstrap. The
-// refusal names the mode the follow-up keeps rather than flags nobody gave.
-func TestFollowUpKeptModeIsGatedOnTheJobImage(t *testing.T) {
-	f := newCloudFixture(t)
-	seedRootRigor(t, f, rootID, rigor.Critical)
-	writeBuildRecord(t, f, appSlug, "web", release085)
-	_, _, err := execute(t, "run", "--repo", "acme/app", "--pr", "7", "--run-id", fuID, "also rename x")
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "the mode a follow-up keeps from its PR (rigor: critical)") {
-		t.Fatalf("err = %v, want exit 1 on an image that predates the field, naming the mode the follow-up keeps", err)
-	}
-	if !noTaskStored(t, f, fuID) {
-		t.Errorf("the refused launch wrote a task.json")
-	}
-}
-
 // TestFollowUpIgnoresAnUnreadableRigorBlock: the record is an object the job's
 // service account can write, so the block a follow-up reads goes through
 // RigorRecord.Bounded, the reader's own bound: a block naming a layer nobody

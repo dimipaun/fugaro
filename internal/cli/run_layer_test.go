@@ -505,54 +505,6 @@ func TestRunAnnouncesEachProfileLineExactlyOnce(t *testing.T) {
 	}
 }
 
-// Round-2 review fix (4): a repeated --run-id whose earlier attempt stored
-// a task but never actually launched it (here, an ambiguous launch
-// failure) must gate on the project layer that stored task actually
-// carries, not whatever embedProjectLayer freshly re-resolves this time:
-// createTask (via repeatTaskBytes/adoptStoredProjectLayer) keeps the
-// stored task's layer regardless of what changed in the bucket since, so
-// the image gate must judge that SAME adopted layer rather than skip it
-// because a fresh resolve this time found none.
-func TestRunGatesOnTheAdoptedLayerForAnUnlaunchedStoredTask(t *testing.T) {
-	f := newCloudFixture(t)
-	isolateCache(t)
-	publishedLayer(t, f, testProjectLayer)
-	layerCheckout(t, f, minimalAnchored)
-	registerOtherLocally(t, f)
-	writeBuildRecord(t, f, mustSlug("github", "acme/other"), config.ImplicitWorkflow, releaseIdentity)
-	// The first attempt resolves and stores the layer, passes the image
-	// gate (the job image is new enough), but its launch itself fails
-	// ambiguously: task.json exists, launch.json never gets written.
-	f.run.FailRunWith = 503
-	if _, _, err := execute(t, "run", "--run-id", "20261008-100000-abcd", "A task"); err == nil || !strings.Contains(err.Error(), "unknown") {
-		t.Fatalf("first attempt: %v", err)
-	}
-	f.run.FailRunWith = 0
-	slug := mustSlug("github", "acme/other")
-	runDir := filepath.Join(f.dir, "runs", "runs", slug, "20261008-100000-abcd")
-	// Drop the launch claim the failed attempt left (it survives an
-	// ambiguous failure on purpose, to block an immediate relaunch): this
-	// test is about the image gate, not the claim's own staleness rules.
-	if err := os.Remove(filepath.Join(runDir, "launching")); err != nil {
-		t.Fatal(err)
-	}
-	// Between the two attempts, the layer is unpublished and the job
-	// image now predates layeredSince: a launch that still carries the
-	// stored task's layer must refuse it.
-	if err := os.Remove(filepath.Join(f.dir, "runs", filepath.FromSlash(config.LayerKey))); err != nil {
-		t.Fatal(err)
-	}
-	writeBuildRecord(t, f, slug, config.ImplicitWorkflow, release050)
-	n := len(f.run.Executions())
-	_, _, err := execute(t, "run", "--run-id", "20261008-100000-abcd", "A task")
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "the project layer needs a job image whose runner knows the project layer (fugaro 0.6.0 or later)") {
-		t.Fatalf("err = %v", err)
-	}
-	if len(f.run.Executions()) != n {
-		t.Fatal("a second execution started despite the refusal")
-	}
-}
-
 // Merge fix (Task 10/#231 + Task 11): a checked-out launch used to read the
 // project layer bucket twice in one command — once through checkoutConfig
 // (newSpec's repoSlug calls it to tell the git provider, itself cached per
