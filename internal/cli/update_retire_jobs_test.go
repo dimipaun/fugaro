@@ -818,6 +818,15 @@ func TestUpdateKeepsAProfileJobARunIsInFlightOn(t *testing.T) {
 // keeps the account of a job it could not retire — a run in flight is on it, so
 // the job is still there and so is its admission.
 //
+// The third table follows the same rule (J5c): a per-repository job this step
+// retires takes its row with it, and a row of a job whose root the update HELD
+// stays, because the job is still deployed and the run executing on it must
+// still be admitted (ForgetRetiredRepoJobAccounts; the drop itself is pinned
+// by TestRetireForgetsTheRetiredReposCredentialsRows and repo_test's
+// TestNoPerRepoJobPlannedDropsTheRetiredCredentialsRows). This fixture is the
+// held half: the published policy serves no repository at all, so both of its
+// roots are held whole and the table keeps every row it carries.
+//
 // The tables are the whole of an account's admission: the deployment renders
 // them into the service's own environment (FUGARO_SHARED_JOB_ACCOUNTS and
 // FUGARO_REVIEW_JOB_ACCOUNTS, deploy/terraform/gcp/modules/installation/
@@ -867,11 +876,11 @@ func TestAdmissionDropsOnlyForGoneJobs(t *testing.T) {
 	if credentialRow(review, "team-a") {
 		t.Errorf("the review job table still admits team-a, whose job %s this update retired: %v", j.goneReview, review)
 	}
-	// The per-repository table is not this step's: no per-repository job is
-	// retired at this release (J5c), so the accounts it binds keep their rows.
-	if jobs := credentialsTable(t, r, "job_accounts"); len(jobs) == 0 {
-		t.Errorf("the per-repository job table lost its rows: %v", jobs)
-	}
+	// The per-repository table is this step's other half (J5c), and here it is
+	// the held half: no profile serves either repository, so neither root is
+	// retired, every job they deploy is still there, and the table changes
+	// none of its rows.
+	assertHeldRepoJobRows(t, r)
 
 	// The other update is the one with nothing left to retire: the installation
 	// whose old jobs are all gone — release N+1's own update took them, and the
@@ -895,8 +904,29 @@ func TestAdmissionDropsOnlyForGoneJobs(t *testing.T) {
 			t.Errorf("the %s table still admits %v, though the installation holds no old job whose account it could be: %v", key, accountsOf(rows), rows)
 		}
 	}
-	if jobs := credentialsTable(t, kr, "job_accounts"); len(jobs) == 0 {
-		t.Errorf("the per-repository job table lost its rows: %v", jobs)
+	// The same rule one table over: this run holds both repository roots too,
+	// so the per-repository table keeps every row it carries — the repository
+	// rows and the row of the legacy job the held root still deploys.
+	assertHeldRepoJobRows(t, kr)
+}
+
+// assertHeldRepoJobRows is the per-repository table of a switched installation
+// whose repository roots this update HELD (J5c): one row per repository the
+// config names a workflow for, plus the row of the legacy job that repository
+// still deploys and the service still admits — sorted, and nothing dropped. The
+// drop belongs to the root's retirement and runs only there, so a root the
+// update holds keeps every row of its jobs, which is what keeps a run in flight
+// on one of them admitted (ForgetRetiredRepoJobAccounts).
+func assertHeldRepoJobRows(t *testing.T, r *convergeRig) {
+	t.Helper()
+	rows := credentialsTable(t, r, "job_accounts")
+	want := []map[string]any{
+		{"provider": "bitbucket", "repo": "acme/sandbox", "workflow": ""},
+		{"provider": "github", "repo": "acme/app", "workflow": ""},
+		{"provider": "github", "repo": "acme/app", "workflow": "app"},
+	}
+	if !reflect.DeepEqual(rows, want) {
+		t.Errorf("the per-repository job table is %v, want %v: a root this update held keeps every row of its jobs, and a retired one drops them where it is retired", rows, want)
 	}
 }
 
