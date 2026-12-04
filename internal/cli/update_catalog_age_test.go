@@ -10,13 +10,12 @@ import (
 	"github.com/dimipaun/fugaro/internal/imagecheck"
 )
 
-// `update` rebuilds a catalog image for one reason and one only: the entry's
-// build ran under a base-image epoch older than the one this release ships
-// (D3446 as amended by D3468). Age is not that reason. An entry past the age
-// the nightly catalog check rebuilds on is current and merely old, which is
-// that check's own trigger (D3444), and `fugaro update` neither submits such a
-// build nor waits on one: a release reaching a project would otherwise pay one
-// build per entry, on a timer the project already runs.
+// `update` rebuilds a catalog image when its build is behind this release — an
+// older base-image epoch, or a base image from an earlier release
+// (catalogRecordStale). Age is not one of those reasons. An entry past the age
+// the nightly catalog check rebuilds on, on a base this release already pins,
+// is current and merely old, which is that check's own trigger (D3444), and
+// `fugaro update` neither submits such a build nor waits on one.
 //
 // The fixture is update_catalog_stale_test.go's rig — acme/app's `server` and
 // acme/sandbox's `worker`, the second of which no checkout here is — with the

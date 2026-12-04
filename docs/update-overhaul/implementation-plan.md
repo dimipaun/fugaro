@@ -45,11 +45,11 @@ launched before it lands.
 | A second update, on this machine or another, waits for the first and then finds nothing to do; a wait is capped at 30 minutes and then refused in one line naming the holder | UP1a, UP1b |
 | Locks are taken only at the door, in sorted order; no stage takes one, so neither one process nor two updates can deadlock | UP1b, UP3 |
 | Two machines' updates never build one catalog entry twice, and no job or build account can plant a lease | UP2 |
-| A Fugaro-version-only or Claude-Code-only change fires no catalog rebuild trigger: update, the nightly job, `image check` | VI1, VI4a |
+| A Claude-Code-only change fires no catalog rebuild trigger; a Fugaro-version-only change fires none in the nightly job or `image check`, but `update` rebuilds a catalog entry whose base names an earlier release (amended 2026-12-04) | VI1, VI4a, VI6 |
 | An upgraded `claude` binary is checked by sha256 and lands in a read-only directory that the per-stage check covers | VI4a, VI4b |
 | A runner below the floor never receives a task | VI5 |
 | Outside an agent session under the managed gate, job moves cover every enrolled repository and never read one with the environment's credential; under the gate they keep today's `lc.Repos` and provider | PU1 |
-| `update`'s own stale set is the epoch and the floor, never age (D3468) | VI6 |
+| `update`'s own stale set is the epoch, the floor and a base image from an earlier release, never age (D3468, amended 2026-12-04) | VI6 |
 
 ## Slices
 
@@ -346,6 +346,8 @@ is while `repoImagesOff` holds; docs/repo-image-removal retires it.
 ### VI6: age leaves update's stale set
 - Acceptance: `update`'s catalog stale set is the epoch (and the floor, once VI5 lands), never age; an entry
   stale only by age is left to the nightly job, and `update` neither submits nor waits on it (D3468).
+  **Amended 2026-12-04:** the set also holds an entry whose base image names an earlier release, so a release
+  reaches a catalog project's entries through `update` and not the nightly job alone.
 - Files: `internal/cli/init_images_catalog.go`, `internal/cli/update_catalog_age_test.go` (new).
 - Tests: `TestAgeAloneNotBuiltByUpdate`, `TestEpochStillBuiltByUpdate`.
 - Command: `go test ./internal/cli/ -run 'TestAgeAloneNotBuiltByUpdate|TestEpochStillBuiltByUpdate' -count=1`

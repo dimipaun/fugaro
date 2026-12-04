@@ -48,9 +48,9 @@ const catalogStaleYAML = `image_catalog:
 // catalogBuild is what a test's fixture says one entry's build record states:
 // the epoch the build ran under (0 is a record written before the field
 // existed — no epoch stated, which is stale), how long ago it ran, and the
-// base it names. The last is carried and never read: a record names a base,
-// and a test that puts a release behind's base there is the one that pins the
-// run's answer against it (TestReleaseAloneIsNotStale).
+// base it names. The base is read: a record that names a release older than
+// this binary's is stale whatever its epoch says (catalogBaseBehind), which is
+// the 2026-12-04 fix.
 type catalogBuild struct {
 	base  string
 	epoch int
@@ -65,7 +65,8 @@ func thisReleaseBuild() catalogBuild {
 
 // releaseBehindBuild is the record the release before VS3a wrote: built FROM
 // its own base image and stating no epoch at all. It is release A's eager
-// rebuild (D3445), and the release in its base ref is not what makes it stale.
+// rebuild (D3445), and its base is behind this release's too, so it is stale on
+// both counts (catalogRecordStale).
 func releaseBehindBuild() catalogBuild {
 	return catalogBuild{base: pinnedRef(config.BaseKind, convergePrev)}
 }

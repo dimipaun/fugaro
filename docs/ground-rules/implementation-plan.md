@@ -820,6 +820,10 @@ was dropped with D3424's amendment.
 ### VS3b: update rebuilds in the background, in parallel
 - **Amended 2026-11-28 by D3468** ([update-overhaul](../update-overhaul/reconciliation.md)): `update`'s stale set is
   the epoch only; age-stale entries are left to the nightly job (VS4).
+- **Amended 2026-12-04:** a base image from an earlier release is stale too (`catalogBaseBehind`). The base bakes
+  the Fugaro binary, so a release moves its digest even when no file under `images/` changed, and a catalog
+  project's jobs halt on the release behind's runner while the epoch stands still. `update` rebuilds such an
+  entry and waits for it.
 - Acceptance:
   - an entry is stale by epoch or age, not by release;
   - `update` waits only when an epoch is stale, and a record with no epoch counts as stale, which is
@@ -832,10 +836,10 @@ was dropped with D3424's amendment.
 - Files: `internal/cli/init_images_catalog.go`, `internal/cli/init_stages.go`,
   `internal/cli/update_catalog_background_test.go` (its `TestUpdateRunsItsOtherStepsWhileACatalogImageBuilds`
   changes with the wait).
-- Tests: `TestUpdateWaitsOnlyOnEpoch`, `TestReleaseAloneIsNotStale`, `TestCatalogBuildsFourAtOnce`,
+- Tests: `TestUpdateWaitsOnlyOnEpoch`, `TestPreviousBaseIsRebuiltAndStaysCurrent`, `TestCatalogBuildsFourAtOnce`,
   `TestEagerBuildFailureFailsStep`, `TestPreviousReleaseConverges`, `TestUpdateLeavesARunInFlightRunning`.
-- Command: `go test ./internal/cli/ -run 'TestUpdateWaitsOnlyOnEpoch|TestReleaseAloneIsNotStale|TestCatalogBuildsFourAtOnce|TestEagerBuildFailureFailsStep|TestPreviousReleaseConverges|TestUpdateRunsItsOtherStepsWhileACatalogImageBuilds|TestUpdateLeavesARunInFlightRunning' -count=1`
-- Red step: `TestReleaseAloneIsNotStale` fails on `catalogBaseStale`.
+- Command: `go test ./internal/cli/ -run 'TestUpdateWaitsOnlyOnEpoch|TestPreviousBaseIsRebuiltAndStaysCurrent|TestCatalogBuildsFourAtOnce|TestEagerBuildFailureFailsStep|TestPreviousReleaseConverges|TestUpdateRunsItsOtherStepsWhileACatalogImageBuilds|TestUpdateLeavesARunInFlightRunning' -count=1`
+- Red step: `TestPreviousBaseIsRebuiltAndStaysCurrent` fails on `catalogBaseBehind`.
 - Depends on: VS3a (the recorded epoch; a contract would be the constant itself).
 - Commit: `ground-rules VS3b: update no longer waits on a release's rebuild (D3446)`
 - Reviewer tier: standard.
