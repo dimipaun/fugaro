@@ -1118,6 +1118,67 @@ func (w Workflow) JobProfileOrDefault() string {
 	return w.JobProfile
 }
 
+// CatalogEntryOrDefault is the catalog entry w runs on when it names no entry
+// of its own: w.ImageName, or the project's default entry. A workflow the
+// project's workflow_images map points at another entry is named by that entry
+// at the launch that reads the map; this is the config's own answer, for a
+// reader that holds no policy (the warning below).
+func (w Workflow) CatalogEntryOrDefault() string {
+	if w.ImageName == "" {
+		return DefaultCatalogEntry
+	}
+	return w.ImageName
+}
+
+// IgnoredWorkflowKeys is IM1's one warning (F9, R3): the retired workflow keys
+// w still writes, decoded and ignored, in one line naming the job profile and
+// the catalog entry the workflow runs on, and the remedy. It is catalog's
+// IgnoredRepoKeys reworded, so `fugaro validate`, `fugaro update` and a run's
+// own report print one sentence and never two.
+//
+// `rebuild:` is a retired key although it describes no image: it asks for a
+// per-repository image to be rebuilt on a schedule, and a job that runs none
+// has nothing for the rebuild to reach (D1900). The keys this file's own
+// validation still judges are not refused here: the warning is about what the
+// job ignores, and the file as written is judged where it stands.
+func IgnoredWorkflowKeys(w Workflow) []string {
+	var keys []string
+	if !w.Image.IsZero() {
+		keys = append(keys, "image:")
+	}
+	if w.Dockerfile != "" {
+		keys = append(keys, "dockerfile:")
+	}
+	if rebuildWritten(w.Rebuild) {
+		keys = append(keys, "rebuild:")
+	}
+	if len(keys) == 0 {
+		return nil
+	}
+	verb := "is"
+	if len(keys) > 1 {
+		verb = "are"
+	}
+	return []string{fmt.Sprintf(
+		"this workflow's %s %s ignored: it runs on job profile %s as catalog entry %s, so add what it needs to an image entry with `fugaro image add`",
+		strings.Join(keys, ", "), verb, w.JobProfileOrDefault(), w.CatalogEntryOrDefault())}
+}
+
+// rebuildWritten reports whether a workflow's rebuild: asks for anything the
+// daily image check would act on. The block is compared with its own defaults
+// rather than read as a whole, because a resolved workflow carries the
+// defaults whether or not the file wrote them (applyDefaults): what this
+// answers is "did a person write this key", which is what the warning is
+// about.
+func rebuildWritten(r Rebuild) bool {
+	def := Rebuild{}.Defaults()
+	return (r.Check != "" && r.Check != def.Check) ||
+		(r.MaxAge.Set && r.MaxAge.Duration != def.MaxAge.Duration) ||
+		(r.Lockfiles != nil && !*r.Lockfiles) ||
+		(r.Base != nil && !*r.Base) ||
+		len(r.Paths) > 0
+}
+
 // Rebuild says when the daily image check rebuilds the workflow's image
 // (design §7.2). A change to image:, dockerfile: (or the file it names), base
 // or image.setup always rebuilds, and can't be turned off: it makes the image

@@ -705,9 +705,9 @@ func registerLayerMeta() {
 	})
 	each("layer.profiles.*.checkout", Meta{
 		Label:       "Profile checkout kind",
-		Description: "Whether a job of this profile's workflows runs a baked per-repository image or the base image with a clone.",
+		Description: "Retired: the key decides nothing — the runner fetches a usable baked copy of the source or clones into a fresh directory, and the job's image is its catalog entry's.",
 		Group:       GroupProfiles,
 		Type:        TypeEnum,
-		Enum:        []string{"baked", "clone"},
+		Enum:        []string{"baked", "clone", "shared"},
 	})
 }

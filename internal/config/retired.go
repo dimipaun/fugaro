@@ -114,9 +114,9 @@ type IgnoredKeyNote struct {
 // dropIgnoredKeys is tree with every key a repository's file may no longer
 // decide removed, and the note of each, in workflow order: the
 // workflows.*.resources block, whose sizing the profile the workflow starts
-// from decides (D3421), and workflows.*.checkout, whose clone/baked mode
-// retired: the runner fetches a usable bake or clones, so the key decides
-// nothing (D3440).
+// from decides (D3421), and workflows.*.checkout, whose every kind retired —
+// the runner fetches a usable bake or clones (D3440), and the job's image is
+// its catalog entry's, so the key decides nothing (IM1, F9).
 //
 // It is dropLiftedKeys' sibling and runs on the tree the lift left: the answer
 // is a copy and tree itself stays as it was written, so Resolve judges a file's
@@ -140,11 +140,11 @@ func dropIgnoredKeys(tree map[string]any) (map[string]any, []IgnoredKeyNote) {
 				Why:  resourcesIgnored(name, profileNamed(w)),
 			})
 		}
-		// Only the two retired values are dropped. checkout: shared is not
-		// retired — its image is a feature no release ships yet, which
-		// validateCheckout refuses — and a value that is no kind is left for
-		// the enum check to refuse, rather than dropped into silence.
-		if v, ok := w["checkout"]; ok && (scalarText(v) == CheckoutBaked || scalarText(v) == CheckoutClone) {
+		// Every kind is dropped: IM1 retires the key's job-image role, so
+		// baked, clone and shared alike decide nothing. A value that is no
+		// kind is left for the enum check to refuse, rather than dropped into
+		// silence.
+		if v, ok := w["checkout"]; ok && (scalarText(v) == CheckoutBaked || scalarText(v) == CheckoutClone || scalarText(v) == CheckoutShared) {
 			delete(w, "checkout")
 			notes = append(notes, IgnoredKeyNote{
 				Path: "workflows." + name + ".checkout",

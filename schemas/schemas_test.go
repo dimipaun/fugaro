@@ -5987,20 +5987,12 @@ func TestSchemaCoversImageKeyFiles(t *testing.T) {
 	}
 }
 
-// TestSchemaCoversCheckoutShared: checkout: shared is a third kind
-// (design forge-authorship-images/shared-images.md §6, route A) whose job
-// runs a shared dependency-layer image and clones the source at launch, so
-// the schema accepts the dependency-layer keys and refuses the two that
-// would put this repository's own content into an image every repository on
-// the same dependency set runs. The schema and config.Parse agree on which
-// of those two is refused, and disagree on purpose about the kind itself:
-// the kind stays in the schema's enum — an editor's user still gets the
-// shape it will have — while validation refuses checkout: shared until a
-// release builds the image it would run (config/image.go's
-// sharedCheckoutShipped, whose rules internal/config/image_test.go pins
-// behind the flag; no release does yet). Nothing here reads a shared
-// workflow's key rules out of
-// config.Parse: those live in internal/config.
+// TestSchemaCoversCheckoutShared: checkout: shared is the third kind of a
+// key IM1 retires (F9), so the schema keeps it in the enum — an editor still
+// completes the key and an unmigrated branch still loads — and refuses none
+// of the keys a file may write beside it: the dependency layer's setup
+// included, since the job's image is its catalog entry's and the key decides
+// nothing. The schema and config.Parse agree, key by key.
 func TestSchemaCoversCheckoutShared(t *testing.T) {
 	sch := compile(t, "fugaro.schema.json")
 	const base = "version: 1\nproject: aurora\ngit: { provider: github }\nworkflows:\n  app: { checkout: shared, commands: { build: make, test: make } }\n"
@@ -6030,62 +6022,42 @@ func TestSchemaCoversCheckoutShared(t *testing.T) {
 		t.Errorf("fugaro.schema.json's checkout enum = %v, want the Go constants %v", got, want)
 	}
 
-	// The dependency layer's keys: the schema accepts them under checkout:
-	// shared, and config.Parse refuses the kind where the repository typed
-	// it, with the sentence a repository reads — which names no release.
-	body := strings.Replace(base, "commands:", `image: { apt: [libvips-dev], tools: { node: "24.19.0" }, key_files: [patches], skip_build_scripts: true }, commands:`, 1)
-	if err := sch.Validate(yamlInstance(t, []byte(body))); err != nil {
-		t.Errorf("the schema rejects checkout: shared with the dependency-layer keys: %v", err)
-	}
-	if _, ps := config.Parse([]byte(body)); len(ps) != 1 || ps[0].Path != "workflows.app.checkout" || ps[0].Message != config.SharedCheckoutRefusal {
-		t.Errorf("config.Parse problems = %v, want exactly one refusal at workflows.app.checkout: the shared-checkout refusal", ps)
-	}
-
-	// The per-repository keys: the schema refuses both — a schema that
-	// blessed a setup: validation refuses would send an editor's user away
-	// with a fugaro.yaml that fails at validate — and config.Parse refuses
-	// the kind before it reaches either key, so both halves still say this
-	// declaration is not one to ship.
-	for _, tc := range []struct{ name, extra, path string }{
-		{"image.setup", `image: { setup: ["make deps"] }, `, "workflows.app.image.setup"},
-		{"dockerfile", "dockerfile: .fugaro/app.Dockerfile, ", "workflows.app.dockerfile"},
+	for _, tc := range []struct{ name, extra string }{
+		{"dependency-layer keys", `image: { apt: [libvips-dev], tools: { node: "24.19.0" }, key_files: [patches], skip_build_scripts: true }, `},
+		{"image.setup", `image: { setup: ["make deps"] }, `},
+		{"dockerfile", "dockerfile: .fugaro/app.Dockerfile, "},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			body := strings.Replace(base, "commands:", tc.extra+"commands:", 1)
-			schemaErr := sch.Validate(yamlInstance(t, []byte(body)))
-			_, ps := config.Parse([]byte(body))
-			if schemaErr == nil {
-				t.Errorf("the schema accepts %s under checkout: shared", tc.path)
+			if err := sch.Validate(yamlInstance(t, []byte(body))); err != nil {
+				t.Errorf("the schema rejects checkout: shared with %s: %v", tc.name, err)
 			}
-			if len(ps) != 1 || ps[0].Path != "workflows.app.checkout" || ps[0].Message != config.SharedCheckoutRefusal {
-				t.Errorf("config.Parse problems = %v, want exactly one refusal at workflows.app.checkout: the shared-checkout refusal", ps)
+			if _, ps := config.Parse([]byte(body)); len(ps) != 0 {
+				t.Errorf("config.Parse problems = %v, want none: the key decodes and is ignored (IM1)", ps)
 			}
 		})
 	}
 }
 
-// TestSchemaDescribesCheckoutSharedAsNotYetShipped: the enum keeps shared,
-// so an editor still completes the key, and the description has to say why
-// validation refuses it — a user who types it is owed the reason, not just
-// the refusal, and no release lifts it yet.
-func TestSchemaDescribesCheckoutSharedAsNotYetShipped(t *testing.T) {
+// TestSchemaDescribesCheckoutSharedAsRetired: the enum keeps shared, so an
+// editor still completes the key, and the description has to say what became
+// of it — a user who types it is owed the reason, not just a silent pass
+// (IM1, F9).
+func TestSchemaDescribesCheckoutSharedAsRetired(t *testing.T) {
 	desc := schemaDescriptionAt(t, "fugaro.schema.json", "$defs", "workflow", "properties", "checkout")
-	for _, want := range []string{"no released fugaro builds or refreshes a shared image yet", "refuses checkout: shared"} {
+	for _, want := range []string{"Retired", "all decode and are ignored"} {
 		if !strings.Contains(desc, want) {
 			t.Errorf("fugaro.schema.json's checkout description does not say %q: %q", want, desc)
 		}
 	}
 }
 
-// TestProjectLayerSchemaCoversCheckoutShared: the same third kind in the
+// TestProjectLayerSchemaCoversCheckoutShared: the same retired kind in the
 // other layer. One validateCheckout serves both (config.ParseProjectLayer's
-// validateProfile calls it), so the project layer's profile schema has to
-// accept the same three values and refuse the one per-repository key under
-// shared — left alone it refused checkout: shared in a profile while the Go
-// validator accepted it, and no corpus file caught the disagreement the
-// test above pins for fugaro.schema.json. As there, validation refuses the
-// kind itself until a release builds a shared image, so what
-// config.ParseProjectLayer is asked for here is that refusal.
+// validateProfile calls it), so the project layer's profile schema accepts
+// the same three values, and the shared kind no longer carries rules of its
+// own — image.setup included, which the layer may write under any kind. The
+// schema and config.ParseProjectLayer agree, key by key (IM1, F9).
 func TestProjectLayerSchemaCoversCheckoutShared(t *testing.T) {
 	sch := compile(t, "project-layer.schema.json")
 	data, err := os.ReadFile("project-layer.schema.json")
@@ -6114,30 +6086,19 @@ func TestProjectLayerSchemaCoversCheckoutShared(t *testing.T) {
 	a := config.LayerAnchor{Project: "aurora", GCPProject: "proj-1234"}
 	const base = "version: 1\nproject: aurora\ngcp_project: proj-1234\nprofiles:\n  p:\n    checkout: shared\n    commands: { build: make, test: make }\n"
 
-	// The dependency layer's keys a profile may carry: the schema accepts
-	// them, the same shape
-	// testdata/project-layer/valid/checkout-shared-profile.yaml carries
-	// through the corpus (which internal/config runs with the flag open).
-	withKeys := strings.Replace(base, "    commands:", "    image: { apt: [libvips-dev], tools: { node: \"24.19.0\" }, skip_build_scripts: true }\n    commands:", 1)
-	if err := sch.Validate(yamlInstance(t, []byte(withKeys))); err != nil {
-		t.Errorf("the schema rejects a checkout: shared profile with the dependency-layer keys: %v", err)
-	}
-	if _, ps := config.ParseProjectLayer([]byte(withKeys), a); len(ps) != 1 || ps[0].Path != "profiles.p.checkout" || ps[0].Message != config.SharedCheckoutRefusal {
-		t.Errorf("config.ParseProjectLayer problems = %v, want exactly one refusal at profiles.p.checkout: the shared-checkout refusal", ps)
-	}
-
-	// image.setup is the one per-repository key a profile can carry
-	// (dockerfile and image.key_files are repo-only): refused by the schema,
-	// and by config.ParseProjectLayer through the refusal of the kind — the
-	// mirror of fugaro.schema.json's rule.
-	withSetup := strings.Replace(base, "    commands:", "    image: { setup: [\"./scripts/warm.sh\"] }\n    commands:", 1)
-	schemaErr := sch.Validate(yamlInstance(t, []byte(withSetup)))
-	_, ps := config.ParseProjectLayer([]byte(withSetup), a)
-	if schemaErr == nil {
-		t.Error("the schema accepts image.setup under a profile's checkout: shared")
-	}
-	if len(ps) != 1 || ps[0].Path != "profiles.p.checkout" || ps[0].Message != config.SharedCheckoutRefusal {
-		t.Errorf("config.ParseProjectLayer problems = %v, want exactly one refusal at profiles.p.checkout: the shared-checkout refusal", ps)
+	for _, tc := range []struct{ name, image string }{
+		{"the dependency-layer keys", "image: { apt: [libvips-dev], tools: { node: \"24.19.0\" }, skip_build_scripts: true }"},
+		{"image.setup", "image: { setup: [\"./scripts/warm.sh\"] }"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := strings.Replace(base, "    commands:", "    "+tc.image+"\n    commands:", 1)
+			if err := sch.Validate(yamlInstance(t, []byte(body))); err != nil {
+				t.Errorf("the schema rejects a checkout: shared profile with %s: %v", tc.name, err)
+			}
+			if _, ps := config.ParseProjectLayer([]byte(body), a); len(ps) != 0 {
+				t.Errorf("config.ParseProjectLayer problems = %v, want none: the key decodes and is ignored (IM1)", ps)
+			}
+		})
 	}
 }
 

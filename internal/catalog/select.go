@@ -601,49 +601,13 @@ func warnOnly(w string) []string {
 	return []string{w}
 }
 
-// IgnoredRepoKeys names each repository-level key a shared job goes past
-// (D1900, AS7): one warning per key, because the person's fix is per key — a
-// workflow that carries both an image: block and a dockerfile: is two edits —
-// and because the run's own report is where they read it. It is exported so
-// `fugaro validate` warns about the same keys `fugaro update` does, before a
-// run drops them.
-//
-// Only the keys that describe an image are here. `rebuild:` is one of them
-// although it describes no image: it asks for a per-repository image to be
-// rebuilt on a schedule, and a shared job that runs no such image has nothing
-// for the rebuild to reach.
+// IgnoredRepoKeys names the retired repository-level keys a job goes past
+// (D1900, AS7; IM1 rewords it into one line naming the job profile and the
+// catalog entry). It is exported so `fugaro validate` warns about the same
+// keys `fugaro update` does, before a run drops them; the sentence itself is
+// config.IgnoredWorkflowKeys, one function so the two never drift.
 func IgnoredRepoKeys(w config.Workflow) []string {
-	keys := []struct {
-		written bool
-		name    string
-	}{
-		{!w.Image.IsZero(), "image:"},
-		{w.Dockerfile != "", "dockerfile:"},
-		{rebuildWritten(w.Rebuild), "rebuild:"},
-	}
-	var out []string
-	for _, k := range keys {
-		if !k.written {
-			continue
-		}
-		out = append(out, fmt.Sprintf("this workflow's %s is ignored on a shared job: add what it needs to an image entry with `fugaro image add`", k.name))
-	}
-	return out
-}
-
-// rebuildWritten reports whether a workflow's rebuild: asks for anything the
-// daily image check would act on. The block is compared with its own defaults
-// rather than read as a whole, because a resolved workflow carries the
-// defaults whether or not the file wrote them (internal/config's loader): what
-// this answers is "did a person write this key", which is what the warning is
-// about.
-func rebuildWritten(r config.Rebuild) bool {
-	def := config.Rebuild{}.Defaults()
-	return (r.Check != "" && r.Check != def.Check) ||
-		(r.MaxAge.Set && r.MaxAge.Duration != def.MaxAge.Duration) ||
-		(r.Lockfiles != nil && !*r.Lockfiles) ||
-		(r.Base != nil && !*r.Base) ||
-		len(r.Paths) > 0
+	return config.IgnoredWorkflowKeys(w)
 }
 
 // UnknownMappedEntryError refuses a repository the project's repository-to-image
