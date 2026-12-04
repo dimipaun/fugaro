@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -69,6 +70,40 @@ func TestSetOfAProviderKeyWritesTheProjectEntryOnce(t *testing.T) {
 	if _, kind, _, ok := credsvc.CredentialKey(project); !ok || kind != credsvc.KindProviderProject {
 		t.Errorf("credsvc.CredentialKey(%s) = kind %v, ok %v, want the project family's kind", project, kind, ok)
 	}
+}
+
+// TestCredsLsShowsTheProjectEntry is the listing's half of the acceptance: the
+// document's own names are what `creds ls` prints, so the project's ONE entry
+// is a row under its own name (D3671) and no repository entry stands in for it
+// or beside it.
+func TestCredsLsShowsTheProjectEntry(t *testing.T) {
+	r := providerKeyRig(t, providerKeyTwoReposLocal)
+	bundleFixtureFor(t, r.sm, "aurora", nil)
+	value := addToken()
+
+	if _, errOut, err := executeStdin(t, value+"\n", "creds", "set", config.CredentialSecret("team-a")); err != nil {
+		t.Fatalf("creds set %s: %v\n%s", config.CredentialSecret("team-a"), err, errOut)
+	}
+	out, errOut, err := execute(t, "creds", "ls", "--json")
+	if err != nil {
+		t.Fatalf("creds ls: %v\n%s", err, errOut)
+	}
+	var doc credsList
+	if err := json.Unmarshal([]byte(out), &doc); err != nil {
+		t.Fatalf("unmarshal %q: %v", out, err)
+	}
+	names := make([]string, 0, len(doc.Credentials))
+	for _, row := range doc.Credentials {
+		names = append(names, row.Name)
+	}
+	project := projectProviderEntry(t, "team-a")
+	if !slices.Contains(names, project) {
+		t.Errorf("the listing holds %v and not the project entry %s: the document's names are what creds ls prints (D3671)", names, project)
+	}
+	if repoEntry, err := credsvc.RepoCredentialKey(mustSlug("github", "owner/repo-a"), "team-a"); err == nil && slices.Contains(names, repoEntry) {
+		t.Errorf("the listing holds the repository entry %s: a project-wide write sets the project's one entry and creds ls reads that document (D3671, D3672)", repoEntry)
+	}
+	assertNoValue(t, out+errOut, value)
 }
 
 // TestARepositoryScopeSecretKeepsItsRepositoryEntry is the fence PK2 must not
