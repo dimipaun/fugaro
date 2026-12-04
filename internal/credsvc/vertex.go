@@ -309,7 +309,18 @@ func (s *Server) serveVertex(ctx context.Context, w http.ResponseWriter, id Iden
 		// Check 880 is read after, so they are recorded here (U1, D3178).
 		s.recordRateLimitHeaders(ctx, sel, name, ans.resp.Header)
 		read := readUsageLimit(ans.resp.Header, s.now())
-		if !quota && !read.limit {
+		if quota {
+			// Google's own quota refusal is an exhaustion of the project's
+			// quota whatever status carried it, so the refusal ITSELF is the
+			// evidence and the 429's rule is not applied to it: the reset is
+			// read from the answer without the floor, and a refusal that names
+			// none is the backoff C1.9 already handles.
+			reset, source := usageLimitResetSource(ans.resp.Header, s.now())
+			if reset.IsZero() {
+				source = "backoff"
+			}
+			read = usageLimitReading{limit: true, reset: reset, source: source}
+		} else if !read.limit {
 			// A short 429 — a per-minute or burst limit — is not the exhaustion
 			// of a window, and the same rule the chain's own 429 meets applies:
 			// it is relayed with no mark (the owner's ruling of 2026-12-04).
