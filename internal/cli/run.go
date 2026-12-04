@@ -6760,9 +6760,9 @@ func repoJobGoneRefusal(ctx context.Context, env *cloudEnv, slug string, spec *t
 		return nil
 	}
 	if profile := unservedProfileFix(ctx, env, spec); profile != "" {
-		return userErr("no shared job serves %s: add profiles.%s to the project's settings, run `fugaro update`", pluginwire.Printable(spec.Repo), pluginwire.Printable(profile))
+		return userErr("no shared job serves %s: add profiles.%s to the project settings, then `fugaro update`", pluginwire.Printable(spec.Repo), pluginwire.Printable(profile))
 	}
-	return userErr("the job %s this launch would start is gone: run fugaro update to deploy the job this workflow runs on, then launch again", name)
+	return userErr("job %s is gone: run `fugaro update`, then launch again", name)
 }
 
 // unservedProfileFix is the profile to add for a repository no deployed
