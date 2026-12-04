@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"slices"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/config"
@@ -149,10 +150,15 @@ func (e *initEngine) announceRunsInFlight(ctx context.Context) error {
 	// The paused runs are counted beside the registry, and for the same read's
 	// sake: a suspended run's execution has ended (R12), so the registry holds
 	// no entry of it, and the node the credentials service wrote is the one
-	// place its chain's in-flightness is written (C3, R26).
-	paused := 0
+	// place its chain's in-flightness is written (C3, R26). Two figures come
+	// back, and they answer two questions: paused is every suspended chain, the
+	// count's own and the steps' (a due pause is a chain the orchestrator is
+	// about to resume on a rewritten job, mountsDropReachesPausedRuns), while
+	// standing is only the ones whose time has not come, which is what the
+	// paused line under the count may claim.
+	paused, standing := 0, 0
 	if err == nil {
-		paused = e.pausedRuns(ctx, db)
+		paused, standing = e.pausedRuns(ctx, db)
 	}
 	n := runsCount(agents) + paused
 	if step != nil {
@@ -182,18 +188,21 @@ func (e *initEngine) announceRunsInFlight(ctx context.Context) error {
 	} else {
 		fmt.Fprintf(w, "%s, and no step reaches them\n", note)
 	}
-	// PR6's own line, and the first of the facts that are not steps: the paused
-	// runs of the count. A paused chain is in flight the way a running one is
-	// (PR12, D3195), so it is in the count above, and what a person cannot read
-	// off the count is that some of these runs are held by a pause rather than
-	// working. The line says what the count read and no more: a pause that
-	// stands, which is what the node and the run's own record say — the contract
-	// marks no node resumed (C3), so a chain the orchestrator has already brought
-	// back is counted here too, and the line cannot say otherwise (pausedRuns).
-	// Nothing is inserted into the count's own sentence for it: that sentence is
-	// pinned whole (`docs/gcp-live-checklist.md`, Check 632).
-	if paused > 0 {
-		fmt.Fprintf(w, "  paused: %s among them, held by a pause that still stands\n", runsPhrase(paused))
+	// PR6's own line, and the first of the facts that are not steps: how many of
+	// the count's runs are held by a pause that still stands. A paused chain is
+	// in flight the way a running one is (PR12, D3195), so it is in the count
+	// above, and what a person cannot read off the count is that some of these
+	// runs are held by a pause rather than working. The line is the standing
+	// figure and not the whole paused one: a pause whose time has come is a chain
+	// the orchestrator is about to resume, so it is not one the update finds
+	// holding anything. What the line says is what the node and the run's own
+	// record read — the contract marks no node resumed (C3), so a chain the
+	// orchestrator has already brought back is counted here too, and the line
+	// cannot say otherwise (pausedRuns). Nothing is inserted into the count's own
+	// sentence for it: that sentence is pinned whole
+	// (`docs/gcp-live-checklist.md`, Check 632).
+	if standing > 0 {
+		fmt.Fprintf(w, "  paused: %s among them, held by a pause that still stands\n", runsPhrase(standing))
 	}
 	// R5's own line, which is another fact that is not a step: a run that started
 	// with the budget off has no session and holds its key already, so nothing
@@ -227,9 +236,10 @@ func runsPhrase(n int) string {
 	return fmt.Sprintf("%d runs", n)
 }
 
-// pausedRuns counts the runs of this project a pause still holds: the runs that
-// ended `paused` and whose node under runstore.PauseNodeRoot the service has not
-// cancelled (C3, R26; D3195, D3197). It is the count of the note's paused line.
+// pausedRuns counts the runs of this project a pause holds, as two figures: the
+// suspended chains that are in flight at all, and how many of those are held by
+// a pause that still stands (C3, R26; D3195, D3197). The first is the count's
+// own and the steps'; the second is the note's paused line.
 //
 // A node on its own is not a paused run: the node is the service's record that a
 // pause was asked for, and the run's own record is what says the run ended
@@ -242,13 +252,25 @@ func runsPhrase(n int) string {
 // the bucket for a window and age out together, which is what bounds this figure
 // over an installation's history.
 //
-// It is what the door can read, and not a promise that the orchestrator still has
-// this resume to do. The contract puts no resumed mark on the node (C3), and the
-// run a pause was resumed with is found in the chain instead — the run whose task
-// names `resumes` with the paused run's id (PR5) — which this count does not
-// walk. A pause that has already been resumed is therefore still counted while
-// its record ends `paused`, and the line under the count says what was read — a
-// pause that stands — rather than that one is still due.
+// The two figures differ on one question, the pause's own time. A pause whose
+// resume time has passed is still in flight — its chain is live and the
+// orchestrator is about to resume it on a rewritten job (D3185) — so it is
+// counted in the first figure, the one the count and the steps read. It is not,
+// however, a pause the update finds STANDING, and it is the second figure alone
+// the paused line claims: a run past its `resume_at` that nothing resumed is the
+// defect the line was written against (the pause that never came back), and the
+// note must not keep claiming it holds a chain. The node keeps its instant in
+// epoch milliseconds UTC, the unit the service computed it in (runstore.
+// PauseNode), so the comparison is that one figure against the clock's.
+//
+// What the standing figure is, exactly, is the count of the pauses the door can
+// see standing, and not a promise that the orchestrator still has each resume to
+// do. The contract puts no resumed mark on the node (C3), and the run a pause was
+// resumed with is found in the chain instead — the run whose task names `resumes`
+// with the paused run's id (PR5) — which this count does not walk. A pause that
+// has already been resumed is therefore still counted while its record ends
+// `paused` and its time has not come, and the line under the count says what was
+// read — a pause that stands — rather than that one is still due.
 //
 // A suspended run's execution has ended and released its lease (R12), so the
 // registry the count otherwise reads holds no entry of it, and a node a launcher
@@ -256,24 +278,24 @@ func runsPhrase(n int) string {
 // answers nothing: half a node is not a pause (ErrInvalidPauseNode). Every
 // failure here is silence — a read that could not be made says nothing rather
 // than naming a number nobody read, the rule this door's count is under.
-func (e *initEngine) pausedRuns(ctx context.Context, db *rtdb.Client) int {
+func (e *initEngine) pausedRuns(ctx context.Context, db *rtdb.Client) (paused, standing int) {
 	var nodes map[string]map[string]json.RawMessage
 	if _, err := db.Get(ctx, runstore.PauseNodeRoot, &nodes); err != nil {
-		return 0
+		return 0, 0
 	}
 	if len(nodes) == 0 {
-		return 0
+		return 0, 0
 	}
 	url := recordReadURL(e.lc)
 	if url == "" {
-		return 0
+		return 0, 0
 	}
 	b, err := openRecordBucket(ctx, url)
 	if err != nil {
-		return 0
+		return 0, 0
 	}
 	defer b.Close()
-	n := 0
+	now := time.Now()
 	for slugKey, runs := range nodes {
 		slug, err := budget.Unkey(slugKey)
 		if err != nil {
@@ -289,12 +311,18 @@ func (e *initEngine) pausedRuns(ctx context.Context, db *rtdb.Client) int {
 				continue
 			}
 			rec, err := runstore.Open(b.Bucket, slug, runID).ReadRecord(ctx)
-			if err == nil && rec != nil && rec.Status == runstore.StatusPaused {
-				n++
+			if err != nil || rec == nil || rec.Status != runstore.StatusPaused {
+				continue
+			}
+			paused++
+			if node.ResumeAt > now.UnixMilli() {
+				// Its time has not come, so the pause still stands: only this
+				// figure is what the paused line under the count may claim.
+				standing++
 			}
 		}
 	}
-	return n
+	return paused, standing
 }
 
 // inFlightStep is one step of this update that can reach a run in flight: the
@@ -390,7 +418,7 @@ func (e *initEngine) inFlightSteps(ctx context.Context, db *rtdb.Client, paused 
 	}
 	if e.projectJobRetires(ctx) {
 		steps = append(steps, inFlightStep{
-			line: "shared jobs: a job no profile names is deleted; a run's job is kept"})
+			line: "shared jobs: the switch's jobs and undeclared ones are deleted; a run's job is kept"})
 	}
 	return steps
 }
@@ -981,12 +1009,19 @@ func (e *initEngine) sharedRootRetires(ctx context.Context) bool {
 	return false
 }
 
-// projectJobRetires is whether this update can retire a shared project job —
-// the job of a (profile, provider, account) this machine's config declares no
-// more (issue #3686), which the installation stage deletes through the Cloud
-// Run API before its plan. It is named because the delete takes the executions
-// on the job with it, and the job a run in flight is on is the one this step
-// must not destroy.
+// projectJobRetires is whether this update can retire a shared project job,
+// which the installation stage deletes through the Cloud Run API before its
+// plan. It is named because the delete takes the executions on the job with it,
+// and the job a run in flight is on is the one this step must not destroy.
+//
+// Two rules reach a job here, and either one naming a job the listing answers is
+// the whole of the answer. The configuration's own (issue #3686): the job of a
+// (profile, provider, account) this machine's config declares no more. And the
+// job model's (J5a): once the switch is whole — its mapping names every
+// workflow every declared repository carries (jobModelSwitchOn) — every
+// per-account job, coding and review twin alike, is this update's to delete
+// whatever the config still declares, so a switched installation with such a
+// job left in the cloud is one this step reaches.
 //
 // The read is the CLOUD's, and it is the retirement's own
 // (infra.LiveProjectJobs): a project job carries its triple in its own labels,
@@ -1007,6 +1042,13 @@ func (e *initEngine) projectJobRetires(ctx context.Context) bool {
 	jobs, answered, _ := infra.LiveProjectJobs(ctx, e.c, lc.GCPProject, lc.Region)
 	if !answered {
 		return false
+	}
+	// Once the switch is on, every shared project job the listing answers is one
+	// this update deletes, whatever the config declares: the clause needs no
+	// second question, and a job a carry keeps is one it names over a step that
+	// then does nothing, as below.
+	if jobModelSwitchOn(lc) {
+		return len(jobs) > 0
 	}
 	for _, j := range jobs {
 		pr, declared := lc.Profiles[j.Profile]

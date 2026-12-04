@@ -70,10 +70,12 @@ const (
 	// whyKept is what every row D3237 kept says beside itself: the owner ruled
 	// that the key stays settable in a repository (docs/repo-override-rulings,
 	// spec §3), and the scope table and docs/project-layer.md print the
-	// citation. A lifted row carries none of it: release B took InRepo off
+	// sentence. A lifted row carries none of it: release B took InRepo off
 	// those rows (XB1) rather than marking them retired, because "retired"
-	// means named and still honoured (D3063, R1).
-	whyKept = "a repository may still set it, approved by D3237"
+	// means named and still honoured (D3063, R1). The sentence names no
+	// decision number: a person reads it in the refusal a layer out of scope
+	// prints.
+	whyKept = "the owner kept it settable in a repository"
 
 	// The retired keys' sentences (R3 of
 	// docs/credentials-belong-to-models/reconciliation.md, reworded by MG5 of
@@ -95,8 +97,8 @@ const (
 		" its removal, see docs/model-credentials-routing"
 )
 
-// keptWhy is a row's own reason with whyKept's citation after it, so a shared
-// sentence (whyPolicy, whyGovernance, whyFiles) carries the citation only where
+// keptWhy is a row's own reason with whyKept's sentence after it, so a shared
+// sentence (whyPolicy, whyGovernance, whyFiles) carries it only where
 // it is composed, never onto a row D3237 did not rule on.
 func keptWhy(why string) string { return why + "; " + whyKept }
 

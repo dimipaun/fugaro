@@ -1,8 +1,6 @@
 version: 1
 project: aurora
 git: { provider: github }
-agent:
-  auth: api-key
 governance:
   review_ratio: 4
   review_floor_calls: 12

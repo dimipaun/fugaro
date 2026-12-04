@@ -253,7 +253,7 @@ func settingsAccessNoOrigin() error {
 // canonicalRepoArg's, whose advice (write the value as provider/owner/name) is
 // one this command cannot take: settingsRepoFile accepts owner/name alone.
 func settingsAccessUnlistedRepo(repo string) error {
-	return userErr("nothing was written: %s is not a repository this machine's config lists, and a --layer repo write is judged in the repository whose file it lands in: run it from that repository's checkout, where the origin remote names it, or add the repository to this machine's config (fugaro update --repo in its checkout)", safetext.Field(repo))
+	return userErr("nothing was written: %s is not a repository this machine's config lists, and a --layer repo write is judged in the repository whose file it lands in: run it from that repository's checkout, where the origin remote names it, or add the repository to this machine's config (fugaro update in its checkout)", safetext.Field(repo))
 }
 
 // settingsAccessInput is the resolver's own input, and whether this

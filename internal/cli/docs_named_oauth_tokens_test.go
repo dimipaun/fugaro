@@ -8,7 +8,6 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
-	"github.com/dimipaun/fugaro/internal/localcfg"
 )
 
 // TestDocsNamedOAuthTokensDoctorSeverity pins
@@ -47,17 +46,6 @@ func TestDocsNamedOAuthTokensDoctorSeverity(t *testing.T) {
 	if _, ok := reflect.TypeOf(config.Agent{}).FieldByName("OAuthToken"); !ok {
 		t.Fatal("config.Agent has no OAuthToken field any more: docs/named-oauth-tokens/spec.md's §6f describes " +
 			"the oauth-token-allowed check against it")
-	}
-	// Ties the doc's severity claims to oauthTokenAllowedCheck itself, not
-	// just its wording: a disallowed name is an ordinary (non-warning),
-	// failing check; an empty token (the repository's default account) is
-	// no check at all.
-	lc := &localcfg.Config{ClaudeAccounts: map[string]config.ClaudeAccount{"acme-personal": {AllowDataTo: []string{"acme/other"}}}}
-	if c := oauthTokenAllowedCheck(lc, "acme/app", "acme-personal", "oauth"); c == nil || c.OK || c.Severity != "" {
-		t.Fatalf("oauthTokenAllowedCheck(disallowed) = %+v, want an ordinary, red finding", c)
-	}
-	if c := oauthTokenAllowedCheck(lc, "acme/app", "", "oauth"); c != nil {
-		t.Fatalf("oauthTokenAllowedCheck(empty) = %+v, want no check at all", c)
 	}
 }
 

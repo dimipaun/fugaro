@@ -47,7 +47,7 @@ const sharedJobModelLayer = `version: 1
 project: aurora
 gcp_project: proj-1234
 defaults:
-  agent: { auth: api-key, model: ` + sharedJobClaude + `, models: { coder: ` + sharedJobCoder + `, reviewer: claude-opus-5, background: claude-haiku-4-5 } }
+  agent: { model: ` + sharedJobClaude + `, models: { coder: ` + sharedJobCoder + `, reviewer: claude-opus-5, background: claude-haiku-4-5 } }
 `
 
 // TestSharedJobLaunchWritesNoModelEnvironment: a launch on a shared project

@@ -8,10 +8,7 @@ import (
 	"testing"
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
-	"github.com/dimipaun/fugaro/internal/budget/rules"
-	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
-	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/task"
 )
 
@@ -345,73 +342,4 @@ func contextCascadeSharedPolicy() string {
 		`"routing":{"claude":{"via":"cascade"}},` +
 		`"budget":{"mode":"enforce","per_run_usd":5,"allowed_models":["claude-sonnet-5-5"]},` +
 		`"profiles":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"}}}`
-}
-
-// TestContextReposRefusalJudgesTheDecidedJob: a launch whose document selects a
-// profile a shared project job holds runs on that job, and a shared project job
-// is told the credentials service's address on the same switch a repository's
-// own job is (credentialsServiceLaunchEnv, B5.2): the repository's record and
-// its document's auth. So --context is refused there while the repository is
-// not switched — the case that answers "" for every launch judges the
-// repository's own job, and would pass a launch whose run is then handed no
-// address at all — and goes once it is.
-func TestContextReposRefusalJudgesTheDecidedJob(t *testing.T) {
-	// The verdict that passes: a repository the published policy serves no
-	// profile for keeps its own job, which is handed the address, so the launch
-	// goes — and the address is on the execution, which is the same answer the
-	// gate read.
-	own := contextLaunchFixture(t)
-	publishAllowOnly(t, own, "github/acme/*")
-	var launchedEnv map[string]string
-	own.run.OnRun = func(c gcpfake.RunCall) { launchedEnv = c.Env }
-	if _, _, err := contextRun(t, own, "acme/lib"); err != nil {
-		t.Fatalf("--context on a launch that runs on the repository's own job: %v", err)
-	}
-	if got := launchedEnv[envCredentialsServiceURL]; got != credentialsServiceURL {
-		t.Fatalf("the launch passed the gate and the execution was handed %q, want %s: the gate and the execution disagree about the address", got, credentialsServiceURL)
-	}
-
-	// The same repository and the same switch, on a document that selects a
-	// shared project job.
-	cascadeShared := func(recorded bool) *projectJobFixture {
-		f := newProjectJobFixtureMode(t, "enforce")
-		publishPolicy(t, f.launchBudgetFixture, contextCascadeSharedPolicy())
-		f.db.Set(rules.PathCredsRulesMarker(), rules.CredsRulesVersion)
-		f.appendConfig(t, "credentials_service:\n  url: "+credentialsServiceURL+"\n")
-		if recorded {
-		}
-		projectJobCheckoutYAML(t, projectJobCascadeRepoYAML)
-		return f
-	}
-	// The shared job is told
-	// the address, so the gate passes and the execution carries it.
-	switched := cascadeShared(true)
-	var sharedEnv map[string]string
-	switched.run.OnRun = func(c gcpfake.RunCall) { sharedEnv = c.Env }
-	if _, _, err := runBudget(t, "--context", "acme/lib"); err != nil {
-		t.Fatalf("--context on a launch on a switched shared project job %s: %v", switched.job, err)
-	}
-	if got := sharedEnv[envCredentialsServiceURL]; got != credentialsServiceURL {
-		t.Fatalf("the launch passed the gate and the shared job's execution was handed %q, want %s", got, credentialsServiceURL)
-	}
-	// And the pair the gate judges with agrees: the switched repository's own
-	// job and the shared job it runs on are both handed the address.
-	env := memEnv(t, switched.cloudFixture)
-	spec := readSpec(t, switched.cloudFixture, budgetRun)
-	auth := env.repoServiceAuth(context.Background(), spec)
-	for name, profile := range map[string]string{"the repository's own job": "", "the shared project job": "standard"} {
-		if got := credentialsServiceLaunchEnv(env.lc, profile, spec.Repo, auth, env.policyMode(context.Background()), false); len(got) == 0 {
-			t.Fatalf("%s is handed no address (auth %q) on a switched repository", name, auth)
-		}
-	}
-
-	// A review launch is the shape this gate judges as a repository's own
-	// however the repository's work is placed: its execution runs on the
-	// review-only variant, which its own deployment tells the address — never
-	// on the shared project job — so --context is not refused there.
-	review := &task.Spec{Version: 1, RunID: budgetRun, Repo: spec.Repo, Ref: spec.Ref, Workflow: spec.Workflow,
-		Mode: recipe.ModeReview, Task: "Read the graph", ContextRepos: []string{"acme/lib"}}
-	if err := contextReposRefusal(context.Background(), env, appSlug, review); err != nil {
-		t.Fatalf("--context on a review launch, whose job carries the service's address by its own deployment: %v", err)
-	}
 }

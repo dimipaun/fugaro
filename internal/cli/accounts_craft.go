@@ -333,7 +333,7 @@ to the account's own list as well, or leave the account off this one.
 The repository's entry must state its provider, because the published entry is
 provider-qualified and this list is the only place a per-repository job's
 provider is stated: an entry that names accounts and no provider is refused
-before the file is touched. ` + "`fugaro update --repo .`" + ` writes the entry from a
+before the file is touched. ` + "`fugaro update`" + ` writes the entry from a
 checkout of the repository.
 
 --layer picks the layer the write lands in. This list lives in this
@@ -379,10 +379,10 @@ func runAccountsRepoAdd(cmd *cobra.Command, repo, account string, o accountsAcce
 	}
 	entry, known := lc.Repos[repo]
 	if !known {
-		return userErr("repos.%s: this installation's config has no entry for that repository, and the entry a list like this lives in is the one `fugaro update --repo .` writes from a checkout of it: onboard the repository first; nothing was written", repo)
+		return userErr("repos.%s: this installation's config has no entry for that repository, and the entry a list like this lives in is the one `fugaro update` writes from a checkout of it: onboard the repository first; nothing was written", repo)
 	}
 	if entry.Provider == "" {
-		return userErr("repos.%s states no provider, and an entry that names accounts is provider-qualified (owner/name is published as provider/owner/name): write provider on the entry (`fugaro update --repo .` writes it) and add the account once it is there; nothing was written", repo)
+		return userErr("repos.%s states no provider, and an entry that names accounts is provider-qualified (owner/name is published as provider/owner/name): write provider on the entry (`fugaro update` writes it) and add the account once it is there; nothing was written", repo)
 	}
 	if slices.Contains(entry.ClaudeAccounts, account) {
 		fmt.Fprintf(cmd.OutOrStdout(), "%s: repos.%s.claude_accounts already names %s\n", sel.Path, repo, pluginwire.Printable(account))

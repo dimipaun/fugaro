@@ -1,0 +1,11 @@
+# A one-line change to .github/workflows/ci.yml's `test-shard` job, step
+# `go test -race`. Not a workflow of its own: staged here because a Fugaro run
+# cannot push a `.github/workflows/**` change. See
+# docs/pending-workflows/README.md, `## ci-live-no-trace.yml.snippet`.
+#
+# The second `if [ "$TRACE" = true ]; then` of that step (the one before
+# `traced=(strace ...`) becomes:
+#
+#           if [ "$TRACE" = true ] && [ "${ONLY:-}" != live ]; then
+#             traced=(strace -f -y --seccomp-bpf -e trace=openat,open,execve -o strace.log -qq go test)
+#           fi

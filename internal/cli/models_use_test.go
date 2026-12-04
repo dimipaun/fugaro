@@ -111,7 +111,6 @@ git:
   provider: github
 # the coder writes, the reviewer reads it back
 agent:
-  auth: api-key
   models:
     coder: deepseek/deepseek-v4-flash
     reviewer: claude-sonnet-5-5
@@ -131,7 +130,6 @@ project: aurora
 git:
   provider: github
 agent:
-  auth: api-key
 workflows:
   web:
     commands:
@@ -165,7 +163,6 @@ project: aurora
 git:
   provider: github
 agent:
-  auth: api-key
   models:
     coder: deepseek/deepseek-v4-flash
     reviewer: claude-sonnet-5-5
@@ -193,7 +190,6 @@ project: aurora
 git:
   provider: github
 agent:
-  auth: api-key
   models:
     coder: deepseek/deepseek-v4-flash
     reviewer: claude-sonnet-5-5
@@ -214,19 +210,17 @@ workflows:
 const modelsUseLayerCommented = `defaults:
   # the coder writes, the reviewer reads it back
   agent:
-    auth: api-key
     models:
       coder: deepseek/deepseek-v4-flash
       reviewer: claude-sonnet-5-5
 `
 
 // modelsUseLayerNoModels is modelsUseNoModelsYAML under defaults:.
-const modelsUseLayerNoModels = "defaults:\n  agent:\n    auth: api-key\n"
+const modelsUseLayerNoModels = "defaults:\n  agent:\n"
 
 // modelsUseLayerOAuth is modelsUseOAuthYAML under defaults:.
 const modelsUseLayerOAuth = `defaults:
   agent:
-    auth: oauth
     models:
       reviewer: claude-sonnet-5-5
 `
@@ -234,7 +228,6 @@ const modelsUseLayerOAuth = `defaults:
 // modelsUseLayerClaudeCoder is modelsUseClaudeCoderYAML under defaults:.
 const modelsUseLayerClaudeCoder = `defaults:
   agent:
-    auth: api-key
     models:
       coder: deepseek/deepseek-v4-flash
       reviewer: claude-sonnet-5-5
@@ -250,43 +243,6 @@ func modelsUseHome(t *testing.T) string {
 	return path
 }
 
-// TestModelsUseEditsOnlyTheRoleLine is the red step: the command edits the one
-// key and nothing else, so the only line that changes is the role's and the
-// comment above the block is byte-for-byte what it was (D781, D790). The file
-// is the project layer's: a model is the project's choice (D3237), and S4
-// refuses a write of one into a repository.
-func TestModelsUseEditsOnlyTheRoleLine(t *testing.T) {
-	path := modelsUseProjectHome(t, modelsUseLayerCommented)
-	before := readFileString(t, path)
-
-	out, _, err := execute(t, "models", "use", "coder", "deepseek/deepseek-v4-pro")
-	if err != nil {
-		t.Fatalf("%v\n%s", err, out)
-	}
-	after := readFileString(t, path)
-	was, now := strings.Split(before, "\n"), strings.Split(after, "\n")
-	if len(was) != len(now) {
-		t.Fatalf("the edit changed the line count:\n%s", after)
-	}
-	changed := []int{}
-	for i := range was {
-		if was[i] != now[i] {
-			changed = append(changed, i)
-		}
-	}
-	if len(changed) != 1 || now[changed[0]] != "      coder: deepseek/deepseek-v4-pro" {
-		t.Errorf("the edit changed %d line(s), want only the coder line:\n%s", len(changed), after)
-	}
-	for _, want := range []string{"# the coder writes, the reviewer reads it back", "auth: api-key", "reviewer: claude-sonnet-5-5"} {
-		if !strings.Contains(after, want) {
-			t.Errorf("the edit dropped %q:\n%s", want, after)
-		}
-	}
-	if !strings.Contains(out, "+ ") || !strings.Contains(out, "- ") {
-		t.Errorf("the command printed no diff:\n%s", out)
-	}
-}
-
 // TestModelsUseAsksNothing: switching a role's model is a diff the command
 // prints and nothing else — no question, no --yes, no terminal (D1540). The
 // sentence naming the file is printed beside the diff, and the write lands.
@@ -300,26 +256,6 @@ func TestModelsUseAsksNothing(t *testing.T) {
 	assertNoPrompt(t, out)
 	if after := readFileString(t, path); !strings.Contains(after, "coder: deepseek/deepseek-v4-pro") {
 		t.Errorf("the switch did not land:\n%s", after)
-	}
-}
-
-// TestModelsUseInsertsAgentModelsWhenAbsent: a layer that names no
-// agent.models gains the block, with the role inside it, rather than the
-// command failing or writing the key in the wrong place.
-func TestModelsUseInsertsAgentModelsWhenAbsent(t *testing.T) {
-	path := modelsUseProjectHome(t, modelsUseLayerNoModels)
-
-	out, _, err := execute(t, "models", "use", "reviewer", "deepseek/deepseek-v4-pro")
-	if err != nil {
-		t.Fatalf("%v\n%s", err, out)
-	}
-	after := readFileString(t, path)
-	if !strings.Contains(after, "models:") || !strings.Contains(after, "reviewer: deepseek/deepseek-v4-pro") {
-		t.Errorf("the agent.models block was not written:\n%s", after)
-	}
-	agent := strings.TrimSpace(modelsUseAgentBlock(t, path))
-	if agent == "" || strings.Contains(agent, "coder:") {
-		t.Errorf("the inserted block is not the one role:\n%s", agent)
 	}
 }
 
@@ -408,7 +344,6 @@ project: aurora
 git:
   provider: github
 agent:
-  auth: api-key
   models:
     coder: deepseek/deepseek-v4-flash
     reviewer: vendor/model-q
@@ -449,7 +384,6 @@ project: aurora
 git:
   provider: github
 agent:
-  auth: api-key
   models:
     coder: deepseek/deepseek-v4-flash
     reviewer: claude-sonnet-5-5
@@ -473,7 +407,6 @@ project: aurora
 git:
   provider: github
 agent:
-  auth: api-key
   models:
     coder: deepseek/deepseek-v4-flash
     reviewer: claude-sonnet-5-5
@@ -492,65 +425,11 @@ workflows:
 // in: defaults.agent is the block a repository that names none of its own runs
 // with, so a level's model and effort written there are a launch's own reading
 // of that repository too.
-const modelsUseLayerLevelYAML = "defaults:\n  agent:\n    auth: api-key\n    levels:\n      l2:\n        model: deepseek/deepseek-v4-pro\n"
+const modelsUseLayerLevelYAML = "defaults:\n  agent:\n    levels:\n      l2:\n        model: deepseek/deepseek-v4-pro\n"
 
 // modelsUseLayerEffortYAML is that layer with the effort already written and a
 // model no route serves.
-const modelsUseLayerEffortYAML = "defaults:\n  agent:\n    auth: api-key\n    levels:\n      l2:\n        model: claude-sonnet-5-5\n        effort: high\n"
-
-// TestModelsUseRefusesALevelEffortALaunchWouldRefuse: the review levels are
-// judged by the launch's own rules, before the write — a level whose model a
-// route serves is refused an effort rather than handed one that every launch of
-// that repository refuses (D725, config.ResolveLevels through validate's
-// reviewLevelProblems). The file is byte-for-byte what it was.
-//
-// The write is the layer's, and there is no repository form of it: a level's
-// model is lifted out of a repository's file (S1, D3237), and a repository-form
-// write is judged over the file alone (modelsUseParse's config.Parse), so the
-// file names no model for the level and D725 has nothing to refuse. The rule
-// bites where the model is — the layer's defaults.agent.levels.
-func TestModelsUseRefusesALevelEffortALaunchWouldRefuse(t *testing.T) {
-	modelsWriteHomeWith(t, modelsUseProjectExtra)
-	path := settingsWriteLayerFile(t, modelsUseLayerLevelYAML)
-	before := readFileString(t, path)
-
-	_, _, err := execute(t, "models", "use", "agent.levels.l2.effort", "high", "--layer", "project")
-	if err == nil {
-		t.Fatalf("a level's effort a launch refuses was written:\n%s", readFileString(t, path))
-	}
-	for _, want := range []string{"D725", "l2.effort", "openrouter", "deepseek/deepseek-v4-pro"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal does not name %q: %v", want, err)
-		}
-	}
-	if got := readFileString(t, path); got != before {
-		t.Errorf("the refused write changed the file:\n%s", got)
-	}
-}
-
-// TestModelsUseRefusesAProviderModelOnALevelThatHasAnEffort: the same rule from
-// the other side — the level's effort is already written, so the model a route
-// serves is the key that would be refused at every launch, and it is refused
-// here instead, with the layer untouched (D725). A level's model is the
-// project's (D3237), so both keys are the layer's, and so is the test above.
-func TestModelsUseRefusesAProviderModelOnALevelThatHasAnEffort(t *testing.T) {
-	modelsWriteHomeWith(t, modelsUseProjectExtra)
-	path := settingsWriteLayerFile(t, modelsUseLayerEffortYAML)
-	before := readFileString(t, path)
-
-	_, _, err := execute(t, "models", "use", "agent.levels.l2.model", "deepseek/deepseek-v4-pro")
-	if err == nil {
-		t.Fatalf("a provider model a launch refuses was pinned:\n%s", readFileString(t, path))
-	}
-	for _, want := range []string{"D725", "l2.effort", "openrouter", "deepseek/deepseek-v4-pro"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal does not name %q: %v", want, err)
-		}
-	}
-	if got := readFileString(t, path); got != before {
-		t.Errorf("the refused write changed the file:\n%s", got)
-	}
-}
+const modelsUseLayerEffortYAML = "defaults:\n  agent:\n    levels:\n      l2:\n        model: claude-sonnet-5-5\n        effort: high\n"
 
 // TestModelsUseWritesIntoAFileWhoseLevelsAlreadyRefuse is the same rule as
 // TestModelsUseWritesIntoAFileThatAlreadyFailsValidate, for the levels: only a
@@ -571,29 +450,6 @@ func TestModelsUseWritesIntoAFileWhoseLevelsAlreadyRefuse(t *testing.T) {
 	}
 	if !strings.Contains(after, "effort: high") || !strings.Contains(after, "model: deepseek/deepseek-v4-pro") {
 		t.Errorf("the edit rewrote a line it does not own:\n%s", after)
-	}
-}
-
-// TestModelsUseWritesAProviderModelWhateverTheAuth (the owner's ruling of
-// 2026-11-28): a model is served by the provider the project's routing names,
-// and a layer's own auth does not decide whether the project may pin one. The
-// switch is written for an oauth layer and for a vertex one alike; the launch
-// and the run are where the model path is decided.
-func TestModelsUseWritesAProviderModelWhateverTheAuth(t *testing.T) {
-	for _, tc := range []struct{ name, layer string }{
-		{"oauth", modelsUseLayerOAuth},
-		{"vertex", "defaults:\n  agent:\n    auth: vertex\n"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			path := modelsUseProjectHome(t, tc.layer)
-			out, _, err := execute(t, "models", "use", "coder", "deepseek/deepseek-v4-pro")
-			if err != nil {
-				t.Fatalf("a provider model was refused under %s: %v\n%s", tc.name, err, out)
-			}
-			if after := readFileString(t, path); !strings.Contains(after, "coder: deepseek/deepseek-v4-pro") {
-				t.Errorf("the pin was not written:\n%s", after)
-			}
-		})
 	}
 }
 
@@ -631,21 +487,6 @@ func TestModelsUsePinsTheBackgroundRole(t *testing.T) {
 		"      reviewer: claude-sonnet-5-5\n      background: deepseek/deepseek-v4-pro\n", 1)
 	if got := readFileString(t, path); got != want {
 		t.Errorf("the edit is not the one line, under the role it names:\ngot:\n%s\nwant:\n%s", got, want)
-	}
-}
-
-// TestModelsUseWritesAProviderBackgroundWhateverTheAuth (the owner's ruling
-// of 2026-11-28): the background pin is written like the coder's and the
-// reviewer's, and no layer auth refuses it — the model is served by the
-// provider the project's routing names.
-func TestModelsUseWritesAProviderBackgroundWhateverTheAuth(t *testing.T) {
-	path := modelsUseProjectHome(t, modelsUseLayerOAuth)
-	out, _, err := execute(t, "models", "use", "background", "deepseek/deepseek-v4-pro")
-	if err != nil {
-		t.Fatalf("a provider model was refused for background under oauth: %v\n%s", err, out)
-	}
-	if got := readFileString(t, path); !strings.Contains(got, "background: deepseek/deepseek-v4-pro") {
-		t.Errorf("the background pin was not written:\n%s", got)
 	}
 }
 

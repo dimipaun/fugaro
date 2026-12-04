@@ -69,6 +69,15 @@ module "installation" {
 # account), from the local config's profiles. The key is absent for an
 # installation that names no profile, and the module then creates nothing.
 #
+# Once the job model's switch is on, `fugaro update` drops this key from the
+# document it plans (J5a): the profile jobs below are what launches run on, and
+# the instance of a key the document no longer names is what its retirement
+# takes down — the job through the Cloud Run API, its account and its grants
+# through the ordinary apply. Nothing here refuses a leftover key: the job of a
+# triple a run is still on goes back into the document by the CLI's carry, and
+# the module protects it from that apply until the next update owns nothing of
+# it.
+#
 # They belong to the installation, not to a repository root: a project job
 # serves every repository admitted to its profile, and its account must
 # outlive any one repository's root. fugaro update computes every name, env
@@ -116,6 +125,10 @@ module "project" {
 # than from a second job set (credsvc.ReviewJobAccountsFor). ProjectJobs and
 # ProjectReviewJobs are both computed by fugaro update, and nothing here derives
 # a name, an env or a condition.
+#
+# The review twins retire with the coding jobs they are named after (J5a): a
+# senior review is a run on an ordinary profile job now, so the switch drops
+# this key too and the same retirement takes the instance down.
 module "project_review" {
   source   = "../../modules/project"
   for_each = var.project_review_jobs
@@ -137,8 +150,8 @@ module "project_review" {
 
 # The job model's own jobs (design docs/job-model/spec.md items 2 and 5; plan
 # task J2b): one Cloud Run job per (profile, catalog entry), all of them on the
-# one account below. They stand beside the per-account jobs above, which they
-# replace in release N+1 (J5); nothing launches on them until the switch (J4),
+# one account below. They stand beside the per-account jobs above, which the
+# next release retires (J5a); nothing launches on them until the switch (J4),
 # so an installation that updates to this release runs exactly what it ran
 # before and holds the jobs its next release switches to.
 #

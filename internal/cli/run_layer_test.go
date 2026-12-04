@@ -204,7 +204,7 @@ func TestRunRepeatedRunIDToleratesLayerRepublish(t *testing.T) {
 	if _, _, err := execute(t, "run", "--run-id", "20261008-100000-abcd", "A task"); err != nil {
 		t.Fatal(err)
 	}
-	republished := strings.Replace(testProjectLayer, "auth: api-key", "auth: oauth", 1)
+	republished := strings.Replace(testProjectLayer, "model: claude-sonnet-5-5,", "review_rounds: 2, model: claude-sonnet-5-5,", 1)
 	writeBucketFile(t, f, config.LayerKey, republished)
 	out, errOut, err := execute(t, "run", "--json", "--run-id", "20261008-100000-abcd", "A task")
 	if err != nil {

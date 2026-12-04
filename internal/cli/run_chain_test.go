@@ -41,7 +41,6 @@ git:
   provider: github
   base_branch: main
 agent:
-  auth: api-key
   model: claude-sonnet-5-5
   review_rounds: 2
 workflows:

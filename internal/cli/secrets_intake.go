@@ -512,6 +512,8 @@ func secretsIntakeOver(ctx context.Context, serviceURL string, c secretsIntakeCa
 		}
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Authorization", "Bearer "+token)
+		// A front end replaces Authorization; the person's own token also travels here.
+		req.Header.Set(credsvc.HeaderPersonIdentity, token)
 		return secretsIntakeClient().Do(req)
 	})
 	if err != nil {

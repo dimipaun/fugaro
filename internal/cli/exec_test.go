@@ -80,19 +80,18 @@ func TestExecTaskFileNeedsProvider(t *testing.T) {
 const fixtureWorkflow = "app"
 
 // cloudRunJob is the name of the job the Cloud Run fixtures run in: the
-// per-repository job of the fixture repository and the fixture's workflow,
-// computed the way a run computes its own (gcp.JobName of task.Slug and
-// gcp.WorkflowVariant, plan task 3.3 step 1). It is computed rather than
-// spelled: a name that is neither a project job the policy computes nor this
-// run's own is a halt, so a hand-written one would stop a fixture before
-// whatever the test is about.
+// per-repository job of the fixture repository and the fixture's workflow
+// (gcp.JobName of task.Slug and the workflow, which carries no account segment
+// — JX6). It is computed rather than spelled: a name that is neither a project
+// job the policy computes nor this run's own is a halt, so a hand-written one
+// would stop a fixture before whatever the test is about.
 func cloudRunJob(t *testing.T) string {
 	t.Helper()
 	slug, err := task.Slug("github", "acme/app")
 	if err != nil {
 		t.Fatal(err)
 	}
-	return gcp.JobName(slug, gcp.WorkflowVariant(fixtureWorkflow, ""))
+	return gcp.JobName(slug, fixtureWorkflow)
 }
 
 // setCloudRunEnv sets the environment a Cloud Run execution of the acme-app
@@ -432,7 +431,7 @@ func TestExecOldJobEnvSaysInitRepo(t *testing.T) {
 	if ExitCode(err) != ExitRemoteError || err == nil {
 		t.Fatalf("err = %v (exit %d)", err, ExitCode(err))
 	}
-	for _, want := range []string{"FUGARO_GCP_PROJECT", "before M9a", "fugaro update --repo"} {
+	for _, want := range []string{"FUGARO_GCP_PROJECT", "before M9a", "fugaro update from the repository's checkout"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("err %q lacks %q", err, want)
 		}
@@ -445,7 +444,7 @@ func TestExecOldJobEnvSaysInitRepo(t *testing.T) {
 		t.Fatal(err)
 	}
 	if rec.Status != runstore.StatusInfraError || rec.Outcome != runstore.OutcomeNone || rec.Stage != "bootstrap" ||
-		!strings.Contains(rec.Reason, "FUGARO_GCP_PROJECT") || !strings.Contains(rec.Reason, "fugaro update --repo") ||
+		!strings.Contains(rec.Reason, "FUGARO_GCP_PROJECT") || !strings.Contains(rec.Reason, "fugaro update from the repository's checkout") ||
 		strings.Contains(rec.Reason, "mismatch") || rec.Execution != "" || rec.Repo != "acme/app" || rec.Workflow != "app" {
 		t.Errorf("record = %+v", rec)
 	}

@@ -836,30 +836,27 @@ func TestTheAskedWindowFollowsTheTargetJobTimeout(t *testing.T) {
 	}
 }
 
-// TestTheAskedWindowFollowsTheNamedAccountJobTimeout is review finding #1's
-// audit of every other place that derives a job from a workflow without the
-// account token: the ask used to read the DEFAULT account's job timeout
-// (e.be.TaskTimeout(ctx, slug, spec.Workflow)) even for a named run, which
-// actually starts gcp.WorkflowVariant(spec.Workflow, spec.OAuthToken) — a
-// distinct job that can have its own, different timeout. Fixed: the ask reads
-// the variant job's timeout.
-func TestTheAskedWindowFollowsTheNamedAccountJobTimeout(t *testing.T) {
+// TestANamedAccountNeverLaunchesTheRetiredVariantJob is JX6's audit of the
+// launch a named account used to make: a Claude account is a run's credential
+// and no job axis, so a launch naming one targets no per-account variant job —
+// it is refused on a per-repository installation before the claim, and the
+// retired variant the release behind deployed is never started.
+func TestANamedAccountNeverLaunchesTheRetiredVariantJob(t *testing.T) {
 	f := newLaunchBudget(t, "enforce")
 	f.appendConfig(t, "claude_accounts:\n  acme-personal:\n    allow_data_to: [acme/app]\n")
-	writeBuildRecord(t, f.cloudFixture, appSlug, "web", releaseIdentity) // at once named tokens' and the ask's
+	writeBuildRecord(t, f.cloudFixture, appSlug, "web", releaseIdentity)
+	f.run.AddJob(gcp.JobName(appSlug, "web"), "4", "8Gi")
+	f.run.SetJobTimeout(gcp.JobName(appSlug, "web"), 30*time.Minute)
 	variant := gcp.WorkflowVariant("web", "acme-personal")
 	f.run.AddJob(gcp.JobName(appSlug, variant), "4", "8Gi")
-	f.run.SetJobTimeout(gcp.JobName(appSlug, variant), 30*time.Minute)
-	f.run.SetJobTimeout(gcp.JobName(appSlug, "web"), 6*time.Hour) // the default account's job: must not be read
+	f.run.SetJobTimeout(gcp.JobName(appSlug, variant), 6*time.Hour)
 
-	start := time.Now()
-	if _, _, err := runBudget(t, "--token", "acme-personal"); err != nil {
-		t.Fatal(err)
-	}
-	got := askedWindow(t, f, start).Sub(start)
-	want := 30 * time.Minute
-	if got < want || got > want+2*time.Minute {
-		t.Fatalf("the asked window is %v, want about %v (the named job's timeout, not the default job's 6h)", got, want)
+	_, _, err := runBudget(t, "--token", "acme-personal")
+	wantNamedAccountOnAPerRepositoryJobRefused(t, err, f.cloudFixture)
+	for _, c := range f.run.RunRequests() {
+		if c.Job == gcp.JobName(appSlug, variant) {
+			t.Fatalf("the launch started the retired per-account variant job %q", c.Job)
+		}
 	}
 }
 
@@ -1214,12 +1211,19 @@ const vaultLaunchYAML = `version: 1
 project: aurora
 git: { provider: github }
 agent:
-  auth: api-key
 workflows:
   web:
     commands: { build: sh build.sh, test: sh test.sh }
     secrets: [{ name: sandbox-probe, env: SANDBOX_PROBE }]
 `
+
+// noRetiredAuth is one of the launch fixtures above with the retired agent.auth
+// key taken out: release 2 refuses a file that still writes it at a
+// default-branch launch (X2), so a test whose subject is a later gate drops the
+// key first.
+func noRetiredAuth(yaml string) string {
+	return strings.Replace(yaml, "agent:\n", "", 1)
+}
 
 // TestLaunchRefusesAVaultRunOnAnOldImage is B3.8's own gate (G17): a
 // repository whose workflow secrets the flip has taken the mounts of is not
@@ -1391,5 +1395,15 @@ func TestOlderCLIIsToldToUpgrade(t *testing.T) {
 		if strings.Contains(msg, bad) {
 			t.Errorf("policySkewRefusal of a version-%d node over a version-%d binary says %q, which is another state's remedy: %s", ve.Found, ve.Understood, bad, msg)
 		}
+	}
+}
+
+func wantNamedAccountOnAPerRepositoryJobRefused(t *testing.T, err error, f *cloudFixture) {
+	t.Helper()
+	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "fugaro update") {
+		t.Fatalf("err = %v, want the launch refused, naming `fugaro update`", err)
+	}
+	if n := len(f.run.Executions()); n != 0 {
+		t.Fatalf("%d executions, want none: the account's token is mounted by no per-repository job", n)
 	}
 }

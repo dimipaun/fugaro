@@ -57,7 +57,7 @@ func managedPublishMarker() []byte {
 // managedLayer is a layer every rule M2 gives this command passes: registry
 // keys only, no executable key, nothing that widens a route, an A/B block or a
 // cap.
-const managedLayer = minimalAnchored + "defaults:\n  agent: { auth: vertex }\n"
+const managedLayer = minimalAnchored + "defaults:\n  agent: { review_rounds: 3 }\n"
 
 // agentAdmittedLayer is the shape of a document this gate admits in a coding
 // agent's session: minimalAnchored, which is the layer already published, plus
@@ -841,7 +841,7 @@ func TestConfigPublishManagedRefusesADocumentTheWalkCannotRead(t *testing.T) {
 	r := newManagedPublishRig(t)
 	agentSession(t)
 	publishedLayer(t, r.cloudFixture, "")
-	anchored := minimalAnchored + "defaults: &shared\n  agent: { auth: vertex }\nshared_defaults: *shared\n"
+	anchored := minimalAnchored + "defaults: &shared\n  agent: { review_rounds: 3 }\nshared_defaults: *shared\n"
 	_, _, err := execute(t, "config", "publish", layerFile(t, anchored))
 	if err == nil {
 		t.Fatal("a layer whose keys the gate cannot walk was published in a coding agent's session")

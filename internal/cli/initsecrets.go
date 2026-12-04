@@ -52,7 +52,7 @@ import (
 //     checkout's fugaro.yaml: the git credential, the Claude credential the
 //     agent.auth names (none for vertex) and the workflows' own. A model
 //     provider's key is not one of them: since 0.27.0 it is entered in the
-//     credentials service's bundle, one entry per repository (KS2, D1670
+//     credentials service's bundle, once for the whole project (KS2, D1670
 //     reversed), and what the stage says about it is where it is entered
 //     (providerKeyNotTakenNotice), never a prompt for a value it would refuse
 //     to store.
@@ -65,7 +65,7 @@ import (
 //
 // It runs before the repository stage, so the repository's containers do
 // not exist yet: the store call creates the secret with the same labels
-// update --repo's Terraform adopts (the roots import an existing secret), so
+// update's Terraform adopts (the roots import an existing secret), so
 // the first image build finds its secrets stored.
 
 // maxHeldSecrets is the redaction slots the engine keeps for values a stage
@@ -573,7 +573,7 @@ func (s *secretsStage) fillTarget(tg *secretTarget, repo string, local localcfg.
 		// calls Anthropic, so init does not prompt for a value and does not
 		// store one (design docs/project-centric/spec.md §6.1). The rule is
 		// needsAnthropicKey (config.AnthropicKeyNeeded over the effective
-		// mode), the one validate and update --repo ask too.
+		// mode), the one validate and update ask too.
 		needsKey := needsAnthropicKey(lc, cfg, repo)
 		// Whether any run of this project holds the unsuffixed default
 		// account: when none does, the bare token is a name nothing of the
@@ -699,7 +699,7 @@ func (s *secretsStage) scopeTarget(tg *secretTarget) {
 		// A configured model provider's own key is one of the names an
 		// api-key job carries (infra.SecretMounts), and since KS2 (D1670
 		// reversed by D2975) it is entered in the credentials service's
-		// bundle, one entry per repository (D3008), rather than stored in a
+		// bundle, once for the whole project (D3671), rather than stored in a
 		// container: take() refuses the name before reading anything. A want
 		// left in here is one no run could ever satisfy -- find() counts
 		// containers, so the entry that command writes never cleared it, and
@@ -819,7 +819,7 @@ func (s *secretsStage) scopeIn(tg *secretTarget, name string) bool {
 // projectScopeLocal is the same question asked of the local config alone, which
 // is what Left() spells its command from: the line it leaves is a `fugaro
 // secrets set` invocation, and that command's scope decision is its own
-// (projectScopeName, the local config's) -- the node is read by update --repo,
+// (projectScopeName, the local config's) -- the node is read by update,
 // which is the run this stage is part of, and not by `secrets set`. A line
 // spelled from projectScope would then name a command that stores somewhere
 // else than the sentence above it, and on a machine whose node admits the
@@ -944,12 +944,13 @@ func agentSkipLine(needs, cmds []string) string {
 // providerKeyNotTakenNotice is what the stage says about the names resolve
 // dropped because they are a configured model provider's own key
 // (config.ProviderBySecret). A provider key has been the credentials service's
-// bundle's since KS2 (D1670 reversed by D2975), one entry per repository
-// (D3008), and this stage writes Secret Manager values, so the names are not
-// its to take. The command it names per name is the one take()'s backstop
-// refusal names -- `fugaro secrets set <name> --repo <repo>`, which writes THIS
-// repository's entry -- because the bare form stores the project's copy of a
-// name this repository's own key is not.
+// bundle's since KS2 (D1670 reversed by D2975), once for the whole project
+// (D3671) or as one repository's own entry (D3672), and this stage writes
+// Secret Manager values, so the names are not its to take. The command it names
+// per name is the one take()'s backstop refusal names -- `fugaro secrets set
+// <name> --repo <repo>`, which writes THIS repository's entry -- because the
+// bare form stores the project's copy of a name this repository's own key is
+// not.
 func providerKeyNotTakenNotice(names []string, repo string) string {
 	printable := make([]string, 0, len(names))
 	cmds := make([]string, 0, len(names))
@@ -958,7 +959,7 @@ func providerKeyNotTakenNotice(names []string, repo string) string {
 		cmds = append(cmds, "`"+selfCommand()+" secrets set "+pluginwire.Printable(name)+" --repo "+pluginwire.Printable(repo)+"`")
 	}
 	return fmt.Sprintf(
-		"a model provider's key (%s) is entered in the credentials service's bundle, one entry per repository, and not stored by this step, which writes Secret Manager values: enter this repository's own entry with %s in your own terminal, and run it once more for each further repository the key is for (KS2, D1670 reversed, D3008)",
+		"a model provider's key (%s) is entered in the credentials service's bundle, once for the whole project or as one repository's own entry, and not stored by this step, which writes Secret Manager values: enter this repository's own entry with %s in your own terminal, and run it once more for each further repository the key is for (KS2, D1670 reversed, D3008)",
 		strings.Join(printable, ", "), strings.Join(cmds, ", "))
 }
 
@@ -1263,7 +1264,7 @@ func (s *secretsStage) leftCommands(tg *secretTarget, needs []string, cmds []str
 	for _, name := range needs {
 		// The scope the command stores to is projectScopeLocal's, which is the
 		// scope `secrets set` itself decides: the line below is that command,
-		// and the node this stage read is update --repo's, not `secrets set`'s.
+		// and the node this stage read is update's, not `secrets set`'s.
 		//
 		// A name only the node makes project-wide is the one place the two
 		// answers disagree, and `secrets set` cannot store that copy on this
@@ -1477,7 +1478,7 @@ func (s *secretsStage) take(ctx context.Context, st secretStore, f *os.File, w i
 	// project-wide -- D2's default for `secrets set <name>` with no flag.
 	//
 	// The way out names a command, never a flag of this one (code review,
-	// low): the stage has no --repo, `fugaro update --repo` never runs it, and
+	// low): the stage has no --repo, `fugaro update` never runs it, and
 	// the command Left() hands the user for the same name is the bare one.
 	// `secrets set <name> --repo <owner/name>` is the command that stores this
 	// repository's own copy, and it is run in the user's own terminal like

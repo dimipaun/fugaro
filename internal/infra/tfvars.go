@@ -12,6 +12,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/place"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
@@ -1071,6 +1072,17 @@ func credentialsReviewJobKey(j CredentialsReviewJob) string {
 // part of its identity, so a row the config still derives is taken whole from
 // the config rather than kept as found (see the union below).
 //
+// The union is the rule for the PER-REPOSITORY table and for an installation
+// whose job model switch is off. Once the switch is on, the shared and review
+// axes are retired whole (J5a, D3602) and the two tables hold no row but the
+// ones for the jobs the installation's own record still names — a job a run in
+// flight kept from that retirement, which is the one case the record carries a
+// legacy job at all: so there, every row is held to the record's own declared
+// job names (DeclaredProjectJobs) and a row for anything else is dropped (J5b).
+// Deriving rows from the config again every run would otherwise put back the
+// account of every job the last update retired, and the service would admit it
+// while the job it names is gone.
+//
 // A config that cannot describe a table at all — a named repository whose
 // provider it does not state, no repository with a workflow, or a profile whose
 // review variants cannot be derived — is refused rather than written around,
@@ -1086,6 +1098,22 @@ func RefreshCredentialsServiceJobAccounts(vars []byte, lc *localcfg.Config) ([]b
 	svc, _ := doc["credentials_service"].(map[string]any)
 	if svc == nil {
 		return nil, fmt.Errorf("the installation's terraform.tfvars.json carries no credentials_service to refresh the job table of")
+	}
+	// Once the job model's switch is on, the two legacy axes are retired whole
+	// (J5a, D3602) and the record this document is — the installation's own
+	// tfvars, every carry of the run included — names of them only the jobs a
+	// run in flight kept from that retirement. So the shared and review rows
+	// are dropped for every job the record does not name and kept for the ones
+	// it does (J5b), instead of the union below: a row the config still derives
+	// is a row for a job nobody deploys any more, and a service that admitted it
+	// would serve a caller whose job is gone while the job a run is on lost its
+	// own admission. The per-repository table is not read this way: its jobs are
+	// not retired at this release, and its rows are the union they always were.
+	var declared map[string]map[string]bool
+	if ProjectJobModelSwitchOn(lc) {
+		if declared, err = DeclaredProjectJobs(vars); err != nil {
+			return nil, err
+		}
 	}
 	var found []CredentialsJob
 	if raw, ok := svc["job_accounts"]; ok && raw != nil {
@@ -1152,11 +1180,21 @@ func RefreshCredentialsServiceJobAccounts(vars []byte, lc *localcfg.Config) ([]b
 	// one would change a carried block — and the plan of an installation whose
 	// config names no profile — for no fact at all. A union with a row in it is
 	// always written, so nothing found is ever dropped.
+	if declared != nil {
+		mergedReview = slices.DeleteFunc(mergedReview, func(r CredentialsReviewJob) bool {
+			return !declared[ProjectReviewJobAxis][credsvc.ReviewJobName(r.Profile, r.Provider, r.Account)]
+		})
+	}
 	if len(mergedReview) > 0 {
 		slices.SortFunc(mergedReview, func(a, b CredentialsReviewJob) int {
 			return strings.Compare(credentialsReviewJobKey(a), credentialsReviewJobKey(b))
 		})
 		svc["review_job_accounts"] = mergedReview
+	} else if declared != nil {
+		// Every row named a job the record does not hold: the class is the empty
+		// set, and leaving the member behind would leave the deployment's
+		// environment, and the service's admission, on the rows this run dropped.
+		delete(svc, "review_job_accounts")
 	}
 	// The shared table, read and unioned by the same rules, with the two
 	// differences its own row shape gives. The first is that the repositories a
@@ -1239,11 +1277,18 @@ func RefreshCredentialsServiceJobAccounts(vars []byte, lc *localcfg.Config) ([]b
 		at[credentialsSharedJobKey(r)] = len(mergedShared)
 		mergedShared = append(mergedShared, r)
 	}
+	if declared != nil {
+		mergedShared = slices.DeleteFunc(mergedShared, func(r CredentialsSharedJob) bool {
+			return !declared[ProjectJobAxis][gcp.ProjectJobName(r.Profile, r.Provider, r.Account)]
+		})
+	}
 	if len(mergedShared) > 0 {
 		slices.SortFunc(mergedShared, func(a, b CredentialsSharedJob) int {
 			return strings.Compare(credentialsSharedJobKey(a), credentialsSharedJobKey(b))
 		})
 		svc["shared_job_accounts"] = mergedShared
+	} else if declared != nil {
+		delete(svc, "shared_job_accounts")
 	}
 	doc["credentials_service"] = svc
 	return sortedJSON(doc)
@@ -1563,6 +1608,21 @@ func CredentialsServiceURLOf(vars []byte) (string, error) {
 	svc, _ := doc["credentials_service"].(map[string]any)
 	url, _ := svc["url"].(string)
 	return url, nil
+}
+
+// CredentialsServicePresent is whether the installation root's tfvars carry the
+// credentials service block at all: the record that the service is deployed,
+// which is what a caller that would refresh one of the block's members has to
+// ask first — the refresh refuses a document without one, and an installation
+// that never deployed the service has no block and no table to bring up to
+// date.
+func CredentialsServicePresent(vars []byte) bool {
+	doc, err := varsDoc(vars)
+	if err != nil {
+		return false
+	}
+	_, ok := doc["credentials_service"].(map[string]any)
+	return ok
 }
 
 // RepoCredentialsServiceDeployed returns whether a REPOSITORY root's tfvars
