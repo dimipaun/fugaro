@@ -11,7 +11,6 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
-	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/policy"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -45,18 +44,18 @@ func stageAccountConfig(pairs ...string) string {
 
 // TestRunUsesTheProjectDefaultClaudeAccount is rung 4 of spec §11.2: with no
 // flag and no agent.oauth_token, the run's account is the project's default
-// from the local config, and it lands on that account's job — the job that
-// holds the account's token. It sits below agent.oauth_token (rung 3) and
-// above the unsuffixed default (rung 5), which the second subtest pins.
+// from the local config. It sits below agent.oauth_token (rung 3) and above
+// the unsuffixed default (rung 5). Both rungs below resolve a named account,
+// which a per-repository job cannot carry (JX6), so both launches are refused
+// and the resolved account is read off the stored task.
 func TestRunUsesTheProjectDefaultClaudeAccount(t *testing.T) {
 	t.Run("no more specific choice", func(t *testing.T) {
 		f := newCloudFixture(t)
 		f.appendConfig(t, defaultClaudeAccountConfig)
 		oauthCheckout(t, f, "")
 		writeBuildRecord(t, f, otherSlug, "svc", releaseIdentity)
-		if _, _, err := execute(t, "run", "--run-id", "20261105-100000-aaaa", "A task"); err != nil {
-			t.Fatal(err)
-		}
+		_, _, err := execute(t, "run", "--run-id", "20261105-100000-aaaa", "A task")
+		wantNamedAccountOnAPerRepositoryJobRefused(t, err, f)
 		if got := otherSpec(t, f, "20261105-100000-aaaa").OAuthToken; got != "acme-overflow" {
 			t.Fatalf("OAuthToken = %q, want acme-overflow (the project's default_claude_account)", got)
 		}
@@ -66,9 +65,8 @@ func TestRunUsesTheProjectDefaultClaudeAccount(t *testing.T) {
 		f.appendConfig(t, defaultClaudeAccountConfig)
 		oauthCheckout(t, f, "  oauth_token: acme-personal\n")
 		writeBuildRecord(t, f, otherSlug, "svc", releaseIdentity)
-		if _, _, err := execute(t, "run", "--run-id", "20261105-100000-bbbb", "A task"); err != nil {
-			t.Fatal(err)
-		}
+		_, _, err := execute(t, "run", "--run-id", "20261105-100000-bbbb", "A task")
+		wantNamedAccountOnAPerRepositoryJobRefused(t, err, f)
 		if got := otherSpec(t, f, "20261105-100000-bbbb").OAuthToken; got != "acme-personal" {
 			t.Fatalf("OAuthToken = %q, want acme-personal: the committed agent.oauth_token outranks the local default", got)
 		}
@@ -121,10 +119,11 @@ func TestRunRefusesASecondStageAccount(t *testing.T) {
 // run may name one account for review and adversarial, and the launch's own
 // account — what spec.OAuthToken names, the run's identity — is that account:
 // the run's review stages read the token out of the runner's environment
-// (mixedRunAccount, claudeAccountFor), and the job is the repository's own
-// (JX6). The coder's own credential does not move with it: the coder's stages
-// stay on the provider key the gateway holds, and the runner is what builds
-// each stage's environment.
+// (mixedRunAccount, claudeAccountFor). The account is named, and no
+// per-repository job carries one (JX6), so the launch is refused and the
+// resolved account is read off the stored task. The coder's own credential does
+// not move with it: the coder's stages stay on the provider key the gateway
+// holds, and the runner is what builds each stage's environment.
 //
 // Mutation (remove the `name = mix` line in claudeAccountFor's launch
 // resolution): OAuthToken is empty and this test fails — the review stage
@@ -134,9 +133,8 @@ func TestRunAdmitsAStageAccountForTheReviewsOnly(t *testing.T) {
 	f.appendConfig(t, stageAccountConfig("review", "acme-overflow", "adversarial", "acme-overflow"))
 	recipeCheckout(t, f, "", nil)
 	writeBuildRecord(t, f, otherSlug, "svc", releaseIdentity)
-	if _, _, err := execute(t, "run", "--run-id", "20261105-100000-eeee", "A task"); err != nil {
-		t.Fatal(err)
-	}
+	_, _, err := execute(t, "run", "--run-id", "20261105-100000-eeee", "A task")
+	wantNamedAccountOnAPerRepositoryJobRefused(t, err, f)
 	if got := otherSpec(t, f, "20261105-100000-eeee").OAuthToken; got != "acme-overflow" {
 		t.Fatalf("OAuthToken = %q, want acme-overflow: a mixed run carries the account its review stages are served by", got)
 	}
@@ -431,7 +429,10 @@ func TestClaudeAccountForLandsAMixedRunOnTheMixsAccount(t *testing.T) {
 
 // TestRunLandsAMixedRunOnTheMixsAccount is the same rule read off a launch:
 // the stored task's oauth_token is the mix's account, the run's identity. A
-// run with no admitted mix stores no oauth_token at all.
+// named account on a per-repository job is refused (JX6), so the mixed rows
+// refuse and the resolved account is read off the stored task; a run with no
+// admitted mix stores no oauth_token at all and launches on the repository's
+// own job.
 func TestRunLandsAMixedRunOnTheMixsAccount(t *testing.T) {
 	cases := []struct {
 		name, keys, reviewer, runID, want string
@@ -446,8 +447,13 @@ func TestRunLandsAMixedRunOnTheMixsAccount(t *testing.T) {
 			f.appendConfig(t, claudeAccountsConfig+mixRouteConfig+mixEnforceOn(f)+tc.keys)
 			recipeCheckout(t, f, "  models: { coder: "+mixCoderModel+", reviewer: "+tc.reviewer+", background: "+mixCoderModel+" }\n", nil)
 			writeBuildRecord(t, f, otherSlug, "svc", releaseIdentity)
-			if _, _, err := execute(t, "run", "--run-id", tc.runID, "A task"); err != nil {
-				t.Fatal(err)
+			_, _, err := execute(t, "run", "--run-id", tc.runID, "A task")
+			if tc.want == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				wantNamedAccountOnAPerRepositoryJobRefused(t, err, f)
 			}
 			if got := otherSpec(t, f, tc.runID).OAuthToken; got != tc.want {
 				t.Fatalf("OAuthToken = %q, want %q", got, tc.want)
@@ -464,11 +470,11 @@ func TestRunLandsAMixedRunOnTheMixsAccount(t *testing.T) {
 // applies to a workflow whose agent.auth is oauth") that is false about it.
 // retrySpec asks the whole resolver instead (claudeAccountFor), the way the
 // repeated --run-id path does, and the stored token stays what the launch
-// carries: the account is the run's identity, and the job is the repository's
-// own (JX6).
+// carries: the account is the run's identity, and the job it needs is the
+// shared project job that serves it, which a per-repository job is not (JX6).
 //
-// Mutation (retrySpec back to claudeAccountAllowed): the retry is refused and
-// no execution starts.
+// Mutation (retrySpec back to claudeAccountAllowed): the retry is refused for
+// the stored name ("agent.auth"), not for the job.
 func TestRunRetryLaunchesAMixedRunOnTheMixsAccount(t *testing.T) {
 	f := newCloudFixture(t)
 	f.appendConfig(t, defaultClaudeAccountConfig+mixRouteConfig+mixEnforceOn(f))
@@ -489,29 +495,29 @@ func TestRunRetryLaunchesAMixedRunOnTheMixsAccount(t *testing.T) {
 	if err := runstore.Open(b, otherSlug, runID).CreateTask(ctx, spec); err != nil {
 		t.Fatal(err)
 	}
-	var got gcpfake.RunCall
-	f.run.OnRun = func(c gcpfake.RunCall) { got = c }
-	if _, _, err := execute(t, "run", "--retry", runID); err != nil {
-		t.Fatal(err)
-	}
-	if want := gcp.JobName(otherSlug, "svc"); got.Job != want {
-		t.Fatalf("launched job = %q, want %q", got.Job, want)
-	}
-	if n := len(f.run.Executions()); n != 1 {
-		t.Fatalf("%d executions, want 1", n)
+	_, _, err = execute(t, "run", "--retry", runID)
+	// The stored account is named, and no per-repository job carries one (JX6),
+	// so the retry is refused for the job — not for the account's own name,
+	// which is the refusal retrySpec exists to avoid.
+	wantNamedAccountOnAPerRepositoryJobRefused(t, err, f)
+	if strings.Contains(err.Error(), "agent.auth") {
+		t.Fatalf("the retry was refused for the stored account's name, not the job: %v", err)
 	}
 }
 
 // TestRunPRLandsAFollowUpOfAMixedRunOnTheMixsAccount: a follow-up of a mixed
-// run launches as what the account walk resolved and not as the name its
+// run resolves as what the account walk resolved and not as the name its
 // previous task happened to carry (newFollowUpSpec). The two differ exactly
 // where it matters: a previous task stored before the mix reached the launch —
 // or stored when this repository mixed nothing — names no account at all,
 // while the review stages of the run about to start are still served by the
-// config's.
+// config's. Both rows resolve a named account, which a per-repository job
+// cannot carry (JX6), so the follow-up is refused and the resolved account is
+// read off the stored task.
 //
 // Mutation (newFollowUpSpec's `spec.OAuthToken = resolved` back to
-// `= account`): the second row starts on an account the mix did not resolve.
+// `= account`): the second row stores no account, so the refusal no longer
+// names acme-overflow.
 func TestRunPRLandsAFollowUpOfAMixedRunOnTheMixsAccount(t *testing.T) {
 	cases := []struct {
 		name        string
@@ -528,22 +534,23 @@ func TestRunPRLandsAFollowUpOfAMixedRunOnTheMixsAccount(t *testing.T) {
 			writeBuildRecord(t, f, otherSlug, "svc", releaseIdentity)
 			f.run.AddJob(gcp.JobName(otherSlug, "svc"), "2", "4Gi")
 			root := wallRunIDAt(2, "090000", "d5e1")
-			if _, _, err := execute(t, "run", "--repo", "acme/other", "--run-id", root, "Add a feature"); err != nil {
-				t.Fatalf("root launch: %v", err)
-			}
 			ctx := context.Background()
 			b, err := blob.OpenBucket(ctx, f.bucket)
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer b.Close()
+			// The root a mixed run stores — a named account on the repository's
+			// job — seeded rather than launched: JX6 refuses the launch, and the
+			// follow-up's account walk is what this test reads.
 			s := runstore.Open(b, otherSlug, root)
+			stored := &task.Spec{Version: 1, RunID: root, Repo: "acme/other", Ref: "develop", Workflow: "svc", Task: "x",
+				RequestedBy: "someone@example.com", OAuthToken: "acme-overflow"}
 			if tc.blankStored {
-				stored := otherSpec(t, f, root)
 				stored.OAuthToken = ""
-				if err := s.WriteTask(ctx, stored); err != nil {
-					t.Fatal(err)
-				}
+			}
+			if err := s.CreateTask(ctx, stored); err != nil {
+				t.Fatal(err)
 			}
 			// resolvePR needs a run on the PR's branch that has pushed: give
 			// the root run's record a pushed_head and the PR, as a real
@@ -555,14 +562,8 @@ func TestRunPRLandsAFollowUpOfAMixedRunOnTheMixsAccount(t *testing.T) {
 				t.Fatal(err)
 			}
 			fu := wallRunIDAt(0, "130000", "d5e2")
-			var got gcpfake.RunCall
-			f.run.OnRun = func(c gcpfake.RunCall) { got = c }
-			if _, _, err := execute(t, "run", "--repo", "acme/other", "--pr", "7", "--run-id", fu, "more work"); err != nil {
-				t.Fatalf("follow-up: %v", err)
-			}
-			if want := gcp.JobName(otherSlug, "svc"); got.Job != want {
-				t.Fatalf("follow-up job = %q, want %q", got.Job, want)
-			}
+			_, _, err = execute(t, "run", "--repo", "acme/other", "--pr", "7", "--run-id", fu, "more work")
+			wantNamedAccountOnAPerRepositoryJobRefused(t, err, f)
 			if got := otherSpec(t, f, fu).OAuthToken; got != "acme-overflow" {
 				t.Fatalf("follow-up OAuthToken = %q, want acme-overflow", got)
 			}

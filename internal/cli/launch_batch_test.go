@@ -332,14 +332,14 @@ const batchNamedAccount = "work"
 // for its run's ticket naming the FULL resource name of the job it is about to
 // create, and a Cloud Run launch -- every launch of that backend -- names none.
 //
-// The launch driven here runs on a NAMED Claude account, which under the job
-// model no longer separates the workflow in the task from the workflow the job
-// is created with (JX6): the job is the plain workflow's, and an ask derived
-// from anything else would name a job no create ever makes -- the service
-// issues a ticket for nothing, the id read-back finds no job, and the launch
-// cancels the job it just created. The expectation is the fake's own record of
-// the create and never the launcher's derivation, so the two cannot agree by
-// construction.
+// The launch driven here runs on the default account, and the job it creates is
+// the workflow's own (JX6: a Claude account is the run's credential and no job
+// axis, and a named account's launch on a per-repository installation is
+// refused before any job is made). An ask derived from anything but that job
+// would name a job no create ever makes -- the service issues a ticket for
+// nothing, the id read-back finds no job, and the launch cancels the job it
+// just created. The expectation is the fake's own record of the create and
+// never the launcher's derivation, so the two cannot agree by construction.
 //
 // A launch that asked without a job at all would be issued a record naming
 // none, and the VM that claims the run is held to a job of that name (BR17,
@@ -348,7 +348,6 @@ const batchNamedAccount = "work"
 func TestTheTicketNamesTheJob(t *testing.T) {
 	expires := time.Now().Add(30 * time.Minute)
 	batch := newBatchLaunchWorld(t, batchAnswers(expires))
-	batch.spec.OAuthToken = batchNamedAccount
 	creates, err := batch.launch(t)
 	if err != nil {
 		t.Fatalf("a Batch launch of a repository the service serves was refused: %v", err)

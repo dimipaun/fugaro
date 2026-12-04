@@ -13,7 +13,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/runstore"
-	"github.com/dimipaun/fugaro/internal/runview"
 	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
@@ -55,6 +54,24 @@ func oauthCheckout(t *testing.T, f *cloudFixture, agentLines string) {
 // acme-overflow for acme/other, appended to the fixture's local config.
 const claudeAccountsConfig = "claude_accounts:\n  acme-personal:\n    allow_data_to: [\"acme/other\"]\n  acme-overflow:\n    allow_data_to: [\"acme/other\"]\n"
 
+// wantNamedAccountOnAPerRepositoryJobRefused asserts err is JX6's pre-claim
+// refusal: a run whose own Claude account is named (not the default) cannot ride
+// a per-repository job, because that job carries no account segment and mounts
+// only the default account's token — the account's token is mounted by the shared
+// project job the published policy serves for it. The refusal names `fugaro
+// update`, the one command that moves the repository onto that job, and nothing
+// starts. JX9 makes the runner's per-repository expectation account-free and this
+// refusal is what stands until then.
+func wantNamedAccountOnAPerRepositoryJobRefused(t *testing.T, err error, f *cloudFixture) {
+	t.Helper()
+	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "fugaro update") {
+		t.Fatalf("err = %v, want the launch refused, naming `fugaro update`", err)
+	}
+	if n := len(f.run.Executions()); n != 0 {
+		t.Fatalf("%d executions, want none: the account's token is mounted by no per-repository job", n)
+	}
+}
+
 func otherSpec(t *testing.T, f *cloudFixture, runID string) *task.Spec {
 	t.Helper()
 	b, err := blob.OpenBucket(context.Background(), f.bucket)
@@ -71,16 +88,19 @@ func otherSpec(t *testing.T, f *cloudFixture, runID string) *task.Spec {
 
 // TestRunTokenDefaultsToConfiguredThenDefaultAccount is the plan's own test:
 // --token wins over agent.oauth_token, which wins over the repository's
-// default account ("", config.DefaultClaudeAccount).
+// default account ("", config.DefaultClaudeAccount). The first two rows resolve
+// a named account, which a per-repository job cannot carry (JX6), so the launch
+// is refused — the resolution is read off the stored task, which the launcher
+// writes before it decides the job — and the third resolves the default account
+// and launches on the repository's own job.
 func TestRunTokenDefaultsToConfiguredThenDefaultAccount(t *testing.T) {
 	t.Run("flag wins", func(t *testing.T) {
 		f := newCloudFixture(t)
 		f.appendConfig(t, claudeAccountsConfig)
 		oauthCheckout(t, f, "  oauth_token: acme-personal\n")
 		writeBuildRecord(t, f, otherSlug, "svc", releaseIdentity)
-		if _, _, err := execute(t, "run", "--run-id", "20261012-100000-aaaa", "--token", "acme-overflow", "A task"); err != nil {
-			t.Fatal(err)
-		}
+		_, _, err := execute(t, "run", "--run-id", "20261012-100000-aaaa", "--token", "acme-overflow", "A task")
+		wantNamedAccountOnAPerRepositoryJobRefused(t, err, f)
 		if got := otherSpec(t, f, "20261012-100000-aaaa").OAuthToken; got != "acme-overflow" {
 			t.Fatalf("OAuthToken = %q, want acme-overflow", got)
 		}
@@ -90,9 +110,8 @@ func TestRunTokenDefaultsToConfiguredThenDefaultAccount(t *testing.T) {
 		f.appendConfig(t, claudeAccountsConfig)
 		oauthCheckout(t, f, "  oauth_token: acme-personal\n")
 		writeBuildRecord(t, f, otherSlug, "svc", releaseIdentity)
-		if _, _, err := execute(t, "run", "--run-id", "20261012-100000-bbbb", "A task"); err != nil {
-			t.Fatal(err)
-		}
+		_, _, err := execute(t, "run", "--run-id", "20261012-100000-bbbb", "A task")
+		wantNamedAccountOnAPerRepositoryJobRefused(t, err, f)
 		if got := otherSpec(t, f, "20261012-100000-bbbb").OAuthToken; got != "acme-personal" {
 			t.Fatalf("OAuthToken = %q, want acme-personal", got)
 		}
@@ -128,23 +147,20 @@ func TestRunTokenRefusesDisallowedName(t *testing.T) {
 	}
 }
 
-// TestRunLaunchesTheJobItsWorkflowNames: --token acme-personal picks the
-// run's account, never a job (JX6): the launch runs the plain per-repository
-// job, gcp.JobName(otherSlug, "svc"), and the account rides the run's ticket.
-func TestRunLaunchesTheJobItsWorkflowNames(t *testing.T) {
+// TestRunRefusesANamedAccountOnAPerRepositoryJob is JX6's guarantee (F48): a
+// named Claude account is the run's identity, and the job that mounts its token
+// is the shared project job the published policy serves for it. A per-repository
+// job carries no account segment and mounts only the default account's token —
+// and the runner still places a per-repository run by the account variant until
+// JX9 — so `--token` naming an account is refused before the claim, naming
+// `fugaro update`, and starts nothing.
+func TestRunRefusesANamedAccountOnAPerRepositoryJob(t *testing.T) {
 	f := newCloudFixture(t)
 	f.appendConfig(t, claudeAccountsConfig)
 	oauthCheckout(t, f, "")
 	writeBuildRecord(t, f, otherSlug, "svc", releaseIdentity)
-	f.run.AddJob(gcp.JobName(otherSlug, "svc"), "2", "4Gi")
-	var got gcpfake.RunCall
-	f.run.OnRun = func(c gcpfake.RunCall) { got = c }
-	if _, _, err := execute(t, "run", "--run-id", "20261012-100000-eeee", "--token", "acme-personal", "A task"); err != nil {
-		t.Fatal(err)
-	}
-	if want := gcp.JobName(otherSlug, "svc"); got.Job != want {
-		t.Fatalf("launched job = %q, want %q", got.Job, want)
-	}
+	_, _, err := execute(t, "run", "--run-id", "20261012-100000-eeee", "--token", "acme-personal", "A task")
+	wantNamedAccountOnAPerRepositoryJobRefused(t, err, f)
 }
 
 // appClaudeAccountsConfig allows acme-personal and acme-overflow for
@@ -167,7 +183,9 @@ func seedAppFollowUpRoot(t *testing.T, f *cloudFixture, account string) {
 
 // TestFollowUpNoTokenInheritsPreviousAccount: with no --token at all, a
 // follow-up's task.Spec.OAuthToken is the previous run's, unchanged by the
-// task 9b review's override rule below (no --token means no override).
+// task 9b review's override rule below (no --token means no override). The
+// inherited account is named, and no per-repository job carries one (JX6), so
+// the launch is refused and the inherited account is read off the stored task.
 func TestFollowUpNoTokenInheritsPreviousAccount(t *testing.T) {
 	f := newCloudFixture(t)
 	f.appendConfig(t, appClaudeAccountsConfig)
@@ -175,9 +193,7 @@ func TestFollowUpNoTokenInheritsPreviousAccount(t *testing.T) {
 	writeBuildRecord(t, f, appSlug, "web", releaseIdentity)
 	seedAppFollowUpRoot(t, f, "acme-personal")
 	_, errOut, err := execute(t, "run", "--repo", "acme/app", "--pr", "7", "--run-id", fuID, "more work")
-	if err != nil {
-		t.Fatal(err)
-	}
+	wantNamedAccountOnAPerRepositoryJobRefused(t, err, f)
 	if got := readSpec(t, f, fuID).OAuthToken; got != "acme-personal" {
 		t.Fatalf("follow-up OAuthToken = %q, want acme-personal (inherited)", got)
 	}
@@ -201,44 +217,15 @@ func TestFollowUpExplicitTokenOverridesInheritedAccount(t *testing.T) {
 	var got gcpfake.RunCall
 	f.run.OnRun = func(c gcpfake.RunCall) { got = c }
 	_, errOut, err := execute(t, "run", "--repo", "acme/app", "--pr", "7", "--run-id", fuID, "--token", "acme-personal", "more work")
-	if err != nil {
-		t.Fatal(err)
-	}
+	wantNamedAccountOnAPerRepositoryJobRefused(t, err, f)
 	if spec := readSpec(t, f, fuID); spec.OAuthToken != "acme-personal" {
 		t.Fatalf("follow-up OAuthToken = %q, want acme-personal (the override)", spec.OAuthToken)
 	}
-	if want := gcp.JobName(appSlug, "web"); got.Job != want {
-		t.Fatalf("launched job = %q, want the repository's job %q", got.Job, want)
+	if got.Job != "" {
+		t.Fatalf("the refused launch asked for the job %q, want none", got.Job)
 	}
 	if !strings.Contains(errOut, "acme-personal") || !strings.Contains(errOut, "switches") {
 		t.Fatalf("stderr %q should note the switch from default to acme-personal", errOut)
-	}
-
-	// Followable: a repeated --run-id reports already-launched (checkExecution
-	// compares against the repository's job), and fugaro runs ls shows it
-	// pending, not an error.
-	out2, _, err := execute(t, "run", "--repo", "acme/app", "--pr", "7", "--run-id", fuID, "--token", "acme-personal", "--json", "more work")
-	if err != nil {
-		t.Fatalf("repeated --run-id: %v", err)
-	}
-	if !strings.Contains(out2, `"status": "already-launched"`) {
-		t.Fatalf("repeat result = %s, want already-launched", out2)
-	}
-	if len(f.run.Executions()) != 1 {
-		t.Fatalf("%d executions, want exactly 1 (no second launch)", len(f.run.Executions()))
-	}
-	lsGot, lsErrOut := lsJSON(t, "--repo", "acme/app")
-	if len(lsGot.Runs) != 2 { // root (unlaunched here) is not an execution; fuID is
-		t.Fatalf("ls --repo acme/app: %d runs (%s)", len(lsGot.Runs), lsErrOut)
-	}
-	var fuRow *runview.Row
-	for i := range lsGot.Runs {
-		if lsGot.Runs[i].RunID == fuID {
-			fuRow = &lsGot.Runs[i]
-		}
-	}
-	if fuRow == nil || fuRow.Status != "pending" {
-		t.Fatalf("ls row for %s = %+v, want status pending (stderr %q)", fuID, fuRow, lsErrOut)
 	}
 }
 
@@ -322,12 +309,15 @@ func TestFollowUpDocumentedPoolOverrideCommandWorks(t *testing.T) {
 func TestFollowUpRepeatRunIDRefusesDifferentToken(t *testing.T) {
 	f := newCloudFixture(t)
 	f.appendConfig(t, appClaudeAccountsConfig) // allows acme-personal and acme-overflow for acme/app
-	f.run.AddJob(gcp.JobName(appSlug, "web"), "4", "8Gi")
 	writeBuildRecord(t, f, appSlug, "web", releaseIdentity)
 	seedAppFollowUpRoot(t, f, "")
-	if _, _, err := execute(t, "run", "--repo", "acme/app", "--pr", "7", "--run-id", fuID, "--token", "acme-personal", "more work"); err != nil {
-		t.Fatal(err)
-	}
+	// The follow-up's task as its own launch stores it: a named account on the
+	// repository's job. JX6 refuses that launch, so the run is seeded as
+	// launched rather than launched — the repeat path is this test's subject.
+	spec := followUpSpec(fuID, rootID, rootID, 7)
+	spec.Task = "more work"
+	spec.OAuthToken = "acme-personal"
+	seedSpec(t, f, spec, true)
 	// A different --token on the repeat is refused as a different task,
 	// before any second launch: the stored task is acme-personal's.
 	_, _, err := execute(t, "run", "--repo", "acme/app", "--pr", "7", "--run-id", fuID, "--token", "acme-overflow", "more work")

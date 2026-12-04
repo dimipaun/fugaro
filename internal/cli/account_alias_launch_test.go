@@ -37,6 +37,11 @@ func aliasBlock(alias, target string) string {
 // admits it (an alias handed to it would be a name no account answers to, F6)
 // and the task carries it (F4).
 //
+// The two rungs a per-repository launch reads — the flag and the project default
+// — resolve to a named account, which JX6 refuses on a repository's own job, so
+// the launch stops before the claim; the account the alias resolves to is what
+// the stored task carries all the same (createTask runs before the launch).
+//
 // Mutation (drop the ResolveAccount calls in claudeAccountFor): every subtest
 // fails, refused as an account nothing defines.
 func TestLaunchResolvesAnAliasOnEveryRung(t *testing.T) {
@@ -46,9 +51,8 @@ func TestLaunchResolvesAnAliasOnEveryRung(t *testing.T) {
 		oauthCheckout(t, f, "")
 		writeBuildRecord(t, f, otherSlug, "svc", releaseIdentity)
 		f.run.AddJob(gcp.JobName(otherSlug, "svc"), "2", "4Gi")
-		if _, _, err := execute(t, "run", "--run-id", "20261111-120000-a1a1", "--token", "reviewer", "A task"); err != nil {
-			t.Fatal(err)
-		}
+		_, _, err := execute(t, "run", "--run-id", "20261111-120000-a1a1", "--token", "reviewer", "A task")
+		wantNamedAccountOnAPerRepositoryJobRefused(t, err, f)
 		if got := otherSpec(t, f, "20261111-120000-a1a1").OAuthToken; got != "acme-overflow" {
 			t.Fatalf("OAuthToken = %q, want acme-overflow: --token named the alias reviewer", got)
 		}
@@ -78,9 +82,8 @@ func TestLaunchResolvesAnAliasOnEveryRung(t *testing.T) {
 		oauthCheckout(t, f, "")
 		writeBuildRecord(t, f, otherSlug, "svc", releaseIdentity)
 		f.run.AddJob(gcp.JobName(otherSlug, "svc"), "2", "4Gi")
-		if _, _, err := execute(t, "run", "--run-id", "20261111-120000-a1a2", "A task"); err != nil {
-			t.Fatal(err)
-		}
+		_, _, err := execute(t, "run", "--run-id", "20261111-120000-a1a2", "A task")
+		wantNamedAccountOnAPerRepositoryJobRefused(t, err, f)
 		if got := otherSpec(t, f, "20261111-120000-a1a2").OAuthToken; got != "acme-overflow" {
 			t.Fatalf("OAuthToken = %q, want acme-overflow: the project default names the alias reviewer", got)
 		}
@@ -116,16 +119,17 @@ func TestLaunchRefusesAnAliasWhoseTargetIsNotAdmitted(t *testing.T) {
 // thing every later reader of the run holds — the runner, the console, a
 // follow-up, a resume — so the alias has to stop here or it reaches all of
 // them. The spec names the account, and no field of it carries the alias by
-// its own name.
+// its own name. The launch itself is refused (JX6: a named account rides no
+// per-repository job), and the task is stored before that decision, which is
+// what lets this test read it back.
 func TestLaunchTaskCarriesTheResolvedAccount(t *testing.T) {
 	f := newCloudFixture(t)
 	f.appendConfig(t, claudeAccountsConfig+aliasBlock("reviewer", "acme-overflow")+"default_claude_account: reviewer\n")
 	oauthCheckout(t, f, "")
 	writeBuildRecord(t, f, otherSlug, "svc", releaseIdentity)
 	f.run.AddJob(gcp.JobName(otherSlug, "svc"), "2", "4Gi")
-	if _, _, err := execute(t, "run", "--run-id", "20261111-120000-a3a3", "A task"); err != nil {
-		t.Fatal(err)
-	}
+	_, _, err := execute(t, "run", "--run-id", "20261111-120000-a3a3", "A task")
+	wantNamedAccountOnAPerRepositoryJobRefused(t, err, f)
 	spec := otherSpec(t, f, "20261111-120000-a3a3")
 	if spec.OAuthToken != "acme-overflow" {
 		t.Fatalf("OAuthToken = %q, want acme-overflow", spec.OAuthToken)
@@ -139,32 +143,37 @@ func TestLaunchTaskCarriesTheResolvedAccount(t *testing.T) {
 	}
 }
 
-// TestLaunchLineNamesTheAliasAndItsAccount is the launch's own line (spec §7,
-// D2099): a launch that read an alias prints the pair, so the operator sees
-// which alias decided the run and which account its job mounts — the account
-// alone would hide the first, the alias alone the second. A launch that read no
-// alias prints what it always printed.
-func TestLaunchLineNamesTheAliasAndItsAccount(t *testing.T) {
+// TestLaunchRefusalNamesTheAccountNotTheAlias is the launch line's own rule
+// (spec §7, D2099) where JX6 leaves it: a launch that read an alias names the
+// account the alias stands for, never the alias' own name — a name no job and
+// no runner answers to (F4, F6). The launch line itself
+// (`launch RUN (account ALIAS -> ACCOUNT)`) is printed only by a launch that
+// starts, and a launch whose own account is named starts only on a shared
+// project job, which JX6 leaves the project's policy to serve; a per-repository
+// launch's own answer is the refusal, and it too names the account.
+func TestLaunchRefusalNamesTheAccountNotTheAlias(t *testing.T) {
 	f := newCloudFixture(t)
 	f.appendConfig(t, claudeAccountsConfig+aliasBlock("reviewer", "acme-overflow")+"default_claude_account: reviewer\n")
 	oauthCheckout(t, f, "")
 	writeBuildRecord(t, f, otherSlug, "svc", releaseIdentity)
 	f.run.AddJob(gcp.JobName(otherSlug, "svc"), "2", "4Gi")
-	out, _, err := execute(t, "run", "--run-id", "20261111-120000-a4a4", "A task")
-	if err != nil {
-		t.Fatal(err)
+	_, _, err := execute(t, "run", "--run-id", "20261111-120000-a4a4", "A task")
+	wantNamedAccountOnAPerRepositoryJobRefused(t, err, f)
+	if !strings.Contains(err.Error(), "acme-overflow") {
+		t.Errorf("the refusal does not name the account the alias reviewer stands for: %v", err)
 	}
-	if want := "launch a4a4 (account reviewer -> acme-overflow)"; !strings.Contains(out, want) {
-		t.Errorf("the launch line does not carry %q:\n%s", want, out)
+	if strings.Contains(err.Error(), "reviewer") {
+		t.Errorf("the refusal names the alias by its own name: %v", err)
 	}
 
-	// The same launch with no alias anywhere names no pair.
+	// The same launch with no alias anywhere names no account of the
+	// repository's own, and runs.
 	f2 := newCloudFixture(t)
 	f2.appendConfig(t, claudeAccountsConfig)
 	oauthCheckout(t, f2, "")
 	writeBuildRecord(t, f2, otherSlug, "svc", releaseIdentity)
 	f2.run.AddJob(gcp.JobName(otherSlug, "svc"), "2", "4Gi")
-	out, _, err = execute(t, "run", "--run-id", "20261111-120000-a5a5", "A task")
+	out, _, err := execute(t, "run", "--run-id", "20261111-120000-a5a5", "A task")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,55 +182,61 @@ func TestLaunchLineNamesTheAliasAndItsAccount(t *testing.T) {
 	}
 }
 
-// TestFollowUpLaunchLineNamesTheAliasItRead is the same line for the follow-up
-// that reads a name itself: `--pr N --token ALIAS` takes the alias' current
-// target (D2098), so this launch read an alias and names the pair. The follow-up
-// that inherits has no alias to name — the previous run's account is what its
-// record carries, and a record holds no alias at all (F4) — and prints what it
-// always printed.
-func TestFollowUpLaunchLineNamesTheAliasItRead(t *testing.T) {
+// TestFollowUpRefusalNamesTheAccountNotTheAlias is the same rule at the
+// follow-up that reads a name itself: `--pr N --token ALIAS` takes the alias'
+// current target (D2098), so the account its task carries — and the account the
+// refusal names — is the account, never the alias. The follow-up itself is
+// refused (JX6: a named account rides no per-repository job), and its task is
+// stored before that decision.
+func TestFollowUpRefusalNamesTheAccountNotTheAlias(t *testing.T) {
 	f := newCloudFixture(t)
 	f.appendConfig(t, "claude_accounts:\n  acme-team:\n    allow_data_to: [\"acme/app\"]\n"+aliasBlock("reviewer", "acme-team"))
 	oauthCheckout(t, f, "")
 	seedRoot(t, f, rootID, time.Now().Add(-time.Hour))
 	writeBuildRecord(t, f, appSlug, "web", releaseIdentity)
 	f.run.AddJob(gcp.JobName(appSlug, "web"), "2", "4Gi")
-	out, _, err := execute(t, "run", "--repo", "acme/app", "--pr", "7", "--token", "reviewer", "--run-id", fuID, "A follow-up")
-	if err != nil {
-		t.Fatal(err)
+	_, _, err := execute(t, "run", "--repo", "acme/app", "--pr", "7", "--token", "reviewer", "--run-id", fuID, "A follow-up")
+	wantNamedAccountOnAPerRepositoryJobRefused(t, err, f)
+	if !strings.Contains(err.Error(), "acme-team") {
+		t.Errorf("the refusal does not name the account the alias reviewer stands for: %v", err)
 	}
-	if want := "launch " + task.ShortRun(fuID) + " (follow-up of PR #7, after " + task.ShortRun(rootID) + ") (account reviewer -> acme-team)"; !strings.Contains(out, want) {
-		t.Errorf("the follow-up's launch line does not carry %q:\n%s", want, out)
+	if strings.Contains(err.Error(), "reviewer") {
+		t.Errorf("the refusal names the alias by its own name: %v", err)
+	}
+	if got := readSpec(t, f, fuID).OAuthToken; got != "acme-team" {
+		t.Errorf("the follow-up's task carries %q, want acme-team: --token named the alias reviewer", got)
 	}
 }
 
-// TestBatchLaunchLineNamesTheAliasOnEveryAttempt is the same line for a batch
+// TestBatchRefusesANamedAccountOnAPerRepositoryJob is the same rule for a batch
 // (--attempts): a best-of-N batch resolves its account once, from the same flag
-// and keys a single launch does (resolveBatchPlan), and every attempt's own step
-// is that resolution's line — one pair per attempt, which is what the operator
-// reads to know which account all N jobs mount.
-func TestBatchLaunchLineNamesTheAliasOnEveryAttempt(t *testing.T) {
+// and keys a single launch does (resolveBatchPlan), and the account it resolves
+// is the alias' target — the account, never the alias, is what the refusal
+// names. JX6 refuses the account on every repository's own job, so no attempt
+// starts.
+func TestBatchRefusesANamedAccountOnAPerRepositoryJob(t *testing.T) {
 	f := newCloudFixture(t)
 	f.appendConfig(t, claudeAccountsConfig+aliasBlock("reviewer", "acme-overflow"))
 	oauthCheckout(t, f, "")
 	writeBuildRecord(t, f, otherSlug, "svc", releaseIdentity)
 	f.run.AddJob(gcp.JobName(otherSlug, "svc"), "2", "4Gi")
-	out, _, err := execute(t, "run", "--repo", "acme/other", "--attempts", "2", "--token", "reviewer", "A task")
-	if err != nil {
-		t.Fatal(err)
+	_, _, err := execute(t, "run", "--repo", "acme/other", "--attempts", "2", "--token", "reviewer", "A task")
+	wantNamedAccountOnAPerRepositoryJobRefused(t, err, f)
+	if !strings.Contains(err.Error(), "acme-overflow") {
+		t.Errorf("the refusal does not name the account the alias reviewer stands for: %v", err)
 	}
-	if n := strings.Count(out, "(account reviewer -> acme-overflow)"); n != 2 {
-		t.Fatalf("%d of the batch's launch lines carry the pair, want one per attempt:\n%s", n, out)
+	if strings.Contains(err.Error(), "reviewer") {
+		t.Errorf("the refusal names the alias by its own name: %v", err)
 	}
 }
 
-// TestReviewLaunchLineNamesTheAliasItRead is the line for a review-mode launch
-// (--recipe review-only --pr N): it resolves its account from the flag exactly
-// as a fresh run does (reviewSpec), so `--token ALIAS` names the pair its step
-// prints. A review job names no pull request of its own in the line's follow-up
-// tail (it reviews one rather than continuing one), which is why the pair is
-// the whole of what this line adds.
-func TestReviewLaunchLineNamesTheAliasItRead(t *testing.T) {
+// TestReviewRefusalNamesTheAccountNotTheAlias is the same rule for a
+// review-mode launch (--recipe review-only --pr N): it resolves its account from
+// the flag exactly as a fresh run does (reviewSpec), so the account its task
+// carries — and the account the refusal names — is the alias' target, never the
+// alias. A review launch rides a per-repository job here, which JX6 refuses for
+// a named account, and its task is stored before that decision.
+func TestReviewRefusalNamesTheAccountNotTheAlias(t *testing.T) {
 	f := newCloudFixture(t)
 	f.appendConfig(t, "claude_accounts:\n  acme-overflow: { allow_data_to: [\"acme/app\"] }\n"+aliasBlock("reviewer", "acme-overflow"))
 	baseBranchCheckout(t, "acme/app", aliasChainYAML, "main")
@@ -232,12 +247,16 @@ func TestReviewLaunchLineNamesTheAliasItRead(t *testing.T) {
 	writeBuildRecord(t, f, appSlug, "web", releaseIdentity)
 	f.run.AddJob(gcp.JobName(appSlug, "web"), "2", "4Gi")
 	const reviewRun = "20261007-100000-abcd"
-	out, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", reviewRun, "--recipe", "review-only", "--pr", "7", "--token", "reviewer")
-	if err != nil {
-		t.Fatal(err)
+	_, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", reviewRun, "--recipe", "review-only", "--pr", "7", "--token", "reviewer")
+	wantNamedAccountOnAPerRepositoryJobRefused(t, err, f)
+	if !strings.Contains(err.Error(), "acme-overflow") {
+		t.Errorf("the refusal does not name the account the alias reviewer stands for: %v", err)
 	}
-	if want := "launch " + task.ShortRun(reviewRun) + " (account reviewer -> acme-overflow)"; !strings.Contains(out, want) {
-		t.Errorf("the review launch's line does not carry %q:\n%s", want, out)
+	if strings.Contains(err.Error(), "reviewer") {
+		t.Errorf("the refusal names the alias by its own name: %v", err)
+	}
+	if got := readSpec(t, f, reviewRun).OAuthToken; got != "acme-overflow" {
+		t.Errorf("the review's task carries %q, want acme-overflow: --token named the alias reviewer", got)
 	}
 }
 
@@ -254,18 +273,14 @@ func TestReviewLaunchLineNamesTheAliasItRead(t *testing.T) {
 func TestReusedLaunchNamesNoPairItDidNotRead(t *testing.T) {
 	f := aliasChainFixture(t)
 	args := []string{"run", "--repo", limitsRepo, "--continues", chainRun, "--run-id", chainFu, "A task"}
-	out, _, err := execute(t, args...)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := "launch " + task.ShortRun(chainFu) + " (account reviewer -> acme-overflow)"; !strings.Contains(out, want) {
-		t.Fatalf("the launch that read the alias does not carry %q:\n%s", want, out)
-	}
 
 	// The one edit the aliases exist for: the same keys, the other account.
+	// The fixture's chainFu already holds its own task — seeded launched, since
+	// JX6 refuses a named account's fresh launch on a per-repository job — so
+	// this repeat is answered with that task (reuseStored) and starts nothing.
 	aliasRepoint(t, "acme-overflow", "acme-personal")
 
-	out, _, err = execute(t, args...)
+	out, _, err := execute(t, args...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -280,7 +295,7 @@ func TestReusedLaunchNamesNoPairItDidNotRead(t *testing.T) {
 		t.Errorf("the stored task mounts %q, want the account its own launch resolved", got)
 	}
 	if n := len(f.run.Executions()); n != 1 {
-		t.Fatalf("%d executions, want the one the first launch started", n)
+		t.Fatalf("%d executions, want the one the seeded launch started", n)
 	}
 }
 
@@ -450,19 +465,13 @@ func TestFollowUpRefusesAnInheritedNameThatIsAnAliasNow(t *testing.T) {
 // already holds and the answer is "already launched", not "already holds a
 // different task". What a repeat is held to is the account the flag resolves to
 // (D2091, D2103) — the account this launch would go out on — and not the name it
-// was written with.
+// was written with. The fixture's chainFu is seeded launched on acme-overflow,
+// which is exactly the account --token reviewer stands for, so existingLaunch
+// answers this repeat before JX6's per-repository refusal can see it.
 func TestRepeatNamesTheAliasAndIsStillTheSameLaunch(t *testing.T) {
 	f := aliasChainFixture(t)
 	args := []string{"run", "--repo", limitsRepo, "--continues", chainRun, "--run-id", chainFu, "--token", "reviewer", "A task"}
 	out, _, err := execute(t, args...)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := "launch " + task.ShortRun(chainFu) + " (account reviewer -> acme-overflow)"; !strings.Contains(out, want) {
-		t.Fatalf("the launch does not carry %q:\n%s", want, out)
-	}
-
-	out, _, err = execute(t, args...)
 	if err != nil {
 		t.Fatalf("the repeat of the launch this run ID holds was refused: %v", err)
 	}
@@ -470,7 +479,7 @@ func TestRepeatNamesTheAliasAndIsStillTheSameLaunch(t *testing.T) {
 		t.Fatalf("the repeat is not answered as the launch it repeats:\n%s", out)
 	}
 	if n := len(f.run.Executions()); n != 1 {
-		t.Fatalf("%d executions, want the one the first launch started", n)
+		t.Fatalf("%d executions, want the one the seeded launch started", n)
 	}
 }
 
@@ -482,13 +491,13 @@ func TestRepeatNamesTheAliasAndIsStillTheSameLaunch(t *testing.T) {
 // account and never an alias.
 func TestFollowUpSwitchNoteIsAboutTheAccountNotTheAlias(t *testing.T) {
 	t.Run("the alias stands for the account in hand", func(t *testing.T) {
-		_, errOut := followUpOnAliasedPR(t, "reviewer", fuID)
+		errOut := followUpOnAliasedPR(t, "reviewer", fuID)
 		if strings.Contains(errOut, "switches this follow-up") {
 			t.Errorf("--token reviewer stands for acme-overflow, the account the previous run resolved, and the note reports a switch that did not happen:\n%s", errOut)
 		}
 	})
 	t.Run("the alias stands for another account", func(t *testing.T) {
-		_, errOut := followUpOnAliasedPR(t, "reviewer-other", chainFu)
+		errOut := followUpOnAliasedPR(t, "reviewer-other", chainFu)
 		if want := "to acme-personal"; !strings.Contains(errOut, want) {
 			t.Errorf("the note does not name the account the follow-up moves to (%q):\n%s", want, errOut)
 		}
@@ -501,8 +510,11 @@ func TestFollowUpSwitchNoteIsAboutTheAccountNotTheAlias(t *testing.T) {
 // followUpOnAliasedPR is a follow-up on PR #7 whose previous run went out on
 // acme-overflow, launched with --token naming the account the caller writes.
 // Two accounts of the repository and two aliases, so one flag stands for the
-// account in hand and the other for the account beside it.
-func followUpOnAliasedPR(t *testing.T, token, id string) (*cloudFixture, string) {
+// account in hand and the other for the account beside it. The note is written
+// while the follow-up's task is built, before JX6 refuses the named account on
+// the repository's own job, so the refusal is asserted here too and it is the
+// warning stream that the caller reads.
+func followUpOnAliasedPR(t *testing.T, token, id string) string {
 	t.Helper()
 	f := newCloudFixture(t)
 	f.appendConfig(t, "claude_accounts:\n  acme-overflow: { allow_data_to: [\"acme/app\"] }\n  acme-personal: { allow_data_to: [\"acme/app\"] }\n"+
@@ -518,10 +530,8 @@ func followUpOnAliasedPR(t *testing.T, token, id string) (*cloudFixture, string)
 	writeRecord(t, f, rootID, rec)
 
 	_, errOut, err := execute(t, "run", "--repo", "acme/app", "--pr", "7", "--run-id", id, "--token", token, "A follow-up")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return f, errOut
+	wantNamedAccountOnAPerRepositoryJobRefused(t, err, f)
+	return errOut
 }
 
 // aliasChainFixture is the installation a repeat after a repoint is measured
@@ -529,6 +539,12 @@ func followUpOnAliasedPR(t *testing.T, token, id string) (*cloudFixture, string)
 // accounts of the repository, and the project default naming the alias. A
 // repoint is one edit of that block and no other line (D2093), so the launch and
 // its repeat differ in nothing else.
+//
+// chainFu is seeded launched on acme-overflow — the account the project
+// default's alias resolves to — because JX6 refuses a named account's fresh
+// launch on a per-repository job: what the tests below are about is the launch
+// that came *after* one, and existingLaunch answers that from the stored
+// launch.json before the launch's own job decision.
 func aliasChainFixture(t *testing.T) *cloudFixture {
 	t.Helper()
 	f := newCloudFixture(t)
@@ -538,6 +554,12 @@ func aliasChainFixture(t *testing.T) *cloudFixture {
 	writeBuildRecord(t, f, appSlug, "web", releaseIdentity)
 	f.run.AddJob(gcp.JobName(appSlug, "web"), "2", "4Gi")
 	seedChainRun(t, f, chainRun, 0, task.Overrides{})
+	fu := firstRunSpec(chainFu)
+	// The brief is the one the tests pass, so the seeded task is the task the
+	// launch they make would write (storedRepeat compares it field by field).
+	fu.Task = "A task"
+	fu.OAuthToken = "acme-overflow"
+	seedSpec(t, f, fu, true)
 	return f
 }
 

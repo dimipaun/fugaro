@@ -6176,6 +6176,18 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 		return res, userErr("this launch names %s (%s) as the run's own account, but the value is not a Claude account and a per-repository job carries no account segment: the shared project job of a profile that lists it is the job it names, and a repository reaches one only when the published policy serves a profile for its provider. Nothing was launched: have the published policy serve this repository from a profile of its provider, or launch without --token",
 			nonAccountPhrase(spec.OAuthToken), spec.OAuthToken)
 	}
+	// A named Claude account cannot run on a per-repository job (JX6, F48): the
+	// job carries no account segment, so the runner — which still places a
+	// per-repository run by the account variant until JX9 — would halt it at
+	// bootstrap, and on a repository the credentials service does not serve the
+	// plain job mounts only the default account's token, so the run would
+	// silently use the wrong account. The launch stops here, before the claim,
+	// and starts again once `fugaro update` has moved the repository onto the
+	// profile job that serves the account.
+	if job == nil && projectJobAccount(spec.OAuthToken) != "" {
+		return res, userErr("a per-repository job mounts only the default account, so %s cannot ride it: run `fugaro update` to serve the account from a profile job",
+			pluginwire.Printable(spec.OAuthToken))
+	}
 	// R4: the job this launch targets — the repository's own, where the shared
 	// path resolved none — is read before the claim and before the mint, and a
 	// launch of a job `fugaro update` retired is refused here.
