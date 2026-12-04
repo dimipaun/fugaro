@@ -15,11 +15,15 @@ import (
 // TestServerBindsAnEmptyJobTableOnlyThroughAResolver pins the guard both ways.
 // The refusing half is the one the guard exists for and the one a condition
 // that never fired would lose: nothing is served by a table a deployment never
-// had. The accepting half is what every workspace's deployment is — no job
-// document on its container (internal/infra/tf's WorkspaceServiceEnv, which the
-// workspace root's cover holds it to) and the published node's binding instead
-// of that table — so a guard that refused it would refuse the container the
-// workspace root creates.
+// had. It is asked of the per-repository accounts AND the repository table,
+// because the job model's switch (J5c) empties the first and fills the second:
+// an installation that holds neither is the one that binds nothing, and one
+// that holds the repositories alone still resolves every run's slug. The
+// accepting half is what every workspace's deployment is — no job document on
+// its container (internal/infra/tf's WorkspaceServiceEnv, which the workspace
+// root's cover holds it to) and the published node's binding instead of that
+// table — so a guard that refused it would refuse the container the workspace
+// root creates.
 //
 // The configuration below reaches the guard and no further, which is why it is
 // built here rather than through the fixture's own service: that helper refuses
@@ -49,8 +53,18 @@ func TestServerBindsAnEmptyJobTableOnlyThroughAResolver(t *testing.T) {
 	if err == nil {
 		t.Fatal("NewServer accepted a job table with no row and no resolver of its own: the table is what the installation's scope binds a caller's verified account to a repository with (N1), so a service that has none binds no run to anything")
 	}
-	if !strings.Contains(err.Error(), "no job accounts") {
+	if !strings.Contains(err.Error(), "no repository table") {
 		t.Fatalf("NewServer refused for a reason that is not the empty table: %v", err)
+	}
+
+	// The switch's own half (J5c): the per-repository class is empty and the
+	// repository table is not, which is what a switched installation's
+	// container holds — the table still resolves every run's slug, so the
+	// service starts rather than refusing the very deployment the switch makes.
+	switched := config()
+	switched.Repos = map[string]string{"acme-app-0123ab45": "github/acme/app"}
+	if _, err := NewServer(switched); err != nil {
+		t.Fatalf("NewServer refused a switched installation's configuration, whose per-repository class is empty and whose repository table is not: %v", err)
 	}
 
 	own := config()
