@@ -252,8 +252,8 @@ func (u *ticketUnanswered) Unwrap() error { return u.err }
 // account is the account the execution will run as (runAccount), derived by the
 // caller because the launch's own slip names the same string and the two must
 // not be able to disagree; job is the job the execution will really run on, and
-// variant is the workflow it is created with — run.go's jobWorkflow of the
-// spec's workflow and its account token, the same string the backend is handed
+// variant is the workflow it is created with — run.go's repoJobVariant of the
+// spec's workflow, the same string the backend is handed
 // as backend.LaunchSpec.Workflow, derived by the caller for the same reason
 // account is: a Batch job's name must be the one this launch really creates.
 func (e *cloudEnv) launchTicketFor(ctx context.Context, slug string, spec *task.Spec, account, variant string, job *launchProjectJob, reviewJob bool, now time.Time) (*launchTicket, error) {

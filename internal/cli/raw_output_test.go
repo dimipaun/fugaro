@@ -40,6 +40,28 @@ func TestNoRawTerraformOnScreen(t *testing.T) {
 	}
 }
 
+// TestUpdateLogNamesUpdatedAddresses: an update that plans an in-place change
+// with no input change — the perpetual diff a live Terraform plans and a fake
+// cannot reproduce — names the resources it keeps re-planning by address on
+// the plan line in the run's log, which is where the next live run's reader
+// finds them. The screen stays address-free (D3438).
+func TestUpdateLogNamesUpdatedAddresses(t *testing.T) {
+	r := applyingRig(t)
+	addr := "module.installation.google_storage_bucket.runs"
+	r.setPlanAt(t, "installation", change(addr, "update"))
+	out, errOut, err := executeStdin(t, "", "update", "-v")
+	if err != nil {
+		t.Fatalf("%v\n%s%s", err, out, errOut)
+	}
+	if strings.Contains(out+errOut, addr) {
+		t.Errorf("the updated address reached the screen:\n%s%s", out, errOut)
+	}
+	_, log := onlyLog(t, "update")
+	if want := "to update, 0 to forget (" + addr + ")."; !strings.Contains(log, want) {
+		t.Errorf("the log does not name the updated resource:\nwant %q\n%s", want, log)
+	}
+}
+
 // fakeDocker puts a `docker` on PATH that answers the daemon check and the
 // build itself: noise on both streams, and success. image.BuildLocal runs it
 // through image.ExecRunner, so the only seam a hermetic test needs is the

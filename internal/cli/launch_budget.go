@@ -880,10 +880,9 @@ func budgetPRs(spec *task.Spec) []int {
 // installation deployed for (profile, entry), the profile's timeout_class on
 // the per-account one — the number each job is bounded by, so there is nothing
 // to read back from the API). Elsewhere
-// it is the job a named run actually starts,
-// gcp.WorkflowVariant(spec.Workflow, spec.OAuthToken), not the bare workflow —
-// the two can have different timeouts (review finding: this used to read the
-// default account's job's timeout for every named run).
+// it is the job a run actually starts, the repository's own job of the bare
+// workflow (repoJobVariant), not any account variant of it — the job carries no
+// account segment (JX6).
 func (e *cloudEnv) launchIdentityWindow(ctx context.Context, slug string, spec *task.Spec, job *launchProjectJob) (time.Duration, error) {
 	var jobTimeout time.Duration
 	var err error
@@ -891,7 +890,7 @@ func (e *cloudEnv) launchIdentityWindow(ctx context.Context, slug string, spec *
 	case job != nil:
 		jobTimeout = job.Timeout
 	default:
-		if variant, ok := jobWorkflow(spec.Workflow, spec.OAuthToken); ok {
+		if variant, ok := repoJobVariant(spec.Workflow); ok {
 			jobTimeout, err = e.be.TaskTimeout(ctx, slug, variant)
 		} else {
 			err = backend.ErrNotFound // not a workflow name: no job can match it either
@@ -964,9 +963,9 @@ func (e *cloudEnv) budgetJobBackend(ctx context.Context, slug string, spec *task
 
 // launchJobName is the deployed job this launch's execution lands on: the
 // shared project job the launch resolved by name, else the repository's own job
-// derived from the workflow variant exactly as the backend derives it (gcp's
-// jobFor, from the same pair). "" where this launch names a workflow that is no
-// job name, which the launch's own steps refuse.
+// of the bare workflow, exactly as the backend derives it (gcp's jobFor). ""
+// where this launch names a workflow that is no job name, which the launch's
+// own steps refuse. The job carries no account segment (JX6).
 //
 // Two readers hold it — the mint's budget-database check and the identity ask's
 // own (executionServesTheService) — because both ask a deployed job's
@@ -976,7 +975,7 @@ func launchJobName(slug string, spec *task.Spec, job *launchProjectJob) string {
 	if job != nil {
 		return job.Name
 	}
-	if variant, ok := jobWorkflow(spec.Workflow, spec.OAuthToken); ok {
+	if variant, ok := repoJobVariant(spec.Workflow); ok {
 		return gcp.JobName(slug, variant)
 	}
 	return ""

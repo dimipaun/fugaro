@@ -342,6 +342,23 @@ type Step struct {
 // label is the name the step's own line carries on the screen.
 func (s *Step) label() string { return shownName(s.name, s.shown) }
 
+// slowStep is the duration a step's result line carries once the work took
+// long enough to be worth saying. Under it the line is what it always was: a
+// person reading a run does not need "(2s)" beside every step.
+const slowStep = 10 * time.Second
+
+// clock is the step's own duration for the tail of its result line — "" for a
+// step that finished under slowStep, and " (3m32s)" for one that took longer.
+// It is the same clock the line in flight carries, read at the moment the
+// step ends, so a step a person watched take minutes says so when it is done.
+// Called with the lock held.
+func (s *Step) clock() string {
+	if d := s.r.o.Now().Sub(s.since); d >= slowStep {
+		return " (" + elapsedText(d) + ")"
+	}
+	return ""
+}
+
 // Done ends the step with a tick, for work that changed something: detail says
 // what it did, when there is anything to say, and a step that changed nothing
 // ends in Unchanged instead (D3474). Under Brief the screen carries the
@@ -433,8 +450,9 @@ func (s *Step) Failed(err error, context []string) {
 	body := msg
 	r.appendLogLine(&body)
 	r.appendDiagnoseLine(&body)
-	r.logLine(glyphFailed.text(r.o.ASCII) + " " + s.name + "\n")
-	fmt.Fprintln(r.human, r.painted(glyphFailed.text(r.o.ASCII), colourFailed)+" "+s.label())
+	clock := s.clock()
+	r.logLine(glyphFailed.text(r.o.ASCII) + " " + s.name + clock + "\n")
+	fmt.Fprintln(r.human, r.painted(glyphFailed.text(r.o.ASCII), colourFailed)+" "+s.label()+clock)
 	if len(body) == 0 {
 		return
 	}
@@ -557,8 +575,9 @@ func (s *Step) end(g glyph, c termenv.ANSIColor, state State, sep, reason string
 	// runs should not have to look past it. Each line goes in one write,
 	// because the sink's redaction is by line and a line split across two could
 	// carry half a value.
-	r.logLine(g.text(r.o.ASCII) + " " + s.name + tail + "\n")
-	line := r.painted(g.text(r.o.ASCII), c) + " " + s.label() + human
+	clock := s.clock()
+	r.logLine(g.text(r.o.ASCII) + " " + s.name + tail + clock + "\n")
+	line := r.painted(g.text(r.o.ASCII), c) + " " + s.label() + human + clock
 	fmt.Fprintln(r.human, line)
 	r.under(under)
 }

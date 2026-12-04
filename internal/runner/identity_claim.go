@@ -133,7 +133,14 @@ func (r *run) claimBudgetIdentity(ctx context.Context, ticket string) (string, e
 		return "", r.bootstrapHalt(runstore.HaltBudgetUnavailable, "run", r.claimCallDetail(err))
 	}
 	if ans.status != http.StatusOK {
-		return "", r.bootstrapHalt(runstore.HaltBudgetUnavailable, "run", claimRefusalDetail(ans.status, ans.body))
+		detail := claimRefusalDetail(ans.status, ans.body)
+		if claimRefusalCode(ans.status, ans.body) == identitywire.RefusalIdentityRefused && r.claimLostToPreExec() {
+			// The one identity_refused that is not a lost race: this run's own
+			// pre-upgrade process claimed the ticket and could not share the
+			// nonce, so the fix is the image and never a new run onto it.
+			detail = claimPreExecDetail
+		}
+		return "", r.bootstrapHalt(runstore.HaltBudgetUnavailable, "run", detail)
 	}
 	var claim identitywire.ClaimResponse
 	if err := identitywire.DecodeStrict(ans.body, &claim); err != nil {
@@ -396,6 +403,39 @@ func claimRefusalCode(status int, answer []byte) string {
 	}
 	return ""
 }
+
+// The upgrade's re-exec (upgradeToStamp) runs the whole start of the run twice,
+// and every step of it that touches the credentials service or the record is
+// safe the second time:
+//
+//   - the claim (OpenRunBucket, both processes) is made safe by the nonce:
+//     the process before the exec hands the one it drew to the one it leaves
+//     (ClaimNonceEnv), so the second claim is the same claim retried and
+//     answered (R2), and an image whose runner predates the nonce halts here
+//     naming the image (claimPreExecDetail) rather than claiming a second time;
+//   - the identity exchange and the storage-token ask (both processes) are
+//     repeatable: the same custom token yields the same identity, and neither
+//     call holds a one-time resource;
+//   - the budget session, its lease and the run's record are written only by
+//     the process after the exec (runner.Run, never OpenRunBucket), so nothing
+//     before the exec has written one to repeat.
+//
+// claimLostToPreExec reads the one duplicated step whose failure is not merely
+// repeated: a process an upgrade re-exec'd into that the process before it
+// could not hand the nonce to. UpgradedDir is set on the launch path (the
+// re-exec'd process's own environment, exec.go) and on this file's own path in
+// tests; a process that never upgraded (empty) and one that carries a nonce
+// are both something else, and take the generic reading.
+func (r *run) claimLostToPreExec() bool {
+	return r.d.UpgradedDir != "" && envLookup(r.d.Env, ClaimNonceEnv) == ""
+}
+
+// claimPreExecDetail is the halt's sentence when the run's own pre-upgrade
+// process claimed its ticket and could not share the nonce, so the claim this
+// process makes is refused as already claimed. A new run onto the same image
+// halts the same way, so the fix is the image: the release whose runner shares
+// the nonce, which `fugaro update` builds and waits for.
+const claimPreExecDetail = "the image's runner claimed this ticket before upgrading: run fugaro update (it rebuilds the run's image), then launch again"
 
 // claimRefusalDetail is the halt's sentence for a refused claim: this run's own
 // words for what the service decided, the contract's own code, and the fix.

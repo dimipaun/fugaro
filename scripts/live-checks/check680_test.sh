@@ -5,10 +5,9 @@
 #
 # The fakes are what make this check testable at all, because the check's whole
 # subject is a tier that reads an installation: the fake `fugaro` is written to
-# judge the SAME project config the check doctors — the base image's release
-# against the release the job has to know, the credentials service's own switch,
-# and the project the budget is read in — in the pre-flight's own order (the
-# image gate first, then the service, then the tier's own read in its project).
+# judge the SAME project config the check doctors — the credentials service's
+# own switch, and the project the budget is read in — in the pre-flight's own
+# order (the service first, then the tier's own read in its project).
 # So a case can arrange an installation by writing that file, and every row the
 # check prints is about a document the fake really read rather than about a
 # canned string.
@@ -90,31 +89,26 @@ region=us-east5
 bucket=fugaro-runs-680
 repo=acme/sandbox
 slug=acme-sandbox
-workflow=sandbox.yaml
-required=1.6.0
-installed=1.7.1
-bad=0.1.0
 # Named rather than left to the check's own default (check680-absent-<pid>), so
 # a case can hold the config the CLI really read in (b) to it.
 absent=check680-absent-0000
 subject=run-20261120120000-4242
 cost=0.31
 sentinel=sentinel-680-must-not-print
-# The two jobs of this installation: the repository's own (a plain launch), and
-# the REVIEW-ONLY VARIANT a diagnosis runs as, which is the job the run's own
-# record names.
+# The two jobs of this installation: the repository's own, and the REVIEW-ONLY
+# VARIANT a diagnosis runs as, which is the job the run's own record names.
 repo_job=$slug-main
 run_job=$slug-main-review
 
 # Every fact key the run's block must carry, whatever it measured.
 BLOCK_KEYS=(xtrace agent-session project belong checkout config login subject
-  baseline a-config a-decline a-launch a-executions b-config b-tier b-executions
+  baseline b-config b-tier b-executions
   c-answer c-run c-cost c-marker c-artifacts c-bundle c-executions restore scratch)
 # The keys that have to hold in the run where everything is right, with no
 # deviation: left-behind and scratch are the two that carry their own verdicts
 # there by design.
 PASS_KEYS=(xtrace agent-session project belong checkout config login subject
-  baseline a-config a-decline a-launch a-executions b-config b-tier b-executions
+  baseline b-config b-tier b-executions
   c-answer c-run c-cost c-marker c-artifacts c-bundle c-executions restore scratch)
 
 # --------------------------------------------------------------------- fakes
@@ -124,11 +118,8 @@ write_fakes() { # dir
 #!/usr/bin/env python3
 # The fake fugaro for check680.sh's test. It reads the installation's own project
 # config — the file the check doctors — and answers the way the real binary's
-# pre-flight does: the job image's own gate first, then the credentials service,
-# then the read the tier makes in its own project. Past the pre-flight it also
-# holds the launch path's own account gate, which a case arms by itself to pin
-# the row a RAW refusal produces (the tier answers it as a launch failure rather
-# than D2401's decline). Every call is recorded.
+# pre-flight does: the credentials service first, then the read the tier makes
+# in its own project. Every call is recorded.
 import json
 import os
 import re
@@ -138,13 +129,10 @@ import time
 D = os.environ.get("FAKE680_DIR") or sys.exit("fake680: FAKE680_DIR is not set")
 GCP = os.environ["FAKE680_GCP"]
 SLUG = os.environ["FAKE680_SLUG"]
-REQUIRED = (1, 6, 0)
 COST = float(os.environ["FAKE680_COST"])
-# The job names of this installation: the repository's own per-repo job, which
-# `fugaro run --repo <repo>` resolves to, and the REVIEW-ONLY VARIANT a diagnosis
-# runs as (a review class run is admitted to the variant, not to the repo's job).
+# The REVIEW-ONLY VARIANT a diagnosis runs as (a review class run is admitted to
+# the variant, not to the repository's own job).
 REGION = os.environ["FAKE680_REGION"]
-REPOJOB = os.environ["FAKE680_REPOJOB"]
 RUNJOB = os.environ["FAKE680_RUNJOB"]
 
 
@@ -199,28 +187,7 @@ def config():
             if indent == 0:
                 top = key
             found[(key if indent == 0 else top + "." + key)] = value
-    if flag("sticky-base"):
-        # A CLI that never read the file this check put back: it still judges the
-        # base image the check rolled back in part (a).
-        with open(os.path.join(D, "sticky-base")) as fh:
-            found["base_images.base"] = fh.read().strip()
     return found
-
-
-def release(ref):
-    m = re.search(r":(\d+)\.(\d+)\.(\d+)", ref or "")
-    return tuple(int(x) for x in m.groups()) if m else None
-
-
-def image_sentence(cfg):
-    base = cfg.get("base_images.base", "")
-    rel = release(base)
-    return ("%s needs a job image whose runner knows the checkout: clone workflow (fugaro %s or later), "
-            "but the checkout: clone job image of %s workflow %s is %s, release %s. "
-            "Run fugaro update --base base in your own terminal window to move the installation's base image to a current release"
-            % (os.environ["FAKE680_REPO"], ".".join(str(x) for x in REQUIRED),
-               os.environ["FAKE680_REPO"], os.environ["FAKE680_WORKFLOW"], base,
-               ".".join(str(x) for x in rel) if rel else "unknown"))
 
 
 # The registry host's own project, exactly as the CLI's parse reads it
@@ -247,35 +214,8 @@ CREDS = ("a review runs on the review-only job, which mounts no credential of it
          "installation token and its account's model calls both come from the installation's credentials "
          "service, and this installation has none (credentials_service is not published in this project's config)")
 
-# The launch path's account gate, which is NOT a pre-flight gate: the pre-flight
-# and its image gates run first, so this gate is met only after they pass. A case
-# arms it to pin the row a RAW refusal produces when the image gate this check
-# rolled back did not decline the tier. A cloud diagnosis's task carries no
-# account, so the gate reads the launch as the unsuffixed default against what
-# the job serves.
-ACCOUNT = ('this review names the Claude account "%s", and it runs on the installation\'s implicit review-only '
-           'job of the provider github, which serves one account: the project\'s default one (%s). A launch '
-           'takes its account from the repository\'s own agent.oauth_token, else from the project\'s '
-           'default_claude_account: where this project reviews on %s, name it as the default_claude_account and '
-           'publish the policy (fugaro project policy publish)')
-
-
-def account_gate():
-    if not flag("account-gate"):
-        return None
-    return ACCOUNT % ("default", os.environ.get("FAKE680_SERVED", "bmb"), "default")
-
-
 def judge(cfg):
-    """The pre-flight's own order, over the config as it stands — or, where the
-    case arms record-judge, over the runs bucket's build record, which says the
-    image is current: the roll-back this check makes in the local config is then
-    not what the launch meets, the image gate passes, and what refuses a launch
-    is one of the gates behind the pre-flight (2026-12-02)."""
-    base = cfg.get("base_images.base", "")
-    rel = REQUIRED if flag("record-judge") else release(base)
-    if rel is None or rel < REQUIRED:
-        return image_sentence(cfg)
+    """The pre-flight's own order, over the config as it stands."""
     if not cfg.get("credentials_service.url"):
         return CREDS
     if cfg.get("gcp_project") != GCP:
@@ -312,19 +252,16 @@ def executions(added, job, run_id=None):
             json.dump(doc, fh, indent=1)
 
 
-def evidence(run_id, reason, wrapped=True):
+def evidence(run_id, reason):
     if flag("b-execution") and reason.startswith("the budget's database could not be read"):
         # (b)'s own leak: the tier pointed at a project that is not there launched
         # a job anyway, so one execution of the project's list appears between the
-        # window (a) opened and the read (b) is measured by.
+        # window the check opened and the read (b) is measured by.
         executions(1, RUNJOB)
     print(json.dumps({
         "version": 1, "run_id": run_id, "command": "run", "model": "example-model",
         "tier": "evidence", "offline": True,
-        # wrapped is the pre-flight's own decline (D2401); a reason the launch
-        # itself was refused with reaches the tier RAW, with no sentence around
-        # it, which is the difference the check must never read as a pass.
-        "reason": ("the cloud diagnosis is not available: %s. The evidence follows." % reason) if wrapped else reason,
+        "reason": "the cloud diagnosis is not available: %s. The evidence follows." % reason,
     }))
     sys.exit(1)
 
@@ -353,12 +290,6 @@ def main(argv):
         reason = judge(cfg)
         if reason:
             evidence(run_id, reason)
-        account = account_gate()
-        if account:
-            # The pre-flight passed and the launch's own gate refused it, so the
-            # tier answers the evidence path with the gate's sentence and none of
-            # D2401's around it (the owner's run of 2026-12-02).
-            evidence(run_id, account, wrapped=False)
         if flag("answer-local"):
             print(json.dumps({"version": 1, "run_id": run_id, "tier": "local", "offline": False,
                               "outcome": "explained", "answer": "The failing command was refused by the launch gate."}))
@@ -371,22 +302,6 @@ def main(argv):
             "outcome": "explained", "cloud_run": SLUG + "/" + run_id, "cloud_cost_usd": COST,
             "answer": "The failing command met the launch gate: the installation's base image is older than the release the workflow needs, which is what refused it. Move the installation's base image, then run the command again.",
         }))
-        sys.exit(0)
-    if argv and argv[0] == "run":
-        if flag("run-hangs"):
-            time.sleep(20)
-        cfg = config()
-        bad = inconsistent(cfg)
-        if bad:
-            sys.stderr.write("fugaro: " + bad + "\n")
-            sys.exit(2)
-        reason = judge(cfg)
-        if reason and not flag("run-admitted"):
-            sys.stderr.write("fugaro: " + reason + "\n")
-            if flag("a-execution"):
-                executions(1, REPOJOB)
-            sys.exit(6)
-        sys.stdout.write("launching the run\n")
         sys.exit(0)
     sys.stderr.write("fake680: the fugaro call '%s' is not one this test knows\n" % " ".join(argv))
     sys.exit(64)
@@ -454,8 +369,8 @@ def stamp(epoch):
 
 def project_read_number():
     """How many project-wide reads this run has made, this one included: the
-    window's own read is the first, (a)'s the second and (b)'s the third, and a
-    case that wants one particular read to fail counts them."""
+    window's own read is the first and (b)'s the second, and a case that wants
+    one particular read to fail counts them."""
     path = os.path.join(D, "reads-project")
     n = (int(open(path).read().strip() or "0") if os.path.exists(path) else 0) + 1
     with open(path, "w") as fh:
@@ -476,7 +391,7 @@ if len(argv) > 9 or False:
 
 if argv[:3] == ["run", "jobs", "executions"]:
     job = flag_value("--job")
-    if not job and flag("executions-fail-b") and project_read_number() == 3:
+    if not job and flag("executions-fail-b") and project_read_number() == 2:
         sys.stderr.write("ERROR: (gcloud.run.jobs.executions.list) The request failed\n")
         sys.exit(1)
     if flag("executions-fail") or (job and flag("executions-fail-job")):
@@ -656,13 +571,6 @@ write(os.path.join(dir, "installations.json"), json.dumps({
     }],
 }, indent=1) + "\n")
 
-# The checkout's own fugaro.yaml, which a cloud diagnosis resolves (the SINGLE
-# workflow of that file, no --workflow) and the check's precondition reads before
-# its first write: part (a) is measurable only where that one workflow reads
-# checkout: clone. A case rewrites this file to arm the other shapes.
-write(os.path.join(dir, "repo", "fugaro.yaml"),
-      "version: 1\nproject: sandbox\nworkflows:\n  sandbox:\n    checkout: clone\n")
-
 # The project's executions as this test's fake gcloud keeps them, one `<name>`,
 # `<job>`, `<created epoch>` per line. All three are OLDER than the window the
 # check opens when it starts — one of them on the review-only job a diagnosis
@@ -763,8 +671,7 @@ run_check() { # run_check DIR ENV... [-- ARGS...]
     -u CLAUDE_CODE_OAUTH_TOKEN -u ANTHROPIC_API_KEY \
     PATH="$dir/bin:$PATH" HOME="$dir/home" TMPDIR="$dir/tmp" \
     FAKE680_DIR="$dir" FAKE680_GCP="$gcp" FAKE680_SLUG="$slug" FAKE680_REGION="$region" \
-    FAKE680_REPO="$repo" FAKE680_WORKFLOW="$workflow" FAKE680_COST="$cost" \
-    FAKE680_REPOJOB="$repo_job" FAKE680_RUNJOB="$run_job" \
+    FAKE680_COST="$cost" FAKE680_RUNJOB="$run_job" \
     FAKE680_ORIGIN="git@github.com:$repo.git" \
     ${args[@]+"${args[@]}"} \
     bash ${bashargs[@]+"${bashargs[@]}"} "$script" \
@@ -778,7 +685,7 @@ run_check() { # run_check DIR ENV... [-- ARGS...]
 
 config_of() { printf '%s\n' "$1/home/.config/fugaro/projects/$name.yaml"; }
 # The config as the CLI read it on its Nth read of the file, in the order the
-# check makes them: 1 (a)'s decline, 2 (a)'s launch, 3 (b), 4 (c).
+# check makes them: 1 (b), 2 (c).
 config_read() { cat "$1/logs/config.$2.yaml" 2>/dev/null || true; }
 sidecar_of() { printf '%s\n' "$1/home/.config/fugaro/projects/$name.yaml.check680-backup"; }
 fugaro_calls() { cat "$1/logs/fugaro.calls" 2>/dev/null || true; }
@@ -843,7 +750,7 @@ test_dry_run() {
   expect_status "$status" 0 "a dry run"
   expect_contains "$err" "CHECK 680 plan" "a dry run: the plan"
   expect_contains "$err" "THE ONE JOB" "a dry run: the one job it names"
-  expect_contains "$err" "THE ONE REFUSED LAUNCH" "a dry run: the one refused launch it names"
+  expect_absent "$err" "base_images.base rolled back" "a dry run: no retired part (a) step is planned"
   expect_row dry-run "nothing was run" "a dry run: the row"
   expect_row c-answer "not reached" "a dry run: the rows it did not measure read as unreached"
   [ ! -s "$dir/logs/fugaro.calls" ] || fail "a dry run: fugaro was called"
@@ -866,13 +773,7 @@ test_the_whole_check_passes() {
     expect_pass_row "$key" "everything right"
   done
   expect_contains "$out" "CHECK 680 RESULT END (exit 0)" "everything right: the block's end"
-  # (a): the tier declined in the gate's own sentence, over the image this check
-  # rolled back, and the launch it then made was refused by the same gate.
-  expect_row a-decline "the checkout: clone job image of" "everything right: the gate's sentence is quoted"
-  expect_row a-decline "fugaro update" "everything right: the fix the sentence names"
-  expect_row a-decline "tier 'evidence'" "everything right: (a) answers from tier 4"
-  expect_row a-launch "refused by the gate the tier quoted" "everything right: the launch met the same gate"
-  expect_row a-executions "created no execution" "everything right: (a) created no execution"
+  expect_absent "$out" "FACT a-" "everything right: the retired part (a) prints no row"
   # The baseline is a window on creation time, not a total of the project: the
   # three executions the project holds are all older than it, and the row says
   # which moment the window opened at and that nothing was created in it.
@@ -880,22 +781,22 @@ test_the_whole_check_passes() {
   expect_row baseline "how many older executions the project holds never enters any of them" \
     "everything right: the row says what it does not rest on"
   # Every read of the executions is the newest few, newest first — and there are
-  # exactly four of them: the window's own read, (a)'s, (b)'s and (c)'s.
+  # exactly three of them: the window's own read, (b)'s and (c)'s.
   assert_paged_reads "$dir" "everything right"
-  [ "$(executions_calls "$dir" | wc -l | tr -d ' ')" = 4 ] ||
-    fail "everything right: the check read the executions $(executions_calls "$dir" | wc -l | tr -d ' ') time(s), and it reads them four: the window's own read, (a)'s, (b)'s and (c)'s"
+  [ "$(executions_calls "$dir" | wc -l | tr -d ' ')" = 3 ] ||
+    fail "everything right: the check read the executions $(executions_calls "$dir" | wc -l | tr -d ' ') time(s), and it reads them three: the window's own read, (b)'s and (c)'s"
   # Only (c) narrows its read with --job, to the job the run's own record names,
-  # which is the review-only variant a diagnosis is admitted to: (a) and (b) read
-  # the whole project, because a leak of theirs is a leak into any job.
+  # which is the review-only variant a diagnosis is admitted to: (b) reads the
+  # whole project, because a leak of its is a leak into any job.
   expect_contains "$(executions_calls "$dir")" "--job $run_job" \
     "everything right: (c) narrows its read to the job the record names"
   [ "$(grep -c -- '--job ' <<<"$(executions_calls "$dir")" || true)" = 1 ] ||
-    fail "everything right: $(grep -c -- '--job ' <<<"$(executions_calls "$dir")" || true) read(s) narrow by --job, and one does: (c)'s. (a)'s and (b)'s read the whole project"
+    fail "everything right: $(grep -c -- '--job ' <<<"$(executions_calls "$dir")" || true) read(s) narrow by --job, and one does: (c)'s. (b)'s reads the whole project"
   # (b): the tier's own reads were made unavailable, and the project's list is
   # read once more for it — a read of its own, project-wide.
   expect_row b-executions "created no execution" "everything right: (b) created no execution"
   expect_row c-executions "$run_job" "everything right: the job the record named is in the row"
-  # (b): the tier's own project read could not be made, after the image was put back.
+  # (b): the tier's own project read could not be made.
   expect_row b-config "fugaro-sandbox-680" "everything right: the config was pointed at an absent project"
   expect_row b-tier "tier 'evidence'" "everything right: (b) answers from tier 4"
   expect_row b-tier "budget/database read" "everything right: the lever is named"
@@ -903,12 +804,12 @@ test_the_whole_check_passes() {
   # registry host, the log view, the build account and the budget block's own
   # project, not gcp_project alone — because the CLI refuses a config whose
   # registry_host names another GCP project than gcp_project in its own parse,
-  # before the image gate and before the tier's reads (2026-11-29: (b) met that
+  # before the tier's reads (2026-11-29: (b) met that
   # refusal and measured nothing). The row names each key that moved, and the
   # config the CLI actually read in (b) — dumped by the fake, not a claim of the
   # check's — names the real project nowhere.
   local b_read b_key
-  b_read=$(config_read "$dir" 3)
+  b_read=$(config_read "$dir" 1)
   expect_absent "$b_read" "$gcp" "everything right: the config the CLI read in (b) names the real project nowhere"
   expect_contains "$b_read" "registry_host: $region-docker.pkg.dev/$absent" \
     "everything right: (b) moved the registry host this config's own check reads"
@@ -925,12 +826,9 @@ test_the_whole_check_passes() {
   # it as the host it moved rather than as a key.
   expect_row b-config "the budget's database host moved to $absent-default-rtdb.firebaseio.com" \
     "everything right: (b) moved the database the tier's budget read is made at"
-  # (a)'s own read is the same file untouched: a check that moved the project in
-  # (a) too would be (a) measured over a config the tier cannot read.
-  expect_contains "$(config_read "$dir" 1)" "gcp_project: $gcp" \
-    "everything right: (a) read the config with the real project in it"
-  expect_absent "$(printf '%s\n' "$out" | grep -m1 '^FACT b-tier: ' || true)" "$bad" \
-    "(b) reads no roll-back of (a)"
+  # (c) reads the config put back: the real project, not (b)'s absent one.
+  expect_contains "$(config_read "$dir" 2)" "gcp_project: $gcp" \
+    "everything right: (c) read the config with the real project in it"
   # (c): the cloud answer, its cost, the record, the marker, the artifacts, the bundle.
   expect_row c-answer "answered from the CLOUD" "everything right: (c) is a cloud answer"
   expect_row c-run "'artifacts'" "everything right: the record is an artifact run"
@@ -940,16 +838,11 @@ test_the_whole_check_passes() {
   expect_row c-bundle "the bundle is gone" "everything right: the bundle was deleted"
   expect_row c-executions "exactly one execution" "everything right: one execution, no retry"
   expect_row restore "byte-identical" "everything right: the config came back"
-  # The order the check depends on: the decline, and only then the launch.
+  # Two diagnoses, (b)'s and (c)'s, and no launch of the check's own.
   local order
   order=$(grep -v -e '^fugaro config list' "$(printf '%s' "$dir")/logs/fugaro.calls" | sed -n 's/^fugaro \([a-z]*\).*/\1/p' | tr '\n' ' ')
-  [ "$order" = "troubleshoot run troubleshoot troubleshoot " ] ||
-    fail "everything right: the calls are 'troubleshoot run troubleshoot troubleshoot' and they read '$order' — the launch must come after the decline that proved the gate"
-  local runs
-  runs=$(grep -c '^fugaro run ' "$dir/logs/fugaro.calls" || true)
-  [ "$runs" = 1 ] || fail "everything right: $runs launch(es) were made, and this check makes exactly one (and only after a decline that proved it is refused)"
-  expect_contains "$(grep -m1 '^fugaro run ' "$dir/logs/fugaro.calls")" "Check 680" \
-    "everything right: the launch carries this check's own task text, which says what the launch is for"
+  [ "$order" = "troubleshoot troubleshoot " ] ||
+    fail "everything right: the calls are 'troubleshoot troubleshoot' and they read '$order'"
   # What it left on the machine.
   [ "$(hash_file "$(config_of "$dir")")" = "$before" ] || fail "everything right: the project config did not come back"
   [ ! -e "$(sidecar_of "$dir")" ] || fail "everything right: the sidecar was left behind"
@@ -1067,87 +960,6 @@ test_a_config_that_is_not_there_is_not_measured() {
   expect_absent "$(fugaro_calls "$dir")" "troubleshoot" "no project config: no diagnosis was asked for"
 }
 
-test_a_baked_checkout_is_not_measured() {
-  local dir=$work/baked
-  prepare "$dir"
-  # The checkout's fugaro.yaml defines one workflow whose checkout: is baked (a
-  # value the file writes or leaves absent, and one the launch reads), so the job
-  # image comes from the runs bucket's build record rather than the LOCAL CONFIG
-  # this check rolls back: the roll-back would not be what refuses the launch, and
-  # part (a) could only report a gate this check never arranged. The check refuses
-  # before its first write.
-  printf 'version: 1\nproject: sandbox\nworkflows:\n  sandbox:\n    checkout: baked\n' \
-    >"$dir/repo/fugaro.yaml"
-  local before
-  before=$(hash_file "$(config_of "$dir")")
-  run_check "$dir"
-  expect_status "$status" 2 "a baked workflow"
-  expect_row checkout "reads checkout: 'baked'" "a baked workflow: the row names the value the file reads"
-  expect_row aborted "not checkout: clone" "a baked workflow: the refusal"
-  [ ! -e "$(sidecar_of "$dir")" ] || fail "a baked workflow: the config was copied, so something was about to be written"
-  [ "$(hash_file "$(config_of "$dir")")" = "$before" ] || fail "a baked workflow: the config was written"
-  expect_absent "$(fugaro_calls "$dir")" "troubleshoot" "a baked workflow: the tier was not read"
-  expect_absent "$(gcloud_calls "$dir")" "gcloud" "a baked workflow: no gcloud call was made"
-  assert_scratch_removed "a baked workflow"
-}
-
-test_an_absent_checkout_key_is_baked() {
-  local dir=$work/absentcheckout
-  prepare "$dir"
-  # The key the file leaves out is not clone: the launch reads it as baked
-  # (config.CheckoutBaked), which is the shape the check refuses. A file with one
-  # workflow and no checkout: is the same refusal as one that writes baked.
-  printf 'version: 1\nproject: sandbox\nworkflows:\n  sandbox:\n    profile: default\n' \
-    >"$dir/repo/fugaro.yaml"
-  run_check "$dir"
-  expect_status "$status" 2 "an absent checkout: key"
-  expect_row checkout "reads checkout: 'baked'" "an absent checkout: key: the row names the value the launch reads"
-  expect_absent "$(fugaro_calls "$dir")" "troubleshoot" "an absent checkout: key: the tier was not read"
-  assert_scratch_removed "an absent checkout: key"
-}
-
-test_a_checkout_with_several_workflows_is_not_measured() {
-  local dir=$work/manyworkflows
-  prepare "$dir"
-  # A file with two workflows is one a launch with no --workflow would refuse
-  # ('cannot tell which workflow to run'), so the check cannot tell which
-  # workflow's image the pre-flight judges and refuses before its first write.
-  printf 'version: 1\nproject: sandbox\nworkflows:\n  one:\n    checkout: clone\n  two:\n    checkout: clone\n' \
-    >"$dir/repo/fugaro.yaml"
-  run_check "$dir"
-  expect_status "$status" 2 "a checkout with several workflows"
-  expect_row checkout "defines 2 workflows" "several workflows: the row names the count"
-  expect_row aborted "does not define exactly one workflow" "several workflows: the refusal"
-  expect_absent "$(fugaro_calls "$dir")" "troubleshoot" "several workflows: the tier was not read"
-  assert_scratch_removed "several workflows"
-}
-
-test_a_raw_launch_refusal_is_a_finding() {
-  local dir=$work/rawdecline
-  prepare "$dir"
-  # The image gate this check rolled back did NOT decline the tier: the workflow
-  # is checkout: clone, yet the launch's own account gate refused the diagnosis,
-  # which the tier answers RAW, with no D2401 sentence around it. Because the
-  # pre-flight and its image gates run FIRST — before the upload, before the task
-  # and before this gate — a refusal this late means the pre-flight PASSED over
-  # the rolled-back image, which is D2401's own case: a finding, not a row that
-  # could not be measured. The pre-flight passes because this workflow's image is
-  # judged from the build record rather than the local config (record-judge).
-  : >"$dir/record-judge"
-  : >"$dir/account-gate"
-  run_check "$dir"
-  expect_status "$status" 1 "the account gate's raw decline"
-  expect_row a-decline "FAIL" "the raw decline: the row is a finding, not a row that could not be measured"
-  expect_row a-decline "is not D2401's decline" "the raw decline: the row holds the reason to the sentence it is"
-  expect_row a-decline "PRE-FLIGHT PASSED despite the roll-back" "the raw decline: the row reads the pre-flight as passed, not as a gate to settle"
-  expect_row a-decline "account gate" "the raw decline: the row names the gate itself"
-  expect_row a-launch "not reached" "the raw decline: no launch was made over a gate this check could not read"
-  expect_absent "$(fugaro_calls "$dir")" "fugaro run " "the raw decline: the check launched nothing"
-  # The file came back untouched, and no row of the parts reads as a pass.
-  [ ! -e "$(sidecar_of "$dir")" ] || fail "the raw decline: the sidecar was left behind"
-  assert_scratch_removed "the raw decline"
-}
-
 test_belong_is_refused_before_the_first_call() {
   local dir=$work/belong
   prepare "$dir"
@@ -1230,101 +1042,15 @@ test_usage_refuses_an_unknown_flag() {
   expect_contains "$err" "usage: check680.sh" "an unknown flag: the usage"
 }
 
-test_the_build_record_judge_is_not_measured() {
-  local dir=$work/record
-  prepare "$dir"
-  # The same gate, judged from the runs bucket's build record rather than the
-  # local config: a clause more text and no "the checkout: clone job image of".
-  python3 - "$dir" <<'PY'
-import sys
-path = sys.argv[1] + "/bin/fugaro"
-text = open(path).read()
-text = text.replace(
-    'return ("%s needs a job image whose runner knows the checkout: clone workflow (fugaro %s or later), "',
-    'return ("%s needs a job image whose runner knows the review workflow (fugaro %s or later), "')
-text = text.replace('"but the checkout: clone job image of %s workflow %s is %s, release %s. "',
-                    '"but the job image of %s workflow %s is %s, release %s. "')
-open(path, "w").write(text)
-PY
-  run_check "$dir"
-  expect_status "$status" 2 "a workflow judged from the build record"
-  expect_row a-launch "BUILD RECORD" "a workflow judged from the build record: the row"
-  expect_absent "$(fugaro_calls "$dir")" "fugaro run " \
-    "a workflow judged from the build record: no launch was made over a gate this check could not prove"
-  expect_contains "$out" "FACT c-answer: INFO — not reached" \
-    "a workflow judged from the build record: nothing after (a) was measured, and the rows it did not reach are not findings"
-}
-
-test_a_current_build_record_launches_one_billable_job() {
-  local dir=$work/recordcurrent
-  prepare "$dir"
-  # The build-record judge with a CURRENT record: the pre-flight passes the image
-  # gate this check rolled back in the local config, so the tier goes on and
-  # LAUNCHES one billable diagnosis job. The check meets that as a FAIL on the
-  # 'cloud' tier — never as a pass of (a) — and its row says the job was already
-  # paid for over an arrangement the check could not make. This is the other half
-  # of the STALE record's NOT MEASURED (test_the_build_record_judge_is_not_measured).
-  : >"$dir/record-judge"
-  run_check "$dir"
-  expect_status "$status" 1 "a current build record"
-  expect_row a-decline "BUILD RECORD" "a current build record: the row names the judge that let the roll-back through"
-  expect_row a-decline "LAUNCHED ONE BILLABLE JOB" "a current build record: the row names the job the tier already paid for"
-  expect_absent "$(fugaro_calls "$dir")" "fugaro run " "a current build record: the check launched nothing itself"
-  expect_contains "$out" "FACT a-launch: INFO — not reached" \
-    "a current build record: no second launch was made over the FAIL"
-  assert_scratch_removed "a current build record"
-}
-
-test_a_launch_that_is_not_refused_is_a_finding() {
-  local dir=$work/admitted
-  prepare "$dir"
-  : >"$dir/run-admitted"
-  run_check "$dir"
-  expect_status "$status" 1 "a launch that was not refused"
-  expect_row a-launch "was NOT refused" "a launch that was not refused: the row"
-  expect_row a-launch "may have started a run" "a launch that was not refused: what it costs"
-}
-
-test_a_refused_launch_that_created_an_execution_is_a_finding() {
-  local dir=$work/execution
-  prepare "$dir"
-  : >"$dir/a-execution"
-  run_check "$dir"
-  expect_status "$status" 1 "an execution created by the refused launch"
-  expect_row a-executions "created 1 execution(s)" "an execution created by the refused launch: the row"
-  expect_row a-executions "at or after" "an execution created by the refused launch: it was created in the window"
-  expect_row a-executions "costs a person a sentence and not a job" \
-    "an execution created by the refused launch: why it matters"
-  # The window is what caught it: the same project holds three older executions,
-  # and a row that counted a total would have had to read all of them to see it.
-  expect_row a-executions "$repo_job" "an execution created by the refused launch: the job it ran as is named"
-  expect_row a-executions "looks exactly the same" \
-    "an execution created by the refused launch: a real run of the project going on is named as the other reading of the row"
-}
-
-test_the_image_gate_answering_in_b_is_not_measured() {
-  local dir=$work/sticky
-  prepare "$dir"
-  # A CLI that never read the file this check put back: it still answers (a)'s
-  # sentence, so pointing it at a project that is not there measured nothing.
-  printf '%s\n' "$region-docker.pkg.dev/$gcp/fugaro/base:$bad" >"$dir/sticky-base"
-  run_check "$dir"
-  expect_status "$status" 2 "the image gate still answering in (b)"
-  expect_row b-tier "SAME sentence" "the image gate still answering in (b): the row"
-  expect_contains "$out" "FACT c-answer: INFO — not reached" \
-    "the image gate still answering in (b): (c) was not measured over it, and an unreached row is not a finding"
-}
-
 test_an_installation_the_cli_itself_refuses_is_not_measured() {
   local dir=$work/inconsistent
   prepare "$dir"
   # An installation whose own config is inconsistent — here registry_host names
   # another project than gcp_project — is refused by the CLI in its parse,
-  # before the image gate and before any tier read, so there is no document to
-  # read and (a) was not measured. This is the refusal part (b) met on
-  # 2026-11-29 by moving gcp_project alone, and the check's own row has to carry
-  # it as it is: nothing behind (a) is measured, and an unreached row is not a
-  # finding about the release.
+  # before any tier read, so there is no document to read and (b) was not
+  # measured. This is the refusal part (b) met on 2026-11-29 by moving
+  # gcp_project alone, and the check's own row has to carry it as it is: nothing
+  # behind (b) is measured, and an unreached row is not a finding.
   python3 - "$dir" <<'PY'
 import sys
 path = sys.argv[1] + "/home/.config/fugaro/projects/sandbox680.yaml"
@@ -1337,15 +1063,13 @@ PY
   before=$(hash_file "$(config_of "$dir")")
   run_check "$dir"
   expect_status "$status" 2 "an installation the CLI refuses"
-  expect_row a-decline "answered no document this check can read" \
+  expect_row b-tier "answered no document this check can read" \
     "an installation the CLI refuses: no document was answered"
-  expect_row a-decline "names GCP project fugaro-sandbox-other" \
+  expect_row b-tier "names GCP project fugaro-sandbox-other" \
     "an installation the CLI refuses: the row carries the CLI's own sentence"
-  expect_row b-config "not reached" "an installation the CLI refuses: nothing behind (a) was measured"
+  expect_row c-answer "not reached" "an installation the CLI refuses: nothing behind (b) was measured"
   expect_absent "$out" "FAIL — not reached" \
     "an installation the CLI refuses: an unreached row is printed as INFO, never as a finding"
-  expect_absent "$(fugaro_calls "$dir")" "fugaro run " \
-    "an installation the CLI refuses: no launch was made over a config the CLI will not read"
   [ "$(hash_file "$(config_of "$dir")")" = "$before" ] ||
     fail "an installation the CLI refuses: the config did not come back"
   [ ! -e "$(sidecar_of "$dir")" ] || fail "an installation the CLI refuses: the sidecar was left behind"
@@ -1462,7 +1186,7 @@ test_an_unavailable_tier_that_created_an_execution_is_a_finding() {
   local dir=$work/bleak
   prepare "$dir"
   # The tier is pointed at a project that is not there, and it launches a job
-  # anyway: one execution of the real project's list, in the window (a) opened.
+  # anyway: one execution of the real project's list, in the check's window.
   : >"$dir/b-execution"
   run_check "$dir"
   expect_status "$status" 1 "an execution created by the tier pointed at a project that is not there"
@@ -1476,14 +1200,14 @@ test_an_unavailable_tier_that_created_an_execution_is_a_finding() {
 test_the_read_b_is_measured_by_could_not_be_listed_is_not_measured() {
   local dir=$work/nob
   prepare "$dir"
-  # (b)'s own read is the third project-wide one: the window's own, (a)'s, (b)'s.
+  # (b)'s own read is the second project-wide one: the window's own, then (b)'s.
   # A read that could not be taken is a row that was not measured, never a row
   # that passes over it.
   : >"$dir/executions-fail-b"
   run_check "$dir"
   expect_status "$status" 2 "the read (b) is measured by could not be listed"
-  expect_row a-executions "created no execution" \
-    "the read (b) is measured by could not be listed: (a), whose read answered, was measured"
+  expect_pass_row baseline \
+    "the read (b) is measured by could not be listed: the window's own read answered"
   expect_row b-executions "answered nothing after the tier was pointed at" \
     "the read (b) is measured by could not be listed: (b) was not measured rather than passed"
 }
@@ -1492,14 +1216,14 @@ test_the_last_read_could_not_be_listed_is_not_measured() {
   local dir=$work/nofinal
   prepare "$dir"
   # The read (c) narrows to the job the record names is the one D2407's "one
-  # execution and no retry" is answered from — and the reads (a) makes are
+  # execution and no retry" is answered from — and the reads before it are
   # project-wide, so this case fails exactly that one. A read that could not be
   # taken is a row that was not measured, never a row that passes over it.
   : >"$dir/executions-fail-job"
   run_check "$dir"
   expect_status "$status" 2 "the read narrowed to the record's job could not be listed"
-  expect_row a-executions "created no execution" \
-    "the read narrowed to the record's job could not be listed: (a), whose read answered, was measured"
+  expect_row b-executions "created no execution" \
+    "the read narrowed to the record's job could not be listed: (b), whose read answered, was measured"
   expect_row c-executions "answered nothing after the diagnosis" \
     "the read narrowed to the record's job could not be listed: (c) was not measured rather than passed"
 }
@@ -1581,7 +1305,7 @@ test_a_project_fuller_than_any_read_still_measures() {
   # a total of its executions is a read gcloud does not answer in one page, and
   # the fake refuses to answer one at all — and a window on creation time reads
   # it exactly as it reads an empty project: none of the 1605 was created since
-  # the window opened, so (a) and (b) read none and (c) reads the one the
+  # the window opened, so (b) reads none and (c) reads the one the
   # diagnosis created.
   python3 - "$dir" <<'PY'
 import sys
@@ -1598,7 +1322,7 @@ PY
   expect_status "$status" 0 "a project fuller than any read"
   expect_row baseline "no execution of $gcp created in it" \
     "a project fuller than any read: the window opened empty over a project holding 1605"
-  expect_row a-executions "created no execution" "a project fuller than any read: (a) reads the window, not the project"
+  expect_row b-executions "created no execution" "a project fuller than any read: (b) reads the window, not the project"
   expect_row c-executions "exactly one execution" "a project fuller than any read: (c) reads exactly one created in the window"
   assert_paged_reads "$dir" "a project fuller than any read"
   # What a check that counted a TOTAL of this project's executions would meet
@@ -1612,27 +1336,10 @@ PY
     fail "a project fuller than any read: the fake answered a read of the whole list, so this case holds nothing to anything — a check that counted a total would have measured everything here"
 }
 
-test_the_launch_is_bounded() {
-  # The bound is timeout(1)'s own, so a machine without one (macOS ships none)
-  # has no bound to hold the check to and this case cannot measure it.
-  if ! command -v timeout >/dev/null 2>&1; then
-    echo "check680_test: the bound case needs timeout(1), which this machine has not: skipped" >&2
-    return 0
-  fi
-  local dir=$work/bound
-  prepare "$dir"
-  : >"$dir/run-hangs"
-  run_check "$dir" -- --cloud-seconds 2
-  expect_status "$status" 1 "a launch the bound had to end"
-  expect_row a-launch "bound" "a launch the bound had to end: the row names the bound that fired"
-  expect_row a-executions "not reached" "a launch the bound had to end: nothing behind the launch was measured"
-}
-
 test_the_tier_read_is_bounded() {
   # Every call of this check that reaches the cloud goes through the same bound
-  # (fg_bounded), and this is the one the launch case above does not cover: the
-  # tier's own read in part (a). Like that case it needs timeout(1), which macOS
-  # does not ship.
+  # (fg_bounded): here the tier's own read in part (b). The bound is timeout(1)'s
+  # own, and macOS ships none, so this case is skipped there.
   if ! command -v timeout >/dev/null 2>&1; then
     echo "check680_test: the bound case needs timeout(1), which this machine has not: skipped" >&2
     return 0
@@ -1642,8 +1349,8 @@ test_the_tier_read_is_bounded() {
   : >"$dir/troubleshoot-hangs"
   run_check "$dir" -- --cloud-seconds 2
   expect_status "$status" 2 "a tier read the bound had to end"
-  expect_row a-decline "bound" "a tier read the bound had to end: the row names the bound that fired"
-  expect_row a-launch "not reached" "a tier read the bound had to end: nothing behind the read was measured"
+  expect_row b-tier "bound" "a tier read the bound had to end: the row names the bound that fired"
+  expect_row c-answer "not reached" "a tier read the bound had to end: nothing behind the read was measured"
 }
 
 # Sharding, so the package's Go test can run the tests of this file side by
@@ -1661,21 +1368,12 @@ t test_no_checkout_is_not_measured
 t test_several_installations_and_no_match_is_not_measured
 t test_two_installations_that_both_match_are_not_measured
 t test_a_config_that_is_not_there_is_not_measured
-t test_a_baked_checkout_is_not_measured
-t test_an_absent_checkout_key_is_baked
-t test_a_checkout_with_several_workflows_is_not_measured
-t test_a_raw_launch_refusal_is_a_finding
 t test_belong_is_refused_before_the_first_call
 t test_an_installation_that_names_belong_is_refused
 t test_fugaro_prod_is_refused
 t test_a_coding_agents_session_is_refused
 t test_xtrace_is_refused
 t test_usage_refuses_an_unknown_flag
-t test_the_build_record_judge_is_not_measured
-t test_a_current_build_record_launches_one_billable_job
-t test_a_launch_that_is_not_refused_is_a_finding
-t test_a_refused_launch_that_created_an_execution_is_a_finding
-t test_the_image_gate_answering_in_b_is_not_measured
 t test_an_installation_the_cli_itself_refuses_is_not_measured
 t test_the_credentials_service_lever_passes
 t test_a_local_answer_is_not_measured
@@ -1693,7 +1391,6 @@ t test_an_absent_project_that_exists_is_not_measured
 t test_the_restore_row_is_not_vacuous
 t test_a_config_listing_that_fails_is_not_measured
 t test_a_project_fuller_than_any_read_still_measures
-t test_the_launch_is_bounded
 t test_the_tier_read_is_bounded
 
 if [ "$failures" -ne 0 ]; then

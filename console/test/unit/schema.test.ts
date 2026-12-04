@@ -560,6 +560,14 @@ const FULL_LIVE_RUN: JSONDoc = Object.freeze({
   stuck: false,
   workflow: 'web',
   requested_by: 'redacted@example.invalid',
+  // The verdict watch derives for a queued row whose run never started
+  // (`internal/watch/queued.go`): both are set together, and only on a queued
+  // row — a live row is a registry entry that exists, so this one carries
+  // neither. `queued: false` still means a live run, which is what a screen
+  // counting running agents reads; `failed` is what tells it the row is not
+  // one of those.
+  failed: false,
+  reason: '',
   // 0.9.0: the Cloud Run job the run is in, the (profile, provider, account)
   // its name was computed from, and who launched it (task 3.5; `launched_by`).
   job: 'fugaro-proj-web',

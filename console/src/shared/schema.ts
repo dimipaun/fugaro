@@ -892,6 +892,16 @@ export interface RunView {
   readonly stuck: boolean
   readonly workflow: string
   readonly requestedBy: string
+  /** failed and reason are the verdict watch derived for a queued row whose
+   * run never started: the launch runview has given up on, whose runner died
+   * before it wrote anything (`internal/watch/queued.go`). Both are set
+   * together, and only on a queued row -- `queued: false` still means a live
+   * run from the registry, which is what the fleet count of running agents
+   * reads, so a screen counting those must read `failed` too. The value
+   * `reason` carries is the CLI's own ("ended before it started", the reason
+   * `runs ls --json` prints for the same run). */
+  readonly failed: boolean
+  readonly reason: string
   /** launchedBy is who started the run, as its own `launch.json` recorded the
    * launcher (0.9.0). It is the **whole** recorded value: the model carries it
    * as the record holds it, and every screen that draws it -- the Live row's BY
@@ -1309,6 +1319,8 @@ export const RUN_KEYS = [
   'stuck',
   'workflow',
   'requested_by',
+  'failed',
+  'reason',
   'job',
   'profile',
   'provider',
@@ -1658,6 +1670,8 @@ function runAt(raw: unknown, index: number, where: string): RunView {
     stuck: optionalBool(run, 'stuck', field, where),
     workflow: optionalText(run, 'workflow', field, where),
     requestedBy: optionalText(run, 'requested_by', field, where),
+    failed: optionalBool(run, 'failed', field, where),
+    reason: optionalText(run, 'reason', field, where),
     launchedBy: optionalText(run, 'launched_by', field, where),
     // `pr_number` is `omitempty` on the wire: absent means the run has recorded
     // no pull request, and `null` here is that fact rather than a value nobody
