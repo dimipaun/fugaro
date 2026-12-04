@@ -113,7 +113,10 @@ func (r *run) noteExhausted(e credsvc.ExhaustedUntil, action runstore.PauseActio
 // work in progress, writes pause.json, tells the service it has saved, ends
 // `paused` and releases its lease, and the service resumes the chain later as
 // a new run (D3185). stage and session are what the pause records: the stage a
-// resumed run enters, and the session it restores.
+// resumed run enters, and the session it restores. A pause this image could not
+// pick up — one in a stage resumeStage refuses, like a triage — is not taken at
+// all: the run waits the answer's reset out in the job instead (R18), which is
+// the wait it would have taken had the service decided one.
 //
 // An empty action is a service of a release behind, which decides no action
 // and is waited out as it always was, and an action outside the three cannot
@@ -129,6 +132,20 @@ func (r *run) followExhaustedAnswer(ctx context.Context, stage, session string, 
 		return r.haltNoCredential(fmt.Sprintf(
 			"the credential service answered that no credential is usable before %s and that this run should end rather than wait for it", until))
 	case runstore.ActionPause:
+		if _, err := resumeStage(stage); err != nil {
+			// A pause records the stage a resumed run must enter, so a pause in
+			// a stage this image cannot enter would leave a record nothing picks
+			// up (suspend.go, R18) and Suspend would end the run for it. The
+			// action is not overruled: the reset the answer named is still the
+			// one to wait for, and waiting it out in the job is what this run
+			// would have done had the service said wait — the action of a
+			// release behind, and the behaviour of every release before the
+			// pause. The wait is bounded as every wait is (waitForCredential):
+			// a reset beyond the job's own clock ends the run there, which is
+			// the halt this run cannot avoid and the one R10 gives a hotfix
+			// above.
+			return nil
+		}
 		return Suspend(ctx, r, stage, session, ex)
 	}
 	return nil
