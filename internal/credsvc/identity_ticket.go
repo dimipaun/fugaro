@@ -681,11 +681,12 @@ func (s *Server) profileJobAccountAdmitted(ctx context.Context, sc Scope, canoni
 // "" when the rows the service was configured with do not agree on one.
 //
 // It is read from the addresses this service serves its calls with: the
-// per-repository jobs, the shared jobs and the review jobs. It is deliberately
-// NOT read from AuthConfig.Project, which is the FUGARO project (fp) and not
-// the GCP project an address lives in — a deployment whose fp is "aurora" holds
-// its accounts at "aurora-dev" (the fixture's own two, and the Firebase project
-// a real installation may name separately from the one its jobs live in).
+// per-repository jobs, the shared jobs, the review jobs and the repositories'
+// builds. It is deliberately NOT read from AuthConfig.Project, which is the
+// FUGARO project (fp) and not the GCP project an address lives in — a
+// deployment whose fp is "aurora" holds its accounts at "aurora-dev" (the
+// fixture's own two, and the Firebase project a real installation may name
+// separately from the one its jobs live in).
 //
 // Rows that disagree, and a configuration with no row at all, answer "": an
 // installation with no one project has no project to hold an ask's account to,
@@ -742,16 +743,27 @@ func accountProject(emails []string) string {
 
 // configuredJobAccountEmails is every account address an AuthConfig spells for
 // the installation's jobs: the three classes the verifier holds rows for, which
-// are the same rows a Server pairs a call by. It is read for the one thing a
-// list of addresses answers — the project they live in (accountDomain) — and
-// never as a roster.
+// are the same rows a Server pairs a call by, and the repositories' own build
+// rows. It is read for the one thing a list of addresses answers — the project
+// they live in (accountDomain) — and never as a roster.
+//
+// The build class is here because the job model's switch empties the other
+// three and leaves the repository rows alone (J5c): the profile-job account is
+// derived from the project these addresses share, so a class that named only
+// the three older ones would leave a converged installation with no project to
+// derive it from — the rows that spell the installation's project are then the
+// builds', and a service whose rows agree on it admits the profile job that
+// serves it.
 func configuredJobAccountEmails(cfg AuthConfig) []string {
-	out := make([]string, 0, len(cfg.JobAccounts)+len(cfg.SharedJobAccounts)+len(cfg.ReviewJobAccounts))
+	out := make([]string, 0, len(cfg.JobAccounts)+len(cfg.SharedJobAccounts)+len(cfg.ReviewJobAccounts)+len(cfg.RepoBuildAccounts))
 	out = append(out, cfg.JobAccounts...)
 	for _, row := range cfg.SharedJobAccounts {
 		out = append(out, row.Email)
 	}
 	for _, row := range cfg.ReviewJobAccounts {
+		out = append(out, row.Email)
+	}
+	for _, row := range cfg.RepoBuildAccounts {
 		out = append(out, row.Email)
 	}
 	return out
@@ -760,9 +772,14 @@ func configuredJobAccountEmails(cfg AuthConfig) []string {
 // installationAccountEmails is every account address this deployment configured
 // for the installation's jobs: the three job classes the service holds rows for
 // (Config's own, which are the rows a call is served and a repository is paired
-// by).
+// by) and the repositories' build rows (Config's too, B4.3). The build rows are
+// here because a converged job-model installation keeps them alone (J5c): its
+// three job tables are empty and the builds are then the only rows that spell
+// the project this installation's accounts live in, so a list without them
+// would leave that installation's profile-job class underivable — the class
+// that actually serves its runs.
 func (s *Server) installationAccountEmails() []string {
-	out := make([]string, 0, len(s.cfg.JobAccounts)+len(s.cfg.SharedAccounts)+len(s.cfg.ReviewAccounts))
+	out := make([]string, 0, len(s.cfg.JobAccounts)+len(s.cfg.SharedAccounts)+len(s.cfg.ReviewAccounts)+len(s.cfg.RepoBuildAccounts))
 	for _, ja := range s.cfg.JobAccounts {
 		out = append(out, ja.Email)
 	}
@@ -770,6 +787,9 @@ func (s *Server) installationAccountEmails() []string {
 		out = append(out, row.Email)
 	}
 	for _, row := range s.cfg.ReviewAccounts {
+		out = append(out, row.Email)
+	}
+	for _, row := range s.cfg.RepoBuildAccounts {
 		out = append(out, row.Email)
 	}
 	return out

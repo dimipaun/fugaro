@@ -85,11 +85,13 @@ const KeptSecret = "fugaro never deletes a secret or a secret version: this addr
 // in a plan deletes an image.
 //
 // Reached only from a state that holds the registry under a root this
-// repository's modules do not use -- Addresses always produces
-// module.repo.google_artifact_registry_repository.images, so that address is
-// never in the set difference (review round 4). The row stays because the
-// alternative direction is the dangerous one: a registry address this
-// package cannot classify would be a retirement with no promise attached,
+// repository's modules do not use, or under this one after the repository
+// stopped running an image of its own: Addresses produces
+// module.repo.google_artifact_registry_repository.images[0] only while
+// RepoSpec.DerivedImage (IM3/R4), so a repository the catalog covers no longer
+// names it and a state that still holds one is a set difference. The row stays
+// because the alternative direction is the dangerous one: a registry address
+// this package cannot classify would be a retirement with no promise attached,
 // and "the images stay" is exactly what an operator has to be told before
 // anything leaves the state. TestRetirementsKeepsARegistryAddressUnderAnotherRoot
 // pins it.
@@ -98,6 +100,17 @@ const KeptRegistry = "the registry and every image in it stay; Artifact Registry
 // Retirements is the addresses the state manages that spec no longer
 // produces: a set difference, with no Terraform run at all. Both sides are
 // computed by fugaro; the user types neither.
+//
+// A state address whose counted form the spec does produce is not a
+// difference, because the module has begun to count that resource
+// (IM3/R4's registry, build account and their grants) and declares the move
+// itself (the moved blocks in modules/repo/registry.tf and build.tf):
+// Terraform re-identifies the object under the new address, and the state read
+// here -- which runs before that apply -- still holds the un-counted one. A row
+// for it would retire something that is not retiring, and the registry's row is
+// Kept, which is a stop for the whole set: an update telling an operator to
+// take the address out of the state by hand for a move the release itself made.
+// TestNoRetirementForTheAddressTheModuleCounted pins it.
 //
 // It takes the state's addresses rather than a *tf.State so that it stays a
 // pure function, testable without a Terraform binary. Everything the
@@ -111,7 +124,7 @@ func Retirements(state []string, spec RepoSpec) []Retirement {
 	}
 	var out []Retirement
 	for _, a := range state {
-		if produced[a] {
+		if produced[a] || produced[a+"[0]"] {
 			continue
 		}
 		out = append(out, retirement(a, spec))
@@ -363,11 +376,13 @@ func retirement(addr string, spec RepoSpec) Retirement {
 		if name != "images" {
 			return genericRetirement(r)
 		}
-		// Unreachable from RepoSpec.Addresses, which always produces this
-		// address under the repo root: see KeptRegistry.
 		r.Kind = "image registry"
-		r.Cause = "the repository's registry path changed"
-		r.Kept = KeptRegistry
+		r.Cause = registryCause(spec)
+		// A registry the repository no longer plans is recreatable (D3430):
+		// the module destroys it, so the row promises nothing survives it.
+		if spec.DerivedImage {
+			r.Kept = KeptRegistry
+		}
 	case "google_artifact_registry_repository_iam_member":
 		r.Kind = "IAM member"
 		if name == "operator_images" {
@@ -506,6 +521,20 @@ func checkCause(spec RepoSpec) string {
 		return "no workflow is checked any more (rebuild.check: off everywhere)"
 	}
 	return "the daily image check is not deployed any more"
+}
+
+// registryCause is why the registry's address retired, in the user's words
+// (KeptRegistry). The spec produces it only while the repository runs an image
+// of its own (RepoSpec.DerivedImage, IM3/R4), so a repository the catalog
+// covers plans no registry at all and that is the cause. Anything else is an
+// address from a root this repository's modules do not use, which keeps the
+// words this row always had. The counted form of this address is not a third
+// cause: Retirements leaves it out of the set at all.
+func registryCause(spec RepoSpec) string {
+	if !spec.DerivedImage {
+		return "the repository runs no image of its own, so it plans no registry"
+	}
+	return "the repository's registry path changed"
 }
 
 // FillFromState fills Logical, SecretID, Job, Region and Protected for every
@@ -801,6 +830,16 @@ func retireStop(r Retirement) (why string, stop bool) {
 // An address the retirement set does not name is never allowed, however the
 // plan came by it: the guard still refuses it (Review Focus 1).
 //
+// The address the PLAN spells a retired row with may be the counted form of
+// the one the set names, and it is the same object: the set is read off the
+// state, which a release before the count wrote as X, and the module's own
+// moved blocks re-identify that object as X[0] (IM3/R4's registry, build
+// account and their grants, modules/repo/registry.tf and build.tf). Every plan
+// of that state spells it X[0] -- a whole root's destroy plan included, where
+// nothing in the configuration produces the address at all -- so the counted
+// form of a named address is allowed too. addressBeforeTheCount is that
+// mapping and nothing wider.
+//
 // A kept row is never allowed either, and that is the third wall of
 // "Fugaro never deletes a secret or a secret version" (design §6): a secret
 // container and the registry are the two addresses whose module declaration
@@ -824,12 +863,24 @@ func RetireAllowDelete(p *tf.Plan, rets []Retirement) []string {
 	}
 	var out []string
 	for _, rc := range p.ResourceChanges {
-		if inSet[rc.Address] && slices.Contains(rc.Change.Actions, "delete") {
+		if !slices.Contains(rc.Change.Actions, "delete") {
+			continue
+		}
+		if inSet[rc.Address] || inSet[addressBeforeTheCount(rc.Address)] {
 			out = append(out, rc.Address)
 		}
 	}
 	slices.Sort(out)
 	return slices.Compact(out)
+}
+
+// addressBeforeTheCount is the address a state that predates the module's
+// count holds a resource under. The moved blocks that declare the move say
+// X[0] is the object the state calls X, so a delete at the counted form is
+// the delete of the state's address -- and nothing else maps: an address
+// without a "[0]" suffix comes back unchanged.
+func addressBeforeTheCount(addr string) string {
+	return strings.TrimSuffix(addr, "[0]")
 }
 
 // accessorAllowDelete is the guard's allow-list for p when this repository

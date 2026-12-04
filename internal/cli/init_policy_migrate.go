@@ -2140,7 +2140,15 @@ func (s *policyMigrateStage) Verify(ctx context.Context) error {
 		// A publish that landed is a node the config states what it says: the
 		// write is the whole of the fix, and a node that still differs is a
 		// publish this Fugaro would make again on every run.
-		if drift := policyConfigDrift(s.m.lc, p, s.m.identities); len(drift) > 0 {
+		// The write emptied the cascade's retired members (RetireRelease2), which
+		// this run's in-memory config still states until the file is rewritten.
+		lc := *s.m.lc
+		if lc.CredentialCascade != nil {
+			c := *lc.CredentialCascade
+			c.Fallback, c.WaitThreshold = "", ""
+			lc.CredentialCascade = &c
+		}
+		if drift := policyConfigDrift(&lc, p, s.m.identities); len(drift) > 0 {
 			return fmt.Errorf("the published policy was written but still does not carry what the local config states (%s)", memberListText(drift))
 		}
 	}

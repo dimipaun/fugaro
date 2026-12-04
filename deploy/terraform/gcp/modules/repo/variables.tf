@@ -140,6 +140,17 @@ variable "repo" {
     # the fact existed — every golden one — plans exactly what it planned, and
     # false is what an installation that never proxies a repository sends.
     bitbucket_proxied = optional(bool, false)
+    # Whether this repository runs an image the project builds for it
+    # (RepoSpec.DerivedImage, IM3/R4): true while a workflow resolves to the
+    # repository's own tag, false once the catalog covers every one of them. It
+    # gates the registry, the build account and the daily check job, so a
+    # repository the catalog covers plans none of them. Optional and TRUE, so a
+    # tfvars written before the fact existed — every golden one — plans exactly
+    # what it planned.
+    derived_image = optional(bool, true)
+    # The three below are read only while derived_image is true; a repository
+    # the catalog covers sends their zero values, and the validations below and
+    # the resources that read them are gated on derived_image.
     registry = object({
       repository_id   = string
       cleanup_dry_run = bool
@@ -236,17 +247,17 @@ variable "repo" {
   }
 
   validation {
-    condition     = can(regex("^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$", var.repo.registry.repository_id))
+    condition     = !var.repo.derived_image || can(regex("^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$", var.repo.registry.repository_id))
     error_message = "repo.registry.repository_id must be a registry ID: 1-63 characters of a-z, 0-9 and -, starting with a letter."
   }
 
   validation {
-    condition     = can(regex("^[a-z][a-z0-9-]{4,28}[a-z0-9]$", var.repo.build_service_account.account_id)) && length(var.repo.build_service_account.display_name) > 0
+    condition     = !var.repo.derived_image || (can(regex("^[a-z][a-z0-9-]{4,28}[a-z0-9]$", var.repo.build_service_account.account_id)) && length(var.repo.build_service_account.display_name) > 0)
     error_message = "repo.build_service_account needs an account ID (6-30 characters of a-z, 0-9 and -, starting with a letter) and a display name."
   }
 
   validation {
-    condition     = length(var.repo.build_bucket_condition.title) > 0 && length(var.repo.build_bucket_condition.title) <= 100 && length(var.repo.build_bucket_condition.expression) > 0
+    condition     = !var.repo.derived_image || (length(var.repo.build_bucket_condition.title) > 0 && length(var.repo.build_bucket_condition.title) <= 100 && length(var.repo.build_bucket_condition.expression) > 0)
     error_message = "repo.build_bucket_condition needs a title of 1-100 characters and an expression."
   }
 

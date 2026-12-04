@@ -31,7 +31,7 @@ run "actas_on_the_build_account_only" {
   }
 
   override_resource {
-    target          = google_service_account.build
+    target          = google_service_account.build[0]
     override_during = plan
     values = {
       name   = "projects/proj-1234/serviceAccounts/fugaro-b-acme-webapp-5b8bba58@proj-1234.iam.gserviceaccount.com"
@@ -68,13 +68,13 @@ run "actas_on_the_build_account_only" {
   # credentials from one schedule.
   assert {
     condition = (
-      google_service_account_iam_member.build_self.member == "serviceAccount:fugaro-b-acme-webapp-5b8bba58@proj-1234.iam.gserviceaccount.com" &&
-      google_storage_bucket_iam_member.catalog_read.member == "serviceAccount:fugaro-b-acme-webapp-5b8bba58@proj-1234.iam.gserviceaccount.com" &&
-      google_storage_bucket_iam_member.build.member == "serviceAccount:fugaro-b-acme-webapp-5b8bba58@proj-1234.iam.gserviceaccount.com" &&
+      google_service_account_iam_member.build_self[0].member == "serviceAccount:fugaro-b-acme-webapp-5b8bba58@proj-1234.iam.gserviceaccount.com" &&
+      google_storage_bucket_iam_member.catalog_read[0].member == "serviceAccount:fugaro-b-acme-webapp-5b8bba58@proj-1234.iam.gserviceaccount.com" &&
+      google_storage_bucket_iam_member.build[0].member == "serviceAccount:fugaro-b-acme-webapp-5b8bba58@proj-1234.iam.gserviceaccount.com" &&
       alltrue([for m in google_project_iam_member.build : m.member == "serviceAccount:fugaro-b-acme-webapp-5b8bba58@proj-1234.iam.gserviceaccount.com"]) &&
       alltrue([for m in google_service_account_iam_member.operator_build : m.member != "serviceAccount:fugaro-catalog-check@proj-1234.iam.gserviceaccount.com"]) &&
       alltrue([for m in google_secret_manager_secret_iam_member.build : m.member != "serviceAccount:fugaro-catalog-check@proj-1234.iam.gserviceaccount.com"]) &&
-      google_artifact_registry_repository_iam_member.build_images.member != "serviceAccount:fugaro-catalog-check@proj-1234.iam.gserviceaccount.com"
+      google_artifact_registry_repository_iam_member.build_images[0].member != "serviceAccount:fugaro-catalog-check@proj-1234.iam.gserviceaccount.com"
     )
     error_message = "the catalog check job's only grant in this repository is the actAs: it holds no bucket role, no project role, no secret and no registry role of its own — those stay the build account's, which is what a build of an entry runs as"
   }

@@ -760,6 +760,17 @@ type Config struct {
 	// nothing to bind — which NewServer refuses unless the deployment handed in
 	// a resolver of its own (Resolver), whose binding is its own.
 	JobAccounts []JobAccount
+	// RepoBuildAccounts are the installation's repositories' own build accounts
+	// (B4.3, R5): the same rows AuthConfig.RepoBuildAccounts holds, and the
+	// reason they are here as well is that they are the rows a converged
+	// job-model installation keeps (J5c) — its three job classes are empty and
+	// the builds are then the only rows that spell the GCP project this
+	// installation's accounts live in. The profile-job class's admission is
+	// held to that project (installationAccountDomain), so a deployment that
+	// held none of them would leave the class underivable and refuse every ask
+	// a profile job makes — the class a switched installation serves its runs
+	// as.
+	RepoBuildAccounts []RepoBuildAccount
 	// ReviewAccounts are the installation's review jobs (C3.9a): the same rows
 	// AuthConfig.ReviewJobAccounts holds, and the reason they are here as well
 	// is that the pairing needs the account NAME — the name the published
@@ -1133,12 +1144,18 @@ func NewServer(cfg Config) (*Server, error) {
 		// service whose every issuance and every mint would refuse.
 		return nil, errors.New("credsvc: the service has no audit handler, so it cannot record a probe and a backed-off credential could never come back")
 	}
-	if len(cfg.JobAccounts) == 0 && cfg.Resolver == nil {
+	if len(cfg.JobAccounts) == 0 && len(cfg.Repos) == 0 && cfg.Resolver == nil {
 		// The table is the INSTALLATION's binding (N1): it is what
 		// installationResolver pairs a caller's verified account with, so an
 		// empty one leaves the deployment's own scope with nothing to bind — and
 		// a deployment that admits nobody is one an operator would read as
-		// healthy while every run halted (D143). A deployment that hands in a
+		// healthy while every run halted (D143). Either table answers it and
+		// neither alone is the right question: they are the same rows read two
+		// ways, and the job model's switch (J5c) takes the job out of them and
+		// leaves the repository, so a switched installation has no per-repository
+		// account to bind and still resolves every run's slug through the
+		// repository table — while a deployment that holds neither is one that
+		// binds nothing. A deployment that hands in a
 		// resolver of its own binds its runs through that resolver instead: a
 		// workspace's scope takes the calling account's member and repositories
 		// from the published node (scope_workspace.go, C3), which is also the
@@ -1151,7 +1168,7 @@ func NewServer(cfg Config) (*Server, error) {
 		// that verify their caller themselves read cfg.Auth above, whose table is
 		// the node's member accounts. Neither is this table, and a deployment
 		// that handed none in admits nobody here.
-		return nil, errors.New("credsvc: the service has no job accounts, so it can bind no run to a repository")
+		return nil, errors.New("credsvc: the service has no repository table, so it can bind no run to a repository")
 	}
 	if len(cfg.ReviewAccounts) > 0 && len(cfg.Repos) == 0 {
 		// The review class's pairing is the account's admission to the

@@ -12,6 +12,13 @@ locals {
 # One job, job account and set of grants per workflow. Each workflow gets
 # the IDs of the repository's secret resources, so its grants on a secret
 # wait for the secret itself.
+#
+# This instance is the whole of a per-repository job, and the workflow set is
+# the job model's switch: once the installation's launches have moved to the
+# profile jobs, a repository's root carries no workflow, so the set is empty and
+# this module plans no job, no job account and no secret mount for it (J5c). A
+# repository whose root was never re-applied with the switch keeps every job
+# (G9, D147).
 module "workflow" {
   source   = "../workflow"
   for_each = var.repo.workflows

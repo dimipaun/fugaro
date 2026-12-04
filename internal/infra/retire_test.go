@@ -705,7 +705,7 @@ func TestFillFromStateProtectsTheRegistry(t *testing.T) {
 	if rets[0].Logical != "" || rets[0].Job != "" || rets[0].Region != "" || rets[0].SecretID != "" {
 		t.Errorf("the registry filled %+v; it has none of those attributes", rets[0])
 	}
-	if got := retirement("module.repo.google_artifact_registry_repository.images", RepoSpec{}); got.Kind != "image registry" || got.Kept == "" {
+	if got := retirement("module.repo.google_artifact_registry_repository.images", RepoSpec{DerivedImage: true}); got.Kind != "image registry" || got.Kept == "" {
 		t.Errorf("retirement = %+v, want the registry's own words", got)
 	}
 }
@@ -783,17 +783,20 @@ func TestRetirementsWorkflowOnlySecretCause(t *testing.T) {
 	}
 }
 
-// The registry's row is a safety net rather than a path this repository's
-// own layout takes: RepoSpec.Addresses always produces
-// module.repo.google_artifact_registry_repository.images, so the set
-// difference can only yield a registry address that the state holds under
-// another root -- a moved module, a hand-written or adopted state. It stays a
-// retirement then, protected and with the promise that no plan deletes an
-// image, which is the direction a destructive flow has to err towards
-// (design §2 row G; review round 4 asked what this row is for).
+// The registry's row is reachable from two states, and stays a retirement in
+// both: a state holding it under a root this repository's modules do not use (a
+// moved module, a hand-written or adopted state), and this root's own state
+// once the repository stops running an image of its own, which plans no
+// registry at all (R4). It stays a retirement then, protected and with the
+// promise that no plan deletes an image, which is the direction a destructive
+// flow has to err towards (design §2 row G; review round 4 asked what this row
+// is for). registryCause tells the two apart where the operator reads it
+// (TestRegistryRetirementSaysItsCause). The third state -- the same repository,
+// the un-indexed address this root's own state holds before IM3 -- is not a
+// retirement at all (TestNoRetirementForTheAddressTheModuleCounted).
 func TestRetirementsKeepsARegistryAddressUnderAnotherRoot(t *testing.T) {
 	spec := originSpec(t, `agent: { auth: api-key }`)
-	const produced = "module.repo.google_artifact_registry_repository.images"
+	const produced = "module.repo.google_artifact_registry_repository.images[0]"
 	if !slices.Contains(spec.Addresses(), produced) {
 		t.Fatalf("fixture bug: the spec no longer produces %s, so Addresses is not what keeps this row out of the set", produced)
 	}
@@ -813,6 +816,82 @@ func TestRetirementsKeepsARegistryAddressUnderAnotherRoot(t *testing.T) {
 	FillFromState(nil, got)
 	if !got[0].Protected {
 		t.Error("a registry address was left unprotected")
+	}
+}
+
+// TestNoRetirementForTheAddressTheModuleCounted: IM3 put count on the
+// registry, the build account and their grants, so the address of each moved
+// from name to name[0], and a state written before it holds the un-indexed
+// form while the spec produces the counted one. The module declares that move
+// (moved, modules/repo/registry.tf and build.tf), so no row belongs in the set
+// for any of them: the registry's row is Kept, and a kept row is a stop for the
+// whole set, which would leave a managed update telling an operator to take the
+// address out of the state by hand for a move the release itself made.
+func TestNoRetirementForTheAddressTheModuleCounted(t *testing.T) {
+	spec := originSpec(t, `agent: { auth: api-key }`)
+	for _, addr := range []string{
+		"module.repo.google_artifact_registry_repository.images",
+		"module.repo.google_service_account.build",
+		"module.repo.google_artifact_registry_repository_iam_member.build_shared",
+		"module.repo.google_artifact_registry_repository_iam_member.build_images",
+		"module.repo.google_artifact_registry_repository_iam_member.build_tag_mover",
+		"module.repo.google_artifact_registry_repository_iam_member.build_base",
+		"module.repo.google_artifact_registry_repository_iam_member.build_ghcr",
+		"module.repo.google_artifact_registry_repository_iam_member.build_shared_tag_mover",
+		"module.repo.google_service_account_iam_member.build_self",
+		"module.repo.google_storage_bucket_iam_member.build",
+		"module.repo.google_storage_bucket_iam_member.catalog_read",
+	} {
+		if !slices.Contains(spec.Addresses(), addr+"[0]") {
+			t.Fatalf("fixture bug: the spec no longer produces %s[0]", addr)
+		}
+		if got := Retirements([]string{addr}, spec); len(got) != 0 {
+			t.Errorf("Retirements(%s) = %+v, want none: the module counted it and declares the move", addr, got)
+		}
+	}
+}
+
+// TestRegistryRetirementSaysItsCause pins the two reasons the registry's row
+// can be in the set, each in the operator's own words. A repository the catalog
+// covers is a set difference now that the address is counted, and a foreign
+// root's address is the one case that keeps the path-changed line. The cause is
+// what the retirement summary prints under "Why:", so a wrong one sends an
+// operator looking for a rename that never happened (CLAUDE.md: a skip says its
+// real cause).
+func TestRegistryRetirementSaysItsCause(t *testing.T) {
+	catalog, err := Repo(budgetInputs(t, catalogBlock))
+	if err != nil {
+		t.Fatal(err)
+	}
+	own := originSpec(t, `agent: { auth: api-key }`)
+	for _, tc := range []struct {
+		name string
+		addr string
+		spec RepoSpec
+		want string
+	}{
+		{
+			name: "the catalog covers the repository",
+			addr: "module.repo.google_artifact_registry_repository.images",
+			spec: catalog,
+			want: "the repository runs no image of its own, so it plans no registry",
+		},
+		{
+			name: "the state holds it under another root",
+			addr: "google_artifact_registry_repository.images",
+			spec: own,
+			want: "the repository's registry path changed",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := Retirements([]string{tc.addr}, tc.spec)
+			if len(got) != 1 {
+				t.Fatalf("Retirements = %+v, want the registry retired", got)
+			}
+			if got[0].Cause != tc.want {
+				t.Errorf("Cause = %q, want %q", got[0].Cause, tc.want)
+			}
+		})
 	}
 }
 
@@ -1292,6 +1371,47 @@ func TestRetireAllowDeleteAllowsTheReplacesTheTransitionNeeds(t *testing.T) {
 	p.ResourceChanges = append(p.ResourceChanges, change(job, "delete"))
 	if got := RetireAllowDelete(p, rets); !slices.Equal(got, want) {
 		t.Errorf("allow = %q, want %q with no repeats", got, want)
+	}
+}
+
+// The other side of "never an address the set does not name": the address a
+// plan spells a retired row with is the counted form of the one the set names,
+// and the two are one object. A whole root's set is read off a state the
+// release behind wrote (X) while its destroy plan, after the module's moved
+// blocks, can only spell it X[0] -- so the allow-list has to bridge the two,
+// or every repository root refuses to retire on the first update after the
+// count, which is the update that retires every root (AS2/J5a; CLAUDE.md's
+// HARD RULE that update is the whole upgrade). What the mapping may not do is
+// admit a delete the move does not explain: an index the state never held is
+// still nobody's.
+func TestRetireAllowDeleteFollowsTheModulesMove(t *testing.T) {
+	st := originState(t)
+	rets := RootRetirements(st, originSpec(t, `agent: { auth: api-key }`))
+	const (
+		stateRegistry = "module.repo.google_artifact_registry_repository.images"
+		stateBuild    = "module.repo.google_service_account.build"
+		planRegistry  = stateRegistry + "[0]"
+		planBuild     = stateBuild + "[0]"
+	)
+	for _, a := range []string{stateRegistry, stateBuild} {
+		if !slices.ContainsFunc(rets, func(r Retirement) bool { return r.Address == a && r.Kept == "" }) {
+			t.Fatalf("fixture bug: %s is not a row the root's retirement deletes", a)
+		}
+	}
+	p := &tf.Plan{ResourceChanges: []tf.ResourceChange{
+		change(planRegistry, "delete"),
+		change(planBuild, "delete"),
+		// The module counts one instance, so no move explains this one.
+		change(stateRegistry+"[1]", "delete"),
+	}}
+	allow := RetireAllowDelete(p, rets)
+	want := []string{planBuild, planRegistry}
+	slices.Sort(want)
+	if !slices.Equal(allow, want) {
+		t.Errorf("allow = %q\nwant %q", allow, want)
+	}
+	if err := tf.Guard(tf.WithoutRemovals(p, allow), tf.RemovalFacts{}); err == nil {
+		t.Errorf("the guard admitted the plan with no allowance of the retirement's for %s[1]", stateRegistry)
 	}
 }
 
@@ -1893,6 +2013,10 @@ func TestRootRetirementsReturnsEveryAddressOfTheRoot(t *testing.T) {
 		}
 	}
 	const (
+		// The fixture state is the one the release behind wrote, and IM3's
+		// count moved this address to images[0] afterwards: the row is
+		// classified the same either way (retirement reads the type and the
+		// name), and what the flow does with it is what this test is about.
 		registry  = "module.repo.google_artifact_registry_repository.images"
 		container = `module.repo.google_secret_manager_secret.this["claude-oauth-token"]`
 		liveJob   = `module.repo.module.workflow["go"].google_cloud_run_v2_job.this[0]`

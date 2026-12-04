@@ -1215,8 +1215,8 @@ resource "google_service_account_iam_member" "job_compute" {
 		// a build that runs as that account (roles/editor).
 		"actAs on the default compute account to the build account": func(f map[string]string) {
 			f["modules/repo/build.tf"] = strings.Replace(f["modules/repo/build.tf"],
-				"  service_account_id = google_service_account.build.name\n  role               = \"roles/iam.serviceAccountUser\"\n  member             = google_service_account.build.member",
-				"  service_account_id = \"projects/${var.project}/serviceAccounts/123456789012-compute@developer.gserviceaccount.com\"\n  role               = \"roles/iam.serviceAccountUser\"\n  member             = google_service_account.build.member", 1)
+				"  service_account_id = google_service_account.build[0].name\n  role               = \"roles/iam.serviceAccountUser\"\n  member             = google_service_account.build[0].member",
+				"  service_account_id = \"projects/${var.project}/serviceAccounts/123456789012-compute@developer.gserviceaccount.com\"\n  role               = \"roles/iam.serviceAccountUser\"\n  member             = google_service_account.build[0].member", 1)
 		},
 		"a folder-level grant to the job account": func(f map[string]string) {
 			f["modules/workflow/sa.tf"] += `
@@ -2149,7 +2149,7 @@ var runAccountGrants = setOf(
 	// until B4.5 points the build's clone and its secret fetch at the service:
 	// today the build reads its credential exactly as it did before, and this
 	// row is the grant that makes the move possible.
-	`google_cloud_run_v2_service_iam_member | "roles/run.invoker" | name=var.installation.credentials_service.name | google_service_account.build.member | for_each= | perms=`,
+	`google_cloud_run_v2_service_iam_member | "roles/run.invoker" | name=var.installation.credentials_service.name | google_service_account.build[0].member | for_each= | perms=`,
 	// Reviewed for J2a (the one service account every profile job runs as,
 	// design docs/job-model/spec.md item 5): the job's row once more — the same
 	// role, on the same service, to the account the installation ROOT creates
@@ -2399,10 +2399,10 @@ var runAccountGrants = setOf(
 	// on itself alone, and log writing and build submission on the project
 	// (the residual: a build that names no account may run as the default
 	// one, Check 68).
-	`google_artifact_registry_repository_iam_member | "roles/artifactregistry.reader" | repository=var.installation.base_registry | google_service_account.build.member | for_each= | perms=`,
-	`google_artifact_registry_repository_iam_member | "roles/artifactregistry.reader" | repository=var.installation.ghcr_registry | google_service_account.build.member | for_each= | perms=`,
-	`google_artifact_registry_repository_iam_member | "roles/artifactregistry.writer" | repository=google_artifact_registry_repository.images.repository_id | google_service_account.build.member | for_each= | perms=`,
-	`google_artifact_registry_repository_iam_member | var.installation.role_ids.tag_mover | repository=google_artifact_registry_repository.images.repository_id | google_service_account.build.member | for_each= | perms=artifactregistry.tags.delete`,
+	`google_artifact_registry_repository_iam_member | "roles/artifactregistry.reader" | repository=var.installation.base_registry | google_service_account.build[0].member | for_each= | perms=`,
+	`google_artifact_registry_repository_iam_member | "roles/artifactregistry.reader" | repository=var.installation.ghcr_registry | google_service_account.build[0].member | for_each= | perms=`,
+	`google_artifact_registry_repository_iam_member | "roles/artifactregistry.writer" | repository=google_artifact_registry_repository.images[0].repository_id | google_service_account.build[0].member | for_each= | perms=`,
+	`google_artifact_registry_repository_iam_member | var.installation.role_ids.tag_mover | repository=google_artifact_registry_repository.images[0].repository_id | google_service_account.build[0].member | for_each= | perms=artifactregistry.tags.delete`,
 	// Reviewed for C8b-tf (the installation's shared image registry, design
 	// docs/forge-authorship-images/shared-images.md §2.6, §11): the build
 	// account writes the one repository every repository's shared images live
@@ -2414,7 +2414,7 @@ var runAccountGrants = setOf(
 	// repository's own registry above, on the shared one beside it — and the
 	// readers are this repository's job accounts, the set the workflow module
 	// resolves, spelled as members here so the key pins them.
-	`google_artifact_registry_repository_iam_member | "roles/artifactregistry.writer" | repository=var.installation.shared_registry | google_service_account.build.member | for_each= | perms=`,
+	`google_artifact_registry_repository_iam_member | "roles/artifactregistry.writer" | repository=var.installation.shared_registry | google_service_account.build[0].member | for_each= | perms=`,
 	`google_artifact_registry_repository_iam_member | "roles/artifactregistry.reader" | repository=var.installation.shared_registry | each.value | for_each={ for name, w in module.workflow : name => "serviceAccount:${w.service_account}" } | perms=`,
 	// Reviewed for PIC4b: the build account's tag mover on that same shared
 	// registry, beside the writer above — moving an existing tag is
@@ -2428,9 +2428,9 @@ var runAccountGrants = setOf(
 	// runs bucket, whose root this test exists for, and never the project —
 	// and it is the same account, role and target shape as the row on the
 	// repository's own registry above.
-	`google_artifact_registry_repository_iam_member | var.installation.role_ids.tag_mover | repository=var.installation.shared_registry | google_service_account.build.member | for_each= | perms=artifactregistry.tags.delete`,
-	`google_project_iam_member | "roles/logging.logWriter" | project=var.project | google_service_account.build.member | for_each={ log_writer = "roles/logging.logWriter" build_submitter = var.installation.role_ids.build_submitter } | perms=`,
-	`google_project_iam_member | var.installation.role_ids.build_submitter | project=var.project | google_service_account.build.member | for_each={ log_writer = "roles/logging.logWriter" build_submitter = var.installation.role_ids.build_submitter } | perms=cloudbuild.builds.create,cloudbuild.builds.get`,
+	`google_artifact_registry_repository_iam_member | var.installation.role_ids.tag_mover | repository=var.installation.shared_registry | google_service_account.build[0].member | for_each= | perms=artifactregistry.tags.delete`,
+	`google_project_iam_member | "roles/logging.logWriter" | project=var.project | google_service_account.build[0].member | for_each=var.repo.derived_image ? { log_writer = "roles/logging.logWriter" build_submitter = var.installation.role_ids.build_submitter } : {} | perms=`,
+	`google_project_iam_member | var.installation.role_ids.build_submitter | project=var.project | google_service_account.build[0].member | for_each=var.repo.derived_image ? { log_writer = "roles/logging.logWriter" build_submitter = var.installation.role_ids.build_submitter } : {} | perms=cloudbuild.builds.create,cloudbuild.builds.get`,
 	// Since B4.9 (the S4 flip) the list goes whole for a repository whose build
 	// carries the credentials service's address: the build's credential and its
 	// workflow secrets come from the service, so the request names no secret and
@@ -2443,9 +2443,21 @@ var runAccountGrants = setOf(
 	// installation's fugaro_p_<name> copy, which this release stopped deriving
 	// (D3324) and the next update retires. That widens this account's reach on
 	// the address and narrows its accessors to nothing.
-	`google_secret_manager_secret_iam_member | "roles/secretmanager.secretAccessor" | secret_id=local.secrets[each.value] | google_service_account.build.member | for_each=toset(local.build_mounts_served ? [] : var.repo.build_secrets) [local.build_mounts_served=var.installation.credentials_service != null && contains(local.build_served_secret_classes, "build")] | perms=`,
-	`google_service_account_iam_member | "roles/iam.serviceAccountUser" | service_account_id=google_service_account.build.name | google_service_account.build.member | for_each= | perms=`,
-	`google_storage_bucket_iam_member | "roles/storage.objectUser" | bucket=var.installation.runs_bucket | google_service_account.build.member | for_each= | perms=`,
+	`google_secret_manager_secret_iam_member | "roles/secretmanager.secretAccessor" | secret_id=local.secrets[each.value] | google_service_account.build[0].member | for_each=toset(var.repo.derived_image && !local.build_mounts_served ? var.repo.build_secrets : []) [local.build_mounts_served=var.installation.credentials_service != null && contains(local.build_served_secret_classes, "build")] | perms=`,
+	`google_service_account_iam_member | "roles/iam.serviceAccountUser" | service_account_id=google_service_account.build[0].name | google_service_account.build[0].member | for_each= | perms=`,
+	// The operators' own grants on the build account and its registry, which
+	// IM3/R4 gated on var.repo.derived_image: the same role, the same member
+	// set and the same targets as before — operators submit this repository's
+	// builds, so they act as its account and pull its images — but the
+	// conditional for_each is no longer a people set this scan resolves, so the
+	// two are pinned whole here rather than exempted. Neither role writes the
+	// runs bucket's root: the reader reaches this repository's images alone,
+	// and the actAs reaches this repository's own build account (the operator
+	// already holds it by design, SECURITY.md). A repository the catalog covers
+	// plans neither.
+	`google_artifact_registry_repository_iam_member | "roles/artifactregistry.reader" | repository=google_artifact_registry_repository.images[0].repository_id | each.value | for_each=var.repo.derived_image ? toset(var.installation.operators) : toset([]) | perms=`,
+	`google_service_account_iam_member | "roles/iam.serviceAccountUser" | service_account_id=google_service_account.build[0].name | each.value | for_each=var.repo.derived_image ? toset(var.installation.operators) : toset([]) | perms=`,
+	`google_storage_bucket_iam_member | "roles/storage.objectUser" | bucket=var.installation.runs_bucket | google_service_account.build[0].member | for_each= | perms=`,
 	// Reviewed for PIC4, the project image catalog: the same account's
 	// read-only grant on the catalog's copied definitions, builds/catalog/
 	// of the runs bucket (gcp.CatalogReadCondition), which the repository
@@ -2455,7 +2467,7 @@ var runAccountGrants = setOf(
 	// write one — which is the property that keeps one repository's build
 	// from choosing the definition every other repository's jobs run — and
 	// the condition names a prefix under objects/, never the bucket's root.
-	`google_storage_bucket_iam_member | "roles/storage.objectViewer" | bucket=var.installation.runs_bucket | google_service_account.build.member | for_each= | perms=`,
+	`google_storage_bucket_iam_member | "roles/storage.objectViewer" | bucket=var.installation.runs_bucket | google_service_account.build[0].member | for_each= | perms=`,
 
 	// The project's catalog check job and its own account (D1148, task (ii);
 	// PIC4). Reviewed whole, because it is the one account in the installation
@@ -2528,7 +2540,7 @@ var runAccountGrants = setOf(
 	// repository root because that is where the build account lives, gated on
 	// the installation having a job at all (the count), the way check.tf's
 	// deploy_job is.
-	`google_service_account_iam_member | "roles/iam.serviceAccountUser" | service_account_id=google_service_account.build.name | "serviceAccount:${var.installation.catalog_check_service_account}" | for_each= | perms=`,
+	`google_service_account_iam_member | "roles/iam.serviceAccountUser" | service_account_id=google_service_account.build[0].name | "serviceAccount:${var.installation.catalog_check_service_account}" | for_each= | perms=`,
 
 	// The reports job and its own account (slice P, rulings E1 and E4): the
 	// project's one reports job, which reads every repository's run records and
@@ -4239,9 +4251,20 @@ func grantRoles(r tfResource, roles map[string][]string) []string {
 }
 
 // mapValues is the values of a Terraform map literal, one per key: the
-// for_each a grant takes its roles from. ok is false for anything else.
+// for_each a grant takes its roles from. A conditional whose branches are map
+// literals — a gate that empties the map when its feature is off — contributes
+// the values of whichever branch holds a map, so the roles stay resolvable.
+// ok is false for anything else.
 func mapValues(expr string) ([]string, bool) {
 	expr = strings.TrimSpace(expr)
+	if yes, no, ok := ternary(expr); ok {
+		a, aok := mapValues(yes)
+		b, bok := mapValues(no)
+		if !aok && !bok {
+			return nil, false
+		}
+		return append(append([]string{}, a...), b...), true
+	}
 	if !strings.HasPrefix(expr, "{") || !strings.HasSuffix(expr, "}") {
 		return nil, false
 	}
@@ -4255,6 +4278,39 @@ func mapValues(expr string) ([]string, bool) {
 		}
 	}
 	return out, len(out) > 0
+}
+
+// ternary splits a conditional at its top-level ? and :, so a gate that
+// empties a for_each when a feature is off still yields the branch that holds
+// the map. ok is false when expr is not a conditional.
+func ternary(expr string) (yes, no string, ok bool) {
+	q, colon, nest := -1, -1, 0
+	walkExpr(expr, 0, func(i, depth int) bool {
+		if depth != 0 {
+			return true
+		}
+		switch expr[i] {
+		case '?':
+			if q < 0 {
+				q = i
+			} else {
+				nest++
+			}
+		case ':':
+			switch {
+			case nest > 0:
+				nest--
+			case q >= 0:
+				colon = i
+				return false
+			}
+		}
+		return true
+	})
+	if q < 0 || colon < 0 {
+		return "", "", false
+	}
+	return strings.TrimSpace(expr[q+1 : colon]), strings.TrimSpace(expr[colon+1:]), true
 }
 
 // isPersonSet is whether a member is one of the operators', launchers' or

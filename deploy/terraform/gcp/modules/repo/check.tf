@@ -14,7 +14,7 @@
 # and not a quiet release.
 
 locals {
-  deploy_check = var.repo.check == null ? false : var.repo.check.deploy_job
+  deploy_check = var.repo.derived_image && var.repo.check != null ? var.repo.check.deploy_job : false
 }
 
 resource "google_cloud_run_v2_job" "check" {
@@ -43,7 +43,7 @@ resource "google_cloud_run_v2_job" "check" {
     template {
       max_retries           = 0
       timeout               = "900s"
-      service_account       = google_service_account.build.email
+      service_account       = google_service_account.build[0].email
       execution_environment = "EXECUTION_ENVIRONMENT_GEN2"
 
       containers {

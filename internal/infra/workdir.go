@@ -185,6 +185,17 @@ func ReadWorkdirVars(dir, root string) ([]byte, error) {
 	return readVarsFile(WorkdirVarsPath(dir, root))
 }
 
+// WriteWorkdirVars writes the tfvars of root into a workdir dir, for the one
+// writer that holds no Workdir of its own: a stage that converges another
+// root's own tree and owes the installation's document a change — the
+// repository retirement dropping the credentials rows of the per-repository
+// jobs it took down (ForgetRetiredRepoJobAccounts) comes through here. The
+// mode is Workdir.WriteVars' own, because the document is the same file
+// whichever way it is written.
+func WriteWorkdirVars(dir, root string, data []byte) error {
+	return os.WriteFile(WorkdirVarsPath(dir, root), data, 0o600)
+}
+
 // Vars reads the tfvars this workdir holds for its own root RIGHT NOW, or nil
 // when it holds none: the document as some stage of the run has left it, which
 // is not the same as Workdir.PrevVars — the snapshot PrepareWorkdir took

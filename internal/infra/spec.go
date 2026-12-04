@@ -756,11 +756,22 @@ type RepoRoleIDs struct {
 
 // RepoSpec is one repository. The tagged fields are the tfvars' repo.
 type RepoSpec struct {
-	Name                 string                  `json:"name"`
-	Provider             string                  `json:"provider"`
-	Slug                 string                  `json:"slug"`
-	Label                string                  `json:"label"`
-	Secrets              map[string]string       `json:"secrets"` // logical name → secret ID
+	Name     string            `json:"name"`
+	Provider string            `json:"provider"`
+	Slug     string            `json:"slug"`
+	Label    string            `json:"label"`
+	Secrets  map[string]string `json:"secrets"` // logical name → secret ID
+	// DerivedImage is whether this repository still runs an image this project
+	// builds for it: true while any workflow resolves to the repository's own
+	// tag (catalog.SourceRepo), false once every workflow runs a catalog entry
+	// or the installation's base image. It is the fact the repository module
+	// gates its per-repository image machinery on — the registry, the build
+	// account and the daily check job — so a repository the catalog covers
+	// plans none of them (IM3, R4). The key is always written, and an omitted
+	// one reads true (the module's optional default): a tfvars written before
+	// the fact existed is the repository this project built for, which is the
+	// shape every plan had.
+	DerivedImage         bool                    `json:"derived_image"`
 	Registry             Registry                `json:"registry"`
 	BuildServiceAccount  ServiceAccount          `json:"build_service_account"`
 	BuildSecrets         []string                `json:"build_secrets"` // logical names
@@ -2059,16 +2070,12 @@ func Repo(in Inputs) (RepoSpec, error) {
 		RegistryPath:             c.registryPath(),
 	}
 	var checked []string
+	derivedImage := false
 	for _, name := range slices.Sorted(maps.Keys(in.Cfg.Workflows)) {
 		// One WorkflowSpec per workflow, on the default Claude account
 		// (WorkflowAccounts): the infra plans no job per account any more
 		// (JX7), so the workflow's name is its job's key, and a release-1
 		// installation's variant keys leave this map and are retired.
-		// catalogImage is what jobImage answered for the workflow's job,
-		// read back from the spec it built rather than asked again: the
-		// check below and the job's own image must never disagree about
-		// which jobs are the catalog's.
-		catalogImage := false
 		ws, err := c.workflow(name)
 		if err != nil {
 			return RepoSpec{}, err
@@ -2076,22 +2083,53 @@ func Repo(in Inputs) (RepoSpec, error) {
 		rs.Workflows[name] = ws
 		maps.Copy(rs.Secrets, ws.SecretIDs)
 		rs.BuildSecrets = append(rs.BuildSecrets, ws.BuildSecrets...)
-		catalogImage = ws.CatalogEntry != ""
-		// The daily check covers the workflow's image, once per workflow. A
-		// workflow a catalog entry gives its image to needs no
-		// daily check: the check rebuilds the repository's own derived tag,
-		// which that job never runs — a prebuilt entry's image is pushed by
-		// the operator, and a built one belongs to the catalog's own check —
-		// so a repository whose every workflow runs an entry needs no base
-		// image at all. Every workflow is baked now (CF2c, D3440), so each
-		// other one has a derived image the check covers.
+		// The image this workflow's job runs, resolved once here — the same
+		// resolver the job spec, the launcher, doctor and the image commands
+		// ask (F21), so no two of them can disagree. Whether the repository
+		// still has an image of its own, and whether the daily check covers
+		// this workflow, are both its answer (IM3, R4).
 		w := in.Cfg.Workflows[name]
-		if !catalogImage && w.Rebuild.Defaults().Check != "off" {
+		sel, err := c.jobImage(name, w)
+		if err != nil {
+			return RepoSpec{}, err
+		}
+		// runsRepoImage is true where the job's image is the repository's own
+		// derived tag: catalog.Selection.Image answers a catalog entry with the
+		// project's image and a checkout: clone job with the installation's
+		// base, and everything else — a repository-built image, a shared
+		// layer's fallback — with the repository's tag. A repository whose
+		// every workflow is one of the first two plans no per-repository image
+		// at all (IM3, R4).
+		runsRepoImage := sel.Source != catalog.SourceCatalog && sel.Source != catalog.SourceBase
+		if runsRepoImage {
+			derivedImage = true
+		}
+		// The daily check covers the workflow's image, the same image across
+		// every token variant: once per logical workflow, not once per variant.
+		// Only a workflow on the repository's own derived tag needs one: the
+		// check rebuilds that tag, which a catalog entry's job and a
+		// checkout: clone job never run, so a repository whose every workflow
+		// runs one of those needs no base image and no check at all.
+		if runsRepoImage && w.Rebuild.Defaults().Check != "off" {
 			checked = append(checked, name)
 		}
 	}
 	slices.Sort(rs.BuildSecrets)
 	rs.BuildSecrets = slices.Compact(rs.BuildSecrets)
+	// The per-repository image machinery — the registry, the build account and
+	// the daily check job — is planned only while this repository runs an image
+	// the project builds for it: a workflow on the repository's own tag. A
+	// repository the catalog covers (every workflow an entry or the
+	// installation's base image) plans none of it, so the spec names no
+	// registry and no build account for it and no check follows (IM3, R4).
+	rs.DerivedImage = derivedImage
+	if !rs.DerivedImage {
+		rs.Registry = Registry{}
+		rs.BuildServiceAccount = ServiceAccount{}
+		rs.BuildBucketCondition = Condition{}
+		rs.RegistryPath = ""
+		rs.BuildServiceAccountEmail = ""
+	}
 	if len(checked) > 0 {
 		if rs.Check, err = c.check(rs, checked); err != nil {
 			return RepoSpec{}, err
@@ -2606,69 +2644,74 @@ func (rs RepoSpec) Addresses() []string {
 		}
 	}
 	// modules/repo/registry.tf
-	add(root + "google_artifact_registry_repository.images")
-	for _, member := range operators {
-		add(root + "google_artifact_registry_repository_iam_member.operator_images[" + q(member) + "]")
+	// The repository's own registry, and the build account that writes it,
+	// are planned only while the repository still runs an image of its own
+	// (RepoSpec.DerivedImage, IM3/R4): a repository the catalog covers plans
+	// neither, so their addresses are not this spec's.
+	if rs.DerivedImage {
+		add(root + "google_artifact_registry_repository.images[0]")
+		for _, member := range operators {
+			add(root + "google_artifact_registry_repository_iam_member.operator_images[" + q(member) + "]")
+		}
+		// The installation's shared image registry (design
+		// docs/forge-authorship-images/shared-images.md §2.6, §11): this
+		// repository's build account writes it and holds the installation's tag
+		// mover on it — moving a tag needs artifactregistry.tags.delete, which
+		// the writer role lacks, and a catalog build (D1152) moves both latest
+		// and its content tag there.
+		add(root + "google_artifact_registry_repository_iam_member.build_shared[0]")
+		add(root + "google_artifact_registry_repository_iam_member.build_shared_tag_mover[0]")
 	}
-	// The installation's shared image registry (design
-	// docs/forge-authorship-images/shared-images.md §2.6, §11): this
-	// repository's build account writes it and holds the installation's tag
-	// mover on it — moving a tag needs artifactregistry.tags.delete, which
-	// the writer role lacks, and a catalog build (D1152) moves both latest
-	// and its content tag there — and each of its job accounts reads it.
-	// Every grant is declared without a gate, so all three are addresses of
-	// every repository root.
-	add(root + "google_artifact_registry_repository_iam_member.build_shared")
-	add(root + "google_artifact_registry_repository_iam_member.build_shared_tag_mover")
+	// Each of this repository's job accounts reads the shared registry, and
+	// reads it only: a job on a shared image pulls it from there, and the
+	// build is the one writer (design §11). Every workflow's job has one, so
+	// this address is every repository root's.
 	for _, key := range slices.Sorted(maps.Keys(rs.Workflows)) {
 		add(root + "google_artifact_registry_repository_iam_member.job_shared[" + q(key) + "]")
 	}
 	// modules/repo/build.tf
-	add(root + "google_service_account.build")
-	for _, logical := range rs.BuildSecrets {
-		add(root + "google_secret_manager_secret_iam_member.build[" + q(logical) + "]")
-	}
-	add(root + "google_artifact_registry_repository_iam_member.build_images")
-	add(root + "google_artifact_registry_repository_iam_member.build_tag_mover")
-	add(root + "google_artifact_registry_repository_iam_member.build_base")
-	// #362's remote repository: the build's reader grant on the ghcr.io
-	// mirror, declared without a gate (build.tf), so it is an address of
-	// every repository root.
-	add(root + "google_artifact_registry_repository_iam_member.build_ghcr")
-	add(root + `google_project_iam_member.build["log_writer"]`)
-	add(root + `google_project_iam_member.build["build_submitter"]`)
-	add(root + "google_service_account_iam_member.build_self")
-	// The build account's own roles/run.invoker on the installation's
-	// credentials service (B4.4, modules/repo/build.tf), on the address alone
-	// (D135, IS6's widening): an installation that has not opted in plans no
-	// resource, and every repository handed the block has one — the `vertex`
-	// one included, whose build fetches the git credential and its workflow
-	// secrets there exactly as a served repository's does, because that is
-	// where its accessors were taken away. The serves fact beside the block
-	// grants the SERVICE's own accessors on the job (D2074), which this
-	// resource is not.
-	if rs.Installation.CredentialsService != nil {
-		add(root + "google_cloud_run_v2_service_iam_member.build_credentials[0]")
-	}
-	for _, member := range operators {
-		add(root + "google_service_account_iam_member.operator_build[" + q(member) + "]")
-	}
-	add(root + "google_storage_bucket_iam_member.build")
-	// The build account's read of the copied catalog definitions (PIC4,
-	// gcp.CatalogReadCondition): declared without a gate, so an address of
-	// every repository root, like the build account's own grant above.
-	add(root + "google_storage_bucket_iam_member.catalog_read")
-	// The project's catalog check job's actAs on this repository's build
-	// account (D1148, modules/repo/catalogcheck.tf), gated on the
-	// installation having such a job at all: its account arrives in this
-	// root's tfvars, and an installation that publishes no catalog sends
-	// none, so the resource is not planned and its address is not one this
-	// spec has.
-	if rs.Installation.CatalogCheckServiceAccount != "" {
-		add(root + "google_service_account_iam_member.catalog_check_build[0]")
+	if rs.DerivedImage {
+		add(root + "google_service_account.build[0]")
+		for _, logical := range rs.BuildSecrets {
+			add(root + "google_secret_manager_secret_iam_member.build[" + q(logical) + "]")
+		}
+		add(root + "google_artifact_registry_repository_iam_member.build_images[0]")
+		add(root + "google_artifact_registry_repository_iam_member.build_tag_mover[0]")
+		add(root + "google_artifact_registry_repository_iam_member.build_base[0]")
+		// #362's remote repository: the build's reader grant on the ghcr.io
+		// mirror.
+		add(root + "google_artifact_registry_repository_iam_member.build_ghcr[0]")
+		add(root + `google_project_iam_member.build["log_writer"]`)
+		add(root + `google_project_iam_member.build["build_submitter"]`)
+		add(root + "google_service_account_iam_member.build_self[0]")
+		// The build account's own roles/run.invoker on the installation's
+		// credentials service (B4.4, modules/repo/build.tf), on the address
+		// alone (D135, IS6's widening): an installation that has not opted in
+		// plans no resource, and every repository handed the block has one —
+		// the `vertex` one included, whose build fetches the git credential and
+		// its workflow secrets there exactly as a served repository's does.
+		if rs.Installation.CredentialsService != nil {
+			add(root + "google_cloud_run_v2_service_iam_member.build_credentials[0]")
+		}
+		for _, member := range operators {
+			add(root + "google_service_account_iam_member.operator_build[" + q(member) + "]")
+		}
+		add(root + "google_storage_bucket_iam_member.build[0]")
+		// The build account's read of the copied catalog definitions (PIC4,
+		// gcp.CatalogReadCondition).
+		add(root + "google_storage_bucket_iam_member.catalog_read[0]")
+		// The project's catalog check job's actAs on this repository's build
+		// account (D1148, modules/repo/catalogcheck.tf), gated on the
+		// installation having such a job at all: its account arrives in this
+		// root's tfvars, and an installation that publishes no catalog sends
+		// none, so the resource is not planned and its address is not one this
+		// spec has.
+		if rs.Installation.CatalogCheckServiceAccount != "" {
+			add(root + "google_service_account_iam_member.catalog_check_build[0]")
+		}
 	}
 	// modules/repo/check.tf
-	if rs.Check != nil && rs.Check.DeployJob {
+	if rs.DerivedImage && rs.Check != nil && rs.Check.DeployJob {
 		add(root + "google_cloud_run_v2_job.check[0]")
 		add(root + "google_cloud_run_v2_job_iam_member.check_invoker[0]")
 		add(root + "google_cloud_scheduler_job.check[0]")
