@@ -19,6 +19,12 @@ package runner
 //     (judge-step) call goes out as an ordinary Anthropic one, on the gateway's
 //     per-run token, and is never refused for the CLOUD_ML_REGION and
 //     ANTHROPIC_VERTEX_PROJECT_ID names the job does not hold.
+//   - TestAVertexFileKeepsItsIdentityWithTheAddress — the same job, but a file
+//     that writes `auth: vertex`: the address does not move it, and it keeps
+//     the job's own GCP identity (R3).
+//   - TestALocalNoAuthRunIsStillRefusedAsAVertexBudget — a local `fugaro exec`
+//     run whose file names no auth goes to Vertex on the developer's own
+//     credentials, so under enforce it stays refused, never uncapped.
 
 import (
 	"context"
@@ -196,5 +202,50 @@ func TestANoAuthRunsDirectCallNeverAsksForVertexNames(t *testing.T) {
 	}
 	if gotBody["model"] == nil {
 		t.Errorf("the call names no model: %v", gotBody)
+	}
+}
+
+// TestAVertexFileKeepsItsIdentityWithTheAddress: the launch hands the service's
+// address to a `vertex` repository for its workflow secrets (D3326), so the
+// address alone is not the fact that moves a run. A file that still writes
+// `auth: vertex` is the unmigrated repository and keeps the job's own GCP
+// identity (R3, CS6) — the guard vertexNamedByTheFile holds.
+func TestAVertexFileKeepsItsIdentityWithTheAddress(t *testing.T) {
+	// codingRun's job carries the credentials service's address.
+	r := codingRun(t, "vertex", "enforce")
+	r.cfgRes = vertexFileResolution()
+	r.sess = svcSession(t)
+
+	if r.vertexThroughService() || r.serviceModelPath() {
+		t.Fatal("a file that writes auth: vertex is read as the service's just because its job carries the address")
+	}
+	if got := r.servedAuth(); got != "vertex" {
+		t.Errorf("servedAuth() = %q, want vertex", got)
+	}
+	up, err := r.gatewayUpstream(context.Background())
+	if err != nil {
+		t.Fatalf("gatewayUpstream: %v", err)
+	}
+	if up.Kind != "vertex" || up.Token == nil || up.Service != nil {
+		t.Errorf("an unmigrated vertex file's upstream is %+v, want the job's own GCP identity", up)
+	}
+}
+
+// TestALocalNoAuthRunIsStillRefusedAsAVertexBudget: `fugaro exec` is the one
+// local run, and it is never the credentials service's (vertexThroughService is
+// false for it): a file naming no auth on a developer's machine still means
+// Vertex on the developer's own credentials, which nothing caps. Under enforce
+// it stays refused — the budget gate's own sentence, before any upstream.
+func TestALocalNoAuthRunIsStillRefusedAsAVertexBudget(t *testing.T) {
+	r := svcRun(t, "vertex", func(r *run) {
+		r.d.Local = true
+		r.cfgRes = noAuthResolution()
+		r.spend = Spend{Mode: "enforce"}
+	})
+	if r.vertexThroughService() {
+		t.Fatal("a local run is the credentials service's")
+	}
+	if err := r.checkBudget(context.Background()); !vertexRefused(err) {
+		t.Fatalf("a local no-auth run under enforce was not refused as a Vertex budget: %v", err)
 	}
 }

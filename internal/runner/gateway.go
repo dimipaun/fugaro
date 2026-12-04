@@ -1615,8 +1615,11 @@ func (r *run) checkBudget(ctx context.Context) error {
 	// its vertex is X2's default and no identity of the job's, so a job with no
 	// service address is refused at the upstream, where the cause — nothing
 	// serves it — is the one said (noAuthRefusal), rather than here as a Vertex
-	// budget.
-	if auth == "vertex" && s.Mode == "enforce" && r.vertexNamedByTheFile() && !r.vertexServedByTheService() {
+	// budget. A local run is never that case however its file reads: it is
+	// `fugaro exec`, which gatewayUpstream still sends to Vertex on the
+	// developer's own credentials (vertexThroughService is false for it), so
+	// the uncapped path stays refused under enforce.
+	if auth == "vertex" && s.Mode == "enforce" && (r.vertexNamedByTheFile() || r.d.Local) && !r.vertexServedByTheService() {
 		return errors.New(VertexBudgetRefusal)
 	}
 	// A pool one of the run's crafts goes out on that lists the built-in
