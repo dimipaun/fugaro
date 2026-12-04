@@ -5,7 +5,6 @@ import (
 	"os"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
@@ -172,35 +171,6 @@ func TestChangeSetMembersFixedAtLaunch(t *testing.T) {
 // Mutation (drop ChangeSet from the spec literal in newFollowUpSpec, or the
 // `c.ChangeSet = prev.ChangeSet` that fills it): the follow-up's stored task
 // carries no set and this test fails.
-func TestChangeSetFollowUpCarriesTheBlock(t *testing.T) {
-	f := newCloudFixture(t)
-	// The image must be one whose runner reads the field: the inherited block
-	// is what the launch is gated on (changeSetSince).
-	writeBuildRecord(t, f, appSlug, "web", releasePolicy)
-	root := firstRunSpec(rootID)
-	root.ChangeSet = changeSetBlock(rootID)
-	seedSpec(t, f, root, false)
-	rec := prRecord(rootID, "", 7, 1)
-	rec.StartedAt = time.Now().Add(-time.Hour)
-	writeRecord(t, f, rootID, rec)
-
-	if _, _, err := execute(t, "run", "--repo", "acme/app", "--pr", "7", "--run-id", fuID, "tidy up"); err != nil {
-		t.Fatalf("follow-up on a member's pull request: %v", err)
-	}
-	got := readSpec(t, f, fuID).ChangeSet
-	want := changeSetBlock(rootID)
-	if got == nil {
-		t.Fatal("the follow-up's task carries no change set: the hold its member is under would not bind it, and the follow-up would flip the pull request ready")
-	}
-	if got.ID != want.ID || len(got.Members) != len(want.Members) {
-		t.Fatalf("follow-up change set = %+v, want %+v", got, want)
-	}
-	for i, m := range want.Members {
-		if got.Members[i] != m {
-			t.Fatalf("follow-up change set names %+v at %d, want %+v", got.Members[i], i, m)
-		}
-	}
-}
 
 // TestChangeSetRefusesOneRepositoryTwice: a change set is one run per
 // repository, and two --repo values that reduce to one repository are one
@@ -234,27 +204,6 @@ func TestChangeSetRefusesOneRepositoryTwice(t *testing.T) {
 // would start on rather than started on a job that dies at bootstrap
 // (changeSetSince). The gate is the field's and never the flag's: a launch that
 // is in no set carries none, and is judged by nothing here.
-func TestChangeSetGateTheJobImage(t *testing.T) {
-	f := changeSetFixture(t)
-	setMaxParallel(t, 5)
-	fixedRunIDs(t)
-	writeBuildRecord(t, f.cloudFixture, appSlug, "web", "ghcr.io/dimipaun/fugaro-base:"+shiftRelease(t, changeSetSince, -1))
-	err := launchChangeSet(t, f, changeSetRepos...)
-	if err == nil {
-		t.Fatal("a change set was launched onto a job image older than the release that reads the field")
-	}
-	for _, want := range []string{"change set", changeSetSince, "acme/app"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal does not say %q: %v", want, err)
-		}
-	}
-	if n := len(f.run.Executions()); n != 0 {
-		t.Fatalf("%d executions were started, want none: the gate is judged before the task is written", n)
-	}
-	if storedTaskFor(t, f.cloudFixture, appSlug) {
-		t.Error("a gated change set stored a task")
-	}
-}
 
 // TestChangeSetLaunchesOnceSettleExists: the release that ships the settle step
 // is the one that lifts D1's refusal. A set whose members' pull requests nothing

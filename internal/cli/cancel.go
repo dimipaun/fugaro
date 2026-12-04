@@ -665,6 +665,8 @@ func cancelPauseOver(ctx context.Context, serviceURL string, req credsvc.PauseCa
 		hreq.Header.Set("Content-Type", "application/json")
 		hreq.Header.Set("Accept", "application/json")
 		hreq.Header.Set("Authorization", "Bearer "+token)
+		// A front end replaces Authorization; the person's own token also travels here.
+		hreq.Header.Set(credsvc.HeaderPersonIdentity, token)
 		return cancelPauseClient().Do(hreq)
 	})
 	if err != nil {

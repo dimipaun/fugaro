@@ -190,19 +190,6 @@ func TestStoredFollowUpRefusesADifferentTier(t *testing.T) {
 // refuses the whole spec at bootstrap — bytes in the bucket under a run that
 // never starts. The launcher therefore refuses the launch, and a run that
 // carries no tier is never gated.
-func TestRunTierIsGatedOnTheJobImage(t *testing.T) {
-	f := newCloudFixture(t)
-	writeBuildRecord(t, f, appSlug, "web", release085)
-	_, _, err := execute(t, "run", "--repo", "acme/app", "--tier", "small", "Fix the flaky test.")
-	if ExitCode(err) != ExitUserError ||
-		!strings.Contains(err.Error(), "the run's own tier request (--tier) needs a job image whose runner knows the tier (fugaro "+governanceSince+" or later)") {
-		t.Fatalf("err = %v, want the launch refused on an image that predates the field", err)
-	}
-	writeBuildRecord(t, f, appSlug, "web", releaseTier)
-	if _, _, err := execute(t, "run", "--repo", "acme/app", "Fix the flaky test."); err != nil {
-		t.Fatalf("a launch carrying no tier was gated: %v", err)
-	}
-}
 
 // seedRootTier writes a first run's task and the record for it that carries a
 // tier, which is what a --pr follow-up inherits (runstore.TierRecord).
@@ -241,17 +228,3 @@ func TestFollowUpKeptTierIsGatedOnTheJobImage(t *testing.T) {
 // keeps nothing from one, so the gate describes it by the flag, which is where
 // its request came from; saying it keeps a tier from a PR would name a rule
 // that never ran.
-func TestRetryOfAFirstRunIsGatedUnderItsTierFlag(t *testing.T) {
-	f := newCloudFixture(t)
-	writeBuildRecord(t, f, appSlug, "web", release085)
-	spec := firstRunSpec(rootID)
-	spec.Tier = tier.Large
-	seedSpec(t, f, spec, false)
-	_, _, err := execute(t, "run", "--retry", rootID)
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "the run's own tier request (--tier) needs a job image whose runner knows the tier (fugaro "+governanceSince+" or later)") {
-		t.Fatalf("err = %v, want exit 1 naming the flag the stored request came from", err)
-	}
-	if strings.Contains(err.Error(), "a follow-up keeps") {
-		t.Errorf("the refusal claims the tier comes from a PR for a first run: %v", err)
-	}
-}

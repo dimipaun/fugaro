@@ -129,12 +129,10 @@ type launchResult struct {
 	// block wherever the read could answer one at all, even with nothing but an
 	// empty chain in it.
 	*ChainLimits
-	// ReviewSpecReason is why this launch's review spec was dropped: the job
-	// image predates reviewSpecSince and cannot read review_spec, from_findings
-	// or own_text, so the launcher leaves them out and the review judges the
-	// code alone (D2933, reviewSpecSkew). It is the same reason the one warning
-	// line on stderr carries, so a caller reading only the document is told
-	// what the person read; empty for every launch whose spec was not dropped.
+	// ReviewSpecReason is why this launch's review spec was dropped: empty on
+	// every launch now that a job image no longer gates review_spec,
+	// from_findings or own_text, so the review always judges what the task
+	// carries. The field stays for the readers of the --json document.
 	ReviewSpecReason string `json:"review_spec_reason,omitempty"`
 	// Error is the refusal this launch is answered with, nil for a launch
 	// that was not refused: a --retry of a run that already started starts
@@ -354,12 +352,10 @@ type runOptions struct {
 	// display fact and reaches no other reader: the task is the record, and
 	// it carries the resolved account alone (F4).
 	account launchAccount
-	// reviewSpecReason is why this launch's review spec was dropped, set by
-	// the gate that drops it (reviewSpecSkew) where the launch begins
-	// (finishLaunch) and read there into the reply (launchResult.
-	// ReviewSpecReason), so the one reason reaches both the warning line on
-	// stderr and the launch's --json document. Empty is every launch whose
-	// spec was not dropped, and the field is cleared before the gates run, so
+	// reviewSpecReason is why this launch's review spec was dropped, read
+	// where the launch begins (finishLaunch) into the reply (launchResult.
+	// ReviewSpecReason). Nothing sets it now that a job image no longer gates
+	// the review spec, and the field is cleared before the gates run, so
 	// one attempt's drop never lands in the next attempt's document.
 	reviewSpecReason string
 	// allowDuplicate is --allow-duplicate: the launcher's own word that a
@@ -1259,7 +1255,7 @@ func finishLaunch(ctx context.Context, env *cloudEnv, o *runOptions, slug string
 	ctx = withLaunchDocument(ctx, spec.Repo, spec.Ref)
 	// The one read a launch with no checkout of the repository makes of that
 	// document at the forge (project_job.go) is shared by its two readers —
-	// the image gates below, which need the workflow's own kind and checkout
+	// the launch gates below, which need the workflow's own kind and checkout
 	// mode, and the job decision — so it is installed here, before either: a
 	// cache installed inside one of them is not the other's, and the two
 	// would cost two mints where spec.md §6 allows one (D904). The daemon's
@@ -1746,18 +1742,6 @@ func sampledPair(ctx context.Context, env *cloudEnv, o *runOptions, slug string,
 		pairSkip(warn, why)
 		return nil, why
 	}
-	// The pair's own image gate, after the checks that judge the pair's shape
-	// and before the two that read the cloud for room and for money: a runner
-	// older than the ab field either refuses the whole task at bootstrap
-	// (task.Parse decodes with DisallowUnknownFields, on a release older than
-	// the wire) or reads the block with no challenger rule and publishes the
-	// arm as an ordinary run (the wire's own release, one before abSince), and
-	// either way a pair written onto such an image costs the champion more than
-	// a sample. A pair is dropped, the launch is not (D554, pairImageWhy).
-	if why := pairImageWhy(ctx, env, slug, run.Spec); why != "" {
-		pairSkip(warn, why)
-		return nil, why
-	}
 	// Room for two, before the money: a pair is two runs at once, and a launch
 	// that cannot hold both starts neither (the shape runAttempts checks for a
 	// batch). The champion's own gate below asks the same question for one run,
@@ -1937,12 +1921,6 @@ func launchChallenger(ctx context.Context, env *cloudEnv, slug string, champion 
 	return arm.RunID
 }
 
-// pairOldImage is the launcher's own closed reason for sampling nothing: the
-// job image this launch will run on is not one the pair may be written for
-// (pairImageWhy). Like the planner's reasons it is one word, because the skip
-// line prints it and `fugaro run --json` carries it.
-const pairOldImage = "old-image"
-
 // pairSkip is the one line a launch prints when it meant to sample a pair and
 // did not: what was wrong, and what happened instead. The champion always
 // reaches the developer (D554).
@@ -2088,11 +2066,11 @@ func launchClockSource(o *runOptions, spec *task.Spec) string {
 // checkout's own document where this machine holds one, else the document read
 // at the forge (source 3, D902) — the same read the job decision makes,
 // memoized, so a launch costs one mint. The workflow's kind and checkout mode
-// are what the image gates are judged by: a checkout: clone workflow runs the
-// installation's base image and has no build record, so judging it as a
-// derived image refuses it for a record it can never have (image_refresh.go).
-// Where that read fails, the caller refuses in the decision's own words rather
-// than judging an image by a workflow nobody read.
+// are what the launch gates are judged by: a checkout: clone workflow runs the
+// installation's base image, and a shared one the project's job, so a launch
+// that would judge it as a derived image refuses it for a record it can never
+// have (image_refresh.go). Where that read fails, the caller refuses in the
+// decision's own words rather than judging a workflow nobody read.
 //
 // It is one function because two callers judge one launch: freshLaunchGates
 // below, and the troubleshoot pre-flight, which calls that same block and then
@@ -2103,9 +2081,7 @@ func launchClockSource(o *runOptions, spec *task.Spec) string {
 // kind, clone and shared are zero where no workflow was read at all — a
 // repository no shared job serves, a project that published no profile, a ref
 // whose tree carries no document, and a checkout whose document could not be
-// read. mode is the same answer for baseBranchSkew and nil there for the same
-// reason: it asks both judges rather than take the one a derived workflow
-// would use (its comment has why).
+// read. mode is nil where no workflow was read at all.
 func launchWorkflowShape(ctx context.Context, env *cloudEnv, spec *task.Spec) (co *config.Config, kind string, clone, shared bool, mode *bool, err error) {
 	co = checkoutConfig(ctx, spec.Repo)
 	if co == nil {
@@ -2160,13 +2136,9 @@ func freshLaunchGates(ctx context.Context, env *cloudEnv, o *runOptions, slug st
 	if err := batchLaunchRefusal(ctx, env, spec); err != nil {
 		return config.Inputs{}, err
 	}
-	co, kind, clone, shared, mode, err := launchWorkflowShape(ctx, env, spec)
+	_, kind, clone, shared, mode, err := launchWorkflowShape(ctx, env, spec)
 	if err != nil {
 		return config.Inputs{}, err
-	}
-	agentRecipe := ""
-	if co != nil {
-		agentRecipe = co.Agent.Recipe
 	}
 	// --commit-reports, ahead of --attach: its pair refusal is the one that
 	// must fire when both flags are given, and it is the sentence that names
@@ -2188,721 +2160,40 @@ func freshLaunchGates(ctx context.Context, env *cloudEnv, o *runOptions, slug st
 	if err != nil {
 		return config.Inputs{}, err
 	}
-	// The base branch's own gate, before anything is written: a runner
-	// older than baseBranchSince cannot read the field and would refuse
-	// the whole task, so the field is dropped rather than the launch
-	// (baseBranchSkew). Here, and not with the gates below, because it
-	// decides what the task createTask writes.
-	baseBranchSkew(ctx, env, slug, spec, mode, warn)
-	// The review spec's own gate, beside it and for the same reason: a runner
-	// older than reviewSpecSince refuses a task carrying review_spec,
-	// from_findings or own_text outright, so a review's spec is dropped rather
-	// than the launch, with one line naming `fugaro update` (reviewSpecSkew,
-	// D2933). Here, and not with the gates below, because it decides what the
-	// task createTask writes.
-	o.reviewSpecReason = reviewSpecSkew(ctx, env, slug, spec, mode, warn)
-	// What this launch asks of its job image's runner about review
-	// levels, resolved once for the two branches below (a derived image
-	// and a checkout: clone workflow), the way compressionGate is: a
-	// launch that asks nothing is never gated, whatever its image is.
+	// The launch's review levels are resolved once, so a launch whose levels
+	// cannot resolve is refused here rather than by the job it was launched
+	// into (G2, D721, D722), and so the resolution's own refusal — a level a
+	// layer turns off under the owner's floor, a model an allow-list does not
+	// name, a craft the run cannot be served — is the launch's to make.
 	levelsRecipe, levelsRecipeUnknown := launchRecipeForLevels(ctx, spec)
-	// The launch is refused on the resolution's own refusal (L3.2): a run
-	// whose levels cannot be resolved — the same model at level 1 and 2, a
-	// level turned off under the owner's floor, an effort a provider route
-	// would drop — is refused here, before the task is written, rather
-	// than by the job it was launched into (G2, D721, D722).
-	// The configuration this launch can read of the run's own — the file
-	// at the ref, with the project layer it resolves over, or the layer
-	// the task carries where no file can be read — resolved once for both
-	// readers below: the levels the launch asks about, and the level one of
-	// the two writes with its model named none (checkNoneModelImage,
-	// launchLevelsConfig).
 	fileCfg := launchLevelsConfig(ctx, env, spec)
-	levelsAsk, err := launchReviewLevelsAsk(ctx, env, spec, fileCfg, levelsRecipe, levelsRecipeUnknown, warn)
-	if err != nil {
+	if _, err := launchReviewLevelsAsk(ctx, env, spec, fileCfg, levelsRecipe, levelsRecipeUnknown, warn); err != nil {
 		return config.Inputs{}, err
 	}
-	// checkRecipeImage and checkImageSince judge a workflow's derived
-	// image by its build record, which a checkout: clone workflow never
-	// has (it runs the installation's base image directly, not a
-	// per-repository build): checkCloneImageSince judges base_images.base
-	// itself instead. cloneSince is unconditional: a clone workflow needs
-	// the runner's own blobless-clone bootstrap (plan Task 17,
-	// FUGARO_CHECKOUT) whether or not it uses a recipe or a project
-	// layer, and nothing else here enforces that base_images.base is
-	// actually that recent: fugaro-base could first be published from an
-	// older release, or --image-source could mirror one.
-	if clone {
-		if err := checkCloneImageSince(env.lc, spec, cloneSince, "this checkout: clone workflow", "how to provision a blobless clone (FUGARO_CHECKOUT)", "", warn); err != nil {
-			return config.Inputs{}, err
-		}
-		if needsRecipeImage(spec, agentRecipe) {
-			if err := checkCloneRecipeImage(ctx, env.lc, spec, warn); err != nil {
-				return config.Inputs{}, err
-			}
-		}
-		if spec.ProjectLayer != nil {
-			if err := checkCloneImageSince(env.lc, spec, layeredSince, "the project layer", "the project layer", "", warn); err != nil {
-				return config.Inputs{}, err
-			}
-		}
-		if spec.OAuthToken != "" {
-			if err := checkCloneImageSince(env.lc, spec, namedTokensSince,
-				"Claude account "+pluginwire.Printable(spec.OAuthToken), "named Claude accounts", "", warn); err != nil {
-				return config.Inputs{}, err
-			}
-		}
-		if spec.Title != "" {
-			if err := checkCloneImageSince(env.lc, spec, titlesSince,
-				"a job title (--title, kept by --pr follow-ups and --retry)", "the job title", "", warn); err != nil {
-				return config.Inputs{}, err
-			}
-		}
-		if spec.PlanTask != "" {
-			if err := checkCloneImageSince(env.lc, spec, planTaskSince,
-				"a plan task (--plan-task)", "the plan task", "", warn); err != nil {
-				return config.Inputs{}, err
-			}
-		}
-		// The chain limits' own gate, for the same reason as the four above:
-		// a runner older than launchLimitsSince refuses a task carrying one
-		// outright, and the run would die at bootstrap over fields that change
-		// nothing about what it does. A launch that carries none (the common
-		// case) is never gated, so a task stays byte-identical to what the
-		// previous release wrote: the check is the field's, not the flag's.
-		if chainLimitsAsk(spec) {
-			if err := checkCloneImageSince(env.lc, spec, launchLimitsSince,
-				chainLimitsSubject, chainLimitsKnows, chainLimitsAlt, warn); err != nil {
-				return config.Inputs{}, err
-			}
-		}
-		// The context repositories' own gate, for the same reason as the
-		// block above: a runner older than contextReposSince refuses a task
-		// carrying context_repos outright (task.Parse decodes with
-		// DisallowUnknownFields), and the run would die at bootstrap over a
-		// field that changes nothing about what it does. A launch that names
-		// none carries none, and is never gated: the check is the field's,
-		// not the flag's.
-		if len(spec.ContextRepos) > 0 {
-			if err := checkCloneImageSince(env.lc, spec, contextReposSince,
-				contextReposSubject, contextReposKnows, contextReposAlt, warn); err != nil {
-				return config.Inputs{}, err
-			}
-		}
-		// The change set's own gate, for the same reason as the two blocks
-		// above: a member's task carries the set and every member's run, and a
-		// runner older than changeSetSince refuses it at bootstrap. Judged on
-		// the field and not on the flag, so a --retry of a stored member's task
-		// is judged here too — the launch that wrote it is not the one running.
-		if spec.ChangeSet != nil {
-			if err := checkCloneImageSince(env.lc, spec, changeSetSince,
-				changeSetSubject, changeSetKnows, changeSetAlt, warn); err != nil {
-				return config.Inputs{}, err
-			}
-		}
-		// The compression gate: a runner older than compressionSince knows
-		// neither the key nor the field and refuses whichever it meets at
-		// bootstrap, so the launch is judged on both (compressionGate
-		// above). It fires whether or not --no-compression is set, since
-		// the override turns the sidecar off and not the key the old
-		// runner cannot read.
-		if compressionGate {
-			if err := checkCloneImageSince(env.lc, spec, compressionSince,
-				"agent.compression", "context compression", "", warn); err != nil {
-				return config.Inputs{}, err
-			}
-		}
-		// The rigor: gate, judged on the file the run will read rather
-		// than on a task field: see checkRigorImage. Unconditional, since
-		// the repository's file alone can carry the key.
-		if err := checkCloneRigorImage(ctx, env, spec, warn); err != nil {
-			return config.Inputs{}, err
-		}
-		// The spelling gate on that same file, judged the same way: the
-		// key above passes on any image newer than 0.11.0, and an area
-		// rule's `level:` or the scalar shorthand still dies at bootstrap
-		// on one older than this release: see checkRigorSpellingImage.
-		if err := checkCloneRigorSpellingImage(ctx, env, spec, warn); err != nil {
-			return config.Inputs{}, err
-		}
-		// The members and the per-repo map of that same block, on the newer
-		// rigorMembersSince and in the layer alone: a repository's file
-		// refuses members: and has no repos: key. See
-		// checkRigorMembersImage.
-		if err := checkCloneRigorMembersImage(ctx, env, spec, warn); err != nil {
-			return config.Inputs{}, err
-		}
-		// The governance: gate, judged the same way and for the same
-		// reason: see checkGovernanceImage.
-		if err := checkCloneGovernanceImage(ctx, env, spec, warn); err != nil {
-			return config.Inputs{}, err
-		}
-		// The project layer's jobs: block, the same shape and the same
-		// reason again: see jobsSince. The key is the layer's alone, so
-		// there is no repository half here.
-		if err := checkCloneJobsImage(ctx, env, spec, warn); err != nil {
-			return config.Inputs{}, err
-		}
-		// The security: block, the same shape as the rigor: gate above
-		// and for the same reason: see checkSecurityImage.
-		if err := checkCloneSecurityImage(ctx, env, spec, warn); err != nil {
-			return config.Inputs{}, err
-		}
-		// The planning: block, the same shape and the same reason again:
-		// see checkPlanningImage.
-		if err := checkClonePlanningImage(ctx, env, spec, warn); err != nil {
-			return config.Inputs{}, err
-		}
-		// The model_grades: block, the same shape and the same reason
-		// again: see checkModelGradesImage.
-		if err := checkCloneModelGradesImage(ctx, env, spec, warn); err != nil {
-			return config.Inputs{}, err
-		}
-		// The follow-up fields a filed task carries, gated on the fields
-		// themselves: see followUpSince. It comes before the request
-		// below because a task this command files also carries the
-		// parent's recorded mode, and followUpSince is the newer of the
-		// two: the refusal a person can act on names the command they
-		// just ran rather than a --mode flag they never passed.
-		if err := checkCloneFollowUpImage(env.lc, spec, warn); err != nil {
-			return config.Inputs{}, err
-		}
-		// The task's own model grade and the importance a follow-up carries,
-		// gated on the fields themselves and after the block they ride: see
-		// taskGradeSince. Its release is the newer of the two, so a task
-		// carrying a follow-up importance is judged on the block first — the
-		// refusal a person can act on names the field their command filed
-		// rather than the one the ladder's own runs write.
-		if err := checkCloneTaskGradeImage(env.lc, spec, warn); err != nil {
-			return config.Inputs{}, err
-		}
-		// The promote block, gated on the field and on the release that
-		// ships it: a runner older than promoteSince refuses the whole
-		// spec at bootstrap (task.Parse decodes with DisallowUnknownFields),
-		// after the launch was paid for. It comes before the rigor request
-		// below because a promote launch carries that request too — the
-		// mode and the area's own paths — and promoteSince is the newer of
-		// the two: the refusal a person can act on names the block they
-		// asked for rather than the mode they passed beside it.
-		if spec.Promote != nil {
-			if err := checkCloneImageSince(env.lc, spec, promoteSince,
-				promoteGateSubject(spec), "the promote block", "", warn); err != nil {
-				return config.Inputs{}, err
-			}
-		}
-		// The run's own rigor request, gated on the field the same way:
-		// a runner older than rigorRequestSince refuses a task carrying
-		// rigor or paths outright (task.Parse decodes with
-		// DisallowUnknownFields). A launch that carries neither field is
-		// never gated — but a follow-up that passed no flag still carries
-		// one when its PR recorded a mode (T5.2), which is what
-		// rigorGateSubject says in the refusal.
-		if asksForRigor(spec) {
-			if err := checkCloneImageSince(env.lc, spec, rigorRequestSince,
-				rigorGateSubject(o, spec), "the rigor request", "", warn); err != nil {
-				return config.Inputs{}, err
-			}
-		}
-		// The tier a task carries, judged on the field like the request
-		// above and under the release that ships both the field and the
-		// governance: block its expectation comes from (governanceSince):
-		// a runner older than that refuses a task carrying a tier outright
-		// (task.Parse decodes with DisallowUnknownFields). A launch that
-		// carries none is never gated — but a follow-up that passed no
-		// flag still carries one when its PR recorded a tier, which is
-		// what tierGateSubject says in the refusal.
-		if spec.Tier != "" {
-			if err := checkCloneImageSince(env.lc, spec, governanceSince,
-				tierGateSubject(o, spec), "the tier", "", warn); err != nil {
-				return config.Inputs{}, err
-			}
-		}
-		// The security request, judged on the two homes it has and never
-		// on the flag: the task's own field, which a runner older than
-		// securityRequestSince refuses outright (task.Parse decodes with
-		// DisallowUnknownFields), so a --retry that replays such a task is
-		// gated exactly as the launch that wrote it was, and the project
-		// layer's always_level_3, which the release that constant names is
-		// the first to act on — a job image between the two decodes the
-		// key and would run the project's runs a level short in silence.
-		// It is not the security: block's gate beside it: that one judges
-		// the key being written, this one what reads it.
-		if err := checkCloneSecurityRequestImage(env.lc, spec, fileCfg, warn); err != nil {
-			return config.Inputs{}, err
-		}
-		// The review levels' gate, judged on the run this launch
-		// resolves rather than on a task field: a mode's own level 3, a
-		// level the run inserts (O7) and the owner's floor all reach a
-		// run with no field and no configuration key, and a runner older
-		// than reviewLevelsSince drops every one of them in silence
-		// (reviewLevelsAsk).
-		if err := checkCloneReviewLevelsImage(env.lc, spec, levelsAsk, warn); err != nil {
-			return config.Inputs{}, err
-		}
-		// The A/B pair's slot, on the same configuration read and beside
-		// those: a task that carries ab.slot itself asks for a runner that
-		// acts on a review slot, and one older than slotSince runs the whole
-		// coding loop on the challenger's model in place of that one review
-		// (slotAsk).
-		if err := checkCloneSlotImage(env.lc, spec, slotAsk(spec), warn); err != nil {
-			return config.Inputs{}, err
-		}
-		// A workflow's own ask for an A/B reviewer arm
-		// (workflows.<name>.ab.reviewer_arm) is a key of the file the job
-		// reads rather than of the task, so a runner older than
-		// workflowABSince refuses the whole file at bootstrap: judged beside
-		// the slot gate above and on the same configuration read
-		// (checkCloneWorkflowABImage).
-		if err := checkCloneWorkflowABImage(env.lc, spec, fileCfg, warn); err != nil {
-			return config.Inputs{}, err
-		}
-		// The spelling's own gate, on the same configuration read and
-		// beside the one above: a runner older than noneModelSince reads
-		// `model: none` as a model ID rather than as the level's switch
-		// (checkCloneNoneModelImage), the task's own layer included.
-		if err := checkCloneNoneModelImage(env.lc, spec, fileCfg, warn); err != nil {
-			return config.Inputs{}, err
-		}
-		// The stop rule's key, on the same configuration read: a runner
-		// older than stopFractionSince refuses agent.review_stop_fraction
-		// at bootstrap, whatever it says, so the launch is judged on the
-		// text the run will read (checkCloneStopFractionImage).
-		if err := checkCloneStopFractionImage(env.lc, spec, fileCfg, warn); err != nil {
-			return config.Inputs{}, err
-		}
-		// The keep-warm beat's switch, on the same configuration read and
-		// for the same reason: a runner older than workspaceBeatSince
-		// refuses agent.workspace_beat and the layer's
-		// defaults.agent.workspace_beat at bootstrap, whatever they say
-		// (checkCloneWorkspaceBeatImage).
-		if err := checkCloneWorkspaceBeatImage(env.lc, spec, fileCfg, warn); err != nil {
-			return config.Inputs{}, err
-		}
-		// The triage stage's switch, on the same configuration read: a
-		// runner older than triageSince refuses agent.triage at
-		// bootstrap, whatever it says (checkCloneTriageImage).
-		if err := checkCloneTriageImage(env.lc, spec, fileCfg, warn); err != nil {
-			return config.Inputs{}, err
-		}
-		// The review-against-task switch, on the same configuration read
-		// and for the same reason: a runner older than reviewSpecSince
-		// refuses agent.review_against_task at bootstrap, whatever it
-		// says, and runs no such review whatever the file asks
-		// (checkCloneReviewAgainstTaskImage).
-		if err := checkCloneReviewAgainstTaskImage(env.lc, spec, fileCfg, warn); err != nil {
-			return config.Inputs{}, err
-		}
-		// The vision slot, on the same configuration read: a runner
-		// older than visionSince refuses agent.models.vision at
-		// bootstrap, whatever it holds (checkCloneVisionImage).
-		if err := checkCloneVisionImage(env.lc, spec, fileCfg, warn); err != nil {
-			return config.Inputs{}, err
-		}
-		// The merge judge's craft, on the same configuration read: a
-		// runner older than mergeJudgeSince refuses
-		// agent.crafts.merge-judge at bootstrap, whatever it holds
-		// (checkCloneMergeJudgeCraftImage).
-		if err := checkCloneMergeJudgeCraftImage(env.lc, spec, fileCfg, warn); err != nil {
-			return config.Inputs{}, err
-		}
-		// The release-A gate: an image older than l8Since runs a runner
-		// that honours the keys release A lifts, reads the folder
-		// release A no longer reads, and refuses a copy name and the
-		// layer's ab.repos at bootstrap. Judged on the default branch's
-		// own files — R16's read, and not the ref the run checks out —
-		// and it prints the notes for the lifted keys that branch
-		// writes: see l8LaunchSkew.
-		if err := checkCloneL8Image(ctx, env, spec, warn); err != nil {
-			return config.Inputs{}, err
-		}
-		// And release B's own refusal of that same file and folder, after
-		// the image gate that owes an older image the same two triggers:
-		// see releaseBRefusal.
-		if err := releaseBRefusal(ctx, env, spec, warn); err != nil {
-			return config.Inputs{}, err
-		}
-	} else {
-		if needsRecipeImage(spec, agentRecipe) {
-			if err := checkRecipeImage(ctx, env, slug, spec, kind, warn); err != nil {
-				return config.Inputs{}, err
-			}
-		}
-		if spec.ProjectLayer != nil {
-			if err := checkImageSince(ctx, env, slug, spec, kind, layeredSince, "the project layer", "the project layer", "", warn); err != nil {
-				return config.Inputs{}, err
-			}
-		}
-		if spec.OAuthToken != "" {
-			if err := checkImageSince(ctx, env, slug, spec, kind, namedTokensSince,
-				"Claude account "+pluginwire.Printable(spec.OAuthToken), "named Claude accounts", "", warn); err != nil {
-				return config.Inputs{}, err
-			}
-		}
-		// The job title's own gate, for the same reason as the two
-		// above: task.Parse decodes with DisallowUnknownFields, so a
-		// runner older than titlesSince refuses a task carrying a title
-		// outright. A launch with no title at all carries no such field
-		// (the spec is byte-identical to what the previous release wrote)
-		// and is never gated: the check is the field's, not the flag's —
-		// which is also why a follow-up that took the title of the pull
-		// request it continues is gated here like any other titled launch,
-		// without a line of its own.
-		if spec.Title != "" {
-			if err := checkImageSince(ctx, env, slug, spec, kind, titlesSince,
-				"a job title (--title, kept by --pr follow-ups and --retry)", "the job title", "", warn); err != nil {
-				return config.Inputs{}, err
-			}
-		}
-		// The plan task's own gate, for the same reason as the three
-		// above: task.Parse decodes with DisallowUnknownFields, so a
-		// runner older than planTaskSince refuses a task carrying one
-		// outright, and the run would die at bootstrap over a field that
-		// changes nothing about what it does. A launch with no
-		// --plan-task carries no such field (the spec is byte-identical
-		// to what the previous release wrote) and is never gated: the
-		// check is the field's, not the flag's.
-		if spec.PlanTask != "" {
-			if err := checkImageSince(ctx, env, slug, spec, kind, planTaskSince,
-				"a plan task (--plan-task)", "the plan task", "", warn); err != nil {
-				return config.Inputs{}, err
-			}
-		}
-		// The same gate as the clone branch's above, and for the same
-		// reason: see launchLimitsSince.
-		if chainLimitsAsk(spec) {
-			if err := checkImageSince(ctx, env, slug, spec, kind, launchLimitsSince,
-				chainLimitsSubject, chainLimitsKnows, chainLimitsAlt, warn); err != nil {
-				return config.Inputs{}, err
-			}
-		}
-		// The same gate as the clone branch's above, and for the same reason:
-		// see contextReposSince.
-		if len(spec.ContextRepos) > 0 {
-			if err := checkImageSince(ctx, env, slug, spec, kind, contextReposSince,
-				contextReposSubject, contextReposKnows, contextReposAlt, warn); err != nil {
-				return config.Inputs{}, err
-			}
-		}
-		// The same gate as the clone branch's above, and for the same reason:
-		// see changeSetSince.
-		if spec.ChangeSet != nil {
-			if err := checkImageSince(ctx, env, slug, spec, kind, changeSetSince,
-				changeSetSubject, changeSetKnows, changeSetAlt, warn); err != nil {
-				return config.Inputs{}, err
-			}
-		}
-		// The compression gate: the same gate as the clone branch's above,
-		// and for the same reason. It is judged from the deployed job's
-		// build record because that record names the base image the image
-		// runs the binary of.
-		if compressionGate {
-			if err := checkImageSince(ctx, env, slug, spec, kind, compressionSince,
-				"agent.compression", "context compression", "", warn); err != nil {
-				return config.Inputs{}, err
-			}
-		}
-		// The rigor: gate, judged on the file the run will read rather
-		// than on a task field: see checkRigorImage. Unconditional, since
-		// the repository's file alone can carry the key.
-		if err := checkRigorImage(ctx, env, slug, spec, kind, warn); err != nil {
-			return config.Inputs{}, err
-		}
-		// The spelling gate on that same file: see checkRigorSpellingImage.
-		if err := checkRigorSpellingImage(ctx, env, slug, spec, kind, warn); err != nil {
-			return config.Inputs{}, err
-		}
-		// The members and the per-repo map of that same block, on the newer
-		// rigorMembersSince and in the layer alone: see
-		// checkRigorMembersImage.
-		if err := checkRigorMembersImage(ctx, env, slug, spec, kind, warn); err != nil {
-			return config.Inputs{}, err
-		}
-		// The governance: gate, the same shape as the clone branch's
-		// above and for the same reason.
-		if err := checkGovernanceImage(ctx, env, slug, spec, kind, warn); err != nil {
-			return config.Inputs{}, err
-		}
-		// The project layer's jobs: block, the same shape and the same
-		// reason again: see jobsSince.
-		if err := checkJobsImage(ctx, env, slug, spec, kind, warn); err != nil {
-			return config.Inputs{}, err
-		}
-		// The security: block, the same shape as the rigor: gate above and
-		// for the same reason: see checkSecurityImage.
-		if err := checkSecurityImage(ctx, env, slug, spec, kind, warn); err != nil {
-			return config.Inputs{}, err
-		}
-		// The planning: block, the same shape and the same reason again:
-		// see checkPlanningImage.
-		if err := checkPlanningImage(ctx, env, slug, spec, kind, warn); err != nil {
-			return config.Inputs{}, err
-		}
-		// The same gate as the clone branch's above, and for the same
-		// reason: see checkModelGradesImage.
-		if err := checkModelGradesImage(ctx, env, slug, spec, kind, warn); err != nil {
-			return config.Inputs{}, err
-		}
-		// The same gate as the clone branch's above, and for the same
-		// reason: see followUpSince, and the order is the clone branch's.
-		if err := checkFollowUpImage(ctx, env, slug, spec, kind, warn); err != nil {
-			return config.Inputs{}, err
-		}
-		// The same gate as the clone branch's above, and for the same reason:
-		// see taskGradeSince, and the order is the clone branch's.
-		if err := checkTaskGradeImage(ctx, env, slug, spec, kind, warn); err != nil {
-			return config.Inputs{}, err
-		}
-		// The same gate as the clone branch's above, and for the same
-		// reason: the promote block is a new task field, a runner older
-		// than promoteSince refuses the whole spec at bootstrap, and it is
-		// judged before the request below because it is the newer of the
-		// two.
-		if spec.Promote != nil {
-			if err := checkImageSince(ctx, env, slug, spec, kind, promoteSince,
-				promoteGateSubject(spec), "the promote block", "", warn); err != nil {
-				return config.Inputs{}, err
-			}
-		}
-		// The same gate as the clone branch's above, and for the same
-		// reason: the request is a new task field, and a runner that
-		// predates it refuses the whole spec at bootstrap — bytes in the
-		// bucket under a run that never starts. Judged from the deployed
-		// job's build record, and never reached by a launch that carries
-		// no such field at all.
-		if asksForRigor(spec) {
-			if err := checkImageSince(ctx, env, slug, spec, kind, rigorRequestSince,
-				rigorGateSubject(o, spec), "the rigor request", "", warn); err != nil {
-				return config.Inputs{}, err
-			}
-		}
-		// The same gate as the clone branch's above, and for the same
-		// reason: the tier is a new task field, a runner older than
-		// governanceSince refuses the whole spec at bootstrap, and a
-		// launch that carries none is never gated.
-		if spec.Tier != "" {
-			if err := checkImageSince(ctx, env, slug, spec, kind, governanceSince,
-				tierGateSubject(o, spec), "the tier", "", warn); err != nil {
-				return config.Inputs{}, err
-			}
-		}
-		// The same gate as the clone branch's above, and for the same
-		// reason: see securityRequestSince.
-		if err := checkSecurityRequestImage(ctx, env, slug, spec, fileCfg, kind, warn); err != nil {
-			return config.Inputs{}, err
-		}
-		// The review levels' gate, the same as the clone branch's above
-		// and for the same reason: see reviewLevelsAsk.
-		if err := checkReviewLevelsImage(ctx, env, slug, spec, kind, levelsAsk, warn); err != nil {
-			return config.Inputs{}, err
-		}
-		// The same gate as the clone branch's above and for the same
-		// reason: see slotAsk.
-		if err := checkSlotImage(ctx, env, slug, spec, kind, slotAsk(spec), warn); err != nil {
-			return config.Inputs{}, err
-		}
-		// The same gate as the clone branch's above and for the same
-		// reason: see checkWorkflowABImage.
-		if err := checkWorkflowABImage(ctx, env, slug, spec, kind, fileCfg, warn); err != nil {
-			return config.Inputs{}, err
-		}
-		// The same gate as the clone branch's above, and for the same
-		// reason: see checkNoneModelImage.
-		if err := checkNoneModelImage(ctx, env, slug, spec, kind, fileCfg, warn); err != nil {
-			return config.Inputs{}, err
-		}
-		// The same gate as the clone branch's above, and for the same
-		// reason: see checkStopFractionImage.
-		if err := checkStopFractionImage(ctx, env, slug, spec, kind, fileCfg, warn); err != nil {
-			return config.Inputs{}, err
-		}
-		// The same gate as the clone branch's above, and for the same
-		// reason: see checkWorkspaceBeatImage.
-		if err := checkWorkspaceBeatImage(ctx, env, slug, spec, kind, fileCfg, warn); err != nil {
-			return config.Inputs{}, err
-		}
-		// The same gate as the clone branch's above, and for the same
-		// reason: see checkTriageImage.
-		if err := checkTriageImage(ctx, env, slug, spec, kind, fileCfg, warn); err != nil {
-			return config.Inputs{}, err
-		}
-		// The same gate as the clone branch's above, and for the same
-		// reason: see checkReviewAgainstTaskImage.
-		if err := checkReviewAgainstTaskImage(ctx, env, slug, spec, kind, fileCfg, warn); err != nil {
-			return config.Inputs{}, err
-		}
-		// The same gate as the clone branch's above, and for the same
-		// reason: see checkVisionImage.
-		if err := checkVisionImage(ctx, env, slug, spec, kind, fileCfg, warn); err != nil {
-			return config.Inputs{}, err
-		}
-		// The same gate as the clone branch's above, and for the same
-		// reason: see checkMergeJudgeCraftImage.
-		if err := checkMergeJudgeCraftImage(ctx, env, slug, spec, kind, fileCfg, warn); err != nil {
-			return config.Inputs{}, err
-		}
-		// The same gate as the clone branch's above: see checkL8Image.
-		if err := checkL8Image(ctx, env, slug, spec, kind, warn); err != nil {
-			return config.Inputs{}, err
-		}
-		// And the same refusal as the clone branch's above: see
-		// releaseBRefusal.
-		if err := releaseBRefusal(ctx, env, spec, warn); err != nil {
-			return config.Inputs{}, err
-		}
-		// The digest drift, and the only image read of this branch that
-		// never refuses: a checkout: clone workflow has no derived image
-		// and so no record to compare (the branch above), and nothing
-		// here can stop a launch D619 ruled may not be pinned.
-		warnImageDigestDrift(ctx, env, slug, spec, warn)
-	}
-	// A checkout: shared workflow's job runs a shared dependency-layer
-	// image, not a per-repository one: it is judged on the image the lock
-	// says its job is on (checkSharedImageSince), in neither branch above —
-	// the clone branch's judge is the local config's base image, which is
-	// not what built the shared one, and the other branch's is a build
-	// record a repository that adopted a sibling's image never wrote.
-	if shared {
-		if err := checkSharedImageSince(ctx, env, slug, spec, sharedSince,
-			"this checkout: shared workflow", "how to clone for a shared image (FUGARO_CHECKOUT)", warn); err != nil {
-			return config.Inputs{}, err
-		}
-	}
-	if spec.Mode == recipe.ModeArtifact {
-		// The mode: artifact gate: a task carrying mode is refused
-		// outright by a runner older than artifactsSince (task.Parse
-		// decodes with DisallowUnknownFields), so the launch must not
-		// reach such a job at all. Judged from the deployed job's build
-		// record exactly as the project layer's and the named token's
-		// gates above are, and for an artifact recipe launched with
-		// nothing attached just as much as for one launched with
-		// --attach.
-		if clone {
-			if err := checkCloneImageSince(env.lc, spec, artifactsSince, "a mode: artifact recipe", "mode: artifact", "", warn); err != nil {
-				return config.Inputs{}, err
-			}
-		} else if err := checkImageSince(ctx, env, slug, spec, kind, artifactsSince, "a mode: artifact recipe", "mode: artifact", "", warn); err != nil {
-			return config.Inputs{}, err
-		}
-	}
-	if spec.Mode == recipe.ModeEvaluate {
-		// The mode: evaluate gate, artifactsSince's own shape: a runner
-		// older than evaluateSince refuses a task carrying mode
-		// outright ("evaluate" is not a value its task validation
-		// knows), so a judge launch must not reach such a job at all.
-		// Judged from the deployed job's build record exactly as the
-		// gates above are, and from the task's own field rather than the
-		// recipe's constructs: an evaluate recipe trips none of the
-		// parse-time gates, so this is the only gate that can refuse the
-		// launch before it is paid for.
-		if clone {
-			if err := checkCloneImageSince(env.lc, spec, evaluateSince, "a mode: evaluate recipe", "mode: evaluate", "", warn); err != nil {
-				return config.Inputs{}, err
-			}
-		} else if err := checkImageSince(ctx, env, slug, spec, kind, evaluateSince, "a mode: evaluate recipe", "mode: evaluate", "", warn); err != nil {
-			return config.Inputs{}, err
-		}
-	}
+	// The review-only job's admission is the installation's and not its job
+	// image's: a review mounts no credential, so its account comes from the
+	// credentials service, and only a service from reviewAdmissionSince on
+	// admits the review job's own caller (checkReviewAdmission).
 	if spec.Mode == recipe.ModeReview {
-		// The review job's gate: a review launch starts the review-only
-		// variant, and an image older than reviewJobSince cannot serve
-		// one — below the variant's release there is no such job beside
-		// its coding job, and between the two (0.19.0) there is one with
-		// no model path for the tokenless container it is. Judged from
-		// the deployed job's build record as
-		// the gates above are, and on the mode alone — the field only
-		// `fugaro review` writes — so a review never reaches a job that
-		// would run it on the coder's container.
-		if clone {
-			if err := checkCloneReviewJobImage(env.lc, spec, warn); err != nil {
-				return config.Inputs{}, err
-			}
-		} else if err := checkReviewJobImage(ctx, env, slug, spec, kind, warn); err != nil {
-			return config.Inputs{}, err
-		}
-		// The installation's half of the same gate, and the half no job
-		// image can show: the review job mounts no credential, so its
-		// account comes from the credentials service, and only a service
-		// from reviewAdmissionSince on admits the review job's own
-		// caller. Judged on the installation rather than on the job,
-		// because the job's image and the service's release are pinned by
-		// different things (checkReviewAdmission).
 		if err := checkReviewAdmission(env.lc, warn); err != nil {
 			return config.Inputs{}, err
 		}
 	}
-	// The author, last of the fields this launch decides: the key that
-	// opted the repository in is judged first and refuses an image that
-	// cannot read it, the field is dropped rather than refused where the
-	// image is not known to read it (authorSkew), and only then is the
-	// identity resolved from this machine's local config.
+	// Release B's own refusal of a default branch still holding the keys and
+	// the folder it no longer reads: a config-version refusal, and not one of
+	// the image-age gates D3446 retired (releaseBRefusal).
+	if err := releaseBRefusal(ctx, env, spec, warn); err != nil {
+		return config.Inputs{}, err
+	}
+	if !clone {
+		// The digest drift, and no refusal at all: a checkout: clone workflow
+		// has no derived image and so no record to compare (warnImageDigestDrift).
+		warnImageDigestDrift(ctx, env, slug, spec, warn)
+	}
+	// The author, last of the fields this launch decides: the identity is
+	// resolved from this machine's local config where the repository opted in
+	// (authorGates).
 	if err := authorGates(ctx, env, slug, spec, kind, mode, warn); err != nil {
-		return config.Inputs{}, err
-	}
-	// The proxy's gate (G14): a run of a repository whose Bitbucket
-	// access is brokered is launched neither onto a job image whose
-	// runner predates the proxy nor on the Batch backend. Judged beside
-	// the seal's, from the same build record and the same local config,
-	// and before the claim and the task like every gate here — a launch
-	// that is not proxied is not judged at all (G9).
-	if err := env.proxyGate(ctx, slug, spec, kind, clone, warn); err != nil {
-		return config.Inputs{}, err
-	}
-	// The model credential's gate (B2.7, G17): a run of a repository whose
-	// model calls the credentials service serves holds no Anthropic key and
-	// no Claude OAuth token of its own, so the job image has to be one whose
-	// runner knows to call the service for them. Judged from the same build
-	// record and the same local config as the gate above, and like it not at
-	// all for a launch the service does not serve.
-	if err := env.serviceAuthGate(ctx, slug, spec, kind, clone, warn); err != nil {
-		return config.Inputs{}, err
-	}
-	// The other side of that gate (X1, release 2): an `oauth` launch the
-	// service does not serve is refused rather than started, because this
-	// release's runner hands a job's agent no subscription token of its own
-	// and the run would stop at its first stage with nothing to call with.
-	if err := env.oauthServiceGate(ctx, spec); err != nil {
-		return config.Inputs{}, err
-	}
-	// The provider keys' gate (KS13, R12, release A): the drop takes every
-	// model mount off a ready repository's job, the provider's included, so a
-	// run whose job carries R12's fact has to be launched on an image whose
-	// runner knows the fact and the service's provider route behind it. Judged
-	// beside the model credential's gate and likewise not at all for a launch
-	// the fact is not on for.
-	if err := env.providerServedGate(ctx, slug, spec, kind, clone, warn); err != nil {
-		return config.Inputs{}, err
-	}
-	// The table's own gate (R22): a run of a repository whose project publishes
-	// a routing table, whose models the table does not all route, has no source
-	// to be served from — it is refused here, before the claim and before the
-	// task, rather than by the run that cannot start.
-	if err := env.chainRoutingGate(ctx, spec); err != nil {
-		return config.Inputs{}, err
-	}
-	// The launcher's pool (CS12, D3176 as amended): `--token` is retired and
-	// `--pool` needs a chain that names the launcher's pool for the run to be
-	// served from, so both are judged here with the table's own gate and after
-	// it — a model the table does not route is that gate's refusal, and every
-	// model left has a chain this one can look for a launcher-pool source in.
-	// It covers every launch shape, --pr and --retry included, because they all
-	// pass here (freshLaunchGates).
-	if err := env.poolGate(ctx, o, spec); err != nil {
-		return config.Inputs{}, err
-	}
-	// The workflow secrets' gate (B3.8, G17): a run of a switched repository
-	// whose workflow declares secrets holds none of their values in its job, so
-	// the runner fetches them from the service at bootstrap and the image has to
-	// be one that knows the fetch. Judged beside the model credential's gate and
-	// likewise not at all for a launch the flip does not touch.
-	if err := env.vaultGate(ctx, slug, spec, kind, clone, warn); err != nil {
-		return config.Inputs{}, err
-	}
-	// And the same run's second half (IS6): the fetch that job depends on is
-	// version 2's, by name, from the project record — a runner that knows the
-	// version-1 way asks for the project copy this release stops deriving. Read
-	// after the gate above and on its own condition, so an image below vaultSince
-	// meets that sentence and one between the two meets this.
-	if err := env.vaultNameGate(ctx, slug, spec, kind, clone, warn); err != nil {
 		return config.Inputs{}, err
 	}
 	if err := checkMaxParallel(ctx, env); err != nil {
@@ -2922,11 +2213,8 @@ func freshLaunchGates(ctx context.Context, env *cloudEnv, o *runOptions, slug st
 	}
 	// The project's policy, read with the operator's own credentials
 	// before anything of this launch is written (plan task 1.5 step 4):
-	// the repository must be admitted, the policy must not be newer than
-	// this binary, and the job image the launch would run — judged on
-	// whichever of the three checkout modes it is, the image lock included
-	// — has to be one whose runner can read the node at all
-	// (policyImageGate). Before
+	// the repository must be admitted, and the policy must not be newer
+	// than this binary. Before
 	// createTask and before the launch claim, so a refused launch leaves
 	// no task, no token and no execution behind.
 	// Outside the --no-budget-check branch, which is deliberate: neither
@@ -5074,7 +4362,7 @@ func launchRecipeCleanupLines(ctx context.Context, env *cloudEnv, provider, repo
 // .fugaro/recipes/ may not be on that branch at all. It is the file and the
 // folder the runner itself would stop on — the key's own sentence is the one
 // the run ends with (baseRigor) — refused here, before the task, the token, the
-// claim and the execution, the way the image gates beside it are: a launch
+// claim and the execution, the way the gates beside it are: a launch
 // release B stops is not one that is paid for first.
 //
 // Everything is read from the default branch of the checkout (R16,
@@ -5713,9 +5001,8 @@ func recipeForLaunch(ctx context.Context, cfg *config.Config, spec *task.Spec) *
 // name alone (the runner reads the file at the task's ref), so the launcher
 // reads the same file from its own checkout of the repository. nil when this
 // checkout is not the repository's, the file is not there, or it does not
-// parse — the runner's bootstrap is the backstop for all three, and the
-// image gates judge what it returns the same way they judge an embedded
-// recipe (repoRecipeForGate).
+// parse — the runner's bootstrap is the backstop for all three, and this
+// reads it the same way repoRecipeForGate reads an embedded recipe.
 func repoRecipeFrom(spec *task.Spec, root string) *recipe.Recipe {
 	if root == "" {
 		return nil
@@ -6357,8 +5644,8 @@ func catalogDockerAsk(ctx context.Context, env *cloudEnv, slug string, spec *tas
 // reads it: the published node's own when the installation published one this
 // CLI could read, and this machine's otherwise — nil when the project has
 // none. It is the read deployedCatalogEntry makes to decide whether the job a
-// launch targets runs an entry at all, split out because the image gates ask
-// the same question of a shared job (checkImageSinceDev, F15): a shared
+// launch targets runs an entry at all, split out because the launch asks the
+// same question of a shared job (F15): a shared
 // project job runs the catalog's default entry, and the installation's base
 // image when the project has no catalog to give it one (projectJobImage).
 func (e *cloudEnv) effectiveCatalog(ctx context.Context) *config.Catalog {
@@ -6371,8 +5658,8 @@ func (e *cloudEnv) effectiveCatalog(ctx context.Context) *config.Catalog {
 
 // launchTargetJob is the deployed job this launch's execution lands on — the
 // name launchJobName derives — and whether it is a shared project job rather
-// than the repository's own. Every gate that judges a deployed job by its name
-// reads it here (deployedCatalogEntry, checkImageSinceDev), so a launch the
+// than the repository's own. Every read that judges a deployed job by its name
+// reads it here (deployedCatalogEntry), so a launch the
 // shared path moved is judged by the job it targets and never by the
 // per-repository job it left behind (F15).
 //
@@ -6728,6 +6015,64 @@ func catalogClaimsErr(workflow, job, image string, why error) error {
 	return userErr("workflow %s: %v; the job %s is deployed with the image %s, and a job keeps the image it was deployed with, so fix the reference above and run `fugaro update` to deploy it again with this project's catalog", workflow, why, job, image)
 }
 
+// repoJobGoneRefusal is R4 (F11, rule 5): a launch that would start on the
+// repository's own job — the per-repository job, the one launchProjectJobFor
+// answers nil for, which is what job is nil for here — reads that job through
+// the backend's deployment read before the claim is taken and before a budget
+// token is minted, and refuses when it is not deployed. `fugaro update` retires
+// a repository's own root once its launches move to a shared job (AS2, AS3), so
+// a launch still placed on the per-repository job targets a job no installation
+// has, and Cloud Run answers 404 for a launch already paid for. A backend that
+// keeps no deployed job to read (Cloud Batch starts one per run and keeps none
+// — jobImageReader's own note) has none to judge and is skipped; a
+// per-repository job a retirement held (rootRetireHolds) is still deployed and
+// launches as today.
+func repoJobGoneRefusal(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec, job *launchProjectJob) error {
+	if job != nil {
+		return nil
+	}
+	be, ok := env.be.(jobImageReader)
+	if !ok {
+		return nil
+	}
+	name := launchJobName(slug, spec, nil)
+	if name == "" {
+		return nil
+	}
+	_, deployed, err := be.JobImage(ctx, name)
+	if err != nil {
+		return remote(err)
+	}
+	if deployed {
+		return nil
+	}
+	if profile := unservedProfileFix(ctx, env, spec); profile != "" {
+		return userErr("no shared job serves %s: add profiles.%s to the project settings", pluginwire.Printable(spec.Repo), pluginwire.Printable(profile))
+	}
+	return userErr("job %s is gone: run `fugaro update`, then launch again", name)
+}
+
+// unservedProfileFix is the profile to add for a repository no deployed
+// shared-job profile serves, the fix noteUnservedRepo names: the default
+// profile projectpolicy.ProfileToAdd says the project has yet to define for the
+// repository's provider. "" when a profile serves the repository — and "" when
+// the policy or the provider cannot be read, so the caller names `fugaro
+// update`, the command that publishes the node the profiles are read from.
+func unservedProfileFix(ctx context.Context, env *cloudEnv, spec *task.Spec) string {
+	p, found, err := env.policy.read(ctx, env.lc)
+	if err != nil || !found || p == nil {
+		return ""
+	}
+	provider := env.repoProvider(spec.Repo, checkoutConfig(ctx, spec.Repo))
+	if provider == "" {
+		return ""
+	}
+	if infra.SharedRepo(p, provider, spec.Repo) {
+		return ""
+	}
+	return projectpolicy.ProfileToAdd(p.Profiles, provider)
+}
+
 // launchRun starts spec's execution, stored under slug, at most once, however many CLIs race
 // on the same run ID (design §4.7, Review Focus 1):
 //
@@ -6827,6 +6172,12 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 		return res, userErr("this launch names %s (%s) as the run's own account, and this repository runs on a job of its own: the value is not a Claude account and no per-repository job holds it, so the job this launch derived from the name is one no installation was ever asked for. The jobs it names are the shared project job of a profile that lists it and that job's review-only variant, and a repository reaches them when the published policy serves a profile for its provider and its workflow runs on a shared job — which a repository the policy serves no profile for does not. Nothing was launched: no claim was taken, no budget token was minted and Cloud Run was not called. Have the published policy serve this repository from a profile of its provider, or launch without --token",
 			nonAccountPhrase(spec.OAuthToken), spec.OAuthToken)
 	}
+	// R4: the job this launch targets — the repository's own, where the shared
+	// path resolved none — is read before the claim and before the mint, and a
+	// launch of a job `fugaro update` retired is refused here.
+	if err := repoJobGoneRefusal(ctx, env, slug, spec, job); err != nil {
+		return res, err
+	}
 	// The workflow variant is the per-repository job's name, so it is derived
 	// where the job is the repository's own and nowhere else: a launch that
 	// resolved a shared project job runs the job the project named (lspec.Job
@@ -6866,18 +6217,6 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	}
 	ticket, err := env.launchTicketFor(ctx, slug, spec, account, variant, job, reviewJob, now)
 	if err != nil {
-		return res, err
-	}
-	// LM8's gate: the image this run starts must be one whose runner knows the
-	// claim, since a run that carries a ticket and holds no sealed object stops
-	// at bootstrap on an older runner with no identity at all (identityGate). It
-	// is judged on the same reads as every other *Since gate — the workflow's
-	// kind and checkout mode.
-	_, kind, clone, _, _, err := launchWorkflowShape(ctx, env, spec)
-	if err != nil {
-		return res, err
-	}
-	if err := env.identityGate(ctx, slug, spec, kind, clone, launchWarn); err != nil {
 		return res, err
 	}
 	hook(launchHooks.beforeClaim)
@@ -8130,20 +7469,9 @@ func noteLine(note string) string {
 // not write the key keeps the run's own identity, as every repository does
 // today, whether or not the launcher has an identity to offer.
 func authorGates(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec, kind string, clone *bool, warn io.Writer) error {
-	// The file is read once and both questions are asked of it here: the key
-	// (which images may run it) and the value (whether a run records an
-	// author). Each read may run git, so a launch that opted in reads it once,
-	// as checkRigorImage resolves its answer once for its own gate.
+	// The file is read once: whether a run records an author is its value.
+	// Each read may run git, so a launch that opted in reads it once.
 	cfg := launchFileConfig(ctx, env, spec)
-	if gitAuthorSet(cfg) {
-		if clone != nil && *clone {
-			if err := checkCloneGitAuthorImage(ctx, env, spec, cfg, warn); err != nil {
-				return err
-			}
-		} else if err := checkGitAuthorImage(ctx, env, slug, spec, kind, cfg, warn); err != nil {
-			return err
-		}
-	}
 	if !gitAuthorLauncher(cfg) || spec.ReviewPRs != nil || spec.Mode == recipe.ModeArtifact {
 		return nil
 	}
@@ -8152,7 +7480,6 @@ func authorGates(ctx context.Context, env *cloudEnv, slug string, spec *task.Spe
 		return err
 	}
 	spec.Author = author
-	authorSkew(ctx, env, slug, spec, clone, warn)
 	return nil
 }
 

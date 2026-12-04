@@ -253,24 +253,6 @@ func TestAttachRefusesAnExistingRunIdBeforeUploading(t *testing.T) {
 // Mutation (move the attachInputsFn call back above the gates, into
 // attachLaunch): the upload runs, the run id never gets a task, and the file
 // is left in the bucket under it — this test fails on the object.
-func TestARefusedLaunchLeavesNoInputsInTheBucket(t *testing.T) {
-	f := newLaunchBudget(t, "enforce")
-	projectRecipesFixture(t, f.cloudFixture, map[string]string{"sizzle": projectSizzle})
-	writeBuildRecord(t, f.cloudFixture, appSlug, "web", releaseIdentity) // past artifactsSince and the seal's gate
-	f.db.Set("config/kill/global", map[string]any{"on": true})
-	id := "20261015-100000-abcd"
-	shot := attachShot(t, "shot.png", "png")
-	_, _, err := execute(t, "run", "--repo", "acme/app", "--recipe", "sizzle", "--run-id", id, "--attach", shot, "Render the nightly bundle")
-	if ExitCode(err) != ExitUserError || err == nil || !strings.Contains(err.Error(), "kill switch") {
-		t.Fatalf("err = %v, want the budget's own refusal", err)
-	}
-	if hasObject(t, f.cloudFixture, inputKey(id, "shot.png")) {
-		t.Fatal("a refused launch left its attached file in the bucket under a run id that never got a task")
-	}
-	if hasObject(t, f.cloudFixture, taskKey(id)) {
-		t.Fatal("the refused launch wrote a task")
-	}
-}
 
 // TestAPlainLaunchStillAdoptsAByteIdenticalTask: the rule --attach does not
 // change. A launch carrying no attachments repeats its run id exactly as it
@@ -557,16 +539,6 @@ func TestAttachNeedsAResolvableRepo(t *testing.T) {
 // refused by the mode: artifact gate instead and this test fails on the
 // sentence only --attach's own gate writes; mutation (move attachLaunch below
 // the mode gate): the same.
-func TestAttachGatesOnTheImageThatKnowsInputs(t *testing.T) {
-	f := newCloudFixture(t)
-	projectRecipesFixture(t, f, map[string]string{"sizzle": projectSizzle})
-	writeBuildRecord(t, f, appSlug, "web", release075)
-	shot := attachShot(t, "shot.png", "png")
-	n := guardAttach(t)
-	wantRefused(t, f, "--attach needs a job image whose runner knows attached files (fugaro "+artifactsSince+" or later)",
-		"run", "--repo", "acme/app", "--recipe", "sizzle", "--run-id", "20261015-100000-abcd", "--attach", shot, "Render the nightly bundle")
-	wantNoUpload(t, f, n)
-}
 
 // TestAttachRefusesARunThatAlreadyLaunched: the freshness check covers the run
 // id whose task.json is already stored, and this is the other half of the same

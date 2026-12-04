@@ -15,7 +15,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/rigor"
 	"github.com/dimipaun/fugaro/internal/runstore"
-	"github.com/dimipaun/fugaro/internal/task"
 )
 
 // limitsYAML is the fugaro.yaml the limits tests check out: the caps a launch
@@ -58,7 +57,7 @@ func limitsCfg(t *testing.T) *config.Config {
 // has.
 func limitsImage(t *testing.T, f *cloudFixture) {
 	t.Helper()
-	writeBuildRecord(t, f, appSlug, "web", "ghcr.io/dimipaun/fugaro-base:"+launchLimitsSince)
+	writeBuildRecord(t, f, appSlug, "web", releasePolicy)
 }
 
 // TestRunRefusesALooseningLimit: a launch may only tighten a chain limit, and
@@ -228,27 +227,6 @@ func TestRunAcceptsATighteningLimit(t *testing.T) {
 // not the flags, so the same launch with no limit is started on the same image
 // (the common case must stay byte-identical to what the previous release
 // wrote).
-func TestRunGatesTheLimitsOnTheImage(t *testing.T) {
-	f := newCloudFixture(t)
-	older := "ghcr.io/dimipaun/fugaro-base:" + shiftRelease(t, launchLimitsSince, -1)
-	writeBuildRecord(t, f, appSlug, "web", older)
-	_, _, err := execute(t, "run", "--repo", limitsRepo, "--max-usd", "3", "A task")
-	if ExitCode(err) != ExitUserError {
-		t.Fatalf("err = %v, want the launch refused on the image", err)
-	}
-	for _, want := range []string{"a chain limit (--max-usd, --max-tokens, --max-time, --max-review-rounds)",
-		"fugaro " + launchLimitsSince + " or later", imageGateRemedy} {
-		if !strings.Contains(err.Error(), want) {
-			t.Fatalf("err = %v, want it to name %q", err, want)
-		}
-	}
-	if n := len(f.run.Executions()); n != 0 {
-		t.Fatalf("%d executions, want none", n)
-	}
-	if _, _, err := execute(t, "run", "--repo", limitsRepo, "--run-id", "20261110-110000-abcd", "A task"); err != nil {
-		t.Fatalf("a launch carrying no limit must not be gated: %v", err)
-	}
-}
 
 // TestRunRefusesEveryLimitWithRetry: --retry launches the stored task as it is
 // and a chain's limits are part of it, so the four flags are refused there
@@ -271,35 +249,6 @@ func TestRunRefusesEveryLimitWithRetry(t *testing.T) {
 // runner refuses the whole task at bootstrap — after the job started and was
 // paid for. The precedent is the job title's retry gate
 // (run_title_test.go's TestRunTitleGatesOnARetryOfAStoredTitle).
-func TestRunRefusesTheLimitsOnARetryOfAStoredTask(t *testing.T) {
-	f := newCloudFixture(t)
-	writeBuildRecord(t, f, appSlug, "web", "ghcr.io/dimipaun/fugaro-base:"+shiftRelease(t, launchLimitsSince, -1))
-	runID := "20261110-150000-abcd"
-	usd := 3.0
-	spec := &task.Spec{Version: 1, RunID: runID, Repo: limitsRepo, Ref: "main", Workflow: "web",
-		Task: "A task", RequestedBy: "someone@example.com", Overrides: task.Overrides{MaxUSD: &usd}}
-	ctx := context.Background()
-	b, err := blob.OpenBucket(ctx, f.bucket)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer b.Close()
-	if err := runstore.Open(b, appSlug, runID).CreateTask(ctx, spec); err != nil {
-		t.Fatal(err)
-	}
-	_, _, err = execute(t, "run", "--retry", runID)
-	if ExitCode(err) != ExitUserError {
-		t.Fatalf("err = %v, want the retry of a limit-bearing task refused on the image", err)
-	}
-	for _, want := range []string{chainLimitsSubject, "fugaro " + launchLimitsSince + " or later", imageGateRemedy} {
-		if !strings.Contains(err.Error(), want) {
-			t.Fatalf("err = %v, want it to name %q", err, want)
-		}
-	}
-	if n := len(f.run.Executions()); n != 0 {
-		t.Fatalf("%d executions, want none", n)
-	}
-}
 
 // TestRunWritesNoLimitWhenNoneIsGiven: a launch that names none of the four
 // carries no chain at all — the task is byte-identical to what the previous
@@ -658,28 +607,6 @@ func TestRunRefusesAMalformedLimit(t *testing.T) {
 // actually ship in, and the gate is the whole of what protects a run from a
 // runner that would refuse its task (E1: there is no fugaro update
 // convergence here, the four are per-launch).
-func TestLaunchLimitsSinceIsTheReleaseTheChecklistNames(t *testing.T) {
-	var bullet string
-	for _, line := range strings.Split(readDoc(t, "docs/release.md"), "\n") {
-		if strings.HasPrefix(line, "- **Verify `launchLimitsSince`") {
-			bullet = line
-			break
-		}
-	}
-	if bullet == "" {
-		t.Fatal("docs/release.md's Before-you-tag list has no launchLimitsSince bullet: the checklist is where a release verifies the constant")
-	}
-	if !strings.Contains(bullet, "currently `\""+launchLimitsSince+"\"`") {
-		t.Errorf("docs/release.md's launchLimitsSince bullet does not carry the constant's release (%q)", launchLimitsSince)
-	}
-	// The four keys, so a bullet that lost one is not a bullet about this
-	// field: they are what the strict decoder refuses, one by one.
-	for _, key := range []string{"max_usd", "max_tokens", "max_time", "max_review_rounds"} {
-		if !strings.Contains(bullet, key) {
-			t.Errorf("docs/release.md's launchLimitsSince bullet does not name %q", key)
-		}
-	}
-}
 
 // TestLaunchLimitsSinceIsTheNextRelease: the constant is written out rather
 // than read from anything, because nothing in the tree knows which release
@@ -688,8 +615,3 @@ func TestLaunchLimitsSinceIsTheReleaseTheChecklistNames(t *testing.T) {
 // (docs/releases/v0.22.0.md is the notes main is assembling), which is the
 // release the five sibling constants merged in the same window name too. A
 // renumbering moves this and the bullet together.
-func TestLaunchLimitsSinceIsTheNextRelease(t *testing.T) {
-	if launchLimitsSince != "0.22.0" {
-		t.Errorf("launchLimitsSince = %q: the four chain limits ship in 0.22.0, the release docs/release-streams.yaml names as the next CLI release", launchLimitsSince)
-	}
-}

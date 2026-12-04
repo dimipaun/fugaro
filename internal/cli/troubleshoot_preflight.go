@@ -59,22 +59,12 @@ func troubleshootDeclineCloud(reason error) string {
 //
 // Two groups of checks the block does not carry for this spec are called by
 // name below, and both are the review-only variant this diagnosis runs on
-// (D2403). The variant's own image and the installation's admission of it sit
-// inside `if spec.Mode == recipe.ModeReview`, which a `mode: artifact` spec
-// never enters; and the three checks only checkReviewLaunch makes live in no
-// block at all. checkReviewHeadIsStill, that function's fourth call, is
-// deliberately not among them: it judges a pull request's head, and a
-// diagnosis has no pull request.
-//
-// The step the diagnosis's recipe holds has a gate of its own beside the
-// variant's image (checkDiagnoseImage, D2401 and F18): the runner of an image
-// that predates the diagnose step refuses the whole recipe at bootstrap, after
-// the container was started and the bundle uploaded, so a diagnosis is refused
-// here at the terminal instead, naming the release that carries the step and
-// fugaro update. It is judged the same way and from the same read as the
-// variant's image gate above — the two are one build record apart in what they
-// require, not in what they read — and it is asked after it, so an image too
-// old for the variant is refused with the variant's sentence first.
+// (D2403): the installation's admission of the variant sits inside
+// `if spec.Mode == recipe.ModeReview`, which a `mode: artifact` spec never
+// enters; and the three checks only checkReviewLaunch makes live in no block
+// at all. checkReviewHeadIsStill, that function's fourth call, is deliberately
+// not among them: it judges a pull request's head, and a diagnosis has no pull
+// request.
 func troubleshootLaunchPath(ctx context.Context, env *cloudEnv, o *runOptions, slug string, s *runstore.Store, spec *task.Spec) error {
 	// A copy, so a caller's --attach is not silently carried into a launch
 	// shape that uploads nothing: the block's own attach arm would gate and
@@ -83,32 +73,6 @@ func troubleshootLaunchPath(ctx context.Context, env *cloudEnv, o *runOptions, s
 	attachFree.attach = nil
 	compression, _ := compressionRequested(ctx, env, spec)
 	if _, err := freshLaunchGates(ctx, env, &attachFree, slug, s, spec, compression || spec.CompressionOff, io.Discard, false); err != nil {
-		return err
-	}
-	// The workflow shape is resolved the way the launch resolves it — the same
-	// function, not a second read of the same document — because the variant's
-	// image is judged from the local config for a checkout: clone workflow and
-	// from the job's build record for any other.
-	_, kind, clone, _, _, err := launchWorkflowShape(ctx, env, spec)
-	if err != nil {
-		return err
-	}
-	if clone {
-		if err := checkCloneReviewJobImage(env.lc, spec, io.Discard); err != nil {
-			return err
-		}
-		if err := checkCloneDiagnoseImage(env.lc, spec, io.Discard); err != nil {
-			return err
-		}
-	} else {
-		if err := checkReviewJobImage(ctx, env, slug, spec, kind, io.Discard); err != nil {
-			return err
-		}
-		if err := checkDiagnoseImage(ctx, env, slug, spec, kind, io.Discard); err != nil {
-			return err
-		}
-	}
-	if err := env.identityGate(ctx, slug, spec, kind, clone, io.Discard); err != nil {
 		return err
 	}
 	if err := checkReviewAdmission(env.lc, io.Discard); err != nil {
