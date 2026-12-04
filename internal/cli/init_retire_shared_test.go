@@ -11,6 +11,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/blobx"
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
@@ -87,12 +88,8 @@ func newSharedRetireRig(t *testing.T, o sharedRetireOpts) *sharedRetireRig {
 	for _, k := range agentMarkers {
 		t.Setenv(k, "") // this session may be a coding agent's
 	}
-	// S10's flip: the project's shared job carries a baked workflow's tools, so
-	// a repository the profile admits runs on it whatever its own checkout says
-	// (infra's sharedRepo). Without it the world is the one before the flip,
-	// where the shared job has no workflow to run.
-	infra.SharedJobBaked = true
-	t.Cleanup(func() { infra.SharedJobBaked = false })
+	// Always-shared AS2: every repository runs on the project's shared jobs, so
+	// the flip S10 once gated is the world by construction and no test sets it.
 	r, db := proxiedConvergeRig(t)
 	noProjectLayer(t)
 	canonical := proxiedRepoCanonical(t)
@@ -572,7 +569,7 @@ func TestUpdateDoesNotRetireBeforeThePrecondition(t *testing.T) {
 		e, out := stageEngine(t, "", nil)
 		lc := &localcfg.Config{Name: "aurora", GCPProject: "proj-1234", Region: sharedRegion}
 		spec := infra.RepoSpec{Name: "acme/sandbox", Provider: "bitbucket", BitbucketProxied: true}
-		holds, err := e.r.rootRetireHolds(t.Context(), nil, lc, spec, nil, true)
+		holds, err := e.r.rootRetireHolds(t.Context(), nil, lc, nil, spec, nil, true)
 		if err != nil {
 			t.Fatalf("the precondition's read failed: %v", err)
 		}
@@ -742,6 +739,58 @@ func TestUpdateLeavesARunInFlightRunningOverAMigratedRoot(t *testing.T) {
 	}
 	if out := r.inFlightNote(t); strings.Contains(out, "retirement: takes a migrated repository's root apart") {
 		t.Errorf("the note names a retirement that is no longer owed, on every update of the project:\n%s", out)
+	}
+}
+
+// TestRetireHoldsOnANilPolicy: a run whose policy could not be read -- a failed
+// read, or an installation whose local config names no budget.rtdb_url -- has
+// no admission to ask, so it retires nothing and says which read failed (R2).
+// The retirement returns before it touches terraform, the state bucket or the
+// Cloud Run API: there is nothing here for it to act on.
+func TestRetireHoldsOnANilPolicy(t *testing.T) {
+	e, out := stageEngine(t, "", nil)
+	lc := &localcfg.Config{Name: "aurora", GCPProject: "proj-1234", Region: sharedRegion}
+	spec := infra.RepoSpec{Name: "acme/sandbox", Provider: "bitbucket", BitbucketProxied: true}
+	if err := e.r.retireSharedRoot(t.Context(), nil, nil, nil, lc, nil, spec, initStateBucket, "acme-sandbox", infra.RepoRootOptions{}, true); err != nil {
+		t.Fatalf("a nil policy failed the run: %v", err)
+	}
+	if e.r.retired || len(e.r.res.Retire) != 0 {
+		t.Errorf("the run retired %v with no policy to admit the repository", e.r.res.Retire)
+	}
+	want := "note: acme/sandbox's own root is not retired here: the project's policy could not be read; a later update retires it once that read answers"
+	if !strings.Contains(out.String(), want) {
+		t.Errorf("the hold does not name the failed read %q:\n%s", want, out.String())
+	}
+}
+
+// TestRetireHoldsAnAccountNoProfileServes: R5. A launch on a shared job picks
+// the job its account maps to, so a repository whose profile serves none of the
+// accounts the repository records would have no job for a run on that account
+// once its own root is gone. The hold names every account left out.
+func TestRetireHoldsAnAccountNoProfileServes(t *testing.T) {
+	e, out := stageEngine(t, "", nil)
+	lc := &localcfg.Config{
+		Name: "aurora", GCPProject: "proj-1234", Region: sharedRegion,
+		BaseImages: map[string]string{config.BaseKind: "us-east5-docker.pkg.dev/proj-1234/fugaro/fugaro-base:1"},
+		Repos:      map[string]localcfg.Repo{"acme/sandbox": {Provider: "bitbucket", ClaudeAccounts: []string{"team-a", "team-b"}}},
+	}
+	spec := infra.RepoSpec{Name: "acme/sandbox", Provider: "bitbucket", BitbucketProxied: true}
+	policy := &projectpolicy.Policy{
+		AllowRepos: []string{"bitbucket/acme/sandbox"},
+		Profiles: map[string]projectpolicy.Profile{
+			projectpolicy.DefaultProfileName: {JobProfile: config.JobProfile{Provider: "bitbucket", ClaudeAccounts: []string{"team-a"}}},
+		},
+	}
+	holds, err := e.r.rootRetireHolds(t.Context(), nil, lc, policy, spec, nil, true)
+	if err != nil {
+		t.Fatalf("the precondition's read failed: %v", err)
+	}
+	if holds {
+		t.Fatalf("the retirement went ahead although profile %s serves no job for team-b", projectpolicy.DefaultProfileName)
+	}
+	want := "note: acme/sandbox's own root is not retired here: its shared jobs serve no account named team-b; a later update retires it once that holds"
+	if !strings.Contains(out.String(), want) {
+		t.Errorf("the hold does not name the account left out %q:\n%s", want, out.String())
 	}
 }
 

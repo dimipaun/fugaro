@@ -1283,12 +1283,12 @@ func sharedRepoCheckout(t *testing.T) string {
 // enrolment is the door with no secrets stage before it to say it, and a file
 // declaring four secrets still earns one sentence.
 //
-// Mutation (run, restore): drop the `if spec.Shared` branch of repoEngine and
-// this test fails on its first assertion — the repository root's plan and apply
-// are in the fake's log, and its first build is submitted.
+// Mutation (run, restore): make repoEngine take the ordinary path for a
+// repository a profile admits (restore the `if spec.Shared {` branch, or drop
+// the always-taken one) and this test fails on its first assertion — the
+// repository root's plan and apply are in the fake's log, and its first build
+// is submitted.
 func TestOnboardingASharedRepoAppliesNoTerraform(t *testing.T) {
-	infra.SharedJobBaked = true
-	t.Cleanup(func() { infra.SharedJobBaked = false })
 	repoSecretsOn(t) // the door as it ships, which is what M1's warning is about
 	r := repoBuildRig(t, "")
 	db := buildBudgetForRig(t, r)
@@ -1335,16 +1335,18 @@ func TestOnboardingASharedRepoAppliesNoTerraform(t *testing.T) {
 	}
 }
 
-// TestARepoNoProfileAdmitsKeepsTheRepoRoot: M7 is a branch, not a replacement.
-// A project that has published profiles is not a project whose every repository
-// runs on a shared job: a repository no profile admits keeps the whole path it
-// had — its own plan, its own apply, its own root — and the stage reports the
-// apply and not an enrolment.
+// TestRepoEngineAppliesNoRepoRoot: always-shared AS2. Every repository runs on
+// the project's shared jobs, so the repository's own root is applied for none
+// of them — not for one a deployed profile admits, and not for one no profile
+// admits either, which is enrolled and named instead. The repository here
+// carries a workflow whose image the catalog gives (the shape that once kept a
+// root of its own), and none of it reaches terraform: no plan, no apply, no
+// state rm and no first image build.
 //
-// Mutation (run, restore): make SharedRepo answer true for a repository no
-// profile admits (drop the Admits call) and this test fails: no apply runs and
-// the stage reports the enrolment line.
-func TestARepoNoProfileAdmitsKeepsTheRepoRoot(t *testing.T) {
+// Mutation (run, restore): make repoEngine read spec.Shared again (put back the
+// `if spec.Shared {` branch) and this test fails on its first assertion — with
+// the S10 flip unset, the repository root is planned and applied.
+func TestRepoEngineAppliesNoRepoRoot(t *testing.T) {
 	r := repoBuildRig(t, catalogTeam())
 	db := buildBudgetForRig(t, r)
 	publishSharedNode(t, db, "bitbucket", "bitbucket/other/repo")
@@ -1352,31 +1354,35 @@ func TestARepoNoProfileAdmitsKeepsTheRepoRoot(t *testing.T) {
 		"agent: { auth: oauth }\n" +
 		"workflows:\n  app: { image_name: team, commands: { build: sh build.sh, test: sh test.sh } }\n"
 	t.Chdir(repoCheckout(t, "https://bitbucket.org/acme/sandbox.git", yaml))
-	e := rigEngine(t, r, &initOptions{})
+	e := rigEngine(t, r, &initOptions{yes: true})
 	fb := useFakeBuilder(t)
-	out := atTerminal(t, e, strings.Repeat(initProjectName+"\n", 4))
+	out := atTerminal(t, e, "")
 	res, err := initflow.Run(t.Context(), []initflow.Stage{newRepositoryStage(e)}, e.options())
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out.String())
 	}
-	if got := r.ran(t, "apply"); len(got) != 1 {
-		t.Errorf("apply ran %d times, want the repository root's one: a repository no profile admits keeps its own root\n%s", len(got), out.String())
-	}
-	if st := res.Stages[0]; !strings.Contains(st.Detail, "applied:") {
-		t.Errorf("stage = %+v, want the apply as the stage's own outcome", st)
-	}
-	if strings.Contains(out.String(), "with no repository-level Terraform") {
-		t.Errorf("a repository no profile admits was enrolled instead of applied:\n%s", out.String())
+	for _, sub := range []string{"plan", "apply", "state rm"} {
+		if got := r.ran(t, sub); len(got) != 0 {
+			t.Errorf("terraform %s ran for a repository that runs on the project's shared jobs: %q\n%s", sub, got, out.String())
+		}
 	}
 	if len(fb.specs) != 0 {
-		t.Errorf("a build was submitted for a workflow whose image the catalog entry gives: %+v", fb.specs)
+		t.Errorf("the run submitted a build for a repository that runs on the project's shared jobs: %+v", fb.specs)
+	}
+	st := res.Stages[0]
+	if !strings.Contains(st.Detail, "enrolled acme/sandbox with no repository-level Terraform") {
+		t.Errorf("stage = %+v, want the enrolment as the stage's own outcome", st)
+	}
+	joined := strings.Join(e.r.res.Warnings, "\n")
+	if !strings.Contains(joined, "acme/sandbox runs on no shared profile") {
+		t.Errorf("a repository no profile admits is not named: %v", e.r.res.Warnings)
 	}
 	lc, err := localcfg.Load(r.cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := lc.Repos["acme/sandbox"]; len(got.Workflows) != 1 || got.Workflows[0] != "app" {
-		t.Errorf("the local config records %+v, want the repository this run onboarded", got)
+		t.Errorf("the local config records %+v, want the repository this run enrolled", got)
 	}
 }
 
