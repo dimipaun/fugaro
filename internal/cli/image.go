@@ -97,33 +97,67 @@ type imageBuildOptions struct {
 	submitted func(buildID string)
 }
 
-// repoImagesDisabledNotice is what every command that builds a repository's
-// own image answers under D1900 (the owner's ruling of 2026-11-09: repo-level
-// images are disabled and the code is kept). It is the whole answer -- the
-// command changes nothing and exits 0, so a script that runs one keeps
-// working -- and it says what runs instead, which is the half a person needs:
-// the job's image is the project's catalog image. `fugaro update` still
-// builds a derived image a converge needs (O4 b), and the commands are what
-// is disabled.
-const repoImagesDisabledNotice = "repo-level images are disabled; the project's catalog image is used"
+// repoImagesRemovedRefusal is what every command that would build, refresh or
+// check a repository's own image answers now that the per-repository image
+// commands are gone (job-model IM5; D1190, D1199, D1200). It is a refusal, not
+// the exit-0 notice D1900's door printed: the command no longer does what its
+// name says, and a script that runs one has to stop rather than carry on as if
+// it had. It names the forward path, which is the half a person needs: the
+// catalog entry a workflow points at with image_name:, and the build that
+// makes it.
+const repoImagesRemovedRefusal = "repo-level images are gone: a workflow's image is a catalog entry, named by image_name: and built with fugaro image build <entry>"
 
-// repoImagesDisabled is that answer, printed.
-func repoImagesDisabled(w io.Writer) error {
-	fmt.Fprintln(w, repoImagesDisabledNotice)
-	return nil
-}
+// repoImagesRemoved is that answer, as the refusal it is.
+func repoImagesRemoved() error { return userErr("%s", repoImagesRemovedRefusal) }
 
-// repoImagesOff is D1900's ruling as the door this package's commands read:
-// while it is set, every command that would build a repository's own image --
-// the local and the per-workflow arms of fugaro image build, the fallthrough
-// that builds one in a project with no catalog, the repository's check job and
-// the refresh command -- answers the notice above instead. `fugaro update` is
-// not one of them: it runs the machinery below in process (the images stage,
-// refreshBuilds), because a repository whose project names no catalog image
-// still runs its own (O4 b), and the HARD RULE says one update is the whole
-// upgrade. The tests of that machinery clear this, so the code the ruling
-// keeps stays exercised rather than rotting behind a door nobody opens.
+// repoImagesOff is D1900's ruling as the door this package's commands read,
+// narrowed by job-model IM5 to the commands a person or the repository's check
+// job runs: the local and the per-workflow arms of fugaro image build, the
+// fallthrough that builds one in a project with no catalog, the repository's
+// check job and its local check, and the refresh command all answer the
+// refusal above instead. It does NOT gate the steps a Cloud Build runs --
+// render, gate, record, git-credential, selftest -- because `fugaro update`
+// still converges a release-behind installation with the derived build's own
+// machinery (O4 b) and the HARD RULE says one update is the whole upgrade. The
+// tests of that machinery clear this, so the code the ruling keeps stays
+// exercised rather than rotting behind a door nobody opens.
 var repoImagesOff = true
+
+// newImagePromoteCmd is `fugaro image promote` after job-model IM5 (D1192):
+// the command's work is gone with the others, and this is what remains of it —
+// the name, so a script that runs it is refused rather than answered with
+// "unknown command", and the help the generated reference carries. It refuses
+// with the forward path, an entry written by `fugaro image add` and named by a
+// workflow's image_name:. R7 owns re-writing the surfaces this help still
+// describes.
+func newImagePromoteCmd() *cobra.Command {
+	var o cloudOptions
+	cmd := &cobra.Command{
+		Use:   "promote <repo> [name]",
+		Short: "Copy a repository's image definition into the catalog and point the repository at it",
+		Long: "Read the repository's existing image definition, write it into the project's\n" +
+			"image catalog as an entry, and point the repository's workflow at that entry\n" +
+			"(image_name:), in the checkout you are in. Run it from the repository's own\n" +
+			"checkout; the entry is named [name], else the repository's name.\n\n" +
+			"Nothing is converted on its own: a repository's image: block or dockerfile:\n" +
+			"keeps working untouched until this command is run for it, and fugaro update\n" +
+			"never runs it. A definition taken from the workflow's image: block is\n" +
+			"rendered and held in the entry (source: inline); a dockerfile: path stays a\n" +
+			"pointer at that file (source: dockerfile), so the entry follows it.\n\n" +
+			"The change to fugaro.yaml is a file in your working tree, not a commit: it is\n" +
+			"yours to review and commit beside whatever else the same change carries.\n\n" +
+			"This promote is not the promote step of a Cloud Build (images/derived/\n" +
+			"cloudbuild.yaml): that step moves a build's latest tag onto the image it\n" +
+			"just built, and this command copies a definition into the catalog. The two\n" +
+			"share the word and nothing else.",
+		Args: cobra.RangeArgs(1, 2),
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return repoImagesRemoved()
+		},
+	}
+	addCloudFlags(cmd, &o)
+	return cmd
+}
 
 func newImageBuildCmd() *cobra.Command {
 	var o imageBuildOptions
@@ -195,7 +229,7 @@ func runImageBuild(cmd *cobra.Command, name string, o imageBuildOptions) error {
 			return &ExitError{Code: ExitUserError, Err: errors.New("a catalog entry is built by Cloud Build; --local builds the derived image of the workflow you are in")}
 		}
 		if repoImagesOff {
-			return repoImagesDisabled(cmd.OutOrStdout())
+			return repoImagesRemoved()
 		}
 		return runImageBuildLocal(cmd, o)
 	}
@@ -213,7 +247,7 @@ func runImageBuild(cmd *cobra.Command, name string, o imageBuildOptions) error {
 			return &ExitError{Code: ExitUserError, Err: errors.New("--workflow names a workflow's derived image and a positional name names a catalog entry: give one of them, not both")}
 		}
 		if repoImagesOff {
-			return repoImagesDisabled(cmd.OutOrStdout())
+			return repoImagesRemoved()
 		}
 		return runImageBuildCloud(cmd, o)
 	}

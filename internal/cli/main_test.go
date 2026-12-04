@@ -50,9 +50,10 @@ var testConfigRoot string
 var testStateRoot string
 
 // repoImagesOffShipped is what repoImagesOff held when TestMain took over
-// (image.go): D1900's ruling as the CLI ships it. TestMain opens that door for
-// every other test, and TestRepoImageRefreshIsDisabled asserts this instead —
-// a build that stopped answering the notice would otherwise pass the suite.
+// (image.go): the ruling as the CLI ships it, a refusal now that the
+// per-repository image commands are gone (job-model IM5). TestMain opens that
+// door for every other test, and TestRepoImageCommandsRefused asserts this
+// instead — a build that stopped refusing would otherwise pass the suite.
 var repoImagesOffShipped bool
 
 // repoSecretsOffShipped is the same pair for D2313's door (config.RepoSecretsOff,
@@ -187,16 +188,17 @@ func TestMain(m *testing.M) {
 	openRecordBucket = offGoogle(openRecordBucket, "openRecordBucket")
 	updateRetryOpen = offGoogle(updateRetryOpen, "updateRetryOpen")
 	// D1900's door (image.go, repoImagesOff) is the other one of these: the
-	// commands that build a repository's own image answer the notice while it
-	// is set, and the tests of that machinery -- the derived build, the check
-	// job, the refresh's steps, all of them still in the tree because the
-	// ruling keeps the code -- drive it with the door open, exactly as they did
-	// before the ruling. TestRepoImageRefreshIsDisabled is the test of the
-	// ruling itself, and it turns it on again for its own run.
+	// commands that build, refresh or check a repository's own image answer the
+	// refusal while it is set (job-model IM5), and the tests of that machinery
+	// -- the derived build, the check job, the refresh's steps, all of them
+	// still in the tree because update converges a release-behind installation
+	// with them -- drive it with the door open, exactly as they did before the
+	// ruling. TestRepoImageCommandsRefused is the test of the ruling itself,
+	// and it turns it on again for its own run.
 	//
 	// What the package ships is read before it is opened, because a suite that
 	// only ever clears the door would pass just as happily on a build that had
-	// stopped answering the notice: that test asserts the value kept here.
+	// stopped refusing: that test asserts the value kept here.
 	repoImagesOffShipped = repoImagesOff
 	repoImagesOff = false
 	// D2313's door (config.RepoSecretsOff) is the third of these, and the one

@@ -767,3 +767,80 @@ func TestImageBuildWritesALog(t *testing.T) {
 		t.Errorf("the default view still prints the run's own progress line:\n%s", out)
 	}
 }
+
+// TestRepoImageCommandsRefused: the per-repository image commands are gone
+// (job-model IM5; D1190, D1199, D1200), so every one of them refuses and its
+// refusal names image_name: — the forward path, the catalog entry a workflow
+// points at — rather than answering D1900's notice and exiting 0. The derived
+// build's machinery stays in the tree (fugaro update converges a release-behind
+// installation with it), so the tests of that machinery open the door
+// (TestMain) and this is the one that reads it as the CLI ships it.
+func TestRepoImageCommandsRefused(t *testing.T) {
+	if !repoImagesOffShipped {
+		t.Error("the CLI ships with the per-repository image commands refused: the refusal is the release's behaviour, not a switch this test sets")
+	}
+	useVersion(t, "0.5.1")
+	useSelf(t)
+	noProjectLayerBucket(t)
+	t.Cleanup(func() { repoImagesOff = false })
+	repoImagesOff = true
+
+	for _, args := range [][]string{
+		{"image", "build", "--workflow", "app"},
+		{"image", "build", "--local"},
+		{"image", "check", "--job"},
+		{"image", "check"},
+		{"image", "refresh"},
+		{"image", "promote", "acme/app"},
+	} {
+		out, _, err := executeStdin(t, "", args...)
+		if err == nil {
+			t.Errorf("%v was answered %q, want a refusal", args, out)
+			continue
+		}
+		if !strings.Contains(err.Error(), "image_name") {
+			t.Errorf("%v's refusal does not name image_name: %v", args, err)
+		}
+	}
+
+	// A project with no catalog is the build's fallthrough arm: the command
+	// opens the cloud to read the catalog, finds none, and refuses before it
+	// submits anything.
+	fb, _ := cloudBuildCheckout(t, false)
+	out, _, err := executeBuild(t, "image", "build")
+	if err == nil {
+		t.Errorf("a bare image build was answered %q, want a refusal", out)
+	} else if !strings.Contains(err.Error(), "image_name") {
+		t.Errorf("a bare image build's refusal does not name image_name: %v", err)
+	}
+	if n := buildPosts(fb); n != 0 {
+		t.Fatalf("the build submitted %d Cloud Builds, want none", n)
+	}
+}
+
+// TestTheCLIWritesNoWorkflowImageName: `image promote` was the CLI's only
+// writer of a workflow's image_name (D1147, R7's SEC), and with the
+// per-repository image commands gone no non-test file may write that key: a
+// second writer would be a conversion nothing asked for.
+func TestTheCLIWritesNoWorkflowImageName(t *testing.T) {
+	names, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var writers []string
+	for _, name := range names {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		data, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(data), `"image_name"`) {
+			writers = append(writers, name)
+		}
+	}
+	if len(writers) != 0 {
+		t.Errorf("the CLI writes image_name in %v, want none: the per-repository image commands are gone and nothing converts a repository's image on its own", writers)
+	}
+}
