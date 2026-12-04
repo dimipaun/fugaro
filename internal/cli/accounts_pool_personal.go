@@ -122,6 +122,8 @@ func personalPoolPost(ctx context.Context, serviceURL, path string, req any, did
 		hreq.Header.Set("Content-Type", "application/json")
 		hreq.Header.Set("Accept", "application/json")
 		hreq.Header.Set("Authorization", "Bearer "+token)
+		// A front end replaces Authorization; the person's own token also travels here.
+		hreq.Header.Set(credsvc.HeaderPersonIdentity, token)
 		return designateClient().Do(hreq)
 	})
 	if err != nil {

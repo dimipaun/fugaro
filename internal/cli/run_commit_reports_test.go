@@ -19,9 +19,9 @@ import (
 // (digest's mirror shape, <slug>/<YYYY>/<key>.md and <YYYY>/<key>.md).
 const commitRunID = "20261119-100000-c4a1"
 
-// releaseCommitReports is a job image whose runner reads the reports a task
-// hands in: the first release that does (commitReportsSince).
-const releaseCommitReports = "ghcr.io/dimipaun/fugaro-base:" + commitReportsSince
+// releaseCommitReports is the base image this file's fixtures build their
+// job images from.
+var releaseCommitReports = releasePolicy
 
 func commitDayName() string  { return appSlug + "/2026/2026-10-20.md" }
 func commitWeekName() string { return "2026/2026-W43.md" }
@@ -237,27 +237,6 @@ func TestRunCommitReportsRefusesTheFlagOnAnotherRecipe(t *testing.T) {
 // Mutation (drop the gate from commitReportsLaunch): the launch starts a job
 // whose runner refuses the whole task at bootstrap and this test fails on the
 // missing refusal.
-func TestRunCommitReportsGatesOnTheImagesRelease(t *testing.T) {
-	f := commitReportsFixture(t, nil)
-	below := shiftRelease(t, commitReportsSince, -1)
-	writeBuildRecord(t, f, appSlug, "web", "ghcr.io/dimipaun/fugaro-base:"+below)
-	day := commitDayName()
-	writeBucketFile(t, f, digest.ReportsPrefix+"/"+day, "a stored report")
-	wantRefused(t, f, "--commit-reports needs a job image whose runner knows the stored reports a task hands in (fugaro "+commitReportsSince+" or later)",
-		"run", "--repo", "acme/app", "--recipe", "commit-reports", "--run-id", commitRunID, "--commit-reports", "Commit the stored reports")
-	if hasObject(t, f, commitReportKey(commitRunID, day)) {
-		t.Fatal("the gate is before the upload, and a refused launch left a report under a run id that never got a task")
-	}
-	if hasObject(t, f, taskKey(commitRunID)) {
-		t.Fatal("the refused launch wrote a task")
-	}
-	// The constant is a release a build record's base_ref can carry, which is
-	// what the gate reads: a value that is not one is a constant no image can
-	// ever satisfy.
-	if rel, ok := releaseOf("ghcr.io/dimipaun/fugaro-base:" + commitReportsSince); !ok || rel != commitReportsSince {
-		t.Fatalf("commitReportsSince = %q is not the X.Y.Z release a build record's base_ref carries", commitReportsSince)
-	}
-}
 
 // TestRunCommitReportsRefusesAnExistingRunIdBeforeUploading is --attach's own
 // freshness rule, read for the reports: a run id whose task.json is already

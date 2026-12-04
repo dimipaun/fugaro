@@ -61,21 +61,25 @@
 #      `N: CONFLICTING, not merged`, `N: UNKNOWN, not merged`,
 #      `N: not open (STATE)` or `N: merge failed: <gh's last line>` -- and then
 #      `merged X of Y`;
-#   5. when at least one pull request merged, the census runs on the merged tree
-#      and its result is printed after that summary: scripts/docs-census.sh
-#      tests the docs and plugin suites in a worktree of `origin/<base>`, where
-#      the base is the one the pull requests named (`main` when none did). It is
-#      what catches a batch that moved a pinned count in a doc -- two pull
-#      requests each moving the same figure merge with no conflict at all and
-#      leave the base red for a 25-minute CI run. `--no-census` skips it, and so
-#      does `--check-only`, which merges nothing. A batch into more than one base
-#      is skipped with a line -- one tree, not two -- and so is one whose `--repo`
-#      names a repository this checkout is not, since the census reads this
-#      checkout's `origin/<base>` and would otherwise report on a tree nobody
-#      merged into.
+#   5. when at least one pull request merged, the batch check runs on the merged
+#      tree and its result is printed after that summary: scripts/batch-check.sh
+#      tests the docs and plugin suites and then the packages the batch's range
+#      reaches, in a worktree of `origin/<base>`, where the base is the one the
+#      pull requests named (`main` when none did) and the range starts at the
+#      commit the base was on before the batch. It is what catches a batch that
+#      moved a pinned count in a doc -- two pull requests each moving the same
+#      figure merge with no conflict at all and leave the base red for a
+#      25-minute CI run -- and a batch whose combination breaks tests neither
+#      pull request ran. `--no-census` skips it, and so does `--check-only`,
+#      which merges nothing. A batch into more than one base is skipped with a
+#      line -- one tree, not two -- and so is one whose `--repo` names a
+#      repository this checkout is not, since the check reads this checkout's
+#      `origin/<base>` and would otherwise report on a tree nobody merged into.
+#      A checkout that never fetched the base has no commit to start the range
+#      at, and only the census runs.
 #
-# Exit: 0 when every pull request ended merged and the census passed, 1 when any
-# pull request did not end merged or the census failed (the summary lines say
+# Exit: 0 when every pull request ended merged and the batch check passed, 1 when
+# any pull request did not end merged or the check failed (the summary lines say
 # which), 2 for a usage error, for a coding agent's session or for a tool that
 # is not on PATH.
 #
@@ -513,19 +517,20 @@ printf 'merged %s of %s\n' "$merged" "$total"
 status=0
 [ "$merged" -eq "$total" ] || status=1
 
-# The census is the last thing the batch prints, after the summary a person
+# The batch check is the last thing the batch prints, after the summary a person
 # reads first, and it is what tells them the merges left the base red: two pull
 # requests each moving the same pinned count in a doc conflict with nothing and
 # still fail seven tests. Its own exit status is the batch's, even when every
-# merge succeeded, and the census script prints why.
+# merge succeeded, and the check prints why.
 #
-# The tree it can read is this checkout's: docs-census.sh fetches origin/<base>
-# of the repository it is run in. A --repo naming another repository -- a
-# checkout of one landing pull requests of another -- would test the caller's
-# tree and answer `census: ok` about a tree nobody merged into, or fail over a
-# base that repository never had, which is worse than no census: a person cannot
-# tell a wrong `ok` from a right one. So the batch says what it merged into and
-# where to census it, the same way it answers a batch of two bases.
+# The tree it can read is this checkout's: docs-census.sh, and the worktree
+# batch-check.sh tests in, fetch origin/<base> of the repository it is run in. A
+# --repo naming another repository -- a checkout of one landing pull requests of
+# another -- would test the caller's tree and answer `census: ok` about a tree
+# nobody merged into, or fail over a base that repository never had, which is
+# worse than no check: a person cannot tell a wrong `ok` from a right one. So the
+# batch says what it merged into and where to check it, the same way it answers a
+# batch of two bases.
 if [ "$CENSUS" = yes ] && [ "$merged" -gt 0 ]; then
   census_skip=""
   if [ -n "$MULTI_BASE" ]; then
@@ -533,15 +538,22 @@ if [ "$CENSUS" = yes ] && [ "$merged" -gt 0 ]; then
   elif [ -n "$REPO" ]; then
     census_repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner 2>/dev/null || true)
     if [ "$(printf '%s' "$census_repo" | tr '[:upper:]' '[:lower:]')" != "$(printf '%s' "$REPO" | tr '[:upper:]' '[:lower:]')" ]; then
-      census_skip="the batch merged into $REPO and this is not a checkout of it: run bash scripts/docs-census.sh --base $BASE from one"
+      census_skip="the batch merged into $REPO and this is not a checkout of it: run bash scripts/batch-check.sh --base <sha> from one"
     fi
   fi
   if [ -n "$census_skip" ]; then
     printf 'census: skipped (%s)\n' "$census_skip"
+  elif [ -n "$SINCE" ]; then
+    # The census and then the affected packages of the batch's range, in the tree
+    # the merges made: batch-check.sh runs the census itself, so a batch whose
+    # range this checkout knows gets both halves in one command.
+    if ! bash "$here/batch-check.sh" --base "$SINCE" --branch "$BASE"; then
+      status=1
+    fi
   else
-    census_args=(--base "$BASE")
-    if [ -n "$SINCE" ]; then census_args+=(--since "$SINCE"); fi
-    if ! bash "$here/docs-census.sh" "${census_args[@]}"; then
+    # Without the commit the batch started at there is no range to select the
+    # affected packages from, so only the census runs.
+    if ! bash "$here/docs-census.sh" --base "$BASE"; then
       status=1
     fi
   fi

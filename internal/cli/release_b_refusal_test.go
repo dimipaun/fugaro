@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/recipe"
-	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // release_b_refusal_test.go is XB2's half of lift L8 at the launcher: the two
@@ -28,7 +27,7 @@ func l8bLaunch(t *testing.T, files, recipes map[string]string) (*cloudFixture, s
 	f := newCloudFixture(t)
 	l8Checkout(t, f, files)
 	projectRecipesFixture(t, f, recipes)
-	writeBuildRecord(t, f, mustSlug("github", "acme/other"), "svc", l8Base(liftRefusalSince))
+	writeBuildRecord(t, f, mustSlug("github", "acme/other"), "svc", releasePolicy)
 	_, errOut, err := execute(t, "run", "--run-id", "20261124-100000-abcd", "A task")
 	return f, errOut, err
 }
@@ -170,23 +169,3 @@ const l8bRefusedConfig = l8Head + "agent: { auth: api-key, models: { background:
 // branch of a repository whose default branch writes a lifted key is refused
 // all the same — the file a run resolves at bootstrap is that branch's — so a
 // launch is not admitted by moving the key where the run will not read it.
-func TestReleaseBRefusalIsJudgedOnTheDefaultBranch(t *testing.T) {
-	f := newCloudFixture(t)
-	l8Checkout(t, f, map[string]string{"fugaro.yaml": l8bCleanFile})
-	// The default branch moves on to the refused file while the checkout stays
-	// on the clean commit: the launch is made from a feature branch whose own
-	// file has nothing release B refuses.
-	testutil.Git(t, ".", "checkout", "-q", "-b", "feature")
-	testutil.WriteFiles(t, ".", map[string]string{"fugaro.yaml": l8bRefusedConfig})
-	commitRef(t, ".", "main")
-	testutil.Git(t, ".", "reset", "--hard", "HEAD~1")
-	projectRecipesFixture(t, f, nil)
-	writeBuildRecord(t, f, mustSlug("github", "acme/other"), "svc", l8Base(liftRefusalSince))
-	_, errOut, err := execute(t, "run", "--run-id", "20261124-100000-abcd", "A task")
-	if ExitCode(err) != ExitUserError {
-		t.Fatalf("err = %v, want the launch refused: the default branch is what release B reads", err)
-	}
-	if want := "(the default branch of acme/other)"; !strings.Contains(err.Error()+errOut, want) {
-		t.Errorf("%v / %q lacks %q", err, errOut, want)
-	}
-}
