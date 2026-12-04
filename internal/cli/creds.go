@@ -2598,8 +2598,8 @@ func providerKeyProjectBoundRefusal(lc *localcfg.Config, provider string) error 
 		return nil
 	}
 	if p.OpenToEveryRepo() {
-		return userErr("providers.%s.allow_data_to is absent or [\"*\"], so the provider serves every repository the policy admits, and a project-wide key is entered once for the project (provider-key--<provider>): claude_accounts.%s.allow_data_to names fewer, so the entry would send the key to a repository its own list excludes. Narrow providers.%s.allow_data_to to the repositories claude_accounts.%s.allow_data_to names, or widen that list; nothing was written",
-			pluginwire.Printable(provider), pluginwire.Printable(provider), pluginwire.Printable(provider), pluginwire.Printable(provider))
+		return userErr("providers.%s.allow_data_to is open, outside claude_accounts.%s.allow_data_to: narrow the provider's list, or widen it; nothing was written",
+			pluginwire.Printable(provider), pluginwire.Printable(provider))
 	}
 	var outside []string
 	for _, repo := range p.AllowDataTo {
@@ -2611,8 +2611,8 @@ func providerKeyProjectBoundRefusal(lc *localcfg.Config, provider string) error 
 		return nil
 	}
 	slices.Sort(outside)
-	return userErr("providers.%s.allow_data_to names %s, which claude_accounts.%s.allow_data_to does not, and a project-wide key is entered once for the project (provider-key--<provider>): the entry serves the provider's whole list, so the key would reach a repository the credential's own list excludes. Narrow providers.%s.allow_data_to to the repositories claude_accounts.%s.allow_data_to names, or widen that list; nothing was written",
-		pluginwire.Printable(provider), strings.Join(outside, ", "), pluginwire.Printable(provider), pluginwire.Printable(provider), pluginwire.Printable(provider))
+	return userErr("providers.%s.allow_data_to names %s, outside claude_accounts.%s.allow_data_to: narrow the provider's list, or widen it; nothing was written",
+		pluginwire.Printable(provider), strings.Join(outside, ", "), pluginwire.Printable(provider))
 }
 
 // providerKeyBundleDoc is the document a provider-key write leaves in place:

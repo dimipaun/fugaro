@@ -509,7 +509,7 @@ func TestAProjectWideWriteIsRefusedWhenTheCredentialIsNarrowerThanTheProvider(t 
 		if err == nil || ExitCode(err) != ExitUserError {
 			t.Fatalf("creds set with a credential narrower than its provider: err = %v\n%s", err, errOut)
 		}
-		assertProjectBoundRefusal(t, err, out+errOut, value, r.sm, bundleID)
+		assertProjectBoundRefusal(t, err, out+errOut, value, "owner/repo-b", r.sm, bundleID)
 	})
 	t.Run("accounts add", func(t *testing.T) {
 		r := providerKeyRig(t, providerKeyNarrowCredentialLocal)
@@ -520,7 +520,7 @@ func TestAProjectWideWriteIsRefusedWhenTheCredentialIsNarrowerThanTheProvider(t 
 		if err == nil || ExitCode(err) != ExitUserError {
 			t.Fatalf("accounts add with a credential narrower than its provider: err = %v\n%s", err, errOut)
 		}
-		assertProjectBoundRefusal(t, err, out+errOut, value, r.sm, bundleID)
+		assertProjectBoundRefusal(t, err, out+errOut, value, "owner/repo-b", r.sm, bundleID)
 	})
 	t.Run("secrets set", func(t *testing.T) {
 		sm := secretsFixture(t)
@@ -531,20 +531,21 @@ func TestAProjectWideWriteIsRefusedWhenTheCredentialIsNarrowerThanTheProvider(t 
 		if err == nil || ExitCode(err) != ExitUserError {
 			t.Fatalf("secrets set --project-wide with a credential narrower than its provider: err = %v\n%s", err, errOut)
 		}
-		assertProjectBoundRefusal(t, err, out+errOut, value, sm, bundleID)
+		assertProjectBoundRefusal(t, err, out+errOut, value, "acme/other", sm, bundleID)
 	})
 }
 
 // assertProjectBoundRefusal is the sentence all three doors share: the two
-// fields the write cannot reconcile, the ONE project entry it would set, the
-// fix, and no value on either stream and no version written.
-func assertProjectBoundRefusal(t *testing.T, err error, shown, value string, sm *gcpfake.Secrets, bundleID string) {
+// fields the write cannot reconcile, the repository the provider reaches and
+// the credential does not, the fix, and no value on either stream and no
+// version written.
+func assertProjectBoundRefusal(t *testing.T, err error, shown, value, outside string, sm *gcpfake.Secrets, bundleID string) {
 	t.Helper()
 	for _, want := range []string{
 		"providers.team-a.allow_data_to",
 		"claude_accounts.team-a.allow_data_to",
-		"provider-key--<provider>",
-		"Narrow providers.team-a.allow_data_to",
+		"narrow the provider's list, or widen it",
+		outside,
 		"nothing was written",
 	} {
 		if !strings.Contains(err.Error(), want) {
@@ -573,8 +574,8 @@ func TestAProjectWideWriteIsRefusedForAnOpenProvider(t *testing.T) {
 	}
 	for _, want := range []string{
 		"providers.team-a.allow_data_to",
-		"serves every repository the policy admits",
-		"provider-key--<provider>",
+		"is open",
+		"claude_accounts.team-a.allow_data_to",
 		"nothing was written",
 	} {
 		if !strings.Contains(err.Error(), want) {

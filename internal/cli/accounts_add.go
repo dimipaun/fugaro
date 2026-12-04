@@ -299,8 +299,8 @@ func runAccountsAdd(cmd *cobra.Command, name string, o accountsAddOptions) error
 	profile := ""
 	if config.KeyCredentialType(typ) {
 		if o.profile != "" {
-			return userErr("--profile %s: profiles.<p>.claude_accounts serves a Claude account TOKEN to a run, and %s is a key credential — its value is stored under %s and no job mounts it as CLAUDE_CODE_OAUTH_TOKEN, so this would deploy a job reading an empty token. A key credential is served from the credentials service's bundle, bound by providers.%s.allow_data_to and the published allow-list (D3670), not by a profile; drop --profile",
-				pluginwire.Printable(o.profile), pluginwire.Printable(name), config.CredentialSecret(name), pluginwire.Printable(name))
+			return userErr("--profile %s: a key credential is served by the credentials service, bound by providers.%s.allow_data_to, not by a profile; drop --profile",
+				pluginwire.Printable(o.profile), pluginwire.Printable(name))
 		}
 		// The other half of that state, and the one no flag of this run shows: a
 		// name a profile ALREADY lists is the file's, not this run's, so refusing
