@@ -142,5 +142,5 @@ D3641 (amended) and D3648 depart from the recommendation and are followed throug
 - **U2.** That a reindex makes `runs ls` omit new runs (spec item 8). `runindex.ResetReindex` makes the summary `complete: false`, and the listing says so; no code says new runs are left out. D3648's by-id read removes the dependence either way.
 - **U3.** Settled by F24.
 - **U4.** The spec's counts for item 5 (twenty merges, 36 red tests). `docs/status.md` records an evening batch of 29 merges. The plan does not depend on either number.
-- **U6.** That `fugaro doctor --json` reports the installation's version stamp so CN1 can read it back; CN1's run settles it, and otherwise reads the stamp where `update_version_stamp.go` writes it.
+- **U6 (settled 2026-12-03: not reported).** `fugaro doctor --json` reports the running binary's build tag (`release.tag`), not the project's `config/policy/required_cli` node, so CN1 cannot read the installation's stamp back; it holds the downloaded binary to the tag instead, and reads no stamp. Reading the stamp (the node directly, or a `doctor` field added by a later task) is deferred — CN1's Deferred line — and CN2 must not rely on the canary for it.
 - **U5.** That `ee/identitysvc/terraform` and `ee/identitysvc/rootkey/terraform` pass `terraform validate` today. TF1 runs it first and fixes what fails.

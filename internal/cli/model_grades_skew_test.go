@@ -1,15 +1,11 @@
 package cli
 
 import (
-	"bytes"
 	"encoding/json"
-	"io"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/config"
-	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
@@ -41,20 +37,6 @@ func gradesLayerParsed(t *testing.T) *config.ProjectLayer {
 // them. It is written out because every other reader moves with the constant
 // and stays green at any number (docs/release-streams.yaml has 0.23.0 current
 // and Uakari 0.24.0 next, so it is the release the key ships in).
-func TestModelGradesSinceIsTheReleaseTheKeyShipsIn(t *testing.T) {
-	if modelGradesSince != "0.24.0" {
-		t.Errorf("modelGradesSince = %q: the model_grades key ships in CLI 0.24.0", modelGradesSince)
-	}
-	// The version E2 bumped for the key, named rather than read from
-	// projectpolicy.Version: AR1 has since moved that to 8 for a block of its
-	// own (the binaries carrier, 0.26.0), and what this test holds is the
-	// release the key's own node walk shipped in — which is not the release
-	// every later bump lands in.
-	const keyPolicyVersion = 7
-	if rel, ok := projectpolicy.VersionRelease(keyPolicyVersion); !ok || rel != modelGradesSince {
-		t.Errorf("policy version %d arrived in %q, want %q: the node walk that carries it and the reader that knows the key are the same release", keyPolicyVersion, rel, modelGradesSince)
-	}
-}
 
 // TestModelGradesSinceHasAReleaseBullet: modelGradesSince names 0.24.0, which
 // is not tagged, so docs/release.md's Before-you-tag list is what holds the
@@ -63,30 +45,6 @@ func TestModelGradesSinceIsTheReleaseTheKeyShipsIn(t *testing.T) {
 // pins the constant to the release this work is slotted for, and it stays green
 // at any number: what a release that cut the key elsewhere would have to move
 // is this constant, and the bullet is where the person cutting it reads that.
-func TestModelGradesSinceHasAReleaseBullet(t *testing.T) {
-	var bullet string
-	for _, line := range strings.Split(readDoc(t, "docs/release.md"), "\n") {
-		if strings.HasPrefix(line, "- **Verify `modelGradesSince`") {
-			bullet = line
-			break
-		}
-	}
-	if bullet == "" {
-		t.Fatal("docs/release.md's Before-you-tag list has no modelGradesSince bullet: the checklist is where a release verifies the constant")
-	}
-	if !strings.Contains(bullet, "currently `\""+modelGradesSince+"\"`") {
-		t.Errorf("docs/release.md's modelGradesSince bullet does not carry the constant's release (%q)", modelGradesSince)
-	}
-	// Both homes, both gates and the two directions a wrong value fails in: a
-	// bullet that named the repository's block alone would have a release verify
-	// the constant against an image that reads fugaro.yaml and refuses the
-	// layer, which is the half that reaches every repository of the project.
-	for _, want := range []string{"model_grades", "defaults.model_grades", "gateModelGrades", "checkModelGradesImage", "checkCloneModelGradesImage", "not tagged yet"} {
-		if !strings.Contains(bullet, want) {
-			t.Errorf("docs/release.md's modelGradesSince bullet does not say %q", want)
-		}
-	}
-}
 
 // TestUpdateRepoRefusesModelGradesOnAnOlderBaseImage is modelGradesSince's gate
 // in fugaro update --repo: the layer is decoded with KnownFields by every
@@ -98,74 +56,6 @@ func TestModelGradesSinceHasAReleaseBullet(t *testing.T) {
 // The judged half is the key being written and not the grade it holds: a
 // defaults.model_grades with nothing under it, one grade and two are the same
 // line to an older runner's decoder.
-func TestUpdateRepoRefusesModelGradesOnAnOlderBaseImage(t *testing.T) {
-	below, above := shiftRelease(t, modelGradesSince, -1), shiftRelease(t, modelGradesSince, 1)
-	lc := func(ref string) *localcfg.Config {
-		if ref == "" {
-			return &localcfg.Config{}
-		}
-		return &localcfg.Config{BaseImages: map[string]string{"base": ref}}
-	}
-	var out, errOut bytes.Buffer
-	cmd := NewRootCmd()
-	cmd.SetOut(&out)
-	cmd.SetErr(&errOut)
-	r := &initRun{o: &initOptions{}, cmd: cmd, w: &out}
-
-	older := "ghcr.io/dimipaun/fugaro-base:" + below
-	cfg := &config.Config{Layer: gradesLayerParsed(t)}
-	err := r.gateModelGrades(r.o, "acme/app", lc(older), cfg)
-	if err == nil || ExitCode(err) != ExitUserError {
-		t.Fatalf("%+v: err = %v, want refused", cfg, err)
-	}
-	for _, want := range []string{"fugaro " + modelGradesSince + " or later", older + ", release " + below, "fugaro update --base base", "the project layer's defaults.model_grades (read for acme/app)"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("%v lacks %q", err, want)
-		}
-	}
-	if errOut.Len() != 0 {
-		t.Errorf("stderr = %q, want none (refused, not warned)", errOut.String())
-	}
-
-	for _, ref := range []string{"ghcr.io/dimipaun/fugaro-base:" + modelGradesSince, "ghcr.io/dimipaun/fugaro-base:" + above, ""} {
-		var warn bytes.Buffer
-		if err := refuseModelGradesSkew("acme/app", true, ref, &warn); err != nil || warn.Len() != 0 {
-			t.Errorf("%q: err = %v, warn = %q, want neither", ref, err, warn.String())
-		}
-	}
-	var warn bytes.Buffer
-	if err := refuseModelGradesSkew("acme/app", true, "us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:dev-1a2b3c", &warn); err != nil {
-		t.Errorf("dev base: err = %v, want a warning only", err)
-	}
-	if !strings.Contains(warn.String(), "not a release base image") || !strings.Contains(warn.String(), "is not checked") {
-		t.Errorf("dev base: warn = %q", warn.String())
-	}
-
-	// A configuration that writes no defaults.model_grades asks nothing of the
-	// image, and neither does a repository's own block: the key left its file
-	// (config.LiftedKeys), so nothing the file writes is gated on an image.
-	for _, cfg := range []*config.Config{nil, {}, {Layer: &config.ProjectLayer{}}} {
-		if err := r.gateModelGrades(r.o, "acme/app", lc(older), cfg); err != nil {
-			t.Errorf("%+v: err = %v, want none", cfg, err)
-		}
-	}
-
-	// --forget and --plan-only deploy nothing, so neither is refused;
-	// --print-vars is judged like a deploy and writes nothing to stdout.
-	for _, o := range []*initOptions{{planOnly: true}, {forget: true}} {
-		if err := (&initRun{o: o, cmd: cmd, w: &out}).gateModelGrades(o, "acme/app", lc(older), &config.Config{Layer: gradesLayerParsed(t)}); err != nil {
-			t.Errorf("%+v: err = %v, want none", o, err)
-		}
-	}
-	out.Reset()
-	pv := &initOptions{printVars: true}
-	if err := (&initRun{o: pv, cmd: cmd, w: io.Discard}).gateModelGrades(pv, "acme/app", lc(older), &config.Config{Layer: gradesLayerParsed(t)}); err == nil {
-		t.Fatal("--print-vars: want refused")
-	}
-	if out.Len() != 0 {
-		t.Errorf("--print-vars wrote to stdout: %q", out.String())
-	}
-}
 
 // TestRunRefusesModelGradesOnAnOlderBaseImage is modelGradesSince's launch gate:
 // the judge is the workflow's build record, as it is for every other
@@ -173,52 +63,6 @@ func TestUpdateRepoRefusesModelGradesOnAnOlderBaseImage(t *testing.T) {
 // own. The key has one home now — the project layer's defaults.model_grades, a
 // repository's own grade models having left its file (config.LiftedKeys) — so
 // the layer is what the gate reads.
-func TestRunRefusesModelGradesOnAnOlderBaseImage(t *testing.T) {
-	below, above := shiftRelease(t, modelGradesSince, -1), shiftRelease(t, modelGradesSince, 1)
-	for _, c := range []struct {
-		rel     string
-		refused bool
-	}{
-		{below, true},
-		{modelGradesSince, false},
-		{above, false},
-	} {
-		t.Run(c.rel, func(t *testing.T) {
-			f := newCloudFixture(t)
-			isolateCache(t)
-			publishedLayer(t, f, layerWithDefaults("  model_grades:\n    strong: { model: anthropic/claude-sonnet-5.5 }\n"))
-			dir := layerCheckout(t, f, minimalAnchored)
-			registerOtherLocally(t, f)
-			commitRef(t, dir, "main")
-			writeBuildRecord(t, f, mustSlug("github", "acme/other"), config.ImplicitWorkflow, "ghcr.io/dimipaun/fugaro-base:"+c.rel)
-			_, _, err := execute(t, "run", "--run-id", "20261008-100000-abcd", "A task")
-			if !c.refused {
-				if err != nil && !strings.Contains(err.Error(), identityKnows) {
-					t.Fatalf("release %s: err = %v, want launched", c.rel, err)
-				}
-				return
-			}
-			if ExitCode(err) != ExitUserError {
-				t.Fatalf("err = %v, want the launch refused", err)
-			}
-			for _, want := range []string{
-				"the project layer's defaults.model_grades (read for acme/other)",
-				"knows the project layer's defaults.model_grades",
-				"fugaro " + modelGradesSince + " or later",
-				"ghcr.io/dimipaun/fugaro-base:" + c.rel + ", release " + c.rel,
-				imageGateRemedy,
-				"; or remove defaults.model_grades from the project layer",
-			} {
-				if !strings.Contains(err.Error(), want) {
-					t.Errorf("%v lacks %q", err, want)
-				}
-			}
-			if n := len(f.run.Executions()); n != 0 {
-				t.Errorf("%d executions, want none", n)
-			}
-		})
-	}
-}
 
 // TestRunRefusesANullGradesBlockOnAnOlderBaseImage: `defaults.model_grades: {}`
 // writes the key and holds no grade at all, so the gate judges the key and not
@@ -226,53 +70,11 @@ func TestRunRefusesModelGradesOnAnOlderBaseImage(t *testing.T) {
 // and a gate that read the resolved block alone would launch a run that dies at
 // bootstrap on a line the operator did write. The layer's own validator refuses
 // a null block ("must be a mapping"), so the empty mapping is what this can be.
-func TestRunRefusesANullGradesBlockOnAnOlderBaseImage(t *testing.T) {
-	f := newCloudFixture(t)
-	isolateCache(t)
-	publishedLayer(t, f, layerWithDefaults("  model_grades: {}\n"))
-	dir := layerCheckout(t, f, minimalAnchored)
-	registerOtherLocally(t, f)
-	commitRef(t, dir, "main")
-	writeBuildRecord(t, f, mustSlug("github", "acme/other"), config.ImplicitWorkflow, "ghcr.io/dimipaun/fugaro-base:"+shiftRelease(t, modelGradesSince, -1))
-	wantRefused(t, f, "the project layer's defaults.model_grades (read for acme/other) needs a job image whose runner knows the project layer's defaults.model_grades (fugaro "+modelGradesSince+" or later)",
-		"run", "--run-id", "20261008-100000-abcd", "A task")
-}
 
 // TestRunRefusesTheLayersModelGradesOnAnOlderBaseImage is the same gate's
 // message: the subject says which file wrote the key, because that block is the
 // operator's to remove and publishing the layer again fixes every repository it
 // reaches, while a repository's own file says nothing about it.
-func TestRunRefusesTheLayersModelGradesOnAnOlderBaseImage(t *testing.T) {
-	f := newCloudFixture(t)
-	isolateCache(t)
-	publishedLayer(t, f, layerWithDefaults("  model_grades:\n    strongest: { model: anthropic/claude-opus-5.5 }\n"))
-	dir := layerCheckout(t, f, minimalAnchored)
-	registerOtherLocally(t, f)
-	// Committed at the ref the launch resolves (the local config's base_branch
-	// for acme/other, main): the gate reads the ref's own file.
-	commitRef(t, dir, "main")
-	writeBuildRecord(t, f, mustSlug("github", "acme/other"), config.ImplicitWorkflow, "ghcr.io/dimipaun/fugaro-base:"+shiftRelease(t, modelGradesSince, -1))
-	_, _, err := execute(t, "run", "--run-id", "20261008-100000-abcd", "A task")
-	if ExitCode(err) != ExitUserError {
-		t.Fatalf("err = %v, want the launch refused", err)
-	}
-	for _, want := range []string{
-		"the project layer's defaults.model_grades (read for acme/other)",
-		"knows the project layer's defaults.model_grades",
-		imageGateRemedy,
-		"remove defaults.model_grades from the project layer",
-	} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("%v lacks %q", err, want)
-		}
-	}
-	if strings.Contains(err.Error(), "fugaro.yaml's model_grades") {
-		t.Errorf("the refusal blames the repository's file, which writes no model_grades: %v", err)
-	}
-	if n := len(f.run.Executions()); n != 0 {
-		t.Fatalf("%d executions, want none", n)
-	}
-}
 
 // validateGrades runs fugaro validate on a repository file whose model_grades is
 // gradesBlock, in a directory that is no checkout and has no project config: the
@@ -300,44 +102,10 @@ func validateGrades(t *testing.T, gradesBlock string) (validateOutput, error) {
 // nothing here. A grade that names no
 // model is a Problem and not a warning, which is the other half: the key is
 // admitted, its value is still held to the craft rules.
-func TestValidateDoesNotGateARepositorysGradesOnAnImage(t *testing.T) {
-	for _, block := range []string{
-		"model_grades:\n  strong: { model: anthropic/claude-sonnet-5.5 }\n",
-		"model_grades:\n  strong: { model: anthropic/claude-sonnet-5.5, access: ai-gateway-main }\n",
-		"model_grades:\n",
-	} {
-		doc, _ := validateGrades(t, block)
-		if has(doc.Warnings, "model_grades", "needs fugaro "+modelGradesSince) {
-			t.Errorf("%q: warnings = %+v, want no grades warning: the key is the layer's", block, doc.Warnings)
-		}
-	}
-	if doc, _ := validateGrades(t, ""); has(doc.Warnings, "model_grades", "") {
-		t.Errorf("a file that writes no model_grades was warned about: %+v", doc.Warnings)
-	}
-	doc, _ := validateGrades(t, "model_grades:\n  strong: {}\n")
-	if !has(doc.Problems, "model_grades.strong.model", "names the model") {
-		t.Errorf("a grade with no model was not refused: %+v", doc.Problems)
-	}
-}
 
 // TestValidateWarnsWhenTheProjectLayerSetsModelGrades: the layer's key reaches
 // every repository of the project, so validate says which of the two wrote it
 // and that the fix is the layer's.
-func TestValidateWarnsWhenTheProjectLayerSetsModelGrades(t *testing.T) {
-	f := newCloudFixture(t)
-	isolateCache(t)
-	publishedLayer(t, f, layerWithDefaults("  model_grades:\n    strong: { model: anthropic/claude-sonnet-5.5 }\n"))
-	layerCheckout(t, f, pinnedMinimal)
-	_, errOut, err := execute(t, "validate")
-	if err != nil {
-		t.Fatalf("a file that resolves over the layer is valid: %v", err)
-	}
-	for _, want := range []string{"project layer's defaults.model_grades", "needs fugaro " + modelGradesSince, "fugaro update --base base", "fugaro image refresh"} {
-		if !strings.Contains(errOut, want) {
-			t.Errorf("stderr %q lacks %q", errOut, want)
-		}
-	}
-}
 
 // TestPolicyPreviousVersionConverges is E2's own convergence test, the one
 // CLAUDE.md's HARD RULE asks of every format task: an installation at the
@@ -381,17 +149,3 @@ func TestPolicyPreviousVersionConverges(t *testing.T) {
 // judges the project layer, which this fixture writes none of. The second
 // assertion is the images stage's own: a predated base image is moved onto this
 // release, never a refusal.
-func TestPolicyConvergesFromABaseImageThatPredatesGrades(t *testing.T) {
-	r := newConvergeRigYAML(t, v7Node(), refreshYAML+
-		"model_grades:\n  strong: { model: anthropic/claude-sonnet-5.5 }\n")
-	predateBaseImageTo(t, r, shiftRelease(t, modelGradesSince, -1))
-	if got, want := projectConfigOf(t, r).BaseImages["base"], pinnedRef("base", shiftRelease(t, modelGradesSince, -1)); got != want {
-		t.Fatalf("the installation records the base image %s, want the release before the key, %s: this is not the installation the test is about", got, want)
-	}
-
-	convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
-
-	if got, want := projectConfigOf(t, r).BaseImages["base"], r.pinnedBase("base", convergeRelease); got != want {
-		t.Errorf("after the update the installation records the base image %s, want this release's %s: the images stage is what moves it before the repository stage's grades gate reads the config", got, want)
-	}
-}

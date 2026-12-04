@@ -423,9 +423,11 @@ func (s Selection) Image(im Images) string {
 // (D1900, T1 reading b): `image:`, `dockerfile:` and `rebuild:` describe an
 // image this project builds for the repository, which nothing runs while the
 // project has one of its own for the job, so each written key is named once in
-// a warning. A repository's *reference* to the catalog is not one of them: a
-// pin is the entry the job runs and `needs:` is what the tag-cover rule
-// chooses by, both as they are today.
+// a warning. The one answer that is not this shape is the default set aside:
+// there the workflow's own image is what its job runs, so the keys are its own
+// rather than ignored, and only the set-aside warning is printed. A repository's
+// *reference* to the catalog is not one of them: a pin is the entry the job runs
+// and `needs:` is what the tag-cover rule chooses by, both as they are today.
 //
 // The order is this way round because it is the narrow end of D1900: the
 // project's own answer is the map, the map is overridden by a repository that
@@ -452,7 +454,7 @@ func JobImage(req ImageRequest) (Selection, error) {
 		// (T1 b): a pin is used as it is and needs: are what the rule chooses
 		// by. Neither is asked of a project that has no catalog at all.
 		if req.Catalog == nil {
-			return Selection{Source: SourceRepo}, nil
+			return Selection{Source: SourceRepo, Warnings: IgnoredRepoKeys(w)}, nil
 		}
 		e, err := req.choose(w.ImageName)
 		if err != nil {
@@ -468,7 +470,7 @@ func JobImage(req ImageRequest) (Selection, error) {
 			// which is the state a map written before the catalog is built in.
 			// A map naming an entry the project's catalog does not hold is
 			// refused below, where there is a catalog to be wrong about.
-			return Selection{Source: SourceRepo}, nil
+			return Selection{Source: SourceRepo, Warnings: IgnoredRepoKeys(w)}, nil
 		}
 		switch {
 		case mapped:
@@ -485,7 +487,7 @@ func JobImage(req ImageRequest) (Selection, error) {
 			if !ok {
 				// No default to run and nothing naming one: the repository
 				// keeps the image this project builds for it (O4 b).
-				return Selection{Source: SourceRepo}, nil
+				return Selection{Source: SourceRepo, Warnings: IgnoredRepoKeys(w)}, nil
 			}
 			if why := req.cannotRun(marked); why != "" && definesOwnImage(w) {
 				return Selection{Source: SourceRepo, Warnings: []string{defaultSetAside(w, marked, why)}}, nil
@@ -497,7 +499,7 @@ func JobImage(req ImageRequest) (Selection, error) {
 			sel = Selection{Source: SourceCatalog, Entry: e.Entry}
 		}
 	}
-	sel.Warnings = append(sel.Warnings, ignoredRepoKeys(w, sel.Entry)...)
+	sel.Warnings = append(sel.Warnings, IgnoredRepoKeys(w)...)
 	return sel, nil
 }
 
@@ -599,16 +601,18 @@ func warnOnly(w string) []string {
 	return []string{w}
 }
 
-// ignoredRepoKeys names each repository-level key the selection went past
-// (D1900): one warning per key, because the person's fix is per key — a
+// IgnoredRepoKeys names each repository-level key a shared job goes past
+// (D1900, AS7): one warning per key, because the person's fix is per key — a
 // workflow that carries both an image: block and a dockerfile: is two edits —
-// and because the run's own report is where they read it.
+// and because the run's own report is where they read it. It is exported so
+// `fugaro validate` warns about the same keys `fugaro update` does, before a
+// run drops them.
 //
 // Only the keys that describe an image are here. `rebuild:` is one of them
 // although it describes no image: it asks for a per-repository image to be
-// rebuilt on a schedule, and a job that runs no such image has nothing for the
-// rebuild to reach.
-func ignoredRepoKeys(w config.Workflow, e config.Entry) []string {
+// rebuilt on a schedule, and a shared job that runs no such image has nothing
+// for the rebuild to reach.
+func IgnoredRepoKeys(w config.Workflow) []string {
 	keys := []struct {
 		written bool
 		name    string
@@ -622,7 +626,7 @@ func ignoredRepoKeys(w config.Workflow, e config.Entry) []string {
 		if !k.written {
 			continue
 		}
-		out = append(out, fmt.Sprintf("this workflow's %s is ignored: the project's image catalog gives its job the image of the entry %s (D1900)", k.name, e.Name))
+		out = append(out, fmt.Sprintf("this workflow's %s is ignored on a shared job: add what it needs to an image entry with `fugaro image add`", k.name))
 	}
 	return out
 }

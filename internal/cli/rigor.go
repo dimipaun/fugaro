@@ -154,7 +154,7 @@ repository's level instead: ` + "`defaults.rigor.repos.<owner/name>`" + `, or �
 ` + "`--area <glob> --name <name>`" + ` — a member of that named rule. The file is the one
 ` + "`fugaro update`" + ` publishes, and every write ends with ` + "`next: fugaro update`" + `.
 
-A repository's own ` + "`fugaro.yaml`" + ` states neither key any more: since D3237 the
+A repository's own ` + "`fugaro.yaml`" + ` states neither key any more: the
 project sets every repository's rigor mode, so ` + "`--layer repo`" + ` is refused with
 the command that states the level in its new home.
 
@@ -206,7 +206,7 @@ identifies it across the project — so a name the layer does not carry yet adds
 the rule, and GLOB is unioned into the paths of a member the rule already has
 for this repository.
 
-Neither key is a repository's own any more (D3237): a repository's ` + "`rigor.default`" + `
+Neither key is a repository's own any more: a repository's ` + "`rigor.default`" + `
 and ` + "`rigor.areas`" + ` are the project's, and ` + "`--layer repo`" + ` is refused for both with
 the command that states the level here instead. ` + "`--layer local`" + ` is refused too: a
 rigor mode lands in the project layer file and nowhere else.

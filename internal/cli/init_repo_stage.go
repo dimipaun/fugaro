@@ -3,6 +3,8 @@ package cli
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/dimipaun/fugaro/internal/initflow"
@@ -26,6 +28,12 @@ type repositoryStage struct {
 	tg     *repoTarget
 	st     initflow.Status
 	warned bool
+	// ledger is the stage's account of the repositories it read: one line per
+	// repository and the set it could not finish (initflow.Ledger). The loop
+	// reads both off the stage (RepoReporter, HeldReporter) and hands the held
+	// set to every stage after this one, so a repository this run refused is
+	// one they leave exactly as it was (D3644).
+	ledger *initflow.Ledger
 	// notOnboarding is the wizard's first-repository question answered no at
 	// the start of the run (W3.4): this repository is left as it is, so this
 	// stage has nothing to do and nothing to ask for — it says so in its own
@@ -35,7 +43,7 @@ type repositoryStage struct {
 }
 
 func newRepositoryStage(e *initEngine) *repositoryStage {
-	s := &repositoryStage{}
+	s := &repositoryStage{ledger: &initflow.Ledger{}}
 	s.engineStage = &engineStage{e: e, name: initflow.Repository, isolate: true,
 		skip: func() string { return "" }, // Check decides, below
 		run: func(ctx context.Context) error {
@@ -44,12 +52,42 @@ func newRepositoryStage(e *initEngine) *repositoryStage {
 			}
 			s.resolve(ctx)
 			if s.tg != nil {
-				return e.r.repoEngine(ctx, ".", e.bin, true)
+				if err := e.r.repoEngine(ctx, ".", e.bin, true); err != nil {
+					// A repository the engine could not finish is held, never
+					// the project: its own line says which and why, and every
+					// stage behind this one leaves it as it was (D3644). The
+					// refusal is the owner's to clear, so it is a needs-you
+					// stop rather than a failure of the run — and a failure is
+					// what would stop the stages that converge the project's
+					// other repositories.
+					if !repoRefusalHolds(err) {
+						return err
+					}
+					s.hold(s.tg.repo, oneLineCLI(err.Error()))
+					var ny *initflow.NeedsYouError
+					if errors.As(err, &ny) {
+						// The engine's own step for the user (a billable first
+						// build parked for a terminal) already says what to run:
+						// keep it rather than replacing it with the hold's own
+						// line, which names the door and not the step.
+						return err
+					}
+					return &initflow.NeedsYouError{Left: heldLeft(s.e.r.o, s.ledger.Holds())}
+				}
+				return nil
 			}
 			if !s.walks() || !s.covers() {
 				return nil
 			}
-			return e.r.retireEnrolledRoots(ctx, e)
+			if err := e.r.retireEnrolledRoots(ctx, e, s.ledger); err != nil {
+				return err
+			}
+			if held := s.ledger.Holds(); len(held) > 0 {
+				// The walk holds one repository and converges the rest, so the
+				// run has something left for the owner.
+				return &initflow.NeedsYouError{Left: heldLeft(s.e.r.o, held)}
+			}
+			return nil
 		},
 		// A repository a deployed profile admits is enrolled with no
 		// repository-level Terraform (M7, D2312), and the engine records that
@@ -62,6 +100,70 @@ func newRepositoryStage(e *initEngine) *repositoryStage {
 		left: promptLeft(initflow.Repository, "in the checkout, run the command below: it asks you nothing and each apply goes ahead", e.r.o.doorName()),
 	}
 	return s
+}
+
+// RepoLines is what this run said about each repository it read (RepoReporter):
+// one line per repository, and the held ones carry the contract's own needs-you
+// state with the reason (D3644).
+func (s *repositoryStage) RepoLines() []initflow.RepoLine { return s.ledger.RepoLines() }
+
+// Holds is the repositories this run could not finish (HeldReporter): the loop
+// carries them into the stage's result and hands them to every stage after this
+// one, so a repository this run refused is one they leave as it was (D3644).
+func (s *repositoryStage) Holds() []string { return s.ledger.Holds() }
+
+// Note is what the walk did for the repositories it did not hold (StageNote):
+// a stage that reported lines says only how each repository was left, and the
+// walk's own sentence — how many of the project's enrolled repositories have
+// had their own root retired — would otherwise be the one thing a held
+// repository hides, in the run where it matters most.
+func (s *repositoryStage) Note() string { return s.e.r.enrolmentNote }
+
+// hold is the stage's own holdRepo: the stage reads its refusals from more
+// than one place (Check's two arms, authorize's, the engine's), and the same
+// repository reached twice is one line and one entry (Ledger.Hold).
+func (s *repositoryStage) hold(repo, why string) { holdRepo(s.ledger, repo, why) }
+
+// heldLeft is the one step a run that held a repository leaves the owner: the
+// lines above name each held repository and why, and the door is what clears
+// them, once each line is answered. It is one step and not one per repository,
+// and it is what lets a held repository end the run non-zero: a hold with
+// nothing left would settle the stage "done" and exit zero, which is the one
+// thing a held repository must never do (D3644, R5).
+func heldLeft(o *initOptions, held []string) initflow.Left {
+	return initflow.Left{Stage: initflow.Repository, Kind: initflow.LeftCommand,
+		Text: fmt.Sprintf("%d %s held for you: clear each line above, then run the command below",
+			len(held), plural(len(held), "repository is", "repositories are")),
+		Commands: []string{selfCommand() + " " + o.doorName()}}
+}
+
+// repoRefusalHolds is whether a refusal the repository engine returned is one
+// this repository is held for rather than a failure of the run (D3644): the
+// engine's own step for the user (a billable first build parked for a
+// terminal, an App ID the gate needs) and a read of this repository that did
+// not answer (a 403 listing its jobs or executions, a root that would not
+// plan). A refusal about a document that must be fixed before any repository
+// can be converged — the machine's local config, a spec that cannot be
+// composed — stays the run's failure: holding every repository for it would
+// name one hole once per repository and converge none of them.
+func repoRefusalHolds(err error) bool {
+	var ny *initflow.NeedsYouError
+	if errors.As(err, &ny) {
+		return true
+	}
+	var ee *ExitError
+	return !errors.As(err, &ee) || ee.Code != ExitUserError
+}
+
+// holdRepo records one repository a stage could not finish, once: the
+// repository stage's own refusals and the whole-project walk's per-repository
+// errors both leave a repository the owner must clear, and both must leave
+// exactly one line about it (initflow.Ledger.Hold).
+func holdRepo(l *initflow.Ledger, repo, why string) {
+	if repo == "" || slices.Contains(l.Holds(), repo) {
+		return
+	}
+	l.Hold(repo, oneLineCLI(why))
 }
 
 // walks is whether this run is the one UO2's whole-project walk belongs to:
@@ -175,7 +277,11 @@ func (s *repositoryStage) Check(ctx context.Context) (initflow.Status, error) {
 	case a == authNeeded && !s.e.r.o.enrolling():
 		// A door that does not enrol leaves one line naming the door that
 		// does, and never the typed question: there is nothing for this run to
-		// type (D5).
+		// type (D5). It is the stage's own stop and not a held repository: what
+		// the repository is missing is the project's name for it, which no
+		// stage behind this one can supply, and the checkout stage already runs
+		// its one step past it for the project's other repositories
+		// (repositoryStopped).
 		lf := enrolLeft(s.e.r.o.doorName())
 		return initflow.Status{State: initflow.NeedsYou, Detail: unknownDetailNotEnrolled(s.e.lc.Name, s.tg.origin, s.e.r.o.doorName()), Left: &lf}, nil
 	case a == authNeeded:
@@ -216,6 +322,7 @@ func (s *repositoryStage) authorize(ctx context.Context, env initflow.Env) error
 		return nil
 	}
 	if !env.Interactive || !e.r.canAsk() {
+		s.hold(s.tg.repo, "the GitHub App's ID for "+pluginwire.Printable(s.tg.repo)+" is not recorded here, and this run cannot ask for it")
 		return &initflow.NeedsYouError{Left: initflow.Left{Stage: initflow.Repository, Kind: initflow.LeftCommand,
 			Text: selfCommand() + " " + e.r.o.doorName() + " --github-app-id <id>"}}
 	}
@@ -230,6 +337,15 @@ func (s *repositoryStage) authorize(ctx context.Context, env initflow.Env) error
 		return nil
 	})
 	if err != nil {
+		// A question nobody answered is not a refusal: the question is still
+		// open, so the repository is held for the owner and the run goes on to
+		// the others (noAnswerError; wizardStage.answer).
+		var na *noAnswerError
+		if errors.As(err, &na) {
+			s.hold(s.tg.repo, na.Error())
+			return &initflow.NeedsYouError{Left: initflow.Left{Stage: initflow.Repository,
+				Kind: initflow.LeftPrompt, Text: na.Error()}}
+		}
 		return err
 	}
 	e.r.o.githubAppID = id

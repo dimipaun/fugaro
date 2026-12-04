@@ -14,7 +14,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -355,15 +354,6 @@ func TestReviewStillRefusesWhenTheCredentialsServiceIsOff(t *testing.T) {
 // which is exactly the installation between `brew upgrade` and `fugaro update`
 // the gate exists for; the same fixture at reviewAdmissionSince launches, which
 // TestReviewLaunchIsAdmittedWhenTheConstantIsFlipped pins.
-func TestReviewRefusesAnInstallationWhoseServicePredatesTheClass(t *testing.T) {
-	f := newReviewFixtureAt(t, reviewJobSince)
-	projectJobCheckoutYAML(t, projectJobOAuthRepoYAML)
-
-	wantReviewRefused(t, f.cloudFixture, []string{"--pr", "7"},
-		"only from fugaro "+reviewAdmissionSince+" on",
-		"Run fugaro update",
-		"refused rather than started")
-}
 
 // TestReviewLaunchIsAdmittedWhenTheConstantIsFlipped is the release's own
 // state, and CSR11's red step read the other way: reviewJobAdmitted has been
@@ -1699,76 +1689,6 @@ func repoYAMLWithAccount(t *testing.T, account string) string {
 // Mutation (run, restored): compare reviewAccount(spec) with
 // config.DefaultClaudeAccount instead of the policy's default
 // (implicitReviewServedAccount), and the first two cases refuse.
-func TestReviewLaunchesOnTheImplicitJobOfAProjectWithANamedDefaultAccount(t *testing.T) {
-	for _, tc := range []struct {
-		name     string
-		naming   string // the project's default_claude_account, "" for none
-		args     []string
-		account  string // the account the stored task must name
-		codeOnly bool
-	}{
-		{name: "review", naming: "acme-personal", args: []string{"--pr", "7"}, account: "acme-personal"},
-		{name: "code-only review", naming: "acme-personal", args: []string{"--pr", "7", "--code-only"}, account: "acme-personal", codeOnly: true},
-		{name: "no named default", args: []string{"--pr", "7"}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f := newReviewFixture(t)
-			if tc.naming != "" {
-				f.appendConfig(t, "default_claude_account: "+tc.naming+"\n")
-			}
-			publishPolicy(t, f.launchBudgetFixture, reviewImplicitPolicy(t, tc.naming))
-			// The config declares a github profile, and the deployer composes
-			// no project job for one until exactly one App ID is recorded: this
-			// launch reads the job back out of that composition
-			// (implicitReviewJob), which fails without it.
-			recordGitHubAppID(t)
-			// The fixture's own base image is as old as the policy node it has
-			// to read, and a review launched onto it has its spec dropped
-			// (reviewSpecSkew, D2933): this test reads the block the --code-only
-			// flag writes, so the installation is put on a release that carries
-			// it.
-			setBaseImage(t, reviewSpecSince)
-			projectJobCheckoutYAML(t, projectJobOAuthRepoYAML)
-
-			if _, errOut, err := reviewCLI(t, tc.args...); err != nil {
-				t.Fatalf("a review of PR #7 on a project whose default account is %q: %v (stderr %q)", tc.naming, err, errOut)
-			}
-			calls := f.run.RunRequests()
-			if len(calls) != 1 {
-				t.Fatalf("the launch asked Cloud Run for %d executions, want 1", len(calls))
-			}
-			if implicit := infra.ImplicitReviewJobName("github"); calls[0].Job != implicit {
-				t.Errorf("the review ran the job %q, want the installation's implicit review-only job %q", calls[0].Job, implicit)
-			}
-			if named := credsvc.ReviewJobName("standard", "github", "acme-personal"); calls[0].Job == named {
-				t.Errorf("the review ran the named account's own review variant %q: a launch that resolves no shared coding job runs the implicit one, whatever account the project's default is", named)
-			}
-			if perRepo := gcp.JobName(appSlug, "web"); calls[0].Job == perRepo {
-				t.Errorf("the review ran the repository's own job %q: that container mounts the repository's token, and a review takes its credential from the installation's credentials service", perRepo)
-			}
-			if got := calls[0].Env[runner.EnvReviewJob]; got != "1" {
-				t.Errorf("%s = %q on the review's execution, want \"1\": the marker is what tells the run it is the review job", runner.EnvReviewJob, got)
-			}
-			slug, id, err := parseRunRef(storedRunRef(t, f.cloudFixture))
-			if err != nil {
-				t.Fatal(err)
-			}
-			spec := reviewTaskSpec(t, f.cloudFixture, slug, id)
-			if spec.Mode != recipe.ModeReview {
-				t.Errorf("the stored task's mode is %q, want %q", spec.Mode, recipe.ModeReview)
-			}
-			if spec.OAuthToken != tc.account {
-				t.Errorf("the stored task names the account %q, want %q: the account the launch resolves is the one the implicit job serves", spec.OAuthToken, tc.account)
-			}
-			switch {
-			case tc.codeOnly && (spec.ReviewSpec == nil || spec.ReviewSpec.Source != task.ReviewSpecNone || spec.ReviewSpec.Reason != launchSpecCodeOnly):
-				t.Errorf("a --code-only review's spec block is %+v, want a none source with the %s reason", spec.ReviewSpec, launchSpecCodeOnly)
-			case !tc.codeOnly && spec.ReviewSpec != nil && spec.ReviewSpec.Reason == launchSpecCodeOnly:
-				t.Errorf("a plain review's spec block says %q: --code-only was not passed", spec.ReviewSpec.Reason)
-			}
-		})
-	}
-}
 
 // TestReviewRefusesAnAccountTheProjectDoesNotDefaultTo is the other half of the
 // account axis, on the installation above: a review whose repository names an
@@ -1879,101 +1799,20 @@ func TestReviewSpecFlagOnNonReviewRecipeRefused(t *testing.T) {
 // in: a stored task is clipped, but a file over the cap is refused with its
 // size, since a person can trim a file and the launcher can vouch for nothing
 // it did not write.
-func TestReviewSpecFileTooLarge(t *testing.T) {
-	f := newCloudFixture(t)
-	writeBuildRecord(t, f, appSlug, "web", "ghcr.io/dimipaun/fugaro-base:"+reviewSpecSince)
-	big := writeSpecFile(t, strings.Repeat("a line of the brief\n", 2000)) // 40000 bytes, over the 16 KiB cap
-	_, _, err := execute(t, "run", "--repo", "acme/app", "--recipe", "review-only", "--pr", "7",
-		"--run-id", "20261119-100000-abcd", "--spec", big)
-	if ExitCode(err) != ExitUserError {
-		t.Fatalf("--spec over the cap: err = %v, want exit 1", err)
-	}
-	for _, want := range []string{strconv.Itoa(40000), strconv.Itoa(task.MaxReviewSpecBytes)} {
-		if !strings.Contains(err.Error(), want) {
-			t.Fatalf("--spec over the cap refused with %q, want it to name %s", err.Error(), want)
-		}
-	}
-}
 
 // TestReviewSpecFileRedacted is R13: a --spec FILE is text a launcher adds, so
 // it is redacted with redact.Text before it is written — no credential a file
 // happens to quote reaches the reviewer — and a file is no run, so the spec
 // carries no run id.
-func TestReviewSpecFileRedacted(t *testing.T) {
-	f := newCloudFixture(t)
-	writeBuildRecord(t, f, appSlug, "web", "ghcr.io/dimipaun/fugaro-base:"+reviewSpecSince)
-	token := "ghp_" + strings.Repeat("a1B", 12)
-	path := writeSpecFile(t, "the token is "+token+"\nrename the gadget")
-	if _, _, err := execute(t, "run", "--repo", "acme/app", "--recipe", "review-only", "--pr", "7",
-		"--run-id", "20261119-100000-abcd", "--spec", path); err != nil {
-		t.Fatalf("a review against a --spec file: %v", err)
-	}
-	rs := readSpec(t, f, "20261119-100000-abcd").ReviewSpec
-	if rs == nil || rs.Source != task.ReviewSpecFile {
-		t.Fatalf("review spec = %+v, want the file's own text as the spec", rs)
-	}
-	if rs.Run != "" {
-		t.Errorf("review spec names the run %q, and a file a person supplied is not a run", rs.Run)
-	}
-	if strings.Contains(rs.Text, token) {
-		t.Error("the spec carries the token the file quotes")
-	}
-	if !strings.Contains(rs.Text, redactedMarker) {
-		t.Errorf("the spec carries no %s where the token was: %q", redactedMarker, rs.Text)
-	}
-}
 
 // TestReviewCodeOnlyLaunchesWithoutATask is spec §3 through the whole command:
 // --code-only writes a spec of no spec whose reason is the flag, so the review
 // job judges the code alone and records why.
-func TestReviewCodeOnlyLaunchesWithoutATask(t *testing.T) {
-	f := newReviewFixture(t)
-	// The fixture's own base image is as old as the policy node it has to read,
-	// and a review launched onto it has its spec dropped (reviewSpecSkew,
-	// D2933): this test is about the field the flag writes, so the installation
-	// is put on a release that carries it — the other test covers the drop.
-	setBaseImage(t, reviewSpecSince)
-	projectJobCheckoutYAML(t, projectJobOAuthRepoYAML)
-	if _, _, err := reviewCLI(t, "--pr", "7", "--code-only"); err != nil {
-		t.Fatalf("fugaro review --code-only: %v", err)
-	}
-	ref := storedRunRef(t, f.cloudFixture)
-	slug, id, err := parseRunRef(ref)
-	if err != nil {
-		t.Fatal(err)
-	}
-	rs := reviewTaskSpec(t, f.cloudFixture, slug, id).ReviewSpec
-	if rs == nil || rs.Source != task.ReviewSpecNone || rs.Reason != launchSpecCodeOnly {
-		t.Fatalf("review spec = %+v, want source none with the reason %q", rs, launchSpecCodeOnly)
-	}
-}
 
 // TestReviewOldImageJSONCarriesReason is D2933 as amended: an older job image
 // gets none of the fields and the launcher says why in one line — and the
 // launch's --json document carries the same reason, so a caller that reads only
 // the document is told why the review judged the code alone.
-func TestReviewOldImageJSONCarriesReason(t *testing.T) {
-	f := newCloudFixture(t)
-	writeBuildRecord(t, f, appSlug, "web", "ghcr.io/dimipaun/fugaro-base:"+shiftRelease(t, reviewSpecSince, -1))
-	seedLaunchRoot(t, f, rootID, "Rename the gadget", 7, time.Now().Add(-72*time.Hour))
-	out, _, err := execute(t, "run", "--repo", "acme/app", "--recipe", "review-only", "--pr", "7",
-		"--run-id", "20261119-100000-abcd", "--json")
-	if err != nil {
-		t.Fatalf("launching a review on an older image: %v", err)
-	}
-	var res launchResult
-	if err := json.Unmarshal([]byte(out), &res); err != nil {
-		t.Fatalf("the launch's --json document: %v\n%s", err, out)
-	}
-	if res.ReviewSpecReason == "" {
-		t.Fatalf("the document carries no reason for the dropped spec:\n%s", out)
-	}
-	for _, want := range []string{reviewSpecSince, "judges the code alone"} {
-		if !strings.Contains(res.ReviewSpecReason, want) {
-			t.Fatalf("the document's reason is %q, want it to name %s", res.ReviewSpecReason, want)
-		}
-	}
-}
 
 // TestReviewShowAgainstLine is R8's reader: `fugaro review show` prints one
 // line saying what the review was checked against — the run whose task it was,

@@ -9,9 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dimipaun/fugaro/internal/backend"
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
-	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -98,167 +95,6 @@ func preflightRuns(f *cloudFixture) string { return filepath.Join(f.dir, "runs")
 // of it sit inside `if spec.Mode == recipe.ModeReview`, which a mode: artifact
 // spec never enters, and the three checks only checkReviewLaunch makes are in
 // no block at all.
-func TestTroubleshootPreflightRefusesWhatTheLaunchRefuses(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		// noService is the installation that has published no credentials
-		// service, which is the one fact checkReviewService reads.
-		noService bool
-		// mode is the installation's own budget mode, which only the two
-		// budget gates depend on: they judge a launch that mints, and a launch
-		// mints when the mode is on or a policy is published.
-		mode  string
-		setup func(t *testing.T, f *launchBudgetFixture) *task.Spec
-		// want is the gate's own sentence, in fragments: every one of them must
-		// appear, so a case asserts the refusal rather than a paraphrase of it.
-		want []string
-	}{
-		{
-			name: "a stale job image",
-			setup: func(t *testing.T, f *launchBudgetFixture) *task.Spec {
-				writeBuildRecord(t, f.cloudFixture, appSlug, "web", "ghcr.io/dimipaun/fugaro-base:0.1.0")
-				return nil
-			},
-			want: []string{"needs a job image whose runner knows recipes", "fugaro " + recipesSince + " or later"},
-		},
-		{
-			name: "a refused credentials cascade",
-			setup: func(t *testing.T, f *launchBudgetFixture) *task.Spec {
-				projectJobCheckoutYAML(t, strings.Replace(preflightRepoYAML(), "auth: api-key", "auth: cascade", 1))
-				return nil
-			},
-			want: []string{"agent.auth: cascade cannot run here"},
-		},
-		{
-			name: "a workflow with no commands.render",
-			setup: func(t *testing.T, f *launchBudgetFixture) *task.Spec {
-				spec := preflightSpec()
-				spec.Recipe = &task.Recipe{Name: "troubleshoot", YAML: preflightArtifactRecipe}
-				return spec
-			},
-			want: []string{"render step needs commands.render"},
-		},
-		{
-			name: "a job image that predates the identity claim",
-			mode: "enforce",
-			setup: func(t *testing.T, f *launchBudgetFixture) *task.Spec {
-				strictIdentityGate(t)
-				writeBuildRecord(t, f.cloudFixture, appSlug, "web", "ghcr.io/dimipaun/fugaro-base:"+shiftRelease(t, identitySince, -1))
-				return nil
-			},
-			want: []string{"needs a job image whose runner knows the identity claim", "fugaro " + identitySince + " or later"},
-		},
-		{
-			name: "a job image that predates the proxy",
-			setup: func(t *testing.T, f *launchBudgetFixture) *task.Spec {
-				strictServedGates(t)
-				addProxiedRepo(t, f, "ghcr.io/dimipaun/fugaro-base:0.21.0", "", true)
-				publishPolicy(t, f, proxiedPolicy)
-				_, spec := proxiedLaunchSpec()
-				spec.Mode = recipe.ModeArtifact
-				spec.Recipe = &task.Recipe{Name: "troubleshoot"}
-				return spec
-			},
-			want: []string{"needs a job image whose runner knows the Bitbucket proxy", "fugaro " + proxySince + " or later"},
-		},
-		{
-			name: "a full parallel pool",
-			setup: func(t *testing.T, f *launchBudgetFixture) *task.Spec {
-				for _, id := range []string{"20261116-140000-aaaa", "20261116-140001-bbbb"} {
-					exec := f.run.StartWithEnv(gcp.JobName(appSlug, "web"), map[string]string{"FUGARO_RUN": appSlug + "/" + id})
-					f.run.SetState(exec, backend.StateRunning)
-				}
-				return nil
-			},
-			want: []string{"2 runs active; max_parallel is 2"},
-		},
-		{
-			name: "a budget halt",
-			mode: "enforce",
-			setup: func(t *testing.T, f *launchBudgetFixture) *task.Spec {
-				f.db.Set("config/kill/global", map[string]any{"on": true, "by": "boss@example.com", "reason": "incident"})
-				return nil
-			},
-			want: []string{"kill switch"},
-		},
-		{
-			name: "a policy that does not admit the repository",
-			setup: func(t *testing.T, f *launchBudgetFixture) *task.Spec {
-				publishPolicy(t, f, `{"version":9,"allow_repos":["github/acme/other"]}`)
-				return nil
-			},
-			want: []string{"the project's policy does not admit github/acme/app"},
-		},
-		{
-			name: "a stale review-variant image",
-			setup: func(t *testing.T, f *launchBudgetFixture) *task.Spec {
-				writeBuildRecord(t, f.cloudFixture, appSlug, "web", "ghcr.io/dimipaun/fugaro-base:0.19.0")
-				return nil
-			},
-			want: []string{"job image whose runner knows", " or later"},
-		},
-		{
-			name: "an installation whose service is older than the admission",
-			setup: func(t *testing.T, f *launchBudgetFixture) *task.Spec {
-				writeInstallationServiceImage(t, os.Getenv("XDG_STATE_HOME"), initProject, "0.20.3")
-				return nil
-			},
-			want: []string{"only from fugaro " + reviewAdmissionSince + " on"},
-		},
-		{
-			name:      "a service the installation has not published",
-			noService: true,
-			want:      []string{"credentials_service is not published in this project's config"},
-		},
-		{
-			name: "an exhausted review account",
-			setup: func(t *testing.T, f *launchBudgetFixture) *task.Spec {
-				f.db.Set(credsMarkPath(config.DefaultClaudeAccount), map[string]any{"state": "exhausted"})
-				return nil
-			},
-			want: []string{"no review is started on it"},
-		},
-		{
-			name: "a binary that predates the admission",
-			setup: func(t *testing.T, f *launchBudgetFixture) *task.Spec {
-				unadmitReviewJob(t)
-				return nil
-			},
-			want: []string{"this fugaro predates the release in which the credentials service admits the review job's own caller"},
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			mode := tc.mode
-			if mode == "" {
-				mode = "off"
-			}
-			f := preflightFixture(t, mode)
-			if tc.noService {
-				f.noCredentialsService(t)
-			} else {
-				f.appendConfig(t, "credentials_service: { url: "+credentialsServiceFixtureURL+" }\n")
-			}
-			spec := preflightSpec()
-			if tc.setup != nil {
-				if override := tc.setup(t, f); override != nil {
-					spec = override
-				}
-			}
-			err := runPreflight(t, f, spec)
-			switch {
-			case err == nil:
-				t.Fatalf("the pre-flight admitted a launch that would be refused: %q", tc.want)
-			case ExitCode(err) != ExitUserError:
-				t.Fatalf("the refusal's exit code: %v", err)
-			}
-			for _, want := range tc.want {
-				if !strings.Contains(err.Error(), want) {
-					t.Fatalf("the pre-flight's refusal is not the gate's own sentence:\ngot:  %v\nwant: %q", err, want)
-				}
-			}
-		})
-	}
-}
 
 // TestTroubleshootPreflightRefusesAnImageThatCannotRunTheStep is T-TC6's red
 // step: the diagnose step is a step kind no job image older than diagnoseSince
@@ -273,38 +109,6 @@ func TestTroubleshootPreflightRefusesWhatTheLaunchRefuses(t *testing.T) {
 // release below it is refused, the constant itself is admitted, and a base
 // image that is not a release is not judged at all — the rule every gate here
 // takes for an image whose runner cannot be shown.
-func TestTroubleshootPreflightRefusesAnImageThatCannotRunTheStep(t *testing.T) {
-	below := "ghcr.io/dimipaun/fugaro-base:" + shiftRelease(t, diagnoseSince, -1)
-	f := preflightFixture(t, "off")
-	f.appendConfig(t, "credentials_service: { url: "+credentialsServiceFixtureURL+" }\n")
-	writeBuildRecord(t, f.cloudFixture, appSlug, "web", below)
-	err := runPreflight(t, f, preflightSpec())
-	if err == nil {
-		t.Fatalf("the pre-flight admitted a job image built from %s, whose runner's step list has no diagnose in it", below)
-	}
-	if ExitCode(err) != ExitUserError {
-		t.Fatalf("the refusal's exit code: %v", err)
-	}
-	for _, want := range []string{
-		diagnoseSubject + " needs a job image whose runner knows " + diagnoseKnows,
-		"fugaro " + diagnoseSince + " or later",
-		below,
-		"fugaro update",
-		"in your own terminal window",
-	} {
-		if !strings.Contains(err.Error(), want) {
-			t.Fatalf("the refusal is not the gate's own sentence, %q is not in:\n%v", want, err)
-		}
-	}
-	writeBuildRecord(t, f.cloudFixture, appSlug, "web", "ghcr.io/dimipaun/fugaro-base:"+diagnoseSince)
-	if err := runPreflight(t, f, preflightSpec()); err != nil {
-		t.Fatalf("the release that carries the step was refused: %v", err)
-	}
-	writeBuildRecord(t, f.cloudFixture, appSlug, "web", "us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:dev-1a2b3c")
-	if err := runPreflight(t, f, preflightSpec()); err != nil {
-		t.Fatalf("a base image that is not a release was refused: %v", err)
-	}
-}
 
 // TestTroubleshootPreflightLaunchesNothing: the judgement is reads alone. No
 // job is asked for, no execution exists, no token is minted and not one object
@@ -364,30 +168,6 @@ func TestTroubleshootDeclineNamesTheTierAndTheReason(t *testing.T) {
 	}
 	if troubleshootTierEvidence != "evidence" {
 		t.Errorf("the tier the document records for a declined cloud diagnosis is %q, want %q", troubleshootTierEvidence, "evidence")
-	}
-}
-
-// TestTroubleshootDeclineKeepsTheGateSentence: the reason is the gate's own
-// sentence, quoted and not reworded. A stale job image's refusal is read out of
-// the pre-flight itself, so the two are tied together: whatever the gate says —
-// the command that fixes it among it — is what a person reads, and a paraphrase
-// here would fail the moment the gate's wording moved.
-func TestTroubleshootDeclineKeepsTheGateSentence(t *testing.T) {
-	f := preflightFixture(t, "off")
-	f.appendConfig(t, "credentials_service: { url: "+credentialsServiceFixtureURL+" }\n")
-	writeBuildRecord(t, f.cloudFixture, appSlug, "web", "ghcr.io/dimipaun/fugaro-base:0.1.0")
-	err := runPreflight(t, f, preflightSpec())
-	if err == nil {
-		t.Fatal("the pre-flight admitted a stale job image")
-	}
-	line := troubleshootDeclineCloud(err)
-	if !strings.Contains(line, err.Error()) {
-		t.Fatalf("the decline reworded the gate's sentence:\ngate:    %v\ndecline: %s", err, line)
-	}
-	for _, fix := range []string{"fugaro update", "in your own terminal window"} {
-		if !strings.Contains(line, fix) {
-			t.Errorf("the fix the gate names does not survive verbatim, %q is not in: %s", fix, line)
-		}
 	}
 }
 

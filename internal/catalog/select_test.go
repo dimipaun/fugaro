@@ -391,6 +391,98 @@ func TestJobImageIgnoresRepoLevelConfig(t *testing.T) {
 	}
 }
 
+// ignoredKeyLines is every warning naming one of the workflow's own image keys,
+// for the two AS7 tests: the keys a shared job goes past, whatever image the
+// resolver answered with.
+func ignoredKeyLines(warnings []string) map[string]string {
+	out := map[string]string{}
+	for _, line := range warnings {
+		for _, k := range []string{"image:", "dockerfile:", "rebuild:"} {
+			if strings.Contains(line, k) && strings.Contains(line, "fugaro image add") {
+				out[k] = line
+			}
+		}
+	}
+	return out
+}
+
+// TestIgnoredKeysWarnOnEverySharedLaunch is AS7's rule (R3): a workflow's
+// image:, dockerfile: and rebuild: are each named on a shared job whatever the
+// resolver's answer — the catalog entry it chose, the repository's own image
+// because the project has no image for the job, or a default it could not run.
+// Before this, only a chosen entry warned, so a baked workflow the resolver
+// answered SourceRepo for had its keys dropped silently (F13).
+func TestIgnoredKeysWarnOnEverySharedLaunch(t *testing.T) {
+	w := config.Workflow{
+		Checkout:   config.CheckoutBaked,
+		Image:      config.Image{Apt: []string{"jq"}},
+		Dockerfile: "docker/Dockerfile",
+		Rebuild:    config.Rebuild{Check: "weekly"},
+	}
+	chosen := config.Catalog{Entries: []config.Entry{{
+		Name: "frontend", Default: true, Tags: []string{"node"},
+		Source: config.Source{Kind: config.SourceDockerfile, Repo: "acme/images", Path: "frontend/Dockerfile"},
+	}}}
+	for name, req := range map[string]ImageRequest{
+		"the catalog entry chosen":  {Catalog: &chosen, Workflow: w, Backend: CloudRun, Canonical: "acme/api"},
+		"a catalog with no default": {Catalog: &config.Catalog{}, Workflow: w, Backend: CloudRun, Canonical: "acme/api"},
+		"a project with no catalog": {Workflow: w, Backend: CloudRun, Canonical: "acme/api"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			sel := mustImage(t, req)
+			got := ignoredKeyLines(sel.Warnings)
+			for _, k := range []string{"image:", "dockerfile:", "rebuild:"} {
+				if got[k] == "" {
+					t.Errorf("warnings = %q, want one naming %s and `fugaro image add`", sel.Warnings, k)
+				}
+			}
+		})
+	}
+}
+
+// TestIgnoredKeysAreNeverRefused is the other half of R3: the keys are warned
+// about, never refused — JobImage resolves every one of these workflows — and
+// each warning names `fugaro image add`, carries no decision number, and is
+// short enough to read as one line.
+func TestIgnoredKeysAreNeverRefused(t *testing.T) {
+	w := config.Workflow{
+		Checkout:   config.CheckoutBaked,
+		Image:      config.Image{Apt: []string{"jq"}},
+		Dockerfile: "docker/Dockerfile",
+		Rebuild:    config.Rebuild{Check: "weekly"},
+	}
+	chosen := config.Catalog{Entries: []config.Entry{{
+		Name: "frontend", Default: true, Tags: []string{"node"},
+		Source: config.Source{Kind: config.SourceDockerfile, Repo: "acme/images", Path: "frontend/Dockerfile"},
+	}}}
+	for name, req := range map[string]ImageRequest{
+		"the catalog entry chosen":  {Catalog: &chosen, Workflow: w, Backend: CloudRun, Canonical: "acme/api"},
+		"a catalog with no default": {Catalog: &config.Catalog{}, Workflow: w, Backend: CloudRun, Canonical: "acme/api"},
+		"a project with no catalog": {Workflow: w, Backend: CloudRun, Canonical: "acme/api"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			sel, err := JobImage(req)
+			if err != nil {
+				t.Fatalf("JobImage(%+v) = %v, want the keys warned about and never refused", req, err)
+			}
+			got := ignoredKeyLines(sel.Warnings)
+			for _, k := range []string{"image:", "dockerfile:", "rebuild:"} {
+				if got[k] == "" {
+					t.Fatalf("warnings = %q, want one naming %s", sel.Warnings, k)
+				}
+			}
+			for _, line := range got {
+				if strings.Contains(line, "D19") || strings.Contains(line, "D3") {
+					t.Errorf("warning carries a decision number: %q", line)
+				}
+				if len(line) >= 140 {
+					t.Errorf("warning is %d characters, want under 140: %q", len(line), line)
+				}
+			}
+		})
+	}
+}
+
 // TestJobImageKeepsOwnImageWhenTheDefaultCannotRun is D1900 read against the
 // two defaults a job cannot run: D1191's prebuilt entry, which holds no
 // checkout of the repository a baked image builds from, and D1149's
@@ -444,6 +536,8 @@ func TestJobImageKeepsOwnImageWhenTheDefaultCannotRun(t *testing.T) {
 			if sel.Source != SourceRepo {
 				t.Fatalf("resolved %+v, want the repository's own image: the default is an entry this job cannot run and the workflow wrote a definition of its own", sel)
 			}
+			// One warning: the workflow keeps its own image here, so its keys are
+			// its own rather than ignored — the set-aside case alone (AS7).
 			if len(sel.Warnings) != 1 {
 				t.Fatalf("warnings = %q, want the one the set-aside default carries", sel.Warnings)
 			}
@@ -606,8 +700,9 @@ func TestMappedEntryLegacyMap(t *testing.T) {
 // curated its catalog gives no entry to a repository that names nothing, and
 // refusing there would stop `fugaro update` for every installation that has
 // not been through the image skill. The repository keeps the image this
-// project builds for it until a default exists, and nothing is warned about:
-// no key was ignored, because no project image took its place.
+// project builds for it until a default exists — and, because that job is a
+// shared one, the workflow's image: key is ignored and named (AS7), the state
+// between this change and job-model's IM1 warning about the same keys.
 func TestJobImageNoDefaultFallsBack(t *testing.T) {
 	cat := testCatalog() // no entry marked default
 	w := config.Workflow{Checkout: config.CheckoutBaked, Image: config.Image{Apt: []string{"jq"}}}
@@ -615,8 +710,8 @@ func TestJobImageNoDefaultFallsBack(t *testing.T) {
 	if sel.Source != SourceRepo {
 		t.Fatalf("resolved %+v, want the repository's own image", sel)
 	}
-	if len(sel.Warnings) != 0 {
-		t.Fatalf("warnings = %q, want none: no project image took the workflow's own away", sel.Warnings)
+	if len(sel.Warnings) != 1 || !strings.Contains(sel.Warnings[0], "image:") || !strings.Contains(sel.Warnings[0], "fugaro image add") {
+		t.Fatalf("warnings = %q, want the one naming image: and `fugaro image add`: a shared job runs no image of its own, so the key is ignored", sel.Warnings)
 	}
 	// A project with no catalog at all is the same answer, and so is one whose
 	// repository names nothing while nothing maps it.

@@ -72,7 +72,7 @@ func (r *run) resolveRecipe(ctx context.Context, cfg *config.Config) (*recipe.Re
 // the copy the project resolves (B16 lifted it there), so a second launch on
 // an upgraded CLI runs the same recipe the repository meant.
 func repoRecipeRefusal(name, why string) error {
-	return endClass{failure.ConfigInvalid, fmt.Errorf("recipe %s is the repository's own (%s) and a run no longer reads %s (D3237), so this task cannot be run as it stands: upgrade fugaro (brew upgrade dimipaun/tap/fugaro, then fugaro update) and launch again, which embeds the project's copy",
+	return endClass{failure.ConfigInvalid, fmt.Errorf("recipe %s is the repository's own (%s) and a run no longer reads %s, so this task cannot be run as it stands: upgrade fugaro (brew upgrade dimipaun/tap/fugaro, then fugaro update) and launch again, which embeds the project's copy",
 		name, why, recipe.RepoDir)}
 }
 

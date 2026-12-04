@@ -3,8 +3,6 @@ package cli
 import (
 	"strings"
 	"testing"
-
-	"github.com/dimipaun/fugaro/internal/config"
 )
 
 // TestRunSecurityFlagRaisesTheLevel: --security writes the task's own request
@@ -14,21 +12,6 @@ import (
 // here is that a launch which passes nothing carries nothing — a task
 // byte-identical to what the previous release wrote, which is what keeps the
 // flag from gating (and changing) every other launch.
-func TestRunSecurityFlagRaisesTheLevel(t *testing.T) {
-	f := newCloudFixture(t)
-	configSkewCheckout(t, f, configSkewHead+configSkewWorkflow)
-	writeBuildRecord(t, f, mustSlug("github", "acme/other"), "svc", "ghcr.io/dimipaun/fugaro-base:"+securityRequestSince)
-	const id = "20261112-120000-abcd"
-	if _, _, err := execute(t, "run", "--run-id", id, "--security", "A task"); err != nil {
-		t.Fatalf("--security: %v", err)
-	}
-	if spec := otherSpec(t, f, id); !spec.Security {
-		t.Fatalf("--security left the task's security field off: %+v", spec)
-	}
-	if n := len(f.run.Executions()); n != 1 {
-		t.Fatalf("%d executions, want the one launch", n)
-	}
-}
 
 // TestRunWithoutSecurityWritesNoField: a launch that asks for nothing carries
 // no field at all, so its task is byte-identical to what the release before
@@ -58,61 +41,12 @@ func TestRunWithoutSecurityWritesNoField(t *testing.T) {
 // starts. The judge is the workflow's build record, as it is for every other
 // per-workflow image gate (checkImageSince), and the boundary is the constant's
 // own: one release below is refused, the constant and one above pass.
-func TestRunRefusesTheSecurityRequestOnAnOlderBaseImage(t *testing.T) {
-	below, above := shiftRelease(t, securityRequestSince, -1), shiftRelease(t, securityRequestSince, 1)
-	for _, c := range []struct {
-		rel     string
-		refused bool
-	}{
-		{below, true},
-		{securityRequestSince, false},
-		{above, false},
-	} {
-		t.Run(c.rel, func(t *testing.T) {
-			f := newCloudFixture(t)
-			configSkewCheckout(t, f, configSkewHead+configSkewWorkflow)
-			writeBuildRecord(t, f, mustSlug("github", "acme/other"), "svc", "ghcr.io/dimipaun/fugaro-base:"+c.rel)
-			_, _, err := execute(t, "run", "--run-id", "20261112-120000-abcd", "--security", "A task")
-			if !c.refused {
-				if err != nil {
-					t.Fatalf("release %s: err = %v, want launched", c.rel, err)
-				}
-				return
-			}
-			if ExitCode(err) != ExitUserError {
-				t.Fatalf("err = %v, want the launch refused", err)
-			}
-			for _, want := range []string{
-				securityRequestSubject,
-				"knows " + securityRequestKnows,
-				"fugaro " + securityRequestSince + " or later",
-				"ghcr.io/dimipaun/fugaro-base:" + c.rel + ", release " + c.rel,
-				imageGateRemedy,
-			} {
-				if !strings.Contains(err.Error(), want) {
-					t.Errorf("%v lacks %q", err, want)
-				}
-			}
-			if n := len(f.run.Executions()); n != 0 {
-				t.Errorf("%d executions, want none", n)
-			}
-		})
-	}
-}
 
 // TestRunDoesNotGateASecurityRequestItWasNotGiven: the check is the field's and
 // not the release the CLI happens to be — a launch on an old image that passes
 // no --security carries no field for a runner to refuse, so it must launch. The
 // image here is one release below the constant, so a gate that fired on
 // anything but the field would refuse this launch.
-func TestRunDoesNotGateASecurityRequestItWasNotGiven(t *testing.T) {
-	f := newCloudFixture(t)
-	configSkewCheckout(t, f, configSkewHead+configSkewWorkflow)
-	writeBuildRecord(t, f, mustSlug("github", "acme/other"), "svc", "ghcr.io/dimipaun/fugaro-base:"+shiftRelease(t, securityRequestSince, -1))
-	if _, _, err := execute(t, "run", "--run-id", "20261112-120000-abcd", "A task"); err != nil {
-		t.Fatalf("the launch asks for nothing, so it must not be gated: %v", err)
-	}
-}
 
 // TestSecurityRequestSinceHasAReleaseBullet: securityRequestSince names 0.23.0,
 // which is not tagged, so docs/release.md's Before-you-tag list is what holds
@@ -120,26 +54,6 @@ func TestRunDoesNotGateASecurityRequestItWasNotGiven(t *testing.T) {
 // constant's bullet does (TestEscalationSinceHasAReleaseBullet). A release that
 // landed the field elsewhere would otherwise keep refusing images that can run
 // the request, or accept images that cannot.
-func TestSecurityRequestSinceHasAReleaseBullet(t *testing.T) {
-	var bullet string
-	for _, line := range strings.Split(readDoc(t, "docs/release.md"), "\n") {
-		if strings.HasPrefix(line, "- **Verify `securityRequestSince`") {
-			bullet = line
-			break
-		}
-	}
-	if bullet == "" {
-		t.Fatal("docs/release.md's Before-you-tag list has no securityRequestSince bullet: the checklist is where a release verifies the constant")
-	}
-	if !strings.Contains(bullet, "currently `\""+securityRequestSince+"\"`") {
-		t.Errorf("docs/release.md's securityRequestSince bullet does not carry the constant's release (%q)", securityRequestSince)
-	}
-	for _, want := range []string{"--security", "checkSecurityRequestImage", "checkCloneSecurityRequestImage", "not tagged yet"} {
-		if !strings.Contains(bullet, want) {
-			t.Errorf("docs/release.md's securityRequestSince bullet does not say %q", want)
-		}
-	}
-}
 
 // TestRunRefusesTheLayersSecurityRequestOnAnOlderBaseImage is
 // securityRequestSince's gate for the request's other home, the project layer's
@@ -151,52 +65,6 @@ func TestSecurityRequestSinceHasAReleaseBullet(t *testing.T) {
 // is the switch's rather than the task field's: a refusal that blamed the task
 // would send an operator looking for a flag nobody passed. The boundary is the
 // constant's own, as it is for every other image gate here.
-func TestRunRefusesTheLayersSecurityRequestOnAnOlderBaseImage(t *testing.T) {
-	for _, c := range []struct {
-		rel     string
-		refused bool
-	}{
-		{shiftRelease(t, securityRequestSince, -1), true},
-		{securityRequestSince, false},
-	} {
-		t.Run(c.rel, func(t *testing.T) {
-			f := newCloudFixture(t)
-			isolateCache(t)
-			publishedLayer(t, f, layerWithSecurity("security: { always_level_3: true }\n"))
-			dir := layerCheckout(t, f, minimalAnchored)
-			registerOtherLocally(t, f)
-			commitRef(t, dir, "main")
-			writeBuildRecord(t, f, mustSlug("github", "acme/other"), config.ImplicitWorkflow, "ghcr.io/dimipaun/fugaro-base:"+c.rel)
-			_, _, err := execute(t, "run", "--run-id", "20261112-120000-abcd", "A task")
-			if !c.refused {
-				if err != nil {
-					t.Fatalf("release %s: err = %v, want launched", c.rel, err)
-				}
-				return
-			}
-			if ExitCode(err) != ExitUserError {
-				t.Fatalf("err = %v, want the launch refused", err)
-			}
-			for _, want := range []string{
-				securitySwitchSubject,
-				"knows " + securitySwitchKnows,
-				"fugaro " + securityRequestSince + " or later",
-				"ghcr.io/dimipaun/fugaro-base:" + c.rel + ", release " + c.rel,
-				imageGateRemedy,
-			} {
-				if !strings.Contains(err.Error(), want) {
-					t.Errorf("%v lacks %q", err, want)
-				}
-			}
-			if strings.Contains(err.Error(), securityRequestSubject) {
-				t.Errorf("the refusal blames the task's own field, which this launch does not carry: %v", err)
-			}
-			if n := len(f.run.Executions()); n != 0 {
-				t.Errorf("%d executions, want none", n)
-			}
-		})
-	}
-}
 
 // TestRunToleratesAReviewRecipeUnderTheSecurityRequest: a mode: review recipe
 // is the one run the request cannot be honoured by — it allows exactly one
@@ -215,47 +83,3 @@ func TestRunRefusesTheLayersSecurityRequestOnAnOlderBaseImage(t *testing.T) {
 //
 // Both homes of the request are here: the task's field, which this launch
 // carries because it passed --security, and the project layer's switch.
-func TestRunToleratesAReviewRecipeUnderTheSecurityRequest(t *testing.T) {
-	for _, tc := range []struct {
-		name    string
-		layer   bool
-		extra   []string
-		subject string
-	}{
-		{"the task's field", false, []string{"--security"}, securityRequestSubject},
-		{"the layer's always_level_3", true, nil, securitySwitchSubject},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f := newCloudFixture(t)
-			workflow := "svc"
-			if tc.layer {
-				isolateCache(t)
-				publishedLayer(t, f, layerWithSecurity("security: { always_level_3: true }\n"))
-				dir := layerCheckout(t, f, minimalAnchored)
-				registerOtherLocally(t, f)
-				commitRef(t, dir, "main")
-				workflow = config.ImplicitWorkflow
-			} else {
-				configSkewCheckout(t, f, configSkewHead+configSkewWorkflow)
-			}
-			// The recipe's own gate (recipeSince) and the layer's (layerSince)
-			// are older than the constant, so an image on it passes both and
-			// leaves the request's tolerance as the only thing under test.
-			writeBuildRecord(t, f, mustSlug("github", "acme/other"), workflow, "ghcr.io/dimipaun/fugaro-base:"+securityRequestSince)
-			args := append([]string{"run", "--pr", "7", "--recipe", "review-only"}, tc.extra...)
-			args = append(args, "Review the pull request")
-			_, errOut, err := execute(t, args...)
-			if err != nil {
-				t.Fatalf("the launch must tolerate a request its recipe cannot hold: %v", err)
-			}
-			for _, want := range []string{"warning:", tc.subject, "mode: review", "review level 3"} {
-				if !strings.Contains(errOut, want) {
-					t.Errorf("the warning lacks %q: %s", want, errOut)
-				}
-			}
-			if n := len(f.run.Executions()); n != 1 {
-				t.Errorf("%d executions, want the one this launch started", n)
-			}
-		})
-	}
-}

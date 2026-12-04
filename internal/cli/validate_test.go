@@ -130,6 +130,60 @@ func TestValidateWarnsNoLanguageRuntime(t *testing.T) {
 	}
 }
 
+// cliImageKeysYAML is cliBaseYAML with the three baked-only keys a shared job
+// goes past — dockerfile: on one workflow, image.apt and rebuild: on another,
+// because image: and dockerfile: are mutually exclusive — which `fugaro
+// validate` names the way `fugaro update` does (R3, AS7).
+const cliImageKeysYAML = `version: 1
+project: aurora
+git: { provider: github }
+workflows:
+  app: { dockerfile: .fugaro/app.Dockerfile, commands: { build: sh build.sh, test: sh test.sh } }
+  api: { image: { apt: [jq] }, rebuild: { paths: [go.mod] }, commands: { build: sh build.sh, test: sh test.sh } }
+`
+
+// TestValidatePrintsIgnoredKeys pins R3's second half (AS7): a file that keeps
+// the image keys a shared job ignores is told, and told valid — the keys warn
+// and are never refused — in the plain and --json forms alike.
+func TestValidatePrintsIgnoredKeys(t *testing.T) {
+	path := writeConfig(t, cliImageKeysYAML)
+	if err := os.MkdirAll(filepath.Join(filepath.Dir(path), ".fugaro"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(filepath.Dir(path), ".fugaro", "app.Dockerfile"), []byte("ARG FUGARO_BASE\nFROM ${FUGARO_BASE}\nRUN git clone \"$REPO_URL\" /work/repo\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// key -> the workflow that writes it, so each line is read at its own path.
+	keys := map[string]string{"image:": "workflows.api", "dockerfile:": "workflows.app", "rebuild:": "workflows.api"}
+	out, errOut, err := execute(t, "validate", path)
+	if err != nil {
+		t.Fatalf("out=%q errOut=%q err=%v, want the keys warned about and never refused", out, errOut, err)
+	}
+	if !strings.Contains(out, "is valid") {
+		t.Fatalf("out = %q, want valid", out)
+	}
+	for key, wf := range keys {
+		if !strings.Contains(errOut, "warning: "+wf+": this workflow's "+key+" is ignored on a shared job") {
+			t.Errorf("errOut = %q, want it to name %s at %s", errOut, key, wf)
+		}
+	}
+	out, _, err = execute(t, "validate", "--json", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got validateOutput
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatalf("invalid JSON %q: %v", out, err)
+	}
+	for key, wf := range keys {
+		if !slices.ContainsFunc(got.Warnings, func(p config.Problem) bool {
+			return p.Path == wf && strings.Contains(p.Message, key) && strings.Contains(p.Message, "fugaro image add")
+		}) {
+			t.Errorf("--json warnings = %+v, want one naming %s at %s and `fugaro image add`", got.Warnings, key, wf)
+		}
+	}
+}
+
 // TestValidateRefusesLeftoverAllowForks (owner ruling 2026-10-12):
 // review.allow_forks is removed outright, not merely undocumented — a
 // fugaro.yaml still setting it is invalid, refused by the strict parser
@@ -688,7 +742,7 @@ func TestValidateWithoutProjectConfigChecksShapeOnly(t *testing.T) {
 	// Written as it is, never qualified: a file whose keys became a project
 	// layer's is a world with a layer, and this test's is the one without.
 	out, errOut, err := execute(t, "validate", writeRawConfig(t, body))
-	want := "note: agent.model is the project's choice (D3237): remove it from fugaro.yaml; the project sets it with `fugaro models use --layer project`.\n" +
+	want := "note: agent.model is the project's choice: remove it from fugaro.yaml; the project sets it with `fugaro models use --layer project`.\n" +
 		"warning: workflows.app: no mise.toml, .tool-versions or image.tools: the image installs no language runtime (docs/base-image.md)\n"
 	if err != nil || errOut != want {
 		t.Fatalf("no project config, nothing to simulate: %v %q %q", err, out, errOut)

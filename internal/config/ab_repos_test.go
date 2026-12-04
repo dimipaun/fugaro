@@ -83,7 +83,7 @@ func TestABReposRefusedInARepoFile(t *testing.T) {
 	body := func(a string) []byte {
 		return []byte(minimalRepo + "git: { provider: github }\n" + a + "workflows:\n  default:\n    commands: { build: make, test: make test }\n")
 	}
-	const want = "ab.repos: names repository acme/web: ab.rate is the project's (D3237): remove the ab: block from fugaro.yaml; opt this repository out with ab.repos.<owner/name>: 0 in the project layer"
+	const want = "ab.repos: names repository acme/web: ab.rate is the project's: remove the ab: block from fugaro.yaml; opt this repository out with ab.repos.<owner/name>: 0 in the project layer"
 	for _, tc := range []struct{ name, body string }{
 		{"a rate", "ab:\n  repos: { acme/web: 0.01 }\n"},
 		{"an opt-out", "ab:\n  rate: 0\n  repos: { acme/web: 0 }\n"},

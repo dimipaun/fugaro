@@ -33,11 +33,13 @@ import (
 // own spelling (R4), and it is the whole of what may be shared: the kinds a
 // member's runs can be served. A model credential and a forge credential are
 // what a member's run has a route for, and a provider key is shared like any
-// model entry (WC1, D2978, F7) — the bundle holds a provider's key in the two
+// model entry (WC1, D2978, F7) — the bundle holds a provider's key in the three
 // shapes CredentialKey tells apart at that kind's arm: the project's own
-// (credsvc.KindProvider, config.ProviderKeySecret) and one repository's named
-// entry for a provider (credsvc.KindRepoCredential, whose document key carries
-// the repository the copy was made for). Every other key the bundle holds —
+// (credsvc.KindProvider, config.ProviderKeySecret), the project's entry for one
+// provider (credsvc.KindProviderProject, provider-key--<provider>, D3670, D3671)
+// and one repository's named entry for a provider (credsvc.KindRepoCredential,
+// whose document key carries the repository the copy was made for). Every other
+// key the bundle holds —
 // a repository's own credential, the review-signing keys, the Bitbucket read
 // consumer, the read-only GitHub App key pair — is refused rather than offered:
 // the family's other half with a reason of its own
@@ -49,7 +51,7 @@ func workspaceSharedKind(key string) (localcfg.WorkspaceShared, string, bool) {
 		return localcfg.WorkspaceShared{}, name, false
 	}
 	switch kind {
-	case credsvc.KindModel, credsvc.KindProvider:
+	case credsvc.KindModel, credsvc.KindProvider, credsvc.KindProviderProject:
 		return localcfg.WorkspaceShared{Kind: localcfg.WorkspaceSharedModel}, name, true
 	case credsvc.KindRepoCredential:
 		// The family's two halves are told apart by the credential half of the

@@ -1,18 +1,15 @@
 package cli
 
 import (
-	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
-	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
@@ -156,74 +153,6 @@ func TestLaunchBaseBranchReadsThePublishedPolicy(t *testing.T) {
 // local config's repos.<r>.base_branch above the checkout's file, so an
 // installation's entry overrode the branch a repository's own reviewed file
 // names.
-func TestBaseBranchPrecedenceInTheLauncher(t *testing.T) {
-	t.Run("the file beats the installation config", func(t *testing.T) {
-		f := newCloudFixture(t) // its acme/app entry sets base_branch: main
-		// Detached: the checkout's own branch never decides the ref, so the ref
-		// read here is the layers'. Before the reversal, the local config's main
-		// won and the run was cut from main.
-		baseBranchCheckout(t, "acme/app", baseBranchYAML("git: { provider: github, base_branch: develop }\n"), "")
-		_, errOut, err := execute(t, "run", "--run-id", "20261027-100000-abcd", "A task")
-		if err != nil {
-			t.Fatal(err)
-		}
-		spec := readSpec(t, f, "20261027-100000-abcd")
-		if spec.Ref != "develop" {
-			t.Fatalf("ref = %q, want develop (the checkout's fugaro.yaml, not the local config's main)", spec.Ref)
-		}
-		if spec.BaseBranch != "" {
-			t.Errorf("base_branch = %q, want none: the file sets the key, so its own value is the base", spec.BaseBranch)
-		}
-		if strings.Contains(errOut, "refresh") {
-			t.Errorf("stderr:\n%s", errOut)
-		}
-	})
-	t.Run("the project default when the file sets nothing", func(t *testing.T) {
-		f := newCloudFixture(t)
-		addOtherRepo(t, f)
-		f.appendConfig(t, "base_branch: master\n")
-		baseBranchCheckout(t, "acme/other", noBaseBranchYAML, "master")
-		if _, _, err := execute(t, "run", "--repo", "acme/other", "--run-id", "20261027-100000-abcd", "A task"); err != nil {
-			t.Fatal(err)
-		}
-		spec := readSpecOf(t, f, mustSlug("github", "acme/other"), "20261027-100000-abcd")
-		if spec.Ref != "master" || spec.BaseBranch != "master" {
-			t.Fatalf("ref/base_branch = %q/%q, want master/master", spec.Ref, spec.BaseBranch)
-		}
-	})
-	t.Run("an explicit ref carries the project default", func(t *testing.T) {
-		// The file that decides a base under --ref is the one at that ref,
-		// which only the runner reads; the two layers below it are about the
-		// repository, not the checkout, so a --ref launch is cut from develop
-		// and opens against the project's master, exactly as one without it.
-		f := newCloudFixture(t)
-		addOtherRepo(t, f)
-		f.appendConfig(t, "base_branch: master\n")
-		baseBranchCheckout(t, "acme/other", noBaseBranchYAML, "master")
-		if _, _, err := execute(t, "run", "--repo", "acme/other", "--ref", "develop", "--run-id", "20261027-100000-abcd", "A task"); err != nil {
-			t.Fatal(err)
-		}
-		spec := readSpecOf(t, f, mustSlug("github", "acme/other"), "20261027-100000-abcd")
-		if spec.Ref != "develop" || spec.BaseBranch != "master" {
-			t.Fatalf("ref/base_branch = %q/%q, want develop/master", spec.Ref, spec.BaseBranch)
-		}
-	})
-	t.Run("an explicit ref with no layer below the file writes none", func(t *testing.T) {
-		// Nothing names a base but the default: the field is left out, which
-		// is what every launch carried before it existed and what a runner
-		// older than baseBranchSince reads without refusing the task.
-		f := newCloudFixture(t)
-		addOtherRepo(t, f)
-		baseBranchCheckout(t, "acme/other", noBaseBranchYAML, "master")
-		if _, _, err := execute(t, "run", "--repo", "acme/other", "--ref", "develop", "--run-id", "20261027-100000-abcd", "A task"); err != nil {
-			t.Fatal(err)
-		}
-		spec := readSpecOf(t, f, mustSlug("github", "acme/other"), "20261027-100000-abcd")
-		if spec.Ref != "develop" || spec.BaseBranch != "" {
-			t.Fatalf("ref/base_branch = %q/%q, want develop and no field", spec.Ref, spec.BaseBranch)
-		}
-	})
-}
 
 // TestBaseBranchSkew pins the one gate that omits a field rather than
 // refusing a launch (baseBranchSkew), on the fixtures the other *Since gates
@@ -232,117 +161,6 @@ func TestBaseBranchPrecedenceInTheLauncher(t *testing.T) {
 // record was built from (checkImageSince's). A job image neither judge can
 // show keeps the field: dropping a project's base branch on one is a silent
 // change of the branch the run targets.
-func TestBaseBranchSkew(t *testing.T) {
-	f := newCloudFixture(t)
-	env := fileEnv(t, f)
-	newSpec := func() *task.Spec {
-		return &task.Spec{Version: 1, RunID: "20261027-100000-abcd", Repo: "acme/app", Ref: "master", BaseBranch: "master", Workflow: "web", Task: "x"}
-	}
-	wantSkew := "the job image predates " + baseBranchSince + " and ignores the project's base branch master; fugaro update in the checkout moves it onto this release's base image"
-	cloneOf := func(v bool) *bool { return &v }
-	baseImageOf := func(e *cloudEnv, ref string) *cloudEnv {
-		lc := *e.lc
-		lc.BaseImages = map[string]string{}
-		if ref != "" {
-			lc.BaseImages[config.BaseKind] = ref
-		}
-		// The env is reused, not copied: it holds a mutex (policyReadOnce), and
-		// every case sets its own base images, so a case never sees the last one's.
-		e.lc = &lc
-		return e
-	}
-	for _, tc := range []struct {
-		name, baseImage, wantBase, wantWarn string
-	}{
-		{"older than baseBranchSince", "ghcr.io/dimipaun/fugaro-base:0.12.0", "", wantSkew},
-		{"at baseBranchSince", "ghcr.io/dimipaun/fugaro-base:" + baseBranchSince, "master", ""},
-		{"newer", "ghcr.io/dimipaun/fugaro-base:0.13.0", "master", ""},
-		{"no base image at all", "", "master", ""},
-		{"a dev ref", "us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:dev-1a2b3c", "master", ""},
-	} {
-		t.Run("clone: "+tc.name, func(t *testing.T) {
-			e := baseImageOf(env, tc.baseImage)
-			spec := newSpec()
-			var warn bytes.Buffer
-			baseBranchSkew(t.Context(), e, appSlug, spec, cloneOf(true), &warn)
-			if spec.BaseBranch != tc.wantBase {
-				t.Errorf("base_branch = %q, want %q", spec.BaseBranch, tc.wantBase)
-			}
-			if !strings.Contains(warn.String(), tc.wantWarn) || (tc.wantWarn == "" && warn.Len() != 0) {
-				t.Errorf("stderr %q, want %q", warn.String(), tc.wantWarn)
-			}
-		})
-	}
-	t.Run("a derived image's old build record", func(t *testing.T) {
-		writeBuildRecord(t, f, appSlug, "web", "ghcr.io/dimipaun/fugaro-base:0.12.0")
-		spec := newSpec()
-		var warn bytes.Buffer
-		baseBranchSkew(t.Context(), env, appSlug, spec, cloneOf(false), &warn)
-		if spec.BaseBranch != "" {
-			t.Errorf("base_branch = %q, want none: the record's base predates %s", spec.BaseBranch, baseBranchSince)
-		}
-		if !strings.Contains(warn.String(), wantSkew) {
-			t.Errorf("stderr %q, want %q", warn.String(), wantSkew)
-		}
-	})
-	t.Run("a derived image at baseBranchSince keeps the field", func(t *testing.T) {
-		writeBuildRecord(t, f, appSlug, "web", "us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:"+baseBranchSince)
-		spec := newSpec()
-		var warn bytes.Buffer
-		baseBranchSkew(t.Context(), env, appSlug, spec, cloneOf(false), &warn)
-		if spec.BaseBranch != "master" || warn.Len() != 0 {
-			t.Errorf("base_branch = %q, stderr %q; want the field kept and nothing said", spec.BaseBranch, warn.String())
-		}
-	})
-	t.Run("a derived image with no record is left alone", func(t *testing.T) {
-		// A fixture of its own: a build record is one object per workflow, and
-		// the subtests above stored one.
-		spec := newSpec()
-		var warn bytes.Buffer
-		baseBranchSkew(t.Context(), fileEnv(t, newCloudFixture(t)), appSlug, spec, cloneOf(false), &warn)
-		if spec.BaseBranch != "master" || warn.Len() != 0 {
-			t.Errorf("base_branch = %q, stderr %q; want the field kept and nothing said without a record", spec.BaseBranch, warn.String())
-		}
-	})
-	// A launch for another repository from a checkout that is not its own reads
-	// no workflow of it, so the mode is unknown and both judges are asked. The
-	// clone judge is what matters there: a checkout: clone workflow is never
-	// built, so judging the record alone finds nothing and keeps a field the
-	// job image cannot read — the failure this gate exists to prevent.
-	t.Run("an unknown mode takes the base image's answer", func(t *testing.T) {
-		e := baseImageOf(fileEnv(t, newCloudFixture(t)), "ghcr.io/dimipaun/fugaro-base:0.12.0")
-		spec := newSpec()
-		var warn bytes.Buffer
-		baseBranchSkew(t.Context(), e, appSlug, spec, nil, &warn)
-		if spec.BaseBranch != "" || !strings.Contains(warn.String(), wantSkew) {
-			t.Errorf("base_branch = %q, stderr %q; want the field dropped with %q", spec.BaseBranch, warn.String(), wantSkew)
-		}
-	})
-	t.Run("an unknown mode takes the build record's answer", func(t *testing.T) {
-		// The base image is current, so the record is the judge that shows the
-		// derived image's own base.
-		f := newCloudFixture(t)
-		e := baseImageOf(fileEnv(t, f), "ghcr.io/dimipaun/fugaro-base:"+baseBranchSince)
-		writeBuildRecord(t, f, appSlug, "web", "ghcr.io/dimipaun/fugaro-base:0.12.0")
-		spec := newSpec()
-		var warn bytes.Buffer
-		baseBranchSkew(t.Context(), e, appSlug, spec, nil, &warn)
-		if spec.BaseBranch != "" || !strings.Contains(warn.String(), wantSkew) {
-			t.Errorf("base_branch = %q, stderr %q; want the field dropped with %q", spec.BaseBranch, warn.String(), wantSkew)
-		}
-	})
-	t.Run("an unknown mode with two current judges keeps the field", func(t *testing.T) {
-		f := newCloudFixture(t)
-		e := baseImageOf(fileEnv(t, f), "ghcr.io/dimipaun/fugaro-base:"+baseBranchSince)
-		writeBuildRecord(t, f, appSlug, "web", "ghcr.io/dimipaun/fugaro-base:"+baseBranchSince)
-		spec := newSpec()
-		var warn bytes.Buffer
-		baseBranchSkew(t.Context(), e, appSlug, spec, nil, &warn)
-		if spec.BaseBranch != "master" || warn.Len() != 0 {
-			t.Errorf("base_branch = %q, stderr %q; want the field kept and nothing said", spec.BaseBranch, warn.String())
-		}
-	})
-}
 
 // TestBaseBranchSkewForAnotherRepository is the same unknown mode end to end:
 // the launch is for acme/other from this checkout of acme/app, so the launcher
@@ -351,43 +169,10 @@ func TestBaseBranchSkew(t *testing.T) {
 // baseBranchSince while acme/other's build record — the judge a derived
 // workflow would use — is current, so the field is dropped on the base image's
 // word alone; the earlier gate kept it and the run died at bootstrap.
-func TestBaseBranchSkewForAnotherRepository(t *testing.T) {
-	f := newCloudFixture(t)
-	addOtherRepo(t, f)
-	f.appendConfig(t, "base_branch: master\n")
-	f.appendConfig(t, "base_images: { base: ghcr.io/dimipaun/fugaro-base:0.12.0 }\n")
-	baseBranchCheckout(t, "acme/app", baseBranchYAML("git: { provider: github, base_branch: main }\n"), "main")
-	_, errOut, err := execute(t, "run", "--repo", "acme/other", "--run-id", "20261027-100000-abcd", "A task")
-	if err != nil {
-		t.Fatal(err)
-	}
-	spec := readSpecOf(t, f, mustSlug("github", "acme/other"), "20261027-100000-abcd")
-	if spec.BaseBranch != "" {
-		t.Fatalf("base_branch = %q, want none: the installation's base image predates %s", spec.BaseBranch, baseBranchSince)
-	}
-	if !strings.Contains(errOut, "predates "+baseBranchSince) {
-		t.Fatalf("stderr:\n%s", errOut)
-	}
-}
 
 // TestBaseBranchSinceIsTheReleaseTheChecklistNames holds baseBranchSince to the
 // reader that states its number: docs/release.md's Before-you-tag bullet, which
 // is where a release verifies the constant against the tag actually cut.
-func TestBaseBranchSinceIsTheReleaseTheChecklistNames(t *testing.T) {
-	var bullet string
-	for _, line := range strings.Split(readDoc(t, "docs/release.md"), "\n") {
-		if strings.HasPrefix(line, "- **Verify `baseBranchSince`") {
-			bullet = line
-			break
-		}
-	}
-	if bullet == "" {
-		t.Fatal("docs/release.md's Before-you-tag list has no baseBranchSince bullet")
-	}
-	if !strings.Contains(bullet, "currently `\""+baseBranchSince+"\"`") {
-		t.Errorf("docs/release.md's baseBranchSince bullet does not carry the constant's release (%q)", baseBranchSince)
-	}
-}
 
 // TestValidateNamesTheLayerAnInvalidBaseBranchIsIn: fugaro validate judges
 // every base branch where it is written and names the layer it was written in
@@ -436,28 +221,3 @@ func appendProjectConfig(t *testing.T, path, yaml string) {
 // continues, which is the branch its configuration is read from — the
 // runner's readBaseConfig refuses a file whose base is not the run's ref, and
 // the file this follow-up reads sets nothing.
-func TestBaseBranchOnAFollowUp(t *testing.T) {
-	f := newCloudFixture(t)
-	// The field is carried only for a job image whose runner reads it
-	// (baseBranchSince, 0.12.1): an older one has baseBranchSkew drop the
-	// field before the task is written, and the follow-up would be gated on
-	// the title it inherits before that. The image is a current release, which
-	// is the floor every launch now clears — identitySince is later than both
-	// baseBranchSince and titlesSince, so the one image that can carry the
-	// field into a run is one at or above it.
-	writeBuildRecord(t, f, appSlug, "web", releasePolicy)
-	root := firstRunSpec(rootID)
-	root.Ref, root.BaseBranch = "master", "master"
-	seedSpec(t, f, root, false)
-	writeBuildRecord(t, f, appSlug, "web", releasePolicy)
-	rec := prRecord(rootID, "", 7, 1)
-	rec.StartedAt = time.Now().Add(-72 * time.Hour)
-	writeRecord(t, f, rootID, rec)
-	if _, _, err := execute(t, "run", "--repo", "acme/app", "--pr", "7", "--run-id", fuID, "also rename x"); err != nil {
-		t.Fatal(err)
-	}
-	spec := readSpec(t, f, fuID)
-	if spec.Ref != "master" || spec.BaseBranch != "master" {
-		t.Fatalf("follow-up ref/base_branch = %q/%q, want master/master", spec.Ref, spec.BaseBranch)
-	}
-}

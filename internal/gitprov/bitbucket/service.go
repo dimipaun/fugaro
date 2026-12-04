@@ -328,6 +328,8 @@ func (s *ServiceReadTokens) ask(ctx context.Context, body []byte, id string) (in
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Authorization", "Bearer "+id)
+	// A front end replaces Authorization; the person's own token also travels here.
+	req.Header.Set("X-Fugaro-Person-Identity", id)
 	resp, err := serviceReadClient(s.HTTP).Do(req)
 	if err != nil {
 		return 0, nil, fmt.Errorf("%w: the credentials service could not be reached", ErrServiceRead)

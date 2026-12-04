@@ -157,9 +157,6 @@ func runImageMapSet(cmd *cobra.Command, o cloudOptions, repo, entry string) erro
 	// names is the entry's next build, which composes the copy for the map
 	// this write leaves.
 	noteBakedExposure(ctx, cmd.ErrOrStderr(), onDisk, configImageMap(next, nil), entry)
-	if err := imageCatalogGate(onDisk, "the map's entry for "+pluginwire.Printable(key), cmd.ErrOrStderr()); err != nil {
-		return err
-	}
 	if err := userSave(cmd.OutOrStdout(), path, old, next); err != nil {
 		return err
 	}

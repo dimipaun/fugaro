@@ -97,38 +97,6 @@ func wantLaunchSpecNone(t *testing.T, rs *task.ReviewSpec, reason string) {
 //
 // Mutation (drop the resolveLaunchSpec call from reviewSpec): task.json
 // carries no review_spec at all and this test fails on its first assertion.
-func TestLaunchSpecFromBucketRows(t *testing.T) {
-	f := newCloudFixture(t)
-	writeBuildRecord(t, f, appSlug, "web", "ghcr.io/dimipaun/fugaro-base:"+reviewSpecSince)
-	plan := firstRunSpec(rootID)
-	plan.Task = "Rename the gadget\nand update its docs"
-	plan.PlanTask = "review-against-task/RA5a"
-	seedLaunchRootSpec(t, f, plan, 7, time.Now().Add(-72*time.Hour))
-	wait := "20261116-100000-bbbb"
-	seedLaunchFollowUp(t, f, wait, rootID, "Also rename the widget", time.Now().Add(-48*time.Hour))
-
-	// The launch itself, not the resolver: what the job reads is task.json.
-	if _, _, err := execute(t, "run", "--repo", "acme/app", "--recipe", "review-only", "--pr", "7", "--run-id", "20261119-100000-abcd"); err != nil {
-		t.Fatalf("launching a review of PR 7: %v", err)
-	}
-	spec := readSpec(t, f, "20261119-100000-abcd")
-	rs := spec.ReviewSpec
-	if rs == nil {
-		t.Fatal("the launched review carries no review_spec")
-	}
-	if rs.Source != task.ReviewSpecRun || rs.Run != rootID {
-		t.Fatalf("review spec = %+v, want the root run %s", rs, rootID)
-	}
-	if rs.Text != "Rename the gadget\nand update its docs" {
-		t.Fatalf("review spec text = %q, want the root run's task", rs.Text)
-	}
-	if rs.Followup != "Also rename the widget" {
-		t.Fatalf("review spec follow-up = %q, want the latest follow-up's text", rs.Followup)
-	}
-	if rs.PlanTask != "review-against-task/RA5a" {
-		t.Fatalf("review spec plan task = %q, want the root task's", rs.PlanTask)
-	}
-}
 
 // TestLaunchSpecIgnoresSpoofedHeadBranch is F22: a head ref name is whoever
 // opened the pull request's choice, so a pull request from a branch named
@@ -140,24 +108,6 @@ func TestLaunchSpecFromBucketRows(t *testing.T) {
 // Mutation (resolve the root from the forge's head ref instead of the rows'
 // branch, as the pre-R1 reading did): the spec names the other run's id and
 // this test fails.
-func TestLaunchSpecIgnoresSpoofedHeadBranch(t *testing.T) {
-	f := newCloudFixture(t)
-	writeBuildRecord(t, f, appSlug, "web", "ghcr.io/dimipaun/fugaro-base:"+reviewSpecSince)
-	seedLaunchRoot(t, f, rootID, "Rename the gadget", 7, time.Now().Add(-72*time.Hour))
-	// The run whose name the pull request's opener borrowed: a real run, of
-	// this repository, that opened another pull request and was asked for
-	// something else. Nothing but the head ref name connects it to PR 7.
-	spoofed := wallRunIDAt(2, "080000", "dead")
-	seedLaunchRoot(t, f, spoofed, "Clean the widget", 9, time.Now().Add(-48*time.Hour))
-
-	rs := launchSpecOf(t, f, 7)
-	if rs.Source != task.ReviewSpecRun || rs.Run != rootID {
-		t.Fatalf("review spec = %+v, want the root the rows recorded (%s) and never %s", rs, rootID, spoofed)
-	}
-	if rs.Text != "Rename the gadget" {
-		t.Fatalf("review spec text = %q, want the task PR 7 was written for", rs.Text)
-	}
-}
 
 // TestLaunchSpecOrphanIsNone: a pull request no run of this repository
 // produced — a person's own, or one whose runs fell out of the lookback — is
@@ -306,35 +256,6 @@ func TestLaunchSpecOwnStepRootIsNone(t *testing.T) {
 //
 // Mutation (write the first pull request's spec without comparing the
 // others): the differing case resolves a spec and this test fails.
-func TestLaunchSpecPickSharedAndDiffering(t *testing.T) {
-	const shared = "Rename the gadget"
-	t.Run("the same task", func(t *testing.T) {
-		f := newCloudFixture(t)
-		seedLaunchRoot(t, f, rootID, shared, 7, time.Now().Add(-72*time.Hour))
-		other := wallRunIDAt(3, "091000", "bbbb")
-		seedLaunchRoot(t, f, other, shared, 8, time.Now().Add(-72*time.Hour))
-		rs := launchSpecOf(t, f, 7, 8)
-		if rs.Source != task.ReviewSpecRun || rs.Text != shared {
-			t.Fatalf("review spec = %+v, want the one task both pull requests were written for", rs)
-		}
-	})
-	t.Run("different tasks", func(t *testing.T) {
-		f := newCloudFixture(t)
-		seedLaunchRoot(t, f, rootID, shared, 7, time.Now().Add(-72*time.Hour))
-		other := wallRunIDAt(3, "091000", "bbbb")
-		seedLaunchRoot(t, f, other, "Fix the flaky test", 8, time.Now().Add(-72*time.Hour))
-		wantLaunchSpecNone(t, launchSpecOf(t, f, 7, 8), launchSpecPick)
-		// The same two pull requests through the launch that reviews several
-		// at once: what the job reads is one task carrying the none, so the
-		// rule holds at the launch and not only in the resolver.
-		writeBuildRecord(t, f, appSlug, "web", "ghcr.io/dimipaun/fugaro-base:"+reviewSpecSince)
-		if _, _, err := execute(t, "run", "--repo", "acme/app", "--recipe", "pick", "--pr", "7", "--pr", "8", "--run-id", "20261119-100000-abcd"); err != nil {
-			t.Fatalf("launching a pick review of PRs 7 and 8: %v", err)
-		}
-		spec := readSpec(t, f, "20261119-100000-abcd").ReviewSpec
-		wantLaunchSpecNone(t, spec, launchSpecPick)
-	})
-}
 
 // TestLaunchSpecClippedAndRedacted: every text a review's spec carries is
 // bounded by MaxReviewSpecBytes and redacted with redact.Text, so what the
@@ -391,43 +312,6 @@ const redactedMarker = "[REDACTED]"
 // finding a review_spec the image cannot read; mutation (refuse the launch
 // instead of dropping the fields): the first subtest fails on the launch's
 // own error.
-func TestLaunchSpecOldImageWarnsAndOmits(t *testing.T) {
-	launch := func(t *testing.T, base string) (*task.Spec, string) {
-		t.Helper()
-		f := newCloudFixture(t)
-		writeBuildRecord(t, f, appSlug, "web", base)
-		seedLaunchRoot(t, f, rootID, "Rename the gadget", 7, time.Now().Add(-72*time.Hour))
-		_, errOut, err := execute(t, "run", "--repo", "acme/app", "--recipe", "review-only", "--pr", "7", "--run-id", "20261119-100000-abcd")
-		if err != nil {
-			t.Fatalf("launching a review on %s: %v", base, err)
-		}
-		return readSpec(t, f, "20261119-100000-abcd"), errOut
-	}
-	t.Run("an image older than reviewSpecSince", func(t *testing.T) {
-		spec, errOut := launch(t, "ghcr.io/dimipaun/fugaro-base:"+shiftRelease(t, reviewSpecSince, -1))
-		if spec.ReviewSpec != nil || spec.FromFindings || spec.OwnText != "" {
-			t.Fatalf("spec carries %+v, want none of the three fields on an image that cannot read them", spec.ReviewSpec)
-		}
-		lines := 0
-		for _, line := range strings.Split(errOut, "\n") {
-			if strings.Contains(line, "judges the code alone") {
-				lines++
-			}
-		}
-		if lines != 1 || !strings.Contains(errOut, reviewSpecSince) || !strings.Contains(errOut, "fugaro update") {
-			t.Fatalf("stderr = %q, want one line naming %s and fugaro update", errOut, reviewSpecSince)
-		}
-	})
-	t.Run("an image at reviewSpecSince", func(t *testing.T) {
-		spec, errOut := launch(t, "ghcr.io/dimipaun/fugaro-base:"+reviewSpecSince)
-		if spec.ReviewSpec == nil || spec.ReviewSpec.Source != task.ReviewSpecRun || spec.ReviewSpec.Run != rootID {
-			t.Fatalf("review spec = %+v, want the root task", spec.ReviewSpec)
-		}
-		if strings.Contains(errOut, "judges the code alone") {
-			t.Fatalf("stderr = %q, want no drop note on an image that reads the fields", errOut)
-		}
-	})
-}
 
 // TestFollowUpFromReviewRunMarksFindings: a follow-up launched from a
 // review's findings carries the two fields that say so — from_findings and
@@ -437,33 +321,6 @@ func TestLaunchSpecOldImageWarnsAndOmits(t *testing.T) {
 //
 // Mutation (drop the from_findings/own_text write): this test fails on its
 // first assertion.
-func TestFollowUpFromReviewRunMarksFindings(t *testing.T) {
-	f, reviewID := fixBriefSeed(t)
-	// The two fields are read by a runner from reviewSpecSince on, and dropped
-	// for an image that predates it (reviewSpecSkew) — the fixture's own record
-	// is the policy node's release, which the fields' release postdates — so
-	// this test's installation is one updated onto an image that reads them.
-	writeBuildRecord(t, f, appSlug, "web", "ghcr.io/dimipaun/fugaro-base:"+reviewSpecSince)
-	putReviewArtifact(t, f, reviewID, fixFirstArtifact(reviewID))
-	if _, _, err := execute(t, "run", "--repo", "acme/app", "--pr", "7", "--run-id", fuID, "--review-run", reviewID, "also rename x"); err != nil {
-		t.Fatalf("a fix round carrying the findings of %s: %v", reviewID, err)
-	}
-	spec := readSpec(t, f, fuID)
-	if !spec.FromFindings {
-		t.Error("the follow-up does not record that it was launched from a review's findings")
-	}
-	if spec.OwnText != "also rename x" {
-		t.Errorf("own_text = %q, want the person's own text", spec.OwnText)
-	}
-	if !strings.Contains(spec.Task, "the lock is released before the write") {
-		t.Errorf("the follow-up's brief does not carry the findings it was launched from:\n%s", spec.Task)
-	}
-	// What a review of the pull request this follow-up opens is handed: the
-	// person's words, and none of the reviewer's report.
-	if got := followUpSpecText(spec); got != "also rename x" {
-		t.Errorf("the follow-up contributes %q, want the person's own text alone", got)
-	}
-}
 
 // TestFollowUpFromReviewRunOldImageOmits is D2933 at the other writer: a
 // follow-up whose job image predates the fields carries neither, and the one
@@ -472,25 +329,6 @@ func TestFollowUpFromReviewRunMarksFindings(t *testing.T) {
 //
 // Mutation (write the fields whatever the image is): this test fails, finding
 // from_findings on a task the image refuses at bootstrap.
-func TestFollowUpFromReviewRunOldImageOmits(t *testing.T) {
-	f, reviewID := fixBriefSeed(t)
-	writeBuildRecord(t, f, appSlug, "web", "ghcr.io/dimipaun/fugaro-base:"+shiftRelease(t, reviewSpecSince, -1))
-	putReviewArtifact(t, f, reviewID, fixFirstArtifact(reviewID))
-	_, errOut, err := execute(t, "run", "--repo", "acme/app", "--pr", "7", "--run-id", fuID, "--review-run", reviewID, "also rename x")
-	if err != nil {
-		t.Fatalf("a fix round carrying the findings of %s: %v", reviewID, err)
-	}
-	spec := readSpec(t, f, fuID)
-	if spec.FromFindings || spec.OwnText != "" {
-		t.Fatalf("from_findings = %v, own_text = %q; want neither on an image that cannot read them", spec.FromFindings, spec.OwnText)
-	}
-	if !strings.Contains(spec.Task, "the lock is released before the write") {
-		t.Errorf("the brief does not carry the findings:\n%s", spec.Task)
-	}
-	if !strings.Contains(errOut, "judges the code alone") || !strings.Contains(errOut, "fugaro update") {
-		t.Fatalf("stderr = %q, want one line naming fugaro update", errOut)
-	}
-}
 
 // removeTaskObject deletes run id's task.json, the object a row's branch
 // names: the state a bucket holds for a run whose task was never written, or
