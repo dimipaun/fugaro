@@ -130,8 +130,8 @@ func TestKeptRowsCiteD3237(t *testing.T) {
 			t.Errorf("docs/project-layer.md's scope table has no row for %s", key)
 			continue
 		}
-		if !strings.Contains(why, "D3237") {
-			t.Errorf("docs/project-layer.md's row for %s cites no decision: %q", key, why)
+		if !strings.Contains(why, whyKept) {
+			t.Errorf("docs/project-layer.md's row for %s does not say the owner kept it: %q", key, why)
 		}
 	}
 }
