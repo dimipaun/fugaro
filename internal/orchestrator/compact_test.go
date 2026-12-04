@@ -12,11 +12,12 @@ import (
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 )
 
-// compactStore is a Store holding one state in memory. The node these tests
-// start from is past its size target, which no Save of this release accepts, so
-// the cycle reads and writes it through this store rather than through the
-// state node the fake database would refuse: the corner is exactly a node the
-// store will not take.
+// compactStore is a Store holding one state in memory, so a test can drive the
+// tick over a node past its size target and see the write the compaction makes
+// (how many, and the revision it lands at) without the database's own CAS
+// wiring. Like the state node's store it is size-lenient (validate.go,
+// encodeStateForStore), so the over-target node loads and a partial result
+// saves.
 type compactStore struct {
 	state orchestrator.State
 	etag  orchestrator.ETag
@@ -191,19 +192,54 @@ func TestCompactRefusesToDropWhatARunningItemNeeds(t *testing.T) {
 	}
 }
 
+// overTargetPartialCompactionState is a node the compaction shrinks but cannot
+// bring under MaxStateBytes: its work in flight is itself over the target, and
+// the history on top of it — lapsed workspace questions — is what the compaction
+// drops. It is the shape the exemption's own branch exists for, so a test of
+// that branch has to start here rather than from a node the compaction empties.
+func overTargetPartialCompactionState(t *testing.T, now time.Time) orchestrator.State {
+	t.Helper()
+	s := runningProtectedState(t, now, 40)
+	for i := range 20 {
+		s.Decisions = append(s.Decisions, orchestrator.Decision{
+			ID:        fmt.Sprintf("%s-20260101T%06dZ", orchestrator.WorkspaceDecisionID, i),
+			Question:  strings.Repeat("the workspace refused; a person is asked to look ", 8),
+			WaitingOn: orchestrator.OnPerson,
+			At:        now.Add(-2 * time.Hour),
+		})
+	}
+	if !orchestrator.OverCap(s) {
+		t.Fatalf("the node under test is over its target as it must be")
+	}
+	// The compaction must shrink it and still leave it over target, or the branch
+	// under test is not reached.
+	if compacted, rep := orchestrator.Compact(s, now); rep.Reached || !orchestrator.OverCap(compacted) {
+		t.Fatalf("the compaction reaches the target, so the node is not the partial case: %+v", rep)
+	}
+	return s
+}
+
 // TestCompactIsAllowedOverTarget: the one write exempt from the size fence. A
 // compact patch lands on an over-target node when it strictly shrinks it, any
 // other op is still refused, and a compact that does not shrink is refused too.
 func TestCompactIsAllowedOverTarget(t *testing.T) {
 	now := o6Now()
-	s := lapsedWorkspaceState(t, now, 100)
+	s := overTargetPartialCompactionState(t, now)
 	before := stateBytes(t, s)
 
 	next, err := orchestrator.Apply(s, compactOpPatch(s.Rev), orchestrator.Actor{Class: orchestrator.Daemon, Now: now})
 	if err != nil {
 		t.Fatalf("a compact of an over-target node was refused: %v", err)
 	}
-	if after := stateBytes(t, next); after >= before {
+	after := stateBytes(t, next)
+	// The exemption, not a node that fits: the compacted node is still over
+	// MaxStateBytes, so the branch that admits a compact over target when it
+	// strictly shrinks is what let this write land. Were it gone, Apply would
+	// return ErrTooLarge here.
+	if !orchestrator.OverCap(next) {
+		t.Fatalf("the compacted node is %d bytes, under the %d cap, so this test does not exercise the exemption", after, orchestrator.MaxStateBytes)
+	}
+	if after >= before {
 		t.Errorf("the compact left %d bytes where it started at %d", after, before)
 	}
 

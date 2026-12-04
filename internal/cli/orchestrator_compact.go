@@ -113,6 +113,22 @@ func runOrchestratorCompact(cmd *cobra.Command, o *orchestratorCompactOptions) e
 		}
 		return dbErr(t.lc, err, true)
 	}
+	// One line per compaction, the same one the daemon appends (D1229): the log
+	// is where `fugaro orchestrator events` reads what a write did, and the
+	// person's own compaction is a write like the daemon's. It is evidence of the
+	// write, which has already landed, so a log that cannot be appended is
+	// reported rather than hidden.
+	audit, err := orchestrator.NewAudit(t.db, t.id, t.db.ServerNow)
+	if err != nil {
+		return userErr("%v", err)
+	}
+	if _, err := audit.Append(ctx, orchestrator.Entry{
+		Subject:    orchestrator.StateNode,
+		Transition: orchestrator.CompactTransition(next.Rev),
+		Text:       rep.Text(),
+	}); err != nil {
+		return dbErr(t.lc, err, true)
+	}
 	return printOrchestratorCompact(cmd, o, t.id, rep, &next.Rev, false)
 }
 

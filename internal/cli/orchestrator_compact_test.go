@@ -163,6 +163,27 @@ func TestOrchestratorCompactShrinksTheNodeByHand(t *testing.T) {
 	if _, ok := after.Item("wi-1"); !ok {
 		t.Errorf("the queued item did not survive the compaction")
 	}
+	// One audit line per compaction, the same one the daemon writes, so
+	// `fugaro orchestrator events` shows what the write did.
+	events, _, err := runOrchestrator(t, "", "orchestrator", "events", "--json")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, events)
+	}
+	var log struct {
+		Events []orchestrator.Entry `json:"events"`
+	}
+	if err := json.Unmarshal([]byte(events), &log); err != nil {
+		t.Fatal(err)
+	}
+	audited := false
+	for _, e := range log.Events {
+		if e.Subject == "state" && strings.HasPrefix(e.Transition, "compacted-") && strings.Contains(e.Text, "decisions") {
+			audited = true
+		}
+	}
+	if !audited {
+		t.Errorf("the compaction left no audit line; the log is %+v", log.Events)
+	}
 	// The command is idempotent: a second run has nothing to drop and writes
 	// nothing, so the revision does not move.
 	out, _, err = runOrchestrator(t, "", "orchestrator", "compact")

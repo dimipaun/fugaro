@@ -167,6 +167,21 @@ func compacted(orig, s State, rep CompactReport, dropped map[string]int) (State,
 	return s, rep
 }
 
+// compactTransition is the audit line's transition prefix for a compaction; the
+// revision the write landed at goes after it (CompactTransition). The subject is
+// the state node's own name, so the derived id is one key per compaction rather
+// than one key for them all.
+const compactTransition = "compacted"
+
+// CompactTransition is the audit log's transition for one compaction, and the
+// half of the entry's derived id (state:compacted-<rev>, D1229) that makes the
+// line unique to the write: without the revision every compaction after the
+// first would overwrite one key, so the log would keep one line in total rather
+// than one per compaction. The daemon and the person's own
+// `fugaro orchestrator compact` share it, so the two write the same line for the
+// same compaction.
+func CompactTransition(rev int64) string { return fmt.Sprintf("%s-%d", compactTransition, rev) }
+
 // Text is the report as one line for a person or an audit entry: what was
 // dropped, by kind and count, and the bytes it freed. An empty report is the
 // same line a caller prints when there is nothing to compact.
