@@ -146,77 +146,97 @@ func TestUpdateDoesNotBuildFromACheckoutFileTheRunDidNotOnboard(t *testing.T) {
 }
 
 // TestUpdateDoesNotBuildPastARepositoryStopThatIsNotAboutTheFile (#1836,
-// review): the checkout's row tolerates a repository stop (pastStops,
-// RunsPastStop), and the repository stage has stops that are about no file at
-// all — the GitHub App's ID, an unenrolled or declined repository, an agent's
-// refusal. Those stops leave the stages that publish the installation (rules,
-// policy, layer) behind them, and the checkout's cloud step builds the job
-// images from the repository that stage onboards: run past a stop like that it
-// would build out of order, from a repository this run never onboarded, and the
-// build it submits fails at the job's own third step — leaving the user a line
-// the HARD RULE forbids: a second command beside the one command the whole
-// upgrade is. So a stop that is not the user's is not one the checkout runs its
-// one step past, however the stop is about nothing on disk.
+// review; D3644, F13): a repository the repository stage holds is left exactly
+// as it was by every stage behind it — the checkout stage's cloud step builds
+// no job image for it — while the project's other repositories converge in the
+// same run. Before D3644 one repository's refusal was the run's, and the whole
+// project kept the images of the release behind it.
 //
-// The fixture is the converge rig with the repository's recorded GitHub App ID
-// removed: nothing about the file is wrong, so the repository stage's own Check
-// is Todo, and the stop is the ID, asked for at the apply.
+// The fixture is a project with two repositories (anywhereRig: acme/app, the
+// checkout this run is in, and acme/sandbox), with the checkout's recorded
+// GitHub App ID removed: nothing about the file is wrong, so the repository
+// stage's own Check is Todo, and the stop is the ID, asked for at the apply
+// with no answer at the terminal (T11).
 //
-// The run has the person's own terminal, because a step nothing else confirms
-// now the flag that stood in for the person is gone (T11) — so the repository
-// stage asks for the ID and the empty input ends the ask: the stage fails over
-// it, and a failure is a stop nothing after it runs past. What the test pins is
-// the same fact the needs-you variant would: the checkout's cloud step never
-// runs over a repository this run did not onboard, so no job image reaches
-// Cloud Build.
+// What this pins is both halves of F13's sentence: the held repository is
+// still not built — not one of its workflows reaches Cloud Build, and the
+// checkout stage's own line for it says its job images are not refreshed here
+// — and another repository's is, in the same run: acme/sandbox's web image,
+// which no directory here is even in, is rebuilt off this release's base. The
+// held repository is neither a success (the owner owes the ID) nor a failure
+// (the project's other repositories converged).
 //
-// Mutation (run, restore): drop the yours check in the loop's blocker
-// (initflow/loop.go) or answer RunsPastStop yes for a stop that is not the
-// user's, and this test fails: the checkout runs its cloud step behind the
-// failure, submits the job image builds and fails on them.
+// Mutation (run, restore): make a held repository a failure again (return the
+// error from initflow's turnOf instead of a held stop) and the run stops the
+// whole project at it, so acme/sandbox's web is never built; drop the held arm
+// from the checkout stage's placeFor and its line stops saying the held
+// repository's images are left alone.
 func TestUpdateDoesNotBuildPastARepositoryStopThatIsNotAboutTheFile(t *testing.T) {
-	r := newConvergeRig(t, v7Node())
+	r := newAnywhereRig(t, v7Node())
 	currentRelease(t)
 	skillWarned.Store(false)
 	t.Cleanup(func() { skillWarned.Store(false) })
-	dropAppID(t, r)
+	dropAppID(t, r.convergeRig)
 
 	fakeTerminal(t)
-	out, _, err := executeStdin(t, "", "update")
+	isolateGateCredentials(t)
+	out, _, err := executeStdin(t, "aurora\n", "update")
 	if err == nil {
-		t.Fatalf("the run reported success while the repository stage needs the GitHub App's ID:\n%s", out)
+		t.Fatalf("the run reported success while the repository stage held a repository for the owner:\n%s", out)
+	}
+	if got := ExitCode(err); got != ExitUserError {
+		t.Fatalf("the run is exit %d, want %d: a held repository is the owner's to clear, and never a failure of the whole update\n%s",
+			got, ExitUserError, out)
 	}
 	account := reportLines(out + newestLog(t, "update"))
 
-	// The stop: the repository stage could not clear the App ID at this terminal
-	// and failed over it, and a failure is not the user's to clear later. What
-	// it failed over is the message under the step's own line, not the line —
-	// a failed step prints its name and the whole of the error under it
-	// (report.Step.Failed).
-	l := stepLineOf(account, initflow.Repository)
-	if !strings.HasPrefix(l, markFailed) || !strings.Contains(strings.Join(account, "\n"), "GitHub App ID") {
-		t.Fatalf("the repository stage's line is %q, want a failure over the missing GitHub App ID\n%s", l, out)
+	// The stop is one repository's, in the report's own left-for-you words, and
+	// the line under it says which repository and what is missing.
+	if l := stepLineOf(account, initflow.Repository); !strings.HasPrefix(l, markLeft) {
+		t.Fatalf("the repository stage's line is %q, want a step left for the owner: one repository is held and the run goes on\n%s", l, out)
+	}
+	held := "held for you (repository): " + anywhereApp + ": "
+	if !strings.Contains(out, held) || !strings.Contains(out, "GitHub App ID") {
+		t.Fatalf("the run does not hold %s for the missing GitHub App ID:\n  want %q\n%s", anywhereApp, held, out)
 	}
 
-	// The checkout has no line of its own: it waits behind the stop, and the
-	// cloud step it would run is the one the stop is about.
-	if l := stepLineOf(account, initflow.Checkout); l != "" {
-		t.Errorf("the checkout stage acted behind a stop this run did not clear: %q\n%s", l, out)
+	// The stages behind the repository stage ran, for the other repository: the
+	// checkout stage has a line of its own in this run, and the sibling's image
+	// is rebuilt below.
+	if l := stepLineOf(account, initflow.Checkout); l == "" {
+		t.Errorf("the checkout stage has no line of its own: one held repository stops nothing behind it (D3644)\n%s", out)
 	}
-	if got := out + newestLog(t, "update"); !waitsFor(got, initflow.Repository) {
-		t.Errorf("the run does not say the stages behind the repository stage wait for it:\n%s", out)
+	if got := out + newestLog(t, "update"); waitsFor(got, initflow.Repository) {
+		t.Errorf("the run says the stages behind the repository stage wait for it: a held repository waits for nobody\n%s", out)
 	}
-	if n := len(r.builder.specs); n != 0 {
-		t.Errorf("%d job image(s) reached Cloud Build past a repository stop this run did not clear: %+v\n%s", n, r.builder.specs, out)
+
+	// The held repository is left as it was — the checkout stage's own line for
+	// it says its job images are not refreshed here, and none of its workflows
+	// reaches Cloud Build.
+	if got := strings.Join(account, "\n"); !strings.Contains(got, anywhereApp+": needs you: held for you in this run, so its job images are not refreshed here") {
+		t.Errorf("the checkout stage does not leave %s's job images alone:\n%s", anywhereApp, out)
 	}
+	built := map[string]bool{}
+	for _, s := range r.builder.specs {
+		built[s.Workflow] = true
+		if s.Workflow == "app" || s.Workflow == "api" {
+			t.Errorf("a job image of the held repository reached Cloud Build: %+v\n%s", s, out)
+		}
+	}
+	// ...and another repository's does, in this very run.
+	if !built["web"] {
+		t.Errorf("%s's web image was not rebuilt: one held repository left the project's other images on the base of the release behind\n%+v\n%s",
+			anywhereSandbox, r.builder.specs, out)
+	}
+
 	// The plugin stage is ahead of the repository stage and is this machine's
 	// own, so the user's stuck plugin line is cleared whatever the repository
-	// stage stopped over.
-	if got := claudeListVersion(t, r); got != convergeRelease {
+	// stage held.
+	if got := claudeListVersion(t, r.convergeRig); got != convergeRelease {
 		t.Errorf("Claude Code lists the plugin as %q after the run, want %q: the plugin stage's own install is ahead of the repository stage\n%s", got, convergeRelease, out)
 	}
 	// And nothing this stage did sends the user to a second command: the fix a
-	// failed cloud step carries names the one door, never a command beside it,
+	// held repository carries names the one door, never a command beside it,
 	// which is what the HARD RULE forbids.
 	if i := strings.Index(out, "fugaro upgrade"); i >= 0 {
 		t.Errorf("the run sends the user to a second command for the checkout:\n%s", out[i:])
@@ -226,16 +246,20 @@ func TestUpdateDoesNotBuildPastARepositoryStopThatIsNotAboutTheFile(t *testing.T
 // dropAppID removes the checkout's repository's recorded GitHub App ID from the
 // local config this run reads, both copies of it (the rig's own and the project
 // file the CLI reads), so the repository stage has to ask for it at the apply
-// rather than read it: a stop over no file at all.
+// rather than read it: a stop over no file at all. It is the checkout's line it
+// rewrites, and a sibling's own recorded ID is left alone: this fixture's
+// project has two repositories, and only the one this run is in is the stop's
+// subject.
 func dropAppID(t *testing.T, r *convergeRig) {
 	t.Helper()
-	const recorded = `, github_app_id: "12345"`
+	const recorded = `acme/app: { provider: github, workflows: [app, api], github_app_id: "12345" }`
+	const without = `acme/app: { provider: github, workflows: [app, api] }`
 	for _, path := range []string{r.cfg, filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "fugaro", "projects", initProjectName+".yaml")} {
 		data, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)
 		}
-		out := strings.ReplaceAll(string(data), recorded, "")
+		out := strings.Replace(string(data), recorded, without, 1)
 		if out == string(data) {
 			t.Fatalf("the fixture's local config records no GitHub App ID to remove: %s", path)
 		}

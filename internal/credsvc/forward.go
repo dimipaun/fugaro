@@ -30,6 +30,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/gateway"
 	"github.com/dimipaun/fugaro/internal/pricing"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
 // upstreamTimeout bounds the whole attempt, headers and body. It is generous
@@ -1561,6 +1562,40 @@ func providerNamed(r *http.Request) (string, string) {
 	return held[0], ""
 }
 
+// providerRepoAllowed is D3670's bound: the repository (owner/name) a routed
+// call's VERIFIED slug belongs to, and whether the named provider may serve it.
+// It answers the repository and an empty reason where the provider may, and an
+// empty repository and a refusal clause naming the real cause where it may not.
+//
+// The canonical name is the pairing's own (the scope's Repos table, D1066) and
+// never anything the call says; the project's allow_repos admits it by pattern
+// (projectpolicy.AdmitRepo), and the git provider's segment is dropped
+// (projectpolicy.RepoName) because a provider's allow_data_to names a
+// repository as owner/name. A repository the allow-list does not admit is refused.
+//
+// The provider's allow_data_to then decides: an exact list admits the
+// repositories it names, and an absent list or the literal ["*"] admits every
+// repository the allow-list admits (config.ModelProvider.AllowsData) — which
+// is the change D3670 makes, an open provider that served nobody now serving
+// every policy-admitted repository.
+//
+// It is the one predicate the provider route and the offering both read, so a
+// key the route refuses is a key the cascade never offers and the two cannot
+// disagree about which repository a project entry serves.
+func providerRepoAllowed(shared *projectpolicy.Policy, name string, provider projectpolicy.Provider, canonical string) (string, string) {
+	if shared == nil {
+		return "", "the project's policy could not be read, so no provider key of the project can serve this call"
+	}
+	if !projectpolicy.AdmitRepo(shared.AllowRepos, canonical) {
+		return "", "the project's allow_repos does not admit this run's repository, so no provider key of the project serves it"
+	}
+	repo := projectpolicy.RepoName(canonical)
+	if !provider.AllowsData(repo) {
+		return "", "providers." + name + ".allow_data_to does not name this run's repository"
+	}
+	return repo, ""
+}
+
 // providerServedEntry is the entry a routed call is served from, derived from
 // the run's VERIFIED repository and the provider the call named (R2, R11): the
 // bundle's named entry for that pair, as the Entry the forwarder attaches and as
@@ -1572,32 +1607,29 @@ func providerNamed(r *http.Request) (string, string) {
 // repository's entry and no other's, which is HG1's whole reach rule, and there
 // is no name a caller could send that would find somebody else's key.
 //
-// It reads the entry through C1's accessor and not out of the bundle's own map:
-// ReadProviderKey is what the contract names as the reader of this family, and
-// its "no such credential" is the answer a repository whose key was never copied
-// meets (KS12). The Entry the forwarder needs is then assembled from the
-// accessor's answer — the value and the two routing facts — plus the two facts
-// the DOCUMENT KEY carries, which are read through the bundle's own naming rule
-// (RepoCredentialKey) and its own key table (CredentialKey) rather than being
-// restated here: the name an audit line and an answer's credential header carry
-// is the document key and not the credential's bare name, because that bare name
-// is a name another repository's entry of the family carries too (R5), and the
-// tier is the credential half's answer.
+// It reads the entry through the RESOLVER (ResolveProviderKey) and not through
+// C1's accessor alone: the repository's own entry is the override where it holds
+// one, and the project's entry serves it where it does not (D3670, D3672), which
+// is the read a served call must make for the route to reach the key the offering
+// holds. The Entry the forwarder needs is assembled from the resolver's answer —
+// the value and the two routing facts — plus the two facts the DOCUMENT KEY
+// carries, which are read through the bundle's own key table (CredentialKey)
+// rather than being restated here: the name an audit line and an answer's
+// credential header carry is the document key and not the credential's bare name,
+// because that bare name is a name another repository's entry of the family
+// carries too (R5), and the tier is the credential half's answer. Both arms of
+// the family are admissible kinds for the forwarding path (PK1's forward).
 //
-// A pair the naming rule refuses is not served, and that is the same answer as
-// an entry the document does not hold: neither is a call this service can serve,
-// and the caller can do nothing different with the two.
+// A pair the naming rule refuses is not served, and that is the same answer as an
+// entry neither arm holds: neither is a call this service can serve, and the
+// caller can do nothing different with the two.
 func providerServedEntry(b *Bundle, slug, name string) (Entry, creds.Credential, bool) {
-	pk, ok := ReadProviderKey(b, slug, name)
+	pk, key, ok := ResolveProviderKey(b, slug, name)
 	if !ok {
 		return Entry{}, creds.Credential{}, false
 	}
-	key, err := RepoCredentialKey(slug, name)
-	if err != nil {
-		return Entry{}, creds.Credential{}, false
-	}
 	held, kind, tier, ok := CredentialKey(key)
-	if !ok || kind != KindRepoCredential {
+	if !ok || (kind != KindRepoCredential && kind != KindProviderProject) {
 		return Entry{}, creds.Credential{}, false
 	}
 	e := Entry{
@@ -1649,6 +1681,14 @@ func providerServedEntry(b *Bundle, slug, name string) (Entry, creds.Credential,
 //     never sent to another provider's model, and which models a provider claims
 //     is what its block says (config.PatternMatches, the primitive the gateway's
 //     own routes match with, so a route's answer and this one cannot disagree).
+//   - the repository the run identity verified, and whether the provider serves
+//     it (D3670, providerRepoAllowed): the project's allow_repos must resolve
+//     the slug back to a repository the project admits, and the provider's own
+//     allow_data_to must name that repository. One project entry serves every
+//     repository the policy admits, so this is the bound that replaces the
+//     entry-per-repository existence D3008 gave, and it is read before the
+//     bundle: the project entry is not read for a repository the provider does
+//     not serve.
 //   - the request itself, on the messages endpoint, through the gateway's own
 //     check over the routes the policy builds (providerRequestRefusal). This is
 //     the half that keeps a HAND-BUILT call from escaping the gateway's rules
@@ -1778,6 +1818,16 @@ func (s *Server) providerCall(ctx context.Context, w http.ResponseWriter, r *htt
 	if !slices.ContainsFunc(provider.Models, func(pat string) bool { return config.PatternMatches(pat, model) }) {
 		s.refuseCall(ctx, w, id, purpose, "", "", StatusRequestRefused, ErrorProviderNotAllowed,
 			requestRefused+"the provider "+strconv.Quote(name)+" does not serve the model this call names: a provider's models list is what says which models its key may be sent for, and one provider's key never serves another provider's model")
+		return
+	}
+	// D3670's bound, read BEFORE the bundle: one project entry serves every
+	// repository the policy admits, so the allow-list and the provider's own
+	// allow_data_to are what say which repositories may spend it. It is the
+	// same predicate the offering reads (providerRepoAllowed), so the route and
+	// the cascade cannot disagree about who a key serves.
+	canonical := sc.Repos()[id.Slug]
+	if _, why := providerRepoAllowed(shared, name, provider, canonical); why != "" {
+		s.refuseCall(ctx, w, id, purpose, "", "", StatusRequestRefused, ErrorProviderNotAllowed, requestRefused+why)
 		return
 	}
 	b, err := s.cfg.Bundles.Load(ctx)

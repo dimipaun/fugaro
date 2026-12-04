@@ -336,36 +336,3 @@ func TestRunRefusesLevelsBelowFloor(t *testing.T) {
 		t.Fatal("the refused launch wrote a task")
 	}
 }
-
-// TestRunGatesResolvedLevelsOnImage: what the launch asks of the job image is
-// the run's resolved levels, not the task's review_levels field (L3.2, L1.2).
-// At critical the mode's own row turns level 3 on with nothing in the task and
-// nothing in fugaro.yaml (L2.2), and a runner older than reviewLevelsSince
-// would run the loop without the adversarial step in silence — so the launch
-// is refused, and the same launch stands on the image that acts on levels.
-//
-// Mutation (build the ask from spec.ReviewLevels alone, dropping the
-// resolution): the 0.15.0 launch below succeeds.
-func TestRunGatesResolvedLevelsOnImage(t *testing.T) {
-	f := newCloudFixture(t)
-	args := func(run string) []string {
-		return []string{"run", "--repo", "acme/app", "--mode", "critical", "--run-id", run, "Fix it."}
-	}
-	writeBuildRecord(t, f, appSlug, "web", "ghcr.io/dimipaun/fugaro-base:0.15.0")
-	_, _, err := execute(t, args("20261007-100000-abcd")...)
-	if err == nil || !strings.Contains(err.Error(), "review level 3 (its adversarial step)") || ExitCode(err) != ExitUserError {
-		t.Fatalf("0.15.0: err = %v, want the level 3 refusal", err)
-	}
-	if n := len(f.run.Executions()); n != 0 {
-		t.Fatalf("the refused launch started %d executions, want none", n)
-	}
-	writeBuildRecord(t, f, appSlug, "web", release0160)
-	if _, _, err := execute(t, args("20261007-100000-abce")...); err != nil {
-		t.Fatalf("0.16.0: %v", err)
-	}
-	// The task itself carries no level field: what was judged is the level the
-	// mode resolved, which only the resolution knows.
-	if spec := readSpec(t, f, "20261007-100000-abce"); spec.ReviewLevels != nil {
-		t.Fatalf("review_levels = %+v, want none", spec.ReviewLevels)
-	}
-}

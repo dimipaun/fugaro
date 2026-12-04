@@ -125,9 +125,9 @@ func TestUpdateNamesALiftedKeyStillWritten(t *testing.T) {
 	// it (nameRepo).
 	for _, repo := range liftStillWrittenRepos {
 		for _, want := range []string{
-			repo + ": agent.model is the project's choice (D3237)",
-			repo + ": ab.rate is the project's (D3237)",
-			repo + ": rigor.default is the project's (D3237)",
+			repo + ": agent.model is the project's choice",
+			repo + ": ab.rate is the project's",
+			repo + ": rigor.default is the project's",
 		} {
 			if !strings.Contains(out, want) {
 				t.Errorf("the run never says %q:\n%s", want, out)
@@ -193,7 +193,7 @@ func TestReleaseBMigratesNothing(t *testing.T) {
 	r, dir := liftStillWrittenRig(t, liftStillWrittenRepos...)
 
 	out := convergeOn(t, r, liftStale)
-	if !strings.Contains(out, liftStillWrittenRepos[0]+": agent.model is the project's choice (D3237)") {
+	if !strings.Contains(out, liftStillWrittenRepos[0]+": agent.model is the project's choice") {
 		t.Fatalf("the stage named nothing, so this run is not the release-B step this test is about:\n%s", out)
 	}
 

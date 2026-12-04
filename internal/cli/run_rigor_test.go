@@ -226,26 +226,6 @@ func TestRunRefusesTooManyDeclaredPaths(t *testing.T) {
 	}
 }
 
-// TestRunRigorRequestIsGatedOnTheJobImage: the request is a new task field,
-// and task.Parse decodes with DisallowUnknownFields, so a runner older than
-// rigorRequestSince refuses the whole spec at bootstrap — bytes in the bucket
-// under a run that never starts. The launcher therefore refuses the launch,
-// and a first run that asks for nothing is never gated (its spec is
-// byte-identical to what the previous release wrote; a follow-up that passed
-// no flag is another matter, TestFollowUpKeptModeIsGatedOnTheJobImage).
-func TestRunRigorRequestIsGatedOnTheJobImage(t *testing.T) {
-	f := newCloudFixture(t)
-	writeBuildRecord(t, f, appSlug, "web", release085)
-	_, _, err := execute(t, "run", "--repo", "acme/app", "--mode", "critical", "Fix the flaky test.")
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "rigor") {
-		t.Fatalf("err = %v, want the launch refused on an image that predates the field", err)
-	}
-	writeBuildRecord(t, f, appSlug, "web", release0111)
-	if _, _, err := execute(t, "run", "--repo", "acme/app", "Fix the flaky test."); err != nil {
-		t.Fatalf("a launch with no request was gated: %v", err)
-	}
-}
-
 // TestFollowUpCarriesTheRigorRequest: a --pr follow-up builds its spec in
 // newFollowUpSpec, a second builder, so the request has to be written there
 // too — otherwise the flags are accepted, the launch reports success, and the

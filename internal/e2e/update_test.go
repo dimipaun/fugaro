@@ -1233,9 +1233,9 @@ func TestUpdateNamesARepositorysLiftedKeys(t *testing.T) {
 	// What the repository still writes, every line of it: C1's sentence per
 	// key, and PR5's line for the file no copy of which is in the store.
 	named := []string{
-		"acme/sandbox: agent.model is the project's choice (D3237)",
-		"acme/sandbox: ab.rate is the project's (D3237)",
-		"acme/sandbox: rigor.default is the project's (D3237)",
+		"acme/sandbox: agent.model is the project's choice",
+		"acme/sandbox: ab.rate is the project's",
+		"acme/sandbox: rigor.default is the project's",
 		"acme/sandbox: .fugaro/recipes/" + liftRepoRecipeName + ".yaml has no copy in the project store: run `fugaro recipes publish .fugaro/recipes/" + liftRepoRecipeName + ".yaml` first",
 	}
 	for _, line := range named {

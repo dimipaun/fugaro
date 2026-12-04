@@ -6148,7 +6148,7 @@ background, vision and diagnose — and a key may be named in full
 --layer project, the default for a model key, writes this machine's project
 layer file, where the key is the layer.defaults.agent.<same> one and
 applies to every repository of the project — a model is the project's
-choice (D3237), so agent.model, agent.models.* and agent.levels.<l>.model
+choice, so agent.model, agent.models.* and agent.levels.<l>.model
 are stated there and nowhere else, and a write of one into a repository
 (its name, or --layer repo) is refused. --layer repo writes the
 repository's own fugaro.yaml in the checkout's working tree for the owner
@@ -8416,7 +8416,7 @@ repository's level instead: `defaults.rigor.repos.<owner/name>`, or — with
 `--area <glob> --name <name>` — a member of that named rule. The file is the one
 `fugaro update` publishes, and every write ends with `next: fugaro update`.
 
-A repository's own `fugaro.yaml` states neither key any more: since D3237 the
+A repository's own `fugaro.yaml` states neither key any more: the
 project sets every repository's rigor mode, so `--layer repo` is refused with
 the command that states the level in its new home.
 
@@ -8698,7 +8698,7 @@ identifies it across the project — so a name the layer does not carry yet adds
 the rule, and GLOB is unioned into the paths of a member the rule already has
 for this repository.
 
-Neither key is a repository's own any more (D3237): a repository's `rigor.default`
+Neither key is a repository's own any more: a repository's `rigor.default`
 and `rigor.areas` are the project's, and `--layer repo` is refused for both with
 the command that states the level here instead. `--layer local` is refused too: a
 rigor mode lands in the project layer file and nowhere else.
@@ -10564,8 +10564,8 @@ the current directory's checkout and refuses when the directory is not one.
 
 A key the project owns is refused here whatever --layer names: the model
 choice (agent.model, agent.models.*, agent.levels.<l>.model), ab.rate, the
-rigor default and areas and a grade's model moved out of a repository's file
-(D3237), and each is refused with the command that states it in its new home —
+rigor default and areas and a grade's model moved out of a repository's file,
+and each is refused with the command that states it in its new home —
 `fugaro models use --layer project` for a model, `fugaro rigor set --repo` for the
 rigor level. `fugaro settings unset` still removes one from a repository's file.
 

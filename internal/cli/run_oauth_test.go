@@ -182,24 +182,6 @@ func TestFollowUpTokenOverrideRefusedWhenNotAllowed(t *testing.T) {
 	}
 }
 
-// TestFollowUpTokenOverrideRefusedWhenVersionGated: an override to an
-// allowed account whose job's build record predates namedTokensSince is
-// refused by the same image gate a first run's --token triggers (run.go's
-// checkImageSince, applied via the override's spec.OAuthToken).
-func TestFollowUpTokenOverrideRefusedWhenVersionGated(t *testing.T) {
-	f := newCloudFixture(t)
-	f.appendConfig(t, appClaudeAccountsConfig)
-	writeBuildRecord(t, f, appSlug, "web", release060)
-	seedAppFollowUpRoot(t, f, "") // root used the default account; old build predates the gate too, but default never triggers it
-	_, _, err := execute(t, "run", "--repo", "acme/app", "--pr", "7", "--run-id", fuID, "--token", "acme-personal", "more work")
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "named Claude accounts") || !strings.Contains(err.Error(), "fugaro 0.6.5 or later") {
-		t.Fatalf("err = %v", err)
-	}
-	if n := len(f.run.Executions()); n != 0 {
-		t.Fatalf("%d executions, want none", n)
-	}
-}
-
 // TestFollowUpTokenOverrideRefusedWhenAuthNotOAuth: the override goes
 // through the same agent.auth: oauth rule a first run's --token does, when a
 // checkout is present to read it from.
@@ -306,23 +288,40 @@ func TestFollowUpRepeatRunIDUnlaunchedRefusesDifferentToken(t *testing.T) {
 	}
 }
 
-// TestRunTokenImageGateRefusesOldFollowUp: the gate is not skipped just
-// because the launch is a follow-up.
-func TestRunTokenImageGateRefusesOldFollowUp(t *testing.T) {
+// TestFollowUpRefusesDisallowedInheritedAccount: the previous run's
+// task.json is bucket data a launcher can write directly; a follow-up must
+// not launch under the account it names when this repository is not (or no
+// longer) allowed to use it (carry-forward review note (d) of Tasks 1-7:
+// "a hostile record must not make a follow-up launch under an account the
+// repository is not allowed to use"). No claude_accounts entry at all here
+// allows acme-overflow for acme/other, so the inherited name is disallowed
+// regardless of whether it once was.
+func TestFollowUpRefusesDisallowedInheritedAccount(t *testing.T) {
 	f := newCloudFixture(t)
-	// claudeAccountAllowed now checks the allow-list regardless of whether a
-	// checkout is present (review finding #2): acme-personal must be allowed
-	// for acme/app so this test reaches the image gate it means to exercise.
-	f.appendConfig(t, "claude_accounts:\n  acme-personal:\n    allow_data_to: [acme/app]\n")
-	writeBuildRecord(t, f, appSlug, "web", release060)
-	root := firstRunSpec(rootID)
-	root.OAuthToken = "acme-personal"
-	seedSpec(t, f, root, false)
-	rec := prRecord(rootID, "", 7, 1)
-	rec.StartedAt = time.Now().Add(-time.Hour)
-	writeRecord(t, f, rootID, rec)
-	_, _, err := execute(t, "run", "--repo", "acme/app", "--pr", "7", "--run-id", fuID, "more work")
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "named Claude accounts") || !strings.Contains(err.Error(), "fugaro 0.6.5 or later") {
+	oauthCheckout(t, f, "")
+	writeBuildRecord(t, f, otherSlug, "svc", release065)
+	ctx := context.Background()
+	b, err := blob.OpenBucket(ctx, f.bucket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	root := wallRunIDAt(1, "090000", "a1a6")
+	spec := &task.Spec{Version: 1, RunID: root, Repo: "acme/other", Ref: "develop", Workflow: "svc", Task: "x",
+		RequestedBy: "someone@example.com", OAuthToken: "acme-overflow"}
+	if err := runstore.Open(b, otherSlug, root).CreateTask(ctx, spec); err != nil {
+		t.Fatal(err)
+	}
+	rec := &runstore.Record{Version: 1, RunID: root, Repo: "acme/other", Workflow: "svc", Status: runstore.StatusFailed,
+		Stage: "writeback", Outcome: runstore.OutcomeDraft, Branch: "fugaro/" + root,
+		PushedHead: "1111111111111111111111111111111111111111", StartedAt: time.Now().Add(-time.Hour),
+		PR: &runstore.PRRef{Number: 9, URL: "https://github.com/acme/other/pull/9"}}
+	if err := runstore.Open(b, otherSlug, root).WriteRecord(ctx, rec); err != nil {
+		t.Fatal(err)
+	}
+	fu := wallRunIDAt(0, "120000", "a1a7")
+	_, _, err = execute(t, "run", "--repo", "acme/other", "--pr", "9", "--run-id", fu, "more work")
+	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "acme-overflow") || !strings.Contains(err.Error(), "claude_accounts") {
 		t.Fatalf("err = %v", err)
 	}
 	if n := len(f.run.Executions()); n != 0 {

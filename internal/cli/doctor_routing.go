@@ -132,14 +132,14 @@ func doctorRoutingFix(p routing.Problem) string {
 //
 // **Only the kinds whose secret is one entry of the bundle are judged here** —
 // the project's Anthropic key and a provider key — and each is asked through the
-// service's own reader (credsvc.ReadProviderKey), which is the accessor the
-// servicing path itself reads (credsvc's planSource, ownNamedEntry): the entry
-// one repository's credential is held under is the family's own rule
-// (RepoCredentialKey) and this check derives no spelling of it. A pool source's
-// secret is one of its members', and which of them the bundle holds is the pool
-// reader's answer (poolOfferingOf), which takes the published policy and is
-// unexported: re-deriving it here would be a second reading of what a bundle key
-// means, which is the one thing this check may not add.
+// service's own resolver (credsvc.ResolveProviderKey), which is the accessor the
+// servicing path itself reads (credsvc's planSource, ownNamedEntry): a
+// repository's own entry (RepoCredentialKey) serves it, else the project's
+// (ProjectProviderKey, D3670), and this check derives no spelling of either.
+// A pool source's secret is one of its members', and which of them the bundle
+// holds is the pool reader's answer (poolOfferingOf), which takes the published
+// policy and is unexported: re-deriving it here would be a second reading of
+// what a bundle key means, which is the one thing this check may not add.
 //
 // The bundle document is read, and that read is a person's, opt-in and named:
 // it is the flag doctor already reads it behind (`--check-bitbucket-token`,
@@ -274,7 +274,7 @@ func doctorRoutingBundleChecks(ctx context.Context, lc *localcfg.Config, repos [
 	}
 	var out []doctorCheck
 	for _, n := range needs {
-		if _, ok := credsvc.ReadProviderKey(b, n.slug, n.credential); ok {
+		if _, _, ok := credsvc.ResolveProviderKey(b, n.slug, n.credential); ok {
 			continue
 		}
 		out = append(out, doctorCheck{ID: doctorRoutingBundleID, Severity: "warning",
