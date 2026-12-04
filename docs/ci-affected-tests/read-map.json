@@ -8655,6 +8655,7 @@
         "plugin/skills/working/reference/troubleshoot.md",
         "plugin/skills_lint_test.go",
         "plugin/testdata/repos/hostile/repo/**",
+        "pr.md",
         "schemas/accounts-pool-ls.schema.json",
         "schemas/escalation.schema.json",
         "schemas/fugaro.schema.json",
@@ -10749,6 +10750,7 @@
         "internal/workspace/**",
         "internal/yamledit/**",
         "mise.toml",
+        "pr.md",
         "testdata/fixture-repo/**"
       ],
       "any": true
@@ -11441,6 +11443,7 @@
         "internal/watch/**",
         "internal/workspace/**",
         "internal/yamledit/**",
+        "pr.md",
         "testdata/**",
         "testdata/fixture-repo/**"
       ]
@@ -19111,7 +19114,8 @@
         "internal/rigor/personas/*.md",
         "internal/runner/runner.go",
         "internal/runner/verdict.go",
-        "mobile/**"
+        "mobile/**",
+        "pr.md"
       ],
       "any": true
     },
@@ -20150,6 +20154,7 @@
         "plugin/skills/working/SKILL.md",
         "plugin/skills/working/reference/diagnose.md",
         "plugin/skills/working/reference/launch.md",
+        "pr.md",
         "schemas/fugaro.schema.json",
         "schemas/result.schema.json",
         "schemas/task.schema.json",
