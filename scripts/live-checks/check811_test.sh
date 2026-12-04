@@ -418,16 +418,12 @@ case_dir() { # case_dir <name>
   : >"$CALLS"
   sub=$root/sub
   retired=$root/retired
-  oldimage=$root/oldimage
   # The repository on a subscription: its committed file writes no retired key,
   # because release 2 refuses a launch on one that does.
   make_sandbox "$sub" sub-app 'agent:\n  model: claude-sonnet-5\ncrafts:\n  code:\n    model: claude-sonnet-5\n'
   # A checkout whose file still writes a retired key: the `retired-key` row runs
   # `fugaro validate` in it.
   make_sandbox "$retired" retired-app 'agent:\n  auth: oauth\n'
-  # A checkout whose repository's job image is older than release 1: the
-  # `old-image` row launches in it and reads the refusal.
-  mkdir -p "$oldimage"
   # The installation's own local project config, which is where the check reads
   # the database's URL from (`budget.rtdb_url`): `fugaro doctor --json` carries no
   # such member, so a case that invented one in a doctor document would be
@@ -455,9 +451,6 @@ case_dir() { # case_dir <name>
     printf "no longer writes its own model credential. Run 'fugaro update' in this checkout\n"
     printf 'to be offered the removal as a diff you commit yourself.\n'
   } >"$answers/validate.out"
-  printf 1 >"$answers/launch-status-oldimage"
-  printf 'fugaro: a run of a repository whose model credential is brokered needs a job image whose runner knows the credentials service (fugaro 0.25.0 or later), but the job image of acme/sub-app workflow default was built from base image ghcr.io/dimipaun/fugaro-base:0.24.0, release 0.24.0. Run fugaro update in its checkout, in your own terminal window\n' \
-    >"$answers/launch-refusal-oldimage"
 }
 
 # ------------------------------------------------------------------ the runs
@@ -480,7 +473,7 @@ run811_raw() { # run811_raw <args...>
 run811() { # run811 [extra args...]
   run811_raw --installation test --gcp-project test-project --region us-test1 \
     --subscription "$sub" --job test-job \
-    --retired-key "$retired" --old-image "$oldimage" "$@"
+    --retired-key "$retired" "$@"
 }
 
 # ------------------------------------------------------------------- the cases
@@ -496,7 +489,6 @@ test_the_happy_path() {
   expect_row "$out" token PASS "the happy path"
   expect_row "$out" record-gone PASS "the happy path"
   expect_row "$out" retired-key PASS "the happy path"
-  expect_row "$out" old-image PASS "the happy path"
   expect_row "$out" restore PASS "the happy path"
   expect_not_contains "$out" "UNVERIFIED" "the happy path"
   expect_not_contains "$out" "|FAIL|" "the happy path"

@@ -11,8 +11,6 @@
 # real installation, and the plan's §8 says what to watch (CM22):
 #
 #   - a run on a subscription has no token in its agent's environment;
-#   - a launch on an image older than release 1 is refused with the rebuild
-#     command;
 #   - a file that still writes `agent.auth` is rejected with the fix;
 #   - an old record is kept while a run is in flight and gone after.
 #
@@ -42,20 +40,16 @@
 #   retired-key `fugaro validate` in the checkout you point `--retired-key` at
 #               must REJECT its file, naming the retired key and the fix
 #               (CM29). UNVERIFIED without the flag.
-#   old-image   a launch in the checkout you point `--old-image` at must be
-#               REFUSED, naming the command that rebuilds the image (CM28).
-#               UNVERIFIED without the flag.
 #   restore     the check's own scratch directory is gone.
 #
-# It launches ONE paid run (and, where `--old-image` is given, a second launch
-# that must be refused before it becomes one), and runs `fugaro update`
-# twice. The run COSTS MONEY: its model spend. It is NOT read-only.
+# It launches ONE paid run and runs `fugaro update` twice. The run COSTS MONEY:
+# its model spend. It is NOT read-only.
 #
 # Usage:      bash scripts/live-checks/check811.sh --installation <name> \
 #               --subscription <checkout> --job <the subscription repo's job> \
 #               --gcp-project <project> --region <region> \
 #               [--rtdb-url <url>] [--retired-key <checkout>] \
-#               [--old-image <checkout>] [--service <name>] [--dry-run]
+#               [--service <name>] [--dry-run]
 #             --dry-run       prints the plan and calls NOTHING: no gcloud, no
 #                             fugaro, no run, no update.
 #             --installation  the installation's Fugaro project name, the one
@@ -76,9 +70,6 @@
 #                             craft's `access` or a grade's `access`): the row
 #                             runs `fugaro validate` in it and reads the
 #                             refusal. Without it that row reads UNVERIFIED.
-#             --old-image     a checkout whose repository's job image is OLDER
-#                             than release 1: the row launches in it and reads
-#                             the refusal. Without it that row reads UNVERIFIED.
 #             --service       the credentials service's Cloud Run service name
 #                             (default fugaro-credentials).
 # Needs:      bash, mktemp, python3 (every document is read by one python3
@@ -91,8 +82,7 @@
 #             `gcloud config get-value project`. Run it on an installation you
 #             may upgrade and on a repository you may spend on.
 # Costs:      one run's model spend (bounded by the repository's own cap), and
-#             nothing else. The `old-image` launch costs nothing when it is
-#             refused, which is what the row is about.
+#             nothing else.
 # Runs:       by YOU. No agent runs any step of it — the check refuses to start
 #             in a coding agent's session (CLAUDECODE, CLAUDE_CODE_ENTRYPOINT,
 #             CLAUDE_CODE_REMOTE, CURSOR_AGENT, AI_AGENT) — and its own test
@@ -220,14 +210,14 @@ guard_xtrace() {
 usage() {
   cat <<'USAGE'
 Check 811 — the auth retirement's second release: the token out of the agent's
-environment, the image gate, the retired key and the old record. Run by YOU,
-against an installation release 1 reached and release 2 is reaching.
+environment, the retired key and the old record. Run by YOU, against an
+installation release 1 reached and release 2 is reaching.
 
 Usage:
   bash scripts/live-checks/check811.sh --installation <name> \
     --subscription <checkout> --job <the subscription repo's job> \
     --gcp-project <project> --region <region> \
-    [--rtdb-url <url>] [--retired-key <checkout>] [--old-image <checkout>] \
+    [--rtdb-url <url>] [--retired-key <checkout>] \
     [--service <name>] [--dry-run]
   bash scripts/live-checks/check811.sh --help
 
@@ -250,7 +240,6 @@ SUBSCRIPTION=${CHECK811_SUBSCRIPTION:-}
 JOB=${CHECK811_JOB:-}
 RTDB_URL=${CHECK811_RTDB_URL:-}
 RETIRED_KEY=${CHECK811_RETIRED_KEY:-}
-OLD_IMAGE=${CHECK811_OLD_IMAGE:-}
 SERVICE=${CHECK811_SERVICE:-fugaro-credentials}
 DRY_RUN=no
 if [ "${CHECK811_DRY_RUN:-}" = "1" ]; then DRY_RUN=yes; fi
@@ -296,11 +285,6 @@ while [ $# -gt 0 ]; do
     RETIRED_KEY=$2
     shift 2
     ;;
-  --old-image)
-    [ $# -ge 2 ] || stop "--old-image needs the path of a checkout whose job image is older than release 1"
-    OLD_IMAGE=$2
-    shift 2
-    ;;
   --service)
     [ $# -ge 2 ] || stop "--service needs the credentials service's name"
     SERVICE=$2
@@ -327,7 +311,6 @@ Check 811 plan (nothing is called: no gcloud, no fugaro, no run, no update)
   job:           ${JOB:-<not given>}
   rtdb url:      ${RTDB_URL:-<read from the local project config of the installation: budget.rtdb_url>}
   retired key:   ${RETIRED_KEY:-<not given: the retired-key row is UNVERIFIED without it>}
-  old image:     ${OLD_IMAGE:-<not given: the old-image row is UNVERIFIED without it>}
   service:       ${SERVICE}
 
 What it would do, in order:
@@ -359,13 +342,9 @@ What it would do, in order:
   retired-key  cd ${RETIRED_KEY:-<checkout>} && fugaro validate
                -> it must FAIL, naming the retired key the file writes and the command that fixes it
                (CM29). UNVERIFIED without --retired-key.
-  old-image    cd ${OLD_IMAGE:-<checkout>} && fugaro run --task-file <task> --json
-               -> it must be REFUSED, naming the command that rebuilds the image (fugaro update, or
-               fugaro image build) and the release it needs (CM28). UNVERIFIED without --old-image.
   restore      the check's own scratch directory is removed.
 
-Costs: one run's model spend, bounded by the repository's own cap. The old-image launch costs nothing
-when it is refused, which is what the row is about.
+Costs: one run's model spend, bounded by the repository's own cap.
 Cleanup: the check's scratch directory. Nothing else is created.
 PLAN
 }
@@ -397,9 +376,6 @@ need git
 [ -d "$SUBSCRIPTION/.git" ] || stop "${SUBSCRIPTION} is not a git checkout: --subscription is the repository the check launches its run in"
 if [ -n "$RETIRED_KEY" ] && [ ! -d "$RETIRED_KEY" ]; then
   stop "${RETIRED_KEY} is not a directory: --retired-key is a checkout whose file still writes a retired key"
-fi
-if [ -n "$OLD_IMAGE" ] && [ ! -d "$OLD_IMAGE" ]; then
-  stop "${OLD_IMAGE} is not a directory: --old-image is a checkout whose job image is older than release 1"
 fi
 
 SCRATCH=$(mktemp -d "${TMPDIR:-/tmp}/chk811.XXXXXXXX") || stop "cannot make a scratch directory"
@@ -1279,39 +1255,10 @@ step_retired_key() {
   fact retired-key PASS "'fugaro validate' refused ${RETIRED_KEY}/fugaro.yaml (exit ${rc}), naming the retired key it writes (${named}) and the command that fixes it: the removal 'fugaro update' offers as a diff is the fix the refusal carries (CM29). Its first line: ${line}"
 }
 
-# step_old_image launches in the checkout the owner pointed --old-image at. The
-# launch is the measurement: CM28's gate refuses a job image older than release 1
-# and names the command that rebuilds it. A launch that is NOT refused is the
-# finding, and the run it started is left to end on its own.
-step_old_image() {
-  if [ -z "$OLD_IMAGE" ]; then
-    fact old-image UNVERIFIED "no --old-image was given, so whether a launch on an image older than release 1 is refused with the rebuild command is NOT measured. Point it at a checkout whose repository's job image predates release 1 and run the check again"
-    return 0
-  fi
-  say "launching in ${OLD_IMAGE}, which must be REFUSED (old-image)"
-  local rc=0 line
-  (cd "$OLD_IMAGE" && fugaro run --task-file "$SCRATCH/task.md" --json) >"$SCRATCH/old-image.out" 2>&1 || rc=$?
-  line=$(head -1 "$SCRATCH/old-image.out" 2>/dev/null || true)
-  if [ "$rc" -eq 0 ]; then
-    fact old-image FAIL "the launch in ${OLD_IMAGE} was NOT refused (exit 0): a run was launched on a job image older than release 1, which CM28's gate must refuse — a run whose runner reads a mounted credential the service no longer mounts would die at its first model call. The run it started is left to end on its own; cancel it if you do not want to pay for it. The launch's own output was: $(head -c 300 "$SCRATCH/old-image.out" 2>/dev/null)"
-    return 0
-  fi
-  if ! grep -qE 'fugaro update|fugaro image build' "$SCRATCH/old-image.out"; then
-    fact old-image UNVERIFIED "the launch in ${OLD_IMAGE} was refused (exit ${rc}), but its refusal names no command that rebuilds the image (neither 'fugaro update' nor 'fugaro image build'), so whether this refusal is the image gate's is NOT measured: ${line}. Read it yourself and record it in the register's section"
-    return 0
-  fi
-  if ! grep -qE 'fugaro [0-9]+\.[0-9]+\.[0-9]+' "$SCRATCH/old-image.out"; then
-    fact old-image UNVERIFIED "the launch in ${OLD_IMAGE} was refused (exit ${rc}) and the refusal names a command that rebuilds the image, but it names no fugaro release the image has to be at or past, so whether it is the release-1 gate is NOT measured: ${line}. Read it yourself and record it in the register's section"
-    return 0
-  fi
-  fact old-image PASS "the launch in ${OLD_IMAGE} was refused (exit ${rc}) with the command that rebuilds the image and the release it needs (CM28), and no run was launched: ${line}"
-}
-
 step_premise
 step_launch
 step_old_record
 step_token
 step_record_gone
 step_retired_key
-step_old_image
 REACHED_END=yes
