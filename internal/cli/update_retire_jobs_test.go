@@ -23,6 +23,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -51,11 +52,14 @@ profiles:
 // (deploy/terraform/gcp/modules/project/job.tf:15-20), which is the set the API
 // delete is checked against. Profile marks an instance of the job model's own
 // module (J2b), which deploys the job alone: no service account and no grant,
-// and its own module address.
+// and its own module address. Review marks a review-only twin, the same module
+// over the same triple under the other axis (module.project_review), whose job
+// name carries the review suffix (J5a retires it with its coding job).
 type projectJobState struct {
 	Name    string
 	Labels  map[string]string
 	Profile bool
+	Review  bool
 }
 
 // projectJobStateLabels is that set for a triple. Every test here writes it the
@@ -104,6 +108,9 @@ func projectJobStateDoc(t *testing.T, jobs ...projectJobState) string {
 		if j.Profile {
 			mod = `module.profile_job["` + name + `"]`
 			owned = owned[:1]
+		}
+		if j.Review {
+			mod = `module.project_review["` + name + `"]`
 		}
 		var res []map[string]any
 		for _, r := range owned {
@@ -196,12 +203,13 @@ func retireJobsRig(t *testing.T) (r *convergeRig, gone, kept string) {
 // Before this task those jobs are kept ("they are kept": nothing retires a job
 // the document still declares), which is the red step.
 func TestUpdateRetiresOldJobs(t *testing.T) {
-	r, gone, kept := switchedJobsRig(t)
+	j := switchedJobsRig(t)
+	r := j.rig
 
 	out := convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
 
 	deletes := r.run.JobDeletes()
-	for _, name := range []string{gone, kept} {
+	for _, name := range []string{j.gone, j.kept, j.goneReview, j.keptReview} {
 		if !slices.Contains(deletes, name) {
 			t.Errorf("deleted jobs = %v; want %s: the switch moved launches off it", deletes, name)
 		}
@@ -209,35 +217,42 @@ func TestUpdateRetiresOldJobs(t *testing.T) {
 			t.Errorf("the %s job is gone from the cloud; want it retired", name)
 		}
 	}
-	// The two instances' protected rows leave Terraform's state, so the plan
+	// The four instances' protected rows leave Terraform's state, so the plan
 	// neither produces nor deletes them; the accounts and the grants are not
 	// protected and stay for the ordinary apply, exactly as the rule this file
 	// has always applied.
 	removed := stateRemovals(t, r)
-	for _, addr := range []string{
-		`module.project["` + gone + `"].google_cloud_run_v2_job.this`,
-		`module.project["` + kept + `"].google_cloud_run_v2_job.this`,
-	} {
+	jobAddresses := []string{
+		`module.project["` + j.gone + `"].google_cloud_run_v2_job.this`,
+		`module.project["` + j.kept + `"].google_cloud_run_v2_job.this`,
+		`module.project_review["` + j.goneReview + `"].google_cloud_run_v2_job.this`,
+		`module.project_review["` + j.keptReview + `"].google_cloud_run_v2_job.this`,
+	}
+	for _, addr := range jobAddresses {
 		if !slices.Contains(removed, addr) {
 			t.Errorf("terraform state rm was handed %v; want %s", removed, addr)
 		}
 	}
 	for _, addr := range []string{
-		`module.project["` + gone + `"].google_service_account.job`,
-		`module.project["` + kept + `"].google_service_account.job`,
+		`module.project["` + j.gone + `"].google_service_account.job`,
+		`module.project["` + j.kept + `"].google_service_account.job`,
+		`module.project_review["` + j.goneReview + `"].google_service_account.job`,
+		`module.project_review["` + j.keptReview + `"].google_service_account.job`,
 	} {
 		if slices.Contains(removed, addr) {
 			t.Errorf("terraform state rm was handed %v; want %s left: an ordinary apply deletes it", removed, addr)
 		}
 	}
-	if !strings.Contains(out, "retired project jobs: 2 deleted, 0 left for a later update") {
+	if !strings.Contains(out, "retired project jobs: 4 deleted, 0 left for a later update") {
 		t.Errorf("the run did not report the retirement:\n%s", out)
 	}
-	// The document this run planned names neither old key: the plan produces no
-	// address of them, and a leftover key would have it create what was just
-	// removed.
-	if _, ok := r.tfvars(t)[infra.ProjectJobsKey]; ok {
-		t.Errorf("the document this run planned still declares project_jobs: %v", r.tfvars(t)[infra.ProjectJobsKey])
+	// The document this run planned names none of the old keys — the review
+	// twins' key included, or the plan would create the twins it has just taken
+	// down — and a leftover key would have it create what was just removed.
+	for _, key := range []string{infra.ProjectJobsKey, infra.ProjectReviewJobsKey} {
+		if _, ok := r.tfvars(t)[key]; ok {
+			t.Errorf("the document this run planned still declares %s: %v", key, r.tfvars(t)[key])
+		}
 	}
 	if _, ok := r.tfvars(t)[infra.ProfileJobsKey]; !ok {
 		t.Errorf("the document this run planned lost its profile jobs: %v", r.tfvars(t))
@@ -250,35 +265,38 @@ func TestUpdateRetiresOldJobs(t *testing.T) {
 // whole rather than half-taken: its state rows stay and its job goes back into
 // the document, so the next update retires it once the execution has finished.
 func TestRetireSkipsJobInFlight(t *testing.T) {
-	r, gone, kept := switchedJobsRig(t)
-	r.run.Start(gone)
+	j := switchedJobsRig(t)
+	r := j.rig
+	r.run.Start(j.gone)
 
 	out := convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
 
 	deletes := r.run.JobDeletes()
-	if slices.Contains(deletes, gone) {
-		t.Errorf("deleted jobs = %v; want %s kept: a run in flight is on it", deletes, gone)
+	if slices.Contains(deletes, j.gone) {
+		t.Errorf("deleted jobs = %v; want %s kept: a run in flight is on it", deletes, j.gone)
 	}
-	if !slices.Contains(deletes, kept) {
-		t.Errorf("deleted jobs = %v; want %s deleted: nothing is running on it", deletes, kept)
+	for _, name := range []string{j.kept, j.goneReview, j.keptReview} {
+		if !slices.Contains(deletes, name) {
+			t.Errorf("deleted jobs = %v; want %s deleted: nothing is running on it", deletes, name)
+		}
 	}
-	if !r.run.HasJob(gone) {
-		t.Errorf("the %s job is gone; want a job a run is on left exactly as it is", gone)
+	if !r.run.HasJob(j.gone) {
+		t.Errorf("the %s job is gone; want a job a run is on left exactly as it is", j.gone)
 	}
 	if !strings.Contains(out, "a run in flight is on it, so it is not destroyed; a later update retires it") {
 		t.Errorf("the run did not say why the job stayed:\n%s", out)
 	}
-	if !strings.Contains(out, "retired project jobs: 1 deleted, 1 left for a later update") {
+	if !strings.Contains(out, "retired project jobs: 3 deleted, 1 left for a later update") {
 		t.Errorf("the run did not name the count it left:\n%s", out)
 	}
 	// Nothing of the instance a run is on leaves Terraform's state, and its job
 	// goes back into the document, whole: the plan produces no address of it.
 	removed := stateRemovals(t, r)
-	if slices.Contains(removed, `module.project["`+gone+`"].google_cloud_run_v2_job.this`) {
+	if slices.Contains(removed, `module.project["`+j.gone+`"].google_cloud_run_v2_job.this`) {
 		t.Errorf("terraform state rm was handed %v; want nothing of the instance a run is on", removed)
 	}
-	if _, ok := r.tfvars(t)[infra.ProjectJobsKey].(map[string]any)[gone]; !ok {
-		t.Errorf("the document this run planned does not name %s again: %v", gone, r.tfvars(t)[infra.ProjectJobsKey])
+	if _, ok := r.tfvars(t)[infra.ProjectJobsKey].(map[string]any)[j.gone]; !ok {
+		t.Errorf("the document this run planned does not name %s again: %v", j.gone, r.tfvars(t)[infra.ProjectJobsKey])
 	}
 }
 
@@ -288,14 +306,17 @@ func TestRetireSkipsJobInFlight(t *testing.T) {
 // jobs in the same run, which is what D3602's "one release after the switch"
 // means when the release that follows is this binary.
 func TestConvergesFromReleaseN(t *testing.T) {
-	r, gone, kept := switchedJobsRig(t)
+	j := switchedJobsRig(t)
+	r := j.rig
 
 	out := convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
 
-	if r.run.HasJob(gone) || r.run.HasJob(kept) {
-		t.Errorf("an old job survives the converge: %s or %s is still there", gone, kept)
+	for _, name := range []string{j.gone, j.kept, j.goneReview, j.keptReview} {
+		if r.run.HasJob(name) {
+			t.Errorf("an old job survives the converge: %s is still there", name)
+		}
 	}
-	if !strings.Contains(out, "retired project jobs: 2 deleted, 0 left for a later update") {
+	if !strings.Contains(out, "retired project jobs: 4 deleted, 0 left for a later update") {
 		t.Errorf("the converge did not retire the old jobs:\n%s", out)
 	}
 	if !strings.Contains(out, convergeRelease) {
@@ -309,9 +330,22 @@ func TestConvergesFromReleaseN(t *testing.T) {
 // the old jobs are the ones with no caller left. Its profile declares both
 // triples — release N's own shape — which is exactly what makes the retirement
 // the switch's and not the config's.
-func switchedJobsRig(t *testing.T) (r *convergeRig, gone, kept string) {
+// switchedJobs is what switchedJobsRig builds: the rig, the two per-account
+// coding jobs a profile still declares, and their review-only twins — the two
+// axes of the installation root J5a retires whole (module.project and
+// module.project_review). A review twin's job name carries the review suffix
+// over the same triple, and its labels are its coding job's: modules/project
+// labels a job with the variant's own account, which the suffix does not change
+// (infra.reviewVariant).
+type switchedJobs struct {
+	rig                    *convergeRig
+	gone, kept             string
+	goneReview, keptReview string
+}
+
+func switchedJobsRig(t *testing.T) switchedJobs {
 	t.Helper()
-	r = newConvergeRigYAML(t, jobModelRoutedNodeRelease2(), retireCopiesYAML)
+	r := newConvergeRigYAML(t, jobModelRoutedNodeRelease2(), retireCopiesYAML)
 	r.appendConfig(t, strings.Replace(retireJobsAccountYAML, "claude_accounts: [team-b]", "claude_accounts: [team-a, team-b]", 1))
 	// The mapping the switch publishes, and the App key list it needs: both are
 	// records of a release that ran, not something this run derives.
@@ -339,8 +373,13 @@ func switchedJobsRig(t *testing.T) (r *convergeRig, gone, kept string) {
 	records[key] = `{"entry":"base"}`
 	seedAccountTokens(t, r, "team-a", "team-b")
 
-	gone = gcp.ProjectJobName("standard", "github", "team-a")
-	kept = gcp.ProjectJobName("standard", "github", "team-b")
+	gone := gcp.ProjectJobName("standard", "github", "team-a")
+	kept := gcp.ProjectJobName("standard", "github", "team-b")
+	// The review twins of both, named the way the deployer derives them
+	// (infra.ProjectReviewJobs over the same axis): the job name carries the
+	// suffix, and the labels are their coding job's.
+	goneReview := credsvc.ReviewJobName("standard", "github", "team-a")
+	keptReview := credsvc.ReviewJobName("standard", "github", "team-b")
 	// The record this machine holds of the installation, which is what the
 	// carry of an instance a run is on writes back into the document the plan
 	// is made from: release N's own tfvars named both jobs, and the
@@ -354,13 +393,17 @@ func switchedJobsRig(t *testing.T) (r *convergeRig, gone, kept string) {
 	})
 	r.script["show -json@installation"] = map[string]any{"stdout": projectJobStateDoc(t,
 		projectJobState{Name: gone, Labels: projectJobStateLabels("standard", "github", "team-a")},
-		projectJobState{Name: kept, Labels: projectJobStateLabels("standard", "github", "team-b")})}
-	for name, account := range map[string]string{gone: "team-a", kept: "team-b"} {
+		projectJobState{Name: kept, Labels: projectJobStateLabels("standard", "github", "team-b")},
+		projectJobState{Name: goneReview, Labels: projectJobStateLabels("standard", "github", "team-a"), Review: true},
+		projectJobState{Name: keptReview, Labels: projectJobStateLabels("standard", "github", "team-b"), Review: true})}
+	for name, account := range map[string]string{
+		gone: "team-a", kept: "team-b", goneReview: "team-a", keptReview: "team-b",
+	} {
 		r.run.AddProjectJob(name, "standard", "github", account, "2", "8Gi")
 		r.run.SetJob(name, projectJobStateLabels("standard", "github", account), "image")
 	}
 	r.save(t)
-	return r, gone, kept
+	return switchedJobs{rig: r, gone: gone, kept: kept, goneReview: goneReview, keptReview: keptReview}
 }
 
 // TestUpdateRetiresAProjectJobTheConfigStoppedDeclaring is the acceptance end
