@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"bytes"
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -8,6 +10,9 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
+	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/rigor"
+	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
@@ -191,6 +196,34 @@ func TestRunReviewModeRefusesLeftoverAllowForks(t *testing.T) {
 // this image, not release0111 — the gate refuses anything older
 // (TestRecipesSkewRefusesResolvedL3OnOldImage).
 const release0160 = "ghcr.io/dimipaun/fugaro-base:0.16.0"
+
+// TestRunResolvesCriticalLevelThree: the launch's levels are the run's
+// resolution and not the task's review_levels field (L3.2, L1.2). At critical
+// the mode's own row turns review level 3 on with nothing in the task and
+// nothing in fugaro.yaml (L2.2), so the resolution — not the task — is where
+// the level comes from, and the task the launch writes carries no level field
+// at all. D3446 retired the per-key image-age gates, so the resolution is no
+// longer a thing a job image is judged by: the launch stands on any image,
+// and the level reaches the run through the resolution alone.
+func TestRunResolvesCriticalLevelThree(t *testing.T) {
+	f := newCloudFixture(t)
+	env := fileEnv(t, f)
+	ask, err := launchReviewLevelsAsk(context.Background(), env,
+		&task.Spec{Version: 1, Repo: "acme/app", Rigor: rigor.Critical}, &config.Config{}, nil, false, &bytes.Buffer{})
+	if err != nil {
+		t.Fatalf("resolving a critical run's levels: %v", err)
+	}
+	if !strings.Contains(ask, "review level 3 (its adversarial step)") {
+		t.Fatalf("ask = %q, want the level 3 the critical row resolves", ask)
+	}
+	writeBuildRecord(t, f, appSlug, "web", releasePolicy)
+	if _, _, err := execute(t, "run", "--repo", "acme/app", "--mode", "critical", "--run-id", "20261007-100000-abce", "Fix it."); err != nil {
+		t.Fatalf("a critical-mode launch: %v", err)
+	}
+	if spec := readSpec(t, f, "20261007-100000-abce"); spec.ReviewLevels != nil {
+		t.Fatalf("review_levels = %+v, want none: the level is the resolution's, not the task's", spec.ReviewLevels)
+	}
+}
 
 // TestRunReviewLevelsFlagWritesTaskField: --review-levels decodes the
 // document it names strictly into the block the task stores (L1.2, D724), so
