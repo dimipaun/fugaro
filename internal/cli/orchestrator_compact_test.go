@@ -1,0 +1,214 @@
+package cli
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/dimipaun/fugaro/internal/orchestrator"
+)
+
+// overTargetState is a node past its size target: a valid state document whose
+// bulk is a hundred lapsed workspace-pause questions, the shape the live node
+// grew into and the one a compaction is for. It is built here rather than
+// seeded through Apply because Apply refuses the write that would take a node
+// over the target — which is exactly the corner this command is the way out of.
+func overTargetState(t *testing.T, n int) orchestrator.State {
+	t.Helper()
+	s := orchestrator.State{
+		SchemaVersion: orchestrator.SchemaVersion,
+		Rev:           7,
+		AgentID:       orchestratorTestID,
+		Role:          orchestrator.RoleOrchestrator,
+		Goal:          "keep the repository's pull requests moving without a person watching",
+		WorkItems: []orchestrator.WorkItem{{
+			ID: "wi-1", Title: "land the state migration", Repo: "owner/repo", Recipe: "standard",
+			RigorTier: "medium", Brief: "Move the sweep to the daemon.", Phase: orchestrator.PhaseQueued,
+		}},
+		Decisions: make([]orchestrator.Decision, 0, n),
+		Facts:     map[string]orchestrator.Fact{},
+		Archived:  []orchestrator.Archived{},
+		Intents:   []orchestrator.Intent{},
+	}
+	for i := range n {
+		s.Decisions = append(s.Decisions, orchestrator.Decision{
+			ID:        fmt.Sprintf("%s-20260101T%06dZ", orchestrator.WorkspaceDecisionID, i),
+			Question:  strings.Repeat("the workspace refused; a person is asked to look ", 8),
+			WaitingOn: orchestrator.OnPerson,
+			At:        orchestratorTestNow.Add(-2 * time.Hour),
+		})
+	}
+	if !orchestrator.OverCap(s) {
+		t.Fatalf("the node under test is over its target as it must be")
+	}
+	return s
+}
+
+// seedOverTargetState writes a document this release would refuse to publish,
+// which is what a node that grew under an older release or through a path this
+// one does not have looks like: it goes in through the fake database's own
+// write, under the path the node's reader uses.
+func seedOverTargetState(t *testing.T, f *budgetFixture, s orchestrator.State) orchestrator.State {
+	t.Helper()
+	raw, err := json.Marshal(s.Clone())
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.db.Set(orchestratorPath(t, orchestrator.StateNode), json.RawMessage(raw))
+	return s
+}
+
+// rawStateNode is the state node's document as the database holds it, for a
+// node that is over its target and so has no reader in this package: the store
+// leaves the size target out of its own read, and DecodeState does not.
+func rawStateNode(t *testing.T, f *budgetFixture) []byte {
+	t.Helper()
+	v := f.db.Value(orchestratorPath(t, orchestrator.StateNode))
+	if v == nil {
+		t.Fatal("the state node is not written")
+	}
+	raw, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
+// TestOrchestratorCompactDryRunWritesNothing: --dry-run reports what a
+// compaction would drop and leaves the node exactly as it read it, revision
+// included.
+func TestOrchestratorCompactDryRunWritesNothing(t *testing.T) {
+	f := newOrchestratorFixture(t)
+	seedOverTargetState(t, f, overTargetState(t, 100))
+	// The node is over its target, so it is read as the bytes the database
+	// holds rather than through the node's reader: the store's own read leaves
+	// the size target out, and DecodeState does not.
+	before := rawStateNode(t, f)
+
+	out, _, err := runOrchestrator(t, "", "orchestrator", "compact", "--dry-run")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if !strings.Contains(out, "nothing was written") {
+		t.Errorf("a dry run does not say it wrote nothing:\n%s", out)
+	}
+	if !strings.Contains(out, "decisions 100") {
+		t.Errorf("the dry run does not name what it would drop:\n%s", out)
+	}
+	if after := rawStateNode(t, f); !bytes.Equal(after, before) {
+		t.Errorf("the dry run changed the node's bytes")
+	}
+}
+
+// TestOrchestratorCompactShrinksTheNodeByHand is the command's whole job: a node
+// over its target, every write refused, is brought back under it by hand — with
+// no confirmation and nothing on stdin, because only ever shrinking it is the
+// fence (the no-prompt policy).
+func TestOrchestratorCompactShrinksTheNodeByHand(t *testing.T) {
+	f := newOrchestratorFixture(t)
+	s := seedOverTargetState(t, f, overTargetState(t, 100))
+
+	out, _, err := runOrchestrator(t, "", "orchestrator", "compact")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if strings.Contains(out, "CONFIRM") || strings.Contains(strings.ToLower(out), "are you sure") {
+		t.Errorf("the run asked for a confirmation:\n%s", out)
+	}
+	if !strings.Contains(out, "compacted") {
+		t.Errorf("the write is not reported as a compaction:\n%s", out)
+	}
+	after := storedOrchestratorState(t, f)
+	if orchestrator.OverCap(after) {
+		t.Errorf("the node is still over its target after the compaction")
+	}
+	if after.Rev != s.Rev+1 {
+		t.Errorf("the node is at revision %d, and the compaction is one write from %d", after.Rev, s.Rev)
+	}
+	if len(after.Decisions) != 0 {
+		t.Errorf("the lapsed questions survived: %d decision(s)", len(after.Decisions))
+	}
+	if _, ok := after.Item("wi-1"); !ok {
+		t.Errorf("the queued item did not survive the compaction")
+	}
+	// The command is idempotent: a second run has nothing to drop and writes
+	// nothing, so the revision does not move.
+	out, _, err = runOrchestrator(t, "", "orchestrator", "compact")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if !strings.Contains(out, "nothing to compact") {
+		t.Errorf("a second compaction does not report nothing to do:\n%s", out)
+	}
+	if got := storedOrchestratorState(t, f); got.Rev != after.Rev {
+		t.Errorf("a compaction with nothing to drop moved the node to revision %d", got.Rev)
+	}
+}
+
+// TestOrchestratorCompactJsonReportsTheDrops: the --json document is the
+// contract, and it says what left the node and where the write landed.
+func TestOrchestratorCompactJsonReportsTheDrops(t *testing.T) {
+	f := newOrchestratorFixture(t)
+	seedOverTargetState(t, f, overTargetState(t, 100))
+
+	out, _, err := runOrchestrator(t, "", "orchestrator", "compact", "--json")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	orchestratorDocMatchesSchema(t, out)
+	var doc orchestratorCompactDoc
+	if err := json.Unmarshal([]byte(out), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc.Kind != "compact" || doc.Rev == nil {
+		t.Fatalf("the document is %+v, and a write carries its kind and its revision", doc)
+	}
+	if doc.After >= doc.Before || !doc.Reached {
+		t.Errorf("the report is %+v, and the node was brought under its target", doc)
+	}
+	if len(doc.Dropped) != 1 || doc.Dropped[0].Kind != "decisions" || doc.Dropped[0].Count != 100 {
+		t.Errorf("the report names %+v, and the hundred lapsed questions are what left", doc.Dropped)
+	}
+}
+
+// TestOrchestratorStateSizesPrintsTheSections: step 0 of the work, the reading
+// that says which section fills a node. It prints per section and the biggest
+// entries, and the document matches the schema.
+func TestOrchestratorStateSizesPrintsTheSections(t *testing.T) {
+	f := newOrchestratorFixture(t)
+	seedOrchestratorState(t, f, workItemUpsert("wi-1", "one"))
+
+	out, _, err := runOrchestrator(t, "", "orchestrator", "state", "--sizes", "--json")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	orchestratorDocMatchesSchema(t, out)
+	var doc struct {
+		Sizes *orchestratorStateSizes `json:"sizes"`
+	}
+	if err := json.Unmarshal([]byte(out), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc.Sizes == nil {
+		t.Fatalf("--sizes wrote no sizes section:\n%s", out)
+	}
+	if doc.Sizes.Target != orchestrator.MaxStateBytes || doc.Sizes.CompactTarget != orchestrator.CompactTarget {
+		t.Errorf("the sizes are against %+v, and the two targets are the state's own", doc.Sizes)
+	}
+	if doc.Sizes.Total <= 0 || doc.Sizes.Items <= 0 {
+		t.Errorf("the sizes report %+v, and the node carries an item", doc.Sizes)
+	}
+
+	txt, _, err := runOrchestrator(t, "", "orchestrator", "state", "--sizes")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, txt)
+	}
+	for _, want := range []string{"sizes: total", "work_items", "biggest entries:"} {
+		if !strings.Contains(txt, want) {
+			t.Errorf("the text output has no %q:\n%s", want, txt)
+		}
+	}
+}
