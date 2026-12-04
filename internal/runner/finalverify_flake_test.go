@@ -1,0 +1,272 @@
+package runner_test
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/dimipaun/fugaro/internal/failure"
+	"github.com/dimipaun/fugaro/internal/runner"
+	"github.com/dimipaun/fugaro/internal/runstore"
+	"github.com/dimipaun/fugaro/internal/runview"
+	"github.com/dimipaun/fugaro/internal/verify"
+)
+
+// The owner's ruling of 2026-12-04 is that flakes are a reality, so the run's
+// own last verify (finalVerify, gate.go) tolerates one: it makes at most two
+// attempts, re-running the failed tests through commands.rerun_failed and
+// re-running the selection once when the suite was still going when its clock
+// ran out. These tests drive whole runs whose own test script decides its
+// answer, which is the only way to see the two attempts: the fixture's fails
+// file is the same on both.
+//
+// The script reads FUGARO_VERIFY_SCOPE, which is what tells the three
+// selections apart — "run" is the run's last verify, "retry" a rerun of the
+// tests that failed in it, "since" a stage's own verify.
+
+// flakeSuite is the fixture's suite as a shell fragment: alpha, beta and gamma
+// in class pkg.Suite, reported to build/test-results, with "$fails" naming the
+// ones that fail. Arguments, when there are any, are the test IDs a rerun hands
+// it, the fixture's own rule.
+const flakeSuite = `tests="alpha beta gamma"
+if [ $# -gt 0 ]; then
+  tests=""
+  for id in "$@"; do tests="$tests ${id##*.}"; done
+fi
+mkdir -p build/test-results
+out=build/test-results/TEST-suite.xml
+status=0
+echo '<testsuite name="suite">' > "$out"
+for t in $tests; do
+  case " $fails " in
+    *" $t "*) echo "<testcase classname=\"pkg.Suite\" name=\"$t\"><failure message=\"boom\"/></testcase>" >> "$out"; status=1 ;;
+    *) echo "<testcase classname=\"pkg.Suite\" name=\"$t\"/>" >> "$out" ;;
+  esac
+done
+echo '</testsuite>' >> "$out"
+exit $status
+`
+
+// flakeScript is that suite with beta failing on the selections in scopes: the
+// shell pattern of FUGARO_VERIFY_SCOPE values, so "run" is a test that passes
+// its rerun and "run|retry" one that fails both.
+func flakeScript(scopes string) string {
+	return `#!/bin/sh
+# beta fails on the selection named below.
+fails=""
+case "$FUGARO_VERIFY_SCOPE" in ` + scopes + `) fails="beta" ;; esac
+` + flakeSuite
+}
+
+// flakeHangScript is the passing suite with the run's last verify hanging
+// instead of failing: it sleeps past timeouts.verify, so the record that
+// attempt leaves is a timeout with no failure to name. The failing line is the
+// one run the first time the marker is absent, and second every time after —
+// the same line twice is a suite that hangs on both attempts.
+func flakeHangScript(first, second string) string {
+	return `#!/bin/sh
+# alpha, beta and gamma pass; the run's last verify runs the line below alone.
+fails=""
+if [ "$FUGARO_VERIFY_SCOPE" = run ]; then
+  if [ -f "$HOME/flake-hung" ]; then
+    ` + second + `
+  else
+    : > "$HOME/flake-hung"
+    ` + first + `
+  fi
+fi
+` + flakeSuite
+}
+
+// flakeCfg is the fixture's config — reviewers, labels, two review rounds —
+// with the whole suite in flake.sh: commands.test and commands.rerun_failed
+// both run it. wall replaces timeouts.verify when non-empty, for a suite that
+// has to hang; without rerun the commands.rerun_failed the fixture carries is
+// taken out.
+func flakeCfg(t *testing.T, wall string, rerun bool) string {
+	t.Helper()
+	cfg := prCfg(t, 2, "")
+	cfg = strings.Replace(cfg, "test: sh test.sh", "test: sh flake.sh", 1)
+	cfg = strings.Replace(cfg, "command: sh test.sh", "command: sh flake.sh", 1)
+	if !rerun {
+		const block = "      rerun_failed:\n        command: sh flake.sh\n        each: \"{id}\"\n"
+		out := strings.Replace(cfg, block, "", 1)
+		if out == cfg {
+			t.Fatal("this config names no commands.rerun_failed to remove")
+		}
+		cfg = out
+	}
+	if wall != "" {
+		wallCfg := strings.Replace(cfg, "verify: 1m", "verify: "+wall, 1)
+		if wallCfg == cfg {
+			t.Fatal("this config names no timeouts.verify to replace")
+		}
+		cfg = wallCfg
+	}
+	return cfg
+}
+
+// flakeHarness is the PR-flow harness with script committed as flake.sh.
+func flakeHarness(t *testing.T, cfg, script string) *harness {
+	t.Helper()
+	h := newHarnessFiles(t, cfg, nil, map[string]string{"flake.sh": script})
+	h.deps.RetryDelay = time.Millisecond
+	return h
+}
+
+// flakeTestRecords is every test record the run wrote, in the order it wrote
+// them.
+func flakeTestRecords(t *testing.T, h *harness) []verify.Record {
+	t.Helper()
+	records, err := verify.Records(h.deps.StateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tests []verify.Record
+	for _, r := range records {
+		if r.Kind == verify.KindTest {
+			tests = append(tests, r)
+		}
+	}
+	if len(tests) == 0 {
+		t.Fatal("the run wrote no test record")
+	}
+	return tests
+}
+
+// runScopeTestRecords is the attempts that measured the whole run: the run's
+// last verify, and the second one a timeout bought it.
+func runScopeTestRecords(tests []verify.Record) []verify.Record {
+	var out []verify.Record
+	for _, r := range tests {
+		if r.Scope == verify.ScopeRun {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// TestVerifyFlakeRerunsAndCountsAsPassed is item 1 of the ruling: a test that
+// failed the run's last verify and passed the rerun is a pass for what
+// readiness reads, and the record names it flaky so the tolerance is visible.
+func TestVerifyFlakeRerunsAndCountsAsPassed(t *testing.T) {
+	h := flakeHarness(t, flakeCfg(t, "", true), flakeScript("run"))
+	rec, err := h.run(t, implement("feature"), review("ship", 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.Status != runstore.StatusSucceeded || rec.Outcome != runstore.OutcomeReady {
+		t.Fatalf("rec = %+v (reason %q), want the run ready: the test passed its own rerun", rec, rec.Reason)
+	}
+	last := flakeTestRecords(t, h)
+	final := last[len(last)-1]
+	if !final.Rerun || final.Scope != verify.ScopeRetry {
+		t.Fatalf("the run's last test record = %+v, want the rerun of the failed set", final)
+	}
+	if !final.Passed || final.HeadSHA != rec.HeadSHA || len(final.Failed) != 0 || len(final.Flaky) != 1 || final.Flaky[0] != "pkg.Suite.beta" {
+		t.Fatalf("the rerun record = %+v, want beta alone, flaky, on %s", final, rec.HeadSHA)
+	}
+	pr := onlyPR(t, h.provider)
+	if pr.Draft {
+		t.Fatalf("PR = %+v, want it ready", pr)
+	}
+	if !strings.Contains(pr.Body, "flaky: `pkg.Suite.beta`") {
+		t.Fatalf("the pull request does not name the flake it tolerated:\n%s", pr.Body)
+	}
+}
+
+// TestVerifyRerunKeepsATestThatFailsTwiceFailed is item 4: the rerun hides
+// nothing. A test that fails both attempts is a real failure, and the run ends
+// a draft whose reason says the tests failed.
+func TestVerifyRerunKeepsATestThatFailsTwiceFailed(t *testing.T) {
+	h := flakeHarness(t, flakeCfg(t, "", true), flakeScript("run|retry"))
+	rec, err := h.run(t, implement("feature"), review("ship", 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.Status != runstore.StatusFailed || rec.Outcome != runstore.OutcomeDraft ||
+		rec.Reason != "tests failing on the final commit" || rec.FailureClass != failure.TestsFailed {
+		t.Fatalf("rec = %+v, want the draft a test that failed both attempts leaves", rec)
+	}
+	records := flakeTestRecords(t, h)
+	final := records[len(records)-1]
+	if !final.Rerun || final.Passed || len(final.Flaky) != 0 || len(final.Failed) != 1 || final.Failed[0] != "pkg.Suite.beta" {
+		t.Fatalf("the rerun record = %+v, want beta still failed and nothing flaky", final)
+	}
+}
+
+// TestVerifyRerunAfterATimeoutMakesTheRunReady is item 3: a suite still going
+// when its clock ran out named no failure, so the run's last verify is made
+// once more with the time that is left — and a retry that passes is the pass
+// readiness reads.
+func TestVerifyRerunAfterATimeoutMakesTheRunReady(t *testing.T) {
+	h := flakeHarness(t, flakeCfg(t, "3s", true), flakeHangScript("sleep 60", ":"))
+	rec, err := h.run(t, implement("feature"), review("ship", 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.Outcome != runstore.OutcomeReady {
+		t.Fatalf("rec = %+v (reason %q, class %q), want the run ready after the retry", rec, rec.Reason, rec.FailureClass)
+	}
+	attempts := runScopeTestRecords(flakeTestRecords(t, h))
+	if len(attempts) != 2 {
+		t.Fatalf("the run made %d whole-run attempts, want the first and the one its timeout bought", len(attempts))
+	}
+	if !attempts[0].TimedOut || len(attempts[0].Failed) != 0 {
+		t.Fatalf("the first attempt = %+v, want it stopped by its own clock with nothing to call failing", attempts[0])
+	}
+	if !attempts[1].Passed {
+		t.Fatalf("the second attempt = %+v, want the pass the retry earned", attempts[1])
+	}
+}
+
+// TestVerifyRerunAfterATimeoutAloneReadsAsATimeout is the other half of item 3:
+// when the retry meets the same clock, the run is still not "tests failing" —
+// its reason says the verify ran out of time and its class is verify_timeout,
+// which is what tells the reader the setting is the thing to change.
+func TestVerifyRerunAfterATimeoutAloneReadsAsATimeout(t *testing.T) {
+	h := flakeHarness(t, flakeCfg(t, "3s", true), flakeHangScript("sleep 60", "sleep 60"))
+	rec, err := h.run(t, implement("feature"), review("ship", 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.Outcome != runstore.OutcomeDraft || rec.Reason != runner.ReasonVerifyTimeout || rec.FailureClass != failure.VerifyTimeout {
+		t.Fatalf("rec = %+v (reason %q, class %q), want the draft a verify timeout reads as", rec, rec.Reason, rec.FailureClass)
+	}
+	attempts := runScopeTestRecords(flakeTestRecords(t, h))
+	if len(attempts) != 2 || !attempts[1].TimedOut {
+		t.Fatalf("whole-run attempts = %+v, want the run to have made its second one", attempts)
+	}
+	// A reader of a record written before the class field shipped has only the
+	// reason (runview.ClassOf): the sentence this ending writes has to read as
+	// the class it chose, or the same run is counted under two names.
+	stripped := *rec
+	stripped.FailureClass = ""
+	if got := runview.ClassOf(&stripped); got != failure.VerifyTimeout {
+		t.Fatalf("a reader with no class to read answers %q for the reason %q, want %q", got, rec.Reason, failure.VerifyTimeout)
+	}
+}
+
+// TestVerifyRerunNeedsCommandsRerunFailed: a repository that configures no
+// rerun command cannot re-run a failed set, so the run keeps the old behavior —
+// one attempt, the record it leaves. The retry is a repository's, never
+// something the engine invents.
+func TestVerifyRerunNeedsCommandsRerunFailed(t *testing.T) {
+	h := flakeHarness(t, flakeCfg(t, "", false), flakeScript("run"))
+	rec, err := h.run(t, implement("feature"), review("ship", 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.Outcome != runstore.OutcomeDraft || rec.Reason != "tests failing on the final commit" {
+		t.Fatalf("rec = %+v (reason %q), want the draft a failed last verify leaves on its own", rec, rec.Reason)
+	}
+	tests := flakeTestRecords(t, h)
+	for _, r := range tests {
+		if r.Rerun || r.Scope == verify.ScopeRetry {
+			t.Fatalf("the run reran %+v with no commands.rerun_failed configured", r)
+		}
+	}
+	if n := len(runScopeTestRecords(tests)); n != 1 {
+		t.Fatalf("the run made %d whole-run attempts, want the one it always made", n)
+	}
+}
