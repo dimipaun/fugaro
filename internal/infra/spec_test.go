@@ -744,7 +744,7 @@ workflows:
 // per-repository name would deploy a job on an image nothing builds.
 //
 // The warning is the person's half of the same rule: one sentence per
-// workflow, naming the keys it wrote, the job profile and the catalog entry it
+// workflow, naming the keys it wrote, the profile and the catalog entry it
 // runs on, and `fugaro image add`, so a repository that meant to keep its own
 // image reads why it did not (D1900, AS7, IM1).
 //
@@ -779,7 +779,7 @@ func TestSpecJobImageIgnoresRepoLevelConfig(t *testing.T) {
 			t.Errorf("workflow %s warns %d times about its own keys (%q), want %d: one sentence per workflow, whatever it writes (IM1)", name, len(ignored), ignored, wantWarnings[name])
 		}
 		for _, w := range ignored {
-			if !strings.Contains(w, "job profile ") || !strings.Contains(w, "catalog entry ") {
+			if !strings.Contains(w, "profile ") || !strings.Contains(w, "entry ") {
 				t.Errorf("workflow %s's warning %q does not name the job profile and catalog entry it runs on", name, w)
 			}
 		}

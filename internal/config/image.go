@@ -285,16 +285,16 @@ const SharedCheckoutSince = "0.15.0"
 // sharedCheckoutShipped is false until the release that actually builds and
 // refreshes a shared dependency-layer image is tagged. IM1 retires the
 // checkout key's job-image role, so no workflow can select a shared image a
-// file writes any more; what still reads this gate is the job's own
-// environment: PlanWorkflowJob accepts FUGARO_CHECKOUT=shared only while the
-// gate is on, because a mark a person wrote into a Cloud Run job by hand
-// would otherwise move that job's image to a shared one no build produces.
+// file writes any more, and nothing in the tree reads this gate today: it is
+// the parked shared-images path's (C8b/C8c, D650), which flips it and reads it
+// again in the release that ships those images.
 var sharedCheckoutShipped = false
 
-// SharedCheckoutShipped reports whether this build ships shared images.
-// internal/infra reads it, for the job-environment case above: a config no
-// longer claims the kind (validateCheckout accepts it and the resolution
-// drops it), but a job's own environment is not a config.
+// SharedCheckoutShipped reports whether this build ships shared images. No
+// reader in the tree calls it — the job-environment case that used to (a job
+// whose environment a person edited by hand) went with FUGARO_CHECKOUT (D3440)
+// — so it is kept for the parked path above, which is also the only thing that
+// would flip it.
 func SharedCheckoutShipped() bool { return sharedCheckoutShipped }
 
 // SharedCheckoutRefusal is the sentence a shared dependency-layer image would
@@ -303,9 +303,9 @@ func SharedCheckoutShipped() bool { return sharedCheckoutShipped }
 // that writes checkout: shared decodes, is ignored and is warned about, like
 // every other retired workflow key (F9).
 //
-// It stays for the parked shared-images path (C8b/C8c, D650), whose own
-// readers still name it, and it names no release: it used to promise "shared
-// images arrive in 0.15.0", and that release shipped without them.
+// It stays for the parked shared-images path (C8b/C8c, D650), which names it
+// again where it refuses the kind, and it names no release: it used to promise
+// "shared images arrive in 0.15.0", and that release shipped without them.
 const SharedCheckoutRefusal = "no released fugaro builds or refreshes a shared dependency-layer image yet, so a shared workflow's job could not run; use checkout: baked to build a per-repository image, or checkout: clone to run the base image and clone the source at launch"
 
 // validateCheckout judges a workflow's checkout: against the one rule the key

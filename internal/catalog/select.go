@@ -602,10 +602,11 @@ func warnOnly(w string) []string {
 }
 
 // IgnoredRepoKeys names the retired repository-level keys a job goes past
-// (D1900, AS7; IM1 rewords it into one line naming the job profile and the
-// catalog entry). It is exported so `fugaro validate` warns about the same
-// keys `fugaro update` does, before a run drops them; the sentence itself is
-// config.IgnoredWorkflowKeys, one function so the two never drift.
+// (D1900, AS7; IM1 rewords it into one line naming the keys the file wrote and
+// the profile and catalog entry the workflow runs on). It is exported so
+// `fugaro validate` warns about the same keys `fugaro update` does, before a
+// run drops them; the sentence itself is config.IgnoredWorkflowKeys, one
+// function so the two never drift.
 func IgnoredRepoKeys(w config.Workflow) []string {
 	return config.IgnoredWorkflowKeys(w)
 }

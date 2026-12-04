@@ -1046,13 +1046,21 @@ type Workflow struct {
 	Rebuild   Rebuild      `yaml:"rebuild"`
 	// Checkout is the retired clone/baked mode (D3440). It still loads: the
 	// strict decoder reads it, and Validate still judges it, so a value that is
-	// not a kind is refused and checkout: shared keeps the refusal its own
-	// feature earns. Resolve then drops it from the merged tree
-	// (dropIgnoredKeys) and leaves one note, so it decides nothing — the runner
-	// fetches a usable baked copy or clones into a fresh directory, and whether
-	// to bake is bake_repos' project-level answer. A workflow that writes no
-	// checkout resolves to baked (applyDefaults; design generic-tool.md §2).
+	// not one of the kinds is refused (validateCheckout). Resolve then drops it
+	// from the merged tree (dropIgnoredKeys) and names it in the one warning
+	// (IgnoredWorkflowKeys), so it decides nothing — the runner fetches a
+	// usable baked copy or clones into a fresh directory, and whether to bake is
+	// bake_repos' project-level answer. A workflow that writes no checkout
+	// resolves to baked (applyDefaults; design generic-tool.md §2).
 	Checkout string `yaml:"checkout,omitempty"`
+	// wroteCheckout and wroteResources answer whether the repository's file
+	// wrote the retired key and the resolution dropped it (IM1, F9): the one
+	// warning names them beside the keys the workflow still carries. Resolve is
+	// the only writer (setRepoOwn) and no decoder fills them — a workflow
+	// decoded from the wire carries neither, so the warning they feed is built
+	// where a file is resolved, which is where every caller prints it.
+	wroteCheckout  bool
+	wroteResources bool
 	// Inputs caps what a launcher may attach to a run of this workflow
 	// (design artifact-runs.md §4). Binaries before 0.8.0 refuse the key.
 	Inputs Inputs `yaml:"inputs"`
@@ -1136,11 +1144,15 @@ func (w Workflow) CatalogEntryOrDefault() string {
 // IgnoredRepoKeys reworded, so `fugaro validate`, `fugaro update` and a run's
 // own report print one sentence and never two.
 //
-// `rebuild:` is a retired key although it describes no image: it asks for a
-// per-repository image to be rebuilt on a schedule, and a job that runs none
-// has nothing for the rebuild to reach (D1900). The keys this file's own
-// validation still judges are not refused here: the warning is about what the
-// job ignores, and the file as written is judged where it stands.
+// `checkout:` and `resources:` are the two the resolution drops off the
+// workflow rather than leaving on it (dropIgnoredKeys), so whether the file
+// wrote one is read from the flags setRepoOwn stamps: all five keys earn the
+// one line (F9), not the three the workflow still carries. `rebuild:` is a
+// retired key although it describes no image: it asks for a per-repository
+// image to be rebuilt on a schedule, and a job that runs none has nothing for
+// the rebuild to reach (D1900). The keys this file's own validation still
+// judges are not refused here: the warning is about what the job ignores, and
+// the file as written is judged where it stands.
 func IgnoredWorkflowKeys(w Workflow) []string {
 	var keys []string
 	if !w.Image.IsZero() {
@@ -1149,19 +1161,21 @@ func IgnoredWorkflowKeys(w Workflow) []string {
 	if w.Dockerfile != "" {
 		keys = append(keys, "dockerfile:")
 	}
+	if w.wroteCheckout {
+		keys = append(keys, "checkout:")
+	}
+	if w.wroteResources {
+		keys = append(keys, "resources:")
+	}
 	if rebuildWritten(w.Rebuild) {
 		keys = append(keys, "rebuild:")
 	}
 	if len(keys) == 0 {
 		return nil
 	}
-	verb := "is"
-	if len(keys) > 1 {
-		verb = "are"
-	}
 	return []string{fmt.Sprintf(
-		"this workflow's %s %s ignored: job profile %s, catalog entry %s; add it with `fugaro image add`",
-		strings.Join(keys, ", "), verb, w.JobProfileOrDefault(), w.CatalogEntryOrDefault())}
+		"retired keys ignored: %s — profile %s, entry %s; add it with `fugaro image add`",
+		strings.Join(keys, ", "), w.JobProfileOrDefault(), w.CatalogEntryOrDefault())}
 }
 
 // rebuildWritten reports whether a workflow's rebuild: asks for anything the

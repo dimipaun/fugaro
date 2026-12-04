@@ -1473,16 +1473,16 @@ func TestAdversarialRoundsDefaultAndBounds(t *testing.T) {
 	}
 }
 
-// TestRetiredWorkflowKeysWarn (IM1, F9, R3): the keys a repository's file may
-// no longer decide decode and are ignored, with one warning naming the job
-// profile and the catalog entry the workflow runs on, and nothing refused —
-// an unmigrated branch still runs. The warning is the one AS7's
+// TestRetiredWorkflowKeysWarn (IM1, F9, R3): the five keys a repository's file
+// may no longer decide decode and are ignored, each with one warning naming
+// the job profile and the catalog entry the workflow runs on, and nothing
+// refused — an unmigrated branch still runs. The warning is the one AS7's
 // catalog.IgnoredRepoKeys prints (this file's IgnoredWorkflowKeys is the
 // sentence both read), so `fugaro validate` and `fugaro update` say the same
-// thing, once; the two keys the resolution drops on its own — checkout: and
-// resources: — are named by its notes, so no key of the five is silent. A
-// file that writes a contradiction (image: beside dockerfile:, say) is still
-// refused where it stands: retired is not unjudged.
+// thing, once, and no key of the five is silent: checkout: and resources: are
+// named though the resolution drops them off the workflow. A file that writes
+// a contradiction (image: beside dockerfile:, say) is still refused where it
+// stands: retired is not unjudged.
 func TestRetiredWorkflowKeysWarn(t *testing.T) {
 	const yaml = `
 version: 1
@@ -1504,6 +1504,10 @@ workflows:
   docs:
     dockerfile: .fugaro/docs.Dockerfile
     commands: { build: npm run build, test: npm test }
+  sparse:
+    checkout: baked
+    resources: { cpu: 2 }
+    commands: { build: npm run build, test: npm test }
 `
 	cfg, res, problems := Resolve([]byte(yaml), nil)
 	if len(problems) > 0 {
@@ -1513,9 +1517,13 @@ workflows:
 		workflow string
 		want     []string
 	}{
-		{"web", []string{"image:", "rebuild:", "job profile big", "catalog entry " + DefaultCatalogEntry, "fugaro image add"}},
-		{"api", []string{"rebuild:", "catalog entry webkit", "fugaro image add"}},
-		{"docs", []string{"dockerfile:", "catalog entry " + DefaultCatalogEntry, "fugaro image add"}},
+		{"web", []string{"image:", "checkout:", "resources:", "rebuild:", "profile big", "entry " + DefaultCatalogEntry, "fugaro image add"}},
+		{"api", []string{"rebuild:", "entry webkit", "fugaro image add"}},
+		{"docs", []string{"dockerfile:", "entry " + DefaultCatalogEntry, "fugaro image add"}},
+		// A written checkout: is the drop's own condition, whatever kind it
+		// names: baked is named too, because the warning answers what the file
+		// wrote and not what the value happens to equal.
+		{"sparse", []string{"checkout:", "resources:", "entry " + DefaultCatalogEntry}},
 	} {
 		warns := IgnoredWorkflowKeys(cfg.Workflows[tc.workflow])
 		if len(warns) != 1 {
@@ -1525,6 +1533,9 @@ workflows:
 			if !strings.Contains(warns[0], want) {
 				t.Errorf("%s: the warning %q does not name %q", tc.workflow, warns[0], want)
 			}
+		}
+		if len(warns[0]) >= 140 {
+			t.Errorf("%s: the warning is %d characters, want under 140: %q", tc.workflow, len(warns[0]), warns[0])
 		}
 	}
 	notes := map[string]string{}
@@ -1544,7 +1555,7 @@ workflows:
 		t.Fatalf("problems = %v, want none", problems)
 	}
 	warns := IgnoredWorkflowKeys(plain.Workflows["server"])
-	if len(warns) != 1 || !strings.Contains(warns[0], "job profile "+DefaultJobProfile) || !strings.Contains(warns[0], "catalog entry "+DefaultCatalogEntry) {
+	if len(warns) != 1 || !strings.Contains(warns[0], "profile "+DefaultJobProfile) || !strings.Contains(warns[0], "entry "+DefaultCatalogEntry) {
 		t.Errorf("warnings = %v, want one naming the default profile %q and entry %q", warns, DefaultJobProfile, DefaultCatalogEntry)
 	}
 

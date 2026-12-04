@@ -144,7 +144,7 @@ func dropIgnoredKeys(tree map[string]any) (map[string]any, []IgnoredKeyNote) {
 		// baked, clone and shared alike decide nothing. A value that is no
 		// kind is left for the enum check to refuse, rather than dropped into
 		// silence.
-		if v, ok := w["checkout"]; ok && (scalarText(v) == CheckoutBaked || scalarText(v) == CheckoutClone || scalarText(v) == CheckoutShared) {
+		if v, ok := w["checkout"]; ok && checkoutKind(v) {
 			delete(w, "checkout")
 			notes = append(notes, IgnoredKeyNote{
 				Path: "workflows." + name + ".checkout",
@@ -153,6 +153,19 @@ func dropIgnoredKeys(tree map[string]any) (map[string]any, []IgnoredKeyNote) {
 		}
 	}
 	return out, notes
+}
+
+// checkoutKind reports whether a tree's checkout: value is one of the three
+// kinds the drop takes, which is the condition dropIgnoredKeys and the flag
+// IgnoredWorkflowKeys reads (setsIgnoredWritten) both answer: a value that is
+// no kind is dropped from neither, so it reaches the enum check that refuses
+// it rather than being ignored in silence.
+func checkoutKind(v any) bool {
+	switch scalarText(v) {
+	case CheckoutBaked, CheckoutClone, CheckoutShared:
+		return true
+	}
+	return false
 }
 
 // scalarText is a tree leaf's YAML scalar text, "" for a leaf that is not one.
