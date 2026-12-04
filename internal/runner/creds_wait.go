@@ -103,11 +103,13 @@ func (r *run) noteExhausted(e credsvc.ExhaustedUntil, action runstore.PauseActio
 // The action is the credentials service's decision and never the runner's
 // (R19): the service weighs the reset against pause.wait_in_job, its own
 // resident orchestrator and the chain's spent pause time, and this is where
-// the answer is acted on. The one rule the runner owns is R10, and it is about
-// the two answers this run may not take: a hotfix never waits and never
-// pauses, because time is the whole of what it has and neither a job spent
-// idling nor a run of tomorrow is open to it. A halt it takes like any other
-// run, which is the answer it would have had anyway.
+// the answer is acted on. The runner owns two rules. R10 is about the two
+// answers a hotfix may not take: it never waits and never pauses, because time
+// is the whole of what it has and neither a job spent idling nor a run of
+// tomorrow is open to it, and it halts like any other run. R18's is about a
+// pause the runner cannot take: a stage this image cannot resume is one whose
+// pause would leave a record nothing picks up, so the answer is waited out in
+// the job instead (see the ActionPause arm below).
 //
 // A pause suspends the run (suspend.go, R12): it saves the session, pushes the
 // work in progress, writes pause.json, tells the service it has saved, ends
