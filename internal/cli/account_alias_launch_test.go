@@ -45,7 +45,7 @@ func TestLaunchResolvesAnAliasOnEveryRung(t *testing.T) {
 		f.appendConfig(t, claudeAccountsConfig+aliasBlock("reviewer", "acme-overflow"))
 		oauthCheckout(t, f, "")
 		writeBuildRecord(t, f, otherSlug, "svc", releaseIdentity)
-		f.run.AddJob(gcp.JobName(otherSlug, gcp.WorkflowVariant("svc", "acme-overflow")), "2", "4Gi")
+		f.run.AddJob(gcp.JobName(otherSlug, "svc"), "2", "4Gi")
 		if _, _, err := execute(t, "run", "--run-id", "20261111-120000-a1a1", "--token", "reviewer", "A task"); err != nil {
 			t.Fatal(err)
 		}
@@ -77,7 +77,7 @@ func TestLaunchResolvesAnAliasOnEveryRung(t *testing.T) {
 		f.appendConfig(t, claudeAccountsConfig+aliasBlock("reviewer", "acme-overflow")+"default_claude_account: reviewer\n")
 		oauthCheckout(t, f, "")
 		writeBuildRecord(t, f, otherSlug, "svc", releaseIdentity)
-		f.run.AddJob(gcp.JobName(otherSlug, gcp.WorkflowVariant("svc", "acme-overflow")), "2", "4Gi")
+		f.run.AddJob(gcp.JobName(otherSlug, "svc"), "2", "4Gi")
 		if _, _, err := execute(t, "run", "--run-id", "20261111-120000-a1a2", "A task"); err != nil {
 			t.Fatal(err)
 		}
@@ -122,7 +122,7 @@ func TestLaunchTaskCarriesTheResolvedAccount(t *testing.T) {
 	f.appendConfig(t, claudeAccountsConfig+aliasBlock("reviewer", "acme-overflow")+"default_claude_account: reviewer\n")
 	oauthCheckout(t, f, "")
 	writeBuildRecord(t, f, otherSlug, "svc", releaseIdentity)
-	f.run.AddJob(gcp.JobName(otherSlug, gcp.WorkflowVariant("svc", "acme-overflow")), "2", "4Gi")
+	f.run.AddJob(gcp.JobName(otherSlug, "svc"), "2", "4Gi")
 	if _, _, err := execute(t, "run", "--run-id", "20261111-120000-a3a3", "A task"); err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +149,7 @@ func TestLaunchLineNamesTheAliasAndItsAccount(t *testing.T) {
 	f.appendConfig(t, claudeAccountsConfig+aliasBlock("reviewer", "acme-overflow")+"default_claude_account: reviewer\n")
 	oauthCheckout(t, f, "")
 	writeBuildRecord(t, f, otherSlug, "svc", releaseIdentity)
-	f.run.AddJob(gcp.JobName(otherSlug, gcp.WorkflowVariant("svc", "acme-overflow")), "2", "4Gi")
+	f.run.AddJob(gcp.JobName(otherSlug, "svc"), "2", "4Gi")
 	out, _, err := execute(t, "run", "--run-id", "20261111-120000-a4a4", "A task")
 	if err != nil {
 		t.Fatal(err)
@@ -163,7 +163,7 @@ func TestLaunchLineNamesTheAliasAndItsAccount(t *testing.T) {
 	f2.appendConfig(t, claudeAccountsConfig)
 	oauthCheckout(t, f2, "")
 	writeBuildRecord(t, f2, otherSlug, "svc", releaseIdentity)
-	f2.run.AddJob(gcp.JobName(otherSlug, gcp.WorkflowVariant("svc", "acme-overflow")), "2", "4Gi")
+	f2.run.AddJob(gcp.JobName(otherSlug, "svc"), "2", "4Gi")
 	out, _, err = execute(t, "run", "--run-id", "20261111-120000-a5a5", "A task")
 	if err != nil {
 		t.Fatal(err)
@@ -185,7 +185,7 @@ func TestFollowUpLaunchLineNamesTheAliasItRead(t *testing.T) {
 	oauthCheckout(t, f, "")
 	seedRoot(t, f, rootID, time.Now().Add(-time.Hour))
 	writeBuildRecord(t, f, appSlug, "web", releaseIdentity)
-	f.run.AddJob(gcp.JobName(appSlug, gcp.WorkflowVariant("web", "acme-team")), "2", "4Gi")
+	f.run.AddJob(gcp.JobName(appSlug, "web"), "2", "4Gi")
 	out, _, err := execute(t, "run", "--repo", "acme/app", "--pr", "7", "--token", "reviewer", "--run-id", fuID, "A follow-up")
 	if err != nil {
 		t.Fatal(err)
@@ -205,7 +205,7 @@ func TestBatchLaunchLineNamesTheAliasOnEveryAttempt(t *testing.T) {
 	f.appendConfig(t, claudeAccountsConfig+aliasBlock("reviewer", "acme-overflow"))
 	oauthCheckout(t, f, "")
 	writeBuildRecord(t, f, otherSlug, "svc", releaseIdentity)
-	f.run.AddJob(gcp.JobName(otherSlug, gcp.WorkflowVariant("svc", "acme-overflow")), "2", "4Gi")
+	f.run.AddJob(gcp.JobName(otherSlug, "svc"), "2", "4Gi")
 	out, _, err := execute(t, "run", "--repo", "acme/other", "--attempts", "2", "--token", "reviewer", "A task")
 	if err != nil {
 		t.Fatal(err)
@@ -230,7 +230,7 @@ func TestReviewLaunchLineNamesTheAliasItRead(t *testing.T) {
 	// or above the seal. It is also above the alias accounts' own floor, which
 	// is the only other thing this line's subject turns on.
 	writeBuildRecord(t, f, appSlug, "web", releaseIdentity)
-	f.run.AddJob(gcp.JobName(appSlug, gcp.WorkflowVariant("web", "acme-overflow")), "2", "4Gi")
+	f.run.AddJob(gcp.JobName(appSlug, "web"), "2", "4Gi")
 	const reviewRun = "20261007-100000-abcd"
 	out, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", reviewRun, "--recipe", "review-only", "--pr", "7", "--token", "reviewer")
 	if err != nil {
@@ -342,12 +342,11 @@ func aliasRenameFixture(t *testing.T) *cloudFixture {
 		aliasBlock("acme-overflow", "acme-personal"))
 	baseBranchCheckout(t, "acme/app", aliasChainYAML, "main")
 	writeBuildRecord(t, f, appSlug, "web", releaseIdentity)
-	// Both variants exist, so a launch that resolved the recorded name through
-	// the alias block would start on the other one rather than fail for a job
-	// the installation does not have: the refusal below is the alias rule's and
-	// not a missing job's.
-	f.run.AddJob(gcp.JobName(appSlug, gcp.WorkflowVariant("web", "acme-overflow")), "2", "4Gi")
-	f.run.AddJob(gcp.JobName(appSlug, gcp.WorkflowVariant("web", "acme-personal")), "2", "4Gi")
+	// The repository's job exists, so a launch that resolved the recorded name
+	// through the alias block would start rather than fail for a job the
+	// installation does not have: the refusal below is the alias rule's and not
+	// a missing job's.
+	f.run.AddJob(gcp.JobName(appSlug, "web"), "2", "4Gi")
 	return f
 }
 
@@ -510,8 +509,7 @@ func followUpOnAliasedPR(t *testing.T, token, id string) (*cloudFixture, string)
 		"claude_account_aliases:\n  reviewer: acme-overflow\n  reviewer-other: acme-personal\n")
 	baseBranchCheckout(t, "acme/app", aliasChainYAML, "main")
 	writeBuildRecord(t, f, appSlug, "web", releaseIdentity)
-	f.run.AddJob(gcp.JobName(appSlug, gcp.WorkflowVariant("web", "acme-overflow")), "2", "4Gi")
-	f.run.AddJob(gcp.JobName(appSlug, gcp.WorkflowVariant("web", "acme-personal")), "2", "4Gi")
+	f.run.AddJob(gcp.JobName(appSlug, "web"), "2", "4Gi")
 	spec := firstRunSpec(rootID)
 	spec.OAuthToken = "acme-overflow"
 	seedSpec(t, f, spec, false)
@@ -538,7 +536,7 @@ func aliasChainFixture(t *testing.T) *cloudFixture {
 		aliasBlock("reviewer", "acme-overflow")+"default_claude_account: reviewer\n")
 	baseBranchCheckout(t, limitsRepo, aliasChainYAML, "main")
 	writeBuildRecord(t, f, appSlug, "web", releaseIdentity)
-	f.run.AddJob(gcp.JobName(appSlug, gcp.WorkflowVariant("web", "acme-overflow")), "2", "4Gi")
+	f.run.AddJob(gcp.JobName(appSlug, "web"), "2", "4Gi")
 	seedChainRun(t, f, chainRun, 0, task.Overrides{})
 	return f
 }

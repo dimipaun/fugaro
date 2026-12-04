@@ -31,9 +31,9 @@ var otherSlug = mustSlug("github", "acme/other")
 
 // oauthCheckout makes the working directory a checkout of acme/other, whose
 // fugaro.yaml sets agent.auth: oauth, with extra agent: lines (such as
-// oauth_token:), one workflow "svc". It registers svc's plain job (the
-// default account's); a test that launches a named variant adds that job
-// itself.
+// oauth_token:), one workflow "svc". It registers svc's job: a named account
+// selects the run's identity, never a job (JX6), so this is the only job any
+// launch of the repository runs.
 func oauthCheckout(t *testing.T, f *cloudFixture, agentLines string) {
 	t.Helper()
 	testutil.IsolateGit(t)
@@ -78,7 +78,6 @@ func TestRunTokenDefaultsToConfiguredThenDefaultAccount(t *testing.T) {
 		f.appendConfig(t, claudeAccountsConfig)
 		oauthCheckout(t, f, "  oauth_token: acme-personal\n")
 		writeBuildRecord(t, f, otherSlug, "svc", releaseIdentity)
-		f.run.AddJob(gcp.JobName(otherSlug, gcp.WorkflowVariant("svc", "acme-overflow")), "2", "4Gi")
 		if _, _, err := execute(t, "run", "--run-id", "20261012-100000-aaaa", "--token", "acme-overflow", "A task"); err != nil {
 			t.Fatal(err)
 		}
@@ -91,7 +90,6 @@ func TestRunTokenDefaultsToConfiguredThenDefaultAccount(t *testing.T) {
 		f.appendConfig(t, claudeAccountsConfig)
 		oauthCheckout(t, f, "  oauth_token: acme-personal\n")
 		writeBuildRecord(t, f, otherSlug, "svc", releaseIdentity)
-		f.run.AddJob(gcp.JobName(otherSlug, gcp.WorkflowVariant("svc", "acme-personal")), "2", "4Gi")
 		if _, _, err := execute(t, "run", "--run-id", "20261012-100000-bbbb", "A task"); err != nil {
 			t.Fatal(err)
 		}
@@ -130,43 +128,22 @@ func TestRunTokenRefusesDisallowedName(t *testing.T) {
 	}
 }
 
-// TestRunLaunchesTheVariantJob: --token acme-personal launches the variant
-// job, gcp.WorkflowVariant("svc", "acme-personal"), not the plain one.
-func TestRunLaunchesTheVariantJob(t *testing.T) {
+// TestRunLaunchesTheJobItsWorkflowNames: --token acme-personal picks the
+// run's account, never a job (JX6): the launch runs the plain per-repository
+// job, gcp.JobName(otherSlug, "svc"), and the account rides the run's ticket.
+func TestRunLaunchesTheJobItsWorkflowNames(t *testing.T) {
 	f := newCloudFixture(t)
 	f.appendConfig(t, claudeAccountsConfig)
 	oauthCheckout(t, f, "")
 	writeBuildRecord(t, f, otherSlug, "svc", releaseIdentity)
-	variant := gcp.WorkflowVariant("svc", "acme-personal")
-	f.run.AddJob(gcp.JobName(otherSlug, variant), "2", "4Gi")
+	f.run.AddJob(gcp.JobName(otherSlug, "svc"), "2", "4Gi")
 	var got gcpfake.RunCall
 	f.run.OnRun = func(c gcpfake.RunCall) { got = c }
 	if _, _, err := execute(t, "run", "--run-id", "20261012-100000-eeee", "--token", "acme-personal", "A task"); err != nil {
 		t.Fatal(err)
 	}
-	if want := gcp.JobName(otherSlug, variant); got.Job != want {
+	if want := gcp.JobName(otherSlug, "svc"); got.Job != want {
 		t.Fatalf("launched job = %q, want %q", got.Job, want)
-	}
-}
-
-// TestRunTokenVariantJobMissingNeverFallsBackToDefault: a repository may
-// choose a named account whose job variant was never deployed (the converge
-// --repo not yet re-run); the launch must fail outright, never silently
-// reach the default account's job (carry-forward (b), Task 4/6 review). AS8
-// reads the variant job before the claim, so the refusal is the launch's own
-// (a user error) rather than Cloud Run's 404.
-func TestRunTokenVariantJobMissingNeverFallsBackToDefault(t *testing.T) {
-	f := newCloudFixture(t)
-	f.appendConfig(t, claudeAccountsConfig)
-	oauthCheckout(t, f, "")
-	writeBuildRecord(t, f, otherSlug, "svc", releaseIdentity)
-	// No AddJob for the "svc_acme-personal" variant: it does not exist yet.
-	_, _, err := execute(t, "run", "--run-id", "20261012-100000-ffff", "--token", "acme-personal", "A task")
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "fugaro update") {
-		t.Fatalf("err = %v", err)
-	}
-	if n := len(f.run.Executions()); n != 0 {
-		t.Fatalf("%d executions, want none (the default job must never run instead)", n)
 	}
 }
 
@@ -194,7 +171,7 @@ func seedAppFollowUpRoot(t *testing.T, f *cloudFixture, account string) {
 func TestFollowUpNoTokenInheritsPreviousAccount(t *testing.T) {
 	f := newCloudFixture(t)
 	f.appendConfig(t, appClaudeAccountsConfig)
-	f.run.AddJob(gcp.JobName(appSlug, gcp.WorkflowVariant("web", "acme-personal")), "4", "8Gi")
+	f.run.AddJob(gcp.JobName(appSlug, "web"), "4", "8Gi")
 	writeBuildRecord(t, f, appSlug, "web", releaseIdentity)
 	seedAppFollowUpRoot(t, f, "acme-personal")
 	_, errOut, err := execute(t, "run", "--repo", "acme/app", "--pr", "7", "--run-id", fuID, "more work")
@@ -212,14 +189,13 @@ func TestFollowUpNoTokenInheritsPreviousAccount(t *testing.T) {
 // TestFollowUpExplicitTokenOverridesInheritedAccount is the owner's ruling
 // (2026-10-12, task 9b review): an EXPLICIT --token on a follow-up now
 // overrides the inherited account instead of being ignored. The root run
-// used the default account; the follow-up switches to acme-personal and
-// must launch THAT account's variant job (gcp.WorkflowVariant("web",
-// "acme-personal")), never the default job the root run used.
+// used the default account; the follow-up switches to acme-personal, which
+// rides the run's ticket — the plain job gcp.JobName(appSlug, "web") is the
+// one every launch of this repository runs (JX6).
 func TestFollowUpExplicitTokenOverridesInheritedAccount(t *testing.T) {
 	f := newCloudFixture(t)
 	f.appendConfig(t, appClaudeAccountsConfig)
-	variant := gcp.WorkflowVariant("web", "acme-personal")
-	f.run.AddJob(gcp.JobName(appSlug, variant), "4", "8Gi")
+	f.run.AddJob(gcp.JobName(appSlug, "web"), "4", "8Gi")
 	writeBuildRecord(t, f, appSlug, "web", releaseIdentity)
 	seedAppFollowUpRoot(t, f, "") // root used the default account
 	var got gcpfake.RunCall
@@ -231,16 +207,16 @@ func TestFollowUpExplicitTokenOverridesInheritedAccount(t *testing.T) {
 	if spec := readSpec(t, f, fuID); spec.OAuthToken != "acme-personal" {
 		t.Fatalf("follow-up OAuthToken = %q, want acme-personal (the override)", spec.OAuthToken)
 	}
-	if want := gcp.JobName(appSlug, variant); got.Job != want {
-		t.Fatalf("launched job = %q, want the new account's variant %q, not the default job", got.Job, want)
+	if want := gcp.JobName(appSlug, "web"); got.Job != want {
+		t.Fatalf("launched job = %q, want the repository's job %q", got.Job, want)
 	}
 	if !strings.Contains(errOut, "acme-personal") || !strings.Contains(errOut, "switches") {
 		t.Fatalf("stderr %q should note the switch from default to acme-personal", errOut)
 	}
 
 	// Followable: a repeated --run-id reports already-launched (checkExecution
-	// compares against the NEW variant, not the job the root run used), and
-	// fugaro runs ls shows it pending, not an error.
+	// compares against the repository's job), and fugaro runs ls shows it
+	// pending, not an error.
 	out2, _, err := execute(t, "run", "--repo", "acme/app", "--pr", "7", "--run-id", fuID, "--token", "acme-personal", "--json", "more work")
 	if err != nil {
 		t.Fatalf("repeated --run-id: %v", err)
@@ -300,26 +276,6 @@ func TestFollowUpTokenOverrideRefusedWhenAuthNotOAuth(t *testing.T) {
 	}
 }
 
-// TestFollowUpTokenOverrideRefusedWhenVariantJobMissing: the override never
-// falls back to the default job when the new account's variant was never
-// deployed (fugaro update --repo not yet re-run) — the same carry-forward
-// rule TestRunTokenVariantJobMissingNeverFallsBackToDefault pins for a
-// first run, and now the same pre-claim refusal (AS8).
-func TestFollowUpTokenOverrideRefusedWhenVariantJobMissing(t *testing.T) {
-	f := newCloudFixture(t)
-	f.appendConfig(t, appClaudeAccountsConfig)
-	writeBuildRecord(t, f, appSlug, "web", releaseIdentity)
-	// No AddJob for "web_acme-personal": it does not exist yet.
-	seedAppFollowUpRoot(t, f, "")
-	_, _, err := execute(t, "run", "--repo", "acme/app", "--pr", "7", "--run-id", fuID, "--token", "acme-personal", "more work")
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "fugaro update") {
-		t.Fatalf("err = %v", err)
-	}
-	if n := len(f.run.Executions()); n != 0 {
-		t.Fatalf("%d executions, want none (the default job must never run instead)", n)
-	}
-}
-
 // TestFollowUpDocumentedPoolOverrideCommandWorks runs the EXACT command
 // reference/followup.md's usage-limit section documents (--pool NAME added
 // to a plain follow-up), substituting real values for its placeholders, so
@@ -366,8 +322,7 @@ func TestFollowUpDocumentedPoolOverrideCommandWorks(t *testing.T) {
 func TestFollowUpRepeatRunIDRefusesDifferentToken(t *testing.T) {
 	f := newCloudFixture(t)
 	f.appendConfig(t, appClaudeAccountsConfig) // allows acme-personal and acme-overflow for acme/app
-	variant := gcp.WorkflowVariant("web", "acme-personal")
-	f.run.AddJob(gcp.JobName(appSlug, variant), "4", "8Gi")
+	f.run.AddJob(gcp.JobName(appSlug, "web"), "4", "8Gi")
 	writeBuildRecord(t, f, appSlug, "web", releaseIdentity)
 	seedAppFollowUpRoot(t, f, "")
 	if _, _, err := execute(t, "run", "--repo", "acme/app", "--pr", "7", "--run-id", fuID, "--token", "acme-personal", "more work"); err != nil {

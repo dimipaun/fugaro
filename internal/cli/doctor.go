@@ -580,6 +580,11 @@ func runDoctor(cmd *cobra.Command, cloudOpts cloudOptions, dir string, pluginOnl
 	// the shared job that replaces it (M3, R3). It reads the local config and
 	// reaches nothing, so it is not one of the checks --offline skips.
 	o.Checks = append(o.Checks, doctorRepoBoundJobs(sel, lc)...)
+	// The per-account jobs the installation still names, each reported once as
+	// one `fugaro update` retires (JX6, F48). It reads the local config and the
+	// credentials service's table and reaches nothing, so it is not one of the
+	// checks --offline skips.
+	o.Checks = append(o.Checks, doctorPerAccountJobs(lc)...)
 	// What a run drops of a job's own environment, per job (docs/image-env,
 	// reconciliation D1377): a measurement, so the default screen is untouched
 	// and --all and --json carry it.
@@ -1871,21 +1876,19 @@ func doctorProjectSecretAccessorChecks(ctx context.Context, lc *localcfg.Config,
 
 // projectSecretAccountOwners maps the IAM member string of every service
 // account the local config's own repositories are deployed under to that
-// repository: the build account, each workflow's job account, and each named
-// Claude account's own variant of each workflow. A repository whose provider
-// the local config does not record contributes nothing: its slug cannot be
-// computed, and a hash cannot be inverted.
+// repository: the build account and each workflow's job account. A repository
+// whose provider the local config does not record contributes nothing: its
+// slug cannot be computed, and a hash cannot be inverted.
 //
-// Every named account of claude_accounts is enumerated, not only the ones
-// AllowedClaudeAccounts lists for that repository today: the map answers
-// "which repository is this account", and the grant this check exists to
-// find is precisely one an account's allow_data_to no longer covers (the
-// variant job was deployed while it still did, design §7). Enumerating only
-// today's allow-list would leave that very grant unmatched.
+// A named Claude account derives no account of its own any more (JX6): the
+// per-account job, and so its service account, is retired, and the account a
+// run uses is its identity rather than an IAM principal. So only the build
+// account and each workflow's own job account are named here, and a grant left
+// on a retired variant account is a retirement `fugaro update` finishes, not
+// one this check attributes to a repository.
 func projectSecretAccountOwners(lc *localcfg.Config) map[string]string {
 	out := map[string]string{}
 	email := func(id string) string { return id + "@" + lc.GCPProject + ".iam.gserviceaccount.com" }
-	accounts := slices.Sorted(maps.Keys(lc.ClaudeAccounts))
 	for _, repo := range slices.Sorted(maps.Keys(lc.Repos)) {
 		slug, err := task.Slug(lc.Repos[repo].Provider, repo)
 		if err != nil {
@@ -1894,9 +1897,6 @@ func projectSecretAccountOwners(lc *localcfg.Config) map[string]string {
 		out["serviceAccount:"+email(gcp.BuildServiceAccountID(slug))] = repo
 		for _, w := range lc.Repos[repo].Workflows {
 			out["serviceAccount:"+email(gcp.ServiceAccountID(slug, w))] = repo
-			for _, a := range accounts {
-				out["serviceAccount:"+email(gcp.ServiceAccountID(slug, gcp.WorkflowVariant(w, a)))] = repo
-			}
 		}
 	}
 	return out

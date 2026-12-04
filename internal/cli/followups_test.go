@@ -688,7 +688,7 @@ func TestFollowupsFilesTheTaskOnTheProjectsDefaultAccount(t *testing.T) {
 	t.Chdir(dir)
 	parent := mergedParent(t, f, allDeferred(t))
 	launchable(t, f)
-	f.run.AddJob(gcp.JobName(appSlug, gcp.WorkflowVariant("web", "acme-overflow")), "2", "4Gi")
+	f.run.AddJob(gcp.JobName(appSlug, "web"), "2", "4Gi")
 
 	doc := followUpsDoc(t, parent, "--launch")
 	if len(doc.Tasks) == 0 {

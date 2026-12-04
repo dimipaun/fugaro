@@ -307,6 +307,11 @@ var doctorActionableInfoIDs = map[string]bool{
 	// and one `fugaro update` moves them, so the reader has to see the line —
 	// but nothing is broken, which is why it is info and never a failure.
 	"repo-bound-jobs": true,
+	// The per-account jobs the installation still names, each one `fugaro update`
+	// retires (JX6, F48): a named Claude account derives no job any more, and one
+	// still deployed is dead weight the reader clears with that command — but
+	// nothing is broken, which is why it is info and never a failure.
+	"per-account-jobs": true,
 	// The run index not keeping up (RI6, F9): an index still building or one
 	// whose fold stopped is the ordinary state of a young installation and never
 	// a failure, but the one thing to do about it is `fugaro runs reindex`, and

@@ -3045,7 +3045,7 @@ func TestDoctorNoExtraAccessorWhenTheRepoIsAllowed(t *testing.T) {
 // account, so the live grant to be found is that account's, not the bare
 // workflow's. A precomputed set built only from bare repository/workflow
 // pairs would miss this finding entirely.
-func TestDoctorFlagsExtraAccessorForNamedAccountVariant(t *testing.T) {
+func TestDoctorDoesNotAttributeARetiredVariantAccount(t *testing.T) {
 	r := newDoctorRig(t)
 	dir := checkoutWith(t, map[string]string{"fugaro.yaml": cliMinimalYAML})
 	testutil.Git(t, dir, "remote", "set-url", "origin", "https://github.com/acme/app.git")
@@ -3080,18 +3080,18 @@ func TestDoctorFlagsExtraAccessorForNamedAccountVariant(t *testing.T) {
 
 	out, _, err := execute(t, "doctor", "--json")
 	if err != nil {
-		t.Fatalf("a warning must not fail doctor without --strict: %v\n%s", err, out)
+		t.Fatalf("an informational line must not fail doctor without --strict: %v\n%s", err, out)
 	}
 	var o doctorOutput
 	if jerr := json.Unmarshal([]byte(out), &o); jerr != nil {
 		t.Fatalf("json: %v\n%s", jerr, out)
 	}
-	c, ok := doctorCheckByID(o.Checks, "project-secret-extra-accessors")
-	if !ok || c.OK || c.Severity != "warning" {
-		t.Fatalf("project-secret-extra-accessors = %+v", c)
-	}
-	if !strings.Contains(c.Problem, "acme/other") || !strings.Contains(c.Problem, name) {
-		t.Fatalf("problem doesn't name the repository and the secret: %q", c.Problem)
+	// A named account derives no job, and so no service account, of its own
+	// (JX6): the grant lingers on a retired per-account account, which is a
+	// retirement `fugaro update` finishes and no grant this check attributes to
+	// acme/other.
+	if c, ok := doctorCheckByID(o.Checks, "project-secret-extra-accessors"); ok && !c.OK {
+		t.Fatalf("project-secret-extra-accessors = %+v, want no warning for a retired per-account account's grant", c)
 	}
 }
 

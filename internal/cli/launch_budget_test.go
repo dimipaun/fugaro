@@ -836,21 +836,19 @@ func TestTheAskedWindowFollowsTheTargetJobTimeout(t *testing.T) {
 	}
 }
 
-// TestTheAskedWindowFollowsTheNamedAccountJobTimeout is review finding #1's
-// audit of every other place that derives a job from a workflow without the
-// account token: the ask used to read the DEFAULT account's job timeout
-// (e.be.TaskTimeout(ctx, slug, spec.Workflow)) even for a named run, which
-// actually starts gcp.WorkflowVariant(spec.Workflow, spec.OAuthToken) — a
-// distinct job that can have its own, different timeout. Fixed: the ask reads
-// the variant job's timeout.
-func TestTheAskedWindowFollowsTheNamedAccountJobTimeout(t *testing.T) {
+// TestTheAskedWindowFollowsTheJobTheNamedAccountLaunches is JX6's audit of the
+// ask: a named account is a run's credential and no job axis, so a launch that
+// names one starts the workflow's own job and the ask reads THAT job's timeout.
+// A per-account variant job, which the release behind deployed, is never read.
+func TestTheAskedWindowFollowsTheJobTheNamedAccountLaunches(t *testing.T) {
 	f := newLaunchBudget(t, "enforce")
 	f.appendConfig(t, "claude_accounts:\n  acme-personal:\n    allow_data_to: [acme/app]\n")
 	writeBuildRecord(t, f.cloudFixture, appSlug, "web", releaseIdentity) // at once named tokens' and the ask's
+	f.run.AddJob(gcp.JobName(appSlug, "web"), "4", "8Gi")
+	f.run.SetJobTimeout(gcp.JobName(appSlug, "web"), 30*time.Minute)
 	variant := gcp.WorkflowVariant("web", "acme-personal")
 	f.run.AddJob(gcp.JobName(appSlug, variant), "4", "8Gi")
-	f.run.SetJobTimeout(gcp.JobName(appSlug, variant), 30*time.Minute)
-	f.run.SetJobTimeout(gcp.JobName(appSlug, "web"), 6*time.Hour) // the default account's job: must not be read
+	f.run.SetJobTimeout(gcp.JobName(appSlug, variant), 6*time.Hour) // a retired per-account job: never read
 
 	start := time.Now()
 	if _, _, err := runBudget(t, "--token", "acme-personal"); err != nil {
@@ -859,7 +857,7 @@ func TestTheAskedWindowFollowsTheNamedAccountJobTimeout(t *testing.T) {
 	got := askedWindow(t, f, start).Sub(start)
 	want := 30 * time.Minute
 	if got < want || got > want+2*time.Minute {
-		t.Fatalf("the asked window is %v, want about %v (the named job's timeout, not the default job's 6h)", got, want)
+		t.Fatalf("the asked window is %v, want about %v (the workflow's own job, not a retired variant's 6h)", got, want)
 	}
 }
 

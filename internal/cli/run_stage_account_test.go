@@ -54,7 +54,6 @@ func TestRunUsesTheProjectDefaultClaudeAccount(t *testing.T) {
 		f.appendConfig(t, defaultClaudeAccountConfig)
 		oauthCheckout(t, f, "")
 		writeBuildRecord(t, f, otherSlug, "svc", releaseIdentity)
-		f.run.AddJob(gcp.JobName(otherSlug, gcp.WorkflowVariant("svc", "acme-overflow")), "2", "4Gi")
 		if _, _, err := execute(t, "run", "--run-id", "20261105-100000-aaaa", "A task"); err != nil {
 			t.Fatal(err)
 		}
@@ -67,7 +66,6 @@ func TestRunUsesTheProjectDefaultClaudeAccount(t *testing.T) {
 		f.appendConfig(t, defaultClaudeAccountConfig)
 		oauthCheckout(t, f, "  oauth_token: acme-personal\n")
 		writeBuildRecord(t, f, otherSlug, "svc", releaseIdentity)
-		f.run.AddJob(gcp.JobName(otherSlug, gcp.WorkflowVariant("svc", "acme-personal")), "2", "4Gi")
 		if _, _, err := execute(t, "run", "--run-id", "20261105-100000-bbbb", "A task"); err != nil {
 			t.Fatal(err)
 		}
@@ -119,31 +117,28 @@ func TestRunRefusesASecondStageAccount(t *testing.T) {
 	}
 }
 
-// TestRunAdmitsAStageAccountForTheReviewsOnly: the permitted mix, and the job
-// it lands on. An api-key run may name one account for review and adversarial,
-// and the launch's own account — what spec.OAuthToken names, and so the job
-// variant the run starts on — is that account: the account's own job is the
-// only one that mounts its token, and the run's review stages read the token
-// out of the runner's environment (mixedRunAccount, claudeAccountFor). The
-// coder's own credential does not move with it: the coder's stages stay on the
-// provider key the gateway holds, and the runner is what builds each stage's
-// environment.
+// TestRunAdmitsAStageAccountForTheReviewsOnly: the permitted mix. An api-key
+// run may name one account for review and adversarial, and the launch's own
+// account — what spec.OAuthToken names, the run's identity — is that account:
+// the run's review stages read the token out of the runner's environment
+// (mixedRunAccount, claudeAccountFor), and the job is the repository's own
+// (JX6). The coder's own credential does not move with it: the coder's stages
+// stay on the provider key the gateway holds, and the runner is what builds
+// each stage's environment.
 //
 // Mutation (remove the `name = mix` line in claudeAccountFor's launch
-// resolution): OAuthToken is empty and this test fails — the run starts on the
-// base job, which mounts no token, and its review stage is refused for one
-// (Check 290's failure).
+// resolution): OAuthToken is empty and this test fails — the review stage
+// finds no token and is refused for one (Check 290's failure).
 func TestRunAdmitsAStageAccountForTheReviewsOnly(t *testing.T) {
 	f := newCloudFixture(t)
 	f.appendConfig(t, stageAccountConfig("review", "acme-overflow", "adversarial", "acme-overflow"))
 	recipeCheckout(t, f, "", nil)
 	writeBuildRecord(t, f, otherSlug, "svc", releaseIdentity)
-	f.run.AddJob(gcp.JobName(otherSlug, gcp.WorkflowVariant("svc", "acme-overflow")), "2", "4Gi")
 	if _, _, err := execute(t, "run", "--run-id", "20261105-100000-eeee", "A task"); err != nil {
 		t.Fatal(err)
 	}
 	if got := otherSpec(t, f, "20261105-100000-eeee").OAuthToken; got != "acme-overflow" {
-		t.Fatalf("OAuthToken = %q, want acme-overflow: a mixed run starts on the job that mounts the account's token", got)
+		t.Fatalf("OAuthToken = %q, want acme-overflow: a mixed run carries the account its review stages are served by", got)
 	}
 }
 
@@ -367,16 +362,15 @@ func TestClaudeAccountForTheMixMatrix(t *testing.T) {
 // TestClaudeAccountForLandsAMixedRunOnTheMixsAccount is the launch's own
 // resolution — no stage asked for — over the rungs a mix is named by and the
 // conditions that admit it: the account a mixed run starts on is the account
-// its review stages are served by, because spec.OAuthToken is what names the
-// job variant and only the account's own job mounts its token
-// (mixedRunAccount). It is the launch's account and not the run's
+// its review stages are served by, because spec.OAuthToken is the run's
+// identity (mixedRunAccount). It is the launch's account and not the run's
 // *credential*: the coder's stages stay on the provider key the gateway holds
 // (the runner builds each stage's environment), so a run with no admitted mix
 // resolves the unsuffixed default exactly as it did.
 //
 // Mutation (remove the `name = mix` line in claudeAccountFor's launch
 // resolution): the two admitted rows fail, which is the bug — the launch
-// resolves the base job and the review stage it serves finds no token.
+// resolves no account and the review stage it serves finds no token.
 func TestClaudeAccountForLandsAMixedRunOnTheMixsAccount(t *testing.T) {
 	cases := []struct{ name, keys, reviewer, want string }{
 		{"rung 2: the stage's own key", stagesBlock("review", "acme-overflow"), claudeReviewer, "acme-overflow"},
@@ -436,9 +430,8 @@ func TestClaudeAccountForLandsAMixedRunOnTheMixsAccount(t *testing.T) {
 }
 
 // TestRunLandsAMixedRunOnTheMixsAccount is the same rule read off a launch:
-// the stored task's oauth_token is the mix's account, which is what picks the
-// job variant the run starts on. A run with no admitted mix keeps the base job
-// (no oauth_token at all).
+// the stored task's oauth_token is the mix's account, the run's identity. A
+// run with no admitted mix stores no oauth_token at all.
 func TestRunLandsAMixedRunOnTheMixsAccount(t *testing.T) {
 	cases := []struct {
 		name, keys, reviewer, runID, want string
@@ -453,9 +446,6 @@ func TestRunLandsAMixedRunOnTheMixsAccount(t *testing.T) {
 			f.appendConfig(t, claudeAccountsConfig+mixRouteConfig+mixEnforceOn(f)+tc.keys)
 			recipeCheckout(t, f, "  models: { coder: "+mixCoderModel+", reviewer: "+tc.reviewer+", background: "+mixCoderModel+" }\n", nil)
 			writeBuildRecord(t, f, otherSlug, "svc", releaseIdentity)
-			// The account's own job variant, which a mixed run has to start
-			// on: the base job is registered by recipeCheckout.
-			f.run.AddJob(gcp.JobName(otherSlug, gcp.WorkflowVariant("svc", "acme-overflow")), "2", "4Gi")
 			if _, _, err := execute(t, "run", "--run-id", tc.runID, "A task"); err != nil {
 				t.Fatal(err)
 			}
@@ -474,8 +464,8 @@ func TestRunLandsAMixedRunOnTheMixsAccount(t *testing.T) {
 // applies to a workflow whose agent.auth is oauth") that is false about it.
 // retrySpec asks the whole resolver instead (claudeAccountFor), the way the
 // repeated --run-id path does, and the stored token stays what the launch
-// carries: it starts on the account's own job variant, which is the only job
-// that mounts the token its review stages read.
+// carries: the account is the run's identity, and the job is the repository's
+// own (JX6).
 //
 // Mutation (retrySpec back to claudeAccountAllowed): the retry is refused and
 // no execution starts.
@@ -484,8 +474,7 @@ func TestRunRetryLaunchesAMixedRunOnTheMixsAccount(t *testing.T) {
 	f.appendConfig(t, defaultClaudeAccountConfig+mixRouteConfig+mixEnforceOn(f))
 	recipeCheckout(t, f, "  models: { coder: "+mixCoderModel+", reviewer: "+claudeReviewer+", background: "+mixCoderModel+" }\n", nil)
 	writeBuildRecord(t, f, otherSlug, "svc", releaseIdentity)
-	variant := gcp.WorkflowVariant("svc", "acme-overflow")
-	f.run.AddJob(gcp.JobName(otherSlug, variant), "2", "4Gi")
+	f.run.AddJob(gcp.JobName(otherSlug, "svc"), "2", "4Gi")
 	// The task a mixed launch of this repository stores, never started —
 	// --retry's own case.
 	runID := wallRunIDAt(0, "100000", "a3c1")
@@ -505,7 +494,7 @@ func TestRunRetryLaunchesAMixedRunOnTheMixsAccount(t *testing.T) {
 	if _, _, err := execute(t, "run", "--retry", runID); err != nil {
 		t.Fatal(err)
 	}
-	if want := gcp.JobName(otherSlug, variant); got.Job != want {
+	if want := gcp.JobName(otherSlug, "svc"); got.Job != want {
 		t.Fatalf("launched job = %q, want %q", got.Job, want)
 	}
 	if n := len(f.run.Executions()); n != 1 {
@@ -519,11 +508,10 @@ func TestRunRetryLaunchesAMixedRunOnTheMixsAccount(t *testing.T) {
 // where it matters: a previous task stored before the mix reached the launch —
 // or stored when this repository mixed nothing — names no account at all,
 // while the review stages of the run about to start are still served by the
-// config's, and a follow-up that launched on the plain job would leave them
-// refused for a token nothing mounted (Check 290's failure).
+// config's.
 //
 // Mutation (newFollowUpSpec's `spec.OAuthToken = resolved` back to
-// `= account`): the second row starts on the plain job.
+// `= account`): the second row starts on an account the mix did not resolve.
 func TestRunPRLandsAFollowUpOfAMixedRunOnTheMixsAccount(t *testing.T) {
 	cases := []struct {
 		name        string
@@ -538,8 +526,7 @@ func TestRunPRLandsAFollowUpOfAMixedRunOnTheMixsAccount(t *testing.T) {
 			f.appendConfig(t, defaultClaudeAccountConfig+mixRouteConfig+mixEnforceOn(f))
 			recipeCheckout(t, f, "  models: { coder: "+mixCoderModel+", reviewer: "+claudeReviewer+", background: "+mixCoderModel+" }\n", nil)
 			writeBuildRecord(t, f, otherSlug, "svc", releaseIdentity)
-			variant := gcp.WorkflowVariant("svc", "acme-overflow")
-			f.run.AddJob(gcp.JobName(otherSlug, variant), "2", "4Gi")
+			f.run.AddJob(gcp.JobName(otherSlug, "svc"), "2", "4Gi")
 			root := wallRunIDAt(2, "090000", "d5e1")
 			if _, _, err := execute(t, "run", "--repo", "acme/other", "--run-id", root, "Add a feature"); err != nil {
 				t.Fatalf("root launch: %v", err)
@@ -573,7 +560,7 @@ func TestRunPRLandsAFollowUpOfAMixedRunOnTheMixsAccount(t *testing.T) {
 			if _, _, err := execute(t, "run", "--repo", "acme/other", "--pr", "7", "--run-id", fu, "more work"); err != nil {
 				t.Fatalf("follow-up: %v", err)
 			}
-			if want := gcp.JobName(otherSlug, variant); got.Job != want {
+			if want := gcp.JobName(otherSlug, "svc"); got.Job != want {
 				t.Fatalf("follow-up job = %q, want %q", got.Job, want)
 			}
 			if got := otherSpec(t, f, fu).OAuthToken; got != "acme-overflow" {

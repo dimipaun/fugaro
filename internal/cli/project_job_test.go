@@ -460,14 +460,14 @@ func mappedProjectJob(t *testing.T, f *projectJobFixture) string {
 // installation whose project maps a workflow to a catalog entry, a launch
 // targets ProfileJobName(profile, entry) — the profile resolved by the
 // workflow's `profile:`, or by the provider's default where it names none —
-// and a workflow the mapping does not name keeps the per-account job it runs
+// and a workflow the mapping does not name keeps the per-repository job it runs
 // today, down to its request. A pair no job was deployed for is refused with
 // the fix, which is the state an installation whose update skipped the switch
 // is in for every pair.
 //
 // Mutation (run, restore): build the name with gcp.ProjectJobName instead —
-// the launch runs on the per-account job, which the test's own registry does
-// not hold, and the first case fails on the job the fake was asked for.
+// the launch runs on the per-repository job, which the test's own registry
+// does not hold, and the first case fails on the job the fake was asked for.
 func TestLaunchTargetsProfileEntry(t *testing.T) {
 	t.Run("a mapped workflow runs the job of its entry and default profile", func(t *testing.T) {
 		f := newMappedProjectJobFixture(t)
@@ -1838,12 +1838,12 @@ func TestProjectJobSentinelRefusedWhenTheRunIsNotAnAPIKeyRun(t *testing.T) {
 }
 
 // TestProjectJobSentinelRefusedOnAPerRepositoryJob: the same name on a
-// repository that runs on a job of its own. A per-repository job's name is
-// derived from the account segment (gcp.WorkflowVariant), and no installation
-// deploys one under this value — its job is the shared project job of a profile
-// that lists it, and that job's review-only variant. Starting the derived name
-// would be Cloud Run's 404 for a job this installation was never asked for, so
-// the launch stops before the claim, as the account gate's refusals do.
+// repository that runs on a job of its own. A per-repository job carries no
+// account segment (JX6), so this value names no job of its own: its job is the
+// shared project job of a profile that lists it plus that job's review-only
+// variant, and no installation deploys one here — starting the repository's
+// job would run the value's stages with no token mounted. The launch stops
+// before the claim, as the account gate's refusals do.
 //
 // What keeps this repository on a job of its own is that the project has
 // published no profile for its provider (projectJobLegacyPolicy): the profile
@@ -1872,7 +1872,7 @@ func TestProjectJobSentinelRefusedOnAPerRepositoryJob(t *testing.T) {
 	if ExitCode(err) != ExitUserError {
 		t.Fatalf("a launch naming the project's own key on a baked workflow: %v", err)
 	}
-	for _, want := range []string{config.AnthropicKeyAccount, "job of its own", "serve this repository from a profile", "no claim was taken"} {
+	for _, want := range []string{config.AnthropicKeyAccount, "carries no account segment", "serve this repository from a profile", "Nothing was launched"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the refusal does not name %q: %v", want, err)
 		}
