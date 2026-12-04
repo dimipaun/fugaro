@@ -377,6 +377,58 @@ func TestStageThatMovesTheTFVarsForcesThePlan(t *testing.T) {
 	}
 }
 
+// TestRootPlannedAgainIsNotServedFromBeforeTheApply: what a converged plan left
+// for a root is served only for the bytes that plan was made from, and never
+// once the root has been planned again. Three entries: the first plans a
+// document and finds nothing, so its outputs are saved; a step writes a
+// different document and the second entry plans and APPLIES it; the third is
+// handed those same bytes again. Serving the first plan's outputs there would
+// skip a plan and the apply under it, and hand the steps after outputs from
+// before the installation converged — an orchestrator block that apply never
+// landed among them (orchestratorApplied). Three plans, not two.
+func TestRootPlannedAgainIsNotServedFromBeforeTheApply(t *testing.T) {
+	r := newInitRig(t)
+	r.installationState(t)
+	r.script["plan"] = map[string]any{"exit": 0}
+	r.save(t)
+	real := rootFingerprints
+	rootFingerprints = func(*infra.Clients, string) infra.FingerprintStore { return noStoredFingerprint{} }
+	t.Cleanup(func() { rootFingerprints = real })
+
+	e := rigEngine(t, r, &initOptions{yes: true})
+	entry := func(i int) {
+		t.Helper()
+		stages := []initflow.Stage{&preflightStage{e}, newInstallationStage(e)}
+		if _, err := initflow.Run(t.Context(), stages, e.options()); err != nil {
+			t.Fatalf("entry %d was refused: %v", i, err)
+		}
+	}
+	entry(1)
+	// The step between them writes a document the first plan was not made from:
+	// a change with work to do, so the second entry applies it.
+	now, err := e.wd.Vars()
+	if err != nil {
+		t.Fatalf("reading the installation's tfvars: %v", err)
+	}
+	next, err := infra.SetVoiceService(now, infra.VoiceServiceSpec{
+		AccountID: "aurora-voice", Service: "aurora-voice",
+		Image: "eu.gcr.io/aurora/fugaro-voice:" + convergeRelease,
+	})
+	if err != nil {
+		t.Fatalf("writing the hop's block: %v", err)
+	}
+	if err := e.wd.WriteVars(next); err != nil {
+		t.Fatalf("writing the installation's tfvars: %v", err)
+	}
+	r.script["plan"] = map[string]any{"exit": 2}
+	r.save(t)
+	entry(2)
+	entry(3)
+	if got := len(tfRan(t, r, "installation", "plan")); got != 3 {
+		t.Errorf("the run planned the installation root %d times; want 3: the second entry applied a change, so the third may not read the first plan's outputs", got)
+	}
+}
+
 // noStoredFingerprint is a store with no record ever: the entry after the first
 // plan has only its own bytes to go on.
 type noStoredFingerprint struct{}
