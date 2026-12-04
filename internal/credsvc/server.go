@@ -760,6 +760,17 @@ type Config struct {
 	// nothing to bind — which NewServer refuses unless the deployment handed in
 	// a resolver of its own (Resolver), whose binding is its own.
 	JobAccounts []JobAccount
+	// RepoBuildAccounts are the installation's repositories' own build accounts
+	// (B4.3, R5): the same rows AuthConfig.RepoBuildAccounts holds, and the
+	// reason they are here as well is that they are the rows a converged
+	// job-model installation keeps (J5c) — its three job classes are empty and
+	// the builds are then the only rows that spell the GCP project this
+	// installation's accounts live in. The profile-job class's admission is
+	// held to that project (installationAccountDomain), so a deployment that
+	// held none of them would leave the class underivable and refuse every ask
+	// a profile job makes — the class a switched installation serves its runs
+	// as.
+	RepoBuildAccounts []RepoBuildAccount
 	// ReviewAccounts are the installation's review jobs (C3.9a): the same rows
 	// AuthConfig.ReviewJobAccounts holds, and the reason they are here as well
 	// is that the pairing needs the account NAME — the name the published

@@ -1025,6 +1025,14 @@ func credentialsServiceConfig(ctx context.Context, getenv func(string) string, e
 		// NewServer (NewProbeAuditor arms it with this service's loader).
 		AuditLog:    log.Handler(),
 		JobAccounts: accounts,
+		// The repositories' build class (B4.3, R5): the same rows
+		// AuthConfig.RepoBuildAccounts holds, and the reason they are here as
+		// well is that the profile-job class's admission is held to the GCP
+		// project the deployment's own account rows are spelled in
+		// (installationAccountDomain) — and a converged job-model installation
+		// keeps these rows alone (J5c), so a configuration without them would
+		// leave that class underivable.
+		RepoBuildAccounts: repoBuilds,
 		// The review class's own table (C3.9a): the same rows
 		// AuthConfig.ReviewJobAccounts holds, because the pairing needs the
 		// account NAME — the one the published admissions speak — where the

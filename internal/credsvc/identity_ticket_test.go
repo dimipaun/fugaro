@@ -41,6 +41,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
+	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 )
 
@@ -1006,6 +1007,33 @@ func TestTicketAdmitsProfileJobAccountByClaims(t *testing.T) {
 		f.refused(t, rec, body, testLauncherAccount, StatusUnverified, identitywire.RefusalNoLaunchScope, ReasonNotAdmitted)
 		f.nothingWritten(t)
 	})
+}
+
+// TestTicketAdmitsProfileJobAccountOnAConvergedInstallation is J5c's state read
+// by this route: the switch has retired every per-repository job and emptied
+// the shared and the review tables, so the installation's rows are the
+// repositories' builds alone — and a profile job is still the class that serves
+// it. The arm holds the ask's account to the project the deployment's own rows
+// are spelled in (installationAccountDomain), and the build rows are then the
+// only ones that spell it: a service that read the three job tables alone would
+// answer "" and refuse every ask a run of that installation makes.
+func TestTicketAdmitsProfileJobAccountOnAConvergedInstallation(t *testing.T) {
+	f := newTickets(t, rs1Policy(t), func(s *svc, cfg *Config) {
+		cfg.JobAccounts = nil
+		cfg.SharedAccounts = nil
+		cfg.ReviewAccounts = nil
+		cfg.RepoBuildAccounts = []RepoBuildAccount{{
+			Email:    testBuildSA,
+			Slug:     s.slug,
+			Repo:     testRepo,
+			Provider: gitprov.KindGitHub,
+		}}
+	})
+
+	ask := f.goodAsk()
+	ask.Account = profileAccount()
+	rec, body := f.ask(t, f.person(testLauncherAccount), ask)
+	f.issued(t, rec, body)
 }
 
 // TestTicketRefusesJobNotMapped is F4's other half, and the reason the arm is
