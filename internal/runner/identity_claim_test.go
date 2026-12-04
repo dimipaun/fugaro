@@ -1083,3 +1083,61 @@ func TestOpenRunBucketAfterTheReexecNamesTheImage(t *testing.T) {
 		}
 	}
 }
+
+// TestOpenRunBucketAfterTheReexecNamesALostRace: a re-exec'd process that DID
+// carry the pre-exec process's nonce and is still refused is an ordinary lost
+// race -- someone claimed the ticket first -- and must read as one (Start a new
+// run), never as the old-image halt whose fix (fugaro update) would not help.
+// The marker alone is not the shape: the marker with no nonce is the image
+// (TestOpenRunBucketAfterTheReexecNamesTheImage); the marker with a nonce is
+// this.
+//
+// Mutation (verified, run and restored): drop the nonce half of
+// claimLostToPreExec (return r.d.UpgradedDir != "") -- this test fails, and the
+// lost race reads "image's runner" and sends the owner to fugaro update.
+func TestOpenRunBucketAfterTheReexecNamesALostRace(t *testing.T) {
+	b := newCascade(t, cascadeConfig(t), &cascadeService{})
+	custom, err := mintClaimed(t, b, claimedClaims("app"), time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused, err := json.Marshal(credsvc.WireError{Error: identitywire.RefusalIdentityRefused, Message: "the ticket was already claimed"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	answerClaimAndNoStorage(t, b, func(n int, _ http.Header, _ []byte) anthropicfake.Reply {
+		if n > 1 {
+			return anthropicfake.Reply{Status: http.StatusConflict, Header: jsonHeader(), Body: string(refused)}
+		}
+		return claimAnswer(t, custom)
+	})
+	ctx := context.Background()
+
+	pre := bucketConfigFor(t, b, "")
+	var nonce string
+	pre.Nonce = &nonce
+	preBucket, _, err := runner.OpenRunBucket(ctx, pre)
+	if err != nil {
+		t.Fatalf("the pre-exec process's claim was refused, so the test proves nothing: %v", err)
+	}
+	preBucket.Close()
+
+	// The re-exec'd process: the install marker is set AND the nonce the process
+	// before it drew travelled across -- a run that upgraded, not an image that
+	// predates the nonce.
+	post := bucketConfigFor(t, b, "/installed")
+	post.Env = append(post.Env, runner.ClaimNonceEnv+"="+nonce)
+	if _, _, err := runner.OpenRunBucket(ctx, post); err == nil {
+		t.Fatal("the re-exec'd process advanced on a claim the service refused")
+	} else {
+		msg := err.Error()
+		for _, want := range []string{"identity_refused", "Start a new run"} {
+			if !strings.Contains(msg, want) {
+				t.Errorf("the lost race does not read as one (%q missing): %q", want, msg)
+			}
+		}
+		if strings.Contains(msg, "image's runner") {
+			t.Errorf("a re-exec'd run that carried its nonce is an ordinary lost race, not the old-image halt: %q", msg)
+		}
+	}
+}
