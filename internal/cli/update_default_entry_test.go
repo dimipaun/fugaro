@@ -291,16 +291,13 @@ func TestUpdateLeavesTheEntryAndSaysWhyForARepositoryTheProjectDoesNotAdmit(t *t
 	}
 }
 
-// TestUpdateLeavesTheEntryAndSaysWhyForARepositoryItCouldNotRead: a repository
-// admitted to a profile still deploys the per-repository job of its own root
-// (RepoSpec.Shared is a mark no root reads yet, M7), so the entry would be that
-// job's image as much as an unadmitted repository's — and the workflows of a
-// repository this run read no fugaro.yaml of are not its to read, so a bare
-// `checkout: baked` one among them is refused by the deployer at its own
-// repository stage, in a run this one cannot warn. The write therefore waits
-// for every repository the project lists to be read, whatever admission says:
-// the node and the profile this run writes both admit the second repository
-// here, and the entry is still not written.
+// TestUpdateLeavesTheEntryAndSaysWhyForARepositoryItCouldNotRead: the
+// workflows of a repository this run read no fugaro.yaml of are not its to
+// read, so a bare `checkout: baked` one among them is refused by the deployer
+// at its own repository stage, in a run this one cannot warn. The write
+// therefore waits for every repository the project lists to be read, whatever
+// admission says: the node and the profile this run writes both admit the
+// second repository here, and the entry is still not written.
 //
 // The second repository is one the stub reader answers with no view at all; a
 // view that says why is the same state, and init_images_repos_test.go's own

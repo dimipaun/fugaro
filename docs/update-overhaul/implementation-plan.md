@@ -499,6 +499,15 @@ From the block 960–969; 960–962 used, 963–969 reserved.
 | 961 | A Fugaro-version-only upgrade: `update` submits no build; a run on an older image logs the `fugaro` and `claude` upgrades and their seconds (settles U3) | The owner, after the release carrying VI1 and VI4b |
 | 962 | Two machines run `fugaro update` at once: the second waits on the update lease, then finds nothing to do; no entry is built twice | The owner, after the release carrying UP1b, UP2 and UP3 |
 
+## Open items
+
+- **The repeat plan is still undiagnosed.** A run that changed nothing plans 11 resources on the installation root
+  and redeploys the credentials service (U1), and no cause is provable from the tree: the installation module
+  carries no `timestamp()`, `random_*`, `uuid()`, `replace_triggered_by` or `terraform_data`, and every list the Go
+  side renders into its tfvars is sorted before it is written. Check 960 settles it, and update's plan line now
+  names the resources it updates, so the check reads the diff off the log. NU4 is rewritten from that answer; no
+  golden plan can show the repeat plan empty before the cause is known.
+
 ## After-deploy steps
 
 None beyond "Run `fugaro update`" (DOCU).

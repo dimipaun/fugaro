@@ -134,8 +134,9 @@ func (r *run) pauseSession(stage, session string) (string, string) {
 	if _, err := resumeStage(stage); err != nil {
 		// The pause records the stage a resumed run must enter, so a stage this
 		// image cannot enter is one whose pause no run could pick up (R18's
-		// reading of the record, asked by the writer): the run ends as a
-		// credential-starved one rather than leave a record nothing acts on.
+		// reading of the record, asked by the writer). Suspend refuses it rather
+		// than leave a record nothing acts on; its caller waits the answer's
+		// reset out instead (followExhaustedAnswer).
 		return "", fmt.Sprintf("stage %s is not one a resumed run can enter, so a pause in it would leave a record nothing could pick up", stage)
 	}
 	if r.pauseNoBranch() {

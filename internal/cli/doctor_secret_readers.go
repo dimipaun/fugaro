@@ -17,6 +17,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
+	"github.com/dimipaun/fugaro/internal/task"
 )
 
 // The three permissions the two reader checks turn on: a role carrying the
@@ -385,8 +386,10 @@ func orchestratorPairingMember(member string, lc *localcfg.Config, s gcp.SecretI
 // fugaroSecretReaderMembers is every IAM member string Fugaro creates for a
 // container of this installation's project: the per-repository accounts
 // projectSecretAccountOwners computes forward from the local config's own
-// repositories (each workflow's job account, each named Claude account's
-// variant of it, the repository's build account), the shared project jobs'
+// repositories (each workflow's job account and the repository's build
+// account), every account row the credentials table names
+// (CredentialsJobAccounts — a named Claude account's variant of a workflow,
+// which Terraform grants until JX7 retires it), the shared project jobs'
 // accounts, the coordinator's writer and the credentials service's own account.
 // The Batch backend's VM account is not among them: a Batch job mounts nothing
 // and reads no secret, its credentials coming from the credentials service
@@ -404,6 +407,22 @@ func fugaroSecretReaderMembers(lc *localcfg.Config) map[string]bool {
 	}
 	email := func(id string) string {
 		return "serviceAccount:" + id + "@" + lc.GCPProject + ".iam.gserviceaccount.com"
+	}
+	// The credentials table's rows name one job per repository, workflow and
+	// Claude account the repository may run it under (CredentialsJobAccounts),
+	// and every account row is a variant whose grant Terraform still writes
+	// until JX7 drops them. A named account derives no job any more (JX6), so
+	// projectSecretAccountOwners no longer names its variant — but the grant is
+	// Fugaro's own and must not read as a stranger's: the retirement is what
+	// per-account-jobs reports, never this sweep.
+	if jobs, err := infra.CredentialsJobAccounts(lc); err == nil {
+		for _, j := range jobs {
+			slug, serr := task.Slug(j.Provider, j.Repo)
+			if serr != nil {
+				continue
+			}
+			out[email(gcp.ServiceAccountID(slug, j.Workflow))] = true
+		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(lc.Profiles)) {
 		pr := lc.Profiles[name]

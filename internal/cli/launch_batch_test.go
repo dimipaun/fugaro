@@ -299,13 +299,14 @@ func (w *batchLaunchWorld) launch(t *testing.T) ([]gcpfake.BatchCall, error) {
 }
 
 // variantOf is the workflow a launch creates its job with: run.go's own
-// derivation (jobWorkflow), which is the string the backend is handed as
-// backend.LaunchSpec.Workflow and the one both backends name a job by.
+// derivation (repoJobVariant), which is the string the backend is handed as
+// backend.LaunchSpec.Workflow and the one both backends name a job by. The
+// run's Claude account is no part of it (JX6): a job carries no account axis.
 func variantOf(t *testing.T, spec *task.Spec) string {
 	t.Helper()
-	v, ok := jobWorkflow(spec.Workflow, spec.OAuthToken)
+	v, ok := repoJobVariant(spec.Workflow)
 	if !ok {
-		t.Fatalf("jobWorkflow(%q, %q) answered no variant", spec.Workflow, spec.OAuthToken)
+		t.Fatalf("repoJobVariant(%q) answered no variant", spec.Workflow)
 	}
 	return v
 }
@@ -323,22 +324,22 @@ func (w *batchLaunchWorld) jobName(t *testing.T, creates []gcpfake.BatchCall) id
 }
 
 // batchNamedAccount is the Claude account the named-account launches below run
-// as: a name the account axis accepts, and the reason a workflow's job is the
-// variant <workflow>_<account> rather than the plain workflow.
+// as: a name the account axis accepts. It no longer changes the job the launch
+// creates (JX6): the account is the run's credential, not a job axis.
 const batchNamedAccount = "work"
 
 // TestTheTicketNamesTheJob is R1 and R18 at the launcher: a Batch launch asks
 // for its run's ticket naming the FULL resource name of the job it is about to
 // create, and a Cloud Run launch -- every launch of that backend -- names none.
 //
-// The launch driven here runs on a NAMED Claude account, which is the one axis
-// where the workflow in the task and the workflow the job is created with come
-// apart (gcp.WorkflowVariant): the job that really exists is the variant's, and
-// an ask derived from the plain workflow names a job no create ever makes -- the
-// service issues a ticket for nothing, the id read-back finds no job, and the
-// launch cancels the job it just created. The expectation is the fake's own
-// record of the create and never the launcher's derivation, so the two cannot
-// agree by construction.
+// The launch driven here runs on the default account, and the job it creates is
+// the workflow's own (JX6: a Claude account is the run's credential and no job
+// axis, and a named account's launch on a per-repository installation is
+// refused before any job is made). An ask derived from anything but that job
+// would name a job no create ever makes -- the service issues a ticket for
+// nothing, the id read-back finds no job, and the launch cancels the job it
+// just created. The expectation is the fake's own record of the create and
+// never the launcher's derivation, so the two cannot agree by construction.
 //
 // A launch that asked without a job at all would be issued a record naming
 // none, and the VM that claims the run is held to a job of that name (BR17,
@@ -347,7 +348,6 @@ const batchNamedAccount = "work"
 func TestTheTicketNamesTheJob(t *testing.T) {
 	expires := time.Now().Add(30 * time.Minute)
 	batch := newBatchLaunchWorld(t, batchAnswers(expires))
-	batch.spec.OAuthToken = batchNamedAccount
 	creates, err := batch.launch(t)
 	if err != nil {
 		t.Fatalf("a Batch launch of a repository the service serves was refused: %v", err)
@@ -364,14 +364,12 @@ func TestTheTicketNamesTheJob(t *testing.T) {
 	if req.Job != want {
 		t.Errorf("the ask names the job %q, want %q: the service writes it on the run's record, and the claiming VM is held to it", req.Job, want)
 	}
-	// The job that exists is the variant's, and the plain workflow's is not it:
-	// this is what makes the assertion above able to fail.
 	variant := variantOf(t, batch.spec)
 	if got := creates[0].JobID; got != batchpkg.JobID(appSlug, variant, batch.spec.RunID) {
 		t.Errorf("the launch created the job %q, want the backend's JobID over the variant %q", got, variant)
 	}
-	if plain := batchpkg.JobID(appSlug, batch.spec.Workflow, batch.spec.RunID); plain == creates[0].JobID {
-		t.Errorf("the launch created the job %q, which is JobID over the PLAIN workflow %q: the run is on the named account %q", creates[0].JobID, batch.spec.Workflow, batchNamedAccount)
+	if plain := batchpkg.JobID(appSlug, batch.spec.Workflow, batch.spec.RunID); plain != creates[0].JobID {
+		t.Errorf("the launch created the job %q, want JobID over the plain workflow %q: the account no longer names the job (JX6)", creates[0].JobID, batch.spec.Workflow)
 	}
 
 	// R18's other half: a Cloud Run launch names no job at all.

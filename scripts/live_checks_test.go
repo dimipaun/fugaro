@@ -685,31 +685,19 @@ import (
 // what it cost and whether the run stayed inside its own cap.
 // Check 680's fakes are a fake `fugaro`, a fake `gcloud` and a fake `git` over
 // the installation's own project config, written to hold STATE rather than
-// answer: the fake `fugaro` judges the very file the check doctors -- the base
-// image's release against the one the workflow's job has to know, then the
+// answer: the fake `fugaro` judges the very file the check doctors -- the
 // credentials service's own switch, then the read the tier makes in its own
 // project -- which is what lets a case arrange an installation by writing that
 // file, and its `troubleshoot` answers the tier the judgement allows while
-// appending an execution line the way a launched job would. The check's
-// precondition reads the checkout's own fugaro.yaml -- the SINGLE workflow a
-// cloud diagnosis resolves with no --workflow -- and refuses before its first
-// write unless that workflow reads `checkout: clone`: a case arms the other
-// shapes by rewriting that file, since part (a) is measurable only where the
-// pre-flight judges the workflow's image from the local config the check rolls
-// back. The launch path's own account gate is a gate BEHIND the pre-flight, and
-// a case arms it to pin the row a RAW refusal produces -- a launch refusal, not
-// D2401's decline, which the pre-flight's passing over the rolled-back image
-// makes a finding. The fake `gcloud`
+// appending an execution line the way a launched job would. The fake `gcloud`
 // serves the project's executions, `projects describe` and a mini object store
 // the bucket's reads come out of; the fake `git` gives a checkout's toplevel and
-// its origin. So a case says what each of D2408's three parts read -- the
-// deliberately refused launch and the absence of an execution behind it, the
-// tier made unavailable by a project that is not there or a service this
-// installation does not publish, and the cloud answer with its cost, its record,
-// its class marker, its artifacts and the bundle that is gone -- that the launch
-// is made only after the decline that proved it refused, that the config comes
-// back byte-identical with its sidecar removed, and that no value of the
-// installation's ever reaches the block.
+// its origin. So a case says what each of D2408's two remaining parts read (part
+// (a) retired 2026-12-04) -- the tier made unavailable by a project that is not
+// there or a service this installation does not publish, and the cloud answer
+// with its cost, its record, its class marker, its artifacts and the bundle that
+// is gone -- that the config comes back byte-identical with its sidecar removed,
+// and that no value of the installation's ever reaches the block.
 // Checks 720 and 721 are the workspace-and-members owner-run checks, and 721
 // makes one IAM write of its own. 720's fakes are a fake `fugaro` that records
 // each command it is given together with the installation it was selected on,

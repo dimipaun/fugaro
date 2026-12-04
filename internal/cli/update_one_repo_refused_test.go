@@ -39,7 +39,6 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/gitprov"
-	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/repofiles"
@@ -165,16 +164,14 @@ func TestUpdateConvergesTheOthersPastOneRefusedRepository(t *testing.T) {
 	skillWarned.Store(false)
 	t.Cleanup(func() { skillWarned.Store(false) })
 	slug := addThirdRepo(t, r)
-	// The world the checkout's own engine run reads: the project's shared job is
-	// baked, so acme/app — the repository the published profile admits (M7,
+	// The world the checkout's own engine run reads: the project's shared job carries
+	// every repository, so acme/app — the repository the published profile admits (M7,
 	// D2312) — no longer deploys its workflows from its own root; that root is
 	// still in the installation's state bucket naming the job it deploys, so the
 	// plan retires it and retiring it reads whether an execution is running on
 	// that job, which is the one read the 403 below refuses. The other two keep
 	// their own jobs and images, which is what leaves their rebuild to the
 	// checkout stage.
-	infra.SharedJobBaked = true
-	t.Cleanup(func() { infra.SharedJobBaked = false })
 	label, err := gcp.RepoLabel(slug)
 	if err != nil {
 		t.Fatal(err)
