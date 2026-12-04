@@ -266,14 +266,10 @@ func SecretVersions(ctx context.Context, c *Clients, spec RepoSpec) (map[string]
 // repository: no build would ever be submitted, and the job it is meant to
 // deploy could never come.
 //
-// spec.Workflows may hold several keys per fugaro.yaml workflow, one per
-// Claude account the repository may choose (gcp.WorkflowVariant, design
-// docs/named-oauth-tokens/spec.md §4): they share one image, built once,
-// not once per account, so only the default account's entry (the one whose
-// key equals its own Name, the identity case of WorkflowVariant) is looked
-// at here; the names this returns are always fugaro.yaml workflow names,
-// never a variant key, which is what every caller (cfg.Workflows lookups,
-// fugaro image build --workflow) needs.
+// spec.Workflows holds one key per fugaro.yaml workflow, named after it
+// (JX7), so the names this returns are always fugaro.yaml workflow names --
+// what every caller (cfg.Workflows lookups, fugaro image build --workflow)
+// needs.
 func NeedsBuild(ctx context.Context, c *Clients, spec RepoSpec, versions map[string]bool) ([]string, error) {
 	var out []string
 	for _, key := range slices.Sorted(maps.Keys(spec.Workflows)) {
@@ -284,7 +280,7 @@ func NeedsBuild(ctx context.Context, c *Clients, spec RepoSpec, versions map[str
 		// is one no build of this repository would ever write. Every
 		// workflow is baked now (CF2c, D3440), so a workflow's own derived
 		// image is the record this reports.
-		if key != ws.Name || ws.CatalogEntry != "" {
+		if ws.CatalogEntry != "" {
 			continue
 		}
 		if slices.ContainsFunc(uniqueSecrets(ws), func(l string) bool { return !versions[l] && !OptionalSecret(l) }) {
