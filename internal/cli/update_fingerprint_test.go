@@ -294,6 +294,47 @@ func TestInstallationRootPlannedOnce(t *testing.T) {
 	}
 }
 
+// TestConvergedRootIsNotPlannedAgain: a step between two entries of one run can
+// write the installation root's tfvars back with the bytes the entry before it
+// already planned — a writer whose change is nothing — and the second entry has
+// no input of its own to plan. It serves the first plan's outputs and the root
+// is not planned again: the replan a stage like that used to force is the churn
+// item 3 of the brief is about. A store that never answers a record makes the
+// second entry decide on its own bytes alone, which is the rule under test.
+func TestConvergedRootIsNotPlannedAgain(t *testing.T) {
+	r := newInitRig(t)
+	r.installationState(t)
+	r.script["plan"] = map[string]any{"exit": 0}
+	r.save(t)
+	real := rootFingerprints
+	rootFingerprints = func(*infra.Clients, string) infra.FingerprintStore { return noStoredFingerprint{} }
+	t.Cleanup(func() { rootFingerprints = real })
+
+	e := rigEngine(t, r, &initOptions{yes: true})
+	for i := 1; i <= 2; i++ {
+		stages := []initflow.Stage{&preflightStage{e}, newInstallationStage(e)}
+		if _, err := initflow.Run(t.Context(), stages, e.options()); err != nil {
+			t.Fatalf("entry %d was refused: %v", i, err)
+		}
+	}
+	if got := len(tfRan(t, r, "installation", "plan")); got != 1 {
+		t.Errorf("the run planned the installation root %d times; want 1: the second entry was handed the bytes the first one planned and had nothing to find", got)
+	}
+	if out := e.r.w.(*syncBuf).String(); strings.Contains(out, "moved since this run planned it") {
+		t.Errorf("the second entry read its own unchanged tfvars as a move:\n%s", out)
+	}
+}
+
+// noStoredFingerprint is a store with no record ever: the entry after the first
+// plan has only its own bytes to go on.
+type noStoredFingerprint struct{}
+
+func (noStoredFingerprint) Read(context.Context, string) (infra.Fingerprint, time.Time, bool, error) {
+	return infra.Fingerprint{}, time.Time{}, false, nil
+}
+
+func (noStoredFingerprint) Write(context.Context, infra.Fingerprint) error { return nil }
+
 // TestInstallationRootReplanNamesInput is the productive half of the same rule:
 // the stages after the installation stage write the installation root's tfvars
 // (the credentials service's entry, the orchestrator's block), and a plan made

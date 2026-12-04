@@ -1141,6 +1141,15 @@ type initRun struct {
 	// no input moved at all — within one run the embedded tree, the release and
 	// the terraform binary are the same bytes.
 	rootTFVars map[string]string
+	// rootConverged is, per root, the outputs of the state this run's own plan
+	// of it left when that plan had nothing to apply. A stage between two
+	// entries of the same root can write the tfvars back with the bytes the
+	// first entry already planned — a writer whose change is nothing — and then
+	// the second entry has no input to plan: it serves this plan's outputs
+	// instead, with no init, no plan and no "moved" line (D3477). Bytes that
+	// moved are the other case: the root is planned once more and the log names
+	// the input.
+	rootConverged map[string][]byte
 	// tfBin and tfVersion are the terraform on PATH and its own version, read
 	// once per run: the version is one of a fingerprint's inputs (NU1), and a
 	// plan made by another one is not the plan a fingerprint stands for.
@@ -4271,6 +4280,18 @@ func (r *initRun) rootUnchanged(ctx context.Context, c *infra.Clients, bucket st
 	if stored, ok := r.storedRootFingerprint(ctx, c, bucket, fp); ok {
 		return stored, true
 	}
+	if moved == "" {
+		// The bytes are the ones this run already planned, and that plan had
+		// nothing to apply: no input moved, so there is nothing for a second
+		// plan of this root to find. The first plan's outputs are what the
+		// steps after it read, and the root is not planned again — the replan a
+		// stage that wrote the same bytes back used to force is the churn this
+		// rule exists to stop (D3477).
+		if out, ok := r.rootConverged[fp.Root]; ok {
+			fp.Outputs = out
+			return fp, true
+		}
+	}
 	if moved != "" {
 		// A stage between moved one of the root's inputs, so the plan this run
 		// made of it is stale: it is planned once more, and the log names what
@@ -4309,6 +4330,25 @@ func (r *initRun) noteRootTFVars(root string, vars []byte) {
 		r.rootTFVars = map[string]string{}
 	}
 	r.rootTFVars[root] = fmt.Sprintf("%x", sha256.Sum256(vars))
+}
+
+// noteRootConverged records the outputs this run's plan of root left, for a
+// root that plan found nothing to apply for: what a later entry of the same
+// root serves when no input moved between them (rootUnchanged). Outputs that
+// cannot be encoded are not recorded, which costs a second plan and nothing
+// else.
+func (r *initRun) noteRootConverged(root string, raw map[string]json.RawMessage) {
+	if raw == nil {
+		return
+	}
+	doc, err := json.Marshal(raw)
+	if err != nil {
+		return
+	}
+	if r.rootConverged == nil {
+		r.rootConverged = map[string][]byte{}
+	}
+	r.rootConverged[root] = doc
 }
 
 // rootMovedInput names the input of root that moved since this run last computed
@@ -4824,6 +4864,12 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 		return outs, false, remote(err)
 	}
 	r.settleRootFingerprint(ctx, c, spec.StateBucket, wd, raw)
+	if r.rootPlanEmpty && !r.rootApplied {
+		// A plan with nothing to apply, over the bytes this call prepared: a
+		// later entry of this root that is handed the same bytes again has
+		// nothing of its own to plan, and serves these outputs (D3477).
+		r.noteRootConverged(infra.StatePrefixInstallation, raw)
+	}
 	return outs, false, nil
 }
 
