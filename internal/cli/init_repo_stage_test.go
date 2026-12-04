@@ -380,7 +380,7 @@ func stageAccountEngine(t *testing.T, mix string) (*initEngine, *syncBuf, *fakeB
 	// The layer's own pins are the same pair as the checkout's: openrouter
 	// serves the coder and the reviewer is the Claude model the account serves,
 	// which is also what D721's guard asks of a layer naming both (they differ).
-	layer := layerWithAgent("auth: api-key, model: deepseek/deepseek-v4-flash, " +
+	layer := layerWithAgent("model: deepseek/deepseek-v4-flash, " +
 		"models: { reviewer: claude-opus-5-5, background: deepseek/deepseek-v4-flash }")
 	if err := os.WriteFile(filepath.Join(layerDir, "fugaro", "project-layer.yaml"), []byte(layer), 0o644); err != nil {
 		t.Fatal(err)
@@ -394,7 +394,7 @@ func stageAccountEngine(t *testing.T, mix string) (*initEngine, *syncBuf, *fakeB
 		return blobx.Open(ctx, "file://"+t.TempDir())
 	}
 	yaml := "version: 1\nproject: aurora\ngcp_project: proj-1234\ngit: { provider: bitbucket }\n" +
-		"agent: { auth: api-key, models: { coder: deepseek/deepseek-v4-flash, reviewer: claude-opus-5-5, background: deepseek/deepseek-v4-flash } }\n" +
+		"agent: { models: { coder: deepseek/deepseek-v4-flash, reviewer: claude-opus-5-5, background: deepseek/deepseek-v4-flash } }\n" +
 		"workflows:\n  app: { commands: { build: sh build.sh, test: sh test.sh } }\n"
 	dir := repoCheckout(t, "https://bitbucket.org/acme/sandbox.git", yaml)
 	t.Chdir(dir)

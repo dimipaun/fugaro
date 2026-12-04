@@ -553,13 +553,6 @@ const (
 	// the real maximum of a credential whatever happened to fit, which is a
 	// limit neither the caller nor the operator can read anywhere.
 	maxBodyBytes = (maxValueBytes+2)/3*4 + envelopeBytes
-	// maxTokenBytes bounds a presented token before it is parsed: the same
-	// 8 KiB the credentials service bounds the same Authorization header's
-	// token by (credsvc's maxTokenBytes, wire.go's bearerFromHTTP). A Google
-	// ID token is a JWT with a certificate-signed 2048-bit signature and is
-	// routinely past a kilobyte, so a tighter bound would refuse every real
-	// caller.
-	maxTokenBytes = 8 << 10
 )
 
 // call is one request to one of the four routes. It carries the audit event
@@ -575,15 +568,23 @@ type call struct {
 
 // caller verifies the call's Google ID token and answers the verified caller,
 // or refuses — its audit line included — and reports false.
+//
+// The token is read with credsvc.PersonBearerFromHTTP and not from Authorization
+// alone: the intake is a person service behind Cloud Run's front end, which
+// consumes the ID token in Authorization for the invoker check and hands that
+// header changed, so the person's own token arrives in HeaderPersonIdentity.
+// The two services read the same two headers the same way, and a caller that
+// reaches the intake with no front end in between (a test, a local run) is
+// served from Authorization as before.
 func (c *call) caller(r *http.Request) (credsvc.LauncherCaller, bool) {
-	tok, err := bearer(r)
+	tok, err := credsvc.PersonBearerFromHTTP(r)
 	if err != nil {
 		// A call with no token is a caller the class does not admit, and it is
 		// answered as that rather than as a malformed request: there is
 		// nothing the caller could fix about its body, and the CLI's own
 		// reading of this type is "you are not signed in".
 		c.refuse(credsvc.StatusUnverified, ErrorUnverifiedLauncher,
-			"the call presents no Google ID token in its Authorization header: the intake verifies the caller on every route")
+			"the call presents no Google ID token: the intake verifies the caller on every route")
 		return credsvc.LauncherCaller{}, false
 	}
 	caller, err := c.s.cfg.Callers.VerifyLauncher(r.Context(), tok)
@@ -719,26 +720,6 @@ func (c *call) record(status string) bool {
 		return false
 	}
 	return true
-}
-
-// bearer reads the call's bearer token: exactly one Authorization header, the
-// Bearer scheme, and a token inside the header's bound. It is the credentials
-// service's own rule (wire.go's bearerFromHTTP and oneHeader) and it is
-// spelled here because the two processes read the same header of the same
-// kind of call and neither imports the other's plumbing.
-func bearer(r *http.Request) (string, error) {
-	values := r.Header.Values("Authorization")
-	if len(values) != 1 {
-		return "", errors.New("the call does not present exactly one Authorization header")
-	}
-	scheme, tok, ok := strings.Cut(values[0], " ")
-	if !ok || !strings.EqualFold(scheme, "Bearer") || tok == "" {
-		return "", errors.New("the call does not present a bearer token")
-	}
-	if len(tok) > maxTokenBytes {
-		return "", errors.New("the presented token is over the header's bound")
-	}
-	return tok, nil
 }
 
 // AuditEvent is one intake call: exactly the fields the line carries, and no

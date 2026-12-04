@@ -224,7 +224,7 @@ func TestRunAuthorOmittedForReviewRun(t *testing.T) {
 
 // authorCloneHead is configSkewHead's file with the git.author key written
 // beside it, for a workflow that is never built: the clone gate's own case.
-const authorCloneHead = "version: 1\nproject: aurora\ngit: { provider: github, base_branch: develop, author: launcher }\nagent: { auth: api-key }\n" +
+const authorCloneHead = "version: 1\nproject: aurora\ngit: { provider: github, base_branch: develop, author: launcher }\nagent: {}\n" +
 	"workflows:\n  svc: { checkout: clone, commands: { build: sh build.sh, test: sh test.sh } }\n"
 
 // TestUpdateRepoRefusesGitAuthorOnOlderBaseImage is gitAuthorSince's gate at
@@ -251,7 +251,7 @@ func validateAuthor(t *testing.T, gitBlock string) (validateOutput, error) {
 	isolateProjects(t, t.TempDir())
 	dir := t.TempDir()
 	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": "version: 1\nproject: example\n" + gitBlock +
-		"agent: { auth: api-key }\nworkflows:\n  app: { commands: { build: go build ./..., test: go test ./... } }\n"})
+		"agent: {}\nworkflows:\n  app: { commands: { build: go build ./..., test: go test ./... } }\n"})
 	out, _, err := execute(t, "validate", "--json", filepath.Join(dir, "fugaro.yaml"))
 	var doc validateOutput
 	if jerr := json.Unmarshal([]byte(out), &doc); jerr != nil {

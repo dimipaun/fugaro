@@ -6280,11 +6280,6 @@ func (r *initRun) repoEngine(ctx context.Context, dir, bin string, embedded bool
 		}
 	}
 	if !o.forget {
-		if err := checkVertexBudget(lc, cfg); err != nil {
-			return err
-		}
-	}
-	if !o.forget {
 		// The ceiling and the keys the layer would clamp are the run's own
 		// account of what it is about to apply, not the step's line: with a
 		// reporter they take its stream (stageDetail), and a run with no log
@@ -6775,34 +6770,6 @@ func (o *initOptions) requireCheckoutProject(ctx context.Context, dir string) er
 		name = lc.Name
 	}
 	return userErr("fugaro.yaml has no `project:`; add `project: %s` (fugaro config example shows it)", name)
-}
-
-// vertexBudgetRefusal is the refusal of a Vertex workflow under a budget
-// that enforces: the gateway can't yet be relied on to cap Vertex spend.
-const vertexBudgetRefusal = runner.VertexBudgetRefusal
-
-// checkVertexBudget refuses a repository whose fugaro.yaml authenticates
-// the agent through Vertex AI (agent.auth: vertex) under a project budget
-// in enforce mode. observe and off are allowed.
-//
-// D3174's lift of this refusal belongs to the run the credentials service
-// serves, so it comes with CS6 ("the run's model path follows the table") and
-// not with this gate: the runner answers the same question off the path the run
-// is on (vertexServedByTheService), and a `vertex` file's coding run is on no
-// such path while the service serves api-key, oauth and cascade runs alone
-// (runner.ServiceSwitchedAuth), so the runner's checkBudget refuses the run at
-// bootstrap. Lifting it here alone would green-light a run that dies —
-// TestTheVertexRefusalAgreesWithTheRunner holds the two answers together.
-func checkVertexBudget(lc *localcfg.Config, cfg *config.Config) error {
-	if cfg.Agent.Auth != "vertex" {
-		return nil
-	}
-	// The ceiling's mode and the file's, the stricter of the two, as the
-	// runner merges them.
-	if policy.Merge(ceilingLayer(lc), runner.FileLayer(cfg)).Mode == policy.ModeEnforce {
-		return userErr("%s", vertexBudgetRefusal)
-	}
-	return nil
 }
 
 // printVarsUngated is update --print-vars's warning: the values it

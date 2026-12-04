@@ -1537,11 +1537,17 @@ func bearerFromHTTP(r *http.Request) (string, error) {
 	return bearer, nil
 }
 
-// personBearerFromHTTP is bearerFromHTTP for a route whose caller is a person:
+// PersonBearerFromHTTP is bearerFromHTTP for a route whose caller is a person:
 // the token comes from HeaderPersonIdentity when the call sends it and from
 // Authorization otherwise, so a caller that reaches the service without a front
 // end in between (a test, a local run) is served as before.
-func personBearerFromHTTP(r *http.Request) (string, error) {
+//
+// It is exported for the one caller outside this package that serves a person:
+// the secrets intake (internal/intake), whose routes a person calls through the
+// same front end this service's person routes are behind. Reusing the rule
+// rather than respelling it is what keeps the two services from disagreeing
+// about which header a person's token arrives in.
+func PersonBearerFromHTTP(r *http.Request) (string, error) {
 	if len(r.Header.Values(HeaderPersonIdentity)) == 0 {
 		return bearerFromHTTP(r)
 	}

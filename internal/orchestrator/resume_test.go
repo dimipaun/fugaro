@@ -19,6 +19,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -50,6 +51,12 @@ type resumeStub struct {
 	asked  []orchestrator.ResumeRequest
 	answer string
 	refuse error
+	// closed is every pause the pass closed rather than resumed, with the
+	// reason it was given, and closeRefuse is the refusal a close answers
+	// instead.
+	closed      []orchestrator.ResumeRequest
+	reasons     []string
+	closeRefuse error
 }
 
 func (r *resumeStub) Resume(_ context.Context, req orchestrator.ResumeRequest) (string, error) {
@@ -58,6 +65,12 @@ func (r *resumeStub) Resume(_ context.Context, req orchestrator.ResumeRequest) (
 		return "", r.refuse
 	}
 	return r.answer, nil
+}
+
+func (r *resumeStub) Close(_ context.Context, req orchestrator.ResumeRequest, reason string) error {
+	r.closed = append(r.closed, req)
+	r.reasons = append(r.reasons, reason)
+	return r.closeRefuse
 }
 
 // pauseNode is one node of the service's record, as the database holds it: the
@@ -77,6 +90,16 @@ func pauseNode(t *testing.T, n runstore.PauseNode) []byte {
 func pauseOf(t *testing.T, slug, run string, node runstore.PauseNode, status runstore.Status, resumedBy string) orchestrator.PausedRun {
 	t.Helper()
 	return orchestrator.PausedRun{Slug: slug, Run: run, Node: pauseNode(t, node), Status: status, ResumedBy: resumedBy}
+}
+
+// pauseOfPR is pauseOf with the paused run's pull request read beside it: the
+// number it left and the lifecycle state the reader answered, which is what the
+// decision closes a pause on.
+func pauseOfPR(t *testing.T, slug, run string, node runstore.PauseNode, status runstore.Status, number int, state orchestrator.MergeState) orchestrator.PausedRun {
+	t.Helper()
+	p := pauseOf(t, slug, run, node, status, "")
+	p.PRNumber, p.PRState = number, state
+	return p
 }
 
 // pauseHarness is a tick wired to a pause reader and a resume launcher, over the
@@ -379,5 +402,102 @@ func TestThePauseReadFailingFailsTheCycle(t *testing.T) {
 
 	if _, err := h.tick.Step(context.Background()); err == nil {
 		t.Fatalf("a cycle whose pauses could not be read ended with no error")
+	}
+}
+
+// TestAPauseOnAMergedPullRequestIsClosed is the acceptance's second rule: a due
+// pause whose paused run's pull request has merged is CLOSED rather than
+// resumed — the chain's work has landed, and a resume would spend on it a
+// second time. The close names the merge, and the pause never reaches the
+// resume launcher.
+func TestAPauseOnAMergedPullRequestIsClosed(t *testing.T) {
+	now := o6Now()
+	const (
+		slug      = "acme/web"
+		pausedRun = "20261107-090000-abcd"
+	)
+	h, _, launcher := pauseHarness(t, now,
+		[]orchestrator.PausedRun{pauseOfPR(t, slug, pausedRun, dueNode(now), runstore.StatusPaused, 4721, orchestrator.MergeMerged)},
+		"20261107-120500-beef")
+
+	rep := h.step()
+	if rep.Closed != 1 || rep.Resumed != 0 {
+		t.Fatalf("the tick closed %d and resumed %d pause(s), want the merged one closed and none resumed: %+v", rep.Closed, rep.Resumed, rep)
+	}
+	if rep.Outcome != orchestrator.CycleProgress {
+		t.Errorf("a cycle that closed a pause ended %q, want %q: it settled a chain", rep.Outcome, orchestrator.CycleProgress)
+	}
+	if len(launcher.asked) != 0 {
+		t.Errorf("a pause on a merged pull request reached the resume launcher: %+v", launcher.asked)
+	}
+	if len(launcher.closed) != 1 {
+		t.Fatalf("the closer was asked about %d pause(s), want exactly 1", len(launcher.closed))
+	}
+	if got := launcher.closed[0]; got.Slug != slug || got.Run != pausedRun {
+		t.Errorf("the closer was handed %q/%q, want the pause's own repository and run (%q/%q)", got.Slug, got.Run, slug, pausedRun)
+	}
+	if reason := launcher.reasons[0]; !strings.Contains(reason, "4721") || !strings.Contains(reason, "merged") {
+		t.Errorf("the close's reason is %q, want it to name the pull request number and the merge", reason)
+	}
+}
+
+// TestAPauseOnAClosedPullRequestIsClosed: a pull request that closed without
+// merging ends the chain the same way — the work is over, and resuming it would
+// spend on a branch nobody will merge. It is the same close as the merged case,
+// and its reason says the pull request closed rather than merged.
+func TestAPauseOnAClosedPullRequestIsClosed(t *testing.T) {
+	now := o6Now()
+	h, _, launcher := pauseHarness(t, now,
+		[]orchestrator.PausedRun{pauseOfPR(t, "acme/web", "20261107-090000-abcd", dueNode(now), runstore.StatusPaused, 4707, orchestrator.MergeClosed)},
+		"20261107-120500-beef")
+
+	rep := h.step()
+	if rep.Closed != 1 || rep.Resumed != 0 {
+		t.Fatalf("the tick closed %d and resumed %d pause(s), want the closed one closed and none resumed: %+v", rep.Closed, rep.Resumed, rep)
+	}
+	if len(launcher.asked) != 0 {
+		t.Errorf("a pause on a closed pull request reached the resume launcher: %+v", launcher.asked)
+	}
+	if len(launcher.reasons) != 1 || !strings.Contains(launcher.reasons[0], "4707") {
+		t.Errorf("the close's reason is %v, want it to name the pull request number", launcher.reasons)
+	}
+}
+
+// TestAPauseOnAnOpenPullRequestIsResumed: an open pull request is the ordinary
+// case — the chain is still live — so a due pause on one is resumed, not closed.
+// The pull request is read beside the pause and decides nothing else.
+func TestAPauseOnAnOpenPullRequestIsResumed(t *testing.T) {
+	now := o6Now()
+	h, _, launcher := pauseHarness(t, now,
+		[]orchestrator.PausedRun{pauseOfPR(t, "acme/web", "20261107-090000-abcd", dueNode(now), runstore.StatusPaused, 4721, orchestrator.MergeOpen)},
+		"20261107-120500-beef")
+
+	rep := h.step()
+	if rep.Resumed != 1 || rep.Closed != 0 {
+		t.Fatalf("the tick resumed %d and closed %d pause(s), want the open one resumed and none closed: %+v", rep.Resumed, rep.Closed, rep)
+	}
+	if len(launcher.closed) != 0 {
+		t.Errorf("a pause on an open pull request was closed: %+v", launcher.closed)
+	}
+}
+
+// TestAPauseBeforeItsTimeIsLeftAloneWhateverItsPullRequest: the resume time is
+// the service's own figure and the tick acts on nothing before it, a merged
+// pull request included — the pause is not due, so it is neither resumed nor
+// closed this tick.
+func TestAPauseBeforeItsTimeIsLeftAloneWhateverItsPullRequest(t *testing.T) {
+	now := o6Now()
+	node := dueNode(now)
+	node.ResumeAt = now.Add(time.Minute).UnixMilli()
+	h, _, launcher := pauseHarness(t, now,
+		[]orchestrator.PausedRun{pauseOfPR(t, "acme/web", "20261107-090000-abcd", node, runstore.StatusPaused, 4721, orchestrator.MergeMerged)},
+		"20261107-120500-beef")
+
+	rep := h.step()
+	if rep.Resumed != 0 || rep.Closed != 0 {
+		t.Errorf("a pause whose resume time had not come was acted on: %+v", rep)
+	}
+	if len(launcher.asked) != 0 || len(launcher.closed) != 0 {
+		t.Errorf("a pause that is not due reached the launcher: resumed %+v, closed %+v", launcher.asked, launcher.closed)
 	}
 }

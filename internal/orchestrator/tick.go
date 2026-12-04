@@ -248,6 +248,12 @@ type Report struct {
 	// chain's remaining budget is the resumed run's (D1045-D1047) — and it is
 	// counted as work for the same reason a re-issue is.
 	Resumed int
+	// Closed is how many paused runs the cycle ended because their pull request
+	// had merged or closed (the acceptance's own rule): the chain's work has
+	// landed, so the pause is closed rather than resumed. It is work like a
+	// resume — a chain left `paused` for ever is a run a person keeps reading as
+	// in flight — and it is counted the same.
+	Closed int
 	// Blocked is how many of the cycle's own items the cycle set blocked
 	// because they sit on a dependency cycle that crosses orchestrators (D3220).
 	// It is a write like any other and it is counted like one: a cycle whose
@@ -1580,6 +1586,7 @@ func (c *cycle) resume(ctx context.Context) error {
 		return err
 	}
 	c.rep.Resumed += out.Resumed
+	c.rep.Closed += out.Closed
 	if len(out.Refused) > 0 {
 		c.rep.ResumeErr = errors.Join(out.Refused...)
 	}
@@ -1619,7 +1626,7 @@ func (c *cycle) resume(ctx context.Context) error {
 // is progress whatever the call beside it came to.
 func (c *cycle) outcome() CycleOutcome {
 	switch {
-	case c.rep.Folded > 0 || c.rep.Carried > 0 || c.rep.Triaged > 0 || c.rep.Escalated > 0 || c.rep.Stalled > 0 || c.rep.Decided > 0 || c.rep.Merged > 0 || c.rep.Blocked > 0 || c.rep.Resumed > 0:
+	case c.rep.Folded > 0 || c.rep.Carried > 0 || c.rep.Triaged > 0 || c.rep.Escalated > 0 || c.rep.Stalled > 0 || c.rep.Decided > 0 || c.rep.Merged > 0 || c.rep.Blocked > 0 || c.rep.Resumed > 0 || c.rep.Closed > 0:
 		return CycleProgress
 	case c.rep.DecideOutcome != "":
 		return c.rep.DecideOutcome

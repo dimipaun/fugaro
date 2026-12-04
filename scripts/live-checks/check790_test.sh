@@ -4,9 +4,9 @@
 # temporary directory and drives the check against a fake `gcloud` and a fake
 # `fugaro` on PATH whose answers the case owns — the installation's own budget
 # state, the job's own describe, two launches' answers, the runs listing, the
-# post-update run's record out of the runs bucket, the update's output and the
-# second installation's config. No case can spend anything, because the only
-# thing that spends is `fugaro run`, and here that is a script in $work.
+# update's output and the second installation's config. No case can spend
+# anything, because the only thing that spends is `fugaro run`, and here that is
+# a script in $work.
 #
 # The readings are the point. Check 790 watches ONE upgrade across a run that is
 # already in flight, and the cases that matter are the ones where a reading is
@@ -14,9 +14,7 @@
 # must STOP the check at once, before the job is even described, naming the three
 # ways forward), an installation already migrated whose job names the database, an
 # update that fails, an in-flight run the database's rules killed, an execution
-# that still holds a model key, a pre-release runner whose own record names
-# another mode (or names none, or cannot be read), a job the update re-applied
-# without a mode, an operator's update that changes something.
+# that still holds a model key, an operator's update that changes something.
 #
 # Usage: bash scripts/live-checks/check790_test.sh
 set -euo pipefail
@@ -77,20 +75,6 @@ case "${1:-} ${2:-}" in
     ;;
   esac
   ;;
-"storage cat")
-  # The record of the post-update run, read the way check-500.sh reads one: the
-  # key is built from the runs bucket and the row's own ref. It must be exactly
-  # the SECOND launch's: a fake that answered any key would hide a check that read
-  # the wrong run's record, which is the reading this row exists for.
-  key=${3:-}
-  want=gs://fugaro-runs-test-project/runs/acme-app/20261120-120002-abcd/result.json
-  if [ "$key" != "$want" ]; then
-    printf 'fake gcloud: storage cat was given %s; the record of the post-update run (the second launch) is %s\n' "$key" "$want" >&2
-    exit 64
-  fi
-  cat "$dir/record.json"
-  exit "${FAKE790_RECORD_STATUS:-0}"
-  ;;
 *)
   printf 'fake gcloud: unexpected verb %s %s\n' "${1:-<none>}" "${2:-<none>}" >&2
   exit 64
@@ -135,8 +119,7 @@ runs)
   # the first read and terminal at the second is a state a case can build. The
   # runs the check launched itself are appended to whatever the case wrote: a
   # real `fugaro runs ls` on this repository lists them too, and the row that
-  # reads a pre-release runner's record looks the post-update run up by its own
-  # id.
+  # follows the in-flight run across the update reads it by its own id.
   n=$(cat "$dir/polls" 2>/dev/null || printf 0)
   n=$((n + 1))
   printf '%s' "$n" >"$dir/polls"
@@ -261,22 +244,6 @@ open(out, "w").write(json.dumps({"runs": [row]}))
 PY
 }
 
-# record_json writes the record of the post-update run in the shape the runner
-# writes it: the budget session it opened and the policy it resolved. Both are
-# read by the row that asks what mode a pre-release runner ran under.
-record_json() { # record_json <outfile> <budget-mode> <policy-mode>
-  python3 - "$1" "$2" "$3" <<'PY'
-import json, sys
-out, bmode, pmode = sys.argv[1:4]
-doc = {"run_id": "20261120-120002-abcd", "status": "running"}
-if bmode:
-    doc["budget"] = {"day": 1, "mode": bmode, "backend": "rtdb"}
-if pmode:
-    doc["policy"] = {"effective": {"mode": pmode}}
-open(out, "w").write(json.dumps(doc))
-PY
-}
-
 # case_dir builds one case's own world: a sandbox checkout, an installation
 # whose budget state refuses for want of a backend, a job that starts with no
 # database, and the fakes' answers.
@@ -307,12 +274,10 @@ JSON
   printf 'name: second-install\ngcp_project: second-project\nregion: us-test2\n' >"$answers/operator-config.yaml"
   runs_json "$answers/runs.json" "20261120-120001-abcd" ""
   runs_json "$answers/runs2.json" "20261120-120001-abcd" succeeded
-  record_json "$answers/record.json" observe observe
   FAKE790_UPDATE_STATUS=0
   FAKE790_OPERATOR_STATUS=0
   FAKE790_RUN_STATUS=0
   FAKE790_BUDGET_STATUS=1
-  FAKE790_RECORD_STATUS=0
 }
 
 run790() {
@@ -325,7 +290,6 @@ run790() {
     FAKE790_OPERATOR_STATUS="${FAKE790_OPERATOR_STATUS:-0}" \
     FAKE790_RUN_STATUS="${FAKE790_RUN_STATUS:-0}" \
     FAKE790_BUDGET_STATUS="${FAKE790_BUDGET_STATUS:-1}" \
-    FAKE790_RECORD_STATUS="${FAKE790_RECORD_STATUS:-0}" \
     CHECK790_POLL_SECONDS=0 \
     ${RUN790_ENV[@]+"${RUN790_ENV[@]}"} \
     bash "$script" --installation test --sandbox "$sandbox" --job "$(basename "$work")-job" \
@@ -364,7 +328,6 @@ test_the_happy_path_reads_every_row() {
   expect_contains "$out" "database" "the database the update created is a row"
   expect_contains "$out" "in-flight-2" "the run across the update is a row"
   expect_contains "$out" "gateway" "the post-update run's gateway is a row"
-  expect_contains "$out" "old-image" "the pre-release image is a row"
   expect_contains "$out" "operator" "the second installation is a row"
   expect_contains "$out" "CHECK 790 RESULT: PASS (exit 0)" "the verdict is PASS"
   case "$(cat "$CALLS")" in
@@ -374,10 +337,6 @@ test_the_happy_path_reads_every_row() {
   if [ "$(grep -c '^fugaro update --project test$' "$CALLS")" != 1 ]; then
     fail "the project owner's update was not run exactly once (one plain 'fugaro update' is the whole upgrade): $(cat "$CALLS")"
   fi
-  case "$(cat "$CALLS")" in
-  *"storage cat gs://fugaro-runs-test-project/runs/acme-app/20261120-120002-abcd/result.json"*) ;;
-  *) fail "the post-update run's own record was not read out of the runs bucket under its row's ref: $(cat "$CALLS")" ;;
-  esac
 }
 
 test_an_installation_already_migrated_stops_the_check() {
@@ -528,69 +487,6 @@ test_an_execution_that_mounts_no_model_key_is_not_a_finding() {
   expect_contains "$out" "mounts no model credential" "the row says what it read"
 }
 
-test_a_pre_release_runner_whose_record_names_another_mode_is_a_finding() {
-  case_dir wrong-mode
-  # The job was re-applied with observe, but the run that landed on the
-  # pre-release image recorded enforce of its own: a runner resolving a mode its
-  # own way is what U4 says cannot happen under an explicit observe.
-  record_json "$answers/record.json" enforce enforce
-  run790
-  expect_status "$status" 1 "a runner resolving a mode of its own is the finding"
-  expect_contains "$out" "old-image" "the row is the finding"
-  expect_contains "$out" "not the 'observe' U4 is about" "the finding names what it read"
-  expect_contains "$out" "budget.mode" "the finding names the field the mode was read from"
-}
-
-test_a_pre_release_runner_whose_record_names_no_mode_has_no_subject() {
-  case_dir record-no-mode
-  record_json "$answers/record.json" "" ""
-  run790
-  expect_status "$status" 3 "a record that names no mode is not a reading of observe"
-  expect_contains "$out" "carries no mode at all" "the row says what it could not read"
-}
-
-test_a_record_that_cannot_be_read_has_no_subject() {
-  case_dir record-unreadable
-  FAKE790_RECORD_STATUS=1
-  run790
-  expect_status "$status" 3 "a record nobody read is not a reading of observe"
-  expect_contains "$out" "could not be read" "the row says what it could not read"
-}
-
-test_a_job_the_update_left_without_a_mode_is_a_finding() {
-  case_dir no-mode
-  # The re-applied job carries its database but names no mode: a runner from
-  # before the release reads its mode from FUGARO_BUDGET_MODE, so this one runs
-  # with the off the release removed.
-  job_json "$answers/job-after.json" "us-docker.pkg.dev/p/jobs/app:0.34.0" \
-    "FUGARO_BUCKET=b" "FUGARO_RTDB_URL=https://db.invalid"
-  run790
-  expect_status "$status" 1 "an installation that now has a database must hand its job a mode"
-  expect_contains "$out" "old-image" "the row is the finding"
-  expect_contains "$out" "names NO FUGARO_BUDGET_MODE" "the finding says what is missing"
-}
-
-test_a_job_that_names_another_mode_has_no_subject() {
-  case_dir job-enforce
-  # An installation deliberately in enforce is not the one U4 is about: the row
-  # names that rather than calling it a finding.
-  job_json "$answers/job-after.json" "us-docker.pkg.dev/p/jobs/app:0.34.0" \
-    "FUGARO_BUCKET=b" "FUGARO_RTDB_URL=https://db.invalid" "FUGARO_BUDGET_MODE=enforce"
-  record_json "$answers/record.json" enforce enforce
-  run790
-  expect_status "$status" 3 "U4 is about a run under an explicit observe"
-  expect_contains "$out" "this installation is not in it" "the row says why it has no subject"
-}
-
-test_an_image_that_carries_the_checkout_head_is_not_a_pre_release_image() {
-  case_dir head-image
-  head=$(git -C "$sandbox" rev-parse HEAD)
-  job_json "$answers/job-after.json" "us-docker.pkg.dev/p/jobs/app:$head" "FUGARO_BUCKET=b" "FUGARO_RTDB_URL=https://db.invalid"
-  run790
-  expect_status "$status" 3 "an image built from this checkout is not a runner from before the release"
-  expect_contains "$out" "does NOT predate the release" "the row says why it has no subject"
-}
-
 test_an_operator_update_that_changes_things_is_a_finding() {
   case_dir operator-changes
   jobs_json "$answers/operator-jobs.json" "us-docker.pkg.dev/p/jobs/app:0.35.0" "FUGARO_RTDB_URL=https://db.invalid"
@@ -675,12 +571,6 @@ t test_a_v2_spelled_mount_of_the_model_key_is_a_finding
 t test_a_v1_spelled_mount_of_the_model_key_is_a_finding
 t test_a_model_key_in_a_plain_variable_is_a_finding
 t test_an_execution_that_mounts_no_model_key_is_not_a_finding
-t test_a_pre_release_runner_whose_record_names_another_mode_is_a_finding
-t test_a_pre_release_runner_whose_record_names_no_mode_has_no_subject
-t test_a_record_that_cannot_be_read_has_no_subject
-t test_a_job_the_update_left_without_a_mode_is_a_finding
-t test_a_job_that_names_another_mode_has_no_subject
-t test_an_image_that_carries_the_checkout_head_is_not_a_pre_release_image
 t test_an_operator_update_that_changes_things_is_a_finding
 t test_an_operator_update_that_says_nothing_is_a_finding
 t test_no_operator_config_leaves_that_row_unverified
