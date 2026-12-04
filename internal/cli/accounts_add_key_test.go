@@ -58,12 +58,13 @@ func credentialSecretID(name string) string {
 // nothing would read what it stored. The name is reserved everywhere, so the
 // store is the one door it has, and it is the door this command re-runs.
 //
-// The declared case is a RUNNER-path credential, whose store is C1's entry in
-// the bundle since KS2 (D1670 reversed): the declaration bounds the key through
-// claude_accounts.<name>.allow_data_to, and what that field bounds is the set of
-// entries one version carries. The container this command wrote under the
-// credential's own derived name before this task is asserted absent — a key
-// entered as a container is what F33 removed.
+// The declared case is a RUNNER-path credential, whose store is the PROJECT's
+// one entry in the bundle since PK2 (D3671): the provider route (and its
+// allow-list and allow_data_to) bounds the key now, so the declaration is what
+// makes the name a key type, and the entry is written once for the project. The
+// container this command wrote under the credential's own derived name before
+// this task is asserted absent — a key entered as a container is what F33
+// removed.
 func TestAKeyCredentialsSecretStoresWhereItsDeclarationBoundsIt(t *testing.T) {
 	// The declared state: a key type, the provider it serves — a provider key's
 	// entry carries the provider's own address and auth (F45, D1418), so the name
@@ -74,8 +75,12 @@ func TestAKeyCredentialsSecretStoresWhereItsDeclarationBoundsIt(t *testing.T) {
 	if _, _, err := executeStdin(t, addToken(), "secrets", "set", config.CredentialSecret("team-a"), "--project-wide"); err != nil {
 		t.Fatalf("storing a declared key credential's own secret was refused: %v", err)
 	}
-	if got := bundleEntry(t, sm, bundleID, appSlug, "team-a").Value(); got != addToken() {
-		t.Errorf("the bundle's entry for acme/app holds %q, want the value the command read: a runner-path key credential's store is the entry its declaration bounds", got)
+	entry, key, ok := credsvc.ResolveProviderKey(bundleOf(t, sm, bundleID), appSlug, "team-a")
+	if !ok || key != projectProviderEntry(t, "team-a") {
+		t.Fatalf("the resolver answers key %q, ok %v, want the project entry %s", key, ok, projectProviderEntry(t, "team-a"))
+	}
+	if got := entry.Value(); got != addToken() {
+		t.Errorf("the bundle's entry holds %q, want the value the command read: a runner-path key credential's store is the entry the declaration makes storable", got)
 	}
 	if got := sm.Latest(credentialSecretID("team-a")); got != nil {
 		t.Errorf("%s holds %q: a provider key is not entered as a container any more, and nothing reads one on this path", credentialSecretID("team-a"), got)
@@ -446,7 +451,11 @@ func TestKeyValueAtTheHiddenPromptIsNotEchoed(t *testing.T) {
 	if strings.Contains(tty.displayed(), addToken()) {
 		t.Errorf("the terminal shows the pasted value, so the hidden prompt echoed it:\n%s", tty.displayed())
 	}
-	if got := bundleEntry(t, r.sm, bundleID, mustSlug("github", "owner/repo-a"), "team-a").Value(); got != addToken() {
+	entry, key, ok := credsvc.ResolveProviderKey(bundleOf(t, r.sm, bundleID), mustSlug("github", "owner/repo-a"), "team-a")
+	if !ok || key != projectProviderEntry(t, "team-a") {
+		t.Fatalf("the resolver answers key %q, ok %v, want the project entry %s", key, ok, projectProviderEntry(t, "team-a"))
+	}
+	if got := entry.Value(); got != addToken() {
 		t.Errorf("the bundle's entry holds %q, want the value pasted at the hidden prompt: the value reaches the entry and no terminal", got)
 	}
 }
@@ -510,10 +519,10 @@ repos:
 // belongs. So the store is the key credential's own, whatever this run's flag
 // said, and the file it does not retype is the owner's.
 //
-// The key credential's own store is C1's entry in the bundle since KS2
-// (D1670 reversed): the entry is the credential's, named after the credential's
-// own allow_data_to, and the container the credential's derived name is the
-// container OF is written by nobody (F33).
+// The key credential's own store is the PROJECT's one entry in the bundle since
+// PK2 (D3671): the entry is the provider's, one for the whole project, and the
+// container the credential's derived name is the container OF is written by
+// nobody (F33).
 func TestARerunWithoutTypeWritesOnlyTheCredentialsOwnSecret(t *testing.T) {
 	r := providerKeyRig(t, providerKeyLocal)
 	bundleID := bundleFixtureFor(t, r.sm, "aurora", nil)
@@ -521,7 +530,10 @@ func TestARerunWithoutTypeWritesOnlyTheCredentialsOwnSecret(t *testing.T) {
 
 	out, errOut := r.add(t, "team-a", "--repos", "owner/repo-a")
 
-	entry := bundleEntry(t, r.sm, bundleID, mustSlug("github", "owner/repo-a"), "team-a")
+	entry, key, ok := credsvc.ResolveProviderKey(bundleOf(t, r.sm, bundleID), mustSlug("github", "owner/repo-a"), "team-a")
+	if !ok || key != projectProviderEntry(t, "team-a") {
+		t.Fatalf("the resolver answers key %q, ok %v, want the project entry %s", key, ok, projectProviderEntry(t, "team-a"))
+	}
 	if entry.Value() != addToken() {
 		t.Errorf("the bundle's entry holds %q, want the value the command read: the re-run stores the key where the credential's type says its key lives", entry.Value())
 	}
