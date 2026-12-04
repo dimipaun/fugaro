@@ -187,6 +187,13 @@ const (
 	// account's name and the repository's slug are both hashes of them and a
 	// table of emails would be a second derivation that can drift from the
 	// accounts the deployer created.
+	//
+	// A row whose workflow is empty is the job model's own repository row
+	// (J5c): the switch retires every per-repository job, so the row names the
+	// repository and no job. It binds no caller (JobAccountsFor is given the
+	// job rows alone) and it is what the launch scope resolves a run's slug
+	// with and what the repository's own build is admitted by
+	// (RepositoryTableFor and RepoBuildAccountsFor read it with the rest).
 	envJobAccounts = "FUGARO_JOB_ACCOUNTS"
 	// envReviewJobAccounts is the installation's review-only project jobs --
 	// the variant a `fugaro review` runs on (CSR7) -- as
@@ -1917,10 +1924,13 @@ func credentialsServiceJobAccounts(raw, fugaroProject, gcpProject string) ([]cre
 		}
 		table, err := credsvc.RepositoryTableFor(provider, rows)
 		if err != nil {
-			// Unreachable: the same input has just been derived above. The
-			// branch is here rather than a second copy of the table's rule,
-			// because a table spelled anywhere but RepositoryTableFor would be
-			// a slug resolved one way for a binding and another for a review.
+			// Reachable where JobAccountsFor's own is not: a row that names no
+			// workflow (the repository row) is not among the job rows, so its
+			// provider and repository shape are checked here and nowhere
+			// above. The branch is here rather than a second copy of the
+			// table's rule, because a table spelled anywhere but
+			// RepositoryTableFor would be a slug resolved one way for a
+			// binding and another for a review.
 			return nil, nil, nil, fmt.Errorf("%s names a job whose repository cannot be derived: the provider must be a provider kind (lower case, starting with a letter) and the repository a canonical path this build can name. Nothing was started and no credential was issued", envJobAccounts)
 		}
 		// A repository's build class is derived from the SAME document and the
