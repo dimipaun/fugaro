@@ -1179,6 +1179,15 @@ func (c *cycle) run(ctx context.Context) error {
 	}
 	c.now = stamp(now)
 
+	// A node over its size target refuses every write, this cycle's fold and
+	// launch included. The compaction is the one write the fence lets through
+	// over target (OpCompact, patch.go), and it comes first so that everything
+	// this cycle derives — the fold, the counts, the plan — is derived from the
+	// node back under its target rather than from one that can take no write.
+	if err := c.compactNode(ctx); err != nil {
+		return c.settled(err)
+	}
+
 	reports, err := c.tick.Runs.Runs(ctx, c.openRunIDs())
 	if err != nil {
 		return err
@@ -1380,6 +1389,55 @@ func (c *cycle) releaseClaims(ctx context.Context) error {
 // has already reported is history, and a refusal folded in an earlier cycle is
 // one this cycle cannot see again, so a question already asked is never asked
 // twice by a fold.
+// compactTransition is the audit line's transition for a compaction. Its
+// subject is the state node's own name, so the log keeps one line per
+// compaction — and a repeated cycle over a node that is already under target
+// writes nothing at all.
+const compactTransition = "compacted"
+
+// compactNode brings the state node back under its size target before anything
+// this cycle derives is derived from it (compact.go, OpCompact). It is only
+// ever a compaction: the node is over MaxStateBytes, so the one write that may
+// land over target is exactly the one this method makes, and it lands first, so
+// that the fold's own patch and every later write of the cycle meet a node back
+// under its target.
+//
+// A cycle that cannot read the node, or that no longer holds it, compacts
+// nothing: the state is not this cycle's to write. A node with nothing
+// droppable left stays over target and the cycle goes on to fail closed as it
+// did before — the compaction is a repair, and one that cannot be made is not a
+// new refusal.
+//
+// The line in the audit log is evidence of the write and not the write itself:
+// a log this package cannot append fails the cycle with its error, as the
+// refusal's own line does, and the compaction has already landed.
+func (c *cycle) compactNode(ctx context.Context) error {
+	c.bind(0)
+	if !c.fresh || !OverCap(c.state) {
+		return nil
+	}
+	_, rep := Compact(c.state, c.now)
+	if len(rep.Dropped) == 0 {
+		return nil
+	}
+	next, err := Apply(c.state, Patch{BaseRev: c.state.Rev, Ops: []Op{{Op: OpCompact}}}, Actor{Class: Daemon, Now: c.now})
+	if err != nil {
+		return err
+	}
+	if err := c.commit(ctx, next); err != nil {
+		return err
+	}
+	if c.tick.Audit == nil {
+		return nil
+	}
+	_, err = c.tick.Audit.Append(ctx, Entry{
+		Subject:    StateNode,
+		Transition: compactTransition,
+		Text:       rep.Text(),
+	})
+	return err
+}
+
 func (c *cycle) fold(ctx context.Context, reports []RunReport) error {
 	ops, notes, err := foldOps(c.state, reports)
 	if err != nil {

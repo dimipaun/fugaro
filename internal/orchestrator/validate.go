@@ -174,7 +174,16 @@ func decodeStrict[T any](raw []byte) (T, error) {
 // refusal belongs where it is a decision — the approve op refuses a digest
 // that has moved, and the launcher refuses to start under one (O6) — rather
 // than here, where it would take a whole daemon down over one stale approval.
-func ValidateState(s State) error {
+func ValidateState(s State) error { return validateState(s, true) }
+
+// validateState is ValidateState with the size target made optional. Every
+// caller but the compaction exemption asks for it (sizeCheck true); Apply asks
+// for the shape alone of the state it starts from, so that the one write which
+// shrinks an over-target node is not refused by the size it is there to fix
+// (applyCompact, patch.go). What the state it makes is held to is Apply's own
+// question and not this flag's: the result is accepted over target only when
+// the patch compacted the node strictly smaller.
+func validateState(s State, sizeCheck bool) error {
 	if s.SchemaVersion != SchemaVersion {
 		return fmt.Errorf("%w: the document says %d, this release writes %d", ErrSchemaVersion, s.SchemaVersion, SchemaVersion)
 	}
@@ -288,7 +297,7 @@ func ValidateState(s State) error {
 	if s.Counters.DecisionsHour < 0 || s.Counters.DecisionsDay < 0 || s.Counters.DecisionsHour > s.Counters.DecisionsDay {
 		return fmt.Errorf("%w: the counters say %d calls this hour and %d today", ErrInvalid, s.Counters.DecisionsHour, s.Counters.DecisionsDay)
 	}
-	if OverCap(s) {
+	if sizeCheck && OverCap(s) {
 		return fmt.Errorf("%w: %d bytes, the target is %d", ErrTooLarge, stateBytes(s), MaxStateBytes)
 	}
 	return nil
@@ -599,6 +608,11 @@ func ValidatePatch(p Patch) error {
 			return fmt.Errorf("op %d: %w", i+1, err)
 		}
 	}
+	for _, op := range p.Ops {
+		if op.Op == OpCompact && len(p.Ops) > 1 {
+			return fmt.Errorf("%w: a compact travels alone, and this patch carries %d ops beside it", ErrOpPayload, len(p.Ops)-1)
+		}
+	}
 	return nil
 }
 
@@ -638,6 +652,15 @@ func validateOp(op Op) error {
 		}
 	}
 	want := opPayloads[op.Op]
+	if op.Op == OpCompact {
+		// The compaction op carries nothing: what to drop is Compact's, not the
+		// caller's, so a payload beside it is a document that means something
+		// this release does not.
+		if len(carried) > 0 {
+			return fmt.Errorf("%w: %s carries no payload, and this one carries %s", ErrOpPayload, op.Op, strings.Join(carried, " and "))
+		}
+		return nil
+	}
 	if len(carried) == 0 {
 		return fmt.Errorf("%w: %s carries no payload", ErrOpPayload, op.Op)
 	}

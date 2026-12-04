@@ -1169,34 +1169,42 @@ func protectedIntent(s State, it Intent, now time.Time) bool {
 // empty brief is not a document this release reads back, and the entry it
 // would leave in the archived list is room the node is short of.
 func shrink(s *State, now time.Time) bool {
+	_, ok := shrinkOne(s, now)
+	return ok
+}
+
+// shrinkOne is one step of shrink, and it names the section it dropped from so
+// that a compaction can report what each step cost (Compact). The kinds are the
+// section names the state's own document uses.
+func shrinkOne(s *State, now time.Time) (string, bool) {
 	if len(s.Archived) > 0 {
 		s.Archived = s.Archived[1:]
-		return true
+		return "archived", true
 	}
 	for i, d := range s.Decisions {
 		if d.Resolved() && !countedDecision(d, now) {
 			s.Decisions = append(s.Decisions[:i], s.Decisions[i+1:]...)
-			return true
+			return "decisions", true
 		}
 	}
 	for i, w := range s.WorkItems {
 		if archivable(s.WorkItems, s.Intents, w) == nil {
 			s.WorkItems = append(s.WorkItems[:i], s.WorkItems[i+1:]...)
-			return true
+			return "items", true
 		}
 	}
 	for i, it := range s.Intents {
 		if !protectedIntent(*s, it, now) {
 			s.Intents = append(s.Intents[:i], s.Intents[i+1:]...)
-			return true
+			return "intents", true
 		}
 	}
 	if len(s.Facts) > 0 {
 		keys := sortedKeys(s.Facts)
 		delete(s.Facts, keys[len(keys)-1])
-		return true
+		return "facts", true
 	}
-	return false
+	return "", false
 }
 
 // archivable reports whether an item may leave the list it is in, and the
