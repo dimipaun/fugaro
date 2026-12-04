@@ -584,6 +584,9 @@ func TestUpdateConvergesPreviousInstallation(t *testing.T) {
 	// FUGARO_CONFIG, so the local config `fugaro update` reads and writes is the
 	// one this rig left in the XDG projects directory.
 	registerInstallation(t, r.initRig)
+	// Release 2 drops the stage keys from the file, so the account each stage
+	// ran on is read from the file as it was before the update.
+	before := parseLocalConfigBytes(t, readFile(t, installationConfigPath()))
 	convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
 
 	written := parseLocalConfigBytes(t, readFile(t, installationConfigPath()))
@@ -604,7 +607,7 @@ func TestUpdateConvergesPreviousInstallation(t *testing.T) {
 	}
 	got := resolveCrafts(t, written)
 	for craftName, stage := range craftStage {
-		if want := installationAccount(written, stage); got[craftName].Access != want {
+		if want := installationAccount(before, stage); got[craftName].Access != want {
 			t.Errorf("after fugaro update, craft %s resolves access %q, but its stage %s runs on %q", craftName, got[craftName].Access, stage, want)
 		}
 	}
