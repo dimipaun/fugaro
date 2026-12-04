@@ -946,6 +946,19 @@ func IsReviewStage(stage string) bool {
 	return stage == "review" || stage == "review_first" || stage == "adversarial"
 }
 
+// IsResumableStage reports whether stage is one a resumed run can enter: the
+// runner's two work stages and the review stages. Those are the stages whose
+// whole state is what a pause record names — the session the branch was worked
+// in, the checkout at the commit it pushed and the pull request's own diff — so
+// entering one again carries the paused stage on rather than starting it afresh
+// (R18). It is here and not in the runner so that the runner's own resumeStage
+// and the credentials service's pause line cannot disagree about which stages a
+// pause may return to: a stage that is not one of these is a pause this image
+// could not pick up, whichever side reads the record.
+func IsResumableStage(stage string) bool {
+	return stage == "implement" || stage == "fix" || IsReviewStage(stage)
+}
+
 // ModelFor is the model of role r: models.<role>, else agent.model (a task's
 // model override is applied to Models.Coder). "" means Claude Code's default.
 func (a Agent) ModelFor(r Role) string {

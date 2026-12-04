@@ -824,6 +824,31 @@ func policyNodeForPublish(ctx context.Context, lc *localcfg.Config, old *project
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	// Release 2's own edit is run over the node this publish is about to write,
+	// and not over the node it replaces: the retired members are emptied and the
+	// release marker is written in the one call, over the same bytes, so a node
+	// that carries the marker is one whose retired members went with it, and no
+	// publish claims an emptying nobody ran (X3, R25). Both doors take this
+	// build, so the two write the same document from one config; and it is what
+	// lets `fugaro update` converge in a single run, because the node the update
+	// writes is the node release 2's migration would leave behind even when the
+	// node it met carried no routing table at all — the case the migration step
+	// alone cannot reach, the marker living inside a table that was not there.
+	next, retired, err := projectpolicy.RetireRelease2(body)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if retired {
+		body = next
+		// The typed policy is read back off the bytes the publish writes, so the
+		// document this returns and the value the caller's own read-back decodes
+		// are one; the strict read below is the gate on those same bytes.
+		p, found, err := projectpolicy.Decode(body)
+		if err != nil || !found || p == nil {
+			return nil, nil, nil, userErr("the policy this publish would write is one it cannot read back (%v)", err)
+		}
+		pol = p
+	}
 	if err := checkPolicyBytes(body); err != nil {
 		return nil, nil, nil, err
 	}
@@ -860,16 +885,18 @@ func modelRoutingForPublish(lc *localcfg.Config, old *projectpolicy.Policy, pool
 	node := make(map[string]config.Pool)
 	if old != nil && old.ModelRouting != nil {
 		out.Entries = old.ModelRouting.Entries
-		// The migration marker survives a re-publish: this block is rebuilt
-		// from the config on every update, and a marker the config never
-		// carries (release 2's `migrated_release`, which X3 writes) would be
-		// dropped by the very update that follows the one that set it, turning
-		// the job-model switch back off.
 		out.MigratedRelease = old.ModelRouting.MigratedRelease
 		for _, q := range old.ModelRouting.Pools {
 			node[q.Name] = q
 		}
 	}
+	// The migration marker is the migration's own and is never invented here:
+	// what the node carries is carried. It is written by the one edit that also
+	// empties the retired members (projectpolicy.RetireRelease2, run over these
+	// bytes on the way out of this build), so the marker and the emptying always
+	// travel together — the job-model switch reads the marker as "release 2's
+	// migration ran" (update_job_model.go), and a publish that stamped it on its
+	// own would open that gate for a node whose retired members are still there.
 	if len(lc.ModelRouting) > 0 {
 		out.Entries = lc.ModelRouting
 	}

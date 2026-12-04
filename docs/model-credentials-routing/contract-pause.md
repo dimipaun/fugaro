@@ -105,14 +105,22 @@ finds it in the chain: the run whose task names `resumes` with the paused run's 
 ### The action the answer carries
 
 When every source a chain can reach is exhausted, the service's refusal body gains two members,
-and it decides which action the run is to take (R19 — the job follows the action, and the one rule
-the runner owns is R10, a hotfix run treating `wait` and `pause` as `halt`):
+and it decides which action the run is to take (R19 — the job follows the action, and the runner
+owns two rules: R10, a hotfix run treating `wait` and `pause` as `halt`, and R18's, a `pause` for a
+stage this image cannot resume waited out in the job instead):
 
 | `action` | What the run does |
 | --- | --- |
 | `wait` | the in-job wait, as the runner has always done it: the reset is nearer than `pause.wait_in_job` (D3184) |
-| `pause` | suspends itself: saves, pushes, writes the record, posts `/pause`, ends `paused`, releases its lease |
+| `pause` | suspends itself: saves, pushes, writes the record, posts `/pause`, ends `paused`, releases its lease — unless the stage in flight is one a resumed run cannot enter, which waits the reset out in the job (R18, below) |
 | `halt` | ends at once with `HaltNoCredential`, the reset time in the reason |
+
+A `pause` is taken only in a stage a resumed run can enter. The record names the stage a resume
+must enter (R18), so a pause in a stage this image cannot enter — a triage, say — would leave a
+record nothing could pick up: the run waits the answer's `reset_at` out in the job instead, the
+same wait the `wait` action takes, and carries on. It is a failure of the action to be takeable and
+not a second decision about time; the job still owns no choice between waiting, pausing and
+halting (R19).
 
 Which of the three it is, is the service's decision and is taken from its own knowledge (PR3): the
 reset against `pause.wait_in_job`, `pause.min_pause` and `pause.max_pause` (R11, D3184, D3187), and

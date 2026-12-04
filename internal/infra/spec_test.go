@@ -4952,131 +4952,20 @@ func sharedSandboxPolicy(repos ...string) *projectpolicy.Policy {
 	}
 }
 
-func bakedOnSharedJob(t *testing.T) {
-	t.Helper()
-	SharedJobBaked = true
-	t.Cleanup(func() { SharedJobBaked = false })
-}
-
-// TestABakedRepoIsNotMarkedSharedUntilTheSharedJobCarriesItsTools is why
-// switching a baked repository's account works: fugaro run launches its baked
-// workflow on the per-repository job, so update must keep applying the
-// repository root that creates it.
-func TestABakedRepoIsNotMarkedSharedUntilTheSharedJobCarriesItsTools(t *testing.T) {
-	in := sandboxInputs(t, m5Additions)
-	in.Policy = sharedSandboxPolicy("bitbucket/acme/sandbox")
-	rs, err := Repo(in)
-	if err != nil {
-		t.Fatal(err)
+// TestSharedRepoIsTheAdmission is the whole rule a repository's shared jobs
+// are chosen by: a deployed profile of the published node admits it, and
+// nothing else. A nil policy is the distinct answer "read no node", and a
+// repository no profile admits is not on a shared job either.
+func TestSharedRepoIsTheAdmission(t *testing.T) {
+	admitted := sharedSandboxPolicy("bitbucket/acme/sandbox")
+	if !SharedRepo(admitted, "bitbucket", "acme/sandbox") {
+		t.Error("a deployed profile admits the repository, but SharedRepo answered false")
 	}
-	if rs.Shared {
-		t.Error("a repository with a baked workflow is marked shared while the shared job cannot carry its tools: update would apply no root and fugaro run would find no per-repository job")
+	if SharedRepo(sharedSandboxPolicy("bitbucket/acme/other"), "bitbucket", "acme/sandbox") {
+		t.Error("no deployed profile admits the repository, but SharedRepo answered true")
 	}
-}
-
-// TestSpecMarksASharedRepo is M6's mark: a repository a deployed profile
-// admits is shared, which is the fact M7 reads to stop applying its
-// repository-level root and the structural precondition D2303 puts in place of
-// a retire gate.
-func TestSpecMarksASharedRepo(t *testing.T) {
-	bakedOnSharedJob(t)
-	in := sandboxInputs(t, m5Additions)
-	in.Policy = sharedSandboxPolicy("bitbucket/acme/sandbox")
-	rs, err := Repo(in)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !rs.Shared {
-		t.Errorf("a repository the deployed %s profile admits is not marked shared, so `fugaro update` keeps applying its repository root (M6, D2303): policy %+v",
-			projectpolicy.DefaultProfileName, in.Policy)
-	}
-}
-
-// TestTheSharedMarkChangesNoTerraformInput is the half of M6's acceptance that
-// lets it merge before M7 and M2: the mark is a fact this process holds and
-// never a Terraform input, so a repository root plans what it planned before
-// the field existed and no root applies differently on the strength of the
-// mark alone.
-func TestTheSharedMarkChangesNoTerraformInput(t *testing.T) {
-	bakedOnSharedJob(t)
-	marked := sandboxInputs(t, m5Additions)
-	marked.Policy = sharedSandboxPolicy("bitbucket/acme/sandbox")
-	unmarked := sandboxInputs(t, m5Additions)
-	unmarked.Policy = sharedSandboxPolicy("bitbucket/acme/other")
-
-	ms, err := Repo(marked)
-	if err != nil {
-		t.Fatal(err)
-	}
-	us, err := Repo(unmarked)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Without this the test would pass on two specs that both carry no mark,
-	// which is the state the field was added to change.
-	if !ms.Shared || us.Shared {
-		t.Fatalf("the fixture does not show the mark: marked.Shared = %v, unmarked.Shared = %v", ms.Shared, us.Shared)
-	}
-	mv, err := RepoVars(ms)
-	if err != nil {
-		t.Fatal(err)
-	}
-	uv, err := RepoVars(us)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(mv, uv) {
-		t.Errorf("the mark moved the repository root's tfvars, so a root applies differently for a shared repository (M6):\n%s\n%s", mv, uv)
-	}
-	var doc struct {
-		Repo map[string]json.RawMessage `json:"repo"`
-	}
-	if err := json.Unmarshal(mv, &doc); err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := doc.Repo["shared"]; ok {
-		t.Errorf("the mark reached the tfvars as repo.shared: it is a fact of this process and not a Terraform input (M6)\n%s", mv)
-	}
-}
-
-// TestARepoNoProfileAdmitsIsUnmarked is the other half of the mark's rule: the
-// answer is a deployed profile's admission and nothing else, so every way a
-// profile can fail to admit the repository leaves it on its own job — which is
-// what M7's "a repository no profile admits keeps the existing path" reads.
-func TestARepoNoProfileAdmitsIsUnmarked(t *testing.T) {
-	cases := []struct {
-		name   string
-		policy *projectpolicy.Policy
-	}{
-		{"no node was read", nil},
-		{"the node defines no profile", &projectpolicy.Policy{
-			Version: projectpolicy.Version, AllowRepos: []string{"bitbucket/acme/sandbox"}}},
-		{"the project's list does not admit it", sharedSandboxPolicy("bitbucket/acme/other")},
-		{"the profile's list does not admit it", func() *projectpolicy.Policy {
-			p := sharedSandboxPolicy("bitbucket/acme/sandbox", "bitbucket/acme/other")
-			p.Profiles[projectpolicy.DefaultProfileName] = projectpolicy.Profile{
-				JobProfile: config.JobProfile{Provider: "bitbucket", AllowRepos: []string{"bitbucket/acme/other"}}}
-			return p
-		}()},
-		{"the profile serves another provider", func() *projectpolicy.Policy {
-			p := sharedSandboxPolicy("bitbucket/acme/sandbox")
-			p.Profiles[projectpolicy.DefaultProfileName] = projectpolicy.Profile{
-				JobProfile: config.JobProfile{Provider: "github", AllowRepos: []string{"bitbucket/acme/sandbox"}}}
-			return p
-		}()},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			in := sandboxInputs(t, m5Additions)
-			in.Policy = tc.policy
-			rs, err := Repo(in)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if rs.Shared {
-				t.Errorf("the repository is marked shared, but no deployed profile admits it (M6): policy %+v", tc.policy)
-			}
-		})
+	if SharedRepo(nil, "bitbucket", "acme/sandbox") {
+		t.Error("a caller that read no node has read no profile, but SharedRepo answered true")
 	}
 }
 

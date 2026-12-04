@@ -456,9 +456,23 @@ const (
 	// copyAbsent is a container with no version this run can read: there is
 	// nothing to copy out of it.
 	copyAbsent
+	// copyCollapse is a repository entry this run deletes: it holds what the
+	// project entry holds, so the reader that prefers the repository's own
+	// (D3672) is served the same value either way and the entry is redundant
+	// (D3672, D3673). Nothing is deleted before its value was compared in
+	// memory to the project entry's.
+	copyCollapse
+	// copyServed is a repository the project entry serves and which holds no
+	// entry of its own: nothing is written for it and nothing is deleted, and it
+	// is not named as a pair with nothing to copy (reports). It is the ordinary
+	// state of every repository of a converged installation, and the line that
+	// would name each of them is the line a person with nothing to do would read
+	// on every update.
+	copyServed
 )
 
-// copyRow is one pair and what this run does with it.
+// copyRow is one pair and what this run does with it, and one synthetic row per
+// provider for the project's own entry.
 type copyRow struct {
 	pair keyCopy
 	// from is the Secret Manager ID of the pair's container the value was read
@@ -468,11 +482,53 @@ type copyRow struct {
 	// held is the container's newest version as it was read: the version
 	// number, the bytes (in memory and nowhere else) and the slot the run's
 	// redaction keeps them out of any output with.
-	held  *copyHold
-	state copyRowState
+	held *copyHold
+	// repoHeld and projectHeld are the two homes of a provider pair's one
+	// logical name, read for the convergence: repoHeld is the repository's own
+	// container's value, projectHeld the project-wide one's. The convergence
+	// compares a repository's own value against the project entry's, and a
+	// repository's runs are served its own container's value while that holds
+	// one — so both are read even where only one answers (D3672, F16).
+	repoHeld, projectHeld *copyHold
+	// project marks the synthetic row that writes a provider's project entry
+	// (provider-key--<provider>, D3671): its value is row.value, it carries no
+	// copy marker, and it is never collapsed.
+	project bool
+	// value and version are what a project row is written with: the value the
+	// project entry holds and the container version it came from, or the value
+	// the majority of the repositories hold (F17) with no version.
+	value   []byte
+	version string
+	state   copyRowState
 	// why is the clause the state is reported with: what the entry holds
 	// against what this run would write. It carries names and versions only.
 	why string
+}
+
+// heldValue is the value this row writes: the project row's own value, else the
+// value read out of the answering container.
+func (r copyRow) heldValue() []byte {
+	if r.project {
+		return r.value
+	}
+	if r.held == nil {
+		return nil
+	}
+	return r.held.value
+}
+
+// heldVersion is the version this row's marker names: the project row carries
+// none (the project entry is written for the project and copied out of no
+// repository's container), a repository row carries the version of the
+// container its value was read from.
+func (r copyRow) heldVersion() string {
+	if r.project {
+		return r.version
+	}
+	if r.held == nil {
+		return ""
+	}
+	return r.held.version
 }
 
 // copyHold is one container read once, and everything the run holds of it.
@@ -495,9 +551,21 @@ type copyPlan struct {
 	lc     *localcfg.Config
 	store  *bundleStore
 	before bundleDoc
+	// root is the document as it stands, parsed once for the convergence's
+	// comparisons. The convergence reads an entry's value out of it and compares
+	// two values in memory; the loader's own Bundle is not enough, because the
+	// two families the convergence collapses (a repository's C1 entry and the
+	// project's provider entry) are indexed by the loader outside byName and so
+	// are reachable through no exported Lookup.
+	root *yaml.Node
 	// held is every container this read looked at, by Secret Manager ID.
 	held map[string]*copyHold
 	rows []copyRow
+	// notes are the convergence's own one-liners: a provider whose repositories
+	// disagree with no strict majority (a tie writes nothing, F17), and the
+	// overrides a collapse leaves standing (D3672, F19). They carry entry names
+	// and repository names and never a value.
+	notes []string
 }
 
 // release clear()s every value the plan holds and gives its slot back. It is
@@ -556,13 +624,25 @@ func copyPlanRead(ctx context.Context, e *initEngine) (*copyPlan, error) {
 		// sentence names the project owner who can.
 		return nil, &copySkip{reason: copyNotOwnerReason(lc), undone: true}
 	}
-	if err := refuseAnEntryTheServiceCannotRead(ctx, lc, repoCredentialFamily, repoCredentialSince); err != nil {
-		// The deployed service cannot read the family, so a document holding
-		// one of its entries is a document that service refuses WHOLE (F22):
-		// every caller of it, a coding run included, would be halted by this
-		// write. The work is owed, and the run that settles it is this one's
-		// own service stage, or the next `fugaro update`.
-		return nil, &copySkip{reason: copyServiceTooOldReason(), undone: true}
+	// The guard is judged over the newest of the two families this stage writes
+	// — C1's repository family and the project's provider family (D3671) — and
+	// both are held: the convergence writes the project entry for every
+	// provider and keeps a repository's own entry where its value differs, so
+	// the document it leaves holds both. The project family is the newer
+	// release, which is why this stage now honours projectProviderEntrySince
+	// (F18) as the writers (PK2) do. The deployed service cannot read a family
+	// the document holds, so a document holding one of its entries is a
+	// document that service refuses WHOLE (F22): every caller of it, a coding
+	// run included, would be halted by this write. The work is owed, and the
+	// run that settles it is this one's own service stage, or the next `fugaro
+	// update`.
+	if req := bundleReaderRequirement(
+		bundleEntryReader{entry: repoCredentialFamily, since: repoCredentialSince, held: true},
+		bundleEntryReader{entry: projectProviderFamily, since: projectProviderEntrySince, held: true},
+	); req != nil {
+		if err := refuseAnEntryTheServiceCannotRead(ctx, lc, req.entry, req.since); err != nil {
+			return nil, &copySkip{reason: copyServiceTooOldReason(), undone: true}
+		}
 	}
 	before, err := providerKeyBundleBefore(ctx, store)
 	if err != nil {
@@ -579,7 +659,11 @@ func copyPlanRead(ctx context.Context, e *initEngine) (*copyPlan, error) {
 			return nil, credsDocRefusal(store.id, err)
 		}
 	}
-	p := &copyPlan{lc: lc, store: store, before: before, held: map[string]*copyHold{}}
+	_, root, err := bundleNodes(before.raw)
+	if err != nil {
+		return nil, err
+	}
+	p := &copyPlan{lc: lc, store: store, before: before, root: root, held: map[string]*copyHold{}}
 	for _, pair := range pairs {
 		row, err := p.read(ctx, e, pair, held)
 		if err != nil {
@@ -589,6 +673,10 @@ func copyPlanRead(ctx context.Context, e *initEngine) (*copyPlan, error) {
 			return nil, err
 		}
 		p.rows = append(p.rows, row)
+	}
+	if err := p.converge(held); err != nil {
+		p.release()
+		return nil, err
 	}
 	return p, nil
 }
@@ -620,34 +708,31 @@ func copyBundleUnreadable(err error) error {
 // a version is a version of that one.
 func (p *copyPlan) read(ctx context.Context, e *initEngine, pair keyCopy, held *credsvc.Bundle) (copyRow, error) {
 	row := copyRow{pair: pair}
-	var h *copyHold
 	for _, id := range pair.homes() {
-		if got, ok := p.held[id]; ok {
-			h, row.from = got, id
-			break
-		}
-		value, version, found, err := copyContainerNewest(ctx, p.store, pair, id)
+		h, err := p.holdHome(ctx, e, pair, id)
 		if err != nil {
 			return row, err
 		}
-		if !found {
+		if h == nil {
 			continue
 		}
-		// The slots are built once per engine, and a stage driven on its own —
-		// a test, or an engine whose options were never read — has not built
-		// them yet.
-		e.slots()
-		release, err := e.hold(value)
-		if err != nil {
-			clear(value)
-			return row, err
+		if id == pair.repoID {
+			row.repoHeld = h
+		} else {
+			row.projectHeld = h
 		}
-		h = &copyHold{value: value, version: version, release: release}
-		p.held[id] = h
-		row.from = id
-		break
 	}
-	if h == nil {
+	// The answering home is the mount's own precedence: the repository's
+	// container while it holds a version, the project-wide copy otherwise
+	// (keyCopy.homes). It is what a pair with no convergence would write, and
+	// what the convergence falls back to where no project value can be decided.
+	switch {
+	case row.repoHeld != nil:
+		row.from, row.held = pair.repoID, row.repoHeld
+	case row.projectHeld != nil:
+		row.from, row.held = pair.projectID, row.projectHeld
+	}
+	if row.held == nil {
 		// A container holding nothing is the state a provider's key is in
 		// before anybody has stored one, and it is answered as the skip it
 		// is. It names the provider and the repository and not only the
@@ -666,9 +751,481 @@ func (p *copyPlan) read(ctx context.Context, e *initEngine, pair keyCopy, held *
 		}
 		return row, nil
 	}
-	row.held = h
-	row.state, row.why = copyDecide(held, pair, row.from, h.value, h.version)
 	return row, nil
+}
+
+// holdHome reads one of a pair's containers (id, one of keyCopy.homes), holding
+// its value once per container however many pairs name it, and answers nil when
+// it holds no version this run can read.
+func (p *copyPlan) holdHome(ctx context.Context, e *initEngine, pair keyCopy, id string) (*copyHold, error) {
+	if h, ok := p.held[id]; ok {
+		return h, nil
+	}
+	value, version, found, err := copyContainerNewest(ctx, p.store, pair, id)
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, nil
+	}
+	// The slots are built once per engine, and a stage driven on its own — a
+	// test, or an engine whose options were never read — has not built them
+	// yet.
+	e.slots()
+	release, err := e.hold(value)
+	if err != nil {
+		clear(value)
+		return nil, err
+	}
+	h := &copyHold{value: value, version: version, release: release}
+	p.held[id] = h
+	return h, nil
+}
+
+// converge rewrites the pairs' reads into the shape one key per provider wants
+// (D3670–D3673, F16, F17): the project entry written once per provider from the
+// project-wide container (or, where no container holds it, from the value the
+// majority of the repositories hold), and a repository entry kept only where
+// the repository's own container holds a value the project entry does not.
+// Repository entries equal to the project entry are collapsed — deleted — and
+// the Anthropic `--project` entries (config.AnthropicKeyAccount) collapse into
+// the project's own anthropic-api-key the same way (D3673).
+//
+// The read is over containers; the COMPARISON is over values in memory and
+// never printed, and a value that cannot be decided (a tie) writes and deletes
+// nothing (F17). A repository entry is never deleted when the project entry
+// does not serve its repository: for a provider that is the config's own
+// allow_data_to (the same predicate the route gates on, F14(2)), and for the
+// Anthropic half it is the cascade's own ownKeyBeforeTheProjects /
+// ProjectSecretReaches pair, so a repository whose own key is the last one that
+// serves it keeps it (T1, M3).
+func (p *copyPlan) converge(held *credsvc.Bundle) error {
+	var order []string
+	groups := map[string][]int{}
+	var own []int
+	for i := range p.rows {
+		if p.rows[i].pair.own {
+			own = append(own, i)
+			continue
+		}
+		provider := p.rows[i].pair.credential
+		if _, seen := groups[provider]; !seen {
+			order = append(order, provider)
+		}
+		groups[provider] = append(groups[provider], i)
+	}
+	rows := p.rows
+	out := make([]copyRow, 0, len(rows)+len(order))
+	for _, provider := range order {
+		idx := groups[provider]
+		pair := rows[idx[0]].pair
+		proj := p.projectValue(idx)
+		// A project row exists only where a value was decided: with none, there
+		// is no project entry to write and no comparison to make, and the tie —
+		// the one state a person has to act on — is named in one line of its own.
+		if proj.ok {
+			projectRow, err := p.projectRow(pair, proj)
+			if err != nil {
+				return err
+			}
+			out = append(out, projectRow)
+		} else if proj.tie {
+			p.notes = append(p.notes, fmt.Sprintf("%s: this installation's repositories hold more than one value with no majority, so no project entry was written and no entry was collapsed", pluginwire.Printable(provider)))
+		}
+		var overrides []string
+		for _, i := range idx {
+			row := rows[i]
+			own, hasOwn := row.ownValue(p)
+			if proj.ok && hasOwn && own != string(proj.value) {
+				overrides = append(overrides, row.pair.repo)
+			}
+			row.state, row.why = p.convergeRepository(row, proj, held)
+			out = append(out, row)
+		}
+		if len(overrides) > 0 {
+			slices.Sort(overrides)
+			p.notes = append(p.notes, fmt.Sprintf("%s: %s still hold%s and keep%s their own value, because it differs from the project entry", pluginwire.Printable(provider), strings.Join(overrides, ", "), plural(len(overrides), "s", ""), plural(len(overrides), "s", "")))
+		}
+	}
+	// The Anthropic half: the repository's own key (config.AnthropicKeyAccount)
+	// collapses into the project's own anthropic-api-key where equal (D3673),
+	// and is kept where it differs or where the project entry does not reach the
+	// repository (T1, M3).
+	for _, i := range own {
+		row := rows[i]
+		row.state, row.why = p.convergeOwnKey(row, held)
+		out = append(out, row)
+	}
+	p.rows = out
+	return nil
+}
+
+// projectValue is the value a provider's project entry is written with, read
+// the way F16 and F17 state: the project-wide container while it holds a
+// version, else the value most per-repository ENTRIES hold.
+//
+// The count is over the entries the bundle already holds for the provider —
+// what the service serves a repository today — and never over a container a
+// repository has and the bundle has not copied: an installation whose key never
+// lived in a project container converges from the per-repository entries it
+// holds (F17). A strict majority (more than half of the entries that exist)
+// decides; a tie, and an installation with no entry at all, decides nothing.
+type projectDecision struct {
+	value   []byte
+	from    string
+	version string
+	// ok is false when no project value could be decided: a tie, or no
+	// repository holding a value.
+	ok bool
+	// tie is true when the repositories disagree with no strict majority.
+	tie bool
+}
+
+func (p *copyPlan) projectValue(idx []int) projectDecision {
+	pair := p.rows[idx[0]].pair
+	if h := p.rows[idx[0]].projectHeld; h != nil {
+		return projectDecision{value: h.value, from: pair.projectID, version: h.version, ok: true}
+	}
+	// The project entry the document already holds is the next source, and it is
+	// read back FIRST for the reason the acceptance gives: a converged
+	// installation's own entry is what the repositories are compared against,
+	// and recomputing it from the entries would find none — the entries it was
+	// computed from are the ones a previous run collapsed — and oscillate.
+	if name, err := credsvc.ProjectProviderKey(pair.credential); err == nil {
+		if value, _, _, found := p.heldProviderEntry(name); found {
+			return projectDecision{value: []byte(value), ok: true}
+		}
+	}
+	counts := map[string]int{}
+	var order []string
+	for _, i := range idx {
+		v, ok := p.rows[i].entryValue(p)
+		if !ok {
+			continue
+		}
+		if _, seen := counts[v]; !seen {
+			order = append(order, v)
+		}
+		counts[v]++
+	}
+	total := 0
+	for _, n := range counts {
+		total += n
+	}
+	if total == 0 {
+		return projectDecision{}
+	}
+	for _, v := range order {
+		if counts[v]*2 > total {
+			return projectDecision{value: []byte(v), ok: true}
+		}
+	}
+	return projectDecision{tie: true}
+}
+
+// projectRow is the synthetic row that writes one provider's project entry
+// (provider-key--<provider>, D3671) with the value projectValue decided, and it
+// is only reached for a provider whose value was decided (converge skips it
+// otherwise). It carries no copy marker (the project entry is written for the
+// project and copied out of no repository's container), so its decision is a
+// plain value comparison against the entry the bundle already holds: equal is
+// unchanged, anything else is written.
+func (p *copyPlan) projectRow(pair keyCopy, proj projectDecision) (copyRow, error) {
+	name, err := credsvc.ProjectProviderKey(pair.credential)
+	if err != nil {
+		return copyRow{}, userErr("%s is not a provider name the project entry can carry: %v; nothing was copied", pluginwire.Printable(pair.credential), err)
+	}
+	row := copyRow{
+		pair: keyCopy{
+			container:  pair.container,
+			projectID:  pair.projectID,
+			entry:      name,
+			baseURL:    pair.baseURL,
+			auth:       pair.auth,
+			credential: pair.credential,
+		},
+		project: true,
+		value:   proj.value,
+		from:    proj.from,
+		version: proj.version,
+	}
+	if value, baseURL, auth, found := p.heldProviderEntry(name); found && value == string(proj.value) && baseURL == pair.baseURL && auth == pair.auth {
+		row.state = copyUnchanged
+		row.why = "the entry already holds what the project's own declaration says"
+		return row, nil
+	}
+	row.state = copyNew
+	return row, nil
+}
+
+// entryValue is the value the bundle already holds under the repository's own
+// entry for the pair, and whether the entry is one the count may read at all. It
+// is what F17 counts: the value most per-repository ENTRIES hold.
+//
+// The count reads only the entries the COPY wrote — those carrying its marker
+// (D3014) — because an entry the copy did not write is a repository's OWN key
+// (the override of D3672: `fugaro secrets set` at repository scope writes one,
+// and so does a hand edit), and writing it to the project entry would widen a
+// key its writer scoped to one repository to every repository the route admits.
+// The exclusion only ever narrows what a run writes: the entry itself is still
+// compared against the project entry and kept where it differs.
+func (r copyRow) entryValue(p *copyPlan) (string, bool) {
+	value, found := p.heldEntryValue(r.pair.entry)
+	if !found {
+		return "", false
+	}
+	if _, marked := bundleEntrySource(p.root, r.pair.entry); !marked {
+		return "", false
+	}
+	return value, true
+}
+
+// bundleEntrySource is the copy marker the document holds under one entry, and
+// whether it carries one: the container and the version the value was copied
+// from (credsvc.ProviderKeySource, D3014). A plain scalar, an entry the document
+// does not hold, and an entry whose marker is absent or empty all answer false —
+// which is what tells an entry the copy wrote from one it did not.
+func bundleEntrySource(root *yaml.Node, key string) (credsvc.ProviderKeySource, bool) {
+	node, found := bundleEntryNode(root, key)
+	if !found || node.Kind != yaml.MappingNode {
+		return credsvc.ProviderKeySource{}, false
+	}
+	for i := 0; i+1 < len(node.Content); i += 2 {
+		if node.Content[i].Value != "source" || node.Content[i+1].Kind != yaml.MappingNode {
+			continue
+		}
+		source := node.Content[i+1]
+		var marker credsvc.ProviderKeySource
+		marker.Container, _ = mappingField(source, "container")
+		marker.Version, _ = mappingField(source, "version")
+		return marker, !marker.IsZero()
+	}
+	return credsvc.ProviderKeySource{}, false
+}
+
+// ownValue is the value one repository holds of its own, for the override
+// decision (D3672, F16): its own container's while it holds a version, else the
+// value of the entry the bundle already holds for it. ok is false for a
+// repository that holds neither. The container answers first because that is
+// the value a run of the repository is served while it holds one, which is the
+// value an override is kept for.
+func (r copyRow) ownValue(p *copyPlan) (string, bool) {
+	if r.repoHeld != nil {
+		return string(r.repoHeld.value), true
+	}
+	return p.heldEntryValue(r.pair.entry)
+}
+
+// heldEntryValue is the value the document already holds under one entry name,
+// whatever family the entry belongs to, and whether it holds one. It reads the
+// raw document and not the loader's Bundle, because the two families the
+// convergence compares — a repository's C1 entry and the project's provider
+// entry — are indexed by the loader outside byName, so no exported Lookup
+// reaches them.
+func (p *copyPlan) heldEntryValue(key string) (string, bool) {
+	return bundleDocEntryValue(p.root, key)
+}
+
+// heldProviderEntry is a provider-family entry (a mapping of key, base_url and
+// auth) the document already holds under key, and whether it holds one: the
+// value and the two routing facts a project row is compared against before it
+// is written.
+func (p *copyPlan) heldProviderEntry(key string) (value, baseURL, auth string, ok bool) {
+	return bundleProviderEntry(p.root, key)
+}
+
+// bundleProviderEntry reads a provider-family entry — a repository's C1 entry
+// or the project's provider entry, both mappings of key, base_url and auth —
+// out of the raw document under key. A key the document holds as a plain scalar
+// (every model credential) or does not hold at all answers false, which is what
+// tells a provider entry from one.
+func bundleProviderEntry(root *yaml.Node, key string) (value, baseURL, auth string, ok bool) {
+	node, found := bundleEntryNode(root, key)
+	if !found || node.Kind != yaml.MappingNode {
+		return "", "", "", false
+	}
+	value, _ = mappingField(node, "key")
+	baseURL, _ = mappingField(node, "base_url")
+	auth, _ = mappingField(node, "auth")
+	return value, baseURL, auth, true
+}
+
+// bundleEntryNode is the value node root holds under key, and whether it holds
+// one.
+func bundleEntryNode(root *yaml.Node, key string) (*yaml.Node, bool) {
+	for i := 0; i+1 < len(root.Content); i += 2 {
+		if root.Content[i].Value == key {
+			return root.Content[i+1], true
+		}
+	}
+	return nil, false
+}
+
+// bundleDocEntryValue is the value the document holds under key: a provider-family
+// entry (a mapping of key, base_url and auth) answers its own "key" field, and
+// every other entry is a plain scalar. ok is false for a key the document does
+// not hold, and for an entry whose value is not a string — which the loader
+// would refuse the whole document over, so a value read out of one would be a
+// value the service never held.
+func bundleDocEntryValue(root *yaml.Node, key string) (string, bool) {
+	node, found := bundleEntryNode(root, key)
+	if !found {
+		return "", false
+	}
+	switch node.Kind {
+	case yaml.ScalarNode:
+		return node.Value, true
+	case yaml.MappingNode:
+		return mappingField(node, "key")
+	}
+	return "", false
+}
+
+// mappingField is the string a mapping node holds under name, and whether it
+// holds one. A name mapped to something that is not a scalar counts as absent,
+// for bundleDocEntryValue's reason.
+func mappingField(node *yaml.Node, name string) (string, bool) {
+	for i := 0; i+1 < len(node.Content); i += 2 {
+		if node.Content[i].Value == name && node.Content[i+1].Kind == yaml.ScalarNode {
+			return node.Content[i+1].Value, true
+		}
+	}
+	return "", false
+}
+
+// convergeRepository decides one repository's provider entry: kept as an
+// override where its own value differs from the project entry's, collapsed where
+// it is equal or where the repository holds none of its own (the project entry
+// serves it), and left alone where the project value could not be decided (T1,
+// M3). It never deletes an entry whose value it did not compare to the project
+// entry's in memory.
+func (p *copyPlan) convergeRepository(row copyRow, proj projectDecision, held *credsvc.Bundle) (copyRowState, string) {
+	own, hasOwn := row.ownValue(p)
+	if !proj.ok {
+		// No project value could be decided — a tie, or no value anywhere — so
+		// nothing is collapsed: the copy falls back to its ordinary per-entry
+		// answer, which is a write where the container moved and a leave where
+		// it did not.
+		switch {
+		case row.repoHeld != nil:
+			return copyDecide(held, row.pair, row.from, row.repoHeld.value, row.repoHeld.version)
+		case hasOwn:
+			// The entry holds the repository's only value and there is no
+			// container to copy it from: left exactly as it is.
+			return copyUnchanged, fmt.Sprintf("the entry holds this repository's own value, and neither the project-wide container nor a majority of the repositories holds one to converge on %s", projectEntryName(row.pair.credential))
+		default:
+			return copyAbsent, fmt.Sprintf("%s holds no version this run can read, so %s is served no key", safetext.Field(row.pair.container), row.pair.name())
+		}
+	}
+	if hasOwn && own != string(proj.value) {
+		// A repository's own value differs: the entry is its override and is
+		// kept (D3672). Where the repository has its own container the entry is
+		// written from it by the copy's own marker rule; where it has none the
+		// value is the entry's own and the entry is kept exactly as it is.
+		if row.repoHeld != nil {
+			return copyDecide(held, row.pair, row.pair.repoID, row.repoHeld.value, row.repoHeld.version)
+		}
+		return copyUnchanged, fmt.Sprintf("the entry holds this repository's own value, which differs from the project entry %s, and there is no container to copy it from", projectEntryName(row.pair.credential))
+	}
+	// The repository holds no value of its own, or one equal to the project's.
+	// Before anything is collapsed, the project entry must SERVE this
+	// repository: the provider half's predicate is the route's own —
+	// providers.<p>.allow_data_to (AllowsData, F14(2)) — and a repository the
+	// route refuses before it reads the bundle is one whose own entry is the
+	// last record of it, so an equal entry there is kept and named rather than
+	// deleted (T1, M3).
+	if !p.providerServesRepo(row.pair) {
+		if _, found := p.heldEntryValue(row.pair.entry); !found {
+			return copyAbsent, fmt.Sprintf("the project entry %s does not serve %s and the repository holds no entry of its own", projectEntryName(row.pair.credential), pluginwire.Printable(row.pair.repo))
+		}
+		return copyUnchanged, fmt.Sprintf("the entry holds this repository's own value, and the project entry %s does not serve %s (providers.%s.allow_data_to), so the entry is the last one that does", projectEntryName(row.pair.credential), pluginwire.Printable(row.pair.repo), pluginwire.Printable(row.pair.credential))
+	}
+	// The project entry serves it, so the repository's own entry is redundant
+	// and is collapsed — but only where one is there to delete. With none
+	// there, nothing is written and nothing is deleted, which is the state the
+	// convergence leaves every repository of an installation in.
+	entry, found := p.heldEntryValue(row.pair.entry)
+	if !found {
+		return copyServed, fmt.Sprintf("the project entry %s serves %s, so no entry of its own is written", projectEntryName(row.pair.credential), pluginwire.Printable(row.pair.repo))
+	}
+	// The collapse DELETES the entry, so it is made only where the entry's own
+	// value is the project's: the entry the reader prefers is one this run
+	// proved redundant (F16, D3672). An entry holding anything else — the
+	// repository's container having moved ahead of it, say — is not equal to
+	// the project entry and is decided by the marker's own rule instead, which
+	// writes it from the container the repository is served and never overwrites
+	// what the copy did not write (copyDecide, R4).
+	if entry != string(proj.value) && row.repoHeld != nil {
+		return copyDecide(held, row.pair, row.pair.repoID, row.repoHeld.value, row.repoHeld.version)
+	}
+	return copyCollapse, fmt.Sprintf("the entry holds what the project entry %s holds, so the reader's own preference for it (D3672) serves the same value either way", projectEntryName(row.pair.credential))
+}
+
+// providerServesRepo is the route's own predicate read for one pair (F14(2),
+// T1, M3): whether providers.<credential>.allow_data_to admits the pair's
+// repository, which is the same predicate the route refuses a provider call
+// with before it reads the bundle. It is the provider half's half of the
+// last-serving-entry proof; the Anthropic half is convergeOwnKey's own
+// (ProjectSecretReaches). A provider the config no longer declares answers
+// false, so an entry for it is never collapsed on the strength of a project
+// entry no route would read for it.
+func (p *copyPlan) providerServesRepo(pair keyCopy) bool {
+	prov, ok := p.lc.Providers[pair.credential]
+	return ok && prov.AllowsData(pair.repo)
+}
+
+// convergeOwnKey decides one repository's Anthropic key entry
+// (config.AnthropicKeyAccount): collapsed into the project's own
+// anthropic-api-key where the values are equal AND the project entry reaches
+// the repository, kept where the values differ or the project entry is the
+// repository's last serving entry (T1, M3, D3673).
+//
+// The two predicates are the cascade's own: ProjectSecretReaches is the reach
+// the deployer's gate answers for the project's Anthropic key, and
+// ownKeyBeforeTheProjects is what makes the repository's own entry the one its
+// runs are served while it holds one — so an installation whose project entry
+// does not reach this repository keeps its own entry rather than losing the
+// last key that serves it.
+func (p *copyPlan) convergeOwnKey(row copyRow, held *credsvc.Bundle) (copyRowState, string) {
+	own, ok := row.ownValue(p)
+	if !ok {
+		return copyAbsent, row.why
+	}
+	project, found := p.heldEntryValue(config.AnthropicSecret)
+	reaches := config.ProjectSecretReaches(p.lc.ProjectSecrets, config.AnthropicSecret, row.pair.repo)
+	equal := found && own == project
+	if !equal || !reaches {
+		// Differing, or the project entry does not serve this repository: the
+		// repository's own entry is kept and is the last serving one
+		// (ownKeyBeforeTheProjects drops the project's key wherever this entry
+		// exists). Where the repository has its own container the entry is
+		// written from it; where it has none the value is the entry's own and
+		// the entry is kept exactly as it is.
+		if row.repoHeld != nil {
+			return copyDecide(held, row.pair, row.pair.repoID, row.repoHeld.value, row.repoHeld.version)
+		}
+		if _, found := p.heldEntryValue(row.pair.entry); found {
+			if !equal {
+				return copyUnchanged, fmt.Sprintf("the entry holds this repository's own Anthropic key, which differs from the project's %s, and there is no container to copy it from", config.AnthropicSecret)
+			}
+			return copyUnchanged, fmt.Sprintf("the project entry %s does not reach %s, so its own entry is the last one that serves it (ownKeyBeforeTheProjects, ProjectSecretReaches)", config.AnthropicSecret, pluginwire.Printable(row.pair.repo))
+		}
+		return copyAbsent, fmt.Sprintf("the project entry %s serves %s and the repository holds no Anthropic key of its own", config.AnthropicSecret, pluginwire.Printable(row.pair.repo))
+	}
+	if _, found := p.heldEntryValue(row.pair.entry); !found {
+		return copyServed, fmt.Sprintf("the project entry %s serves %s, so no Anthropic key of its own is written", config.AnthropicSecret, pluginwire.Printable(row.pair.repo))
+	}
+	return copyCollapse, fmt.Sprintf("the entry holds what the project's own %s holds and the project entry serves %s, so the entry is redundant", config.AnthropicSecret, pluginwire.Printable(row.pair.repo))
+}
+
+// projectEntryName is the project entry name of a provider, or the empty string
+// for a name the rule refuses (which no writer reaches).
+func projectEntryName(provider string) string {
+	name, err := credsvc.ProjectProviderKey(provider)
+	if err != nil {
+		return ""
+	}
+	return name
 }
 
 // copyContainerNewest reads the newest version of one of a pair's containers
@@ -846,11 +1403,26 @@ func copyEntryNode(pair keyCopy, from string, value []byte, version string) (*ya
 	return root, nil
 }
 
-// writes are the rows this run would write, in the order the pairs came in.
+// writes are the entries this run sets, in the order the rows came in: the
+// project's one entry per provider (D3671) and a repository's own entry where
+// its value differs from the project's (D3672).
 func (p *copyPlan) writes() []copyRow {
 	var out []copyRow
 	for _, row := range p.rows {
 		if row.state == copyNew || row.state == copyFollow {
+			out = append(out, row)
+		}
+	}
+	return out
+}
+
+// collapses are the repository entries this run deletes, because their value was
+// proved equal to the project entry's in memory (D3672, D3673). They are what
+// makes the convergence one document rather than a write beside a stale entry.
+func (p *copyPlan) collapses() []copyRow {
+	var out []copyRow
+	for _, row := range p.rows {
+		if row.state == copyCollapse {
 			out = append(out, row)
 		}
 	}
@@ -877,11 +1449,16 @@ func (p *copyPlan) count(state copyRowState) int {
 // every repository that never stored a key of its own, which is most of them,
 // and naming each would be a list of repositories a person has nothing to do
 // about standing in the line that says what the run wrote.
-func (r copyRow) reports() bool { return !(r.state == copyAbsent && r.pair.own) }
+func (r copyRow) reports() bool {
+	return r.state != copyServed && !(r.state == copyAbsent && r.pair.own)
+}
 
 // rest is the parenthetical the counts after the first one are said in.
 func (p *copyPlan) rest() string {
 	var parts []string
+	if n := p.count(copyCollapse); n > 0 {
+		parts = append(parts, fmt.Sprintf("%d collapsed into the project's", n))
+	}
 	if n := p.count(copyUnchanged); n > 0 {
 		parts = append(parts, fmt.Sprintf("%d already there", n))
 	}
@@ -916,7 +1493,7 @@ func (p *copyPlan) rest() string {
 // copy, and the sentence the first state earns would tell a person their keys
 // are served when no container holds them.
 func (p *copyPlan) idle() (string, bool) {
-	if len(p.writes()) > 0 {
+	if len(p.writes()) > 0 || len(p.collapses()) > 0 {
 		return "", false
 	}
 	lead := "every model key of this installation is already in the credentials service's bundle"
@@ -932,7 +1509,7 @@ func (p *copyPlan) idle() (string, bool) {
 	case p.count(copyAbsent) > 0:
 		lead = "every model key this installation holds outside the credentials service's bundle is either already in it or a container that holds nothing to copy"
 	}
-	return lead + p.rest() + p.leftClause() + p.absentClause(), true
+	return lead + p.rest() + p.leftClause() + p.absentClause() + p.notesClause(), true
 }
 
 // leftClause names the entries this run leaves alone because it did not write
@@ -974,9 +1551,21 @@ func (p *copyPlan) absentClause() string {
 	return ": nothing is copied for " + strings.Join(names, ", ")
 }
 
+// notesClause is the convergence's own lines, each already a sentence: the
+// provider whose repositories disagree with no majority (F17), and the
+// repositories a collapse leaves holding their own key (D3672, F19). They are
+// printed by the idle line and by the stage's own notes, and they carry entry
+// and repository names and never a value.
+func (p *copyPlan) notesClause() string {
+	if len(p.notes) == 0 {
+		return ""
+	}
+	return ". " + strings.Join(p.notes, "; ")
+}
+
 // planDetail is what the stage says it is about to do.
 func (p *copyPlan) planDetail() string {
-	return fmt.Sprintf("the credentials service's bundle %s at %s: this run copies %d model key(s) into it%s",
+	return fmt.Sprintf("the credentials service's bundle %s at %s: this run converges %d model key(s) into it%s",
 		safetext.Field(p.store.id), versionWord(p.before.version), len(p.writes()), p.rest())
 }
 
@@ -989,7 +1578,9 @@ func versionWord(version string) string {
 }
 
 // document is the bundle this run leaves in place: the document as it is, with
-// one entry set for each pair that is written — all of them in ONE version.
+// the project entry set for each provider, a repository's own entry set where
+// its value differs, and each equal repository entry deleted — all of them in
+// ONE version.
 //
 // One version and not one write per pair, for providerKeyBundleDoc's reason: an
 // entry written for some of the repositories a key serves and not for the
@@ -997,19 +1588,45 @@ func versionWord(version string) string {
 // on others, which is a half-applied move. The read-modify-write edits YAML
 // nodes rather than rebuilding the document from a map, so every entry this
 // write was not asked about keeps its bytes.
+//
+// The project entry's node carries no marker (the project entry is written for
+// the project and copied out of no repository's container, PK1's contract), so
+// it is built by the same value node the project-wide writers use
+// (providerKeyValueNode). A repository's override keeps the copy's own marker.
 func (p *copyPlan) document() ([]byte, error) {
 	doc, root, err := bundleNodes(p.before.raw)
 	if err != nil {
 		return nil, err
 	}
 	for _, row := range p.writes() {
-		node, err := copyEntryNode(row.pair, row.from, row.held.value, row.held.version)
+		var node *yaml.Node
+		if row.project {
+			node, err = providerKeyValueNode(p.lc, row.pair.credential, row.heldValue())
+		} else {
+			node, err = copyEntryNode(row.pair, row.from, row.heldValue(), row.heldVersion())
+		}
 		if err != nil {
 			return nil, err
 		}
 		setBundleNodeValue(root, row.pair.entry, node)
 	}
+	for _, row := range p.collapses() {
+		deleteBundleNode(root, row.pair.entry)
+	}
 	return marshalBundle(doc)
+}
+
+// deleteBundleNode removes key from root, leaving every other entry's bytes
+// alone. A key root does not hold is left alone: a collapse is decided from the
+// bundle's own entries, so the entry is there, and this is the no-op a repeated
+// read of the same state makes.
+func deleteBundleNode(root *yaml.Node, key string) {
+	for i := 0; i+1 < len(root.Content); i += 2 {
+		if root.Content[i].Value == key {
+			root.Content = append(root.Content[:i], root.Content[i+2:]...)
+			return
+		}
+	}
 }
 
 // write lands the whole document as one version of the bundle, through the tail
@@ -1054,11 +1671,11 @@ func (p *copyPlan) confirm(cmd *cobra.Command, yes bool, w io.Writer, managed bo
 
 // what names this write as the confirmation reads it.
 func (p *copyPlan) what() string {
-	return fmt.Sprintf("this copies %d model key(s) of this installation into the credentials service's bundle %s, in one version: each entry carries the container and the version it was copied from, and no value is printed, logged or carried anywhere else",
-		len(p.writes()), safetext.Field(p.store.id))
+	return fmt.Sprintf("this converges this installation's model keys into the credentials service's bundle %s, in one version: the project's one entry per provider, a repository's own entry only where its value differs, and each equal repository entry deleted, with no value printed, logged or carried anywhere else",
+		safetext.Field(p.store.id))
 }
 
-// print is the one confirmation diff: each pair and what this run does with it.
+// print is the one confirmation diff: each entry and what this run does with it.
 // It carries entry names, container names and versions, and never a value.
 //
 // A row the run does not report is not in it (copyRow.reports): the diff is what
@@ -1067,7 +1684,7 @@ func (p *copyPlan) what() string {
 // repositories of an installation are in, and a diff that listed them would bury
 // the rows the person is reading it for.
 func (p *copyPlan) print(w io.Writer) {
-	fmt.Fprintf(w, "%s: this run copies this installation's model keys into the credentials service's bundle at %s\n",
+	fmt.Fprintf(w, "%s: this run converges this installation's model keys in the credentials service's bundle at %s\n",
 		safetext.Field(p.store.id), versionWord(p.before.version))
 	for _, row := range p.rows {
 		if !row.reports() {
@@ -1075,34 +1692,66 @@ func (p *copyPlan) print(w io.Writer) {
 		}
 		fmt.Fprintf(w, "  %s: %s\n", safetext.Field(row.pair.entry), row.line())
 	}
+	for _, note := range p.notes {
+		fmt.Fprintf(w, "  %s\n", note)
+	}
 }
 
-// line is one pair as the diff says it: what this run does, and why.
+// line is one row as the diff says it: what this run does, and why.
 func (r copyRow) line() string {
+	if r.project {
+		switch r.state {
+		case copyNew:
+			if r.from != "" {
+				return fmt.Sprintf("written for the project, from %s version %s", r.pair.homeScope(r.from), safetext.Field(r.heldVersion()))
+			}
+			return "written for the project, from the value most repositories hold"
+		case copyUnchanged:
+			return "unchanged: " + r.why
+		}
+		return r.why
+	}
 	switch r.state {
 	case copyNew:
-		return fmt.Sprintf("written, from %s version %s", safetext.Field(r.pair.container), safetext.Field(r.held.version))
+		return fmt.Sprintf("written, from %s version %s", safetext.Field(r.pair.container), safetext.Field(r.heldVersion()))
 	case copyFollow:
 		return "written again: " + r.why
 	case copyUnchanged:
 		return "unchanged: " + r.why
 	case copyAbsent:
 		return "nothing to copy: " + r.why
+	case copyCollapse:
+		return "deleted: " + r.why
+	case copyServed:
+		return ""
 	}
 	return "left as it is: " + r.why
 }
 
-// note is the one line this stage prints for an entry it wrote, after the
-// version has landed — which is D3014's line, naming the container the value
-// was copied from and the entry it was written under. Nothing else about the
-// write is printed per pair: the stage's own line carries the count.
+// note is the one line this stage prints for an entry it wrote or deleted, after
+// the version has landed — which is D3014's line for a copy, naming the container
+// the value was copied from and the entry it was written under, and the collapse
+// line for an entry proved equal to the project's. Nothing else about the write
+// is printed per row: the stage's own line carries the count.
 func (r copyRow) note() string {
+	if r.project {
+		if r.from != "" {
+			return fmt.Sprintf("note: the project entry %s is written for %s, from the project-wide container version %s\n",
+				safetext.Field(r.pair.entry), pluginwire.Printable(r.pair.credential), safetext.Field(r.heldVersion()))
+		}
+		return fmt.Sprintf("note: the project entry %s is written for %s, from the value most repositories hold\n",
+			safetext.Field(r.pair.entry), pluginwire.Printable(r.pair.credential))
+	}
+	if r.state == copyCollapse {
+		return fmt.Sprintf("note: the entry %s is deleted, for %s: it holds what the project entry holds\n",
+			safetext.Field(r.pair.entry), r.pair.name())
+	}
 	if r.state == copyNew {
 		return fmt.Sprintf("note: the entry %s is copied from version %s of %s, for %s\n",
-			safetext.Field(r.pair.entry), safetext.Field(r.held.version), r.pair.homeScope(r.from), r.pair.name())
+			safetext.Field(r.pair.entry), safetext.Field(r.heldVersion()), r.pair.homeScope(r.from), r.pair.name())
 	}
 	return fmt.Sprintf("note: the entry %s is copied again from version %s of %s, for %s: %s\n",
-		safetext.Field(r.pair.entry), safetext.Field(r.held.version), r.pair.homeScope(r.from), r.pair.name(), r.why)
+		safetext.Field(r.pair.entry), safetext.Field(r.heldVersion()), r.pair.homeScope(r.from), r.pair.name(), r.why)
 }
 
 // copyStage is the stage itself. It is SelfConfirming, like the policy, the
@@ -1209,28 +1858,32 @@ func (s *copyStage) Apply(ctx context.Context, env initflow.Env) (initflow.Outco
 	// The values are the document's by now — every form of each of them is
 	// written, and the redaction carried them while the run held them — so what
 	// the run holds is given back before anything else is printed.
-	writes := p.writes()
+	writes, collapses := p.writes(), p.collapses()
 	p.release()
 	for _, row := range writes {
 		fmt.Fprint(s.e.r.w, row.note())
 	}
+	for _, row := range collapses {
+		fmt.Fprint(s.e.r.w, row.note())
+	}
 	s.p = p
-	return initflow.Outcome{
-		Changed: true,
-		Detail: fmt.Sprintf("copied %d model key(s) into the credentials service's bundle %s, as version %s",
-			len(writes), safetext.Field(p.store.id), safetext.Field(res.version)),
-	}, nil
+	detail := fmt.Sprintf("converged %d model key(s) into the credentials service's bundle %s, as version %s",
+		len(writes), safetext.Field(p.store.id), safetext.Field(res.version))
+	if n := len(collapses); n > 0 {
+		detail += fmt.Sprintf(", collapsing %d equal repository %s", n, plural(n, "entry", "entries"))
+	}
+	return initflow.Outcome{Changed: true, Detail: detail}, nil
 }
 
 // Verify re-reads every entry this run wrote and checks that the bundle really
-// carries it, with the marker naming the container and the version it came
-// from. The value is not compared: the write's own re-read is the whole
-// document byte for byte (bundleAddVerified), and what is left for this to
-// check is the half a whole-document comparison cannot speak about — that the
-// entry the service will be served is under the name the copy meant, carrying
-// the copy's own marker and the facts the declaration states.
+// carries it — with the marker naming the container and the version it came from
+// for a repository's override, and under the project's own name with the
+// declaration's facts and no marker for the project entry — and that every entry
+// it collapsed is gone. The value is not compared: the write's own re-read is
+// the whole document byte for byte (bundleAddVerified), and what is left for
+// this to check is the half a whole-document comparison cannot speak about.
 func (s *copyStage) Verify(ctx context.Context) error {
-	if s.p == nil || len(s.p.writes()) == 0 {
+	if s.p == nil || (len(s.p.writes()) == 0 && len(s.p.collapses()) == 0) {
 		// The run wrote nothing, or was skipped: there is nothing of this
 		// run's to read back.
 		return nil
@@ -1244,7 +1897,21 @@ func (s *copyStage) Verify(ctx context.Context) error {
 	if err != nil {
 		return credsDocRefusal(p.store.id, err)
 	}
+	_, root, err := bundleNodes(after.raw)
+	if err != nil {
+		return err
+	}
 	for _, row := range p.writes() {
+		if row.project {
+			_, baseURL, auth, found := bundleProviderEntry(root, row.pair.entry)
+			if !found {
+				return fmt.Errorf("the credentials service's bundle at version %s holds no project entry %s, though this run wrote one into it", safetext.Field(after.version), safetext.Field(row.pair.entry))
+			}
+			if baseURL != row.pair.baseURL || auth != row.pair.auth {
+				return fmt.Errorf("the project entry %s was written by this run but does not carry the address and the auth shape the provider's declaration states", safetext.Field(row.pair.entry))
+			}
+			continue
+		}
 		slug, credential, ok := credsvc.RepoCredentialByKey(row.pair.entry)
 		if !ok {
 			return fmt.Errorf("the entry name %s is not one C1's rule builds", safetext.Field(row.pair.entry))
@@ -1253,11 +1920,16 @@ func (s *copyStage) Verify(ctx context.Context) error {
 		if !found {
 			return fmt.Errorf("the credentials service's bundle at version %s holds no entry %s, though this run copied one into it", safetext.Field(after.version), safetext.Field(row.pair.entry))
 		}
-		if entry.Source.Container != row.from || entry.Source.Version != row.held.version {
+		if entry.Source.Container != row.from || entry.Source.Version != row.heldVersion() {
 			return fmt.Errorf("the entry %s was written by this run but does not carry the container and the version it was copied from", safetext.Field(row.pair.entry))
 		}
 		if !copyEntryFactsMatch(entry, row.pair) {
 			return fmt.Errorf("the entry %s was written by this run but does not carry the address and the auth shape the credential's own declaration states", safetext.Field(row.pair.entry))
+		}
+	}
+	for _, row := range p.collapses() {
+		if _, found := bundleEntryNode(root, row.pair.entry); found {
+			return fmt.Errorf("the credentials service's bundle at version %s still holds the entry %s, though this run collapsed it", safetext.Field(after.version), safetext.Field(row.pair.entry))
 		}
 	}
 	return nil

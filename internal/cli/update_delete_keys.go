@@ -11,7 +11,9 @@ import (
 	"strings"
 
 	"google.golang.org/api/googleapi"
+	"gopkg.in/yaml.v3"
 
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/initflow"
@@ -108,6 +110,15 @@ func (r *initRun) copiedModelSecrets(ctx context.Context, lc *localcfg.Config, s
 		r.detailOnly(fmt.Sprintf("no model container of %s was released: the credentials service's bundle could not be read (%s)", oneLineCLI(spec.Name), oneLineCLI(remoteErr(err, nil).Error())))
 		return nil
 	}
+	// The raw document too, for the same reason the copy reads it
+	// (copyPlan.root): the project entry a repository is served from after the
+	// convergence is indexed by the loader outside byName, so no exported
+	// Lookup reaches it and the release reads its value out of the document.
+	_, root, err := bundleNodes(before.raw)
+	if err != nil {
+		r.detailOnly(fmt.Sprintf("no model container of %s was released: the credentials service's bundle could not be read (%s)", oneLineCLI(spec.Name), oneLineCLI(remoteErr(err, nil).Error())))
+		return nil
+	}
 	pairs, err := copySources(ctx, lc)
 	if err != nil {
 		r.detailOnly(fmt.Sprintf("no model container of %s was released: the installation's model keys could not be enumerated (%s)", oneLineCLI(spec.Name), oneLineCLI(remoteErr(err, nil).Error())))
@@ -115,7 +126,7 @@ func (r *initRun) copiedModelSecrets(ctx context.Context, lc *localcfg.Config, s
 	}
 	var out []string
 	for _, name := range candidates {
-		if r.copiedModelContainer(ctx, store, spec, bundle, pairs, name) {
+		if r.copiedModelContainer(ctx, store, spec, bundle, root, pairs, name) {
 			out = append(out, name)
 		}
 	}
@@ -137,7 +148,15 @@ func (r *initRun) copiedModelSecrets(ctx context.Context, lc *localcfg.Config, s
 // cannot read back, an entry the bundle does not hold, and an entry carrying
 // no marker are the three ways a value is NOT this copy's -- an entry a person
 // wrote by hand is one no release may act on, however equal its bytes.
-func (r *initRun) copiedModelContainer(ctx context.Context, store *bundleStore, spec infra.RepoSpec, bundle *credsvc.Bundle, pairs []keyCopy, name string) bool {
+//
+// The repository entry is the first proof and the project entry the second, in
+// that order because the first is the narrower one the reader prefers: while the
+// repository holds an entry of its own, that entry's marker is what the release
+// reads (KS15, R4). After the convergence the repository holds no entry of its
+// own -- PK3 collapses it into the project entry -- so the marker is gone with
+// it and the proof is the project entry's own value, read back and compared in
+// memory (F7, F16).
+func (r *initRun) copiedModelContainer(ctx context.Context, store *bundleStore, spec infra.RepoSpec, bundle *credsvc.Bundle, root *yaml.Node, pairs []keyCopy, name string) bool {
 	id := spec.Secrets[name]
 	if id == "" {
 		return false
@@ -157,30 +176,96 @@ func (r *initRun) copiedModelContainer(ctx context.Context, store *bundleStore, 
 	if !ok {
 		return false
 	}
-	entry, ok := credsvc.ReadProviderKey(bundle, slug, credential)
-	if !ok || entry.Source.IsZero() || entry.Source.Container != id {
+	if entry, ok := credsvc.ReadProviderKey(bundle, slug, credential); ok {
+		if entry.Source.IsZero() || entry.Source.Container != id {
+			return false
+		}
+		number, there, err := containerNewestVersion(ctx, store, id)
+		if err != nil {
+			// A read that failed is not an absence (R7): the container is left
+			// exactly where it is, and the line says which call did not answer.
+			r.detailOnly(fmt.Sprintf("%s's container was not read, so it is left alone: %s", oneLineCLI(name), oneLineCLI(remoteErr(err, nil).Error())))
+			return false
+		}
+		if !there {
+			// The container is gone and the bundle holds the value it was read
+			// from: the release has already been made, and re-deriving it here is
+			// what keeps a later update from creating the container again and
+			// asking for a key the service already serves.
+			return true
+		}
+		if number == "" {
+			// Every version is disabled or destroyed: nothing of it is readable
+			// now, and what those versions hold is not this copy's to lose.
+			return false
+		}
+		return number == entry.Source.Version
+	}
+	return r.copiedContainerHeldByProject(ctx, store, root, pair, name, id)
+}
+
+// copiedContainerHeldByProject is the release's second proof, for the state the
+// convergence leaves: the repository holds no entry of its own, so the project
+// entry is what its runs are served (PK1's resolver) and the container is
+// redundant once that entry holds what the container's newest version holds.
+//
+// The project entry carries no marker -- it is written for the project and
+// copied out of no repository's container -- so the value itself is the proof,
+// read back and compared in memory and never printed (F9). The comparison is the
+// one thing here that reads a payload, and it is bounded to the state the marker
+// no longer reaches: a container that is gone is the release already made; one
+// whose every version is disabled holds nothing this run may take; and a read
+// that failed is not an absence (R7), so the container is left where it is.
+func (r *initRun) copiedContainerHeldByProject(ctx context.Context, store *bundleStore, root *yaml.Node, pair keyCopy, name, id string) bool {
+	project, ok := projectEntryForPair(pair)
+	if !ok {
+		return false
+	}
+	want, found := bundleDocEntryValue(root, project)
+	if !found {
 		return false
 	}
 	number, there, err := containerNewestVersion(ctx, store, id)
 	if err != nil {
-		// A read that failed is not an absence (R7): the container is left
-		// exactly where it is, and the line says which call did not answer.
 		r.detailOnly(fmt.Sprintf("%s's container was not read, so it is left alone: %s", oneLineCLI(name), oneLineCLI(remoteErr(err, nil).Error())))
 		return false
 	}
 	if !there {
-		// The container is gone and the bundle holds the value it was read
-		// from: the release has already been made, and re-deriving it here is
-		// what keeps a later update from creating the container again and
-		// asking for a key the service already serves.
+		// The container is gone and the project entry serves this repository:
+		// the release has already been made, and re-deriving it here keeps a
+		// later update from creating the container again.
 		return true
 	}
 	if number == "" {
-		// Every version is disabled or destroyed: nothing of it is readable
-		// now, and what those versions hold is not this copy's to lose.
 		return false
 	}
-	return number == entry.Source.Version
+	value, _, found, err := copyContainerNewest(ctx, store, pair, id)
+	if err != nil {
+		r.detailOnly(fmt.Sprintf("%s's container was not read, so it is left alone: %s", oneLineCLI(name), oneLineCLI(remoteErr(err, nil).Error())))
+		return false
+	}
+	if !found {
+		return false
+	}
+	defer clear(value)
+	return string(value) == want
+}
+
+// projectEntryForPair is the entry a pair's repository converges onto once the
+// convergence has collapsed its own (PK3): the project's provider entry for a
+// provider's key (provider-key--<provider>, D3671), and the project's own
+// Anthropic key for a repository's own (config.AnthropicSecret, D3673). ok is
+// false for a pair whose credential the project name rule refuses, which no
+// writer reaches.
+func projectEntryForPair(pair keyCopy) (string, bool) {
+	if pair.own {
+		return config.AnthropicSecret, true
+	}
+	name, err := credsvc.ProjectProviderKey(pair.credential)
+	if err != nil {
+		return "", false
+	}
+	return name, true
 }
 
 // containerNewestVersion answers the container's newest readable version --

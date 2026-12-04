@@ -279,7 +279,9 @@ func TestSecretMountsRequiredSecretsIsTheMountSet(t *testing.T) {
 	}{
 		{"github", "vertex", []string{"github-app-key", "npm-token", "pypi-token"}},
 		{"bitbucket", "vertex", []string{"bitbucket-token", "npm-token", "pypi-token"}},
-		{"github", "oauth", []string{"claude-oauth-token", "claude-oauth-token-work", "github-app-key", "npm-token", "pypi-token"}},
+		// The named account adds no mount: the infra plans no job of its own
+		// for it (JX7), so its token is the credentials service's to serve.
+		{"github", "oauth", []string{"claude-oauth-token", "github-app-key", "npm-token", "pypi-token"}},
 		// anthropic-api-key is mounted under api-key but optional (OptionalSecret:
 		// the job mounts it only when it has a version), so it is not required.
 		{"github", "api-key", []string{"github-app-key", "npm-token", "openrouter-api-key", "pypi-token"}},
@@ -291,20 +293,19 @@ func TestSecretMountsRequiredSecretsIsTheMountSet(t *testing.T) {
 		if !slices.Equal(got, c.want) {
 			t.Errorf("%s/%s: %v, want %v", c.provider, c.auth, got, c.want)
 		}
-		// The same set the deployed jobs mount, variant by variant, less the
-		// mounts a job may go without.
+		// The same set the deployed jobs mount, workflow by workflow, less the
+		// mounts a job may go without: the one job each workflow has is on the
+		// default account, so the account axis adds nothing here (JX7).
 		var mounted []string
 		for _, name := range []string{"api", "web"} {
-			for _, tok := range WorkflowAccounts(cfg(c.provider, c.auth), lc, "acme/app") {
-				git, _ := GitSecret(c.provider)
-				ms, err := SecretMounts(git, cfg(c.provider, c.auth), name, tok, cfg(c.provider, c.auth).Workflows[name], lc, "acme/app")
-				if err != nil {
-					t.Fatal(err)
-				}
-				for _, m := range ms {
-					if !slices.Contains(mounted, m.Logical) && !OptionalSecret(m.Logical) {
-						mounted = append(mounted, m.Logical)
-					}
+			git, _ := GitSecret(c.provider)
+			ms, err := SecretMounts(git, cfg(c.provider, c.auth), name, config.DefaultClaudeAccount, cfg(c.provider, c.auth).Workflows[name], lc, "acme/app")
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, m := range ms {
+				if !slices.Contains(mounted, m.Logical) && !OptionalSecret(m.Logical) {
+					mounted = append(mounted, m.Logical)
 				}
 			}
 		}

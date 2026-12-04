@@ -36,10 +36,12 @@ var singleBlocks = map[string][]string{
 	"google_cloud_run_v2_job": {"template"},
 }
 
-// Summary describes a plan for the confirmation: the counts; then, marked
-// with ⚠, the sensitive in-place updates, followed by any delete or replace;
-// then one line per other change, imports first. Updates carry their changed
-// paths.
+// Summary describes a plan for the confirmation: the counts, with the updated
+// resources' addresses named beside them (capped) so a repeat update that
+// plans an update with no input change says which resources it keeps
+// re-planning; then, marked with ⚠, the sensitive in-place updates, followed
+// by any delete or replace; then one line per other change, imports first.
+// Updates carry their changed paths.
 func Summary(p *Plan) string {
 	if p == nil {
 		return "No plan.\n"
@@ -47,6 +49,7 @@ func Summary(p *Plan) string {
 	var (
 		nImport, nCreate, nUpdate, nForget, nReplace, nDelete int
 		sensitiveUpdates, destructive, imports, others        []string
+		updated                                               []string
 	)
 	for _, rc := range p.ResourceChanges {
 		acts := rc.Change.Actions
@@ -85,6 +88,7 @@ func Summary(p *Plan) string {
 		}
 
 		// An in-place update, maybe of an imported object.
+		updated = append(updated, rc.Address)
 		paths := changedPaths(rc.Type, rc.Change)
 		line := "update " + rc.Address
 		if importing {
@@ -111,6 +115,15 @@ func Summary(p *Plan) string {
 	if nDelete > 0 {
 		fmt.Fprintf(&b, ", %d to delete", nDelete)
 	}
+	if len(updated) > 0 {
+		// The updated addresses, capped: a repeat update that plans an
+		// update with no input change is a perpetual diff, and the only way
+		// to name the resources doing it on a live installation is to print
+		// them here. They go in the log's own line and never on the terminal
+		// (D3438): the screen names the thing, the log names the address.
+		slices.Sort(updated)
+		b.WriteString(" (" + nameList(updated, maxNamedUpdates) + ")")
+	}
 	b.WriteString(".\n")
 	if marked := append(sensitiveUpdates, destructive...); len(marked) > 0 {
 		b.WriteString("\n⚠ Review these first:\n")
@@ -125,6 +138,25 @@ func Summary(p *Plan) string {
 		}
 	}
 	return b.String()
+}
+
+// maxNamedUpdates is how many updated addresses a plan's counts line names
+// before it says "and N more": enough to recognize the resources a repeat
+// update keeps re-planning, without turning one line into the whole list.
+const maxNamedUpdates = 5
+
+// nameList is a list of addresses for a line, capped at max: the first few,
+// then "and N more".
+func nameList(addrs []string, max int) string {
+	shown, rest := addrs, 0
+	if len(addrs) > max {
+		shown, rest = addrs[:max], len(addrs)-max
+	}
+	out := strings.Join(shown, ", ")
+	if rest > 0 {
+		out += fmt.Sprintf(", and %d more", rest)
+	}
+	return out
 }
 
 func importID(im *Importing) string {

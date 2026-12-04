@@ -669,11 +669,10 @@ func sharedRepoCheckout(t *testing.T) string {
 // enrolment is the door with no secrets stage before it to say it, and a file
 // declaring four secrets still earns one sentence.
 //
-// Mutation (run, restore): make repoEngine take the ordinary path for a
-// repository a profile admits (restore the `if spec.Shared {` branch, or drop
-// the always-taken one) and this test fails on its first assertion — the
-// repository root's plan and apply are in the fake's log, and its first build
-// is submitted.
+// Mutation (run, restore): make repoEngine apply the repository root for a
+// repository a profile admits (drop the always-taken enrolment branch) and
+// this test fails on its first assertion — the repository root's plan and
+// apply are in the fake's log, and its first build is submitted.
 func TestOnboardingASharedRepoAppliesNoTerraform(t *testing.T) {
 	repoSecretsOn(t) // the door as it ships, which is what M1's warning is about
 	r := repoBuildRig(t, "")
@@ -729,9 +728,9 @@ func TestOnboardingASharedRepoAppliesNoTerraform(t *testing.T) {
 // root of its own), and none of it reaches terraform: no plan, no apply, no
 // state rm and no first image build.
 //
-// Mutation (run, restore): make repoEngine read spec.Shared again (put back the
-// `if spec.Shared {` branch) and this test fails on its first assertion — with
-// the S10 flip unset, the repository root is planned and applied.
+// Mutation (run, restore): make repoEngine apply the repository root again
+// (make the always-taken enrolment branch conditional) and this test fails on
+// its first assertion — the repository root is planned and applied.
 func TestRepoEngineAppliesNoRepoRoot(t *testing.T) {
 	r := repoBuildRig(t, catalogTeam())
 	db := buildBudgetForRig(t, r)
