@@ -1573,6 +1573,14 @@ workflows:
     secrets: [{ name: sandbox-probe, env: SANDBOX_PROBE }]
 `
 
+// noRetiredAuth is one of the launch fixtures above with the retired agent.auth
+// key taken out: release 2 refuses a file that still writes it at a
+// default-branch launch (X2), so a test whose subject is a later gate drops the
+// key first.
+func noRetiredAuth(yaml string) string {
+	return strings.Replace(yaml, "agent:\n  auth: api-key\n", "", 1)
+}
+
 // TestLaunchRefusesAVaultRunOnAnOldImage is B3.8's own gate (G17): a
 // repository whose workflow secrets the flip has taken the mounts of is not
 // launched onto a job image whose runner predates the fetch. The job such a run
@@ -1616,6 +1624,7 @@ workflows:
 func TestLaunchRefusesAVaultRunOnAnOldImage(t *testing.T) {
 	const old = "ghcr.io/dimipaun/fugaro-base:0.25.0"
 	const atName = "ghcr.io/dimipaun/fugaro-base:" + vaultNameSince
+	vault, apiKey := noRetiredAuth(vaultLaunchYAML), noRetiredAuth(apiKeyLaunchYAML)
 	for _, tc := range []struct {
 		name    string
 		yaml    string
@@ -1625,10 +1634,10 @@ func TestLaunchRefusesAVaultRunOnAnOldImage(t *testing.T) {
 		ready   bool
 		refused bool
 	}{
-		{"a switched repository whose workflow declares a secret, on an image below the fetch", vaultLaunchYAML, old, proxiedBlock, "enforce", true, true},
-		{"the workflow declares no secret", apiKeyLaunchYAML, old, proxiedBlock, "enforce", true, false},
-		{"the published node still says the removed budget mode", vaultLaunchYAML, atName, proxiedBlock, "off", true, false},
-		{"the job image is the current release", vaultLaunchYAML, atName, proxiedBlock, "enforce", true, false},
+		{"a switched repository whose workflow declares a secret, on an image below the fetch", vault, old, proxiedBlock, "enforce", true, true},
+		{"the workflow declares no secret", apiKey, old, proxiedBlock, "enforce", true, false},
+		{"the published node still says the removed budget mode", vault, atName, proxiedBlock, "off", true, false},
+		{"the job image is the current release", vault, atName, proxiedBlock, "enforce", true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newLaunchBudget(t, "enforce")
@@ -1695,7 +1704,7 @@ func TestVaultGateLeavesAReviewLaunchAlone(t *testing.T) {
 	strictServedGates(t)
 	f.appendConfig(t, proxiedBlock)
 	publishPolicy(t, f, cascadePolicyWithMode("enforce"))
-	projectJobCheckoutYAML(t, vaultLaunchYAML)
+	projectJobCheckoutYAML(t, noRetiredAuth(vaultLaunchYAML))
 	writeBuildRecord(t, f.cloudFixture, appSlug, "web", old)
 	env := fileEnv(t, f.cloudFixture)
 	slug, spec := appSlug, &task.Spec{Version: 1, RunID: budgetRun, Repo: "acme/app", Ref: "main", Workflow: "web", Task: "Add a feature"}

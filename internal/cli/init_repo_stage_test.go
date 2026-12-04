@@ -736,9 +736,13 @@ func TestRepoEngineBuildsKeylessProviderOnly(t *testing.T) {
 	if err := w.Close(); err != nil {
 		t.Fatal(err)
 	}
-	// The project config enforces, so the gateway exists: openrouter serves
-	// every pin this checkout commits, and the run never calls Anthropic.
-	r.appendConfig(t, "budget: { mode: enforce, per_run_usd: 2 }\n"+
+	// The project config runs observe: the gateway exists whatever the mode
+	// (GatewayOn reads the credential, not the mode), openrouter serves every
+	// pin this checkout commits, and the run never calls Anthropic. It is not
+	// enforce because the file below names no auth (release 2 retires
+	// agent.auth), so the run resolves to the default vertex path, which
+	// checkVertexBudget refuses under enforce until the CLI half of CS6 lands.
+	r.appendConfig(t, "budget: { mode: observe, per_run_usd: 2 }\n"+
 		"providers:\n  openrouter:\n    kind: anthropic-compat\n    base_url: https://openrouter.ai/api\n"+
 		"    auth: bearer\n    secret: openrouter-api-key\n    models: [\"deepseek/*\"]\n    allow_data_to: [acme/sandbox]\n"+
 		"base_images: {base: us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:0.6.0}\n")
@@ -768,7 +772,7 @@ func TestRepoEngineBuildsKeylessProviderOnly(t *testing.T) {
 		return blobx.Open(ctx, "file://"+t.TempDir())
 	}
 	yaml := "version: 1\nproject: aurora\ngcp_project: proj-1234\ngit: { provider: bitbucket }\n" +
-		"agent: { auth: api-key, models: { coder: deepseek/deepseek-v4-flash, reviewer: deepseek/deepseek-v4-flash, background: deepseek/deepseek-v4-flash } }\n" +
+		"agent: { models: { coder: deepseek/deepseek-v4-flash, reviewer: deepseek/deepseek-v4-flash, background: deepseek/deepseek-v4-flash } }\n" +
 		"workflows:\n  app: { commands: { build: sh build.sh, test: sh test.sh } }\n"
 	dir := repoCheckout(t, "https://bitbucket.org/acme/sandbox.git", yaml)
 	t.Chdir(dir)
@@ -800,11 +804,14 @@ func TestRepoEngineBuildsKeylessProviderOnly(t *testing.T) {
 	}
 }
 
-// stageAccountRepo is the project config of an api-key repository whose
-// reviews may go out on a Claude account (docs/mixed-credentials/spec.md §11):
-// openrouter serves the coder, and mix is the account half the test variants
-// with -- the owner's own shape (fugaro.yaml here, docs/dogfooding.md).
-const stageAccountRepo = "budget: { mode: enforce, per_run_usd: 2 }\n" +
+// stageAccountRepo is the project config of a repository whose reviews may go
+// out on a Claude account (docs/mixed-credentials/spec.md §11): openrouter
+// serves the coder, and mix is the account half the test variants with -- the
+// owner's own shape (fugaro.yaml here, docs/dogfooding.md). It observes and
+// does not enforce: release 2 retires agent.auth, so the repository's file
+// names no auth and the run resolves to the default vertex path, which
+// checkVertexBudget refuses under enforce until the CLI half of CS6 lands.
+const stageAccountRepo = "budget: { mode: observe, per_run_usd: 2 }\n" +
 	"providers:\n  openrouter:\n    kind: anthropic-compat\n    base_url: https://openrouter.ai/api\n" +
 	"    auth: bearer\n    secret: openrouter-api-key\n    models: [\"deepseek/*\"]\n    allow_data_to: [acme/sandbox]\n"
 
@@ -861,7 +868,7 @@ func stageAccountEngine(t *testing.T, mix string) (*initEngine, *syncBuf, *fakeB
 		return blobx.Open(ctx, "file://"+t.TempDir())
 	}
 	yaml := "version: 1\nproject: aurora\ngcp_project: proj-1234\ngit: { provider: bitbucket }\n" +
-		"agent: { auth: api-key, models: { coder: deepseek/deepseek-v4-flash, reviewer: claude-opus-5-5, background: deepseek/deepseek-v4-flash } }\n" +
+		"agent: { models: { coder: deepseek/deepseek-v4-flash, reviewer: claude-opus-5-5, background: deepseek/deepseek-v4-flash } }\n" +
 		"workflows:\n  app: { commands: { build: sh build.sh, test: sh test.sh } }\n"
 	dir := repoCheckout(t, "https://bitbucket.org/acme/sandbox.git", yaml)
 	t.Chdir(dir)

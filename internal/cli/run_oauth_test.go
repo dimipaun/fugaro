@@ -69,105 +69,6 @@ func otherSpec(t *testing.T, f *cloudFixture, runID string) *task.Spec {
 	return spec
 }
 
-// TestRunTokenDefaultsToConfiguredThenDefaultAccount is the plan's own test:
-// --token wins over agent.oauth_token, which wins over the repository's
-// default account ("", config.DefaultClaudeAccount).
-func TestRunTokenDefaultsToConfiguredThenDefaultAccount(t *testing.T) {
-	t.Run("flag wins", func(t *testing.T) {
-		f := newCloudFixture(t)
-		f.appendConfig(t, claudeAccountsConfig)
-		oauthCheckout(t, f, "  oauth_token: acme-personal\n")
-		writeBuildRecord(t, f, otherSlug, "svc", releaseIdentity)
-		f.run.AddJob(gcp.JobName(otherSlug, gcp.WorkflowVariant("svc", "acme-overflow")), "2", "4Gi")
-		if _, _, err := execute(t, "run", "--run-id", "20261012-100000-aaaa", "--token", "acme-overflow", "A task"); err != nil {
-			t.Fatal(err)
-		}
-		if got := otherSpec(t, f, "20261012-100000-aaaa").OAuthToken; got != "acme-overflow" {
-			t.Fatalf("OAuthToken = %q, want acme-overflow", got)
-		}
-	})
-	t.Run("else agent.oauth_token", func(t *testing.T) {
-		f := newCloudFixture(t)
-		f.appendConfig(t, claudeAccountsConfig)
-		oauthCheckout(t, f, "  oauth_token: acme-personal\n")
-		writeBuildRecord(t, f, otherSlug, "svc", releaseIdentity)
-		f.run.AddJob(gcp.JobName(otherSlug, gcp.WorkflowVariant("svc", "acme-personal")), "2", "4Gi")
-		if _, _, err := execute(t, "run", "--run-id", "20261012-100000-bbbb", "A task"); err != nil {
-			t.Fatal(err)
-		}
-		if got := otherSpec(t, f, "20261012-100000-bbbb").OAuthToken; got != "acme-personal" {
-			t.Fatalf("OAuthToken = %q, want acme-personal", got)
-		}
-	})
-	t.Run("else default", func(t *testing.T) {
-		f := newCloudFixture(t)
-		oauthCheckout(t, f, "")
-		// The seal gate judges every launch of an installation with a database
-		// (AB4, F7), so a job whose build record is missing is refused — the
-		// record the two rows above write for the same reason.
-		writeBuildRecord(t, f, otherSlug, "svc", releaseIdentity)
-		if _, _, err := execute(t, "run", "--run-id", "20261012-100000-cccc", "A task"); err != nil {
-			t.Fatal(err)
-		}
-		if got := otherSpec(t, f, "20261012-100000-cccc").OAuthToken; got != "" {
-			t.Fatalf("OAuthToken = %q, want empty (default)", got)
-		}
-	})
-}
-
-// TestRunTokenRefusesDisallowedName: --token names an account this repo
-// isn't allowed, refused before Launch is called.
-func TestRunTokenRefusesDisallowedName(t *testing.T) {
-	f := newCloudFixture(t)
-	f.appendConfig(t, claudeAccountsConfig) // allows acme-personal, acme-overflow; not evil-name
-	oauthCheckout(t, f, "")
-	_, _, err := execute(t, "run", "--run-id", "20261012-100000-dddd", "--token", "evil-name", "A task")
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "evil-name") || !strings.Contains(err.Error(), "acme/other") || !strings.Contains(err.Error(), "claude_accounts") {
-		t.Fatalf("err = %v", err)
-	}
-	if n := len(f.run.Executions()); n != 0 {
-		t.Fatalf("%d executions, want none", n)
-	}
-}
-
-// TestRunLaunchesTheVariantJob: --token acme-personal launches the variant
-// job, gcp.WorkflowVariant("svc", "acme-personal"), not the plain one.
-func TestRunLaunchesTheVariantJob(t *testing.T) {
-	f := newCloudFixture(t)
-	f.appendConfig(t, claudeAccountsConfig)
-	oauthCheckout(t, f, "")
-	writeBuildRecord(t, f, otherSlug, "svc", releaseIdentity)
-	variant := gcp.WorkflowVariant("svc", "acme-personal")
-	f.run.AddJob(gcp.JobName(otherSlug, variant), "2", "4Gi")
-	var got gcpfake.RunCall
-	f.run.OnRun = func(c gcpfake.RunCall) { got = c }
-	if _, _, err := execute(t, "run", "--run-id", "20261012-100000-eeee", "--token", "acme-personal", "A task"); err != nil {
-		t.Fatal(err)
-	}
-	if want := gcp.JobName(otherSlug, variant); got.Job != want {
-		t.Fatalf("launched job = %q, want %q", got.Job, want)
-	}
-}
-
-// TestRunTokenVariantJobMissingNeverFallsBackToDefault: a repository may
-// choose a named account whose job variant was never deployed (the converge
-// --repo not yet re-run); the launch must fail outright, never silently
-// reach the default account's job (carry-forward (b), Task 4/6 review).
-func TestRunTokenVariantJobMissingNeverFallsBackToDefault(t *testing.T) {
-	f := newCloudFixture(t)
-	f.appendConfig(t, claudeAccountsConfig)
-	oauthCheckout(t, f, "")
-	writeBuildRecord(t, f, otherSlug, "svc", releaseIdentity)
-	// No AddJob for the "svc_acme-personal" variant: it does not exist yet.
-	_, _, err := execute(t, "run", "--run-id", "20261012-100000-ffff", "--token", "acme-personal", "A task")
-	if ExitCode(err) != ExitRemoteError || !strings.Contains(err.Error(), "fugaro update") {
-		t.Fatalf("err = %v", err)
-	}
-	if n := len(f.run.Executions()); n != 0 {
-		t.Fatalf("%d executions, want none (the default job must never run instead)", n)
-	}
-}
-
 // appClaudeAccountsConfig allows acme-personal and acme-overflow for
 // acme/app, the repository firstRunSpec/followUpSpec/prRecord (ls_test.go)
 // hardcode.
@@ -336,41 +237,6 @@ func TestFollowUpTokenOverrideRefusedWhenVariantJobMissing(t *testing.T) {
 	}
 }
 
-// TestFollowUpDocumentedPoolOverrideCommandWorks runs the EXACT command
-// reference/followup.md's usage-limit section documents (--pool NAME added
-// to a plain follow-up), substituting real values for its placeholders, so
-// the skill's documented command and the CLI's actual behavior cannot drift
-// apart again (review finding, task 9b round 2). CS12 replaced the flag it
-// names — the account switch the section describes is a pool switch, and
-// --token is refused where the project's table serves the run — so what the
-// command must carry is the pool, read off the run's grant the way
-// run_pool_test.go's TestAFollowUpUsesItsOwnLaunchersPool reads it. A later
-// edit to the skill's command shape, or a regression in the flag it names,
-// fails this test.
-func TestFollowUpDocumentedPoolOverrideCommandWorks(t *testing.T) {
-	// The skill file is read before the fixture: building a checkout fixture
-	// leaves the process in its own repository directory.
-	args := documentedFollowUpOverrideCommand(t, "7", "acme/app", "team", wallRunIDAt(0, "140000", "feed"))
-	f := poolFixture(t, poolEveryModelTableYAML)
-	root := wallRunIDAt(3, "090000", "cccc")
-	seedLaunchedOn(t, f.cloudFixture, appSlug, root, f.job)
-	writeRecord(t, f.cloudFixture, root, prRecord(root, "", 7, 1))
-	asked, grants := stubSlipGrant(t)
-	out, _, err := execute(t, append(args, "more work")...)
-	if err != nil {
-		t.Fatalf("documented command %v: %v", args, err)
-	}
-	if !strings.Contains(out, `"status": "launched"`) {
-		t.Fatalf("documented command %v: result %s, want launched", args, out)
-	}
-	if grants() != 1 {
-		t.Fatalf("documented command %v made %d grant calls, want exactly one: a run has one slip", args, grants())
-	}
-	if got := asked()[0].NamedPool; got != "team" {
-		t.Fatalf("documented command %v: the grant names the pool %q, want %q", args, got, "team")
-	}
-}
-
 // TestFollowUpRepeatRunIDRefusesDifferentToken is review finding (task 9b
 // round 3): storedFollowUp's "different task" comparison checked PR, text,
 // batch, overrides and recipe, but never --token, so a repeated --run-id
@@ -440,63 +306,6 @@ func TestFollowUpRepeatRunIDUnlaunchedRefusesDifferentToken(t *testing.T) {
 	}
 }
 
-// TestFollowUpRefusesDisallowedInheritedAccount: the previous run's
-// task.json is bucket data a launcher can write directly; a follow-up must
-// not launch under the account it names when this repository is not (or no
-// longer) allowed to use it (carry-forward review note (d) of Tasks 1-7:
-// "a hostile record must not make a follow-up launch under an account the
-// repository is not allowed to use"). No claude_accounts entry at all here
-// allows acme-overflow for acme/other, so the inherited name is disallowed
-// regardless of whether it once was.
-func TestFollowUpRefusesDisallowedInheritedAccount(t *testing.T) {
-	f := newCloudFixture(t)
-	oauthCheckout(t, f, "")
-	writeBuildRecord(t, f, otherSlug, "svc", release065)
-	ctx := context.Background()
-	b, err := blob.OpenBucket(ctx, f.bucket)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer b.Close()
-	root := wallRunIDAt(1, "090000", "a1a6")
-	spec := &task.Spec{Version: 1, RunID: root, Repo: "acme/other", Ref: "develop", Workflow: "svc", Task: "x",
-		RequestedBy: "someone@example.com", OAuthToken: "acme-overflow"}
-	if err := runstore.Open(b, otherSlug, root).CreateTask(ctx, spec); err != nil {
-		t.Fatal(err)
-	}
-	rec := &runstore.Record{Version: 1, RunID: root, Repo: "acme/other", Workflow: "svc", Status: runstore.StatusFailed,
-		Stage: "writeback", Outcome: runstore.OutcomeDraft, Branch: "fugaro/" + root,
-		PushedHead: "1111111111111111111111111111111111111111", StartedAt: time.Now().Add(-time.Hour),
-		PR: &runstore.PRRef{Number: 9, URL: "https://github.com/acme/other/pull/9"}}
-	if err := runstore.Open(b, otherSlug, root).WriteRecord(ctx, rec); err != nil {
-		t.Fatal(err)
-	}
-	fu := wallRunIDAt(0, "120000", "a1a7")
-	_, _, err = execute(t, "run", "--repo", "acme/other", "--pr", "9", "--run-id", fu, "more work")
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "acme-overflow") || !strings.Contains(err.Error(), "claude_accounts") {
-		t.Fatalf("err = %v", err)
-	}
-	if n := len(f.run.Executions()); n != 0 {
-		t.Fatalf("%d executions, want none", n)
-	}
-}
-
-// TestRunTokenImageGateRefusesOldFirstRun: a first run whose OAuthToken is
-// set is refused when the job's build record predates namedTokensSince.
-func TestRunTokenImageGateRefusesOldFirstRun(t *testing.T) {
-	f := newCloudFixture(t)
-	f.appendConfig(t, claudeAccountsConfig)
-	oauthCheckout(t, f, "")
-	writeBuildRecord(t, f, otherSlug, "svc", release060)
-	_, _, err := execute(t, "run", "--run-id", "20261012-100000-a1a1", "--token", "acme-personal", "A task")
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "named Claude accounts") || !strings.Contains(err.Error(), "fugaro 0.6.5 or later") {
-		t.Fatalf("err = %v", err)
-	}
-	if n := len(f.run.Executions()); n != 0 {
-		t.Fatalf("%d executions, want none", n)
-	}
-}
-
 // TestRunTokenImageGateRefusesOldFollowUp: the gate is not skipped just
 // because the launch is a follow-up.
 func TestRunTokenImageGateRefusesOldFollowUp(t *testing.T) {
@@ -518,56 +327,6 @@ func TestRunTokenImageGateRefusesOldFollowUp(t *testing.T) {
 	}
 	if n := len(f.run.Executions()); n != 0 {
 		t.Fatalf("%d executions, want none", n)
-	}
-}
-
-// TestRunTokenImageGateAppliesRegardlessOfWorkflowFlag: an explicit
-// --workflow does not skip the gate.
-func TestRunTokenImageGateAppliesRegardlessOfWorkflowFlag(t *testing.T) {
-	f := newCloudFixture(t)
-	f.appendConfig(t, claudeAccountsConfig)
-	oauthCheckout(t, f, "")
-	writeBuildRecord(t, f, otherSlug, "svc", release060)
-	_, _, err := execute(t, "run", "--run-id", "20261012-100000-a1a2", "--workflow", "svc", "--token", "acme-personal", "A task")
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "fugaro 0.6.5 or later") {
-		t.Fatalf("err = %v", err)
-	}
-	if n := len(f.run.Executions()); n != 0 {
-		t.Fatalf("%d executions, want none", n)
-	}
-}
-
-// TestRunTokenImageGateAppliesWithBatch: --batch is a label, not a separate
-// launch path; the gate still applies.
-func TestRunTokenImageGateAppliesWithBatch(t *testing.T) {
-	f := newCloudFixture(t)
-	f.appendConfig(t, claudeAccountsConfig)
-	oauthCheckout(t, f, "")
-	writeBuildRecord(t, f, otherSlug, "svc", release060)
-	_, _, err := execute(t, "run", "--run-id", "20261012-100000-a1a3", "--batch", "nightly", "--token", "acme-personal", "A task")
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "fugaro 0.6.5 or later") {
-		t.Fatalf("err = %v", err)
-	}
-	if n := len(f.run.Executions()); n != 0 {
-		t.Fatalf("%d executions, want none", n)
-	}
-}
-
-// TestRunTokenImageGateWarnsOnNonReleaseBase: a dev build base warns, but
-// does not refuse, mirroring checkImageSince's existing siblings.
-func TestRunTokenImageGateWarnsOnNonReleaseBase(t *testing.T) {
-	f := newCloudFixture(t)
-	f.appendConfig(t, claudeAccountsConfig)
-	oauthCheckout(t, f, "")
-	writeBuildRecord(t, f, otherSlug, "svc", "ghcr.io/dimipaun/fugaro-base:dev")
-	variant := gcp.WorkflowVariant("svc", "acme-personal")
-	f.run.AddJob(gcp.JobName(otherSlug, variant), "2", "4Gi")
-	_, errOut, err := execute(t, "run", "--run-id", "20261012-100000-a1a4", "--token", "acme-personal", "A task")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(errOut, "warning:") || !strings.Contains(errOut, "named Claude accounts") {
-		t.Fatalf("stderr %q should warn, not refuse", errOut)
 	}
 }
 

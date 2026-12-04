@@ -3584,7 +3584,7 @@ const mergeJudgeCraftSkewHead = "version: 1\nproject: aurora\ngit: { provider: g
 // launch. A null leaf is not an option here, as it is for the vision slot: a
 // craft is a block of keys, so the layer's own validator refuses `merge-judge:`
 // before any runner meets it.
-const mergeJudgeCraftSkewLayer = "version: 1\nproject: aurora\ngcp_project: proj-1234\ndefaults:\n  git: { provider: github }\n  agent: { auth: api-key, crafts: { merge-judge: {} } }\nprofiles:\n  svc:\n    commands: { build: sh build.sh, test: sh test.sh }\ndefault_profile: svc\n"
+const mergeJudgeCraftSkewLayer = "version: 1\nproject: aurora\ngcp_project: proj-1234\ndefaults:\n  git: { provider: github }\n  agent: { crafts: { merge-judge: {} } }\nprofiles:\n  svc:\n    commands: { build: sh build.sh, test: sh test.sh }\ndefault_profile: svc\n"
 
 // TestMergeJudgeCraftSinceRefusesAnOlderImage is mergeJudgeSince's gate on the
 // judge's craft, the half the finding that added it named: a repository whose
@@ -3751,7 +3751,7 @@ const visionSkewHead = "version: 1\nproject: aurora\ngit: { provider: github, ba
 // gate's reader from the resolved value: the layer's text writes the key, an
 // older runner's KnownFields decoder refuses it whatever it holds, and
 // ProjectLayer.SetsDefault answers false for a null while the gate has to fire.
-const visionSkewLayer = "version: 1\nproject: aurora\ngcp_project: proj-1234\ndefaults:\n  git: { provider: github }\n  agent: { auth: api-key, models: { vision: } }\nprofiles:\n  svc:\n    commands: { build: sh build.sh, test: sh test.sh }\ndefault_profile: svc\n"
+const visionSkewLayer = "version: 1\nproject: aurora\ngcp_project: proj-1234\ndefaults:\n  git: { provider: github }\n  agent: { models: { vision: } }\nprofiles:\n  svc:\n    commands: { build: sh build.sh, test: sh test.sh }\ndefault_profile: svc\n"
 
 // TestVisionSinceRefusesAnOlderImage is visionSince's launch gate and V3's red
 // step: before it, a task whose job image predates the release launched against
@@ -4434,6 +4434,7 @@ func TestIdentitySinceHasAReleaseBullet(t *testing.T) {
 func TestLaunchRefusesImageBelowNameFetch(t *testing.T) {
 	const atFetch = "ghcr.io/dimipaun/fugaro-base:" + vaultSince
 	const atName = "ghcr.io/dimipaun/fugaro-base:" + vaultNameSince
+	vault, apiKey := noRetiredAuth(vaultLaunchYAML), noRetiredAuth(apiKeyLaunchYAML)
 	for _, tc := range []struct {
 		name    string
 		yaml    string
@@ -4443,10 +4444,10 @@ func TestLaunchRefusesImageBelowNameFetch(t *testing.T) {
 		ready   bool
 		refused bool
 	}{
-		{"a switched repository whose workflow declares a secret, on the image that fetches by container", vaultLaunchYAML, atFetch, proxiedBlock, "enforce", true, true},
-		{"the workflow declares no secret", apiKeyLaunchYAML, atFetch, proxiedBlock, "enforce", true, false},
-		{"the job image is at the by-name fetch's release", vaultLaunchYAML, atName, proxiedBlock, "enforce", true, false},
-		{"the job image is a release after the by-name fetch's", vaultLaunchYAML, "ghcr.io/dimipaun/fugaro-base:0.31.0", proxiedBlock, "enforce", true, false},
+		{"a switched repository whose workflow declares a secret, on the image that fetches by container", vault, atFetch, proxiedBlock, "enforce", true, true},
+		{"the workflow declares no secret", apiKey, atFetch, proxiedBlock, "enforce", true, false},
+		{"the job image is at the by-name fetch's release", vault, atName, proxiedBlock, "enforce", true, false},
+		{"the job image is a release after the by-name fetch's", vault, "ghcr.io/dimipaun/fugaro-base:0.31.0", proxiedBlock, "enforce", true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newLaunchBudget(t, "enforce")
@@ -4496,7 +4497,7 @@ func TestVaultNameGateLeavesAReviewLaunchAlone(t *testing.T) {
 	strictServedGates(t)
 	f.appendConfig(t, proxiedBlock)
 	publishPolicy(t, f, cascadePolicyWithMode("enforce"))
-	projectJobCheckoutYAML(t, vaultLaunchYAML)
+	projectJobCheckoutYAML(t, noRetiredAuth(vaultLaunchYAML))
 	writeBuildRecord(t, f.cloudFixture, appSlug, "web", atFetch)
 	env := fileEnv(t, f.cloudFixture)
 	slug, spec := appSlug, &task.Spec{Version: 1, RunID: budgetRun, Repo: "acme/app", Ref: "main", Workflow: "web", Task: "Add a feature"}

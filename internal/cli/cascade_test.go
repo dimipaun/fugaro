@@ -878,25 +878,18 @@ func TestCascadeSinceIsTheReleaseTheDocsAndSchemasName(t *testing.T) {
 	if !strings.Contains(bullet, "currently `\""+cascadeSince+"\"`") {
 		t.Errorf("docs/release.md's cascadeSince bullet does not carry the constant's release (%q): the checklist would verify a release the gate does not judge with", cascadeSince)
 	}
-	// The schemas' own line, not the file: the enum line is the one that
-	// carries the description an editor of fugaro.yaml or a project layer reads.
+	// Release 2 (X2) retires agent.auth, so the schemas no longer carry the
+	// enum the constant was held to; what is left holding the number is the
+	// bullet above and the gate. The schemas keeping no such line is the other
+	// half: a schema that still listed the value would offer an author a key
+	// this release refuses.
 	for _, path := range []string{"../../schemas/fugaro.schema.json", "../../schemas/project-layer.schema.json"} {
 		b, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)
 		}
-		var line string
-		for _, l := range strings.Split(string(b), "\n") {
-			if strings.Contains(l, `"enum"`) && strings.Contains(l, `"cascade"`) {
-				line = l
-				break
-			}
-		}
-		if line == "" {
-			t.Fatalf("%s: no agent.auth enum line names cascade", path)
-		}
-		if !strings.Contains(line, "before "+cascadeSince) {
-			t.Errorf("%s's agent.auth description does not say Fugaro before %s refuses the value: the schema tells an author a release the gate does not judge with", path, cascadeSince)
+		if strings.Contains(string(b), `"cascade"`) {
+			t.Errorf("%s still lists the retired agent.auth value cascade: release 2 (X2) rejects the key, so no schema may offer it", path)
 		}
 	}
 }
