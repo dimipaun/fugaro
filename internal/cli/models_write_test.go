@@ -95,7 +95,6 @@ project: aurora
 git:
   provider: github
 agent:
-  auth: api-key
   models:
     coder: deepseek/deepseek-v4-flash
     reviewer: claude-sonnet-5-5
@@ -123,7 +122,6 @@ project: aurora
 git:
   provider: github
 agent:
-  auth: api-key
   models:
 ` + models + `workflows:
   web:

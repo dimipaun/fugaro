@@ -17,7 +17,7 @@ func undercutCheckout(t *testing.T, cacheRead string) (out, errOut string, err e
 	f.appendConfig(t, "providers:\n  openrouter:\n    kind: anthropic-compat\n    base_url: https://openrouter.ai/api\n    auth: bearer\n    secret: openrouter-api-key\n    models: [\"deepseek/*\"]\n"+
 		"model_prices:\n  deepseek/deepseek-v4.1-flash: { input_per_m: 0.14, output_per_m: 0.42, cache_read: "+cacheRead+" }\n")
 	repo := "version: 1\nproject: aurora\ngcp_project: proj-1234\ngit: { provider: github }\nbudget: { mode: enforce, per_run_usd: 2 }\n" +
-		"agent:\n  auth: api-key\n  model: claude-sonnet-5-5\n  models: { reviewer: claude-opus-5-5, background: claude-haiku-4-5 }\n" +
+		"agent:\n  model: claude-sonnet-5-5\n  models: { reviewer: claude-opus-5-5, background: claude-haiku-4-5 }\n" +
 		"workflows:\n  app: { commands: { build: sh build.sh, test: sh test.sh } }\n"
 	layerCheckout(t, f, repo)
 	return execute(t, "validate")

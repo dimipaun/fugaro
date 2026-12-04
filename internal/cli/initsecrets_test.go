@@ -867,7 +867,7 @@ func TestTakeRefusesAnotherProvidersConventionalName(t *testing.T) {
 	r2 := newSecretsRig(t, githubOrigin, strings.NewReader(""))
 	r2.e.lc.Providers = map[string]config.ModelProvider{"openrouter": provider}
 	// A pin openrouter claims, so its key is mounted and therefore wanted.
-	r2.writeConfig(t, "version: 1\nproject: aurora\ngit: { provider: github }\nagent: { auth: api-key, model: deepseek/deepseek-v4-flash }\n"+
+	r2.writeConfig(t, "version: 1\nproject: aurora\ngit: { provider: github }\nagent: { model: deepseek/deepseek-v4-flash }\n"+
 		"workflows:\n  app: { commands: { build: sh build.sh, test: sh test.sh } }\n")
 	res, err := r2.run(t)
 	if err != nil {
@@ -1604,7 +1604,7 @@ func TestInitSecretsAnthropicKeyOnlyWhenAPinGoesDirect(t *testing.T) {
 	const providerYAML = `version: 1
 project: aurora
 git: { provider: github }
-agent: { auth: api-key, model: deepseek/deepseek-v4-flash }
+agent: { model: deepseek/deepseek-v4-flash }
 budget: { mode: enforce, per_run_usd: 5 }
 workflows:
   app: { commands: { build: sh build.sh, test: sh test.sh } }
@@ -1612,7 +1612,7 @@ workflows:
 	const claudeYAML = `version: 1
 project: aurora
 git: { provider: github }
-agent: { auth: api-key, model: claude-sonnet-5-5 }
+agent: { model: claude-sonnet-5-5 }
 budget: { mode: enforce, per_run_usd: 5 }
 workflows:
   app: { commands: { build: sh build.sh, test: sh test.sh } }
@@ -1621,7 +1621,7 @@ workflows:
 	const ceilingYAML = `version: 1
 project: aurora
 git: { provider: github }
-agent: { auth: api-key, model: deepseek/deepseek-v4-flash }
+agent: { model: deepseek/deepseek-v4-flash }
 workflows:
   app: { commands: { build: sh build.sh, test: sh test.sh } }
 `

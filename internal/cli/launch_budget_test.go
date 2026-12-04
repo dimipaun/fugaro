@@ -1214,7 +1214,6 @@ const vaultLaunchYAML = `version: 1
 project: aurora
 git: { provider: github }
 agent:
-  auth: api-key
 workflows:
   web:
     commands: { build: sh build.sh, test: sh test.sh }
@@ -1226,7 +1225,7 @@ workflows:
 // default-branch launch (X2), so a test whose subject is a later gate drops the
 // key first.
 func noRetiredAuth(yaml string) string {
-	return strings.Replace(yaml, "agent:\n  auth: api-key\n", "", 1)
+	return strings.Replace(yaml, "agent:\n", "", 1)
 }
 
 // TestLaunchRefusesAVaultRunOnAnOldImage is B3.8's own gate (G17): a

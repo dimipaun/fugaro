@@ -111,7 +111,6 @@ git:
   provider: github
 # the coder writes, the reviewer reads it back
 agent:
-  auth: api-key
   models:
     coder: deepseek/deepseek-v4-flash
     reviewer: claude-sonnet-5-5
@@ -131,7 +130,6 @@ project: aurora
 git:
   provider: github
 agent:
-  auth: api-key
 workflows:
   web:
     commands:
@@ -165,7 +163,6 @@ project: aurora
 git:
   provider: github
 agent:
-  auth: api-key
   models:
     coder: deepseek/deepseek-v4-flash
     reviewer: claude-sonnet-5-5
@@ -193,7 +190,6 @@ project: aurora
 git:
   provider: github
 agent:
-  auth: api-key
   models:
     coder: deepseek/deepseek-v4-flash
     reviewer: claude-sonnet-5-5
@@ -214,7 +210,6 @@ workflows:
 const modelsUseLayerCommented = `defaults:
   # the coder writes, the reviewer reads it back
   agent:
-    auth: api-key
     models:
       coder: deepseek/deepseek-v4-flash
       reviewer: claude-sonnet-5-5
@@ -234,7 +229,6 @@ const modelsUseLayerOAuth = `defaults:
 // modelsUseLayerClaudeCoder is modelsUseClaudeCoderYAML under defaults:.
 const modelsUseLayerClaudeCoder = `defaults:
   agent:
-    auth: api-key
     models:
       coder: deepseek/deepseek-v4-flash
       reviewer: claude-sonnet-5-5
@@ -408,7 +402,6 @@ project: aurora
 git:
   provider: github
 agent:
-  auth: api-key
   models:
     coder: deepseek/deepseek-v4-flash
     reviewer: vendor/model-q
@@ -449,7 +442,6 @@ project: aurora
 git:
   provider: github
 agent:
-  auth: api-key
   models:
     coder: deepseek/deepseek-v4-flash
     reviewer: claude-sonnet-5-5
@@ -473,7 +465,6 @@ project: aurora
 git:
   provider: github
 agent:
-  auth: api-key
   models:
     coder: deepseek/deepseek-v4-flash
     reviewer: claude-sonnet-5-5

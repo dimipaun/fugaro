@@ -93,7 +93,6 @@ const craftRepoYAML = `version: 1
 project: aurora
 git: { provider: github }
 agent:
-  auth: api-key
   crafts:
     review: {access: anthropic-key}
 `
@@ -150,7 +149,6 @@ gcp_project: aurora-gcp
 defaults:
   git: { provider: github }
   agent:
-    auth: api-key
     crafts:
       review: {model: claude-sonnet-5-5}
 `
@@ -552,7 +550,6 @@ const craftRepoUnknownAccessYAML = `version: 1
 project: aurora
 git: { provider: github }
 agent:
-  auth: api-key
   crafts:
     review: {access: claude-9}
 `
@@ -600,7 +597,6 @@ const craftRepoUnservedModelYAML = `version: 1
 project: aurora
 git: { provider: github }
 agent:
-  auth: api-key
   crafts:
     coder: {model: qwen/qwen3-coder}
 `
@@ -628,7 +624,6 @@ workflows:
   go: { commands: { build: go build ./..., test: go test ./... } }
 budget: { allowed_models: [claude-sonnet-5-5] }
 agent:
-  auth: api-key
   crafts:
     review: {access: anthropic-key}
     security-review: {model: claude-opus-4-1}

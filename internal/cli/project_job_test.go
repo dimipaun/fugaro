@@ -575,7 +575,6 @@ git:
   provider: github
   base_branch: main
 agent:
-  auth: api-key
   review_rounds: 2
 workflows:
   web:
@@ -2081,7 +2080,7 @@ func TestProviderKeyIsNotAClaudeAccount(t *testing.T) {
 		}
 	})
 	t.Run("refused in a repository's own fugaro.yaml", func(t *testing.T) {
-		const base = "version: 1\nproject: example\ngit: { provider: github, base_branch: main }\nagent:\n  auth: api-key\n" +
+		const base = "version: 1\nproject: example\ngit: { provider: github, base_branch: main }\nagent:\n" +
 			"  oauth_token: " + config.ProviderKeyAccount + "\n" +
 			"workflows:\n  app: { commands: { build: go build ./..., test: go test ./... } }\n"
 		_, ps := config.Parse([]byte(base))
@@ -2898,7 +2897,7 @@ func TestCheckoutWithoutTheFileReadsTheRefsObjects(t *testing.T) {
 // document that decides the run's recipe, which the launch resolves before the
 // task is written.
 func projectJobRecipeRepoYAML(name string) string {
-	return strings.Replace(projectJobRepoYAML, "  auth: api-key\n", "  auth: api-key\n  recipe: "+name+"\n", 1)
+	return strings.Replace(projectJobRepoYAML, "", "  recipe: "+name+"\n", 1)
 }
 
 // TestCheckoutWithoutTheFileStillResolvesTheRefsRecipe is the same launch one

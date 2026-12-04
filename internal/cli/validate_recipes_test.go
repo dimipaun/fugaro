@@ -11,7 +11,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
-const validateYAML = "version: 1\nproject: example\ngit: { provider: github, base_branch: main }\nagent:\n  auth: api-key\n%s" +
+const validateYAML = "version: 1\nproject: example\ngit: { provider: github, base_branch: main }\nagent:\n%s" +
 	"workflows:\n  app: { commands: { build: go build ./..., test: go test ./... } }\n"
 
 func validateDir(t *testing.T, agentLines string, files map[string]string) (validateOutput, error) {
@@ -59,7 +59,7 @@ func TestRecipeDirInvalidRecipe(t *testing.T) {
 func TestValidateAutofixNeedsFixCommand(t *testing.T) {
 	isolateProjects(t, t.TempDir())
 	dir := t.TempDir()
-	const yaml = "version: 1\nproject: example\ngit: { provider: github, base_branch: main }\nagent:\n  auth: api-key\n" +
+	const yaml = "version: 1\nproject: example\ngit: { provider: github, base_branch: main }\nagent:\n" +
 		"workflows:\n  app: { commands: { build: go build ./..., test: go test ./..., lint: golangci-lint run } }\n"
 	testutil.WriteFiles(t, dir, map[string]string{
 		"fugaro.yaml":                  yaml,
@@ -104,7 +104,7 @@ func TestRecipeDirUnknownAgentRecipeWarns(t *testing.T) {
 // The reviewer of a recipe that maps it to the coder is the coder: an
 // off-list agent.models.reviewer is never used, so it is no problem.
 func TestValidateAliasesReviewerForRecipe(t *testing.T) {
-	const agent = "  auth: api-key\n  model: claude-sonnet-5-5\n  models: { background: claude-haiku-4-5, reviewer: claude-opus-5-5 }"
+	const agent = "  model: claude-sonnet-5-5\n  models: { background: claude-haiku-4-5, reviewer: claude-opus-5-5 }"
 	const ceiling = "budget: { allowed_models: [claude-sonnet-5-5, claude-haiku-4-5] }\n"
 	// Without a recipe the reviewer is off the list.
 	path := budgetProject(t, ceiling, agent)
@@ -135,7 +135,7 @@ func TestValidateAliasesReviewerForRecipe(t *testing.T) {
 // since models.reviewer isn't set), so an off-list agent.models.coder stops
 // being a problem.
 func TestValidateAliasesCoderForRecipe(t *testing.T) {
-	const agent = "  auth: api-key\n  model: claude-sonnet-5-5\n  models: { background: claude-haiku-4-5, coder: claude-opus-5-5 }"
+	const agent = "  model: claude-sonnet-5-5\n  models: { background: claude-haiku-4-5, coder: claude-opus-5-5 }"
 	const ceiling = "budget: { allowed_models: [claude-sonnet-5-5, claude-haiku-4-5] }\n"
 	// Without a recipe the coder is off the list.
 	path := budgetProject(t, ceiling, agent)
@@ -218,7 +218,7 @@ func TestRecipeDirNonYAMLAndBadName(t *testing.T) {
 }
 
 func TestValidateProjectRecipeAnnotatesReviewerProblems(t *testing.T) {
-	const agent = "  auth: api-key\n  model: claude-sonnet-5-5\n  models: { background: claude-haiku-4-5, reviewer: claude-opus-5-5 }"
+	const agent = "  model: claude-sonnet-5-5\n  models: { background: claude-haiku-4-5, reviewer: claude-opus-5-5 }"
 	const ceiling = "budget: { allowed_models: [claude-sonnet-5-5, claude-haiku-4-5] }\n"
 	path := budgetProject(t, ceiling, agent+"\n  recipe: team")
 	out, err := validateProblems(t, path)
@@ -236,7 +236,7 @@ func TestValidateProjectRecipeAnnotatesReviewerProblems(t *testing.T) {
 // unreadable project recipe may map coder: reviewer, so an
 // agent.models.coder problem gets the matching hint.
 func TestValidateProjectRecipeAnnotatesCoderProblems(t *testing.T) {
-	const agent = "  auth: api-key\n  model: claude-sonnet-5-5\n  models: { background: claude-haiku-4-5, coder: claude-opus-5-5 }"
+	const agent = "  model: claude-sonnet-5-5\n  models: { background: claude-haiku-4-5, coder: claude-opus-5-5 }"
 	const ceiling = "budget: { allowed_models: [claude-sonnet-5-5, claude-haiku-4-5] }\n"
 	path := budgetProject(t, ceiling, agent+"\n  recipe: team")
 	out, err := validateProblems(t, path)
@@ -296,7 +296,7 @@ func TestOutputCapsMustFitTheWorkflowsMemory(t *testing.T) {
 		isolateProjects(t, t.TempDir())
 		dir := t.TempDir()
 		yaml := "version: 1\nproject: example\ngcp_project: " + testutil.PinsGCPProject + "\n" +
-			"git: { provider: github, base_branch: main }\nagent:\n  auth: api-key\n" +
+			"git: { provider: github, base_branch: main }\nagent:\n" +
 			"workflows:\n  app:\n    profile: sized\n" + commands
 		testutil.WriteFiles(t, dir, map[string]string{
 			"fugaro.yaml": yaml,

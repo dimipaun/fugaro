@@ -147,7 +147,7 @@ func TestDoctorNamesLiftedKeys(t *testing.T) {
 	// The file writes agent.model, one of C1's keys, and names no gcp_project,
 	// so no layer applies: the drop is the layerless arm's, which records the
 	// note all the same (config.Resolve).
-	checkoutWith(t, map[string]string{"fugaro.yaml": cliMinimalYAML + "agent: { auth: api-key, model: claude-sonnet-5-5 }\n"})
+	checkoutWith(t, map[string]string{"fugaro.yaml": cliMinimalYAML + "agent: { model: claude-sonnet-5-5 }\n"})
 	out, errOut, err := execute(t, "doctor")
 	if err != nil {
 		t.Fatalf("%v\n%s%s", err, out, errOut)

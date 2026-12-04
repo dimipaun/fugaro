@@ -412,19 +412,19 @@ func validateProblems(t *testing.T, path string) (string, error) {
 
 func TestValidateAppliesPinsWhenBudgetOn(t *testing.T) {
 	for _, mode := range []string{"observe", "enforce"} {
-		path := budgetProject(t, "budget: { mode: "+mode+", per_run_usd: 5 }\n", "  auth: api-key\n  model: sonnet")
+		path := budgetProject(t, "budget: { mode: "+mode+", per_run_usd: 5 }\n", "  model: sonnet")
 		out, err := validateProblems(t, path)
 		if ExitCode(err) != ExitUserError || !strings.Contains(out, "agent.models.coder") || !strings.Contains(out, "agent.models.background") {
 			t.Fatalf("%s: exit %d, out %q", mode, ExitCode(err), out)
 		}
 	}
-	path := budgetProject(t, "budget: { mode: enforce, per_run_usd: 5 }\n", "  auth: api-key\n  model: claude-sonnet-5-5\n  models: { background: claude-haiku-4-5 }")
+	path := budgetProject(t, "budget: { mode: enforce, per_run_usd: 5 }\n", "  model: claude-sonnet-5-5\n  models: { background: claude-haiku-4-5 }")
 	if out, err := validateProblems(t, path); err != nil {
 		t.Fatalf("pinned config refused: %v %s", err, out)
 	}
 	// An ID only the project's model_prices know passes.
 	path = budgetProject(t, "budget: { mode: enforce, per_run_usd: 5 }\nmodel_prices:\n  claude-acme-1: { input_per_m: 1, output_per_m: 5 }\n",
-		"  auth: api-key\n  model: claude-acme-1\n  models: { background: claude-haiku-4-5 }")
+		"  model: claude-acme-1\n  models: { background: claude-haiku-4-5 }")
 	if out, err := validateProblems(t, path); err != nil {
 		t.Fatalf("override ID refused: %v %s", err, out)
 	}
@@ -604,7 +604,7 @@ func fileWithBudget(t *testing.T, projectBudget, fileBlock, agent string) string
 	return path
 }
 
-const pinnedAgent = "  auth: api-key\n  model: claude-sonnet-5-5\n  models: { background: claude-haiku-4-5 }"
+const pinnedAgent = "  model: claude-sonnet-5-5\n  models: { background: claude-haiku-4-5 }"
 
 // TestValidatePerRunWarningNamesTheDatabaseCaps: with enforce and no
 // budget.per_run_usd the warning says what actually halts a run (D6): the
@@ -738,7 +738,7 @@ func TestValidateWithoutProjectConfigChecksShapeOnly(t *testing.T) {
 	// expect is the pins rule's own subject, and TestValidateLevelsSameModel
 	// covers it where a layer prices the run. The drop itself is named in the
 	// note above it, layer or none (S2).
-	body := strings.Replace(cliMinimalYAML, "workflows:", "agent: { auth: api-key, model: sonnet }\nbudget: { mode: enforce, per_run_usd: 20, allowed_models: [claude-haiku-4-5] }\nworkflows:", 1)
+	body := strings.Replace(cliMinimalYAML, "workflows:", "agent: { model: sonnet }\nbudget: { mode: enforce, per_run_usd: 20, allowed_models: [claude-haiku-4-5] }\nworkflows:", 1)
 	// Written as it is, never qualified: a file whose keys became a project
 	// layer's is a world with a layer, and this test's is the one without.
 	out, errOut, err := execute(t, "validate", writeRawConfig(t, body))
@@ -860,7 +860,7 @@ func TestValidateRefusesVertexEnforceFromFile(t *testing.T) {
 		t.Fatalf("observe: %v %s", err, out)
 	}
 	// A committed observe or enforce puts the pins on a repository whose ceiling is off.
-	path = fileWithBudget(t, "", "budget: { mode: observe }\n", "  auth: api-key\n  model: sonnet")
+	path = fileWithBudget(t, "", "budget: { mode: observe }\n", "  model: sonnet")
 	if out, _, err = execute(t, "validate", path); ExitCode(err) != ExitUserError || !strings.Contains(out, "agent.models.coder") {
 		t.Fatalf("exit %d: %s", ExitCode(err), out)
 	}
@@ -948,7 +948,7 @@ func TestValidateRefusesCommittedVertexEnforceWithoutProjectConfig(t *testing.T)
 		}
 	}
 	// Enforce under another auth is fine.
-	body := strings.Replace(cliMinimalYAML, "workflows:", "agent: { auth: api-key, model: sonnet }\nbudget: { mode: enforce, per_run_usd: 20 }\nworkflows:", 1)
+	body := strings.Replace(cliMinimalYAML, "workflows:", "agent: { model: sonnet }\nbudget: { mode: enforce, per_run_usd: 20 }\nworkflows:", 1)
 	if out, _, err := execute(t, "validate", writeConfig(t, body)); err != nil {
 		t.Fatalf("%v %s", err, out)
 	}
@@ -964,7 +964,7 @@ func TestValidateAllowListProblemLabelsLayers(t *testing.T) {
 		t.Fatalf("exit %d: %s", ExitCode(err), out)
 	}
 	// A role with no model is one problem, not two.
-	noBg := "  auth: api-key\n  model: claude-sonnet-5-5"
+	noBg := "  model: claude-sonnet-5-5"
 	path = fileWithBudget(t, "budget: { mode: observe, allowed_models: [claude-sonnet-5-5] }\n", "", noBg)
 	out, _, _ = execute(t, "validate", path)
 	if n := strings.Count(out, "agent.models.background"); n != 1 {
@@ -1035,7 +1035,7 @@ func inCheckoutWithNoOrigin(t *testing.T) {
 func TestValidateDoesNotRefuseWhatTheRunnerPrices(t *testing.T) {
 	const id = "deepseek/deepseek-v4.1-flash"
 	const budget = "budget: { mode: enforce, per_run_usd: 2 }\n" + validateProviderBlock
-	const coder = "  auth: api-key\n  models: { coder: " + id + ", reviewer: claude-sonnet-5-5 }"
+	const coder = "  models: { coder: " + id + ", reviewer: claude-sonnet-5-5 }"
 	path := budgetProject(t, budget, coder)
 	inCheckoutOf(t, "acme/sandbox")
 	if out, _, err := execute(t, "validate", path); err != nil || !strings.Contains(out, "is valid") {
@@ -1088,7 +1088,7 @@ func TestValidateDoesNotRefuseWhatTheRunnerPrices(t *testing.T) {
 
 func TestValidateProviderModels(t *testing.T) {
 	const budget = "budget: { mode: enforce, per_run_usd: 2 }\n" + validateProviderBlock
-	const coder = "  auth: api-key\n  models: { coder: deepseek/deepseek-v4-flash, reviewer: claude-sonnet-5-5 }"
+	const coder = "  models: { coder: deepseek/deepseek-v4-flash, reviewer: claude-sonnet-5-5 }"
 	// An approved repository: valid, the background model defaults to the
 	// coder's, and the coder's price comes from the built-in price catalog,
 	// which is a warning (the tier and the end of the range charged). The
@@ -1173,7 +1173,7 @@ func TestValidateProviderModels(t *testing.T) {
 func TestValidateReportsACatalogItCannotPrice(t *testing.T) {
 	const id = "deepseek/deepseek-v4.1-flash"
 	const budget = "budget: { mode: enforce, per_run_usd: 2 }\n" + validateProviderBlock
-	const coder = "  auth: api-key\n  models: { coder: " + id + ", reviewer: claude-sonnet-5-5 }"
+	const coder = "  models: { coder: " + id + ", reviewer: claude-sonnet-5-5 }"
 	cat := shippedCatalog(t)
 	// The shipped row with its input price taken out of both tiers: the
 	// route prices the zdr tier (require_zdr is on unless it is set false),
@@ -1206,7 +1206,7 @@ func TestValidateReportsACatalogItCannotPrice(t *testing.T) {
 // run go unpriced.
 func TestValidateReportsACatalogThatWillNotLoad(t *testing.T) {
 	const budget = "budget: { mode: enforce, per_run_usd: 2 }\n" + validateProviderBlock
-	const coder = "  auth: api-key\n  models: { coder: deepseek/deepseek-v4-flash, reviewer: claude-sonnet-5-5 }"
+	const coder = "  models: { coder: deepseek/deepseek-v4-flash, reviewer: claude-sonnet-5-5 }"
 	old := loadCatalog
 	loadCatalog = func() (*catalog.File, error) {
 		return nil, errors.New("the built-in price catalog is malformed: version is 2: this build reads version 1")
@@ -1232,7 +1232,7 @@ func TestValidateReportsACatalogThatWillNotLoad(t *testing.T) {
 // is seen rather than inherited.
 func TestValidateNotesProvidersOpenToEveryRepository(t *testing.T) {
 	const budget = "budget: { mode: enforce, per_run_usd: 2 }\n"
-	const coder = "  auth: api-key\n  models: { coder: deepseek/deepseek-v4-flash, reviewer: claude-sonnet-5-5 }"
+	const coder = "  models: { coder: deepseek/deepseek-v4-flash, reviewer: claude-sonnet-5-5 }"
 	const listed = `    allow_data_to: ["acme/sandbox"]`
 	notes := map[string]struct {
 		block string
@@ -1274,7 +1274,7 @@ func TestValidateNotesProvidersOpenToEveryRepository(t *testing.T) {
 // `openrouter-key` yesterday must not lose its validate exit code today).
 func TestValidateWarnsProviderSecretOffConvention(t *testing.T) {
 	const budget = "budget: { mode: enforce, per_run_usd: 2 }\n"
-	const coder = "  auth: api-key\n  models: { coder: deepseek/deepseek-v4-flash, reviewer: claude-sonnet-5-5 }"
+	const coder = "  models: { coder: deepseek/deepseek-v4-flash, reviewer: claude-sonnet-5-5 }"
 	for name, tc := range map[string]struct {
 		block, want string
 	}{
@@ -1341,8 +1341,8 @@ func TestValidateWarnsProviderSecretOffConvention(t *testing.T) {
 func TestValidateNotesAnthropicKeyNeededOffline(t *testing.T) {
 	const enforce = "budget: { mode: enforce, per_run_usd: 2 }\n"
 	const observe = "budget: { mode: observe, per_run_usd: 2 }\n"
-	const allProvider = "  auth: api-key\n  models: { coder: deepseek/deepseek-v4-flash, reviewer: deepseek/deepseek-v4-flash, background: deepseek/deepseek-v4-flash }"
-	const claudePins = "  auth: api-key\n  models: { coder: claude-sonnet-5-5, reviewer: claude-sonnet-5-5 }"
+	const allProvider = "  models: { coder: deepseek/deepseek-v4-flash, reviewer: deepseek/deepseek-v4-flash, background: deepseek/deepseek-v4-flash }"
+	const claudePins = "  models: { coder: claude-sonnet-5-5, reviewer: claude-sonnet-5-5 }"
 	for _, tc := range []struct {
 		name   string
 		budget string
@@ -1441,7 +1441,7 @@ func projectRouting(t *testing.T, body string) {
 // itself gave, and fails. A machine with no config selected at all is the state
 // that line was written for, and it stays a note with exit 0.
 func TestValidateReportsAProjectConfigItCouldNotRead(t *testing.T) {
-	const claude = "agent:\n  auth: api-key\n  model: claude-sonnet-5-5\nworkflows:"
+	const claude = "agent:\n  model: claude-sonnet-5-5\nworkflows:"
 	// The switch names a Claude model no provider entry claims, which is a
 	// refusal at load (localcfg's own CheckRouting): the config exists, and
 	// nothing can read it.
@@ -1512,7 +1512,7 @@ func TestValidateReportsAProjectConfigItCouldNotRead(t *testing.T) {
 // above uses, and long TMPDIRs, where the reviewed test's own failure was first
 // seen.
 func TestValidateKeepsTheFixOfALongLoaderReason(t *testing.T) {
-	const claude = "agent:\n  auth: api-key\n  model: claude-sonnet-5-5\nworkflows:"
+	const claude = "agent:\n  model: claude-sonnet-5-5\nworkflows:"
 	const route = `providers:
   openrouter:
     kind: anthropic-compat
@@ -1585,7 +1585,7 @@ func TestValidateKeepsTheFixOfALongLoaderReason(t *testing.T) {
 // offline" when it cannot. A resolution validate did not resolve is never
 // printed as if it had been, so the two states read differently.
 func TestValidatePrintsUnresolvedOffline(t *testing.T) {
-	const claude = "agent:\n  auth: api-key\n  model: claude-sonnet-5-5\nworkflows:"
+	const claude = "agent:\n  model: claude-sonnet-5-5\nworkflows:"
 	// No project config for this file's project: there is no switch to read,
 	// and the line says which it is.
 	isolateProjects(t, t.TempDir())
@@ -1613,7 +1613,7 @@ func TestValidatePrintsUnresolvedOffline(t *testing.T) {
 	// read in, and TestValidateResolvesOverTheRoutesThisCheckoutCarries builds
 	// its files the same way.
 	const routed = "budget: { mode: enforce, per_run_usd: 5 }\n" +
-		"agent:\n  auth: api-key\n  model: claude-sonnet-5-5\n  models: { background: claude-haiku-4-5 }\nworkflows:"
+		"agent:\n  model: claude-sonnet-5-5\n  models: { background: claude-haiku-4-5 }\nworkflows:"
 	isolateProjects(t, t.TempDir())
 	projectRouting(t, routedProjectBlock+routedSwitchBlock)
 	inCheckoutOf(t, "acme/sandbox")
@@ -1648,7 +1648,7 @@ func TestValidateResolvesOverTheRoutesThisCheckoutCarries(t *testing.T) {
 	// something that acts on it: the halt the first case reports is one the run
 	// really makes (internal/runner's gatewayOn).
 	const budget = "budget: { mode: enforce, per_run_usd: 5 }\n"
-	const claude = "agent:\n  auth: api-key\n  model: claude-sonnet-5-5\n  models: { background: claude-haiku-4-5 }\nworkflows:"
+	const claude = "agent:\n  model: claude-sonnet-5-5\n  models: { background: claude-haiku-4-5 }\nworkflows:"
 	pinned := func() string {
 		return pinnedFile(t, strings.Replace(cliMinimalYAML, "workflows:", claude, 1))
 	}
@@ -1970,7 +1970,7 @@ func TestValidatePointsAtAllowDataToWhenTheEntryIsThere(t *testing.T) {
 ` + "routing:\n  claude:\n    via: openrouter\n    models: [claude-sonnet-5-5]\n"
 	// The pins are another Claude model, so the switch's own list is the whole
 	// of the question (the pin rule judges a model the file pins itself).
-	const agent = "agent:\n  auth: api-key\n  model: claude-opus-5-5\n  models: { background: claude-haiku-4-5 }\nworkflows:"
+	const agent = "agent:\n  model: claude-opus-5-5\n  models: { background: claude-haiku-4-5 }\nworkflows:"
 	run := func(t *testing.T, repo string) (string, string, error) {
 		t.Helper()
 		isolateProjects(t, t.TempDir())
@@ -2044,7 +2044,7 @@ func TestValidateDoesNotJudgeTheSwitchOverARepositoryNobodyNamed(t *testing.T) {
     models: ["anthropic/claude-sonnet-5.5"]
     allow_data_to: ["acme/sandbox"]
 ` + "routing:\n  claude:\n    via: openrouter\n    models: [claude-sonnet-5-5]\n"
-	const agent = "agent:\n  auth: api-key\n  model: claude-opus-5-5\n  models: { background: claude-haiku-4-5 }\nworkflows:"
+	const agent = "agent:\n  model: claude-opus-5-5\n  models: { background: claude-haiku-4-5 }\nworkflows:"
 
 	run := func(t *testing.T, checkout func(*testing.T)) (string, string, error) {
 		t.Helper()
@@ -2202,7 +2202,7 @@ func TestValidateSaysWhichRunTheJobKeyDecides(t *testing.T) {
 	isolateProjects(t, t.TempDir())
 	projectRouting(t, "budget: { mode: enforce, per_run_usd: 5 }\n"+routedProjectBlock+"routing:\n  claude:\n    via: auto\n    models: [claude-sonnet-5-5]\n")
 	inCheckoutOf(t, "acme/sandbox")
-	claude := "agent:\n  auth: api-key\n  model: claude-sonnet-5-5\n  models: { background: claude-haiku-4-5 }\nworkflows:"
+	claude := "agent:\n  model: claude-sonnet-5-5\n  models: { background: claude-haiku-4-5 }\nworkflows:"
 	path := pinnedFile(t, strings.Replace(cliMinimalYAML, "workflows:", claude, 1))
 	out, errOut, err := execute(t, "validate", path)
 	if err != nil {
@@ -2241,7 +2241,7 @@ func TestValidateSaysARoutedPinHaltsUnderAnObservingBudget(t *testing.T) {
 	// checkout, so the resolution line is printed — with the halt beside it.
 	projectRouting(t, "budget: { mode: observe }\n"+routedProjectBlock+routedSwitchBlock)
 	inCheckoutOf(t, "acme/sandbox")
-	claude := "agent:\n  auth: api-key\n  model: claude-sonnet-5-5\n  models: { background: claude-haiku-4-5 }\nworkflows:"
+	claude := "agent:\n  model: claude-sonnet-5-5\n  models: { background: claude-haiku-4-5 }\nworkflows:"
 	path := pinnedFile(t, strings.Replace(cliMinimalYAML, "workflows:", claude, 1))
 	out, errOut, err := execute(t, "validate", path)
 	if ExitCode(err) != ExitUserError {
@@ -2282,7 +2282,7 @@ func TestValidateSaysARoutedPinHaltsUnderAnObservingBudget(t *testing.T) {
 // is the sibling note rule for the same unread fact.
 func TestValidateRefusesARoutedPinTheRunCannotPrice(t *testing.T) {
 	const enforce = "budget: { mode: enforce, per_run_usd: 5 }\n"
-	const claude = "agent:\n  auth: api-key\n  model: claude-sonnet-5-5\n  models: { background: claude-haiku-4-5 }\nworkflows:"
+	const claude = "agent:\n  model: claude-sonnet-5-5\n  models: { background: claude-haiku-4-5 }\nworkflows:"
 	// routedProjectBlock's route with its model_prices row removed: the ID the
 	// pin is rewritten to is then priced by nothing.
 	unpriced := strings.Replace(routedProjectBlock, "model_prices:\n  anthropic/claude-sonnet-5.5: { input_per_m: 3, output_per_m: 15 }\n", "", 1)
@@ -2347,7 +2347,7 @@ func TestValidateRefusesARoutedPinTheRunCannotPrice(t *testing.T) {
 func TestValidateAgreesWithTheRunAboutTheRoutedPins(t *testing.T) {
 	const canonical, routed = "claude-sonnet-5-5", "anthropic/claude-sonnet-5.5"
 	const mode = "enforce"
-	const claude = "agent:\n  auth: api-key\n  model: " + canonical + "\n  models: { background: claude-haiku-4-5 }\nworkflows:"
+	const claude = "agent:\n  model: " + canonical + "\n  models: { background: claude-haiku-4-5 }\nworkflows:"
 	claims := map[string]config.ModelProvider{"openrouter": {
 		Kind:        config.ModelProviderKind,
 		Models:      []string{routed},
@@ -2458,7 +2458,7 @@ func TestValidateJudgesTheAllowListOfThePinsTheRunHas(t *testing.T) {
 	const canonical, routed = "claude-sonnet-5-5", "anthropic/claude-sonnet-5.5"
 	const enforce = "budget: { mode: enforce, per_run_usd: 5, allowed_models: [\"" + routed + "\"] }\n"
 	// The file: the canonical coder the switch routes, and no background model.
-	const claude = "agent:\n  auth: api-key\n  model: " + canonical + "\nworkflows:"
+	const claude = "agent:\n  model: " + canonical + "\nworkflows:"
 	for _, via := range []string{config.RouteOpenRouter, config.RouteAuto} {
 		t.Run("via: "+via, func(t *testing.T) {
 			isolateProjects(t, t.TempDir())
@@ -2511,7 +2511,7 @@ func TestValidateJudgesTheAllowListOfThePinsTheRunHas(t *testing.T) {
 // route to send the call to, and there is nothing to say at all.
 func TestValidateNotesAClaudePinWithNoKeyAndNoSwitch(t *testing.T) {
 	const budget = "budget: { mode: enforce, per_run_usd: 5 }\n"
-	const claudePin = "agent:\n  auth: api-key\n  model: claude-sonnet-5-5\n  models: { background: claude-haiku-4-5 }\nworkflows:"
+	const claudePin = "agent:\n  model: claude-sonnet-5-5\n  models: { background: claude-haiku-4-5 }\nworkflows:"
 	pinned := func() string {
 		return pinnedFile(t, strings.Replace(cliMinimalYAML, "workflows:", claudePin, 1))
 	}
@@ -2574,7 +2574,7 @@ func TestValidateNotesAClaudePinWithNoKeyAndNoSwitch(t *testing.T) {
 // as the two different things they are.
 func TestValidateAsksWhetherAllowDataToWasWritten(t *testing.T) {
 	const budget = "budget: { mode: enforce, per_run_usd: 5 }\n"
-	const claudePin = "agent:\n  auth: api-key\n  model: claude-sonnet-5-5\n  models: { background: claude-haiku-4-5 }\nworkflows:"
+	const claudePin = "agent:\n  model: claude-sonnet-5-5\n  models: { background: claude-haiku-4-5 }\nworkflows:"
 	pinned := func() string {
 		return pinnedFile(t, strings.Replace(cliMinimalYAML, "workflows:", claudePin, 1))
 	}
@@ -2635,7 +2635,7 @@ func TestValidatePrintsOneRoutingNotePerModel(t *testing.T) {
 	// agent.model serves the coder and the reviewer; only the background pin is
 	// a key of its own. Both models are canonical Claude IDs, so the switch's own
 	// line is printed for each.
-	const shared = "agent:\n  auth: api-key\n  model: claude-sonnet-5-5\n  models: { background: claude-haiku-4-5 }\nworkflows:"
+	const shared = "agent:\n  model: claude-sonnet-5-5\n  models: { background: claude-haiku-4-5 }\nworkflows:"
 	isolateProjects(t, t.TempDir())
 	projectRouting(t, budget+routedProjectBlock)
 	inCheckoutOf(t, "acme/sandbox")
@@ -2668,7 +2668,7 @@ func TestValidatePrintsOneRoutingNotePerModel(t *testing.T) {
 // its own channel: never a problem, never a warning.
 func TestValidateJSONNotesTheAnthropicKey(t *testing.T) {
 	inCheckoutOf(t, "acme/sandbox")
-	path := budgetProject(t, "budget: { mode: off }\n", "  auth: api-key\n  model: claude-sonnet-5-5")
+	path := budgetProject(t, "budget: { mode: off }\n", "  model: claude-sonnet-5-5")
 	out, _, _ := execute(t, "validate", "--json", path)
 	var got validateOutput
 	if err := json.Unmarshal([]byte(out), &got); err != nil {
@@ -2727,7 +2727,7 @@ func TestValidateAcceptsAProviderModelWhateverTheAuth(t *testing.T) {
 	for _, tc := range []struct{ name, agent, other string }{
 		// No gateway, so no mode binds the pin: the answer is observe.
 		{"oauth", "  auth: oauth\n" + agent, "budget.mode enforce"},
-		{"api-key", "  auth: api-key\n" + agent, ""},
+		{"api-key", "" + agent, ""},
 		// No auth resolves vertex, whose budget rule refuses an enforcing
 		// repository (VertexBudgetRefusal) whatever its pins are.
 		{"no auth", agent, "Vertex budgets are not supported yet"},
@@ -2758,7 +2758,7 @@ func TestValidateAcceptsAProviderModelWhateverTheAuth(t *testing.T) {
 	if ExitCode(err) != ExitUserError || !strings.Contains(out, "no provider serves it") {
 		t.Fatalf("the control (a pin no provider serves): exit %d, out %q", ExitCode(err), out)
 	}
-	path = budgetProject(t, "budget: { mode: observe }\n"+validateProviderBlock, "  auth: api-key\n"+agent)
+	path = budgetProject(t, "budget: { mode: observe }\n"+validateProviderBlock, ""+agent)
 	inCheckoutOf(t, "acme/sandbox")
 	out, _, err = execute(t, "validate", path)
 	if ExitCode(err) != ExitUserError || !strings.Contains(out, "which needs budget.mode enforce") {
@@ -2798,7 +2798,7 @@ workflows:
 // half, which is why it does not move with the auth.
 func TestValidateJudgesProvidersOnlyWithAMatchingLocalConfig(t *testing.T) {
 	const budget = "budget: { mode: enforce, per_run_usd: 2 }\n" + validateProviderBlock
-	const agent = "  auth: api-key\n  models: { coder: deepseek/deepseek-v4-flash, reviewer: anthropic/claude-sonnet-5.5 }"
+	const agent = "  models: { coder: deepseek/deepseek-v4-flash, reviewer: anthropic/claude-sonnet-5.5 }"
 	// A matching local config: the unclaimed pin is printed at its own path,
 	// with the fix the owner has to make.
 	path := budgetProject(t, budget, agent)
@@ -2877,7 +2877,7 @@ func TestValidateJudgesProvidersOnlyWithAMatchingLocalConfig(t *testing.T) {
 	// rule's wording -- never with a credential's (the owner's ruling of
 	// 2026-11-28) -- while the pins half never looked, so the alias is not
 	// named.
-	const both = "  auth: api-key\n  model: sonnet\n  models: { coder: deepseek/deepseek-v4-flash }"
+	const both = "  model: sonnet\n  models: { coder: deepseek/deepseek-v4-flash }"
 	path = budgetProject(t, budget, both)
 	inCheckoutOf(t, "acme/sandbox")
 	if out, _, err = execute(t, "validate", path); ExitCode(err) != ExitUserError || !strings.Contains(out, "sonnet is an alias") {
@@ -2918,7 +2918,7 @@ func TestValidateSeesTheCheckoutLayer(t *testing.T) {
 	f.appendConfig(t, "providers:\n  openrouter:\n    kind: anthropic-compat\n    base_url: https://openrouter.ai/api\n    auth: bearer\n    secret: openrouter-api-key\n    models: [\"deepseek/*\"]\n    allow_data_to: [\"acme/other\"]\n"+
 		"model_prices:\n  \""+id+"\": { input_per_m: 3, output_per_m: 15 }\n")
 	repo := "version: 1\nproject: aurora\ngcp_project: proj-1234\nbudget: { mode: enforce, per_run_usd: 2 }\n" +
-		"agent:\n  auth: api-key\n  model: claude-sonnet-5-5\n  models: { reviewer: " + id + ", background: claude-haiku-4-5 }\n" +
+		"agent:\n  model: claude-sonnet-5-5\n  models: { reviewer: " + id + ", background: claude-haiku-4-5 }\n" +
 		"workflows:\n  app: { commands: { build: sh build.sh, test: sh test.sh } }\n"
 	layerCheckout(t, f, repo)
 	claim := "claude_models:\n  openrouter: [\"" + id + "\"]\n"
@@ -3069,7 +3069,7 @@ func TestValidateDoesNotPriceAClaimedIDFromTheCatalog(t *testing.T) {
 	// No model_prices for the claimed ID: that is the whole point.
 	f.appendConfig(t, "providers:\n  openrouter:\n    kind: anthropic-compat\n    base_url: https://openrouter.ai/api\n    auth: bearer\n    secret: openrouter-api-key\n    models: [\"deepseek/*\"]\n    allow_data_to: [\"acme/other\"]\n")
 	repo := "version: 1\nproject: aurora\ngcp_project: proj-1234\nbudget: { mode: enforce, per_run_usd: 2 }\n" +
-		"agent:\n  auth: api-key\n  model: claude-sonnet-5-5\n  models: { reviewer: " + id + ", background: claude-haiku-4-5 }\n" +
+		"agent:\n  model: claude-sonnet-5-5\n  models: { reviewer: " + id + ", background: claude-haiku-4-5 }\n" +
 		"workflows:\n  app: { commands: { build: sh build.sh, test: sh test.sh } }\n"
 	layerCheckout(t, f, repo)
 	publishedLayer(t, f, layerPins(repo)+"claude_models:\n  openrouter: [\""+id+"\"]\n")
@@ -3135,7 +3135,7 @@ func TestValidateResolvesTheBackgroundAndTheKeyOverTheClaimedMap(t *testing.T) {
 		f.appendConfig(t, "providers:\n  openrouter:\n    kind: anthropic-compat\n    base_url: https://openrouter.ai/api\n    auth: bearer\n    secret: openrouter-api-key\n    models: [\"deepseek/*\"]\n    allow_data_to: [\"acme/other\"]\n"+
 			"model_prices:\n  \""+id+"\": { input_per_m: 3, output_per_m: 15 }\n")
 		repo := "version: 1\nproject: aurora\ngcp_project: proj-1234\nbudget: { mode: " + mode + ", per_run_usd: 2 }\n" +
-			"agent:\n  auth: api-key\n  model: claude-sonnet-5-5\n  models: { " + pins + " }\n" +
+			"agent:\n  model: claude-sonnet-5-5\n  models: { " + pins + " }\n" +
 			"workflows:\n  app: { commands: { build: sh build.sh, test: sh test.sh } }\n"
 		layerCheckout(t, f, repo)
 		publishedLayer(t, f, layerPins(repo)+"claude_models:\n  openrouter: [\""+id+"\"]\n")
@@ -3242,7 +3242,7 @@ model_prices:
 // call site (passing nil), which admits every anthropic/<id> pin.
 func TestValidateResolvesARouteIDTheSameWayARunDoes(t *testing.T) {
 	const canonical, routed = "claude-sonnet-5-5", "anthropic/claude-sonnet-5.5"
-	agent := "  auth: api-key\n  model: " + routed
+	agent := "  model: " + routed
 	for _, tc := range []struct {
 		name    string
 		routing string
@@ -3291,7 +3291,7 @@ func TestValidateResolvesARouteIDTheSameWayARunDoes(t *testing.T) {
 // one run of validate carries both states at once and each line is asserted
 // against the model it is about.
 func TestValidateTellsAViaDirectSwitchFromAnUnnamedModel(t *testing.T) {
-	const claudePin = "agent:\n  auth: api-key\n  model: claude-sonnet-5-5\n  models: { background: claude-haiku-4-5 }\nworkflows:"
+	const claudePin = "agent:\n  model: claude-sonnet-5-5\n  models: { background: claude-haiku-4-5 }\nworkflows:"
 	pinned := func() string {
 		return pinnedFile(t, strings.Replace(cliMinimalYAML, "workflows:", claudePin, 1))
 	}
@@ -3335,7 +3335,7 @@ func TestValidateTellsAViaDirectSwitchFromAnUnnamedModel(t *testing.T) {
 // this test fails, finding the same-model configuration valid.
 func TestValidateLevelsSameModel(t *testing.T) {
 	path := pinnedFile(t, strings.Replace(cliMinimalYAML, "workflows:",
-		"agent: { auth: api-key, first_line_review: on, models: { coder: deepseek/deepseek-v4-flash, reviewer: deepseek/deepseek-v4-flash } }\nworkflows:", 1))
+		"agent: { first_line_review: on, models: { coder: deepseek/deepseek-v4-flash, reviewer: deepseek/deepseek-v4-flash } }\nworkflows:", 1))
 	out, _, err := execute(t, "validate", path)
 	if ExitCode(err) != ExitUserError || !strings.Contains(out, "l2.model and l1.model are both deepseek/deepseek-v4-flash") {
 		t.Fatalf("out = %q, err = %v", out, err)
@@ -3406,7 +3406,7 @@ func TestValidateLevelsRefusalIsSanitised(t *testing.T) {
 // this test fails, finding the provider-served effort valid.
 func TestValidateLevelsRefusesProviderEffort(t *testing.T) {
 	const budget = "budget: { mode: enforce, per_run_usd: 2 }\n" + validateProviderBlock
-	const coder = "  auth: api-key\n" +
+	const coder = "" +
 		"  models: { coder: claude-sonnet-5-5, reviewer: deepseek/deepseek-v4.1-flash, background: claude-haiku-4-5 }\n" +
 		"  levels: { l2: { effort: high } }"
 	path := budgetProject(t, budget, coder)

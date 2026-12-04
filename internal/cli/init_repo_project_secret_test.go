@@ -169,7 +169,7 @@ func missingLine(missing []string, logical string) string {
 // provider probe2, so a run on it never calls Anthropic (the #371 rule,
 // config.AnthropicKeyNeeded under an enforcing ceiling).
 const probeKeyYAML = "version: 1\nproject: aurora\ngcp_project: proj-1234\ngit: { provider: bitbucket }\n" +
-	"agent: { auth: api-key, models: { coder: probe2/probe-1, reviewer: probe2/probe-1, background: probe2/probe-1 } }\n" +
+	"agent: { models: { coder: probe2/probe-1, reviewer: probe2/probe-1, background: probe2/probe-1 } }\n" +
 	"workflows:\n  app: { commands: { build: sh build.sh, test: sh test.sh } }\n"
 
 // workflowSecretCheckoutYAML is probeKeyYAML with the app workflow mounting an

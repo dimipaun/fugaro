@@ -40,7 +40,7 @@ const (
 func claudeGateYAML() string {
 	return "version: 1\nproject: aurora\ngcp_project: proj-1234\ngit: { provider: github }\n" +
 		"budget: { mode: enforce, per_run_usd: 10 }\n" +
-		"agent: { auth: api-key }\n" +
+		"agent: {}\n" +
 		"workflows:\n  app: { commands: { build: sh build.sh, test: sh test.sh } }\n"
 }
 
@@ -193,8 +193,8 @@ func TestDoctorNamesARepositoryTheGateWillStop(t *testing.T) {
 		// reads the layer's model instead — here the provider's own.
 		{"a file that writes the pin itself", claudeGateLC(claudeGateRoute("acme/app")),
 			claudeGateLayer("coder: " + gatePinOtherModel),
-			strings.Replace(claudeGateYAML(), "agent: { auth: api-key }",
-				"agent: { auth: api-key, models: { coder: "+gatePinModel+" } }", 1), 0, ""},
+			strings.Replace(claudeGateYAML(), "agent: {}",
+				"agent: { models: { coder: "+gatePinModel+" } }", 1), 0, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cacheLayerNow(t, "aurora", tc.layer)

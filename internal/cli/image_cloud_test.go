@@ -212,7 +212,7 @@ func TestImageBuildCloudUsesTheSelectedProjectsLayer(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(runs, filepath.FromSlash(infra.ProjectMarkerObject)), marker, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	layer := "version: 1\nproject: aurora\ngcp_project: proj-1234\ndefaults:\n  git: { provider: bitbucket }\n  agent: { auth: api-key }\n" +
+	layer := "version: 1\nproject: aurora\ngcp_project: proj-1234\ndefaults:\n  git: { provider: bitbucket }\n  agent: {}\n" +
 		"profiles:\n  svc:\n    commands: { build: sh build.sh, test: sh test.sh }\ndefault_profile: svc\n"
 	if err := os.WriteFile(filepath.Join(runs, "fugaro", "project-layer.yaml"), []byte(layer), 0o644); err != nil {
 		t.Fatal(err)

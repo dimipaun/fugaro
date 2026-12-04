@@ -57,7 +57,7 @@ const minimalAnchored = "version: 1\nproject: aurora\ngcp_project: proj-1234\n"
 // validates or a run judges: it is anchored to the layer above and names the one
 // agent key a repository still decides, its auth. The models a priced run needs
 // are the layer's (S1, D3237).
-const pinnedMinimal = minimalAnchored + "agent: { auth: api-key }\n"
+const pinnedMinimal = minimalAnchored + "agent: {}\n"
 
 // publishedLayer moves the fixture to the default runs bucket name and,
 // unless text is "", writes text as the project layer.

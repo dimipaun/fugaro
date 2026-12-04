@@ -31,7 +31,7 @@ func validateOnlyAgentModel(t *testing.T, via string) (string, string, error) {
 	isolateProjects(t, t.TempDir())
 	projectRouting(t, routedPinsProject+"routing:\n  claude:\n    via: "+via+"\n    models: [claude-sonnet-5-5]\n")
 	inCheckoutOf(t, "acme/app")
-	const agent = "agent:\n  auth: api-key\n  model: claude-sonnet-5-5\nworkflows:"
+	const agent = "agent:\n  model: claude-sonnet-5-5\nworkflows:"
 	return execute(t, "validate", writeConfig(t, strings.Replace(cliMinimalYAML, "workflows:", agent, 1)))
 }
 

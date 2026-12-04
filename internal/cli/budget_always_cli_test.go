@@ -24,7 +24,7 @@ import (
 // the pins, which is the red step AB3 starts from: a validate that skips them
 // for an unset mode.
 func TestValidatePricesEveryMode(t *testing.T) {
-	const pins = "  auth: api-key\n  model: claude-acme-1\n  models: { background: claude-haiku-4-5 }"
+	const pins = "  model: claude-acme-1\n  models: { background: claude-haiku-4-5 }"
 	modes := map[string]string{
 		"unset":   "",
 		"observe": "budget: { mode: observe }\n",
@@ -118,7 +118,7 @@ func TestDoctorNamesWhatAlwaysABudgetStops(t *testing.T) {
 	r := newDoctorRig(t)
 	noProjectLayerBucket(t)
 	const file = "version: 1\nproject: aurora\ngcp_project: proj-1234\n" +
-		"agent: { auth: api-key, model: claude-sonnet-5-5, models: { background: claude-haiku-4-5 } }\n" +
+		"agent: { model: claude-sonnet-5-5, models: { background: claude-haiku-4-5 } }\n" +
 		"budget: { mode: off }\n" +
 		"workflows:\n  app: { commands: { build: sh build.sh, test: sh test.sh } }\n"
 	t.Chdir(gitCheckout(t, filepath.Join(r.dir, "app"), file))

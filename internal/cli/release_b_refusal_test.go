@@ -35,7 +35,7 @@ func l8bLaunch(t *testing.T, files, recipes map[string]string) (*cloudFixture, s
 // l8bCleanFile is the file a repository release B has nothing to say about: no
 // lifted key, no rigor: block, so only the folder can be what a launch of it is
 // refused for.
-const l8bCleanFile = l8Head + "agent: { auth: api-key }\n" + l8Workflow
+const l8bCleanFile = l8Head + "agent: {}\n" + l8Workflow
 
 // l8bFolderFiles is the folder trigger's repository: its default branch holds
 // .fugaro/recipes/team.yaml and its file writes nothing release B refuses. The
@@ -80,7 +80,7 @@ func TestReleaseBRefusesAtLaunch(t *testing.T) {
 			name: "lifted-key",
 			launch: func(t *testing.T) (*cloudFixture, string, error) {
 				return l8bLaunch(t, map[string]string{
-					"fugaro.yaml": l8Head + "agent: { auth: api-key, models: { background: claude-haiku-4-5 } }\n" + l8Workflow,
+					"fugaro.yaml": l8Head + "agent: { models: { background: claude-haiku-4-5 } }\n" + l8Workflow,
 				}, nil)
 			},
 			want: []string{
@@ -91,7 +91,7 @@ func TestReleaseBRefusesAtLaunch(t *testing.T) {
 		{
 			name: "empty-rigor-block",
 			launch: func(t *testing.T) (*cloudFixture, string, error) {
-				return l8bLaunch(t, map[string]string{"fugaro.yaml": l8Head + "agent: { auth: api-key }\n" + l8bRigorBlock + l8Workflow}, nil)
+				return l8bLaunch(t, map[string]string{"fugaro.yaml": l8Head + "agent: {}\n" + l8bRigorBlock + l8Workflow}, nil)
 			},
 			want: []string{
 				"rigor.default is the project's (D3237): this repository's level is `rigor.repos.<owner/name>` in the project layer; set it with `fugaro rigor set <mode> --repo <owner/name>`.",
@@ -161,7 +161,7 @@ func TestReleaseBRefusesAtLaunch(t *testing.T) {
 
 // l8bRefusedConfig is the file the trigger below moves onto the default branch:
 // it writes a lifted key, so release B refuses a launch that reads it.
-const l8bRefusedConfig = l8Head + "agent: { auth: api-key, models: { background: claude-haiku-4-5 } }\n" + l8Workflow
+const l8bRefusedConfig = l8Head + "agent: { models: { background: claude-haiku-4-5 } }\n" + l8Workflow
 
 // TestReleaseBRefusalIsJudgedOnTheDefaultBranch is which branch release B's
 // refusal reads (R16): the repository's default branch, and never the ref the

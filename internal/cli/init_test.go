@@ -1779,7 +1779,7 @@ func TestInitRepoPassesPolicyEnv(t *testing.T) {
 	if err := os.WriteFile(path, append(data, "budget: { max_run_tokens: 123456, allowed_models: [claude-sonnet-5-5] }\nbase_images: {base: us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:dev-abc}\n"...), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	root := gitCheckout(t, filepath.Join(t.TempDir(), "app"), "version: 1\nproject: aurora\ngit: { provider: github }\nagent: { auth: api-key }\nworkflows:\n  app: { commands: { build: sh build.sh, test: sh test.sh } }\n")
+	root := gitCheckout(t, filepath.Join(t.TempDir(), "app"), "version: 1\nproject: aurora\ngit: { provider: github }\nagent: {}\nworkflows:\n  app: { commands: { build: sh build.sh, test: sh test.sh } }\n")
 	testutil.Git(t, root, "remote", "add", "origin", "https://github.com/acme/webapp.git")
 	t.Chdir(t.TempDir())
 	out, _, err := execute(t, "setup", "--repo", "--print-vars", "--project", "aurora", "--github-app-id", "42", root)
@@ -1811,7 +1811,7 @@ func TestInitRepoNotesProvidersOpenToEveryRepository(t *testing.T) {
 	if err := os.WriteFile(path, append(data, []byte(providers+"base_images: {base: us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:dev-abc}\n")...), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	root := gitCheckout(t, filepath.Join(t.TempDir(), "app"), "version: 1\nproject: aurora\ngit: { provider: github }\nagent: { auth: api-key }\nworkflows:\n  app: { commands: { build: sh build.sh, test: sh test.sh } }\n")
+	root := gitCheckout(t, filepath.Join(t.TempDir(), "app"), "version: 1\nproject: aurora\ngit: { provider: github }\nagent: {}\nworkflows:\n  app: { commands: { build: sh build.sh, test: sh test.sh } }\n")
 	testutil.Git(t, root, "remote", "add", "origin", "https://github.com/acme/webapp.git")
 	t.Chdir(t.TempDir())
 	out, errOut, err := execute(t, "setup", "--repo", "--print-vars", "--project", "aurora", "--github-app-id", "42", root)
@@ -1840,7 +1840,7 @@ func TestInitRepoShowsCeilingAndClamps(t *testing.T) {
 		t.Fatal(err)
 	}
 	yaml := func(block string) string {
-		return "version: 1\nproject: aurora\ngit: { provider: github }\nagent: { auth: api-key }\n" + block +
+		return "version: 1\nproject: aurora\ngit: { provider: github }\nagent: {}\n" + block +
 			"workflows:\n  app: { commands: { build: sh build.sh, test: sh test.sh } }\n"
 	}
 	run := func(block string) (string, string) {
@@ -1890,7 +1890,7 @@ func TestInitRepoSilentWithoutCeiling(t *testing.T) {
 	if err := os.WriteFile(path, append(data, "base_images: {base: us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:dev-abc}\n"...), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	yaml := "version: 1\nproject: aurora\ngit: { provider: github }\nagent: { auth: api-key }\n" +
+	yaml := "version: 1\nproject: aurora\ngit: { provider: github }\nagent: {}\n" +
 		"workflows:\n  app: { commands: { build: sh build.sh, test: sh test.sh } }\n"
 	root := gitCheckout(t, filepath.Join(t.TempDir(), "app"), yaml)
 	testutil.Git(t, root, "remote", "add", "origin", "https://github.com/acme/webapp.git")
@@ -1923,7 +1923,7 @@ func TestInitRepoDoesNotClampGovernanceInAnUntaggedBuild(t *testing.T) {
 	if err := os.WriteFile(path, append(data, "base_images: {base: us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:dev-abc}\n"...), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	yaml := "version: 1\nproject: aurora\ngit: { provider: github }\nagent: { auth: api-key }\n" +
+	yaml := "version: 1\nproject: aurora\ngit: { provider: github }\nagent: {}\n" +
 		"governance: { review_ratio: 20 }\n" +
 		"workflows:\n  app: { commands: { build: sh build.sh, test: sh test.sh } }\n"
 	root := gitCheckout(t, filepath.Join(t.TempDir(), "app"), yaml)

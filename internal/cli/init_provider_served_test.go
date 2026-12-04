@@ -154,7 +154,7 @@ func providerServedRun(t *testing.T, r *initRig, pol *projectpolicy.Policy, mode
 // plans a spec from: providerServedRun's own document with the one workflow the
 // rig's local config lists (newInitRig's repos entry), so the repository root
 // read below is the one the repository stage's own run would plan.
-const providerServedWebYAML = "version: 1\nproject: aurora\ngit: { provider: bitbucket }\nagent: { auth: api-key }\nworkflows:\n  web: { commands: { build: sh build.sh, test: sh test.sh } }\n"
+const providerServedWebYAML = "version: 1\nproject: aurora\ngit: { provider: bitbucket }\nagent: {}\nworkflows:\n  web: { commands: { build: sh build.sh, test: sh test.sh } }\n"
 
 // providerServedEngine is the run the door's own call is made in, over the
 // rig's local config, with the checkout's document parsed. A test that has to

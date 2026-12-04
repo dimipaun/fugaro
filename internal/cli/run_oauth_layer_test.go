@@ -123,7 +123,7 @@ func TestSharedJobRefusalUsesTheLayerTheRunCarries(t *testing.T) {
 	// The layer is republished between the two attempts without the OAuth
 	// auth: the launcher's own resolution of the same checkout now says
 	// api-key, while the run carries the stored layer.
-	writeBucketFile(t, f.cloudFixture, config.LayerKey, strings.Replace(projectJobOAuthLayer, "  agent: { auth: oauth }\n", "  agent: { auth: api-key }\n", 1))
+	writeBucketFile(t, f.cloudFixture, config.LayerKey, strings.Replace(projectJobOAuthLayer, "  agent: { auth: oauth }\n", "  agent: {}\n", 1))
 
 	claimed := false
 	launchHooks.beforeClaim = func() { claimed = true }
@@ -410,7 +410,7 @@ func TestSharedJobRefusalWhenTheCarriedLayerDoesNotResolve(t *testing.T) {
 	// A layer of this project and this GCP project — so it applies to the
 	// checkout's file (runner.ResolveConfig's Applied) — that parses on its own
 	// and no longer defines the profile the checkout's workflow names.
-	bad := "version: 1\nproject: aurora\ngcp_project: proj-1234\ndefaults:\n  agent: { auth: api-key }\nprofiles:\n  other: { checkout: clone }\n"
+	bad := "version: 1\nproject: aurora\ngcp_project: proj-1234\ndefaults:\n  agent: {}\nprofiles:\n  other: { checkout: clone }\n"
 	spec.ProjectLayer = &task.ProjectLayer{SHA256: config.LayerSum([]byte(bad)), YAML: bad}
 	if err := s.WriteTask(ctx, spec); err != nil {
 		t.Fatal(err)

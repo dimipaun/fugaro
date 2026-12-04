@@ -123,7 +123,7 @@ func stageAccountProject(t *testing.T, extra string) (projectPath, repoPath stri
 		t.Fatal(err)
 	}
 	return path, pinnedFile(t, strings.Replace(cliMinimalYAML, "workflows:",
-		"agent: { auth: api-key, model: claude-sonnet-5-5, models: { background: claude-haiku-4-5 } }\nworkflows:", 1))
+		"agent: { model: claude-sonnet-5-5, models: { background: claude-haiku-4-5 } }\nworkflows:", 1))
 }
 
 // stageAccountAccountsYAML defines the one account every case below names.

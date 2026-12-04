@@ -294,7 +294,7 @@ func editionRepoFile(t *testing.T, project string) string {
 	t.Helper()
 	dir := t.TempDir()
 	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": "version: 1\nproject: " + project + "\n" +
-		"git: { provider: github, base_branch: main }\nagent: { auth: api-key }\n" +
+		"git: { provider: github, base_branch: main }\nagent: {}\n" +
 		"governance: { review_ratio: 3 }\n" +
 		"workflows:\n  svc: { commands: { build: sh build.sh, test: sh test.sh } }\n"})
 	return filepath.Join(dir, "fugaro.yaml")
@@ -311,7 +311,7 @@ func editionCheckout(t *testing.T, repo, provider string) string {
 	testutil.Git(t, dir, "init", "-q")
 	testutil.Git(t, dir, "remote", "add", "origin", "git@github.com:"+repo+".git")
 	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": "version: 1\nproject: aurora\n" +
-		"git: { provider: " + provider + ", base_branch: main }\nagent: { auth: api-key }\n" +
+		"git: { provider: " + provider + ", base_branch: main }\nagent: {}\n" +
 		"governance: { review_ratio: 3 }\n" +
 		"workflows:\n  svc: { commands: { build: sh build.sh, test: sh test.sh } }\n"})
 	t.Chdir(dir)
@@ -352,7 +352,7 @@ func validateGovernance(t *testing.T, governanceLines string) (validateOutput, e
 	t.Helper()
 	isolateProjects(t, t.TempDir())
 	dir := t.TempDir()
-	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": "version: 1\nproject: example\ngit: { provider: github, base_branch: main }\nagent: { auth: api-key }\n" +
+	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": "version: 1\nproject: example\ngit: { provider: github, base_branch: main }\nagent: {}\n" +
 		governanceLines + "workflows:\n  app: { commands: { build: go build ./..., test: go test ./... } }\n"})
 	out, _, err := execute(t, "validate", "--json", filepath.Join(dir, "fugaro.yaml"))
 	var doc validateOutput

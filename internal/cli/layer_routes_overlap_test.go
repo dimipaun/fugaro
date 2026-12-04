@@ -38,7 +38,7 @@ func TestValidateJudgesALayerClaimAgainstTheRoutesTheRepositoryHas(t *testing.T)
 			"  vendorx:\n    kind: anthropic-compat\n    base_url: https://vendorx.example\n    auth: bearer\n    secret: vendorx-key\n    models: [\""+id+"\"]\n    allow_data_to: [\""+vendorAllows+"\"]\n"+
 			"model_prices:\n  \""+id+"\": { input_per_m: 3, output_per_m: 15 }\n")
 		repo := "version: 1\nproject: aurora\ngcp_project: proj-1234\nbudget: { mode: enforce, per_run_usd: 2 }\n" +
-			"agent:\n  auth: api-key\n  model: claude-sonnet-5-5\n  models: { reviewer: claude-sonnet-5-5, background: claude-sonnet-5-5 }\n" +
+			"agent:\n  model: claude-sonnet-5-5\n  models: { reviewer: claude-sonnet-5-5, background: claude-sonnet-5-5 }\n" +
 			"workflows:\n  app: { commands: { build: sh build.sh, test: sh test.sh } }\n"
 		layerCheckout(t, f, repo)
 		publishedLayer(t, f, layerPins(repo)+"claude_models:\n  openrouter: [\""+id+"\"]\n")
@@ -102,7 +102,7 @@ func TestValidateKeepsTheProviderReasonBesideALayerClaim(t *testing.T) {
 			"  vendorx:\n    kind: anthropic-compat\n    base_url: https://vendorx.example\n    auth: bearer\n    secret: vendorx-key\n    models: [\"zz/*\"]\n    allow_data_to: [\"acme/app\"]\n"+
 			"model_prices:\n  \"zz/m1\": { input_per_m: 3, output_per_m: 15 }\n")
 		repo := "version: 1\nproject: aurora\ngcp_project: proj-1234\nbudget: { mode: enforce, per_run_usd: 2 }\n" +
-			"agent:\n  auth: api-key\n  model: zz/m1\n  models: { reviewer: zz/m1, background: zz/m1 }\n" +
+			"agent:\n  model: zz/m1\n  models: { reviewer: zz/m1, background: zz/m1 }\n" +
 			"workflows:\n  app: { commands: { build: sh build.sh, test: sh test.sh } }\n"
 		layerCheckout(t, f, repo)
 		publishedLayer(t, f, layerPins(repo)+layerClaims)
@@ -163,7 +163,7 @@ func TestValidatePointsAtAllowDataToBesideALayerClaim(t *testing.T) {
 		"  openrouter:\n    kind: anthropic-compat\n    base_url: https://openrouter.ai/api\n    auth: bearer\n    secret: openrouter-api-key\n    models: [\"anthropic/claude-sonnet-5.5\"]\n    allow_data_to: [\"acme/sandbox\"]\n"+
 		"routing:\n  claude:\n    via: openrouter\n    models: [claude-sonnet-5-5]\n")
 	repo := "version: 1\nproject: aurora\ngcp_project: proj-1234\nbudget: { mode: enforce, per_run_usd: 5 }\n" +
-		"agent:\n  auth: api-key\n  model: claude-opus-5-5\n  models: { background: claude-haiku-4-5 }\n" +
+		"agent:\n  model: claude-opus-5-5\n  models: { background: claude-haiku-4-5 }\n" +
 		"workflows:\n  app: { commands: { build: sh build.sh, test: sh test.sh } }\n"
 	layerCheckout(t, f, repo)
 	publishedLayer(t, f, layerPins(repo)+"claude_models:\n  openrouter: [\"anthropic/claude-haiku-4.5\"]\n")
@@ -195,7 +195,7 @@ func TestValidateALayerWithNoClaimsLeavesTheRoutesAsTheyAre(t *testing.T) {
 		"  openrouter:\n    kind: anthropic-compat\n    base_url: https://openrouter.ai/api\n    auth: bearer\n    secret: openrouter-api-key\n    models: [\"deepseek/*\"]\n    allow_data_to: [\"acme/other\"]\n"+
 		"model_prices:\n  \"deepseek/deepseek-v4.1-flash\": { input_per_m: 3, output_per_m: 15 }\n")
 	repo := "version: 1\nproject: aurora\ngcp_project: proj-1234\nbudget: { mode: enforce, per_run_usd: 2 }\n" +
-		"agent:\n  auth: api-key\n  model: deepseek/deepseek-v4.1-flash\n  models: { reviewer: deepseek/deepseek-v4.1-flash, background: deepseek/deepseek-v4.1-flash }\n" +
+		"agent:\n  model: deepseek/deepseek-v4.1-flash\n  models: { reviewer: deepseek/deepseek-v4.1-flash, background: deepseek/deepseek-v4.1-flash }\n" +
 		"workflows:\n  app: { commands: { build: sh build.sh, test: sh test.sh } }\n"
 	layerCheckout(t, f, repo)
 	publishedLayer(t, f, layerPins(repo))

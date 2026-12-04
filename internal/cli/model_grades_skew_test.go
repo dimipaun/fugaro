@@ -86,7 +86,7 @@ func validateGrades(t *testing.T, gradesBlock string) (validateOutput, error) {
 	isolateProjects(t, t.TempDir())
 	dir := t.TempDir()
 	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": "version: 1\nproject: example\ngit: { provider: github }\n" + gradesBlock +
-		"agent: { auth: api-key }\nworkflows:\n  app: { commands: { build: go build ./..., test: go test ./... } }\n"})
+		"agent: {}\nworkflows:\n  app: { commands: { build: go build ./..., test: go test ./... } }\n"})
 	out, _, err := execute(t, "validate", "--json", filepath.Join(dir, "fugaro.yaml"))
 	var doc validateOutput
 	if jerr := json.Unmarshal([]byte(out), &doc); jerr != nil {

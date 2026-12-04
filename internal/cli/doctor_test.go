@@ -2200,7 +2200,7 @@ func apiKeyRigFiles(t *testing.T, lines string, extra map[string]string) *doctor
 // than gate it -- so doctor failed outright, "no run of a workflow mounting
 // one can start", for a repository whose runs are fine (code review, high).
 func TestDoctorDoesNotRequireTheOptionalAnthropicKey(t *testing.T) {
-	apiKeyRig(t, "agent: { auth: api-key, models: { coder: deepseek/coder, reviewer: deepseek/coder } }\n"+
+	apiKeyRig(t, "agent: { models: { coder: deepseek/coder, reviewer: deepseek/coder } }\n"+
 		"budget: { mode: enforce, per_run_usd: 20 }\n")
 	out, _, err := execute(t, "doctor", "--json")
 	if err != nil {
@@ -2225,9 +2225,9 @@ func TestDoctorDoesNotRequireTheOptionalAnthropicKey(t *testing.T) {
 // doctor warns and does not fail.
 func TestDoctorWarnsForTheOptionalAnthropicKeyWhenItIsNeeded(t *testing.T) {
 	for _, tc := range []struct{ name, lines string }{
-		{"a pin no provider serves", "agent: { auth: api-key, models: { coder: claude-sonnet-5-5, reviewer: claude-sonnet-5-5 } }\n" +
+		{"a pin no provider serves", "agent: { models: { coder: claude-sonnet-5-5, reviewer: claude-sonnet-5-5 } }\n" +
 			"budget: { mode: enforce, per_run_usd: 20 }\n"},
-		{"nothing routes to a provider", "agent: { auth: api-key, models: { coder: claude-sonnet-5-5, reviewer: claude-sonnet-5-5 } }\n"},
+		{"nothing routes to a provider", "agent: { models: { coder: claude-sonnet-5-5, reviewer: claude-sonnet-5-5 } }\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			doctorWarnsForTheOptionalAnthropicKey(t, tc.lines)
@@ -2270,7 +2270,7 @@ func doctorWarnsForTheOptionalAnthropicKey(t *testing.T, lines string) {
 // that fixes it.
 func TestDoctorWarnsWhenTheCoderCannotSeeAndTheRepoHasImages(t *testing.T) {
 	apiKeyRigFiles(t,
-		"agent: { auth: api-key, models: { coder: deepseek/deepseek-v4-flash } }\nbudget: { mode: enforce, per_run_usd: 20 }\n",
+		"agent: { models: { coder: deepseek/deepseek-v4-flash } }\nbudget: { mode: enforce, per_run_usd: 20 }\n",
 		map[string]string{"assets/logo.png": "a picture, as far as the check reads one"})
 
 	out, _, err := execute(t, "doctor", "--json")
@@ -2312,7 +2312,7 @@ func TestDoctorWarnsWhenTheCoderCannotSeeAndTheRepoHasImages(t *testing.T) {
 // so a reader who asks does learn the state.
 func TestDoctorSaysNothingWhenTheCoderSees(t *testing.T) {
 	apiKeyRigFiles(t,
-		"agent: { auth: api-key, models: { coder: claude-sonnet-5-5 } }\nbudget: { mode: enforce, per_run_usd: 20 }\n",
+		"agent: { models: { coder: claude-sonnet-5-5 } }\nbudget: { mode: enforce, per_run_usd: 20 }\n",
 		map[string]string{"assets/logo.png": "a picture, as far as the check reads one"})
 
 	human, _, err := execute(t, "doctor")
@@ -2355,7 +2355,7 @@ func TestDoctorSaysNothingWhenTheCoderSees(t *testing.T) {
 // about when something already answers for them.
 func TestDoctorSaysNothingWhenTheVisionSlotIsSet(t *testing.T) {
 	apiKeyRigFiles(t,
-		"agent: { auth: api-key, models: { coder: deepseek/deepseek-v4-flash, vision: deepseek/deepseek-v4-pro } }\nbudget: { mode: enforce, per_run_usd: 20 }\n",
+		"agent: { models: { coder: deepseek/deepseek-v4-flash, vision: deepseek/deepseek-v4-pro } }\nbudget: { mode: enforce, per_run_usd: 20 }\n",
 		map[string]string{"assets/logo.png": "a picture, as far as the check reads one"})
 
 	human, _, err := execute(t, "doctor")
@@ -2398,7 +2398,7 @@ func TestDoctorQuotesTheRepositoryInTheVisionWarningsFix(t *testing.T) {
 	t.Cleanup(func() { selfCommand = old })
 
 	apiKeyRigFiles(t,
-		"agent: { auth: api-key, models: { coder: deepseek/deepseek-v4-flash } }\nbudget: { mode: enforce, per_run_usd: 20 }\n",
+		"agent: { models: { coder: deepseek/deepseek-v4-flash } }\nbudget: { mode: enforce, per_run_usd: 20 }\n",
 		map[string]string{"assets/logo.png": "a picture, as far as the check reads one"})
 	// The name a checkout can be cloned from and the local config would refuse
 	// to record: nothing validates an origin remote against it, which is the
@@ -2431,7 +2431,7 @@ func TestDoctorQuotesTheRepositoryInTheVisionWarningsFix(t *testing.T) {
 // fugaro validate is where that pin's own refusal is printed.
 func TestDoctorSaysNothingWhenTheCoderIsUnpriced(t *testing.T) {
 	apiKeyRigFiles(t,
-		"agent: { auth: api-key, models: { coder: deepseek/deepseek-not-priced } }\nbudget: { mode: enforce, per_run_usd: 20 }\n",
+		"agent: { models: { coder: deepseek/deepseek-not-priced } }\nbudget: { mode: enforce, per_run_usd: 20 }\n",
 		map[string]string{"assets/logo.png": "a picture, as far as the check reads one"})
 
 	human, _, err := execute(t, "doctor")
@@ -2916,7 +2916,7 @@ func TestDoctorNamesEveryShadowedName(t *testing.T) {
 	// agent.auth: api-key, so this checkout's job mounts two reserved names --
 	// the App key and the Anthropic key -- and both can be stored both ways.
 	r := newDoctorRig(t)
-	yaml := "version: 1\nproject: aurora\ngit: { provider: github }\nagent: { auth: api-key }\n" +
+	yaml := "version: 1\nproject: aurora\ngit: { provider: github }\nagent: {}\n" +
 		"workflows:\n  app: { commands: { build: sh build.sh, test: sh test.sh } }\n"
 	dir := checkoutWith(t, map[string]string{"fugaro.yaml": yaml})
 	testutil.Git(t, dir, "remote", "set-url", "origin", "https://github.com/acme/app.git")
