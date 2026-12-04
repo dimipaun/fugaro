@@ -42,7 +42,6 @@ credentials:
   - { name: team-b, type: claude-oauth }
 pools:
   - { name: cascade, members: [team-a, team-b], cascade: true }
-credential_cascade: { fallback: auto }
 routing: { claude: { via: cascade } }
 profiles:
   standard:
