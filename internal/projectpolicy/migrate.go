@@ -421,10 +421,13 @@ const release2MigratedMember = `"migrated_release": 2`
 // release takes the retired members out of the format, with a gate of its own
 // (R25).
 //
-// It writes the marker only into a model_routing that already carries entries
-// or pools, which is the block a release-1 installation publishes. The node's
-// retired members — craft_pools, craft_credentials, subscription_spread, the
-// credentials block and the account-stage keys — are NOT emptied here: every
+// It writes the marker into the model_routing the node carries, which is the
+// block a release-1 installation publishes: the publisher writes that block only
+// when it carries an entry or a pool (modelRoutingForPublish), and the reader
+// sets ModelRouting from it only then too (policy.go), so the marker lands
+// where the job-model switch can read it. The node's retired members —
+// craft_pools, craft_credentials, subscription_spread, the credentials block and
+// the account-stage keys — are NOT emptied here: every
 // one of them still has a reader in this release (the credentials service and
 // the runner, and the mixed-credentials account choice the runner resolves),
 // and emptying one would refuse every call a migrated installation makes. They
