@@ -125,17 +125,28 @@ func TestAKeyCredentialsSecretStoresWhereItsDeclarationBoundsIt(t *testing.T) {
 // profiles.<p>.claude_accounts: the list that would carry it is the one a run's
 // Claude account TOKEN is served by, so `--profile` is refused for a key
 // credential before anything is read or written — the person (or the script)
-// whose habit adds the flag hears what the list serves and what to drop,
+// whose habit adds the flag hears what bounds the key and what to drop,
 // rather than getting the job reading an empty token the flag used to write.
 // The refusal follows the credential the config declares and not this run's
 // flag, which is what the second half asserts: a re-run carries no --type.
+//
+// The bound it names is the type's own: a provider's key is entered once for
+// the project and bounded by the provider's list (D3670), while an Anthropic
+// key is bounded by the credential's own claude_accounts list, which is the
+// sentence this refusal carried before PK2 and still must for that type.
 func TestAKeyCredentialTakesNoProfile(t *testing.T) {
 	for _, c := range []struct {
 		what, local string
 		args        []string
+		bound       string
+		other       string
 	}{
-		{"the flag declares the type", addRigLocal, []string{"accounts", "add", "team-a", "--repos", "owner/repo-a", "--type", "openrouter", "--profile", "standard"}},
-		{"the config already declares it", accountsAddKeyCredentialLocal, []string{"accounts", "add", "team-a", "--repos", "owner/repo-a", "--profile", "standard"}},
+		{"the flag declares the type", addRigLocal, []string{"accounts", "add", "team-a", "--repos", "owner/repo-a", "--type", "openrouter", "--profile", "standard"},
+			"providers.team-a.allow_data_to", "claude_accounts.team-a.allow_data_to"},
+		{"the config already declares it", accountsAddKeyCredentialLocal, []string{"accounts", "add", "team-a", "--repos", "owner/repo-a", "--profile", "standard"},
+			"providers.team-a.allow_data_to", "claude_accounts.team-a.allow_data_to"},
+		{"an Anthropic key is bounded by the credential's list", addRigLocal, []string{"accounts", "add", "team-a", "--repos", "owner/repo-a", "--type", "anthropic", "--profile", "standard"},
+			"claude_accounts.team-a.allow_data_to", "providers.team-a.allow_data_to"},
 	} {
 		t.Run(c.what, func(t *testing.T) {
 			path := accountsAddFixture(t, c.local)
@@ -145,12 +156,15 @@ func TestAKeyCredentialTakesNoProfile(t *testing.T) {
 			if err == nil {
 				t.Fatalf("--profile was accepted for a key credential:\n%s\n%s", out, errOut)
 			}
-			want := "--profile standard: profiles.<p>.claude_accounts serves a Claude account TOKEN to a run, and team-a is a key credential"
+			want := "--profile standard: a key credential is served by the credentials service, bound by " + c.bound + ", not by a profile"
 			if !strings.Contains(err.Error(), want) {
 				t.Errorf("the refusal does not read %q: %v", want, err)
 			}
-			if !strings.Contains(err.Error(), config.CredentialSecret("team-a")) || !strings.Contains(err.Error(), "drop --profile") {
-				t.Errorf("the refusal does not name the container the value lives in and the fix: %v", err)
+			if strings.Contains(err.Error(), c.other) {
+				t.Errorf("the refusal names %s, which does not bound this type's key: %v", c.other, err)
+			}
+			if !strings.Contains(err.Error(), "drop --profile") {
+				t.Errorf("the refusal does not name the fix: %v", err)
 			}
 			if got := readFileString(t, path); got != before {
 				t.Errorf("the refused write changed the file:\n%s", got)
