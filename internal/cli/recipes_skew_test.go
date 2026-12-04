@@ -1974,7 +1974,7 @@ func TestRefuseCatalogSwitches(t *testing.T) {
 		t.Fatalf("unshipped: err = %v, want refused", err)
 	}
 	for _, want := range []string{
-		"fugaro update --repo refuses to deploy acme/app's provider openrouter",
+		"fugaro update refuses to deploy acme/app's provider openrouter",
 		"require_zdr or price_policy",
 		"fugaro " + catalogSince,
 		"model_prices",

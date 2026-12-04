@@ -1144,7 +1144,7 @@ func TestInitForgetRefusesWithRepoStates(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, _, err := executeStdin(t, "", "update", "--forget")
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "update --repo --forget") || !strings.Contains(err.Error(), "*.tfstate") {
+	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "update --forget") || !strings.Contains(err.Error(), "*.tfstate") {
 		t.Fatalf("exit %d, err %v", ExitCode(err), err)
 	}
 	if len(r.ran(t, "plan"))+len(r.ran(t, "apply"))+len(r.ran(t, "state rm")) != 0 {

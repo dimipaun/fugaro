@@ -191,7 +191,7 @@ const STATUS_DOC = {
           id: 'job-and-grant',
           ok: false,
           problem: 'the repository has no job and no invoker grant',
-          fix: 'fugaro update --repo <checkout>',
+          fix: 'fugaro update in <checkout>',
         },
       ],
     },
