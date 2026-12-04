@@ -8566,6 +8566,7 @@
         "internal/runstore/runstore.go",
         "internal/runstore/summary.go",
         "internal/runview/**",
+        "internal/runview/runview.go",
         "internal/safetext/**",
         "internal/secretname/**",
         "internal/selfupgrade/**",

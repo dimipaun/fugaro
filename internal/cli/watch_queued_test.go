@@ -449,6 +449,14 @@ func TestWatchJSONMarksADeadRunQueuedAndFailed(t *testing.T) {
 	waiting := runID(2*time.Minute, "b032")
 	f.writeTask(t, appSlug, waiting, "")
 	f.writeLaunch(t, appSlug, waiting, time.Now().Add(-2*time.Minute))
+	// The live run: a registry entry, as the runner writes one, and the
+	// launch.json every row of the scan reads the job from.
+	live := runID(3*time.Minute, "b033")
+	f.writeTask(t, appSlug, live, "")
+	f.writeLaunch(t, appSlug, live, time.Now().Add(-3*time.Minute))
+	f.db.Set(budget.PathAgent(appSlug, live), map[string]any{
+		"repo": "acme/app", "title": "still going", "stage": "implement", "auth": "api_key", "spent": usd1,
+		"startedAt": time.Now().UnixMilli() - 120_000, "updatedAt": time.Now().UnixMilli()})
 
 	out, _, err := execute(t, "watch", "--once", "--json")
 	if err != nil {
@@ -478,7 +486,7 @@ func TestWatchJSONMarksADeadRunQueuedAndFailed(t *testing.T) {
 	}
 	// A live row is a registry entry: the two keys that mark a bucket-only
 	// row are absent from it, and absent from a run that is only waiting.
-	for _, id := range []string{"20261002-090000-aaaa", waiting} {
+	for _, id := range []string{live, waiting} {
 		r, ok := byRun[id]
 		if !ok {
 			t.Fatalf("%s is missing from runs[]: %s", id, out)
@@ -490,8 +498,11 @@ func TestWatchJSONMarksADeadRunQueuedAndFailed(t *testing.T) {
 		}
 	}
 	// The registry row is what `queued == false` still means, exactly.
-	if v, ok := byRun["20261002-090000-aaaa"]["queued"]; ok {
+	if v, ok := byRun[live]["queued"]; ok {
 		t.Errorf("the live row carries queued = %v, want the key absent: %s", v, out)
+	}
+	if byRun[live]["stage"] != "implement" {
+		t.Errorf("the live row's stage is %v, want the registry's own: %s", byRun[live]["stage"], out)
 	}
 }
 
