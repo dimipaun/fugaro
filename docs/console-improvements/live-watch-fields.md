@@ -96,10 +96,12 @@ by, with `data-*` where the class is shared and the attribute is what says which
 | `runs[].health` | `live-run-flag` (as its `data-flag`; the chip `live-run-chip` carries the word when the health *is* the row's state) |
 | `runs[].deadline` | `live-run-flag` |
 | `runs[].halted` | not drawn — decoded and never read |
-| `runs[].queued` | `live-run-queued` (the row's class, with `data-queued`) |
+| `runs[].queued` | `live-run-queued` (the row's class, with `data-queued`; a row the CLI marked failed takes `live-run-failed` instead and is counted in neither of the fleet's figures) |
 | `runs[].stuck` | `live-run-stuck` (the row's class, and a `live-run-flag`) |
 | `runs[].workflow` | not drawn — decoded and carried on the row, and no cell draws it |
 | `runs[].requested_by` | not drawn — decoded and carried on the row, and no cell draws it |
+| `runs[].failed` | `live-run-chip` (the state word `failed`, drawn when the row's runner died before it wrote anything: `queued` stays on such a row, so this is the one fact that tells a run still waiting from one nothing is waiting for; the alarm flag's reason goes in the chip's `title`, and the fleet's ACTIVE and QUEUED figures read this key) |
+| `runs[].reason` | not drawn — decoded and never drawn: the chip's `title` is this console's own sentence about the same fact (`FAILED_FLAG`), never the document's word |
 | `runs[].job` | not drawn — the decoder does not read the key |
 | `runs[].profile` | not drawn — the decoder does not read the key |
 | `runs[].provider` | not drawn — the decoder does not read the key |
@@ -166,7 +168,7 @@ candidate for a task by amendment rather than something this table lets pass.
    `resumed_by` are no longer in this kind: VS3's section is why the decoder reads them on
    `finished[]` at all — `ready[]`'s stay unread, since a ready run is not a pause.)
 2. **Decoded and never drawn** — the console reads it and no cell shows it: `runs[]`'s `verify`,
-   `recipe`, `workflow`, `requested_by`, `halted`, `repo` and `pr_number`; `repos[].spent_usd` and
+   `recipe`, `workflow`, `requested_by`, `reason`, `halted`, `repo` and `pr_number`; `repos[].spent_usd` and
    `repos[].leased_usd`; `total.burn.fast`; `finished[]`'s `slug`, `outcome` and `failed`; and
    `ready[]`'s `slug`, `status`, `outcome` and `failed`.
 3. **Drawn only through another field** — the value is not a cell of its own: `now` (the histories'

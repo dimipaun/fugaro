@@ -32,14 +32,15 @@ func seedLost(t *testing.T, f *cloudFixture, id string) {
 	}
 }
 
-// ls, ls --watch and cancel agree on a lost run: infra_error, settled.
-func TestLostRunIsInfraErrorEverywhere(t *testing.T) {
+// ls, ls --watch and cancel agree on a run that died before its runner wrote
+// anything: failed, `ended before it started`, settled.
+func TestLostRunIsFailedEverywhere(t *testing.T) {
 	allowShortWatchInterval(t)
 	f := newCloudFixture(t)
 	id := time.Now().UTC().Format("20060102") + "-090000-aaaa"
 	seedLost(t, f, id)
 	got, _ := lsJSON(t)
-	if len(got.Runs) != 1 || got.Runs[0].Status != "infra_error" || got.Runs[0].Reason != runview.ReasonLost || !got.Runs[0].Settled {
+	if len(got.Runs) != 1 || got.Runs[0].Status != "failed" || got.Runs[0].Reason != runview.ReasonEndedBeforeStarted || !got.Runs[0].Settled {
 		t.Fatalf("ls = %+v", got.Runs)
 	}
 	done := make(chan error, 1)

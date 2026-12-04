@@ -465,11 +465,12 @@ func TestDocsStateBitbucketSharedJobIsolation(t *testing.T) {
 		"asked by the deployer and by `fugaro project policy publish`",
 		"`internal/infra`'s `sharedJobProviders` admits `bitbucket` beside `github`",
 		"a Bitbucket repository's launch reaches a shared job",
-		// And the half that keeps the claim honest: a *baked* workflow still
-		// keeps a job of its own, for the image rather than for access (D2304's
-		// landing condition, S10). A page that said the move had shipped whole
-		// would be the overclaim this test exists to prevent.
-		"and the workflow is a `clone` one — a `baked` one keeps its own job for the image rather than for access",
+		// And the half that replaced the old claim: every repository runs on
+		// the shared job its profile serves, a *baked* workflow exactly as a
+		// `clone` one (AS1 of docs/always-shared, D2304). A page that said a
+		// `baked` workflow kept a job of its own would be the stale claim this
+		// test exists to prevent.
+		"**every repository runs on the shared job its profile serves**, a `baked` workflow exactly as a `clone` one",
 	} {
 		if !strings.Contains(providers, strings.Join(strings.Fields(want), " ")) {
 			t.Errorf("docs/git-providers.md does not say %q: it is the page that carried the 2026-10-15 ruling, and T2.6's amendment plus I1's landed provider list is where a reader learns what replaced it", want)

@@ -27,6 +27,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/task"
 )
@@ -407,6 +408,38 @@ func TestUpdateRetiresEveryRepoRoot(t *testing.T) {
 	}
 	if names := r.stateObjects(t, enrolledRootsSibling); len(names) != 0 {
 		t.Errorf("the walk wrote %v under the prefix of a repository that has no root of its own", names)
+	}
+}
+
+// TestUpdateWalkEnrolsTheAdmittedRepo: always-shared AS4. convergeSharedEnrolments
+// no longer asks the retired spec mark, which was false for every installation,
+// so a plain update's walk writes the checkout door's own enrolment for every
+// served repository: the local config entry from the repository's default branch
+// and R12's records (recordCredentialsServiceReady). The rig seeds the entry
+// with a wrong base branch and no record on purpose, so the write is visible —
+// a walk that skipped it, as the old mark made it, leaves the seed untouched.
+func TestUpdateWalkEnrolsTheAdmittedRepo(t *testing.T) {
+	const repo = enrolledRootsSandbox
+	r := newEnrolledRootsRig(t, enrolledRootsOpts{repos: []string{repo}, proxy: true})
+	if out, err := r.update(t); err != nil {
+		t.Fatalf("the update failed: %v\n%s", err, out)
+	}
+	lc, err := localcfg.Load(r.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry, ok := lc.Repos[repo]
+	if !ok {
+		t.Fatalf("the walk wrote no local config entry for %s: %v", repo, slices.Sorted(maps.Keys(lc.Repos)))
+	}
+	if entry.BaseBranch != "main" {
+		t.Errorf("%s's entry carries base_branch %q, want the default branch's %q: the walk did not enrol the repository", repo, entry.BaseBranch, "main")
+	}
+	if !slices.Contains(entry.Workflows, "app") {
+		t.Errorf("%s's entry holds workflows %v, want the default branch's app", repo, entry.Workflows)
+	}
+	if entry.ProviderKeysServed == nil && entry.StageAccountServed == nil {
+		t.Errorf("%s's entry holds no record from recordCredentialsServiceReady, so the walk did not reach the enrolment", repo)
 	}
 }
 

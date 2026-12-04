@@ -10,6 +10,7 @@ import (
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/backend"
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/diagnoseagent"
 	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/runner"
@@ -182,6 +183,21 @@ func troubleshootDiagnosisSpec(ctx context.Context, env *cloudEnv, ev diagnoseag
 		Mode:        recipe.ModeArtifact,
 		ReviewClass: true,
 		Recipe:      &task.Recipe{Name: recipe.TroubleshootRecipe, Source: string(recipe.SourceCatalog), SHA256: recipe.Sum(text), YAML: string(text)},
+	}
+	// The account the repository's launches resolve, else the project's
+	// default_claude_account: the walk reads that default under oauth alone,
+	// and the implicit review job a diagnosis runs on serves the project's
+	// default whatever the auth, so the unsuffixed default would be refused
+	// there wherever the project's default is a named account.
+	account, err := claudeAccountFor(ctx, env, repo, "", "", ref, checkout(), nameWritten)
+	if err != nil {
+		return "", nil, err
+	}
+	if account == config.DefaultClaudeAccount {
+		account, _ = env.lc.ResolveAccount(env.lc.DefaultClaudeAccount)
+	}
+	if account != "" && account != config.DefaultClaudeAccount {
+		spec.OAuthToken = account
 	}
 	spec.Overrides.MaxUSD = ptr(troubleshootMaxUSD)
 	spec.Overrides.TotalTimeout = troubleshootTimeout.String()

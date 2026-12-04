@@ -27,6 +27,22 @@ func installationRun(t *testing.T, r *initRig, o *initOptions) (*initEngine, *in
 	return e, res, err
 }
 
+// TestRootMovedInputEqualBytesIsNoMove: within one run the embedded tree, the
+// release and the terraform binary cannot change, so an equal tfvars digest
+// means no input moved and the root must not be replanned. A digest that did
+// move is the tfvars a stage between wrote, named as the file it is (D3477).
+func TestRootMovedInputEqualBytesIsNoMove(t *testing.T) {
+	r := &initRun{}
+	vars := []byte(`{"project":"aurora"}`)
+	r.noteRootTFVars("installation", vars)
+	if got := r.rootMovedInput("installation", vars); got != "" {
+		t.Errorf("an unchanged digest reads as a move: %q", got)
+	}
+	if got := r.rootMovedInput("installation", []byte(`{"project":"other"}`)); got != infra.VarsFile {
+		t.Errorf("a changed digest reads as %q, want %s", got, infra.VarsFile)
+	}
+}
+
 // storedRootFingerprint is the installation root's record in the state bucket as
 // the run left it, and whether there is one at all.
 func storedRootFingerprint(t *testing.T, r *initRig) (infra.Fingerprint, time.Time, bool) {
@@ -277,6 +293,151 @@ func TestInstallationRootPlannedOnce(t *testing.T) {
 		t.Errorf("the update planned the installation root %d times and named a moved input %d times; want one plan per input state — one, plus one for each move a stage made and for the audience fill (D3477)\n%s", plans, moved, out)
 	}
 }
+
+// TestConvergedRootIsNotPlannedAgain: a step between two entries of one run can
+// write the installation root's tfvars back with the bytes the entry before it
+// already planned — a writer whose change is nothing — and the second entry has
+// no input of its own to plan. It serves the first plan's outputs and the root
+// is not planned again: the replan a stage like that used to force is the churn
+// item 3 of the brief is about. A store that never answers a record makes the
+// second entry decide on its own bytes alone, which is the rule under test.
+func TestConvergedRootIsNotPlannedAgain(t *testing.T) {
+	r := newInitRig(t)
+	r.installationState(t)
+	r.script["plan"] = map[string]any{"exit": 0}
+	r.save(t)
+	real := rootFingerprints
+	rootFingerprints = func(*infra.Clients, string) infra.FingerprintStore { return noStoredFingerprint{} }
+	t.Cleanup(func() { rootFingerprints = real })
+
+	e := rigEngine(t, r, &initOptions{yes: true})
+	for i := 1; i <= 2; i++ {
+		stages := []initflow.Stage{&preflightStage{e}, newInstallationStage(e)}
+		if _, err := initflow.Run(t.Context(), stages, e.options()); err != nil {
+			t.Fatalf("entry %d was refused: %v", i, err)
+		}
+	}
+	if got := len(tfRan(t, r, "installation", "plan")); got != 1 {
+		t.Errorf("the run planned the installation root %d times; want 1: the second entry was handed the bytes the first one planned and had nothing to find", got)
+	}
+	if out := e.r.w.(*syncBuf).String(); strings.Contains(out, "moved since this run planned it") {
+		t.Errorf("the second entry read its own unchanged tfvars as a move:\n%s", out)
+	}
+}
+
+// TestStageThatMovesTheTFVarsForcesThePlan is the reuse's other half, and the
+// half that may not regress into skipping an apply: the first plan's outputs
+// are served again only while the bytes are the ones that plan was made from.
+// A step between the two entries that writes a DIFFERENT document — the
+// credentials-service stage's own write of an image, the orchestrator's block,
+// any of them — is a real input moving, and the second entry has to plan it.
+// Without this the reuse would answer for a root the run really has to
+// converge, which is the silent skip the moved == "" fence exists to prevent.
+func TestStageThatMovesTheTFVarsForcesThePlan(t *testing.T) {
+	r := newInitRig(t)
+	r.installationState(t)
+	r.script["plan"] = map[string]any{"exit": 0}
+	r.save(t)
+	real := rootFingerprints
+	rootFingerprints = func(*infra.Clients, string) infra.FingerprintStore { return noStoredFingerprint{} }
+	t.Cleanup(func() { rootFingerprints = real })
+
+	e := rigEngine(t, r, &initOptions{yes: true})
+	entry := func() {
+		t.Helper()
+		stages := []initflow.Stage{&preflightStage{e}, newInstallationStage(e)}
+		if _, err := initflow.Run(t.Context(), stages, e.options()); err != nil {
+			t.Fatalf("the entry was refused: %v", err)
+		}
+	}
+	entry()
+	// The step between them writes the hop's block into the root's tfvars: a
+	// document the first plan never saw, of the shape every one of the four
+	// writers above leaves behind.
+	now, err := e.wd.Vars()
+	if err != nil {
+		t.Fatalf("reading the installation's tfvars: %v", err)
+	}
+	next, err := infra.SetVoiceService(now, infra.VoiceServiceSpec{
+		AccountID: "aurora-voice", Service: "aurora-voice",
+		Image: "eu.gcr.io/aurora/fugaro-voice:" + convergeRelease,
+	})
+	if err != nil {
+		t.Fatalf("writing the hop's block: %v", err)
+	}
+	if err := e.wd.WriteVars(next); err != nil {
+		t.Fatalf("writing the installation's tfvars: %v", err)
+	}
+	entry()
+	if got := len(tfRan(t, r, "installation", "plan")); got != 2 {
+		t.Errorf("the run planned the installation root %d times; want 2: the second entry was handed a document the first plan was not made from", got)
+	}
+	if out := e.r.w.(*syncBuf).String(); !strings.Contains(out, "moved since this run planned it") {
+		t.Errorf("the second entry replanned without naming the input that moved:\n%s", out)
+	}
+}
+
+// TestRootPlannedAgainIsNotServedFromBeforeTheApply: what a converged plan left
+// for a root is served only for the bytes that plan was made from, and never
+// once the root has been planned again. Three entries: the first plans a
+// document and finds nothing, so its outputs are saved; a step writes a
+// different document and the second entry plans and APPLIES it; the third is
+// handed those same bytes again. Serving the first plan's outputs there would
+// skip a plan and the apply under it, and hand the steps after outputs from
+// before the installation converged — an orchestrator block that apply never
+// landed among them (orchestratorApplied). Three plans, not two.
+func TestRootPlannedAgainIsNotServedFromBeforeTheApply(t *testing.T) {
+	r := newInitRig(t)
+	r.installationState(t)
+	r.script["plan"] = map[string]any{"exit": 0}
+	r.save(t)
+	real := rootFingerprints
+	rootFingerprints = func(*infra.Clients, string) infra.FingerprintStore { return noStoredFingerprint{} }
+	t.Cleanup(func() { rootFingerprints = real })
+
+	e := rigEngine(t, r, &initOptions{yes: true})
+	entry := func(i int) {
+		t.Helper()
+		stages := []initflow.Stage{&preflightStage{e}, newInstallationStage(e)}
+		if _, err := initflow.Run(t.Context(), stages, e.options()); err != nil {
+			t.Fatalf("entry %d was refused: %v", i, err)
+		}
+	}
+	entry(1)
+	// The step between them writes a document the first plan was not made from:
+	// a change with work to do, so the second entry applies it.
+	now, err := e.wd.Vars()
+	if err != nil {
+		t.Fatalf("reading the installation's tfvars: %v", err)
+	}
+	next, err := infra.SetVoiceService(now, infra.VoiceServiceSpec{
+		AccountID: "aurora-voice", Service: "aurora-voice",
+		Image: "eu.gcr.io/aurora/fugaro-voice:" + convergeRelease,
+	})
+	if err != nil {
+		t.Fatalf("writing the hop's block: %v", err)
+	}
+	if err := e.wd.WriteVars(next); err != nil {
+		t.Fatalf("writing the installation's tfvars: %v", err)
+	}
+	r.script["plan"] = map[string]any{"exit": 2}
+	r.save(t)
+	entry(2)
+	entry(3)
+	if got := len(tfRan(t, r, "installation", "plan")); got != 3 {
+		t.Errorf("the run planned the installation root %d times; want 3: the second entry applied a change, so the third may not read the first plan's outputs", got)
+	}
+}
+
+// noStoredFingerprint is a store with no record ever: the entry after the first
+// plan has only its own bytes to go on.
+type noStoredFingerprint struct{}
+
+func (noStoredFingerprint) Read(context.Context, string) (infra.Fingerprint, time.Time, bool, error) {
+	return infra.Fingerprint{}, time.Time{}, false, nil
+}
+
+func (noStoredFingerprint) Write(context.Context, infra.Fingerprint) error { return nil }
 
 // TestInstallationRootReplanNamesInput is the productive half of the same rule:
 // the stages after the installation stage write the installation root's tfvars

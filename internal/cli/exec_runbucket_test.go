@@ -15,6 +15,8 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/identitywire"
+	"github.com/dimipaun/fugaro/internal/runner"
+	"github.com/dimipaun/fugaro/internal/selfupgrade"
 )
 
 // These are RS4's ordering half at the command that opens a run's bucket: a run
@@ -43,15 +45,18 @@ const (
 // runScopeService is the credentials service a launched run meets: it answers
 // the claim with a custom token, and the storage route with the answer the test
 // chose. It records what it was asked, so the test reads the run's own calls
-// and not the run's account of them.
+// and not the run's account of them. refuseClaim makes the claim route answer
+// the one refusal the sequence is about (identity_refused), which is the answer
+// a re-exec'd process meets on an image whose runner predates the claim nonce.
 type runScopeService struct {
 	srv *httptest.Server
 
-	mu      sync.Mutex
-	paths   []string
-	claim   identitywire.ClaimRequest
-	answer  func(w http.ResponseWriter, r *http.Request)
-	openErr error
+	mu          sync.Mutex
+	paths       []string
+	claim       identitywire.ClaimRequest
+	answer      func(w http.ResponseWriter, r *http.Request)
+	openErr     error
+	refuseClaim bool
 }
 
 func newRunScopeService(t *testing.T, answer func(w http.ResponseWriter, r *http.Request)) *runScopeService {
@@ -64,8 +69,15 @@ func newRunScopeService(t *testing.T, answer func(w http.ResponseWriter, r *http
 		if r.URL.Path == identitywire.ClaimPath {
 			_ = json.Unmarshal(body, &s.claim)
 		}
+		refuse := s.refuseClaim
 		s.mu.Unlock()
 		if r.URL.Path == identitywire.ClaimPath {
+			if refuse {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusConflict)
+				fmt.Fprint(w, `{"error":"identity_refused"}`)
+				return
+			}
 			ts := time.Now().Add(time.Hour)
 			writeFixtureJSON(w, identitywire.ClaimResponse{Token: fixtureCustomToken(t), ExpiresAt: ts})
 			return
@@ -247,6 +259,44 @@ func TestNoReadBeforeClaim(t *testing.T) {
 		}
 		assertAsked(t, svc)
 	})
+}
+
+// TestExecReexecdRunNamesTheImageWhenItsClaimIsRefused: the claim is made in
+// OpenRunBucket, before upgradeToStamp re-execs the runner, so a run the upgrade
+// re-exec'd into claims its ticket a second time -- and on an image whose runner
+// predates the claim nonce the service refuses it as already claimed. exec.go
+// must carry the upgrade marker onto RunBucketConfig (UpgradedDir, read off
+// selfupgrade.EnvDir) so OpenRunBucket can tell that refusal from a lost race
+// and halt naming the image and fugaro update. Without it the halt falls back to
+// "Start a new run", which halts the same way on the same image.
+//
+// This is the exec path's own wiring, the line no other test reaches: the marker
+// is on the job's environment and no nonce came across the re-exec. Delete
+// `UpgradedDir: os.Getenv(selfupgrade.EnvDir)` on the OpenRunBucket call and
+// this test fails on the generic sentence.
+func TestExecReexecdRunNamesTheImageWhenItsClaimIsRefused(t *testing.T) {
+	svc, itk := runScopeWorld(t, func(w http.ResponseWriter, r *http.Request) {})
+	svc.refuseClaim = true
+	// The process an upgrade re-exec'd into: the install marker is set, and no
+	// claim nonce travelled with it (the pre-nonce image).
+	t.Setenv(selfupgrade.EnvDir, t.TempDir())
+	t.Setenv(runner.ClaimNonceEnv, "")
+
+	dir := t.TempDir()
+	_, _, err := execute(t, "exec", "--provider", "fake", "--bucket", "file://"+dir, "--run", runScopeFixtureRef,
+		"--budget-identity-url", itk)
+	if err == nil {
+		t.Fatal("a re-exec'd run whose claim was refused must stop")
+	}
+	msg := err.Error()
+	for _, want := range []string{"image's runner", "fugaro update", "rebuilds the run's image"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("the halt does not name %q: %q", want, msg)
+		}
+	}
+	if strings.Contains(msg, "Start a new run") {
+		t.Errorf("a re-exec'd run fell back to the fix an ordinary lost race gets, which halts the same way on the same image: %q", msg)
+	}
 }
 
 // assertAsked holds the run to the calls it must have made, in the order it

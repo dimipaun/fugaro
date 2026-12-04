@@ -99,12 +99,17 @@ func (r *run) messages(ctx context.Context, base, token string, req StepCall, ma
 	if req.System != "" {
 		body["system"] = req.System
 	}
-	auth := r.modelAuth()
+	auth := r.servedAuth()
 	if auth == "vertex" {
 		// A vertex run reaches the gateway on Vertex's own path, with the
 		// model in the path and the project and region this run resolved: the
 		// gateway serves no other shape there (gateway.vertexRoute), which is
-		// also how the agent's own calls arrive.
+		// also how the agent's own calls arrive. It is the auth of the upstream
+		// the gateway was built with (servedAuth) and never the file's own: a
+		// `vertex` job the credentials service serves is spelled cascade, so
+		// this call goes out as an ordinary Anthropic one and never asks for
+		// the Vertex names the job's environment no longer holds
+		// (vertexThroughService).
 		region := envLookup(r.d.Env, "CLOUD_ML_REGION")
 		project := envLookup(r.d.Env, "ANTHROPIC_VERTEX_PROJECT_ID")
 		if region == "" || project == "" {
