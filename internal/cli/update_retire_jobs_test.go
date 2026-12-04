@@ -806,6 +806,128 @@ func TestUpdateKeepsAProfileJobARunIsInFlightOn(t *testing.T) {
 	}
 }
 
+// TestAdmissionDropsOnlyForGoneJobs is J5b's acceptance: the update that
+// retires the per-account jobs and their review twins leaves the credentials
+// service's two legacy tables naming no account of a job that is gone, and
+// keeps the account of a job it could not retire — a run in flight is on it, so
+// the job is still there and so is its admission.
+//
+// The tables are the whole of an account's admission: the deployment renders
+// them into the service's own environment (FUGARO_SHARED_JOB_ACCOUNTS and
+// FUGARO_REVIEW_JOB_ACCOUNTS, deploy/terraform/gcp/modules/installation/
+// credentials.tf), and credsvc's ticket route admits a caller of either class
+// by its row and by nothing else (ticketAccountAdmitted). A row that survives
+// is an account the service still admits.
+func TestAdmissionDropsOnlyForGoneJobs(t *testing.T) {
+	j := switchedJobsRig(t)
+	r := j.rig
+	// One job of each axis is left for a later update, which is the case the
+	// admission has to follow the JOB rather than the switch: a job that is
+	// still there keeps its row, and a job that is gone loses it.
+	r.run.Start(j.kept)
+	r.run.Start(j.keptReview)
+	seedJobTableRecord(t, r)
+
+	out := convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
+
+	for _, name := range []string{j.gone, j.goneReview} {
+		if r.run.HasJob(name) {
+			t.Fatalf("%s is still there; this fixture wants it retired", name)
+		}
+	}
+	if !strings.Contains(out, "retired project jobs: 2 deleted, 2 left for a later update") {
+		t.Errorf("the run did not retire the two quiet jobs and leave the two a run is on:\n%s", out)
+	}
+	shared := credentialsTable(t, r, "shared_job_accounts")
+	if !credentialRow(shared, "team-b") {
+		t.Errorf("the shared job table dropped team-b, the account of %s, a job a run is on: %v", j.kept, shared)
+	}
+	if credentialRow(shared, "team-a") {
+		t.Errorf("the shared job table still admits team-a, whose job %s this update retired: %v", j.gone, shared)
+	}
+	review := credentialsTable(t, r, "review_job_accounts")
+	if !credentialRow(review, "team-b") {
+		t.Errorf("the review job table dropped team-b, the account of %s, a job a run is on: %v", j.keptReview, review)
+	}
+	if credentialRow(review, "team-a") {
+		t.Errorf("the review job table still admits team-a, whose job %s this update retired: %v", j.goneReview, review)
+	}
+	// The per-repository table is not this step's: no per-repository job is
+	// retired at this release (J5c), so the accounts it binds keep their rows.
+	if jobs := credentialsTable(t, r, "job_accounts"); len(jobs) == 0 {
+		t.Errorf("the per-repository job table lost its rows: %v", jobs)
+	}
+}
+
+// seedJobTableRecord plants the credentials service's block, with both
+// accounts in both legacy tables, in the installation's record: the state a
+// release before this one leaves behind, and the half of the fixture that says
+// whether the tables forget a retired job's account.
+func seedJobTableRecord(t *testing.T, r *convergeRig) {
+	t.Helper()
+	path := filepath.Join(r.initRig.root(), infra.VarsFile)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("reading the installation's record: %v", err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatalf("the installation's record is not readable: %v", err)
+	}
+	row := func(account string, repos bool) map[string]any {
+		m := map[string]any{"profile": "standard", "provider": "github", "account": account}
+		if repos {
+			m["repos"] = []any{"github/acme/app"}
+		}
+		return m
+	}
+	doc["credentials_service"] = map[string]any{
+		"url":                 credentialsServiceURL,
+		"shared_job_accounts": []any{row("team-a", true), row("team-b", true)},
+		"review_job_accounts": []any{row("team-a", false), row("team-b", false)},
+		"job_accounts":        []any{map[string]any{"provider": "github", "repo": "acme/app", "workflow": "app"}},
+	}
+	b, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, append(b, '\n'), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// credentialsTable is one of the credentials service's three job tables as the
+// run left it: the rows the deployment renders into the service's environment.
+func credentialsTable(t *testing.T, r *convergeRig, key string) []map[string]any {
+	t.Helper()
+	doc := r.tfvars(t)
+	svc, _ := doc["credentials_service"].(map[string]any)
+	if svc == nil {
+		t.Fatalf("the document this run planned carries no credentials service: %v", doc)
+	}
+	raw, err := json.Marshal(svc[key])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rows []map[string]any
+	if err := json.Unmarshal(raw, &rows); err != nil {
+		t.Fatalf("the credentials service's %s is not a list of rows: %v", key, err)
+	}
+	return rows
+}
+
+// credentialRow is whether a table holds the account's row, which is the
+// question an admission asks: the account axis of both legacy tables is the
+// member the service looks a caller up by.
+func credentialRow(rows []map[string]any, account string) bool {
+	for _, row := range rows {
+		if row["account"] == account {
+			return true
+		}
+	}
+	return false
+}
+
 // writePrevVars plants the installation root's terraform.tfvars.json as the
 // workdir held it before this run (infra.Workdir.PrevVars): the record a carry
 // answers out of, for a test that has to stand in for the release behind rather
