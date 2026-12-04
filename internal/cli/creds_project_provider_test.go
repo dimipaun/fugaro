@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -612,5 +613,54 @@ func TestAccountsAddNamesTheProjectEntryNotTheCredentialList(t *testing.T) {
 		if strings.Contains(shown, wrong) {
 			t.Errorf("the serving line still says %q, the per-repository shape PK2 replaced:\n%s", wrong, shown)
 		}
+	}
+}
+
+// providerKeyNoAccountLocal is the narrow-credential world with no
+// claude_accounts entry yet: the credential is declared, the provider reaches
+// owner/repo-a and owner/repo-b, and the first `accounts add --repos
+// owner/repo-a` is what would write the credential's list.
+const providerKeyNoAccountLocal = addRigLocal + `  owner/repo-b: { provider: github, github_app_id: "12345", workflows: [web] }
+providers:
+  team-a:
+    kind: anthropic-compat
+    base_url: ` + providerKeyBaseURL + `
+    auth: bearer
+    secret: team-a-api-key
+    models: ["deepseek/*"]
+    allow_data_to: [owner/repo-a, owner/repo-b]
+credentials:
+  - { name: team-a, type: openrouter }
+`
+
+// TestAFirstTimeProjectWideAddWritesNothingBeforeItRefuses is the order the
+// refusal has to land in: the edit that would declare
+// claude_accounts.team-a.allow_data_to is judged on the config it would write
+// and refused there — before that config reaches disk, before the token is
+// asked for — so the file the command leaves is byte-identical to the file it
+// read, which is what its own "nothing was written" says.
+func TestAFirstTimeProjectWideAddWritesNothingBeforeItRefuses(t *testing.T) {
+	r := providerKeyRig(t, providerKeyNoAccountLocal)
+	if _, declared := r.addLocal(t).ClaudeAccounts["team-a"]; declared {
+		t.Fatal("the fixture already declares claude_accounts.team-a: this test is about the first write")
+	}
+	before, err := os.ReadFile(r.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bundleID := bundleFixtureFor(t, r.sm, "aurora", nil)
+	ownerAtTheTerminal(t)
+	value := addToken()
+	out, errOut, err := executeStdin(t, value+"\n", "accounts", "add", "team-a", "--repos", "owner/repo-a", "--type", "openrouter")
+	if err == nil || ExitCode(err) != ExitUserError {
+		t.Fatalf("a first accounts add of a credential narrower than its provider: err = %v\n%s", err, errOut)
+	}
+	assertProjectBoundRefusal(t, err, out+errOut, value, "owner/repo-b", r.sm, bundleID)
+	after, rerr := os.ReadFile(r.cfg)
+	if rerr != nil {
+		t.Fatal(rerr)
+	}
+	if string(after) != string(before) {
+		t.Errorf("the refused accounts add changed the config file:\nbefore:\n%s\nafter:\n%s", before, after)
 	}
 }

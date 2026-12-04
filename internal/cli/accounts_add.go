@@ -468,6 +468,18 @@ func runAccountsAdd(cmd *cobra.Command, name string, o accountsAddOptions) error
 		what += fmt.Sprintf("; run %s setup-token on this terminal", pluginwire.Printable(claudeBin))
 	}
 
+	// The project's ONE provider entry (D3671) serves the provider's whole
+	// allow_data_to, so a credential this edit leaves narrower is refused on the
+	// config it WOULD write, here, before that config reaches disk and before
+	// the token is asked for: the guard the store makes too
+	// (providerKeyProjectBoundRefusal), asked ahead of it so a first-time
+	// declaration leaves the file exactly as it was.
+	if config.ProviderKeyCredentialType(typ) {
+		if err := providerKeyProjectBoundRefusal(after, name); err != nil {
+			return err
+		}
+	}
+
 	// Managed is the gate's answer above, passed into the one write path: its
 	// zero value is what every other caller of that helper passes, and it is the
 	// refusal this file has always made, byte for byte.
