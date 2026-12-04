@@ -16,6 +16,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/runstore"
+	"github.com/dimipaun/fugaro/internal/selfupgrade"
 	"golang.org/x/oauth2"
 )
 
@@ -738,5 +739,128 @@ func TestAReexecdRunClaimsWithTheNonceItsProcessDrew(t *testing.T) {
 	}
 	if req.Nonce != drawn {
 		t.Errorf("the claim carries a fresh nonce, want the one the pre-exec process drew: the service reads another nonce as a second claimant")
+	}
+}
+
+// TestReexecRunReusesTheClaimNonce: a process an upgrade re-exec'd into claims
+// the ticket again with the nonce the process before it drew, and the service
+// answers the same identity -- its own retry (R2) and not a second claim. The
+// run then completes on it, so the sequence the re-exec runs twice ends with
+// one identity and one finished run.
+func TestReexecRunReusesTheClaimNonce(t *testing.T) {
+	b := newCascade(t, cascadeConfig(t), &cascadeService{})
+	custom, err := mintClaimed(t, b, claimedClaims("app"), time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	shared := strings.Repeat("n", 43)
+	answerClaim(t, b, func(_ int, _ http.Header, body []byte) anthropicfake.Reply {
+		var req identitywire.ClaimRequest
+		if err := json.Unmarshal(body, &req); err != nil {
+			t.Fatal(err)
+		}
+		if req.Nonce != shared {
+			// A nonce other than the one the pre-exec process drew is a second
+			// claimant and the service refuses it (R5); the shared nonce is the
+			// same claim retried and is answered.
+			refused, _ := json.Marshal(credsvc.WireError{Error: identitywire.RefusalIdentityRefused, Message: "the ticket was already claimed"})
+			return anthropicfake.Reply{Status: http.StatusConflict, Header: jsonHeader(), Body: string(refused)}
+		}
+		return claimAnswer(t, custom)
+	})
+	claimed(t, b)
+	b.deps.UpgradedDir = "/installed"
+	b.deps.Env = append(b.deps.Env, selfupgrade.EnvDir+"=/installed", runner.ClaimNonceEnv+"="+shared)
+
+	rec, err := b.run(t, implement("feature"), review("ship", 0))
+	if err != nil || rec == nil || rec.Status != runstore.StatusSucceeded {
+		t.Fatalf("a re-exec'd run that reuses the claim's nonce must finish on it: rec = %+v, err = %v", rec, err)
+	}
+	calls := claimCalls(t, b.fake)
+	if len(calls) != 1 {
+		t.Fatalf("the claim was sent %d times, want the run's one", len(calls))
+	}
+	var req identitywire.ClaimRequest
+	if err := json.Unmarshal(calls[0].body, &req); err != nil {
+		t.Fatal(err)
+	}
+	if req.Nonce != shared {
+		t.Errorf("the claim presents the nonce %q, want the pre-exec process's %q: a fresh one is a second claim (R5)", req.Nonce, shared)
+	}
+	// One run, one record: the re-exec's two executions of this sequence do not
+	// write the run down twice, and the run's budget opens once (the run would
+	// halt, not succeed, on a second session or a lost claim).
+	if _, err := b.store.ReadRecord(context.Background()); err != nil {
+		t.Fatalf("the finished run wrote no record: %v", err)
+	}
+}
+
+// TestReexecWithoutTheClaimNonceNamesTheFix: the process an upgrade re-exec'd
+// into has no nonce to reuse because the image's runner predates it, so its own
+// pre-exec claim is why the service refuses. The halt names that step and the
+// fix -- `fugaro update`, which rebuilds the image -- and never the generic
+// "start a new run", which would halt the same way on the same image.
+func TestReexecWithoutTheClaimNonceNamesTheFix(t *testing.T) {
+	b := newCascade(t, cascadeConfig(t), &cascadeService{})
+	body, err := json.Marshal(credsvc.WireError{Error: identitywire.RefusalIdentityRefused, Message: "the ticket was already claimed"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	answerClaim(t, b, func(int, http.Header, []byte) anthropicfake.Reply {
+		return anthropicfake.Reply{Status: http.StatusConflict, Header: jsonHeader(), Body: string(body)}
+	})
+	claimed(t, b)
+	// The marker of a process the upgrade re-exec'd into, with no ClaimNonceEnv:
+	// the pre-exec runner did not carry the nonce across the exec.
+	b.deps.UpgradedDir = "/installed"
+	b.deps.Env = append(b.deps.Env, selfupgrade.EnvDir+"=/installed")
+
+	rec, err := b.run(t, implement("feature"), review("ship", 0))
+	if err != nil {
+		t.Fatalf("a halt is an outcome and not an error: %v", err)
+	}
+	if rec == nil || rec.Status != runstore.StatusHalted || rec.Halt == nil || rec.Halt.Reason != runstore.HaltBudgetUnavailable {
+		t.Fatalf("the run did not halt on the claim its pre-exec process made: %+v", rec)
+	}
+	detail := rec.Halt.Detail
+	for _, want := range []string{"ticket", "upgrad", "fugaro update", "rebuilds the run's image"} {
+		if !strings.Contains(detail, want) {
+			t.Errorf("the halt does not name %q: %q", want, detail)
+		}
+	}
+	if strings.Contains(detail, "Start a new run") {
+		t.Errorf("the halt falls back to the generic fix a second run onto the same image would hit: %q", detail)
+	}
+}
+
+// TestReexecHoldsItsPreclaimedIdentity: the identity the pre-exec process
+// claimed travels the upgrade as Deps.ClaimedToken, so the re-exec'd run holds
+// it and claims nothing again -- the claim, the budget session and the record
+// are each written once however many times the upgrade re-runs the sequence.
+func TestReexecHoldsItsPreclaimedIdentity(t *testing.T) {
+	b := newCascade(t, cascadeConfig(t), &cascadeService{})
+	custom, err := mintClaimed(t, b, claimedClaims("app"), time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	claimed(t, b)
+	b.deps.ClaimedToken = custom
+	b.deps.UpgradedDir = "/installed"
+	b.deps.Env = append(b.deps.Env, selfupgrade.EnvDir+"=/installed")
+	// Any claim at all is refused, so a run that succeeds proves it made none.
+	body, err := json.Marshal(credsvc.WireError{Error: identitywire.RefusalIdentityRefused, Message: "the ticket was already claimed"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	answerClaim(t, b, func(int, http.Header, []byte) anthropicfake.Reply {
+		return anthropicfake.Reply{Status: http.StatusConflict, Header: jsonHeader(), Body: string(body)}
+	})
+
+	rec, err := b.run(t, implement("feature"), review("ship", 0))
+	if err != nil || rec == nil || rec.Status != runstore.StatusSucceeded {
+		t.Fatalf("a re-exec'd run holding the identity its process claimed must finish on it: rec = %+v, err = %v", rec, err)
+	}
+	if got := b.claimCount(); got != 0 {
+		t.Errorf("the re-exec'd run claimed the ticket %d times, want none: it holds the identity the process before it claimed (R5)", got)
 	}
 }

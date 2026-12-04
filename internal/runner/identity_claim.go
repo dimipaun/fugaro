@@ -133,7 +133,14 @@ func (r *run) claimBudgetIdentity(ctx context.Context, ticket string) (string, e
 		return "", r.bootstrapHalt(runstore.HaltBudgetUnavailable, "run", r.claimCallDetail(err))
 	}
 	if ans.status != http.StatusOK {
-		return "", r.bootstrapHalt(runstore.HaltBudgetUnavailable, "run", claimRefusalDetail(ans.status, ans.body))
+		detail := claimRefusalDetail(ans.status, ans.body)
+		if claimRefusalCode(ans.status, ans.body) == identitywire.RefusalIdentityRefused && r.claimLostToPreExec() {
+			// The one identity_refused that is not a lost race: this run's own
+			// pre-upgrade process claimed the ticket and could not share the
+			// nonce, so the fix is the image and never a new run onto it.
+			detail = claimPreExecDetail
+		}
+		return "", r.bootstrapHalt(runstore.HaltBudgetUnavailable, "run", detail)
 	}
 	var claim identitywire.ClaimResponse
 	if err := identitywire.DecodeStrict(ans.body, &claim); err != nil {
@@ -396,6 +403,24 @@ func claimRefusalCode(status int, answer []byte) string {
 	}
 	return ""
 }
+
+// claimLostToPreExec reports whether this process is one an upgrade re-exec'd
+// into and the process before it claimed this run's ticket without carrying
+// the claim's nonce across the exec (ClaimNonceEnv): the image's runner is
+// older than the release that shares the nonce, so the identity_refused this
+// run just read is its own earlier claim and not a lost race. A process that
+// never upgraded (UpgradedDir empty) and one that carries a nonce are both
+// something else, and take the generic reading.
+func (r *run) claimLostToPreExec() bool {
+	return r.d.UpgradedDir != "" && envLookup(r.d.Env, ClaimNonceEnv) == ""
+}
+
+// claimPreExecDetail is the halt's sentence when the run's own pre-upgrade
+// process claimed its ticket and could not share the nonce, so the claim this
+// process makes is refused as already claimed. A new run onto the same image
+// halts the same way, so the fix is the image: the release whose runner shares
+// the nonce, which `fugaro update` builds and waits for.
+const claimPreExecDetail = "the image's runner claimed this run's ticket before upgrading and shared no nonce, so the upgraded process cannot reuse the claim (identity_refused): run fugaro update (it rebuilds the run's image), then launch again"
 
 // claimRefusalDetail is the halt's sentence for a refused claim: this run's own
 // words for what the service decided, the contract's own code, and the fix.

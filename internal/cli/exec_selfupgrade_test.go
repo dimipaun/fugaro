@@ -20,6 +20,7 @@ import (
 
 	"gocloud.dev/blob/fileblob"
 
+	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/selfupgrade"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -220,6 +221,45 @@ func TestExecUpgradesToStamp(t *testing.T) {
 	// (check 961).
 	if !strings.Contains(errOut, "fugaro: upgraded to the launcher's release") || !strings.Contains(errOut, stampGood) {
 		t.Fatalf("the upgrade is not in the run's log:\n%s", errOut)
+	}
+}
+
+// TestExecUpgradedRunCompletes: a task stamped by a newer launcher upgrades the
+// runner and the run then reaches the runner with the record the run ends
+// with — the upgrade is on the path to a finished run, not a way to halt every
+// launch onto an older image. execRun is replaced so the test reads the end of
+// the exec path without a real run; execSelf is the test hook, so this process
+// goes on into the upgraded code's own path.
+func TestExecUpgradedRunCompletes(t *testing.T) {
+	r := newFakeRelease(t, stampGood, releaseArchive(t, upgradedPayload))
+	bucket, _ := cloudTask(t, stampOld, func(ctx context.Context, store *runstore.Store) error {
+		return store.WriteTask(ctx, stampedSpec())
+	})
+	called, _, _ := captureReexec(t)
+	old := execRun
+	var deps runner.Deps
+	execRun = func(_ context.Context, d runner.Deps) (*runstore.Record, error) {
+		deps = d
+		return &runstore.Record{Version: 1, RunID: selfUpgradeRunID, Status: runstore.StatusSucceeded,
+			Stage: "finalize", Outcome: runstore.OutcomeReady}, nil
+	}
+	t.Cleanup(func() { execRun = old })
+
+	out, _, err := execute(t, cloudExecArgs(t, bucket)...)
+	if !*called {
+		t.Fatalf("the stamped task did not upgrade the runner: err = %v", err)
+	}
+	if err != nil {
+		t.Fatalf("a run whose image's runner is older than the stamp must complete: %v", err)
+	}
+	if deps.Store == nil {
+		t.Fatal("the upgraded run never reached the runner")
+	}
+	if !strings.Contains(out, `"status": "succeeded"`) {
+		t.Fatalf("the run's record is not the finished one it returned:\n%s", out)
+	}
+	if got := r.count(); got != 2 {
+		t.Fatalf("%d requests, want checksums.txt and the archive", got)
 	}
 }
 
