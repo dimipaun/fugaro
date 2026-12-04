@@ -6503,6 +6503,7 @@ func (r *initRun) repoEngine(ctx context.Context, dir, bin string, embedded bool
 	// reads no spec at all.
 	p, found, err := repoPolicyRead(ctx, lc)
 	in.Policy = repoPolicyInput(lc, p, found, err)
+	policyHoldCause := repoPolicyHoldCause(lc, err)
 	if o.forget {
 		if infra.SharedRepo(in.Policy, cfg.Git.Provider, repo) {
 			// M7, D2312 as amended: a repository a deployed profile admits has
@@ -6605,7 +6606,7 @@ func (r *initRun) repoEngine(ctx context.Context, dir, bin string, embedded bool
 		if err := r.enrolSharedRepo(ctx, lc, spec, cfg, path, old); err != nil {
 			return err
 		}
-		if err := r.retireSharedRoot(ctx, c, t, wd, lc, in.Policy, spec, inst.StateBucket, slug, rootOpts, !r.o.planOnly); err != nil {
+		if err := r.retireSharedRoot(ctx, c, t, wd, lc, in.Policy, policyHoldCause, spec, inst.StateBucket, slug, rootOpts, !r.o.planOnly); err != nil {
 			return err
 		}
 		if !embedded {
@@ -7340,6 +7341,20 @@ func repoPolicyInput(lc *localcfg.Config, p *projectpolicy.Policy, found bool, e
 		return &projectpolicy.Policy{}
 	}
 	return p
+}
+
+// repoPolicyHoldCause is why repoPolicyInput answered nil, as the one line R2
+// prints when the retirement holds: which read failed, or the config that
+// names no database address at all. repoPolicyInput discards the read's error,
+// so the retirement cannot recover it and the door names it here instead.
+func repoPolicyHoldCause(lc *localcfg.Config, err error) string {
+	switch {
+	case err != nil:
+		return fmt.Sprintf("the project's policy could not be read (%v)", err)
+	case lc.Budget == nil || lc.Budget.RTDBURL == "":
+		return "the local config names no budget.rtdb_url"
+	}
+	return ""
 }
 
 // installationOutputs reads the installation root's outputs from its

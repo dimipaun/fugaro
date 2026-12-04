@@ -723,20 +723,24 @@ func (r *initRun) retireManaged(ctx context.Context, c *infra.Clients, t *tf.TF,
 //     job with a run in flight is retired by a later update.
 //   - nothing is retired on a policy this run could not read: an update with no
 //     policy -- a failed read, or an installation whose local config names no
-//     budget.rtdb_url -- retires nothing and says which read failed, exactly as
-//     repoEngine's enrolment holds (R2).
+//     budget.rtdb_url -- retires nothing and prints the cause the caller read
+//     out of it (policyWhy), never a generic line (R2).
 //   - nothing is retired on a run's own reading: a run that cannot put a typed
 //     confirmation to a person (--yes, --json, --non-interactive, a pipe, a
 //     coding agent's session) prints one line and leaves the retirement to the
 //     next update, exactly as retireManaged refuses to retire for the same
 //     reason.
-func (r *initRun) retireSharedRoot(ctx context.Context, c *infra.Clients, t *tf.TF, wd *infra.Workdir, lc *localcfg.Config, policy *projectpolicy.Policy, spec infra.RepoSpec, stateBucket, slug string, opts infra.RepoRootOptions, act bool) error {
+func (r *initRun) retireSharedRoot(ctx context.Context, c *infra.Clients, t *tf.TF, wd *infra.Workdir, lc *localcfg.Config, policy *projectpolicy.Policy, policyWhy string, spec infra.RepoSpec, stateBucket, slug string, opts infra.RepoRootOptions, act bool) error {
 	if policy == nil {
 		// R2: no policy means no admission to ask, so nothing is retired. The
-		// cause is the read that failed, never a generic "too old"; the
-		// enrolment above already says it, and this is the retirement's own
-		// line for a repository reachable another way.
-		r.noteRootRetireHold(spec, "the project's policy could not be read", "a later update retires it once that read answers")
+		// cause is the read that failed, or the config that names no database
+		// address (policyWhy, the caller's own reading); a generic line would
+		// hide which.
+		why := policyWhy
+		if why == "" {
+			why = "the project's policy could not be read"
+		}
+		r.noteRootRetireHold(spec, why, "a later update retires it once that read answers")
 		return nil
 	}
 	if !infra.SharedRepo(policy, spec.Provider, spec.Name) {
@@ -1916,6 +1920,7 @@ func (r *initRun) retireEnrolledRoots(ctx context.Context, e *initEngine) error 
 		return nil
 	}
 	policy := repoPolicyInput(lc, p, found, err)
+	policyHoldCause := repoPolicyHoldCause(lc, err)
 	var served []servedRepo
 	for _, v := range canonicalViews(views) {
 		if !v.Read() {
@@ -1992,7 +1997,7 @@ func (r *initRun) retireEnrolledRoots(ctx context.Context, e *initEngine) error 
 			continue
 		}
 		r.retired, r.retireWholeRoot, r.retireSet = false, false, nil
-		if err := r.retireSharedRoot(ctx, c, t, wd, lc, policy, spec, inst.StateBucket, slug, infra.RepoRootOptions{}, true); err != nil {
+		if err := r.retireSharedRoot(ctx, c, t, wd, lc, policy, policyHoldCause, spec, inst.StateBucket, slug, infra.RepoRootOptions{}, true); err != nil {
 			return err
 		}
 		if r.retired {

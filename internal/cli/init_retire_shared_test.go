@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -744,22 +745,47 @@ func TestUpdateLeavesARunInFlightRunningOverAMigratedRoot(t *testing.T) {
 
 // TestRetireHoldsOnANilPolicy: a run whose policy could not be read -- a failed
 // read, or an installation whose local config names no budget.rtdb_url -- has
-// no admission to ask, so it retires nothing and says which read failed (R2).
-// The retirement returns before it touches terraform, the state bucket or the
-// Cloud Run API: there is nothing here for it to act on.
+// no admission to ask, so it retires nothing and names the real cause (R2),
+// never a generic "could not be read" that hides which of the two it was. The
+// retirement returns before it touches terraform, the state bucket or the Cloud
+// Run API: there is nothing here for it to act on.
 func TestRetireHoldsOnANilPolicy(t *testing.T) {
-	e, out := stageEngine(t, "", nil)
-	lc := &localcfg.Config{Name: "aurora", GCPProject: "proj-1234", Region: sharedRegion}
-	spec := infra.RepoSpec{Name: "acme/sandbox", Provider: "bitbucket", BitbucketProxied: true}
-	if err := e.r.retireSharedRoot(t.Context(), nil, nil, nil, lc, nil, spec, initStateBucket, "acme-sandbox", infra.RepoRootOptions{}, true); err != nil {
-		t.Fatalf("a nil policy failed the run: %v", err)
-	}
-	if e.r.retired || len(e.r.res.Retire) != 0 {
-		t.Errorf("the run retired %v with no policy to admit the repository", e.r.res.Retire)
-	}
-	want := "note: acme/sandbox's own root is not retired here: the project's policy could not be read; a later update retires it once that read answers"
-	if !strings.Contains(out.String(), want) {
-		t.Errorf("the hold does not name the failed read %q:\n%s", want, out.String())
+	for _, tc := range []struct {
+		name string
+		lc   *localcfg.Config
+		err  error
+		want string
+	}{
+		{
+			name: "a failed read",
+			lc:   &localcfg.Config{Name: "aurora", GCPProject: "proj-1234", Region: sharedRegion},
+			err:  errors.New("the database refused the read"),
+			want: "the project's policy could not be read (the database refused the read)",
+		},
+		{
+			name: "no database address",
+			lc:   &localcfg.Config{Name: "aurora", GCPProject: "proj-1234", Region: sharedRegion},
+			want: "the local config names no budget.rtdb_url",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e, out := stageEngine(t, "", nil)
+			spec := infra.RepoSpec{Name: "acme/sandbox", Provider: "bitbucket", BitbucketProxied: true}
+			why := repoPolicyHoldCause(tc.lc, tc.err)
+			if why != tc.want {
+				t.Fatalf("the cause is %q, want %q", why, tc.want)
+			}
+			if err := e.r.retireSharedRoot(t.Context(), nil, nil, nil, tc.lc, nil, why, spec, initStateBucket, "acme-sandbox", infra.RepoRootOptions{}, true); err != nil {
+				t.Fatalf("a nil policy failed the run: %v", err)
+			}
+			if e.r.retired || len(e.r.res.Retire) != 0 {
+				t.Errorf("the run retired %v with no policy to admit the repository", e.r.res.Retire)
+			}
+			want := "note: acme/sandbox's own root is not retired here: " + tc.want + "; a later update retires it once that read answers"
+			if !strings.Contains(out.String(), want) {
+				t.Errorf("the hold does not name the real cause %q:\n%s", want, out.String())
+			}
+		})
 	}
 }
 
