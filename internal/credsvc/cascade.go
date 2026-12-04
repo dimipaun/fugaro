@@ -1306,13 +1306,34 @@ func (s *Server) forward(ctx context.Context, w http.ResponseWriter, cl *call, s
 			continue
 
 		case usageLimitStatus(status):
-			// A usage limit. Nothing has been streamed, so the call may be
-			// retried — on another credential, never on this one.
-			// The answer Check 880 is really read after: a usage limit's names
-			// are the record's whole point (U1, D3178), and a later answer of
-			// this credential replaces them, so the node holds the LAST one's.
+			// A rate limit. The answer Check 880 is really read after: a usage
+			// limit's names are the record's whole point (U1, D3178), and a later
+			// answer of this credential replaces them, so the node holds the LAST
+			// one's.
 			s.recordRateLimitHeaders(ctx, sel, c.Name, ans.resp.Header)
-			reset := usageLimitReset(ans.resp.Header, s.now())
+			read := readUsageLimit(ans.resp.Header, s.now())
+			if !read.limit {
+				// A short 429 — a per-minute, burst or concurrency limit — is
+				// NOT the exhaustion of a window: the shared token serves every
+				// run of the account, and marking this one would suspend them all
+				// at the next selection (the owner's ruling of 2026-12-04). It is
+				// relayed to the caller as the plain retry it is, with no mark
+				// written, so the caller — Claude Code, which retries a 429 —
+				// waits the Retry-After the answer named and asks again.
+				s.logRateLimitRelayed(id, cl, c.Name, status, ans.resp.Header, rateLimitEventType)
+				var sw *Switch
+				if len(sent) > 0 && c.Name != started {
+					sw = &Switch{From: started, To: c.Name, Reason: reason}
+				}
+				s.answer(ctx, w, id, cl, ans, c, sw, nil)
+				return
+			}
+			// A usage limit: nothing has been streamed, so the call may be
+			// retried — on another credential, never on this one. The body is
+			// read for its error type and nothing else, because the answer is
+			// withheld and the type is the whole of what the operator's line
+			// needs of it.
+			errType := errorTypeOfBody(ans.resp.Body)
 			// The attempt's reservation is settled as the 401 arm's is, and for
 			// the same reason: the retry that may follow is a SECOND call with a
 			// reservation of its own, and the one this attempt took must not be
@@ -1326,11 +1347,12 @@ func (s *Server) forward(ctx context.Context, w http.ResponseWriter, cl *call, s
 				s.refuseMeter(ctx, w, id, PurposeForward, fail)
 				return
 			}
-			if _, err := sel.Exhausted(ctx, c.Name, c.Tier, reset); err != nil {
+			if _, err := sel.Exhausted(ctx, c.Name, c.Tier, read.reset); err != nil {
 				s.refuseCallCause(ctx, w, id, PurposeForward, c.Name, wireTier(c.Tier), StatusUnavailable, ErrorStateUnavailable,
 					markRefusal, err)
 				return
 			}
+			s.logUsageMark(id, cl, c.Name, status, ans.resp.Header, read, errType)
 			tried = append(tried, Tried{Name: c.Name, Tier: wireTier(c.Tier), Reason: ReasonExhausted})
 			sent[c.Name], reason = true, ReasonExhausted
 			pool = retryPool(cands, sent)
@@ -1358,18 +1380,28 @@ func (s *Server) forward(ctx context.Context, w http.ResponseWriter, cl *call, s
 		scan := &usageLimitScanner{}
 		s.answer(ctx, w, id, cl, ans, c, sw, scan)
 		if scan.Found() {
-			// A usage limit inside a 200 stream: the bytes are the client's
-			// already, so this call is not retried and the credential is
-			// marked with no reset — C1.9's backoff, which is the shape U3
-			// leaves open until a subscription usage limit is observed.
+			// A usage-limit event inside a 200 stream: the bytes are the
+			// client's already, so this call is not retried and the credential
+			// is marked — under the SAME evidence rule a 429 meets (the
+			// owner's ruling of 2026-12-04), read from the answer's own headers.
+			// An event with no unified reset header and no Retry-After past the
+			// floor is a short limit the stream already carried to the caller,
+			// and it marks nothing.
 			//
 			// The context is stripped of its cancellation: the exhaustion is a
 			// fact about the credential whether or not the client stayed to
 			// read the answer, and a client that hung up must not be the
 			// reason the next call walks into the same limit.
-			if _, err := sel.Exhausted(context.WithoutCancel(ctx), c.Name, c.Tier, time.Time{}); err != nil {
-				s.log.Warn("credsvc: a usage limit seen inside a stream could not be recorded", "error", err)
+			read := readUsageLimit(ans.resp.Header, s.now())
+			if !read.limit {
+				s.logRateLimitRelayed(id, cl, c.Name, ans.resp.StatusCode, ans.resp.Header, rateLimitEventType)
+				return
 			}
+			if _, err := sel.Exhausted(context.WithoutCancel(ctx), c.Name, c.Tier, read.reset); err != nil {
+				s.log.Warn("credsvc: a usage limit seen inside a stream could not be recorded", "error", err)
+				return
+			}
+			s.logUsageMark(id, cl, c.Name, ans.resp.StatusCode, ans.resp.Header, read, rateLimitEventType)
 		}
 		return
 	}
@@ -1845,7 +1877,12 @@ func (s *Server) refuseSelection(ctx context.Context, w http.ResponseWriter, id 
 			// The instant has passed, which is a state the run cannot act on
 			// (waitFloor). It is answered as a short wait ahead of the run
 			// instead, so the next stage it runs has something to wait for and
-			// the loop is bounded by the floor rather than by the state.
+			// the loop is bounded by the floor rather than by the state. A mark
+			// whose instant has passed has LAPSED, and the line says so: the
+			// hold that suspended the run is no longer the one the state reads.
+			s.log.Info("credsvc: a credential's hold had already lapsed when the selection was answered",
+				"repository", id.Slug, "run", id.Run,
+				"staged", stage, "held_until", until.At.UTC().Format(time.RFC3339))
 			reset = now.Add(waitFloor)
 		}
 		if aerr := s.auditCall(ctx, id, PurposeForward, "", "", ErrorExhaustedUntil); aerr != nil {
@@ -1858,7 +1895,7 @@ func (s *Server) refuseSelection(ctx context.Context, w http.ResponseWriter, id 
 			// posts /pause is honoured against the answer this call gave it and
 			// not against a second decision taken later (pause.go's take).
 			if b, ok := callSlipOf(ctx); ok && b.slip != nil {
-				ans.Action, ans.ResumeAt = s.answerExhausted(ctx, id.Slug, id.Run, b.slip.Resumes, b.slip.Launcher, now, reset)
+				ans.Action, ans.ResumeAt = s.answerExhausted(ctx, id.Slug, id.Run, b.slip.Resumes, b.slip.Launcher, stage, now, reset)
 			}
 		}
 		// The selection's refusal is a refusal like every other and leaves the

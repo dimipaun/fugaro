@@ -712,10 +712,26 @@ func (s *Server) probeOne(ctx context.Context, sel *creds.Selector, id Identity,
 	switch outcome {
 	case probeWorked:
 		_, werr = sel.Probed(recordCtx, c.Name, c.Tier)
+		if werr == nil {
+			// A probe that worked is how a backed-off mark is CLEARED (Probed):
+			// the line says so, so a mark that vanishes has a record of why.
+			s.log.Info("credsvc: a credential's mark was cleared by a successful probe",
+				"credential", c.Name, "repository", id.Slug, "run", id.Run,
+				"staged", cl != nil && cl.stage)
+		}
 	case probeRefused:
 		_, werr = sel.Broken(recordCtx, c.Name)
 	case probeLimited:
+		hdr := ans.resp.Header
+		_, src := usageLimitResetSource(hdr, s.now())
+		if reset.IsZero() {
+			src = "backoff"
+		}
 		_, werr = sel.Exhausted(recordCtx, c.Name, c.Tier, reset)
+		if werr == nil {
+			s.logUsageMark(id, cl, c.Name, ans.resp.StatusCode, hdr,
+				usageLimitReading{limit: true, reset: reset, source: src}, rateLimitEventType)
+		}
 	default:
 		_, werr = sel.ProbeFailed(recordCtx, c.Name, c.Tier)
 	}

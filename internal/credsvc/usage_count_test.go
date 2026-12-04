@@ -24,11 +24,15 @@ import (
 
 func TestAServedCallIsCountedForItsMember(t *testing.T) {
 	s := newSvc(t)
+	// The usage limit carries the evidence the service reads (an hour's
+	// Retry-After): a bare 429 is a short limit that is relayed, not a mark.
+	limit := anthropicfake.Error(http.StatusTooManyRequests, rateLimitEventType, "usage limit reached")
+	limit.Header = http.Header{"Retry-After": []string{"3600"}}
 	s.up.Script = []anthropicfake.Reply{
 		anthropicfake.MessageOK(testModel, testUsage),
 		// The same credential, limited: the service reads the answer as about
 		// the credential, holds it and retries on the next one.
-		anthropicfake.Error(http.StatusTooManyRequests, rateLimitEventType, "usage limit reached"),
+		limit,
 		anthropicfake.MessageOK(testModel, testUsage),
 		anthropicfake.StreamOK(testModel, testUsage),
 	}

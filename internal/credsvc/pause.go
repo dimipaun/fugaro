@@ -320,14 +320,14 @@ func (b *pauseBook) forget(slug, run string) {
 // launcher is the run's own launcher, out of the slip the call presents and
 // never out of the job (R8): a run a service account launched is halted rather
 // than paused, because nothing could resume it.
-func (s *Server) answerExhausted(ctx context.Context, slug, run, resumes string, launcher routing.Principal, now, reset time.Time) (runstore.PauseAction, time.Time) {
+func (s *Server) answerExhausted(ctx context.Context, slug, run, resumes string, launcher routing.Principal, staged bool, now, reset time.Time) (runstore.PauseAction, time.Time) {
 	set, err := s.pauseSettingsOf(ctx)
 	if err != nil {
 		// The settings could not be read, which is this service's own state:
 		// the run is told to wait, which is what every release before this one
 		// told it, and nothing is recorded. A pause decided on a settings read
 		// that failed would be a resume instant nobody could stand behind.
-		s.log.Error("credsvc: the pause settings could not be read", "repository", slug, "error", err)
+		s.log.Error("credsvc: the pause settings could not be read", "repository", slug, "run", run, "error", err)
 		return "", time.Time{}
 	}
 	d, err := s.chainOf(ctx, slug, run, resumes)
@@ -336,6 +336,26 @@ func (s *Server) answerExhausted(ctx context.Context, slug, run, resumes string,
 		return "", time.Time{}
 	}
 	dec := s.pauseAction(now, reset, d, set, launcher)
+	// The decision's own line (the owner's ruling of 2026-12-04): every input
+	// that chose it, and the action it chose, so a run that was suspended,
+	// waited or halted can be read back afterwards. resume_at is the pause's
+	// instant and "-" for a wait or a halt, which record none.
+	resumeAt := "-"
+	if dec.action == runstore.ActionPause {
+		resumeAt = dec.resumeAt.UTC().Format(time.RFC3339)
+	}
+	s.log.Info("credsvc: a pause was decided",
+		"repository", slug,
+		"run", run,
+		"action", string(dec.action),
+		"reset_at", reset.UTC().Format(time.RFC3339),
+		"resume_at", resumeAt,
+		"wait_in_job", set.waitInJob.String(),
+		"min_pause", set.minPause.String(),
+		"max_pause", set.maxPause.String(),
+		"staged", staged,
+		"resident", set.resident,
+	)
 	if dec.action != runstore.ActionPause {
 		// A wait and a halt are the run's answer and nothing of this service's:
 		// nothing is recorded, because nothing would resume them.

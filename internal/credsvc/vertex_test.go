@@ -530,7 +530,7 @@ func TestAnUnadmittedRepositoryGetsNoVertex(t *testing.T) {
 // store and the upstream count below are red one by one.
 func TestAVertexLimitMovesOn(t *testing.T) {
 	reply := anthropicfake.Error(http.StatusTooManyRequests, "rate_limit_error", "slow down")
-	reply.Header = http.Header{"Retry-After": []string{"120"}}
+	reply.Header = http.Header{"Retry-After": []string{"3600"}}
 	s, _, _ := vertexFixture(t, reply)
 
 	cl := vertexCall(t, MessagesPath, vertexBodyDoc("vertex-429"))
@@ -548,7 +548,7 @@ func TestAVertexLimitMovesOn(t *testing.T) {
 	if !ok || m.State != creds.StateExhausted {
 		t.Fatalf("the mark Vertex left is %+v (found %v), want an exhausted one", m, ok)
 	}
-	if want := s.now.Add(120 * time.Second); !m.Until.Equal(want) {
+	if want := s.now.Add(3600 * time.Second); !m.Until.Equal(want) {
 		t.Errorf("the mark holds until %v, want the reset the answer reported (%v)", m.Until, want)
 	}
 	if got := s.audit.String(); got != "" {
