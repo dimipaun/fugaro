@@ -1491,14 +1491,14 @@ func (c *cycle) fold(ctx context.Context, reports []RunReport) error {
 // intents — and it is the state node whose question a person answers.
 //
 // A sibling over its size cap is skipped, and this is that node's own affair as
-// much as the plan it is not given is: Apply validates the state a patch is made
-// from as well as the one it makes, so the fold of an over-cap node is a patch
-// the database refuses — and that refusal is this step's error, which ends the
-// whole cycle before the state node's merge and its launches (X4: a node over
-// its cap stops that node alone). The runs the skipped node holds are left
-// unfolded and unreported, which is the same place the node is in for the plan:
-// nothing this release writes can land on a document ValidateState refuses both
-// ways, so there is no fold to make and no launch to hold back.
+// much as the plan it is not given is: Apply refuses a patch whose result is
+// over the cap, so the fold of an over-cap node is a patch the database refuses
+// — and that refusal is this step's error, which ends the whole cycle before the
+// state node's merge and its launches (X4: a node over its cap stops that node
+// alone). The runs the skipped node holds are left unfolded and unreported,
+// which is the same place the node is in for the plan: nothing this release
+// writes can land on a document over its cap, so there is no fold to make and no
+// launch to hold back.
 func (c *cycle) foldNode(ctx context.Context, reports []RunReport) error {
 	if OverCap(c.state) {
 		return nil

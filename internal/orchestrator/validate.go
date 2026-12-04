@@ -104,6 +104,10 @@ func specName(name string) (string, bool) {
 // refuse a token writer outright (O2), so a document that exists at all was
 // written by the person's own credential, which IAM lets past those rules;
 // what stops a malformed or oversized one from being read is here.
+//
+// The state node's own store reads through decodeStateForStore below, which
+// leaves the size target out so that a node over it can still be read and
+// compacted (compact.go); every other reading of a state document is here.
 func DecodeState(raw []byte) (State, error) {
 	s, err := decodeStrict[State](raw)
 	if err != nil {
@@ -127,6 +131,40 @@ func DecodeState(raw []byte) (State, error) {
 // collection an array or an object — refuses. Clone fills them in empty.
 func EncodeState(s State) ([]byte, error) {
 	if err := ValidateState(s); err != nil {
+		return nil, err
+	}
+	return json.Marshal(s.Clone())
+}
+
+// decodeStateForStore is the reading the state node's own store does: DecodeState's
+// strict decode and shape check, with the size target left out.
+//
+// A node past MaxStateBytes refuses every write and the compaction is the one
+// write that brings it back under (compact.go) — and a compaction has to read
+// the node to compute it. A store that refused the document would leave the
+// node unreadable by the daemon and by the person's own `fugaro orchestrator
+// compact`, which is the corner with no way out. Every other reading of a state
+// document goes through DecodeState and keeps the size check.
+func decodeStateForStore(raw []byte) (State, error) {
+	s, err := decodeStrict[State](raw)
+	if err != nil {
+		return State{}, err
+	}
+	s, _ = Migrate(s)
+	if err := validateState(s, false); err != nil {
+		return State{}, err
+	}
+	return s, nil
+}
+
+// encodeStateForStore is the writing the state node's store does, and it leaves
+// the size target to Apply for the reason decodeStateForStore leaves it to the
+// reader: Apply refuses a patch whose result is over the target (patch.go), so
+// a state that reaches a store's write is one Apply already judged. A compaction
+// that shrank a node without reaching the compact target is such a state, and
+// refusing it here would throw away the one write the corner lets through.
+func encodeStateForStore(s State) ([]byte, error) {
+	if err := validateState(s, false); err != nil {
 		return nil, err
 	}
 	return json.Marshal(s.Clone())
