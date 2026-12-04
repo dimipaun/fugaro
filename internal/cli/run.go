@@ -6760,7 +6760,7 @@ func repoJobGoneRefusal(ctx context.Context, env *cloudEnv, slug string, spec *t
 		return nil
 	}
 	if profile := unservedProfileFix(ctx, env, spec); profile != "" {
-		return userErr("no shared job serves %s: add profiles.%s to the project settings, then `fugaro update`", pluginwire.Printable(spec.Repo), pluginwire.Printable(profile))
+		return userErr("no shared job serves %s: add profiles.%s to the project settings", pluginwire.Printable(spec.Repo), pluginwire.Printable(profile))
 	}
 	return userErr("job %s is gone: run `fugaro update`, then launch again", name)
 }
