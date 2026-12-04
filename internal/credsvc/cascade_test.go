@@ -57,65 +57,101 @@ func (s *svc) hold(name string, since, until time.Time) {
 // TestCascadeNeverRetriesAfterStreamStarted is the plan's red step (C1.11) and
 // the boundary of the retry rule: a usage limit that arrives INSIDE a 200
 // stream has already given the client its bytes, so the call is the client's
-// and the credential is marked rather than retried.
+// and is never retried. Under the owner's ruling of 2026-12-04 the credential
+// is marked ONLY with the evidence of a usage limit — a unified reset header, or
+// a Retry-After past the floor — and a stream event whose answer names neither
+// is a short limit, relayed like the 429 the same rule relays.
 //
 // The strongest assertion here is the fake upstream's own: it answers exactly
 // one request and fails the test on a second (anthropicfake.serve), so a
-// service that retried would fail this test twice over. The mark is read
-// through waitFor because the service writes it once the last byte is on its
-// way, which is after the client's read has returned.
+// service that retried would fail this test twice over. The mark, and the relay
+// whose absence proves no mark, are read through waitFor because the service
+// decides them once the last byte is on its way, which is after the client's
+// read has returned.
 func TestCascadeNeverRetriesAfterStreamStarted(t *testing.T) {
-	s := newSvc(t)
-	s.up.Script = []anthropicfake.Reply{{
-		Status: http.StatusOK,
-		Events: []anthropicfake.Event{
-			anthropicfake.StartEvent(testModel, testUsage),
-			{Name: "error", Data: `{"type":"error","error":{"type":"` + rateLimitEventType + `","message":"usage limit reached"}}`},
-		},
-	}}
-	resp := s.post(t, MessagesPath, callBody("stream-limit"), func(r *http.Request) {
-		r.Header.Set("Accept", "text/event-stream")
-	})
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("the answer is %d, want 200: a limit inside a stream is the client's answer", resp.StatusCode)
-	}
-	// The credential the round robin lands on first is the first of the tier's
-	// never-exhausted candidates, and that set is now in the OFFERED order: the
-	// bundle's own document order, since no craft narrows this installation
-	// (internal/creds' tie-break, F7). The default account is the document's
-	// first entry.
-	if got := resp.Header.Get(HeaderCredential); got != "default" {
-		t.Fatalf("%s = %q, want the credential the round robin picked", HeaderCredential, got)
-	}
-	var stream strings.Builder
-	br := bufio.NewReader(resp.Body)
-	for {
-		ev := readEvent(t, br)
-		if ev == "" {
-			break
+	// streamLimit is one 200 answer whose stream carries the rate-limit error
+	// event, with the headers the case is about.
+	streamLimit := func(h http.Header) anthropicfake.Reply {
+		return anthropicfake.Reply{
+			Status: http.StatusOK,
+			Header: h,
+			Events: []anthropicfake.Event{
+				anthropicfake.StartEvent(testModel, testUsage),
+				{Name: "error", Data: `{"type":"error","error":{"type":"` + rateLimitEventType + `","message":"usage limit reached"}}`},
+			},
 		}
-		stream.WriteString(ev)
 	}
-	if !strings.Contains(stream.String(), rateLimitEventType) {
-		t.Fatalf("the client's stream does not carry the upstream's usage limit:\n%s", stream.String())
+	// readStream is the client's half: the answer must be a 200 that carries the
+	// limit's own event to the client, never a switch and never a retry.
+	readStream := func(t *testing.T, s *svc, marker string) *http.Response {
+		t.Helper()
+		resp := s.post(t, MessagesPath, callBody(marker), func(r *http.Request) {
+			r.Header.Set("Accept", "text/event-stream")
+		})
+		t.Cleanup(func() { resp.Body.Close() })
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("the answer is %d, want 200: a limit inside a stream is the client's answer", resp.StatusCode)
+		}
+		// The credential the round robin lands on first is the first of the
+		// tier's never-exhausted candidates, and that set is in the OFFERED
+		// order: the bundle's own document order, since no craft narrows this
+		// installation (internal/creds' tie-break, F7). The default account is
+		// the document's first entry.
+		if got := resp.Header.Get(HeaderCredential); got != "default" {
+			t.Fatalf("%s = %q, want the credential the round robin picked", HeaderCredential, got)
+		}
+		var stream strings.Builder
+		br := bufio.NewReader(resp.Body)
+		for {
+			ev := readEvent(t, br)
+			if ev == "" {
+				break
+			}
+			stream.WriteString(ev)
+		}
+		if !strings.Contains(stream.String(), rateLimitEventType) {
+			t.Fatalf("the client's stream does not carry the upstream's usage limit:\n%s", stream.String())
+		}
+		if got := resp.Header.Get(HeaderSwitch); got != "" {
+			t.Errorf("%s = %q, want no switch: the call ended where it started", HeaderSwitch, got)
+		}
+		if n := s.up.Count(); n != 1 {
+			t.Fatalf("the upstream saw %d requests, want 1: a limit inside a stream is never retried", n)
+		}
+		return resp
 	}
-	if got := resp.Header.Get(HeaderSwitch); got != "" {
-		t.Errorf("%s = %q, want no switch: the call ended where it started", HeaderSwitch, got)
-	}
-	if n := s.up.Count(); n != 1 {
-		t.Fatalf("the upstream saw %d requests, want 1: a limit inside a stream is never retried", n)
-	}
-	waitFor(t, "the credential to be marked", func() bool {
-		m, ok := s.state.mark("default")
-		return ok && m.State == creds.StateBackedOff
+
+	t.Run("a limit with no evidence is relayed unmarked", func(t *testing.T) {
+		s := newSvc(t)
+		s.up.Script = []anthropicfake.Reply{streamLimit(nil)}
+		readStream(t, s, "stream-limit")
+		waitFor(t, "the relay to be logged", func() bool {
+			return strings.Contains(s.logs.String(), "a rate limit was relayed without marking the credential")
+		})
+		if m, ok := s.state.mark("default"); ok {
+			t.Errorf("the credential carries the mark %+v: a limit with no unified reset and no long Retry-After must suspend no run", m)
+		}
 	})
-	// The limit named no reset, which is the shape U3 leaves open until a
-	// subscription usage limit is observed: C1.9's backoff, not a reset.
-	m, _ := s.state.mark("default")
-	if want := s.now.Add(creds.DefaultBackoffInitial); !m.Until.Equal(want) {
-		t.Errorf("the mark holds until %v, want %v", m.Until, want)
-	}
+
+	t.Run("a limit with a unified reset is marked", func(t *testing.T) {
+		s := newSvc(t)
+		reset := s.now.Add(5 * time.Hour)
+		s.up.Script = []anthropicfake.Reply{streamLimit(http.Header{
+			"Anthropic-Ratelimit-Unified-5h-Reset": []string{reset.UTC().Format(time.RFC3339)},
+		})}
+		readStream(t, s, "stream-limit-reset")
+		waitFor(t, "the credential to be marked", func() bool {
+			m, ok := s.state.mark("default")
+			return ok && m.State == creds.StateExhausted
+		})
+		m, _ := s.state.mark("default")
+		if !m.Until.Equal(reset) {
+			t.Errorf("the mark holds until %v, want the reset the answer named (%v)", m.Until, reset)
+		}
+		if strings.Contains(s.logs.String(), "a rate limit was relayed without marking the credential") {
+			t.Error("the answer carried the evidence of a usage limit and was still read as a short limit")
+		}
+	})
 }
 
 // ---------------------------------------------------------------------------

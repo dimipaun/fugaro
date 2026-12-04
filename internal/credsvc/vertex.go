@@ -41,7 +41,6 @@ import (
 	"net/http"
 	"os"
 	"regexp"
-	"time"
 
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/google"
@@ -306,22 +305,55 @@ func (s *Server) serveVertex(ctx context.Context, w http.ResponseWriter, id Iden
 	case usageLimitStatus(status) || quota:
 		// A Vertex 429 is a limit on the project's Vertex as much as a key's
 		// 429 is a limit on the key, and Google's own quota refusal is the same
-		// fact under another status. Nothing has been streamed, so the walk may
-		// move to its next source, and the mark carries whatever reset the
-		// answer named. The names the limit carried are the answer Check 880 is
-		// read after, so they are recorded here (U1, D3178).
+		// fact under another status. The names the limit carried are the answer
+		// Check 880 is read after, so they are recorded here (U1, D3178).
 		s.recordRateLimitHeaders(ctx, sel, name, ans.resp.Header)
-		reset := usageLimitReset(ans.resp.Header, s.now())
+		read := readUsageLimit(ans.resp.Header, s.now())
+		if quota {
+			// Google's own quota refusal is an exhaustion of the project's
+			// quota whatever status carried it, so the refusal ITSELF is the
+			// evidence and the 429's rule is not applied to it: the reset is
+			// read from the answer without the floor, and a refusal that names
+			// none is the backoff C1.9 already handles.
+			reset, source := usageLimitResetSource(ans.resp.Header, s.now())
+			if reset.IsZero() {
+				source = "backoff"
+			}
+			read = usageLimitReading{limit: true, reset: reset, source: source}
+		} else if !read.limit {
+			// A short 429 — a per-minute or burst limit — is not the exhaustion
+			// of a window, and the same rule the chain's own 429 meets applies:
+			// it is relayed with no mark (the owner's ruling of 2026-12-04).
+			// The walk falls through to the answer below so the caller reads
+			// Vertex's own answer and retries it.
+			s.logRateLimitRelayed(id, cl, name, status, ans.resp.Header, rateLimitEventType)
+			break
+		}
+		// A usage limit, or Google's own quota refusal: nothing has been
+		// streamed, so the walk may move to its next source, and the mark
+		// carries whatever reset the answer named.
+		//
+		// The error type is the answer's OWN, read here because the answer is
+		// withheld and nothing downstream needs its body: a Google quota refusal
+		// logs the Google status it carried, and a Claude one on Vertex the
+		// Anthropic type it carried, rather than a constant neither of them may
+		// have said. A Gemini body was already read whole (geminiRaw) and its
+		// reader replaced with NoBody, so it is read from there.
+		errType := errorTypeOfBody(ans.resp.Body)
+		if gemini {
+			errType = errorTypeOfBody(bytes.NewReader(geminiRaw))
+		}
 		ans.resp.Body.Close()
 		if fail := s.settleCall(ctx, cl, unchargedUsage()); fail != nil {
 			s.refuseMeter(ctx, w, id, PurposeForward, fail)
 			return true, Tried{}
 		}
-		if _, err := sel.Exhausted(ctx, name, cred.Tier, reset); err != nil {
+		if _, err := sel.Exhausted(ctx, name, cred.Tier, read.reset); err != nil {
 			s.refuseCallCause(ctx, w, id, PurposeForward, name, tier, StatusUnavailable, ErrorStateUnavailable,
 				markRefusal, err)
 			return true, Tried{}
 		}
+		s.logUsageMark(id, cl, name, status, ans.resp.Header, read, errType)
 		return false, Tried{Name: name, Tier: tier, Reason: ReasonExhausted}
 	}
 	// The answer is translated into the shape the agent reads (GV2): the
@@ -383,13 +415,23 @@ func (s *Server) serveVertex(ctx context.Context, w http.ResponseWriter, id Iden
 	s.answer(ctx, w, id, cl, ans, cred, nil, scan)
 	if scan.Found() {
 		// A limit inside a 200 stream: the bytes are the caller's already, so
-		// this call is not retried and the source is marked with no reset
-		// (U7). The context is stripped of its cancellation for the walk's
-		// reason: the exhaustion is a fact about the source whether or not the
-		// caller stayed to read the answer.
-		if _, err := sel.Exhausted(context.WithoutCancel(ctx), name, cred.Tier, time.Time{}); err != nil {
-			s.log.Warn("credsvc: a usage limit seen inside a stream could not be recorded", "error", err)
+		// this call is not retried and the source is marked — under the same
+		// evidence rule the 429 arm above applies, read from the answer's own
+		// headers (the owner's ruling of 2026-12-04). An event with no unified
+		// reset header and no Retry-After past the floor marks nothing. The
+		// context is stripped of its cancellation for the walk's reason: the
+		// exhaustion is a fact about the source whether or not the caller
+		// stayed to read the answer.
+		read := readUsageLimit(ans.resp.Header, s.now())
+		if !read.limit {
+			s.logRateLimitRelayed(id, cl, name, ans.resp.StatusCode, ans.resp.Header, rateLimitEventType)
+			return true, Tried{}
 		}
+		if _, err := sel.Exhausted(context.WithoutCancel(ctx), name, cred.Tier, read.reset); err != nil {
+			s.log.Warn("credsvc: a usage limit seen inside a stream could not be recorded", "error", err)
+			return true, Tried{}
+		}
+		s.logUsageMark(id, cl, name, ans.resp.StatusCode, ans.resp.Header, read, rateLimitEventType)
 	}
 	return true, Tried{}
 }

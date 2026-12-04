@@ -530,7 +530,7 @@ func TestAnUnadmittedRepositoryGetsNoVertex(t *testing.T) {
 // store and the upstream count below are red one by one.
 func TestAVertexLimitMovesOn(t *testing.T) {
 	reply := anthropicfake.Error(http.StatusTooManyRequests, "rate_limit_error", "slow down")
-	reply.Header = http.Header{"Retry-After": []string{"120"}}
+	reply.Header = http.Header{"Retry-After": []string{"3600"}}
 	s, _, _ := vertexFixture(t, reply)
 
 	cl := vertexCall(t, MessagesPath, vertexBodyDoc("vertex-429"))
@@ -548,12 +548,106 @@ func TestAVertexLimitMovesOn(t *testing.T) {
 	if !ok || m.State != creds.StateExhausted {
 		t.Fatalf("the mark Vertex left is %+v (found %v), want an exhausted one", m, ok)
 	}
-	if want := s.now.Add(120 * time.Second); !m.Until.Equal(want) {
+	if want := s.now.Add(3600 * time.Second); !m.Until.Equal(want) {
 		t.Errorf("the mark holds until %v, want the reset the answer reported (%v)", m.Until, want)
 	}
 	if got := s.audit.String(); got != "" {
 		t.Errorf("the declined source wrote %q, want nothing: the walk writes the line for a call it could not place", got)
 	}
+}
+
+// TestAVertexShort429IsRelayed: the 429 arm's evidence rule applied to Vertex
+// (the owner's ruling of 2026-12-04). A 429 whose answer names neither a
+// unified reset header nor a Retry-After past the floor is a per-minute or
+// burst limit on the project's Vertex — which every admitted repository of the
+// installation shares — so it is relayed to the caller as the plain retry it
+// is, with no mark, instead of moving the chain on and suspending every source
+// that shares the project.
+//
+// Mutation (run, restore): delete the relay branch and the source is marked and
+// the row below is red, which is exactly the per-minute limit that suspended
+// the account.
+func TestAVertexShort429IsRelayed(t *testing.T) {
+	reply := anthropicfake.Error(http.StatusTooManyRequests, "rate_limit_error", "slow down")
+	reply.Header = http.Header{"Retry-After": []string{"360"}}
+	s, _, _ := vertexFixture(t, reply)
+
+	cl := vertexCall(t, MessagesPath, vertexBodyDoc("vertex-short-429"))
+	done, tried, rec, _ := serveVertexCall(t, s, vertexIdentity(s, testProject), cl, testVertexSource())
+	if !done {
+		t.Fatalf("the short 429 is answered (%d) as a row the walk moves on: %+v", rec.Code, tried)
+	}
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("the call is answered %d, want Vertex's own 429 relayed", rec.Code)
+	}
+	if tried != (Tried{}) {
+		t.Errorf("the row beside the relayed call = %+v, want the zero row: nothing was marked and the walk did not move", tried)
+	}
+	if n := s.up.Count(); n != 1 {
+		t.Errorf("Vertex saw %d requests, want the one that answered the limit", n)
+	}
+	if m, ok := vertexMark(t, s); ok {
+		t.Errorf("the source carries the mark %+v: a per-minute limit on the shared project must suspend nothing", m)
+	}
+	if logs := s.logs.String(); !strings.Contains(logs, "a rate limit was relayed without marking the credential") {
+		t.Errorf("the relay wrote no line: %s", logs)
+	}
+}
+
+// TestAVertexStreamLimitFollowsTheEvidenceRule: a rate_limit_error inside a
+// 200 stream marks the source only with the same evidence the 429 arm requires
+// (the owner's ruling of 2026-12-04). The bytes are the caller's already, so
+// the call is never retried either way; what the evidence decides is whether
+// the shared project's source is held.
+//
+// Mutation (run, restore): drop the evidence check from the stream arm and the
+// no-evidence case is red on the mark it must not leave.
+func TestAVertexStreamLimitFollowsTheEvidenceRule(t *testing.T) {
+	streamLimit := func(h http.Header) anthropicfake.Reply {
+		return anthropicfake.Reply{
+			Status: http.StatusOK,
+			Header: h,
+			Events: []anthropicfake.Event{
+				anthropicfake.StartEvent(testModel, testUsage),
+				{Name: "error", Data: `{"type":"error","error":{"type":"` + rateLimitEventType + `","message":"usage limit reached"}}`},
+			},
+		}
+	}
+
+	t.Run("no evidence leaves no mark", func(t *testing.T) {
+		s, _, _ := vertexFixture(t, streamLimit(nil))
+		cl := vertexCall(t, MessagesPath, vertexBodyDoc("vertex-stream-short"))
+		done, _, rec, _ := serveVertexCall(t, s, vertexIdentity(s, testProject), cl, testVertexSource())
+		if !done || rec.Code != http.StatusOK {
+			t.Fatalf("the streamed call is answered %d (done=%v), want the relayed 200", rec.Code, done)
+		}
+		if m, ok := vertexMark(t, s); ok {
+			t.Errorf("the source carries the mark %+v: a stream event with no unified reset and no long Retry-After must suspend nothing", m)
+		}
+		if logs := s.logs.String(); !strings.Contains(logs, "a rate limit was relayed without marking the credential") {
+			t.Errorf("the relay wrote no line: %s", logs)
+		}
+	})
+
+	t.Run("a unified reset marks", func(t *testing.T) {
+		s, _, _ := vertexFixture(t)
+		reset := s.now.Add(5 * time.Hour)
+		s.up.Script = []anthropicfake.Reply{streamLimit(http.Header{
+			"Anthropic-Ratelimit-Unified-5h-Reset": []string{reset.UTC().Format(time.RFC3339)},
+		})}
+		cl := vertexCall(t, MessagesPath, vertexBodyDoc("vertex-stream-reset"))
+		done, _, rec, _ := serveVertexCall(t, s, vertexIdentity(s, testProject), cl, testVertexSource())
+		if !done || rec.Code != http.StatusOK {
+			t.Fatalf("the streamed call is answered %d (done=%v), want the relayed 200", rec.Code, done)
+		}
+		m, ok := vertexMark(t, s)
+		if !ok || m.State != creds.StateExhausted {
+			t.Fatalf("the mark Vertex left is %+v (found %v), want an exhausted one", m, ok)
+		}
+		if !m.Until.Equal(reset) {
+			t.Errorf("the mark holds until %v, want the reset the answer named (%v)", m.Until, reset)
+		}
+	})
 }
 
 // TestVertexRecordsTheAnswersAboutTheSource: the record Check 880 reads is

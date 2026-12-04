@@ -126,6 +126,13 @@ type call struct {
 	// refuses to send upstream: a call that carried the stage on would hand the
 	// agent's own stage name to the model's API.
 	stage bool
+	// stageName is the validated stage name the caller sent (HeaderStage), and
+	// "" when it sent none. It is kept apart from stage so a log line can trace
+	// a mark or a pause back to the stage that met it — the same reason the
+	// name is validated at all (ValidStageName) — and it is never sent
+	// upstream: it is the agent's own name, and the header it came from is
+	// stripped before the call goes out (readCall).
+	stageName string
 	// probed is every tier this call made a probe on (C1.12), in the order
 	// the probes were made and once per tier: what the answer carries to the
 	// run (HeaderProbe), which settles each probe by it — notional on tier A,
@@ -183,6 +190,12 @@ func readCall(r *http.Request, scrubs []string) (*call, error) {
 		body = bytes.ReplaceAll(body, []byte(tok), []byte(redactedValue))
 	}
 	stage := SentStage(r.Header)
+	// The name is read only where it is a stage name (SentStage validated it),
+	// so a value that is not one is never carried into a log line.
+	stageName := ""
+	if stage {
+		stageName = r.Header.Get(HeaderStage)
+	}
 	h := r.Header.Clone()
 	for k := range h {
 		if strings.HasPrefix(http.CanonicalHeaderKey(k), headerPrefixFugaro) {
@@ -195,6 +208,7 @@ func readCall(r *http.Request, scrubs []string) (*call, error) {
 		body:      body,
 		header:    h,
 		stage:     stage,
+		stageName: stageName,
 		requested: strings.Contains(r.Header.Get("Accept"), "text/event-stream"),
 		scrubs:    scrubs,
 	}, nil
@@ -1851,7 +1865,7 @@ func (s *Server) providerCall(ctx context.Context, w http.ResponseWriter, r *htt
 		// be served by (the class rule and the provider tie — checkCandidates),
 		// Check 50's gate for a Claude model, a wait on an entry the owner's own
 		// marks hold, and an unreadable state.
-		s.refuseSelection(ctx, w, id, err, nil, cl.stage)
+		s.refuseSelection(ctx, w, id, err, nil, cl.stageName)
 		return
 	}
 	ans, err := s.send(ctx, cl, e)
@@ -1937,25 +1951,295 @@ func unhex(c byte) byte {
 // detection is done on the HTTP response — the status, the error type and the
 // reset headers — and never by parsing Claude Code's text.
 //
+// A 429 is NOT a usage limit on its own (the owner's ruling of 2026-12-04,
+// after a per-minute limit on a shared token suspended every run on the
+// account): the status is the same for a per-minute, burst or concurrency limit
+// as for the exhaustion of the five-hour or weekly window, and marking the
+// first as the second is what pauses a run that should simply retry. So a 429
+// marks a credential only with the evidence the answer itself carries — an
+// Anthropic unified reset header, or a Retry-After far enough out (readUsageLimit)
+// — and a shorter one is relayed to the caller as the plain retry it is.
+//
 // The two shapes:
 //
-//   - a 429 status. It is decisive on its own: the status is the authority and
-//     the body is a hint, so the body is not read at all (reading it would mean
-//     holding an answer this service must stream). The reset comes from the
-//     headers, and a 429 that names none is the backed-off case C1.9 already
-//     handles.
+//   - a 429 status. The reset comes from the headers, and the evidence rule
+//     (readUsageLimit) decides whether the status is an exhaustion at all. The
+//     body is a hint; it is read for its error type only where the answer is
+//     not relayed, and never for a body it must stream.
 //   - a 2xx whose *stream* carries an error event naming rate_limit_error.
 //     This is the shape a streaming call meets, and it is why the qualifier
 //     "only before the first byte" in the retry rule is a real case rather than
 //     a dead one: the answer has already begun, so the credential is marked and
-//     the call is NOT retried.
+//     the call is NOT retried — under the same evidence rule, read from the
+//     response's own headers.
 //
 // Neither shape reads a credential's value, and neither carries one into a
 // mark: a mark is a state and a time.
 const rateLimitEventType = "rate_limit_error"
 
-// usageLimitStatus reports whether an answer's status is a usage limit.
+// usageLimitStatus reports whether an answer's status is the status a usage
+// limit arrives as. The status alone is not evidence of a usage limit
+// (readUsageLimit decides that); it is the first of the two things to check,
+// and the probes' classifyProbe still reads it as the status their own
+// backed-off credential is re-exhausted with.
 func usageLimitStatus(status int) bool { return status == http.StatusTooManyRequests }
+
+// usageLimitRetryAfterFloor is the shortest Retry-After a bare 429 must carry to
+// be read as a usage limit. Below it the 429 is a per-minute, burst or
+// concurrency limit — the shared token serves every run of the account, and one
+// of those is a wait of seconds or minutes, not the exhaustion of a window — and
+// the answer is relayed for the caller to retry instead of marking the
+// credential, which would suspend every run on the account (pauseAction).
+//
+// Ten minutes is the plan's own scale rather than a measurement: it is above the
+// pause settings' in-job floor (projectpolicy.DefaultWaitInJob, five minutes) so
+// that a wait the answer really names is still waited out in the job rather than
+// turned into a pause, and it is nowhere near a five-hour or weekly window. The
+// unified headers are the decisive evidence and need no floor.
+const usageLimitRetryAfterFloor = 10 * time.Minute
+
+// usageLimitResetHeaders are Anthropic's own unified reset headers, in the order
+// a hold reads them. Which of the two carries a subscription usage limit is
+// U3's open question, so both are read and the later is taken (a hold may only
+// be extended, C1.9's Exhaust).
+var usageLimitResetHeaders = []string{
+	"Anthropic-Ratelimit-Unified-5h-Reset",
+	"Anthropic-Ratelimit-Unified-7d-Reset",
+}
+
+// retryAfterReset parses a Retry-After value — delta-seconds, or an HTTP date —
+// and answers when it names and whether it parsed.
+func retryAfterReset(v string, now time.Time) (time.Time, bool) {
+	v = strings.TrimSpace(v)
+	if secs, err := strconv.Atoi(v); err == nil && secs > 0 {
+		return now.Add(time.Duration(secs) * time.Second), true
+	}
+	if t, err := http.ParseTime(v); err == nil {
+		return t, true
+	}
+	return time.Time{}, false
+}
+
+// usageLimitResetSource reads the latest reset an answer named and the header it
+// came from: a unified reset header, Retry-After, or "" when none was named. It
+// does NOT apply the evidence rule (readUsageLimit does): it is what the reset
+// readers that mark unconditionally — the probes' classifyProbe, the Bitbucket
+// proxy — read the instant from.
+//
+// The reset headers are read from the answer, never from the body: the body of
+// a streamed answer is on its way to the client.
+func usageLimitResetSource(h http.Header, now time.Time) (time.Time, string) {
+	var out time.Time
+	source := ""
+	keep := func(t time.Time, from string) {
+		if t.After(now) && t.After(out) {
+			out, source = t, from
+		}
+	}
+	if v := h.Get("Retry-After"); v != "" {
+		if t, ok := retryAfterReset(v, now); ok {
+			keep(t, "Retry-After")
+		}
+	}
+	for _, name := range usageLimitResetHeaders {
+		if v := h.Get(name); v != "" {
+			if t, err := time.Parse(time.RFC3339, strings.TrimSpace(v)); err == nil {
+				keep(t, name)
+			}
+		}
+	}
+	return out, source
+}
+
+// usageLimitReset reads the reset a usage-limit answer named, and the zero time
+// when it named none — which is the backed-off case (C1.9's Exhaust).
+//
+// The headers are the ones a rate-limited HTTP answer carries: Retry-After
+// (delta-seconds, or an HTTP date), and Anthropic's own unified rate-limit
+// resets, which are RFC 3339 instants. Which of them carries a *subscription*
+// usage limit is U3's open question, so this reads all of them and takes the
+// LATEST: a credential held for longer than it needed to be costs a wait, and
+// the wait-or-switch rule is exactly what a wait is for, while a credential
+// released before the upstream was ready to serve it costs another 429 and,
+// under D142's first control, the whole window. Holding is the fail-closed
+// direction, and a hold may only ever be extended (C1.9's Exhaust).
+//
+// It does not apply the evidence rule (readUsageLimit): its callers mark a
+// credential for a 429 whatever the headers, and this reads the instant they
+// hold it until.
+func usageLimitReset(h http.Header, now time.Time) time.Time {
+	t, _ := usageLimitResetSource(h, now)
+	return t
+}
+
+// usageLimitReading is what a rate-limited answer's headers say about whether it
+// is a usage limit and, if it is, the reset it is held until.
+type usageLimitReading struct {
+	// limit reports whether the answer carries the evidence of a usage limit: a
+	// unified reset header, or a Retry-After at or above usageLimitRetryAfterFloor.
+	limit bool
+	// reset is the instant the answer named, zero when it named none. A zero
+	// beside limit is the backed-off case C1.9's Exhaust handles.
+	reset time.Time
+	// source names the evidence the reset came from — a unified reset header,
+	// "Retry-After", or "backoff" for a reset header that was present but
+	// unreadable or already past.
+	source string
+}
+
+// readUsageLimit applies the usage-limit evidence rule to a rate-limited
+// answer's headers: the two unified reset headers, or a Retry-After at or above
+// usageLimitRetryAfterFloor, make it a usage limit; anything else is a short
+// limit the service relays without a mark.
+func readUsageLimit(h http.Header, now time.Time) usageLimitReading {
+	var r usageLimitReading
+	for _, name := range usageLimitResetHeaders {
+		if strings.TrimSpace(h.Get(name)) != "" {
+			r.limit = true
+		}
+	}
+	if v := strings.TrimSpace(h.Get("Retry-After")); v != "" {
+		if t, ok := retryAfterReset(v, now); ok && t.Sub(now) >= usageLimitRetryAfterFloor {
+			r.limit = true
+		}
+	}
+	if !r.limit {
+		return r
+	}
+	t, source := usageLimitResetSource(h, now)
+	r.reset = t
+	if t.IsZero() {
+		r.source = "backoff"
+	} else {
+		r.source = source
+	}
+	return r
+}
+
+// maxErrorTypeBytes bounds what errorTypeOfBody reads of an answer: enough for
+// the JSON error headers of an Anthropic or Google answer, and small enough that
+// holding it changes nothing.
+const maxErrorTypeBytes = 4 << 10
+
+// errorTypeOfBody reads at most maxErrorTypeBytes of an error body and answers
+// the JSON error's own type: Anthropic's "rate_limit_error" or
+// "overloaded_error" from `error.type` (or a bare top-level `type`), or a
+// Google answer's `error.status` — "RESOURCE_EXHAUSTED" — which is that wire's
+// spelling of the same fact. It answers "" when the body is not the JSON this
+// reads, and for a 2xx there is no error to name at all. It is the ONLY part of
+// a body a log line of this service may carry: never a message, never a token,
+// never a value.
+func errorTypeOfBody(body io.Reader) string {
+	if body == nil {
+		return ""
+	}
+	buf, _ := io.ReadAll(io.LimitReader(body, maxErrorTypeBytes))
+	var doc struct {
+		Type  string `json:"type"`
+		Error struct {
+			Type   string `json:"type"`
+			Status string `json:"status"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(buf, &doc) != nil {
+		return ""
+	}
+	switch {
+	case doc.Error.Type != "":
+		return doc.Error.Type
+	case doc.Type != "":
+		return doc.Type
+	}
+	return doc.Error.Status
+}
+
+// ratelimitHeaderPairs are one answer's Anthropic unified rate-limit headers as
+// NAME=value, sorted. They are the diagnostic the owner reads when asking
+// whether an account really hit a window: the value of a rate-limit header is a
+// figure or an instant and never a credential.
+func ratelimitHeaderPairs(h http.Header) []string {
+	out := make([]string, 0, len(h))
+	for k, vs := range h {
+		ck := http.CanonicalHeaderKey(k)
+		if !strings.HasPrefix(ck, "Anthropic-Ratelimit-") {
+			continue
+		}
+		for _, v := range vs {
+			out = append(out, ck+"="+v)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// logResetField renders a reset instant for a log line, and "-" for the zero
+// time: an answer that named no reset is the backed-off case, and "-" says that
+// rather than 0001-01-01.
+func logResetField(t time.Time, now time.Time) (string, string) {
+	if t.IsZero() {
+		return "-", "-"
+	}
+	in := t.Sub(now)
+	if in < 0 {
+		in = 0
+	}
+	return t.UTC().Format(time.RFC3339), in.Round(time.Second).String()
+}
+
+// stageOf is the stage name a log line carries for a call, and "" when the
+// call sent no stage header (or there is no call). It is the ONE reading of the
+// field a line may use, so a mark or a pause is traced to the same name
+// everywhere and never to a name that was not validated (ValidStageName).
+func stageOf(cl *call) string {
+	if cl == nil {
+		return ""
+	}
+	return cl.stageName
+}
+
+// logUsageMark writes the operator's line for the moment a credential is marked
+// exhausted, which is the fact a pause is investigated from afterwards (the
+// owner's ruling of 2026-12-04: the account may really have hit the five-hour
+// limit that has since reset, and nothing before this proved it either way). It
+// carries the evidence and never a value: the credential's NAME, the status, the
+// error type, Retry-After, every Anthropic unified rate-limit header, the chosen
+// reset and which header chose it, the run and the stage that met it.
+func (s *Server) logUsageMark(id Identity, cl *call, name string, status int, h http.Header, read usageLimitReading, errType string) {
+	now := s.now()
+	reset, in := logResetField(read.reset, now)
+	s.log.Warn("credsvc: a credential was marked exhausted by a usage limit",
+		"credential", name,
+		"repository", id.Slug,
+		"run", id.Run,
+		"stage", stageOf(cl),
+		"upstream_status", status,
+		"error_type", errType,
+		"retry_after", h.Get("Retry-After"),
+		"ratelimit_headers", ratelimitHeaderPairs(h),
+		"reset_at", reset,
+		"reset_in", in,
+		"reset_source", read.source,
+	)
+}
+
+// logRateLimitRelayed writes the operator's line for a rate-limited answer the
+// service did NOT mark: a 429 (or a rate_limit_error event in a stream) with no
+// evidence of a usage limit, relayed as the plain retry it is. It is the line
+// that tells a per-minute limit on a shared token apart from an exhaustion, and
+// it carries the same evidence as logUsageMark and never a value.
+func (s *Server) logRateLimitRelayed(id Identity, cl *call, name string, status int, h http.Header, errType string) {
+	s.log.Info("credsvc: a rate limit was relayed without marking the credential",
+		"credential", name,
+		"repository", id.Slug,
+		"run", id.Run,
+		"stage", stageOf(cl),
+		"upstream_status", status,
+		"error_type", errType,
+		"retry_after", h.Get("Retry-After"),
+		"ratelimit_headers", ratelimitHeaderPairs(h),
+		"reset_source", "none",
+	)
+}
 
 // usageLimitScanner looks for a usage-limit error event in a streamed answer.
 // It is bounded: it keeps only the last usageLimitTail bytes, so a stream of
@@ -2128,48 +2412,6 @@ func (s *Server) recordUsage(ctx context.Context, cl *call, name string, use *ca
 	if err := creds.CountUsage(context.WithoutCancel(ctx), cl.usage, name, s.now(), 1, use.counted()); err != nil {
 		s.log.Warn("credsvc: the usage of an answer could not be counted", "error_class", errorClass(err))
 	}
-}
-
-// usageLimitReset reads the reset a usage-limit answer named, and the zero time
-// when it named none — which is the backed-off case (C1.9's Exhaust).
-//
-// The headers are the ones a rate-limited HTTP answer carries: Retry-After
-// (delta-seconds, or an HTTP date), and Anthropic's own unified rate-limit
-// resets, which are RFC 3339 instants. Which of them carries a *subscription*
-// usage limit is U3's open question, so this reads all of them and takes the
-// LATEST: a credential held for longer than it needed to be costs a wait, and
-// the wait-or-switch rule is exactly what a wait is for, while a credential
-// released before the upstream was ready to serve it costs another 429 and,
-// under D142's first control, the whole window. Holding is the fail-closed
-// direction, and a hold may only ever be extended (C1.9's Exhaust).
-//
-// The reset headers are read from the answer, never from the body: the body of
-// a streamed answer is on its way to the client.
-func usageLimitReset(h http.Header, now time.Time) time.Time {
-	var out time.Time
-	keep := func(t time.Time) {
-		if t.After(now) && t.After(out) {
-			out = t
-		}
-	}
-	if v := h.Get("Retry-After"); v != "" {
-		if secs, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && secs > 0 {
-			keep(now.Add(time.Duration(secs) * time.Second))
-		} else if t, err := http.ParseTime(v); err == nil {
-			keep(t)
-		}
-	}
-	for _, name := range []string{
-		"Anthropic-Ratelimit-Unified-5h-Reset",
-		"Anthropic-Ratelimit-Unified-7d-Reset",
-	} {
-		if v := h.Get(name); v != "" {
-			if t, err := time.Parse(time.RFC3339, strings.TrimSpace(v)); err == nil {
-				keep(t)
-			}
-		}
-	}
-	return out
 }
 
 // unauthorizedStatus reports whether an answer says the credential is dead.
