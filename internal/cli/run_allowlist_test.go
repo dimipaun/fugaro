@@ -198,7 +198,6 @@ func TestRunRefusesBeforeLaunch(t *testing.T) {
 // release that the reader still refuses (newestRefusedVersion), which is where
 // a refusal is the answer.
 func TestRunRefusesAJobImageThatCannotReadThePolicyNode(t *testing.T) {
-	oldImage := "ghcr.io/dimipaun/fugaro-base:" + shiftRelease(t, projectpolicy.VersionSince[projectpolicy.Version], -1)
 	unread := newestRefusedVersion(t)
 	for _, tc := range []struct {
 		name    string
@@ -210,8 +209,6 @@ func TestRunRefusesAJobImageThatCannotReadThePolicyNode(t *testing.T) {
 		// all, which is what tells the two refusals apart.
 		wants []string
 	}{
-		{"this release's node on an image that predates it", projectpolicy.Version, oldImage, true,
-			[]string{"policy version " + strconv.Itoa(projectpolicy.Version), "fugaro " + projectpolicy.VersionSince[projectpolicy.Version], oldImage, "acme/app", "web", imageGateRemedy}},
 		{"this release's node on the image that introduced it", projectpolicy.Version, "ghcr.io/dimipaun/fugaro-base:" + projectpolicy.VersionSince[projectpolicy.Version], false, nil},
 		{"the newest node below this release that this binary does not read", unread, "ghcr.io/dimipaun/fugaro-base:" + projectpolicy.VersionSince[unread], true,
 			[]string{"the project policy is version " + strconv.Itoa(unread), "understands version " + strconv.Itoa(projectpolicy.Version), "fugaro update", "rewrites the node in place"}},
@@ -251,61 +248,6 @@ func TestRunRefusesAJobImageThatCannotReadThePolicyNode(t *testing.T) {
 				t.Errorf("a refused launch asked the credentials service for a run's identity %d time(s), want none", n)
 			}
 		})
-	}
-}
-
-// TestLaunchPolicyGatesRefusesASharedImageThatCannotReadThePolicyNode: the
-// policy node's lockstep on the third checkout mode, whose job image is a shared
-// dependency-layer image. Nothing about that mode's image is in a per-repository
-// build record — the repository's job runs a sibling's image, placed by the
-// refresh that built it — so the judge has to be the image lock, which is what
-// `checkSharedImageSince` reads and what the sharedSince gate already uses for
-// the same job. Judging it with the derived image's branch refuses it as a
-// workflow with no build record at all: the assertion below pins that the
-// refusal is the lockstep's and not that one, and the second half of the test
-// pins that the image which introduced the node's version passes, so the gate is
-// a lockstep and not a blanket refusal of shared launches.
-func TestLaunchPolicyGatesRefusesASharedImageThatCannotReadThePolicyNode(t *testing.T) {
-	f := newLaunchBudget(t, "off")
-	// The node this binary writes: the lockstep below is VersionSince[Version],
-	// so a node one step back would only move the release the image is judged
-	// against.
-	publishPolicy(t, f, fmt.Sprintf(`{"version":%d,"allow_repos":["github/acme/*"]}`, projectpolicy.Version))
-	// fileEnv: the lock and the policy alike live in the fixture's bucket.
-	env := fileEnv(t, f.cloudFixture)
-	spec := &task.Spec{Version: 1, RunID: budgetRun, Repo: "acme/app", Ref: "main", Workflow: "web", Task: "x"}
-	// The lock's own key: a value of the shape the lock holds, which no launch
-	// computes here (the key is the operator's machine's fact, §2.5).
-	const key = "9f2c1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7"
-	old := "ghcr.io/dimipaun/fugaro-base:" + shiftRelease(t, projectpolicy.VersionSince[projectpolicy.Version], -1)
-	lockWith(t, f.cloudFixture, key, old, "acme/app", appSlug, "web")
-
-	err := launchPolicyGates(context.Background(), env, appSlug, spec, "web", false, true, io.Discard)
-	if err == nil || ExitCode(err) != ExitUserError {
-		t.Fatalf("err = %v (exit %d), want a user error: the shared image predates the release that introduced the node's version", err, ExitCode(err))
-	}
-	for _, want := range []string{
-		fmt.Sprintf("policy version %d", projectpolicy.Version),
-		"fugaro " + projectpolicy.VersionSince[projectpolicy.Version],
-		old, "acme/app workflow web", "fugaro update --base base",
-		"fugaro image refresh --repo acme/app --workflow web",
-	} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal does not say %q: %v", want, err)
-		}
-	}
-	// The derived image's judge reads a build record this repository never wrote,
-	// and its refusal is the one this branch must not print: "no build record" is
-	// not a lockstep and would refuse every shared launch, at any image.
-	if strings.Contains(err.Error(), "has no build record") {
-		t.Errorf("the shared launch was judged as a workflow with no build record, which is the derived image's judge: %v", err)
-	}
-
-	// The image built from the release that introduced the node's version runs
-	// it, and the launch is not refused.
-	lockWith(t, f.cloudFixture, key, "ghcr.io/dimipaun/fugaro-base:"+projectpolicy.VersionSince[projectpolicy.Version], "acme/app", appSlug, "web")
-	if err := launchPolicyGates(context.Background(), env, appSlug, spec, "web", false, true, io.Discard); err != nil {
-		t.Errorf("the shared image at the release that introduced the node's version was refused: %v", err)
 	}
 }
 

@@ -2179,6 +2179,15 @@ func freshLaunchGates(ctx context.Context, env *cloudEnv, o *runOptions, slug st
 			return config.Inputs{}, err
 		}
 	}
+	if err := env.oauthServiceGate(ctx, spec); err != nil {
+		return config.Inputs{}, err
+	}
+	if err := env.chainRoutingGate(ctx, spec); err != nil {
+		return config.Inputs{}, err
+	}
+	if err := env.poolGate(ctx, o, spec); err != nil {
+		return config.Inputs{}, err
+	}
 	// Release B's own refusal of a default branch still holding the keys and
 	// the folder it no longer reads: a config-version refusal, and not one of
 	// the image-age gates D3446 retired (releaseBRefusal).

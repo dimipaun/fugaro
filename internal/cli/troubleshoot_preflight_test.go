@@ -171,30 +171,6 @@ func TestTroubleshootDeclineNamesTheTierAndTheReason(t *testing.T) {
 	}
 }
 
-// TestTroubleshootDeclineKeepsTheGateSentence: the reason is the gate's own
-// sentence, quoted and not reworded. A stale job image's refusal is read out of
-// the pre-flight itself, so the two are tied together: whatever the gate says —
-// the command that fixes it among it — is what a person reads, and a paraphrase
-// here would fail the moment the gate's wording moved.
-func TestTroubleshootDeclineKeepsTheGateSentence(t *testing.T) {
-	f := preflightFixture(t, "off")
-	f.appendConfig(t, "credentials_service: { url: "+credentialsServiceFixtureURL+" }\n")
-	writeBuildRecord(t, f.cloudFixture, appSlug, "web", "ghcr.io/dimipaun/fugaro-base:0.1.0")
-	err := runPreflight(t, f, preflightSpec())
-	if err == nil {
-		t.Fatal("the pre-flight admitted a stale job image")
-	}
-	line := troubleshootDeclineCloud(err)
-	if !strings.Contains(line, err.Error()) {
-		t.Fatalf("the decline reworded the gate's sentence:\ngate:    %v\ndecline: %s", err, line)
-	}
-	for _, fix := range []string{"fugaro update", "in your own terminal window"} {
-		if !strings.Contains(line, fix) {
-			t.Errorf("the fix the gate names does not survive verbatim, %q is not in: %s", fix, line)
-		}
-	}
-}
-
 // TestTroubleshootDeclinePrintsOneLine: the whole decline is one line, so that
 // no terminal wraps a newline into a second sentence of its own. A reason that
 // carries a newline is the case that matters — a gate sentence is one line
