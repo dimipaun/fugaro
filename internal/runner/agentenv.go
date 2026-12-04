@@ -132,12 +132,16 @@ func (r *run) imageEnv(declared, held []string) map[string]string {
 // the developer's own credentials, so its document's auth is the whole of its
 // model path (D149, D3073).
 //
-// A `vertex` job is the one exception, and only because its own arm holds no
-// credential to remove: a Vertex run authenticates with the job's GCP identity,
-// which the credentials service does not hold in this release (D3174,
-// vertexServedByTheService), so it keeps the vertex arm. Building it as the
-// cascade's instead would point Claude Code at the gateway as an Anthropic
-// client while the gateway forwards to Vertex, and every model call would 404.
+// A `vertex` job whose file still names its auth is the one exception, and only
+// because its own arm holds no credential to remove: such a run authenticates
+// with the job's GCP identity, which is what its file asks for (R3, CS6), so it
+// keeps the vertex arm — building it as the cascade's instead would point Claude
+// Code at the gateway as an Anthropic client while the gateway forwards to
+// Vertex, and every model call would 404. A `vertex` job the service serves is
+// not that run — its file names no auth of its own and the launch handed the job
+// the address (vertexThroughService) — and is built as the cascade's like every
+// other job, so the service's own translation of the Vertex call is what serves
+// it.
 //
 // An `oauth` job the service does not serve is the shape neither arm serves: it
 // has no gateway to build the cascade's environment with, and its own arm would
@@ -150,8 +154,10 @@ func (r *run) imageEnv(declared, held []string) map[string]string {
 // neither the gateway's own ChainServed nor the auth the environment is spelled
 // as: the gateway's is serviceModelPath's (gateway.go, a run whose calls reach
 // no service is read no chain), and servedAuth spells cascade only for a
-// switched or review-class run, not for every job.
-func (r *run) chainServed() bool { return !r.d.Local && r.modelAuth() != "vertex" }
+// switched, service-served or review-class run, not for every job.
+func (r *run) chainServed() bool {
+	return !r.d.Local && (r.modelAuth() != "vertex" || r.vertexThroughService())
+}
 
 // resolveMixedStages answers the run's stage accounts: the stages of the one
 // mix the owner's B0 ruling admits, and the account each of them runs on

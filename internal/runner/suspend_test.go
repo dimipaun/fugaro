@@ -454,6 +454,51 @@ func TestSuspendFollowsTheAnswer(t *testing.T) {
 	})
 }
 
+// TestSuspendFallsBackToWaitForAStageThatCannotResume: a pause the service
+// decided for a stage this image cannot enter is waited out in the job instead
+// (R18). A pause records the stage a resumed run must enter, so a stage no
+// resume could reach would leave a record nothing picks up — and the answer's
+// reset is still the one to wait for, which is exactly what the run would have
+// done had the service said wait. The run below reaches its triage stage, which
+// resumeStage refuses where it accepts implement and fix, and the pause answer
+// is answered with a wait: the stage resumes on the session it was interrupted
+// in and carries on. Only a wait that does not fit the job would end the run,
+// which is the halt R10 already gives a hotfix.
+func TestSuspendFallsBackToWaitForAStageThatCannotResume(t *testing.T) {
+	h := newHarness(t, startupCfg(t, 2, ""), nil)
+	handle := watchRun(t)
+	var waits []time.Duration
+	runner.SetCredsWait(t, func(ctx context.Context, d time.Duration) error {
+		waits = append(waits, d)
+		return nil
+	})
+	reset := time.Now().Add(3 * time.Minute)
+	resumeAt := reset.Add(30 * time.Minute)
+	rec, err := h.run(t,
+		implement("feature"),
+		reviewScored("changes", blockingFinding()),
+		answeredStage(t, handle, reset, gateway.ActionPause, resumeAt),
+		triageStep("defer"),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.Status != runstore.StatusSucceeded || rec.Outcome != runstore.OutcomeReady || rec.Halt != nil {
+		t.Fatalf("rec = %+v, halt = %+v; want a run that waited the pause's reset out and carried on", rec, rec.Halt)
+	}
+	if len(waits) != 1 {
+		t.Fatalf("waits = %v; want one wait, for the reset the service named", waits)
+	}
+	if n := len(h.agent.calls); n != 4 {
+		t.Fatalf("%d agent calls; want the implement, the review, the interrupted triage and the resumed one", n)
+	}
+	if resumed := h.agent.calls[3]; !resumed.Resume || resumed.SessionID != h.agent.calls[2].SessionID {
+		t.Errorf("the triage stage resumed %q (resume %v); want the session the interrupted stage ran in, %q",
+			resumed.SessionID, resumed.Resume, h.agent.calls[2].SessionID)
+	}
+	assertStoredRecordValidates(t, h.store)
+}
+
 // TestSuspendSavesBeforeItExits: a run ends `paused` only once everything a
 // resume reads is there and the service has been told — the order the contract
 // fixes (contract-pause.md §"/pause"). The assertions are made at the ask,

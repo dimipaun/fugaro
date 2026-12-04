@@ -119,6 +119,16 @@ type JSONRun struct {
 	Stuck       bool   `json:"stuck,omitempty"`
 	Workflow    string `json:"workflow,omitempty"`
 	RequestedBy string `json:"requested_by,omitempty"`
+	// Failed says the queued row's run died before its runner wrote anything
+	// -- the launch runview has given up on -- and Reason is the verdict that
+	// says so ("ended before it started", the value `runs ls --json` prints
+	// as `reason`). The two are set together and only on a queued row: a live
+	// row is a registry entry that exists, so it is no failure of this
+	// reader's, and `queued` keeps exactly the meaning it had for it -- a run
+	// the runs bucket alone knows. A reader that counts running agents by
+	// `queued == false` must read `failed` too.
+	Failed bool   `json:"failed,omitempty"`
+	Reason string `json:"reason,omitempty"`
 	// Job is the Cloud Run job this run is in, and Profile, Provider and
 	// Account are the (profile, provider, account) its name was computed from
 	// (plan task 3.5 step 2): under the project-centric model a run's job is
@@ -364,6 +374,8 @@ func BuildJSON(project string, v View) JSONDoc {
 				Stuck:       run.Stuck,
 				Workflow:    run.Workflow,
 				RequestedBy: run.RequestedBy,
+				Failed:      run.Failed,
+				Reason:      run.Reason,
 				Job:         run.Job,
 				Profile:     run.Profile,
 				Provider:    run.Provider,

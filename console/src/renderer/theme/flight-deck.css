@@ -1088,6 +1088,19 @@ tr.live-run-stuck td:first-child {
   border-left: 3px solid var(--danger);
 }
 
+/* A dead run is the wait that ended: the same error rule a stuck row carries,
+ * and the chip in the alarm's own colours, so the row that says `failed` is
+ * seen as one at a glance rather than read word by word. */
+tr.live-run-failed span.live-run-chip {
+  background: var(--danger-tint);
+  border-color: var(--danger-border);
+  color: var(--danger-text);
+}
+
+tr.live-run-failed td:first-child {
+  border-left: 3px solid var(--danger);
+}
+
 /* The status cell holds the chip, the CLI's flags and, on a lost run, Reap. A
  * table cell cannot be a flex container without leaving the table, so the parts
  * are inline and the spacing between them is a margin on every part but the

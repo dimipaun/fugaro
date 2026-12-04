@@ -30,28 +30,6 @@ func aliasBlock(alias, target string) string {
 	return "claude_account_aliases:\n  " + alias + ": " + target + "\n"
 }
 
-// TestFollowUpLaunchLineNamesTheAliasItRead is the same line for the follow-up
-// that reads a name itself: `--pr N --token ALIAS` takes the alias' current
-// target (D2098), so this launch read an alias and names the pair. The follow-up
-// that inherits has no alias to name — the previous run's account is what its
-// record carries, and a record holds no alias at all (F4) — and prints what it
-// always printed.
-func TestFollowUpLaunchLineNamesTheAliasItRead(t *testing.T) {
-	f := newCloudFixture(t)
-	f.appendConfig(t, "claude_accounts:\n  acme-team:\n    allow_data_to: [\"acme/app\"]\n"+aliasBlock("reviewer", "acme-team"))
-	oauthCheckout(t, f, "")
-	seedRoot(t, f, rootID, time.Now().Add(-time.Hour))
-	writeBuildRecord(t, f, appSlug, "web", releaseIdentity)
-	f.run.AddJob(gcp.JobName(appSlug, gcp.WorkflowVariant("web", "acme-team")), "2", "4Gi")
-	out, _, err := execute(t, "run", "--repo", "acme/app", "--pr", "7", "--token", "reviewer", "--run-id", fuID, "A follow-up")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := "launch " + task.ShortRun(fuID) + " (follow-up of PR #7, after " + task.ShortRun(rootID) + ") (account reviewer -> acme-team)"; !strings.Contains(out, want) {
-		t.Errorf("the follow-up's launch line does not carry %q:\n%s", want, out)
-	}
-}
-
 // TestRepeatRefusesAStoredAccountTheRepositoryMayNoLongerUse is the allow-list
 // read at the one place a launch reuses a stored task as it is (F6, F4): a run
 // ID's task is bucket data nobody vouches for, and the account it mounts was

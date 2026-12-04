@@ -259,11 +259,20 @@ type RunRow struct {
 
 	// Finished marks a row built from the runs bucket's result.json, not
 	// RTDB: the run's registry entry is already gone (design generic-tool
-	// §10.1). Outcome is the record's outcome (ready, draft or none);
-	// Failed is set when Stage's status is not "succeeded".
+	// §10.1). Outcome is the record's outcome (ready, draft or none); Failed
+	// is set when Stage's status is not "succeeded", and on a queued row
+	// Reason says the failure was runview giving the launch up -- a run whose
+	// runner died before it wrote anything.
 	Finished bool
 	Outcome  string
 	Failed   bool
+	// Reason is the verdict the reader derived for a bucket-only row: set on
+	// the queued row runview has given up, whose runner never started
+	// (runview's "ended before it started"), and "" on every other row -- a
+	// live row carries the registry's own facts, not a verdict of this
+	// reader's. Failed says a row is a failure; this one says why, and it is
+	// what the FLAGS column and the --json row read.
+	Reason string
 	// PRURL is the run's PR link, once it has one: for a live run, from the
 	// registry's prUrl (design generic-tool G24); for a finished row, from
 	// the runs bucket's result.json. Always an https:// URL or "" (cleanURL).
