@@ -122,11 +122,11 @@ None. D3704 (drop per-repo meters) and D3706 (a repository filter) sit together:
 
 ## Open items
 
-- O1. Check 1010 (graph timing) and Check 1012 (Coordinator on `fugaro`) are owner-run after the release that carries G4 and K2.
+- O1. Check 1010 (graph timing) and Check 1012 (Coordinator on `fugaro`) are owner-run after the releases that carry I-PLANSUM, GF4 and CL2. Task CK adds them to the checklist.
 - O2. The late-Nov O5 (halt during a lapse) is settled by the code (F9). Whoever merges this updates that README and `contract-halt.md`.
 
 ## UNVERIFIED
 
-- U1. How the 33 s splits between the 42 serial queries, document size and decoding. G7's timings measure it. D3710 is right either way.
-- U2. Which writer can put `context_repos` on the RTDB `Agents` node that `watch` reads (launcher or runner bootstrap). F1's contract task settles it before either side is built.
-- U3. That ELK layered over about 50–100 windowed nodes lays out in well under a second in the worker. G5's test and Check 1010 confirm it.
+- U1. How the 33 s splits between the 42 serial queries, document size and decoding. GF4's and I-PERF's timings measure it. D3710 is right either way.
+- U2. Which writer can put `context_repos` on the RTDB `Agents` node that `watch` reads (launcher or runner bootstrap). C-REPOS names the field and FL2a writes it from the runner's registry entry (`registryEntry` in `internal/runner/budget_session.go`), which FL1 admits in the rules.
+- U3. That ELK layered over about 50–100 windowed nodes lays out in well under a second in the worker. GF5's test and Check 1010 confirm it.
