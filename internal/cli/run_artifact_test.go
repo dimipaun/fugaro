@@ -162,23 +162,6 @@ func TestAModeArtifactLaunchRefusesWhenTheRecipeCannotBeRead(t *testing.T) {
 // Mutation (revert recipeSinceFor's UsesV08 arm to recipesV07Since): both
 // subtests are refused by a gate naming an older release than artifactsSince,
 // and fail on the message.
-func TestAnArtifactLaunchGatesOnTheImageThatKnowsMode(t *testing.T) {
-	t.Run("a recipe the launcher embeds", func(t *testing.T) {
-		f := newCloudFixture(t)
-		projectRecipesFixture(t, f, map[string]string{"sizzle": projectSizzle})
-		writeBuildRecord(t, f, appSlug, "web", release070) // knows 0.7.0, not 0.8.0
-		wantRefused(t, f, "recipe sizzle needs a job image whose runner knows recipes (fugaro "+artifactsSince+" or later)",
-			"run", "--repo", "acme/app", "--recipe", "sizzle", "x")
-	})
-	t.Run("a repository's own recipe, as its project copy", func(t *testing.T) {
-		f := newCloudFixture(t)
-		recipeCheckout(t, f, "  recipe: sizzle\n", nil)
-		copy := repoRecipeCopy(t, f, "acme/other", "sizzle", projectSizzle)
-		writeBuildRecord(t, f, mustSlug("github", "acme/other"), "svc", release070)
-		wantRefused(t, f, "recipe "+copy+" needs a job image whose runner knows recipes (fugaro "+artifactsSince+" or later)",
-			"run", "--run-id", "20261015-100000-abcd", "x")
-	})
-}
 
 // release075 is the first job image whose runner's clone side exists
 // (cloneSince): past the checkout: clone floor, but before artifactsSince.

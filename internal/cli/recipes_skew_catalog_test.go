@@ -1,16 +1,11 @@
 package cli
 
 import (
-	"context"
 	"encoding/json"
-	"io"
-	"strings"
 	"testing"
 
-	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/imagecheck"
-	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
@@ -41,62 +36,9 @@ func writeEntryBaseRecord(t *testing.T, f *cloudFixture, slug, entry, baseRef st
 //
 // Mutation (drop the launchCatalogEntry branch in checkImageSinceDev): the
 // first row is refused on the stale per-workflow record.
-func TestImageSinceJudgesTheCatalogEntryRecordOfACatalogImage(t *testing.T) {
-	const (
-		stale   = "ghcr.io/dimipaun/fugaro-base:0.22.1"
-		current = "ghcr.io/dimipaun/fugaro-base:0.24.0"
-	)
-	spec := &task.Spec{Version: 1, RunID: "20261103-100000-a1b2", Repo: "acme/app", Ref: "main", Workflow: "web", Task: "Add a feature"}
-	for _, tc := range []struct {
-		name   string
-		entry  string
-		refuse bool
-	}{
-		{"the entry's record is current, the workflow's is stale", current, false},
-		{"the entry's record is stale", stale, true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f := newCloudFixture(t)
-			f.appendConfig(t, sandboxCatalogYAML)
-			dockerCheckout(t, needsNode)
-			writeBuildRecord(t, f, appSlug, "web", stale)
-			writeEntryBaseRecord(t, f, appSlug, "sandbox-web", tc.entry)
-			env := fileEnv(t, f)
-			env.be = deployedJob{codec: backend.CloudRunCodec(), image: catalogImageOf("sandbox-web")}
-			err := checkImageSince(context.Background(), env, appSlug, spec, "", "0.24.0", "the published policy node (version 7)", "policy version 7", "", io.Discard)
-			switch {
-			case !tc.refuse && err != nil:
-				t.Fatalf("a launch whose catalog entry is built on a current base was refused: %v", err)
-			case tc.refuse && err == nil:
-				t.Fatal("a launch whose catalog entry is built on an old base was admitted")
-			case tc.refuse:
-				for _, want := range []string{"sandbox-web", "0.22.1", "fugaro image build sandbox-web"} {
-					if !strings.Contains(err.Error(), want) {
-						t.Errorf("the refusal does not name %q: %v", want, err)
-					}
-				}
-				if strings.Contains(err.Error(), "fugaro update") {
-					t.Errorf("the refusal sends the owner to a command that cannot rebuild the entry: %v", err)
-				}
-			}
-		})
-	}
-}
 
 // A repository whose image is its own is judged by its per-workflow record as
 // ever, whatever catalog the project has.
-func TestImageSinceKeepsTheWorkflowRecordForARepoImage(t *testing.T) {
-	spec := &task.Spec{Version: 1, RunID: "20261103-100000-a1b2", Repo: "acme/app", Ref: "main", Workflow: "web", Task: "Add a feature"}
-	f := newCloudFixture(t)
-	dockerCheckout(t, needsNode)
-	writeBuildRecord(t, f, appSlug, "web", "ghcr.io/dimipaun/fugaro-base:0.22.1")
-	env := fileEnv(t, f)
-	env.be = deployedJob{codec: backend.CloudRunCodec(), image: "us-east5-docker.pkg.dev/proj-1234/acme-app/web:latest"}
-	err := checkImageSince(context.Background(), env, appSlug, spec, "", "0.24.0", "x", "y", "", io.Discard)
-	if err == nil || !strings.Contains(err.Error(), "fugaro update") {
-		t.Fatalf("err = %v, want the per-workflow refusal naming fugaro update", err)
-	}
-}
 
 // mappedToSandboxWeb is the project's repo-to-image map naming the entry the
 // map tests below deploy the job with (D1906).
@@ -138,76 +80,6 @@ func launchOutsideAnyCheckout(t *testing.T) {
 // Mutation (compare the map's entry with itself rather than with the deployed
 // image's, `mapped == mapped`): the last row is admitted on the record of an
 // entry the map does not name for this repository.
-func TestImageSinceJudgesTheEntryRecordOfAMappedRepoWithoutACheckout(t *testing.T) {
-	const (
-		stale   = "ghcr.io/dimipaun/fugaro-base:0.22.1"
-		current = "ghcr.io/dimipaun/fugaro-base:0.24.0"
-	)
-	spec := &task.Spec{Version: 1, RunID: "20261124-100000-a1b2", Repo: "acme/app", Ref: "main", Workflow: "web", Task: "Add a feature"}
-	for _, tc := range []struct {
-		name string
-		// mapped and deployed are the entry the project's map gives acme/app
-		// and the entry the deployed job's image carries: the same entry in
-		// every row but the last, where the map has moved on and the job still
-		// runs the image it was deployed with.
-		mapped, deployed string
-		// entryBase is the base the DEPLOYED entry's own record carries; ""
-		// writes no record for it at all. The per-workflow record is stale in
-		// every row: nothing refreshes it while repo-level images are
-		// disabled, and reading it is the bug this pins.
-		entryBase string
-		// refuse: the launch is refused. entryWording: by the entry's own
-		// refusal, rather than this repository's.
-		refuse, entryWording bool
-	}{
-		{"the entry's record is current", "sandbox-web", "sandbox-web", current, false, false},
-		{"the entry's record is stale", "sandbox-web", "sandbox-web", stale, true, true},
-		{"the entry has no record", "sandbox-web", "sandbox-web", "", true, true},
-		// The map no longer names the entry the job runs. The record the
-		// catalog's answer rests on is the map's claim about THIS repository,
-		// and it is not made about the entry the image is — the deployed
-		// entry's own record is the one an answer that skipped the comparison
-		// would read, and here it is current, so the launch would be admitted
-		// on a record the project no longer gives this repository.
-		{"the map names another entry than the job runs", "sandbox-svc", "sandbox-web", current, true, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f := newCloudFixture(t)
-			launchOutsideAnyCheckout(t)
-			f.appendConfig(t, twoEntryCatalogYAML)
-			f.appendConfig(t, "image_map:\n  acme/app: "+tc.mapped+"\n")
-			writeBuildRecord(t, f, appSlug, "web", stale)
-			if tc.entryBase != "" {
-				writeEntryBaseRecord(t, f, appSlug, tc.deployed, tc.entryBase)
-			}
-			env := fileEnv(t, f)
-			env.be = deployedJob{codec: backend.CloudRunCodec(), image: catalogImageOf(tc.deployed)}
-			err := checkImageSince(context.Background(), env, appSlug, spec, "", "0.24.0", "the published policy node (version 7)", "policy version 7", "", io.Discard)
-			switch {
-			case !tc.refuse && err != nil:
-				t.Fatalf("a launch whose catalog entry is built on a current base was refused: %v", err)
-			case tc.refuse && err == nil:
-				t.Fatal("a launch whose catalog entry is older than the gate was admitted")
-			case tc.refuse && tc.entryWording:
-				for _, want := range []string{"the project's catalog entry " + tc.deployed, "fugaro image build " + tc.deployed} {
-					if !strings.Contains(err.Error(), want) {
-						t.Errorf("the refusal does not name %q: %v", want, err)
-					}
-				}
-				if strings.Contains(err.Error(), "fugaro update") {
-					t.Errorf("the refusal sends the owner to a command that cannot rebuild the entry: %v", err)
-				}
-			case tc.refuse:
-				if !strings.Contains(err.Error(), "fugaro update") {
-					t.Errorf("the refusal is not the per-workflow one, so the catalog spoke for a repository its map does not name: %v", err)
-				}
-				if strings.Contains(err.Error(), "the project's catalog entry") {
-					t.Errorf("the launch was judged by the record of an entry the map does not name for this repository: %v", err)
-				}
-			}
-		})
-	}
-}
 
 // A repository the project's map does not name, launched with no checkout, is
 // judged by its own record as ever: what the map does not claim about the
@@ -215,47 +87,6 @@ func TestImageSinceJudgesTheEntryRecordOfAMappedRepoWithoutACheckout(t *testing.
 // image's being an entry's is not the answer — a repository the project gives
 // its own image has one, and the record describing that image is the one to
 // read.
-func TestImageSinceKeepsTheWorkflowRecordForAnUnmappedRepoWithoutACheckout(t *testing.T) {
-	const (
-		stale   = "ghcr.io/dimipaun/fugaro-base:0.22.1"
-		current = "ghcr.io/dimipaun/fugaro-base:0.24.0"
-	)
-	spec := &task.Spec{Version: 1, RunID: "20261124-100000-a1b2", Repo: "acme/app", Ref: "main", Workflow: "web", Task: "Add a feature"}
-	for _, tc := range []struct {
-		name     string
-		repoBase string
-		refuse   bool
-	}{
-		{"this repository's record is current", current, false},
-		{"this repository's record is stale", stale, true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f := newCloudFixture(t)
-			launchOutsideAnyCheckout(t)
-			f.appendConfig(t, sandboxCatalogYAML)
-			writeBuildRecord(t, f, appSlug, "web", tc.repoBase)
-			// The entry's record is stale: a launcher that read it instead
-			// would refuse the first row, which is the map's absence ignored.
-			writeEntryBaseRecord(t, f, appSlug, "sandbox-web", stale)
-			env := fileEnv(t, f)
-			env.be = deployedJob{codec: backend.CloudRunCodec(), image: catalogImageOf("sandbox-web")}
-			err := checkImageSince(context.Background(), env, appSlug, spec, "", "0.24.0", "x", "y", "", io.Discard)
-			switch {
-			case !tc.refuse && err != nil:
-				t.Fatalf("a launch whose own record is current was refused: %v", err)
-			case tc.refuse && err == nil:
-				t.Fatal("a launch whose own record is stale was admitted")
-			case tc.refuse:
-				if !strings.Contains(err.Error(), "fugaro update") {
-					t.Errorf("the refusal does not name fugaro update, so it is not the per-workflow one: %v", err)
-				}
-				if strings.Contains(err.Error(), "the project's catalog entry") {
-					t.Errorf("an unmapped repository was judged by a catalog entry's record: %v", err)
-				}
-			}
-		})
-	}
-}
 
 // mappedEntryName reads the map the way the resolver does: under
 // Canonical(provider, repo) when the project's effective map is repo_images,

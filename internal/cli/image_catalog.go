@@ -445,9 +445,6 @@ func runImageAdd(cmd *cobra.Command, o cloudOptions, name string, tags []string,
 	if err != nil {
 		return err
 	}
-	if err := imageCatalogGate(onDisk, "the catalog entry "+pluginwire.Printable(e.Name), cmd.ErrOrStderr()); err != nil {
-		return err
-	}
 	// The dry run stops here, once every refusal the real command would give
 	// has been asked: the entry the flags describe and the steps the change
 	// owes, in one document, with the file, the build and the record all
@@ -738,9 +735,6 @@ func runImageRm(cmd *cobra.Command, o cloudOptions, name string, noApply bool) e
 		fmt.Fprintf(cmd.ErrOrStderr(), "note: cannot tell whether %s still runs %s: this machine has no checkout of them, so the image_name: and needs: of their fugaro.yaml are not read here\n",
 			pluginwire.Printable(strings.Join(unasked, ", ")), pluginwire.Printable(name))
 	}
-	if err := imageCatalogGate(onDisk, "removing the catalog entry "+pluginwire.Printable(name), cmd.ErrOrStderr()); err != nil {
-		return err
-	}
 	next, err := catalogWith(onDisk, func(c *config.Catalog) error {
 		c.Entries = slices.DeleteFunc(c.Entries, func(e config.Entry) bool { return e.Name == name })
 		return nil
@@ -964,14 +958,4 @@ func catalogWith(lc *localcfg.Config, edit func(*config.Catalog) error) (*localc
 	next := *lc
 	next.ImageCatalog = &cat
 	return &next, nil
-}
-
-// imageCatalogGate asks the image family's skew gate (D1156) about the
-// installation's base image: the image a job that no catalog entry describes
-// is built from, and therefore the one whose fugaro has to read the key. It
-// is asked where the catalog is written — an entry added, removed or promoted
-// — and never where it is only read, and its warning is printed where the
-// gate is: the entry itself is written either way.
-func imageCatalogGate(lc *localcfg.Config, where string, warn io.Writer) error {
-	return imageCatalogSkew(where, lc.BaseImage(config.BaseKind), imageCatalogShipped, warn)
 }

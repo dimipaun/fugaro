@@ -117,8 +117,8 @@ const (
 	// any more, and the project states them. Each reason names the command that
 	// writes the key in its new home, because the label is about the spelling
 	// the row is and not about the question being open.
-	reasonRigorDefault = "a repository's own rigor level, which no command writes any more: the project states it (D3237), and `fugaro rigor set <mode> --repo <owner/name>` writes the `defaults.rigor.repos` entry it resolves to"
-	reasonRigorAreas   = "a repository's own rigor areas, which no command writes any more: the project states them (D3237), and `fugaro rigor set <mode> --area <glob> --name <name> --repo <owner/name>` writes the member area of its own"
+	reasonRigorDefault = "a repository's own rigor level, which no command writes any more: the project states it, and `fugaro rigor set <mode> --repo <owner/name>` writes the `defaults.rigor.repos` entry it resolves to"
+	reasonRigorAreas   = "a repository's own rigor areas, which no command writes any more: the project states them, and `fugaro rigor set <mode> --area <glob> --name <name> --repo <owner/name>` writes the member area of its own"
 	reasonRigorRepos   = "the project layer's per-repository rigor levels, which a repository's file may not state at all: `fugaro rigor set <mode> --repo <owner/name>` writes one entry, and a person writes the rest of the map in the layer file"
 
 	// The locations record: `fugaro setup` and `fugaro update` write the

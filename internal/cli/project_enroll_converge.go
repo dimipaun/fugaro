@@ -1234,11 +1234,8 @@ func reposEnrolmentStages(ctx context.Context, cmd *cobra.Command, o *projectRep
 // session with no terminal is handed the line to add instead, and a coding
 // agent's session is refused, which is the gate's own arm (reposAnchorGate).
 //
-// The image checks run once the line is being written (gcpProjectProblems), and
-// they warn rather than refuse: they are about a build record nothing here
-// changes, and the enrolment they came with has already landed. Nothing is
-// printed when the line is not the file's to add — it is there already, or the
-// plan's own note said why it is not.
+// Nothing is printed when the line is not the file's to add — it is there
+// already, or the plan's own note said why it is not.
 func reposEnrolmentAnchorWrite(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config, plan reposEnrolment) error {
 	out := cmd.OutOrStdout()
 	a, _, err := reposEnrolmentAnchor(lc, plan.checkout)
@@ -1247,9 +1244,6 @@ func reposEnrolmentAnchorWrite(ctx context.Context, cmd *cobra.Command, lc *loca
 	}
 	if _, err := reposAnchorGate(cmd, out).write(a); err != nil {
 		return err
-	}
-	for _, p := range gcpProjectProblems(ctx, lc, plan.path, plan.row.Provider, plan.ownerName, workflowBases(checkoutConfig(ctx, plan.localKey), nil)) {
-		fmt.Fprintln(out, questionStyle(cmd, out).Warning(p.text))
 	}
 	return nil
 }

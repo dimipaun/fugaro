@@ -113,6 +113,8 @@ func personGrantOverService(ctx context.Context, serviceURL string, req creds.Pe
 		hreq.Header.Set("Content-Type", "application/json")
 		hreq.Header.Set("Accept", "application/json")
 		hreq.Header.Set("Authorization", "Bearer "+token)
+		// A front end replaces Authorization; the person's own token also travels here.
+		hreq.Header.Set(credsvc.HeaderPersonIdentity, token)
 		return slipClient().Do(hreq)
 	})
 	if err != nil {

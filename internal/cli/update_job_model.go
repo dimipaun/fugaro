@@ -11,6 +11,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/blobx"
+	"github.com/dimipaun/fugaro/internal/catalog"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
@@ -294,6 +295,12 @@ func (e *initEngine) dropJobModelMapping() {
 // built from one of the repositories it is defined in, and doctor's catalog
 // check reads the record the same way (entrySlugs). An entry with no record
 // anywhere is unbuilt.
+//
+// A mapped entry whose image this installation already holds and no build
+// produces — the prebuilt default entry writeDefaultCatalogEntry writes, which
+// a plain or clone workflow now maps onto (AS6, D3680, R7) — is not waited for:
+// no build was ever going to record it, so waiting would drop the whole mapping
+// (jobModelPrebuiltEntries).
 func (e *initEngine) jobModelUnbuiltEntry(ctx context.Context) (string, error) {
 	url := recordReadURL(e.lc)
 	if url == "" {
@@ -305,7 +312,11 @@ func (e *initEngine) jobModelUnbuiltEntry(ctx context.Context) (string, error) {
 	}
 	defer b.Close()
 	slugs := e.jobModelRecordSlugs()
+	prebuilt := e.jobModelPrebuiltEntries()
 	for _, entry := range jobModelMappedEntries(e.lc.WorkflowImages) {
+		if prebuilt[entry] {
+			continue
+		}
 		built := false
 		for _, slug := range slugs {
 			key, err := gcp.CatalogRecordKey(slug, entry)
@@ -327,6 +338,37 @@ func (e *initEngine) jobModelUnbuiltEntry(ctx context.Context) (string, error) {
 		}
 	}
 	return "", nil
+}
+
+// jobModelPrebuiltEntries is the entries the mapping may name whose image this
+// installation already holds and no Fugaro build produces, so the gate owes no
+// build record for them: an entry the project's catalog states as a prebuilt
+// image reference (catalog.BuildsImage), and config.DefaultCatalogEntry itself
+// where the catalog defines no entry of that name — the shared job then runs
+// the installation's base image (projectJobImage), which is prebuilt too.
+//
+// writeDefaultCatalogEntry writes that default entry as the base image
+// reference, so a plain or clone workflow AS6 maps onto it (D3680, R7) is one
+// nothing will ever build: without this exemption the gate would wait on a
+// record that never comes and drop the whole mapping.
+func (e *initEngine) jobModelPrebuiltEntries() map[string]bool {
+	out := map[string]bool{}
+	cat := e.lc.ImageCatalogEffective(nil)
+	defined := cat != nil && slices.ContainsFunc(cat.Entries, func(x config.Entry) bool {
+		return x.Name == config.DefaultCatalogEntry
+	})
+	if !defined {
+		out[config.DefaultCatalogEntry] = true
+	}
+	if cat == nil {
+		return out
+	}
+	for _, entry := range cat.Entries {
+		if !catalog.BuildsImage(entry) {
+			out[entry.Name] = true
+		}
+	}
+	return out
 }
 
 // jobModelRecordSlugs is where the mapped entries' build records may live: the

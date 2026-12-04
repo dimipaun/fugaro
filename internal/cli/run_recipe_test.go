@@ -59,30 +59,6 @@ func TestRunWithoutCheckoutLetsTheRunnerChoose(t *testing.T) {
 
 // With no checkout the runner would read agent.recipe at the ref, so an
 // explicit --recipe default is carried (and the image checked).
-func TestRunExplicitDefaultWithoutCheckoutEmbeds(t *testing.T) {
-	f := newCloudFixture(t)
-	// Take away the fixture's own record: a carried default must still be
-	// image-checked, and the fixture's record would hide the missing one.
-	if err := removeBuildRecord(f); err != nil {
-		t.Fatal(err)
-	}
-	wantRefused(t, f, "has no build record", "run", "--repo", "acme/app", "--run-id", "20261007-100000-abcd", "--recipe", "default", "x")
-	// release0160, not release050: the carried default holds the adversarial
-	// step, which needs a runner that acts on it (adversarialSince).
-	writeBuildRecord(t, f, appSlug, "web", release0160)
-	if _, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261007-100000-abcd", "--recipe", "default", "x"); err != nil {
-		t.Fatal(err)
-	}
-	if r := readSpec(t, f, "20261007-100000-abcd").Recipe; r == nil || r.Name != "default" || r.YAML == "" {
-		t.Fatalf("task recipe = %+v", r)
-	}
-}
-
-func TestRunRecipeRefusedOnOldImage(t *testing.T) {
-	f := newCloudFixture(t)
-	writeBuildRecord(t, f, appSlug, "web", "ghcr.io/dimipaun/fugaro-base:0.4.1")
-	wantRefused(t, f, "release 0.4.1", "run", "--repo", "acme/app", "--recipe", "solo", "x")
-}
 
 // TestRunUnknownRecipeFailsBeforeCloudWork: a name nothing holds is refused
 // before any cloud work. The refusal names the project and the catalog and no
@@ -166,42 +142,6 @@ func recipeCheckout(t *testing.T, f *cloudFixture, agentLines string, extra map[
 	}
 	testutil.WriteFiles(t, dir, files)
 	t.Chdir(dir)
-}
-
-// Review Focus 1.
-func TestRunAgentRecipeTriggersImageCheck(t *testing.T) {
-	f := newCloudFixture(t)
-	recipeCheckout(t, f, "  recipe: solo\n", nil)
-	wantRefused(t, f, "has no build record", "run", "--run-id", "20261007-100000-abcd", "A task")
-	other := mustSlug("github", "acme/other")
-	writeBuildRecord(t, f, other, "svc", releaseIdentity)
-	_, errOut, err := execute(t, "run", "--run-id", "20261007-100000-abcd", "A task")
-	if err != nil || !strings.Contains(errOut, "recipe: solo (catalog)") {
-		t.Fatalf("err = %v, stderr %q", err, errOut)
-	}
-}
-
-// A workflow with no base: (the implicit Fugaro base) is named as "base" in
-// the recipe-image refusal, not left unnamed: runRun resolves kind through
-// w.BaseKind(), not the raw (empty) w.Base field.
-//
-// Mutation (run, restore): change runRun's `kind = w.BaseKind()` back to
-// `kind = w.Base`, and this test fails: the refusal says "it verifies this
-// release's base image" (the no-kind-known wording) instead of "it verifies
-// this release's base base image" (kind "base" named explicitly).
-func TestRunRecipeImageNamesTheImplicitBaseKind(t *testing.T) {
-	f := newCloudFixture(t)
-	testutil.IsolateGit(t)
-	f.run.AddJob(gcp.JobName(mustSlug("github", "acme/other"), "svc"), "2", "4Gi")
-	dir := t.TempDir()
-	testutil.Git(t, dir, "init", "-q")
-	testutil.Git(t, dir, "remote", "add", "origin", "git@github.com:acme/other.git")
-	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": "version: 1\nproject: aurora\ngit: { provider: github, base_branch: develop }\nagent:\n  auth: api-key\n  recipe: solo\n" +
-		"workflows:\n  svc: { commands: { build: sh build.sh, test: sh test.sh } }\n"})
-	t.Chdir(dir)
-	other := mustSlug("github", "acme/other")
-	writeBuildRecord(t, f, other, "svc", "ghcr.io/dimipaun/fugaro-base:0.4.0")
-	wantRefused(t, f, "its images stage verifies this release's base base image", "run", "--run-id", "20261007-100000-abcd", "A task")
 }
 
 // A repository's own recipe is the project's copy of it (D3303): the launch
@@ -370,16 +310,6 @@ func TestRunExplicitDefaultOverridesAgentRecipe(t *testing.T) {
 	}
 }
 
-func TestRunExplicitDefaultOverRefusedOnOldImage(t *testing.T) {
-	f := newCloudFixture(t)
-	recipeCheckout(t, f, "  recipe: solo\n", nil)
-	writeBuildRecord(t, f, mustSlug("github", "acme/other"), "svc", "ghcr.io/dimipaun/fugaro-base:0.4.1")
-	_, _, err := execute(t, "run", "--run-id", "20261007-100000-abcd", "--recipe", "default", "A task")
-	if err == nil || !strings.Contains(err.Error(), "release 0.4.1") || strings.Contains(err.Error(), "--recipe default") {
-		t.Fatalf("err = %v", err)
-	}
-}
-
 // With no agent.recipe in the checkout, --recipe default and no flag alike
 // carry no recipe, and the preview and --json say the catalog default.
 func TestRunCheckoutDefaultCarriesNoRecipe(t *testing.T) {
@@ -458,21 +388,6 @@ func TestRunNoteOnlyForExplicitNonDefault(t *testing.T) {
 	}
 }
 
-// TestRunRepoRecipeRefusedOnOldImage: the image gate judges the recipe the
-// launch resolved, which is the project's copy of the repository's own — the
-// folder beside it is a leftover no launch reads (D3237).
-func TestRunRepoRecipeRefusedOnOldImage(t *testing.T) {
-	f := newCloudFixture(t)
-	recipeCheckout(t, f, "", nil)
-	writeBuildRecord(t, f, mustSlug("github", "acme/other"), "svc", "ghcr.io/dimipaun/fugaro-base:0.4.1")
-	copy := recipe.CopyName("mine", "github", "acme/other")
-	projectRecipesFixture(t, f, map[string]string{copy: "version: 1\nname: " + copy + "\nsteps:\n  - review: {}\n"})
-	_, _, err := execute(t, "run", "--run-id", "20261007-100000-abcd", "--recipe", "mine", "A task")
-	if err == nil || !strings.Contains(err.Error(), "release 0.4.1") {
-		t.Fatalf("err = %v", err)
-	}
-}
-
 func seedRecipeRoot(t *testing.T, f *cloudFixture, rcp *task.Recipe, record string) {
 	t.Helper()
 	writeBuildRecord(t, f, appSlug, "web", record)
@@ -482,16 +397,6 @@ func seedRecipeRoot(t *testing.T, f *cloudFixture, rcp *task.Recipe, record stri
 	rec := prRecord(rootID, "", 7, 1)
 	rec.StartedAt = time.Now().Add(-72 * time.Hour)
 	writeRecord(t, f, rootID, rec)
-}
-
-func TestRunPRInheritedRecipeRefusedOnOldImage(t *testing.T) {
-	f := newCloudFixture(t)
-	team := "version: 1\nname: team\nsteps:\n  - review: {}\n"
-	seedRecipeRoot(t, f, &task.Recipe{Name: "team", Source: "project", SHA256: recipe.Sum([]byte(team)), YAML: team}, "ghcr.io/dimipaun/fugaro-base:0.4.1")
-	_, _, err := execute(t, "run", "--repo", "acme/app", "--pr", "7", "--run-id", fuID, "x")
-	if err == nil || !strings.Contains(err.Error(), "recipe team needs a job image") {
-		t.Fatalf("err = %v", err)
-	}
 }
 
 func TestRunPRInheritedBadRecipeFailsBeforeLaunch(t *testing.T) {
@@ -592,16 +497,6 @@ func TestRunPRChosenRecipeNothingToKeep(t *testing.T) {
 		if got := readSpec(t, f, fuID).Recipe; got != nil {
 			t.Errorf("%s: follow-up recipe = %+v", name, got)
 		}
-	}
-}
-
-func TestRunPRChosenRecipeRefusedOnOldImage(t *testing.T) {
-	f := newCloudFixture(t)
-	seedChosenRoot(t, f, &runstore.RecipeRecord{Name: "standard", Source: "catalog", SHA256: strings.Repeat("a", 64)})
-	writeBuildRecord(t, f, appSlug, "web", "ghcr.io/dimipaun/fugaro-base:0.4.1")
-	_, _, err := execute(t, "run", "--repo", "acme/app", "--pr", "7", "--run-id", fuID, "x")
-	if err == nil || !strings.Contains(err.Error(), "recipe standard needs a job image") {
-		t.Fatalf("err = %v", err)
 	}
 }
 

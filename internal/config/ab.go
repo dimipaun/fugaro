@@ -205,7 +205,7 @@ func validateRepoAB(a *AB) []Problem {
 		add("ab.max_pairs_per_day", owner+": the daily pair count is the project's, counted per repository (D557)")
 	}
 	if names := slices.Sorted(maps.Keys(a.Repos)); len(names) > 0 {
-		add("ab.repos", "names repository "+showKey(names[0])+": ab.rate is the project's (D3237): remove the ab: block from fugaro.yaml; opt this repository out with ab.repos.<owner/name>: 0 in the project layer")
+		add("ab.repos", "names repository "+showKey(names[0])+": ab.rate is the project's: remove the ab: block from fugaro.yaml; opt this repository out with ab.repos.<owner/name>: 0 in the project layer")
 	}
 	if modes := sortedModes(a.ExchangeRate); len(modes) > 0 {
 		add("ab.exchange_rate", "carries mode "+showKey(string(modes[0]))+": "+owner+" (D565)")

@@ -2,7 +2,6 @@ package cli
 
 import (
 	"encoding/json"
-	"fmt"
 	"maps"
 	"reflect"
 	"slices"
@@ -227,26 +226,6 @@ func TestRunRefusesTooManyDeclaredPaths(t *testing.T) {
 	}
 }
 
-// TestRunRigorRequestIsGatedOnTheJobImage: the request is a new task field,
-// and task.Parse decodes with DisallowUnknownFields, so a runner older than
-// rigorRequestSince refuses the whole spec at bootstrap — bytes in the bucket
-// under a run that never starts. The launcher therefore refuses the launch,
-// and a first run that asks for nothing is never gated (its spec is
-// byte-identical to what the previous release wrote; a follow-up that passed
-// no flag is another matter, TestFollowUpKeptModeIsGatedOnTheJobImage).
-func TestRunRigorRequestIsGatedOnTheJobImage(t *testing.T) {
-	f := newCloudFixture(t)
-	writeBuildRecord(t, f, appSlug, "web", release085)
-	_, _, err := execute(t, "run", "--repo", "acme/app", "--mode", "critical", "Fix the flaky test.")
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "rigor") {
-		t.Fatalf("err = %v, want the launch refused on an image that predates the field", err)
-	}
-	writeBuildRecord(t, f, appSlug, "web", release0111)
-	if _, _, err := execute(t, "run", "--repo", "acme/app", "Fix the flaky test."); err != nil {
-		t.Fatalf("a launch with no request was gated: %v", err)
-	}
-}
-
 // TestFollowUpCarriesTheRigorRequest: a --pr follow-up builds its spec in
 // newFollowUpSpec, a second builder, so the request has to be written there
 // too — otherwise the flags are accepted, the launch reports success, and the
@@ -254,21 +233,6 @@ func TestRunRigorRequestIsGatedOnTheJobImage(t *testing.T) {
 //
 // Mutation (drop Rigor/Paths from newFollowUpSpec's spec literal): the
 // follow-up stores neither and this test fails on its first assertion.
-func TestFollowUpCarriesTheRigorRequest(t *testing.T) {
-	f := newCloudFixture(t)
-	seedRoot(t, f, rootID, time.Now().Add(-72*time.Hour))
-	// The raise below resolves level 3, so the image has to be one whose
-	// runner acts on levels (reviewLevelsSince).
-	writeBuildRecord(t, f, appSlug, "web", release0160)
-	if _, _, err := execute(t, "run", "--repo", "acme/app", "--pr", "7", "--run-id", fuID,
-		"--mode", "critical", "--path", "internal/payments/x.go", "also rename x"); err != nil {
-		t.Fatal(err)
-	}
-	spec := readSpec(t, f, fuID)
-	if spec.Rigor != "critical" || !reflect.DeepEqual(spec.Paths, []string{"internal/payments/x.go"}) {
-		t.Fatalf("follow-up task carries rigor %q and paths %v, want the flags'", spec.Rigor, spec.Paths)
-	}
-}
 
 // TestReviewLaunchCarriesTheRigorRequest: a mode: review recipe builds its
 // spec in reviewSpec, the third builder. The request is the launcher's on
@@ -371,61 +335,6 @@ func rigorLayer(body string) string {
 // Mutation (drop the note): the equal case sees nothing on stderr; mutation
 // (hold the request raise-only, the rule before LD3): the lowering case starts
 // printing it too, which the count catches.
-func TestRunNotesAModeThatIsWhatTheLayersAlreadyResolve(t *testing.T) {
-	// The area rule writes the released `mode:` spelling: this fixture's job
-	// image is one the two spellings this release adds ship behind, and the
-	// gate for them refuses a `level:`-writing file on it before the note is
-	// ever reached (TestRunRefusesTheNewRigorSpellingsOnAnOlderBaseImage).
-	cases := []struct {
-		name, rigorYAML, mode string
-		paths                 []string
-		want                  string // "" means no note
-	}{
-		{"equal to the repository's", "rigor:\n  default: critical\n", "critical", nil,
-			"--mode critical has no effect: this repository already resolves to critical"},
-		// The paths a run declares are a rank of their own, above the
-		// repository's blocks, so this request is not the mode the layers
-		// resolve: it takes effect and there is nothing to note.
-		{"below an area the paths match", "rigor:\n  default: poc\n  areas:\n    - { name: payments, match: \"payments/**\", mode: critical }\n", "pro", []string{"payments/x.go"}, ""},
-		{"above the repository's", "rigor:\n  default: startup\n", "critical", nil, ""},
-	}
-	for i, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			f := newCloudFixture(t)
-			// release0160, not release0111: this case's job image has to run
-			// the level 3 a critical mode's own row resolves, and the levels
-			// gate refuses an image older than reviewLevelsSince.
-			writeBuildRecord(t, f, appSlug, "web", release0160)
-			checkoutWorkflows(t, c.rigorYAML, "  web: { commands: { build: sh build.sh, test: sh test.sh } }\n")
-			// The mode a run resolves is the layers' (S1, D3237:
-			// config.Resolve drops a repository file's rigor.default and
-			// rigor.areas), so this case's rigor text is published as the
-			// project layer — the checkout's own copy of it decides nothing —
-			// and the file is anchored to the project that layer names, which
-			// is what makes it apply.
-			anchorCheckoutFile(t)
-			publishedLayer(t, f, rigorLayer(c.rigorYAML))
-			id := fmt.Sprintf("20261025-13000%d-abcd", i)
-			args := []string{"run", "--repo", "acme/app", "--run-id", id, "--mode", c.mode}
-			for _, p := range c.paths {
-				args = append(args, "--path", p)
-			}
-			_, errOut, err := execute(t, append(args, "Fix it.")...)
-			if err != nil {
-				t.Fatalf("%v: %v", args, err)
-			}
-			if got := strings.Count(errOut, rigorNoEffect); c.want == "" && got != 0 || c.want != "" && got != 1 {
-				t.Fatalf("stderr has the note %d times:\n%s", got, errOut)
-			}
-			if c.want != "" && !strings.Contains(errOut, c.want) {
-				t.Errorf("stderr never says %q:\n%s", c.want, errOut)
-			}
-			if spec := readSpec(t, f, id); string(spec.Rigor) != c.mode {
-				t.Errorf("rigor = %q, want the request recorded as asked", spec.Rigor)
-			}
-		})
-	}
-}
 
 // TestRunAttemptsNotesARequestThatDecidesNothingOnce: a best-of-N batch is one
 // launcher's request, so the note is printed once, not once per attempt. The

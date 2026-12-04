@@ -91,24 +91,24 @@ key_of() { # key_of <file>
 sentence_of() { # sentence_of <key> <with-fix>
   local key=$1 fix=$2
   if [ "$fix" = no ]; then
-    printf '%s is the project'\''s (D3237): remove it from fugaro.yaml.' "$key"
+    printf '%s is the project'\''s: remove it from fugaro.yaml.' "$key"
     return 0
   fi
   case "$key" in
   ab.rate)
-    printf '%s is the project'\''s (D3237): remove the ab: block from fugaro.yaml; opt this repository out with `ab.repos.acme/app: 0` in the project layer.' "$key"
+    printf '%s is the project'\''s: remove the ab: block from fugaro.yaml; opt this repository out with `ab.repos.acme/app: 0` in the project layer.' "$key"
     ;;
   rigor.default)
-    printf '%s is the project'\''s (D3237): this repository'\''s level is `rigor.repos.<owner/name>` in the project layer; set it with `fugaro rigor set <mode> --repo <owner/name>`.' "$key"
+    printf '%s is the project'\''s: this repository'\''s level is `rigor.repos.<owner/name>` in the project layer; set it with `fugaro rigor set <mode> --repo <owner/name>`.' "$key"
     ;;
   rigor.areas)
-    printf '%s is the project'\''s (D3237): remove it from fugaro.yaml; the project states this repository'\''s areas as a member area of its own — `fugaro rigor set <mode> --area <glob> --name <name> --repo <owner/name>`.' "$key"
+    printf '%s is the project'\''s: remove it from fugaro.yaml; the project states this repository'\''s areas as a member area of its own — `fugaro rigor set <mode> --area <glob> --name <name> --repo <owner/name>`.' "$key"
     ;;
   model_grades.*)
-    printf '%s is the project'\''s (D3237): remove it from fugaro.yaml; the project layer states each grade'\''s model in `defaults.model_grades.<grade>.model`.' "$key"
+    printf '%s is the project'\''s: remove it from fugaro.yaml; the project layer states each grade'\''s model in `defaults.model_grades.<grade>.model`.' "$key"
     ;;
   *)
-    printf '%s is the project'\''s choice (D3237): remove it from fugaro.yaml; the project sets it with `fugaro models use --layer project`.' "$key"
+    printf '%s is the project'\''s choice: remove it from fugaro.yaml; the project sets it with `fugaro models use --layer project`.' "$key"
     ;;
   esac
 }

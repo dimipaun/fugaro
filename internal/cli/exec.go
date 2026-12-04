@@ -180,7 +180,7 @@ func runExec(cmd *cobra.Command, o execOptions) error {
 	// claimed is the identity the bucket was opened on, when this launch left
 	// one to claim: the run claims its ticket once, here, and the runner takes
 	// the same identity rather than claiming it again (LM2).
-	var claimed string
+	var claimed, claimNonce string
 	if o.taskFile != "" {
 		// A local run: no launch asked an issuer for this process's
 		// identity, so there is nothing to claim and the bucket opens on
@@ -189,7 +189,7 @@ func runExec(cmd *cobra.Command, o execOptions) error {
 	} else {
 		bucket, claimed, err = runner.OpenRunBucket(ctx, runner.RunBucketConfig{
 			URL: o.bucket, Slug: slug, RunID: runID,
-			Backend: be, Env: env, Execution: execName, Log: log, Claimed: &claimed,
+			Backend: be, Env: env, Execution: execName, Log: log, Claimed: &claimed, Nonce: &claimNonce,
 		})
 	}
 	if err != nil {
@@ -224,7 +224,7 @@ func runExec(cmd *cobra.Command, o execOptions) error {
 	// anything else (spec §6, D3441). Nothing below this line runs in the
 	// process when it upgrades: the installed binary is re-exec'd, and the
 	// strict read of the task the runner makes is the stamped release's own.
-	if err := upgradeToStamp(ctx, cmd, store, runID, platform, log); err != nil {
+	if err := upgradeToStamp(ctx, cmd, store, runID, platform, log, claimNonce); err != nil {
 		return err
 	}
 
@@ -312,7 +312,7 @@ func pathPrepend(dirs ...string) string {
 // stamp that cannot be fetched ends the run in one line naming the version
 // (D3443), recorded like any other failure that happens before the runner
 // starts the run.
-func upgradeToStamp(ctx context.Context, cmd *cobra.Command, store *runstore.Store, runID string, platform backend.Platform, log *slog.Logger) error {
+func upgradeToStamp(ctx context.Context, cmd *cobra.Command, store *runstore.Store, runID string, platform backend.Platform, log *slog.Logger, claimNonce string) error {
 	// A local invocation is a person's own binary on a person's own
 	// machine: `--task-file` names it, and it never upgrades itself.
 	if !platform.InCloud() {
@@ -332,6 +332,11 @@ func upgradeToStamp(ctx context.Context, cmd *cobra.Command, store *runstore.Sto
 	}
 	log.Info("fugaro: upgraded to the launcher's release", "version", stamp, "seconds", elapsed(start))
 	env := append(os.Environ(), selfupgrade.EnvDir+"="+inst.Dir, selfupgrade.EnvSum+"="+inst.Sum)
+	if claimNonce != "" {
+		// The re-exec'd process claims the ticket again; the same nonce is the
+		// claim's own retry, a fresh one is refused as already claimed (R5).
+		env = append(env, runner.ClaimNonceEnv+"="+claimNonce)
+	}
 	if err := execSelf(inst.Exe, append([]string{inst.Exe}, os.Args[1:]...), env); err != nil {
 		return recordExecFailure(ctx, cmd, store, runID, "could not run the upgraded fugaro: "+err.Error(), time.Now)
 	}

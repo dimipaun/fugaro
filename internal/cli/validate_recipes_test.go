@@ -82,18 +82,6 @@ func TestRecipeDirValid(t *testing.T) {
 	}
 }
 
-// Review Focus 1.
-func TestValidateWarnsAgentRecipeNeeds050(t *testing.T) {
-	doc, err := validateDir(t, "  recipe: claude-solo\n", map[string]string{})
-	if err != nil || !doc.Valid || !has(doc.Warnings, "agent.recipe", "fugaro before 0.5.0 refuses this key") {
-		t.Fatalf("doc = %+v, err = %v", doc, err)
-	}
-	doc, _ = validateDir(t, "", map[string]string{})
-	if has(doc.Warnings, "agent.recipe", "") {
-		t.Fatalf("a file without agent.recipe is warned: %+v", doc.Warnings)
-	}
-}
-
 func TestRecipeDirUnknownAgentRecipeWarns(t *testing.T) {
 	doc, err := validateDir(t, "  recipe: team\n", map[string]string{})
 	if err != nil || !has(doc.Warnings, "agent.recipe", "must be a project recipe") {

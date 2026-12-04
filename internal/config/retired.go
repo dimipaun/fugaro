@@ -103,17 +103,20 @@ func RetiredKeyNotes(data []byte, doc Scope) []RetiredKeyNote {
 // and the two are never the same key: an ignored key's value comes from a
 // profile, which a repository picks and never writes (D3421).
 type IgnoredKeyNote struct {
-	// Path is the key's path as the file writes it, without the leaf: the block
-	// the person deletes.
+	// Path is the key's path as the file writes it: the block the person
+	// deletes ("workflows.api.resources") or the leaf they take out
+	// ("workflows.api.checkout").
 	Path string
 	// Why is the sentence a person reads.
 	Why string
 }
 
 // dropIgnoredKeys is tree with every key a repository's file may no longer
-// decide removed, and the note of each, in workflow order: today the
+// decide removed, and the note of each, in workflow order: the
 // workflows.*.resources block, whose sizing the profile the workflow starts
-// from decides (D3421).
+// from decides (D3421), and workflows.*.checkout, whose clone/baked mode
+// retired: the runner fetches a usable bake or clones, so the key decides
+// nothing (D3440).
 //
 // It is dropLiftedKeys' sibling and runs on the tree the lift left: the answer
 // is a copy and tree itself stays as it was written, so Resolve judges a file's
@@ -130,16 +133,35 @@ func dropIgnoredKeys(tree map[string]any) (map[string]any, []IgnoredKeyNote) {
 		if !ok {
 			continue
 		}
-		if _, ok := w["resources"]; !ok {
-			continue
+		if _, ok := w["resources"]; ok {
+			delete(w, "resources")
+			notes = append(notes, IgnoredKeyNote{
+				Path: "workflows." + name + ".resources",
+				Why:  resourcesIgnored(name, profileNamed(w)),
+			})
 		}
-		delete(w, "resources")
-		notes = append(notes, IgnoredKeyNote{
-			Path: "workflows." + name + ".resources",
-			Why:  resourcesIgnored(name, profileNamed(w)),
-		})
+		// Only the two retired values are dropped. checkout: shared is not
+		// retired — its image is a feature no release ships yet, which
+		// validateCheckout refuses — and a value that is no kind is left for
+		// the enum check to refuse, rather than dropped into silence.
+		if v, ok := w["checkout"]; ok && (scalarText(v) == CheckoutBaked || scalarText(v) == CheckoutClone) {
+			delete(w, "checkout")
+			notes = append(notes, IgnoredKeyNote{
+				Path: "workflows." + name + ".checkout",
+				Why:  checkoutIgnored(),
+			})
+		}
 	}
 	return out, notes
+}
+
+// scalarText is a tree leaf's YAML scalar text, "" for a leaf that is not one.
+func scalarText(v any) string {
+	n, ok := v.(*yaml.Node)
+	if !ok || n.Kind != yaml.ScalarNode {
+		return ""
+	}
+	return n.Value
 }
 
 // profileNamed is the profile a workflow of a repository's file starts from as
@@ -162,6 +184,15 @@ func resourcesIgnored(workflow, profile string) string {
 		return "workflows." + workflow + ".resources is ignored: Fugaro's defaults size this workflow"
 	}
 	return "workflows." + workflow + ".resources is ignored: profile " + profile + " sizes this workflow"
+}
+
+// checkoutIgnored is the one sentence a repository's workflows.*.checkout
+// earns: the key retires (D3440), and every run fetches a usable baked copy or
+// clones fresh, whatever the key says. It names no key path — a note a run
+// prints is one line, and the resources sentence's own shape is the exception,
+// not the rule — so it reads the same for whichever workflow wrote it.
+func checkoutIgnored() string {
+	return "the checkout key is ignored: a run fetches a usable baked copy or clones fresh"
 }
 
 // keyPaths visits the path of every key of m, the block at prefix, in key
