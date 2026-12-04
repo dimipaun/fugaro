@@ -61,7 +61,7 @@ func newRepositoryStage(e *initEngine) *repositoryStage {
 					// what would stop the stages that converge the project's
 					// other repositories.
 					s.hold(s.tg.repo, oneLineCLI(err.Error()))
-					return &initflow.NeedsYouError{Left: s.Left()}
+					return &initflow.NeedsYouError{Left: heldLeft(s.e.r.o, s.ledger.Holds())}
 				}
 				return nil
 			}
@@ -73,16 +73,8 @@ func newRepositoryStage(e *initEngine) *repositoryStage {
 			}
 			if held := s.ledger.Holds(); len(held) > 0 {
 				// The walk holds one repository and converges the rest, so the
-				// run has something left for the owner: the lines above name
-				// each held repository and why, and the door is what clears
-				// them. A hold with nothing left would end the run "done" and
-				// exit zero, which is the one thing a held repository must
-				// never do.
-				return &initflow.NeedsYouError{Left: initflow.Left{Stage: initflow.Repository,
-					Kind: initflow.LeftCommand,
-					Text: fmt.Sprintf("%d %s held for you: clear each line above, then run the command below",
-						len(held), plural(len(held), "repository is", "repositories are")),
-					Commands: []string{selfCommand() + " " + e.r.o.doorName()}}}
+				// run has something left for the owner.
+				return &initflow.NeedsYouError{Left: heldLeft(s.e.r.o, held)}
 			}
 			return nil
 		},
@@ -120,6 +112,19 @@ func (s *repositoryStage) Note() string { return s.e.r.enrolmentNote }
 // than one place (Check's two arms, authorize's, the engine's), and the same
 // repository reached twice is one line and one entry (Ledger.Hold).
 func (s *repositoryStage) hold(repo, why string) { holdRepo(s.ledger, repo, why) }
+
+// heldLeft is the one step a run that held a repository leaves the owner: the
+// lines above name each held repository and why, and the door is what clears
+// them, once each line is answered. It is one step and not one per repository,
+// and it is what lets a held repository end the run non-zero: a hold with
+// nothing left would settle the stage "done" and exit zero, which is the one
+// thing a held repository must never do (D3644, R5).
+func heldLeft(o *initOptions, held []string) initflow.Left {
+	return initflow.Left{Stage: initflow.Repository, Kind: initflow.LeftCommand,
+		Text: fmt.Sprintf("%d %s held for you: clear each line above, then run the command below",
+			len(held), plural(len(held), "repository is", "repositories are")),
+		Commands: []string{selfCommand() + " " + o.doorName()}}
+}
 
 // holdRepo records one repository a stage could not finish, once: the
 // repository stage's own refusals and the whole-project walk's per-repository
