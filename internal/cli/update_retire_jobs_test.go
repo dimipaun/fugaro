@@ -826,7 +826,7 @@ func TestAdmissionDropsOnlyForGoneJobs(t *testing.T) {
 	// still there keeps its row, and a job that is gone loses it.
 	r.run.Start(j.kept)
 	r.run.Start(j.keptReview)
-	seedJobTableRecord(t, r)
+	seedJobTableRecord(t, r, j)
 
 	out := convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
 
@@ -860,10 +860,13 @@ func TestAdmissionDropsOnlyForGoneJobs(t *testing.T) {
 }
 
 // seedJobTableRecord plants the credentials service's block, with both
-// accounts in both legacy tables, in the installation's record: the state a
-// release before this one leaves behind, and the half of the fixture that says
-// whether the tables forget a retired job's account.
-func seedJobTableRecord(t *testing.T, r *convergeRig) {
+// accounts in both legacy tables, and the review twins' own declarations, in
+// the installation's record: the state a release before this one leaves behind,
+// and the half of the fixture that says whether the tables forget a retired
+// job's account. The record's own keys are what the refresh holds every row to
+// (a job a run in flight kept is carried back into them), so a job the record
+// does not name is a job this installation does not hold.
+func seedJobTableRecord(t *testing.T, r *convergeRig, j switchedJobs) {
 	t.Helper()
 	path := filepath.Join(r.initRig.root(), infra.VarsFile)
 	raw, err := os.ReadFile(path)
@@ -880,6 +883,13 @@ func seedJobTableRecord(t *testing.T, r *convergeRig) {
 			m["repos"] = []any{"github/acme/app"}
 		}
 		return m
+	}
+	twin := func(name, account string) map[string]any {
+		return map[string]any{"profile": "standard", "provider": "github", "account": account, "job": name}
+	}
+	doc[infra.ProjectReviewJobsKey] = map[string]any{
+		j.goneReview: twin(j.goneReview, "team-a"),
+		j.keptReview: twin(j.keptReview, "team-b"),
 	}
 	doc["credentials_service"] = map[string]any{
 		"url":                 credentialsServiceURL,
