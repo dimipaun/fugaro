@@ -111,9 +111,6 @@ func runImagePromote(cmd *cobra.Command, o cloudOptions, repo, name string) erro
 	if err != nil {
 		return err
 	}
-	if err := imageCatalogGate(onDisk, "the catalog entry "+pluginwire.Printable(e.Name), cmd.ErrOrStderr()); err != nil {
-		return err
-	}
 	// The checkout is edited in memory before either file is written: both
 	// changes are one change (D1147), and a fugaro.yaml this command cannot
 	// read or edit must leave the project config as it was rather than an

@@ -52,10 +52,9 @@ func baseReleaseUnknown(baseRef string) string {
 //
 // The gate is asked exactly where the stamp is written, and that is why it is
 // here: a development build stamps nothing (D3449), so its task asks no upgrade
-// and dies of none — that run goes, and every field an image's older runner
-// cannot read is dropped by the skew gate beside this one (baseBranchSkew,
-// reviewSpecSkew). The stamp is the one field that cannot be dropped: dropping
-// it would run the task under a release the launcher did not choose, silently.
+// and dies of none — that run goes. The stamp is the one field that cannot be
+// dropped: dropping it would run the task under a release the launcher did not
+// choose, silently.
 //
 // Nothing is refused on what cannot be read: no build record, a record stating
 // no base, or a base that names no release is a job image whose runner the
@@ -66,8 +65,7 @@ func baseReleaseUnknown(baseRef string) string {
 // repository's own derived one, so this workflow's derived-image record — which
 // outlives the switch to clone or shared and is what the launcher would read —
 // says nothing about the runner the run gets. Both of those carry the same
-// 0.30.0 floor themselves, judged on the ref they really run
-// (checkCloneImageSince's l8Since and checkSharedImageSince).
+// 0.30.0 floor themselves, judged on the ref they really run.
 func refuseBelowRunnerFloor(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec, warn io.Writer) error {
 	if spec.CLIVersion == "" {
 		return nil

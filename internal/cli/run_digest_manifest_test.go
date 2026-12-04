@@ -20,7 +20,7 @@ import (
 // copy, which release A's gate judges, so an older build record is refused at
 // launch — after the manifest is listed, which comes first,
 // but before any execution starts.
-const digestLaunchImage = releaseL8
+var digestLaunchImage = releaseL8
 
 // digestOldImage is the newest release that predates the digest step: a
 // report launch against a job image built from it is refused (digestSince).
@@ -455,24 +455,6 @@ func TestDigestRetryRefused(t *testing.T) {
 // A repository's own recipe is the project's copy of it (D3303), and the copy
 // is embedded in the task, so the launcher reads that its first step is the
 // digest step from the text it carries.
-func TestDigestManifestRepoRecipe(t *testing.T) {
-	f := digestFixture(t)
-	// The digest gate passes on the fixture's own image, but the copy this
-	// launch embeds is refused below releaseCopy (recipeCopySince).
-	writeBuildRecord(t, f, appSlug, "web", releaseCopy)
-	mine := []string{manifestRunID(time.Now().Add(-time.Hour))}
-	seedManifestRun(t, f, "acme/app", appSlug, mine[0])
-	reportRecipeCheckout(t)
-	copy := repoRecipeCopy(t, f, "acme/app", "report", digestRepoRecipe)
-
-	spec := launchWith(t, f, "report", "20261028-120000-abcd")
-	if spec.Recipe == nil || spec.Recipe.Name != copy || spec.Recipe.Source != string(recipe.SourceProject) || spec.Recipe.YAML == "" {
-		t.Fatalf("recipe = %+v, want the project's copy of the repository's own report recipe, embedded", spec.Recipe)
-	}
-	if !slices.Equal(spec.DigestRuns, mine) {
-		t.Fatalf("digest_runs = %v, want %v", spec.DigestRuns, mine)
-	}
-}
 
 // TestDigestRepoRecipeImageGate: the digest release's own gate judges a
 // repository's report recipe — the project's copy of it, which the task

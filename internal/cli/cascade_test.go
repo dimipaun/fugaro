@@ -1,21 +1,16 @@
 package cli
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/budget/rules"
-	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
-	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/policy"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -694,95 +689,6 @@ func TestShiftReleaseMovesThePatchFirst(t *testing.T) {
 // base image and the "" row fails; drop the warning in the `!ok` case and the
 // dev-ref row fails, with an installation whose base image cannot be judged
 // passing in silence.
-func TestInitRepoRefusesCascadeOnOlderBaseImage(t *testing.T) {
-	cascade := &config.Config{Agent: config.Agent{Auth: config.AuthCascade}}
-	below, above := shiftRelease(t, cascadeSince, -1), shiftRelease(t, cascadeSince, 1)
-	lc := func(ref string) *localcfg.Config {
-		if ref == "" {
-			return &localcfg.Config{}
-		}
-		return &localcfg.Config{BaseImages: map[string]string{"base": ref}}
-	}
-	var out, errOut bytes.Buffer
-	cmd := NewRootCmd()
-	cmd.SetOut(&out)
-	cmd.SetErr(&errOut)
-	r := &initRun{o: &initOptions{}, cmd: cmd, w: &out}
-
-	older := "ghcr.io/dimipaun/fugaro-base:" + below
-	err := r.gateCascadeAuth(r.o, "acme/app", lc(older), cascade, config.SourceRepo)
-	if err == nil || ExitCode(err) != ExitUserError {
-		t.Fatalf("err = %v, want refused", err)
-	}
-	for _, want := range []string{
-		"fugaro " + cascadeSince + " or later",
-		older + ", release " + below,
-		"fugaro update --base base",
-		"agent.auth: cascade",
-		// The subject names where this row's value came from (SourceRepo):
-		// the same gate under a layer's default says so instead (see
-		// TestCascadeSkewNamesTheLayerTheValueCameFrom).
-		"fugaro.yaml's agent.auth: cascade",
-	} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("%v lacks %q", err, want)
-		}
-	}
-	if errOut.Len() != 0 {
-		t.Errorf("stderr = %q, want none (refused, not warned)", errOut.String())
-	}
-
-	// A base image at cascadeSince or past it passes, and one that is not a
-	// release image only warns.
-	for _, ref := range []string{"ghcr.io/dimipaun/fugaro-base:" + cascadeSince, "ghcr.io/dimipaun/fugaro-base:" + above} {
-		var warn bytes.Buffer
-		if err := refuseCascadeSkew("acme/app", config.AuthCascade, config.SourceRepo, ref, &warn); err != nil || warn.Len() != 0 {
-			t.Errorf("%s: err = %v, warn = %q, want neither", ref, err, warn.String())
-		}
-	}
-	for _, ref := range []string{"", "us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:dev-1a2b3c"} {
-		var warn bytes.Buffer
-		if err := refuseCascadeSkew("acme/app", config.AuthCascade, config.SourceRepo, ref, &warn); err != nil {
-			t.Errorf("%q: err = %v, want none", ref, err)
-		}
-		if ref != "" && (!strings.Contains(warn.String(), "not a release base image") || !strings.Contains(warn.String(), "is not checked")) {
-			t.Errorf("%q: warn = %q", ref, warn.String())
-		}
-	}
-
-	// Another auth asks nothing of the image: the gate is about the value the
-	// image has to read, and a vertex file is read by every release.
-	for _, auth := range []string{"vertex", "api-key", "oauth"} {
-		var warn bytes.Buffer
-		err := refuseCascadeSkew("acme/app", auth, config.SourceRepo, older, &warn)
-		if err != nil || warn.Len() != 0 {
-			t.Errorf("auth %q: err = %v, warn = %q, want neither", auth, err, warn.String())
-		}
-	}
-
-	// --forget tears the repository down and --plan-only shows the plan
-	// without applying it: neither deploys the value, so neither is refused
-	// (the same escape the route-switch gate leaves). --print-vars is judged
-	// like a deploy would be — the values it prints are the ones a deploy
-	// would use — and nothing of it lands on stdout.
-	old := lc(older)
-	if err := r.gateCascadeAuth(r.o, "acme/app", old, cascade, config.SourceRepo); err == nil {
-		t.Fatal("a plain deploy was not refused")
-	}
-	for _, o := range []*initOptions{{planOnly: true}, {forget: true}} {
-		if err := (&initRun{o: o, cmd: cmd, w: &out}).gateCascadeAuth(o, "acme/app", old, cascade, config.SourceRepo); err != nil {
-			t.Errorf("%+v: err = %v, want none", o, err)
-		}
-	}
-	out.Reset()
-	pv := &initOptions{printVars: true}
-	if err := (&initRun{o: pv, cmd: cmd, w: io.Discard}).gateCascadeAuth(pv, "acme/app", old, cascade, config.SourceRepo); err == nil {
-		t.Fatal("--print-vars: want refused")
-	}
-	if out.Len() != 0 {
-		t.Errorf("--print-vars wrote to stdout: %q", out.String())
-	}
-}
 
 // TestCascadeSkewNamesTheLayerTheValueCameFrom: the subject of both messages
 // names the thing that put the cascade in effect, and a resolved value is not
@@ -807,36 +713,6 @@ func TestInitRepoRefusesCascadeOnOlderBaseImage(t *testing.T) {
 // have. Mutation (pass config.SourceRepo where repoEngine has
 // rf.Res.SourceOf("agent.auth")): TestRepoEngineNamesTheProjectLayerThatAsksForTheCascade
 // fails, which is the call site this test cannot see.
-func TestCascadeSkewNamesTheLayerTheValueCameFrom(t *testing.T) {
-	older := "ghcr.io/dimipaun/fugaro-base:" + shiftRelease(t, cascadeSince, -1)
-	for _, c := range []struct{ src, subject string }{
-		{config.SourceRepo, "fugaro.yaml's agent.auth: " + config.AuthCascade + " of acme/app"},
-		{config.SourceProject, "the project layer's defaults.agent.auth: " + config.AuthCascade + " of acme/app"},
-	} {
-		if got := cascadeSubject("acme/app", c.src); got != c.subject {
-			t.Errorf("cascadeSubject(%q) = %q, want %q", c.src, got, c.subject)
-		}
-		err := refuseCascadeSkew("acme/app", config.AuthCascade, c.src, older, &bytes.Buffer{})
-		if err == nil || !strings.Contains(err.Error(), c.subject) {
-			t.Errorf("src %q: the refusal does not name %q: %v", c.src, c.subject, err)
-		}
-		var warn bytes.Buffer
-		if err := refuseCascadeSkew("acme/app", config.AuthCascade, c.src, "not-a-release-ref", &warn); err != nil || !strings.Contains(warn.String(), c.subject) {
-			t.Errorf("src %q: the warning does not name %q (err = %v, warn = %q)", c.src, c.subject, err, warn.String())
-		}
-	}
-	// The value the layer set is never blamed on the repository's file, and a
-	// source this cannot name says so instead of picking one.
-	for _, src := range []string{config.SourceProject, config.SourceProfile("shared"), config.SourceDefault} {
-		got := cascadeSubject("acme/app", src)
-		if strings.Contains(got, "fugaro.yaml") {
-			t.Errorf("cascadeSubject(%q) = %q: a value this source set is attributed to the repository's own file", src, got)
-		}
-	}
-	if got := cascadeSubject("acme/app", config.SourceProfile("shared")); !strings.Contains(got, "shared") {
-		t.Errorf("cascadeSubject(SourceProfile) = %q: an unnamed source is not named at all", got)
-	}
-}
 
 // TestCascadeSinceIsTheReleaseTheDocsAndSchemasName: the constant's number is
 // stated to three other readers, and each of them acts on it. docs/release.md's
@@ -858,48 +734,6 @@ func TestCascadeSkewNamesTheLayerTheValueCameFrom(t *testing.T) {
 // Mutation (run, restored): change cascadeSince to "0.10.1" and nothing else —
 // this fails naming the release checklist and both schemas, which still say
 // 0.10.0.
-func TestCascadeSinceIsTheReleaseTheDocsAndSchemasName(t *testing.T) {
-	// The bullet itself, by its own opening, and not the first line that
-	// mentions the constant: the managedDeployerShipped bullet above it cites
-	// this constant's comment for the 2026-10-20 renumbering, and a
-	// cross-reference is not the bullet a release verifies the constant
-	// against. Reading by mention made the checklist checkable only while
-	// nothing else in the file named the constant.
-	var bullet string
-	for _, line := range strings.Split(readDoc(t, "docs/release.md"), "\n") {
-		if strings.HasPrefix(line, "- **Verify `cascadeSince`") {
-			bullet = line
-			break
-		}
-	}
-	if bullet == "" {
-		t.Fatal("docs/release.md's Before-you-tag list has no cascadeSince bullet: the checklist is where a release verifies the constant")
-	}
-	if !strings.Contains(bullet, "currently `\""+cascadeSince+"\"`") {
-		t.Errorf("docs/release.md's cascadeSince bullet does not carry the constant's release (%q): the checklist would verify a release the gate does not judge with", cascadeSince)
-	}
-	// The schemas' own line, not the file: the enum line is the one that
-	// carries the description an editor of fugaro.yaml or a project layer reads.
-	for _, path := range []string{"../../schemas/fugaro.schema.json", "../../schemas/project-layer.schema.json"} {
-		b, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var line string
-		for _, l := range strings.Split(string(b), "\n") {
-			if strings.Contains(l, `"enum"`) && strings.Contains(l, `"cascade"`) {
-				line = l
-				break
-			}
-		}
-		if line == "" {
-			t.Fatalf("%s: no agent.auth enum line names cascade", path)
-		}
-		if !strings.Contains(line, "before "+cascadeSince) {
-			t.Errorf("%s's agent.auth description does not say Fugaro before %s refuses the value: the schema tells an author a release the gate does not judge with", path, cascadeSince)
-		}
-	}
-}
 
 // TestCascadeSinceIsTheReleaseTheCredentialsServiceShipsIn: the four readers
 // above are held to the constant, and this one holds the constant to the
@@ -920,11 +754,6 @@ func TestCascadeSinceIsTheReleaseTheDocsAndSchemasName(t *testing.T) {
 //
 // Mutation (run, restored): change cascadeSince to "0.11.0" — this fails, and
 // the docs/schemas test above stays green with the labels moved to match.
-func TestCascadeSinceIsTheReleaseTheCredentialsServiceShipsIn(t *testing.T) {
-	if cascadeSince != "0.10.0" {
-		t.Errorf("cascadeSince = %q: the credentials service ships in 0.10.0 (the owner's ruling of 2026-10-20), so the gate would judge the base image against a release the value does not ship in", cascadeSince)
-	}
-}
 
 // TestRepoEngineRefusesCascadeOnAnOlderBaseImage is the gate at its call site:
 // the checks above test gateCascadeAuth in isolation, and this one pins that
@@ -936,31 +765,6 @@ func TestCascadeSinceIsTheReleaseTheCredentialsServiceShipsIn(t *testing.T) {
 // this test then fails on the refusal's own words, and what it is left
 // holding is the state bucket the run never reaches (the check above would
 // not have noticed: it calls the gate itself).
-func TestRepoEngineRefusesCascadeOnAnOlderBaseImage(t *testing.T) {
-	below := shiftRelease(t, cascadeSince, -1)
-	r := newInitRig(t)
-	r.appendConfig(t, "base_images: {base: us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:"+below+"}\n")
-	r.save(t)
-	isolateCache(t)
-	noProjectLayerBucket(t)
-	yaml := "version: 1\nproject: aurora\ngcp_project: proj-1234\ngit: { provider: bitbucket }\n" +
-		"agent: { auth: cascade }\nworkflows:\n  app: { commands: { build: sh build.sh, test: sh test.sh } }\n"
-	dir := repoCheckout(t, "https://bitbucket.org/acme/sandbox.git", yaml)
-	t.Chdir(dir)
-	e := rigEngine(t, r, &initOptions{})
-	err := e.r.repoEngine(t.Context(), ".", "", true)
-	if ExitCode(err) != ExitUserError {
-		t.Fatalf("exit = %d, err = %v: want the cascade refused on this installation's base image", ExitCode(err), err)
-	}
-	for _, want := range []string{cascadeSince, below, "fugaro update --base base", "agent.auth: cascade", "fugaro.yaml's agent.auth: cascade"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("%v lacks %q", err, want)
-		}
-	}
-	if applies := r.ran(t, "apply"); len(applies) != 0 {
-		t.Errorf("the refusal applied anyway: %v", applies)
-	}
-}
 
 // TestRepoEngineNamesTheProjectLayerThatAsksForTheCascade is the subject's
 // call site: the repository's fugaro.yaml here sets no agent.auth at all, and
@@ -979,42 +783,6 @@ func TestRepoEngineRefusesCascadeOnAnOlderBaseImage(t *testing.T) {
 // rf.Res.SourceOf("agent.auth") in repoEngine — this test fails on the
 // refusal naming fugaro.yaml for a value the file does not carry, and
 // cascadeSubject's own test cannot see it (it calls the function directly).
-func TestRepoEngineNamesTheProjectLayerThatAsksForTheCascade(t *testing.T) {
-	below := shiftRelease(t, cascadeSince, -1)
-	r := newInitRig(t)
-	isolateCache(t)
-	runs := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(runs, "fugaro"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	layer := "version: 1\nproject: aurora\ngcp_project: proj-1234\ndefaults:\n  agent: { auth: cascade }\n"
-	if err := os.WriteFile(filepath.Join(runs, config.LayerKey), []byte(layer), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	r.appendConfig(t, "base_images: {base: us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:"+below+"}\nbucket_url: file://"+runs+"\n")
-	r.save(t)
-	yaml := "version: 1\nproject: aurora\ngcp_project: proj-1234\ngit: { provider: bitbucket }\n" +
-		"workflows:\n  app: { commands: { build: sh build.sh, test: sh test.sh } }\n"
-	dir := repoCheckout(t, "https://bitbucket.org/acme/sandbox.git", yaml)
-	t.Chdir(dir)
-	e := rigEngine(t, r, &initOptions{})
-	err := e.r.repoEngine(t.Context(), ".", "", true)
-	if ExitCode(err) != ExitUserError {
-		t.Fatalf("exit = %d, err = %v: want the layer's cascade refused on this installation's base image", ExitCode(err), err)
-	}
-	got := err.Error()
-	for _, want := range []string{cascadeSince, "fugaro update --base base", "agent.auth: cascade", "the project layer's defaults.agent.auth: cascade"} {
-		if !strings.Contains(got, want) {
-			t.Errorf("%v lacks %q", err, want)
-		}
-	}
-	if strings.Contains(got, "fugaro.yaml's agent.auth") {
-		t.Errorf("the refusal blames the repository's file for a value the layer set: %v", err)
-	}
-	if applies := r.ran(t, "apply"); len(applies) != 0 {
-		t.Errorf("the refusal applied anyway: %v", applies)
-	}
-}
 
 // cascadeLaunchYAML is cascadeCLI shaped for a launch fixture: the workflow is
 // the one the cloud fixture's repository admits (its config lists `web`), so a

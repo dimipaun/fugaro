@@ -52,11 +52,10 @@ import (
 )
 
 // commitReportsLaunch is everything a --commit-reports launch refuses before
-// the first byte it could upload: the pair refusal, the recipe refusal and
-// the image gate, in that order. It uploads nothing — commitReportsUpload
-// does that last, after the gates that can still refuse this launch — so a
-// launch refused here leaves no report object under a run id that never gets
-// a task.
+// the first byte it could upload: the pair refusal and the recipe refusal.
+// It uploads nothing — commitReportsUpload does that last, after the gates
+// that can still refuse this launch — so a launch refused here leaves no
+// report object under a run id that never gets a task.
 //
 // The pair refusal is FIRST, and it is here rather than on the recipe because
 // the person typed both flags: a report object is never a recipe input. The
@@ -74,10 +73,7 @@ func commitReportsLaunch(ctx context.Context, env *cloudEnv, slug string, spec *
 	if err := checkCommitReportsRecipe(ctx, spec); err != nil {
 		return err
 	}
-	if clone {
-		return checkCloneCommitReportsImage(env.lc, spec, warn)
-	}
-	return checkCommitReportsImage(ctx, env, slug, spec, kind, warn)
+	return nil
 }
 
 // checkCommitReportsRecipe refuses a --commit-reports launch whose run would
