@@ -289,7 +289,9 @@ func TestCompactAuditNamesWhatItDropped(t *testing.T) {
 	entries := auditEntries(t, f, "orchestrator-a")
 	var found *orchestrator.Entry
 	for i := range entries {
-		if entries[i].Transition == "compacted" {
+		// The transition carries the revision the compaction landed at, so two
+		// compactions keep two lines rather than overwriting one key.
+		if strings.HasPrefix(entries[i].Transition, "compacted-") {
 			found = &entries[i]
 		}
 	}
@@ -301,5 +303,35 @@ func TestCompactAuditNamesWhatItDropped(t *testing.T) {
 	}
 	if !strings.Contains(found.Text, "decisions") || !strings.Contains(found.Text, "100") {
 		t.Errorf("the audit line %q names neither the kind nor the count it dropped", found.Text)
+	}
+}
+
+// TestCompactDropsAnArchiveOnlyNode: a node whose only droppable history is
+// archived entries — nothing in flight, no facts, no decisions to drop — still
+// shrinks. retainItems trims the archive past keptArchived, and a compaction
+// that did not count that trim dropped nothing it could report, so it returned
+// the node unchanged and left it over target.
+func TestCompactDropsAnArchiveOnlyNode(t *testing.T) {
+	now := o6Now()
+	s := orchestrator.State{Rev: 1}
+	for i := range 400 {
+		s.Archived = append(s.Archived, orchestrator.Archived{
+			ID:      fmt.Sprintf("wi-%03d", i),
+			Outcome: "done",
+			At:      now.Add(-24 * time.Hour),
+		})
+	}
+	if !orchestrator.OverCap(s) {
+		t.Fatalf("the node under test is %d bytes, under the %d cap it is meant to be over", stateBytes(t, s), orchestrator.MaxStateBytes)
+	}
+	got, rep := orchestrator.Compact(s, now)
+	if len(rep.Dropped) == 0 {
+		t.Fatalf("the compaction dropped nothing from an over-target archive-only node: %+v", rep)
+	}
+	if rep.After >= rep.Before {
+		t.Errorf("the compaction did not shrink the node: %d -> %d", rep.Before, rep.After)
+	}
+	if !rep.Reached || orchestrator.OverCap(got) {
+		t.Errorf("the compaction did not bring the node under target: %+v, %d bytes", rep, stateBytes(t, got))
 	}
 }

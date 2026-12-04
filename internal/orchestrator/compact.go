@@ -109,8 +109,10 @@ func Compact(s State, now time.Time) (State, CompactReport) {
 	}
 
 	n = len(s.WorkItems)
-	s.WorkItems, s.Archived = retainItems(s, now)
+	var archived int
+	s.WorkItems, s.Archived, archived = retainItems(s, now)
 	record("items", n-len(s.WorkItems))
+	record("archived", archived)
 	if stateBytes(s) <= CompactTarget {
 		return compacted(orig, s, rep, dropped)
 	}

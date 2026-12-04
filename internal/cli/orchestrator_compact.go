@@ -129,8 +129,15 @@ func printOrchestratorCompact(cmd *cobra.Command, o *orchestratorCompactOptions,
 		})
 	}
 	switch {
-	case len(rep.Dropped) == 0:
+	case len(rep.Dropped) == 0 && rep.Reached:
 		fmt.Fprintf(w, "nothing to compact: orchestrator %s is at %d bytes, under the compact target of %d\n",
+			safetext.Field(id), rep.After, orchestrator.CompactTarget)
+	case len(rep.Dropped) == 0:
+		// The node is over its target and nothing droppable is left: the work in
+		// flight, the open questions and the protected intents fill it, and a
+		// compaction drops none of those (Compact). Saying "nothing to compact"
+		// here would read as a node already under the target.
+		fmt.Fprintf(w, "orchestrator %s stays at %d bytes, over the compact target of %d: nothing droppable is left\n",
 			safetext.Field(id), rep.After, orchestrator.CompactTarget)
 	case dryRun:
 		fmt.Fprintf(w, "would compact orchestrator %s: %s; nothing was written\n", safetext.Field(id), rep.Text())

@@ -1366,10 +1366,14 @@ func (c *cycle) releaseClaims(ctx context.Context) error {
 	return c.tick.Claims.Refresh(ctx, held)
 }
 
-// compactTransition is the audit line's transition for a compaction. Its
-// subject is the state node's own name, so the log keeps one line per
-// compaction — and a repeated cycle over a node that is already under target
-// writes nothing at all.
+// compactTransition is the audit line's transition prefix for a compaction. The
+// subject is the state node's own name, and the transition carries the revision
+// the compaction landed at (compactNode): an entry's id is derived from its
+// subject and transition (D1229), so a bare "compacted" would name one key
+// `state:compacted` and every compaction after the first would overwrite the
+// line before it — the log would keep one line in total, not one per
+// compaction. The revision is unique to each compaction's write, and a repeated
+// cycle over a node already under target writes nothing at all.
 const compactTransition = "compacted"
 
 // compactNode brings the state node back under its size target before anything
@@ -1409,7 +1413,7 @@ func (c *cycle) compactNode(ctx context.Context) error {
 	}
 	_, err = c.tick.Audit.Append(ctx, Entry{
 		Subject:    StateNode,
-		Transition: compactTransition,
+		Transition: fmt.Sprintf("%s-%d", compactTransition, next.Rev),
 		Text:       rep.Text(),
 	})
 	return err

@@ -47,6 +47,35 @@ func overTargetState(t *testing.T, n int) orchestrator.State {
 	return s
 }
 
+// queuedOverTargetState is a node over its size target whose only content is
+// queued work, which nothing a compaction drops: no finished item to archive, no
+// decision, fact or intent to age out. A compaction leaves it over the target,
+// which is the node the command must not call already compacted.
+func queuedOverTargetState(t *testing.T) orchestrator.State {
+	t.Helper()
+	s := orchestrator.State{
+		SchemaVersion: orchestrator.SchemaVersion,
+		Rev:           7,
+		AgentID:       orchestratorTestID,
+		Role:          orchestrator.RoleOrchestrator,
+		Goal:          "keep the repository's pull requests moving without a person watching",
+		Facts:         map[string]orchestrator.Fact{},
+		Archived:      []orchestrator.Archived{},
+		Intents:       []orchestrator.Intent{},
+	}
+	for i := range 40 {
+		s.WorkItems = append(s.WorkItems, orchestrator.WorkItem{
+			ID: fmt.Sprintf("wi-%02d", i), Title: "queued work", Repo: "owner/repo",
+			Recipe: "standard", RigorTier: "medium", Phase: orchestrator.PhaseQueued,
+			Brief: strings.Repeat("queued work not yet started ", 40),
+		})
+	}
+	if !orchestrator.OverCap(s) {
+		t.Fatalf("the node under test is over its target as it must be")
+	}
+	return s
+}
+
 // seedOverTargetState writes a document this release would refuse to publish,
 // which is what a node that grew under an older release or through a path this
 // one does not have looks like: it goes in through the fake database's own
@@ -145,6 +174,36 @@ func TestOrchestratorCompactShrinksTheNodeByHand(t *testing.T) {
 	}
 	if got := storedOrchestratorState(t, f); got.Rev != after.Rev {
 		t.Errorf("a compaction with nothing to drop moved the node to revision %d", got.Rev)
+	}
+}
+
+// TestOrchestratorCompactSaysWhenNothingDroppableIsLeft: a node over its target
+// whose only content is work in flight cannot be compacted, and the command says
+// the node stays over the target rather than reporting it already under one.
+func TestOrchestratorCompactSaysWhenNothingDroppableIsLeft(t *testing.T) {
+	f := newOrchestratorFixture(t)
+	seedOverTargetState(t, f, queuedOverTargetState(t))
+
+	out, _, err := runOrchestrator(t, "", "orchestrator", "compact")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if strings.Contains(out, "nothing to compact") {
+		t.Errorf("the command called an over-target node compacted:\n%s", out)
+	}
+	if !strings.Contains(out, "over the compact target") {
+		t.Errorf("the command did not report the node staying over its target:\n%s", out)
+	}
+	// The node stays over its target, so it is read as the database's own bytes:
+	// DecodeState refuses the size a compaction could not get under.
+	var got struct {
+		Rev int64 `json:"rev"`
+	}
+	if err := json.Unmarshal(rawStateNode(t, f), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Rev != 7 {
+		t.Errorf("a compaction with nothing droppable moved the node to revision %d", got.Rev)
 	}
 }
 
