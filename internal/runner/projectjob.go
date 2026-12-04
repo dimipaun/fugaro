@@ -552,7 +552,7 @@ func matchJobName(job string, p *projectpolicy.Policy, found bool, slug, workflo
 			return c, true, nil
 		}
 	}
-	if err := usableRepoJobWorkflow(job, workflow); err != nil {
+	if err := usableRepoJobWorkflow(job, workflow, slug); err != nil {
 		return jobTriple{}, false, err
 	}
 	if job == gcp.JobName(slug, workflow) {
@@ -569,9 +569,9 @@ func matchJobName(job string, p *projectpolicy.Policy, found bool, slug, workflo
 // Both are refused rather than passed to gcp.JobName, whose name would be one
 // no deployer computed (the empty workflow) or a name outside the charset a job
 // could have been built from.
-func usableRepoJobWorkflow(job, workflow string) error {
+func usableRepoJobWorkflow(job, workflow, slug string) error {
 	if workflow == "" {
-		return fmt.Errorf("this run is in the Cloud Run job %s, and its task.json names no workflow: a per-repository job's name is computed from the slug the run is bound to and the workflow (%s), so a run that names none cannot be placed in the job it is in. The run stops rather than assuming the workflow its repository happens to have", job, "gcp.JobName(slug, workflow)")
+		return fmt.Errorf("this run is in the Cloud Run job %s, and its task.json names no workflow for the repository %s: a per-repository job's name is computed from the slug the run is bound to and the workflow, so a run that names neither cannot be placed in the job it is in. The run stops rather than assuming the workflow its repository happens to have", job, slug)
 	}
 	if !config.WorkflowNameRE.MatchString(workflow) {
 		return fmt.Errorf("this run is in the Cloud Run job %s, and the workflow %q its task.json names is not a workflow name a job could have been built from (%s): the run stops rather than assuming another workflow", job, workflow, config.WorkflowNameRE)
