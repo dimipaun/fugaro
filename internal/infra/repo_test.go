@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io/fs"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -632,6 +633,112 @@ func TestNeedsBuildForAMixedCatalogRepository(t *testing.T) {
 	if err != nil || !slices.Equal(got, []string{"api"}) {
 		t.Fatalf("got %q, %v, want only api: web's job runs the catalog entry", got, err)
 	}
+}
+
+// noPerRepoJobLC is the local config J5c's test switches the job model on: one
+// repository, and every one of its workflows mapped to a catalog entry, which
+// is what ProjectJobModelSwitchOn judges whole.
+const noPerRepoJobLC = `version: 1
+name: aurora
+gcp_project: proj-1234
+region: us-east5
+runs_bucket: fugaro-runs-proj-1234
+registry_host: us-east5-docker.pkg.dev/proj-1234
+base_images: {base: us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:dev-0123abc}
+compute_prices: { us-east5: { vcpu_second_usd: 0.00002, gib_second_usd: 0.0000025 } }
+workflow_images:
+  github/acme/webapp/web: fast
+  github/acme/webapp/api: fast
+repos:
+  acme/webapp: { provider: github, base_branch: main, workflows: [web, api], github_app_id: "123456" }
+`
+
+// TestNoPerRepoJobPlanned is J5c's red step. Once the job model's switch is on, a
+// repository's root plans no per-repository workflow job — and with the job go
+// its own service account and its own secret mounts, because the workflow
+// module is what plans all three (spec's "What goes").
+//
+// The workflow module is instantiated by modules/repo/workflows.tf with
+// for_each = var.repo.workflows, so the repository root's tfvars are the only
+// place the plan's job set comes from: a switched root's vars name no workflow,
+// the instance plans nothing, and no file of modules/repo reaches a job any
+// other way (both halves are asserted, because a set this side emptied means
+// nothing if the module plans a job some other way). The switch is the job
+// model's own and not a blanket removal: a repository whose root was never
+// re-applied with it keeps every job it has (G9, D147), which is the other half
+// of this test.
+//
+// Mutation (verified, run and restored): drop the empty workflow set from
+// RepoRootVars — a switched root's vars name web and api again and this test
+// fails on it, which is the red step.
+func TestNoPerRepoJobPlanned(t *testing.T) {
+	lc := parseLC(t, noPerRepoJobLC)
+	if !ProjectJobModelSwitchOn(lc) {
+		t.Fatal("the fixture's config does not switch the job model: ProjectJobModelSwitchOn would answer false and this test would assert nothing")
+	}
+	spec, err := Repo(Inputs{LC: lc, Repo: "acme/webapp", Cfg: parseCfg(t, []byte(webappYAML)), Installation: installationOutputs()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept, err := RepoRootVars(spec, RepoRootOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := repoRootWorkflows(t, kept); !slices.Equal(got, []string{"api", "web"}) {
+		t.Errorf("a repository root applied without the switch names no workflow job (%v): a repository whose root was never re-applied with the switch keeps every job it has", got)
+	}
+	planned, err := RepoRootVars(spec, RepoRootOptions{NoPerRepoJobs: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := repoRootWorkflows(t, planned); len(got) != 0 {
+		t.Errorf("a switched repository root still names the workflow jobs %v: modules/repo would plan a job, a job service account and a secret mount for each", got)
+	}
+	// The tie to the plan: the workflow module's one instantiation is keyed by
+	// the workflow set, so the empty set above is what plans no job — and no
+	// other file of the module reaches one.
+	b, err := fs.ReadFile(terraform.FS, "gcp/modules/repo/workflows.tf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(b), `module "workflow"`); n != 1 {
+		t.Fatalf("modules/repo/workflows.tf instantiates the workflow module %d times, want one: the module is the whole of a per-repository job and the test's empty set means nothing without it", n)
+	}
+	if !strings.Contains(string(b), "for_each = var.repo.workflows") {
+		t.Errorf("modules/repo/workflows.tf no longer keys the workflow module on var.repo.workflows: an emptied workflow set would not be what plans no job")
+	}
+	files, err := fs.ReadDir(terraform.FS, "gcp/modules/repo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range files {
+		if f.IsDir() || !strings.HasSuffix(f.Name(), ".tf") || f.Name() == "workflows.tf" {
+			continue
+		}
+		data, err := fs.ReadFile(terraform.FS, "gcp/modules/repo/"+f.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(data), `module "workflow"`) {
+			t.Errorf("modules/repo/%s instantiates the workflow module beside workflows.tf: the workflow set is not the only place a per-repository job is planned", f.Name())
+		}
+	}
+}
+
+// repoRootWorkflows are the workflow names a repository root's tfvars plan a job
+// for: the keys of repo.workflows, which modules/repo/workflows.tf instantiates
+// the workflow module over.
+func repoRootWorkflows(t *testing.T, vars []byte) []string {
+	t.Helper()
+	var doc struct {
+		Repo struct {
+			Workflows map[string]any `json:"workflows"`
+		} `json:"repo"`
+	}
+	if err := json.Unmarshal(vars, &doc); err != nil {
+		t.Fatalf("the repository root's tfvars are not a document: %v", err)
+	}
+	return slices.Sorted(maps.Keys(doc.Repo.Workflows))
 }
 
 // allVersions marks every secret the spec's workflows mount as having a

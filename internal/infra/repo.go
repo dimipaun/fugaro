@@ -44,6 +44,13 @@ func RepoStatePrefix(slug string) string { return StatePrefixRepos + slug }
 type RepoRootOptions struct {
 	// AllowJobDelete lowers the jobs' deletion protection, for offboarding.
 	AllowJobDelete bool
+	// NoPerRepoJobs drops the repository's workflow set, so the root plans no
+	// per-repository job, job service account or secret mount (job-model J5c,
+	// the spec's "What goes"). It is the job model's switch: `fugaro update`
+	// sets it once the installation's launches moved to the profile jobs, and a
+	// repository whose own root was never re-applied with the switch keeps every
+	// job it has (G9, D147).
+	NoPerRepoJobs bool
 }
 
 // RepoRootVars is the repository root's terraform.tfvars.json: RepoVars,
