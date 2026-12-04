@@ -33,9 +33,17 @@ const (
 	sharedWorkflowJobAddr = `module.repo.module.workflow["app"].google_cloud_run_v2_job.this[0]`
 	sharedJobSaAddr       = `module.repo.module.workflow["app"].google_service_account.job`
 	sharedCheckJobAddr    = `module.repo.google_cloud_run_v2_job.check[0]`
-	sharedBuildSaAddr     = `module.repo.google_service_account.build`
-	sharedRegistryAddr    = `module.repo.google_artifact_registry_repository.images`
-	sharedSecretAddr      = `module.repo.google_secret_manager_secret.this["claude-oauth-token"]`
+	// The build account and the registry have two spellings, and the whole
+	// update is between them: the state the release behind wrote names them
+	// un-counted, IM3's count moved that object to [0] with the module's own
+	// moved blocks, and so every plan of that state -- a whole root's destroy
+	// plan included -- spells it the counted way. The rig's state is the
+	// release behind's and its scripted plan is Terraform's answer to it.
+	sharedBuildSaAddr       = `module.repo.google_service_account.build[0]`
+	sharedRegistryAddr      = `module.repo.google_artifact_registry_repository.images[0]`
+	sharedBuildSaStateAddr  = `module.repo.google_service_account.build`
+	sharedRegistryStateAddr = `module.repo.google_artifact_registry_repository.images`
+	sharedSecretAddr        = `module.repo.google_secret_manager_secret.this["claude-oauth-token"]`
 
 	sharedWorkflowJobName = "fugaro-acme-sandbox-app"
 	sharedCheckJobName    = "fugarochk-acme-sandbox"
@@ -231,9 +239,9 @@ func sharedRootStateDoc(t *testing.T, o sharedRetireOpts) string {
 				"name": sharedWorkflowJobName, "location": sharedRegion, "deletion_protection": protection}},
 	}
 	repo := []any{
-		map[string]any{"address": sharedBuildSaAddr, "mode": "managed", "type": "google_service_account",
+		map[string]any{"address": sharedBuildSaStateAddr, "mode": "managed", "type": "google_service_account",
 			"name": "build", "values": map[string]any{"account_id": "fugaro-build"}},
-		map[string]any{"address": sharedRegistryAddr, "mode": "managed", "type": "google_artifact_registry_repository",
+		map[string]any{"address": sharedRegistryStateAddr, "mode": "managed", "type": "google_artifact_registry_repository",
 			"name": "images", "values": map[string]any{"repository_id": "acme-sandbox"}},
 		map[string]any{"address": sharedSecretAddr, "mode": "managed", "type": "google_secret_manager_secret",
 			"name": "this", "values": map[string]any{"secret_id": gcp.SecretID(slug, sharedOAuthName)}},
@@ -392,7 +400,7 @@ func TestUpdateRetiresTheRepoJobsOfAMigratedRepo(t *testing.T) {
 			t.Errorf("the state removal does not name %s: %s", want, rm)
 		}
 	}
-	if strings.Contains(rm, sharedRegistryAddr) {
+	if strings.Contains(rm, sharedRegistryStateAddr) {
 		t.Errorf("the state removal took the registry out of the state, which leaves it alive with nothing managing it: the apply's own delete is what destroys it: %s", rm)
 	}
 	// Both jobs carry deletion_protection = true in the state, so no apply can

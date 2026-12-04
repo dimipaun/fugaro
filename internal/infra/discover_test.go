@@ -204,8 +204,8 @@ func TestDiscoverImportsOwned(t *testing.T) {
 	want := map[string]string{
 		`module.repo.google_secret_manager_secret.this["bitbucket-token"]`:   p + "secrets/" + spec.Secrets["bitbucket-token"],
 		`module.repo.google_secret_manager_secret.this["sandbox-probe"]`:     p + "secrets/" + spec.Secrets["sandbox-probe"],
-		`module.repo.google_artifact_registry_repository.images`:             p + "locations/us-east5/repositories/" + spec.Registry.RepositoryID,
-		`module.repo.google_service_account.build`:                           p + "serviceAccounts/" + spec.BuildServiceAccountEmail,
+		`module.repo.google_artifact_registry_repository.images[0]`:          p + "locations/us-east5/repositories/" + spec.Registry.RepositoryID,
+		`module.repo.google_service_account.build[0]`:                        p + "serviceAccounts/" + spec.BuildServiceAccountEmail,
 		`module.repo.google_cloud_run_v2_job.check[0]`:                       p + "locations/us-east5/jobs/" + spec.Check.Job,
 		`module.repo.google_cloud_scheduler_job.check[0]`:                    p + "locations/" + spec.Check.SchedulerRegion + "/jobs/" + spec.Check.SchedulerJob,
 		`module.repo.module.workflow["web"].google_service_account.job`:      p + "serviceAccounts/" + web.ServiceAccountEmail,

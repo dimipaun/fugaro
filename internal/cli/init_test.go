@@ -1991,7 +1991,7 @@ func (p *repoPlanRig) seedProjectSecret(t *testing.T) string {
 // changedRepoBuild is the one plan change the repository stage needs to have
 // something to apply.
 func changedRepoBuild(infra.RepoSpec) []planChange {
-	return []planChange{change("module.repo.google_service_account.build", "create")}
+	return []planChange{change("module.repo.google_service_account.build[0]", "create")}
 }
 
 // sandboxBaseRelease is a release base image of the sandbox fixture's base

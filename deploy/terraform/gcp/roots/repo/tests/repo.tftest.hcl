@@ -112,11 +112,11 @@ run "names_are_inputs" {
     error_message = "the job account's ID must be the input"
   }
   assert {
-    condition     = google_service_account.build.account_id == "fugaro-b-acme-sandbox-78cbc6a5"
+    condition     = google_service_account.build[0].account_id == "fugaro-b-acme-sandbox-78cbc6a5"
     error_message = "the build account's ID must be the input"
   }
   assert {
-    condition     = google_service_account.build.display_name == "Fugaro build acme-sandbox-100024cb41873d4e"
+    condition     = google_service_account.build[0].display_name == "Fugaro build acme-sandbox-100024cb41873d4e"
     error_message = "the build account's display name must be the input"
   }
   assert {
@@ -132,7 +132,7 @@ run "names_are_inputs" {
     error_message = "there must be exactly one secret per input"
   }
   assert {
-    condition     = google_artifact_registry_repository.images.repository_id == "fugaro-acme-sandbox-6a12f465054d"
+    condition     = google_artifact_registry_repository.images[0].repository_id == "fugaro-acme-sandbox-6a12f465054d"
     error_message = "the registry's ID must be the input"
   }
   assert {
@@ -204,7 +204,7 @@ run "labels" {
     error_message = "the check job's template must carry the same labels, for its log entries"
   }
   assert {
-    condition     = google_artifact_registry_repository.images.labels == tomap({ fugaro = "managed", fugaro_repo = "acme-sandbox-100024cb41873d4e" })
+    condition     = google_artifact_registry_repository.images[0].labels == tomap({ fugaro = "managed", fugaro_repo = "acme-sandbox-100024cb41873d4e" })
     error_message = "the registry must carry fugaro=managed and fugaro_repo"
   }
 }
@@ -546,15 +546,15 @@ run "build_bucket_condition_exact" {
   }
 
   assert {
-    condition     = google_storage_bucket_iam_member.build.condition[0].expression == var.bitbucket.repo.build_bucket_condition.expression
+    condition     = google_storage_bucket_iam_member.build[0].condition[0].expression == var.bitbucket.repo.build_bucket_condition.expression
     error_message = "the build account's bucket condition must be the input, byte for byte"
   }
   assert {
-    condition     = google_storage_bucket_iam_member.build.condition[0].title == "fugaro-fugaro-b-acme-sandbox-78cbc6a5"
+    condition     = google_storage_bucket_iam_member.build[0].condition[0].title == "fugaro-fugaro-b-acme-sandbox-78cbc6a5"
     error_message = "the build condition's title must be the input"
   }
   assert {
-    condition     = google_storage_bucket_iam_member.build.role == "roles/storage.objectUser" && google_storage_bucket_iam_member.build.bucket == "fugaro-runs-proj-1234"
+    condition     = google_storage_bucket_iam_member.build[0].role == "roles/storage.objectUser" && google_storage_bucket_iam_member.build[0].bucket == "fugaro-runs-proj-1234"
     error_message = "the build account gets objectUser on the runs bucket"
   }
 }
@@ -713,38 +713,38 @@ run "cleanup_keeps_latest" {
   }
 
   assert {
-    condition = anytrue([for p in google_artifact_registry_repository.images.cleanup_policies :
+    condition = anytrue([for p in google_artifact_registry_repository.images[0].cleanup_policies :
     p.action == "KEEP" && length(p.condition) == 1 && contains(coalesce(one(p.condition).tag_prefixes, []), "latest")])
     error_message = "the registry must keep every version tagged latest"
   }
   assert {
-    condition = anytrue([for p in google_artifact_registry_repository.images.cleanup_policies :
+    condition = anytrue([for p in google_artifact_registry_repository.images[0].cleanup_policies :
     p.action == "KEEP" && length(p.most_recent_versions) == 1 && one(p.most_recent_versions).keep_count == 3])
     error_message = "the registry must keep the 3 most recent versions"
   }
   assert {
-    condition = anytrue([for p in google_artifact_registry_repository.images.cleanup_policies :
+    condition = anytrue([for p in google_artifact_registry_repository.images[0].cleanup_policies :
     p.action == "DELETE" && one(p.condition).tag_state == "UNTAGGED" && one(p.condition).older_than == "1209600s"])
     error_message = "the registry must delete untagged versions after 14 days"
   }
   assert {
-    condition = anytrue([for p in google_artifact_registry_repository.images.cleanup_policies :
+    condition = anytrue([for p in google_artifact_registry_repository.images[0].cleanup_policies :
       p.action == "DELETE" && one(p.condition).tag_state == "TAGGED" &&
     one(p.condition).tag_prefixes == tolist(["candidate-"]) && one(p.condition).older_than == "172800s"])
     error_message = "the registry must delete candidate- versions after 2 days"
   }
   assert {
-    condition = alltrue([for p in google_artifact_registry_repository.images.cleanup_policies :
+    condition = alltrue([for p in google_artifact_registry_repository.images[0].cleanup_policies :
       p.action == "KEEP" || (length(p.condition) == 1 && (one(p.condition).tag_state == "UNTAGGED" ||
     one(p.condition).tag_prefixes == tolist(["candidate-"])))])
     error_message = "the registry's only delete rules must be for untagged and candidate- versions"
   }
   assert {
-    condition     = length(google_artifact_registry_repository.images.cleanup_policies) == 4
+    condition     = length(google_artifact_registry_repository.images[0].cleanup_policies) == 4
     error_message = "the registry must have exactly two keep and two delete rules"
   }
   assert {
-    condition     = google_artifact_registry_repository.images.format == "DOCKER" && google_artifact_registry_repository.images.location == "us-east5"
+    condition     = google_artifact_registry_repository.images[0].format == "DOCKER" && google_artifact_registry_repository.images[0].location == "us-east5"
     error_message = "the registry must be a Docker registry in the region"
   }
 }
@@ -765,18 +765,18 @@ run "build_writes_own_registry_only" {
   }
 
   assert {
-    condition = (google_artifact_registry_repository_iam_member.build_images.role == "roles/artifactregistry.writer" &&
-    google_artifact_registry_repository_iam_member.build_images.repository == google_artifact_registry_repository.images.repository_id)
+    condition = (google_artifact_registry_repository_iam_member.build_images[0].role == "roles/artifactregistry.writer" &&
+    google_artifact_registry_repository_iam_member.build_images[0].repository == google_artifact_registry_repository.images[0].repository_id)
     error_message = "the build account must write its own registry"
   }
   assert {
-    condition = (google_artifact_registry_repository_iam_member.build_tag_mover.role == "projects/proj-1234/roles/fugaroTagMover" &&
-    google_artifact_registry_repository_iam_member.build_tag_mover.repository == google_artifact_registry_repository.images.repository_id)
+    condition = (google_artifact_registry_repository_iam_member.build_tag_mover[0].role == "projects/proj-1234/roles/fugaroTagMover" &&
+    google_artifact_registry_repository_iam_member.build_tag_mover[0].repository == google_artifact_registry_repository.images[0].repository_id)
     error_message = "the build account must move tags on its own registry, and only there"
   }
   assert {
-    condition = (google_artifact_registry_repository_iam_member.build_base.role == "roles/artifactregistry.reader" &&
-    google_artifact_registry_repository_iam_member.build_base.repository == "fugaro-base")
+    condition = (google_artifact_registry_repository_iam_member.build_base[0].role == "roles/artifactregistry.reader" &&
+    google_artifact_registry_repository_iam_member.build_base[0].repository == "fugaro-base")
     error_message = "the build account must only read the base registry"
   }
 }
@@ -797,7 +797,7 @@ run "build_role_set_on_own_registry" {
   }
 
   override_resource {
-    target          = google_service_account.build
+    target          = google_service_account.build[0]
     override_during = plan
     values = {
       name   = "projects/proj-1234/serviceAccounts/fugaro-b-acme-webapp-5b8bba58@proj-1234.iam.gserviceaccount.com"
@@ -810,7 +810,7 @@ run "build_role_set_on_own_registry" {
   # :latest needs: no repoAdmin, no admin, so no version is ever deletable.
   assert {
     condition = toset(concat(
-      [for m in [google_artifact_registry_repository_iam_member.build_images, google_artifact_registry_repository_iam_member.build_tag_mover] : m.role
+      [for m in [google_artifact_registry_repository_iam_member.build_images[0], google_artifact_registry_repository_iam_member.build_tag_mover[0]] : m.role
       if m.member == "serviceAccount:fugaro-b-acme-webapp-5b8bba58@proj-1234.iam.gserviceaccount.com"],
       [for m in google_artifact_registry_repository_iam_member.operator_images : m.role
       if m.member == "serviceAccount:fugaro-b-acme-webapp-5b8bba58@proj-1234.iam.gserviceaccount.com"],
@@ -818,8 +818,8 @@ run "build_role_set_on_own_registry" {
     error_message = "the build account's roles on its registry must be exactly writer and fugaroTagMover: no repoAdmin, no admin"
   }
   assert {
-    condition = alltrue([for m in [google_artifact_registry_repository_iam_member.build_images, google_artifact_registry_repository_iam_member.build_tag_mover] :
-    m.repository == google_artifact_registry_repository.images.repository_id && m.location == "us-east5" && m.project == "proj-1234"])
+    condition = alltrue([for m in [google_artifact_registry_repository_iam_member.build_images[0], google_artifact_registry_repository_iam_member.build_tag_mover[0]] :
+    m.repository == google_artifact_registry_repository.images[0].repository_id && m.location == "us-east5" && m.project == "proj-1234"])
     error_message = "the build account's writer and tag mover grants must be on its own registry only"
   }
   assert {
@@ -853,7 +853,7 @@ run "build_writes_shared_registry" {
   }
 
   override_resource {
-    target          = google_service_account.build
+    target          = google_service_account.build[0]
     override_during = plan
     values = {
       name   = "projects/proj-1234/serviceAccounts/fugaro-b-acme-webapp-5b8bba58@proj-1234.iam.gserviceaccount.com"
@@ -863,14 +863,14 @@ run "build_writes_shared_registry" {
   }
 
   assert {
-    condition = (google_artifact_registry_repository_iam_member.build_shared.role == "roles/artifactregistry.writer" &&
-      google_artifact_registry_repository_iam_member.build_shared.repository == "fugaro-shared-images-0829826e4aa4" &&
-      google_artifact_registry_repository_iam_member.build_shared.location == "us-east5" &&
-    google_artifact_registry_repository_iam_member.build_shared.project == "proj-1234")
+    condition = (google_artifact_registry_repository_iam_member.build_shared[0].role == "roles/artifactregistry.writer" &&
+      google_artifact_registry_repository_iam_member.build_shared[0].repository == "fugaro-shared-images-0829826e4aa4" &&
+      google_artifact_registry_repository_iam_member.build_shared[0].location == "us-east5" &&
+    google_artifact_registry_repository_iam_member.build_shared[0].project == "proj-1234")
     error_message = "the build account must be a writer on the installation's shared registry, on that one repository and in the installation's project"
   }
   assert {
-    condition     = google_artifact_registry_repository_iam_member.build_shared.member == "serviceAccount:fugaro-b-acme-webapp-5b8bba58@proj-1234.iam.gserviceaccount.com"
+    condition     = google_artifact_registry_repository_iam_member.build_shared[0].member == "serviceAccount:fugaro-b-acme-webapp-5b8bba58@proj-1234.iam.gserviceaccount.com"
     error_message = "the shared registry's writer must be this repository's own build account"
   }
   # The tag mover (tags.delete only) beside the writer: moving an existing tag
@@ -881,26 +881,26 @@ run "build_writes_shared_registry" {
   # It is the grant the build account holds on its own registry, on the one
   # other repository it writes.
   assert {
-    condition = (google_artifact_registry_repository_iam_member.build_shared_tag_mover.role == "projects/proj-1234/roles/fugaroTagMover" &&
-      google_artifact_registry_repository_iam_member.build_shared_tag_mover.repository == "fugaro-shared-images-0829826e4aa4" &&
-      google_artifact_registry_repository_iam_member.build_shared_tag_mover.location == "us-east5" &&
-    google_artifact_registry_repository_iam_member.build_shared_tag_mover.project == "proj-1234")
+    condition = (google_artifact_registry_repository_iam_member.build_shared_tag_mover[0].role == "projects/proj-1234/roles/fugaroTagMover" &&
+      google_artifact_registry_repository_iam_member.build_shared_tag_mover[0].repository == "fugaro-shared-images-0829826e4aa4" &&
+      google_artifact_registry_repository_iam_member.build_shared_tag_mover[0].location == "us-east5" &&
+    google_artifact_registry_repository_iam_member.build_shared_tag_mover[0].project == "proj-1234")
     error_message = "the build account must hold the installation's tag mover role on the shared registry, on that one repository and in the installation's project: without it every catalog build fails at promote, and at its content tag after a base change"
   }
   assert {
-    condition     = google_artifact_registry_repository_iam_member.build_shared_tag_mover.member == "serviceAccount:fugaro-b-acme-webapp-5b8bba58@proj-1234.iam.gserviceaccount.com"
+    condition     = google_artifact_registry_repository_iam_member.build_shared_tag_mover[0].member == "serviceAccount:fugaro-b-acme-webapp-5b8bba58@proj-1234.iam.gserviceaccount.com"
     error_message = "the shared registry's tag mover must be this repository's own build account"
   }
   assert {
-    condition = toset([for m in [google_artifact_registry_repository_iam_member.build_images, google_artifact_registry_repository_iam_member.build_tag_mover, google_artifact_registry_repository_iam_member.build_base, google_artifact_registry_repository_iam_member.build_ghcr, google_artifact_registry_repository_iam_member.build_shared, google_artifact_registry_repository_iam_member.build_shared_tag_mover] :
+    condition = toset([for m in [google_artifact_registry_repository_iam_member.build_images[0], google_artifact_registry_repository_iam_member.build_tag_mover[0], google_artifact_registry_repository_iam_member.build_base[0], google_artifact_registry_repository_iam_member.build_ghcr[0], google_artifact_registry_repository_iam_member.build_shared[0], google_artifact_registry_repository_iam_member.build_shared_tag_mover[0]] :
     m.role if m.repository == var.github.installation.shared_registry]) == toset(["roles/artifactregistry.writer", "projects/proj-1234/roles/fugaroTagMover"])
     error_message = "the build account's roles on the shared registry must be exactly writer and fugaroTagMover: no repoAdmin, no admin, which could delete another repository's image"
   }
   assert {
-    condition = (google_artifact_registry_repository.images.repository_id == "fugaro-acme-webapp-e9eafd3c6e8c" &&
-      google_artifact_registry_repository_iam_member.build_images.repository == google_artifact_registry_repository.images.repository_id &&
-      google_artifact_registry_repository_iam_member.build_tag_mover.repository == google_artifact_registry_repository.images.repository_id &&
-    google_artifact_registry_repository_iam_member.operator_images["user:operator@example.com"].repository == google_artifact_registry_repository.images.repository_id)
+    condition = (google_artifact_registry_repository.images[0].repository_id == "fugaro-acme-webapp-e9eafd3c6e8c" &&
+      google_artifact_registry_repository_iam_member.build_images[0].repository == google_artifact_registry_repository.images[0].repository_id &&
+      google_artifact_registry_repository_iam_member.build_tag_mover[0].repository == google_artifact_registry_repository.images[0].repository_id &&
+    google_artifact_registry_repository_iam_member.operator_images["user:operator@example.com"].repository == google_artifact_registry_repository.images[0].repository_id)
     error_message = "the repository's own registry and the grants on it are unchanged: the shared registry is added beside it, and the per-repository registry stays until a repository moves (design §10)"
   }
 }
@@ -926,7 +926,7 @@ run "job_reads_shared_registry_only" {
   }
 
   override_resource {
-    target          = google_service_account.build
+    target          = google_service_account.build[0]
     override_during = plan
     values = {
       name   = "projects/proj-1234/serviceAccounts/fugaro-b-acme-sandbox-78cbc6a5@proj-1234.iam.gserviceaccount.com"
@@ -963,7 +963,7 @@ run "job_reads_shared_registry_only" {
   }
   assert {
     condition = toset(concat(
-      [google_artifact_registry_repository_iam_member.build_shared.member],
+      [google_artifact_registry_repository_iam_member.build_shared[0].member],
       [for m in google_artifact_registry_repository_iam_member.job_shared : m.member],
       )) == toset([
       "serviceAccount:fugaro-b-acme-sandbox-78cbc6a5@proj-1234.iam.gserviceaccount.com",
@@ -972,8 +972,8 @@ run "job_reads_shared_registry_only" {
     error_message = "the shared registry's members are exactly this repository's build account and its job accounts: no operator, no person, no allUsers"
   }
   assert {
-    condition = alltrue([for m in [google_artifact_registry_repository_iam_member.build_images, google_artifact_registry_repository_iam_member.build_tag_mover] :
-    m.repository == google_artifact_registry_repository.images.repository_id])
+    condition = alltrue([for m in [google_artifact_registry_repository_iam_member.build_images[0], google_artifact_registry_repository_iam_member.build_tag_mover[0]] :
+    m.repository == google_artifact_registry_repository.images[0].repository_id])
     error_message = "the repository's own registry and the grants on it are unchanged: the shared registry is added beside it, and the per-repository registry stays until a repository moves (design §10)"
   }
 }
@@ -994,7 +994,7 @@ run "build_iam" {
   }
 
   override_resource {
-    target          = google_service_account.build
+    target          = google_service_account.build[0]
     override_during = plan
     values = {
       name   = "projects/proj-1234/serviceAccounts/fugaro-b-acme-webapp-5b8bba58@proj-1234.iam.gserviceaccount.com"
@@ -1027,9 +1027,9 @@ run "build_iam" {
     error_message = "the build account's project roles must be exactly logWriter and fugaroBuildSubmitter"
   }
   assert {
-    condition = (google_service_account_iam_member.build_self.role == "roles/iam.serviceAccountUser" &&
-      google_service_account_iam_member.build_self.service_account_id == "projects/proj-1234/serviceAccounts/fugaro-b-acme-webapp-5b8bba58@proj-1234.iam.gserviceaccount.com" &&
-    google_service_account_iam_member.build_self.member == "serviceAccount:fugaro-b-acme-webapp-5b8bba58@proj-1234.iam.gserviceaccount.com")
+    condition = (google_service_account_iam_member.build_self[0].role == "roles/iam.serviceAccountUser" &&
+      google_service_account_iam_member.build_self[0].service_account_id == "projects/proj-1234/serviceAccounts/fugaro-b-acme-webapp-5b8bba58@proj-1234.iam.gserviceaccount.com" &&
+    google_service_account_iam_member.build_self[0].member == "serviceAccount:fugaro-b-acme-webapp-5b8bba58@proj-1234.iam.gserviceaccount.com")
     error_message = "the build account must be able to act as itself, and only itself"
   }
 }
@@ -1126,7 +1126,7 @@ run "cleanup_dry_run_from_input" {
   }
 
   assert {
-    condition     = google_artifact_registry_repository.images.cleanup_policy_dry_run == false
+    condition     = google_artifact_registry_repository.images[0].cleanup_policy_dry_run == false
     error_message = "cleanup_policy_dry_run must follow the input"
   }
 }
@@ -1147,7 +1147,7 @@ run "cleanup_dry_run_golden" {
   }
 
   assert {
-    condition     = google_artifact_registry_repository.images.cleanup_policy_dry_run == true
+    condition     = google_artifact_registry_repository.images[0].cleanup_policy_dry_run == true
     error_message = "the golden's registry cleanup is a dry run"
   }
 }
@@ -2236,7 +2236,7 @@ run "build_account_invokes_the_service" {
   }
 
   override_resource {
-    target          = google_service_account.build
+    target          = google_service_account.build[0]
     override_during = plan
     values = {
       name   = "projects/proj-1234/serviceAccounts/fugaro-b-acme-webapp-5b8bba58@proj-1234.iam.gserviceaccount.com"
@@ -2560,23 +2560,23 @@ run "catalog_read_exact" {
   }
 
   assert {
-    condition     = google_storage_bucket_iam_member.catalog_read.role == "roles/storage.objectViewer" && google_storage_bucket_iam_member.catalog_read.bucket == "fugaro-runs-proj-1234"
+    condition     = google_storage_bucket_iam_member.catalog_read[0].role == "roles/storage.objectViewer" && google_storage_bucket_iam_member.catalog_read[0].bucket == "fugaro-runs-proj-1234"
     error_message = "a build account reads the copied definitions and never writes them: objectViewer on the runs bucket"
   }
   assert {
-    condition     = google_storage_bucket_iam_member.catalog_read.condition[0].expression == "resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/builds/catalog/\")"
+    condition     = google_storage_bucket_iam_member.catalog_read[0].condition[0].expression == "resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/builds/catalog/\")"
     error_message = "the catalog grant must be exactly builds/catalog/ of the runs bucket: no slug, no other prefix, nothing after the trailing slash"
   }
   assert {
-    condition     = google_storage_bucket_iam_member.catalog_read.condition[0].title == "fugaro-catalog-read-fugaro-b-acme-sandbox-78cbc6a5"
+    condition     = google_storage_bucket_iam_member.catalog_read[0].condition[0].title == "fugaro-catalog-read-fugaro-b-acme-sandbox-78cbc6a5"
     error_message = "the condition's title must be gcp.CatalogReadConditionTitle of the repository's own build account"
   }
   assert {
-    condition     = google_storage_bucket_iam_member.catalog_read.condition[0].description == null
+    condition     = google_storage_bucket_iam_member.catalog_read[0].condition[0].description == null
     error_message = "the module sets no condition description, so none may be planned"
   }
   assert {
-    condition     = length(google_storage_bucket_iam_member.catalog_read.condition) == 1
+    condition     = length(google_storage_bucket_iam_member.catalog_read[0].condition) == 1
     error_message = "the catalog grant carries exactly one condition; a second one would widen it"
   }
 }

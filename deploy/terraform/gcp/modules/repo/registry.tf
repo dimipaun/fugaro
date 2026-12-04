@@ -8,6 +8,8 @@
 # and normally refused, so the candidate- rule is what clears old candidates
 # once they are neither latest nor among the newest.
 resource "google_artifact_registry_repository" "images" {
+  count = var.repo.derived_image ? 1 : 0
+
   project       = var.project
   location      = var.region
   repository_id = var.repo.registry.repository_id
@@ -64,12 +66,14 @@ resource "google_artifact_registry_repository" "images" {
 }
 
 # Operators pull the repository's images, to inspect or smoke them by hand.
+# There is no such registry on a repository the catalog covers, so the grant
+# leaves with it.
 resource "google_artifact_registry_repository_iam_member" "operator_images" {
-  for_each = toset(var.installation.operators)
+  for_each = var.repo.derived_image ? toset(var.installation.operators) : toset([])
 
   project    = var.project
-  location   = google_artifact_registry_repository.images.location
-  repository = google_artifact_registry_repository.images.repository_id
+  location   = google_artifact_registry_repository.images[0].location
+  repository = google_artifact_registry_repository.images[0].repository_id
   role       = "roles/artifactregistry.reader"
   member     = each.value
 }
@@ -82,11 +86,13 @@ resource "google_artifact_registry_repository_iam_member" "operator_images" {
 # the build creates versions and pushes them, and deleting one is a permission
 # it does not hold. Moving a tag is the grant below.
 resource "google_artifact_registry_repository_iam_member" "build_shared" {
+  count = var.repo.derived_image ? 1 : 0
+
   project    = var.project
   location   = var.region
   repository = var.installation.shared_registry
   role       = "roles/artifactregistry.writer"
-  member     = google_service_account.build.member
+  member     = google_service_account.build[0].member
 }
 
 # The installation's tag mover role (artifactregistry.tags.delete and nothing
@@ -100,11 +106,13 @@ resource "google_artifact_registry_repository_iam_member" "build_shared" {
 # on the one other repository it writes. No version or package delete: a build
 # can remove a tag there, never an image.
 resource "google_artifact_registry_repository_iam_member" "build_shared_tag_mover" {
+  count = var.repo.derived_image ? 1 : 0
+
   project    = var.project
   location   = var.region
   repository = var.installation.shared_registry
   role       = var.installation.role_ids.tag_mover
-  member     = google_service_account.build.member
+  member     = google_service_account.build[0].member
 }
 
 # Each of this repository's job accounts reads the shared registry, and reads
@@ -119,4 +127,26 @@ resource "google_artifact_registry_repository_iam_member" "job_shared" {
   repository = var.installation.shared_registry
   role       = "roles/artifactregistry.reader"
   member     = each.value
+}
+
+# IM3 gave the registry and its grants on the shared registry a count
+# (var.repo.derived_image), which moves each address from name to name[0].
+# These blocks re-identify the objects a state written before it holds, so the
+# update after that release moves them instead of planning their destroy. A
+# repository that runs no image of its own has no instance under either
+# address, and there the blocks are inert -- the count is 0, and nothing is in
+# the state to move.
+moved {
+  from = google_artifact_registry_repository.images
+  to   = google_artifact_registry_repository.images[0]
+}
+
+moved {
+  from = google_artifact_registry_repository_iam_member.build_shared
+  to   = google_artifact_registry_repository_iam_member.build_shared[0]
+}
+
+moved {
+  from = google_artifact_registry_repository_iam_member.build_shared_tag_mover
+  to   = google_artifact_registry_repository_iam_member.build_shared_tag_mover[0]
 }
