@@ -125,7 +125,7 @@ func TestAKeyCredentialsSecretStoresWhereItsDeclarationBoundsIt(t *testing.T) {
 // profiles.<p>.claude_accounts: the list that would carry it is the one a run's
 // Claude account TOKEN is served by, so `--profile` is refused for a key
 // credential before anything is read or written — the person (or the script)
-// whose habit adds the flag hears what the list serves and what to drop,
+// whose habit adds the flag hears what bounds the key and what to drop,
 // rather than getting the job reading an empty token the flag used to write.
 // The refusal follows the credential the config declares and not this run's
 // flag, which is what the second half asserts: a re-run carries no --type.
@@ -145,12 +145,12 @@ func TestAKeyCredentialTakesNoProfile(t *testing.T) {
 			if err == nil {
 				t.Fatalf("--profile was accepted for a key credential:\n%s\n%s", out, errOut)
 			}
-			want := "--profile standard: profiles.<p>.claude_accounts serves a Claude account TOKEN to a run, and team-a is a key credential"
+			want := "--profile standard: a key credential is served by the credentials service, bound by providers.team-a.allow_data_to, not by a profile"
 			if !strings.Contains(err.Error(), want) {
 				t.Errorf("the refusal does not read %q: %v", want, err)
 			}
-			if !strings.Contains(err.Error(), config.CredentialSecret("team-a")) || !strings.Contains(err.Error(), "drop --profile") {
-				t.Errorf("the refusal does not name the container the value lives in and the fix: %v", err)
+			if !strings.Contains(err.Error(), "drop --profile") {
+				t.Errorf("the refusal does not name the fix: %v", err)
 			}
 			if got := readFileString(t, path); got != before {
 				t.Errorf("the refused write changed the file:\n%s", got)

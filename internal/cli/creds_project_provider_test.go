@@ -608,22 +608,3 @@ func TestAccountsAddNamesTheProjectEntryNotTheCredentialList(t *testing.T) {
 		}
 	}
 }
-
-// TestAccountsAddRefusesAProfileNamingTheProvidersBound pins the corrected
-// --profile refusal: what bounds a key credential is providers.<p>.allow_data_to
-// and the published allow-list (D3670), not claude_accounts.<n>.allow_data_to.
-func TestAccountsAddRefusesAProfileNamingTheProvidersBound(t *testing.T) {
-	r := providerKeyRig(t, providerKeyLocal)
-	bundleFixtureFor(t, r.sm, "aurora", nil)
-	ownerAtTheTerminal(t)
-	_, errOut, err := executeStdin(t, "", "accounts", "add", "team-a", "--repos", "owner/repo-a", "--type", "openrouter", "--profile", "standard")
-	if err == nil || ExitCode(err) != ExitUserError {
-		t.Fatalf("accounts add --profile for a key credential: err = %v\n%s", err, errOut)
-	}
-	if !strings.Contains(err.Error(), "providers.team-a.allow_data_to") {
-		t.Errorf("the --profile refusal does not name what bounds the key, providers.team-a.allow_data_to: %v", err)
-	}
-	if strings.Contains(err.Error(), "What bounds the key is claude_accounts.team-a.allow_data_to") {
-		t.Errorf("the --profile refusal still says the credential's own list bounds the key: %v", err)
-	}
-}
