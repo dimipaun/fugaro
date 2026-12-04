@@ -818,6 +818,15 @@ func TestUpdateKeepsAProfileJobARunIsInFlightOn(t *testing.T) {
 // credentials.tf), and credsvc's ticket route admits a caller of either class
 // by its row and by nothing else (ticketAccountAdmitted). A row that survives
 // is an account the service still admits.
+//
+// The harder half is the installation that has nothing left to retire — the
+// state an update reaches once release N+1 has taken its old jobs away — and
+// it is the harder half because the document prepare writes is rebuilt from
+// the config, which still derives the old jobs' accounts, and their
+// declarations leave that document only later, in the retirement step. So the
+// refresh that runs before the strip keeps every row, and only the retirement
+// step's own refresh — the one that has to run even when it retires nothing —
+// can forget them.
 func TestAdmissionDropsOnlyForGoneJobs(t *testing.T) {
 	j := switchedJobsRig(t)
 	r := j.rig
@@ -857,6 +866,52 @@ func TestAdmissionDropsOnlyForGoneJobs(t *testing.T) {
 	if jobs := credentialsTable(t, r, "job_accounts"); len(jobs) == 0 {
 		t.Errorf("the per-repository job table lost its rows: %v", jobs)
 	}
+
+	// The other update is the one with nothing left to retire: the installation
+	// whose old jobs are all gone — release N+1's own update took them, and the
+	// state holds no instance of either axis — while the document prepare writes
+	// still names team-b's shared and review jobs, because the config still
+	// derives them. The retirement retires nothing, and the tables must still
+	// name no account of a job the installation does not hold. It is the empty
+	// retirement set, and not the carry, that has to reach the refresh: prepare's
+	// own ran over the document before the old declarations were stripped out of
+	// it.
+	k := switchedJobsRig(t)
+	kr := k.rig
+	kr.script["show -json@installation"] = map[string]any{"stdout": emptyInstallationStateDoc}
+	kr.save(t)
+	seedJobTableRecord(t, kr, k)
+
+	convergeOn(t, kr, []string{"policy-rules-skew", "repo-plugin-pin"})
+
+	for _, key := range []string{"shared_job_accounts", "review_job_accounts"} {
+		if rows := credentialsTable(t, kr, key); len(rows) != 0 {
+			t.Errorf("the %s table still admits %v, though the installation holds no old job whose account it could be: %v", key, accountsOf(rows), rows)
+		}
+	}
+	if jobs := credentialsTable(t, kr, "job_accounts"); len(jobs) == 0 {
+		t.Errorf("the per-repository job table lost its rows: %v", jobs)
+	}
+}
+
+// emptyInstallationStateDoc is the installation root's state with no instance
+// of a job module: the state an installation reaches once its old jobs are
+// retired, and the one an update that has nothing left to retire reads. It
+// holds one resource beside them, because a state that manages nothing at all
+// is an installation `fugaro update --forget` left behind and stops the run
+// before the step under test (tf.State.Managed).
+const emptyInstallationStateDoc = `{"format_version":"1.0","values":{"root_module":{"resources":[{"address":"module.installation.google_service_account.credentials[0]","mode":"managed","type":"google_service_account","name":"credentials","values":{"account_id":"fugaro-credentials"}}],"child_modules":[]}}}`
+
+// accountsOf is the account axis of a table's rows, for an error that names
+// what is still admitted rather than printing whole rows.
+func accountsOf(rows []map[string]any) []string {
+	out := make([]string, 0, len(rows))
+	for _, row := range rows {
+		if a, ok := row["account"].(string); ok {
+			out = append(out, a)
+		}
+	}
+	return out
 }
 
 // seedJobTableRecord plants the credentials service's block, with both

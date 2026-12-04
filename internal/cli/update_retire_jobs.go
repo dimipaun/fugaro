@@ -179,6 +179,16 @@ func (r *initRun) retireProjectJobs(ctx context.Context, c *infra.Clients, t *tf
 		return nil, userErr("%v", err)
 	}
 	if len(rets) == 0 {
+		// Nothing in the state is left to retire, but the document this run
+		// applies must still hold no row for a job the switch retired: prepare's
+		// refresh ran over the record before WithoutOldProjectJobs took the old
+		// declarations out of it, so it kept the rows the config still derives for
+		// them. Asked again here, over the stripped record, the same refresh
+		// forgets them (J5b): an installation whose old jobs are all gone admits
+		// none, and an update that retires nothing has to say so.
+		if err := r.forgetRetiredJobAccounts(wd); err != nil {
+			r.warn(fmt.Sprintf("the credentials service's job table was not refreshed: %v", err))
+		}
 		return nil, nil
 	}
 	// A row no update retires by itself stops the whole set: a table entry
