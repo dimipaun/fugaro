@@ -819,10 +819,14 @@ func TestUpdateKeepsAProfileJobARunIsInFlightOn(t *testing.T) {
 // keeps the account of a job it could not retire — a run in flight is on it, so
 // the job is still there and so is its admission.
 //
-// It is J5c's acceptance on the third table beside them: the switch retires
-// every per-repository job too, so the per-repository table loses each row that
-// names a workflow — the drop J5b left to this step — and keeps the row that
-// names the repository alone.
+// The third table follows the same rule (J5c): a per-repository job this step
+// retires takes its row with it, and a row of a job whose root the update HELD
+// stays, because the job is still deployed and the run executing on it must
+// still be admitted (ForgetRetiredRepoJobAccounts; the drop itself is pinned
+// by TestRetireForgetsTheRetiredReposCredentialsRows and repo_test's
+// TestNoPerRepoJobPlannedDropsTheRetiredCredentialsRows). This fixture is the
+// held half: the published policy serves no repository at all, so both of its
+// roots are held whole and the table keeps every row it carries.
 //
 // The tables are the whole of an account's admission: the deployment renders
 // them into the service's own environment (FUGARO_SHARED_JOB_ACCOUNTS and
@@ -873,12 +877,11 @@ func TestAdmissionDropsOnlyForGoneJobs(t *testing.T) {
 	if credentialRow(review, "team-a") {
 		t.Errorf("the review job table still admits team-a, whose job %s this update retired: %v", j.goneReview, review)
 	}
-	// The per-repository table is this step's other half (J5c): the switch
-	// retires every per-repository job, so a row that names a workflow is the
-	// row of a job no root plans any more — while the repository's own row
-	// stays, because the launch scope resolves a run's slug through it and the
-	// repository's build is admitted by it.
-	assertPerRepoRepositoryRows(t, r)
+	// The per-repository table is this step's other half (J5c), and here it is
+	// the held half: no profile serves either repository, so neither root is
+	// retired, every job they deploy is still there, and the table changes
+	// none of its rows.
+	assertHeldRepoJobRows(t, r)
 
 	// The other update is the one with nothing left to retire: the installation
 	// whose old jobs are all gone — release N+1's own update took them, and the
@@ -902,24 +905,29 @@ func TestAdmissionDropsOnlyForGoneJobs(t *testing.T) {
 			t.Errorf("the %s table still admits %v, though the installation holds no old job whose account it could be: %v", key, accountsOf(rows), rows)
 		}
 	}
-	// The same rule one table over: the installation holds no per-repository
-	// job either, so the table keeps one row per repository and names no job.
-	assertPerRepoRepositoryRows(t, kr)
+	// The same rule one table over: this run holds both repository roots too,
+	// so the per-repository table keeps every row it carries — the repository
+	// rows and the row of the legacy job the held root still deploys.
+	assertHeldRepoJobRows(t, kr)
 }
 
-// assertPerRepoRepositoryRows is the per-repository table of a switched
-// installation (J5c): one row per repository the config names a workflow for,
-// sorted, and no row that names a workflow — the row of a job no repository
-// root plans any more, which the service would otherwise still admit.
-func assertPerRepoRepositoryRows(t *testing.T, r *convergeRig) {
+// assertHeldRepoJobRows is the per-repository table of a switched installation
+// whose repository roots this update HELD (J5c): one row per repository the
+// config names a workflow for, plus the row of the legacy job that repository
+// still deploys and the service still admits — sorted, and nothing dropped. The
+// drop belongs to the root's retirement and runs only there, so a root the
+// update holds keeps every row of its jobs, which is what keeps a run in flight
+// on one of them admitted (ForgetRetiredRepoJobAccounts).
+func assertHeldRepoJobRows(t *testing.T, r *convergeRig) {
 	t.Helper()
 	rows := credentialsTable(t, r, "job_accounts")
 	want := []map[string]any{
 		{"provider": "bitbucket", "repo": "acme/sandbox", "workflow": ""},
 		{"provider": "github", "repo": "acme/app", "workflow": ""},
+		{"provider": "github", "repo": "acme/app", "workflow": "app"},
 	}
 	if !reflect.DeepEqual(rows, want) {
-		t.Errorf("the per-repository job table is %v, want %v: the repository of every job the switch retires stays, its job goes", rows, want)
+		t.Errorf("the per-repository job table is %v, want %v: a root this update held keeps every row of its jobs, and a retired one drops them where it is retired", rows, want)
 	}
 }
 
