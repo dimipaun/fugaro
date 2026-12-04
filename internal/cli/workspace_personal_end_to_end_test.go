@@ -178,12 +178,15 @@ func e2ePersonalStandUp(t *testing.T, now time.Time) *e2ePersonalStand {
 	// The fake Anthropic: every token is answered a 200 with a usage block
 	// (which is what the meter prices), and — while the exhaustion scenario has
 	// the flag set — the PERSON'S OWN token is answered a usage limit instead,
-	// which is R7's one move to the shared entries (D2974, D3144).
+	// which is R7's one move to the shared entries (D2974, D3144). The answer
+	// carries a Retry-After past the floor, which is the evidence the owner's
+	// ruling of 2026-12-04 requires before a 429 is read as an exhaustion
+	// rather than a per-minute limit the caller should retry.
 	workspaceSide.outside.answer(e2eAnthropicHost, func(r *http.Request, _ []byte) e2eAnswer {
 		if st.exhaust.Load() && r.Header.Get("Authorization") == "Bearer "+st.personToken {
 			return e2eAnswer{
 				status: http.StatusTooManyRequests,
-				header: http.Header{"Content-Type": {"application/json"}},
+				header: http.Header{"Content-Type": {"application/json"}, "Retry-After": {"3600"}},
 				body:   []byte(`{"type":"error","error":{"type":"rate_limit_error","message":"the test's own usage limit"}}`),
 			}
 		}
