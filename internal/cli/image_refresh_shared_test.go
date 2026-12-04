@@ -56,25 +56,14 @@ func lockWith(t *testing.T, f *cloudFixture, key, baseRef, repo, slug, workflow 
 // other *Since gate does; a repository the lock holds no entry for — one
 // that has not migrated yet (§10) — is not judged at all.
 
-// TestRunRefusesSharedWorkflowUntilTheImagesShip is the same repository
-// driven the way an operator meets it, and it stops before the gate above:
-// validation refuses checkout: shared until the release that builds a
-// shared image (config/image.go's sharedCheckoutShipped), so the launch has
-// no workflow to read the kind from and never starts a job — not even on an
-// image built from sharedSince, which is what this test's lock holds. What
-// it pins is the refusal a person is owed, and the key it is about: fugaro
-// validate reads the same file and prints both, where the launch stops on
-// the refused file itself (it leaves no config to read the workflow's kind
-// from). The sharedSince gate keeps its own test above, which a launch
-// cannot reach until the flag flips.
-
-// TestRunRefusesSharedCheckoutWhenLocalConfigNamesTheRepo is the launch a
-// set-up repository makes: its local config entry gives the provider and the
-// workflow, so nothing the launch needs comes from the refused fugaro.yaml,
-// and without the refusal it started a job the runner would refuse at
-// bootstrap. The --pr path reads the same checkout and is held to the same
-// sentence.
-func TestRunRefusesSharedCheckoutWhenLocalConfigNamesTheRepo(t *testing.T) {
+// TestRunStartsSharedCheckoutUnmigrated is IM1's half of the retired key at
+// the launch (F9): the release behind refused a checkout: shared workflow
+// before anything was started, so an unmigrated branch could not run at all.
+// The key is now decoded and ignored like every other retired key, so the
+// launch reads the workflow and goes on to start the run — the repository
+// keeps running until its author takes the key out. The --pr path reads the
+// same checkout and is judged the same way.
+func TestRunStartsSharedCheckoutUnmigrated(t *testing.T) {
 	f := newCloudFixture(t)
 	testutil.IsolateGit(t)
 	dir := t.TempDir()
@@ -83,18 +72,14 @@ func TestRunRefusesSharedCheckoutWhenLocalConfigNamesTheRepo(t *testing.T) {
 	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": "version: 1\nproject: aurora\ngit: { provider: github, base_branch: main }\nworkflows:\n" +
 		"  web: { checkout: shared, commands: { build: sh build.sh, test: sh test.sh } }\n"})
 	t.Chdir(dir)
-	want := "workflows.web.checkout: " + config.SharedCheckoutRefusal
-	for _, args := range [][]string{
-		{"run", "A task"},
-		{"run", "--pr", "7", "A follow-up"},
-	} {
-		_, _, err := execute(t, args...)
-		if err == nil || ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), want) {
-			t.Errorf("%v = %v, want refused with %q", args, err, want)
-		}
+	_, _, err := execute(t, "run", "A task")
+	if err != nil && strings.Contains(err.Error(), config.SharedCheckoutRefusal) {
+		t.Errorf("the launch was refused for checkout: shared, want the key ignored (IM1): %v", err)
+	} else if err != nil {
+		t.Fatalf("the launch failed: %v", err)
 	}
-	if n := len(f.run.Requests()); n != 0 {
-		t.Errorf("the launches made %d call(s) to the Cloud Run API, want none", n)
+	if n := len(f.run.Requests()); n == 0 {
+		t.Error("the launch made no call to the Cloud Run API: an unmigrated branch still runs (IM1)")
 	}
 }
 

@@ -580,6 +580,11 @@ func runDoctor(cmd *cobra.Command, cloudOpts cloudOptions, dir string, pluginOnl
 	// the shared job that replaces it (M3, R3). It reads the local config and
 	// reaches nothing, so it is not one of the checks --offline skips.
 	o.Checks = append(o.Checks, doctorRepoBoundJobs(sel, lc)...)
+	// The per-account jobs the installation still names, each reported once as
+	// one `fugaro update` retires (JX6, F48). It reads the local config and the
+	// credentials service's table and reaches nothing, so it is not one of the
+	// checks --offline skips.
+	o.Checks = append(o.Checks, doctorPerAccountJobs(lc)...)
 	// What a run drops of a job's own environment, per job (docs/image-env,
 	// reconciliation D1377): a measurement, so the default screen is untouched
 	// and --all and --json carry it.
@@ -721,7 +726,6 @@ func runDoctor(cmd *cobra.Command, cloudOpts cloudOptions, dir string, pluginOnl
 			}
 		}
 		o.Secrets = repoSecrets
-		token := oauthTokenOf(rf)
 		if repo, err := originRepo(ctx); err == nil {
 			if c := claudeAccountsStoredCheck(lc, repo, o.Secrets, projSecrets, projOK); c != nil {
 				o.Checks = append(o.Checks, *c)
@@ -740,9 +744,6 @@ func runDoctor(cmd *cobra.Command, cloudOpts cloudOptions, dir string, pluginOnl
 					o.Checks = append(o.Checks, doctorBitbucketDirect(ctx, lc, repo, rf.Cfg.Git.Provider, authOf(rf), facts)...)
 				}
 			}
-			if c := oauthTokenAllowedCheck(lc, repo, token, authOf(rf)); c != nil {
-				o.Checks = append(o.Checks, *c)
-			}
 			o.Checks = append(o.Checks, doctorVisionChecks(ctx, co.Root, lc, rf, repo)...)
 		} else {
 			if len(lc.ClaudeAccounts) > 0 {
@@ -755,15 +756,6 @@ func runDoctor(cmd *cobra.Command, cloudOpts cloudOptions, dir string, pluginOnl
 				o.Checks = append(o.Checks, doctorCheck{ID: "claude-accounts-stored", Severity: "warning",
 					Problem: "could not determine this checkout's repository (no origin remote), so whether its named Claude account(s) have a stored token could not be checked",
 					Fix:     "run doctor from a checkout with a parseable owner/name origin remote, or check by hand: " + selfCommand() + " secrets ls --repo OWNER/NAME"})
-			}
-			if token != "" {
-				// Same fail-closed reasoning as claude-accounts-stored just
-				// above: agent.oauth_token is set, but with no resolvable
-				// repository there is nothing to check it against. Warn
-				// rather than stay silent.
-				o.Checks = append(o.Checks, doctorCheck{ID: "oauth-token-allowed", Severity: "warning",
-					Problem: "could not determine this checkout's repository (no origin remote), so whether its agent.oauth_token names an allowed account could not be checked",
-					Fix:     "run doctor from a checkout with a parseable owner/name origin remote, or check fugaro.yaml and the local config's claude_accounts by hand"})
 			}
 		}
 		// This checkout's own notes, beside the file's check: the keys the
@@ -1871,21 +1863,19 @@ func doctorProjectSecretAccessorChecks(ctx context.Context, lc *localcfg.Config,
 
 // projectSecretAccountOwners maps the IAM member string of every service
 // account the local config's own repositories are deployed under to that
-// repository: the build account, each workflow's job account, and each named
-// Claude account's own variant of each workflow. A repository whose provider
-// the local config does not record contributes nothing: its slug cannot be
-// computed, and a hash cannot be inverted.
+// repository: the build account and each workflow's job account. A repository
+// whose provider the local config does not record contributes nothing: its
+// slug cannot be computed, and a hash cannot be inverted.
 //
-// Every named account of claude_accounts is enumerated, not only the ones
-// AllowedClaudeAccounts lists for that repository today: the map answers
-// "which repository is this account", and the grant this check exists to
-// find is precisely one an account's allow_data_to no longer covers (the
-// variant job was deployed while it still did, design §7). Enumerating only
-// today's allow-list would leave that very grant unmatched.
+// A named Claude account derives no account of its own any more (JX6): the
+// per-account job, and so its service account, is retired, and the account a
+// run uses is its identity rather than an IAM principal. So only the build
+// account and each workflow's own job account are named here, and a grant left
+// on a retired variant account is a retirement `fugaro update` finishes, not
+// one this check attributes to a repository.
 func projectSecretAccountOwners(lc *localcfg.Config) map[string]string {
 	out := map[string]string{}
 	email := func(id string) string { return id + "@" + lc.GCPProject + ".iam.gserviceaccount.com" }
-	accounts := slices.Sorted(maps.Keys(lc.ClaudeAccounts))
 	for _, repo := range slices.Sorted(maps.Keys(lc.Repos)) {
 		slug, err := task.Slug(lc.Repos[repo].Provider, repo)
 		if err != nil {
@@ -1894,9 +1884,6 @@ func projectSecretAccountOwners(lc *localcfg.Config) map[string]string {
 		out["serviceAccount:"+email(gcp.BuildServiceAccountID(slug))] = repo
 		for _, w := range lc.Repos[repo].Workflows {
 			out["serviceAccount:"+email(gcp.ServiceAccountID(slug, w))] = repo
-			for _, a := range accounts {
-				out["serviceAccount:"+email(gcp.ServiceAccountID(slug, gcp.WorkflowVariant(w, a)))] = repo
-			}
 		}
 	}
 	return out
@@ -2297,64 +2284,6 @@ func projectAccountStoredCheck(lc *localcfg.Config, project []gcp.SecretInfo, pr
 		Problem: problem(fmt.Sprintf("the Claude account job(s) %s mount a token with no stored version in the project's secrets: their runs start without the credential the job hands them",
 			strings.Join(missing, ", "))),
 		Fix: strings.Join(cmds, "; ")}
-}
-
-// oauthTokenAllowedCheck is doctor's "oauth-token-allowed" check (design
-// docs/named-oauth-tokens/spec.md §6f, plan Task 8): the checkout's
-// agent.oauth_token, if set, must name an account config.AllowedClaudeAccounts
-// says repo may actually use, for a workflow whose agent.auth is oauth — a
-// name the local config does not know, one whose allow_data_to omits repo,
-// or one named for a non-oauth workflow (fugaro run already refuses that
-// combination; doctor must not disagree) would otherwise only surface at
-// fugaro run time, after a PR already merged the fugaro.yaml change that
-// sets it. Pure offline: no GCP call of any kind, only the already-loaded
-// local config and the checkout's own already-resolved fugaro.yaml (token,
-// auth). token == "" (the key unset, meaning the repository's default
-// account) makes no check at all: an installation that never sets
-// agent.oauth_token sees no new output. Every name this check echoes is
-// bounded by pluginwire.Printable, since the checkout's fugaro.yaml and the
-// owner's local config are both outside this function's control.
-func oauthTokenAllowedCheck(lc *localcfg.Config, repo, token, auth string) *doctorCheck {
-	if token == "" {
-		return nil
-	}
-	// Mirrors claudeAccountAllowed's own rule (internal/cli/run.go): naming
-	// an account for a workflow whose agent.auth isn't oauth is refused
-	// outright, never merely left unchecked — no secret is ever mounted for
-	// it, so the name would be silently unused. Review finding (round 2):
-	// doctor used to report this combination OK, disagreeing with fugaro
-	// run, which already refuses it.
-	if auth != "oauth" {
-		return &doctorCheck{ID: "oauth-token-allowed",
-			Problem: fmt.Sprintf("fugaro.yaml's agent.oauth_token %s only applies to a workflow whose agent.auth is oauth; %s's agent.auth is %s",
-				pluginwire.Printable(token), pluginwire.Printable(repo), pluginwire.Printable(auth)),
-			Fix: "remove agent.oauth_token, or change agent.auth to oauth"}
-	}
-	allowed := config.AllowedClaudeAccounts(lc.ClaudeAccounts, repo)
-	if slices.Contains(allowed, token) {
-		return &doctorCheck{ID: "oauth-token-allowed", OK: true}
-	}
-	printableAllowed := make([]string, len(allowed))
-	for i, n := range allowed {
-		printableAllowed[i] = pluginwire.Printable(n)
-	}
-	return &doctorCheck{ID: "oauth-token-allowed",
-		Problem: fmt.Sprintf("fugaro.yaml's agent.oauth_token %s is not one %s may use (allowed: %s)",
-			pluginwire.Printable(token), pluginwire.Printable(repo), strings.Join(printableAllowed, ", ")),
-		Fix: fmt.Sprintf("add claude_accounts.%s.allow_data_to: [%s] to the operator's local config, or change agent.oauth_token in fugaro.yaml to one of the allowed names",
-			pluginwire.Printable(token), pluginwire.Printable(repo))}
-}
-
-// oauthTokenOf is token's resolvedFile.Cfg.Agent.OAuthToken, "" when rf
-// (fugaroYAMLCheck's third return) is nil: an invalid fugaro.yaml, or one
-// whose project layer resolution failed, already has its own failing
-// "fugaro-yaml" check, so oauthTokenAllowedCheck simply has nothing to say
-// rather than guessing at a value that was never resolved.
-func oauthTokenOf(rf *resolvedFile) string {
-	if rf == nil || rf.Cfg == nil {
-		return ""
-	}
-	return rf.Cfg.Agent.OAuthToken
 }
 
 // authOf is rf's resolvedFile.Cfg.Agent.Auth, "" when rf is nil: the same

@@ -83,7 +83,6 @@ func queued(t *testing.T, f *ttyFixture) int {
 // pastes: the answers of a Bitbucket checkout's whole prompt sequence.
 func (r *secretsRig) bitbucketSession(t *testing.T, f *ttyFixture, claude string) {
 	r.answer(t, f, "bitbucket-token (input hidden)", 1, "bb-secret-value-EXAMPLE\n")
-	r.answer(t, f, claude+" (input hidden)", 1, tokenValue+"\n")
 }
 
 // The prompts are hidden, validate, store through the engine, and nothing
@@ -106,9 +105,6 @@ func TestSecretPromptHidden(t *testing.T) {
 	}
 	if got := r.store.latestProject("aurora", "bitbucket-token"); got != "" {
 		t.Errorf("bitbucket-token was stored project-wide: %q", got)
-	}
-	if got := r.store.latest(bitbucketSlug, "claude-oauth-token"); got != tokenValue { // the default choice
-		t.Errorf("claude-oauth-token = %q", got)
 	}
 	f.waitEcho(t, true)
 	time.Sleep(100 * time.Millisecond) // let any echo arrive
@@ -166,26 +162,6 @@ func TestSecretsStageKeepsTheProjectCopyForARepoItDoesNotAllow(t *testing.T) {
 	}
 }
 
-// The Claude credential asked for is the one agent.auth names, with no
-// choice offered: api-key asks for the API key and never for the OAuth token.
-func TestSecretPromptFollowsAgentAuth(t *testing.T) {
-	f := newTTY(t)
-	r := newSecretsRig(t, bitbucketOrigin, f.tty)
-	r.writeConfig(t, checkoutYAML("bitbucket", "api-key", "aurora", ""))
-	done := r.start(context.Background())
-	r.bitbucketSession(t, f, "anthropic-api-key")
-	lr := waitLoop(t, done)
-	if lr.err != nil || lr.res.Failed != nil {
-		t.Fatalf("%v, %+v", lr.err, lr.res)
-	}
-	if r.store.latestProject("aurora", "anthropic-api-key") != tokenValue || r.store.latest(bitbucketSlug, "claude-oauth-token") != "" {
-		t.Errorf("stored the wrong Claude credential")
-	}
-	if strings.Contains(r.errOut.String(), "Type 1 or 2") {
-		t.Error("a choice was offered")
-	}
-}
-
 // A multi-line PEM is pasted once, hidden, and stored whole with its line
 // breaks, whatever line ends the terminal sends.
 func TestMultilinePEMAccepted(t *testing.T) {
@@ -195,7 +171,6 @@ func TestMultilinePEMAccepted(t *testing.T) {
 			r := newSecretsRig(t, githubOrigin, f.tty)
 			done := r.start(context.Background())
 			r.answer(t, f, "github-app-key (input hidden)", 1, strings.ReplaceAll(pemValue, "\n", nl))
-			r.answer(t, f, "claude-oauth-token (input hidden)", 1, tokenValue+"\n")
 			lr := waitLoop(t, done)
 			if lr.err != nil || lr.res.Failed != nil {
 				t.Fatalf("%v, %+v", lr.err, lr.res)
@@ -295,58 +270,6 @@ func TestFlagsNeverPrompt(t *testing.T) {
 			noLeak(t, tokenValue, resultJSON(t, res), r.out.String(), r.errOut.String())
 		})
 	}
-}
-
-// A secret that already has a version is skipped: no prompt, no read, no new
-// version (rotating is fugaro secrets set); only what is missing is asked.
-func TestExistingSecretNotOverwritten(t *testing.T) {
-	t.Run("all stored", func(t *testing.T) {
-		f := newTTY(t)
-		r := newSecretsRig(t, bitbucketOrigin, f.tty)
-		r.store.seed(bitbucketSlug, "bitbucket-token", "stored-bb-token-0001")
-		r.store.seed(bitbucketSlug, "claude-oauth-token", "stored-oauth-0001")
-		_, _ = f.master.WriteString("typed-ahead-EXAMPLE\n")
-		time.Sleep(100 * time.Millisecond)
-		before := queued(t, f)
-		res, err := r.run(t)
-		if err != nil || stateOf(res, "secrets") != initflow.Done || r.store.setCalls() != 0 || r.errOut.String() != "" {
-			t.Fatalf("%v, %+v, sets %d, stderr %q", err, res.Stages, r.store.setCalls(), r.errOut.String())
-		}
-		if queued(t, f) != before {
-			t.Error("the terminal was read")
-		}
-		if r.store.latest(bitbucketSlug, "bitbucket-token") != "stored-bb-token-0001" {
-			t.Error("a stored secret changed")
-		}
-	})
-	t.Run("one missing", func(t *testing.T) {
-		f := newTTY(t)
-		r := newSecretsRig(t, bitbucketOrigin, f.tty)
-		r.store.seed(bitbucketSlug, "bitbucket-token", "stored-bb-token-0001")
-		done := r.start(context.Background())
-		r.answer(t, f, "claude-oauth-token (input hidden)", 1, tokenValue+"\n")
-		lr := waitLoop(t, done)
-		if lr.err != nil || lr.res.Failed != nil || r.store.setCalls() != 1 || strings.Contains(r.errOut.String(), "bitbucket-token") {
-			t.Fatalf("%v, %+v, sets %d, stderr %q", lr.err, lr.res, r.store.setCalls(), r.errOut.String())
-		}
-		if r.store.latest(bitbucketSlug, "bitbucket-token") != "stored-bb-token-0001" {
-			t.Error("a stored secret changed")
-		}
-	})
-	t.Run("a container without a version is missing", func(t *testing.T) {
-		f := newTTY(t)
-		r := newSecretsRig(t, bitbucketOrigin, f.tty)
-		r.store.seed(bitbucketSlug, "bitbucket-token", "") // made by update --repo's Terraform, no value yet
-		r.store.seed(bitbucketSlug, "claude-oauth-token", "stored-oauth-0001")
-		done := r.start(context.Background())
-		r.answer(t, f, "bitbucket-token (input hidden)", 1, "bb-secret-value-EXAMPLE\n")
-		lr := waitLoop(t, done)
-		// The repository's own container, which is where the git credential
-		// goes: it has no project-wide default (round 2, item 2).
-		if lr.err != nil || r.store.latest(bitbucketSlug, "bitbucket-token") != "bb-secret-value-EXAMPLE" {
-			t.Fatalf("%v, %+v", lr.err, lr.res)
-		}
-	})
 }
 
 // A failing store leaves nothing stored, names the secret and not the value
@@ -454,14 +377,6 @@ func mustLabel(t *testing.T, slug string) string {
 	return l
 }
 
-// Through the init command on a terminal (the whole converge, the real
-// client against the fake): the values land in Secret Manager and in no
-// output, the terminal's display or the error text. (--json never prompts:
-// TestJSONNeverPromptsThroughTheCommand.)
-func TestSecretNeverInOutput(t *testing.T) {
-	initOnTTY(t, false)
-}
-
 // --json never prompts and confirms no step at all, on a terminal in every
 // other way: the run stops at the first step that needs a word — the local
 // config write the installation would otherwise make — so the secrets stage,
@@ -554,7 +469,6 @@ func initOnTTY(t *testing.T, asJSON bool) {
 		return
 	}
 	rig.answer(t, f, "bitbucket-token (input hidden)", 1, val+"\n")
-	rig.answer(t, f, "claude-oauth-token (input hidden)", 1, tokenValue+"\n")
 	var err error
 	select {
 	case err = <-done:

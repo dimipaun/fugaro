@@ -420,126 +420,6 @@ workflows:
 	}
 }
 
-// The reverse transition: the same state, back to `agent.auth: oauth`. The
-// named account is a variant again and the OAuth credentials are mounted
-// again, so every one of the 14 addresses the forward transition retired is
-// produced by the spec once more — nothing at all retires, and in
-// particular no secret container does (design §6's "zero deletes of any
-// google_secret_manager_secret.*").
-//
-// The real reverse state is this one plus the api-key era's own resources,
-// with the two containers re-adopted by label; the api-key resources the
-// oauth spec no longer produces (the anthropic-api-key container and its
-// grants) are what a reverse transition retires in turn, which is design
-// row A's own "it is the same shape again" and not this test's subject.
-func TestRetirementsReverseAdoptsCleanly(t *testing.T) {
-	st := originState(t)
-	spec := originSpec(t, `agent: { auth: oauth }`)
-	rets := Retirements(st.Addresses(), spec)
-	var addrs []string
-	for _, r := range rets {
-		addrs = append(addrs, r.Address)
-	}
-	if len(rets) != 0 {
-		t.Errorf("the reverse transition retired %v, want nothing: everything the forward one retired is produced again", addrs)
-	}
-	for _, r := range rets {
-		if strings.HasPrefix(r.Address, "module.repo.google_secret_manager_secret.") {
-			t.Errorf("%s retired; the reverse transition must never retire a secret container", r.Address)
-		}
-	}
-	// And the OAuth containers really are produced again, so the assertion
-	// above is not vacuous.
-	produced := spec.Addresses()
-	for _, want := range []string{
-		`module.repo.google_secret_manager_secret.this["claude-oauth-token"]`,
-		`module.repo.google_secret_manager_secret.this["claude-oauth-token-bmb"]`,
-		`module.repo.module.workflow["go_bmb"].google_cloud_run_v2_job.this[0]`,
-	} {
-		if !slices.Contains(produced, want) {
-			t.Errorf("the oauth spec does not produce %s", want)
-		}
-	}
-}
-
-// The row-F pin (P6): a named Claude account dropped from the local config
-// is not a retirement, because discovery finds the container it left behind
-// and Readiness unions it back into the spec's Secrets (project-secrets.md
-// §5 N4, merged as #343). This design adds no second mechanism, and this
-// test is what says so: the container is in the state, the config no longer
-// computes it, and Retirements does not return it.
-func TestRetirementsProviderDroppedIsTheUnionCase(t *testing.T) {
-	ctx := context.Background()
-	// The config no longer names bmb: no named variant, and no
-	// claude-oauth-token-bmb in rs.Secrets.
-	out := installationOutputs()
-	out.Operators = []string{originMember}
-	out.Launchers = []string{originMember}
-	cfg := `version: 1
-project: aurora
-git: { provider: github, base_branch: main }
-agent: { auth: oauth }
-workflows:
-  go:
-    commands: { build: npm run build, test: npm test }
-`
-	lc := parseLC(t, `version: 1
-name: aurora
-gcp_project: proj-1234
-region: us-east5
-runs_bucket: fugaro-runs-proj-1234
-registry_host: us-east5-docker.pkg.dev/proj-1234
-base_images: {base: us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:dev-0123abc}
-repos:
-  acme/webapp: { provider: github, base_branch: main, workflows: [go], github_app_id: "123456" }
-`)
-	spec, err := Repo(Inputs{LC: lc, Repo: "acme/webapp", Cfg: parseCfg(t, []byte(cfg)), Installation: out})
-	if err != nil {
-		t.Fatal(err)
-	}
-	const logical = "claude-oauth-token-bmb"
-	const id = "fugaro-aurora-claude-oauth-token-bmb"
-	if _, ok := spec.Secrets[logical]; ok {
-		t.Fatal("fixture bug: the dropped account's secret must not be in the config's own Secrets")
-	}
-
-	// Discovery found it live and labelled it ours; Readiness unions it in.
-	f := newCloud(t)
-	f.gcs.AddBucket(spec.Installation.RunsBucket, testProjectNumber, managed)
-	ex := Existing{
-		Jobs:          map[string]string{},
-		DisplayNames:  map[string]string{},
-		CheckJob:      true,
-		ExtraSecrets:  map[string]string{logical: id},
-		ProjectNumber: testProjectNumber,
-	}
-	got, _, err := Readiness(ctx, f.c, spec, ex, false, "update")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.Secrets[logical] != id {
-		t.Fatalf("Readiness did not union the labelled container back in: Secrets[%s] = %q", logical, got.Secrets[logical])
-	}
-	if !slices.Contains(got.Addresses(), `module.repo.google_secret_manager_secret.this["`+logical+`"]`) {
-		t.Fatal("the unioned container is not among the addresses the spec produces")
-	}
-
-	st := originState(t)
-	for _, r := range Retirements(st.Addresses(), got) {
-		if strings.HasPrefix(r.Address, "module.repo.google_secret_manager_secret.") {
-			t.Errorf("%s retired; a container discovery found by label is unioned back, never retired", r.Address)
-		}
-	}
-	// The named variant really is gone from the spec, so the union is the
-	// only thing keeping the container: without it, this is a retirement.
-	plain := Retirements(st.Addresses(), spec)
-	if !slices.ContainsFunc(plain, func(r Retirement) bool {
-		return r.Address == `module.repo.google_secret_manager_secret.this["`+logical+`"]`
-	}) {
-		t.Error("fixture bug: without the union the dropped account's container must be a retirement")
-	}
-}
-
 // The origin transition as it really runs today, with #329's union in
 // front of the spec (I4): discovery finds both OAuth containers live and
 // labelled, Readiness unions them back into spec.Secrets, so the module
@@ -1702,7 +1582,7 @@ func TestOrphansAsksTheMountsNotTheUnionedSecretsMap(t *testing.T) {
 	for _, n := range notes {
 		got = append(got, n.Logical)
 	}
-	if !slices.Equal(got, []string{"claude-oauth-token-bmb", "released-token"}) {
+	if !slices.Equal(got, []string{"anthropic-api-key", "claude-oauth-token-bmb", "released-token"}) {
 		t.Errorf("notes = %q, want the two containers no job mounts, and not the one the spec mounts", got)
 	}
 	for _, n := range notes {
@@ -1728,7 +1608,7 @@ func TestOrphansAsksTheMountsNotTheUnionedSecretsMap(t *testing.T) {
 	for _, n := range notes {
 		got = append(got, n.Logical)
 	}
-	if !slices.Equal(got, []string{"claude-oauth-token-bmb", "released-token"}) {
+	if !slices.Equal(got, []string{"anthropic-api-key", "claude-oauth-token-bmb", "released-token"}) {
 		t.Errorf("notes = %q, want the same two: the state does not change what a note is", got)
 	}
 }
@@ -1934,70 +1814,6 @@ func TestRetireSetNeverCountsANote(t *testing.T) {
 }
 
 // --- The mix's own convergence (B2)
-
-// An installation at the release before the mix converges in one `fugaro
-// update`: the repository that now names a stage account gains that account's
-// job, its accessor on the account's token and the container the token lives
-// in, and the update retires nothing at all. Nothing the installation already
-// manages leaves the state, so there is no job for the Cloud Run API to
-// delete, no container to re-adopt and no operator step: the previous
-// release's configuration and this one's differ by additions, and the one
-// confirmation covers them.
-//
-// The types are the second half of the claim. Every address the update adds
-// is of a type the previous plan already declared -- the variant is the same
-// module instantiation the oauth account variants have used since
-// docs/named-oauth-tokens/spec.md -- so the update asks for no new row in
-// the cover tables, which is what "no more than the grants the design lists"
-// means for one confirmation.
-func TestInstallationAtThePreviousVersionConvergesToTheMix(t *testing.T) {
-	beforeIn := repoRootInputs(t, `agent: { auth: api-key }`)
-	beforeIn.LC = parseLC(t, repoRootAPIKeyLC)
-	before, err := Repo(beforeIn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	after := repoRootFixtureSpec(t, "repo_root_mixed")
-	if got, want := slices.Sorted(maps.Keys(before.Workflows)), []string{"web"}; !slices.Equal(got, want) {
-		t.Fatalf("the previous version's spec has jobs %v, want %v", got, want)
-	}
-
-	if rets := Retirements(before.Addresses(), after); len(rets) != 0 {
-		t.Errorf("the update retires %d addresses of the installation it upgrades: %+v", len(rets), rets)
-	}
-	added := missingFrom(after.Addresses(), before.Addresses())
-	if len(added) == 0 {
-		t.Fatal("the update adds nothing: the fixture no longer exercises the mix")
-	}
-	const (
-		variant   = "web_bmb"
-		container = "claude-oauth-token-bmb"
-	)
-	types := func(addrs []string) map[string]bool {
-		out := map[string]bool{}
-		for _, a := range addrs {
-			segs := addressSegments(a)
-			if len(segs) < 2 {
-				continue
-			}
-			typ, _, _ := resourceOf(segs)
-			out[typ] = true
-		}
-		return out
-	}
-	known := types(before.Addresses())
-	for _, a := range added {
-		if !strings.Contains(a, variant) && !strings.Contains(a, container) {
-			t.Errorf("the update adds %s, which belongs to neither the account's variant nor its token", a)
-			continue
-		}
-		segs := addressSegments(a)
-		typ, _, _ := resourceOf(segs)
-		if !known[typ] {
-			t.Errorf("the update adds %s of type %s, which the previous plan never declared: the cover tables would need a row for it", a, typ)
-		}
-	}
-}
 
 // TestDeployedSecretIDsReadsEveryJobsMounts: the read G4's delete decision is
 // made from, on the shapes a real installation's jobs have — a job mounting

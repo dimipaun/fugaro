@@ -1,13 +1,11 @@
 package cli
 
 import (
-	"errors"
 	"os"
 	"strings"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
-	"github.com/dimipaun/fugaro/internal/imagecheck"
 	"github.com/dimipaun/fugaro/internal/task"
 )
 
@@ -54,115 +52,6 @@ func retireBuildRig(t *testing.T, o retireOpts) (*retireRig, *fakeBuilder) {
 		}, []byte("v"))
 	}
 	return r, fb
-}
-
-// The four words a residue line always carries, whichever step stopped the
-// run: that the state removal happened, which addresses it took out (the two
-// the retirement removes from the state -- the kept container no apply
-// destroys and the job the API finishes), that the job is still there to
-// delete, and the command that
-// finishes the job. The step's own failure keeps its own words in the error
-// (retireLeftover returns it unchanged), so each test asserts that separately.
-func assertResidue(t *testing.T, text string) {
-	t.Helper()
-	for _, want := range []string{
-		"the run stopped after the state removal",
-		"nothing managing them",
-		retireKeptAddr, retireJobAddr,
-		"the Cloud Run job " + retireJobName,
-		updateNextCommand,
-	} {
-		if !strings.Contains(text, want) {
-			t.Errorf("the residue does not say %q:\n%s", want, text)
-		}
-	}
-}
-
-// SecretVersions (init.go's step 6, the first read after the retirement's
-// apply). Its failure cannot be injected by secret ID: Readiness reads the
-// versions of the same secrets earlier in the same run. So the count of a
-// successful run's version reads arms the failure for the last of them, which
-// is the one this step makes.
-func TestInitRepoRetireNamesTheStopAtTheSecretVersionsRead(t *testing.T) {
-	count := newRetireRig(t, retireOpts{protection: true})
-	if _, _, err := executeStdin(t, "aurora\naurora\n", "setup", "--repo"); err != nil {
-		t.Fatalf("the run to count the version reads failed: %v", err)
-	}
-	total := count.sm.VersionsListCalls()
-	if total == 0 {
-		t.Fatal("the run read no secret versions at all")
-	}
-
-	r := newRetireRig(t, retireOpts{protection: true})
-	r.sm.FailVersionsAfter = total - 1
-	out, errOut, err := executeStdin(t, "aurora\naurora\n", "setup", "--repo")
-	if ExitCode(err) != ExitRemoteError {
-		t.Fatalf("exit %d, err %v\n%s%s", ExitCode(err), err, out, errOut)
-	}
-	assertResidue(t, out+errOut)
-	if !strings.Contains(err.Error(), "listing the versions of secret") {
-		t.Errorf("the error is not the version read's: %v", err)
-	}
-}
-
-// NeedsBuild (the built-record read of the repository's runs bucket): with
-// no record, the workflow needs its first image built, which is what brings
-// the run past this step and into the build.
-func TestInitRepoRetireNamesTheStopAtTheBuiltRecordRead(t *testing.T) {
-	r, _ := retireBuildRig(t, retireOpts{protection: true})
-	slug, err := task.Slug("bitbucket", "acme/sandbox")
-	if err != nil {
-		t.Fatal(err)
-	}
-	r.gcs.Put(initRunsBucket, imagecheck.RecordKey(slug, "app"), []byte("{}"))
-	r.gcs.FailObjectGetsAfter(initRunsBucket, imagecheck.RecordKey(slug, "app"), 1)
-	out, errOut, runErr := executeStdin(t, "aurora\naurora\naurora\n", "setup", "--repo")
-	if ExitCode(runErr) != ExitRemoteError {
-		t.Fatalf("exit %d, err %v\n%s%s", ExitCode(runErr), runErr, out, errOut)
-	}
-	assertResidue(t, out+errOut)
-	if !strings.Contains(runErr.Error(), imagecheck.RecordKey(slug, "app")) {
-		t.Errorf("the error is not the record read's: %v", runErr)
-	}
-}
-
-// offerBuilds: the build is offered, confirmed, submitted and fails. The
-// first apply has already happened, so the residue is owed here too -- this
-// is the call site the review found could be unwired without a test failing.
-func TestInitRepoRetireNamesTheStopAtTheFirstBuild(t *testing.T) {
-	r, fb := retireBuildRig(t, retireOpts{protection: true})
-	fb.waitErr = errors.New("the build failed")
-	out, errOut, runErr := executeStdin(t, "aurora\naurora\naurora\n", "setup", "--repo")
-	if ExitCode(runErr) != ExitRemoteError {
-		t.Fatalf("exit %d, err %v\n%s%s", ExitCode(runErr), runErr, out, errOut)
-	}
-	assertResidue(t, out+errOut)
-	if len(fb.specs) != 1 {
-		t.Errorf("builds submitted = %d, want the one the step offered", len(fb.specs))
-	}
-	if applies := r.applies(t); len(applies) != 1 {
-		t.Errorf("applies = %v, want the retirement's one apply before the build", applies)
-	}
-}
-
-// The re-plan: the build succeeded, so planRepo runs again to deploy the
-// image, and that plan fails. It is the last call site before the job
-// delete, and the one a stop in leaves the newest images undeployed.
-func TestInitRepoRetireNamesTheStopAtTheRePlan(t *testing.T) {
-	r, _ := retireBuildRig(t, retireOpts{protection: true})
-	r.script["plan"] = []map[string]any{
-		{"exit": 2}, // the retirement's plan
-		{"exit": 1, "stderr": "Error: the re-plan could not be made\n"},
-	}
-	r.save(t)
-	out, errOut, runErr := executeStdin(t, "aurora\naurora\naurora\n", "setup", "--repo")
-	if ExitCode(runErr) != ExitRemoteError {
-		t.Fatalf("exit %d, err %v\n%s%s", ExitCode(runErr), runErr, out, errOut)
-	}
-	assertResidue(t, out+errOut)
-	if !strings.Contains(runErr.Error(), "the re-plan could not be made") {
-		t.Errorf("the error is not the re-plan's: %v", runErr)
-	}
 }
 
 // resolveForBuild's call site, the one step of the five whose failure no

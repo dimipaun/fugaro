@@ -275,6 +275,18 @@ func resolutionNotesAndRefusals(res *config.Resolution, refuseLifted bool) (note
 		}
 		notes = append(notes, config.Problem{Message: n.Why})
 	}
+	// The retired keys (X2): release 2 refuses them on the default branch with
+	// the row's own sentence and names them anywhere else, as the lifted keys
+	// above are. The sentence carries no path of its own (ScopeRow.RetiredWhy),
+	// so the problem names the key it is about.
+	for _, n := range res.Retired {
+		p := config.Problem{Path: n.Path, Message: n.Why, Code: config.CodeRetiredRefused}
+		if refuseLifted {
+			problems = append(problems, p)
+			continue
+		}
+		notes = append(notes, p)
+	}
 	for _, ig := range res.IgnoredKeys {
 		// The same shape as C1's, for the same reason (IgnoredKeyNote.Why).
 		notes = append(notes, config.Problem{Message: ig.Why})
@@ -380,12 +392,6 @@ func budgetProblems(ctx context.Context, cfg *config.Config, lc *localcfg.Config
 			Message: "per_day_usd is enforced by the runner against this repository's day counter only while the project has the shared budget (update --firebase-project, mode observe or enforce); on a project without it nothing enforces it. A lower RTDB cap wins"})
 	}
 	if lc == nil || lc.Name != cfg.Project {
-		// No ceiling to compare with, but a committed enforce is the
-		// effective mode whatever the ceiling says (the stricter layer
-		// wins), so Vertex under it is refused on every run.
-		if cfg.Agent.Auth == "vertex" && cfg.Budget != nil && cfg.Budget.Mode == policy.ModeEnforce {
-			problems = append(problems, config.Problem{Path: "agent.auth", Message: vertexBudgetRefusal})
-		}
 		return problems, warnings, nil
 	}
 	// The ceiling is the run's own, governance included: the runner puts the
@@ -466,9 +472,6 @@ func budgetProblems(ctx context.Context, cfg *config.Config, lc *localcfg.Config
 	}
 	for _, p := range allowNotes {
 		named[p.Path] = true
-	}
-	if cfg.Agent.Auth == "vertex" && e.Mode == policy.ModeEnforce {
-		problems = append(problems, config.Problem{Path: "agent.auth", Message: vertexBudgetRefusal})
 	}
 	// The price rules are every mode's: a model the gateway cannot price is
 	// refused under observe as it is under enforce (D3020), and the fix is the

@@ -171,7 +171,7 @@ func TestSecretsReadTheDefaultBranchFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	cmds := strings.Join(res.Left[0].Commands, "\n")
-	if strings.Contains(cmds, "evil-token") || strings.Contains(cmds, "anthropic-api-key") || !strings.Contains(cmds, "claude-oauth-token") {
+	if strings.Contains(cmds, "evil-token") || strings.Contains(cmds, "anthropic-api-key") || !strings.Contains(cmds, "bitbucket-token") {
 		t.Errorf("the working tree's fugaro.yaml was read:\n%s", cmds)
 	}
 	// A repository with only a working-tree fugaro.yaml has no default-branch

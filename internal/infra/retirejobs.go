@@ -13,6 +13,8 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
+	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
 // This file is issue #3686's second half: the shared project jobs an
@@ -93,6 +95,39 @@ func WithoutOldProjectJobs(vars []byte) ([]byte, error) {
 		return vars, nil
 	}
 	return json.Marshal(doc)
+}
+
+// ProjectJobModelSwitchOn is whether the installation's launches already moved
+// to the profile jobs (J4): the workflow-to-entry mapping the local config
+// carries names a profile job for every workflow of every repository the config
+// declares.
+//
+// The mapping is judged whole and not key by key: the launcher still sends a
+// workflow the mapping does not name to its repository's per-account job
+// (internal/cli's project_job.go), and a repository with some workflows mapped
+// and others left behind is the mixing of the two job models the plan declines
+// (D3604). Such an installation still launches on the old jobs, so nothing may
+// retire them, and it is the predicate both the retirement and the credentials
+// refresh ask before they treat the two legacy axes as gone.
+//
+// A mapping the config does not carry at all — an installation whose switch was
+// skipped — is the same answer, and a repository whose provider the config does
+// not name cannot be looked up and counts as an unmapped one: a switch this
+// reader cannot call complete is one whose old jobs stay.
+func ProjectJobModelSwitchOn(lc *localcfg.Config) bool {
+	if lc == nil || len(lc.WorkflowImages) == 0 {
+		return false
+	}
+	for _, repo := range slices.Sorted(maps.Keys(lc.Repos)) {
+		r := lc.Repos[repo]
+		for _, workflow := range r.Workflows {
+			key, err := projectpolicy.WorkflowImageKey(r.Provider, repo, workflow)
+			if err != nil || lc.WorkflowImages[key] == "" {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // ProjectJobRetirements is every address the installation's state still holds

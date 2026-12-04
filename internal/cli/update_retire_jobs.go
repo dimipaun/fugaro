@@ -4,15 +4,12 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"maps"
-	"slices"
 	"strings"
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/localcfg"
-	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/safetext"
 )
 
@@ -105,47 +102,19 @@ func retiresProjectJobs(door string) bool {
 }
 
 // jobModelSwitchOn is whether this installation's launches already moved to
-// the profile jobs (J4): the workflow-to-entry mapping this run's config
-// carries names a profile job for every workflow of every repository the
-// config declares. J4 publishes a mapping it kept and drops one it did not, so
-// the mapping an update reads back is the switch's own state — an installation
-// whose switch was skipped carries none, and the old jobs it still launches on
-// stay (J5a, D3602).
+// the profile jobs (J4): the workflow-to-entry mapping the config carries names
+// a profile job for every workflow of every repository the config declares. J4
+// publishes a mapping it kept and drops one it did not, so the mapping an
+// update reads back is the switch's own state — an installation whose switch
+// was skipped carries none, and the old jobs it still launches on stay (J5a,
+// D3602).
 //
-// The mapping is judged whole and not key by key: the launcher still sends a
-// workflow the mapping does not name to its repository's per-account job
-// (project_job.go), and a repository with some workflows mapped and others left
-// behind is the mixing of the two job models the plan declines (D3604). Such an
-// installation still launches on the old jobs, so this update may not retire
-// them: a switch one workflow short is not a switch.
-func jobModelSwitchOn(lc *localcfg.Config) bool {
-	if lc == nil || len(lc.WorkflowImages) == 0 {
-		return false
-	}
-	return !jobModelLeavesAWorkflowUnmapped(lc)
-}
-
-// jobModelLeavesAWorkflowUnmapped is whether some workflow a declared
-// repository carries has no entry in the mapping: the mapping key that look-up
-// is written and read under (projectpolicy.WorkflowImageKey), so a reader and
-// the migration that wrote it cannot disagree about which workflow a mapping
-// belongs to.
-//
-// A repository whose provider this config does not name cannot be looked up at
-// all, and it answers as an unmapped one: a switch this run cannot call
-// complete is one whose old jobs stay.
-func jobModelLeavesAWorkflowUnmapped(lc *localcfg.Config) bool {
-	for _, repo := range slices.Sorted(maps.Keys(lc.Repos)) {
-		r := lc.Repos[repo]
-		for _, workflow := range r.Workflows {
-			key, err := projectpolicy.WorkflowImageKey(r.Provider, repo, workflow)
-			if err != nil || lc.WorkflowImages[key] == "" {
-				return true
-			}
-		}
-	}
-	return false
-}
+// It is infra.ProjectJobModelSwitchOn, which is the same question the
+// credentials refresh asks before it holds the service's two legacy tables to
+// the jobs the installation's record still names (J5b): one predicate, so the
+// retirement and the tables it forgets cannot disagree about which axes are
+// gone.
+func jobModelSwitchOn(lc *localcfg.Config) bool { return infra.ProjectJobModelSwitchOn(lc) }
 
 // retireProjectJobs retires the project jobs the document this run applies no
 // longer declares and leaves whole the ones no run may be taken off, and
@@ -209,45 +178,62 @@ func (r *initRun) retireProjectJobs(ctx context.Context, c *infra.Clients, t *tf
 	if err != nil {
 		return nil, userErr("%v", err)
 	}
+	var kept []string
+	var byFamily []jobFamilyRetire
+	var rows []infra.Retirement
+	if len(rets) > 0 {
+		// A row no update retires by itself stops the whole set: a table entry
+		// this program has not decided on, or a resource the project module grew
+		// that holds data, is not something an unasked update takes down, and
+		// taking the rest of the instance apart around it would be half a
+		// retirement. Nothing was removed and nothing was deleted when this fires.
+		if stops := infra.ProjectJobRetireStops(rets); len(stops) > 0 {
+			var b strings.Builder
+			fmt.Fprintf(&b, "this update does not retire the %d project %s its configuration no longer declares: nothing was removed from Terraform's state and nothing was deleted.\n",
+				len(stops), plural(len(stops), "job resource", "job resources"))
+			for _, s := range stops {
+				fmt.Fprintf(&b, "  %s — %s\n", s.Address, s.Why)
+			}
+			b.WriteString("The project module is not one this release retires: report it, and keep the job declared until then.")
+			return nil, userErr("%s", b.String())
+		}
+		kept, byFamily = r.deleteRetiredJobs(ctx, c, spec, declared, rets)
+		// An instance this run could not take down is a change left for a later
+		// update, and this run writes no fingerprint over one: the next run would
+		// skip the installation root before reaching this step (D3450).
+		r.rootDeferred = r.rootDeferred || len(kept) > 0
+		// An instance this run keeps stays WHOLE: its rows stay in Terraform's
+		// state, no delete at its addresses is admitted to the plan, and its job
+		// goes back into the document the plan is made from, out of the record this
+		// machine holds (carryKeptProjectJobs). Nothing about it is this run's to
+		// take apart, so the plan produces no address of it, and the next update
+		// retires it once the execution has finished. Removing its job's row
+		// instead — what this step used to do — left the apply below free to
+		// destroy the service account and the grants the run in flight reaches the
+		// runs bucket and Vertex through; and leaving the row in place without the
+		// job in the document is a plan that deletes a protected job, which refuses
+		// the whole update.
+		rows = infra.ProjectJobRetiredRows(rets, kept)
+		if len(kept) > 0 {
+			if err := r.carryKeptProjectJobs(wd, kept); err != nil {
+				return nil, err
+			}
+		}
+	}
+	// The service forgets the accounts of the jobs this run retires (J5b), and
+	// the refresh is asked on EVERY switched update whatever that update retires:
+	// prepare's own runs over the record before WithoutOldProjectJobs takes the
+	// old declarations out of it, so an update that retires nothing — an
+	// installation whose old jobs are all gone — would otherwise leave the rows
+	// the config still derives for them, and the next apply would admit accounts
+	// of jobs the installation does not hold. Asked here, over the document the
+	// strip and the carry have just left, the same refresh forgets them: the jobs
+	// a run in flight kept are the ones it still names, and their rows stay.
+	if err := r.forgetRetiredJobAccounts(wd); err != nil {
+		r.warn(fmt.Sprintf("the credentials service's job table was not refreshed: %v", err))
+	}
 	if len(rets) == 0 {
 		return nil, nil
-	}
-	// A row no update retires by itself stops the whole set: a table entry
-	// this program has not decided on, or a resource the project module grew
-	// that holds data, is not something an unasked update takes down, and
-	// taking the rest of the instance apart around it would be half a
-	// retirement. Nothing was removed and nothing was deleted when this fires.
-	if stops := infra.ProjectJobRetireStops(rets); len(stops) > 0 {
-		var b strings.Builder
-		fmt.Fprintf(&b, "this update does not retire the %d project %s its configuration no longer declares: nothing was removed from Terraform's state and nothing was deleted.\n",
-			len(stops), plural(len(stops), "job resource", "job resources"))
-		for _, s := range stops {
-			fmt.Fprintf(&b, "  %s — %s\n", s.Address, s.Why)
-		}
-		b.WriteString("The project module is not one this release retires: report it, and keep the job declared until then.")
-		return nil, userErr("%s", b.String())
-	}
-	kept, byFamily := r.deleteRetiredJobs(ctx, c, spec, declared, rets)
-	// An instance this run could not take down is a change left for a later
-	// update, and this run writes no fingerprint over one: the next run would
-	// skip the installation root before reaching this step (D3450).
-	r.rootDeferred = r.rootDeferred || len(kept) > 0
-	// An instance this run keeps stays WHOLE: its rows stay in Terraform's
-	// state, no delete at its addresses is admitted to the plan, and its job
-	// goes back into the document the plan is made from, out of the record this
-	// machine holds (carryKeptProjectJobs). Nothing about it is this run's to
-	// take apart, so the plan produces no address of it, and the next update
-	// retires it once the execution has finished. Removing its job's row
-	// instead — what this step used to do — left the apply below free to
-	// destroy the service account and the grants the run in flight reaches the
-	// runs bucket and Vertex through; and leaving the row in place without the
-	// job in the document is a plan that deletes a protected job, which refuses
-	// the whole update.
-	rows := infra.ProjectJobRetiredRows(rets, kept)
-	if len(kept) > 0 {
-		if err := r.carryKeptProjectJobs(wd, kept); err != nil {
-			return nil, err
-		}
 	}
 	// The addresses of the instances this run retires leave Terraform's state
 	// before the plan, which destroys nothing: the job is already gone (it was
@@ -314,6 +300,39 @@ func (r *initRun) carryKeptProjectJobs(wd *infra.Workdir, names []string) error 
 		}
 	}
 	return nil
+}
+
+// forgetRetiredJobAccounts brings the credentials service's two legacy tables
+// up to date with the document this run has just left: on an installation whose
+// switch is on, every row of them whose job the document no longer declares is
+// dropped, and the rows of the jobs a run in flight kept — the ones the carry
+// put back — stay (infra.RefreshCredentialsServiceJobAccounts, J5b).
+//
+// It is the same refresh prepare runs and the same function, asked again at the
+// one moment it can see the retirement's own answer. Calling it twice costs
+// nothing: it is a function of the document and the config, and the second call
+// derives nothing new for a switched installation.
+func (r *initRun) forgetRetiredJobAccounts(wd *infra.Workdir) error {
+	if !infra.ProjectJobModelSwitchOn(r.lc) {
+		return nil
+	}
+	vars, err := wd.Vars()
+	if err != nil {
+		return userErr("reading the installation's tfvars: %v", err)
+	}
+	if !infra.CredentialsServicePresent(vars) {
+		// No service deployed: there is no table for a retired job's account to
+		// be admitted by, and nothing to refresh.
+		return nil
+	}
+	next, err := infra.RefreshCredentialsServiceJobAccounts(vars, r.lc)
+	if err != nil {
+		return err
+	}
+	if bytes.Equal(next, vars) {
+		return nil
+	}
+	return wd.WriteVars(next)
 }
 
 // jobFamily is one module of the installation root that deploys one job per

@@ -306,8 +306,8 @@ func (e *cloudEnv) projectJobOfRecord(ctx context.Context, job string) (*launchP
 }
 
 // launchProjectJobFor resolves the project job spec runs on, and returns nil
-// for the per-repository path — the job of (slug, WorkflowVariant(workflow,
-// token)), which the backend resolves itself. It never writes and never
+// for the per-repository path — the job of (slug, workflow), which the backend
+// resolves itself. It never writes and never
 // launches: it decides, and every refusal of the launch itself is elsewhere.
 //
 // slug is the repository's storage slug, which the launch already resolved
@@ -1213,9 +1213,9 @@ func projectJobReviewFor(profile, provider, account string, timeout time.Duratio
 // checkProjectJobAccount refuses a launch whose run selects a Claude account
 // the selected profile serves no job for (plan task 3, design §4.4 row 5).
 //
-// On a per-repository job the account is part of the job's own name
-// (gcp.JobName with gcp.WorkflowVariant(workflow, token)), so a run that
-// selects an account is launched on the job that mounts that account's token.
+// On a per-repository job the account is no part of the job's name (JX6): the
+// run's account is its identity, served by the credentials service, so a
+// per-repository run reaches its account's credential through the service.
 // A project job's account is fixed where the job is deployed: it is the
 // account segment of gcp.ProjectJobName, one job per (profile, provider,
 // account) (internal/infra's ProjectJobs), and that job's container holds that
@@ -1293,7 +1293,7 @@ func nonAccountPhrase(account string) string {
 
 // projectJobAccount is a Claude account name as a job's account axis spells it:
 // the default account and no account at all are both "". They are one selection
-// everywhere the axis is computed — gcp.WorkflowVariant joins no segment for
+// everywhere the axis is computed — the account axis joins no segment for
 // either, and config.ProjectJobAccounts spells the default account as the empty
 // one because it rides the profile's no-account job — so a comparison of two
 // accounts is a comparison of what each names beyond the default.

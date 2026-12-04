@@ -809,7 +809,7 @@ func (e *cloudEnv) checkExecutionName(name string) error {
 // FUGARO_RUN the execution itself reports is the run's (gcp.CheckRunExecution).
 //
 // What it used to bind the two by was the execution's job
-// (JobName(slug, WorkflowVariant(spec.Workflow, spec.OAuthToken))). Under the
+// (JobName(slug, spec.Workflow)). Under the
 // project-centric model one job is shared by every repository admitted to a
 // profile (design §4.1), so the job says nothing about which run an
 // execution is: two runs of one job — two --run-id repeats, or two
@@ -851,37 +851,29 @@ func (e *cloudEnv) checkExecution(ctx context.Context, x *backend.Execution, nam
 	return x, nil
 }
 
-// jobWorkflow is gcp.WorkflowVariant(workflow, token), refusing instead of
-// panicking when workflow is not a name WorkflowVariant accepts. Unlike
-// OAuthToken (config.ClaudeAccountNameRE, enforced by task.Spec.Validate on
-// every task.Parse), task.Spec's Workflow field is never shape-checked:
+// repoJobVariant is the variant a per-repository job's name and label are
+// derived from: the workflow itself. The job model gives a per-repository job
+// no account segment — the Claude account a run uses is its identity, served
+// by the credentials service and never a job axis (docs/job-model/spec.md item
+// 4, JX6) — so the variant is the workflow.
+//
+// It refuses instead of building a name from a workflow that is no job name:
+// unlike OAuthToken (config.ClaudeAccountNameRE, enforced by task.Spec.Validate
+// on every task.Parse), task.Spec's Workflow field is never shape-checked.
 // config.WorkflowNameRE only constrains fugaro.yaml's own workflow: keys, not
 // what reaches task.Spec.Workflow, which an unvalidated --workflow flag, a
 // stored task a different process wrote, or bucket data a launcher wrote
-// directly, can all carry unchanged. Every caller here (a fresh launch, and
-// checkExecution's correlation of ls/logs/diagnose/--retry/follow-up) must
-// treat "not a workflow name" as "no job can be derived from it", never as a
-// reason to crash.
+// directly, can all carry unchanged. Every caller — the launch path (run.go),
+// the asked window and job name (launch_budget.go) and the Bitbucket-direct
+// check (doctor_brokering.go) — must treat "not a workflow name" as "no job
+// can be derived from it", never as a reason to crash.
 //
-// It is gcp's function and it is not a Cloud-Run-only path (Task 10's step 5,
-// third entry): the variant is what a workflow is CALLED once an account is
-// attached, and both backends name a run's job and label it with the same
-// string -- Batch's job id is `fugaro-<slug>-<variant>-<hash>`
-// (batch.JobID) and its labels carry the variant as gcp.LabelWorkflow
-// (batch.Labels), which is what its Terraform module and the reaper read it
-// back as. Only one caller derives a name a backend would have to have
-// deployed -- `gcp.JobName(slug, variant)` for the job `fugaro update`
-// applies per repository -- and that one is behind an assertion that the
-// selected backend keeps deployed jobs at all (run.go's jobImageReader, whose
-// other arm is Batch; TestTheWorkflowVariantIsTheNameBothBackendsDeriveFrom
-// pins the sharing).
-func jobWorkflow(workflow, token string) (variant string, ok bool) {
-	defer func() {
-		if recover() != nil {
-			variant, ok = "", false
-		}
-	}()
-	return gcp.WorkflowVariant(workflow, token), true
+// Both backends name a run's per-repository job and label it with this same
+// string -- Batch's job id is `fugaro-<slug>-<variant>-<hash>` (batch.JobID)
+// and its labels carry the variant as gcp.LabelWorkflow (batch.Labels) -- so
+// the one derivation is this function's.
+func repoJobVariant(workflow string) (variant string, ok bool) {
+	return workflow, config.WorkflowNameRE.MatchString(workflow)
 }
 
 // parseRunRef is runstore.ParseRef, with a bad reference as a user error.
@@ -982,22 +974,6 @@ func repoFromOrigin(origin string) (string, bool) {
 func checkoutConfig(ctx context.Context, repo string) *config.Config {
 	cfg, _ := checkoutParse(ctx, repo)
 	return cfg
-}
-
-// refuseSharedCheckout refuses a launch from repo's checkout when its
-// fugaro.yaml (or the project layer it resolves over) declares checkout:
-// shared before the release that builds shared images. A launch reads that
-// file leniently, so without this the refused file just reads as no file and
-// the launch fails on whatever it then lacks (the git provider, the
-// workflow), or starts a job the runner refuses at bootstrap.
-func refuseSharedCheckout(ctx context.Context, repo string) error {
-	_, problems := checkoutParse(ctx, repo)
-	for _, p := range problems {
-		if strings.Contains(p.Message, config.SharedCheckoutRefusal) {
-			return userErr("fugaro.yaml: %s (see fugaro validate)", p)
-		}
-	}
-	return nil
 }
 
 // noCheckoutKey is the context key withoutCheckout installs.

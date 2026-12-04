@@ -252,8 +252,8 @@ func (u *ticketUnanswered) Unwrap() error { return u.err }
 // account is the account the execution will run as (runAccount), derived by the
 // caller because the launch's own slip names the same string and the two must
 // not be able to disagree; job is the job the execution will really run on, and
-// variant is the workflow it is created with — run.go's jobWorkflow of the
-// spec's workflow and its account token, the same string the backend is handed
+// variant is the workflow it is created with — run.go's repoJobVariant of the
+// spec's workflow, the same string the backend is handed
 // as backend.LaunchSpec.Workflow, derived by the caller for the same reason
 // account is: a Batch job's name must be the one this launch really creates.
 func (e *cloudEnv) launchTicketFor(ctx context.Context, slug string, spec *task.Spec, account, variant string, job *launchProjectJob, reviewJob bool, now time.Time) (*launchTicket, error) {
@@ -511,14 +511,25 @@ func (e *cloudEnv) launchTicketRequest(ctx context.Context, slug string, spec *t
 		// job's own — and a launcher names one once J3 targets it.
 		Workflow: spec.Workflow, Purpose: purpose,
 	}
-	if e.issuerAttempt != "" {
+	if e.issuerAttempt != "" || spec.Resumes != "" {
 		// An orchestrator's ask may name no context repository at all (D3136),
 		// and LM24's check refuses one that does: the reference it carries is
 		// what makes it an orchestrator's ask, and the run it re-issues is
 		// signed for the run and its branch alone. The plan's decision, not this
 		// file's — and a run the resident re-issues reads no context repository.
+		// A resume is the same class's ask for the same reason (D3189): the
+		// reference to the pause it continues is what makes its ask the
+		// orchestrator's, and what such an ask may be issued is the chain it
+		// continues and nothing beside it.
 		req.ContextRepos = nil
 	}
+	// The pause this launch continues (D3189), which only the orchestrator's
+	// class may name: the service holds the ask to its own record of the node
+	// it wrote for that run (identity_orchestrated.go), and refuses a resume
+	// for a pause it did not write. A resume from any other class is refused
+	// there in the service's own words, which is why a launcher that resumes
+	// one presents the orchestrator's identity and not a person's.
+	req.Resumes = spec.Resumes
 	// Job is the full resource name of the Cloud Batch job this launch is about
 	// to create, and the empty value for a Cloud Run launch — every launch of
 	// that backend names none (R18): the service writes it on the run's record,

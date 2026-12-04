@@ -101,27 +101,65 @@ func TestUpdateWaitsOnlyOnEpoch(t *testing.T) {
 	}
 }
 
-// TestReleaseAloneIsNotStale: an entry whose record states this binary's epoch
-// and was built recently is not stale, whatever release its base ref names —
-// the release behind's included. Nothing is rebuilt and nothing is submitted:
-// a release no longer makes an image stale (D3446).
-func TestReleaseAloneIsNotStale(t *testing.T) {
+// TestPreviousBaseIsRebuiltAndStaysCurrent: an entry whose record states this
+// binary's epoch and was built recently, but whose base names the release
+// behind, is stale — the 2026-12-04 incident, where a catalog project's jobs
+// halted because their image was left FROM the release behind while the base's
+// epoch had not moved. `fugaro update` rebuilds it here and waits for it, and
+// once the rebuild has written this release's record a second update rebuilds
+// nothing: the installation reaches the new base in one update and then stays
+// there.
+func TestPreviousBaseIsRebuiltAndStaysCurrent(t *testing.T) {
 	behind := thisReleaseBuild()
 	behind.base = pinnedRef(config.BaseKind, convergePrev)
-	_, built, opts := catalogStaleRig(t, behind, behind)
+	_, built, opts := catalogStaleRig(t, behind, thisReleaseBuild())
+	// The rebuild writes the entry's record the way the real build does, so the
+	// second run reads this release's base and has nothing to do.
+	recording := catalogRebuild
+	catalogRebuild = func(cmd *cobra.Command, entry string, o imageBuildOptions) error {
+		if err := recording(cmd, entry, o); err != nil {
+			return err
+		}
+		if entry == "server" {
+			putCatalogRecord(t, mustSlug("github", "acme/app"), "server", thisReleaseBuild())
+		}
+		return nil
+	}
+	t.Cleanup(func() { catalogRebuild = recording })
 
 	fakeTerminal(t)
 	out, errOut, err := executeStdin(t, "", "update")
 	if err != nil {
-		t.Fatalf("an installation on the release behind's base image did not converge (exit %d):\n%s\n%s", ExitCode(err), out, errOut)
+		t.Fatalf("an installation whose entry is on the release behind's base image did not converge (exit %d):\n%s\n%s", ExitCode(err), out, errOut)
+	}
+	if got := strings.Join(*built, ","); got != "server" {
+		t.Errorf("the run rebuilt %q, want the entry on the release behind's base image alone: `worker` is already on this release's base", got)
+	}
+	if len(*opts) != 1 || (*opts)[0].noWait {
+		t.Errorf("the run submitted the rebuild with %v, want it waited for: the image is on a base the launcher may refuse", *opts)
+	}
+	if want := "rebuilt 1 catalog image(s) FROM this release's base image: server"; !strings.Contains(out, want) {
+		t.Errorf("the run does not say it rebuilt the entry:\n%s\nwant %q", out, want)
+	}
+	for _, unwanted := range []string{"not covered", "rebuild in the background"} {
+		if strings.Contains(out+errOut, unwanted) {
+			t.Errorf("a run that rebuilt the entry and left no step says %q:\n%s", unwanted, out+errOut)
+		}
+	}
+
+	// The second update: the record names this release's base now, so nothing is
+	// rebuilt and nothing is said.
+	*built, *opts = nil, nil
+	fakeTerminal(t)
+	out2, errOut2, err2 := executeStdin(t, "", "update")
+	if err2 != nil {
+		t.Fatalf("the second update failed (exit %d):\n%s\n%s", ExitCode(err2), out2, errOut2)
 	}
 	if len(*built) != 0 || len(*opts) != 0 {
-		t.Errorf("the run rebuilt or submitted %q, want nothing: the epoch is this binary's and the builds are recent", *built)
+		t.Errorf("the second run rebuilt or submitted %q, want nothing: the entry is on this release's base image", *built)
 	}
-	for _, unwanted := range []string{"catalog image(s) FROM this release's base image", "rebuild in the background", "not covered"} {
-		if strings.Contains(out+errOut, unwanted) {
-			t.Errorf("the run says %q about a catalog that is current:\n%s", unwanted, out+errOut)
-		}
+	if all := out2 + errOut2; strings.Contains(all, "catalog image(s) FROM this release's base image") {
+		t.Errorf("the second run says it rebuilt a catalog image that is current:\n%s", all)
 	}
 }
 

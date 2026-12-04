@@ -97,7 +97,7 @@ func TestStopFractionSchemaAgreesOnZero(t *testing.T) {
 		{
 			name:   "fugaro.yaml",
 			schema: "fugaro.schema.json",
-			head:   minimalRepo + "git: { provider: github }\nagent:\n  auth: api-key\n",
+			head:   minimalRepo + "git: { provider: github }\nagent:\n  review_rounds: 1\n",
 			indent: "  ",
 			tail:   "workflows:\n  app:\n    commands: { build: make, test: make test }\n",
 			parse:  func(b []byte) []Problem { _, ps := Parse(b); return ps },

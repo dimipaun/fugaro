@@ -167,50 +167,6 @@ func reviewTaskSpec(t *testing.T, f *cloudFixture, slug, id string) *task.Spec {
 	return spec
 }
 
-// TestReviewLaunchesOnTheNamedAccount is the command's core: `fugaro review
-// --pr N` writes one task that names the pull request and the account the
-// repository's own fugaro.yaml names (agent.oauth_token, rung 3 of the accounts
-// chain), and starts it on that account's REVIEW-ONLY job — the variant beside
-// the shared project job, which is the whole point of the command (the reviewer
-// left the coder's container, its mounts and its App key; CSR7), and never the
-// shared coding job itself. The account is no longer a flag (CS15): the review
-// job reaches its model by the project's routing table, so what is left for the
-// account to pick is the job the review runs on.
-func TestReviewLaunchesOnTheNamedAccount(t *testing.T) {
-	f := newReviewFixture(t)
-	projectJobCheckoutYAML(t, repoYAMLWithAccount(t, "acme-personal"))
-
-	if _, _, err := reviewCLI(t, "--pr", "7"); err != nil {
-		t.Fatalf("a review of PR #7 on acme-personal: %v", err)
-	}
-	calls := f.run.RunRequests()
-	if len(calls) != 1 {
-		t.Fatalf("the launch asked Cloud Run for %d executions, want 1", len(calls))
-	}
-	if want := credsvc.ReviewJobName("standard", "github", "acme-personal"); calls[0].Job != want {
-		t.Errorf("the review ran the job %q, want the review-only variant %q", calls[0].Job, want)
-	}
-	if coding := gcp.ProjectJobName("standard", "github", "acme-personal"); calls[0].Job == coding {
-		t.Errorf("the review ran the shared coding job %q: a review is never the coder's own job", coding)
-	}
-	if got := calls[0].Env[runner.EnvReviewJob]; got != "1" {
-		t.Errorf("%s = %q on the review's execution, want \"1\": the marker is what tells the run it is the review job", runner.EnvReviewJob, got)
-	}
-	slug, id, err := parseRunRef(storedRunRef(t, f.cloudFixture))
-	if err != nil {
-		t.Fatal(err)
-	}
-	spec := reviewTaskSpec(t, f.cloudFixture, slug, id)
-	switch {
-	case spec.Mode != recipe.ModeReview:
-		t.Errorf("the stored task's mode is %q, want %q", spec.Mode, recipe.ModeReview)
-	case len(spec.ReviewPRs) != 1 || spec.ReviewPRs[0] != 7:
-		t.Errorf("the stored task reviews %v, want [7]", spec.ReviewPRs)
-	case spec.OAuthToken != "acme-personal":
-		t.Errorf("the stored task's account is %q, want acme-personal", spec.OAuthToken)
-	}
-}
-
 // wantReviewRefused runs the review command with args and wants exit 1 whose
 // error carries every want, and no execution started by it: a refusal is a
 // launch that did not happen, not one whose job failed.
@@ -230,39 +186,6 @@ func wantReviewRefused(t *testing.T, f *cloudFixture, args []string, wants ...st
 		t.Fatalf("review %v refused and still started %d executions", args, after-before)
 	}
 	return err
-}
-
-// TestReviewRefusesAnAccountTheRepoMayNotUse is the F4 allow-list rule the
-// other launches already carry (claudeAccountMembership), reused here: the
-// repository's own agent.oauth_token names an account its claude_accounts does
-// not list, so the review is refused before anything is written. A review is
-// launched by hand more often than most runs, which is exactly why the rule is
-// not relaxed for it: the account here is the one the repository names for the
-// credential its job will run on.
-func TestReviewRefusesAnAccountTheRepoMayNotUse(t *testing.T) {
-	f := newReviewFixture(t)
-	projectJobCheckoutYAML(t, repoYAMLWithAccount(t, "acme-stranger"))
-
-	err := wantReviewRefused(t, f.cloudFixture, []string{"--pr", "7"}, "is not one acme/app may use")
-	if !strings.Contains(err.Error(), "acme-stranger") {
-		t.Errorf("the refusal does not name the account asked for: %q", err.Error())
-	}
-}
-
-// TestReviewRefusesAnExhaustedAccount is D882: an account the credentials
-// service has marked holds no review at all — the launch refuses with the
-// reset time the upstream reported, rather than starting a job whose reviewer
-// is refused a minute later and whose run is then retried by hand.
-func TestReviewRefusesAnExhaustedAccount(t *testing.T) {
-	f := newReviewFixture(t)
-	projectJobCheckoutYAML(t, repoYAMLWithAccount(t, "acme-personal"))
-	until := time.Now().UTC().Truncate(time.Second).Add(3 * time.Hour)
-	f.db.Set(credsMarkPath("acme-personal"), map[string]any{
-		"state": "exhausted", "until": until.Format(time.RFC3339Nano)})
-
-	wantReviewRefused(t, f.cloudFixture, []string{"--pr", "7"},
-		"the Claude account acme-personal is exhausted until "+until.Format("2006-01-02 15:04Z"),
-		"no review is started on it")
 }
 
 // TestReviewRefusesWhileTheCodingRunIsGoing is spec §5's moving-head refusal:
@@ -354,43 +277,6 @@ func TestReviewStillRefusesWhenTheCredentialsServiceIsOff(t *testing.T) {
 // which is exactly the installation between `brew upgrade` and `fugaro update`
 // the gate exists for; the same fixture at reviewAdmissionSince launches, which
 // TestReviewLaunchIsAdmittedWhenTheConstantIsFlipped pins.
-
-// TestReviewLaunchIsAdmittedWhenTheConstantIsFlipped is the release's own
-// state, and CSR11's red step read the other way: reviewJobAdmitted has been
-// true since 0.21.0, so a launch whose two halves hold reaches the review-only
-// variant with no test seam and no environment variable anywhere in its path —
-// and the same installation under a binary that predates the flip refuses,
-// which is the whole of what the constant decides.
-func TestReviewLaunchIsAdmittedWhenTheConstantIsFlipped(t *testing.T) {
-	f := newReviewFixture(t)
-	projectJobCheckoutYAML(t, repoYAMLWithAccount(t, "acme-personal"))
-
-	if _, errOut, err := reviewCLI(t, "--pr", "7"); err != nil {
-		t.Fatalf("a review on the release that admits the review class: %v (stderr %q)", err, errOut)
-	}
-	calls := f.run.RunRequests()
-	if len(calls) != 1 {
-		t.Fatalf("the admitted launch asked Cloud Run for %d executions, want 1", len(calls))
-	}
-	if want := credsvc.ReviewJobName("standard", "github", "acme-personal"); calls[0].Job != want {
-		t.Errorf("the admitted launch ran the job %q, want the review-only variant %q", calls[0].Job, want)
-	}
-	slug, id, err := parseRunRef(storedRunRef(t, f.cloudFixture))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if spec := reviewTaskSpec(t, f.cloudFixture, slug, id); spec.Mode != recipe.ModeReview || spec.OAuthToken != "acme-personal" {
-		t.Errorf("the admitted launch stored the task %+v, want a review on acme-personal", spec)
-	}
-
-	t.Run("the same installation under a binary that predates the flip", func(t *testing.T) {
-		f := newReviewFixture(t)
-		projectJobCheckoutYAML(t, projectJobOAuthRepoYAML)
-		unadmitReviewJob(t)
-
-		wantReviewRefused(t, f.cloudFixture, []string{"--pr", "7"}, "predates the release")
-	})
-}
 
 // TestReviewStillRefusesWhenTheConstantIsOff is the one state the sentence in
 // review.go is reachable in: a binary built before 0.21.0 carries the admission
@@ -487,64 +373,6 @@ func newImplicitReviewFixture(t *testing.T) *projectJobFixture {
 	f := newReviewFixture(t)
 	withGitHubAppID(t)
 	return f
-}
-
-// TestReviewResolvesTheImplicitJobForABakedWorkflow is C1's piece 3, the
-// owner's requirement of 2026-11-13 (option C): a repository whose workflow is
-// baked resolves no shared project job (launchProjectJobFor), and its review
-// runs on the installation's implicit default review-only job rather than being
-// refused for a variant no installation deploys beside a per-repository job.
-//
-// The account is the implicit job's own: the launch names no --token, so the
-// review is on the default one, which is the account that job serves.
-//
-// Mutation (run, restore): resolve the review onto the coding job it would have
-// had, or keep the pre-piece-3 refusal, and this launch stops.
-func TestReviewResolvesTheImplicitJobForABakedWorkflow(t *testing.T) {
-	f := newImplicitReviewFixture(t)
-	projectJobCheckoutYAML(t, bakedOAuthRepoYAML(t))
-
-	if _, errOut, err := reviewCLI(t, "--pr", "7"); err != nil {
-		t.Fatalf("a review of a baked workflow: %v (stderr %q)", err, errOut)
-	}
-	calls := f.run.RunRequests()
-	if len(calls) != 1 {
-		t.Fatalf("the launch asked Cloud Run for %d executions, want 1", len(calls))
-	}
-	if want := infra.ImplicitReviewJobName("github"); calls[0].Job != want {
-		t.Errorf("the launch ran the job %q, want the installation's implicit default review-only job %q", calls[0].Job, want)
-	}
-	slug, id, err := parseRunRef(storedRunRef(t, f.cloudFixture))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if spec := reviewTaskSpec(t, f.cloudFixture, slug, id); spec.Mode != recipe.ModeReview || spec.OAuthToken != "" {
-		t.Errorf("the launch stored the task %+v, want a review on the default account", spec)
-	}
-
-	// The other side of the same boundary: a repository that does resolve a
-	// shared project job keeps its profile-derived variant, and the implicit
-	// job is not a second way onto a shared review — a review on a named
-	// account runs on the variant of that account's coding job.
-	t.Run("a repository that resolves a shared job keeps its profile-derived variant", func(t *testing.T) {
-		f := newImplicitReviewFixture(t)
-		// Every workflow is baked now (CF2c, D3440), so the workflow resolves
-		// the shared job and the policy's image gate judges the image this
-		// project builds for the repository.
-		writeBuildRecord(t, f.cloudFixture, mustSlug("github", "acme/app"), "web", nodeRelease)
-		projectJobCheckoutYAML(t, repoYAMLWithAccount(t, "acme-personal"))
-
-		if _, errOut, err := reviewCLI(t, "--pr", "7"); err != nil {
-			t.Fatalf("a review of a baked workflow: %v (stderr %q)", err, errOut)
-		}
-		calls := f.run.RunRequests()
-		if len(calls) != 1 {
-			t.Fatalf("the launch asked Cloud Run for %d executions, want 1", len(calls))
-		}
-		if want := credsvc.ReviewJobName("standard", "github", "acme-personal"); calls[0].Job != want {
-			t.Errorf("the launch ran the job %q, want the profile-derived variant %q", calls[0].Job, want)
-		}
-	})
 }
 
 // TestReviewResolvesTheImplicitJobForAProjectWithNoProfiles is the other entry
@@ -1600,41 +1428,6 @@ func TestReviewRefusesWhenTheConfigComposesNoImplicitJob(t *testing.T) {
 	}
 }
 
-// TestReviewRefusesANamedAccountOnTheImplicitJob is the account axis of the
-// resolution: the implicit job is deployed for the default account alone (its
-// account segment is fixed where it is deployed, internal/infra's
-// ImplicitReviewJobName), and the credentials service pairs the caller it
-// verifies with the account the job was deployed for — so a review whose
-// repository names another account (agent.oauth_token, rung 3) is refused here
-// rather than launched onto the default account's job with a task that says
-// otherwise.
-//
-// Mutation (run, restored): drop the account refusal. This launch is admitted
-// and the job's reviewer is served as the default account while the task names
-// another one.
-func TestReviewRefusesANamedAccountOnTheImplicitJob(t *testing.T) {
-	f := newReviewFixture(t)
-	const bbRepo = bitbucketReviewClaim
-	addRepoToConfig(t, f.cloudFixture, bbRepo, "bitbucket")
-	recordGitHubAppID(t)
-	publishPolicy(t, f.launchBudgetFixture, bitbucketReviewPolicy())
-	allowAccountOnRepo(t, bbRepo)
-	implicit := infra.ImplicitReviewJobName("bitbucket")
-	f.run.AddProjectJob(implicit, infra.ImplicitReviewProfile, "bitbucket",
-		config.ReviewVariantAccount("")+config.ReviewVariantSuffix, "2", "4Gi")
-	f.run.SetJobTimeout(implicit, projectJobTimeout+backend.TaskTimeoutSlack)
-	// The account has to be one the repository may use and one the fixture's
-	// installation has not marked: acme-personal is both, and it is what a
-	// repository whose own fugaro.yaml names a named account carries
-	// (agent.oauth_token; the fixture's provider moved to bitbucket).
-	bitbucketReviewRecordsImage(t, f)
-	bitbucketReviewCheckout(t, bbRepo, strings.Replace(repoYAMLWithAccount(t, "acme-personal"), "provider: github", "provider: bitbucket", 1))
-
-	wantReviewRefused(t, f.cloudFixture, []string{"--pr", "7"},
-		"acme-personal", "serves one account", config.DefaultClaudeAccount,
-		"fugaro run --pr N --recipe "+reviewOnlyRecipe)
-}
-
 // reviewImplicitPolicy is the published node of a project that declares no
 // profile for its provider — the shape option C's implicit review-only job
 // exists for (docs/review-job/spec.md): a review launched against it resolves no
@@ -1654,18 +1447,6 @@ func reviewImplicitPolicy(t *testing.T, naming string) string {
 	}
 	return head + `"allow_repos":["github/acme/*"],` +
 		`"accounts":{"acme-personal":{"allow_repos":["github/acme/app"]},"default":{"allow_repos":["github/acme/app"]}}}`
-}
-
-// repoYAMLWithAccount is the fixture's oauth checkout with the account its own
-// fugaro.yaml commits (agent.oauth_token, rung 3 of the accounts chain): the
-// shape a repository whose document picks its reviewer's account carries.
-func repoYAMLWithAccount(t *testing.T, account string) string {
-	t.Helper()
-	const auth = "  auth: oauth\n"
-	if !strings.Contains(projectJobOAuthRepoYAML, auth) {
-		t.Fatalf("the fixture's oauth checkout no longer holds %q:\n%s", auth, projectJobOAuthRepoYAML)
-	}
-	return strings.Replace(projectJobOAuthRepoYAML, auth, auth+"  oauth_token: "+account+"\n", 1)
 }
 
 // TestReviewLaunchesOnTheImplicitJobOfAProjectWithANamedDefaultAccount is the
@@ -1689,31 +1470,6 @@ func repoYAMLWithAccount(t *testing.T, account string) string {
 // Mutation (run, restored): compare reviewAccount(spec) with
 // config.DefaultClaudeAccount instead of the policy's default
 // (implicitReviewServedAccount), and the first two cases refuse.
-
-// TestReviewRefusesAnAccountTheProjectDoesNotDefaultTo is the other half of the
-// account axis, on the installation above: a review whose repository names an
-// account that is NOT the project's default (agent.oauth_token, rung 3) is
-// refused with the sentence that names the job's one account — and that
-// sentence must not answer it by telling the person to drop a flag, which this
-// launch passed none of (CS15 removed the account flag from the command).
-//
-// Mutation (run, restored): drop the account refusal, and the launch is
-// admitted onto a job whose reviewer the credentials service pairs with the
-// project's default account, while its task names another.
-func TestReviewRefusesAnAccountTheProjectDoesNotDefaultTo(t *testing.T) {
-	const other = "acme-work"
-	f := newReviewFixture(t)
-	f.appendConfig(t, "default_claude_account: acme-personal\n")
-	publishPolicy(t, f.launchBudgetFixture, reviewImplicitPolicy(t, "acme-personal"))
-	recordGitHubAppID(t)
-	projectJobCheckoutYAML(t, repoYAMLWithAccount(t, other))
-
-	err := wantReviewRefused(t, f.cloudFixture, []string{"--pr", "7"}, other, "serves one account", "acme-personal",
-		"fugaro run --pr N --recipe "+reviewOnlyRecipe)
-	if strings.Contains(err.Error(), "without --token") {
-		t.Errorf("the refusal tells the person to drop a --token, which this launch never passed: %q", err.Error())
-	}
-}
 
 // TestReviewRefusesABitbucketRepositoryTheNodeDoesNotBroker is the credential
 // axis of the same resolution, and the one state the implicit job cannot serve

@@ -307,6 +307,11 @@ var doctorActionableInfoIDs = map[string]bool{
 	// and one `fugaro update` moves them, so the reader has to see the line —
 	// but nothing is broken, which is why it is info and never a failure.
 	"repo-bound-jobs": true,
+	// The per-account jobs the installation still names, each one `fugaro update`
+	// retires (JX6, F48): a named Claude account derives no job any more, and one
+	// still deployed is dead weight the reader clears with that command — but
+	// nothing is broken, which is why it is info and never a failure.
+	"per-account-jobs": true,
 	// The run index not keeping up (RI6, F9): an index still building or one
 	// whose fold stopped is the ordinary state of a young installation and never
 	// a failure, but the one thing to do about it is `fugaro runs reindex`, and
@@ -951,7 +956,6 @@ var doctorShorts = map[string]doctorShort{
 	"project-secret-stored":             {"a secret this checkout's jobs mount has no stored version.", "run `fugaro secrets set NAME`"},
 	"project-account-stored":            {"a Claude account job mounts a token the project does not store.", "run `fugaro accounts add NAME --repos OWNER/NAME --profile PROFILE` (the default account: `claude setup-token`, then `fugaro secrets set claude-oauth-token --project-wide`)"},
 	"claude-accounts-stored":            {"a named Claude account of this repository has no stored token.", "run `fugaro accounts add NAME --repos OWNER/NAME --profile PROFILE` (no profile serving the account: `claude setup-token`, then `fugaro secrets set claude-oauth-token-NAME`)"},
-	"oauth-token-allowed":               {"this checkout's agent.oauth_token names an account it may not use.", "name the repository in that account's allow_data_to, or drop the key"},
 	"project-layer-copy":                {"the repository's own copy of the project layer is not the published one.", "run `fugaro config publish` in this checkout"},
 	"project-secret-extra-accessors":    {"a project-wide secret still grants a job a repository no longer holds.", "run `fugaro update` in that repository's checkout"},
 	"secret-scope":                      {"which copy Fugaro resolves for each secret this checkout's jobs mount.", "run `fugaro secrets ls --json` for that container's versions"},
