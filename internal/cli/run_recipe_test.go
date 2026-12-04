@@ -388,21 +388,6 @@ func TestRunNoteOnlyForExplicitNonDefault(t *testing.T) {
 	}
 }
 
-// TestRunRepoRecipeRefusedOnOldImage: the image gate judges the recipe the
-// launch resolved, which is the project's copy of the repository's own — the
-// folder beside it is a leftover no launch reads (D3237).
-func TestRunRepoRecipeRefusedOnOldImage(t *testing.T) {
-	f := newCloudFixture(t)
-	recipeCheckout(t, f, "", nil)
-	writeBuildRecord(t, f, mustSlug("github", "acme/other"), "svc", "ghcr.io/dimipaun/fugaro-base:0.4.1")
-	copy := recipe.CopyName("mine", "github", "acme/other")
-	projectRecipesFixture(t, f, map[string]string{copy: "version: 1\nname: " + copy + "\nsteps:\n  - review: {}\n"})
-	_, _, err := execute(t, "run", "--run-id", "20261007-100000-abcd", "--recipe", "mine", "A task")
-	if err == nil || !strings.Contains(err.Error(), "release 0.4.1") {
-		t.Fatalf("err = %v", err)
-	}
-}
-
 func seedRecipeRoot(t *testing.T, f *cloudFixture, rcp *task.Recipe, record string) {
 	t.Helper()
 	writeBuildRecord(t, f, appSlug, "web", record)

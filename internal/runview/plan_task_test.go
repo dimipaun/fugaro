@@ -95,7 +95,6 @@ var planTaskReaders = map[string]string{
 	"internal/cli/followup.go": "writes a follow-up's own --plan-task into its task",
 	// Only the version floor's comment names the field: the constant beside
 	// this file's allow-list value is what a launch is gated on.
-	"internal/cli/recipes_skew.go": "planTaskSince, the release floor the launcher's gate judges an image by",
 	// The duplicate guard (fugaro run --plan-task): it matches the id a
 	// launch is about to claim against the ids the runs of one repository
 	// already carry, and does exactly one thing with a match -- declines to
