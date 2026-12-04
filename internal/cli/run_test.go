@@ -416,13 +416,16 @@ func TestLaunchRejectedReleasesOurClaim(t *testing.T) {
 	f := newCloudFixture(t)
 	env := memEnv(t, f)
 	spec := raceSpec(t, env)
-	spec.Workflow = "missing" // no such job: Launch fails with ErrNotFound + ErrRejected
+	// A 404 from :run is definitive (ErrNotFound + ErrRejected), which is what
+	// this test is about. A repository job that is not deployed is now refused
+	// before the claim (AS8), so the refusal is injected on the deployed job.
+	f.run.FailRunWith = 404
 	_, err := launchRun(context.Background(), env, appSlug, spec, time.Now())
 	if ExitCode(err) != ExitRemoteError || !errors.Is(err, backend.ErrRejected) || !errors.Is(err, backend.ErrNotFound) || !strings.Contains(err.Error(), "nothing started") ||
 		!strings.Contains(err.Error(), "fugaro run --retry "+appSlug+"/"+spec.RunID) {
 		t.Fatalf("err = %v", err)
 	}
-	spec.Workflow = "web"
+	f.run.FailRunWith = 0
 	if res, err := launchRun(context.Background(), env, appSlug, spec, time.Now()); err != nil || res.Status != "launched" {
 		t.Fatalf("retry right after a rejected launch: %+v, %v", res, err)
 	}
