@@ -253,16 +253,40 @@ func (l *orchestratorPauseLauncher) Resume(ctx context.Context, req orchestrator
 		return "", err
 	}
 	// The ask is the daemon's own and not the operator's: the class the service
-	// grants a resume to is the orchestrator's (D3189), and the identity is set
-	// on a copy of the environment so that this one launch presents it and the
-	// daemon's ordinary launches — which are a person's — do not.
-	env := *l.env
-	env.identity, env.issuerAttempt = l.identity, ""
-	res, err := launchRun(ctx, &env, slug, &next, l.now())
+	// grants a resume to is the orchestrator's (D3189), and this one launch
+	// presents it while the daemon's ordinary launches — which are a person's —
+	// do not.
+	//
+	// The environment is built field by field rather than copied: a value copy of
+	// cloudEnv carries policyReadOnce's mutex and go vet refuses it, and the memo
+	// it carries is the one field that must NOT be copied — a resume is admitted
+	// against the policy as it stands at its own launch, read once for this launch
+	// and kept nowhere (policyReadOnce.read's own rule: one launch, one policy).
+	res, err := launchRun(ctx, l.resumeEnv(), slug, &next, l.now())
 	if err != nil {
 		return "", err
 	}
 	return res.RunID, nil
+}
+
+// resumeEnv is the environment the resumed run is launched on: the daemon's own
+// clients and config, with the one launch's own two fields — the identity the
+// service admits a resume from, and no attempt it re-issues (a resume continues
+// a chain and is not an attempt of any intent this side holds).
+//
+// It is a new struct per resume and not a value copy, for the two reasons in
+// Resume: cloudEnv carries policyReadOnce's mutex, so a copy is a lock copied
+// and vet refuses it, and a resume's policy read is its own. Every other field
+// is the daemon's, because the bucket, the backend and the config are the
+// installation's one of each and not this launch's.
+func (l *orchestratorPauseLauncher) resumeEnv() *cloudEnv {
+	e := l.env
+	return &cloudEnv{
+		lc: e.lc, bucket: e.bucket, be: e.be, gcp: e.gcp, records: e.records,
+		noBudgetCheck: e.noBudgetCheck, noPersonalToken: e.noPersonalToken,
+		runPool: e.runPool, stageAccountNote: e.stageAccountNote,
+		launchService: e.launchService, identity: l.identity,
+	}
 }
 
 // Close ends a paused run whose pull request has merged or closed, with reason
