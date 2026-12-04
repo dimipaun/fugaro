@@ -262,12 +262,11 @@ func TestInstallationCredentialsServiceVars(t *testing.T) {
 
 // CredentialsJobAccounts is the derivation the service's binding is built
 // from, and it has three failure modes worth pinning: a repository whose
-// provider the config does not name (no account is derivable, and skipping it
+// provider the config does not name (no row is derivable, and skipping it
 // would deploy a service that refuses that repository's calls), an
 // installation with no job at all (the service refuses an empty table), and
-// the account axis — one row per workflow and per Claude account the
-// repository may run it under, the default account's row being the workflow's
-// own name.
+// the workflow axis — one row per workflow, named after it, with no row per
+// named Claude account (JX7).
 func TestCredentialsJobAccountsDerivesTheTable(t *testing.T) {
 	lc := credentialsLC(t)
 	jobs, err := CredentialsJobAccounts(lc)
@@ -278,9 +277,9 @@ func TestCredentialsJobAccountsDerivesTheTable(t *testing.T) {
 		t.Errorf("jobs = %+v, want one row for the config's one repository workflow", jobs)
 	}
 
-	// Two workflows and a named Claude account: the default account's row is
-	// the workflow itself, the named one is its own variant
-	// (gcp.WorkflowVariant), and the rows are sorted.
+	// Two workflows and a named Claude account: one row per workflow, named
+	// after it — the account adds no row, because it is no job of its own
+	// any more (JX7) — and the rows are sorted.
 	named := parseLC(t, credentialsBudgetYAML+`repos:
   acme/sandbox: { provider: bitbucket, base_branch: master, workflows: [web, docs] }
 claude_accounts: {bmb: {allow_data_to: ["acme/sandbox"]}}
@@ -291,12 +290,10 @@ claude_accounts: {bmb: {allow_data_to: ["acme/sandbox"]}}
 	}
 	want := []CredentialsJob{
 		{Provider: "bitbucket", Repo: "acme/sandbox", Workflow: "docs"},
-		{Provider: "bitbucket", Repo: "acme/sandbox", Workflow: "docs_bmb"},
 		{Provider: "bitbucket", Repo: "acme/sandbox", Workflow: "web"},
-		{Provider: "bitbucket", Repo: "acme/sandbox", Workflow: "web_bmb"},
 	}
 	if !slices.Equal(jobs, want) {
-		t.Errorf("jobs = %+v, want %+v (the default account and the named one, per workflow)", jobs, want)
+		t.Errorf("jobs = %+v, want %+v (one row per workflow)", jobs, want)
 	}
 
 	// A repository the config does not say the provider of: refused, with the
