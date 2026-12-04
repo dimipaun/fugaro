@@ -50,7 +50,7 @@ Checked against `origin/main` at `14e17d797` on 2026-12-04, with live reads on p
 - **F11 (Gap).** The grouping is structural in `watch`: the data model (`View.Repos`), the TUI cursor (`Cursor{Slug, Run}`, a header row per repo, collapse with space), the plain printer and the per-repo kill keys (`KillRepo`, `ResumeRepo`) all hang off it. `watch --json`'s `runs[]` is already flat, but `BuildJSON` appends it block by block, and the `JSONRun.Job` comment says "The grouping stays by repository".
 - **F12 (Gap).** The per-repo budget figures (cap, burn, sparkline, kill banner) are drawn inside the repo blocks of both views. A flat list has to move them or drop them. The owner dropped them (D3704).
 - **F13 (Gap).** No run row carries `context_repos`. `watch` builds from the RTDB `Agents` tree (`State` in `internal/watch/state.go`), and neither `RunRow`, `JSONRun` nor `runview` has the field. A `repos` column needs it written where both readers can see it (D3705, U2).
-- **F14 (Exists).** `launched_by` and `recipe` are on both JSON shapes. `JSONFinished` lacks `recipe`. `watch` filters only by `--repo` and `--all`, and `runs ls` has `--state`, `--mine` and `--repo` (D3706).
+- **F14 (Exists).** `launched_by` and `recipe` are on both JSON shapes. `JSONFinished` lacks `recipe`, which FL3b adds so the recipe filter covers finished rows. `watch` filters only by `--repo` and `--all`, and `runs ls` has `--state`, `--mine` and `--repo` (D3706).
 - **F15 (Rule).** "A field never changes meaning" (CLAUDE.md): `repo` and `slug` keep their meaning, `repos[]` (the per-repo budget array) stays in `watch --json` for other readers, and the new multi-repo list is a new field name. `watch --json` has no version field. Row order is not a field.
 - **F16 (Exists).** The flat order exists per block (`sortRuns`, D1704: rows keep watch's order, and the console does not re-sort). Applied once across all runs, it becomes the flat default.
 - **F17 (Gap).** Pinned by `console/test/unit/live.test.ts` (`model.repos[0].runs`), `console/test/e2e/live.spec.ts` (`.live-repo-name`), the parity pair `live-parity.test.ts` / `internal/watch/console_parity_test.go`, the TUI and plain goldens in `internal/watch/testdata/`, and the Live screenshots (owner re-records). Docs that describe the blocks: `docs/desktop-console/spec.md` (the "repository block") and `docs/generic-tool/spec.md` (space folds a block). The origin is `docs/m9-budget-and-dashboard/spec.md` ("grouped by repository").
@@ -85,7 +85,7 @@ Checked against `origin/main` at `14e17d797` on 2026-12-04, with live reads on p
 - **F37 (Gap).** Overlap edges are computed only when the coordinator sweep is on (`if doc.Health.Sweep` in `mapbuild.go`), and it is off on `fugaro`. Dependency edges (`depends_on`) and shared pull requests need no sweep. Only the sweep's stored collisions do.
 - **F38 (Gap).** `meetsCliFloor` refuses `dev`, every prerelease and the git-describe form (`if (core.includes('-')) return false`), and the refusal tells the user to upgrade. That contradicts CLAUDE.md's "Unknown is not older" (D3714).
 - **F39 (Gap).** No cache by design (`screen.forget()` on every visit, D3210). `LayoutClient.layout` has no timeout, so a stuck worker leaves the skeleton up for good. Lease reads run one after another, and one failed read fails the whole map (D3713).
-- **F40 (Gap).** Stale comments: the `orchestrator.map` row in `spawn.ts` ("no released CLI carries it") and `orchestratorMap` in `console/src/source/cli.ts` ("`ORCHESTRATOR_MAP_CLI_FLOOR` is unset").
+- **F40 (Gap).** Stale comments: the `orchestrator.map` row in `spawn.ts` ("no released CLI carries it"), `orchestratorMap` in `console/src/source/cli.ts` ("`ORCHESTRATOR_MAP_CLI_FLOOR` is unset") and the `orchestrator.map` operation in `console/src/main/ipc.ts` ("`ORCHESTRATOR_MAP_CLI_FLOOR` is `null` today").
 
 ## Decisions
 
@@ -107,14 +107,16 @@ All answered by the owner on 2026-12-04. D3716–D3719 are resolutions with one 
 | D3711 | Layout and navigation | **Layered, with pan and zoom.** ELK layered, top-down by dependency, low crossings, no row wrap. Drag and trackpad pan, pinch and Ctrl-scroll zoom on a `viewBox` transform with no SVG rebuild. Fit button and click-for-detail. D2900's "never scrolls across" holds (F28, F29, F32). 2026-12-04 |
 | D3712 | What counts as an active orchestrator | **Open work.** Any orchestrator of the project with queued, running, review or blocked items is listed, marked "daemon running" or "no daemon". One with no open items is history and is hidden (F35). 2026-12-04 |
 | D3713 | Coordinator cache | **A session cache.** The last map of this session paints at once with its "as of" time and refreshes in the background. It is live data, so not history. This amends D3210's "no cache" reading (F39). 2026-12-04 |
-| D3714 | Dev and prerelease CLIs at a floor | **Admitted with one warning.** A prerelease or git-describe build whose core meets the floor passes. `dev` or an unreadable version passes with one warning line. The security floor (`LICENCE_KEY_CLI_FLOOR`) keeps refusing (F38). 2026-12-04 |
+| D3714 | Dev and prerelease CLIs at a floor | **Admitted with one warning.** A prerelease or git-describe build whose core meets the floor passes. `dev` or an unreadable version passes with one warning line. The security floor (`LICENCE_KEY_CLI_FLOOR`) keeps refusing (F38). 2026-12-04. *Amended after review (2026-12-04), not the original text: `meetsCliFloor` also gates writes and spends (`LAUNCH_CLI_FLOOR`, `NO_APPLY_CLI_FLOOR`, `MODELS_ADD_CLI_FLOOR`, `IMAGE_ADD_CLI_FLOOR`, `SETUP_CLI_FLOOR`), and an old CLI reporting `dev` would do the wrong thing there silently, the one case CLAUDE.md allows a version gate. So a prerelease whose core meets the floor passes every floor but the licence one; `dev` or unreadable passes the read-only floors with one warning and is still refused by the write, spend and licence floors. Intent kept. Confirm under O3.* |
 | D3715 | Where stage timings go | **An always-on local log.** One line per graph or coordinator load (fetch, transform, layout, render in ms, plus node counts) goes to a rotated file in the console's log folder and to DevTools. No CLI text, and nothing leaves the machine (F31). 2026-12-04 |
 | D3716 | (resolution) Turning the window on | `PLAN_STATUS_WINDOW_CLI_FLOOR = '0.32.0'`, the stale `floors-table.json` exclusion is dropped, and the graph sends `--window`. `decorateMerges` reads `--window`, not `--all`. This lands first: it is correct on every released CLI and gains from D3708–D3710 as they ship (F23, F30). |
 | D3717 | (resolution) Instant switch | The tab switches before any await and draws the skeleton. A cached document paints with cached positions at once, and the layout runs only for a changed graph. Pan and zoom never rebuild the SVG. The layout client gets a timeout that falls back to the list (F27, F29, F39). |
 | D3718 | (resolution) The coordinator's figures | `MapNode` gains `blocked_tasks` and `review_tasks` (additive, `MapDocVersion` unchanged). Dependency and shared-PR overlap edges are computed whether or not the sweep is on, and only collisions need it. Lease, driver and summary reads run in parallel, and a failed read marks that node unreadable instead of failing the map (F36, F37, F39). |
 | D3719 | (resolution) What the removals carry | D3544 is superseded. `drawMore`, its CSS and its tests go, and `docs/console-styling/spec.md` §2.1 and §4 change with them. `BuildJSON` appends `runs[]` in the flat order, and the `JSONRun.Job` comment changes. The stale comments in F40 are fixed by the task that touches each file. Live and Run screenshots are re-recorded by the owner (`.claude/rules/console.md`) (F7, F11, F17). |
 
-D3703 and D3704 depart from the recommendation and are followed through. No answer was "your call".
+D3703 and D3704 depart from the recommendation and are followed through. No answer was "your call". D3714 was amended after review (O3).
+
+**How D3710 is built (round-1 review).** The summary has one writer, the index fold under its lease, which also backfills a plan with no summary on its next pass. `plan status` never writes the index: a plan with no summary yet is read the old way. `fugaro update` needs no new step.
 
 ## Open tensions
 
@@ -123,7 +125,8 @@ None. D3704 (drop per-repo meters) and D3706 (a repository filter) sit together:
 ## Open items
 
 - O1. Check 1010 (graph timing) and Check 1012 (Coordinator on `fugaro`) are owner-run after the releases that carry I-PLANSUM, GF4 and CL2. Task CK adds them to the checklist.
-- O2. The late-Nov O5 (halt during a lapse) is settled by the code (F9). Whoever merges this updates that README and `contract-halt.md`.
+- O2. The late-Nov O5 (halt during a lapse) is settled by the code (F9). This pull request notes it in `docs/console-fixes-late-nov/reconciliation.md` and `contract-halt.md`.
+- O3. D3714 was amended after review: `dev` and unreadable versions stay refused at the write, spend and licence floors. The owner confirms the amended text.
 
 ## UNVERIFIED
 

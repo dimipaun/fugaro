@@ -4,6 +4,35 @@
   "stream": "console",
   "nodes": [
     {
+      "id": "DK",
+      "title": "the contract docs name the new keys",
+      "run": null,
+      "version": null,
+      "tier": "trivial",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "console/docs/json-contract.md",
+          "docs/desktop-console/spec.md"
+        ]
+      }
+    },
+    {
+      "id": "CK",
+      "title": "the owner checks enter the checklist",
+      "run": null,
+      "version": null,
+      "tier": "trivial",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "docs/gcp-live-checklist.md"
+        ]
+      }
+    },
+    {
       "id": "GF1",
       "title": "the window turns on",
       "run": null,
@@ -15,8 +44,7 @@
         "paths": [
           "console/src/shared/version.ts",
           "console/scripts/floors-table.json",
-          "console/test/unit/version.test.ts",
-          "console/test/unit/floors-release.test.ts"
+          "console/test/unit/version.test.ts"
         ]
       }
     },
@@ -126,10 +154,7 @@
           "console/test/unit/perf.test.ts"
         ]
       },
-      "kind": "contract",
-      "stubs": [
-        "console/src/renderer/perf.ts"
-      ]
+      "kind": "contract"
     },
     {
       "id": "GF4",
@@ -201,8 +226,8 @@
       "kind": "integration"
     },
     {
-      "id": "C-MAP",
-      "title": "the map's new figures contract",
+      "id": "CL0",
+      "title": "the map's new fields",
       "run": null,
       "version": null,
       "tier": "small",
@@ -210,13 +235,13 @@
       "footprint": {
         "prediction": true,
         "paths": [
-          "docs/console-fixes-dec/contract-map.md",
           "internal/orchestrator/mapdoc.go",
           "internal/orchestrator/mapdoc_test.go",
+          "console/src/shared/schema.ts",
+          "console/test/unit/schema.test.ts",
           "console/test/fixtures/orchestrator-map.json"
         ]
-      },
-      "kind": "contract"
+      }
     },
     {
       "id": "CL1",
@@ -246,16 +271,14 @@
         "paths": [
           "console/src/renderer/screens/coordinator.ts",
           "console/src/renderer/graph/layout-client.ts",
-          "console/src/shared/schema.ts",
           "console/test/unit/coordinator.test.ts",
-          "console/test/unit/layout-client.test.ts",
-          "console/test/unit/schema.test.ts"
+          "console/test/unit/layout-client.test.ts"
         ]
       }
     },
     {
       "id": "CL3",
-      "title": "dev builds pass feature floors",
+      "title": "dev builds and floors",
       "run": null,
       "version": null,
       "tier": "small",
@@ -266,13 +289,14 @@
           "console/src/shared/version.ts",
           "console/test/unit/version.test.ts",
           "console/src/source/cli.ts",
-          "console/src/main/spawn.ts"
+          "console/src/main/spawn.ts",
+          "console/src/main/ipc.ts"
         ]
       }
     },
     {
       "id": "I-MAP",
-      "title": "the map wired end to end",
+      "title": "the map end to end",
       "run": null,
       "version": null,
       "tier": "small",
@@ -284,8 +308,7 @@
           "console/test/fixtures/orchestrator-map-built.json",
           "console/test/unit/coordinator.test.ts"
         ]
-      },
-      "kind": "integration"
+      }
     },
     {
       "id": "AM1",
@@ -313,6 +336,7 @@
       "footprint": {
         "prediction": true,
         "paths": [
+          "console/src/shared/halt.ts",
           "console/src/main/halt.ts",
           "console/src/main/confirm.ts",
           "console/src/renderer/confirm.ts",
@@ -367,7 +391,6 @@
           "internal/watch/repos.go",
           "internal/watch/repos_test.go",
           "internal/budget/model.go",
-          "internal/runview/runview.go",
           "console/src/shared/repos.ts",
           "console/test/unit/repos.test.ts"
         ]
@@ -409,21 +432,38 @@
       }
     },
     {
-      "id": "FL3",
-      "title": "watch lists runs flat",
+      "id": "FL3a",
+      "title": "watch's model and plain output flat",
       "run": null,
       "version": null,
       "tier": "medium",
-      "size": 2,
+      "size": 1.5,
       "footprint": {
         "prediction": true,
         "paths": [
           "internal/watch/build.go",
           "internal/watch/plain.go",
-          "internal/watch/json.go",
           "internal/watch/build_test.go",
-          "internal/watch/testdata/**",
-          "internal/cli/watch.go"
+          "internal/watch/plain_test.go",
+          "internal/watch/testdata/*plain*"
+        ]
+      }
+    },
+    {
+      "id": "FL3b",
+      "title": "watch --json flat",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/watch/json.go",
+          "internal/watch/json_test.go",
+          "internal/watch/testdata/*json*",
+          "console/src/shared/schema.ts",
+          "console/test/unit/schema.test.ts"
         ]
       }
     },
@@ -440,6 +480,7 @@
           "internal/watch/render.go",
           "internal/watch/cursor.go",
           "internal/watch/keys.go",
+          "internal/watch/tui.go",
           "internal/watch/cursor_test.go",
           "internal/watch/keys_test.go"
         ]
@@ -462,6 +503,23 @@
       }
     },
     {
+      "id": "FL2b",
+      "title": "runs ls rows name their repos",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runview/runview.go",
+          "internal/runview/repos_test.go",
+          "console/src/shared/schema.ts",
+          "console/test/unit/schema.test.ts"
+        ]
+      }
+    },
+    {
       "id": "FL6",
       "title": "Live lists runs flat",
       "run": null,
@@ -473,7 +531,6 @@
         "paths": [
           "console/src/renderer/screens/live.ts",
           "console/src/renderer/theme/flight-deck.css",
-          "console/src/shared/schema.ts",
           "console/test/unit/live.test.ts",
           "console/test/e2e/live.spec.ts"
         ]
@@ -578,6 +635,20 @@
       }
     },
     {
+      "id": "OS4",
+      "title": "the guard closes",
+      "run": null,
+      "version": null,
+      "tier": "trivial",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "console/test/unit/no-inner-scroll.test.ts"
+        ]
+      }
+    },
+    {
       "id": "R-plansum",
       "title": "amend the per-plan summary contract (only if raised)",
       "run": null,
@@ -592,50 +663,6 @@
         ]
       },
       "kind": "contract_change"
-    },
-    {
-      "id": "R-map",
-      "title": "amend the map contract (only if raised)",
-      "run": null,
-      "version": null,
-      "tier": "small",
-      "size": 0.5,
-      "footprint": {
-        "prediction": true,
-        "paths": [
-          "internal/orchestrator/mapdoc.go",
-          "docs/console-fixes-dec/contract-map.md"
-        ]
-      },
-      "kind": "contract_change"
-    },
-    {
-      "id": "CK",
-      "title": "the owner checks enter the checklist",
-      "run": null,
-      "version": null,
-      "tier": "trivial",
-      "size": 0.5,
-      "footprint": {
-        "prediction": true,
-        "paths": [
-          "docs/gcp-live-checklist.md"
-        ]
-      }
-    },
-    {
-      "id": "OS4",
-      "title": "the guard closes",
-      "run": null,
-      "version": null,
-      "tier": "trivial",
-      "size": 0.5,
-      "footprint": {
-        "prediction": true,
-        "paths": [
-          "console/test/unit/no-inner-scroll.test.ts"
-        ]
-      }
     }
   ],
   "edges": [
@@ -643,6 +670,11 @@
       "task": "GF3",
       "needs": "C-PLANSUM",
       "reason": "the summary reader and the quiet field"
+    },
+    {
+      "task": "GF3",
+      "needs": "DK",
+      "reason": "the Docs pin on quiet"
     },
     {
       "task": "I-PLANSUM",
@@ -685,6 +717,16 @@
       "reason": "two files: entry.ts, screens/graph.ts"
     },
     {
+      "task": "GF6",
+      "needs": "OS2",
+      "reason": "one file: flight-deck.css"
+    },
+    {
+      "task": "GF7",
+      "needs": "DK",
+      "reason": "one file: docs/desktop-console/spec.md"
+    },
+    {
       "task": "I-PERF",
       "needs": "C-PERF",
       "reason": "integration of the contract it re-joins"
@@ -705,9 +747,24 @@
       "reason": "the coordinator's timed load"
     },
     {
+      "task": "I-PERF",
+      "needs": "AM1",
+      "reason": "one file: index.ts"
+    },
+    {
+      "task": "CL0",
+      "needs": "DK",
+      "reason": "the Docs pin on the new keys"
+    },
+    {
       "task": "CL2",
-      "needs": "C-MAP",
-      "reason": "the fields it draws"
+      "needs": "CL0",
+      "reason": "the fields it draws, and their console keys"
+    },
+    {
+      "task": "CL1",
+      "needs": "CL0",
+      "reason": "the fields it fills, in the same struct"
     },
     {
       "task": "CL2",
@@ -720,9 +777,9 @@
       "reason": "one file: version.ts"
     },
     {
-      "task": "I-MAP",
-      "needs": "C-MAP",
-      "reason": "integration of the contract it re-joins"
+      "task": "CL3",
+      "needs": "GF7",
+      "reason": "one file: ipc.ts"
     },
     {
       "task": "I-MAP",
@@ -741,12 +798,17 @@
     },
     {
       "task": "AM3",
+      "needs": "AM2",
+      "reason": "the halt lines it moves out of entry.ts"
+    },
+    {
+      "task": "AM3",
       "needs": "GF6",
       "reason": "one file: entry.ts"
     },
     {
       "task": "AM3",
-      "needs": "OS1",
+      "needs": "OS3",
       "reason": "one file: base.css"
     },
     {
@@ -765,19 +827,44 @@
       "reason": "the selectors AM3 removes"
     },
     {
-      "task": "FL3",
+      "task": "FL3a",
       "needs": "C-REPOS",
       "reason": "the field and ShortRepos"
     },
     {
+      "task": "FL3b",
+      "needs": "FL3a",
+      "reason": "behaviour: View.Runs"
+    },
+    {
+      "task": "FL3b",
+      "needs": "CL0",
+      "reason": "one file: schema.ts"
+    },
+    {
+      "task": "FL3b",
+      "needs": "DK",
+      "reason": "the Docs pin"
+    },
+    {
       "task": "FL4",
-      "needs": "FL3",
-      "reason": "behaviour: the View it walks, one package"
+      "needs": "FL3a",
+      "reason": "behaviour: the list it walks, one package"
     },
     {
       "task": "FL5",
-      "needs": "FL3",
-      "reason": "one file: watch.go, and the flat View it filters"
+      "needs": "FL3a",
+      "reason": "behaviour: the flat list it filters"
+    },
+    {
+      "task": "FL2b",
+      "needs": "FL3b",
+      "reason": "one file: schema.ts"
+    },
+    {
+      "task": "FL2b",
+      "needs": "DK",
+      "reason": "the Docs pin"
     },
     {
       "task": "FL6",
@@ -791,18 +878,8 @@
     },
     {
       "task": "FL6",
-      "needs": "OS2",
-      "reason": "one file: flight-deck.css"
-    },
-    {
-      "task": "FL6",
       "needs": "GF6",
       "reason": "one file: flight-deck.css"
-    },
-    {
-      "task": "FL6",
-      "needs": "CL2",
-      "reason": "one file: schema.ts"
     },
     {
       "task": "FL7",
@@ -821,7 +898,12 @@
     },
     {
       "task": "I-REPOS",
-      "needs": "FL3",
+      "needs": "FL3a",
+      "reason": "the watch model"
+    },
+    {
+      "task": "I-REPOS",
+      "needs": "FL3b",
       "reason": "the watch JSON"
     },
     {
@@ -862,7 +944,7 @@
     {
       "task": "OS4",
       "needs": "OS2",
-      "reason": "behaviour: its offender removed; one file"
+      "reason": "behaviour: its offenders removed; one file"
     },
     {
       "task": "OS4",
@@ -878,6 +960,16 @@
       "task": "OS4",
       "needs": "GF6",
       "reason": "behaviour: the graph pane becomes the pan surface"
+    },
+    {
+      "task": "R-plansum",
+      "needs": "C-PLANSUM",
+      "reason": "the contract it amends"
+    },
+    {
+      "task": "R-plansum",
+      "needs": "GF2",
+      "reason": "the task that would raise it"
     }
   ],
   "decoupling": [
@@ -918,18 +1010,9 @@
       "reason": "the coordinator needs the timer's signature, not the log file"
     },
     {
-      "contract": "C-MAP",
-      "was": {
-        "task": "CL2",
-        "needs": "CL1"
-      },
-      "integration": "I-MAP",
-      "reason": "the console needs the four fields, not the builder"
-    },
-    {
       "contract": "C-REPOS",
       "was": {
-        "task": "FL3",
+        "task": "FL3a",
         "needs": "FL2a"
       },
       "integration": "I-REPOS",
@@ -939,7 +1022,7 @@
       "contract": "C-REPOS",
       "was": {
         "task": "FL6",
-        "needs": "FL3"
+        "needs": "FL3b"
       },
       "integration": "I-REPOS",
       "reason": "the console needs the field and the shortening rule, not watch's output"
@@ -950,21 +1033,11 @@
       "change": "R-plansum",
       "contract": "C-PLANSUM",
       "raised_by": "GF2",
+      "reason": "a summary per plan too large at about 1000 tasks needs pages",
       "affects": [
         "GF3",
         "I-PLANSUM"
-      ],
-      "reason": "a summary per plan too large at about 1000 tasks needs pages"
-    },
-    {
-      "change": "R-map",
-      "contract": "C-MAP",
-      "raised_by": "CL1",
-      "affects": [
-        "CL2",
-        "I-MAP"
-      ],
-      "reason": "a stale count beside daemon"
+      ]
     }
   ]
 }
