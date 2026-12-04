@@ -484,9 +484,19 @@ func TestTheCopyPrintsNoValue(t *testing.T) {
 // the whole of what makes this stage safe to leave in `fugaro update`: a copy
 // that wrote every time would move the document on every run, and every reader
 // of it — every run of the project — would see the bundle change for nothing.
+//
+// The FIRST run here converges: the bundle holds one entry the copy wrote, so
+// the value it holds becomes the provider's project entry and the repository's
+// own entry is collapsed into it (PK3, D3671/D3672) — one version, and the
+// entry the repository's runs are served holds the same value either way.
 func TestTheCopyTwiceChangesNothing(t *testing.T) {
 	value := credsValue(t, "twice")
-	h := newCopyRig(t, copyBundleSeed(t), value)
+	h := newCopyRig(t, nil, value)
+	// The entry as the copy wrote it on an earlier run: its own marker (the
+	// container and the version it read), holding what the container still holds.
+	h.sm.Seed(h.bundle, map[string]string{gcp.LabelManaged: gcp.ManagedValue}, []byte(
+		copyEntryDoc(h.pair.entry, value, h.pair.baseURL, h.pair.auth,
+			credsvc.ProviderKeySource{Container: h.pair.repoID, Version: "1"})))
 
 	first, _, err := h.apply(t)
 	if err != nil {
@@ -495,7 +505,9 @@ func TestTheCopyTwiceChangesNothing(t *testing.T) {
 	if n := h.adds(); n != 1 {
 		t.Fatalf("the first copy added %d version(s) of the bundle, want one: %+v", n, first)
 	}
-	version := h.entry(t).Source.Version
+	if !first.Changed {
+		t.Errorf("the first copy converges the one entry into the project entry and reports no change: %+v", first)
+	}
 
 	second, out, err := h.apply(t)
 	if err != nil {
@@ -511,8 +523,8 @@ func TestTheCopyTwiceChangesNothing(t *testing.T) {
 	if !strings.Contains(second.Detail, "already in the credentials service's bundle") {
 		t.Errorf("the second run does not say the bundle already holds what it would write: %q", second.Detail)
 	}
-	if got := h.entry(t).Source.Version; got != version {
-		t.Errorf("the entry's marker names version %q after the second run, want %q: the marker is the version the VALUE was copied from", got, version)
+	if got, ok := projectProviderValue(t, h.sm, h.bundle, "openrouter"); !ok || got != value {
+		t.Errorf("the project entry holds %d bytes (found=%v) after the second run, want the container's %d: the convergence moved the entry and not the key", len(got), ok, len(value))
 	}
 }
 
@@ -599,68 +611,61 @@ func TestTheCopyFollowsANewerVersion(t *testing.T) {
 	}
 }
 
-// TestTheCopyFollowsTheKeyToTheContainerThatAnswers: the entry a copy wrote
-// names the container its value was read out of, and one logical name has a
-// container per scope — so a key that comes to be held in the repository's own
-// container is a key the repository's runs are served from there, and the entry
-// has to follow it. A copy that compared a version of the project-wide container
-// against a version of the repository's would answer "left as it is" over two
-// numbers that are not comparable, and the bundle would keep the wider key —
-// which release B no longer mounts, so nothing else would serve the repository
-// its own (F27, R6).
+// TestTheCopyFollowsTheKeyToTheContainerThatAnswers: a repository whose own
+// container holds a DIFFERENT value from the project entry keeps its own entry
+// as the override the reader prefers (D3672), and that entry is written from the
+// container its value was read out of — the marker names it. The project entry
+// holds the project-wide container's value, and a repository with no container
+// of its own is served it and holds no entry of its own. A copy that wrote the
+// repository's entry from the project-wide container would enter a key the
+// repository's runs are not served (F27, R6).
 func TestTheCopyFollowsTheKeyToTheContainerThatAnswers(t *testing.T) {
 	wider, own := credsValue(t, "project-wide"), credsValue(t, "repository-own")
 	slug := mustSlug("github", "acme/app")
 	other := mustSlug("bitbucket", "acme/other")
 	// The fixture's one provider carries no allow_data_to, so both repositories
-	// are served it, and only the project-wide container holds a version: both
-	// entries are copied out of it.
+	// are served the project entry; acme/app's own container holds a different
+	// value, so its own entry is the override this test is about.
 	h := newEnumRig(t, projectProvidersYAML, nil)
 	h.sm.Seed(copyContainerID("openrouter-key"), nil, []byte(wider))
-
-	if _, _, err := h.apply(t); err != nil {
-		t.Fatalf("the first copy failed: %v", err)
-	}
-	if got := bundleEntry(t, h.sm, h.bundle, slug, "openrouter").Source.Container; got != copyContainerID("openrouter-key") {
-		t.Fatalf("the entry for %s was copied from %q, want the project-wide container: this test is about the container the copy read answering a LATER run", slug, got)
-	}
-
-	// The key stored for one repository alone, as another terminal's
-	// `fugaro secrets set` leaves it: the repository's own container now holds a
-	// version, and that is the container the mount resolves this repository's key
-	// to.
 	h.sm.Seed(copyRepoContainerID(slug, "openrouter-key"), nil, []byte(own))
 
 	oc, out, err := h.apply(t)
 	if err != nil {
-		t.Fatalf("the copy over a key the repository's own container has taken over failed: %v", err)
+		t.Fatalf("the copy over a key the repository's own container holds failed: %v", err)
 	}
 	assertNoValue(t, out, wider, own)
 	if !oc.Changed {
-		t.Errorf("the copy left the entry on a container the repository is no longer served from: %+v", oc)
+		t.Errorf("the copy left the bundle unchanged: %+v", oc)
 	}
-	if n := h.adds(); n != 2 {
-		t.Errorf("the copy added %d version(s) of the bundle in all, want two: the one entry whose container changed is written again, and the entry left behind it is the key this repository's runs are no longer served\n%q", n, out)
-	}
-	for _, want := range []string{"is served the key from", "the project-wide container openrouter-key", "the repository's own container openrouter-key"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("the run does not say %q, and the line is the whole of how a person learns which container a repository is served its key from: %q", want, out)
-		}
+	if n := h.adds(); n != 1 {
+		t.Errorf("the copy added %d version(s) of the bundle, want one: the project entry and the one override are one document", n)
 	}
 
+	// The project entry holds the project-wide container's value and carries no
+	// marker: it is written for the project and copied out of no repository's.
+	if got, ok := projectProviderValue(t, h.sm, h.bundle, "openrouter"); !ok || got != wider {
+		t.Errorf("the project entry holds %d bytes (found=%v), want the project-wide container's value: it is what every repository without an override is served (D3671)", len(got), ok)
+	}
+
+	// The repository's own entry is the override: its own container's value, and
+	// that container as the marker.
 	followed := bundleEntry(t, h.sm, h.bundle, slug, "openrouter")
 	if followed.Value() != own {
-		t.Errorf("the entry for %s holds %d bytes and the repository's own container holds %d: the entry did not follow the container the repository is served from", slug, len(followed.Value()), len(own))
+		t.Errorf("the entry for %s holds %d bytes and the repository's own container holds %d: the repository's own entry is the override and holds its own value (D3672)", slug, len(followed.Value()), len(own))
 	}
 	if got, want := followed.Source.Container, copyRepoContainerID(slug, "openrouter-key"); got != want {
-		t.Errorf("the entry for %s carries the container %q, want %q: the marker is the container that answered, and a version is a version of it", slug, got, want)
+		t.Errorf("the entry for %s carries the container %q, want %q: the marker is the container the value was copied out of", slug, got, want)
 	}
-	// The other repository's container did not move: its entry is untouched,
-	// which is what keeps the move of one repository's key from rewriting every
-	// entry the installation holds.
-	held := bundleEntry(t, h.sm, h.bundle, other, "openrouter")
-	if held.Value() != wider || held.Source.Container != copyContainerID("openrouter-key") {
-		t.Errorf("the entry for %s moved with the other repository's key: it holds %d bytes from %q, want the project-wide container's value and marker untouched", other, len(held.Value()), held.Source.Container)
+
+	// The other repository holds no container of its own, so the project entry
+	// serves it and it holds no entry.
+	otherEntry, err := credsvc.RepoCredentialKey(other, "openrouter")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, found := repoEntryValue(t, h.sm, h.bundle, otherEntry); found {
+		t.Errorf("the copy wrote an entry for %s, which holds no container of its own: the project entry serves it (D3672)", other)
 	}
 }
 
@@ -1002,19 +1007,30 @@ func TestTheCopyDoesNotFollowAMarkerBackwards(t *testing.T) {
 
 // TestTheCopyFollowsTheDeclarationUnderTheSameVersion: an entry the copy wrote
 // from the version the container still holds, whose two routing facts the
-// credential's own declaration has changed since, is written AGAIN with the
-// declaration's facts (F45, D1418: where a routed call goes and how the key is
-// sent are the config's and never a caller's). The value being the same is not
-// enough for the entry to be right, and this is the branch a copy that only
-// compared values would leave a run calling the old address.
+// credential's own declaration has changed since, leaves a run calling the old
+// address — so the run has to end with the declaration's facts in the entry the
+// service serves (F45, D1418: where a routed call goes and how the key is sent
+// are the config's and never a caller's). The value being the same is not enough
+// for the entry to be right.
+//
+// The copy's own marker rule still follows the moved declaration under the same
+// version (copyDecide, pinned below); what the convergence adds (PK3) is that
+// the stale repository entry is collapsed into the provider's project entry,
+// which is written with the declaration's facts — so the run's calls go where
+// the config now says instead of at the address the entry still carries.
 func TestTheCopyFollowsTheDeclarationUnderTheSameVersion(t *testing.T) {
 	value := credsValue(t, "declared")
+	pair := copyPair(t)
+	stale := copyEntryDoc(pair.entry, value, "https://previous.example.com/v1", providerAuthXAPIKey,
+		credsvc.ProviderKeySource{Container: pair.repoID, Version: "1"})
+	if state, why := copyDecision(t, pair, stale, value, "1"); state != copyFollow {
+		t.Errorf("the marker's own rule answers %v over an entry it wrote whose declaration moved, want followed: %q", state, why)
+	}
+
 	h := newCopyRig(t, nil, value)
 	// The entry as the copy wrote it last time: the container it read and the
 	// version it read, and the two facts the declaration had then.
-	h.sm.Seed(h.bundle, map[string]string{gcp.LabelManaged: gcp.ManagedValue}, []byte(
-		copyEntryDoc(h.pair.entry, value, "https://previous.example.com/v1", providerAuthXAPIKey,
-			credsvc.ProviderKeySource{Container: h.pair.repoID, Version: "1"})))
+	h.sm.Seed(h.bundle, map[string]string{gcp.LabelManaged: gcp.ManagedValue}, []byte(stale))
 
 	status, err := h.check(t)
 	if err != nil {
@@ -1033,21 +1049,36 @@ func TestTheCopyFollowsTheDeclarationUnderTheSameVersion(t *testing.T) {
 		t.Errorf("the copy reports no change over an entry whose declaration moved: %+v", oc)
 	}
 	if n := h.adds(); n != 1 {
-		t.Errorf("the copy added %d version(s) of the bundle, want one: the entry is the copy's own and it no longer says what the declaration says\n%q", n, out)
+		t.Errorf("the copy added %d version(s) of the bundle, want one: the project entry and the collapse are one document\n%q", n, out)
 	}
-	if !strings.Contains(out, "declaration in the config has changed") {
-		t.Errorf("the run does not say the credential's own declaration moved, which is the whole of why it wrote: %q", out)
+
+	// The entry the service serves a run of the repository: the provider's
+	// project entry, carrying the declaration's facts and the container's value.
+	raw := h.sm.Latest(h.bundle)
+	if raw == nil {
+		t.Fatal("the copy left the bundle holding no version")
 	}
-	entry := h.entry(t)
-	if entry.BaseURL != h.pair.baseURL || entry.Auth != h.pair.auth {
-		t.Errorf("the entry holds %q/%q and the credential's declaration states %q/%q: the address and the auth shape are what every routed call on this key is sent with",
-			entry.BaseURL, entry.Auth, h.pair.baseURL, h.pair.auth)
+	if _, found := repoEntryValue(t, h.sm, h.bundle, h.pair.entry); found {
+		t.Errorf("the repository's own entry survives beside the project entry: it holds what the project entry holds and the project entry serves %s (D3672)", h.pair.repo)
 	}
-	if entry.Value() != value {
-		t.Errorf("the entry holds %d bytes and the container holds %d: the value did not land", len(entry.Value()), len(value))
+	_, root, err := bundleNodes(raw)
+	if err != nil {
+		t.Fatalf("the document this run left does not parse: %v\n%s", err, raw)
 	}
-	if want := "1"; entry.Source.Version != want {
-		t.Errorf("the entry's marker names version %q of the container, want %q: the value was read from that version", entry.Source.Version, want)
+	name, err := credsvc.ProjectProviderKey("openrouter")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, baseURL, auth, found := bundleProviderEntry(root, name)
+	if !found {
+		t.Fatalf("the bundle holds no project entry %s after the copy:\n%s", name, raw)
+	}
+	if baseURL != h.pair.baseURL || auth != h.pair.auth {
+		t.Errorf("the entry holds %q/%q and the credential's declaration states %q/%q: the address and the auth shape are what every routed call on this key is sent with (F45, D1418)",
+			baseURL, auth, h.pair.baseURL, h.pair.auth)
+	}
+	if got != value {
+		t.Errorf("the entry holds %d bytes and the container holds %d: the value did not land", len(got), len(value))
 	}
 }
 
@@ -1243,31 +1274,32 @@ func TestTheCopyIsWrittenOnlyWhereTheServiceReadsWhatItWrites(t *testing.T) {
 }
 
 // TestTheCopyWritesEveryModelKey: the pairs are the installation's own config
-// and not a test's (KS12b, KS12c): every provider credential a repository the
-// installation serves may send code to is one entry per repository, holding
-// what the container that repository's own runs are served the key from holds
-// (its own while that holds a version, the project-wide copy otherwise, and the
-// derived container of a runner-path key credential where one serves the
-// provider), with the two routing facts the provider's own declaration states —
-// and the key a repository holds as its OWN (config.AnthropicKeyAccount) is one
-// entry for the repository whose own container holds one, under the platform's
-// own address and auth and never the project's key (D3008).
+// and not a test's (KS12b, KS12c), and the shape they are written in is the
+// convergence's (D3670–D3673): ONE project entry per provider the installation
+// holds a key for, holding the project-wide container's value and the two
+// routing facts the provider's own declaration states, and a repository entry
+// ONLY where the repository's own container holds a value the project entry
+// does not — the override the reader prefers. The key a repository holds as its
+// OWN (config.AnthropicKeyAccount) stays one entry for the repository whose own
+// container holds one, under the platform's own address and auth and never the
+// project's key (D3008).
 //
 // Seven things are asserted over one run, because they are one answer read from
-// one document — the entries the config asks for, the facts each carries, the
-// container each value came out of, the superseded provider secret whose value
-// reaches no entry, the provider whose container nobody has filled, which is
-// skipped in one line naming the provider and the repository rather than
-// failing the run or disappearing, the repository that holds no key of its own
-// and is therefore served the project's, which is no entry and no line, and the
-// account's OAuth token, whose entry is the person's own and is not this copy's
-// to write (D3015).
+// one document — the project entries the config asks for, the facts each
+// carries, the one repository entry left as an override and the container its
+// value came out of, the superseded provider secret whose value reaches no
+// entry, the provider whose container nobody has filled, which is skipped in
+// one line naming the provider and the repository rather than failing the run
+// or disappearing, the repository that holds no key of its own and is therefore
+// served the project's, which is no entry and no line, and the account's OAuth
+// token, whose entry is the person's own and is not this copy's to write
+// (D3015).
 func TestTheCopyWritesEveryModelKey(t *testing.T) {
 	openrouterValue, moonshotValue := credsValue(t, "openrouter"), credsValue(t, "moonshot")
 	// The same provider key stored for one repository alone. Two homes hold the
 	// same logical name, and this is the one the repository's own runs are
-	// served: the copy has to enter THIS value for acme/app, and the wider one
-	// for the repository that has no container of its own.
+	// served: the value differs from the project entry's, so it is kept as that
+	// repository's override (D3672).
 	ownValue := credsValue(t, "openrouter-own")
 	// A provider with a key credential of its own name: since KS11 the service
 	// serves it and the credential's derived container is read by no copy, so a
@@ -1286,19 +1318,21 @@ func TestTheCopyWritesEveryModelKey(t *testing.T) {
 	// repository without one of its own is served, and the value that must not
 	// reach an entry under any repository's name (D3008).
 	projectAnthropicValue := credsValue(t, "project-anthropic")
+	appSlug, otherSlug := mustSlug("github", "acme/app"), mustSlug("bitbucket", "acme/other")
 	// The bundle holds no version: the first copy starts from the containers
 	// Terraform created, which is the state a fresh installation is in.
 	h := newEnumRigWith(t, copyRunnerKeyYAML, copyRunnerKeyBlocks, nil)
 	// Every home but `quiet`'s is filled: `quiet` has none at all, openrouter's
-	// project-wide container is what the repository with no container of its own
-	// is served from, and team-or's key is in the credential's container for the
-	// repository the credential admits and in the provider's own for the other.
-	h.sm.Seed(copyRepoContainerID(mustSlug("github", "acme/app"), "openrouter-key"), nil, []byte(ownValue))
+	// project-wide container is what the project entry is written from and what a
+	// repository with no container of its own is served, and team-or's key is in
+	// the credential's container for the repository the credential admits and in
+	// the provider's own for the other.
+	h.sm.Seed(copyRepoContainerID(appSlug, "openrouter-key"), nil, []byte(ownValue))
 	h.sm.Seed(copyContainerID("openrouter-key"), nil, []byte(openrouterValue))
 	h.sm.Seed(copyContainerID("moonshot-key"), nil, []byte(moonshotValue))
 	h.sm.Seed(copyContainerID(config.CredentialSecret("team-or")), nil, []byte(credentialContainerValue))
 	h.sm.Seed(copyContainerID("team-or-api-key"), nil, []byte(teamOrValue))
-	h.sm.Seed(copyRepoContainerID(mustSlug("github", "acme/app"), config.AnthropicSecret), nil, []byte(ownAnthropicValue))
+	h.sm.Seed(copyRepoContainerID(appSlug, config.AnthropicSecret), nil, []byte(ownAnthropicValue))
 	h.sm.Seed(copyContainerID(config.AnthropicSecret), nil, []byte(projectAnthropicValue))
 	h.sm.Seed(copyContainerID(config.ClaudeOAuthToken), nil, []byte(accountToken))
 
@@ -1308,61 +1342,86 @@ func TestTheCopyWritesEveryModelKey(t *testing.T) {
 	}
 	assertNoValue(t, out, openrouterValue, moonshotValue, ownValue, credentialContainerValue, teamOrValue, ownAnthropicValue, projectAnthropicValue, accountToken)
 	if !oc.Changed {
-		t.Fatalf("the copy wrote the installation's model keys into an empty bundle and reports no change: %+v", oc)
+		t.Fatalf("the copy of an installation's model keys reports no change: %+v", oc)
 	}
 	// One version for the whole document, however many entries it holds.
 	if n := h.adds(); n != 1 {
-		t.Errorf("the copy added %d version(s) of the bundle, want one: a key entered for some of the repositories it serves and not for the others is a half-applied move", n)
+		t.Errorf("the copy added %d version(s) of the bundle, want one: the project entries and the one override are one document", n)
 	}
 
-	// Every pair the config answers for, and the facts each entry carries: the
-	// value from the container the repository's own runs are served the key
-	// from — its own while that holds a version, the project-wide copy
-	// otherwise, which is the precedence the service answers with — and
-	// the base_url and auth of the provider's own declaration. The container is
-	// asserted as the Secret Manager ID of the one that ANSWERED: the two scopes
-	// of a logical name are told apart by it, and it is what the marker carries.
-	want := []struct {
-		credential, repo, slug, container, value, baseURL, auth string
-	}{
-		{"openrouter", "acme/app", mustSlug("github", "acme/app"), copyRepoContainerID(mustSlug("github", "acme/app"), "openrouter-key"), ownValue, "https://openrouter.ai/api/v1", providerAuthBearer},
-		{"openrouter", "acme/other", mustSlug("bitbucket", "acme/other"), copyContainerID("openrouter-key"), openrouterValue, "https://openrouter.ai/api/v1", providerAuthBearer},
-		{"moonshot", "acme/app", mustSlug("github", "acme/app"), copyContainerID("moonshot-key"), moonshotValue, "https://api.moonshot.ai/anthropic", providerAuthXAPIKey},
-		{"team-or", "acme/app", mustSlug("github", "acme/app"), copyContainerID("team-or-api-key"), teamOrValue, "https://openrouter.example/api", providerAuthBearer},
-		{"team-or", "acme/other", mustSlug("bitbucket", "acme/other"), copyContainerID("team-or-api-key"), teamOrValue, "https://openrouter.example/api", providerAuthBearer},
-		{config.AnthropicKeyAccount, "acme/app", mustSlug("github", "acme/app"), copyRepoContainerID(mustSlug("github", "acme/app"), config.AnthropicSecret), ownAnthropicValue, anthropicAPIURL, providerAuthXAPIKey},
+	// The project entries: one per provider, holding the project-wide container's
+	// value and the base_url and auth of the provider's own declaration — never a
+	// caller's (F45, D1418). The entry carries no copy marker: it is written for
+	// the project and copied out of no repository's container.
+	raw := h.sm.Latest(h.bundle)
+	if raw == nil {
+		t.Fatal("the copy left the bundle holding no version")
+	}
+	_, root, err := bundleNodes(raw)
+	if err != nil {
+		t.Fatalf("the document this run left does not parse: %v\n%s", err, raw)
+	}
+	want := []struct{ provider, value, baseURL, auth string }{
+		{"openrouter", openrouterValue, "https://openrouter.ai/api/v1", providerAuthBearer},
+		{"moonshot", moonshotValue, "https://api.moonshot.ai/anthropic", providerAuthXAPIKey},
+		{"team-or", teamOrValue, "https://openrouter.example/api", providerAuthBearer},
 	}
 	for _, w := range want {
-		entry := bundleEntry(t, h.sm, h.bundle, w.slug, w.credential)
-		if entry.Value() != w.value {
-			t.Errorf("%s for %s holds %d bytes and the container %s holds %d: the value did not land", w.credential, w.repo, len(entry.Value()), w.container, len(w.value))
+		name, err := credsvc.ProjectProviderKey(w.provider)
+		if err != nil {
+			t.Fatal(err)
 		}
-		if entry.BaseURL != w.baseURL || entry.Auth != w.auth {
-			t.Errorf("%s for %s holds base_url %q and auth %q, want %q and %q: the entry's routing facts are the provider's own declaration and never a caller's (F45, D1418)",
-				w.credential, w.repo, entry.BaseURL, entry.Auth, w.baseURL, w.auth)
+		value, baseURL, auth, found := bundleProviderEntry(root, name)
+		if !found || value != w.value {
+			t.Errorf("the project entry %s holds %d bytes (found=%v), want the container's value (%d): every repository without an override is served it (D3671)", name, len(value), found, len(w.value))
 		}
-		if entry.Source.Container != w.container {
-			t.Errorf("%s for %s carries the container %q, want %q: the marker is the container the value was copied out of", w.credential, w.repo, entry.Source.Container, w.container)
+		if !found || baseURL != w.baseURL || auth != w.auth {
+			t.Errorf("the project entry %s holds base_url %q and auth %q, want %q and %q: the routing facts are the provider's own declaration and never a caller's (F45, D1418)",
+				name, baseURL, auth, w.baseURL, w.auth)
+		}
+	}
+
+	// The one repository entry left: acme/app's own openrouter key, whose value
+	// differs from the project entry's, so it is kept as the override and written
+	// from the container the value came out of — the marker names it (D3672).
+	override := bundleEntry(t, h.sm, h.bundle, appSlug, "openrouter")
+	if override.Value() != ownValue {
+		t.Errorf("openrouter for acme/app holds %d bytes and its own container holds %d: a repository's own value the project entry does not hold is kept as the override the reader prefers (D3672)", len(override.Value()), len(ownValue))
+	}
+	if want := copyRepoContainerID(appSlug, "openrouter-key"); override.Source.Container != want {
+		t.Errorf("openrouter for acme/app carries the container %q, want %q: the marker is the container the value was copied out of", override.Source.Container, want)
+	}
+
+	// Every other per-repository provider entry is gone: the project entry serves
+	// its repository and holds a value equal to the entry's (which the run proved
+	// in memory before deleting it, F16), or the repository holds no key at all.
+	gone := []struct{ slug, credential string }{
+		{otherSlug, "openrouter"},
+		{appSlug, "moonshot"}, {otherSlug, "moonshot"},
+		{appSlug, "team-or"}, {otherSlug, "team-or"},
+	}
+	for _, g := range gone {
+		entry, err := credsvc.RepoCredentialKey(g.slug, g.credential)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, found := repoEntryValue(t, h.sm, h.bundle, entry); found {
+			t.Errorf("the copy left %s for %s: the project entry for %s serves that repository, so an entry of its own is redundant (D3672)", g.credential, g.slug, g.credential)
 		}
 	}
 
 	// The credential's derived container is read by no copy (KS11, D2975): the
-	// entry for acme/app holds the provider's own secret, and no line of this
-	// run printed the credential container's value either.
-	if got := bundleEntry(t, h.sm, h.bundle, mustSlug("github", "acme/app"), "team-or").Value(); got == credentialContainerValue {
-		t.Errorf("team-or for acme/app holds the value of the key credential's container, which no copy reads since KS11")
-	}
-
-	// A provider a repository may not send code to is no entry for it: a key
-	// that cannot reach a repository's runs may not be entered under its name.
-	if _, found := credsvc.ReadProviderKey(bundleOf(t, h.sm, h.bundle), mustSlug("bitbucket", "acme/other"), "moonshot"); found {
-		t.Errorf("the copy wrote moonshot's key for acme/other, which providers.moonshot.allow_data_to does not name: the entry is a key a run of that repository may not be served")
+	// project entry for team-or holds the provider's own secret and never the
+	// credential container's value, and that container is asked for no value at
+	// all.
+	if got := h.readCount(copyContainerID(config.CredentialSecret("team-or"))); got != 0 {
+		t.Errorf("the copy read the key credential's derived container %d time(s), want none since KS11", got)
 	}
 
 	// The provider whose container nobody has filled: nothing is copied for it,
 	// and the run says which provider and which repository in one line.
-	if _, found := credsvc.ReadProviderKey(bundleOf(t, h.sm, h.bundle), mustSlug("github", "acme/app"), "quiet"); found {
-		t.Errorf("the copy wrote an entry for quiet, whose container holds no version: the entry would name a key no container holds")
+	if _, found := projectProviderValue(t, h.sm, h.bundle, "quiet"); found {
+		t.Errorf("the copy wrote a project entry for quiet, whose container holds no version: the entry would name a key no container holds")
 	}
 	for _, want := range []string{"quiet for acme/app", "served no key"} {
 		if !strings.Contains(out, want) {
@@ -1378,16 +1437,30 @@ func TestTheCopyWritesEveryModelKey(t *testing.T) {
 	// own, and a key the next rotation writes back over the project's. A run
 	// that named every repository of the installation without an Anthropic key of
 	// its own would bury the states a person can act on under a list of the ones
-	// they cannot.
-	otherOwn, err := credsvc.RepoCredentialKey(mustSlug("bitbucket", "acme/other"), config.AnthropicKeyAccount)
+	// they cannot. The own pair reads no project-wide container, so the project's
+	// key is asked for no value at all.
+	otherOwn, err := credsvc.RepoCredentialKey(otherSlug, config.AnthropicKeyAccount)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, found := credsvc.ReadProviderKey(bundleOf(t, h.sm, h.bundle), mustSlug("bitbucket", "acme/other"), config.AnthropicKeyAccount); found {
+	appOwn, err := credsvc.RepoCredentialKey(appSlug, config.AnthropicKeyAccount)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := repoEntryValue(t, h.sm, h.bundle, appOwn); !ok || got != ownAnthropicValue {
+		t.Errorf("the Anthropic entry for acme/app holds %d bytes (found=%v), want the key acme/app's own container holds (%d): a repository's own key stays its own entry (D3008)", len(got), ok, len(ownAnthropicValue))
+	}
+	if _, found := repoEntryValue(t, h.sm, h.bundle, otherOwn); found {
 		t.Errorf("the copy wrote an entry for the Anthropic key acme/other holds none of its own: the entry would hold the PROJECT's key under a repository's name")
 	}
 	if strings.Contains(out, otherOwn) {
 		t.Errorf("the run names %s, the entry of a repository with no Anthropic key of its own: that is the ordinary state of most repositories and not a line (copyRow.reports)\n%q", otherOwn, out)
+	}
+	if n := h.readCount(copyContainerID(config.AnthropicSecret)); n != 0 {
+		t.Errorf("the copy read the project-wide Anthropic container %d time(s): the project's key is no key a repository holds (D3008)", n)
+	}
+	if held, found := bundleOf(t, h.sm, h.bundle).Lookup(config.AnthropicSecret); found && len(held.Value()) == len(projectAnthropicValue) {
+		t.Errorf("the copy entered the project's own %s into the bundle: it stays under the project's own name, entered by the person (D3008)", config.AnthropicSecret)
 	}
 
 	// An account's OAuth token is not this copy's to write: its entry is the
@@ -1501,12 +1574,13 @@ func TestTheProjectsKeyNeverLandsUnderARepositorysEntry(t *testing.T) {
 }
 
 // TestASharedKeyIsCopiedOncePerRepository: a key two repositories use is
-// entered TWICE, once under each repository's entry, and never once — the
-// entry's name carries the repository (D3008), so one entry for a shared key
-// serves one repository and leaves the other with no key at all. And the
-// container is read ONCE whatever the number of entries: the two pairs are one
-// read and two entries, which is what a rotation of one key for a fleet of
-// repositories costs.
+// entered ONCE, as the project's own entry (provider-key--openrouter, D3671) —
+// the shape PK3 leaves, which supersedes the per-repository entries this test
+// was written over (its name is the one docs/keys-through-service cites). The
+// project-wide container is read once and serves both repositories, so an
+// installation that rotates one key for a fleet holds one entry and not one per
+// repository. The container is read ONCE, whatever the number of repositories
+// it serves (F16).
 func TestASharedKeyIsCopiedOncePerRepository(t *testing.T) {
 	value := credsValue(t, "shared")
 	// The fixture's one provider carries no allow_data_to, which means every
@@ -1525,36 +1599,28 @@ func TestASharedKeyIsCopiedOncePerRepository(t *testing.T) {
 		t.Fatalf("the copy reports no change over a key two repositories use: %+v", oc)
 	}
 	if n := h.adds(); n != 1 {
-		t.Errorf("the copy added %d version(s) of the bundle, want one: both entries are one document, and a version holding one of them is a key served to one repository and not the other", n)
+		t.Errorf("the copy added %d version(s) of the bundle, want one: the one project entry is one document", n)
 	}
-	if !strings.Contains(oc.Detail, "2 model key(s)") {
-		t.Errorf("the copy says %q for a key two repositories use, want two entries: the entry's name carries the repository, so one entry cannot serve both", oc.Detail)
+	if got, ok := projectProviderValue(t, h.sm, h.bundle, "openrouter"); !ok || got != value {
+		t.Errorf("the project entry holds %d bytes (found=%v), want the shared key (%d): one entry serves every repository the provider admits (D3671)", len(got), ok, len(value))
 	}
-
-	slugs := []string{mustSlug("github", "acme/app"), mustSlug("bitbucket", "acme/other")}
-	for _, slug := range slugs {
-		entry := bundleEntry(t, h.sm, h.bundle, slug, "openrouter")
-		if entry.Value() != value {
-			t.Errorf("the entry for %s holds %d bytes and the container holds %d: the shared key did not land for that repository", slug, len(entry.Value()), len(value))
+	// Every repository the provider admits is served the one project entry and
+	// holds none of its own: the per-repository entries the copy once re-created
+	// are gone (F16).
+	if !strings.Contains(oc.Detail, "1 model key(s)") {
+		t.Errorf("the copy says %q for a key two repositories share, want one entry: the project entry serves both (D3671)", oc.Detail)
+	}
+	for _, slug := range []string{mustSlug("github", "acme/app"), mustSlug("bitbucket", "acme/other")} {
+		entry, err := credsvc.RepoCredentialKey(slug, "openrouter")
+		if err != nil {
+			t.Fatal(err)
 		}
-		if entry.Source.Container != id {
-			t.Errorf("the entry for %s carries the container %q, want %q, the container the value was read out of", slug, entry.Source.Container, id)
+		if _, found := repoEntryValue(t, h.sm, h.bundle, entry); found {
+			t.Errorf("the copy wrote %s for %s: the project entry serves that repository, so an entry of its own is redundant (D3672)", entry, slug)
 		}
-	}
-	// The two entries are two names: one entry written twice is one name.
-	first, err := credsvc.RepoCredentialKey(slugs[0], "openrouter")
-	if err != nil {
-		t.Fatal(err)
-	}
-	second, err := credsvc.RepoCredentialKey(slugs[1], "openrouter")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if first == second {
-		t.Fatalf("the two repositories' entries are the same name %q: C1's rule carries the repository", first)
 	}
 	if got := h.readCount(id); got != 1 {
-		t.Errorf("the copy read the container %s %d times for two entries, want once: the read is made once per container whatever the number of repositories it serves", id, got)
+		t.Errorf("the copy read the container %s %d times for two repositories, want once: the read is made once per container whatever the number of repositories it serves", id, got)
 	}
 }
 
