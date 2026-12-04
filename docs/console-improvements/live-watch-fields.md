@@ -96,11 +96,11 @@ by, with `data-*` where the class is shared and the attribute is what says which
 | `runs[].health` | `live-run-flag` (as its `data-flag`; the chip `live-run-chip` carries the word when the health *is* the row's state) |
 | `runs[].deadline` | `live-run-flag` |
 | `runs[].halted` | not drawn — decoded and never read |
-| `runs[].queued` | `live-run-queued` (the row's class, with `data-queued`) |
+| `runs[].queued` | `live-run-queued` (the row's class, with `data-queued`; a row the CLI marked failed takes `live-run-failed` instead and is counted in neither of the fleet's figures) |
 | `runs[].stuck` | `live-run-stuck` (the row's class, and a `live-run-flag`) |
 | `runs[].workflow` | not drawn — decoded and carried on the row, and no cell draws it |
 | `runs[].requested_by` | not drawn — decoded and carried on the row, and no cell draws it |
-| `runs[].failed` | `live-run-chip` (the state word `failed`, drawn when the row's runner died before it wrote anything: `queued` stays on such a row, so this is the one fact that tells a run still waiting from one nothing is waiting for; the alarm flag `live-run-flag` is drawn beside the chip) |
+| `runs[].failed` | `live-run-chip` (the state word `failed`, drawn when the row's runner died before it wrote anything: `queued` stays on such a row, so this is the one fact that tells a run still waiting from one nothing is waiting for; the alarm flag's reason goes in the chip's `title`, and the fleet's ACTIVE and QUEUED figures read this key) |
 | `runs[].reason` | not drawn — decoded and never drawn: the chip's `title` is this console's own sentence about the same fact (`FAILED_FLAG`), never the document's word |
 | `runs[].job` | not drawn — the decoder does not read the key |
 | `runs[].profile` | not drawn — the decoder does not read the key |

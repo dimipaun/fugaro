@@ -321,6 +321,7 @@ function runRow(run: string, stage: string): RunView {
     queued: false,
     stuck: false,
     failed: false,
+    reason: '',
     workflow: '',
     requestedBy: '',
     launchedBy: '',

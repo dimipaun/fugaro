@@ -1485,12 +1485,18 @@ export function buildLiveModel(
   // `health: 'lost'`, and its being a *flag* here rather than a reading of the
   // enum is what keeps the one threshold (`LIVE_LOST_AFTER_SECONDS`) in the one
   // place that owns it.
+  //
+  // **A run the CLI marked failed is in neither figure.** The wire still calls
+  // it queued (`JSONRun.Failed` beside `queued`), and counting it there would put
+  // a run nothing is waiting for under a cell that says a lease is coming.
   let active = 0
   let queued = 0
   let heartbeatLost = false
   for (const row of runRows) {
-    if (row.queued) queued += 1
-    else active += 1
+    if (!row.failed) {
+      if (row.queued) queued += 1
+      else active += 1
+    }
     if (row.flags.some((flag) => flag.name === 'lost')) heartbeatLost = true
   }
 

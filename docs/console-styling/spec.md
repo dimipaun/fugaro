@@ -450,7 +450,8 @@ reason in the chip's `title` — the flag is not drawn as a second span, so a ru
 alarm); queued (the `live-run-queued` class, `data-queued="true"`, `data-tone="queued"`, and
 the chip's own word, its reason in the chip's `title`); failed (the `live-run-failed` class,
 `data-queued="true"`, `data-tone="alarm"`, and the chip's own word with its reason in the
-chip's `title` — the state the wire calls queued and the row must not);
+chip's `title` — the state the wire calls queued and the row must not, and one the fleet's
+ACTIVE and QUEUED figures count in neither);
 stuck (`live-run-stuck`, `data-tone="alarm"`); notional (**the text mark `~$` alone** —
 Live's `data-state` comes from a `percent` reading, which is `measured` or `unavailable`, or
 from a sparkline bar's height, which is `measured` or `gap`, so this screen never writes

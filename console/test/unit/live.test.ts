@@ -1873,6 +1873,11 @@ describe('the rows the fixture does not carry', () => {
     // is the chip's `title`, exactly as `stuck` and `lost` are drawn.
     expect(texts(tree, 'live-run-flag')).not.toContain('queued')
     expect(all(tree, 'live-run-chip')[0]?.getAttribute('title')).toContain('the runner died')
+    // And the fleet's two figures read it: the wire's `queued` is not enough on
+    // its own, or the dead run would be counted as a wait (`JSONRun.Failed`).
+    expect(one(tree, 'live-fleet-queued').textContent).toBe('0')
+    expect(all(tree, 'live-fleet-waiting')).toHaveLength(0)
+    expect(one(tree, 'live-fleet-active').textContent).toBe('0')
   })
 
   it('draws a stuck run with its class, its flag and an alarm tone', () => {
