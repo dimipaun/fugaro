@@ -55,7 +55,7 @@ func registerWorkflowMeta() {
 	// resolution drops it, so the enum is the three values its decoder takes.
 	each("workflows.*.checkout", Meta{
 		Label:       "Checkout kind",
-		Description: "Retired: the runner fetches a usable baked copy of the source or clones into a fresh directory, and the job's image is its catalog entry's, so the key decides nothing. Every value still loads and is ignored.",
+		Description: "Retired: the key decides nothing — the runner fetches a usable baked copy or clones fresh, and the job's image is its catalog entry's — and every value still loads and is ignored.",
 		Group:       GroupWorkflows,
 		Type:        TypeEnum,
 		Enum:        []string{"baked", "clone", "shared"},
