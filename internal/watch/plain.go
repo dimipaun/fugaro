@@ -324,6 +324,12 @@ func runSpend(r RunRow) string {
 }
 
 func flags(r RunRow, warn string) string {
+	// Keyed on the reason, not on Failed: a finished row is a failure too
+	// (Finished, below), and the flag says why this run did not start, not
+	// that something failed.
+	if r.Reason != "" {
+		return r.Reason
+	}
 	if r.Queued {
 		if r.Stuck {
 			return fmt.Sprintf("%s not started after %d min", warn, int(r.Age/time.Minute))

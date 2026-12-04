@@ -127,14 +127,12 @@ func batchOptInLaunchFix(lc *localcfg.Config) string {
 // run's own parts -- the backend's own derivation (internal/backend/batch's
 // names.go) -- under the installation's project and region.
 //
-// variant is the workflow the create is made with, which is not
-// spec.Workflow: run.go hands the backend backend.LaunchSpec.Workflow =
-// jobWorkflow(spec.Workflow, spec.OAuthToken), and a named Claude account joins
-// its token to the workflow there (gcp.WorkflowVariant) -- the string both
-// backends name a job by and label a job with. A name derived from the plain
-// workflow would ask for a ticket for a job this launch never creates, on the
-// one axis where the two differ, and the id read-back that follows would find
-// no job at all.
+// variant is the workflow the create is made with: run.go hands the backend
+// backend.LaunchSpec.Workflow = repoJobVariant(spec.Workflow), and the job
+// carries no account segment (JX6) -- the string both backends name a job by
+// and label a job with. A name derived from anything but the workflow would
+// ask for a ticket for a job this launch never creates, and the id read-back
+// that follows would find no job at all.
 //
 // It is computed here, before the create, because the ask precedes the job: the
 // service writes the name on the run's issuance record with the ticket, and the
