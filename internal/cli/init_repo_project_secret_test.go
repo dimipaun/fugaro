@@ -12,6 +12,40 @@ import (
 	"github.com/dimipaun/fugaro/internal/imagecheck"
 )
 
+// The same repository at a real terminal, with its image already built (a
+// build record): the person there is the confirmation the run now takes (T11
+// removed --yes), and the run is ready -- exit 0, and nothing for the name in
+// the output.
+func TestInitRepoProjectWideProviderKeyIsReadyAtATerminal(t *testing.T) {
+	r := newProjectKeyRig(t, `["*"]`)
+	r.seedRepoSecret(t, "bitbucket-token", []byte("tok"))
+	r.seedRepoSecret(t, "probe2-api-key", nil)
+	r.seedProjectKey(t, "probe2-api-key")
+	r.seedBuildRecord(t, "app")
+	fakeTerminal(t)
+	out, errOut, err := executeStdin(t, strings.Repeat(initProjectName+"\n", 3), "setup", "--repo")
+	if err != nil {
+		t.Fatalf("the project-covered key left the run unfinished: %v\n%s\n%s", err, out, errOut)
+	}
+	assertNoProjectKeyMissing(t, out+errOut, nil)
+}
+
+// The other direction, unchanged: the repository's own stored copy is what
+// resolves, and the run is ready too.
+func TestInitRepoRepoCopyStillWinsAndIsReady(t *testing.T) {
+	r := newProjectKeyRig(t, `["*"]`)
+	r.seedRepoSecret(t, "bitbucket-token", []byte("tok"))
+	r.seedRepoSecret(t, "probe2-api-key", []byte("repo-value"))
+	r.seedProjectKey(t, "probe2-api-key")
+	r.seedBuildRecord(t, "app")
+	fakeTerminal(t)
+	out, errOut, err := executeStdin(t, strings.Repeat(initProjectName+"\n", 3), "setup", "--repo")
+	if err != nil {
+		t.Fatalf("%v\n%s\n%s", err, out, errOut)
+	}
+	assertNoProjectKeyMissing(t, out+errOut, nil)
+}
+
 // assertNoProjectKeyMissing is the covered case's whole assertion: the name
 // is absent from everything the run prints and everything it carries into
 // the result (--json reads the same list), and no missing block exists.

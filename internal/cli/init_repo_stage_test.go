@@ -333,208 +333,11 @@ func TestUpdateRepoKeepsTheRepositorysOwnAccountList(t *testing.T) {
 // output (the variables alone on stdout, no result), and the embedded run's
 // refusal of an installation of another project, with the same words.
 
-// Review fix (code review on the prior fix): submitAndWait's project-layer
-// copy write now opens the record bucket through openRecordBucket (the
-// test seam), not blobx.Open directly: this is the happy path that gap
-// left untested — a repository onboarded far enough to actually submit its
-// first build, with a project layer that resolves and a reachable record
-// bucket, confirming the copy lands at builds/<slug>/project-layer.yaml and
-// the submitted spec carries its sha256.
-//
-// Mutation (run, restore): change submitAndWait's openRecordBucket(ctx,
-// lc.RecordBucketURL()) call back to blobx.Open(ctx, lc.RecordBucketURL()),
-// and this test fails: blobx.Open ignores the override below and tries the
-// real gs:// URL, which (unlike layerBucketOpener) TestMain does not
-// panic-guard, so it attempts a real network connection and the build
-// fails with a connection/credentials error instead of succeeding.
-func TestRepoEngineWritesTheProjectLayerCopyForItsFirstBuild(t *testing.T) {
-	r := newInitRig(t)
-	r.stateBucket()
-	w, err := r.gcs.Bucket(t, initStateBucket).NewWriter(context.Background(), infra.StatePrefixInstallation+"/default.tfstate", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := w.Write([]byte("{}")); err != nil {
-		t.Fatal(err)
-	}
-	if err := w.Close(); err != nil {
-		t.Fatal(err)
-	}
-	// A base at layeredSince (0.6.0) or later: an older one is refused
-	// before the copy write this test means to exercise.
-	r.appendConfig(t, "base_images: {base: us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:0.6.0}\n")
-	r.script["show"] = map[string]any{"stdout": `{"format_version":"1.0","values":{"root_module":{"resources":[{"address":"x"}]}}}`}
-	r.script["output"] = map[string]any{"stdout": outputsJSON(t)} // project_name: aurora, matching the checkout below
-	r.save(t)
-	isolateCache(t)
-	// A reachable project layer, published to a file://-backed fake bucket.
-	layerDir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(layerDir, "fugaro"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(layerDir, "fugaro", "project-layer.yaml"), []byte(testProjectLayer), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	openLayer := layerBucketOpener
-	t.Cleanup(func() { layerBucketOpener = openLayer })
-	layerBucketOpener = func(ctx context.Context, _ string) (*blobx.Bucket, error) { return blobx.Open(ctx, "file://"+layerDir) }
-	// A reachable record bucket, likewise file://-backed, so the copy write
-	// (and its content) can be read back after the run.
-	recordsDir := t.TempDir()
-	openRecords := openRecordBucket
-	t.Cleanup(func() { openRecordBucket = openRecords })
-	openRecordBucket = func(ctx context.Context, _ string) (*blobx.Bucket, error) {
-		return blobx.Open(ctx, "file://"+recordsDir)
-	}
-	// Anchored (gcp_project), on bitbucket (no GitHub App to pre-check), with
-	// one workflow that needs no build record to be offered a first build.
-	// testProjectLayer's own anchor is project aurora, gcp_project proj-1234,
-	// matching this checkout and r.script["output"]'s project_name.
-	yaml := "version: 1\nproject: aurora\ngcp_project: proj-1234\ngit: { provider: bitbucket }\nworkflows:\n" +
-		"  app: { commands: { build: sh build.sh, test: sh test.sh } }\n"
-	dir := repoCheckout(t, "https://bitbucket.org/acme/sandbox.git", yaml)
-	t.Chdir(dir)
-	// testProjectLayer's defaults.agent.auth is api-key, so the workflow
-	// needs an anthropic-api-key secret besides its git credential, or
-	// NeedsBuild leaves it out (not an image.* concern this test means to
-	// exercise): both are seeded so the build is actually offered.
-	slug := mustSlug("bitbucket", "acme/sandbox")
-	label, err := gcp.RepoLabel(slug)
-	if err != nil {
-		t.Fatal(err)
-	}
-	seedLabels := func(name string) map[string]string {
-		return map[string]string{gcp.LabelManaged: gcp.ManagedValue, gcp.LabelRepo: label, gcp.LabelSecret: name}
-	}
-	r.sm.Seed(gcp.SecretID(slug, "bitbucket-token"), seedLabels("bitbucket-token"), []byte("tok"))
-	r.sm.Seed(gcp.SecretID(slug, "anthropic-api-key"), seedLabels("anthropic-api-key"), []byte("key"))
-	e := rigEngine(t, r, &initOptions{})
-	fb := useFakeBuilder(t)
-	// The first build's confirmation is typed-only (initflow.Typed excludes
-	// --yes, unlike the terraform apply's own ordinary one, and unlike
-	// fugaro image refresh's own build confirmation): a fake terminal, with
-	// the project's name on stdin for each of the three prompts this
-	// reaches (the terraform apply, the build, then the apply that deploys
-	// the image just built).
-	out := atTerminal(t, e, strings.Repeat(initProjectName+"\n", 3))
-	if err := e.r.repoEngine(t.Context(), ".", "", true); err != nil {
-		t.Fatalf("%v\n%s", err, out.String())
-	}
-	l, ps := config.ParseProjectLayer([]byte(testProjectLayer), config.LayerAnchor{})
-	if len(ps) > 0 {
-		t.Fatal(ps)
-	}
-	if len(fb.specs) != 1 || fb.specs[0].ProjectLayerSHA256 != l.SHA256 {
-		t.Fatalf("specs = %+v, want one with ProjectLayerSHA256 %s", fb.specs, l.SHA256)
-	}
-	got, err := os.ReadFile(filepath.Join(recordsDir, "builds", slug, "project-layer.yaml"))
-	if err != nil || string(got) != testProjectLayer {
-		t.Fatalf("the copy = %q, %v; want testProjectLayer", got, err)
-	}
-}
-
-// (code review, high + medium) A repository whose only pin is served by a
-// provider it may send code to needs no Anthropic key -- but the spec the
-// build gate reads is the pre-readiness one, whose job still mounts
-// ANTHROPIC_API_KEY (spec.go sets it for every api-key run). Gating the first
-// image build on that mount left such a repository with no build at all
-// (infra.NeedsBuild skipped it, so nothing was ever submitted and the job the
-// build is meant to deploy could never come), and the same key was listed
-// under "Still missing" with a fugaro secrets set command, and carried into
-// res.Missing and --json, for a run that never calls Anthropic.
-//
-// Mutation (run, restore): drop `&& !OptionalSecret(l)` from NeedsBuild's skip
-// guard and no spec is submitted here; drop the SecretStep.Optional filter in
-// printMissing and the key comes back into res.Missing.
-func TestRepoEngineBuildsKeylessProviderOnly(t *testing.T) {
-	r := newInitRig(t)
-	r.stateBucket()
-	w, err := r.gcs.Bucket(t, initStateBucket).NewWriter(context.Background(), infra.StatePrefixInstallation+"/default.tfstate", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := w.Write([]byte("{}")); err != nil {
-		t.Fatal(err)
-	}
-	if err := w.Close(); err != nil {
-		t.Fatal(err)
-	}
-	// The project config runs observe: the gateway exists whatever the mode
-	// (GatewayOn reads the credential, not the mode), openrouter serves every
-	// pin this checkout commits, and the run never calls Anthropic. It is not
-	// enforce because the file below names no auth (release 2 retires
-	// agent.auth), so the run resolves to the default vertex path, which
-	// checkVertexBudget refuses under enforce until the CLI half of CS6 lands.
-	r.appendConfig(t, "budget: { mode: observe, per_run_usd: 2 }\n"+
-		"providers:\n  openrouter:\n    kind: anthropic-compat\n    base_url: https://openrouter.ai/api\n"+
-		"    auth: bearer\n    secret: openrouter-api-key\n    models: [\"deepseek/*\"]\n    allow_data_to: [acme/sandbox]\n"+
-		"base_images: {base: us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:0.6.0}\n")
-	r.script["show"] = map[string]any{"stdout": `{"format_version":"1.0","values":{"root_module":{"resources":[{"address":"x"}]}}}`}
-	r.script["output"] = map[string]any{"stdout": outputsJSON(t)}
-	r.save(t)
-	isolateCache(t)
-	layerDir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(layerDir, "fugaro"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	// The file's own models are lifted (S1, D3237), so this checkout's pins are
-	// read from the layer: openrouter serves every one of them, and the reviewer
-	// is another model than level 1's, which D721's guard asks of a layer naming
-	// both.
-	layer := layerWithAgent("model: deepseek/deepseek-v4-flash, " +
-		"models: { reviewer: deepseek/deepseek-v4-pro, background: deepseek/deepseek-v4-flash }")
-	if err := os.WriteFile(filepath.Join(layerDir, "fugaro", "project-layer.yaml"), []byte(layer), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	openLayer := layerBucketOpener
-	t.Cleanup(func() { layerBucketOpener = openLayer })
-	layerBucketOpener = func(ctx context.Context, _ string) (*blobx.Bucket, error) { return blobx.Open(ctx, "file://"+layerDir) }
-	openRecords := openRecordBucket
-	t.Cleanup(func() { openRecordBucket = openRecords })
-	openRecordBucket = func(ctx context.Context, _ string) (*blobx.Bucket, error) {
-		return blobx.Open(ctx, "file://"+t.TempDir())
-	}
-	yaml := "version: 1\nproject: aurora\ngcp_project: proj-1234\ngit: { provider: bitbucket }\n" +
-		"agent: { models: { coder: deepseek/deepseek-v4-flash, reviewer: deepseek/deepseek-v4-flash, background: deepseek/deepseek-v4-flash } }\n" +
-		"workflows:\n  app: { commands: { build: sh build.sh, test: sh test.sh } }\n"
-	dir := repoCheckout(t, "https://bitbucket.org/acme/sandbox.git", yaml)
-	t.Chdir(dir)
-	slug := mustSlug("bitbucket", "acme/sandbox")
-	label, err := gcp.RepoLabel(slug)
-	if err != nil {
-		t.Fatal(err)
-	}
-	seedLabels := func(name string) map[string]string {
-		return map[string]string{gcp.LabelManaged: gcp.ManagedValue, gcp.LabelRepo: label, gcp.LabelSecret: name}
-	}
-	// Every mounted secret has a version -- but not the optional Anthropic
-	// key, which no call of this run needs.
-	r.sm.Seed(gcp.SecretID(slug, "bitbucket-token"), seedLabels("bitbucket-token"), []byte("tok"))
-	r.sm.Seed(gcp.SecretID(slug, "openrouter-api-key"), seedLabels("openrouter-api-key"), []byte("key"))
-	e := rigEngine(t, r, &initOptions{})
-	fb := useFakeBuilder(t)
-	out := atTerminal(t, e, strings.Repeat(initProjectName+"\n", 3))
-	if err := e.r.repoEngine(t.Context(), ".", "", true); err != nil {
-		t.Fatalf("%v\n%s", err, out.String())
-	}
-	if len(fb.specs) != 1 || fb.specs[0].Workflow != "app" {
-		t.Fatalf("specs = %+v, want the app workflow's first build: the keyless run must not be stranded", fb.specs)
-	}
-	for _, m := range e.r.res.Missing {
-		if strings.Contains(m, config.AnthropicSecret) {
-			t.Errorf("the key is still listed as missing for a run that never calls Anthropic: %v", e.r.res.Missing)
-		}
-	}
-}
-
-// stageAccountRepo is the project config of a repository whose reviews may go
-// out on a Claude account (docs/mixed-credentials/spec.md §11): openrouter
-// serves the coder, and mix is the account half the test variants with -- the
-// owner's own shape (fugaro.yaml here, docs/dogfooding.md). It observes and
-// does not enforce: release 2 retires agent.auth, so the repository's file
-// names no auth and the run resolves to the default vertex path, which
-// checkVertexBudget refuses under enforce until the CLI half of CS6 lands.
-const stageAccountRepo = "budget: { mode: observe, per_run_usd: 2 }\n" +
+// stageAccountRepo is the project config of an api-key repository whose
+// reviews may go out on a Claude account (docs/mixed-credentials/spec.md §11):
+// openrouter serves the coder, and mix is the account half the test variants
+// with -- the owner's own shape (fugaro.yaml here, docs/dogfooding.md).
+const stageAccountRepo = "budget: { mode: enforce, per_run_usd: 2 }\n" +
 	"providers:\n  openrouter:\n    kind: anthropic-compat\n    base_url: https://openrouter.ai/api\n" +
 	"    auth: bearer\n    secret: openrouter-api-key\n    models: [\"deepseek/*\"]\n    allow_data_to: [acme/sandbox]\n"
 
@@ -625,47 +428,6 @@ func stageAccountEngine(t *testing.T, mix string) (*initEngine, *syncBuf, *fakeB
 		t.Fatalf("%v\n%s", err, out.String())
 	}
 	return e, out, fb
-}
-
-// A repository whose reviews run on a Claude OAuth account needs no stored
-// Anthropic API key: the review is its only Anthropic pin, and that call goes
-// direct on the account's own token (docs/mixed-credentials/spec.md §11). The
-// "Still missing" list is the one place update --repo tells the owner what to
-// store, and it must not ask for a key no call of this run would read -- before
-// this it did, on the owner's own repository (docs/dogfooding.md), whose config
-// is this one.
-//
-// Mutation (run, restore): read the reviewer role as an unconditional direct
-// call again (drop the stage-account loop in config.NeedsAnthropicKey) and the
-// key comes back into res.Missing and onto the terminal.
-func TestRepoEngineStageAccountNeedsNoAnthropicKey(t *testing.T) {
-	e, out, fb := stageAccountEngine(t, stageAccountMix)
-	if len(fb.specs) != 1 || fb.specs[0].Workflow != "app" {
-		t.Fatalf("specs = %+v, want the app workflow's first build: the keyless run must not be stranded", fb.specs)
-	}
-	for _, m := range e.r.res.Missing {
-		if strings.Contains(m, config.AnthropicSecret) {
-			t.Errorf("the key is listed as missing for a run whose reviews go out on a Claude account: %v", e.r.res.Missing)
-		}
-	}
-	if strings.Contains(out.String(), config.AnthropicSecret) {
-		t.Errorf("the terminal asks for the key of a run whose reviews go out on a Claude account:\n%s", out.String())
-	}
-	// The live grant on the account's token is the same run's other notice:
-	// no step of the owner's is missing for it, so it is nowhere on their
-	// screen -- in the log and in the result, and never a "by hand" line.
-	if strings.Contains(out.String(), "can also be read by") || strings.Contains(out.String(), "by hand") {
-		t.Errorf("the terminal asks the owner to settle a grant the plan neither grants nor removes:\n%s", out.String())
-	}
-	kept := false
-	for _, w := range e.r.res.Warnings {
-		if strings.Contains(w, "can also be read by") {
-			kept = true
-		}
-	}
-	if !kept {
-		t.Errorf("the grant is in no field a log or --json reader sees: %v", e.r.res.Warnings)
-	}
 }
 
 // rigEngine is an engine over the rig's local config, as the converge builds
@@ -848,92 +610,6 @@ func TestRepoEngineAsksNoBuildForACatalogWorkflow(t *testing.T) {
 	}
 }
 
-// A repository with one workflow on a catalog entry and one that builds its
-// own image: only the second is offered a first build — the entry's job runs
-// a reference this repository's build never writes.
-//
-// Mutation (run, restore): drop `|| ws.CatalogEntry != ""` from NeedsBuild's
-// skip guard and both workflows are built.
-func TestRepoEngineBuildsOnlyThePerRepositoryWorkflow(t *testing.T) {
-	r := repoBuildRig(t, catalogTeam())
-	yaml := "version: 1\nproject: aurora\ngcp_project: proj-1234\ngit: { provider: bitbucket, base_branch: main }\n" +
-		"agent: { auth: oauth }\n" +
-		"workflows:\n" +
-		"  app: { image_name: team, commands: { build: sh build.sh, test: sh test.sh } }\n" +
-		"  api: { dockerfile: .fugaro/api.Dockerfile, commands: { build: sh build.sh, test: sh test.sh } }\n"
-	dir := repoCheckout(t, "https://bitbucket.org/acme/sandbox.git", yaml)
-	testutil.WriteFiles(t, dir, map[string]string{".fugaro/api.Dockerfile": "ARG FUGARO_BASE\nFROM ${FUGARO_BASE}\nRUN git clone \"$REPO_URL\" /work/repo\n"})
-	t.Chdir(dir)
-	seedRepoSecrets(t, r, "bitbucket-token", "claude-oauth-token")
-	e := rigEngine(t, r, &initOptions{})
-	fb := useFakeBuilder(t)
-	out := atTerminal(t, e, strings.Repeat(initProjectName+"\n", 4))
-	if err := e.r.repoEngine(t.Context(), ".", "", true); err != nil {
-		t.Fatalf("%v\n%s", err, out.String())
-	}
-	if len(fb.specs) != 1 || fb.specs[0].Workflow != "api" {
-		t.Fatalf("specs = %+v, want only api's first build: app's job runs the catalog entry team", fb.specs)
-	}
-	if strings.Contains(out.String(), "submits a Cloud Build for acme/sandbox/app") {
-		t.Errorf("the run asked to confirm a build for the catalog workflow:\n%s", out.String())
-	}
-}
-
-// A first onboarding before /fugaro:setup's pull request is merged: the
-// checkout holds fugaro.yaml and the base branch does not. The build clones
-// the base branch and renders the file from it, so the run would spend a
-// billable build to fail at that step, with the render step's own words —
-// held on that reason instead, before the confirmation, naming the merge.
-//
-// Held, never refused: the apply has already landed when this is known, so
-// the run goes on, writes the local config and reaches the stages after the
-// repository stage (the plugin pin among them), exactly as it does when the
-// GitHub App's pre-check holds a build. Only the billable build is left.
-//
-// Mutation (run, restore): drop repoEngine's baseBranchFugaroYAML call and
-// the build is submitted and confirmed; make the hold return through
-// retireLeftover instead (as the refusal first did) and the local config is
-// left without the repository.
-func TestRepoEngineRefusesTheFirstBuildWithoutFugaroYAMLOnTheBaseBranch(t *testing.T) {
-	r := repoBuildRig(t, "")
-	// The checkout: fugaro.yaml committed here, origin/main still at the
-	// commit before it (repoCheckout fetches first, this commit comes after).
-	dir := repoCheckout(t, "https://bitbucket.org/acme/sandbox.git", "")
-	yaml := "version: 1\nproject: aurora\ngcp_project: proj-1234\ngit: { provider: bitbucket, base_branch: main }\n" +
-		"agent: { auth: oauth }\n" +
-		"workflows:\n  app: { commands: { build: sh build.sh, test: sh test.sh } }\n"
-	if err := os.WriteFile(filepath.Join(dir, "fugaro.yaml"), []byte(yaml), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	commit(t, dir, "fugaro.yaml")
-	t.Chdir(dir)
-	seedRepoSecrets(t, r, "bitbucket-token", "claude-oauth-token")
-	e := rigEngine(t, r, &initOptions{})
-	fb := useFakeBuilder(t)
-	out := atTerminal(t, e, strings.Repeat(initProjectName+"\n", 4))
-	err := e.r.repoEngine(t.Context(), ".", "", true)
-	if err == nil || ExitCode(err) != ExitUserError ||
-		!strings.Contains(err.Error(), "fugaro.yaml is not on main yet: merge it before the first build") {
-		t.Fatalf("exit %d, err %v\n%s", ExitCode(err), err, out.String())
-	}
-	if len(fb.specs) != 0 {
-		t.Fatalf("specs = %+v, want no build for a fugaro.yaml the base branch does not hold", fb.specs)
-	}
-	if len(e.r.buildsLeft) != 1 || e.r.buildsLeft[0] != "app" {
-		t.Errorf("buildsLeft = %q, want the workflow whose build is held", e.r.buildsLeft)
-	}
-	// The run reached its last step: the first apply already made the
-	// repository's resources, so they join the local config even though the
-	// build is held, which is what the converge's stages after this one need.
-	lc, err := localcfg.Load(r.cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := lc.Repos["acme/sandbox"]; len(got.Workflows) != 1 || got.Workflows[0] != "app" || got.BaseBranch != "main" {
-		t.Errorf("the local config records %+v, want the repository the run onboarded: the run did not reach its end", got)
-	}
-}
-
 // publishSharedNode publishes the policy node that marks a project's shared
 // jobs (M6, docs/shared-jobs-default): the rules marker that makes the node
 // visible to this run's own read (projectpolicy.ReadCarriedForwardShapeFree),
@@ -993,12 +669,12 @@ func sharedRepoCheckout(t *testing.T) string {
 // enrolment is the door with no secrets stage before it to say it, and a file
 // declaring four secrets still earns one sentence.
 //
-// Mutation (run, restore): drop the `if spec.Shared` branch of repoEngine and
-// this test fails on its first assertion — the repository root's plan and apply
-// are in the fake's log, and its first build is submitted.
+// Mutation (run, restore): make repoEngine take the ordinary path for a
+// repository a profile admits (restore the `if spec.Shared {` branch, or drop
+// the always-taken one) and this test fails on its first assertion — the
+// repository root's plan and apply are in the fake's log, and its first build
+// is submitted.
 func TestOnboardingASharedRepoAppliesNoTerraform(t *testing.T) {
-	infra.SharedJobBaked = true
-	t.Cleanup(func() { infra.SharedJobBaked = false })
 	repoSecretsOn(t) // the door as it ships, which is what M1's warning is about
 	r := repoBuildRig(t, "")
 	db := buildBudgetForRig(t, r)
@@ -1045,16 +721,18 @@ func TestOnboardingASharedRepoAppliesNoTerraform(t *testing.T) {
 	}
 }
 
-// TestARepoNoProfileAdmitsKeepsTheRepoRoot: M7 is a branch, not a replacement.
-// A project that has published profiles is not a project whose every repository
-// runs on a shared job: a repository no profile admits keeps the whole path it
-// had — its own plan, its own apply, its own root — and the stage reports the
-// apply and not an enrolment.
+// TestRepoEngineAppliesNoRepoRoot: always-shared AS2. Every repository runs on
+// the project's shared jobs, so the repository's own root is applied for none
+// of them — not for one a deployed profile admits, and not for one no profile
+// admits either, which is enrolled and named instead. The repository here
+// carries a workflow whose image the catalog gives (the shape that once kept a
+// root of its own), and none of it reaches terraform: no plan, no apply, no
+// state rm and no first image build.
 //
-// Mutation (run, restore): make SharedRepo answer true for a repository no
-// profile admits (drop the Admits call) and this test fails: no apply runs and
-// the stage reports the enrolment line.
-func TestARepoNoProfileAdmitsKeepsTheRepoRoot(t *testing.T) {
+// Mutation (run, restore): make repoEngine read spec.Shared again (put back the
+// `if spec.Shared {` branch) and this test fails on its first assertion — with
+// the S10 flip unset, the repository root is planned and applied.
+func TestRepoEngineAppliesNoRepoRoot(t *testing.T) {
 	r := repoBuildRig(t, catalogTeam())
 	db := buildBudgetForRig(t, r)
 	publishSharedNode(t, db, "bitbucket", "bitbucket/other/repo")
@@ -1062,31 +740,35 @@ func TestARepoNoProfileAdmitsKeepsTheRepoRoot(t *testing.T) {
 		"agent: { auth: oauth }\n" +
 		"workflows:\n  app: { image_name: team, commands: { build: sh build.sh, test: sh test.sh } }\n"
 	t.Chdir(repoCheckout(t, "https://bitbucket.org/acme/sandbox.git", yaml))
-	e := rigEngine(t, r, &initOptions{})
+	e := rigEngine(t, r, &initOptions{yes: true})
 	fb := useFakeBuilder(t)
-	out := atTerminal(t, e, strings.Repeat(initProjectName+"\n", 4))
+	out := atTerminal(t, e, "")
 	res, err := initflow.Run(t.Context(), []initflow.Stage{newRepositoryStage(e)}, e.options())
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out.String())
 	}
-	if got := r.ran(t, "apply"); len(got) != 1 {
-		t.Errorf("apply ran %d times, want the repository root's one: a repository no profile admits keeps its own root\n%s", len(got), out.String())
-	}
-	if st := res.Stages[0]; !strings.Contains(st.Detail, "applied:") {
-		t.Errorf("stage = %+v, want the apply as the stage's own outcome", st)
-	}
-	if strings.Contains(out.String(), "with no repository-level Terraform") {
-		t.Errorf("a repository no profile admits was enrolled instead of applied:\n%s", out.String())
+	for _, sub := range []string{"plan", "apply", "state rm"} {
+		if got := r.ran(t, sub); len(got) != 0 {
+			t.Errorf("terraform %s ran for a repository that runs on the project's shared jobs: %q\n%s", sub, got, out.String())
+		}
 	}
 	if len(fb.specs) != 0 {
-		t.Errorf("a build was submitted for a workflow whose image the catalog entry gives: %+v", fb.specs)
+		t.Errorf("the run submitted a build for a repository that runs on the project's shared jobs: %+v", fb.specs)
+	}
+	st := res.Stages[0]
+	if !strings.Contains(st.Detail, "enrolled acme/sandbox with no repository-level Terraform") {
+		t.Errorf("stage = %+v, want the enrolment as the stage's own outcome", st)
+	}
+	joined := strings.Join(e.r.res.Warnings, "\n")
+	if !strings.Contains(joined, "acme/sandbox runs on no shared profile") {
+		t.Errorf("a repository no profile admits is not named: %v", e.r.res.Warnings)
 	}
 	lc, err := localcfg.Load(r.cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := lc.Repos["acme/sandbox"]; len(got.Workflows) != 1 || got.Workflows[0] != "app" {
-		t.Errorf("the local config records %+v, want the repository this run onboarded", got)
+		t.Errorf("the local config records %+v, want the repository this run enrolled", got)
 	}
 }
 

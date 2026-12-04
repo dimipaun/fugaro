@@ -6404,6 +6404,7 @@ func (r *initRun) repoEngine(ctx context.Context, dir, bin string, embedded bool
 	// reads no spec at all.
 	p, found, err := repoPolicyRead(ctx, lc)
 	in.Policy = repoPolicyInput(lc, p, found, err)
+	policyHoldCause := repoPolicyHoldCause(lc, err)
 	if o.forget {
 		if infra.SharedRepo(in.Policy, cfg.Git.Provider, repo) {
 			// M7, D2312 as amended: a repository a deployed profile admits has
@@ -6480,25 +6481,33 @@ func (r *initRun) repoEngine(ctx context.Context, dir, bin string, embedded bool
 	}
 	printWorkflowWarnings(r, spec)
 	r.warnCatalogSecrets(ctx, lc, spec)
-	// M7, D2312 as amended: a repository a deployed profile admits (the spec's
-	// Shared, M6's mark) runs on the project's shared jobs, so this run enrols
-	// it and applies no repository-level Terraform at all. The root is skipped
-	// whole — its workdir's plan, its first image builds and the flip's drop,
-	// which is judged on the applies that would take a mount away and there
-	// are none — while everything the project's records need is still written
-	// (enrolSharedRepo).
+	// Every repository runs on the project's shared jobs now (always-shared
+	// AS2): this run enrols it and applies no repository-level Terraform at
+	// all, whichever profile admits it and whatever its checkout says. The
+	// root is skipped whole — its workdir's plan, its first image builds and
+	// the flip's drop, which is judged on the applies that would take a mount
+	// away and there are none — while everything the project's records need is
+	// still written (enrolSharedRepo).
 	//
-	// M2, D2303: the root it had before the profile admitted it is retired
-	// here, after the enrolment, so that a retirement that is held back or
-	// declined costs the update nothing it came to do. retireSharedRoot reads
-	// the state itself, because no repository-level Terraform of this run has
-	// and the set is the state's whole contents rather than a difference
-	// between the state and the configuration.
-	if spec.Shared {
+	// A repository no profile admits is enrolled the same way: the write
+	// publishes it and the next read admits it (R1), and retireSharedRoot
+	// names it and holds rather than applying its root (init_retire.go).
+	//
+	// M2, D2303: the root it had before it was shared is retired here, after
+	// the enrolment, so that a retirement that is held back costs the update
+	// nothing it came to do. retireSharedRoot reads the state itself, because
+	// no repository-level Terraform of this run has and the set is the state's
+	// whole contents rather than a difference between the state and the
+	// configuration.
+	//
+	// The root-apply path after this block is unreachable and leaves with
+	// roots/repo under ground-rules UO6; this always-taken branch keeps it
+	// where it stands until then.
+	if true {
 		if err := r.enrolSharedRepo(ctx, lc, spec, cfg, path, old); err != nil {
 			return err
 		}
-		if err := r.retireSharedRoot(ctx, c, t, wd, lc, spec, inst.StateBucket, slug, rootOpts, r.retireByItself()); err != nil {
+		if err := r.retireSharedRoot(ctx, c, t, wd, lc, in.Policy, policyHoldCause, spec, inst.StateBucket, slug, rootOpts, r.retireByItself()); err != nil {
 			return err
 		}
 		if !embedded {
@@ -6914,6 +6923,20 @@ func repoPolicyInput(lc *localcfg.Config, p *projectpolicy.Policy, found bool, e
 		return &projectpolicy.Policy{}
 	}
 	return p
+}
+
+// repoPolicyHoldCause is why repoPolicyInput answered nil, as the one line R2
+// prints when the retirement holds: which read failed, or the config that
+// names no database address at all. repoPolicyInput discards the read's error,
+// so the retirement cannot recover it and the door names it here instead.
+func repoPolicyHoldCause(lc *localcfg.Config, err error) string {
+	switch {
+	case err != nil:
+		return fmt.Sprintf("the project's policy could not be read (%v)", err)
+	case lc.Budget == nil || lc.Budget.RTDBURL == "":
+		return "the local config names no budget.rtdb_url"
+	}
+	return ""
 }
 
 // installationOutputs reads the installation root's outputs from its
@@ -7595,8 +7618,8 @@ func (r *initRun) forgetSharedRepo(ctx context.Context, lc *localcfg.Config, rep
 	return nil
 }
 
-// enrolSharedRepo is M7's apply-free enrolment of a repository a deployed
-// profile admits (spec.Shared, D2312 as amended): the whole of what a
+// enrolSharedRepo is the apply-free enrolment of a repository on the project's
+// shared jobs (always-shared AS2, D2312 as amended): the whole of what a
 // repository's onboarding is once its root is not applied. The profile's
 // allow_repos, the project sync and the policy are the writeRepoConfig below
 // (its publishSharedConfig is the project sync, and the profile's list is
