@@ -155,8 +155,8 @@ func repoPlan(t *testing.T, stdin string, changes func(spec infra.RepoSpec) []pl
 // covered, and a person at the terminal is what applies it, with nothing
 // typed under its banner (T7).
 func TestRepositoryImportsCoveredOnlyAsDiscovered(t *testing.T) {
-	const registry = "module.repo.google_artifact_registry_repository.images"
-	const stray = "module.repo.google_service_account.build"
+	const registry = "module.repo.google_artifact_registry_repository.images[0]"
+	const stray = "module.repo.google_service_account.build[0]"
 	registryChange := func(spec infra.RepoSpec) planChange {
 		return importing(planChange{"address": registry, "type": "google_artifact_registry_repository",
 			"change": map[string]any{"actions": []string{"no-op"}, "before": map[string]any{}, "after": map[string]any{}}},

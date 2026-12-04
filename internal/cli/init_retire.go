@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -785,6 +786,10 @@ func (r *initRun) retireSharedRoot(ctx context.Context, c *infra.Clients, t *tf.
 		r.retireLooked = true
 		r.retireNone = true
 		r.recordRetiredNothing(ctx, lc)
+		// A repository with no state object of its own has no root and no
+		// per-repository job: whatever row the table still holds is the row of a
+		// job nothing deploys (J5c).
+		r.forgetRetiredRepoJobAccounts(lc, spec.Name)
 		return nil
 	}
 	// The plan of a root nobody has planned yet in this run: its tfvars, its
@@ -823,6 +828,10 @@ func (r *initRun) retireSharedRoot(ctx context.Context, c *infra.Clients, t *tf.
 		if !r.o.planOnly {
 			r.forgetRetiredRoot(ctx, c, t, spec, stateBucket, slug)
 		}
+		// The object is there and holds no resource: the repository's own root is
+		// gone with its jobs, so the table's rows for them are the rows of jobs no
+		// deployment holds (J5c).
+		r.forgetRetiredRepoJobAccounts(lc, spec.Name)
 		return nil
 	}
 	r.retired = true
@@ -860,7 +869,67 @@ func (r *initRun) retireSharedRoot(ctx context.Context, c *infra.Clients, t *tf.
 		return err
 	}
 	r.forgetRetiredRoot(ctx, c, t, spec, stateBucket, slug)
+	// The jobs are down: the table's rows for them are the rows of jobs nothing
+	// deploys now (J5c). It is the only one of the three sites a HELD
+	// retirement never reaches — the hold returns above — which is what keeps
+	// the run in flight on one of those jobs admitted (rootRetireHolds).
+	r.forgetRetiredRepoJobAccounts(lc, spec.Name)
 	return nil
+}
+
+// forgetRetiredRepoJobAccounts drops the credentials service's per-repository
+// rows of this repository's jobs, which the run has just retired with the
+// repository's own root (J5c, infra.ForgetRetiredRepoJobAccounts). It is called
+// where the root is settled as gone and nowhere else: a root whose retirement
+// was HELD is a repository whose jobs are still deployed, and their rows are
+// what admits the run executing on them — dropping one there is the run in
+// flight refused at the service's front door, which is what rootRetireHolds
+// exists to prevent (F38).
+//
+// The document is the installation's own, read and written by path: this runs
+// in the repository's stage, which holds no installation workdir, and the
+// installation root is applied once more after it, by the credentials service's
+// own stage — so the table the service is deployed with is this one.
+//
+// The switch is the drop's own gate, exactly as it is for the root's workflow
+// set: without it the repository's root still plans those jobs and the config
+// derives their rows on every refresh, so there is no retired row to forget.
+//
+// A read or a write that fails is one line and never the run's failure: the row
+// it leaves behind is an account the service admits whose job is gone, which is
+// the direction the refresh's own rules call fail-closed, and a later update
+// drops it again — the next listing finds no root of this repository's at all.
+func (r *initRun) forgetRetiredRepoJobAccounts(lc *localcfg.Config, repo string) {
+	if r.o.planOnly || !infra.ProjectJobModelSwitchOn(lc) {
+		return
+	}
+	why := fmt.Sprintf("%s's retired jobs keep their rows in the credentials table", oneLineCLI(repo))
+	dir, err := infra.InstallationWorkdir(os.Getenv, lc.GCPProject)
+	if err != nil {
+		r.warn(fmt.Sprintf("%s (%v)", why, err))
+		return
+	}
+	vars, err := infra.ReadWorkdirVars(dir, "installation")
+	if err != nil {
+		r.warn(fmt.Sprintf("%s (%v)", why, err))
+		return
+	}
+	if vars == nil {
+		// No installation document in this run's workdir: there is no table to
+		// forget a row in, and --print-vars and a first onboarding reach here.
+		return
+	}
+	next, err := infra.ForgetRetiredRepoJobAccounts(vars, []string{repo})
+	if err != nil {
+		r.warn(fmt.Sprintf("%s (%v)", why, err))
+		return
+	}
+	if bytes.Equal(next, vars) {
+		return
+	}
+	if err := infra.WriteWorkdirVars(dir, "installation", next); err != nil {
+		r.warn(fmt.Sprintf("%s (%v)", why, err))
+	}
 }
 
 // forgetRetiredRoot deletes the retired root's state objects once they hold

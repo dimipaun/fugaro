@@ -43,7 +43,7 @@ const (
 	// lifecycle.prevent_destroy until ground-rules DG3 took it off every
 	// registry of the tree (D3430); what protects a retirement of the address
 	// is infra's own promise (infra.KeptRegistry).
-	retireRegistryAddr = `module.repo.google_artifact_registry_repository.images`
+	retireRegistryAddr = `module.repo.google_artifact_registry_repository.images[0]`
 	// retireBucketAddr is a repository bucket the configuration stopped
 	// producing: the data-holding case the ruling names, and the one address
 	// here whose stop is the allowlist's decision alone.

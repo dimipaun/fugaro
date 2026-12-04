@@ -2032,27 +2032,22 @@ func TestDoctorBrokeringBitbucketDirect(t *testing.T) {
 		addClaudeAccounts(t, r.doctorRig, "claude_accounts:\n  workspace-a-team:\n    allow_data_to: [workspace-a/repo-a]\n")
 		putProjectSecret(t, r.sm, "aurora", config.ClaudeAccountSecret("workspace-a-team"), []byte("account-token"))
 		// A named account once ran the workflow as a job of its own
-		// (gcp.WorkflowVariant), which is the one left mounting the token: the
-		// default account's job was never deployed under that name. JX6 makes
-		// that job nothing the launcher derives or this check reads — it is what
-		// `fugaro update` retires — so bitbucket-direct is clean and the
-		// retirement is doctorPerAccountJobs' own line.
+		// (gcp.WorkflowVariant), the one left mounting the token. JX6 made that
+		// job nothing the launcher derives, and JX7 took it out of the credentials
+		// table too, so neither bitbucket-direct nor per-account-jobs reads a job
+		// the config can no longer name: the retirement is `fugaro update`'s alone.
 		variant := gcp.JobName(mustSlug("bitbucket", "workspace-a/repo-a"), gcp.WorkflowVariant("app", "workspace-a-team"))
 		r.jobMountingToken(t, variant)
 
 		o, err := r.doctor(t)
 		if err != nil {
-			t.Fatalf("an informational line must not fail doctor without --strict: %v", err)
+			t.Fatalf("doctor: %v", err)
 		}
 		if cs := checksByID(o, "bitbucket-direct"); len(cs) != 1 || !cs[0].OK {
 			t.Fatalf("bitbucket-direct = %+v, want one ok check: a per-account job it no longer derives is not a job it reads", cs)
 		}
-		cs := checksByID(o, "per-account-jobs")
-		if len(cs) != 1 || cs[0].OK || cs[0].Severity != "info" {
-			t.Fatalf("per-account-jobs = %+v, want one informational line", cs)
-		}
-		if !strings.Contains(cs[0].Problem, "workspace-a/repo-a (app_workspace-a-team)") || !strings.Contains(cs[0].Problem, "update") {
-			t.Errorf("the line does not name the per-account job and the command that retires it: %q", cs[0].Problem)
+		if cs := checksByID(o, "per-account-jobs"); len(cs) != 0 {
+			t.Fatalf("per-account-jobs = %+v, want none: the table lists no per-account job (JX7)", cs)
 		}
 	})
 

@@ -1142,6 +1142,63 @@ func TestCredentialsServiceConfigBuildsFromAFullEnvironment(t *testing.T) {
 	}
 }
 
+// TestCredentialsServiceConfigReadsARepositoryRow: once the job model's switch
+// is on, the document this installation writes names no per-repository job and
+// still names every repository — one row per repository, with no workflow in it
+// (internal/infra's CredentialsJobAccounts). This command is its only reader,
+// and the two answers it must give are the whole of what such a row is for: it
+// binds NO caller (no job account is derived from it), so the service admits no
+// account of a job no root plans, and it is still the repository the launch
+// scope resolves a run's slug with and whose build the build-credentials route
+// admits.
+//
+// The installation is the one the complete-environment test builds, with the
+// job document replaced and nothing else: the review class's table is what is
+// left to admit its callers, which is also what makes NewAuthenticator accept a
+// deployment whose per-repository class is empty (J5c's relaxation, and D143 is
+// kept by the empty-document refusal the test below pins).
+func TestCredentialsServiceConfigReadsARepositoryRow(t *testing.T) {
+	for _, n := range credentialsServiceEnvNames {
+		t.Setenv(n, credentialsServeEnv[n])
+	}
+	for _, n := range []string{envVerifierAccounts, envReviewJobAccounts} {
+		t.Setenv(n, credentialsServeEnv[n])
+	}
+	t.Setenv(envJobAccounts, `[{"provider":"github","repo":"acme/webapp"}]`)
+	fakeCredentialsService(t)
+
+	cfg, err := credentialsServiceConfig(context.Background(), os.Getenv, io.Discard)
+	if err != nil {
+		t.Fatalf("credentialsServiceConfig: %v", err)
+	}
+	if len(cfg.JobAccounts) != 0 {
+		t.Errorf("job accounts = %+v, want none: a row that names no workflow is a repository and no job, and an account derived from it is one no deployment creates", cfg.JobAccounts)
+	}
+	wantRepos := map[string]string{"acme-webapp-cf67624405f4121a": "github/acme/webapp"}
+	if len(cfg.Repos) != len(wantRepos) {
+		t.Fatalf("repository table = %v, want %v: the row still names the repository, which is what a run's slug is resolved with", cfg.Repos, wantRepos)
+	}
+	for slug, repo := range wantRepos {
+		if got := cfg.Repos[slug]; got != repo {
+			t.Errorf("repository table[%q] = %q, want %q", slug, got, repo)
+		}
+	}
+	// The build class is the same row read a third way (B4.3): the repository's
+	// build exists exactly where its jobs are read, so the row that binds no
+	// caller still admits the repository's own build.
+	_, _, builds, err := credentialsServiceJobAccounts(
+		`[{"provider":"github","repo":"acme/webapp"}]`, credentialsServeEnv[envProject], credentialsServeEnv[envGCPProject])
+	if err != nil {
+		t.Fatalf("credentialsServiceJobAccounts over a repository row: %v", err)
+	}
+	if len(builds) != 1 {
+		t.Fatalf("build class = %+v, want one row: a repository whose job the switch took away still has its build", builds)
+	}
+	if _, err := credsvc.NewServer(cfg); err != nil {
+		t.Fatalf("NewServer refused a switched installation's configuration, whose per-repository class is empty and whose repository table is not: %v", err)
+	}
+}
+
 // fakeCredentialsService replaces the two constructors that would need
 // Application Default Credentials with ones that build nothing: the token
 // source is never asked for a token (nothing in the configuration reads the
@@ -1218,8 +1275,10 @@ func TestCredentialsServiceConfigRefusesAMalformedVariable(t *testing.T) {
 			names: []string{envJobAccounts},
 		},
 		{
-			name:  "a job has no workflow",
-			set:   map[string]string{envJobAccounts: `[{"provider":"github","repo":"acme/webapp"}]`},
+			// A row with no workflow is the job model's own repository row and
+			// not a refusal (J5c): the doubles test below is what pins it.
+			name:  "a job has no provider",
+			set:   map[string]string{envJobAccounts: `[{"repo":"acme/webapp","workflow":"api"}]`},
 			names: []string{envJobAccounts},
 		},
 		{
