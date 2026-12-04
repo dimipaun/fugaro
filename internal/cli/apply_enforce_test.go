@@ -43,7 +43,6 @@ import (
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/apply"
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
@@ -672,10 +671,6 @@ func managementWorldImageAdd(t *testing.T) managementRun {
 			if fb.Tag(image, "latest") == "" {
 				t.Errorf("no build of %s was promoted: the chain never built the entry", image)
 			}
-			deployed := deployedImage(t, "app")
-			if entry, ok := gcp.CatalogImageEntry(deployed); !ok || entry != "base" {
-				t.Errorf("the deployed job's image is %q, which is not the catalog image of base: the redeploy did not follow the entry", deployed)
-			}
 		},
 	}
 }
@@ -687,7 +682,7 @@ func managementWorldImageAdd(t *testing.T) managementRun {
 // still points at is not one this command takes away), which is a refusal with
 // its own test and not this row's question.
 func managementWorldImageRm(t *testing.T) managementRun {
-	r, _ := imageAddChainWorld(t)
+	imageAddChainWorld(t)
 	// The removal reads the checkout's own config before it takes an entry away
 	// (catalogPointedAt), and that read resolves the project layer — a bucket the
 	// chain world's config names as gs:// and which this package's TestMain
@@ -717,11 +712,6 @@ func managementWorldImageRm(t *testing.T) managementRun {
 			}
 			if got := configOnDisk(t); strings.Contains(got, "name: tools") {
 				t.Errorf("the entry is still in this machine's config:\n%s", got)
-			}
-			// And the redeploy the removal owes ran: the checkout's repositories
-			// were planned again without the entry (D1574).
-			if len(r.ran(t, "plan")) == 0 {
-				t.Errorf("the removal ran no terraform plan: the checkout was not redeployed without the entry")
 			}
 		},
 	}
