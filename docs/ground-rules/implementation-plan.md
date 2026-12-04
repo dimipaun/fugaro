@@ -820,12 +820,14 @@ was dropped with D3424's amendment.
 ### VS3b: update rebuilds in the background, in parallel
 - **Amended 2026-11-28 by D3468** ([update-overhaul](../update-overhaul/reconciliation.md)): `update`'s stale set is
   the epoch only; age-stale entries are left to the nightly job (VS4).
-- **Amended 2026-12-04:** a base image from an earlier release is stale too (`catalogBaseBehind`). The base bakes
-  the Fugaro binary, so a release moves its digest even when no file under `images/` changed, and a catalog
-  project's jobs halt on the release behind's runner while the epoch stands still. `update` rebuilds such an
-  entry and waits for it.
+- **Amended 2026-12-04:** a base image from an earlier release than the base the run would build FROM is stale
+  too (`catalogBaseBehind`, `catalogBaseTarget`). The base bakes the Fugaro binary, so a release moves its digest
+  even when no file under `images/` changed, and a catalog project's jobs halt on the release behind's runner
+  while the epoch stands still. `update` rebuilds such an entry and waits for it; a base the operator pointed the
+  kind at (a custom image the run never moves) is left as it is.
 - Acceptance:
-  - an entry is stale by epoch or age, not by release;
+  - an entry is stale by epoch, or by a base from an earlier release than the run would build FROM; age is the
+    nightly job's (D3468);
   - `update` waits only when an epoch is stale, and a record with no epoch counts as stale, which is
     release A's one eager rebuild (D3445);
   - otherwise it submits the builds and waits for none;
@@ -836,9 +838,9 @@ was dropped with D3424's amendment.
 - Files: `internal/cli/init_images_catalog.go`, `internal/cli/init_stages.go`,
   `internal/cli/update_catalog_background_test.go` (its `TestUpdateRunsItsOtherStepsWhileACatalogImageBuilds`
   changes with the wait).
-- Tests: `TestUpdateWaitsOnlyOnEpoch`, `TestPreviousBaseIsRebuiltAndStaysCurrent`, `TestCatalogBuildsFourAtOnce`,
-  `TestEagerBuildFailureFailsStep`, `TestPreviousReleaseConverges`, `TestUpdateLeavesARunInFlightRunning`.
-- Command: `go test ./internal/cli/ -run 'TestUpdateWaitsOnlyOnEpoch|TestPreviousBaseIsRebuiltAndStaysCurrent|TestCatalogBuildsFourAtOnce|TestEagerBuildFailureFailsStep|TestPreviousReleaseConverges|TestUpdateRunsItsOtherStepsWhileACatalogImageBuilds|TestUpdateLeavesARunInFlightRunning' -count=1`
+- Tests: `TestUpdateWaitsOnlyOnEpoch`, `TestPreviousBaseIsRebuiltAndStaysCurrent`, `TestCustomBaseIsNotRebuiltByUpdate`,
+  `TestCatalogBuildsFourAtOnce`, `TestEagerBuildFailureFailsStep`, `TestPreviousReleaseConverges`, `TestUpdateLeavesARunInFlightRunning`.
+- Command: `go test ./internal/cli/ -run 'TestUpdateWaitsOnlyOnEpoch|TestPreviousBaseIsRebuiltAndStaysCurrent|TestCustomBaseIsNotRebuiltByUpdate|TestCatalogBuildsFourAtOnce|TestEagerBuildFailureFailsStep|TestPreviousReleaseConverges|TestUpdateRunsItsOtherStepsWhileACatalogImageBuilds|TestUpdateLeavesARunInFlightRunning' -count=1`
 - Red step: `TestPreviousBaseIsRebuiltAndStaysCurrent` fails on `catalogBaseBehind`.
 - Depends on: VS3a (the recorded epoch; a contract would be the constant itself).
 - Commit: `ground-rules VS3b: update no longer waits on a release's rebuild (D3446)`

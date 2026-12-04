@@ -28,18 +28,19 @@ import (
 const catalogRebuildAtOnce = 4
 
 // A catalog image is stale in one of three ways. Its build record names a base
-// image from an earlier release (catalogBaseBehind), so the runner it holds is
-// older than this launcher's stamp — the 2026-12-04 incident, where a catalog
-// project's jobs halted because their image was left FROM the release behind
-// while the base's epoch had not moved. Its build record carries another
-// base-image epoch (imagecheck.BaseEpoch), or none at all (D3446 as amended by
-// D3468): the image was built from base-image files that have changed since, so
-// a run that boots it may meet a runner the launcher refuses. Or the shared
-// image registry no longer holds the image the record names — the registry was
-// recreated, and its images are gone with it (D3456): the entry's image is
-// missing, whatever its record says about the base, so the entry is rebuilt
-// here too. The last is why the rule is not offline: a record alone cannot say
-// whether its image is still there.
+// image from an earlier release than the base this run would build it FROM
+// (catalogBaseBehind, catalogBaseTarget), so the runner it holds is older than
+// this launcher's stamp — the 2026-12-04 incident, where a catalog project's
+// jobs halted because their image was left FROM the release behind while the
+// base's epoch had not moved. Its build record carries another base-image epoch
+// (imagecheck.BaseEpoch), or none at all (D3446 as amended by D3468): the image
+// was built from base-image files that have changed since, so a run that boots
+// it may meet a runner the launcher refuses. Or the shared image registry no
+// longer holds the image the record names — the registry was recreated, and its
+// images are gone with it (D3456): the entry's image is missing, whatever its
+// record says about the base, so the entry is rebuilt here too. The last is why
+// the rule is not offline: a record alone cannot say whether its image is still
+// there.
 //
 // A recreated registry is not rebuilt while a run in flight uses one of its
 // images (D3456 as re-asked): the rebuild is left to a later update in one
@@ -72,9 +73,10 @@ const catalogRebuildAtOnce = 4
 // images/base, images/derived or images/common changes, so it cannot see this
 // on its own, and the nightly job rebuilds on age alone (D3444) — a timer a
 // project may have paused. So this stage reads the release the record's base
-// names and rebuilds the entry when it is older than this binary's
-// (catalogBaseBehind): every release reaches a catalog project's entries
-// through `fugaro update` and nothing else.
+// names and rebuilds the entry when it is older than the base the run would
+// build it FROM (catalogBaseBehind): every release reaches a catalog project's
+// pinned entries through `fugaro update` and nothing else, while a base the
+// operator pointed the kind at (a custom image) is left as it is.
 //
 // The rebuilds run four at a time (D3444, D3446), each on a command of its
 // own. Two things follow from the four that did not from the one, and both
@@ -128,10 +130,10 @@ const catalogRebuildAtOnce = 4
 // whose record is current and, like every read of this stage, a read that did
 // not answer is never a rebuild: the entry is left alone.
 
-// catalogStaleEntry is one catalog entry whose recorded build is behind this
-// release — an older base-image epoch, none at all, or a base image from an
-// earlier release (catalogRecordStale) — with the repository that build belongs
-// to.
+// catalogStaleEntry is one catalog entry whose recorded build is behind what
+// this run would build — an older base-image epoch, none at all, or a base
+// image from an earlier release than the run's own (catalogRecordStale) — with
+// the repository that build belongs to.
 type catalogStaleEntry struct {
 	entry config.Entry
 	repo  infra.CatalogCheckRepoSpec
@@ -208,6 +210,7 @@ func (s *imagesStage) staleCatalog(ctx context.Context) catalogStaleSet {
 		return catalogStaleSet{unread: oneLine(err.Error())}
 	}
 	defer func() { _ = rb.Close() }()
+	target := s.catalogBaseTarget()
 	var set catalogStaleSet
 	for _, rs := range repos {
 		for _, name := range rs.Entries {
@@ -227,7 +230,7 @@ func (s *imagesStage) staleCatalog(ctx context.Context) catalogStaleSet {
 				set.notJudged = append(set.notJudged, pluginwire.Printable(name))
 			}
 			switch {
-			case catalogRecordStale(rec):
+			case catalogRecordStale(rec, target):
 				set.entries = append(set.entries, catalogStaleEntry{entry: e, repo: rs})
 			case catalogImageGone(ctx, rec):
 				set.entries = append(set.entries, catalogStaleEntry{entry: e, repo: rs, recreated: true})
@@ -254,12 +257,12 @@ func (s *imagesStage) buildable(ctx context.Context, se catalogStaleEntry) bool 
 }
 
 // catalogRecordStale reports whether an entry's build record says its image is
-// behind this release: the build ran under an older base-image epoch, or states
-// none at all — a record written before the field existed, which is stale too
-// (D3445) and is the one eager rebuild such an installation takes — or names a
-// base image from an earlier release (catalogBaseBehind), which is the
-// 2026-12-04 fix. A record that is missing entirely is not stale: a build that
-// has not happened is not a stale image.
+// behind the base this run would build it FROM (target): the build ran under an
+// older base-image epoch, or states none at all — a record written before the
+// field existed, which is stale too (D3445) and is the one eager rebuild such
+// an installation takes — or names a base image from an earlier release
+// (catalogBaseBehind), which is the 2026-12-04 fix. A record that is missing
+// entirely is not stale: a build that has not happened is not a stale image.
 //
 // Age is left out on purpose. It is the nightly catalog check's trigger
 // (D3468): an entry whose only stale input is the date it was built is rebuilt
@@ -268,21 +271,53 @@ func (s *imagesStage) buildable(ctx context.Context, se catalogStaleEntry) bool 
 // holds, so this stage neither rebuilds it nor refuses a launch onto it — it
 // says so (baseReleaseUnknown), the way every unreadable version is carried
 // past.
-func catalogRecordStale(rec *imagecheck.CatalogRecordState) bool {
-	return rec != nil && (rec.Epoch != imagecheck.BaseEpoch || catalogBaseBehind(rec.BaseRef))
+func catalogRecordStale(rec *imagecheck.CatalogRecordState, target string) bool {
+	return rec != nil && (rec.Epoch != imagecheck.BaseEpoch || catalogBaseBehind(rec.BaseRef, target))
 }
 
 // catalogBaseBehind reports whether a build record's base image names a release
-// older than this binary's: the entry was built FROM a base this release has
-// moved past, so the runner it holds is older than the launcher's stamp and a
-// launch onto it can die before its first stage. The base this release pins is
-// fugaro-<kind>:<releaseVersion()>, and the release in the record's base is
-// what is compared: the digest is the base's and not this release's, and the
-// release is the half knowable offline, before the pin is written. A base
-// naming no release is not judged — unknown is not older (baseReleaseUnknown).
-func catalogBaseBehind(baseRef string) bool {
+// older than target, the release of the base this run would build the entry
+// FROM (catalogBaseTarget): the entry was built FROM a base the run has moved
+// past, so the runner it holds is older than the launcher's stamp and a launch
+// onto it can die before its first stage. The release in the record's base is
+// what is compared, not the digest: the digest is the base's and not this
+// release's, and the release is the half knowable offline, before the pin is
+// written. A base naming no release is not judged — unknown is not older
+// (baseReleaseUnknown).
+func catalogBaseBehind(baseRef, target string) bool {
 	rel, ok := releaseOf(baseRef)
-	return ok && imagePredates(rel, releaseVersion())
+	return ok && imagePredates(rel, target)
+}
+
+// catalogBaseTarget is the release of the base image this run would build a
+// catalog entry FROM: this release's managed pin where the run re-pins the kind
+// (an empty or managed base in the config, basePlanItem), and otherwise the
+// base the config — or --base-image — already names, which the run leaves
+// alone. A record's base is judged against it and never against this binary's
+// release directly: a custom base the run never moves is not one a rebuild can
+// get ahead of, so an entry built FROM it stays current. A bare releaseVersion()
+// comparison would call such an entry stale every time and submit a billable
+// build per entry per update that writes the same record.
+func (s *imagesStage) catalogBaseTarget() string {
+	lc := s.e.lc
+	if lc == nil {
+		return ""
+	}
+	for _, v := range s.e.r.o.baseImages {
+		if k, img, err := localcfg.ParseBaseImageFlag(v); err == nil && k == config.BaseKind {
+			rel, _ := releaseOf(img)
+			return rel
+		}
+	}
+	host, err := infra.RegistryHost(lc)
+	if err != nil {
+		return ""
+	}
+	if _, pin, err := s.basePinItem(lc, host, config.BaseKind, baseOwner(lc), releaseVersion()); err != nil || !pin {
+		rel, _ := releaseOf(lc.BaseImage(config.BaseKind))
+		return rel
+	}
+	return releaseVersion()
 }
 
 // catalogRegistryReader is the one read this stage makes of the cloud: whether
@@ -695,7 +730,7 @@ func (s *imagesStage) waitForCatalogHolder(ctx context.Context, env catalogLease
 		// lease exists to prevent. A machine that cannot read the records waits
 		// on the lease alone.
 		if env.records != nil {
-			if rec, err := catalogEntryRecord(ctx, env.records, []string{se.repo.Slug}, se.entry.Name); err == nil && rec != nil && !catalogRecordStale(rec) {
+			if rec, err := catalogEntryRecord(ctx, env.records, []string{se.repo.Slug}, se.entry.Name); err == nil && rec != nil && !catalogRecordStale(rec, s.catalogBaseTarget()) {
 				return imagecheck.Held{}, true, nil
 			}
 		}

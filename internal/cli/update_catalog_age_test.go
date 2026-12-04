@@ -10,9 +10,9 @@ import (
 	"github.com/dimipaun/fugaro/internal/imagecheck"
 )
 
-// `update` rebuilds a catalog image when its build is behind this release — an
-// older base-image epoch, or a base image from an earlier release
-// (catalogRecordStale). Age is not one of those reasons. An entry past the age
+// `update` rebuilds a catalog image when its build is behind the base the run
+// would build FROM — an older base-image epoch, or a base image from an earlier
+// release (catalogRecordStale). Age is not one of those reasons. An entry past the age
 // the nightly catalog check rebuilds on, on a base this release already pins,
 // is current and merely old, which is that check's own trigger (D3444), and
 // `fugaro update` neither submits such a build nor waits on one.
