@@ -18,6 +18,7 @@ package credsvc
 import (
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -219,7 +220,7 @@ func TestAnOpenProviderServesTheAdmittedRepository(t *testing.T) {
 		t.Fatalf("ParseBundle of the project entry: %v", err)
 	}
 	name := projectEntryKeyFor(t, routedProvider)
-	offered := ownNamedEntries(nil, s.policy.shared, b, s.slug)
+	offered := ownNamedEntries(nil, s.policy.shared, b, s.slug, testRepo)
 	if !slices.ContainsFunc(offered, func(c creds.Credential) bool { return c.Name == name }) {
 		t.Fatalf("the offering holds %v for a repository the open provider serves, want the project entry %s", offered, name)
 	}
@@ -244,8 +245,23 @@ func TestTheProjectEntryIsNotOfferedToARepositoryOutsideAllowDataTo(t *testing.T
 	// The offering is read for the repository the provider's allow_data_to does
 	// NOT name: the project entry exists in the bundle and the resolver would
 	// answer it, so only the guard keeps it out of the offering.
-	offered := ownNamedEntries(nil, s.policy.shared, b, testSlug(t, testOtherRepoPath))
+	offered := ownNamedEntries(nil, s.policy.shared, b, testSlug(t, testOtherRepoPath), testOtherRepo)
 	if slices.ContainsFunc(offered, func(c creds.Credential) bool { return c.Name == name }) {
 		t.Fatalf("the offering holds the project entry %s for a repository outside its allow_data_to, want it not offered: %v", name, offered)
+	}
+}
+
+// TestAWildcardAllowListServesTheProviderEntry: a project whose allow_repos is a
+// pattern still serves the run's repository, which an exact-entry search of the
+// slug could not resolve.
+func TestAWildcardAllowListServesTheProviderEntry(t *testing.T) {
+	pol := projectEntryPolicy(routedBudget(testModel, routedModel), projectEntryProvider(routedProvider, ""))
+	pol = strings.Replace(pol, `"allow_repos": ["`+testRepo+`", "`+testOtherRepo+`"],
+		"accounts"`, `"allow_repos": ["*"],
+		"accounts"`, 1)
+	s, _ := projectEntrySvc(t, pol, projectEntryBundle(t, routedProvider))
+	resp, body := s.callPath(t, ProviderRoutePath, routedCallBody(routedModel), routedName(routedProvider))
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("the call is answered %d, want 200 under allow_repos [\"*\"]: %s", resp.StatusCode, body)
 	}
 }

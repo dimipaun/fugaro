@@ -172,7 +172,7 @@ func (s *Server) candidatesFor(ctx context.Context, id Identity, canonical strin
 	// its own Anthropic one (D3008) on exactly the projects that publish crafts.
 	// A review caller above is served by its own list and never by this one, so
 	// the accessor is read only for a caller that is served from a pool at all.
-	cands = ownNamedEntries(cands, shared, b, id.Slug)
+	cands = ownNamedEntries(cands, shared, b, id.Slug, canonical)
 	hasA := false
 	for _, c := range cands {
 		if c.Tier == creds.TierA {
@@ -345,7 +345,7 @@ func personHalfOf(sc Scope) (PersonScope, bool) {
 //
 // The list is a copy and never the scope's own slice: what a reader answered is
 // the reader's, and this function only ever adds to it.
-func ownNamedEntries(cands []creds.Credential, shared *projectpolicy.Policy, b *Bundle, slug string) []creds.Credential {
+func ownNamedEntries(cands []creds.Credential, shared *projectpolicy.Policy, b *Bundle, slug, canonical string) []creds.Credential {
 	var providers []string
 	if shared != nil {
 		providers = make([]string, 0, len(shared.Providers))
@@ -361,7 +361,7 @@ func ownNamedEntries(cands []creds.Credential, shared *projectpolicy.Policy, b *
 		// repository the provider's allow_data_to does not name is never
 		// offered its project entry (providerRepoAllowed, the route's own
 		// predicate).
-		if _, why := providerRepoAllowed(shared, name, shared.Providers[name], slug); why != "" {
+		if _, why := providerRepoAllowed(shared, name, shared.Providers[name], canonical); why != "" {
 			continue
 		}
 		c, ok := ownNamedEntry(b, slug, name, creds.TierC)

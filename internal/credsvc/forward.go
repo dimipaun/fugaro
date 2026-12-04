@@ -1567,15 +1567,11 @@ func providerNamed(r *http.Request) (string, string) {
 // It answers the repository and an empty reason where the provider may, and an
 // empty repository and a refusal clause naming the real cause where it may not.
 //
-// The slug is the run identity's own (id.Slug) and never anything the call
-// says, and it is resolved back to the name the policy spells with
-// canonicalOfSlug — the direction the publish path keys the repository's child
-// with (F14(3)) — with the git provider's segment dropped
-// (projectpolicy.RepoName), because a provider's allow_data_to names a
-// repository as owner/name and not canonically. A slug no entry of the
-// project's allow_repos resolves to is refused: nothing here can name the
-// repository the policy spells, so no allow_data_to list can be asked about it
-// and the answer fail-closed is "no".
+// The canonical name is the pairing's own (the scope's Repos table, D1066) and
+// never anything the call says; the project's allow_repos admits it by pattern
+// (projectpolicy.AdmitRepo), and the git provider's segment is dropped
+// (projectpolicy.RepoName) because a provider's allow_data_to names a
+// repository as owner/name. A repository the allow-list does not admit is refused.
 //
 // The provider's allow_data_to then decides: an exact list admits the
 // repositories it names, and an absent list or the literal ["*"] admits every
@@ -1586,12 +1582,11 @@ func providerNamed(r *http.Request) (string, string) {
 // It is the one predicate the provider route and the offering both read, so a
 // key the route refuses is a key the cascade never offers and the two cannot
 // disagree about which repository a project entry serves.
-func providerRepoAllowed(shared *projectpolicy.Policy, name string, provider projectpolicy.Provider, slug string) (string, string) {
+func providerRepoAllowed(shared *projectpolicy.Policy, name string, provider projectpolicy.Provider, canonical string) (string, string) {
 	if shared == nil {
 		return "", "the project's policy could not be read, so no provider key of the project can serve this call"
 	}
-	canonical, ok := canonicalOfSlug(shared.AllowRepos, slug)
-	if !ok {
+	if !projectpolicy.AdmitRepo(shared.AllowRepos, canonical) {
 		return "", "the project's allow_repos does not admit this run's repository, so no provider key of the project serves it"
 	}
 	repo := projectpolicy.RepoName(canonical)
@@ -1830,7 +1825,8 @@ func (s *Server) providerCall(ctx context.Context, w http.ResponseWriter, r *htt
 	// allow_data_to are what say which repositories may spend it. It is the
 	// same predicate the offering reads (providerRepoAllowed), so the route and
 	// the cascade cannot disagree about who a key serves.
-	if _, why := providerRepoAllowed(shared, name, provider, id.Slug); why != "" {
+	canonical := sc.Repos()[id.Slug]
+	if _, why := providerRepoAllowed(shared, name, provider, canonical); why != "" {
 		s.refuseCall(ctx, w, id, purpose, "", "", StatusRequestRefused, ErrorProviderNotAllowed, requestRefused+why)
 		return
 	}
