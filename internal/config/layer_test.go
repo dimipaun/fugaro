@@ -779,26 +779,32 @@ func TestProjectLayerNeverEchoesCredentialsOrLongText(t *testing.T) {
 	}
 }
 
-// TestProjectLayerRefusesCheckoutShared: a profile is the other way a
-// workflow gets its checkout, so the corpus's shared profile, valid only
-// behind sharedShipped, is refused today with the sentence a repository's
-// own fugaro.yaml gets.
-func TestProjectLayerRefusesCheckoutShared(t *testing.T) {
+// TestProjectLayerIgnoresCheckoutShared is IM1's rule for a profile
+// (F9): a profile is the other way a workflow gets its checkout, and the
+// key retires every kind with it, so the corpus's shared profile parses, the
+// layer keeps the value a person wrote for its own reader, and the tree
+// Resolve merges carries no checkout for it to decide by.
+func TestProjectLayerIgnoresCheckoutShared(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join("..", "..", "testdata", "project-layer", "valid", "checkout-shared-profile.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	l, ps := ParseProjectLayer(data, LayerAnchor{Project: "aurora", GCPProject: "proj-1234"})
-	if l != nil || !hasProblem(ps, "profiles.p.checkout", SharedCheckoutRefusal, 0) {
-		t.Errorf("a profile declaring checkout: shared parsed to %v with problems %v, want refused at profiles.p.checkout", l, ps)
+	if l == nil || len(ps) > 0 {
+		t.Fatalf("a profile declaring checkout: shared parsed to %v with problems %v, want none: the key decodes and is ignored (IM1)", l, ps)
+	}
+	if got := l.Profiles["p"].Checkout; got != CheckoutShared {
+		t.Errorf("profiles.p.checkout = %q, want %q: the layer still decodes what its author wrote", got, CheckoutShared)
+	}
+	if p, ok := l.tree["profiles"].(map[string]any)["p"].(map[string]any); ok {
+		if _, written := p["checkout"]; written {
+			t.Error("the tree Resolve merges still carries profiles.p.checkout, want it dropped")
+		}
 	}
 }
 
 // TestProjectLayerCorpus walks the valid and invalid project-layer corpus.
-// It runs with sharedShipped on because valid/ holds a checkout: shared
-// profile, a shape only the release that ships shared images accepts.
 func TestProjectLayerCorpus(t *testing.T) {
-	sharedShipped(t)
 	a := LayerAnchor{Project: "aurora", GCPProject: "proj-1234"}
 	for _, kind := range []string{"valid", "invalid"} {
 		files, err := filepath.Glob(filepath.Join("..", "..", "testdata", "project-layer", kind, "*.yaml"))

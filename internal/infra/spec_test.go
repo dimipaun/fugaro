@@ -642,9 +642,10 @@ workflows:
 // project's catalog gives it, the default here. A caller that still built the
 // per-repository name would deploy a job on an image nothing builds.
 //
-// The warning is the person's half of the same rule: one sentence per key
-// written, naming the key and `fugaro image add`, so a repository that meant to
-// keep its own image reads why it did not (D1900, AS7).
+// The warning is the person's half of the same rule: one sentence per
+// workflow, naming the keys it wrote, the profile and the catalog entry it
+// runs on, and `fugaro image add`, so a repository that meant to keep its own
+// image reads why it did not (D1900, AS7, IM1).
 //
 // Mutation (run, restore): return gcp.ImageName(...) instead of the resolver's
 // answer in workflow() — this test then fails on the derived tag for both
@@ -659,7 +660,7 @@ func TestSpecJobImageIgnoresRepoLevelConfig(t *testing.T) {
 	if len(spec.Workflows) != 2 {
 		t.Fatalf("fixture bug: %d workflows, want 2", len(spec.Workflows))
 	}
-	wantWarnings := map[string]int{"web": 2, "api": 2}
+	wantWarnings := map[string]int{"web": 1, "api": 1}
 	for name, ws := range spec.Workflows {
 		if ws.CatalogEntry != "base" {
 			t.Errorf("workflow %s runs entry %q, want the catalog's default base: the repository's own keys decide nothing (D1900)", name, ws.CatalogEntry)
@@ -674,11 +675,11 @@ func TestSpecJobImageIgnoresRepoLevelConfig(t *testing.T) {
 			}
 		}
 		if len(ignored) != wantWarnings[name] {
-			t.Errorf("workflow %s warns %d times about its own keys (%q), want %d: one sentence per key written", name, len(ignored), ignored, wantWarnings[name])
+			t.Errorf("workflow %s warns %d times about its own keys (%q), want %d: one sentence per workflow, whatever it writes (IM1)", name, len(ignored), ignored, wantWarnings[name])
 		}
 		for _, w := range ignored {
-			if !strings.Contains(w, "is ignored on a shared job") {
-				t.Errorf("workflow %s's warning %q does not say the key is ignored on a shared job", name, w)
+			if !strings.Contains(w, "profile ") || !strings.Contains(w, "entry ") {
+				t.Errorf("workflow %s's warning %q does not name the job profile and catalog entry it runs on", name, w)
 			}
 		}
 	}

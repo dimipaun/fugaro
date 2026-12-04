@@ -147,14 +147,6 @@ func troubleshootPlanJob(ctx context.Context, ev diagnoseagent.Evidence) (troubl
 // wrote, and the run's own class marker refuses that recipe when it holds no
 // diagnose step (T-TC12).
 func troubleshootDiagnosisSpec(ctx context.Context, env *cloudEnv, ev diagnoseagent.Evidence, repo string) (string, *task.Spec, error) {
-	// A repository whose fugaro.yaml declares a checkout Fugaro cannot run yet
-	// is refused here, the way every other launch from a checkout refuses it
-	// (newSpec's and reviewSpec's own call): the launch reads that file
-	// leniently, so without this the launch would derive the run's jobs and
-	// images from a document the run itself would refuse at bootstrap.
-	if err := refuseSharedCheckout(ctx, repo); err != nil {
-		return "", nil, err
-	}
 	checkout := checkoutOf(ctx, repo)
 	slug, err := env.repoSlug(repo, checkout)
 	if err != nil {

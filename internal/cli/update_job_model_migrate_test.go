@@ -469,6 +469,13 @@ func TestCloneWorkflowMapsToTheDefaultEntry(t *testing.T) {
 	if got := e.lc.WorkflowImages["bitbucket/acme/app/web"]; got != "tools" {
 		t.Errorf("workflow_images[bitbucket/acme/app/web] = %q, want the project's default entry tools, not the base image\n%s", got, e.r.w.(*syncBuf).String())
 	}
+	// The one warning names the checkout key the file wrote, although the
+	// resolution drops it off the workflow (IM1, F9): `fugaro update` warns
+	// about the same keys `fugaro validate` does, as docs/checkout.md says.
+	out := e.r.w.(*syncBuf).String()
+	if !strings.Contains(out, "checkout:") || !strings.Contains(out, "fugaro image add") {
+		t.Errorf("update said %q, want one warning naming checkout: and the remedy", out)
+	}
 }
 
 // TestRepoSourceWorkflowMapsToTheDefaultImage: a workflow the resolver answers

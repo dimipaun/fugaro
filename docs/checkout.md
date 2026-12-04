@@ -84,9 +84,9 @@ Check 38 of [gcp-live-checklist.md](gcp-live-checklist.md) is the option's live 
 
 Its FACT lines are the record of both, in the checklist section. `clone` is still the newer of the two options: `baked` is what every workflow existing before it, the setup skill and `fugaro image refresh`'s rebuild path assume.
 
-## `checkout: shared` has no released image yet
+## `checkout: shared` is retired
 
-A third kind, `checkout: shared`, is in `fugaro.yaml`'s schema and in the config format: the workflow's job runs a shared dependency-layer image — one image per resolved dependency set, holding no repository's own source — and the run clones your repository at launch, exactly as `clone` does. **No released fugaro builds or refreshes such an image yet** — 0.15.0 was the release it was to arrive in, and it shipped without it — so `fugaro validate` refuses the key (`no released fugaro builds or refreshes a shared dependency-layer image yet`, at `workflows.<name>.checkout`) and a run of such a workflow does not start: use `checkout: baked` or `checkout: clone` meanwhile.
+`checkout: shared` was a third kind in `fugaro.yaml`'s schema and in the config format: the workflow's job was to run a shared dependency-layer image — one image per resolved dependency set, holding no repository's own source — with the run cloning your repository at launch, exactly as `clone` does. **No released fugaro builds or refreshes such an image**, and the job's image is now the catalog entry its workflow names, so the kind decides nothing. The key still loads and `fugaro validate` still judges a value that is no kind, but a workflow that writes `checkout: shared` is warned about and ignored, exactly as one that writes `checkout: baked`: `workflows.<name>.checkout` is one of the retired keys `fugaro validate` and `fugaro update` name in their one warning, and an unmigrated branch still runs.
 
 ## A launch with no checkout of the repository
 

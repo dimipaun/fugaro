@@ -354,6 +354,35 @@ func setRepoOwn(c *Config, own *Config, dropped, written map[string]any) {
 	c.RepoVisionSet = setsVision(written)
 	c.RepoMergeJudgeCraftSet = setsMergeJudgeCraft(written)
 	c.RepoWorkflowABSet = setsWorkflowAB(written)
+	setsIgnoredWritten(c, written)
+}
+
+// setsIgnoredWritten marks, on each workflow, the retired keys the file wrote
+// and the resolution drops (dropIgnoredKeys): the one warning names them
+// (IgnoredWorkflowKeys), and without the mark the two the drop takes off the
+// workflow — checkout: and resources: — would be the only keys of the five a
+// person is told nothing about (IM1, F9). It reads the file as written, which
+// is what the warning is about, and asks checkoutKind, the drop's own
+// condition, so the two lists are one.
+func setsIgnoredWritten(c *Config, written map[string]any) {
+	wm, _ := written["workflows"].(map[string]any)
+	for name, raw := range wm {
+		w, ok := c.Workflows[name]
+		if !ok {
+			continue
+		}
+		m, ok := raw.(map[string]any)
+		if !ok {
+			continue
+		}
+		if v, ok := m["checkout"]; ok && checkoutKind(v) {
+			w.wroteCheckout = true
+		}
+		if _, ok := m["resources"]; ok {
+			w.wroteResources = true
+		}
+		c.Workflows[name] = w
+	}
 }
 
 // layerlessProblems are the keys that need a project layer when there is

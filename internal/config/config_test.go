@@ -1449,3 +1449,99 @@ func TestAdversarialRoundsDefaultAndBounds(t *testing.T) {
 		t.Fatalf("a text value must be refused by the decoder: %v", problems)
 	}
 }
+
+// TestRetiredWorkflowKeysWarn (IM1, F9, R3): the five keys a repository's file
+// may no longer decide decode and are ignored, each with one warning naming
+// the job profile and the catalog entry the workflow runs on, and nothing
+// refused — an unmigrated branch still runs. The warning is the one AS7's
+// catalog.IgnoredRepoKeys prints (this file's IgnoredWorkflowKeys is the
+// sentence both read), so `fugaro validate` and `fugaro update` say the same
+// thing, once, and no key of the five is silent: checkout: and resources: are
+// named though the resolution drops them off the workflow. A file that writes
+// a contradiction (image: beside dockerfile:, say) is still refused where it
+// stands: retired is not unjudged.
+func TestRetiredWorkflowKeysWarn(t *testing.T) {
+	const yaml = `
+version: 1
+project: aurora
+git:
+  provider: github
+workflows:
+  web:
+    job_profile: big
+    checkout: shared
+    image: { apt: [libvips-dev], setup: ["make deps"] }
+    resources: { cpu: 4, memory: 8Gi }
+    rebuild: { check: off }
+    commands: { build: npm run build, test: npm test }
+  api:
+    image_name: webkit
+    rebuild: { check: off }
+    commands: { build: npm run build, test: npm test }
+  docs:
+    dockerfile: .fugaro/docs.Dockerfile
+    commands: { build: npm run build, test: npm test }
+  sparse:
+    checkout: baked
+    resources: { cpu: 2 }
+    commands: { build: npm run build, test: npm test }
+`
+	cfg, res, problems := Resolve([]byte(yaml), nil)
+	if len(problems) > 0 {
+		t.Fatalf("problems = %v, want none: every retired key decodes and is ignored (IM1)", problems)
+	}
+	for _, tc := range []struct {
+		workflow string
+		want     []string
+	}{
+		{"web", []string{"image:", "checkout:", "resources:", "rebuild:", "profile big", "entry " + DefaultCatalogEntry, "fugaro image add"}},
+		{"api", []string{"rebuild:", "entry webkit", "fugaro image add"}},
+		{"docs", []string{"dockerfile:", "entry " + DefaultCatalogEntry, "fugaro image add"}},
+		// A written checkout: is the drop's own condition, whatever kind it
+		// names: baked is named too, because the warning answers what the file
+		// wrote and not what the value happens to equal.
+		{"sparse", []string{"checkout:", "resources:", "entry " + DefaultCatalogEntry}},
+	} {
+		warns := IgnoredWorkflowKeys(cfg.Workflows[tc.workflow])
+		if len(warns) != 1 {
+			t.Fatalf("%s: warnings = %v, want one line for the workflow", tc.workflow, warns)
+		}
+		for _, want := range tc.want {
+			if !strings.Contains(warns[0], want) {
+				t.Errorf("%s: the warning %q does not name %q", tc.workflow, warns[0], want)
+			}
+		}
+		if len(warns[0]) >= 140 {
+			t.Errorf("%s: the warning is %d characters, want under 140: %q", tc.workflow, len(warns[0]), warns[0])
+		}
+	}
+	notes := map[string]string{}
+	for _, n := range res.IgnoredKeys {
+		notes[n.Path] = n.Why
+	}
+	for _, path := range []string{"workflows.web.checkout", "workflows.web.resources"} {
+		if notes[path] == "" {
+			t.Errorf("resolution notes = %v, want one naming %s: the key decodes and is dropped", res.IgnoredKeys, path)
+		}
+	}
+
+	// A workflow that names neither falls back to Fugaro's own names for
+	// them: the warning is about where the job runs, so it says so either way.
+	plain, _, problems := Resolve([]byte(minimalYAML+"    image: { apt: [libvips-dev] }\n"), nil)
+	if len(problems) > 0 {
+		t.Fatalf("problems = %v, want none", problems)
+	}
+	warns := IgnoredWorkflowKeys(plain.Workflows["server"])
+	if len(warns) != 1 || !strings.Contains(warns[0], "profile "+DefaultJobProfile) || !strings.Contains(warns[0], "entry "+DefaultCatalogEntry) {
+		t.Errorf("warnings = %v, want one naming the default profile %q and entry %q", warns, DefaultJobProfile, DefaultCatalogEntry)
+	}
+
+	// A workflow that writes none of them is warned about nothing.
+	bare, _, problems := Resolve([]byte(minimalYAML), nil)
+	if len(problems) > 0 {
+		t.Fatalf("problems = %v, want none", problems)
+	}
+	if warns := IgnoredWorkflowKeys(bare.Workflows["server"]); len(warns) != 0 {
+		t.Errorf("warnings = %v, want none for a workflow with no retired key", warns)
+	}
+}

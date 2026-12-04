@@ -135,7 +135,7 @@ project: aurora
 git: { provider: github }
 workflows:
   app: { dockerfile: .fugaro/app.Dockerfile, commands: { build: sh build.sh, test: sh test.sh } }
-  api: { image: { apt: [jq] }, rebuild: { paths: [go.mod] }, commands: { build: sh build.sh, test: sh test.sh } }
+  api: { image: { apt: [jq] }, checkout: shared, resources: { cpu: 4, memory: 8Gi }, rebuild: { paths: [go.mod] }, commands: { build: sh build.sh, test: sh test.sh } }
 `
 
 // TestValidatePrintsIgnoredKeys pins R3's second half (AS7): a file that keeps
@@ -150,7 +150,13 @@ func TestValidatePrintsIgnoredKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	// key -> the workflow that writes it, so each line is read at its own path.
-	keys := map[string]string{"image:": "workflows.api", "dockerfile:": "workflows.app", "rebuild:": "workflows.api"}
+	// checkout: and resources: are two the resolution drops off the workflow, and
+	// the one warning names them anyway (IM1), which is what docs/checkout.md
+	// promises of this command.
+	keys := map[string]string{
+		"image:": "workflows.api", "checkout:": "workflows.api", "resources:": "workflows.api",
+		"rebuild:": "workflows.api", "dockerfile:": "workflows.app",
+	}
 	out, errOut, err := execute(t, "validate", path)
 	if err != nil {
 		t.Fatalf("out=%q errOut=%q err=%v, want the keys warned about and never refused", out, errOut, err)
@@ -159,8 +165,14 @@ func TestValidatePrintsIgnoredKeys(t *testing.T) {
 		t.Fatalf("out = %q, want valid", out)
 	}
 	for key, wf := range keys {
-		if !strings.Contains(errOut, "warning: "+wf+": this workflow's "+key+" is ignored on a shared job") {
-			t.Errorf("errOut = %q, want it to name %s at %s", errOut, key, wf)
+		var line string
+		for _, l := range strings.Split(errOut, "\n") {
+			if strings.Contains(l, "warning: "+wf+":") {
+				line = l
+			}
+		}
+		if line == "" || !strings.Contains(line, key) || !strings.Contains(line, "fugaro image add") {
+			t.Errorf("errOut = %q, want one warning for %s naming %s and `fugaro image add`", errOut, wf, key)
 		}
 	}
 	out, _, err = execute(t, "validate", "--json", path)

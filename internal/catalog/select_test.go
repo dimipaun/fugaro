@@ -381,12 +381,12 @@ func TestJobImageIgnoresRepoLevelConfig(t *testing.T) {
 		t.Fatalf("resolved %+v, want the project's default entry frontend: a repository's own image keys are ignored while the project gives the job an image (D1900)", sel)
 	}
 	want := []string{"image:", "dockerfile:", "rebuild:"}
-	if len(sel.Warnings) != len(want) {
-		t.Fatalf("warnings = %q, want one for each of %q", sel.Warnings, want)
+	if len(sel.Warnings) != 1 {
+		t.Fatalf("warnings = %q, want one line naming %q (IM1: one warning per workflow, never one per key)", sel.Warnings, want)
 	}
-	for i, key := range want {
-		if !strings.Contains(sel.Warnings[i], key) {
-			t.Errorf("warning %d = %q, want it to name %s", i, sel.Warnings[i], key)
+	for _, key := range want {
+		if !strings.Contains(sel.Warnings[0], key) {
+			t.Errorf("warning = %q, want it to name %s", sel.Warnings[0], key)
 		}
 	}
 }
