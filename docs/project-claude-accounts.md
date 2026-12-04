@@ -611,11 +611,6 @@ Per repository checkout, `fugaro doctor` carries three checks for this feature:
   in either scope (the repository's own copy if it has one, the project's otherwise). It is silent
   when this repository may choose no named account, and a warning — never silence — when the
   listings could not be made.
-- **`oauth-token-allowed`** — the `agent.oauth_token` this checkout sets is one the local config
-  allows for this repository, on a workflow whose `agent.auth` is `oauth`. It is silent when the
-  key is unset. This is the check that catches a name the local config does not know, one whose
-  `allow_data_to` omits the repository, or one set for a non-oauth workflow — all of which
-  `fugaro run` refuses anyway, but only once a merged `fugaro.yaml` change has put you there.
 
 The job and launcher reach lines cover account jobs like any other Cloud Run job: an account job is
 a job, and who may launch it is the launcher's own reach.

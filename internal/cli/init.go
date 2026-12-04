@@ -6280,11 +6280,6 @@ func (r *initRun) repoEngine(ctx context.Context, dir, bin string, embedded bool
 		}
 	}
 	if !o.forget {
-		if err := checkVertexBudget(lc, cfg, repo); err != nil {
-			return err
-		}
-	}
-	if !o.forget {
 		// The ceiling and the keys the layer would clamp are the run's own
 		// account of what it is about to apply, not the step's line: with a
 		// reporter they take its stream (stageDetail), and a run with no log
@@ -6775,30 +6770,6 @@ func (o *initOptions) requireCheckoutProject(ctx context.Context, dir string) er
 		name = lc.Name
 	}
 	return userErr("fugaro.yaml has no `project:`; add `project: %s` (fugaro config example shows it)", name)
-}
-
-// vertexBudgetRefusal is the refusal of a Vertex workflow under a budget
-// that enforces: the gateway can't yet be relied on to cap Vertex spend.
-const vertexBudgetRefusal = runner.VertexBudgetRefusal
-
-// checkVertexBudget refuses a repository whose fugaro.yaml authenticates
-// the agent through Vertex AI (agent.auth: vertex) under a project budget
-// in enforce mode. observe and off are allowed.
-//
-// D3174's lift: a repository the project's routing table serves is not refused
-// (servedByTheTable). Release 2 has no agent.auth to say otherwise (X2) and no
-// job account holds the Vertex permission (X8), so the job's own uncapped path
-// the refusal exists for is gone; the runner lifts it on the same fact.
-func checkVertexBudget(lc *localcfg.Config, cfg *config.Config, repo string) error {
-	if cfg.Agent.Auth != "vertex" || servedByTheTable(lc, repo) {
-		return nil
-	}
-	// The ceiling's mode and the file's, the stricter of the two, as the
-	// runner merges them.
-	if policy.Merge(ceilingLayer(lc), runner.FileLayer(cfg)).Mode == policy.ModeEnforce {
-		return userErr("%s", vertexBudgetRefusal)
-	}
-	return nil
 }
 
 // printVarsUngated is update --print-vars's warning: the values it

@@ -100,14 +100,6 @@ func repoModelSecretsServed(lc *localcfg.Config, cfg *config.Config, repo string
 		infra.CredentialsServiceServesChains(installed, plan)
 }
 
-// servedByTheTable is whether the project's routing table admits a run of repo:
-// such a run's model calls go through the credentials service, which caps Vertex
-// as it does a key (D3174), so the vertex-under-enforce refusal does not apply.
-// An unknown repository or no local config is not served (fail closed).
-func servedByTheTable(lc *localcfg.Config, repo string) bool {
-	return lc != nil && repo != "" && infra.ChainPlanFor(lc, repo).Serves
-}
-
 // accountServedStages are the mix stages of this configuration that a Claude OAuth
 // account serves, and so the stages whose call goes direct to Anthropic on the
 // account's own token rather than on the stored key: they are the stages
@@ -400,12 +392,6 @@ func budgetProblems(ctx context.Context, cfg *config.Config, lc *localcfg.Config
 			Message: "per_day_usd is enforced by the runner against this repository's day counter only while the project has the shared budget (update --firebase-project, mode observe or enforce); on a project without it nothing enforces it. A lower RTDB cap wins"})
 	}
 	if lc == nil || lc.Name != cfg.Project {
-		// No ceiling to compare with, but a committed enforce is the
-		// effective mode whatever the ceiling says (the stricter layer
-		// wins), so Vertex under it is refused on every run.
-		if cfg.Agent.Auth == "vertex" && cfg.Budget != nil && cfg.Budget.Mode == policy.ModeEnforce {
-			problems = append(problems, config.Problem{Path: "agent.auth", Message: vertexBudgetRefusal})
-		}
 		return problems, warnings, nil
 	}
 	// The ceiling is the run's own, governance included: the runner puts the
@@ -486,9 +472,6 @@ func budgetProblems(ctx context.Context, cfg *config.Config, lc *localcfg.Config
 	}
 	for _, p := range allowNotes {
 		named[p.Path] = true
-	}
-	if cfg.Agent.Auth == "vertex" && e.Mode == policy.ModeEnforce && !servedByTheTable(lc, repo) {
-		problems = append(problems, config.Problem{Path: "agent.auth", Message: vertexBudgetRefusal})
 	}
 	// The price rules are every mode's: a model the gateway cannot price is
 	// refused under observe as it is under enforce (D3020), and the fix is the

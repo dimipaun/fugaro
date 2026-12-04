@@ -367,22 +367,7 @@ func budgetProject(t *testing.T, budget, agent string) string {
 	isolateProjects(t, t.TempDir())
 	path := writeProject(t, "aurora", "proj-1234")
 	appendProjectConfig(t, path, budget)
-	servedByRoutingTable(t, path, budget)
 	return pinnedFile(t, strings.Replace(cliMinimalYAML, "workflows:", "agent:\n"+agent+"\nworkflows:", 1))
-}
-
-// servedByRoutingTable is the one fixture for a file that names no agent.auth,
-// which release 2 reads as vertex (X2): an enforcing project refuses vertex
-// unless its routing table admits the repository (servedByTheTable), so the
-// project config gets a table that does and the test stands in acme/app's
-// checkout. A project that does not enforce gets neither.
-func servedByRoutingTable(t *testing.T, projectConfig, budget string) {
-	t.Helper()
-	if !strings.Contains(budget, "enforce") || strings.Contains(budget, "model_routing") {
-		return
-	}
-	appendProjectConfig(t, projectConfig, "model_routing:\n  - match: \"claude-*\"\n    chain:\n      - { kind: vertex, admit: [acme/app] }\n")
-	inCheckoutOf(t, "acme/app")
 }
 
 // pinnedFile is writeConfig under the name the S1 sweep gave it: the same
@@ -701,52 +686,6 @@ func TestValidateRefusesVertexEnforceFromFile(t *testing.T) {
 	path = fileWithBudget(t, "", "budget: { mode: observe }\n", "  model: sonnet")
 	if out, _, err = execute(t, "validate", path); ExitCode(err) != ExitUserError || !strings.Contains(out, "agent.models.coder") {
 		t.Fatalf("exit %d: %s", ExitCode(err), out)
-	}
-}
-
-// TestTheVertexRefusalAgreesWithTheRunner: a repository the routing table
-// admits is not refused for vertex under enforce by validate or update --repo's
-// gate, and the runner lifts it on the job's service address; a table that
-// admits another repository leaves both refusing. validate and the gate read
-// the table (servedByTheTable), so they must move together.
-func TestTheVertexRefusalAgreesWithTheRunner(t *testing.T) {
-	const (
-		service = "credentials_service: { url: " + credentialsServiceURL + " }\n"
-		record  = "repos:\n  acme/app: { provider: github, workflows: [app] }\n"
-		budget  = "budget: { mode: enforce, per_run_usd: 5 }\n"
-		pins    = "  model: claude-sonnet-5-5\n  models: { background: claude-haiku-4-5 }"
-	)
-	table := func(admit string) string {
-		return "model_routing:\n  - match: \"claude-*\"\n    chain:\n      - { kind: vertex, admit: [" + admit + "] }\n"
-	}
-	for _, tc := range []struct {
-		name   string
-		admit  string
-		served bool
-	}{{"admitted", "acme/app", true}, {"another repository", "acme/other", false}} {
-		t.Run(tc.name, func(t *testing.T) {
-			path := fileWithBudget(t, budget+table(tc.admit)+service+record, "", pins)
-			inCheckoutOf(t, "acme/app")
-			out, _, err := execute(t, "validate", path)
-			if refused := strings.Contains(out, vertexBudgetRefusal); refused == tc.served {
-				t.Fatalf("validate: refused=%v, served=%v: exit %d: %s", refused, tc.served, ExitCode(err), out)
-			}
-			data, err := os.ReadFile(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			cfg, problems := config.Parse(data)
-			if len(problems) > 0 {
-				t.Fatalf("the fixture does not parse: %v", problems)
-			}
-			lc, _, err := localcfg.LoadProject(os.Getenv, "aurora")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := checkVertexBudget(lc, cfg, "acme/app"); (err == nil) != tc.served {
-				t.Fatalf("update --repo gate: err %v, served=%v", err, tc.served)
-			}
-		})
 	}
 }
 

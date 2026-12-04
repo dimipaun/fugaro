@@ -1750,7 +1750,7 @@ func TestInitRepoShowsCeilingAndClamps(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(path, append(data, "budget: { mode: enforce, per_run_usd: 5, max_run_tokens: 1000 }\nmodel_routing:\n  - match: \"claude-*\"\n    chain:\n      - { kind: vertex, admit: [acme/webapp] }\nbase_images: {base: us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:dev-abc}\n"...), 0o600); err != nil {
+	if err := os.WriteFile(path, append(data, "budget: { mode: enforce, per_run_usd: 5, max_run_tokens: 1000 }\nbase_images: {base: us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:dev-abc}\n"...), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	yaml := func(block string) string {
