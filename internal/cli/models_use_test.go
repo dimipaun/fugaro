@@ -216,12 +216,11 @@ const modelsUseLayerCommented = `defaults:
 `
 
 // modelsUseLayerNoModels is modelsUseNoModelsYAML under defaults:.
-const modelsUseLayerNoModels = "defaults:\n  agent:\n    auth: api-key\n"
+const modelsUseLayerNoModels = "defaults:\n  agent:\n"
 
 // modelsUseLayerOAuth is modelsUseOAuthYAML under defaults:.
 const modelsUseLayerOAuth = `defaults:
   agent:
-    auth: oauth
     models:
       reviewer: claude-sonnet-5-5
 `
@@ -426,11 +425,11 @@ workflows:
 // in: defaults.agent is the block a repository that names none of its own runs
 // with, so a level's model and effort written there are a launch's own reading
 // of that repository too.
-const modelsUseLayerLevelYAML = "defaults:\n  agent:\n    auth: api-key\n    levels:\n      l2:\n        model: deepseek/deepseek-v4-pro\n"
+const modelsUseLayerLevelYAML = "defaults:\n  agent:\n    levels:\n      l2:\n        model: deepseek/deepseek-v4-pro\n"
 
 // modelsUseLayerEffortYAML is that layer with the effort already written and a
 // model no route serves.
-const modelsUseLayerEffortYAML = "defaults:\n  agent:\n    auth: api-key\n    levels:\n      l2:\n        model: claude-sonnet-5-5\n        effort: high\n"
+const modelsUseLayerEffortYAML = "defaults:\n  agent:\n    levels:\n      l2:\n        model: claude-sonnet-5-5\n        effort: high\n"
 
 // TestModelsUseWritesIntoAFileWhoseLevelsAlreadyRefuse is the same rule as
 // TestModelsUseWritesIntoAFileThatAlreadyFailsValidate, for the levels: only a

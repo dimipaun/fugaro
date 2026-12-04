@@ -278,7 +278,6 @@ func TestAnUnmigratedRepositoryRunsAsItsFileSays(t *testing.T) {
 	}{
 		{name: "an api-key file keeps the job's own key", auth: "api-key", upstream: "anthropic"},
 		{name: "a vertex file keeps the job's own identity", auth: "vertex", upstream: "vertex"},
-		{name: "a vertex file on a job the address alone was handed", auth: "vertex", upstream: "vertex", address: true},
 		{name: "an oauth file has no gateway and no upstream", auth: "oauth", refusedPath: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

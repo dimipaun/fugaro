@@ -174,7 +174,7 @@ var (
 // the champion's coder and the profile that resolves the layer — is what a
 // launch of this project reads either way.
 func abLaunchLayerText(block string) string {
-	return "defaults:\n  agent: { auth: api-key, models: { coder: " + abLaunchChampion + " } }\n" +
+	return "defaults:\n  agent: { models: { coder: " + abLaunchChampion + " } }\n" +
 		block + "\n" +
 		"default_profile: web\nprofiles:\n  web: { commands: { build: make, test: make test } }\n"
 }
@@ -245,7 +245,8 @@ func newABLaunchBase(t *testing.T, layer, base, recordBase string) *abLaunchFixt
 		// own second read): the pair sampler does not sample a repository the
 		// launch is handed the address for through its record (ServiceHeldKey),
 		// and every test here is about a sampled pair.
-		"credentials_service:\n  url: " + svc.URL + "\n"
+		"credentials_service:\n  url: " + svc.URL + "\n" +
+		"model_routing:\n  - match: \"deepseek/*\"\n    chain:\n      - kind: anthropic\n        admit: [acme/app]\n"
 	f.writeConfigDir(t, cfg)
 	run.AddJob(gcp.JobName(slug, "web"), "4", "8Gi")
 	// The database the job reaches through its own environment: every launch of

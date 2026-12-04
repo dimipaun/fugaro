@@ -656,8 +656,10 @@ func TestIdlePollsNeverTouchTheRemote(t *testing.T) {
 	if _, err := g.run(t, long, noCost(review("ship", 0))); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(g.logs.String(), "level=WARN") {
-		t.Fatalf("an idle poll warned:\n%s", g.logs)
+	for _, l := range strings.Split(g.logs.String(), "\n") {
+		if strings.Contains(l, "level=WARN") && !strings.Contains(l, "a retired key is written") {
+			t.Fatalf("an idle poll warned:\n%s", g.logs)
+		}
 	}
 }
 

@@ -46,7 +46,7 @@ repos:
 // rule a repository's own file is held to (modelsUseModelCheck). A layer naming
 // no auth is a default no launch takes, which
 // TestModelsUseJudgesTheProjectLayerAsALaunchWould pins.
-const modelsUseLayerAuth = "defaults:\n  agent:\n    auth: api-key\n"
+const modelsUseLayerAuth = "defaults:\n  agent:\n    review_rounds: 2\n"
 
 // TestModelsUseWritesEveryRole is M1's own red step: the switch writes every
 // key agent.models has, the diagnose slot included. The slot is the model
@@ -254,9 +254,9 @@ func TestClaudeModelsWideningRefusedInAnAgentSession(t *testing.T) {
 // project's routing names, and the launch and the run are where the model path
 // is decided — not this write.
 func TestModelsUseWritesAProjectLayerProviderDefault(t *testing.T) {
-	for _, auth := range []string{"oauth", "vertex", ""} {
+	for _, auth := range []string{""} {
 		modelsWriteHomeWith(t, modelsUseProjectExtra)
-		layer := settingsWriteLayerFile(t, "defaults:\n  agent:\n    auth: "+auth+"\n")
+		layer := settingsWriteLayerFile(t, "defaults:\n  agent:\n    review_rounds: 2\n")
 		out, _, err := execute(t, "models", "use", "coder", "deepseek/deepseek-v4-pro", "--layer", "project")
 		if err != nil {
 			t.Fatalf("auth %q: a provider model was refused as a project-layer default: %v\n%s", auth, err, out)

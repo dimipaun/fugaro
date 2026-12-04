@@ -108,7 +108,7 @@ profiles:
 // repository the migration writes BOTH sources for — the pool and the key —
 // which is what lets the exhausted pool land on the key.
 const chainAppYAML = "version: 1\nproject: aurora\ngcp_project: " + testutil.PinsGCPProject + "\ngit: { provider: github }\n" +
-	"agent:\n  model: " + chainModel + "\n" +
+	"agent:\n  auth: api-key\n  model: " + chainModel + "\n" +
 	"  crafts:\n    coder: { access: ada }\n" +
 	"workflows:\n  app: { commands: { build: sh build.sh, test: sh test.sh } }\n"
 
@@ -116,7 +116,7 @@ const chainAppYAML = "version: 1\nproject: aurora\ngcp_project: " + testutil.Pin
 // account of its own, so the pool the chain names has no member that admits it
 // and its calls go out on the key.
 const chainOtherYAML = "version: 1\nproject: aurora\ngcp_project: " + testutil.PinsGCPProject + "\ngit: { provider: bitbucket }\n" +
-	"agent: { model: " + chainModel + " }\n" +
+	"agent: { auth: api-key, model: " + chainModel + " }\n" +
 	"workflows:\n  app: { commands: { build: sh build.sh, test: sh test.sh } }\n"
 
 // chainAppRepo, chainOtherRepo and their two derived names are the fixture's
