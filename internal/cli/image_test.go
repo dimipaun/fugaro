@@ -788,7 +788,6 @@ func TestRepoImageCommandsRefused(t *testing.T) {
 	for _, args := range [][]string{
 		{"image", "build", "--workflow", "app"},
 		{"image", "build", "--local"},
-		{"image", "check", "--job"},
 		{"image", "check"},
 		{"image", "refresh"},
 		{"image", "promote", "acme/app"},
@@ -802,6 +801,21 @@ func TestRepoImageCommandsRefused(t *testing.T) {
 			t.Errorf("%v's refusal does not name image_name: %v", args, err)
 		}
 	}
+
+	// The repository's daily check job is deployed on a cloud that ran the
+	// repository's own image, and Cloud Scheduler starts it on a schedule, so
+	// the --job arm must not fail the execution: a non-zero exit would fail
+	// every daily run and send the owner the check-job alert. It exits 0 with
+	// one line naming image_name, where the commands a person runs refuse.
+	t.Run("the check job does not fail the execution", func(t *testing.T) {
+		out, _, err := executeStdin(t, "", "image", "check", "--job")
+		if err != nil {
+			t.Fatalf("image check --job exited non-zero (%v): a scheduled execution must not fail\n%s", err, out)
+		}
+		if !strings.Contains(out, "image_name") {
+			t.Errorf("the check job's notice does not name image_name: %q", out)
+		}
+	})
 
 	// A project with no catalog is the build's fallthrough arm: the command
 	// opens the cloud to read the catalog, finds none, and refuses before it

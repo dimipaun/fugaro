@@ -110,12 +110,29 @@ const repoImagesRemovedRefusal = "repo-level images are gone: a workflow's image
 // repoImagesRemoved is that answer, as the refusal it is.
 func repoImagesRemoved() error { return userErr("%s", repoImagesRemovedRefusal) }
 
+// repoImagesCheckJobNotice is what the repository's daily check job answers now
+// that the per-repository image commands are gone (job-model IM5). It is the
+// exit-0 notice D1900 printed, not the refusal the commands a person runs get:
+// the job is still deployed on a cloud that ran the repository's own image
+// (check.tf deploys it while the repository does) and Cloud Scheduler starts it
+// on a schedule, so a non-zero exit would fail every daily execution and send
+// the owner the check-job alert. It names the forward path, so a reader of the
+// job's log sees where a repository's image lives now.
+const repoImagesCheckJobNotice = "the repository's image check job is gone: a workflow's image is a catalog entry, named by image_name: and written by fugaro image add"
+
+// repoImagesCheckJobGone is that notice, printed.
+func repoImagesCheckJobGone(w io.Writer) error {
+	fmt.Fprintln(w, repoImagesCheckJobNotice)
+	return nil
+}
+
 // repoImagesOff is D1900's ruling as the door this package's commands read,
-// narrowed by job-model IM5 to the commands a person or the repository's check
-// job runs: the local and the per-workflow arms of fugaro image build, the
-// fallthrough that builds one in a project with no catalog, the repository's
-// check job and its local check, and the refresh command all answer the
-// refusal above instead. It does NOT gate the steps a Cloud Build runs --
+// narrowed by job-model IM5 to the commands a person runs: the local and the
+// per-workflow arms of fugaro image build, the fallthrough that builds one in a
+// project with no catalog, the local check, and the refresh command all answer
+// the refusal above instead, while the repository's deployed check job answers
+// the exit-0 notice (a scheduled execution must not fail). It does NOT gate the
+// steps a Cloud Build runs --
 // render, gate, record, git-credential, selftest -- because `fugaro update`
 // still converges a release-behind installation with the derived build's own
 // machinery (O4 b) and the HARD RULE says one update is the whole upgrade. The
