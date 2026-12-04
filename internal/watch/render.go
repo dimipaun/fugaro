@@ -691,6 +691,8 @@ func rowFlags(run RunRow, warn string, tier int) string {
 
 func flagColour(run RunRow) string {
 	switch {
+	case run.Reason != "":
+		return cBad
 	case run.Queued && run.Stuck:
 		return cWarn
 	case run.Queued:

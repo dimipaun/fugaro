@@ -985,7 +985,12 @@ describe('the pipeline bar', () => {
 })
 
 describe('the run\'s word', () => {
-  it('is queued, lost, done or running, in that order of precedence', () => {
+  it('is failed, queued, lost, done or running, in that order of precedence', () => {
+    // A run whose runner died before it wrote anything is `failed` before them
+    // all: the wire still calls it queued -- it is a bucket-only row -- and
+    // nothing is waiting for it, which is the one reading the word must not
+    // leave on screen.
+    expect(runStateOf(aRow({ queued: true, failed: true, flags: [LOST] }))).toBe('failed')
     // A queued run has no stage to be lost at, and a lost heartbeat is the worse
     // fact of the two remaining: the order is the whole of the rule.
     expect(runStateOf(aRow({ queued: true, flags: [LOST] }))).toBe('queued')
@@ -1848,6 +1853,31 @@ describe('the rows the fixture does not carry', () => {
     const row = all(tree, 'live-run').find((one) => one.getAttribute('data-queued') === 'false')
     expect(row?.getAttribute('data-tone')).toBe('alarm')
     expect(texts(tree, 'live-run-flag')).toContain('over deadline')
+  })
+
+  it('draws a dead run as a failed row, with its class and an alarm tone', () => {
+    // The row the CLI's `failed` verdict describes: `queued` is still set on the
+    // wire, and a row drawn as a plain queued one would show a run that died on
+    // its way up as a healthy wait.
+    const tree = renderLive(
+      factory,
+      buildLiveModel(edited({ queued: true, failed: true, stage: 'failed' }), new BurnHistory()),
+      'light',
+    )
+    const row = all(tree, 'live-run').find((one) => one.classes.includes('live-run-failed'))
+    expect(row?.getAttribute('data-tone')).toBe('alarm')
+    expect(row?.getAttribute('data-queued')).toBe('true')
+    expect(row?.classes).not.toContain('live-run-queued')
+    expect(texts(tree, 'live-run-state')).toContain('failed')
+    // The flag is the chip's own word, so it is not drawn beside it: its reason
+    // is the chip's `title`, exactly as `stuck` and `lost` are drawn.
+    expect(texts(tree, 'live-run-flag')).not.toContain('queued')
+    expect(all(tree, 'live-run-chip')[0]?.getAttribute('title')).toContain('the runner died')
+    // And the fleet's two figures read it: the wire's `queued` is not enough on
+    // its own, or the dead run would be counted as a wait (`JSONRun.Failed`).
+    expect(one(tree, 'live-fleet-queued').textContent).toBe('0')
+    expect(all(tree, 'live-fleet-waiting')).toHaveLength(0)
+    expect(one(tree, 'live-fleet-active').textContent).toBe('0')
   })
 
   it('draws a stuck run with its class, its flag and an alarm tone', () => {

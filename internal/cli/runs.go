@@ -301,7 +301,10 @@ func newLsCmd() *cobra.Command {
 			"the listing says so in one line above its table, and --json carries\n" +
 			"index_complete and folded_through.\n\n" +
 			"A run shows as succeeded only when its result.json says so; an execution that\n" +
-			"ended without finalizing is an infra_error.\n\n" +
+			"ended without finalizing is an infra_error. A run that recorded nothing at all\n" +
+			"and whose execution the backend reports ended, or that has none once its launch\n" +
+			"is past the claim TTL, died on its way up: it is failed,\n" +
+			"`ended before it started`.\n\n" +
 			"--since W bounds a window instead of a count: every run of it is listed,\n" +
 			"bounded by the window and not by history, and its totals are those rows'.\n" +
 			"--mine and --batch bound one the same way. A listing the index cannot answer\n" +
