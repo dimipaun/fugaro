@@ -742,7 +742,7 @@ func TestValidateWithoutProjectConfigChecksShapeOnly(t *testing.T) {
 	// Written as it is, never qualified: a file whose keys became a project
 	// layer's is a world with a layer, and this test's is the one without.
 	out, errOut, err := execute(t, "validate", writeRawConfig(t, body))
-	want := "note: agent.model is the project's choice (D3237): remove it from fugaro.yaml; the project sets it with `fugaro models use --layer project`.\n" +
+	want := "note: agent.model is the project's choice: remove it from fugaro.yaml; the project sets it with `fugaro models use --layer project`.\n" +
 		"warning: workflows.app: no mise.toml, .tool-versions or image.tools: the image installs no language runtime (docs/base-image.md)\n"
 	if err != nil || errOut != want {
 		t.Fatalf("no project config, nothing to simulate: %v %q %q", err, out, errOut)

@@ -84,7 +84,7 @@ func TestReleaseBRefusesAtLaunch(t *testing.T) {
 				}, nil)
 			},
 			want: []string{
-				"agent.models.background is the project's choice (D3237): remove it from fugaro.yaml; the project sets it with `fugaro models use --layer project`",
+				"agent.models.background is the project's choice: remove it from fugaro.yaml; the project sets it with `fugaro models use --layer project`",
 				"(the default branch of acme/other)",
 			},
 		},
@@ -94,7 +94,7 @@ func TestReleaseBRefusesAtLaunch(t *testing.T) {
 				return l8bLaunch(t, map[string]string{"fugaro.yaml": l8Head + "agent: { auth: api-key }\n" + l8bRigorBlock + l8Workflow}, nil)
 			},
 			want: []string{
-				"rigor.default is the project's (D3237): this repository's level is `rigor.repos.<owner/name>` in the project layer; set it with `fugaro rigor set <mode> --repo <owner/name>`.",
+				"rigor.default is the project's: this repository's level is `rigor.repos.<owner/name>` in the project layer; set it with `fugaro rigor set <mode> --repo <owner/name>`.",
 				"(the default branch of acme/other)",
 			},
 		},
