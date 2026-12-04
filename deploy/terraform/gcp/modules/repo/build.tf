@@ -220,3 +220,49 @@ resource "google_storage_bucket_iam_member" "build" {
     expression = var.repo.build_bucket_condition.expression
   }
 }
+
+# IM3 gave the build account and its grants a count (var.repo.derived_image),
+# which moves each address from name to name[0]. These blocks re-identify the
+# objects a state written before it holds, so the update after that release
+# moves them instead of planning their destroy. A repository that runs no image
+# of its own has no instance under either address, and there the blocks are
+# inert -- the count is 0, and nothing is in the state to move.
+moved {
+  from = google_service_account.build
+  to   = google_service_account.build[0]
+}
+
+moved {
+  from = google_service_account_iam_member.build_self
+  to   = google_service_account_iam_member.build_self[0]
+}
+
+moved {
+  from = google_artifact_registry_repository_iam_member.build_images
+  to   = google_artifact_registry_repository_iam_member.build_images[0]
+}
+
+moved {
+  from = google_artifact_registry_repository_iam_member.build_tag_mover
+  to   = google_artifact_registry_repository_iam_member.build_tag_mover[0]
+}
+
+moved {
+  from = google_artifact_registry_repository_iam_member.build_base
+  to   = google_artifact_registry_repository_iam_member.build_base[0]
+}
+
+moved {
+  from = google_artifact_registry_repository_iam_member.build_ghcr
+  to   = google_artifact_registry_repository_iam_member.build_ghcr[0]
+}
+
+moved {
+  from = google_storage_bucket_iam_member.build
+  to   = google_storage_bucket_iam_member.build[0]
+}
+
+moved {
+  from = google_storage_bucket_iam_member.catalog_read
+  to   = google_storage_bucket_iam_member.catalog_read[0]
+}

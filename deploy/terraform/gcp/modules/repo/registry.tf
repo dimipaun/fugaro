@@ -128,3 +128,25 @@ resource "google_artifact_registry_repository_iam_member" "job_shared" {
   role       = "roles/artifactregistry.reader"
   member     = each.value
 }
+
+# IM3 gave the registry and its grants on the shared registry a count
+# (var.repo.derived_image), which moves each address from name to name[0].
+# These blocks re-identify the objects a state written before it holds, so the
+# update after that release moves them instead of planning their destroy. A
+# repository that runs no image of its own has no instance under either
+# address, and there the blocks are inert -- the count is 0, and nothing is in
+# the state to move.
+moved {
+  from = google_artifact_registry_repository.images
+  to   = google_artifact_registry_repository.images[0]
+}
+
+moved {
+  from = google_artifact_registry_repository_iam_member.build_shared
+  to   = google_artifact_registry_repository_iam_member.build_shared[0]
+}
+
+moved {
+  from = google_artifact_registry_repository_iam_member.build_shared_tag_mover
+  to   = google_artifact_registry_repository_iam_member.build_shared_tag_mover[0]
+}

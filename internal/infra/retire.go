@@ -87,7 +87,7 @@ const KeptSecret = "fugaro never deletes a secret or a secret version: this addr
 // Reached only from a state that holds the registry under a root this
 // repository's modules do not use, or under this one after the repository
 // stopped running an image of its own: Addresses produces
-// module.repo.google_artifact_registry_repository.images only while
+// module.repo.google_artifact_registry_repository.images[0] only while
 // RepoSpec.DerivedImage (IM3/R4), so a repository the catalog covers no longer
 // names it and a state that still holds one is a set difference. The row stays
 // because the alternative direction is the dangerous one: a registry address
@@ -101,6 +101,17 @@ const KeptRegistry = "the registry and every image in it stay; Artifact Registry
 // produces: a set difference, with no Terraform run at all. Both sides are
 // computed by fugaro; the user types neither.
 //
+// A state address whose counted form the spec does produce is not a
+// difference, because the module has begun to count that resource
+// (IM3/R4's registry, build account and their grants) and declares the move
+// itself (the moved blocks in modules/repo/registry.tf and build.tf):
+// Terraform re-identifies the object under the new address, and the state read
+// here -- which runs before that apply -- still holds the un-counted one. A row
+// for it would retire something that is not retiring, and the registry's row is
+// Kept, which is a stop for the whole set: an update telling an operator to
+// take the address out of the state by hand for a move the release itself made.
+// TestNoRetirementForTheAddressTheModuleCounted pins it.
+//
 // It takes the state's addresses rather than a *tf.State so that it stays a
 // pure function, testable without a Terraform binary. Everything the
 // addresses cannot say -- a container's Secret Manager ID, a job's name and
@@ -113,7 +124,7 @@ func Retirements(state []string, spec RepoSpec) []Retirement {
 	}
 	var out []Retirement
 	for _, a := range state {
-		if produced[a] {
+		if produced[a] || produced[a+"[0]"] {
 			continue
 		}
 		out = append(out, retirement(a, spec))
@@ -366,7 +377,7 @@ func retirement(addr string, spec RepoSpec) Retirement {
 			return genericRetirement(r)
 		}
 		r.Kind = "image registry"
-		r.Cause = registryCause(addr, spec)
+		r.Cause = registryCause(spec)
 		r.Kept = KeptRegistry
 	case "google_artifact_registry_repository_iam_member":
 		r.Kind = "IAM member"
@@ -509,17 +520,13 @@ func checkCause(spec RepoSpec) string {
 // registryCause is why the registry's address retired, in the user's words
 // (KeptRegistry). The spec produces it only while the repository runs an image
 // of its own (RepoSpec.DerivedImage, IM3/R4), so a repository the catalog
-// covers plans no registry at all and that is the cause. An address the spec
-// does not produce but whose counted form it does is the module having started
-// to count the registry: the same registry is imported at the new address and
-// no image leaves, which is what the operator has to be told. Anything else
-// keeps the words this row always had.
-func registryCause(addr string, spec RepoSpec) string {
-	switch {
-	case !spec.DerivedImage:
+// covers plans no registry at all and that is the cause. Anything else is an
+// address from a root this repository's modules do not use, which keeps the
+// words this row always had. The counted form of this address is not a third
+// cause: Retirements leaves it out of the set at all.
+func registryCause(spec RepoSpec) string {
+	if !spec.DerivedImage {
 		return "the repository runs no image of its own, so it plans no registry"
-	case slices.Contains(spec.Addresses(), addr+"[0]"):
-		return "the registry's address changed, and the same registry is imported at the new one"
 	}
 	return "the repository's registry path changed"
 }
