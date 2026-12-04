@@ -325,6 +325,58 @@ func TestConvergedRootIsNotPlannedAgain(t *testing.T) {
 	}
 }
 
+// TestStageThatMovesTheTFVarsForcesThePlan is the reuse's other half, and the
+// half that may not regress into skipping an apply: the first plan's outputs
+// are served again only while the bytes are the ones that plan was made from.
+// A step between the two entries that writes a DIFFERENT document — the
+// credentials-service stage's own write of an image, the orchestrator's block,
+// any of them — is a real input moving, and the second entry has to plan it.
+// Without this the reuse would answer for a root the run really has to
+// converge, which is the silent skip the moved == "" fence exists to prevent.
+func TestStageThatMovesTheTFVarsForcesThePlan(t *testing.T) {
+	r := newInitRig(t)
+	r.installationState(t)
+	r.script["plan"] = map[string]any{"exit": 0}
+	r.save(t)
+	real := rootFingerprints
+	rootFingerprints = func(*infra.Clients, string) infra.FingerprintStore { return noStoredFingerprint{} }
+	t.Cleanup(func() { rootFingerprints = real })
+
+	e := rigEngine(t, r, &initOptions{yes: true})
+	entry := func() {
+		t.Helper()
+		stages := []initflow.Stage{&preflightStage{e}, newInstallationStage(e)}
+		if _, err := initflow.Run(t.Context(), stages, e.options()); err != nil {
+			t.Fatalf("the entry was refused: %v", err)
+		}
+	}
+	entry()
+	// The step between them writes the hop's block into the root's tfvars: a
+	// document the first plan never saw, of the shape every one of the four
+	// writers above leaves behind.
+	now, err := e.wd.Vars()
+	if err != nil {
+		t.Fatalf("reading the installation's tfvars: %v", err)
+	}
+	next, err := infra.SetVoiceService(now, infra.VoiceServiceSpec{
+		AccountID: "aurora-voice", Service: "aurora-voice",
+		Image: "eu.gcr.io/aurora/fugaro-voice:" + convergeRelease,
+	})
+	if err != nil {
+		t.Fatalf("writing the hop's block: %v", err)
+	}
+	if err := e.wd.WriteVars(next); err != nil {
+		t.Fatalf("writing the installation's tfvars: %v", err)
+	}
+	entry()
+	if got := len(tfRan(t, r, "installation", "plan")); got != 2 {
+		t.Errorf("the run planned the installation root %d times; want 2: the second entry was handed a document the first plan was not made from", got)
+	}
+	if out := e.r.w.(*syncBuf).String(); !strings.Contains(out, "moved since this run planned it") {
+		t.Errorf("the second entry replanned without naming the input that moved:\n%s", out)
+	}
+}
+
 // noStoredFingerprint is a store with no record ever: the entry after the first
 // plan has only its own bytes to go on.
 type noStoredFingerprint struct{}
