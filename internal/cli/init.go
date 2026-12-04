@@ -4323,11 +4323,10 @@ func (r *initRun) rootMovedInput(root string, vars []byte) string {
 	if prev != fmt.Sprintf("%x", sha256.Sum256(vars)) {
 		return infra.VarsFile
 	}
-	// The bytes are equal, and so the inputs are: within one run the embedded
-	// tree, the release and the terraform binary are the same bytes, so nothing
-	// a stage between could have written moved this root's plan. It is the one
-	// case that must NOT read as a move: the replan it forced on a converged
-	// installation is the churn this rule exists to stop.
+	// Equal bytes, equal inputs: within one run the embedded tree, the release
+	// and the terraform binary cannot change, so nothing a stage between wrote
+	// moved this root's plan. Reading it as a move is the churn this rule is
+	// for.
 	return ""
 }
 
