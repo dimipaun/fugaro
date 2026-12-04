@@ -41,7 +41,7 @@ project: aurora
 gcp_project: proj-1234
 defaults:
   git: { provider: github }
-  agent: { auth: api-key, review_rounds: 2, models: { coder: claude-sonnet-5-5, reviewer: claude-opus-5, background: claude-haiku-4-5 } }
+  agent: { review_rounds: 2, models: { coder: claude-sonnet-5-5, reviewer: claude-opus-5, background: claude-haiku-4-5 } }
 profiles:
   app:
     commands:
@@ -60,6 +60,7 @@ default_profile: app
 const layeredRepo = `version: 1
 project: aurora
 gcp_project: proj-1234
+agent: { auth: api-key }
 budget: { per_run_usd: 9 }
 workflows:
   app:

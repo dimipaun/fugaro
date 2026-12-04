@@ -460,11 +460,16 @@ One defensible answer each; stated, not asked.
   `budget.mode: enforce` and a per-run cap, as D152 required of `fallback: auto`.
 - **R18 (pause-resume).** A suspend saves the session and pushes the work in progress as a
   checkpoint before it exits (F34). A resume whose saved state the current image cannot read
-  ends with a named outcome and never guesses (F36).
+  ends with a named outcome and never guesses (F36). A pause the current image could not resume
+  — one in a stage it cannot enter — is not taken at all: the run waits the answer's reset out
+  in the job and carries on, because such a pause would leave a record nothing picks up.
 
 - **R19 (pause-resume).** The service, not the job, decides between waiting, pausing and
   halting, computes the resume time from its own knowledge of the reset, and is the only writer
-  of the paused node. The job writes only what the run that resumes it reads (F52, D3189).
+  of the paused node. The job writes only what the run that resumes it reads (F52, D3189). The
+  one conversion the runner may make is a `pause` it cannot take (R18): it waits the reset out
+  in the job, which overrules no decision about time, only reports that the action could not be
+  carried out.
 - **R20 (routing-table).** A subscription account keeps its own per-repository admission
   (`allow_data_to`); the table's `admit:` covers a key, a provider key and Vertex. A pool member
   a repository is not admitted to is skipped for it, so two repositories admitted to two

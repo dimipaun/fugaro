@@ -395,7 +395,7 @@ func TestRecipesSkewRefusesAResolutionThatRefused(t *testing.T) {
 	// The two models are the layer's (S1, D3237): a repository's file decides
 	// no model, and what ResolveLevels refuses on is the configuration the run
 	// resolves, layer included.
-	publishedLayer(t, f, layerWithAgent("auth: api-key, model: deepseek/deepseek-v4-pro, "+
+	publishedLayer(t, f, layerWithAgent("model: deepseek/deepseek-v4-pro, "+
 		"models: { coder: deepseek/deepseek-v4-pro, reviewer: deepseek/deepseek-v4-pro, background: claude-haiku-4-5 }"))
 	checkoutWorkflows(t, "  first_line_review: \"on\"\n",
 		"  web: { commands: { build: sh build.sh, test: sh test.sh } }\n")
@@ -623,7 +623,7 @@ func TestPolicyTooNewFixNamesTheRelease(t *testing.T) {
 // (a key of its own block): the file the noneModelSince launches below check
 // out.
 func configSkewLevelsHead(level string) string {
-	return strings.Replace(configSkewHead, "agent: { auth: api-key }", "agent: { auth: api-key, levels: { l2: { "+level+" } } }", 1)
+	return strings.Replace(configSkewHead, "agent: {}", "agent: { levels: { l2: { "+level+" } } }", 1)
 }
 
 // TestRunRefusesTheNoneModelOnAnOlderBaseImage is noneModelSince's launch gate.
@@ -687,7 +687,7 @@ func configSkewLevelsHead(level string) string {
 // configSkewStopFraction is configSkewHead with the stop rule's time half
 // written: the file the stopFractionSince launches below check out.
 func configSkewStopFraction(value string) string {
-	return strings.Replace(configSkewHead, "agent: { auth: api-key }", "agent: { auth: api-key, review_stop_fraction: "+value+" }", 1)
+	return strings.Replace(configSkewHead, "agent: {}", "agent: { review_stop_fraction: "+value+" }", 1)
 }
 
 // TestRunRefusesTheStopFractionOnAnOlderBaseImage is stopFractionSince's launch
@@ -782,7 +782,7 @@ func validateStopFraction(t *testing.T, lines string) validateOutput {
 	t.Helper()
 	isolateProjects(t, t.TempDir())
 	dir := t.TempDir()
-	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": "version: 1\nproject: example\ngit: { provider: github, base_branch: main }\nagent:\n  auth: api-key\n" + lines +
+	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": "version: 1\nproject: example\ngit: { provider: github, base_branch: main }\nagent:\n" + lines +
 		"workflows:\n  app: { commands: { build: go build ./..., test: go test ./... } }\n"})
 	out, _, err := execute(t, "validate", "--json", filepath.Join(dir, "fugaro.yaml"))
 	var doc validateOutput
@@ -798,7 +798,7 @@ func validateStopFraction(t *testing.T, lines string) validateOutput {
 // configSkewTriage is configSkewHead with the triage stage's switch written:
 // the file the triageSince launches below check out.
 func configSkewTriage(value string) string {
-	return strings.Replace(configSkewHead, "agent: { auth: api-key }", "agent: { auth: api-key, triage: "+value+" }", 1)
+	return strings.Replace(configSkewHead, "agent: {}", "agent: { triage: "+value+" }", 1)
 }
 
 // triageSwitched is the configuration refuseTriageSkew judges: the repository
@@ -839,7 +839,7 @@ func triageSwitched(value bool) *config.Config {
 // configSkewReviewAgainstTask is configSkewHead with the review-against-task
 // switch written: the file the reviewSpecSince launches below check out.
 func configSkewReviewAgainstTask(value string) string {
-	return strings.Replace(configSkewHead, "agent: { auth: api-key }", "agent: { auth: api-key, review_against_task: "+value+" }", 1)
+	return strings.Replace(configSkewHead, "agent: {}", "agent: { review_against_task: "+value+" }", 1)
 }
 
 // reviewAgainstTaskSwitched is the configuration
@@ -880,7 +880,7 @@ func validateReviewAgainstTask(t *testing.T, lines string) validateOutput {
 	t.Helper()
 	isolateProjects(t, t.TempDir())
 	dir := t.TempDir()
-	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": "version: 1\nproject: example\ngit: { provider: github, base_branch: main }\nagent:\n  auth: api-key\n" + lines +
+	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": "version: 1\nproject: example\ngit: { provider: github, base_branch: main }\nagent:\n" + lines +
 		"workflows:\n  app: { commands: { build: go build ./..., test: go test ./... } }\n"})
 	out, _, err := execute(t, "validate", "--json", filepath.Join(dir, "fugaro.yaml"))
 	var doc validateOutput
@@ -952,7 +952,7 @@ func validateReviewAgainstTask(t *testing.T, lines string) validateOutput {
 // which sets neither half of the craft and so inherits both — because it is the
 // key an older runner's KnownFields decoder refuses and not the values it
 // holds: the same reason visionSkewHead's slot is judged whatever it names.
-const mergeJudgeCraftSkewHead = "version: 1\nproject: aurora\ngit: { provider: github, base_branch: develop }\nagent: { auth: api-key, crafts: { merge-judge: {} } }\n"
+const mergeJudgeCraftSkewHead = "version: 1\nproject: aurora\ngit: { provider: github, base_branch: develop }\nagent: { crafts: { merge-judge: {} } }\n"
 
 // mergeJudgeCraftSkewLayer is the project layer
 // TestRunRefusesTheLayersMergeJudgeCraftOnAnOlderBaseImage publishes:
@@ -964,7 +964,7 @@ const mergeJudgeCraftSkewHead = "version: 1\nproject: aurora\ngit: { provider: g
 // launch. A null leaf is not an option here, as it is for the vision slot: a
 // craft is a block of keys, so the layer's own validator refuses `merge-judge:`
 // before any runner meets it.
-const mergeJudgeCraftSkewLayer = "version: 1\nproject: aurora\ngcp_project: proj-1234\ndefaults:\n  git: { provider: github }\n  agent: { auth: api-key, crafts: { merge-judge: {} } }\nprofiles:\n  svc:\n    commands: { build: sh build.sh, test: sh test.sh }\ndefault_profile: svc\n"
+const mergeJudgeCraftSkewLayer = "version: 1\nproject: aurora\ngcp_project: proj-1234\ndefaults:\n  git: { provider: github }\n  agent: { crafts: { merge-judge: {} } }\nprofiles:\n  svc:\n    commands: { build: sh build.sh, test: sh test.sh }\ndefault_profile: svc\n"
 
 // TestMergeJudgeCraftSinceRefusesAnOlderImage is mergeJudgeSince's gate on the
 // judge's craft, the half the finding that added it named: a repository whose
@@ -997,7 +997,7 @@ const mergeJudgeCraftSkewLayer = "version: 1\nproject: aurora\ngcp_project: proj
 // visionSince's launch gate judges, which V1 gave the two homes every
 // project-layer key has (config.Scopes: InProject | InRepo) and which no
 // release before V3 refused a launch over.
-const visionSkewHead = "version: 1\nproject: aurora\ngit: { provider: github, base_branch: develop }\nagent: { auth: api-key, models: { vision: deepseek/deepseek-v4.1-flash } }\n"
+const visionSkewHead = "version: 1\nproject: aurora\ngit: { provider: github, base_branch: develop }\nagent: { models: { vision: deepseek/deepseek-v4.1-flash } }\n"
 
 // visionSkewLayer is the project layer TestRunRefusesTheLayersVisionOnAnOlderBaseImage
 // publishes: testProjectLayer's own text with the vision slot written under
@@ -1006,7 +1006,7 @@ const visionSkewHead = "version: 1\nproject: aurora\ngit: { provider: github, ba
 // gate's reader from the resolved value: the layer's text writes the key, an
 // older runner's KnownFields decoder refuses it whatever it holds, and
 // ProjectLayer.SetsDefault answers false for a null while the gate has to fire.
-const visionSkewLayer = "version: 1\nproject: aurora\ngcp_project: proj-1234\ndefaults:\n  git: { provider: github }\n  agent: { auth: api-key, models: { vision: } }\nprofiles:\n  svc:\n    commands: { build: sh build.sh, test: sh test.sh }\ndefault_profile: svc\n"
+const visionSkewLayer = "version: 1\nproject: aurora\ngcp_project: proj-1234\ndefaults:\n  git: { provider: github }\n  agent: { models: { vision: } }\nprofiles:\n  svc:\n    commands: { build: sh build.sh, test: sh test.sh }\ndefault_profile: svc\n"
 
 // TestVisionSinceRefusesAnOlderImage is visionSince's launch gate and V3's red
 // step: before it, a task whose job image predates the release launched against
@@ -1063,7 +1063,7 @@ const visionSkewLayer = "version: 1\nproject: aurora\ngcp_project: proj-1234\nde
 // configSkewWorkspaceBeat is configSkewHead with the keep-warm beat's switch
 // written: the file the workspaceBeatSince launches above check out.
 func configSkewWorkspaceBeat(value string) string {
-	return strings.Replace(configSkewHead, "agent: { auth: api-key }", "agent: { auth: api-key, workspace_beat: "+value+" }", 1)
+	return strings.Replace(configSkewHead, "agent: {}", "agent: { workspace_beat: "+value+" }", 1)
 }
 
 // TestWorkspaceBeatSinceHasAReleaseBullet: workspaceBeatSince names 0.27.0,

@@ -76,17 +76,18 @@ func TestModelGradesAreValidatedWhereTheyAreWritten(t *testing.T) {
 		}
 	}
 
-	// The repository's own file writes the same key at its top level, and it is
-	// admitted there: no layer of a run's merge reads the entry, which is the
-	// counterpart of admitting it here (E2's note). Its rules are the same
-	// ones, at the path the file writes.
+	// The repository's own file writes the same key at its top level, and the
+	// grade it writes is dropped (X2, XB1): the model is lifted to the project
+	// and the access is retired, so the pair a file writes decides nothing.
+	// What the file writes is still judged, which is why a grade that names no
+	// model is refused below.
 	cfg, ps := Parse([]byte(minimalYAML +
 		"model_grades:\n  strong: {model: anthropic/claude-sonnet-5.5, access: openrouter-main}\n"))
 	if len(ps) > 0 {
 		t.Fatalf("a repository file with a grade was refused: %v", ps)
 	}
-	if cfg.ModelGrades == nil || cfg.ModelGrades.Of(GradeStrong).Access != "openrouter-main" {
-		t.Errorf("model_grades = %+v, want the grade the file wrote", cfg.ModelGrades)
+	if cfg.ModelGrades != nil && cfg.ModelGrades.Of(GradeStrong).Access != "" {
+		t.Errorf("model_grades = %+v, want the grade's access dropped", cfg.ModelGrades)
 	}
 	_, ps = Parse([]byte(minimalYAML + "model_grades:\n  strong: {}\n"))
 	if len(ps) == 0 {

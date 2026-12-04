@@ -285,12 +285,16 @@ const keyCredentialSince = "0.26.0"
 // WHOLE document for a key it does not know, so the release a document is
 // readable by is decided by the newest entry it holds.
 //
-// The guard is no longer one write's: the family has THREE writers (F27) — the
-// key credential's own `fugaro creds set credential-<name>-key`, `fugaro
+// The guard is no longer one write's: a provider key has three writers (F27) —
+// the key credential's own `fugaro creds set credential-<name>-key`, `fugaro
 // accounts add --type openrouter`, and `fugaro secrets set` of a model
-// provider's own secret, at repository scope and project-wide — and all three
-// go through refuseAnEntryTheServiceCannotRead before the value is read
-// (creds.go's providerKeyBundleWrite).
+// provider's own secret — and every one of them goes through
+// refuseAnEntryTheServiceCannotRead before the value is read (creds.go's
+// providerKeyBundleWrite). This constant is the reader of the ONE door that
+// still sets C1's entry, `fugaro secrets set` with `--repo` (D3672), and of any
+// document that already holds an entry of the family, whichever credential the
+// write is about; the three project-wide writes set the project's ONE entry
+// instead and are judged by projectProviderEntrySince below.
 //
 // It names 0.27.0, the release this work ships in, and it is the second
 // constant of this file whose reader has never been in a released image: C1's
@@ -302,6 +306,34 @@ const keyCredentialSince = "0.26.0"
 // update` no remedy for them. docs/release.md's ("Before you tag") list carries
 // that reading, and TestRepoCredentialSinceHasAReleaseBullet holds its bullet.
 const repoCredentialSince = "0.27.0"
+
+// projectProviderEntrySince is the first fugaro release whose credentials
+// service reads the bundle's PROJECT provider entry family
+// (credsvc.ProjectProviderPrefix, credsvc.ProjectProviderKey, D3671): the entry
+// provider-key--<provider>, one per provider for the whole project, serving
+// every repository the published policy admits (D3670) and overridden by a
+// repository's own entry where its value differs (D3672). It is a fifth entry
+// of the same kind as providerEntrySince, bitbucketTokenSince, keyCredentialSince
+// and repoCredentialSince above, and a constant of its own for the reason their
+// comments give: the loader refuses the WHOLE document for a key it does not
+// know, so the release a document is readable by is decided by the newest entry
+// it holds. PK1 added the family to the loader; an old service refuses a
+// document holding it whole.
+//
+// The guard sits in the ONE write the project-wide writers share
+// (providerKeyBundleWrite, F27): `fugaro creds set credential-<name>-key`,
+// `fugaro accounts add --type openrouter` and `fugaro secrets set` of a model
+// provider's own secret at project scope each refuse when the release that
+// SERVES the bundle predates this constant, with nothing written.
+//
+// It names 0.34.0, the release this work ships in, and that release is not
+// tagged yet: verify the constant against the tag actually cut, the way
+// keyCredentialSince's and repoCredentialSince's bullets record, and move it if
+// the family lands in another release. A release must not raise it: a value
+// above the tag that shipped the family refuses the project-wide writes on
+// installations whose deployed service already reads it, with `fugaro update` no
+// remedy for them.
+const projectProviderEntrySince = "0.34.0"
 
 // compressionForTest, for tests only, stands in for the resolved
 // agent.compression of the configuration a launch reads. It is the CLI's
@@ -1172,7 +1204,7 @@ const cloneSince = "0.7.5"
 // reaches that gate at all; if the deployed job happens to be a clone job,
 // the run fails at bootstrap instead. Making it impossible for a clone job
 // to exist while cloneShipped is false closes that gap at the source:
-// fugaro update --repo's planRepo calls this before its Apply, and fugaro
+// fugaro update's planRepo calls this before its Apply, and fugaro
 // image refresh's refreshCloneJobs calls it before moving any job, each
 // naming only the clone workflow(s) it was about to act on — a baked
 // sibling in the same repository is unaffected and unmentioned. cmd names

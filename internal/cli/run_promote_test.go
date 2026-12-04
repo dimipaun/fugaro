@@ -42,7 +42,7 @@ func areaPromoteFixtureOn(t *testing.T, image string) *cloudFixture {
 	f := newCloudFixture(t)
 	writeBuildRecord(t, f, appSlug, "web", image)
 	promoteLayerCheckout(t, publishFilePins(t, f, "version: 1\nproject: aurora\n"+
-		"git: { provider: github, base_branch: main }\nagent: { auth: api-key }\n"+
+		"git: { provider: github, base_branch: main }\nagent: {}\n"+
 		areaPromoteYAML+areaPromoteWorkflows))
 	return f
 }

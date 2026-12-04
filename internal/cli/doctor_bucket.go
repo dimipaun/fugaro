@@ -104,7 +104,7 @@ func tokenGrantChecks(fs []infra.BucketFinding) []doctorCheck {
 	if len(fs) > 0 {
 		sum.OK, sum.Severity = false, "info"
 		sum.Problem = "a repository's job account could not be checked for its read grant on tokens/ (see the job-token-grant-N lines)"
-		sum.Fix = "an admin runs fugaro update --repo in each repository named"
+		sum.Fix = "an admin runs fugaro update in each repository named"
 		for _, f := range fs {
 			if f.Severity == "warning" {
 				sum.Severity = "warning"

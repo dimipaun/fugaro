@@ -1214,7 +1214,7 @@ to the account's own list as well, or leave the account off this one.
 The repository's entry must state its provider, because the published entry is
 provider-qualified and this list is the only place a per-repository job's
 provider is stated: an entry that names accounts and no provider is refused
-before the file is touched. `fugaro update --repo .` writes the entry from a
+before the file is touched. `fugaro update` writes the entry from a
 checkout of the repository.
 
 --layer picks the layer the write lands in. This list lives in this
@@ -2587,7 +2587,7 @@ is known about its published shared config, and the checkouts of its
 repositories this machine remembers.
 
 The checkouts are remembered by the commands that run in one and are
-not reads the desktop console spawns (fugaro update --repo, fugaro run,
+not reads the desktop console spawns (fugaro update, fugaro run,
 fugaro validate, fugaro backends and the rest of them), in a machine-local
 state file beside the project configs. The commands the console's spawn
 allow-list covers never record: fugaro doctor and fugaro accounts ls
@@ -4249,7 +4249,7 @@ Without a catalog — or with --workflow, which selects the per-workflow
 case — Cloud Build builds the workflow's derived image from the
 repository's base branch as the repository's build account (cloning with
 its bitbucket-token, or a read-only token its GitHub App mints) and
-pushes it to the repository's own registry, which fugaro update --repo
+pushes it to the repository's own registry, which fugaro update
 creates. It pushes a candidate, smoke-tests it without network, and only
 then points latest at it and records what it was built from, unless a
 newer build is already recorded. Run it from the repository's checkout:
@@ -4405,7 +4405,7 @@ rerun of the skill that proposed it changes one line here rather than one
 file in every repository.
 
 The repository is named as provider/owner/name (github/acme/app), or as
-owner/name for one the project's local config lists (fugaro update --repo
+owner/name for one the project's local config lists (fugaro update
 onboards one), or as a path inside its checkout; the entry is one this
 machine's catalog names (fugaro image add writes one). Setting a repository
 that is already mapped replaces its entry. The file's map is the project's
@@ -5819,7 +5819,7 @@ does itself: a model_prices entry and a budget.allowed_models entry are what a
 run reads from there. With --no-apply the change is saved and the publish is
 owed, and `fugaro apply` runs it later. A route's own claim is not published —
 a run routes by the copy of the providers block in its job's environment — so a
-repository routes to the model once `fugaro update --repo .` has been run in
+repository routes to the model once `fugaro update` has been run in
 its checkout.
 
 --dry-run says what the change would do — the layer and the file it would
@@ -5964,7 +5964,7 @@ its calls. `models provider set` writes the leaves of one entry and
 `models provider rm` takes one away whole; `models ls` shows the
 routes this project has.
 
-The change reaches a run through `fugaro update --repo .` in each
+The change reaches a run through `fugaro update` in each
 repository whose code should go down the route: a run routes by the copy of the
 providers block in its own job's environment, and that command writes it.
 
@@ -5996,7 +5996,7 @@ next run fails at launch with no provider for the model, until the model is
 claimed elsewhere or the pin is changed with `fugaro models use`.
 
 Only the key it removes is rewritten: every comment and every other key of
-the file is kept. `fugaro update --repo .` in a repository's own checkout is
+the file is kept. `fugaro update` in a repository's own checkout is
 what takes the route out of that repository's runs.
 
 Usage: `fugaro models provider rm <name>`
@@ -6042,7 +6042,7 @@ Four of these leaves widen the route — --base-url, --allow-data-to,
 --require-zdr and --route-fee-pct — so they are the owner's own step and a
 coding agent's session is refused them (D2617).
 
-`fugaro update --repo .` in a repository's own checkout is what puts the
+`fugaro update` in a repository's own checkout is what puts the
 route in that repository's runs.
 
 Usage: `fugaro models provider set <name>`
@@ -6089,7 +6089,7 @@ the model_prices and budget.allowed_models halves of the removal to the runs
 that read it; with --no-apply the change is saved and the publish is owed, and
 `fugaro apply` runs it later. The route's own claims are in the copy of the
 providers block each job holds, so a repository stops routing to the model when
-`fugaro update --repo .` is run in its checkout.
+`fugaro update` is run in its checkout.
 
 Usage: `fugaro models rm <id>`
 
@@ -7637,7 +7637,7 @@ registry. Neither is this command's to take away: the state is what an apply
 of that root plans from, and the grants are members only such an apply
 deletes. There is no command that does it: the root goes by hand,
 docs/how-to/offboarding.md lays the sequence out, and the state goes in its
-last step, `fugaro update --repo --forget`. It says so before the
+last step, `fugaro update --forget`. It says so before the
 confirmation and after the write.
 
 Removing an allowed repository stops its runs — a run of a repository the list
@@ -7688,7 +7688,7 @@ machine's project config:
 A repository's workflows selection says which of the repository's own workflows
 this project runs, and it is written WHOLE: the names given are the selection,
 so a second run replaces it rather than adding to it. The repository is one the
-project's config lists (fugaro update --repo onboards one); a name it does not
+project's config lists (fugaro update onboards one); a name it does not
 list is refused, because a selection stored under a name nothing looks up is a
 line nobody sees fail.
 
@@ -9180,7 +9180,10 @@ the listing says so in one line above its table, and --json carries
 index_complete and folded_through.
 
 A run shows as succeeded only when its result.json says so; an execution that
-ended without finalizing is an infra_error.
+ended without finalizing is an infra_error. A run that recorded nothing at all
+and whose execution the backend reports ended, or that has none once its launch
+is past the claim TTL, died on its way up: it is failed,
+`ended before it started`.
 
 --since W bounds a window instead of a count: every run of it is listed,
 bounded by the window and not by history, and its totals are those rows'.
@@ -10045,7 +10048,7 @@ path is not yet live-checked with a workspace or project token (Check 180).
 
 Copy the project_secrets.bitbucket-token entry to every operator machine's
 local config: the shared config never carries it, and without it
-fugaro update --repo asks for a per-repository token.
+fugaro update asks for a per-repository token.
 
 An allow_data_to entry may use * inside a segment, never across /: a
 workspace's whole list is written myworkspace/* (and myworkspace/api-* names

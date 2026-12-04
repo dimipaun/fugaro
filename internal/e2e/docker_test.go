@@ -75,6 +75,8 @@ func TestExecInDerivedImage(t *testing.T) {
 	files := testutil.FixtureFiles(t)
 	maps.Copy(files, testutil.NPMFixtureFiles())
 	files["mise.toml"] = "[tools]\nnode = \"24\"\n"
+	files["fugaro.yaml"] = strings.Replace(files["fugaro.yaml"], "  review_rounds: 2\n",
+		"  review_rounds: 2\n  models: { coder: claude-sonnet-5-5, reviewer: claude-sonnet-5-5, background: claude-haiku-4-5 }\n", 1)
 	files["fugaro.yaml"] = strings.Replace(files["fugaro.yaml"], "  app:\n",
 		"  app:\n    image:\n      setup: [\"mkdir -p build && echo warm > build/warm-marker\"]\n", 1)
 	remote := testutil.NewRemote(t, files)

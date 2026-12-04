@@ -977,34 +977,25 @@ func TestAgentRecipe(t *testing.T) {
 	}
 }
 
-// TestAgentOAuthToken is TestAgentRecipe's shape for agent.oauth_token
-// (named oauth tokens plan Task 6): the field decodes, and Validate applies
-// the same shape rules task.Spec.OAuthToken does (config.ClaudeAccountNameRE,
-// MaxClaudeAccountNameLen, never "default" literally) — a membership check
-// (config.AllowedClaudeAccounts) is not this function's job, since it never
-// sees the local config.
-func TestAgentOAuthToken(t *testing.T) {
+// TestAgentOAuthTokenIsRetired is agent.oauth_token in release 2 (X2, R3):
+// the account a repository's file used to name is retired, so Resolve drops
+// it and the config a run carries names no account from the file — while the
+// default branch refuses a file that still writes it, and a nameless file is
+// silent. The file as written is still judged, so a name of the wrong shape is
+// still refused at agent.oauth_token.
+func TestAgentOAuthTokenIsRetired(t *testing.T) {
 	base := "version: 1\nproject: example\ngit: { provider: github, base_branch: main }\nagent:\n  auth: oauth\n%s" +
 		"workflows:\n  app: { commands: { build: go build ./..., test: go test ./... } }\n"
-	cfg, ps := Parse([]byte(fmt.Sprintf(base, "  oauth_token: acme-personal\n")))
-	if len(ps) > 0 || cfg.Agent.OAuthToken != "acme-personal" {
-		t.Fatalf("cfg = %+v, problems %v", cfg, ps)
-	}
-	cfg, ps = Parse([]byte(fmt.Sprintf(base, "")))
+	doc := fmt.Sprintf(base, "  oauth_token: acme-personal\n")
+	cfg, ps := Parse([]byte(doc))
 	if len(ps) > 0 || cfg.Agent.OAuthToken != "" {
+		t.Fatalf("a file naming an account resolved to %+v, want the token dropped: %v", cfg.Agent.OAuthToken, ps)
+	}
+	if _, _, ps := ResolveDefaultBranch([]byte(doc), nil); !RefusesRetiredKeys(ps) {
+		t.Fatalf("a default branch's file naming an account is not refused: %v", ps)
+	}
+	if cfg, ps := Parse([]byte(fmt.Sprintf(base, ""))); len(ps) > 0 || cfg.Agent.OAuthToken != "" {
 		t.Fatalf("unset: %+v, %v", cfg, ps)
-	}
-	_, ps = Parse([]byte(fmt.Sprintf(base, "  oauth_token: default\n")))
-	if len(ps) != 1 || ps[0].Path != "agent.oauth_token" || !strings.Contains(ps[0].Message, `must not be "default"`) {
-		t.Fatalf("literal default: %v", ps)
-	}
-	_, ps = Parse([]byte(fmt.Sprintf(base, "  oauth_token: Acme\n")))
-	if len(ps) != 1 || ps[0].Path != "agent.oauth_token" || !strings.Contains(ps[0].Message, "must be a Claude account name") {
-		t.Fatalf("bad shape: %v", ps)
-	}
-	_, ps = Parse([]byte(fmt.Sprintf(base, "  oauth_token: "+strings.Repeat("a", MaxClaudeAccountNameLen+1)+"\n")))
-	if len(ps) != 1 || ps[0].Path != "agent.oauth_token" || !strings.Contains(ps[0].Message, "must be at most") {
-		t.Fatalf("too long: %v", ps)
 	}
 }
 
@@ -1099,48 +1090,34 @@ func TestAgentCompressionCorpus(t *testing.T) {
 
 // TestAgentOf is the reader internal/cli judges a launch's Claude account with
 // (agentAtRef: the fugaro.yaml at the ref a run checks out, read out of the
-// launcher's git objects). It reads the document's own agent block, applies the
-// auth default the rest of Fugaro applies (DefaultAgentAuth — a resolved config
-// says "vertex" for a file that names none, so this reader must not say ""),
-// and answers "cannot tell" for bytes no reader of this Fugaro could resolve —
-// which is not the same answer as "names no account".
-//
-// Mutation (run, restore): return the block as decoded, without the auth
-// default — the no-auth cases read "" here while every resolved config says
-// "vertex", and claudeAccountAllowed then stops refusing an account named for a
-// workflow whose own file names no oauth auth.
+// launcher's git objects). In release 2 the account a file names is retired
+// (X2, R3), so the block it reads drops `agent.auth` and `agent.oauth_token`
+// with the rest of the retired keys: the auth is the default every resolved
+// config carries and the token is always empty, whatever the file writes. It
+// still answers "cannot tell" for bytes no reader of this Fugaro could resolve
+// — which is not the same answer as "names no account".
 func TestAgentOf(t *testing.T) {
 	for _, tc := range []struct {
-		why       string
-		data      string
-		wantAuth  string
-		wantToken string
-		wantOK    bool
+		why    string
+		data   string
+		wantOK bool
 	}{
 		{
-			why:       "both keys as written",
-			data:      "version: 1\nproject: example\ngit: { provider: github }\nagent: { auth: oauth, oauth_token: acme-personal }\nworkflows:\n  app: { commands: { build: b } }\n",
-			wantAuth:  "oauth",
-			wantToken: "acme-personal",
-			wantOK:    true,
+			why:    "the retired keys as written",
+			data:   "version: 1\nproject: example\ngit: { provider: github }\nagent: { auth: oauth, oauth_token: acme-personal }\nworkflows:\n  app: { commands: { build: b } }\n",
+			wantOK: true,
 		},
 		{
-			why:      "an agent block that names no auth carries the default",
-			data:     "version: 1\nproject: example\ngit: { provider: github }\nagent: { oauth_token: acme-personal }\nworkflows:\n  app: { commands: { build: b } }\n",
-			wantAuth: DefaultAgentAuth, wantToken: "acme-personal", wantOK: true,
-		},
-		{
-			why:      "no agent block at all names no account",
-			data:     "version: 1\nproject: example\ngit: { provider: github }\nworkflows:\n  app: { commands: { build: b } }\n",
-			wantAuth: DefaultAgentAuth, wantOK: true,
+			why:    "no agent block at all",
+			data:   "version: 1\nproject: example\ngit: { provider: github }\nworkflows:\n  app: { commands: { build: b } }\n",
+			wantOK: true,
 		},
 		{
 			// The file a launch most often reads: one that needs the project
 			// layer for its workflow, which no plain Resolve could answer for.
-			// agent.oauth_token is repository-scope, so it is here.
-			why:      "a file that needs a layer still says which account it names",
-			data:     "version: 1\nproject: example\ngcp_project: proj-1234\nagent: { auth: oauth, oauth_token: acme-personal }\nworkflows:\n  app: { profile: p, commands: { build: b } }\n",
-			wantAuth: "oauth", wantToken: "acme-personal", wantOK: true,
+			why:    "a file that needs a layer",
+			data:   "version: 1\nproject: example\ngcp_project: proj-1234\nagent: { auth: oauth, oauth_token: acme-personal }\nworkflows:\n  app: { profile: p, commands: { build: b } }\n",
+			wantOK: true,
 		},
 		{
 			why:    "an unknown key is cannot tell, not names no account",
@@ -1149,12 +1126,12 @@ func TestAgentOf(t *testing.T) {
 		},
 		{
 			why:    "a duplicate key is cannot tell too",
-			data:   "version: 1\nproject: example\ngit: { provider: github }\nagent: { auth: oauth, auth: api-key }\nworkflows:\n  app: { commands: { build: b } }\n",
+			data:   "version: 1\nproject: example\ngit: { provider: github }\nagent: { model: a, model: b }\nworkflows:\n  app: { commands: { build: b } }\n",
 			wantOK: false,
 		},
 		{
-			why:    "an oauth_token that is not a string is cannot tell",
-			data:   "version: 1\nproject: example\ngit: { provider: github }\nagent: { auth: oauth, oauth_token: [a, b] }\nworkflows:\n  app: { commands: { build: b } }\n",
+			why:    "an agent block that is not a block is cannot tell",
+			data:   "version: 1\nproject: example\ngit: { provider: github }\nagent: [a, b]\nworkflows:\n  app: { commands: { build: b } }\n",
 			wantOK: false,
 		},
 	} {
@@ -1166,8 +1143,8 @@ func TestAgentOf(t *testing.T) {
 			if !ok {
 				return
 			}
-			if a.Auth != tc.wantAuth || a.OAuthToken != tc.wantToken {
-				t.Errorf("AgentOf = {auth: %q, oauth_token: %q}, want {%q, %q}", a.Auth, a.OAuthToken, tc.wantAuth, tc.wantToken)
+			if a.Auth != DefaultAgentAuth || a.OAuthToken != "" {
+				t.Errorf("AgentOf = {auth: %q, oauth_token: %q}, want the retired keys dropped", a.Auth, a.OAuthToken)
 			}
 		})
 	}
@@ -1470,5 +1447,101 @@ func TestAdversarialRoundsDefaultAndBounds(t *testing.T) {
 	}
 	if _, problems := Parse([]byte(minimalYAML + "agent: { adversarial_rounds: two }\n")); !hasProblem(problems, "", "cannot unmarshal", 0) {
 		t.Fatalf("a text value must be refused by the decoder: %v", problems)
+	}
+}
+
+// TestRetiredWorkflowKeysWarn (IM1, F9, R3): the five keys a repository's file
+// may no longer decide decode and are ignored, each with one warning naming
+// the job profile and the catalog entry the workflow runs on, and nothing
+// refused — an unmigrated branch still runs. The warning is the one AS7's
+// catalog.IgnoredRepoKeys prints (this file's IgnoredWorkflowKeys is the
+// sentence both read), so `fugaro validate` and `fugaro update` say the same
+// thing, once, and no key of the five is silent: checkout: and resources: are
+// named though the resolution drops them off the workflow. A file that writes
+// a contradiction (image: beside dockerfile:, say) is still refused where it
+// stands: retired is not unjudged.
+func TestRetiredWorkflowKeysWarn(t *testing.T) {
+	const yaml = `
+version: 1
+project: aurora
+git:
+  provider: github
+workflows:
+  web:
+    job_profile: big
+    checkout: shared
+    image: { apt: [libvips-dev], setup: ["make deps"] }
+    resources: { cpu: 4, memory: 8Gi }
+    rebuild: { check: off }
+    commands: { build: npm run build, test: npm test }
+  api:
+    image_name: webkit
+    rebuild: { check: off }
+    commands: { build: npm run build, test: npm test }
+  docs:
+    dockerfile: .fugaro/docs.Dockerfile
+    commands: { build: npm run build, test: npm test }
+  sparse:
+    checkout: baked
+    resources: { cpu: 2 }
+    commands: { build: npm run build, test: npm test }
+`
+	cfg, res, problems := Resolve([]byte(yaml), nil)
+	if len(problems) > 0 {
+		t.Fatalf("problems = %v, want none: every retired key decodes and is ignored (IM1)", problems)
+	}
+	for _, tc := range []struct {
+		workflow string
+		want     []string
+	}{
+		{"web", []string{"image:", "checkout:", "resources:", "rebuild:", "profile big", "entry " + DefaultCatalogEntry, "fugaro image add"}},
+		{"api", []string{"rebuild:", "entry webkit", "fugaro image add"}},
+		{"docs", []string{"dockerfile:", "entry " + DefaultCatalogEntry, "fugaro image add"}},
+		// A written checkout: is the drop's own condition, whatever kind it
+		// names: baked is named too, because the warning answers what the file
+		// wrote and not what the value happens to equal.
+		{"sparse", []string{"checkout:", "resources:", "entry " + DefaultCatalogEntry}},
+	} {
+		warns := IgnoredWorkflowKeys(cfg.Workflows[tc.workflow])
+		if len(warns) != 1 {
+			t.Fatalf("%s: warnings = %v, want one line for the workflow", tc.workflow, warns)
+		}
+		for _, want := range tc.want {
+			if !strings.Contains(warns[0], want) {
+				t.Errorf("%s: the warning %q does not name %q", tc.workflow, warns[0], want)
+			}
+		}
+		if len(warns[0]) >= 140 {
+			t.Errorf("%s: the warning is %d characters, want under 140: %q", tc.workflow, len(warns[0]), warns[0])
+		}
+	}
+	notes := map[string]string{}
+	for _, n := range res.IgnoredKeys {
+		notes[n.Path] = n.Why
+	}
+	for _, path := range []string{"workflows.web.checkout", "workflows.web.resources"} {
+		if notes[path] == "" {
+			t.Errorf("resolution notes = %v, want one naming %s: the key decodes and is dropped", res.IgnoredKeys, path)
+		}
+	}
+
+	// A workflow that names neither falls back to Fugaro's own names for
+	// them: the warning is about where the job runs, so it says so either way.
+	plain, _, problems := Resolve([]byte(minimalYAML+"    image: { apt: [libvips-dev] }\n"), nil)
+	if len(problems) > 0 {
+		t.Fatalf("problems = %v, want none", problems)
+	}
+	warns := IgnoredWorkflowKeys(plain.Workflows["server"])
+	if len(warns) != 1 || !strings.Contains(warns[0], "profile "+DefaultJobProfile) || !strings.Contains(warns[0], "entry "+DefaultCatalogEntry) {
+		t.Errorf("warnings = %v, want one naming the default profile %q and entry %q", warns, DefaultJobProfile, DefaultCatalogEntry)
+	}
+
+	// A workflow that writes none of them is warned about nothing.
+	bare, _, problems := Resolve([]byte(minimalYAML), nil)
+	if len(problems) > 0 {
+		t.Fatalf("problems = %v, want none", problems)
+	}
+	if warns := IgnoredWorkflowKeys(bare.Workflows["server"]); len(warns) != 0 {
+		t.Errorf("warnings = %v, want none for a workflow with no retired key", warns)
 	}
 }

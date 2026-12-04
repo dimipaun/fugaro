@@ -808,19 +808,18 @@ func ParseProjectLayer(data []byte, a LayerAnchor) (*ProjectLayer, []Problem) {
 	if ps := rawTextProblems(data); len(ps) > 0 {
 		return nil, ps
 	}
-	// A profile's checkout retires with the repository's (D3440) — but only
-	// the two retired values: checkout: shared is a feature of its own, and the
-	// refusal validation just gave it must stand. The retired pair is dropped
+	// A profile's checkout retires with the repository's (D3440), every kind
+	// of it (IM1, F9): the key decides nothing, so all three are dropped
 	// from the tree Resolve merges (Profiles still carries the key, so the
-	// layer decodes what a person wrote), and it names no note, the layer being
-	// the project's own document.
+	// layer decodes what a person wrote), and it names no note, the layer
+	// being the project's own document.
 	if prs, ok := tree["profiles"].(map[string]any); ok {
 		for _, name := range sortedKeys(prs) {
 			p, ok := prs[name].(map[string]any)
 			if !ok {
 				continue
 			}
-			if v, ok := p["checkout"]; ok && (scalarText(v) == CheckoutBaked || scalarText(v) == CheckoutClone) {
+			if v, ok := p["checkout"]; ok && (scalarText(v) == CheckoutBaked || scalarText(v) == CheckoutClone || scalarText(v) == CheckoutShared) {
 				delete(p, "checkout")
 			}
 		}
@@ -993,6 +992,13 @@ func scopeProblems(prefix, repoPrefix string, m map[string]any, layer Scope) []P
 		switch {
 		case isRow && row.In&layer == 0:
 			ps = append(ps, Problem{Path: path, Message: fmt.Sprintf("%s may only be set in: %s (%s); the project layer may not set it", row.Key, row.In, row.Why)})
+		case isRow && row.Retired&layer != 0:
+			// A retired key is refused in the document it is retired in (X2):
+			// a layer is the project's own and has no branch, so there is no
+			// ref on which it is merely ignored, and the sentence is the row's
+			// own — the routing table and pools that replace it, and the
+			// `fugaro update` that migrates it.
+			ps = append(ps, Problem{Path: path, Message: row.RetiredWhy, Code: CodeRetiredRefused})
 		case isRow:
 		case isMap && isBlock(key):
 			ps = append(ps, scopeProblems(path, key, sub, layer)...)

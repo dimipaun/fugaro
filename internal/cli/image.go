@@ -149,7 +149,7 @@ func newImageBuildCmd() *cobra.Command {
 			"case — Cloud Build builds the workflow's derived image from the\n" +
 			"repository's base branch as the repository's build account (cloning with\n" +
 			"its bitbucket-token, or a read-only token its GitHub App mints) and\n" +
-			"pushes it to the repository's own registry, which fugaro update --repo\n" +
+			"pushes it to the repository's own registry, which fugaro update\n" +
 			"creates. It pushes a candidate, smoke-tests it without network, and only\n" +
 			"then points latest at it and records what it was built from, unless a\n" +
 			"newer build is already recorded. Run it from the repository's checkout:\n" +
@@ -366,7 +366,7 @@ func runImageBuildCloud(cmd *cobra.Command, o imageBuildOptions) error {
 	if foreignProxyRef(base, host, kind, baseOwner(lc)) {
 		return foreignProxyRefusal("the base image for "+kind, base, host, kind, baseOwner(lc))
 	}
-	// Every name comes from the repository's spec, as fugaro update --repo
+	// Every name comes from the repository's spec, as fugaro update
 	// creates them: the build account, the registry (refused when its host
 	// names another GCP project than the config's own) and the provider
 	// credential. The spec's check job needs a base image, which this
@@ -426,7 +426,7 @@ func runImageBuildCloud(cmd *cobra.Command, o imageBuildOptions) error {
 	case err != nil:
 		return remote(err)
 	case !exists:
-		return userErr("project %s has no image registry %s for %s yet, so the build would have nowhere to push. fugaro update --repo creates it: run that from this checkout first", lc.GCPProject, rs.RegistryPath, repo)
+		return userErr("project %s has no image registry %s for %s yet, so the build would have nowhere to push. fugaro update creates it: run that from this checkout first", lc.GCPProject, rs.RegistryPath, repo)
 	}
 	// The lease is taken for THIS build: the repository it is charged to (repo,
 	// the name the refusal and `fugaro budget set` name) and the slug its cap

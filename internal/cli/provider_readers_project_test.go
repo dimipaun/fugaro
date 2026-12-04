@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/config"
-	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 )
@@ -31,31 +30,6 @@ func projectProviderEntry(t *testing.T, provider string) string {
 		t.Fatalf("credsvc.ProjectProviderKey(%s): %v", provider, err)
 	}
 	return key
-}
-
-// TestProviderKeysServedStaysOnAfterTheCollapse is R12's first fact after the
-// collapse F7 names: the bundle holds the project's entry for the one provider
-// this repository's config names and no per-repository entry at all, and the
-// record has to stay ON. The resolver serves this repository the project's
-// entry where it holds none of its own (credsvc.ResolveProviderKey, D3670), so
-// a routed call really reaches a key and the run may keep the fact's promise —
-// while a fact read from C1's family alone would say the bundle holds nothing
-// and leave the job mounting a key the service is the one holding.
-func TestProviderKeysServedStaysOnAfterTheCollapse(t *testing.T) {
-	theLoaderReadsProviderEntries(t)
-	project := projectProviderEntry(t, providerServedProvider)
-	if _, kind, tier, ok := credsvc.CredentialKey(project); !ok || kind != credsvc.KindProviderProject || tier != creds.TierC {
-		t.Fatalf("CredentialKey(%s) = (%v, %v, %v), want the project family at tier C: this test's own name is not one the loader reads as the family's", project, kind, tier, ok)
-	}
-
-	// The repository's own entry is deliberately absent: the bundle holds the
-	// project's one entry, which is what `fugaro update` writes from the
-	// project container once it has collapsed the equal per-repository copies.
-	got := providerServedRecord(t, providerServedRig(t, "", providerServedProviders,
-		providerServedBundle(t, project)).initRig, providerServedPolicy(), config.BudgetObserve)
-	if !got.ProviderKeysServedOn() {
-		t.Errorf("the bundle holds %s, the project's entry for the one provider %s names, and the record says the repository's provider keys are not served: a call through it reaches the service, so the fact has to be on, and reading C1's per-repository family alone would leave the job mounting a key while the service holds one for it (D3670, F7)", project, providerServedRepo)
-	}
 }
 
 // TestDoctorSeesAProjectEntry is the routing-bundle check over a bundle whose

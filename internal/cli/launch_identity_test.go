@@ -390,7 +390,7 @@ func TestLaunchRefusesEveryAnswerThatIsNotATicket(t *testing.T) {
 		{
 			name:      "no service is configured",
 			noService: true,
-			want:      []string{"handed no credentials service address", "update --repo"},
+			want:      []string{"handed no credentials service address", "update"},
 		},
 		{
 			name:    "the service refuses the ask",

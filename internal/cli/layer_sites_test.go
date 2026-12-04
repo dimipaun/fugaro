@@ -360,7 +360,7 @@ func TestRunMemoizesTheLayerReadThroughTheRealCommand(t *testing.T) {
 	testutil.Git(t, dir, "init", "-q")
 	testutil.Git(t, dir, "remote", "add", "origin", "git@github.com:acme/other.git")
 	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": "version: 1\nproject: aurora\ngcp_project: proj-1234\n" +
-		"git: { provider: github, base_branch: develop }\nagent:\n  auth: api-key\n" +
+		"git: { provider: github, base_branch: develop }\nagent:\n" +
 		"workflows:\n  svc: { commands: { build: sh build.sh, test: sh test.sh } }\n"})
 	t.Chdir(dir)
 	// The job image every launch of this installation needs a build record for

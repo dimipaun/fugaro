@@ -335,7 +335,6 @@ func TestDocsProjectClaudeAccountsOperatorGuide(t *testing.T) {
 		// The doctor lines.
 		"`project-account-stored`",
 		"`claude-accounts-stored`",
-		"`oauth-token-allowed`",
 		// Where this release stops: the released CLI, and what a shared job
 		// does and does not carry (see
 		// TestDocsProjectClaudeAccountsSharedJobLimitsAreTrue for the same
@@ -393,7 +392,7 @@ func TestDocsProjectClaudeAccountsOperatorGuide(t *testing.T) {
 	// And the three doctor check ids the guide names are the ones the checks
 	// carry, read from the source that writes them rather than from the guide.
 	doctor := readDoc(t, "internal/cli/doctor.go")
-	for _, id := range []string{"project-account-stored", "claude-accounts-stored", "oauth-token-allowed"} {
+	for _, id := range []string{"project-account-stored", "claude-accounts-stored"} {
 		if !strings.Contains(doctor, id) {
 			t.Errorf("the guide names the doctor check %q, and internal/cli/doctor.go no longer carries it", id)
 		}

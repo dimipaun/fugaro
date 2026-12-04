@@ -85,7 +85,7 @@ func resolveCheckout(ctx context.Context, dir string) (*localcfg.Checkout, error
 //
 // It is here, in the one code path that resolves a checkout's project
 // (checkoutProject), rather than in each command that wants it recorded:
-// `fugaro update --repo`, `fugaro run` and `fugaro validate` all reach this
+// `fugaro update`, `fugaro run` and `fugaro validate` all reach this
 // function — through selectProject, selectNamed and selectedProjectConfigErr
 // — and so does every other command that acts on a checkout, which is what
 // makes the remembered set the checkouts the operator actually works in
@@ -246,7 +246,7 @@ func providerForHost(host string) string {
 // rests on (design §5.1 rule 6, D14: the read-only guarantee is the argv
 // table's, since the credential cannot be checked) — and the remembered
 // checkouts are a file this machine keeps, so a read must not write it. The
-// commands that do work in a checkout (fugaro update --repo, fugaro run,
+// commands that do work in a checkout (fugaro update, fugaro run,
 // fugaro validate, the writers) are not on this list and record as before.
 type consoleReadCtxKey struct{}
 
@@ -681,7 +681,7 @@ func selectedProjectErr(ctx context.Context, o cloudOptions, resolve func(contex
 }
 
 // checkRepoProject refuses a repository whose fugaro.yaml names another
-// project than the installation update --repo is adding it to.
+// project than the installation update is adding it to.
 func checkRepoProject(fugaroYAML, installation string) error {
 	if fugaroYAML == installation {
 		return nil

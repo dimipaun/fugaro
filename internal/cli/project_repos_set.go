@@ -57,7 +57,7 @@ machine's project config:
 A repository's workflows selection says which of the repository's own workflows
 this project runs, and it is written WHOLE: the names given are the selection,
 so a second run replaces it rather than adding to it. The repository is one the
-project's config lists (fugaro update --repo onboards one); a name it does not
+project's config lists (fugaro update onboards one); a name it does not
 list is refused, because a selection stored under a name nothing looks up is a
 line nobody sees fail.
 
@@ -249,7 +249,7 @@ func runProjectReposSetWorkflows(cmd *cobra.Command, repo string, o projectRepos
 	}
 	entry, known := projectReposEntry(lc, canon)
 	if !known {
-		return userErr("the repository %s is not one of project %s's repositories in the local config, so no run would ever read this selection: `fugaro update --repo` in its checkout onboards it, and `fugaro project repos ls` lists what the project has",
+		return userErr("the repository %s is not one of project %s's repositories in the local config, so no run would ever read this selection: `fugaro update` in its checkout onboards it, and `fugaro project repos ls` lists what the project has",
 			pluginwire.Printable(canon), pluginwire.Printable(lc.Name))
 	}
 	target.keyPath = []string{"repos", entry}

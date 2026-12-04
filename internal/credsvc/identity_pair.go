@@ -142,7 +142,7 @@ func (s *Server) identityPerson(ctx context.Context, w http.ResponseWriter, r *h
 			"this service holds no issuer: no signer account is configured on this installation, so the identity routes answer 'not served'. A launcher of this release signs a run's identity locally as before; an installation that has already moved the grant cannot, and the fix is fugaro update")
 		return LauncherCaller{}, false
 	}
-	tok, err := personBearerFromHTTP(r)
+	tok, err := PersonBearerFromHTTP(r)
 	if err != nil {
 		// No line: the call is refused before its caller was verified, which is
 		// the one refusal on these routes with nothing to name.

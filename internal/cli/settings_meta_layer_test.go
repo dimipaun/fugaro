@@ -151,6 +151,9 @@ func TestSettingsMetaLayerBoundariesAreAccepted(t *testing.T) {
 		if !ok {
 			continue // TestSettingsMetaLayerComplete reports the missing entry.
 		}
+		if key == "layer.defaults.agent.auth" {
+			continue // retired: the layer refuses the key whatever the value
+		}
 		for _, c := range settingsMetaLayerBoundaries(t, m) {
 			t.Run(key+" "+c.what, func(t *testing.T) {
 				err := settingsMetaLayerReparse(t, key, c.value)

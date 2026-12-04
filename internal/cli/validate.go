@@ -34,7 +34,7 @@ import (
 // whether the secret has a version yet, so this is a note for the owner and
 // never a refusal (design docs/project-centric/spec.md §6.1; the gateway
 // refuses such a call, by name, when no key is stored).
-const anthropicKeyNeeded = "needs a stored Anthropic API key: a pinned model goes direct to Anthropic, and the job mounts the key whenever the anthropic-api-key secret has a version (store one with `fugaro secrets set anthropic-api-key` and rerun `fugaro update --repo` if none does), or route the model through a provider"
+const anthropicKeyNeeded = "needs a stored Anthropic API key: a pinned model goes direct to Anthropic, and the job mounts the key whenever the anthropic-api-key secret has a version (store one with `fugaro secrets set anthropic-api-key` and rerun `fugaro update` if none does), or route the model through a provider"
 
 // anthropicKeyNoEnforce is the same note when the budget isn't enforcing.
 // Only enforce routes a call to a provider (config.CheckProviderGateway
@@ -43,11 +43,11 @@ const anthropicKeyNeeded = "needs a stored Anthropic API key: a pinned model goe
 // exists and accounts for the spend but never routes to a provider, and under
 // off there is no gateway at all. The sharper fix, too: with no route to a
 // provider there is nothing to route around.
-const anthropicKeyNoEnforce = "needs a stored Anthropic API key: the budget isn't enforcing, so nothing routes a call to a provider (observing only accounts for the spend, and off has no gateway at all), and every call goes to Anthropic whatever the pins are (store one with `fugaro secrets set anthropic-api-key` and rerun `fugaro update --repo`)"
+const anthropicKeyNoEnforce = "needs a stored Anthropic API key: the budget isn't enforcing, so nothing routes a call to a provider (observing only accounts for the spend, and off has no gateway at all), and every call goes to Anthropic whatever the pins are (store one with `fugaro secrets set anthropic-api-key` and rerun `fugaro update`)"
 
 // needsAnthropicKey is config.AnthropicKeyNeeded over the effective mode --
 // the project's ceiling merged with the file, exactly as the runner reads it.
-// The one place the CLI decides it, so init's hidden prompt, update --repo's
+// The one place the CLI decides it, so init's hidden prompt, update's
 // "still missing" list and validate's note cannot disagree.
 //
 // The routes are the run's own (layerRoutes, over the layer this file resolved
@@ -139,7 +139,7 @@ func accountServedStages(lc *localcfg.Config, cfg *config.Config, repo string) [
 }
 
 // ceilingLayer is the owner's ceiling as the runner builds it from the job
-// environment update --repo sets from the project config (runner.envCeiling):
+// environment update sets from the project config (runner.envCeiling):
 // a mode left unset and the word that is not a mode any more are both no mode
 // at all, so the layer writes nothing and every reader of the merge asks C1
 // what the effective mode is (D3009, R3).
@@ -169,7 +169,7 @@ func ceilingLayer(lc *localcfg.Config) policy.Layer {
 //
 // It is one function because both commands that hold a fugaro.yaml against the
 // ceiling build it here: `fugaro validate` judges the file in hand, and
-// `fugaro update --repo` says which of its keys the ceiling would clamp. A
+// `fugaro update` says which of its keys the ceiling would clamp. A
 // ceiling without the defaults is what let a repository raise a guardrail
 // Fugaro ships and hear nothing.
 func runCeiling(lc *localcfg.Config, cfg *config.Config) policy.Layer {
@@ -275,6 +275,18 @@ func resolutionNotesAndRefusals(res *config.Resolution, refuseLifted bool) (note
 		}
 		notes = append(notes, config.Problem{Message: n.Why})
 	}
+	// The retired keys (X2): release 2 refuses them on the default branch with
+	// the row's own sentence and names them anywhere else, as the lifted keys
+	// above are. The sentence carries no path of its own (ScopeRow.RetiredWhy),
+	// so the problem names the key it is about.
+	for _, n := range res.Retired {
+		p := config.Problem{Path: n.Path, Message: n.Why, Code: config.CodeRetiredRefused}
+		if refuseLifted {
+			problems = append(problems, p)
+			continue
+		}
+		notes = append(notes, p)
+	}
 	for _, ig := range res.IgnoredKeys {
 		// The same shape as C1's, for the same reason (IgnoredKeyNote.Why).
 		notes = append(notes, config.Problem{Message: ig.Why})
@@ -318,7 +330,7 @@ func rigorEmptyRefusal(res *config.Resolution, cfg *config.Config, onDefault boo
 	return []config.Problem{{Path: "rigor", Message: k.Why}}
 }
 
-// ceilingText is the ceiling in one line, for update --repo.
+// ceilingText is the ceiling in one line, for update.
 func ceilingText(l policy.Layer) string {
 	var parts []string
 	if l.PerRunUSD > 0 {
@@ -380,12 +392,6 @@ func budgetProblems(ctx context.Context, cfg *config.Config, lc *localcfg.Config
 			Message: "per_day_usd is enforced by the runner against this repository's day counter only while the project has the shared budget (update --firebase-project, mode observe or enforce); on a project without it nothing enforces it. A lower RTDB cap wins"})
 	}
 	if lc == nil || lc.Name != cfg.Project {
-		// No ceiling to compare with, but a committed enforce is the
-		// effective mode whatever the ceiling says (the stricter layer
-		// wins), so Vertex under it is refused on every run.
-		if cfg.Agent.Auth == "vertex" && cfg.Budget != nil && cfg.Budget.Mode == policy.ModeEnforce {
-			problems = append(problems, config.Problem{Path: "agent.auth", Message: vertexBudgetRefusal})
-		}
 		return problems, warnings, nil
 	}
 	// The ceiling is the run's own, governance included: the runner puts the
@@ -466,9 +472,6 @@ func budgetProblems(ctx context.Context, cfg *config.Config, lc *localcfg.Config
 	}
 	for _, p := range allowNotes {
 		named[p.Path] = true
-	}
-	if cfg.Agent.Auth == "vertex" && e.Mode == policy.ModeEnforce {
-		problems = append(problems, config.Problem{Path: "agent.auth", Message: vertexBudgetRefusal})
 	}
 	// The price rules are every mode's: a model the gateway cannot price is
 	// refused under observe as it is under enforce (D3020), and the fix is the
@@ -2042,7 +2045,7 @@ func switchListFilteredClause(sw *config.RoutingClaude, model, repo string, own,
 		// filter dropped: there is nothing to point the operator at.
 		return ""
 	}
-	return fmt.Sprintf(". The entry that claims it is %s, which serves %s: this repository's run does not carry that entry, because its allow_data_to (%s) does not name %s — add %s to it in the project config and run fugaro update --repo for this repository (the list a run reads is built into its job at deploy time)", entry, sent, `"`+strings.Join(p.AllowDataTo, `", "`)+`"`, repo, repo)
+	return fmt.Sprintf(". The entry that claims it is %s, which serves %s: this repository's run does not carry that entry, because its allow_data_to (%s) does not name %s — add %s to it in the project config and run fugaro update for this repository (the list a run reads is built into its job at deploy time)", entry, sent, `"`+strings.Join(p.AllowDataTo, `", "`)+`"`, repo, repo)
 }
 
 // switchListPrefix is config.CheckRouting's own path for one entry of the

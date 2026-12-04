@@ -405,10 +405,31 @@ func TestUpdateCountsPausedRuns(t *testing.T) {
 		startRunInFlight(t, r)
 		// The node is there and nothing cancelled it: what is missing is the run
 		// that ended `paused`, which is the half a resume reads.
-		startPausedRunWith(t, r, false, runstore.StatusSucceeded)
+		startPausedRunWith(t, r, false, runstore.StatusSucceeded, time.Now().Add(time.Hour))
 		got := inFlightLine(t, convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"}))
 		if !strings.Contains(got, "1 run in flight") || strings.Contains(got, "paused") {
 			t.Errorf("the note counts a node whose run did not end paused as a paused run in flight, and nothing will resume it: %q", got)
+		}
+	})
+	t.Run("a pause past its resume time still stands over nothing", func(t *testing.T) {
+		r := newConvergeRig(t, v7Node())
+		startRunInFlight(t, r)
+		// The pause is one the orchestrator owes a resume: its time has passed, so
+		// it is due and not standing, and the paused line must not claim the update
+		// finds it holding a chain (the defect of the fourteen runs the update kept
+		// calling in flight). Its chain is still live, though — the orchestrator is
+		// about to resume it on a job this update may have rewritten — so the count
+		// and the steps still see it (mountsDropReachesPausedRuns).
+		startPausedRunWith(t, r, false, runstore.StatusPaused, time.Now().Add(-time.Minute))
+		got := inFlightLine(t, convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"}))
+		if !strings.Contains(got, "2 runs in flight") {
+			t.Errorf("the note drops a due pause's chain from the count, and it is in flight: the orchestrator resumes it at its tick: %q", got)
+		}
+		if strings.Contains(got, "\n  paused: ") {
+			t.Errorf("the note counts a pause whose resume time has passed as one that still stands, and the orchestrator owes it a resume: %q", got)
+		}
+		if !strings.Contains(got, "model mounts: a paused run resumes without them") {
+			t.Errorf("the note drops a due pause before the steps that reach it, and the mounts this update takes off the job are exactly what the resumed chain meets: %q", got)
 		}
 	})
 	t.Run("no pause, no line", func(t *testing.T) {
@@ -706,7 +727,7 @@ func TestUpdateInFlightLineNamesEveryStepThatCanReachARun(t *testing.T) {
 			// of the document this run is about to write.
 			name: "the shared project job a profile no longer names", mode: budget.ModeEnforce,
 			live:    []liveProjectJob{{profile: "standard", provider: "github", account: "team-a"}},
-			want:    []string{"1 run in flight", "shared jobs:", "no profile names", "a run's job is kept"},
+			want:    []string{"1 run in flight", "shared jobs:", "undeclared ones", "a run's job is kept"},
 			notWant: []string{"budget mode", "policy:", "retirement"},
 		},
 		{
@@ -721,6 +742,21 @@ func TestUpdateInFlightLineNamesEveryStepThatCanReachARun(t *testing.T) {
 			live:    []liveProjectJob{{profile: "standard", provider: "github", account: "team-a"}},
 			want:    []string{"1 run in flight", "no step reaches them"},
 			notWant: []string{"shared jobs", "budget mode", "policy:", "retirement"},
+		},
+		{
+			// The same job, one release later: the mapping the switch published
+			// is in this run's config, so the per-account jobs have no caller
+			// left and this update deletes them whatever the config declares —
+			// the row above, one release on. The line has to be there: the
+			// delete takes the executions of a run in flight with it, which is
+			// exactly what the note exists to name.
+			name: "the shared project job the job model switch retires", mode: budget.ModeEnforce,
+			extra: "claude_accounts:\n  team-a: { allow_data_to: [acme/app] }\n" +
+				"profiles:\n  standard: { provider: github, allow_repos: [github/acme/app], claude_accounts: [team-a] }\n" +
+				"workflow_images: {github/acme/app/web: base, bitbucket/acme/other/web: base}\n",
+			live:    []liveProjectJob{{profile: "standard", provider: "github", account: "team-a"}},
+			want:    []string{"1 run in flight", "shared jobs:", "the switch's jobs", "a run's job is kept"},
+			notWant: []string{"budget mode", "policy:", "retirement"},
 		},
 		{
 			// J4's switch: the mapping this update keeps moves every launch
@@ -1232,9 +1268,12 @@ type pausedRunOnHold struct {
 // Everything is written before the update runs: the claim is about what the
 // update does to it. The chain the node names is the run id itself, the root a
 // chain is rooted at (D1045).
+//
+// The resume time is an hour ahead, so the pause is one the count reads as
+// standing: a node whose time has passed is due, not standing (pausedRuns).
 func startPausedRunInFlight(t *testing.T, r *convergeRig, cancelled bool) *pausedRunOnHold {
 	t.Helper()
-	return startPausedRunWith(t, r, cancelled, runstore.StatusPaused)
+	return startPausedRunWith(t, r, cancelled, runstore.StatusPaused, time.Now().Add(time.Hour))
 }
 
 // publishRecord places a run's record where every later reader of the fake runs
@@ -1256,10 +1295,12 @@ func publishRecord(t *testing.T, store *runstore.Store) {
 }
 
 // startPausedRunWith is startPausedRunInFlight over the status the run's own
-// record carries. `paused` is the run a pause still holds (D3195's reading, and
-// the one a resume makes); any other status is the node the service wrote for a
-// run that ended that way, which is a pause nothing resumes.
-func startPausedRunWith(t *testing.T, r *convergeRig, cancelled bool, status runstore.Status) *pausedRunOnHold {
+// record carries and the instant the service recorded its resume for. `paused`
+// is the run a pause still holds (D3195's reading, and the one a resume makes);
+// any other status is the node the service wrote for a run that ended that way,
+// which is a pause nothing resumes. A resumeAt in the past is a pause the
+// orchestrator owes a resume for, which the door reads as due and not standing.
+func startPausedRunWith(t *testing.T, r *convergeRig, cancelled bool, status runstore.Status, resumeAt time.Time) *pausedRunOnHold {
 	t.Helper()
 	ctx := context.Background()
 	slug, err := task.Slug("github", "acme/app")
@@ -1289,7 +1330,7 @@ func startPausedRunWith(t *testing.T, r *convergeRig, cancelled bool, status run
 	}
 	publishRecord(t, store)
 	node := runstore.PauseNode{
-		Launcher: inFlightOwner, ResumeAt: time.Now().Add(-time.Minute).UnixMilli(),
+		Launcher: inFlightOwner, ResumeAt: resumeAt.UnixMilli(),
 		Chain: pausedRunID, PausedSeconds: 600, Cancelled: cancelled,
 	}
 	raw, err := node.Bytes()
