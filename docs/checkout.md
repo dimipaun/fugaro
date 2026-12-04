@@ -103,7 +103,6 @@ Everything else is **refused**, naming the cause and the checkout as the way out
 
 ## Known gaps
 
-Two smaller gaps are carried from this feature's review and are **not** closed yet. Neither of them changes what a `baked` workflow does today:
+One smaller gap is carried from this feature's review and is **not** closed yet:
 
 - **The base-image freshness check reads your local config.** `fugaro run` compares `base_images.base` as *your* `fugaro.yaml` names it, not the image the deployed job actually runs, so a job whose image drifted (an update that has not been run, a hand-edited job) is not caught.
-- **A clone-only repository still gets its own artifact registry**, plus the build account's writer grant, even though nothing is ever built into it. It is inert, and dropping it is a Terraform change (`deploy/terraform/gcp/modules/repo`) that has not been made.
