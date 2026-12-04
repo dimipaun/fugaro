@@ -97,36 +97,23 @@ const (
 	ClassProfileJob JobClass = "profile"
 )
 
-// ReviewVariantSuffix marks the review-only variant of a project job on the
-// (profile, provider, account) axis: the same axis, the same job-name and
-// service-account shapes (gcp.ProjectJobName, gcp.ProjectServiceAccountID),
-// with this on the account segment.
-//
-// The two functions below are here because the service and the deployer must
-// spell the variant's names the same way: the accounts this service admits are
-// the accounts internal/infra/projectjobs.go creates (CSR7), and a second
-// spelling would be a service that admits an account nobody deployed or, worse,
-// refuses the one that exists.
-//
-// The suffix itself is config.ReviewVariantSuffix's, which the account-name
-// rule needs (config refuses an account whose own name ends in it, because it
-// would derive the same job name and service account as another account's
-// variant): one value, named once, and this is the service's name for it.
-const ReviewVariantSuffix = config.ReviewVariantSuffix
-
 // ReviewJobName is the review-only variant's Cloud Run job name for one
 // (profile, provider, account) of the published policy's profiles. It is
 // gcp.ProjectJobName's own derivation over the variant's axis, so the variant
 // is one job per (profile, account) exactly as the coding job is, and its name
 // cannot collide with the coding job's.
+//
+// The suffix is config.ReviewVariantSuffix's, one value named once, so the
+// service and the deployer (internal/infra/projectjobs.go) cannot spell the
+// variant's names differently.
 func ReviewJobName(profile, provider, account string) string {
-	return gcp.ProjectJobName(profile, provider, account+ReviewVariantSuffix)
+	return gcp.ProjectJobName(profile, provider, account+config.ReviewVariantSuffix)
 }
 
 // ReviewServiceAccountID is the review-only variant's service account ID, the
 // name ReviewJobName's job runs as.
 func ReviewServiceAccountID(profile, provider, account string) string {
-	return gcp.ProjectServiceAccountID(profile, provider, account+ReviewVariantSuffix)
+	return gcp.ProjectServiceAccountID(profile, provider, account+config.ReviewVariantSuffix)
 }
 
 // ReviewJobAccount is one review job: the service account it runs as, and the
