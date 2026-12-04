@@ -51,16 +51,14 @@ func registerWorkflowMeta() {
 		Group:       GroupWorkflows,
 		Type:        TypeString,
 	})
-	// checkout: shared is a value the reader refuses until the release that
-	// builds shared dependency-layer images flips its gate
-	// (config.SharedCheckoutShipped), so the enum is the two kinds a file may
-	// name today.
+	// The key is retired (IM1): the reader decodes every kind and the
+	// resolution drops it, so the enum is the three values its decoder takes.
 	each("workflows.*.checkout", Meta{
 		Label:       "Checkout kind",
-		Description: "Whether a job of this workflow runs a baked per-repository image or the base image with a clone.",
+		Description: "Retired: the key decides nothing — the runner fetches a usable baked copy or clones fresh, and the job's image is its catalog entry's — and every value still loads and is ignored.",
 		Group:       GroupWorkflows,
 		Type:        TypeEnum,
-		Enum:        []string{"baked", "clone"},
+		Enum:        []string{"baked", "clone", "shared"},
 	})
 	each("workflows.*.image.node", Meta{
 		Label:       "Node version",

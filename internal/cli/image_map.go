@@ -52,7 +52,7 @@ func newImageMapSetCmd() *cobra.Command {
 			"rerun of the skill that proposed it changes one line here rather than one\n" +
 			"file in every repository.\n\n" +
 			"The repository is named as provider/owner/name (github/acme/app), or as\n" +
-			"owner/name for one the project's local config lists (fugaro update --repo\n" +
+			"owner/name for one the project's local config lists (fugaro update\n" +
 			"onboards one), or as a path inside its checkout; the entry is one this\n" +
 			"machine's catalog names (fugaro image add writes one). Setting a repository\n" +
 			"that is already mapped replaces its entry. The file's map is the project's\n" +

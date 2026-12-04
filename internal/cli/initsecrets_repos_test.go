@@ -56,64 +56,6 @@ func leftCommandsOf(res *initflow.Result) []string {
 	return out
 }
 
-// TestSecretsStageNamesEveryRepository: from any directory, `update`'s secrets
-// stage works on the project's every repository -- one line each, in canonical
-// order, with the command that stores each missing name, whichever repository
-// wants it. A name several repositories want is one line when the store the
-// command writes is the project's own (R2, R18).
-func TestSecretsStageNamesEveryRepository(t *testing.T) {
-	declared := checkoutYAML("github", "oauth", "aurora", ", secrets: [{ name: app-key, env: APP_KEY }]")
-	app := repoViewOf(t, "acme/app", "github", declared)
-	lib := repoViewOf(t, "acme/lib", "github", declared)
-	r := listRig(t, app, lib)
-	// The Claude credential is the project's own, one store for both
-	// repositories: `fugaro secrets set claude-oauth-token` is the whole of
-	// what either of them needs, so it is one line and not two.
-	r.e.lc.ProjectSecrets = map[string]config.ProjectSecret{
-		config.ClaudeOAuthToken: {AllowDataTo: []string{"acme/app", "acme/lib"}},
-	}
-	res, err := r.run(t)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := stateOf(res, initflow.Secrets); got != initflow.NeedsYou {
-		t.Fatalf("state = %q, want needs-you: neither repository has the names its jobs mount (out %q, errOut %q)", got, r.out.String(), r.errOut.String())
-	}
-
-	var repos []string
-	for _, l := range r.e.reposState.stages {
-		for _, line := range l.lines {
-			repos = append(repos, line.Repo)
-		}
-	}
-	if want := []string{"acme/app", "acme/lib"}; strings.Join(repos, ",") != strings.Join(want, ",") {
-		t.Fatalf("the stage named %v, want %v: one line per repository, in canonical order", repos, want)
-	}
-
-	cmds := strings.Join(leftCommandsOf(res), "\n")
-	for _, want := range []string{
-		// A repository-scope name: `secrets set` names one repository, so
-		// each of them gets its own line.
-		"fugaro secrets set app-key --repo acme/app",
-		"fugaro secrets set app-key --repo acme/lib",
-		// The project-wide name: one line, and the store it writes is the
-		// copy every repository that mounts it reads.
-		"fugaro secrets set claude-oauth-token",
-	} {
-		if !strings.Contains(cmds, want) {
-			t.Fatalf("the run does not leave %q:\n%s", want, cmds)
-		}
-	}
-	if n := strings.Count(cmds, "fugaro secrets set claude-oauth-token"); n != 1 {
-		t.Errorf("the project-wide name is left %d times, want one line for every repository that wants it:\n%s", n, cmds)
-	}
-	// The reader's list is what the stage read: no working directory is one of
-	// the stage's repositories, and the checkout's own is one of the list's.
-	if len(r.stage.list) != 2 {
-		t.Fatalf("the stage holds %d targets, want the list's two", len(r.stage.list))
-	}
-}
-
 // TestSecretsStageReportsEveryRepositoryLine: a repository with every name its
 // jobs mount stored is done, and it still gets its own line -- the run's
 // record, the --json document and the event hold one line per repository,

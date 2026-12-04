@@ -182,27 +182,21 @@ func TestCatalogReferenceWithCloneCheckoutIsAccepted(t *testing.T) {
 	}
 }
 
-// TestCatalogReferenceWithSharedCheckoutIsRefused is D1142's second half:
-// checkout: shared keeps its own refusal and this work does not lift it, so
-// a catalog reference is one more key it refuses (F6). The rules the kind
-// applies are reachable only behind the gate, so the test turns it on for
-// the arm, and pins the gate's own refusal for the shape a repository meets
-// today.
-func TestCatalogReferenceWithSharedCheckoutIsRefused(t *testing.T) {
-	const msg = "checkout: shared runs an image shared by every repository on the same dependency set, which holds no repository's own content; use checkout: baked to build a per-repository image"
-	_, problems := Parse([]byte(cloneYAML + "    checkout: shared\n    needs: [node]\n"))
-	if !hasProblem(problems, "workflows.web.checkout", SharedCheckoutRefusal, 0) {
-		t.Errorf("problems = %v, want the shared refusal the gate stands for", problems)
-	}
-	sharedShipped(t)
-	for _, tc := range []struct{ name, extra, path string }{
-		{"image_name", "    image_name: backend\n", "workflows.web.image_name"},
-		{"needs", "    needs: [node]\n", "workflows.web.needs"},
+// TestSharedCheckoutAllowsCatalogReference is IM1's reading of the retired
+// checkout key (F9): the job's image is its catalog entry's, so checkout:
+// shared no longer describes the image and a catalog reference beside it is
+// nothing to refuse. The key decodes and is ignored like baked and clone,
+// and the workflow runs the entry its mapping names.
+func TestSharedCheckoutAllowsCatalogReference(t *testing.T) {
+	for _, tc := range []struct{ name, extra string }{
+		{"image_name", "    image_name: backend\n"},
+		{"needs", "    needs: [node]\n"},
+		{"image.setup", "    image: { setup: [\"make deps\"] }\n"},
+		{"dockerfile", "    dockerfile: .fugaro/web.Dockerfile\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, problems := Parse([]byte(cloneYAML + "    checkout: shared\n" + tc.extra))
-			if !hasProblem(problems, tc.path, msg, 0) {
-				t.Errorf("problems = %v, want one at %s: %s", problems, tc.path, msg)
+			if _, problems := Parse([]byte(cloneYAML + "    checkout: shared\n" + tc.extra)); len(problems) > 0 {
+				t.Errorf("checkout: shared with %s = %v, want no problems: the key decides nothing (IM1, F9)", tc.name, problems)
 			}
 		})
 	}
@@ -290,56 +284,60 @@ const sharedYAML = webYAML + `    checkout: shared
       skip_build_scripts: true
 `
 
-// sharedShipped turns the launch gate on for the duration of one test
-// and restores it: validation refuses every checkout: shared today
-// (TestValidateRefusesCheckoutSharedUntilTheImagesShip), so the rules the
-// release that ships shared images will apply are reachable only behind the
-// flag. The release that flips sharedCheckoutShipped makes these tests run
-// it open.
-func sharedShipped(t *testing.T) {
-	t.Helper()
-	was := sharedCheckoutShipped
-	sharedCheckoutShipped = true
-	t.Cleanup(func() { sharedCheckoutShipped = was })
-}
-
-// TestSharedCheckoutShippedIsTheGateValidationRefusesBy: internal/infra reads
-// the exported accessor to decide whether a job whose environment carries
-// FUGARO_CHECKOUT=shared may have its image moved, so it has to be the same
-// flag validateCheckout refuses a config by. An accessor reading anything else
-// would let the cloud side accept the mark while the release that builds the
-// image has not run, or refuse it after the flip.
-func TestSharedCheckoutShippedIsTheGateValidationRefusesBy(t *testing.T) {
+// TestSharedCheckoutShippedFollowsTheFlag: internal/infra reads the exported
+// accessor to decide whether a job whose environment carries
+// FUGARO_CHECKOUT=shared may have its image moved, so the accessor has to
+// follow the flag the release that builds a shared image flips. IM1 retired
+// the key's job-image role, so a config no longer answers by this gate — the
+// environment mark is what it is left for (F9).
+func TestSharedCheckoutShippedFollowsTheFlag(t *testing.T) {
 	if SharedCheckoutShipped() {
 		t.Fatal("this build ships shared images; this test pins the gate while it is off and moves with the flip")
 	}
-	if _, problems := Parse([]byte(sharedYAML)); !hasProblem(problems, "workflows.web.checkout", SharedCheckoutRefusal, 0) {
-		t.Fatalf("problems = %v, want the refusal the gate names", problems)
+	if _, problems := Parse([]byte(sharedYAML)); len(problems) > 0 {
+		t.Fatalf("problems = %v, want none: the key decodes and is ignored (IM1)", problems)
 	}
-	sharedShipped(t)
+	was := sharedCheckoutShipped
+	sharedCheckoutShipped = true
+	t.Cleanup(func() { sharedCheckoutShipped = was })
 	if !SharedCheckoutShipped() {
 		t.Error("the accessor did not follow the flag")
 	}
-	if _, problems := Parse([]byte(sharedYAML)); len(problems) > 0 {
-		t.Fatalf("problems = %v, want the gated rules to accept it", problems)
-	}
 }
 
-// TestValidateCheckoutSharedAllowsDependencyKeys (design
-// forge-authorship-images/shared-images.md §6, route A): checkout: shared
-// runs a shared dependency-layer image — one image per resolved dependency
-// set, holding no repository's source — and clones the repository's own
-// source at launch, so the keys that describe that layer are exactly the
-// ones it accepts. Behind sharedShipped, because the kind is refused until
-// a release ships the images it would run, and none has.
-func TestValidateCheckoutSharedAllowsDependencyKeys(t *testing.T) {
-	sharedShipped(t)
-	cfg, problems := Parse([]byte(sharedYAML))
-	if len(problems) > 0 {
-		t.Fatalf("unexpected problems: %v", problems)
-	}
-	if cfg.Workflows["web"].Checkout != CheckoutShared {
-		t.Fatalf("checkout = %q, want %q", cfg.Workflows["web"].Checkout, CheckoutShared)
+// TestCheckoutSharedDecodesAndIsIgnored is IM1's rule for the third kind
+// (F9): every value of the retired key decodes and is ignored, so a workflow
+// that writes checkout: shared — with or without the dependency-layer keys
+// the kind used to be judged by — resolves with no problems, the resolution
+// names the key it dropped, and the job runs the same job profile and catalog
+// entry as a workflow that writes nothing. The release behind refused the
+// kind until one shipped a shared image; IM1 lifts that, so an unmigrated
+// branch still runs.
+func TestCheckoutSharedDecodesAndIsIgnored(t *testing.T) {
+	for _, tc := range []struct{ name, yaml string }{
+		{"bare", webYAML + "    checkout: shared\n"},
+		{"with the dependency-layer keys", sharedYAML},
+		{"with image.setup", webYAML + "    checkout: shared\n    image: { setup: [\"make deps\"] }\n"},
+		{"with a dockerfile", webYAML + "    checkout: shared\n    dockerfile: .fugaro/web.Dockerfile\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, res, problems := Resolve([]byte(tc.yaml), nil)
+			if len(problems) > 0 {
+				t.Fatalf("problems = %v, want none: every kind of the retired key decodes and is ignored (IM1, F9)", problems)
+			}
+			var named bool
+			for _, n := range res.IgnoredKeys {
+				if n.Path == "workflows.web.checkout" {
+					named = true
+				}
+			}
+			if !named {
+				t.Errorf("resolution notes = %v, want one naming workflows.web.checkout: the key decodes and is dropped", res.IgnoredKeys)
+			}
+			if got := cfg.Workflows["web"].Checkout; got != CheckoutBaked {
+				t.Errorf("the resolved checkout = %q, want the default %q: the key decides nothing", got, CheckoutBaked)
+			}
+		})
 	}
 }
 
@@ -363,58 +361,6 @@ func TestSharedCheckoutRefusalNamesNoReleaseAsAFutureArrival(t *testing.T) {
 	}
 	if strings.Contains(SharedCheckoutRefusal, ". ") || strings.HasSuffix(SharedCheckoutRefusal, ".") {
 		t.Errorf("the refusal reads as more than one sentence: %q", SharedCheckoutRefusal)
-	}
-}
-
-// TestValidateRefusesCheckoutSharedUntilTheImagesShip: no released fugaro
-// builds or refreshes a shared dependency-layer image, so a repository that
-// declares checkout: shared would get a job that cannot run. Validation
-// refuses the key where the repository typed it, names the two kinds that
-// work today, and names no release as the one that lifts the refusal —
-// including for a workflow that also declares the dependency-layer keys,
-// which are the ones only this kind accepts and so the ones a reader
-// reaches for first.
-func TestValidateRefusesCheckoutSharedUntilTheImagesShip(t *testing.T) {
-	for _, tc := range []struct{ name, yaml string }{
-		{"bare", webYAML + "    checkout: shared\n"},
-		{"with the dependency-layer keys", sharedYAML},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			_, problems := Parse([]byte(tc.yaml))
-			if !hasProblem(problems, "workflows.web.checkout", SharedCheckoutRefusal, 0) {
-				t.Fatalf("problems = %v, want the refusal at workflows.web.checkout", problems)
-			}
-			for _, want := range []string{"checkout: baked", "checkout: clone"} {
-				if p := problems[0]; !strings.Contains(p.Message, want) {
-					t.Errorf("the refusal %q does not name %q", p.Message, want)
-				}
-			}
-		})
-	}
-}
-
-// TestValidateCheckoutSharedRefusesSetup (design
-// forge-authorship-images/shared-images.md §1, §2.2): a shared image is run
-// by every repository on the same dependency set, so a key that would put
-// this repository's own content into it is refused — image.setup, which
-// runs in the repository's checkout, and a workflow's own dockerfile, which
-// builds a per-repository image at all. Each refusal names its key (the
-// problem's path) and the reason, in one sentence, and names checkout:
-// baked as the way out — which is how a workflow gets a per-repository
-// step at all. Behind sharedShipped for the same reason as the test above.
-func TestValidateCheckoutSharedRefusesSetup(t *testing.T) {
-	sharedShipped(t)
-	const msg = "checkout: shared runs an image shared by every repository on the same dependency set, which holds no repository's own content; use checkout: baked to build a per-repository image"
-	for _, tc := range []struct{ name, extra, path string }{
-		{"image.setup", "    image: { setup: [\"npx playwright install --with-deps chromium\"] }\n", "workflows.web.image.setup"},
-		{"dockerfile", "    dockerfile: .fugaro/web.Dockerfile\n", "workflows.web.dockerfile"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			_, problems := Parse([]byte(webYAML + "    checkout: shared\n" + tc.extra))
-			if !hasProblem(problems, tc.path, msg, 0) {
-				t.Errorf("problems = %v, want one at %s: %s", problems, tc.path, msg)
-			}
-		})
 	}
 }
 

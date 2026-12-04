@@ -870,7 +870,7 @@ func (e *cloudEnv) checkExecution(ctx context.Context, x *backend.Execution, nam
 // (batch.JobID) and its labels carry the variant as gcp.LabelWorkflow
 // (batch.Labels), which is what its Terraform module and the reaper read it
 // back as. Only one caller derives a name a backend would have to have
-// deployed -- `gcp.JobName(slug, variant)` for the job `fugaro update --repo`
+// deployed -- `gcp.JobName(slug, variant)` for the job `fugaro update`
 // applies per repository -- and that one is behind an assertion that the
 // selected backend keeps deployed jobs at all (run.go's jobImageReader, whose
 // other arm is Batch; TestTheWorkflowVariantIsTheNameBothBackendsDeriveFrom
@@ -982,22 +982,6 @@ func repoFromOrigin(origin string) (string, bool) {
 func checkoutConfig(ctx context.Context, repo string) *config.Config {
 	cfg, _ := checkoutParse(ctx, repo)
 	return cfg
-}
-
-// refuseSharedCheckout refuses a launch from repo's checkout when its
-// fugaro.yaml (or the project layer it resolves over) declares checkout:
-// shared before the release that builds shared images. A launch reads that
-// file leniently, so without this the refused file just reads as no file and
-// the launch fails on whatever it then lacks (the git provider, the
-// workflow), or starts a job the runner refuses at bootstrap.
-func refuseSharedCheckout(ctx context.Context, repo string) error {
-	_, problems := checkoutParse(ctx, repo)
-	for _, p := range problems {
-		if strings.Contains(p.Message, config.SharedCheckoutRefusal) {
-			return userErr("fugaro.yaml: %s (see fugaro validate)", p)
-		}
-	}
-	return nil
 }
 
 // noCheckoutKey is the context key withoutCheckout installs.

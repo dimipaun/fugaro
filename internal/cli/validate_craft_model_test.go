@@ -20,7 +20,6 @@ project: aurora
 gcp_project: aurora-gcp
 git: { provider: github }
 agent:
-  auth: api-key
   crafts:
     review: {access: anthropic-key}
     senior-review: {model: claude-opus-4}
@@ -134,7 +133,6 @@ project: aurora
 gcp_project: aurora-gcp
 git: { provider: github }
 agent:
-  auth: api-key
   model: claude-sonnet-5-5
   models: { background: claude-sonnet-5-5 }
   crafts:
@@ -153,7 +151,6 @@ project: aurora
 git: { provider: github, base_branch: develop }
 budget: { allowed_models: [claude-sonnet-5-5] }
 agent:
-  auth: api-key
   model: claude-sonnet-5-5
   first_line_review: off
   crafts:
@@ -211,7 +208,6 @@ const launchCraftSameModelYAML = `version: 1
 project: aurora
 git: { provider: github, base_branch: develop }
 agent:
-  auth: api-key
   model: claude-sonnet-5-5
   models: { reviewer: claude-opus-4-1 }
   first_line_review: on
@@ -269,7 +265,6 @@ project: aurora
 git: { provider: github, base_branch: develop }
 budget: { allowed_models: [claude-sonnet-5-5] }
 agent:
-  auth: api-key
   model: claude-sonnet-5-5
   first_line_review: %s
   crafts:
@@ -351,7 +346,6 @@ project: aurora
 git: { provider: github, base_branch: develop }
 budget: { allowed_models: [claude-opus-4-1, deepseek/deepseek-v4.1-flash] }
 agent:
-  auth: api-key
   model: claude-opus-4-1
   first_line_review: auto
   crafts:
@@ -416,7 +410,6 @@ gcp_project: aurora-gcp
 defaults:
   git: { provider: github }
   agent:
-    auth: api-key
     crafts:
       coder: {model: deepseek/deepseek-v4.1-flash}
 `

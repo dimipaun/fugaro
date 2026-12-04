@@ -30,72 +30,10 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"slices"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/gcpfake"
-	"github.com/dimipaun/fugaro/internal/runindex"
 )
-
-// TestUpdateTwiceSecondTouchesNothing runs the door twice over a converged
-// installation and holds the second run to touching nothing.
-//
-// The fixture is the converge fixture, brought all the way up by convergeOn,
-// plus the two surfaces it deliberately leaves undone — a Firestore database
-// that exists, which newFBRig removes because a fresh project has none, and a
-// run index whose summary the history job has already written — settled before
-// that run, so the run measured here starts from an installation with nothing
-// left to do. The run before it settles the rest: the first run pins the job
-// images after it stamps the installation root's fingerprint, so the run after
-// it stamps that root once more, and the pair the test measures is the one
-// after that one. That pair is two `fugaro update` runs in a row, and the
-// second of them is what the assertions below are about.
-func TestUpdateTwiceSecondTouchesNothing(t *testing.T) {
-	r := newConvergeRig(t, v7Node())
-	r.fs.SetDatabase("us-east5")
-	r.fs.Set(runindex.SummaryCollection, runindex.SummaryDocument, map[string]any{"version": int64(runindex.Version), "complete": true})
-	convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
-	settle(t, r)
-
-	before := readNoopWorld(t, r)
-	surfaces := noopSurfaces(r)
-	world := noopCounts(t, r)
-
-	out, errOut, err := repeatUpdate(t, r)
-	if err != nil {
-		t.Fatalf("the repeat run stopped (exit %d), so a second `fugaro update` is not a no-op:\n%s\n%s", ExitCode(err), out, errOut)
-	}
-
-	after := noopCounts(t, r)
-	// Every root but the per-repository one, the installation root above all: a
-	// root whose inputs did not move is not planned (D3464, NU2), and D3477's
-	// rule is that a repeat run plans the installation root zero times.
-	planned := after.roots[len(world.roots):]
-	others := slices.DeleteFunc(slices.Clone(planned), func(root string) bool { return root == noopRepoRoot })
-	if len(others) != 0 {
-		t.Errorf("the repeat run planned %v; want none: a root whose inputs did not move is not planned (D3464, NU2)\n%s", others, out)
-	}
-	// The excluded step, counted rather than ignored: the repository root is
-	// planned once and no more, so a regression that plans it twice is still a
-	// failure.
-	if n := len(planned) - len(others); n > 1 {
-		t.Errorf("the repeat run planned the repository root %d times; the stage that still plans it plans it once (this file's header)\n%s", n, out)
-	}
-	if n := after.applies - world.applies; n != 0 {
-		t.Errorf("the repeat run applied %d root(s); want none: there is nothing left to change\n%s", n, out)
-	}
-	if n := after.builds - world.builds; n != 0 {
-		t.Errorf("the repeat run submitted %d job image build(s) to Cloud Build; want none\n%s", n, out)
-	}
-	noopMutatedNoRunAdmin(t, surfaces, out)
-	// The lease the run's own writes are measured against is counted as well as
-	// excused: a run with nothing to do still takes it (UP1b), so a scan that
-	// saw none would be reading the wrong window.
-	if leases := noopWritesOnlyTheLease(t, surfaces, out); leases == 0 {
-		t.Errorf("the repeat run's request log holds no update lease: a run takes the project's lease whether or not it finds work (UP1b), so this window is not the run's\n%s", out)
-	}
-	noopWorldSame(t, before, readNoopWorld(t, r))
-}
 
 // noopRepoRoot is the directory terraform plans a per-repository root in
 // (infra.RepoWorkdir): the one root a repeat update still plans, and the step

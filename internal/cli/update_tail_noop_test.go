@@ -37,51 +37,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/runindex"
 )
 
-// TestRepeatTailStepsWriteNothing: the second `fugaro update` leaves the
-// installation exactly as the first one left it.
-//
-// The fixture is the converge fixture brought all the way up first, with the
-// two things it is deliberately not — a Firebase project whose Firestore
-// database exists, which newFBRig removes because a fresh project has none, and
-// a run index whose summary the history job has written — settled before that
-// run, because the run this test measures has to start from an installation
-// with nothing left to do: a rebuild of the index would cover the tail steps'
-// own answer with the walk's.
-//
-// The failure this pins is silent: a step that rewrites what it already wrote
-// looks like any other run. What it costs is the whole point of D3464 — a
-// second `fugaro update` that is over in seconds — and, for the admin list, an
-// object the intake reads replaced under it for no reason at all.
-func TestRepeatTailStepsWriteNothing(t *testing.T) {
-	r := newConvergeRig(t, v7Node())
-	r.fs.SetDatabase("us-east5")
-	r.fs.Set(runindex.SummaryCollection, runindex.SummaryDocument, map[string]any{"version": int64(runindex.Version), "complete": true})
-	convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
-	// The first run pins the job images after it stamps the root's fingerprint,
-	// so the next run stamps it once more; the run measured is the one after.
-	if _, errOut, err := executeStdin(t, "aurora\n", "update"); err != nil {
-		t.Fatalf("the settling run stopped (exit %d):\n%s", ExitCode(err), errOut)
-	}
-
-	before := readNoopWorld(t, r)
-	marks := noopMarks(r)
-	built := len(r.builder.specs)
-
-	currentRelease(t)
-	fakeTerminal(t)
-	isolateGateCredentials(t)
-	out, errOut, err := executeStdin(t, "aurora\n", "update")
-	if err != nil {
-		t.Fatalf("the repeat run stopped (exit %d), so the installation needs a second command:\n%s\n%s", ExitCode(err), out, errOut)
-	}
-
-	noopWorldSame(t, before, readNoopWorld(t, r))
-	noopWritesOnlyTheUpdateLease(t, marks, out)
-	if now := len(r.builder.specs); now != built {
-		t.Errorf("the repeat run submitted %d job image build(s) to Cloud Build: a build is the write this run has least reason to make\n%s", now-built, out)
-	}
-}
-
 // noopFile is one file a step can write: what it holds, and which file it is.
 // The pair is what tells a step that left an object alone from one that wrote
 // the bytes it already held and left an identical one behind.

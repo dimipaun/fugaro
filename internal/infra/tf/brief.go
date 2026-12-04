@@ -46,7 +46,7 @@ func Brief(p *Plan) string {
 // Counts is a plan's totals as the one line a step's own line carries —
 // "6 to create, 2 to update, 5 to delete" — without Brief's heading: the
 // terminal's account of a plan a caller prints as a step rather than as a
-// block (the update --repo door's own line). It is counts.brief and not a
+// block (the update door's own line). It is counts.brief and not a
 // second reading of the plan, so the step line and the plan view cannot
 // disagree about what the plan holds.
 func Counts(p *Plan) string {

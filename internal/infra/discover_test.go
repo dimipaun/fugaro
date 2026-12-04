@@ -202,15 +202,14 @@ func TestDiscoverImportsOwned(t *testing.T) {
 	web := spec.Workflows["web"]
 	p := "projects/proj-1234/"
 	want := map[string]string{
-		`module.repo.google_secret_manager_secret.this["bitbucket-token"]`:    p + "secrets/" + spec.Secrets["bitbucket-token"],
-		`module.repo.google_secret_manager_secret.this["claude-oauth-token"]`: p + "secrets/" + spec.Secrets["claude-oauth-token"],
-		`module.repo.google_secret_manager_secret.this["sandbox-probe"]`:      p + "secrets/" + spec.Secrets["sandbox-probe"],
-		`module.repo.google_artifact_registry_repository.images`:              p + "locations/us-east5/repositories/" + spec.Registry.RepositoryID,
-		`module.repo.google_service_account.build`:                            p + "serviceAccounts/" + spec.BuildServiceAccountEmail,
-		`module.repo.google_cloud_run_v2_job.check[0]`:                        p + "locations/us-east5/jobs/" + spec.Check.Job,
-		`module.repo.google_cloud_scheduler_job.check[0]`:                     p + "locations/" + spec.Check.SchedulerRegion + "/jobs/" + spec.Check.SchedulerJob,
-		`module.repo.module.workflow["web"].google_service_account.job`:       p + "serviceAccounts/" + web.ServiceAccountEmail,
-		`module.repo.module.workflow["web"].google_cloud_run_v2_job.this[0]`:  p + "locations/us-east5/jobs/" + web.Job,
+		`module.repo.google_secret_manager_secret.this["bitbucket-token"]`:   p + "secrets/" + spec.Secrets["bitbucket-token"],
+		`module.repo.google_secret_manager_secret.this["sandbox-probe"]`:     p + "secrets/" + spec.Secrets["sandbox-probe"],
+		`module.repo.google_artifact_registry_repository.images`:             p + "locations/us-east5/repositories/" + spec.Registry.RepositoryID,
+		`module.repo.google_service_account.build`:                           p + "serviceAccounts/" + spec.BuildServiceAccountEmail,
+		`module.repo.google_cloud_run_v2_job.check[0]`:                       p + "locations/us-east5/jobs/" + spec.Check.Job,
+		`module.repo.google_cloud_scheduler_job.check[0]`:                    p + "locations/" + spec.Check.SchedulerRegion + "/jobs/" + spec.Check.SchedulerJob,
+		`module.repo.module.workflow["web"].google_service_account.job`:      p + "serviceAccounts/" + web.ServiceAccountEmail,
+		`module.repo.module.workflow["web"].google_cloud_run_v2_job.this[0]`: p + "locations/us-east5/jobs/" + web.Job,
 	}
 	if got := importMap(im); !maps.Equal(got, want) {
 		t.Errorf("imports:\n got %v\nwant %v", got, want)
@@ -242,8 +241,8 @@ func TestDiscoverCreatesWhatIsMissing(t *testing.T) {
 	if len(im.List) != 0 || len(ex.Jobs) != 0 {
 		t.Errorf("imports %v, existing %+v; want nothing on an empty project", im.List, ex)
 	}
-	if im.Bindings.Adopted != 0 || im.Bindings.New != 4 {
-		t.Errorf("bindings = %+v, want 0 adopted and 4 new (a bucket grant and three accessors)", im.Bindings)
+	if im.Bindings.Adopted != 0 || im.Bindings.New != 3 {
+		t.Errorf("bindings = %+v, want 0 adopted and 3 new (a bucket grant and two accessors)", im.Bindings)
 	}
 }
 
@@ -1204,8 +1203,8 @@ func TestReadinessWaitsForImageAndSecrets(t *testing.T) {
 		return got.Workflows["web"].DeployJob, out
 	}
 	ok, missing := ready()
-	if ok || len(missing) != 5 {
-		t.Errorf("deploy %v, missing %q; want no job, three secrets, the image and the check's credential", ok, missing)
+	if ok || len(missing) != 4 {
+		t.Errorf("deploy %v, missing %q; want no job, two secrets, the image and the check's credential", ok, missing)
 	}
 	if !slices.ContainsFunc(missing, func(s string) bool { return strings.Contains(s, "image not built yet") }) {
 		t.Errorf("missing = %q", missing)
@@ -1213,7 +1212,7 @@ func TestReadinessWaitsForImageAndSecrets(t *testing.T) {
 	web := spec.Workflows["web"]
 	f.ar.AddRepository("proj-1234", "us-east5", spec.Registry.RepositoryID, with(managed, gcp.LabelRepo, spec.Label))
 	f.ar.SetTag("proj-1234", "us-east5", spec.Registry.RepositoryID, strings.TrimSuffix(strings.TrimPrefix(web.Image, spec.RegistryPath+"/"), ":latest"), "latest")
-	if ok, missing := ready(); ok || len(missing) != 4 {
+	if ok, missing := ready(); ok || len(missing) != 3 {
 		t.Errorf("with the image: deploy %v, missing %q", ok, missing)
 	}
 	for logical, id := range spec.Secrets {
@@ -1221,43 +1220,6 @@ func TestReadinessWaitsForImageAndSecrets(t *testing.T) {
 	}
 	if ok, missing := ready(); !ok || len(missing) != 0 {
 		t.Errorf("with the image and secrets: deploy %v, missing %q", ok, missing)
-	}
-}
-
-// A named account's job variant (gcp.WorkflowVariant, design
-// docs/named-oauth-tokens/spec.md §4) shares its logical workflow's one
-// image, built once: its own "image not built yet" hint must still tell the
-// owner to run fugaro image build --workflow <the fugaro.yaml name>, never
-// --workflow <the variant key>, which --workflow does not accept.
-func TestReadinessImageHintNamesTheLogicalWorkflow(t *testing.T) {
-	ctx := context.Background()
-	f := newCloud(t)
-	in := sandboxInputs(t, m5Additions+claudeAccountsLC)
-	spec, err := Repo(in)
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.gcs.AddBucket(spec.Installation.RunsBucket, testProjectNumber, managed)
-	_, ex, err := DiscoverRepo(ctx, f.c, spec)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, missing, err := Readiness(ctx, f.c, spec, ex, false, "update")
-	if err != nil {
-		t.Fatal(err)
-	}
-	found := false
-	for _, m := range missing {
-		if m.Workflow != "web_acme-personal" || m.Kind != MissingImage {
-			continue
-		}
-		found = true
-		if strings.Contains(m.Reason, "--workflow web_acme-personal") || !strings.Contains(m.Reason, "--workflow web") {
-			t.Errorf("the named variant's missing reason is %q; want it to say --workflow web, never the variant key", m.Reason)
-		}
-	}
-	if !found {
-		t.Fatal("no MissingImage entry for the named account's job variant")
 	}
 }
 
@@ -2467,86 +2429,5 @@ func TestProjectSecretsFixtureIsTheGoldenPlusOneKey(t *testing.T) {
 	repo["project_secrets"] = map[string]any{"bitbucket-token": gcp.ProjectSecretID("aurora", "bitbucket-token")}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("project-secrets.tfvars.json is not bitbucket-oauth.tfvars.json plus the one project_secrets key:\n got %v\nwant %v", got, want)
-	}
-}
-
-// TestDiscoveryDoesNotBringADeletedContainerBack is KS15's discovery half
-// (R7, D3005). The release takes the name out of the spec's Secrets before
-// anything reads the cloud, and the container is still live and still labelled
-// while the run that means to delete it goes on -- so the label read that adopts
-// a container the configuration no longer computes (N4) has to skip it. A name
-// it adopted back would be planned for, imported and kept, and the deletion the
-// run is about to make would be a deletion of a container its own plan says to
-// keep.
-//
-// The repository is the switched one the release happens on: a repository the
-// credentials service serves mounts no model credential at all
-// (infra.RepoSpec.ModelSecretsServed == all), which is what makes an unmounted
-// model container possible in the first place.
-//
-// The pair of cases is the whole of it -- the SAME live, labelled, unmounted
-// container, once as an ordinary extra secret and once as one the run released.
-// The first is unioned back into the plan's Secrets, which is the floor under
-// the second: discovery answers nothing for a released name, so Readiness (the
-// union that could put it back) has nothing to put back.
-func TestDiscoveryDoesNotBringADeletedContainerBack(t *testing.T) {
-	f := newCloud(t)
-	spec := repoRootServed(t, chainAPIKeyAgent, repoRootAPIKeyLC, config.BudgetObserve)
-	logical := config.AnthropicSecret
-	id := spec.Secrets[logical]
-	if id == "" {
-		t.Fatalf("the fixture's served spec declares no %s container: %v", logical, spec.Secrets)
-	}
-	if got := spec.CopiedModelContainerCandidates(); !slices.Contains(got, logical) {
-		t.Fatalf("the fixture is not the release's class: candidates = %v, want %s", got, logical)
-	}
-	liveContainer(f, spec, id, logical)
-
-	// The ordinary update: the configuration no longer computes the name, and a
-	// live labelled container is the whole of what the labels know.
-	plain := cloneRepoSpec(spec)
-	delete(plain.Secrets, logical)
-	_, ex, err := DiscoverRepo(context.Background(), f.c, plain)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if ex.ExtraSecrets[logical] != id {
-		t.Fatalf("the fixture does not adopt a live labelled container: ExtraSecrets = %v, want %s -> %s", ex.ExtraSecrets, logical, id)
-	}
-	if got, _, err := Readiness(context.Background(), f.c, plain, ex, false, "update"); err != nil {
-		t.Fatal(err)
-	} else if got.Secrets[logical] != id {
-		t.Errorf("out.Secrets = %v, want the live container unioned back (N4)", got.Secrets)
-	}
-
-	// The run that releases it: the same spec, with the name its own bundle read
-	// released. Discovery must answer nothing for it, write no import for it,
-	// and leave the union nothing to re-produce.
-	released := cloneRepoSpec(plain)
-	released.CopiedModelSecrets = []string{logical}
-	im, ex, err := DiscoverRepo(context.Background(), f.c, released)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got, ok := ex.ExtraSecrets[logical]; ok {
-		t.Errorf("discovery adopted a released container back: ExtraSecrets[%s] = %s", logical, got)
-	}
-	addr := secretContainerAddress(logical)
-	if slices.ContainsFunc(im.List, func(i Import) bool {
-		return i.To == addr && i.ID == "projects/"+released.GCPProject+"/secrets/"+id
-	}) {
-		t.Errorf("an import was written for a released container: imports = %+v", im.List)
-	}
-	got, _, err := Readiness(context.Background(), f.c, released, ex, false, "update")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := got.Secrets[logical]; ok {
-		t.Errorf("Readiness unioned a released name back into the plan's Secrets: %v", got.Secrets)
-	}
-	// And the spec the root is planned with therefore declares no container for
-	// the name: the release is a spec and no .tf edit (F35).
-	if slices.Contains(got.Addresses(), addr) {
-		t.Errorf("the plan still produces the released container's address %s", addr)
 	}
 }

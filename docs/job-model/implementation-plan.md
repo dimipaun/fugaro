@@ -323,14 +323,14 @@ list at launch. Multi-repository baking already exists (`bake_repos`, `repo_imag
 - Commit: `job-model J5a: the old jobs retire`. Reviewer tier: opus, independent review.
 
 #### J5b: the service forgets retired accounts
-- Acceptance: the service stops admitting a per-repository, shared or review account **only once its job is gone** (a skipped busy job keeps its admission); `ReviewAccounts` and the `ReviewVariantSuffix` names go when none is left.
+- Acceptance: the service stops admitting a per-repository, shared or review account **only once its job is gone** (a skipped busy job keeps its admission); `ReviewAccounts` and the `ReviewVariantSuffix` names go when none is left. Two halves are not this release's and are named where they land: the per-repository table keeps every row because no per-repository job is retired until J5c (J5c's acceptance drops the row with the job), and `ReviewAccounts`/`ReviewVariantSuffix` stay because a switch-off installation still deploys review twins and their service must still admit them (JX9 removes them with the review axis).
 - Files: `internal/credsvc/review.go`, `internal/credsvc/identity_ticket.go`, `internal/cli/credentials_serve.go`, `internal/credsvc/review_test.go`.
 - Tests: `TestAdmissionDropsOnlyForGoneJobs`. Command: `go test ./internal/credsvc/ ./internal/cli/ -run TestAdmissionDropsOnlyForGoneJobs -count=1`
 - Red step: fails: a retired account is still admitted.
 - Depends on: J5a (behaviour). Commit: `job-model J5b: the service forgets retired accounts`. Reviewer tier: opus, independent review.
 
 #### J5c: no per-repository job is planned (F14, F30)
-- Acceptance: `RepoSpec` plans no workflow job, job account or secret mount per repository; `modules/repo` keeps nothing a profile job needs; an installation at release N converges.
+- Acceptance: `RepoSpec` plans no workflow job, job account or secret mount per repository; `modules/repo` keeps nothing a profile job needs; an installation at release N converges; the credentials service's per-repository table (`job_accounts`) loses the row of every per-repository job this step retires, the drop J5b left here.
 - Files: `internal/infra/repo.go`, `deploy/terraform/gcp/modules/repo/workflows.tf`, `deploy/terraform/gcp/modules/repo/secrets.tf`, `internal/infra/repo_test.go`.
 - Tests: `TestNoPerRepoJobPlanned`. Command: `go test ./internal/infra/ -run TestNoPerRepoJobPlanned -count=1`
 - Red step: fails: a workflow job is planned.
@@ -358,8 +358,8 @@ list at launch. Multi-repository baking already exists (`bake_repos`, `repo_imag
 - Depends on: JX6 (behaviour: the plan may drop it once nothing calls it). Commit: `job-model JX7: the infra plans no job per account`. Reviewer tier: opus, independent review.
 
 #### JX9: `WorkflowVariant` goes (X9, handed over, both backends)
-- Acceptance: as X9: `WorkflowVariant` and its names leave both backends, the account config, the sweeper and the runner.
-- Files: `internal/backend/gcp/names.go`, `internal/backend/batch/names.go`, `internal/config/claude_accounts.go`, `internal/budget/sweep.go`, `internal/runner/projectjob.go`, `internal/backend/gcp/names_variant_test.go` (new).
+- Acceptance: as X9: `WorkflowVariant` and its names leave both backends, the account config, the sweeper and the runner; `credsvc.ReviewAccounts` and `credsvc.ReviewVariantSuffix` go here too, with the review axis — the half J5b's acceptance left for the release that no longer deploys a review twin.
+- Files: `internal/backend/gcp/names.go`, `internal/backend/batch/names.go`, `internal/config/claude_accounts.go`, `internal/budget/sweep.go`, `internal/runner/projectjob.go`, `internal/credsvc/review.go`, `internal/credsvc/server.go`, `internal/credsvc/identity_ticket.go`, `internal/cli/credentials_serve.go`, `internal/backend/gcp/names_variant_test.go` (new).
 - Tests: `TestNoWorkflowVariant`. Command: `go test ./internal/backend/gcp/ -run TestNoWorkflowVariant -count=1`
 - Red step: fails: the function exists.
 - Depends on: JX7, J5b (behaviour: nothing plans or admits with it). Commit: `job-model JX9: WorkflowVariant goes`. Reviewer tier: opus, independent review.
@@ -415,8 +415,10 @@ Seven edges broken by two contracts; the critical path's weight goes from 20 to 
 
 | File | Writers (level) |
 | --- | --- |
-| `internal/credsvc/identity_ticket.go` | RS1 (0), J5b (N+1 step 2) |
-| `internal/credsvc/review.go` | RS2a (1), J5b (N+1 step 2) |
+| `internal/credsvc/identity_ticket.go` | RS1 (0), J5b (N+1 step 2), JX9 (N+1 step 4) |
+| `internal/credsvc/review.go` | RS2a (1), J5b (N+1 step 2), JX9 (N+1 step 4) |
+| `internal/credsvc/server.go` | JX9 (N+1 step 4) |
+| `internal/cli/credentials_serve.go` | J5b (N+1 step 2), JX9 (N+1 step 4) |
 | `internal/infra/spec.go` | J2a (3), JX7 (N+1 step 3), IM3 (N+1 step 4) |
 | `internal/infra/tfvars.go` | J2b (4), JX7 (N+1 step 3) |
 | `deploy/terraform/gcp/roots/installation/main.tf` | J2a (3), J2b (4), J5a (N+1 step 1) |
