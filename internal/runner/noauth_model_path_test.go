@@ -15,9 +15,17 @@ package runner
 //   - TestNeitherServiceNorNamedAuthIsRefused — a file naming no auth on a job
 //     with no address has nothing left to call with and is refused, naming the
 //     fix.
+//   - TestANoAuthRunsDirectCallNeverAsksForVertexNames — the same run's direct
+//     (judge-step) call goes out as an ordinary Anthropic one, on the gateway's
+//     per-run token, and is never refused for the CLOUD_ML_REGION and
+//     ANTHROPIC_VERTEX_PROJECT_ID names the job does not hold.
 
 import (
 	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/agent"
@@ -134,5 +142,59 @@ func TestNeitherServiceNorNamedAuthIsRefused(t *testing.T) {
 	}
 	if err := r.checkBudget(context.Background()); vertexRefused(err) {
 		t.Errorf("a run with no auth of its own was refused as a Vertex budget: %v", err)
+	}
+}
+
+// TestANoAuthRunsDirectCallNeverAsksForVertexNames: a registered step's call is
+// built by messages, the request DirectCall makes (directcall.go), and it must
+// be spelled as the upstream the gateway was built with — servedAuth — not as
+// the file's own auth. On this run those differ: the file names no auth of its
+// own, so the run is the service's and must go out as an ordinary Anthropic
+// call on the gateway's per-run token. Built from modelAuth it would be spelled
+// vertex instead and refused for the CLOUD_ML_REGION and
+// ANTHROPIC_VERTEX_PROJECT_ID names this job's environment does not carry.
+func TestANoAuthRunsDirectCallNeverAsksForVertexNames(t *testing.T) {
+	ctx := context.Background()
+	var gotPath, gotKey string
+	var gotBody map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		gotPath = req.URL.Path
+		gotKey = req.Header.Get("x-api-key")
+		raw, _ := io.ReadAll(req.Body)
+		_ = json.Unmarshal(raw, &gotBody)
+		w.Header().Set("content-type", "application/json")
+		_, _ = io.WriteString(w, `{"content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn"}`)
+	}))
+	defer srv.Close()
+
+	r := svcRun(t, "vertex", func(r *run) {
+		// No ANTHROPIC_VERTEX_PROJECT_ID and no CLOUD_ML_REGION: the job holds
+		// neither, and this call must not ask for one.
+		r.d.Env = []string{credentialsServiceURLEnv + "=https://creds.example.run.app"}
+		r.cfgRes = noAuthResolution()
+	})
+	r.gwAgent = &agent.Gateway{BaseURL: srv.URL, Token: "gw-run-token"}
+	if got := r.servedAuth(); got != config.AuthCascade {
+		t.Fatalf("servedAuth() = %q, want %s", got, config.AuthCascade)
+	}
+
+	ans, err := r.messages(ctx, r.gwAgent.BaseURL, r.gwAgent.Token, StepCall{Prompt: "judge this"}, 64)
+	if err != nil {
+		t.Fatalf("a service-routed no-auth run's direct call was refused: %v", err)
+	}
+	if ans.Text != "ok" {
+		t.Errorf("the answer is %q, want %q", ans.Text, "ok")
+	}
+	if gotPath != "/v1/messages" {
+		t.Errorf("the call went to %q, want the ordinary Anthropic path", gotPath)
+	}
+	if gotKey != "gw-run-token" {
+		t.Errorf("x-api-key = %q, want the gateway's per-run token", gotKey)
+	}
+	if _, ok := gotBody["anthropic_version"]; ok {
+		t.Errorf("the call is spelled as Vertex's: %v", gotBody)
+	}
+	if gotBody["model"] == nil {
+		t.Errorf("the call names no model: %v", gotBody)
 	}
 }
