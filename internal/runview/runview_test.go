@@ -35,6 +35,16 @@ func exec(state backend.State) *backend.Execution {
 	return e
 }
 
+// endedAgo is a terminal execution the backend reports as having ended d
+// before the clock the tests read: exec() ends its executions 30 minutes back,
+// well past the grace, and this is the same failure at any other distance from
+// it -- the boundary runstore.ClaimTTL is what a caller varies.
+func endedAgo(d time.Duration) *backend.Execution {
+	e := exec(backend.StateFailed)
+	e.Completed = now.Add(-d)
+	return e
+}
+
 // preemptedExec is an execution the platform reclaimed: a terminal failure the
 // backend read as a Spot preemption (backend.Execution.Preempted).
 func preemptedExec() *backend.Execution {
@@ -57,7 +67,9 @@ func preemptedExec() *backend.Execution {
 //   - a terminal failure that is not a preemption stays what it is today when
 //     a record exists (infra_error, `execution ended without finalizing`), so
 //     a crashed runnable is never called reclaimed -- and with no record at
-//     all it is `ended before it started`, the run that never got going;
+//     all it is `ended before it started`, the run that never got going, but
+//     only past runstore.ClaimTTL: the runner writes its record as it exits,
+//     and an execution that ended inside that grace is still an infra_error;
 //   - a cancelled execution stays cancelled;
 //   - a PENDING or RUNNING execution is not derived: a live run must never be
 //     shown as failed;
@@ -84,6 +96,17 @@ func TestJoinDerivesAPreemption(t *testing.T) {
 			Input{Task: spec, Launch: launch, Record: rec(runstore.StatusRunning, nil), Exec: exec(backend.StateFailed)}},
 		{"ended before it started", "failed", ReasonEndedBeforeStarted, "",
 			Input{Task: spec, Launch: launch, Exec: exec(backend.StateFailed)}},
+		// The inner side of the same boundary, and the reason it is one: the
+		// runner writes its record as it exits, so a record can still be landing
+		// when the execution is already terminal. An execution that ended inside
+		// runstore.ClaimTTL is not a run that died on its way up -- nothing has
+		// had the time -- and it keeps the infra_error its state gives it.
+		{"a terminal execution ended inside the claim TTL", "infra_error", ReasonNoFinalRecord + " (failed)", "",
+			Input{Task: spec, Launch: launch, Exec: endedAgo(time.Minute)}},
+		// And the boundary itself: the grace is `>=`, so an execution that ended
+		// exactly ClaimTTL ago is the first instant the run reads as dead.
+		{"a terminal execution ended exactly at the claim TTL", "failed", ReasonEndedBeforeStarted, "",
+			Input{Task: spec, Launch: launch, Exec: endedAgo(runstore.ClaimTTL)}},
 		{"a cancelled execution", "cancelled", "execution cancelled before the run finalized", "",
 			Input{Task: spec, Launch: launch, Record: rec(runstore.StatusRunning, nil), Exec: exec(backend.StateCancelled)}},
 		{"still running", "running", "", "",

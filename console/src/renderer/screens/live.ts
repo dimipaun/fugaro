@@ -349,11 +349,12 @@ export function deadlineFlag(deadline: string): RunFlag | null {
   }
 }
 
-/** QUEUED_FLAGS are the two the bucket side contributes (`JSONRun.Queued`,
- * `JSONRun.Stuck`): a run known only from the runs bucket, and one that has
- * gone `QueuedStuckAfter` without a registry entry showing up. They are not
- * health and they are not deadlines, so they are drawn beside them rather than
- * mapped onto them. */
+/** QUEUED_FLAGS are the three the bucket side contributes (`JSONRun.Queued`,
+ * `JSONRun.Stuck`, `JSONRun.Failed`): a run known only from the runs bucket,
+ * one that has gone `QueuedStuckAfter` without a registry entry showing up, and
+ * one whose runner died before it wrote anything. They are not health and they
+ * are not deadlines, so they are drawn beside them rather than mapped onto
+ * them. */
 const QUEUED_FLAG: RunFlag = Object.freeze({
   name: 'queued',
   tone: 'queued',
@@ -364,6 +365,16 @@ const STUCK_FLAG: RunFlag = Object.freeze({
   tone: 'alarm',
   because: 'still no registry entry well past the point one should have appeared',
 })
+/** FAILED_FLAG is the verdict the CLI derived for a run nothing is waiting for
+ * any more: the runner died on its way up, so no registry entry is ever coming
+ * (`internal/watch/queued.go`'s `ReasonEndedBeforeStarted`). It is an alarm and
+ * not a queue: `queued` stays on the row -- the runs bucket alone still knows
+ * it -- and this is the flag that says the wait is over. */
+const FAILED_FLAG: RunFlag = Object.freeze({
+  name: 'failed',
+  tone: 'alarm',
+  because: 'the runner died before it wrote anything: no registry entry will appear',
+})
 
 /** runFlags is every flag on a run, in the order the design lists them. */
 export function runFlags(run: RunView): readonly RunFlag[] {
@@ -373,7 +384,11 @@ export function runFlags(run: RunView): readonly RunFlag[] {
   const deadline = deadlineFlag(run.deadline)
   if (deadline !== null) flags.push(deadline)
   if (run.stuck) flags.push(STUCK_FLAG)
-  if (run.queued) flags.push(QUEUED_FLAG)
+  // A dead run is not queued: the CLI's own frame prints its verdict in place of
+  // the queued word (`internal/watch/plain.go`'s `flags`), and the two flags
+  // side by side in one cell would say both.
+  if (run.failed) flags.push(FAILED_FLAG)
+  else if (run.queued) flags.push(QUEUED_FLAG)
   return flags
 }
 
@@ -733,6 +748,13 @@ export interface LiveRunRow {
   readonly tone: RunTone
   readonly queued: boolean
   readonly stuck: boolean
+  /** the CLI's verdict on a row the runs bucket alone knows whose runner died
+   * before it wrote anything (`JSONRun.Failed`, the reason
+   * `ReasonEndedBeforeStarted` beside it): **`queued` stays set on such a row,
+   * so this is the one fact that tells a run still waiting from one nothing is
+   * waiting for.** A row drawn as a plain queued one would show a dead run as a
+   * healthy wait, which is the reading this flag exists to prevent. */
+  readonly failed: boolean
   /** the console's sentence about a flag the run's own age cannot support, or
    * `null` when there is nothing impossible to report */
   readonly contradiction: string | null
@@ -1103,6 +1125,7 @@ function rowOf(run: RunView, rigor: ReadonlyMap<string, RigorView>): LiveRunRow 
     tone: rowTone(flags),
     queued: run.queued,
     stuck: run.stuck,
+    failed: run.failed,
     contradiction: contradiction(run.health, age),
     rigor: rigor.get(run.run) ?? null,
   }
@@ -1221,12 +1244,16 @@ export function pipelineOf(row: LiveRunRow): readonly DrawnSegment[] {
  * claim that the run has finished, and the pipeline bar beside it says which
  * segment it is at.
  */
-export type RunState = 'queued' | 'running' | 'lost' | 'done'
+export type RunState = 'queued' | 'failed' | 'running' | 'lost' | 'done'
 
 /** runStateOf is the one word for a run's condition. The order of the tests is
- * the order of precedence: a queued run has no stage to be lost at, and a lost
- * heartbeat is the worse fact of the two remaining. */
+ * the order of precedence: a run whose runner died before it wrote anything is
+ * `failed` before everything else, because the wire still calls it queued -- it
+ * is a bucket-only row, and that is all `queued` ever said -- and nothing is
+ * waiting for it; then a queued run, which has no stage to be lost at; then a
+ * lost heartbeat, the worse fact of the two remaining. */
 export function runStateOf(row: LiveRunRow): RunState {
+  if (row.failed) return 'failed'
   if (row.queued) return 'queued'
   if (row.flags.some((flag) => flag.name === 'lost')) return 'lost'
   if (stageSegment(row.stage) === 'done') return 'done'
@@ -1234,13 +1261,16 @@ export function runStateOf(row: LiveRunRow): RunState {
 }
 
 /**
- * RUN_QUEUED_WORD, RUN_RUNNING_WORD, RUN_LOST_WORD and RUN_DONE_WORD are the
- * console's own words for the four states, declared once each so that the copy a
- * person reads and the word the union names cannot drift. They are this file's
- * vocabulary and not a document's: `stateWordInto` is the only thing that draws
- * them, and it draws nothing else.
+ * RUN_QUEUED_WORD, RUN_FAILED_WORD, RUN_RUNNING_WORD, RUN_LOST_WORD and
+ * RUN_DONE_WORD are the console's own words for the five states, declared once
+ * each so that the copy a person reads and the word the union names cannot
+ * drift. They are this file's vocabulary and not a document's: `stateWordInto`
+ * is the only thing that draws them, and it draws nothing else. `failed` is the
+ * same word the CLI's own row carries in its STAGE column for the same run, so
+ * the two surfaces read the same way.
  */
 const RUN_QUEUED_WORD = 'queued'
+const RUN_FAILED_WORD = 'failed'
 const RUN_RUNNING_WORD = 'running'
 const RUN_LOST_WORD = 'lost'
 const RUN_DONE_WORD = 'done'
@@ -1261,16 +1291,18 @@ const MARK_DANGER = 'danger'
  * would be a comparison that can drift from the one on screen. */
 function stateWord(state: RunState): string {
   if (state === 'queued') return RUN_QUEUED_WORD
+  if (state === 'failed') return RUN_FAILED_WORD
   if (state === 'lost') return RUN_LOST_WORD
   if (state === 'done') return RUN_DONE_WORD
   return RUN_RUNNING_WORD
 }
 
 /** stateWordInto writes the console's word for a run's state into an element.
- * It keeps the four branches rather than drawing `stateWord(state)`: each branch
+ * It keeps the five branches rather than drawing `stateWord(state)`: each branch
  * names its constant at the sink, which is the shape the vocabulary scan reads. */
 function stateWordInto(element: ScreenElement, state: RunState): void {
   if (state === 'queued') literal(element, RUN_QUEUED_WORD)
+  else if (state === 'failed') literal(element, RUN_FAILED_WORD)
   else if (state === 'lost') literal(element, RUN_LOST_WORD)
   else if (state === 'done') literal(element, RUN_DONE_WORD)
   else literal(element, RUN_RUNNING_WORD)
@@ -2174,10 +2206,14 @@ function pipelineCell(factory: ScreenFactory, row: LiveRunRow, state: RunState):
  * statusCell draws the STATUS column: the run's chip, the flags the CLI set
  * beside it, and -- on a run whose heartbeat is lost -- the Reap button.
  *
- * **The chip's tone is the row's condition class and not an attribute.** The
- * four states are already the row's own (`live-run-queued`, `live-run-lost`,
- * `live-run-done`, and running for a row with none), so the stylesheet paints
- * one chip from one rule set and the state has no second spelling to drift from.
+ * **The chip's tone is the row's condition class and not an attribute**: the
+ * states are the row's own (`live-run-queued`, `live-run-failed`,
+ * `live-run-lost`, `live-run-done`, and running for a row with none), so the
+ * stylesheet paints one chip from one rule set and the state has no second
+ * spelling to drift from. A failed row takes its own class rather than the
+ * queue's, because the wire's `queued` is all a bucket-only row can say and the
+ * verdict is the console's: its word in the chip, and the alarm-toned flag
+ * drawn beside it.
  *
  * The flags are the CLI's own conclusions, drawn as words with their threshold
  * in the `title`, exactly as they were before the row became a table: they moved
@@ -2250,7 +2286,11 @@ function statusCell(factory: ScreenFactory, row: LiveRunRow, state: RunState): S
 function runRow(factory: ScreenFactory, row: LiveRunRow, ending: string): ScreenElement {
   const state = runStateOf(row)
   const classes = ['live-run']
-  if (row.queued) classes.push('live-run-queued')
+  // A dead run is a failure and not a wait: the wire's `queued` keeps it in the
+  // queue's window, and this class is what draws the ending -- the same danger
+  // rule `stuck` and `lost` carry, in the row's and the chip's own words.
+  if (row.failed) classes.push('live-run-failed')
+  else if (row.queued) classes.push('live-run-queued')
   if (row.stuck) classes.push('live-run-stuck')
   if (state === 'lost') classes.push('live-run-lost')
   if (state === 'done') classes.push('live-run-done')

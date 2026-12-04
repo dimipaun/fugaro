@@ -323,6 +323,36 @@ func wantOverrideRatio(t *testing.T, list, override float64) {
 	}
 }
 
+// TestLsHelpSaysWhatAnEndedExecutionWithNoRecordReadsAs pins the one sentence a
+// reader checks a dead run against. The first half is the old rule and stays
+// true: a run whose result.json never landed is an infra_error. The second half
+// is the one this page was missing -- a run that recorded nothing at all, whose
+// execution the backend reports ended or which the backend holds none of past
+// the claim TTL, is not an infra_error but a failure the derivation settles
+// (internal/runview's endedBeforeStarted), and runs ls prints it as `failed`,
+// `ended before it started`. The page is generated from the command's own Long
+// string, so the two are one sentence in two files and neither may drift.
+func TestLsHelpSaysWhatAnEndedExecutionWithNoRecordReadsAs(t *testing.T) {
+	sentence := "A run shows as succeeded only when its result.json says so; an execution that\n" +
+		"ended without finalizing is an infra_error. A run that recorded nothing at all\n" +
+		"and whose execution the backend reports ended, or that has none once its launch\n" +
+		"is past the claim TTL, died on its way up: it is failed,\n" +
+		"`ended before it started`."
+	long := newLsCmd().Long
+	if !strings.Contains(long, sentence) {
+		t.Fatalf("runs ls's Long description does not say what a run that recorded nothing reads as:\n%s", long)
+	}
+	if ref := readDoc(t, cliRefPath); !strings.Contains(ref, sentence) {
+		t.Errorf("%s does not carry runs ls's own sentence about a run that recorded nothing; regenerate it with `go run ./ee/clidoc`", cliRefPath)
+	}
+	// The word the sentence promises is the one the derivation names, so a
+	// rename on either side fails here rather than leaving a page that promises
+	// a value the CLI does not print.
+	if want := "`" + runview.ReasonEndedBeforeStarted + "`"; !strings.Contains(long, want) {
+		t.Errorf("runs ls's help does not name the reason %s, which is the value the row carries", want)
+	}
+}
+
 func TestLsUsesPriceOverride(t *testing.T) {
 	f := newCloudFixture(t)
 	seedFinishedRun(t, f, time.Now().UTC().Format("20060102")+"-000001-aaaa")

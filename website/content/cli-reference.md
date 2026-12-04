@@ -9180,7 +9180,10 @@ the listing says so in one line above its table, and --json carries
 index_complete and folded_through.
 
 A run shows as succeeded only when its result.json says so; an execution that
-ended without finalizing is an infra_error.
+ended without finalizing is an infra_error. A run that recorded nothing at all
+and whose execution the backend reports ended, or that has none once its launch
+is past the claim TTL, died on its way up: it is failed,
+`ended before it started`.
 
 --since W bounds a window instead of a count: every run of it is listed,
 bounded by the window and not by history, and its totals are those rows'.
