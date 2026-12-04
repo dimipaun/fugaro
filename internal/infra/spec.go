@@ -790,42 +790,6 @@ type RepoSpec struct {
 	// plan moves for a repository nobody proxied.
 	BitbucketProxied bool `json:"bitbucket_proxied,omitempty"`
 
-	// Shared is whether a deployed profile admits this repository (M6,
-	// docs/shared-jobs-default): the repository runs on a shared project job
-	// instead of the per-repository jobs its own root deploys, which is the
-	// structural precondition the owner's answer to D2303 puts in place of a
-	// retire gate, and the fact M7 reads to stop applying that root.
-	//
-	// A deployed profile is one the published node defines for a provider a
-	// shared job is deployed for (SharedJobProvider, the same predicate the
-	// deployer skips a profile by and the launcher refuses a shared job with),
-	// and it admits the repository when projectpolicy.Admits says so — the
-	// profile's own provider, the project's allow_repos and the profile's own
-	// list, all three. A repository no profile admits is unmarked, and so is
-	// one whose provider no profile of the node serves. The profiles are
-	// walked in name order and the first admission answers, so a node answers
-	// the same way on every read.
-	//
-	// The admission is the whole rule, deliberately: this is a record of what
-	// the project's policy says about the repository, not a second copy of the
-	// launcher's decision about a run. Which job a workflow lands on is
-	// launchProjectJobFor's (the workflow's own job_profile, its checkout mode
-	// while a shared job cannot hold it), and a mark computed from that would
-	// have to guess at a run that has not happened. What reads it asks the
-	// rest of its own question (M7: the repository's workflows, the images
-	// stage, the warning).
-	//
-	// It changes no Terraform input and no behaviour on its own: it is
-	// json:"-" the way the spec's other in-process facts are
-	// (ProjectSecretCandidates, AccountProfiles), so the repository root plans
-	// exactly what it planned before the field existed and M6 merges before M7
-	// and M2 without a root applying differently. nil Policy — a caller that
-	// read no node (fugaro image, fugaro doctor, --print-vars) — marks
-	// nothing, because a node it never read deploys no profile it could be
-	// admitted to; an empty Policy is the different answer "read, and the
-	// project published no profile", and it marks nothing either.
-	Shared bool `json:"-"`
-
 	// BudgetConfigured is whether the project's local config names a budget
 	// block. It is Readiness's key for the note about a job that carries no
 	// Firebase backend, and it is the config's fact rather than the job's
@@ -1201,31 +1165,6 @@ func (c *repoCtx) resolveBitbucketProxied() error {
 	return userErr("the local config's project_secrets.%s entry and the project's published policy disagree about %s: the entry %s, and the published node %s. Whether a repository's git credential is brokered has one source, the published node, because that node is what the credentials service reads when the repository's job asks it for the token — so make the two agree: publish this config with 'fugaro project policy publish', which derives the node's bitbucket_token block from this entry, or correct the entry to say what the node says", config.BitbucketSecret, c.in.Repo, says(localProxies), says(nodeProxies))
 }
 
-// sharedRepo is RepoSpec.Shared's answer for this repository, which SharedRepo
-// computes: the node is read through the operator's credentials by the caller
-// and handed in as Inputs.Policy, exactly as the proxy's half is
-// (resolveBitbucketProxied, same reason: internal/infra holds no client that
-// could read one and Repo is a pure function of its Inputs).
-//
-// A repository whose workflow's tools live in its own derived image keeps its
-// per-repository jobs until the shared job carries that image (SharedJobBaked),
-// because fugaro run launches that workflow on the per-repository job:
-// enrolling the repository as shared would leave update creating no job for
-// the launch to find. Every workflow is baked now (CF2c, D3440), so until
-// SharedJobBaked each repository keeps its own jobs.
-func (c *repoCtx) sharedRepo() bool {
-	if !SharedJobBaked && c.in.Cfg != nil {
-		return false
-	}
-	return SharedRepo(c.in.Policy, c.provider, c.in.Repo)
-}
-
-// SharedJobBaked is whether a shared project job carries a baked workflow's
-// tools; S10 flips it in the change that deploys the catalog default image.
-// It is a variable so S4's and S10's tests admit the workflow the way
-// production will.
-var SharedJobBaked = false
-
 // buildServes is whether the credentials service serves the secrets of class
 // to this repository's BUILDS (B4.9, the S4 flip; D2076, D2077): the class
 // list says which classes are served at all (config.BuildServedSecretClasses)
@@ -1277,19 +1216,27 @@ func (c *repoCtx) checkMountServed() bool {
 	return c.buildServes(config.BuildSecretClassGit) || c.buildServes(config.BuildSecretClassBuild)
 }
 
-// SharedRepo is RepoSpec.Shared's answer for a repository whose spec a caller
-// does not build: whether a deployed profile of the published node admits it.
-// RepoSpec.Shared's own doc comment is the whole rule; this is that walk for
-// the callers that hold the node and the repository's name but no Inputs to
-// build a spec with — the images stage and the refresh behind it, which decide
-// by it whether a checkout still converges per-repository images (M7,
-// docs/shared-jobs-default).
+// SharedRepo is the whole rule a repository is held to: whether a deployed
+// profile of the published node admits it, which is the admission every shared
+// launch is held to (internal/runner's admissionCheck, internal/credsvc's
+// pairShared on the serving side) and the walk for the callers that hold the
+// node and the repository's name but no Inputs to build a spec with — the
+// images stage and the refresh behind it, which decide by it whether a checkout
+// still converges per-repository images (M7, docs/shared-jobs-default).
 //
-// A nil policy marks nothing, exactly as it does there: a caller that read no
-// node has read no profile the repository could be admitted to. An error is
-// never a refusal either, and the two it can carry are both unreachable from
-// the callers here: a name no provider could address (which task.Slug refuses
-// long before) and Admits' own error, which is a name the node itself defines.
+// A deployed profile is one the published node defines for a provider a shared
+// job is deployed for (SharedJobProvider, the same predicate the deployer skips
+// a profile by and the launcher refuses a shared job with), and it admits the
+// repository when projectpolicy.Admits says so — the profile's own provider,
+// the project's allow_repos and the profile's own list, all three. The profiles
+// are walked in name order and the first admission answers, so a node answers
+// the same way on every read.
+//
+// A nil policy marks nothing: a caller that read no node has read no profile
+// the repository could be admitted to. An error is never a refusal either, and
+// the two it can carry are both unreachable from the callers here: a name no
+// provider could address (which task.Slug refuses long before) and Admits' own
+// error, which is a name the node itself defines.
 func SharedRepo(p *projectpolicy.Policy, provider, repo string) bool {
 	if p == nil {
 		return false
@@ -2135,7 +2082,6 @@ func Repo(in Inputs) (RepoSpec, error) {
 			CatalogCheckServiceAccount: c.inst.CatalogCheckServiceAccount,
 		},
 		BitbucketProxied: c.bitbucketProxied,
-		Shared:           c.sharedRepo(),
 		// lc is the project's own local config, so this is the installation's
 		// answer: the budget block it names, whatever the repositories merged
 		// over it.

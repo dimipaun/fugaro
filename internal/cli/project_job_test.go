@@ -1875,8 +1875,8 @@ func TestUnnamedWorkflowResolvesTheProfileOfItsProvider(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newProjectJobFixture(t)
-			// Every workflow is baked now (CF2c, D3440), so the shared job is
-			// the one decision the image switch still gates (sharedJobBaked).
+			// Every workflow is baked now (CF2c, D3440), so this launch
+			// resolves its shared project job by the repository's provider.
 			provider := "github"
 			if tc.repo != "acme/app" {
 				provider = "bitbucket"
