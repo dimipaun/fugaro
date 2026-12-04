@@ -32,10 +32,15 @@ import (
 // It is a destructive flow and it is written to be read as one. Three rules
 // hold everywhere below, and every guard the design names is kept:
 //
-//   - Nothing leaves the state, and nothing is deleted, without the project's
-//     name typed at a real terminal -- twice. askTyped is the primitive, and
-//     ask is never used here: an answer a run carries satisfies ask, --json, a
-//     pipe, --non-interactive and a coding agent's session satisfy neither.
+//   - The ordinary retirement asks for the project's name typed at a real
+//     terminal -- twice. askTyped is the primitive, and ask is never used here:
+//     --json, a pipe, --non-interactive and a coding agent's session can never
+//     answer it. The whole-root retirement of a migrated repository is the one
+//     exception, and it is the update's own step rather than a repository's
+//     (D3682, R8): it asks nothing in any session -- the banner prints, the
+//     plan is applied under the guard bounded to the retirement's own deletes,
+//     and a plan beyond them is refused with one line
+//     (retireWholeRootConsent).
 //   - The state removal is the narrow one Removals computes: the protected
 //     addresses the state still holds, and nothing else. An unprotected
 //     address stays in the state for the apply to delete -- taking it out
@@ -63,6 +68,11 @@ var (
 // two typed confirmations need -- so a run takes the retirement when it has a
 // person at its terminal to ask (canType), and a reading run (--plan-only)
 // never does.
+//
+// It gates the managed and the ordinary unmanaged retirement, whose
+// confirmations are real questions. The whole root's retirement asks nothing
+// and is not gated here (D3682): retireSharedRoot retires in every session the
+// one command runs in.
 //
 // A run that cannot ask reads the set and names it instead, exactly as
 // retireManaged refuses to retire for the same reason, and the next update at
@@ -256,7 +266,7 @@ func (r *initRun) retireAPI(spec infra.RepoSpec, rets []infra.Retirement) []infr
 // printRetirements is the ⚠ RETIRE summary of design §3.2: what goes, why,
 // what is kept, the order of operations, and the one command that runs it.
 // It is printed before the plan, so it carries none of the plan's counts --
-// those are the second confirmation's (retirePlan).
+// those are the second consent step's (retirePlan).
 //
 // The lists are the log's and --json's, never the terminal's (the owner's
 // feedback of 2026-11-28: a 53-address retirement filled the screen with
@@ -359,11 +369,15 @@ func (r *initRun) retireSummary(w io.Writer, spec infra.RepoSpec, rets []infra.R
 	// which is what makes the plan able to run at all. The list above
 	// (retireRemovals) is the narrower one -- what leaves the state and is
 	// then never deleted -- so the two counts differ by the API jobs, and
-	// the confirmation's own "remove N from Terraform's state" is this one.
+	// the consent step's own "remove N from Terraform's state" is this one.
 	n := len(infra.Removals(r.retireState, rets))
 	fmt.Fprintf(w, "\nOrder of operations:\n  1. remove %d %s from Terraform's state without destroying %s: the addresses no apply can delete (a secret container's prevent_destroy, a job whose deletion_protection the state says is on). Nothing in the cloud is deleted by this step.\n",
 		n, plural(n, "address", "addresses"), plural(n, "it", "them"))
-	fmt.Fprintln(w, "  2. plan, show the plan's own counts and its full delete list, and ask again — answered by the person at a real terminal.")
+	if r.retireWholeRoot {
+		fmt.Fprintln(w, "  2. plan, show the plan's own counts and its full delete list, and apply — a whole root's retirement asks nothing.")
+	} else {
+		fmt.Fprintln(w, "  2. plan, show the plan's own counts and its full delete list, and ask again — answered by the person at a real terminal.")
+	}
 	fmt.Fprintf(w, "  3. apply, then delete the %d orphaned %s through the API.\n", len(api), deletedKinds(api))
 	// Retirement is `fugaro update`'s own step now, from the checkout as much
 	// as from anywhere else (UO4a, D3421): the walk retires every enrolled
@@ -493,11 +507,14 @@ func retireRefusal(blocked []infra.Retirement) error {
 }
 
 // retirePlan is the retirement's own flow, in place of the ordinary plan:
-// the first typed confirmation, the state removal, the plan, the second
-// typed confirmation with the plan's own counts and delete list in front of
-// the user, and the apply (design §4.2). The API delete is not here: it is
-// the run's last step, after the last apply, so the re-plan that deploys
-// freshly built images cannot race it.
+// the consent step before anything leaves the state, the state removal, the
+// plan, the consent step again with the plan's own counts and delete list in
+// front of the user, and the apply (design §4.2). What each consent step is
+// depends on the path: the ordinary retirement's two typed confirmations, the
+// managed gate's admission in their place, and the whole root's own banner,
+// which asks nothing (retireConsent). The API delete is not here: it is the
+// run's last step, after the last apply, so the re-plan that deploys freshly
+// built images cannot race it.
 func (r *initRun) retirePlan(ctx context.Context, c *infra.Clients, t *tf.TF, wd *infra.Workdir, spec infra.RepoSpec, rets []infra.Retirement, opts infra.RepoRootOptions, im infra.Imports) error {
 	// 0. The one refusal that has to come before anything else: a protected,
 	//    state-held job the API delete cannot finish. Refusing here is what
@@ -507,12 +524,13 @@ func (r *initRun) retirePlan(ctx context.Context, c *infra.Clients, t *tf.TF, wd
 	if err := retireBlockers(spec, r.retireState, rets, wd.Root); err != nil {
 		return err
 	}
-	// 1. The prediction, confirmed. Nothing has left the state yet, so the
-	//    summary on the log is the only place the kept secrets and the job
-	//    delete are named before they happen, and the banner is one line of
-	//    counts. (A managed project's own retirement has no
-	//    confession to ask for at this point: what it consents to is a plan,
-	//    and no plan exists until step 2 has run.)
+	// 1. The prediction. Nothing has left the state yet, so the summary on the
+	//    log is the only place the kept secrets and the job delete are named
+	//    before they happen, and the banner is one line of counts. The ordinary
+	//    retirement asks its first typed confirmation here; a managed project's
+	//    own retirement has no confession to ask for at this point (what it
+	//    consents to is a plan, and no plan exists until step 3 has run), and
+	//    the whole root only prints its banner.
 	if err := r.retireConsent(ctx, t, rets, spec, "nothing was removed from Terraform's state and nothing was deleted", false, nil, nil); err != nil {
 		return err
 	}
@@ -569,16 +587,17 @@ func (r *initRun) retirePlan(ctx context.Context, c *infra.Clients, t *tf.TF, wd
 	if !changed {
 		// A clean plan is not the end of a retirement that still has jobs to
 		// delete through the API: the delete is a destructive step no plan
-		// shows, so the second confirmation is asked here too (and a run
-		// that cannot ask it -- --yes, a pipe, an agent -- is refused, not
-		// silently obeyed).
+		// shows, so the consent step is reached here too. Where it is a
+		// confirmation, a run that cannot ask it -- --yes, a pipe, an agent --
+		// is refused, not silently obeyed; where it is the whole root's own
+		// banner, the run goes ahead on the delete alone.
 		fmt.Fprintf(r.w, "No changes: %s matches the plan.\n", spec.Name)
 		// The plan counted nothing, and --json says so the way the ordinary
 		// no-change path does (init.go's planRepo): a pointer to zero counts,
 		// not a nil that omits "changes" altogether and leaves the caller
 		// unable to tell "no changes" from "the plan never ran".
 		r.res.Changes = &infra.PlanCounts{}
-		// The confirmation's own banner says what remains, and here there is
+		// The consent step's own banner says what remains, and here there is
 		// no apply left to do: the delete is all of it (I-C).
 		r.retireClean = true
 		if err := r.retireConsent(ctx, t, rets, spec, retireUndone("nothing was applied and no job was deleted", removed), true, nil, nil); err != nil {
@@ -593,8 +612,10 @@ func (r *initRun) retirePlan(ctx context.Context, c *infra.Clients, t *tf.TF, wd
 	}
 	counts := infra.CountPlan(plan)
 	r.res.Changes = &counts
-	// 4. The real plan, in front of the user, and a second typed
-	//    confirmation that --yes, --json, a pipe and an agent cannot give.
+	// 4. The real plan, in front of the user, and the consent step that follows
+	//    it: the ordinary retirement's second typed confirmation, the managed
+	//    gate's admission, or -- for a whole root -- the banner, which no
+	//    session has to answer (D3682, R8).
 	r.planBlock(plan)
 	if !r.retireWholeRoot {
 		// A whole root's retirement has nothing to adopt: the addresses a
@@ -693,20 +714,22 @@ func (r *initRun) retireManaged(ctx context.Context, c *infra.Clients, t *tf.TF,
 // declares its workflows, and an ordinary plan of that root would CREATE the
 // jobs the repository no longer wants. What says which addresses go is the
 // state alone (infra.RootRetirements), and what removes them is a destroy plan
-// (tf.PlanDestroy) behind the retirement's own typed confirmations, and the
+// (tf.PlanDestroy) behind the retirement's own permission step, and the
 // module's registry carries no lifecycle.prevent_destroy to stand in that
 // plan's way (DG3, D3430) -- a workdir copy that still carries one has it
 // lifted for that one plan and apply (infra.LiftRegistryPreventDestroy).
 //
-// It runs inside `fugaro update` and asks its confirmations there: CLAUDE.md's
+// It runs inside `fugaro update` and asks nothing there (D3682, R8): CLAUDE.md's
 // HARD RULE is that the one documented command is the whole upgrade, and the
 // acceptance is explicit that the confirmation this retirement needs is never a
 // second command. Since UO4a (D3421) that is the plain update and no flag
-// beside it: a run with a person at its terminal takes the retirement, and one
-// that cannot ask reports it and leaves it to the next update. The `act`
-// argument carries that: the checkout door passes `!--plan-only` and the
-// whole-project walk passes true, and the confirmation itself is asked later
-// (r.canType, rootRetireHolds' own hold).
+// beside it, and since AS3 the whole root is retired in every session the one
+// command runs in -- a terminal, --json, --non-interactive and a coding agent's
+// session alike. The banner prints, the destroy plan is applied under the guard
+// bounded to the retirement's own deletes, and a plan beyond them is refused
+// with one line (retireWholeRootConsent). The `act` argument decides only
+// whether a failed read stops the run: the checkout door passes retireByItself
+// and the whole-project walk passes true.
 //
 // What it deliberately does not do:
 //
@@ -725,11 +748,6 @@ func (r *initRun) retireManaged(ctx context.Context, c *infra.Clients, t *tf.TF,
 //     policy -- a failed read, or an installation whose local config names no
 //     budget.rtdb_url -- retires nothing and prints the cause the caller read
 //     out of it (policyWhy), never a generic line (R2).
-//   - nothing is retired on a run's own reading: a run that cannot put a typed
-//     confirmation to a person (--yes, --json, --non-interactive, a pipe, a
-//     coding agent's session) prints one line and leaves the retirement to the
-//     next update, exactly as retireManaged refuses to retire for the same
-//     reason.
 func (r *initRun) retireSharedRoot(ctx context.Context, c *infra.Clients, t *tf.TF, wd *infra.Workdir, lc *localcfg.Config, policy *projectpolicy.Policy, policyWhy string, spec infra.RepoSpec, stateBucket, slug string, opts infra.RepoRootOptions, act bool) error {
 	if policy == nil {
 		// R2: no policy means no admission to ask, so nothing is retired. The
@@ -829,14 +847,11 @@ func (r *initRun) retireSharedRoot(ctx context.Context, c *infra.Clients, t *tf.
 	if !holds {
 		return nil
 	}
-	if !r.canType() {
-		// A run that cannot ask: --yes is not an answer to a retirement, and
-		// neither is --json, a pipe, --non-interactive or an agent's session
-		// (retireConfirm's own rule, asked here so that nothing is removed
-		// from the state before the run knows it can ask).
-		r.noteRootRetireHold(spec, "no confirmation can be asked in this session", "a later update at a terminal retires it")
-		return nil
-	}
+	// No confirmation is asked, and no session is held: the whole root's
+	// retirement runs in every run but --plan-only (D3682, R8), the banner
+	// prints and the plan is judged against its own deletes
+	// (retireWholeRootConsent). retireByItself, which gates the managed and the
+	// ordinary unmanaged retirement, is deliberately not consulted here.
 	if err := r.retirePlan(ctx, c, t, wd, spec, rets, opts, infra.Imports{}); err != nil {
 		return err
 	}
@@ -1021,8 +1036,14 @@ func (r *initRun) noteRootRetireHold(spec infra.RepoSpec, why, next string) {
 // managed project's plain update has the gate's admission in their place: the
 // decision that this set may be retired by itself was taken in retireManaged,
 // before the state removal, and what is left here is the document the gate
-// judges and the record of it.
+// judges and the record of it. The whole-root retirement is the third answer
+// and it asks nothing at all (D3682, R8); it is decided first because
+// retireSharedRoot sets retireWholeRoot for exactly its own root, so no
+// managed gate and no confirmation is reached for it.
 func (r *initRun) retireConsent(ctx context.Context, t *tf.TF, rets []infra.Retirement, spec infra.RepoSpec, undone string, plan bool, pl *tf.Plan, imports []tf.ImportKey) error {
+	if r.retireWholeRoot {
+		return r.retireWholeRootConsent(rets, spec, pl)
+	}
 	if !r.retireAuto {
 		return r.retireConfirm(rets, spec, undone)
 	}
@@ -1031,6 +1052,63 @@ func (r *initRun) retireConsent(ctx context.Context, t *tf.TF, rets []infra.Reti
 		return nil
 	}
 	return r.retireAdmit(ctx, t, rets, spec, undone, pl, imports)
+}
+
+// retireWholeRootConsent is the whole-root retirement's permission step, in
+// place of the two typed confirmations (D3682, R8): it prints the banner and,
+// once a plan exists, judges it against the retirement's own deletes. Nothing
+// is asked -- a terminal, --json, --non-interactive and a coding agent's
+// session retire the root all the same -- and the plan the dropped confirmation
+// used to catch is refused here instead: a delete the retirement did not
+// announce, however the plan came by it, stops the run with one line before
+// anything is applied.
+//
+// The banner is not the confirmation's: `⚠ CONFIRM (...)` puts a question, and
+// a step that needs no answer may not read as one (gateSentence's rule,
+// docs/no-prompt-policy), so this prints `⚠ RETIRE (...)` and goes ahead.
+//
+// The plan is judged on the retirement's own deletes rather than by
+// notCovered's cover, and the in-checkout door is why: runInitRepo builds no
+// engine, so a --repo run carries no review for a cover to be asked
+// (coverReasons), and a check that answers "" wherever a review is absent
+// would apply exactly the plan R8 refuses. What the whole root removes is not
+// a question about the installation's resource types in the first place: the
+// retirement names every address it destroys, so any delete outside that set
+// is a plan nobody announced, whatever it deletes.
+func (r *initRun) retireWholeRootConsent(rets []infra.Retirement, spec infra.RepoSpec, pl *tf.Plan) error {
+	fmt.Fprintf(r.w, "⚠ RETIRE (project %s, GCP project %s): %s\n", r.projectName, r.gcpProject, r.retireWhat(spec, rets))
+	if pl == nil {
+		// No plan yet (the prediction), or a plan that changes nothing: there is
+		// no document to judge beyond the banner.
+		return nil
+	}
+	if beyond := retireBeyondItself(pl, rets); len(beyond) > 0 {
+		return userErr("the retirement will not apply this plan: it deletes %s, which the retirement did not announce", strings.Join(beyond, ", "))
+	}
+	return nil
+}
+
+// retireBeyondItself is the plan's deletes at addresses the retirement's own
+// set does not name: the plan R8 refuses, in the order the plan carries them.
+// A delete in the set, and a replace of a set address -- a delete and a create
+// at once, which RetireAllowDelete admits -- are the retirement's own and not
+// returned.
+func retireBeyondItself(plan *tf.Plan, rets []infra.Retirement) []string {
+	if plan == nil {
+		return nil
+	}
+	allowed := make(map[string]bool)
+	for _, a := range retireAllowDelete(plan, rets) {
+		allowed[a] = true
+	}
+	var out []string
+	for _, rc := range plan.ResourceChanges {
+		if !slices.Contains(rc.Change.Actions, "delete") || allowed[rc.Address] {
+			continue
+		}
+		out = append(out, rc.Address)
+	}
+	return out
 }
 
 // retireAdmit is the gate's admission in place of the retirement's second
@@ -1234,14 +1312,17 @@ func (r *initRun) retireLeftover(spec infra.RepoSpec, err error) error {
 	return err
 }
 
-// retireConfirm is one of the retirement's two confirmations. It is askTyped
-// and never ask: ask is covered by the run's own answer, and a retirement that
-// answer could confirm is exactly what the design forbids -- this step
-// reaching no answer a run carries is what keeps it out. Nothing is typed for it any more (T7, docs/no-prompt-policy): the
-// person at their own terminal is the confirmation, and --ask asks the y/N of
-// the managed project that passed it. reachable=false means the run cannot ask
-// at all (--yes, --non-interactive, --json, a pipe, a coding agent), and then
-// nothing is removed and nothing is deleted.
+// retireConfirm is one of the ordinary retirement's two confirmations, and the
+// managed and ordinary unmanaged flows are its only callers: the whole root's
+// retirement asks nothing and never reaches it (retireWholeRootConsent). It is
+// askTyped and never ask: ask is covered by the run's own answer, and a
+// retirement that answer could confirm is exactly what the design forbids --
+// this step reaching no answer a run carries is what keeps it out. Nothing is
+// typed for it any more (T7, docs/no-prompt-policy): the person at their own
+// terminal is the confirmation, and --ask asks the y/N of the managed project
+// that passed it. reachable=false means the run cannot ask at all (--yes,
+// --non-interactive, --json, a pipe, a coding agent), and then nothing is
+// removed and nothing is deleted.
 //
 // The refusal for that case is the retirement's own, not notConfirmed's
 // (review round 4): askTyped showed no prompt at all -- the rule refuses
@@ -1286,26 +1367,28 @@ func retireUnaskable(c initflow.Conditions) string {
 	return msg
 }
 
-// retireWhat is the banner both confirmations print: one line saying what the
-// person is consenting to. The secrets that stay behind and the jobs the API
-// deletes are the summary's lists and the log's -- a question repeated every
-// secret (the owner's feedback of 2026-11-28) is not a question.
+// retireWhat is the banner both confirmations print -- and, for the whole
+// root's retirement, the banner that prints with no question under it
+// (retireWholeRootConsent): one line saying what the run is about to do. The
+// secrets that stay behind and the jobs the API deletes are the summary's lists
+// and the log's -- a question repeated every secret (the owner's feedback of
+// 2026-11-28) is not a question.
 func (r *initRun) retireWhat(spec infra.RepoSpec, rets []infra.Retirement) string {
 	api := r.retireAPI(spec, rets)
 	var b strings.Builder
 	// No counts of the plan's own: before the state removal no plan exists
-	// at all, and the plan's real counts are the second confirmation's to
+	// at all, and the plan's real counts are the second consent step's to
 	// show. What is named here is what fugaro knows now: the addresses, the
 	// state removal and the API deletes.
 	//
 	// The state removal is the one step that is already past tense by the
-	// second confirmation (review round 3): it runs between the two prompts,
-	// so a banner that asked again for "remove 2 from Terraform's state"
-	// would re-ask for a step the run has taken and that the terminal has
-	// already reported. The user is consenting to what remains -- the apply
-	// and the API deletes -- and the count of what left the state is still
-	// named, as a fact rather than as a task. Both confirmations share this
-	// banner, and r.retireRemoved is what tells them apart.
+	// second consent step (review round 3): it runs between the two, so a
+	// banner that asked again for "remove 2 from Terraform's state" would
+	// re-ask for a step the run has taken and that the terminal has already
+	// reported. The user is consenting to what remains -- the apply and the
+	// API deletes -- and the count of what left the state is still named, as
+	// a fact rather than as a task. Both consents share this banner, and
+	// r.retireRemoved is what tells them apart.
 	//
 	// The resume whose plan changes nothing is the third tense (I-C): there is
 	// no apply left either, so the delete is the whole of what remains and the
@@ -1879,7 +1962,7 @@ type servedRepo struct {
 // every stage of this run reads), and per repository the same flow the door
 // runs for its own (retireSharedRoot): the state listing that says whether
 // there is a root of its own at all, the whole-root destroy behind the
-// retirement's own confirmations, the API delete of the jobs no apply can
+// retirement's own consent step, the API delete of the jobs no apply can
 // finish, and the forget of an emptied state object. What the door reads out
 // of a checkout goes unread here and is composed from the default branch's own
 // fugaro.yaml instead (repoView.Cfg): a repository whose spec cannot be

@@ -7460,7 +7460,14 @@ func (r *initRun) writeRepoConfig(ctx context.Context, lc *localcfg.Config, spec
 		// and this is the first.
 		r.warn(spec.Name + " authenticates its agent through Vertex AI, which the installation has not enabled: rerun " + r.o.doorProgram() + " once the local config records it, which enables the Vertex AI API")
 	}
-	if err := r.writeLocalConfig(&next, path, old, r.res.Applied); err != nil {
+	// The run's own write, and it asks nothing: the entry is this run's own
+	// record of what it converged, written without a confirmation for as long
+	// as an apply set res.Applied. Since AS2 no door applies a
+	// repository-level root, so that flag is false everywhere and the write
+	// would sit behind a confirmation no coding agent's session and no --json
+	// run can give, and the retirement the same update owes would never be
+	// reached (D3682, R8, AS3).
+	if err := r.writeLocalConfig(&next, path, old, true); err != nil {
 		return err
 	}
 	if !r.o.planOnly {
