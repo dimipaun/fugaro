@@ -224,3 +224,28 @@ func TestAnOpenProviderServesTheAdmittedRepository(t *testing.T) {
 		t.Fatalf("the offering holds %v for a repository the open provider serves, want the project entry %s", offered, name)
 	}
 }
+
+// TestTheProjectEntryIsNotOfferedToARepositoryOutsideAllowDataTo is the
+// offering's own half of the route's refusal above: a repository the provider's
+// allow_data_to does not name is not offered the project entry either, so the
+// bound D3670 names is not a rule of the route alone (contract-project-entry.md:
+// the bound reaches the offering). The route's refusal test would stay green
+// with the offering's guard deleted; this case is what the guard answers to.
+func TestTheProjectEntryIsNotOfferedToARepositoryOutsideAllowDataTo(t *testing.T) {
+	s, _ := projectEntrySvc(t,
+		projectEntryPolicy(routedBudget(testModel, routedModel),
+			projectEntryProvider(routedProvider, `, "allow_data_to": ["`+testRepoPath+`"]`)),
+		projectEntryBundle(t, routedProvider))
+	b, err := ParseBundle(projectEntryBundle(t, routedProvider))
+	if err != nil {
+		t.Fatalf("ParseBundle of the project entry: %v", err)
+	}
+	name := projectEntryKeyFor(t, routedProvider)
+	// The offering is read for the repository the provider's allow_data_to does
+	// NOT name: the project entry exists in the bundle and the resolver would
+	// answer it, so only the guard keeps it out of the offering.
+	offered := ownNamedEntries(nil, s.policy.shared, b, testSlug(t, testOtherRepoPath))
+	if slices.ContainsFunc(offered, func(c creds.Credential) bool { return c.Name == name }) {
+		t.Fatalf("the offering holds the project entry %s for a repository outside its allow_data_to, want it not offered: %v", name, offered)
+	}
+}
