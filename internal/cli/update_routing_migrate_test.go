@@ -190,10 +190,7 @@ credential_cascade: { fallback: auto }
 	convergeTail(t, e, path, nil)
 	report := out.String()
 	for _, want := range []string{
-		// The default account alone: repoAuthSources reads the repository's
-		// job set, and the infra plans no job per named account any more
-		// (JX7), so the second account the line used to name is gone from it.
-		"routing: acme/api's runs go out on the account default, as they do today",
+		"routing: acme/api's runs go out on the account default, then the account ada, as they do today",
 		"routing: the pool pair rotates among its tokens now that subscription_spread is gone",
 		"routing: fallback is auto, so a run pays on the key as soon as its subscriptions are exhausted, not after the old threshold",
 		"routing: acme/api's calls of claude-haiku-4-5 stay on the release-1 bridge (craft-access)",

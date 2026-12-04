@@ -1639,29 +1639,46 @@ func SecretMounts(gitSecret string, cfg *config.Config, name, token string, w co
 	return out, nil
 }
 
-// WorkflowAccounts is the Claude account each of repo's workflows gets a job
-// for: the default account alone. The infra plans no job, service account or
-// mounted secret per named account (JX7, the handed-over X7 of
-// docs/model-credentials-routing): a stage account reaches its credential
-// through the credentials service, never through a job of the account's own,
-// so no list of accounts is read here any more.
+// WorkflowAccounts is every Claude account a run of this repository may go out
+// on, as the configuration allows it: under oauth the allow-list's accounts,
+// under api-key the default account and the mix's stage accounts.
 //
-// The name and its parameters stay until JX9 removes the function and the
-// callers outside this package (JX6 takes their per-account uses away), so
-// those callers keep compiling. RepoSpec deploys one job per workflow from
-// this list and RequiredSecrets reads the same list, so the two cannot
-// disagree about which tokens are mounted.
+// It is NOT the job set that used to be built from it: the infra plans one job
+// per workflow, on the default account, and none per named account (JX7, the
+// handed-over X7 of docs/model-credentials-routing), so this package reads it
+// for nothing a job is planned with. The callers outside it ask a different
+// question, and one the narrowing above must not answer for them: the
+// credentials service's bundle readiness gate requires the bundle to hold a
+// token for EVERY account of this list (init_credentials.go's
+// credentialsBundleServes), because a launch may name another allow-listed
+// account with --token, and the service refuses a run whose account it holds
+// no credential for — and `fugaro update`'s routing report narrates the same
+// accounts (repoAuthSources).
 func WorkflowAccounts(cfg *config.Config, lc *localcfg.Config, repo string) []string {
+	switch cfg.Agent.Auth {
+	case "oauth":
+		return config.ClaudeAccountTokenNames(lc.Credentials, config.AllowedClaudeAccounts(lc.ClaudeAccounts, repo))
+	case "api-key":
+		out := []string{config.DefaultClaudeAccount}
+		for _, name := range mixedStageAccounts(cfg, lc, repo) {
+			if !slices.Contains(out, name) {
+				out = append(out, name)
+			}
+		}
+		return config.ClaudeAccountTokenNames(lc.Credentials, out)
+	}
 	return []string{config.DefaultClaudeAccount}
 }
 
 // RequiredSecrets is every logical secret name the jobs of repo's workflows
 // mount and cannot go without, sorted: the union of SecretMounts over each
-// workflow of cfg on the account WorkflowAccounts gives it, with the git
-// credential of cfg's provider (GitSecret), less the optional mounts
-// (OptionalSecret) a job runs without, as readiness treats them. It is what
-// `fugaro secrets ls` checks for MISSING, so that column flags exactly the
-// names a deployed job needs and never one no job of this repository reads. A provider GitSecret does not
+// workflow of cfg on the default account -- the one account the infra plans a
+// job for (JX7), so a named account's token is not a name any job mounts and
+// is none of these -- with the git credential of cfg's provider (GitSecret),
+// less the optional mounts (OptionalSecret) a job runs without, as readiness
+// treats them. It is what `fugaro secrets ls` checks for MISSING, so that
+// column flags exactly the names a deployed job needs and never one no job of
+// this repository reads. A provider GitSecret does not
 // know, or a workflow SecretMounts refuses, is an error, not a guess.
 func RequiredSecrets(cfg *config.Config, lc *localcfg.Config, repo string) ([]string, error) {
 	git, ok := GitSecret(cfg.Git.Provider)
@@ -1670,15 +1687,13 @@ func RequiredSecrets(cfg *config.Config, lc *localcfg.Config, repo string) ([]st
 	}
 	set := map[string]bool{}
 	for _, name := range slices.Sorted(maps.Keys(cfg.Workflows)) {
-		for _, tok := range WorkflowAccounts(cfg, lc, repo) {
-			ms, err := SecretMounts(git, cfg, name, tok, cfg.Workflows[name], lc, repo)
-			if err != nil {
-				return nil, err
-			}
-			for _, m := range ms {
-				if !OptionalSecret(m.Logical) {
-					set[m.Logical] = true
-				}
+		ms, err := SecretMounts(git, cfg, name, config.DefaultClaudeAccount, cfg.Workflows[name], lc, repo)
+		if err != nil {
+			return nil, err
+		}
+		for _, m := range ms {
+			if !OptionalSecret(m.Logical) {
+				set[m.Logical] = true
 			}
 		}
 	}

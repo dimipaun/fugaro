@@ -57,6 +57,17 @@ func TestNoJobPerAccount(t *testing.T) {
 		}
 	}
 
+	// WorkflowAccounts is NOT the job set, and this narrowing must not reach
+	// it: the credentials service's bundle readiness gate requires the bundle
+	// to hold a token for every account it names (init_credentials.go's
+	// credentialsBundleServes), because a launch may name another allow-listed
+	// account with --token and the service refuses a run whose account it
+	// holds no credential for -- so the accounts the allow-list admits are
+	// still its answer, and only Repo's jobs are the default account's.
+	if got := WorkflowAccounts(in.Cfg, in.LC, in.Repo); !slices.Contains(got, "bmb") {
+		t.Errorf("WorkflowAccounts = %v, want the allow-listed account bmb: the bundle readiness gate reads this list, and a repository whose bundle lacks that account's token would be recorded served", got)
+	}
+
 	jobs, err := CredentialsJobAccounts(in.LC)
 	if err != nil {
 		t.Fatal(err)
