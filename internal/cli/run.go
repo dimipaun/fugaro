@@ -6728,6 +6728,64 @@ func catalogClaimsErr(workflow, job, image string, why error) error {
 	return userErr("workflow %s: %v; the job %s is deployed with the image %s, and a job keeps the image it was deployed with, so fix the reference above and run `fugaro update` to deploy it again with this project's catalog", workflow, why, job, image)
 }
 
+// repoJobGoneRefusal is R4 (F11, rule 5): a launch that would start on the
+// repository's own job — the per-repository job, the one launchProjectJobFor
+// answers nil for, which is what job is nil for here — reads that job through
+// the backend's deployment read before the claim is taken and before a budget
+// token is minted, and refuses when it is not deployed. `fugaro update` retires
+// a repository's own root once its launches move to a shared job (AS2, AS3), so
+// a launch still placed on the per-repository job targets a job no installation
+// has, and Cloud Run answers 404 for a launch already paid for. A backend that
+// keeps no deployed job to read (Cloud Batch starts one per run and keeps none
+// — jobImageReader's own note) has none to judge and is skipped; a
+// per-repository job a retirement held (rootRetireHolds) is still deployed and
+// launches as today.
+func repoJobGoneRefusal(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec, job *launchProjectJob) error {
+	if job != nil {
+		return nil
+	}
+	be, ok := env.be.(jobImageReader)
+	if !ok {
+		return nil
+	}
+	name := launchJobName(slug, spec, nil)
+	if name == "" {
+		return nil
+	}
+	_, deployed, err := be.JobImage(ctx, name)
+	if err != nil {
+		return remote(err)
+	}
+	if deployed {
+		return nil
+	}
+	if profile := unservedProfileFix(ctx, env, spec); profile != "" {
+		return userErr("no shared job serves %s: add profiles.%s to the project settings, then `fugaro update`", pluginwire.Printable(spec.Repo), pluginwire.Printable(profile))
+	}
+	return userErr("job %s is gone: run `fugaro update`, then launch again", name)
+}
+
+// unservedProfileFix is the profile to add for a repository no deployed
+// shared-job profile serves, the fix noteUnservedRepo names: the default
+// profile projectpolicy.ProfileToAdd says the project has yet to define for the
+// repository's provider. "" when a profile serves the repository — and "" when
+// the policy or the provider cannot be read, so the caller names `fugaro
+// update`, the command that publishes the node the profiles are read from.
+func unservedProfileFix(ctx context.Context, env *cloudEnv, spec *task.Spec) string {
+	p, found, err := env.policy.read(ctx, env.lc)
+	if err != nil || !found || p == nil {
+		return ""
+	}
+	provider := env.repoProvider(spec.Repo, checkoutConfig(ctx, spec.Repo))
+	if provider == "" {
+		return ""
+	}
+	if infra.SharedRepo(p, provider, spec.Repo) {
+		return ""
+	}
+	return projectpolicy.ProfileToAdd(p.Profiles, provider)
+}
+
 // launchRun starts spec's execution, stored under slug, at most once, however many CLIs race
 // on the same run ID (design §4.7, Review Focus 1):
 //
@@ -6826,6 +6884,12 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	if job == nil && config.AxisNonAccountValue(spec.OAuthToken) {
 		return res, userErr("this launch names %s (%s) as the run's own account, and this repository runs on a job of its own: the value is not a Claude account and no per-repository job holds it, so the job this launch derived from the name is one no installation was ever asked for. The jobs it names are the shared project job of a profile that lists it and that job's review-only variant, and a repository reaches them when the published policy serves a profile for its provider and its workflow runs on a shared job — which a repository the policy serves no profile for does not. Nothing was launched: no claim was taken, no budget token was minted and Cloud Run was not called. Have the published policy serve this repository from a profile of its provider, or launch without --token",
 			nonAccountPhrase(spec.OAuthToken), spec.OAuthToken)
+	}
+	// R4: the job this launch targets — the repository's own, where the shared
+	// path resolved none — is read before the claim and before the mint, and a
+	// launch of a job `fugaro update` retired is refused here.
+	if err := repoJobGoneRefusal(ctx, env, slug, spec, job); err != nil {
+		return res, err
 	}
 	// The workflow variant is the per-repository job's name, so it is derived
 	// where the job is the repository's own and nowhere else: a launch that
