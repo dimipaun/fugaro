@@ -86,10 +86,10 @@ func TestGroundRulesUpdateEndToEnd(t *testing.T) {
 		if !callsPlanDestroy(r.calls(t)) {
 			t.Errorf("the retirement planned with no -destroy, so it planned a root the module still declares:\n%s", strings.Join(r.retireCalls(t), "\n"))
 		}
-		if !strings.Contains(lg, sharedRegistryAddr) {
-			t.Errorf("the retirement does not name the registry it destroys (%s): the whole summary is in the log\n%s", sharedRegistryAddr, lg)
+		if !strings.Contains(lg, sharedRegistryStateAddr) {
+			t.Errorf("the retirement does not name the registry it destroys (%s): the whole summary is in the log\n%s", sharedRegistryStateAddr, lg)
 		}
-		if slices.Contains(removed, sharedRegistryAddr) {
+		if slices.Contains(removed, sharedRegistryStateAddr) {
 			t.Errorf("the registry left Terraform's state instead of being destroyed by the plan: %v", removed)
 		}
 		if n := len(r.ran(t, "apply")); n != 2 {
@@ -159,16 +159,16 @@ func TestGroundRulesUpdateEndToEnd(t *testing.T) {
 			t.Errorf("the update deleted the secret container(s) %v, and Fugaro never deletes one", gone)
 		}
 		// The registry goes in the destroy plan rather than out of the state.
-		if row, ok := retireEntry(updateDocOf(t, out), sharedRegistryAddr); !ok || row.Kept != "" {
-			t.Errorf("the run does not name the registry of the root it decided to retire (%s):\n%s", sharedRegistryAddr, out)
+		if row, ok := retireEntry(updateDocOf(t, out), sharedRegistryStateAddr); !ok || row.Kept != "" {
+			t.Errorf("the run does not name the registry of the root it decided to retire (%s):\n%s", sharedRegistryStateAddr, out)
 		}
 		if !callsPlanDestroy(r.calls(t)) {
 			t.Errorf("the retirement planned with no -destroy, so it planned a root the module still declares:\n%s", strings.Join(r.retireCalls(t), "\n"))
 		}
-		if !strings.Contains(lg, sharedRegistryAddr) {
-			t.Errorf("the retirement does not name the registry it destroys (%s): the whole summary is in the log\n%s", sharedRegistryAddr, lg)
+		if !strings.Contains(lg, sharedRegistryStateAddr) {
+			t.Errorf("the retirement does not name the registry it destroys (%s): the whole summary is in the log\n%s", sharedRegistryStateAddr, lg)
 		}
-		if slices.Contains(removed, sharedRegistryAddr) {
+		if slices.Contains(removed, sharedRegistryStateAddr) {
 			t.Errorf("the registry left Terraform's state instead of being destroyed by the plan: %v", removed)
 		}
 		if n := len(r.ran(t, "apply")); n != 2 {

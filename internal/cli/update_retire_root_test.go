@@ -274,9 +274,9 @@ func repoRootStateDoc(t *testing.T, slug string) string {
 				"name": enrolledJobName(slug), "location": sharedRegion, "deletion_protection": true}},
 	}
 	repo := []any{
-		map[string]any{"address": sharedBuildSaAddr, "mode": "managed", "type": "google_service_account",
+		map[string]any{"address": sharedBuildSaStateAddr, "mode": "managed", "type": "google_service_account",
 			"name": "build", "values": map[string]any{"account_id": "fugaro-build"}},
-		map[string]any{"address": sharedRegistryAddr, "mode": "managed", "type": "google_artifact_registry_repository",
+		map[string]any{"address": sharedRegistryStateAddr, "mode": "managed", "type": "google_artifact_registry_repository",
 			"name": "images", "values": map[string]any{"repository_id": slug}},
 		map[string]any{"address": sharedSecretAddr, "mode": "managed", "type": "google_secret_manager_secret",
 			"name": "this", "values": map[string]any{"secret_id": gcp.SecretID(slug, sharedOAuthName)}},

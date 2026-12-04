@@ -1374,6 +1374,47 @@ func TestRetireAllowDeleteAllowsTheReplacesTheTransitionNeeds(t *testing.T) {
 	}
 }
 
+// The other side of "never an address the set does not name": the address a
+// plan spells a retired row with is the counted form of the one the set names,
+// and the two are one object. A whole root's set is read off a state the
+// release behind wrote (X) while its destroy plan, after the module's moved
+// blocks, can only spell it X[0] -- so the allow-list has to bridge the two,
+// or every repository root refuses to retire on the first update after the
+// count, which is the update that retires every root (AS2/J5a; CLAUDE.md's
+// HARD RULE that update is the whole upgrade). What the mapping may not do is
+// admit a delete the move does not explain: an index the state never held is
+// still nobody's.
+func TestRetireAllowDeleteFollowsTheModulesMove(t *testing.T) {
+	st := originState(t)
+	rets := RootRetirements(st, originSpec(t, `agent: { auth: api-key }`))
+	const (
+		stateRegistry = "module.repo.google_artifact_registry_repository.images"
+		stateBuild    = "module.repo.google_service_account.build"
+		planRegistry  = stateRegistry + "[0]"
+		planBuild     = stateBuild + "[0]"
+	)
+	for _, a := range []string{stateRegistry, stateBuild} {
+		if !slices.ContainsFunc(rets, func(r Retirement) bool { return r.Address == a && r.Kept == "" }) {
+			t.Fatalf("fixture bug: %s is not a row the root's retirement deletes", a)
+		}
+	}
+	p := &tf.Plan{ResourceChanges: []tf.ResourceChange{
+		change(planRegistry, "delete"),
+		change(planBuild, "delete"),
+		// The module counts one instance, so no move explains this one.
+		change(stateRegistry+"[1]", "delete"),
+	}}
+	allow := RetireAllowDelete(p, rets)
+	want := []string{planBuild, planRegistry}
+	slices.Sort(want)
+	if !slices.Equal(allow, want) {
+		t.Errorf("allow = %q\nwant %q", allow, want)
+	}
+	if err := tf.Guard(tf.WithoutRemovals(p, allow), tf.RemovalFacts{}); err == nil {
+		t.Errorf("the guard admitted the plan with no allowance of the retirement's for %s[1]", stateRegistry)
+	}
+}
+
 // --- Task 4: Orphans and RetireSet ---------------------------------------
 
 // liveJob is one Cloud Run job as the labels make it, with this
@@ -1972,7 +2013,11 @@ func TestRootRetirementsReturnsEveryAddressOfTheRoot(t *testing.T) {
 		}
 	}
 	const (
-		registry  = "module.repo.google_artifact_registry_repository.images[0]"
+		// The fixture state is the one the release behind wrote, and IM3's
+		// count moved this address to images[0] afterwards: the row is
+		// classified the same either way (retirement reads the type and the
+		// name), and what the flow does with it is what this test is about.
+		registry  = "module.repo.google_artifact_registry_repository.images"
 		container = `module.repo.google_secret_manager_secret.this["claude-oauth-token"]`
 		liveJob   = `module.repo.module.workflow["go"].google_cloud_run_v2_job.this[0]`
 		checkJob  = "module.repo.google_cloud_run_v2_job.check[0]"

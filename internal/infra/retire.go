@@ -824,6 +824,16 @@ func retireStop(r Retirement) (why string, stop bool) {
 // An address the retirement set does not name is never allowed, however the
 // plan came by it: the guard still refuses it (Review Focus 1).
 //
+// The address the PLAN spells a retired row with may be the counted form of
+// the one the set names, and it is the same object: the set is read off the
+// state, which a release before the count wrote as X, and the module's own
+// moved blocks re-identify that object as X[0] (IM3/R4's registry, build
+// account and their grants, modules/repo/registry.tf and build.tf). Every plan
+// of that state spells it X[0] -- a whole root's destroy plan included, where
+// nothing in the configuration produces the address at all -- so the counted
+// form of a named address is allowed too. addressBeforeTheCount is that
+// mapping and nothing wider.
+//
 // A kept row is never allowed either, and that is the third wall of
 // "Fugaro never deletes a secret or a secret version" (design §6): a secret
 // container and the registry are the two addresses whose module declaration
@@ -847,12 +857,24 @@ func RetireAllowDelete(p *tf.Plan, rets []Retirement) []string {
 	}
 	var out []string
 	for _, rc := range p.ResourceChanges {
-		if inSet[rc.Address] && slices.Contains(rc.Change.Actions, "delete") {
+		if !slices.Contains(rc.Change.Actions, "delete") {
+			continue
+		}
+		if inSet[rc.Address] {
 			out = append(out, rc.Address)
 		}
 	}
 	slices.Sort(out)
 	return slices.Compact(out)
+}
+
+// addressBeforeTheCount is the address a state that predates the module's
+// count holds a resource under. The moved blocks that declare the move say
+// X[0] is the object the state calls X, so a delete at the counted form is
+// the delete of the state's address -- and nothing else maps: an address
+// without a "[0]" suffix comes back unchanged.
+func addressBeforeTheCount(addr string) string {
+	return strings.TrimSuffix(addr, "[0]")
 }
 
 // accessorAllowDelete is the guard's allow-list for p when this repository
