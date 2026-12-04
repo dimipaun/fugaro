@@ -246,6 +246,65 @@ func TestTroubleshootLaunchRunsOnTheReviewVariant(t *testing.T) {
 	}
 }
 
+// tcNamedDefaultFixture is tcLaunchFixture on a project whose default Claude
+// account is a named one, in the local config and the published node alike:
+// the state Check 680 met on 2026-12-04, where the implicit review-only job
+// serves that account and no other.
+func tcNamedDefaultFixture(t *testing.T, naming string) (*projectJobFixture, troubleshootCloudJob) {
+	t.Helper()
+	f := newReviewFixture(t)
+	f.appendConfig(t, "default_claude_account: "+naming+"\n")
+	publishPolicy(t, f.launchBudgetFixture, reviewImplicitPolicy(t, naming))
+	recordGitHubAppID(t)
+	projectJobCheckoutYAML(t, projectJobOAuthRepoYAML)
+	accessRunNode(t, f.launchBudgetFixture, userStored(t, accessOperator, accesslib.RoleOperator, accessRepoA))
+	accessRunAs(t, accessOperator)
+	return f, tcLaunchPlan(t)
+}
+
+// TestTroubleshootLaunchTakesTheProjectsNamedDefaultAccount: the diagnosis
+// resolves its account as every other launch of the repository does, so a
+// project whose default is a named account launches it onto the implicit
+// review-only job, which serves exactly that account.
+//
+// Mutation (run, restored): drop the account resolution from
+// troubleshootDiagnosisSpec, and the launch is refused naming "default".
+func TestTroubleshootLaunchTakesTheProjectsNamedDefaultAccount(t *testing.T) {
+	f, job := tcNamedDefaultFixture(t, "acme-personal")
+	tcLaunchAnswers(t, f)
+
+	if job.spec.OAuthToken != "acme-personal" {
+		t.Errorf("the diagnosis names the account %q, want the project's default acme-personal", job.spec.OAuthToken)
+	}
+	if _, err := tcLaunch(t, job); err != nil {
+		t.Fatalf("the diagnosis on a project whose default account is named: %v", err)
+	}
+	calls := f.run.RunRequests()
+	if len(calls) != 1 {
+		t.Fatalf("the launch asked Cloud Run for %d executions, want 1", len(calls))
+	}
+	if want := infra.ImplicitReviewJobName("github"); calls[0].Job != want {
+		t.Errorf("the launch ran the job %q, want the implicit review-only job %q", calls[0].Job, want)
+	}
+}
+
+// TestTroubleshootPreflightRefusesAnAccountTheReviewJobDoesNotServe: the
+// review job's own account refusal is the pre-flight's too, so a diagnosis
+// that names another account declines with the gate's sentence before any
+// bundle or task is written, rather than at the launch after both.
+//
+// Mutation (run, restored): drop the reviewJobFor call from
+// troubleshootLaunchPath, and the pre-flight admits this spec.
+func TestTroubleshootPreflightRefusesAnAccountTheReviewJobDoesNotServe(t *testing.T) {
+	_, job := tcNamedDefaultFixture(t, "acme-personal")
+	job.spec.OAuthToken = ""
+	err := troubleshootLaunchPath(t.Context(), job.env, &runOptions{repo: job.spec.Repo}, job.slug,
+		runstore.Open(job.env.bucket.Bucket, job.slug, job.spec.RunID), job.spec)
+	if err == nil || !strings.Contains(err.Error(), "serves one account") {
+		t.Fatalf("the pre-flight answered %v, want the review job's account refusal", err)
+	}
+}
+
 // TestTroubleshootLaunchMarksTheRunForTheReviewVariant is T-TC12's field, which
 // is what admits the run to the variant above: the stored task is a mode:
 // artifact run of the catalog's troubleshoot recipe carrying the class marker,
