@@ -139,7 +139,7 @@ func (r *initRun) coordinatorJob(ctx context.Context, c *infra.Clients, lc *loca
 	case cs.GitHubAppID == "" && coordinatorReadsGitHub(cs.Repos):
 		if !r.coordinatorNoted {
 			r.coordinatorNoted = true
-			r.warn(fmt.Sprintf("the coordinator's aggregation job is not deployed: the local config records no GitHub App ID, and the sweep reads its GitHub repositories through a token minted from one. Onboarding a GitHub repository records it (in a checkout of it, fugaro update --repo --github-app-id <id>), and the next fugaro update --firebase-project %s deploys the job.", firebaseProjectIDWord(lc.GCPProject)))
+			r.warn(fmt.Sprintf("the coordinator's aggregation job is not deployed: the local config records no GitHub App ID, and the sweep reads its GitHub repositories through a token minted from one. Onboarding a GitHub repository records it (in a checkout of it, fugaro update --github-app-id <id>), and the next fugaro update --firebase-project %s deploys the job.", firebaseProjectIDWord(lc.GCPProject)))
 		}
 	default:
 		ok, err := infra.CoordinatorImageExists(ctx, c, lc, cs)
@@ -886,7 +886,7 @@ func (r *initRun) firebaseHistory(ctx context.Context, c *infra.Clients, t *tf.T
 	if err != nil || stop {
 		return err
 	}
-	fmt.Fprintf(r.w, "The budget backend of project %s is in Firebase project %s. Each repository needs fugaro update --repo to pick up the jobs' environment.\n", lc.Name, cmp.Or(r.o.firebaseProject(), lc.GCPProject))
+	fmt.Fprintf(r.w, "The budget backend of project %s is in Firebase project %s. Each repository needs fugaro update to pick up the jobs' environment.\n", lc.Name, cmp.Or(r.o.firebaseProject(), lc.GCPProject))
 	return nil
 }
 

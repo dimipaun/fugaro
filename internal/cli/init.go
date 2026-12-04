@@ -116,7 +116,7 @@ type initOptions struct {
 	// planning is whether this run plans an installation, which is what makes a
 	// --region that is not the installation's own a refusal (LP8, D3088 as
 	// amended). Only the runs that plan set it: repoEngine, which is
-	// `fugaro update --repo` and the converge's repository stage both. The
+	// `fugaro update` and the converge's repository stage both. The
 	// loaders are shared with commands that read a checkout's config without
 	// planning anything — `update --check` (through resolveCloudRepo) and
 	// `image refresh` — and those keep --region as the per-invocation override
@@ -788,7 +788,7 @@ type initRun struct {
 	// view is tf.Brief; the standalone door has no loop, so it prints the
 	// repository's own line itself (planBlock) and its refusal is the one a
 	// person reads rather than an agent's (guard) — both are the owner's
-	// feedback of 2026-11-24, whose `fugaro update --repo` printed two init
+	// feedback of 2026-11-24, whose `fugaro update` printed two init
 	// banners, a line per refreshed resource, Terraform's whole plan and an
 	// instruction addressed to a coding agent, at the owner's own terminal.
 	repoDoor bool
@@ -864,7 +864,7 @@ type initRun struct {
 	repoNotices func() []initflow.Notice
 	// enrolmentNote is what the repo engine did for a repository a deployed
 	// profile admits, in one line (M7): the engine prints it where there is no
-	// stage of its own to carry it (the update --repo door), and the converge's
+	// stage of its own to carry it (the update door), and the converge's
 	// repository stage reports it as what the run changed instead of an apply
 	// (repositoryStage's did). "" on every other path, which is every path that
 	// applied a root.
@@ -5803,7 +5803,7 @@ func (r *initRun) forget(ctx context.Context, c *infra.Clients, t *tf.TF, wd *in
 		return initErr(err)
 	}
 	if len(repos) > 0 {
-		return userErr("the state bucket still holds repository state (%s; only *.tfstate objects count, not locks): run fugaro update --repo --forget for each repository first", strings.Join(repos, ", "))
+		return userErr("the state bucket still holds repository state (%s; only *.tfstate objects count, not locks): run fugaro update --forget for each repository first", strings.Join(repos, ", "))
 	}
 	fs := infra.ForgetSpec(spec)
 	// fs.ManagedDeployerScoped stays the zero value, and nothing is carried
@@ -6006,7 +6006,7 @@ func (o *initOptions) checkRepo() error {
 		// and --provision-batch applies the installation's compute root, which
 		// is why the flag's help says it excludes --repo. Accepted, it would
 		// onboard the repository and drop the provisioning the user named.
-		return userErr("--provision-batch provisions the installation's Batch compute backend, which is an apply of the installation's own root: it excludes --repo (run fugaro setup --provision-batch for the installation, then fugaro update --repo for the repository)")
+		return userErr("--provision-batch provisions the installation's Batch compute backend, which is an apply of the installation's own root: it excludes --repo (run fugaro setup --provision-batch for the installation, then fugaro update for the repository)")
 	}
 	if err := o.checkAppID(); err != nil {
 		return err
@@ -6024,7 +6024,7 @@ func (o *initOptions) checkRepo() error {
 		return userErr("--plan-only, --print-vars and --forget exclude one another")
 	}
 	if set := o.installationFlags(); len(set) > 0 {
-		return userErr("%s set(s) up the installation, not a repository: run fugaro setup with it, then fugaro update --repo", strings.Join(set, ", "))
+		return userErr("%s set(s) up the installation, not a repository: run fugaro setup with it, then fugaro update", strings.Join(set, ", "))
 	}
 	return nil
 }
@@ -6202,7 +6202,7 @@ func (r *initRun) repoRedaction() []string {
 // typed confirmation cannot be had. It is one function because it is one
 // prompt, in two wordings that differ only in which command starts it:
 // embedded is the converge's repository stage (the checkout), false is
-// fugaro update --repo. Both are LeftPrompt, and that is the point — the person
+// fugaro update. Both are LeftPrompt, and that is the point — the person
 // types the project's name at the build's own prompt, and there is nothing to
 // paste that would do it for them. The confirmation matrix
 // (setup_refusals_test.go) calls this too, so a change here moves it there.
@@ -6213,7 +6213,7 @@ func billableBuildLeft(embedded bool, door string) initflow.Left {
 	return promptLeft(initflow.Repository, "run the command below: it asks you nothing and builds the images (the first build is billable)", door, "--repo")
 }
 
-// repoEngine is update --repo's engine for the checkout at dir. The converge's
+// repoEngine is update's engine for the checkout at dir. The converge's
 // repository stage runs it too (embedded): then the result is the converge's
 // to print, and bin is the terraform its environment check already found.
 func (r *initRun) repoEngine(ctx context.Context, dir, bin string, embedded bool) error {
@@ -6796,11 +6796,11 @@ func checkVertexBudget(lc *localcfg.Config, cfg *config.Config) error {
 	return nil
 }
 
-// printVarsUngated is update --repo --print-vars's warning: the values it
+// printVarsUngated is update --print-vars's warning: the values it
 // prints skip discovery and the readiness gates.
 const printVarsUngated = "these values are ungated: no discovery or readiness check ran, so every workflow has deploy_job = true (and so does the check), " +
 	"its job uses the new image path (which may not be built yet), and its account gets the new display name " +
-	"(an adopted bootstrap account would be renamed); adopt a repository through fugaro update --repo, not by applying these"
+	"(an adopted bootstrap account would be renamed); adopt a repository through fugaro update, not by applying these"
 
 // printVarsUngatedInstallation is fugaro setup --print-vars's warning: the
 // values it prints skip discovery.
@@ -7553,7 +7553,7 @@ func (r *initRun) forgetRepo(ctx context.Context, c *infra.Clients, t *tf.TF, ba
 	}
 	deleted, err := infra.ForgetRepoState(ctx, c, stateBucket, slug)
 	if err != nil {
-		return remote(fmt.Errorf("%w; Terraform no longer manages %s, so rerun fugaro update --repo --forget to finish", err, repo))
+		return remote(fmt.Errorf("%w; Terraform no longer manages %s, so rerun fugaro update --forget to finish", err, repo))
 	}
 	r.res.Forgotten = true
 	r.res.Deleted = deleted
@@ -7615,7 +7615,7 @@ func (r *initRun) enrolSharedRepo(ctx context.Context, lc *localcfg.Config, spec
 	// repository declaring secrets: keeps its containers and mounts, and no run
 	// of it mounts one. `fugaro validate` prints the same sentence, and the
 	// converge's secrets stage says it for the names it therefore does not
-	// take; this is the door's own line, where `fugaro update --repo` has no
+	// take; this is the door's own line, where `fugaro update` has no
 	// stage before it to say it.
 	for _, p := range config.RepoSecretsWarnings(cfg) {
 		r.warn(p.Path + ": " + p.Message)
@@ -7631,7 +7631,7 @@ func (r *initRun) enrolSharedRepo(ctx context.Context, lc *localcfg.Config, spec
 	return r.writeRepoConfig(ctx, lc, spec, cfg, path, old)
 }
 
-// printCeiling says what update --repo is about to apply as the repository's
+// printCeiling says what update is about to apply as the repository's
 // ceiling (the project config's budget) and, when the checkout's fugaro.yaml
 // has a budget block, which of its keys the ceiling would clamp.
 func printCeiling(w io.Writer, lc *localcfg.Config, cfg *config.Config) {

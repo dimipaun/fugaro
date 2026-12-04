@@ -659,7 +659,7 @@ func TestCheckNotInstalledWorkflow(t *testing.T) {
 	for _, l := range lines {
 		byWorkflow[l.Workflow] = l
 	}
-	if l := byWorkflow["api"]; l.Decision != imagecheck.NotInstalled || !slices.Equal(l.Reasons, []string{"run fugaro update --repo"}) {
+	if l := byWorkflow["api"]; l.Decision != imagecheck.NotInstalled || !slices.Equal(l.Reasons, []string{"run fugaro update"}) {
 		t.Fatalf("api = %+v", l)
 	}
 	if byWorkflow["app"].Decision != imagecheck.Skip {
@@ -680,7 +680,7 @@ func TestCheckNotInstalledWorkflow(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, l := range lines {
-		if l.Workflow == "app" && (l.Decision != imagecheck.NotInstalled || !slices.Equal(l.Reasons, []string{"run fugaro update --repo"})) {
+		if l.Workflow == "app" && (l.Decision != imagecheck.NotInstalled || !slices.Equal(l.Reasons, []string{"run fugaro update"})) {
 			t.Fatalf("app = %+v", l)
 		}
 	}
@@ -1079,7 +1079,7 @@ func TestCheckJobReadsGCPProject(t *testing.T) {
 	t.Setenv("FUGARO_GCP_PROJECT", "")
 	t.Setenv("FUGARO_PROJECT", "proj-1234") // the pre-M9a job
 	_, _, err = executeJob(t, "image", "check", "--job")
-	if ExitCode(err) != ExitRemoteError || !strings.Contains(err.Error(), "FUGARO_GCP_PROJECT") || !strings.Contains(err.Error(), "fugaro update --repo") {
+	if ExitCode(err) != ExitRemoteError || !strings.Contains(err.Error(), "FUGARO_GCP_PROJECT") || !strings.Contains(err.Error(), "fugaro update") {
 		t.Fatalf("exit %d, %v", ExitCode(err), err)
 	}
 	t.Setenv("FUGARO_GCP_PROJECT", "proj-1234")

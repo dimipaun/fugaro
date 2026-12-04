@@ -184,7 +184,7 @@ func TestALaunchOnAJobThatPredatesTheDatabaseIsRefused(t *testing.T) {
 		for _, want := range []string{
 			gcp.JobName(appSlug, "web"),
 			runner.RTDBURLEnv,
-			"fugaro update --repo",
+			"fugaro update in",
 			"acme/app",
 			"before this installation had a database",
 		} {

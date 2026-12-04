@@ -258,7 +258,7 @@ func TestDoctorBrokeringMountedTokenOnFlippedInstallation(t *testing.T) {
 	if !strings.Contains(c.Problem, "workspace-a/repo-a") || !strings.Contains(c.Problem, config.BitbucketSecret) {
 		t.Fatalf("the warning does not name the repository and the credential: %q", c.Problem)
 	}
-	if !strings.Contains(c.Fix, "update --repo") {
+	if !strings.Contains(c.Fix, "update in") {
 		t.Fatalf("the fix does not name the command that re-applies the job: %q", c.Fix)
 	}
 	if !strings.Contains(c.Problem, job) {
@@ -2002,7 +2002,7 @@ func TestDoctorBrokeringBitbucketDirect(t *testing.T) {
 		if !strings.Contains(cs[0].Problem, "not proxied") || !strings.Contains(cs[0].Problem, config.BitbucketSecret) {
 			t.Errorf("the line does not say what the repository holds: %q", cs[0].Problem)
 		}
-		if !strings.Contains(cs[0].Fix, "proxy: true") || !strings.Contains(cs[0].Fix, "update --repo") {
+		if !strings.Contains(cs[0].Fix, "proxy: true") || !strings.Contains(cs[0].Fix, "update in") {
 			t.Errorf("the fix does not name the opt-in and the re-apply: %q", cs[0].Fix)
 		}
 	})
@@ -2546,7 +2546,7 @@ func TestDoctorBrokeringStatesOnTheOneScreen(t *testing.T) {
 		def := doctorDefaultOutput(t, o.Checks)
 		wants(t, def,
 			"warning bitbucket-direct: a job of a proxied Bitbucket repository still mounts its own token, or that could not be read.",
-			"update --repo in workspace-a/repo-a's checkout")
+			"update in workspace-a/repo-a's checkout")
 		if strings.Contains(def, "update --repo workspace-a/repo-a") {
 			t.Errorf("the fix passes the repository as --repo's argument, which takes a checkout's PATH:\n%s", def)
 		}

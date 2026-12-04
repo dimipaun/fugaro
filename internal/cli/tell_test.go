@@ -561,7 +561,7 @@ func TestTellRefusesNoTokenGrant(t *testing.T) {
 	if err == nil || ExitCode(err) != ExitUserError {
 		t.Fatalf("err = %v (exit %d), want a refusal", err, ExitCode(err))
 	}
-	for _, want := range []string{"no read of tokens/" + appSlug + "/", "F21", "fugaro update --repo"} {
+	for _, want := range []string{"no read of tokens/" + appSlug + "/", "F21", "fugaro update in its checkout"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the refusal does not say %q: %v", want, err)
 		}
@@ -598,7 +598,7 @@ func TestTellRefusesAnotherJobsTokenRead(t *testing.T) {
 	if err == nil || ExitCode(err) != ExitUserError {
 		t.Fatalf("err = %v (exit %d), want a refusal", err, ExitCode(err))
 	}
-	for _, want := range []string{"no read of tokens/" + appSlug + "/", "F21", "fugaro update --repo"} {
+	for _, want := range []string{"no read of tokens/" + appSlug + "/", "F21", "fugaro update in its checkout"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the refusal does not say %q: %v", want, err)
 		}
