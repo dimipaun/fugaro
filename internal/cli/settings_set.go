@@ -515,8 +515,8 @@ the current directory's checkout and refuses when the directory is not one.
 
 A key the project owns is refused here whatever --layer names: the model
 choice (agent.model, agent.models.*, agent.levels.<l>.model), ab.rate, the
-rigor default and areas and a grade's model moved out of a repository's file
-(D3237), and each is refused with the command that states it in its new home —
+rigor default and areas and a grade's model moved out of a repository's file,
+and each is refused with the command that states it in its new home —
 ` + "`fugaro models use --layer project`" + ` for a model, ` + "`fugaro rigor set --repo`" + ` for the
 rigor level. ` + "`fugaro settings unset`" + ` still removes one from a repository's file.
 

@@ -74,7 +74,7 @@ var LiftedKeys = []LiftedKey{
 	{
 		Key:  "ab.rate",
 		Home: "ab.repos.<owner/name>",
-		Why:  "ab.rate is the project's (D3237): remove the ab: block from fugaro.yaml; opt this repository out with `ab.repos.<owner/name>: 0` in the project layer.",
+		Why:  "ab.rate is the project's: remove the ab: block from fugaro.yaml; opt this repository out with `ab.repos.<owner/name>: 0` in the project layer.",
 	},
 	liftedModel("agent.crafts.coder.model"),
 	liftedModel("agent.crafts.merge-judge.model"),
@@ -93,22 +93,22 @@ var LiftedKeys = []LiftedKey{
 	{
 		Key:  "model_grades.strong.model",
 		Home: "defaults.model_grades.strong.model",
-		Why:  "model_grades.strong.model is the project's (D3237): remove it from fugaro.yaml; the project layer states each grade's model in `defaults.model_grades.<grade>.model`.",
+		Why:  "model_grades.strong.model is the project's: remove it from fugaro.yaml; the project layer states each grade's model in `defaults.model_grades.<grade>.model`.",
 	},
 	{
 		Key:  "model_grades.strongest.model",
 		Home: "defaults.model_grades.strongest.model",
-		Why:  "model_grades.strongest.model is the project's (D3237): remove it from fugaro.yaml; the project layer states each grade's model in `defaults.model_grades.<grade>.model`.",
+		Why:  "model_grades.strongest.model is the project's: remove it from fugaro.yaml; the project layer states each grade's model in `defaults.model_grades.<grade>.model`.",
 	},
 	{
 		Key:  "rigor.areas",
 		Home: "defaults.rigor.areas",
-		Why:  "rigor.areas is the project's (D3237): remove it from fugaro.yaml; the project states this repository's areas as a member area of its own — `fugaro rigor set <mode> --area <glob> --name <name> --repo <owner/name>`.",
+		Why:  "rigor.areas is the project's: remove it from fugaro.yaml; the project states this repository's areas as a member area of its own — `fugaro rigor set <mode> --area <glob> --name <name> --repo <owner/name>`.",
 	},
 	{
 		Key:  "rigor.default",
 		Home: "defaults.rigor.repos.<owner/name>",
-		Why:  "rigor.default is the project's (D3237): this repository's level is `rigor.repos.<owner/name>` in the project layer; set it with `fugaro rigor set <mode> --repo <owner/name>`.",
+		Why:  "rigor.default is the project's: this repository's level is `rigor.repos.<owner/name>` in the project layer; set it with `fugaro rigor set <mode> --repo <owner/name>`.",
 	},
 }
 
@@ -121,7 +121,7 @@ func liftedModel(key string) LiftedKey {
 	return LiftedKey{
 		Key:  key,
 		Home: "defaults." + key,
-		Why:  key + " is the project's choice (D3237): remove it from fugaro.yaml; the project sets it with `fugaro models use --layer project`.",
+		Why:  key + " is the project's choice: remove it from fugaro.yaml; the project sets it with `fugaro models use --layer project`.",
 	}
 }
 
