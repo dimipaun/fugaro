@@ -52,7 +52,7 @@ import (
 //     checkout's fugaro.yaml: the git credential, the Claude credential the
 //     agent.auth names (none for vertex) and the workflows' own. A model
 //     provider's key is not one of them: since 0.27.0 it is entered in the
-//     credentials service's bundle, one entry per repository (KS2, D1670
+//     credentials service's bundle, once for the whole project (KS2, D1670
 //     reversed), and what the stage says about it is where it is entered
 //     (providerKeyNotTakenNotice), never a prompt for a value it would refuse
 //     to store.
@@ -699,7 +699,7 @@ func (s *secretsStage) scopeTarget(tg *secretTarget) {
 		// A configured model provider's own key is one of the names an
 		// api-key job carries (infra.SecretMounts), and since KS2 (D1670
 		// reversed by D2975) it is entered in the credentials service's
-		// bundle, one entry per repository (D3008), rather than stored in a
+		// bundle, once for the whole project (D3671), rather than stored in a
 		// container: take() refuses the name before reading anything. A want
 		// left in here is one no run could ever satisfy -- find() counts
 		// containers, so the entry that command writes never cleared it, and
@@ -944,12 +944,13 @@ func agentSkipLine(needs, cmds []string) string {
 // providerKeyNotTakenNotice is what the stage says about the names resolve
 // dropped because they are a configured model provider's own key
 // (config.ProviderBySecret). A provider key has been the credentials service's
-// bundle's since KS2 (D1670 reversed by D2975), one entry per repository
-// (D3008), and this stage writes Secret Manager values, so the names are not
-// its to take. The command it names per name is the one take()'s backstop
-// refusal names -- `fugaro secrets set <name> --repo <repo>`, which writes THIS
-// repository's entry -- because the bare form stores the project's copy of a
-// name this repository's own key is not.
+// bundle's since KS2 (D1670 reversed by D2975), once for the whole project
+// (D3671) or as one repository's own entry (D3672), and this stage writes
+// Secret Manager values, so the names are not its to take. The command it names
+// per name is the one take()'s backstop refusal names -- `fugaro secrets set
+// <name> --repo <repo>`, which writes THIS repository's entry -- because the
+// bare form stores the project's copy of a name this repository's own key is
+// not.
 func providerKeyNotTakenNotice(names []string, repo string) string {
 	printable := make([]string, 0, len(names))
 	cmds := make([]string, 0, len(names))
@@ -958,7 +959,7 @@ func providerKeyNotTakenNotice(names []string, repo string) string {
 		cmds = append(cmds, "`"+selfCommand()+" secrets set "+pluginwire.Printable(name)+" --repo "+pluginwire.Printable(repo)+"`")
 	}
 	return fmt.Sprintf(
-		"a model provider's key (%s) is entered in the credentials service's bundle, one entry per repository, and not stored by this step, which writes Secret Manager values: enter this repository's own entry with %s in your own terminal, and run it once more for each further repository the key is for (KS2, D1670 reversed, D3008)",
+		"a model provider's key (%s) is entered in the credentials service's bundle, once for the whole project or as one repository's own entry, and not stored by this step, which writes Secret Manager values: enter this repository's own entry with %s in your own terminal, and run it once more for each further repository the key is for (KS2, D1670 reversed, D3008)",
 		strings.Join(printable, ", "), strings.Join(cmds, ", "))
 }
 

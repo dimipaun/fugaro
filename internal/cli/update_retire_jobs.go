@@ -4,15 +4,12 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"maps"
-	"slices"
 	"strings"
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/localcfg"
-	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/safetext"
 )
 
@@ -105,47 +102,19 @@ func retiresProjectJobs(door string) bool {
 }
 
 // jobModelSwitchOn is whether this installation's launches already moved to
-// the profile jobs (J4): the workflow-to-entry mapping this run's config
-// carries names a profile job for every workflow of every repository the
-// config declares. J4 publishes a mapping it kept and drops one it did not, so
-// the mapping an update reads back is the switch's own state — an installation
-// whose switch was skipped carries none, and the old jobs it still launches on
-// stay (J5a, D3602).
+// the profile jobs (J4): the workflow-to-entry mapping the config carries names
+// a profile job for every workflow of every repository the config declares. J4
+// publishes a mapping it kept and drops one it did not, so the mapping an
+// update reads back is the switch's own state — an installation whose switch
+// was skipped carries none, and the old jobs it still launches on stay (J5a,
+// D3602).
 //
-// The mapping is judged whole and not key by key: the launcher still sends a
-// workflow the mapping does not name to its repository's per-account job
-// (project_job.go), and a repository with some workflows mapped and others left
-// behind is the mixing of the two job models the plan declines (D3604). Such an
-// installation still launches on the old jobs, so this update may not retire
-// them: a switch one workflow short is not a switch.
-func jobModelSwitchOn(lc *localcfg.Config) bool {
-	if lc == nil || len(lc.WorkflowImages) == 0 {
-		return false
-	}
-	return !jobModelLeavesAWorkflowUnmapped(lc)
-}
-
-// jobModelLeavesAWorkflowUnmapped is whether some workflow a declared
-// repository carries has no entry in the mapping: the mapping key that look-up
-// is written and read under (projectpolicy.WorkflowImageKey), so a reader and
-// the migration that wrote it cannot disagree about which workflow a mapping
-// belongs to.
-//
-// A repository whose provider this config does not name cannot be looked up at
-// all, and it answers as an unmapped one: a switch this run cannot call
-// complete is one whose old jobs stay.
-func jobModelLeavesAWorkflowUnmapped(lc *localcfg.Config) bool {
-	for _, repo := range slices.Sorted(maps.Keys(lc.Repos)) {
-		r := lc.Repos[repo]
-		for _, workflow := range r.Workflows {
-			key, err := projectpolicy.WorkflowImageKey(r.Provider, repo, workflow)
-			if err != nil || lc.WorkflowImages[key] == "" {
-				return true
-			}
-		}
-	}
-	return false
-}
+// It is infra.ProjectJobModelSwitchOn, which is the same question the
+// credentials refresh asks before it holds the service's two legacy tables to
+// the jobs the installation's record still names (J5b): one predicate, so the
+// retirement and the tables it forgets cannot disagree about which axes are
+// gone.
+func jobModelSwitchOn(lc *localcfg.Config) bool { return infra.ProjectJobModelSwitchOn(lc) }
 
 // retireProjectJobs retires the project jobs the document this run applies no
 // longer declares and leaves whole the ones no run may be taken off, and
@@ -210,6 +179,16 @@ func (r *initRun) retireProjectJobs(ctx context.Context, c *infra.Clients, t *tf
 		return nil, userErr("%v", err)
 	}
 	if len(rets) == 0 {
+		// Nothing in the state is left to retire, but the document this run
+		// applies must still hold no row for a job the switch retired: prepare's
+		// refresh ran over the record before WithoutOldProjectJobs took the old
+		// declarations out of it, so it kept the rows the config still derives for
+		// them. Asked again here, over the stripped record, the same refresh
+		// forgets them (J5b): an installation whose old jobs are all gone admits
+		// none, and an update that retires nothing has to say so.
+		if err := r.forgetRetiredJobAccounts(wd); err != nil {
+			r.warn(fmt.Sprintf("the credentials service's job table was not refreshed: %v", err))
+		}
 		return nil, nil
 	}
 	// A row no update retires by itself stops the whole set: a table entry
@@ -248,6 +227,14 @@ func (r *initRun) retireProjectJobs(ctx context.Context, c *infra.Clients, t *tf
 		if err := r.carryKeptProjectJobs(wd, kept); err != nil {
 			return nil, err
 		}
+	}
+	// The service forgets the accounts of the jobs this run retires (J5b): the
+	// refresh runs in prepare, over the record the installation held BEFORE this
+	// step — where these jobs were still declared — so it is asked again here,
+	// over the document the retirement and the carry have just left: the jobs a
+	// run in flight kept are the ones it still names, and their rows stay.
+	if err := r.forgetRetiredJobAccounts(wd); err != nil {
+		r.warn(fmt.Sprintf("the credentials service's job table was not refreshed: %v", err))
 	}
 	// The addresses of the instances this run retires leave Terraform's state
 	// before the plan, which destroys nothing: the job is already gone (it was
@@ -314,6 +301,39 @@ func (r *initRun) carryKeptProjectJobs(wd *infra.Workdir, names []string) error 
 		}
 	}
 	return nil
+}
+
+// forgetRetiredJobAccounts brings the credentials service's two legacy tables
+// up to date with the document this run has just left: on an installation whose
+// switch is on, every row of them whose job the document no longer declares is
+// dropped, and the rows of the jobs a run in flight kept — the ones the carry
+// put back — stay (infra.RefreshCredentialsServiceJobAccounts, J5b).
+//
+// It is the same refresh prepare runs and the same function, asked again at the
+// one moment it can see the retirement's own answer. Calling it twice costs
+// nothing: it is a function of the document and the config, and the second call
+// derives nothing new for a switched installation.
+func (r *initRun) forgetRetiredJobAccounts(wd *infra.Workdir) error {
+	if !infra.ProjectJobModelSwitchOn(r.lc) {
+		return nil
+	}
+	vars, err := wd.Vars()
+	if err != nil {
+		return userErr("reading the installation's tfvars: %v", err)
+	}
+	if !infra.CredentialsServicePresent(vars) {
+		// No service deployed: there is no table for a retired job's account to
+		// be admitted by, and nothing to refresh.
+		return nil
+	}
+	next, err := infra.RefreshCredentialsServiceJobAccounts(vars, r.lc)
+	if err != nil {
+		return err
+	}
+	if bytes.Equal(next, vars) {
+		return nil
+	}
+	return wd.WriteVars(next)
 }
 
 // jobFamily is one module of the installation root that deploys one job per

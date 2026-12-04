@@ -283,64 +283,38 @@ func validateKeyFiles(p string, files []string, add func(path, format string, ar
 const SharedCheckoutSince = "0.15.0"
 
 // sharedCheckoutShipped is false until the release that actually builds and
-// refreshes a shared dependency-layer image is tagged: nothing before it
-// does, so a repository that declares checkout: shared gets a job that
-// cannot run. Everything else the kind needs is already here — the
-// CheckoutShared value, its key rules in validateCheckout, the schema's enum
-// value, PlanWorkflowJob's acceptance of FUGARO_CHECKOUT=shared (which reads
-// this gate through SharedCheckoutShipped) and the sharedSince launch gate —
-// so the release that ships shared images flips this one value and nothing
-// else, the way cloneShipped and catalogShipped (internal/cli/recipes_skew.go)
-// were flipped.
+// refreshes a shared dependency-layer image is tagged. IM1 retires the
+// checkout key's job-image role, so no workflow can select a shared image a
+// file writes any more, and nothing in the tree reads this gate today: it is
+// the parked shared-images path's (C8b/C8c, D650), which flips it and reads it
+// again in the release that ships those images.
 var sharedCheckoutShipped = false
 
-// SharedCheckoutShipped reports whether this build ships shared images.
-// internal/infra reads it: validateCheckout refuses a config that declares
-// checkout: shared while the gate is off, but a job's own environment is not a
-// config, and a mark a person wrote into a Cloud Run job by hand would
-// otherwise move that job's image to a shared one no build produces.
+// SharedCheckoutShipped reports whether this build ships shared images. No
+// reader in the tree calls it — the job-environment case that used to (a job
+// whose environment a person edited by hand) went with FUGARO_CHECKOUT (D3440)
+// — so it is kept for the parked path above, which is also the only thing that
+// would flip it.
 func SharedCheckoutShipped() bool { return sharedCheckoutShipped }
 
-// SharedCheckoutRefusal is the problem validateCheckout reports for
-// checkout: shared while sharedCheckoutShipped is false. It is exported so a
-// launch, which reads the checkout's fugaro.yaml leniently, can find it among
-// that file's problems and refuse with this sentence rather than with
-// whatever later step trips over the config it could not use.
+// SharedCheckoutRefusal is the sentence a shared dependency-layer image would
+// earn at a launch while sharedCheckoutShipped is false. IM1 retires the
+// key's job-image role, so validateCheckout no longer reports it — a file
+// that writes checkout: shared decodes, is ignored and is warned about, like
+// every other retired workflow key (F9).
 //
-// It names no release. It used to promise "shared images arrive in 0.15.0",
-// and that release shipped without them, so a version here is a promise
-// either already broken or made about a slot nobody has scheduled; what
-// lifts the refusal is sharedCheckoutShipped, not a number — so the sentence
-// says what is true today and names the two kinds that work in it.
-// TestSharedCheckoutRefusalNamesNoReleaseAsAFutureArrival holds it that way.
+// It stays for the parked shared-images path (C8b/C8c, D650), which names it
+// again where it refuses the kind, and it names no release: it used to promise
+// "shared images arrive in 0.15.0", and that release shipped without them.
 const SharedCheckoutRefusal = "no released fugaro builds or refreshes a shared dependency-layer image yet, so a shared workflow's job could not run; use checkout: baked to build a per-repository image, or checkout: clone to run the base image and clone the source at launch"
 
-// validateCheckout checks a workflow's checkout: (design generic-tool.md §2,
-// G3). The key retires (D3440): the runner fetches a usable bake or clones
-// whatever the key says, so the clone-only refusals are gone and a clone
-// workflow may carry the build keys it used to be refused. What stays is the
-// enum — a value that is not a checkout kind is still a bad value — and the
-// shared rules below, a separate feature riding on the same key.
-//
-// shared runs a shared dependency-layer image and clones the repository's
-// own source at launch (design forge-authorship-images/shared-images.md §6,
-// route A), so it accepts exactly the keys that describe that layer — and
-// refuses the ones that would put this repository's own content into an
-// image every repository on the same dependency set runs (§1, §12).
-//
-// shared is refused outright while sharedCheckoutShipped is false: naming
-// the kinds that work today is more use to a repository than a job that
-// would fail at launch for want of an image nobody builds yet.
-//
-// image.setup is the design's own open question and this is where it is
-// taken: §2.2 and §4 have the shared layer installed by whichever
-// repository's image.setup first built the key, and accept that the others
-// inherit that step, while §12 has the image hold the dependency layer "and
-// only it". The stricter reading wins, because a setup command runs in the
-// repository's checkout and its output is therefore that repository's
-// content — the alternative lets a workflow declare shared and still bake
-// its own work into a shared image. The cost is named where it is paid: a
-// workflow moving to shared (§10) loses the step.
+// validateCheckout judges a workflow's checkout: against the one rule the key
+// still has (design generic-tool.md §2, G3): the three kinds, or a bad value
+// refused. IM1 retires the key's job-image role (F9): the job's image is its
+// catalog entry's, so every kind — baked, clone and shared — decodes and is
+// ignored, the resolution drops it (dropIgnoredKeys) and one warning names it.
+// The clone-only refusals went with D3440, and the shared rules with IM1, so
+// a workflow may carry any of the build keys beside any kind.
 func validateCheckout(p string, w Workflow) []Problem {
 	var ps []Problem
 	add := func(path, format string, args ...any) {
@@ -355,33 +329,10 @@ func validateCheckout(p string, w Workflow) []Problem {
 		add(p+".checkout", "must be baked or clone or shared; shared runs a shared dependency-layer image and clones the source at launch")
 		return ps
 	}
-	if w.Checkout == CheckoutShared && !sharedCheckoutShipped {
-		add(p+".checkout", SharedCheckoutRefusal)
-		return ps
-	}
-	// A base: alongside a kind needs no refusal of its own here: since the
-	// 0.7.0 cut every non-empty base: (legacy or not) is refused by the
-	// caller with legacyBaseMessage, so no kind can silently ignore one.
-	if w.Checkout != CheckoutShared {
-		return ps
-	}
-	const msg = "checkout: shared runs an image shared by every repository on the same dependency set, which holds no repository's own content; use checkout: baked to build a per-repository image"
-	if len(w.Image.Setup) > 0 {
-		add(p+".image.setup", "%s", msg)
-	}
-	if w.Dockerfile != "" {
-		add(p+".dockerfile", "%s", msg)
-	}
-	// A catalog reference is the same kind of key: the shared image is
-	// chosen from the resolved dependency set, not from the project's
-	// catalog, so a workflow that names an entry here would get an image
-	// it did not ask for (D1142: the catalog is what a baked image is
-	// built from, and this kind is not baked).
-	if w.ImageName != "" {
-		add(p+".image_name", "%s", msg)
-	}
-	if len(w.Needs) > 0 {
-		add(p+".needs", "%s", msg)
-	}
+	// IM1 retires the key's job-image role (F9): the job's image is its
+	// catalog entry's, so every value — baked, clone and shared — decodes and
+	// is ignored (dropIgnoredKeys drops it and names it), and the clone-only
+	// and shared-only refusals go with it. What stays is the enum: a value
+	// that is not a kind is still a bad value.
 	return ps
 }

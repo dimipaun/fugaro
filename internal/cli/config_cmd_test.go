@@ -55,7 +55,6 @@ func TestConfigShowNamesEverySource(t *testing.T) {
 	for path, want := range map[string]string{
 		"project":                            "repo",
 		"agent.review_rounds":                "repo",
-		"agent.auth":                         "project",
 		"git.provider":                       "project",
 		"git.base_branch":                    "default",
 		"workflows.default.commands.test":    "profile svc",

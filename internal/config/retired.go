@@ -96,6 +96,92 @@ func RetiredKeyNotes(data []byte, doc Scope) []RetiredKeyNote {
 	return notes
 }
 
+// CodeRetiredRefused is the Code of release 2's refusal (X2): the problem a
+// document earns for a retired key it writes, wherever the refusal is judged
+// with the document's own bytes. Every refusal carries it, so a caller tells one
+// from a problem with the file without reading a sentence (RefusesRetiredKeys).
+const CodeRetiredRefused = "retired_refused"
+
+// retiredRefusals is release 2's answer for a document that writes retired keys
+// (X2): one problem per note, in path order, each with the row's own sentence as
+// its message and the key's path — the fix a person reads, and the same sentence
+// release 1 printed as a note. It is empty for a document that writes none.
+func retiredRefusals(notes []RetiredKeyNote) []Problem {
+	ps := make([]Problem, 0, len(notes))
+	for _, n := range notes {
+		ps = append(ps, Problem{Path: n.Path, Message: n.Why, Code: CodeRetiredRefused})
+	}
+	return ps
+}
+
+// RetiredKeyRefusals is retiredRefusals for a caller outside this package that
+// holds a document's own bytes and knows it is release 2's question (X2): the
+// problems a repository's file (doc = InRepo) or a project layer (doc =
+// InProject) earns for the retired keys it writes. A default-branch launch reads
+// it off the file it refused; `fugaro update` names them for a repository whose
+// default branch still writes one.
+func RetiredKeyRefusals(data []byte, doc Scope) []Problem {
+	return retiredRefusals(RetiredKeyNotes(data, doc))
+}
+
+// RefusesRetiredKeys is whether ps holds release 2's refusal rather than a
+// problem with the file: a caller that resolves a default branch — the runner's
+// own read, which must not bootstrap a run from a file a repository has to fix —
+// tells the one from the other here (Problem.Code), never by matching a
+// sentence.
+func RefusesRetiredKeys(ps []Problem) bool {
+	for _, p := range ps {
+		if p.Code == CodeRetiredRefused {
+			return true
+		}
+	}
+	return false
+}
+
+// dropRetiredKeys is tree with every retired key a repository's file writes
+// removed (R2 of docs/credentials-belong-to-models/reconciliation.md, X2):
+// release 2 reads the key as ignored on any ref but the default branch, so no
+// reader downstream honours a value the project's routing table and pools
+// replace. It is dropLiftedKeys' sibling, and the answer is a copy: tree stays
+// as written, so the file's own problems are still judged on the file as its
+// author wrote it, while what a run carries comes from the file the drop left.
+func dropRetiredKeys(tree map[string]any) (map[string]any, []RetiredKeyNote) {
+	out := copyTree(tree)
+	notes, _ := dropRetired(out, "")
+	return out, notes
+}
+
+// dropRetired is dropRetiredKeys at one mapping: it takes every key whose
+// Scopes row is retired in a repository's file, and reports whether anything
+// under m was dropped.
+func dropRetired(m map[string]any, path string) ([]RetiredKeyNote, bool) {
+	var notes []RetiredKeyNote
+	dropped := false
+	for _, k := range sortedKeys(m) {
+		p := k
+		if path != "" {
+			p = path + "." + k
+		}
+		if row, ok := scopeRow(starWorkflow(p)); ok && row.Retired&InRepo != 0 {
+			delete(m, k)
+			notes = append(notes, RetiredKeyNote{Path: p, Why: row.RetiredWhy})
+			dropped = true
+			continue
+		}
+		sub, ok := m[k].(map[string]any)
+		if !ok {
+			continue
+		}
+		subNotes, subDropped := dropRetired(sub, p)
+		notes = append(notes, subNotes...)
+		dropped = dropped || subDropped
+		if subDropped && len(sub) == 0 {
+			delete(m, k)
+		}
+	}
+	return notes, dropped
+}
+
 // IgnoredKeyNote is a key a repository's file may still write that the
 // resolution drops: the path as the file writes it and the sentence a person
 // reads. It is RetiredKeyNote's sibling for the other half of the keys a file
@@ -114,9 +200,9 @@ type IgnoredKeyNote struct {
 // dropIgnoredKeys is tree with every key a repository's file may no longer
 // decide removed, and the note of each, in workflow order: the
 // workflows.*.resources block, whose sizing the profile the workflow starts
-// from decides (D3421), and workflows.*.checkout, whose clone/baked mode
-// retired: the runner fetches a usable bake or clones, so the key decides
-// nothing (D3440).
+// from decides (D3421), and workflows.*.checkout, whose every kind retired —
+// the runner fetches a usable bake or clones (D3440), and the job's image is
+// its catalog entry's, so the key decides nothing (IM1, F9).
 //
 // It is dropLiftedKeys' sibling and runs on the tree the lift left: the answer
 // is a copy and tree itself stays as it was written, so Resolve judges a file's
@@ -140,11 +226,11 @@ func dropIgnoredKeys(tree map[string]any) (map[string]any, []IgnoredKeyNote) {
 				Why:  resourcesIgnored(name, profileNamed(w)),
 			})
 		}
-		// Only the two retired values are dropped. checkout: shared is not
-		// retired — its image is a feature no release ships yet, which
-		// validateCheckout refuses — and a value that is no kind is left for
-		// the enum check to refuse, rather than dropped into silence.
-		if v, ok := w["checkout"]; ok && (scalarText(v) == CheckoutBaked || scalarText(v) == CheckoutClone) {
+		// Every kind is dropped: IM1 retires the key's job-image role, so
+		// baked, clone and shared alike decide nothing. A value that is no
+		// kind is left for the enum check to refuse, rather than dropped into
+		// silence.
+		if v, ok := w["checkout"]; ok && checkoutKind(v) {
 			delete(w, "checkout")
 			notes = append(notes, IgnoredKeyNote{
 				Path: "workflows." + name + ".checkout",
@@ -153,6 +239,19 @@ func dropIgnoredKeys(tree map[string]any) (map[string]any, []IgnoredKeyNote) {
 		}
 	}
 	return out, notes
+}
+
+// checkoutKind reports whether a tree's checkout: value is one of the three
+// kinds the drop takes, which is the condition dropIgnoredKeys and the flag
+// IgnoredWorkflowKeys reads (setsIgnoredWritten) both answer: a value that is
+// no kind is dropped from neither, so it reaches the enum check that refuses
+// it rather than being ignored in silence.
+func checkoutKind(v any) bool {
+	switch scalarText(v) {
+	case CheckoutBaked, CheckoutClone, CheckoutShared:
+		return true
+	}
+	return false
 }
 
 // scalarText is a tree leaf's YAML scalar text, "" for a leaf that is not one.

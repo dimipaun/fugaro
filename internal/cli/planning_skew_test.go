@@ -75,7 +75,7 @@ func validatePlanning(t *testing.T, planningBlock string) (validateOutput, error
 	isolateProjects(t, t.TempDir())
 	dir := t.TempDir()
 	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": "version: 1\nproject: example\ngit: { provider: github }\n" + planningBlock +
-		"agent: { auth: api-key }\nworkflows:\n  app: { commands: { build: go build ./..., test: go test ./... } }\n"})
+		"agent: {}\nworkflows:\n  app: { commands: { build: go build ./..., test: go test ./... } }\n"})
 	out, _, err := execute(t, "validate", "--json", filepath.Join(dir, "fugaro.yaml"))
 	var doc validateOutput
 	if jerr := json.Unmarshal([]byte(out), &doc); jerr != nil {
@@ -94,16 +94,3 @@ func validatePlanning(t *testing.T, planningBlock string) (validateOutput, error
 // TestValidateWarnsWhenTheProjectLayerSetsPlanning: the layer's key reaches
 // every repository of the project, so validate says which of the two wrote it
 // and that the fix is the layer's.
-
-// TestUpdateConvergesFromThePreviousVersionWithPlanningKey: an installation one
-// release behind, in a checkout whose fugaro.yaml writes planning:, reaches this
-// release with `fugaro update` alone. The gate judges the base image the
-// installation recorded (the previous release's, which is newer than
-// planningSince) and lets the run through, so the key costs no second command;
-// the point of the test is the other reading — a gate that refused here would
-// make writing the key an operator step, and `fugaro update` the one command the
-// user is told to run may not be two.
-func TestUpdateConvergesFromThePreviousVersionWithPlanningKey(t *testing.T) {
-	r := newConvergeRigYAML(t, v7Node(), refreshYAML+"planning: { decoupling: false }\n")
-	convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
-}

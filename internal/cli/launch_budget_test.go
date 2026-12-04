@@ -1211,12 +1211,19 @@ const vaultLaunchYAML = `version: 1
 project: aurora
 git: { provider: github }
 agent:
-  auth: api-key
 workflows:
   web:
     commands: { build: sh build.sh, test: sh test.sh }
     secrets: [{ name: sandbox-probe, env: SANDBOX_PROBE }]
 `
+
+// noRetiredAuth is one of the launch fixtures above with the retired agent.auth
+// key taken out: release 2 refuses a file that still writes it at a
+// default-branch launch (X2), so a test whose subject is a later gate drops the
+// key first.
+func noRetiredAuth(yaml string) string {
+	return strings.Replace(yaml, "agent:\n", "", 1)
+}
 
 // TestLaunchRefusesAVaultRunOnAnOldImage is B3.8's own gate (G17): a
 // repository whose workflow secrets the flip has taken the mounts of is not
@@ -1388,5 +1395,15 @@ func TestOlderCLIIsToldToUpgrade(t *testing.T) {
 		if strings.Contains(msg, bad) {
 			t.Errorf("policySkewRefusal of a version-%d node over a version-%d binary says %q, which is another state's remedy: %s", ve.Found, ve.Understood, bad, msg)
 		}
+	}
+}
+
+func wantNamedAccountOnAPerRepositoryJobRefused(t *testing.T, err error, f *cloudFixture) {
+	t.Helper()
+	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "fugaro update") {
+		t.Fatalf("err = %v, want the launch refused, naming `fugaro update`", err)
+	}
+	if n := len(f.run.Executions()); n != 0 {
+		t.Fatalf("%d executions, want none: the account's token is mounted by no per-repository job", n)
 	}
 }

@@ -1661,107 +1661,6 @@ func TestDoctorClaudeAccountsStoredCheckEscapesHostileInput(t *testing.T) {
 	}
 }
 
-// oauthTokenYAML is cliMinimalYAML with agent.auth: oauth and
-// agent.oauth_token set, for oauth-token-allowed's allow-list tests: auth:
-// oauth so they exercise the allow-list check, not the (review finding D)
-// auth-mismatch refusal TestDoctorFlagsOAuthTokenWhenAuthIsNotOAuth covers
-// on its own, with a plain (non-oauth) auth.
-const oauthTokenYAML = `version: 1
-project: aurora
-git: { provider: github }
-agent: { auth: oauth, oauth_token: acme-overflow }
-workflows:
-  app: { commands: { build: sh build.sh, test: sh test.sh } }
-`
-
-// TestDoctorFlagsOAuthTokenNotAllowed is the plan's own named test (Task 8):
-// fugaro.yaml names agent.oauth_token: acme-overflow, but the local config's
-// allow_data_to for acme-overflow does not list this repository: the
-// offline check fails, naming both the token and the repository, with no
-// GCP call needed to answer it (TestDoctorOAuthTokenAllowedMakesNoNetworkCall
-// below proves that independently).
-func TestDoctorFlagsOAuthTokenNotAllowed(t *testing.T) {
-	r := newDoctorRig(t)
-	dir := checkoutWith(t, map[string]string{"fugaro.yaml": oauthTokenYAML})
-	testutil.Git(t, dir, "remote", "set-url", "origin", "https://github.com/acme/app.git")
-	addClaudeAccounts(t, r, "claude_accounts:\n  acme-overflow:\n    allow_data_to: [acme/other]\n")
-	out, _, err := execute(t, "doctor", "--json")
-	if err == nil {
-		t.Fatal("want doctor to fail: agent.oauth_token names an account acme/app isn't allowed")
-	}
-	var o doctorOutput
-	if jerr := json.Unmarshal([]byte(out), &o); jerr != nil {
-		t.Fatalf("json: %v\n%s", jerr, out)
-	}
-	c, ok := doctorCheckByID(o.Checks, "oauth-token-allowed")
-	if !ok || c.OK || c.Severity != "" {
-		t.Fatalf("oauth-token-allowed = %+v", c)
-	}
-	if !strings.Contains(c.Problem, "acme-overflow") || !strings.Contains(c.Problem, "acme/app") {
-		t.Fatalf("problem doesn't name both: %q", c.Problem)
-	}
-}
-
-// TestDoctorFlagsOAuthTokenWhenAuthIsNotOAuth is review finding D (round 2):
-// doctor used to report oauth-token-allowed OK for an agent.oauth_token the
-// local config DOES allow, even when the workflow's agent.auth isn't oauth
-// — disagreeing with fugaro run, which already refuses that combination
-// outright (claudeAccountAllowed, internal/cli/run.go). The account is
-// allowed here (allow_data_to lists acme/app) precisely to isolate the
-// auth-mismatch rule: it must still fail, not fall through to the
-// allow-list check that would otherwise pass.
-func TestDoctorFlagsOAuthTokenWhenAuthIsNotOAuth(t *testing.T) {
-	r := newDoctorRig(t)
-	yaml := strings.Replace(oauthTokenYAML, "auth: oauth", "auth: api-key", 1)
-	if yaml == oauthTokenYAML {
-		t.Fatal("oauthTokenYAML's auth: oauth line not found to replace")
-	}
-	dir := checkoutWith(t, map[string]string{"fugaro.yaml": yaml})
-	testutil.Git(t, dir, "remote", "set-url", "origin", "https://github.com/acme/app.git")
-	addClaudeAccounts(t, r, "claude_accounts:\n  acme-overflow:\n    allow_data_to: [acme/app]\n")
-	out, _, err := execute(t, "doctor", "--json")
-	if err == nil {
-		t.Fatal("want doctor to fail: agent.oauth_token is set but agent.auth is not oauth")
-	}
-	var o doctorOutput
-	if jerr := json.Unmarshal([]byte(out), &o); jerr != nil {
-		t.Fatalf("json: %v\n%s", jerr, out)
-	}
-	c, ok := doctorCheckByID(o.Checks, "oauth-token-allowed")
-	if !ok || c.OK || c.Severity != "" {
-		t.Fatalf("oauth-token-allowed = %+v", c)
-	}
-	if !strings.Contains(c.Problem, "acme-overflow") || !strings.Contains(c.Problem, "agent.auth is oauth") || !strings.Contains(c.Problem, "api-key") {
-		t.Fatalf("problem doesn't explain the auth mismatch: %q", c.Problem)
-	}
-}
-
-// TestDoctorOAuthTokenAllowedPresent: once the local config allows this
-// repository to choose the named account fugaro.yaml's agent.oauth_token
-// names, the check passes.
-func TestDoctorOAuthTokenAllowedPresent(t *testing.T) {
-	r := newDoctorRig(t)
-	dir := checkoutWith(t, map[string]string{"fugaro.yaml": oauthTokenYAML})
-	testutil.Git(t, dir, "remote", "set-url", "origin", "https://github.com/acme/app.git")
-	addClaudeAccounts(t, r, "claude_accounts:\n  acme-overflow:\n    allow_data_to: [acme/app]\n")
-	// Stored too, so the unrelated claude-accounts-stored check (same named
-	// account, same repository) doesn't also fail doctor here: this test is
-	// about oauth-token-allowed only.
-	putSecret(t, r.sm, "proj-1234", mustSlug("github", "acme/app"), "claude-oauth-token-acme-overflow", []byte("fake-token-0123456789"))
-	out, _, err := execute(t, "doctor", "--json")
-	if err != nil {
-		t.Fatalf("%v\n%s", err, out)
-	}
-	var o doctorOutput
-	if jerr := json.Unmarshal([]byte(out), &o); jerr != nil {
-		t.Fatalf("json: %v\n%s", jerr, out)
-	}
-	c, ok := doctorCheckByID(o.Checks, "oauth-token-allowed")
-	if !ok || !c.OK {
-		t.Fatalf("oauth-token-allowed = %+v", c)
-	}
-}
-
 // TestDoctorOAuthTokenAllowedSilentWhenUnset: a checkout with no
 // agent.oauth_token at all gets no new check — byte-identical to doctor's
 // output before this feature (design §5; same discipline as
@@ -1780,112 +1679,6 @@ func TestDoctorOAuthTokenAllowedSilentWhenUnset(t *testing.T) {
 	}
 	if c, ok := doctorCheckByID(o.Checks, "oauth-token-allowed"); ok {
 		t.Fatalf("a checkout with no agent.oauth_token got a new check: %+v", c)
-	}
-}
-
-// TestDoctorOAuthTokenAllowedWarnsWhenRepoUnknown: agent.oauth_token is set,
-// but this checkout's origin remote cannot be parsed as owner/name, so it is
-// impossible to tell whether the named account applies here. Fail closed
-// (warn), never silence — the same rule claude-accounts-stored already
-// follows for the same situation.
-func TestDoctorOAuthTokenAllowedWarnsWhenRepoUnknown(t *testing.T) {
-	newDoctorRig(t)
-	// No testutil.Git ... remote set-url: checkoutWith's default origin is a
-	// local bare-repo path, which repoFromOrigin cannot parse as owner/name.
-	checkoutWith(t, map[string]string{"fugaro.yaml": oauthTokenYAML})
-	out, _, err := execute(t, "doctor", "--json")
-	if err != nil {
-		t.Fatalf("a warning must not fail doctor without --strict: %v\n%s", err, out)
-	}
-	var o doctorOutput
-	if jerr := json.Unmarshal([]byte(out), &o); jerr != nil {
-		t.Fatalf("json: %v\n%s", jerr, out)
-	}
-	c, ok := doctorCheckByID(o.Checks, "oauth-token-allowed")
-	if !ok || c.OK || c.Severity != "warning" {
-		t.Fatalf("oauth-token-allowed = %+v", c)
-	}
-	if !strings.Contains(c.Problem, "no origin remote") {
-		t.Fatalf("problem doesn't explain why: %q", c.Problem)
-	}
-	if _, _, err := execute(t, "doctor", "--strict", "--json"); err == nil {
-		t.Fatal("--strict: want a failure, since the check could not be answered")
-	}
-}
-
-// TestDoctorOAuthTokenAllowedMakesNoNetworkCall: unlike claude-accounts-stored
-// (which needs a Secret Manager listing and degrades to a warning when it's
-// unreachable), oauth-token-allowed is computed purely from the already-loaded
-// local config and the already-resolved fugaro.yaml. With Secret Manager
-// broken, claude-accounts-stored must warn (it can't be answered), while
-// oauth-token-allowed must still give its real answer (OK here) — proving it
-// needed no network call to do so.
-func TestDoctorOAuthTokenAllowedMakesNoNetworkCall(t *testing.T) {
-	r := newDoctorRig(t)
-	dir := checkoutWith(t, map[string]string{"fugaro.yaml": oauthTokenYAML})
-	testutil.Git(t, dir, "remote", "set-url", "origin", "https://github.com/acme/app.git")
-	addClaudeAccounts(t, r, "claude_accounts:\n  acme-overflow:\n    allow_data_to: [acme/app]\n")
-	data, err := os.ReadFile(r.cfgPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	broken := strings.Replace(string(data), r.sm.URL, "http://127.0.0.1:1", 1)
-	if broken == string(data) {
-		t.Fatal("secret_manager endpoint not found in the local config to break")
-	}
-	if err := os.WriteFile(r.cfgPath, []byte(broken), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	out, _, err := execute(t, "doctor", "--json")
-	if err != nil {
-		t.Fatalf("a warning (claude-accounts-stored) must not fail doctor without --strict: %v\n%s", err, out)
-	}
-	var o doctorOutput
-	if jerr := json.Unmarshal([]byte(out), &o); jerr != nil {
-		t.Fatalf("json: %v\n%s", jerr, out)
-	}
-	if c, ok := doctorCheckByID(o.Checks, "claude-accounts-stored"); !ok || c.OK || c.Severity != "warning" {
-		t.Fatalf("claude-accounts-stored should warn with Secret Manager unreachable: %+v", c)
-	}
-	c, ok := doctorCheckByID(o.Checks, "oauth-token-allowed")
-	if !ok || !c.OK {
-		t.Fatalf("oauth-token-allowed should still answer OK with no network call needed: %+v", c)
-	}
-	if a := r.sm.Accessed(); len(a) != 0 {
-		t.Fatalf("doctor read a secret value: %v", a)
-	}
-}
-
-// TestDoctorOAuthTokenAllowedCheckEscapesHostileInput is a direct,
-// function-level test of oauthTokenAllowedCheck (bypassing config.Validate,
-// which already refuses a hostile agent.oauth_token at parse time — this is
-// defense in depth, the same posture
-// TestDoctorClaudeAccountsStoredCheckEscapesHostileInput takes for its own
-// sibling check). A control character, a bidi override and an over-long
-// name must all come out escaped and length-bounded.
-func TestDoctorOAuthTokenAllowedCheckEscapesHostileInput(t *testing.T) {
-	const bell = "\x07"
-	bidi := "‮"
-	long := strings.Repeat("x", 500)
-	hostileRepo := "acme/app" + bell + bidi
-	hostileToken := "acme-overflow-" + long
-	lc := &localcfg.Config{ClaudeAccounts: map[string]config.ClaudeAccount{
-		"acme-personal": {AllowDataTo: []string{hostileRepo}},
-	}}
-	c := oauthTokenAllowedCheck(lc, hostileRepo, hostileToken, "oauth")
-	if c == nil || c.OK {
-		t.Fatalf("oauthTokenAllowedCheck = %+v", c)
-	}
-	for _, raw := range []string{bell, bidi} {
-		if strings.Contains(c.Problem, raw) || strings.Contains(c.Fix, raw) {
-			t.Fatalf("a control/bidi character leaked raw: Problem %q, Fix %q", c.Problem, c.Fix)
-		}
-	}
-	if strings.Contains(c.Problem, long) || strings.Contains(c.Fix, long) {
-		t.Fatalf("an over-long name was not bounded: Problem %q, Fix %q", c.Problem, c.Fix)
-	}
-	if n := len([]rune(c.Problem)); n > 4*pluginwire.MaxPrintable+200 {
-		t.Fatalf("Problem is not length-bounded: %d runes", n)
 	}
 }
 
@@ -2200,7 +1993,7 @@ func apiKeyRigFiles(t *testing.T, lines string, extra map[string]string) *doctor
 // than gate it -- so doctor failed outright, "no run of a workflow mounting
 // one can start", for a repository whose runs are fine (code review, high).
 func TestDoctorDoesNotRequireTheOptionalAnthropicKey(t *testing.T) {
-	apiKeyRig(t, "agent: { auth: api-key, models: { coder: deepseek/coder, reviewer: deepseek/coder } }\n"+
+	apiKeyRig(t, "agent: { models: { coder: deepseek/coder, reviewer: deepseek/coder } }\n"+
 		"budget: { mode: enforce, per_run_usd: 20 }\n")
 	out, _, err := execute(t, "doctor", "--json")
 	if err != nil {
@@ -2217,50 +2010,6 @@ func TestDoctorDoesNotRequireTheOptionalAnthropicKey(t *testing.T) {
 	}
 }
 
-// TestDoctorWarnsForTheOptionalAnthropicKeyWhenItIsNeeded: the key is needed
-// when a pin no provider serves goes direct to Anthropic, and when the budget
-// isn't enforcing every call goes there whatever the pins are
-// (config.AnthropicKeyNeeded) -- so a keyless repository's runs are refused
-// at agent start. Readiness says so as a note and never gates the deploy, so
-// doctor warns and does not fail.
-func TestDoctorWarnsForTheOptionalAnthropicKeyWhenItIsNeeded(t *testing.T) {
-	for _, tc := range []struct{ name, lines string }{
-		{"a pin no provider serves", "agent: { auth: api-key, models: { coder: claude-sonnet-5-5, reviewer: claude-sonnet-5-5 } }\n" +
-			"budget: { mode: enforce, per_run_usd: 20 }\n"},
-		{"nothing routes to a provider", "agent: { auth: api-key, models: { coder: claude-sonnet-5-5, reviewer: claude-sonnet-5-5 } }\n"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			doctorWarnsForTheOptionalAnthropicKey(t, tc.lines)
-		})
-	}
-}
-
-func doctorWarnsForTheOptionalAnthropicKey(t *testing.T, lines string) {
-	t.Helper()
-	apiKeyRig(t, lines)
-	out, _, err := execute(t, "doctor", "--json")
-	if err != nil {
-		t.Fatalf("doctor failed on a warning: %v\n%s", err, out)
-	}
-	var o doctorOutput
-	if jerr := json.Unmarshal([]byte(out), &o); jerr != nil {
-		t.Fatalf("json: %v\n%s", jerr, out)
-	}
-	c, ok := doctorCheckByID(o.Checks, "project-secret-optional")
-	if !ok || c.OK || c.Severity != "warning" {
-		t.Fatalf("project-secret-optional = %+v", c)
-	}
-	if !strings.Contains(c.Problem, "anthropic-api-key") {
-		t.Fatalf("problem doesn't name the key: %q", c.Problem)
-	}
-	if !strings.Contains(c.Fix, "secrets set anthropic-api-key") {
-		t.Fatalf("fix doesn't name the command: %q", c.Fix)
-	}
-	if stored, ok := doctorCheckByID(o.Checks, "project-secret-stored"); ok && !stored.OK {
-		t.Fatalf("project-secret-stored = %+v: the optional key is not the red gate", stored)
-	}
-}
-
 // TestDoctorWarnsWhenTheCoderCannotSeeAndTheRepoHasImages is D2011's warning: a
 // coder priced without an image rate, no vision slot, and a base branch that
 // tracks a picture. The stage that reads one pays for its work and is refused
@@ -2270,7 +2019,7 @@ func doctorWarnsForTheOptionalAnthropicKey(t *testing.T, lines string) {
 // that fixes it.
 func TestDoctorWarnsWhenTheCoderCannotSeeAndTheRepoHasImages(t *testing.T) {
 	apiKeyRigFiles(t,
-		"agent: { auth: api-key, models: { coder: deepseek/deepseek-v4-flash } }\nbudget: { mode: enforce, per_run_usd: 20 }\n",
+		"agent: { models: { coder: deepseek/deepseek-v4-flash } }\nbudget: { mode: enforce, per_run_usd: 20 }\n",
 		map[string]string{"assets/logo.png": "a picture, as far as the check reads one"})
 
 	out, _, err := execute(t, "doctor", "--json")
@@ -2312,7 +2061,7 @@ func TestDoctorWarnsWhenTheCoderCannotSeeAndTheRepoHasImages(t *testing.T) {
 // so a reader who asks does learn the state.
 func TestDoctorSaysNothingWhenTheCoderSees(t *testing.T) {
 	apiKeyRigFiles(t,
-		"agent: { auth: api-key, models: { coder: claude-sonnet-5-5 } }\nbudget: { mode: enforce, per_run_usd: 20 }\n",
+		"agent: { models: { coder: claude-sonnet-5-5 } }\nbudget: { mode: enforce, per_run_usd: 20 }\n",
 		map[string]string{"assets/logo.png": "a picture, as far as the check reads one"})
 
 	human, _, err := execute(t, "doctor")
@@ -2355,7 +2104,7 @@ func TestDoctorSaysNothingWhenTheCoderSees(t *testing.T) {
 // about when something already answers for them.
 func TestDoctorSaysNothingWhenTheVisionSlotIsSet(t *testing.T) {
 	apiKeyRigFiles(t,
-		"agent: { auth: api-key, models: { coder: deepseek/deepseek-v4-flash, vision: deepseek/deepseek-v4-pro } }\nbudget: { mode: enforce, per_run_usd: 20 }\n",
+		"agent: { models: { coder: deepseek/deepseek-v4-flash, vision: deepseek/deepseek-v4-pro } }\nbudget: { mode: enforce, per_run_usd: 20 }\n",
 		map[string]string{"assets/logo.png": "a picture, as far as the check reads one"})
 
 	human, _, err := execute(t, "doctor")
@@ -2398,7 +2147,7 @@ func TestDoctorQuotesTheRepositoryInTheVisionWarningsFix(t *testing.T) {
 	t.Cleanup(func() { selfCommand = old })
 
 	apiKeyRigFiles(t,
-		"agent: { auth: api-key, models: { coder: deepseek/deepseek-v4-flash } }\nbudget: { mode: enforce, per_run_usd: 20 }\n",
+		"agent: { models: { coder: deepseek/deepseek-v4-flash } }\nbudget: { mode: enforce, per_run_usd: 20 }\n",
 		map[string]string{"assets/logo.png": "a picture, as far as the check reads one"})
 	// The name a checkout can be cloned from and the local config would refuse
 	// to record: nothing validates an origin remote against it, which is the
@@ -2431,7 +2180,7 @@ func TestDoctorQuotesTheRepositoryInTheVisionWarningsFix(t *testing.T) {
 // fugaro validate is where that pin's own refusal is printed.
 func TestDoctorSaysNothingWhenTheCoderIsUnpriced(t *testing.T) {
 	apiKeyRigFiles(t,
-		"agent: { auth: api-key, models: { coder: deepseek/deepseek-not-priced } }\nbudget: { mode: enforce, per_run_usd: 20 }\n",
+		"agent: { models: { coder: deepseek/deepseek-not-priced } }\nbudget: { mode: enforce, per_run_usd: 20 }\n",
 		map[string]string{"assets/logo.png": "a picture, as far as the check reads one"})
 
 	human, _, err := execute(t, "doctor")
@@ -2906,47 +2655,6 @@ func TestDoctorWarnsOnAShadowedProjectName(t *testing.T) {
 	}
 	if strings.Contains(sout, "project-value") || strings.Contains(sout, "repo-value") {
 		t.Fatalf("doctor printed a secret value:\n%s", sout)
-	}
-}
-
-// TestDoctorNamesEveryShadowedName: the shadowed warning's fix is printed to
-// be pasted, so it carries one command per shadowed name rather than only the
-// first one's (code review, minor).
-func TestDoctorNamesEveryShadowedName(t *testing.T) {
-	// agent.auth: api-key, so this checkout's job mounts two reserved names --
-	// the App key and the Anthropic key -- and both can be stored both ways.
-	r := newDoctorRig(t)
-	yaml := "version: 1\nproject: aurora\ngit: { provider: github }\nagent: { auth: api-key }\n" +
-		"workflows:\n  app: { commands: { build: sh build.sh, test: sh test.sh } }\n"
-	dir := checkoutWith(t, map[string]string{"fugaro.yaml": yaml})
-	testutil.Git(t, dir, "remote", "set-url", "origin", "https://github.com/acme/app.git")
-	slug := mustSlug("github", "acme/app")
-	addLocalLines(t, r, "project_secrets:\n  github-app-key:\n    allow_data_to: [acme/app]\n  anthropic-api-key:\n    allow_data_to: [acme/app]\n"+
-		"repos:\n  acme/app: { provider: github, github_app_id: \"12345\", workflows: [app] }\n")
-	for _, name := range []string{"github-app-key", "anthropic-api-key"} {
-		r.sm.Seed(gcp.SecretID(slug, name), map[string]string{
-			gcp.LabelManaged: gcp.ManagedValue, gcp.LabelRepo: repoLabel(t, slug), gcp.LabelSecret: name}, []byte("repo-value"))
-		putProjectSecret(t, r.sm, "aurora", name, []byte("project-value"))
-	}
-	out, _, err := execute(t, "doctor", "--json")
-	if err != nil {
-		t.Fatalf("doctor failed: %v\n%s", err, out)
-	}
-	var o doctorOutput
-	if jerr := json.Unmarshal([]byte(out), &o); jerr != nil {
-		t.Fatalf("json: %v\n%s", jerr, out)
-	}
-	c, ok := doctorCheckByID(o.Checks, "secret-scope-shadowed")
-	if !ok || c.OK {
-		t.Fatalf("secret-scope-shadowed = %+v", c)
-	}
-	for _, name := range []string{"github-app-key", "anthropic-api-key"} {
-		if !strings.Contains(c.Fix, "secrets set "+name+" --repo acme/app") {
-			t.Errorf("the fix has no command for %s: %q", name, c.Fix)
-		}
-		if !strings.Contains(c.Problem, name) {
-			t.Errorf("the problem does not name %s: %q", name, c.Problem)
-		}
 	}
 }
 

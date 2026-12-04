@@ -74,7 +74,6 @@ project: aurora
 gcp_project: aurora-fugaro
 defaults:
   agent:
-    auth: vertex
     models: {coder: deepseek-v3, reviewer: opus-4}
 `
 	const repo = `version: 1

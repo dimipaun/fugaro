@@ -780,6 +780,12 @@ func (d *orchestratorDaemon) newTick(ctx context.Context) (*orchestrator.Tick, e
 	// The same guard goes on the daemon: the beat re-stamps the claims it holds
 	// along with the lease it holds (beatAndRefresh).
 	d.claims = claims
+	// The merge read is built once and shared: the item waiting on a merge and
+	// the pause whose pull request has settled are the same read of the same
+	// route (orchestratorMergeSeams), and a tick that built it twice would open
+	// two clients per repository for one question.
+	merge := orchestratorMergeSeams(d)
+	pauses, resume := orchestratorPauseSeams(d, merge)
 	return &orchestrator.Tick{
 		Store: d.node,
 		// The nodes beside the state node: the standing backlog's and one per
@@ -833,7 +839,16 @@ func (d *orchestratorDaemon) newTick(ctx context.Context) (*orchestrator.Tick, e
 		// through; an item whose pull request is then never read stays in
 		// review, where its dependents wait, which is the direction this fails
 		// in.
-		Merge: orchestratorMergeSeams(d),
+		Merge: merge,
+		// The pauses the credentials service recorded (PR4, D3185): the nodes
+		// under `paused/`, each with the paused run's own status, the run that
+		// has already resumed it and the state of the pull request it left, and
+		// the launcher that starts the run continuing one or ends a chain whose
+		// work has landed. A daemon that could not read a project's pauses fails
+		// its cycle rather than carrying on as though nothing were suspended
+		// (resume.go), which is the one reading here that must not be skipped.
+		Pauses: pauses,
+		Resume: resume,
 		// The issue sync (B4, D2718): the open issues of the repositories the
 		// project's `issue_sync` names, ingested into the standing backlog's
 		// node through the installation's credentials service, which is the one

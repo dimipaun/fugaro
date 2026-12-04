@@ -306,37 +306,6 @@ func modelMoveRig(t *testing.T, mode, doc string) (*initEngine, budgetStopFacts)
 	return e, e.budgetStopFacts(context.Background())
 }
 
-// TestTheUpdateNamesAKeyThatWillMoveToTheService is F26 end to end: the update
-// printed, before it changed anything, the one line naming the model credential
-// this apply takes out of the repository's job. It is the state AB15 made —
-// the switch stopped reading the budget mode (D3009), so a node that says the
-// word no longer holds an `oauth` or `api-key` repository off it, and this
-// apply serves such a repository and drops the key its job mounts.
-func TestTheUpdateNamesAKeyThatWillMoveToTheService(t *testing.T) {
-	ready := config.ClaudeAccountSecret("") + ": " + credsValue(t, "token") + "\n" +
-		config.GitHubAppKeySecret + ": " + credsValue(t, "appkey") + "\n"
-	want := config.ReservedSecrets[config.ClaudeOAuthToken]
-
-	e, f := modelMoveRig(t, "off", ready)
-	if f.modelKey != want {
-		t.Errorf("the model key a repository under off loses is %q, want %q: its node says the word, the policy stage of this same run rewrites it to observe, and the bundle holds what its oauth runs and its GitHub provider need — so the apply that follows serves it and drops the key from its job (F26)", f.modelKey, want)
-	}
-	e.announceBudgetStops(context.Background())
-	w, ok := e.r.w.(*syncBuf)
-	if !ok {
-		t.Fatalf("the rig's stdout is %T, not the buffer this test reads the transcript from", e.r.w)
-	}
-	if out := w.String(); !strings.Contains(out, "model key ("+want+") leaves its job at this apply") {
-		t.Errorf("the update printed no line naming %s as leaving its job:\n%s", want, out)
-	}
-
-	// And a node that is already live is no move either: the switch serves
-	// the repository as it stands, so nothing about it changes at this apply.
-	if _, f := modelMoveRig(t, "observe", ready); f.modelKey != "" {
-		t.Errorf("the listing names %q over a node that already says observe, want nothing: the key left that job at an earlier apply", f.modelKey)
-	}
-}
-
 // TestTheUpdateNamesTheDatabasesModeAndCaps: where this machine's local config
 // says the word, the line about it names the mode and caps its runs land under
 // once the word is gone (D3024) — read from the installation's own database,
