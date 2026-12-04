@@ -60,6 +60,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -112,7 +113,7 @@ func (r *run) claimBudgetIdentity(ctx context.Context, ticket string) (string, e
 		return "", r.bootstrapHalt(runstore.HaltBudgetUnavailable, "run",
 			"this run's claim was not made: "+err.Error()+", so no claim can be sent. Run fugaro update for this repository, then "+claimAgain)
 	}
-	nonce, err := claimNonce()
+	nonce, err := claimNonce(r.d.Env)
 	if err != nil {
 		// crypto/rand failing is the machine's state and not the service's,
 		// and a run that claimed with a guessable or empty nonce would be one
@@ -120,6 +121,7 @@ func (r *run) claimBudgetIdentity(ctx context.Context, ticket string) (string, e
 		return "", r.bootstrapHalt(runstore.HaltBudgetUnavailable, "run",
 			"this run's claim was not made: the nonce it is made with could not be drawn from the machine's random source, so no claim was sent, and a claim with a nonce that is not random is one another caller could repeat (R2). Launch the run again (fugaro run with the same task)")
 	}
+	r.claimNonce = nonce
 	cctx, cancel := context.WithTimeout(ctx, slipClaimBudget)
 	defer cancel()
 	ans, err := r.claimRetryCall(cctx, serviceURL, identitywire.ClaimRequest{Ticket: ticket, Nonce: nonce})
@@ -245,10 +247,21 @@ func (r *run) addIdentityTicket() {
 	}
 }
 
+// ClaimNonceEnv carries the nonce across the exec upgradeToStamp makes after
+// OpenRunBucket's claim: the new process claims again, and a fresh nonce would
+// be a second claimant, refused as already claimed (R5). shortcut: the nonce
+// shares the stage environment the ticket already sits in.
+const ClaimNonceEnv = "FUGARO_CLAIM_NONCE"
+
+var claimNonceRE = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
+
 // claimNonce draws the nonce the claim is made with: claimNonceBytes of
 // crypto/rand as one unpadded base64url string, so the value is one header and
 // body value and holds no byte a JSON encoder would have to escape.
-func claimNonce() (string, error) {
+func claimNonce(env []string) (string, error) {
+	if v := envLookup(env, ClaimNonceEnv); claimNonceRE.MatchString(v) {
+		return v, nil
+	}
 	var b [claimNonceBytes]byte
 	if _, err := rand.Read(b[:]); err != nil {
 		return "", err
