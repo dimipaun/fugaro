@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/routing"
@@ -98,6 +99,44 @@ func poolFixture(t *testing.T, table string) *projectJobFixture {
 // Mutation (verified, run and restored): refusing `--token` unconditionally
 // fails the second arm, which is a launch every other test of this package
 // makes (62 call sites in 13 files, none of them CS12's to change).
+func TestTokenFlagIsRejectedWithTheFix(t *testing.T) {
+	t.Run("a repository the table serves", func(t *testing.T) {
+		f := newProjectJobFixtureMode(t, "enforce")
+		f.appendConfig(t, poolEveryModelTableYAML)
+		chainCheckout(t, f.cloudFixture, chainLaunchYAML)
+		_, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261126-090000-c512",
+			"--token", config.AnthropicKeyAccount, "Add a feature")
+		if ExitCode(err) != ExitUserError {
+			t.Fatalf("a launch naming an account on a repository the table serves: err = %v, want the retirement of the flag", err)
+		}
+		for _, want := range []string{"--token", "--pool"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("the refusal does not name %q: %v", want, err)
+			}
+		}
+		if n := len(f.run.Executions()); n != 0 {
+			t.Errorf("the refused launch started %d executions, want none: the gate runs before the claim", n)
+		}
+	})
+
+	t.Run("a repository no table serves", func(t *testing.T) {
+		f := newProjectJobServingFixture(t)
+		projectJobCheckoutYAML(t, projectJobOAuthRepoYAML)
+		if _, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261126-090001-c512",
+			"--token", "acme-personal", "Add a feature"); err != nil {
+			t.Fatalf("a launch naming an account on the release-1 bridge: %v: the flag is retired where the table serves the run and not everywhere, or no repository no migration has reached could still be launched", err)
+		}
+		if _, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261126-090002-c512",
+			"--pool", "team", "Add a feature"); ExitCode(err) != ExitUserError {
+			t.Fatalf("a launch naming a pool on a project that publishes no table: err = %v, want a refusal: no chain of this run's models names the launcher's pool, so the name resolves to nothing whatever the service would make of it", err)
+		} else if !strings.Contains(err.Error(), string(routing.KindLauncherPool)) || !strings.Contains(err.Error(), "team") {
+			t.Errorf("the refusal does not name the pool asked for and the source it needs: %v", err)
+		}
+		if n := len(f.run.Executions()); n != 1 {
+			t.Errorf("the two launches started %d executions, want one: the bridge's own, and none for the refused pool", n)
+		}
+	})
+}
 
 // TestReviewRecipeLaunchRefusesTheTokenFlag: a review-mode launch reached
 // through `fugaro run` is refused over `--token` exactly like any other run
