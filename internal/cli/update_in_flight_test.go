@@ -732,7 +732,7 @@ func TestUpdateInFlightLineNamesEveryStepThatCanReachARun(t *testing.T) {
 			name: "the shared project job the job model switch retires", mode: budget.ModeEnforce,
 			extra: "claude_accounts:\n  team-a: { allow_data_to: [acme/app] }\n" +
 				"profiles:\n  standard: { provider: github, allow_repos: [github/acme/app], claude_accounts: [team-a] }\n" +
-				"workflow_images: {github/acme/app/app: base}\n",
+				"workflow_images: {github/acme/app/web: base, bitbucket/acme/other/web: base}\n",
 			live:    []liveProjectJob{{profile: "standard", provider: "github", account: "team-a"}},
 			want:    []string{"1 run in flight", "shared jobs:", "the switch's jobs", "a run's job is kept"},
 			notWant: []string{"budget mode", "policy:", "retirement"},

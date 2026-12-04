@@ -324,6 +324,40 @@ func TestConvergesFromReleaseN(t *testing.T) {
 	}
 }
 
+// TestUpdateKeepsOldJobsWhenAWorkflowIsUnmapped is the one workflow short of a
+// switch: the mapping names acme/app's app workflow and leaves its api one
+// alone, so the launcher still sends api to the repository's per-account job
+// (project_job.go) and the plan declines mixing the two job models inside one
+// repository (D3604). Nothing is retired, no state row leaves, and the run says
+// why — the alternative is deleting a job a launch still needs, which no later
+// update could undo.
+func TestUpdateKeepsOldJobsWhenAWorkflowIsUnmapped(t *testing.T) {
+	j := switchedJobsWithMapping(t, "workflow_images: {github/acme/app/app: base}\n")
+	r := j.rig
+
+	out := convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
+
+	for _, name := range []string{j.gone, j.kept, j.goneReview, j.keptReview} {
+		if !r.run.HasJob(name) {
+			t.Errorf("the %s job is gone: an unmapped workflow still launches on the per-account jobs", name)
+		}
+	}
+	if deletes := r.run.JobDeletes(); len(deletes) > 0 {
+		t.Errorf("deleted jobs = %v; want none: a switch one workflow short is not a switch", deletes)
+	}
+	if removed := stateRemovals(t, r); len(removed) > 0 {
+		t.Errorf("terraform state rm was handed %v; want nothing: no instance is retired", removed)
+	}
+	if !strings.Contains(out, "the job switch does not name every workflow") {
+		t.Errorf("the run did not say why the old jobs stay:\n%s", out)
+	}
+	for _, key := range []string{infra.ProjectJobsKey, infra.ProjectReviewJobsKey} {
+		if _, ok := r.tfvars(t)[key]; !ok {
+			t.Errorf("the document this run planned lost %s, which still has launchable instances: %v", key, r.tfvars(t))
+		}
+	}
+}
+
 // switchedJobsRig is retireJobsRig with the job model's switch on: the
 // installation carries the workflow-to-entry mapping the switch published (J4)
 // and every piece D3604 sequences before it, so this run keeps the mapping and
@@ -345,17 +379,25 @@ type switchedJobs struct {
 
 func switchedJobsRig(t *testing.T) switchedJobs {
 	t.Helper()
+	return switchedJobsWithMapping(t, "workflow_images: {github/acme/app/app: base, github/acme/app/api: base, bitbucket/acme/sandbox/web: base}\n")
+}
+
+// switchedJobsWithMapping is switchedJobsRig with the mapping the install
+// carries spelled by the caller: the whole mapping for the tests that want the
+// switch on, and one short of a workflow for the test that wants it held back.
+func switchedJobsWithMapping(t *testing.T, mapping string) switchedJobs {
+	t.Helper()
 	r := newConvergeRigYAML(t, jobModelRoutedNodeRelease2(), retireCopiesYAML)
 	r.appendConfig(t, strings.Replace(retireJobsAccountYAML, "claude_accounts: [team-b]", "claude_accounts: [team-a, team-b]", 1))
 	// The mapping the switch publishes, and the App key list it needs: both are
 	// records of a release that ran, not something this run derives.
-	r.appendConfig(t, "workflow_images: {github/acme/app/app: base}\n")
+	r.appendConfig(t, mapping)
 	prev := config.ServiceHeldSecretNames
 	config.ServiceHeldSecretNames = []string{config.GitHubAppKeySecret}
 	t.Cleanup(func() { config.ServiceHeldSecretNames = prev })
 	rewriteRigConfig(t, r.imagesRig, func(lc *localcfg.Config) {
 		lc.CredentialsService = &localcfg.CredentialsService{URL: credentialsServiceURL}
-		for _, name := range []string{"acme/app"} {
+		for _, name := range []string{"acme/app", "acme/sandbox"} {
 			repo := lc.Repos[name]
 			repo.ProviderKeysServed = localcfg.RecordSwitch(true)
 			lc.Repos[name] = repo

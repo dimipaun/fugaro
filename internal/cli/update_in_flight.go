@@ -989,10 +989,11 @@ func (e *initEngine) sharedRootRetires(ctx context.Context) bool {
 // Two rules reach a job here, and either one naming a job the listing answers is
 // the whole of the answer. The configuration's own (issue #3686): the job of a
 // (profile, provider, account) this machine's config declares no more. And the
-// job model's (J5a): once the switch's mapping is published, every per-account
-// job — coding and review twin alike — is this update's to delete whatever the
-// config still declares, so a switched installation with such a job left in the
-// cloud is one this step reaches.
+// job model's (J5a): once the switch is whole — its mapping names every
+// workflow every declared repository carries (jobModelSwitchOn) — every
+// per-account job, coding and review twin alike, is this update's to delete
+// whatever the config still declares, so a switched installation with such a
+// job left in the cloud is one this step reaches.
 //
 // The read is the CLOUD's, and it is the retirement's own
 // (infra.LiveProjectJobs): a project job carries its triple in its own labels,
