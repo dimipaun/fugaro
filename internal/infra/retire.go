@@ -85,11 +85,13 @@ const KeptSecret = "fugaro never deletes a secret or a secret version: this addr
 // in a plan deletes an image.
 //
 // Reached only from a state that holds the registry under a root this
-// repository's modules do not use -- Addresses always produces
-// module.repo.google_artifact_registry_repository.images, so that address is
-// never in the set difference (review round 4). The row stays because the
-// alternative direction is the dangerous one: a registry address this
-// package cannot classify would be a retirement with no promise attached,
+// repository's modules do not use, or under this one after the repository
+// stopped running an image of its own: Addresses produces
+// module.repo.google_artifact_registry_repository.images only while
+// RepoSpec.DerivedImage (IM3/R4), so a repository the catalog covers no longer
+// names it and a state that still holds one is a set difference. The row stays
+// because the alternative direction is the dangerous one: a registry address
+// this package cannot classify would be a retirement with no promise attached,
 // and "the images stay" is exactly what an operator has to be told before
 // anything leaves the state. TestRetirementsKeepsARegistryAddressUnderAnotherRoot
 // pins it.

@@ -80,6 +80,10 @@ variable "repo" {
     # never proxies a repository, and every tfvars written before the fact
     # existed, plans exactly what it planned.
     bitbucket_proxied = optional(bool, false)
+    # Whether this repository runs an image the project builds for it
+    # (RepoSpec.DerivedImage, IM3/R4). Optional and true, so a tfvars written
+    # before the fact existed plans exactly what it planned.
+    derived_image = optional(bool, true)
     registry = object({
       repository_id   = string
       cleanup_dry_run = bool
