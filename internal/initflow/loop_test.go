@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/report"
 )
@@ -814,6 +815,10 @@ func TestJSONIsStable(t *testing.T) {
 	stages[2].(*fake).status = Status{State: NeedsYou, Left: &Left{Stage: Secrets, Kind: LeftPrompt, Text: "run fugaro update in your terminal"}}
 	opts := yesOpts()
 	opts.Project, opts.GCPProject, opts.Region = "aurora", "aurora-prod", "us-east5"
+	// A still clock: the stage durations are the test's to set, and a zero
+	// duration is dropped (DurationMS, omitempty) so the document is the one
+	// it always was.
+	opts.Now = func() time.Time { return time.Unix(0, 0) }
 	res, _ := Run(context.Background(), stages, opts)
 	got, err := res.JSON()
 	if err != nil {
@@ -861,6 +866,38 @@ func TestJSONIsStable(t *testing.T) {
 	}
 	if l, ok := m["left_for_you"].([]any); !ok || len(l) != 0 {
 		t.Errorf("left_for_you = %v", m["left_for_you"])
+	}
+}
+
+// TestStageDurationIsMeasured: a stage's turn is timed and the result carries
+// how long it took as duration_ms, so a reader of --json can see which stage
+// the run spent its time on. The clock is the test's, so the figure is the
+// test's to set rather than the machine's.
+func TestStageDurationIsMeasured(t *testing.T) {
+	var log []string
+	base := time.Unix(0, 0)
+	var mu sync.Mutex
+	calls := 0
+	opts := yesOpts()
+	opts.Now = func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		calls++
+		return base.Add(time.Duration(calls) * 2 * time.Second)
+	}
+	res, err := Run(context.Background(), fakes(&log, Installation), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Stages) != 1 || res.Stages[0].DurationMS != 2000 {
+		t.Fatalf("stages = %+v, want one carrying duration_ms 2000", res.Stages)
+	}
+	js, err := res.JSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(js), `"duration_ms": 2000`) {
+		t.Errorf("json carries no duration_ms:\n%s", js)
 	}
 }
 
