@@ -134,7 +134,7 @@ func readPauseCancelRequest(body []byte) (PauseCancelRequest, error) {
 // pauseCancel is the route's handler: verify the launcher, read the body, check
 // the pause is the caller's own, and mark it cancelled.
 func (s *Server) pauseCancel(ctx context.Context, w http.ResponseWriter, r *http.Request) {
-	tok, err := bearerFromHTTP(r)
+	tok, err := personBearerFromHTTP(r)
 	if err != nil {
 		// No line: the call is refused before its caller was verified, which is
 		// the one refusal on this route with nothing to name.
