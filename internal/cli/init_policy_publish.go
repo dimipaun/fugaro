@@ -830,6 +830,11 @@ func policyNodeForPublish(ctx context.Context, lc *localcfg.Config, old *project
 	return body, pol, sources, nil
 }
 
+// release2PublishedMigration is the release of model-credentials-routing a node
+// this release publishes is migrated to (X3): the value of the marker the
+// job-model switch reads (jobModelRoutingRelease2, update_job_model.go).
+const release2PublishedMigration = 2
+
 // modelRoutingForPublish is the node's `model_routing` member: the table the
 // installation's runs are routed by and the project's pools in their new shape
 // (RT4, contract-table.md). It is the one key whose presence tells the
@@ -860,15 +865,18 @@ func modelRoutingForPublish(lc *localcfg.Config, old *projectpolicy.Policy, pool
 	node := make(map[string]config.Pool)
 	if old != nil && old.ModelRouting != nil {
 		out.Entries = old.ModelRouting.Entries
-		// The migration marker survives a re-publish: this block is rebuilt
-		// from the config on every update, and a marker the config never
-		// carries (release 2's `migrated_release`, which X3 writes) would be
-		// dropped by the very update that follows the one that set it, turning
-		// the job-model switch back off.
-		out.MigratedRelease = old.ModelRouting.MigratedRelease
 		for _, q := range old.ModelRouting.Pools {
 			node[q.Name] = q
 		}
+	}
+	// The migration marker is release 2's and the config never carries it
+	// (`migrated_release`, which X3 writes): every node this release publishes is
+	// one release 2 has migrated, so the marker is written here as the migration
+	// writes it, and a node that already carries a higher one keeps it. Writing
+	// it only in the migration would make the publish drop it on the very update
+	// that follows the one that set it, turning the job-model switch back off.
+	if out.MigratedRelease < release2PublishedMigration {
+		out.MigratedRelease = release2PublishedMigration
 	}
 	if len(lc.ModelRouting) > 0 {
 		out.Entries = lc.ModelRouting

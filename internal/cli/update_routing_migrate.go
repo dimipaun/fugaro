@@ -224,23 +224,33 @@ func poolsTheNodeCannotCarry(lc *localcfg.Config) []string {
 }
 
 // migrateRouting is the converge's tail: it writes MG1's answer into this
-// machine's local config, where every stage that plans an apply is behind it.
-// It is a warning and never an error — the HARD RULE — and it writes nothing
-// when the run changed nothing (--plan-only, a failed update).
+// machine's local config, where every stage that plans an apply is behind it,
+// and it takes release 2's retired members out of the file (X3, R25). It is a
+// warning and never an error — the HARD RULE — and it writes nothing when the
+// run changed nothing (--plan-only, a failed update, a door that is not the
+// update's, or a file with neither a table to write nor a retired member to
+// drop).
 func (e *initEngine) migrateRouting(res *initflow.Result) {
 	r := e.r
 	if r == nil || e.lc == nil || e.path == "" || res == nil || res.PlanOnly || res.Failed != nil {
 		return
 	}
-	d := r.routingMigrationFor(e.lc)
-	if d == nil {
+	// Only `fugaro update` retires the members, exactly as only it migrates the
+	// table: another door's converge leaves the file as its own release reads it.
+	if r.o.doorName() != updateDoor.name {
 		return
 	}
+	d := r.routingMigrationFor(e.lc)
+	// The file is read even when this run migrates no table (d == nil): an
+	// installation already at release 1's table still carries the members
+	// release 2 retires, and this is where they leave the file.
+	//
 	// The document is built from the file as it is at this moment and not from
 	// the engine's own copy of the config, for the reason writeRecordedLocations
 	// is: the repository stage writes the file from the config IT read, and a
-	// write from e.lc would put the whole of that back. This step writes three
-	// members and leaves every other one as the file has it.
+	// write from e.lc would put the whole of that back. This step writes the
+	// table's three members where there is one, drops the retired members, and
+	// leaves every other one as the file has it.
 	old, err := os.ReadFile(e.path)
 	if err != nil {
 		r.warn(fmt.Sprintf(routingUnreadableWarn, e.path, safetext.FieldErr(err)))
@@ -252,7 +262,13 @@ func (e *initEngine) migrateRouting(res *initflow.Result) {
 		return
 	}
 	next := *cur
-	next.ModelRouting, next.Pools, next.Credentials = d.table, d.pools, d.creds
+	if d != nil {
+		next.ModelRouting, next.Pools, next.Credentials = d.table, d.pools, d.creds
+	}
+	retired := next.RetireRelease2Members()
+	if d == nil && !retired {
+		return
+	}
 	data, err := next.Marshal()
 	if err == nil {
 		_, err = localcfg.Parse(data)

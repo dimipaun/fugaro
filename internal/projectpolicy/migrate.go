@@ -229,8 +229,8 @@ func ReadsVersion(v int) bool {
 //     refusal itself, so the operator reads the move that finishes the job
 //     beside the reason it stopped.
 //
-// The chain is followed by the one step that runs at a version rather than
-// across two, and the last of them by the reader's own judgement: the migrated
+// The chain is followed by the steps that run at a version rather than across
+// two, and the last of them by the reader's own judgement: the migrated
 // bytes must decode with Decode, or the migration is refused. That is what
 // holds a step to the shape the current reader reads rather than to the shape
 // its author believed in, and it is how a version-3 node whose profile mounts
@@ -247,18 +247,19 @@ func Migrate(raw []byte) ([]byte, []Change, error) {
 	}
 	if from == Version {
 		// The chain has nothing to walk, but the node is still read for the
-		// step that runs at this version (migrateRemovedMode): the word the
-		// budget mode's vocabulary dropped left it without a bump, so a node
+		// steps that run at this version (migrateAtThisVersion): the word the
+		// budget mode's vocabulary dropped left it without a bump, and release
+		// 2's retired members are emptied in place without one, so a node
 		// already at Version may be one no reader of this release serves and
 		// the update that rewrites it is the only way forward.
-		out, ch, changed, err := migrateRemovedMode(raw)
+		out, changes, changed, err := migrateAtThisVersion(raw)
 		if err != nil || !changed {
 			return raw, nil, err
 		}
-		if err := migratedRefusal(out, nil); err != nil {
+		if err := migratedRefusal(out, changes); err != nil {
 			return raw, nil, err
 		}
-		return out, []Change{ch}, nil
+		return out, changes, nil
 	}
 	names, err := objectMemberNames(raw)
 	if err != nil {
@@ -287,14 +288,14 @@ func Migrate(raw []byte) ([]byte, []Change, error) {
 		}
 		cur, changes = out, append(changes, ch)
 	}
-	// The step that runs at a version rather than across two comes last, so a
+	// The steps that run at a version rather than across two come last, so a
 	// node the walk carried over is read for the dropped word too: a version-9
 	// node that says it is a version-10 node that says it (migrateRemovedMode,
-	// R4).
-	if out, ch, changed, err := migrateRemovedMode(cur); err != nil {
+	// R4), and one that carries release 2's retired members (migrateRelease2).
+	if out, chs, changed, err := migrateAtThisVersion(cur); err != nil {
 		return raw, changes, err
 	} else if changed {
-		cur, changes = out, append(changes, ch)
+		cur, changes = out, append(changes, chs...)
 	}
 	if err := migratedRefusal(cur, changes); err != nil {
 		return raw, changes, err
@@ -375,6 +376,84 @@ func migrateRemovedMode(raw json.RawMessage) (out json.RawMessage, ch Change, ch
 		To:      Version,
 		Changed: fmt.Sprintf("the budget mode: %s -> %s", mode, eff),
 		Kept:    keptKeys(doc, "budget"),
+	}, true, nil
+}
+
+// migrateAtThisVersion runs every step that runs at a version rather than
+// across two, in order, and answers the node they leave and the changes they
+// report. It is asked both of a node already at Version and of the node the
+// chain carried over, so a step here reaches a node whatever version wrote it
+// (migrateRemovedMode, migrateRelease2).
+//
+// A step that writes nothing leaves the node, the changes and `changed` alone,
+// so a node none of them touches comes back with changed false and the caller
+// reports no migration for it.
+func migrateAtThisVersion(raw json.RawMessage) (out json.RawMessage, changes []Change, changed bool, err error) {
+	out = raw
+	for _, step := range []func(json.RawMessage) (json.RawMessage, Change, bool, error){
+		migrateRemovedMode,
+		migrateRelease2,
+	} {
+		next, ch, wrote, err := step(out)
+		if err != nil {
+			return raw, changes, changed, err
+		}
+		if wrote {
+			out, changes, changed = next, append(changes, ch), true
+		}
+	}
+	return out, changes, changed, nil
+}
+
+// release2MigratedMember is the marker release 2 writes into the node's
+// model_routing: the release the node's retired members were emptied at, read
+// by the job-model switch to decide whether the routing table is the routing a
+// run obeys (internal/cli/update_job_model.go, X3).
+const release2MigratedMember = `"migrated_release": 2`
+
+// migrateRelease2 is release 2's step, run at Version rather than across two:
+// it writes the release marker the job-model switch waits on into the node's
+// model_routing, in place, and it leaves the node's version where it is (X3,
+// R25).
+//
+// The version is not bumped because a release-1 image, and a paused run that
+// resumes on one, refuses a policy version it does not know (F63): a later
+// release takes the retired members out of the format, with a gate of its own
+// (R25).
+//
+// It writes the marker only into a model_routing that already carries entries
+// or pools, which is the block a release-1 installation publishes. The node's
+// retired members — craft_pools, craft_credentials, subscription_spread, the
+// credentials block and the account-stage keys — are NOT emptied here: every
+// one of them still has a reader in this release (the credentials service and
+// the runner, and the mixed-credentials account choice the runner resolves),
+// and emptying one would refuse every call a migrated installation makes. They
+// wait for the release whose readers drop them, named in this task's pull
+// request.
+//
+// The edit is confined to that one member: every other member of the node comes
+// back byte for byte, because this is an edit of the owner's document and not a
+// re-encoding of it. A node whose model_routing already carries the marker, and
+// one with no model_routing at all, is not touched — changed says so, and the
+// caller reports no change for it.
+func migrateRelease2(raw json.RawMessage) (out json.RawMessage, ch Change, changed bool, err error) {
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return raw, Change{}, false, &MalformedError{Why: "it is not a JSON object", Err: err}
+	}
+	ms, me, ok := memberValueSpan(raw, "model_routing")
+	if !ok || IsNull(raw[ms:me]) {
+		return raw, Change{}, false, nil
+	}
+	next, marked := withObjectMember(raw[ms:me], "migrated_release", release2MigratedMember)
+	if !marked {
+		return raw, Change{}, false, nil
+	}
+	return spliceMember(raw, ms, me, next), Change{
+		From:    Version,
+		To:      Version,
+		Changed: "release 2: model_routing.migrated_release -> 2",
+		Kept:    keptKeys(doc, "model_routing"),
 	}, true, nil
 }
 
@@ -775,9 +854,19 @@ func poolNamesOwner(el []byte) bool {
 // entry's own bytes. The comma is there only when the entry holds something
 // else: a pool written as {} is marked without trailing punctuation.
 func withLegacyOpen(el []byte) ([]byte, bool) {
-	var pool map[string]json.RawMessage
-	if err := json.Unmarshal(el, &pool); err == nil {
-		if _, marked := pool["legacy_open"]; marked {
+	return withObjectMember(el, "legacy_open", poolLegacyOpenMember)
+}
+
+// withObjectMember returns one JSON object with member written first in it, and
+// whether it wrote one: an object that already carries the key is returned as
+// it is, and so is bytes that hold no object to write into, which the reader
+// refuses either way. Writing first keeps the insert a splice of the object's
+// own bytes. The comma is there only when the object holds something else: an
+// object written as {} takes the member without trailing punctuation.
+func withObjectMember(el []byte, name, member string) ([]byte, bool) {
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(el, &obj); err == nil {
+		if _, present := obj[name]; present {
 			return el, false
 		}
 	}
@@ -786,7 +875,7 @@ func withLegacyOpen(el []byte) ([]byte, bool) {
 		return el, false
 	}
 	rest := el[brace+1:]
-	insert := []byte(poolLegacyOpenMember)
+	insert := []byte(member)
 	if trimmed := bytes.TrimLeft(rest, " \t\r\n"); len(trimmed) > 0 && trimmed[0] != '}' {
 		insert = append(insert, ',', ' ')
 	}
