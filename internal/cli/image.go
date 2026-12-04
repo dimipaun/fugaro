@@ -103,9 +103,9 @@ type imageBuildOptions struct {
 // the exit-0 notice D1900's door printed: the command no longer does what its
 // name says, and a script that runs one has to stop rather than carry on as if
 // it had. It names the forward path, which is the half a person needs: the
-// catalog entry a workflow points at with image_name:, and the build that
-// makes it.
-const repoImagesRemovedRefusal = "repo-level images are gone: a workflow's image is a catalog entry, named by image_name: and built with fugaro image build <entry>"
+// catalog entry a workflow points at with image_name:, written by `fugaro
+// image add`.
+const repoImagesRemovedRefusal = "repo-level images are gone: a workflow's image is a catalog entry, named by image_name: and written by fugaro image add"
 
 // repoImagesRemoved is that answer, as the refusal it is.
 func repoImagesRemoved() error { return userErr("%s", repoImagesRemovedRefusal) }
