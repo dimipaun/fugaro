@@ -38,6 +38,14 @@ import (
 // one to send a reader to any more (D3009).
 const VertexBudgetRefusal = "Vertex budgets are not supported yet: use budget.mode observe for this repository (see docs/gcp-live-checklist.md, check 20)"
 
+// noAuthRefusal is the one line a run is refused with when nothing serves it:
+// the file it read names no agent.auth (so its auth is X2's default, vertex) and
+// its job carries no credentials service, so neither the routing table nor an
+// identity of the job's own can make a model call — release 2 grants no job
+// account the Vertex permission (X8). It names the fix, which is the update that
+// installs the service and hands its address to the job.
+const noAuthRefusal = "fugaro.yaml names no agent.auth and this job carries no credentials service: run fugaro update for this repository"
+
 // VertexPoolRefusal is what a pool holding a Vertex member is told under
 // budget.mode: enforce (D1626, F8). It is VertexBudgetRefusal with the reason
 // the pool is refused added in front, so the remedy — the same one — stays
@@ -409,18 +417,53 @@ func (r *run) switchedAuth(auth string) bool {
 }
 
 // serviceModelPath reports whether this run's model calls reach the
-// installation's credentials service at all: the two arms gatewayUpstream
-// builds a service upstream for — a switched repository's run (serviceSwitched)
-// and a cascade run, which a review class run's model path is spelled as
-// (modelAuth) — and never a local invocation, which serviceUpstream refuses
-// (D149).
+// installation's credentials service at all: the arms gatewayUpstream builds a
+// service upstream for — a switched repository's run (serviceSwitched), a
+// `vertex` run whose file names no auth of its own (vertexThroughService), and
+// a cascade run, which a review class run's model path is spelled as (modelAuth)
+// — and never a local invocation, which serviceUpstream refuses (D149).
 //
 // It is the runner's own answer to "which upstream does this run's gateway
 // build", asked by the readers that have to know before a gateway exists: R12's
 // fact decides a run's routed calls are the service's only where the service is
 // reached at all (providerKeysThroughService).
 func (r *run) serviceModelPath() bool {
-	return r.serviceSwitched() || (!r.d.Local && r.modelAuth() == config.AuthCascade)
+	return r.serviceSwitched() || r.vertexThroughService() ||
+		(!r.d.Local && r.modelAuth() == config.AuthCascade)
+}
+
+// vertexThroughService reports whether this job's `vertex` run is the
+// credentials service's: the file it read names no agent.auth of its own — the
+// auth is X2's default (config.DefaultAgentAuth) — and the launch handed the job
+// the service's address. Release 2 has taken the Vertex permission from every
+// job's account (X8), so such a run has no identity of its own left to call
+// with, and the table is what serves it (D3174).
+//
+// A file that still writes `auth: vertex` is the unmigrated repository and keeps
+// the job's own identity (R3, CS6): that is why the address alone is not the
+// fact, since a launch hands it to a `vertex` repository for its workflow
+// secrets (D3326). A local run is never the service's (D149).
+func (r *run) vertexThroughService() bool {
+	return !r.d.Local && r.modelAuth() == "vertex" && !r.vertexNamedByTheFile() &&
+		envLookup(r.d.Env, credentialsServiceURLEnv) != ""
+}
+
+// vertexNamedByTheFile reports whether the file this run resolved writes
+// agent.auth itself, which is the unmigrated repository whose Vertex calls are
+// the job's own (vertexThroughService). A file that writes none gets X2's
+// default, and its models are the routing table's. A run with no resolution is
+// a fixture built from a configuration directly, read as the file's own, which
+// is what every such fixture means.
+func (r *run) vertexNamedByTheFile() bool {
+	if r.cfgRes == nil {
+		return true
+	}
+	for _, n := range r.cfgRes.Retired {
+		if n.Path == "agent.auth" {
+			return true
+		}
+	}
+	return false
 }
 
 // vertexServedByTheService reports whether this run's Vertex calls are the
@@ -453,8 +496,13 @@ func (r *run) vertexServedByTheService() bool {
 // internal/agent keeps every refusal and fence it has, and the switch is
 // spelled where the run's own auth is read for the environment, exactly as the
 // class is.
+//
+// A `vertex` run the service serves is spelled the same way and for the same
+// reason (vertexThroughService): its auths' own arm would hand Claude Code the
+// job's Vertex identity, which release 2 no longer grants it (X8), while the
+// cascade's own arm points it at the gateway the service answers at.
 func (r *run) servedAuth() string {
-	if r.serviceSwitched() {
+	if r.serviceSwitched() || r.vertexThroughService() {
 		return config.AuthCascade
 	}
 	return r.modelAuth()
@@ -632,6 +680,17 @@ func (r *run) gatewayUpstream(ctx context.Context) (gateway.Upstream, error) {
 		up.Kind, up.APIKey = "anthropic", envLookup(r.d.Env, "ANTHROPIC_API_KEY")
 		r.addSecret(up.APIKey)
 	case "vertex":
+		// A job whose file names no auth of its own is the routing table's
+		// (vertexThroughService): the service serves it where the launch handed
+		// it the address, and a job without one has no model path left at all
+		// — release 2 grants no job account the Vertex permission (X8) —
+		// so it is refused rather than sent to an identity it does not hold.
+		if r.vertexThroughService() {
+			return r.serviceUpstream()
+		}
+		if !r.d.Local && !r.vertexNamedByTheFile() {
+			return gateway.Upstream{}, errors.New(noAuthRefusal)
+		}
 		up.Kind = "vertex"
 		up.VertexProject = envLookup(r.d.Env, "ANTHROPIC_VERTEX_PROJECT_ID")
 		up.VertexLocations = vertexLocations(r.d.Env)
@@ -1551,7 +1610,16 @@ func (r *run) checkBudget(ctx context.Context) error {
 	// gateway prices and settles the call as it does a key's — while a run
 	// that authenticates as vertex itself spends the project's own GCP quota,
 	// which nothing caps (vertexServedByTheService).
-	if auth == "vertex" && s.Mode == "enforce" && !r.vertexServedByTheService() {
+	//
+	// A file that names no agent.auth is not that run (vertexNamedByTheFile):
+	// its vertex is X2's default and no identity of the job's, so a job with no
+	// service address is refused at the upstream, where the cause — nothing
+	// serves it — is the one said (noAuthRefusal), rather than here as a Vertex
+	// budget. A local run is never that case however its file reads: it is
+	// `fugaro exec`, which gatewayUpstream still sends to Vertex on the
+	// developer's own credentials (vertexThroughService is false for it), so
+	// the uncapped path stays refused under enforce.
+	if auth == "vertex" && s.Mode == "enforce" && (r.vertexNamedByTheFile() || r.d.Local) && !r.vertexServedByTheService() {
 		return errors.New(VertexBudgetRefusal)
 	}
 	// A pool one of the run's crafts goes out on that lists the built-in
