@@ -3671,6 +3671,202 @@ func objectMemberNames(raw json.RawMessage) ([]string, error) {
 	return names, nil
 }
 
+// RetiredProfileKeys is every profile key `fugaro update` takes out of the
+// published policy in place (docs/job-model/spec.md §What goes), in the order
+// the spec names them.
+//
+// `provider` is deliberately not here. The spec retires it with the other
+// five, but this release's validProfiles still requires it (providerRequired),
+// and so does the credentials service of this same release, which reads the
+// node live on every cascade call: taking the provider out would refuse the
+// node to a runner and a service in flight — the halt the HARD RULE forbids —
+// and the job name still carries the provider segment until JX9. It leaves with
+// the release whose reader stops requiring it, not with this one
+// (docs/job-model/reconciliation.md F8).
+var RetiredProfileKeys = []string{"secrets", "allow_repos", "claude_accounts", "timeout_class"}
+
+// RemoveRetiredProfileKeys returns the published node raw with every retired
+// profile key (RetiredProfileKeys) taken out of every profile object in place,
+// and the DISTINCT names it removed. Every other byte — the node's other
+// members, a profile's cpu, memory and provider, the document's own spacing —
+// is kept as it was, and the version is left alone: the removal is no version
+// bump's business (F8), because a bump would refuse the release N runners and
+// services still in flight.
+//
+// The names are de-duplicated because a project with two profiles removes the
+// same key twice, and a caller naming the keys reads them as a set rather than
+// as a count of profile objects.
+//
+// A node with no profiles block, a null one, or a profiles block with none of
+// the keys comes back unchanged with no names, so a caller rewrites only a
+// node that carries one.
+func RemoveRetiredProfileKeys(raw json.RawMessage) (json.RawMessage, []string, error) {
+	start, end, ok := memberValueSpan(raw, "profiles")
+	if !ok {
+		return raw, nil, nil
+	}
+	block := raw[start:end]
+	if IsNull(block) {
+		return raw, nil, nil
+	}
+	out, met, err := stripProfileKeys(block)
+	if err != nil {
+		return raw, nil, err
+	}
+	if len(met) == 0 {
+		return raw, nil, nil
+	}
+	return spliceMember(raw, start, end, out), distinctStrings(met), nil
+}
+
+// distinctStrings is s with later duplicates dropped, first-seen order kept.
+func distinctStrings(s []string) []string {
+	seen := make(map[string]bool, len(s))
+	out := make([]string, 0, len(s))
+	for _, v := range s {
+		if seen[v] {
+			continue
+		}
+		seen[v] = true
+		out = append(out, v)
+	}
+	return out
+}
+
+// stripProfileKeys rewrites the profiles block: every profile object loses
+// RetiredProfileKeys, and every profile name, every kept member and the block's
+// own bytes are kept as the document wrote them.
+func stripProfileKeys(block []byte) ([]byte, []string, error) {
+	dec := json.NewDecoder(bytes.NewReader(block))
+	tok, err := dec.Token()
+	if err != nil {
+		return nil, nil, fmt.Errorf("projectpolicy: the profiles block is not readable: %w", err)
+	}
+	if d, isDelim := tok.(json.Delim); !isDelim || d != '{' {
+		return nil, nil, errors.New("projectpolicy: the profiles block is not an object")
+	}
+	out := append([]byte(nil), block[:dec.InputOffset()]...)
+	prev := int(dec.InputOffset())
+	var removed []string
+	for dec.More() {
+		if _, err := dec.Token(); err != nil { // the profile's name
+			return nil, nil, fmt.Errorf("projectpolicy: the profiles block is not readable: %w", err)
+		}
+		keyEnd := int(dec.InputOffset())
+		var v json.RawMessage
+		if err := dec.Decode(&v); err != nil {
+			return nil, nil, fmt.Errorf("projectpolicy: the profiles block is not readable: %w", err)
+		}
+		valEnd := int(dec.InputOffset())
+		keyStart := prev + bytes.IndexByte(block[prev:keyEnd], '"')
+		if keyStart < prev {
+			return nil, nil, errors.New("projectpolicy: the profiles block has a member without a name")
+		}
+		valStart := valEnd
+		if colon := bytes.IndexByte(block[keyEnd:valEnd], ':'); colon >= 0 {
+			valStart = keyEnd + colon + 1
+			for valStart < valEnd && isJSONSpace(block[valStart]) {
+				valStart++
+			}
+		}
+		out = append(out, block[prev:valStart]...)
+		value := block[valStart:valEnd]
+		if len(value) > 0 && value[0] == '{' {
+			stripped, names, err := stripObjectMembers(value, RetiredProfileKeys)
+			if err != nil {
+				return nil, nil, fmt.Errorf("projectpolicy: profiles: %w", err)
+			}
+			removed = append(removed, names...)
+			out = append(out, stripped...)
+		} else {
+			out = append(out, value...)
+		}
+		prev = valEnd
+	}
+	if _, err := dec.Token(); err != nil { // the closing brace
+		return nil, nil, fmt.Errorf("projectpolicy: the profiles block is not readable: %w", err)
+	}
+	out = append(out, block[prev:]...)
+	return out, removed, nil
+}
+
+// stripObjectMembers returns an object with the named members removed, every
+// other member and every byte of spacing kept, and the names removed in the
+// order the document writes them. The comma a removed member leaves behind goes
+// with it — a member that follows a removed one does not open with a stray
+// comma, and a leading removal does not leave one either — so the result is the
+// same object minus those members and nothing else.
+func stripObjectMembers(obj []byte, drop []string) ([]byte, []string, error) {
+	dec := json.NewDecoder(bytes.NewReader(obj))
+	tok, err := dec.Token()
+	if err != nil {
+		return nil, nil, err
+	}
+	if d, isDelim := tok.(json.Delim); !isDelim || d != '{' {
+		return nil, nil, errors.New("the profile is not an object")
+	}
+	dropped := make(map[string]bool, len(drop))
+	for _, n := range drop {
+		dropped[n] = true
+	}
+	out := append([]byte(nil), obj[:dec.InputOffset()]...)
+	prev := int(dec.InputOffset())
+	emitted := false
+	var removed []string
+	for dec.More() {
+		kt, err := dec.Token()
+		if err != nil {
+			return nil, nil, err
+		}
+		name, isString := kt.(string)
+		if !isString {
+			return nil, nil, errors.New("the profile has a member without a name")
+		}
+		keyEnd := int(dec.InputOffset())
+		var v json.RawMessage
+		if err := dec.Decode(&v); err != nil {
+			return nil, nil, err
+		}
+		valEnd := int(dec.InputOffset())
+		keyStart := prev + bytes.IndexByte(obj[prev:keyEnd], '"')
+		if keyStart < prev {
+			return nil, nil, errors.New("the profile has a member without a name")
+		}
+		if dropped[name] {
+			removed = append(removed, name)
+			prev = valEnd
+			continue
+		}
+		lead := obj[prev:keyStart]
+		if !emitted {
+			lead = withoutComma(lead)
+		}
+		out = append(out, lead...)
+		out = append(out, obj[keyStart:valEnd]...)
+		emitted = true
+		prev = valEnd
+	}
+	out = append(out, obj[prev:]...)
+	return out, removed, nil
+}
+
+// withoutComma drops the first comma of a member's separator text and keeps the
+// whitespace around it, so a member that follows a removed one does not open
+// with a stray comma.
+func withoutComma(s []byte) []byte {
+	i := bytes.IndexByte(s, ',')
+	if i < 0 {
+		return s
+	}
+	return append(append([]byte(nil), s[:i]...), s[i+1:]...)
+}
+
+// isJSONSpace reports whether b is one of the four bytes JSON allows as
+// whitespace between tokens.
+func isJSONSpace(b byte) bool {
+	return b == ' ' || b == '\t' || b == '\n' || b == '\r'
+}
+
 // validRoutingMembers refuses a written routing block that names no claude
 // switch this Fugaro can act on.
 //
