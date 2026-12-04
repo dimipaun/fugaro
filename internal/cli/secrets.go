@@ -195,7 +195,7 @@ func (o *secretsOptions) addFlags(cmd *cobra.Command) {
 // and is left alone.
 //
 // It rewrites nothing outside the verbs optionalRepoVerbs lists: init's --repo
-// is a bool (the repository-scoped init), so `fugaro update --repo` must keep
+// is a bool (the repository-scoped init), so `fugaro update` must keep
 // parsing as the flag it is; `budget show`'s empty --repo means no repository
 // filter rather than this checkout, so `budget show --repo` stays the flag
 // error it is today rather than quietly meaning something else; `budget
@@ -426,7 +426,7 @@ path is not yet live-checked with a workspace or project token (Check 180).
 
 Copy the project_secrets.bitbucket-token entry to every operator machine's
 local config: the shared config never carries it, and without it
-fugaro update --repo asks for a per-repository token.
+fugaro update asks for a per-repository token.
 
 An allow_data_to entry may use * inside a segment, never across /: a
 workspace's whole list is written myworkspace/* (and myworkspace/api-* names

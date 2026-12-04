@@ -511,7 +511,7 @@ func TestDoctorOpenProvidersIsInformational(t *testing.T) {
 	if !strings.Contains(c.Problem, "provider openrouter has no allow_data_to") || !strings.Contains(c.Problem, "may mount its key") {
 		t.Fatalf("problem = %q", c.Problem)
 	}
-	if !strings.Contains(c.Fix, "allow_data_to") || !strings.Contains(c.Fix, "update --repo") {
+	if !strings.Contains(c.Fix, "allow_data_to") || !strings.Contains(c.Fix, "update in") {
 		t.Fatalf("fix = %q", c.Fix)
 	}
 	if !o.OK {
@@ -1176,7 +1176,7 @@ func TestDoctorGitHubAppCheckRefusesOnGrantMismatch(t *testing.T) {
 	if !ok || c.OK || c.Severity != "warning" {
 		t.Fatalf("github-app:acme/app = %+v (%v)", c, ok)
 	}
-	if !strings.Contains(c.Problem, repoID) || !strings.Contains(c.Problem, projectID) || !strings.Contains(c.Fix, "update --repo") {
+	if !strings.Contains(c.Problem, repoID) || !strings.Contains(c.Problem, projectID) || !strings.Contains(c.Fix, "update in") {
 		t.Fatalf("the warning names neither ID nor the fix: %+v", c)
 	}
 }
@@ -2493,7 +2493,7 @@ func TestDoctorFlagsStaleScope(t *testing.T) {
 	if !strings.Contains(c.Problem, "github-app-key") || !strings.Contains(c.Problem, projID) || !strings.Contains(c.Problem, repoID) {
 		t.Fatalf("problem doesn't name the secret and both copies: %q", c.Problem)
 	}
-	if !strings.Contains(c.Fix, "fugaro update --repo") {
+	if !strings.Contains(c.Fix, "fugaro update") {
 		t.Fatalf("fix doesn't name the command that re-applies it: %q", c.Fix)
 	}
 }
@@ -2996,7 +2996,7 @@ func TestDoctorFlagsExtraProjectSecretAccessor(t *testing.T) {
 	if !strings.Contains(c.Problem, "acme/old") || !strings.Contains(c.Problem, "github-app-key") {
 		t.Fatalf("problem doesn't name the repository and the secret: %q", c.Problem)
 	}
-	if !strings.Contains(c.Fix, "fugaro update --repo") {
+	if !strings.Contains(c.Fix, "fugaro update") {
 		t.Fatalf("fix doesn't name the follow-up command: %q", c.Fix)
 	}
 	if strings.Contains(c.Fix, "--allow-delete") {

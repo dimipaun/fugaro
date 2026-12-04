@@ -163,7 +163,7 @@ func RemoveProjectViewers(ctx context.Context, c *Clients, bucket string, p *sto
 func isState(name string) bool { return strings.HasSuffix(name, ".tfstate") }
 
 // RepoStates lists the repository roots' state objects (*.tfstate) in the
-// state bucket: what fugaro update --repo --forget deletes, so a leftover lock
+// state bucket: what fugaro update --forget deletes, so a leftover lock
 // doesn't count.
 func RepoStates(ctx context.Context, c *Clients, stateBucket string) ([]string, error) {
 	return StateObjects(ctx, c, stateBucket, StatePrefixRepos)

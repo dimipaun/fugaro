@@ -359,7 +359,7 @@ func refreshPreflight(ctx context.Context, o refreshOptions, iopts *initOptions)
 		}
 	}
 	if oi, ok := readOrigin(ctx, root); !ok || !repoKnown(lc, oi) {
-		return nil, userErr("%s is not one of project %s's repositories in the local config, and fugaro image refresh never onboards a repository: onboard it with fugaro update --repo in %s first", pluginwire.Printable(repo), lc.Name, o.checkoutName(root))
+		return nil, userErr("%s is not one of project %s's repositories in the local config, and fugaro image refresh never onboards a repository: onboard it with fugaro update in %s first", pluginwire.Printable(repo), lc.Name, o.checkoutName(root))
 	}
 	return preflightPlan(ctx, o, root, lc, lcPath, old, cfg, repo, ver)
 }

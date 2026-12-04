@@ -870,7 +870,7 @@ func (e *cloudEnv) checkExecution(ctx context.Context, x *backend.Execution, nam
 // (batch.JobID) and its labels carry the variant as gcp.LabelWorkflow
 // (batch.Labels), which is what its Terraform module and the reaper read it
 // back as. Only one caller derives a name a backend would have to have
-// deployed -- `gcp.JobName(slug, variant)` for the job `fugaro update --repo`
+// deployed -- `gcp.JobName(slug, variant)` for the job `fugaro update`
 // applies per repository -- and that one is behind an assertion that the
 // selected backend keeps deployed jobs at all (run.go's jobImageReader, whose
 // other arm is Batch; TestTheWorkflowVariantIsTheNameBothBackendsDeriveFrom

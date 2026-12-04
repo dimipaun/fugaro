@@ -97,10 +97,8 @@ func newEnrolledRootsRig(t *testing.T, o enrolledRootsOpts) *enrolledRootsRig {
 	for _, k := range agentMarkers {
 		t.Setenv(k, "") // this session may be a coding agent's
 	}
-	// S10's flip: the project's shared job carries a baked workflow's tools, so
-	// a repository a profile admits runs on it whatever its own checkout says.
-	infra.SharedJobBaked = true
-	t.Cleanup(func() { infra.SharedJobBaked = false })
+	// Always-shared AS2: every repository runs on the project's shared jobs, so
+	// the flip S10 once gated is the world by construction and no test sets it.
 	r, db := proxiedConvergeRig(t)
 	noProjectLayer(t)
 	enrolRootsConfig(t, r, o.repos)
