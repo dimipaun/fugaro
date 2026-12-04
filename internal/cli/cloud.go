@@ -863,10 +863,10 @@ func (e *cloudEnv) checkExecution(ctx context.Context, x *backend.Execution, nam
 // config.WorkflowNameRE only constrains fugaro.yaml's own workflow: keys, not
 // what reaches task.Spec.Workflow, which an unvalidated --workflow flag, a
 // stored task a different process wrote, or bucket data a launcher wrote
-// directly, can all carry unchanged. Every caller here (a fresh launch, and
-// checkExecution's correlation of ls/logs/diagnose/--retry/follow-up) must
-// treat "not a workflow name" as "no job can be derived from it", never as a
-// reason to crash.
+// directly, can all carry unchanged. Every caller — the launch path (run.go),
+// the asked window and job name (launch_budget.go) and the Bitbucket-direct
+// check (doctor_brokering.go) — must treat "not a workflow name" as "no job
+// can be derived from it", never as a reason to crash.
 //
 // Both backends name a run's per-repository job and label it with this same
 // string -- Batch's job id is `fugaro-<slug>-<variant>-<hash>` (batch.JobID)
