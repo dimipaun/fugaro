@@ -934,6 +934,12 @@ type RunBucketConfig struct {
 	// Nonce, when set, receives the nonce the claim was made with, for the
 	// process to hand to the one it re-execs into (ClaimNonceEnv).
 	Nonce *string
+	// UpgradedDir is the read-only install a self-upgrade re-exec'd this
+	// process from (Deps.UpgradedDir), read off the job's environment when
+	// this process is the one the upgrade left. It is what tells a claim
+	// refused after an upgrade apart from a claim lost to another caller
+	// (claimLostToPreExec): the value never reaches the wire.
+	UpgradedDir string
 }
 
 // OpenRunBucket opens the runs bucket this run reads task.json and everything
@@ -975,7 +981,7 @@ func OpenRunBucket(ctx context.Context, cfg RunBucketConfig) (*blobx.Bucket, str
 		// not a claim to make.
 		return nil, "", errors.New("this run was launched with an identity ticket and its repository and run id were not named, so there is no identity to claim: this is a wiring fault in the launch, and nothing was asked of the credentials service")
 	}
-	d := Deps{Env: cfg.Env, Backend: cfg.Backend, Execution: cfg.Execution, Log: cfg.Log, Now: cfg.Now}
+	d := Deps{Env: cfg.Env, Backend: cfg.Backend, Execution: cfg.Execution, Log: cfg.Log, Now: cfg.Now, UpgradedDir: cfg.UpgradedDir}
 	if d.Log == nil {
 		d.Log = slog.New(slog.DiscardHandler)
 	}

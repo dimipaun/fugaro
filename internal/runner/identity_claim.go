@@ -404,13 +404,28 @@ func claimRefusalCode(status int, answer []byte) string {
 	return ""
 }
 
-// claimLostToPreExec reports whether this process is one an upgrade re-exec'd
-// into and the process before it claimed this run's ticket without carrying
-// the claim's nonce across the exec (ClaimNonceEnv): the image's runner is
-// older than the release that shares the nonce, so the identity_refused this
-// run just read is its own earlier claim and not a lost race. A process that
-// never upgraded (UpgradedDir empty) and one that carries a nonce are both
-// something else, and take the generic reading.
+// The upgrade's re-exec (upgradeToStamp) runs the whole start of the run twice,
+// and every step of it that touches the credentials service or the record is
+// safe the second time:
+//
+//   - the claim (OpenRunBucket, both processes) is made safe by the nonce:
+//     the process before the exec hands the one it drew to the one it leaves
+//     (ClaimNonceEnv), so the second claim is the same claim retried and
+//     answered (R2), and an image whose runner predates the nonce halts here
+//     naming the image (claimPreExecDetail) rather than claiming a second time;
+//   - the identity exchange and the storage-token ask (both processes) are
+//     repeatable: the same custom token yields the same identity, and neither
+//     call holds a one-time resource;
+//   - the budget session, its lease and the run's record are written only by
+//     the process after the exec (runner.Run, never OpenRunBucket), so nothing
+//     before the exec has written one to repeat.
+//
+// claimLostToPreExec reads the one duplicated step whose failure is not merely
+// repeated: a process an upgrade re-exec'd into that the process before it
+// could not hand the nonce to. UpgradedDir is set on the launch path (the
+// re-exec'd process's own environment, exec.go) and on this file's own path in
+// tests; a process that never upgraded (empty) and one that carries a nonce
+// are both something else, and take the generic reading.
 func (r *run) claimLostToPreExec() bool {
 	return r.d.UpgradedDir != "" && envLookup(r.d.Env, ClaimNonceEnv) == ""
 }
