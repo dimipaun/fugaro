@@ -15,7 +15,7 @@ package cli
 // runs/ grant a run of a profile can write those prefixes).
 //
 // The interim path 1.6 opened (P4, 12a item 3) is closed here: a new repository
-// needs `repos add` or `sync`, no Terraform and no update --repo.
+// needs `repos add` or `sync`, no Terraform and no update.
 
 import (
 	"context"
@@ -228,7 +228,7 @@ func newProjectReposRmCmd() *cobra.Command {
 			"of that root plans from, and the grants are members only such an apply\n" +
 			"deletes. There is no command that does it: the root goes by hand,\n" +
 			"docs/how-to/offboarding.md lays the sequence out, and the state goes in its\n" +
-			"last step, `fugaro update --repo --forget`. It says so before the\n" +
+			"last step, `fugaro update --forget`. It says so before the\n" +
 			"confirmation and after the write.\n" +
 			"\n" +
 			"Removing an allowed repository stops its runs — a run of a repository the list\n" +

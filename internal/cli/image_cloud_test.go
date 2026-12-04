@@ -65,7 +65,7 @@ func buildPosts(fb *gcpfake.Build) int {
 func TestImageBuildCloudNeedsRegistry(t *testing.T) {
 	fb, _ := cloudBuildCheckout(t, true)
 	_, _, err := executeBuild(t, "image", "build", "--base", "b:1")
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "fugaro update --repo") || !strings.Contains(err.Error(), "proj-1234") ||
+	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "fugaro update creates it") || !strings.Contains(err.Error(), "proj-1234") ||
 		!strings.Contains(err.Error(), gcp.RegistryRepoID(mustSlug("bitbucket", "acme/app"))) {
 		t.Fatalf("exit %d, err %v", ExitCode(err), err)
 	}

@@ -65,7 +65,7 @@ import (
 //
 // It runs before the repository stage, so the repository's containers do
 // not exist yet: the store call creates the secret with the same labels
-// update --repo's Terraform adopts (the roots import an existing secret), so
+// update's Terraform adopts (the roots import an existing secret), so
 // the first image build finds its secrets stored.
 
 // maxHeldSecrets is the redaction slots the engine keeps for values a stage
@@ -573,7 +573,7 @@ func (s *secretsStage) fillTarget(tg *secretTarget, repo string, local localcfg.
 		// calls Anthropic, so init does not prompt for a value and does not
 		// store one (design docs/project-centric/spec.md §6.1). The rule is
 		// needsAnthropicKey (config.AnthropicKeyNeeded over the effective
-		// mode), the one validate and update --repo ask too.
+		// mode), the one validate and update ask too.
 		needsKey := needsAnthropicKey(lc, cfg, repo)
 		// Whether any run of this project holds the unsuffixed default
 		// account: when none does, the bare token is a name nothing of the
@@ -819,7 +819,7 @@ func (s *secretsStage) scopeIn(tg *secretTarget, name string) bool {
 // projectScopeLocal is the same question asked of the local config alone, which
 // is what Left() spells its command from: the line it leaves is a `fugaro
 // secrets set` invocation, and that command's scope decision is its own
-// (projectScopeName, the local config's) -- the node is read by update --repo,
+// (projectScopeName, the local config's) -- the node is read by update,
 // which is the run this stage is part of, and not by `secrets set`. A line
 // spelled from projectScope would then name a command that stores somewhere
 // else than the sentence above it, and on a machine whose node admits the
@@ -1263,7 +1263,7 @@ func (s *secretsStage) leftCommands(tg *secretTarget, needs []string, cmds []str
 	for _, name := range needs {
 		// The scope the command stores to is projectScopeLocal's, which is the
 		// scope `secrets set` itself decides: the line below is that command,
-		// and the node this stage read is update --repo's, not `secrets set`'s.
+		// and the node this stage read is update's, not `secrets set`'s.
 		//
 		// A name only the node makes project-wide is the one place the two
 		// answers disagree, and `secrets set` cannot store that copy on this
@@ -1477,7 +1477,7 @@ func (s *secretsStage) take(ctx context.Context, st secretStore, f *os.File, w i
 	// project-wide -- D2's default for `secrets set <name>` with no flag.
 	//
 	// The way out names a command, never a flag of this one (code review,
-	// low): the stage has no --repo, `fugaro update --repo` never runs it, and
+	// low): the stage has no --repo, `fugaro update` never runs it, and
 	// the command Left() hands the user for the same name is the bare one.
 	// `secrets set <name> --repo <owner/name>` is the command that stores this
 	// repository's own copy, and it is run in the user's own terminal like
