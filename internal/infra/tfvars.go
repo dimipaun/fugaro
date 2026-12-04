@@ -1101,11 +1101,16 @@ func credentialsReviewJobKey(j CredentialsReviewJob) string {
 // Deriving rows from the config again every run would otherwise put back the
 // account of every job the last update retired, and the service would admit it
 // while the job it names is gone. The per-repository table is read by the same
-// rule and one step further (J5c): every row of it that names a workflow is
-// the row of a per-repository job, which the root plans no more, so those rows
-// are dropped and only the repository's own row — the one that names no job,
-// which the launch scope and the repository's build are resolved by — is
-// written.
+// rule and one step further (J5c): a repository with a root of its own retires
+// its per-repository jobs with that root, and the rows of the jobs it retires
+// are dropped where that happens (ForgetRetiredRepoJobAccounts) — not here.
+// What this refresh owes the table under the switch is the row that names no
+// job, which the launch scope resolves a run's slug with and the repository's
+// build is admitted by, and only the retirement may say a job's row has to go:
+// a root's retirement is HELD whole while a run is executing on its jobs
+// (internal/cli's rootRetireHolds, F38), and a refresh over the config and the
+// document alone cannot tell that repository's live job from a retired one — a
+// row it dropped for a held job is the run in flight refused at the service.
 //
 // A config that cannot describe a table at all — a named repository whose
 // provider it does not state, no repository with a workflow, or a profile whose
@@ -1131,9 +1136,11 @@ func RefreshCredentialsServiceJobAccounts(vars []byte, lc *localcfg.Config) ([]b
 	// it does (J5b), instead of the union below: a row the config still derives
 	// is a row for a job nobody deploys any more, and a service that admitted it
 	// would serve a caller whose job is gone while the job a run is on lost its
-	// own admission. The per-repository table is read by the same rule and one
-	// step further (J5c): the jobs of its rows are retired too, and a row that
-	// names one is dropped below.
+	// own admission. The per-repository table is read by the same rule (J5c),
+	// and its rows are the union below: the jobs of them are retired with the
+	// repository's own ROOT, held whole while a run is executing on its jobs, so
+	// the document and the config cannot say which of them this run retires —
+	// the retirement itself says it, and drops them there.
 	var declared map[string]map[string]bool
 	if ProjectJobModelSwitchOn(lc) {
 		if declared, err = DeclaredProjectJobs(vars); err != nil {
@@ -1165,17 +1172,6 @@ func RefreshCredentialsServiceJobAccounts(vars []byte, lc *localcfg.Config) ([]b
 		}
 		seen[credentialsJobKey(j)] = true
 		merged = append(merged, j)
-	}
-	if declared != nil {
-		// Every row of this table that names a workflow is the row of a
-		// per-repository job, and those are the jobs the switch retires: the
-		// repository root plans none (J5c), so a row left here would admit a
-		// caller whose account no deployment creates any more — the drop J5b
-		// left to this step. The row that names no workflow is kept: it is the
-		// repository's own row, it binds no caller, and it is what the launch
-		// scope resolves a run's slug with and what the repository's build is
-		// admitted by.
-		merged = slices.DeleteFunc(merged, func(j CredentialsJob) bool { return j.Workflow != "" })
 	}
 	slices.SortFunc(merged, func(a, b CredentialsJob) int { return strings.Compare(credentialsJobKey(a), credentialsJobKey(b)) })
 	svc["job_accounts"] = merged
@@ -1326,6 +1322,66 @@ func RefreshCredentialsServiceJobAccounts(vars []byte, lc *localcfg.Config) ([]b
 	} else if declared != nil {
 		delete(svc, "shared_job_accounts")
 	}
+	doc["credentials_service"] = svc
+	return sortedJSON(doc)
+}
+
+// ForgetRetiredRepoJobAccounts returns vars with every row of the credentials
+// service's per-repository table that names a workflow AND one of repos
+// dropped, and every other row and member exactly what it was. repos are the
+// repositories whose own root the run has just retired (or found gone), so the
+// rows it drops are the rows of the per-repository jobs that retirement took
+// down and no other (J5c): the row that names no workflow is the repository's
+// own, it binds no caller, and the launch scope resolves a run's slug with it —
+// it stays until the repository itself is gone.
+//
+// It is a separate function from RefreshCredentialsServiceJobAccounts, and not
+// a rule inside it, because only the retirement can answer the question the
+// drop is: a repository root's retirement is held whole while an execution is
+// running on its jobs (internal/cli's rootRetireHolds, F38), and the jobs a
+// held retirement leaves deployed are jobs whose rows the service must still
+// admit — the run in flight is refused at the service the moment its row goes.
+// The refresh reads the local config and the document, and neither says which
+// of the repositories' roots this run took down; the run that takes one down
+// says it, once, at the moment the root is gone (internal/cli's
+// retireSharedRoot).
+//
+// A repository in repos with no row in the table is not an error: the drop is
+// idempotent, and so is a second call after a first.
+func ForgetRetiredRepoJobAccounts(vars []byte, repos []string) ([]byte, error) {
+	if len(repos) == 0 {
+		return vars, nil
+	}
+	gones := make(map[string]bool, len(repos))
+	for _, repo := range repos {
+		gones[repo] = true
+	}
+	doc, err := varsDoc(vars)
+	if err != nil {
+		return nil, fmt.Errorf("the installation's terraform.tfvars.json is not readable: %w", err)
+	}
+	svc, _ := doc["credentials_service"].(map[string]any)
+	if svc == nil {
+		return vars, nil
+	}
+	var found []CredentialsJob
+	if raw, ok := svc["job_accounts"]; ok && raw != nil {
+		b, err := json.Marshal(raw)
+		if err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(b, &found); err != nil {
+			return nil, fmt.Errorf("the installation's credentials_service.job_accounts is not a list of provider, repo and workflow rows: %w", err)
+		}
+	}
+	kept := slices.DeleteFunc(found, func(j CredentialsJob) bool {
+		return j.Workflow != "" && gones[j.Repo]
+	})
+	if len(kept) == len(found) {
+		return vars, nil
+	}
+	slices.SortFunc(kept, func(a, b CredentialsJob) int { return strings.Compare(credentialsJobKey(a), credentialsJobKey(b)) })
+	svc["job_accounts"] = kept
 	doc["credentials_service"] = svc
 	return sortedJSON(doc)
 }

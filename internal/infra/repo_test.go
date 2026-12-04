@@ -748,21 +748,25 @@ func TestNoPerRepoJobPlanned(t *testing.T) {
 
 // TestNoPerRepoJobPlannedDropsTheRetiredCredentialsRows is J5c's acceptance on
 // the credentials service's per-repository table: with no per-repository job
-// planned, the table loses the row of every job the step retires — the drop
-// J5b left here — and keeps the repository's own row, which binds no caller and
-// is what the launch scope resolves a run's slug with and what the repository's
-// build is admitted by (internal/infra's CredentialsJobAccounts, the reader's
+// planned, the table loses the row of every job the step retires, and keeps the
+// repository's own row, which binds no caller and is what the launch scope
+// resolves a run's slug with and what the repository's build is admitted by
+// (internal/infra's CredentialsJobAccounts, the reader's
 // credentialsServiceJobAccounts).
 //
-// Both halves are asserted because they are two writers of one table: the row
-// the config derives under the switch, and the row the refresh writes into the
-// installation's own document, which is where an installation at release N
-// still holds the jobs' rows. A row either half leaves behind is an account the
-// service still admits (credsvc's ticket route keys a caller on the row) while
-// the job it names is deployed by no root.
+// The drop belongs to the RETIREMENT and not to the refresh, and both halves
+// are asserted here because that is the whole of the rule: a repository's root
+// is retired whole or held whole while an execution is running on its jobs
+// (internal/cli's rootRetireHolds, F38), and the installation's document says
+// nothing about which of the two this run did — so the refresh unions the table
+// (dropping nothing) and the run that took a root down calls
+// ForgetRetiredRepoJobAccounts for that repository alone. A refresh that
+// dropped the rows on its own would refuse the run in flight on a job whose
+// retirement was held, which is the case J5b's acceptance protects and this
+// step may not lose.
 //
-// The drop is the switch's own: with it off the same document keeps every row
-// it had, which is what a repository whose root was never re-applied expects
+// The derived row is the switch's own: with it off the config derives the jobs'
+// own rows, which is what a repository whose root was never re-applied expects
 // (G9, D147).
 func TestNoPerRepoJobPlannedDropsTheRetiredCredentialsRows(t *testing.T) {
 	lc := parseLC(t, noPerRepoJobLC)
@@ -780,19 +784,75 @@ func TestNoPerRepoJobPlannedDropsTheRetiredCredentialsRows(t *testing.T) {
 	vars := []byte(`{"credentials_service":{"url":"https://creds.invalid","job_accounts":[
 		{"provider":"github","repo":"acme/webapp","workflow":"web"},
 		{"provider":"github","repo":"acme/webapp","workflow":"api"}]}}`)
-	got := refreshedCredentialsJobs(t, vars, lc)
-	if !slices.Equal(got, want) {
-		t.Errorf("the refresh left %+v, want %+v: a row of a retired job is an account the service still admits while the job it names is gone", got, want)
+	refreshed, err := RefreshCredentialsServiceJobAccounts(vars, lc)
+	if err != nil {
+		t.Fatal(err)
 	}
-	// The other half of the rule: the switch is what drops the rows, and an
-	// installation whose root was never re-applied keeps every one of them.
+	// The derived row is unioned in and the found rows stay: only the retirement
+	// knows whether those jobs are still deployed.
+	if got := refreshedCredentialsJobs(t, vars, lc); len(got) != 3 {
+		t.Errorf("the refresh left %+v, want the three rows it found and derives: it may not drop a job's row on its own, because a root whose retirement was held keeps its jobs deployed and a run is executing on them", got)
+	}
+	// The retirement's own drop: the repository whose root went loses its jobs'
+	// rows, and keeps the one that names no job — it binds no caller, is the
+	// row the launch scope resolves a run's slug with, and stays until the
+	// repository itself is gone.
+	forgotten, err := ForgetRetiredRepoJobAccounts(refreshed, []string{"acme/webapp"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		CredentialsService struct {
+			Jobs []CredentialsJob `json:"job_accounts"`
+			URL  string           `json:"url"`
+		} `json:"credentials_service"`
+	}
+	if err := json.Unmarshal(forgotten, &doc); err != nil {
+		t.Fatalf("the forgotten document is not readable: %v", err)
+	}
+	if want := []CredentialsJob{{Provider: "github", Repo: "acme/webapp"}}; !slices.Equal(doc.CredentialsService.Jobs, want) {
+		t.Errorf("the repository's retired jobs left %+v, want %+v: a row of a retired job is an account the service still admits while the job it names is gone", doc.CredentialsService.Jobs, want)
+	}
+	if doc.CredentialsService.URL != "https://creds.invalid" {
+		t.Errorf("the forgotten document lost another member of the block: url is %q", doc.CredentialsService.URL)
+	}
+	// Another repository's rows are not this repository's to forget, and a
+	// second call is a no-op: the drop is per repository and idempotent.
+	both := []byte(`{"credentials_service":{"job_accounts":[
+		{"provider":"github","repo":"acme/webapp","workflow":"web"},
+		{"provider":"github","repo":"acme/other","workflow":"web"},
+		{"provider":"github","repo":"acme/other"}]}}`)
+	once, err := ForgetRetiredRepoJobAccounts(both, []string{"acme/webapp"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	twice, err := ForgetRetiredRepoJobAccounts(once, []string{"acme/webapp"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(once, twice) {
+		t.Errorf("a second forget of the same repository changed the document:\n%s\n%s", once, twice)
+	}
+	var kept struct {
+		CredentialsService struct {
+			Jobs []CredentialsJob `json:"job_accounts"`
+		} `json:"credentials_service"`
+	}
+	if err := json.Unmarshal(once, &kept); err != nil {
+		t.Fatal(err)
+	}
+	if want := []CredentialsJob{{Provider: "github", Repo: "acme/other"}, {Provider: "github", Repo: "acme/other", Workflow: "web"}}; !slices.Equal(kept.CredentialsService.Jobs, want) {
+		t.Errorf("forgetting acme/webapp left %+v, want %+v: a repository this run did not retire keeps every row it has", kept.CredentialsService.Jobs, want)
+	}
+	// The switch is what makes the derived row the repository's alone, and an
+	// installation whose root was never re-applied keeps every row it had: the
+	// refresh is not what drops them, with or without the switch.
 	off := parseLC(t, strings.Replace(noPerRepoJobLC, "  github/acme/webapp/api: fast\n", "", 1))
 	if ProjectJobModelSwitchOn(off) {
 		t.Fatal("the fixture's config still switches the job model with one workflow unmapped: the switch-off half of this test would assert nothing")
 	}
-	kept := refreshedCredentialsJobs(t, vars, off)
-	if len(kept) != 2 {
-		t.Errorf("an installation without the switch holds %+v, want both the rows it found: the repository's own root still plans those jobs", kept)
+	if keptOff := refreshedCredentialsJobs(t, vars, off); len(keptOff) != 2 {
+		t.Errorf("an installation without the switch holds %+v, want both the rows it found: the repository's own root still plans those jobs (G9, D147)", keptOff)
 	}
 }
 
