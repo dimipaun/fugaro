@@ -705,7 +705,7 @@ func TestNoPerRepoJobPlanned(t *testing.T) {
 	if !slices.Contains(switched.Addresses(), `module.repo.google_secret_manager_secret.this["npm-token"]`) {
 		t.Errorf("the spec of a switched repository root stopped producing its secret containers: %v", switched.Addresses())
 	}
-	if !slices.Contains(switched.Addresses(), "module.repo.google_service_account.build") {
+	if !slices.Contains(switched.Addresses(), "module.repo.google_service_account.build[0]") {
 		t.Errorf("the spec of a switched repository root stopped producing its build account: %v", switched.Addresses())
 	}
 	planned, err := RepoRootVars(spec, RepoRootOptions{NoPerRepoJobs: true})
