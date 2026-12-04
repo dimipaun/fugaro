@@ -163,8 +163,14 @@ func TestValidatePrintsIgnoredKeys(t *testing.T) {
 		t.Fatalf("out = %q, want valid", out)
 	}
 	for key, wf := range keys {
-		if !strings.Contains(errOut, "warning: "+wf+": this workflow's "+key+" is ignored on a shared job") {
-			t.Errorf("errOut = %q, want it to name %s at %s", errOut, key, wf)
+		var line string
+		for _, l := range strings.Split(errOut, "\n") {
+			if strings.Contains(l, "warning: "+wf+":") {
+				line = l
+			}
+		}
+		if line == "" || !strings.Contains(line, key) || !strings.Contains(line, "fugaro image add") {
+			t.Errorf("errOut = %q, want one warning for %s naming %s and `fugaro image add`", errOut, wf, key)
 		}
 	}
 	out, _, err = execute(t, "validate", "--json", path)

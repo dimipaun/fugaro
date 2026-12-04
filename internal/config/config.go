@@ -1160,7 +1160,7 @@ func IgnoredWorkflowKeys(w Workflow) []string {
 		verb = "are"
 	}
 	return []string{fmt.Sprintf(
-		"this workflow's %s %s ignored: it runs on job profile %s as catalog entry %s, so add what it needs to an image entry with `fugaro image add`",
+		"this workflow's %s %s ignored: job profile %s, catalog entry %s; add it with `fugaro image add`",
 		strings.Join(keys, ", "), verb, w.JobProfileOrDefault(), w.CatalogEntryOrDefault())}
 }
 
