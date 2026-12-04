@@ -46,7 +46,7 @@ func newModelsRmCmd() *cobra.Command {
 			"that read it; with --no-apply the change is saved and the publish is owed, and\n" +
 			"`fugaro apply` runs it later. The route's own claims are in the copy of the\n" +
 			"providers block each job holds, so a repository stops routing to the model when\n" +
-			"`fugaro update --repo .` is run in its checkout.",
+			"`fugaro update` is run in its checkout.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error { return runModelsRm(cmd, args[0], &o) },
 	}

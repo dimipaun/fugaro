@@ -67,7 +67,7 @@ func repoArg(ctx context.Context, o cloudOptions, value string) (string, error) 
 	opts.sharedOK = false
 	if lc, _ := selectedProjectErr(ctx, opts, resolveCheckout); lc != nil {
 		if _, known := lc.RepoFor(repo); !known {
-			return "", userErr("--repo %s is a checkout of %s, which is not one of project %s's repositories in the local config: a path may only name a checkout of the selected project (fugaro update --repo in that checkout onboards it)", safetext.Field(dir), safetext.Field(repo), safetext.Field(lc.Name))
+			return "", userErr("--repo %s is a checkout of %s, which is not one of project %s's repositories in the local config: a path may only name a checkout of the selected project (fugaro update in that checkout onboards it)", safetext.Field(dir), safetext.Field(repo), safetext.Field(lc.Name))
 		}
 	}
 	return repo, nil

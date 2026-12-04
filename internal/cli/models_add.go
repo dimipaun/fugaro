@@ -92,7 +92,7 @@ func newModelsAddCmd() *cobra.Command {
 			"run reads from there. With --no-apply the change is saved and the publish is\n" +
 			"owed, and `fugaro apply` runs it later. A route's own claim is not published —\n" +
 			"a run routes by the copy of the providers block in its job's environment — so a\n" +
-			"repository routes to the model once `fugaro update --repo .` has been run in\n" +
+			"repository routes to the model once `fugaro update` has been run in\n" +
 			"its checkout.\n\n" +
 			"--dry-run says what the change would do — the layer and the file it would\n" +
 			"write, the entry it would append to the route's models and to\n" +
@@ -248,7 +248,7 @@ func runModelsAdd(cmd *cobra.Command, id string, o *modelsAddOptions) error {
 	// What it does NOT carry is the route's own claim — that lives in the copy of
 	// the providers block each job holds, refreshed by that repository's own
 	// redeploy, which is per checkout (D1574) and so is never queued by a
-	// project-wide change (apply's ResourceModel row): `fugaro update --repo .` in
+	// project-wide change (apply's ResourceModel row): `fugaro update` in
 	// a checkout is still what carries a claim to a job.
 	//
 	// A model already claimed by a pattern the change did not touch owes the
@@ -496,7 +496,7 @@ func modelsAddPrice(path string, table *pricing.Table, id string, o *modelsAddOp
 // modelsCatalogPriceNote is what a catalog-priced model needs the owner to
 // read: the end of the tier's range that is charged, the numbers behind that
 // range when the charge leaves room above it, and the switch that would charge
-// the other end — which belongs on the route, where `fugaro update --repo`
+// the other end — which belongs on the route, where `fugaro update`
 // deploys it, so the command points there rather than writing one (F7, D795,
 // F29).
 func modelsCatalogPriceNote(id string, m pricing.Model) string {
@@ -513,7 +513,7 @@ func modelsCatalogPriceNote(id string, m pricing.Model) string {
 	if spread := m.CatalogRange(); spread != "" {
 		note += "; " + spread
 	}
-	return note + fmt.Sprintf("; price_policy: %s would charge that tier's %s endpoint, which you set on the route in your project config and fugaro update --repo deploys; this command has no switch for it (D795, F29)", otherPolicy, other)
+	return note + fmt.Sprintf("; price_policy: %s would charge that tier's %s endpoint, which you set on the route in your project config and fugaro update deploys; this command has no switch for it (D795, F29)", otherPolicy, other)
 }
 
 // modelsAddAllow is step 4: a set budget.allowed_models gains the ID, because

@@ -31,7 +31,7 @@ package cli
 //
 // Every failing row names one command: `secrets set` for a container with no
 // enabled version, `image build <entry>` for an entry nothing built,
-// `update --repo <checkout>` for a missing job, and `project repos add` for a
+// `update in <checkout>` for a missing job, and `project repos add` for a
 // repository nothing admits. A row that says what is wrong and not what to type
 // is the state the empty container already put the operator in (F11).
 //
@@ -492,7 +492,7 @@ func reposStatusRowImageOf(ctx context.Context, lc *localcfg.Config, row reposVi
 	if len(unresolved) > 0 {
 		return doctorCheck{ID: reposStatusRowImage,
 			Problem: fmt.Sprintf("%s's image is not resolved: %s", pluginwire.Printable(row.Canonical), strings.Join(unresolved, "; ")),
-			Fix:     selfCommand() + " update --repo in " + quoteWord(reposViewLocalNameOf(row.Canonical, row.Local.Key)) + "'s checkout re-resolves it, or fix the image_name: or needs: line the repository's fugaro.yaml names"}
+			Fix:     selfCommand() + " update in " + quoteWord(reposViewLocalNameOf(row.Canonical, row.Local.Key)) + "'s checkout re-resolves it, or fix the image_name: or needs: line the repository's fugaro.yaml names"}
 	}
 	problem := fmt.Sprintf("%s runs %s, chosen by the %s", pluginwire.Printable(row.Canonical), imageEntryWord(row), imageSourceWord(row.ImageSource))
 	// Only a catalog entry a Fugaro build writes has a build record to read: a
@@ -752,7 +752,7 @@ func reposStatusRowJobGrantOf(ctx context.Context, lc *localcfg.Config, row repo
 	if !slices.ContainsFunc(jobs, func(j doctorListedJob) bool { return j.Labels[gcp.LabelRepo] == slug }) {
 		return doctorCheck{ID: reposStatusRowJobGrant,
 			Problem: fmt.Sprintf("%s has no job in %s: the readiness gate plans none for a workflow mounting a secret with no enabled version, so an enrolment can look complete and a launch still be refused", p, pluginwire.Printable(lc.Region)),
-			Fix:     selfCommand() + " update --repo in " + quoteWord(row.Canonical) + "'s checkout (store the credential the workflow mounts first, or it plans no job again)"}
+			Fix:     selfCommand() + " update in " + quoteWord(row.Canonical) + "'s checkout (store the credential the workflow mounts first, or it plans no job again)"}
 	}
 	if lc.CredentialsService == nil {
 		return doctorCheck{ID: reposStatusRowJobGrant, OK: true, Severity: "info",
@@ -793,12 +793,12 @@ func reposStatusRowJobGrantOf(ctx context.Context, lc *localcfg.Config, row repo
 	if !matched {
 		return doctorCheck{ID: reposStatusRowJobGrant, Severity: "warning",
 			Problem: fmt.Sprintf("%s's job is deployed, and the installation's profiles name no job account of its own, so whether one may invoke the credentials service is not in this answer", p),
-			Fix:     selfCommand() + " update --repo in " + quoteWord(row.Canonical) + "'s checkout plans its jobs once its fugaro.yaml names a workflow the profile covers"}
+			Fix:     selfCommand() + " update in " + quoteWord(row.Canonical) + "'s checkout plans its jobs once its fugaro.yaml names a workflow the profile covers"}
 	}
 	if !granted {
 		return doctorCheck{ID: reposStatusRowJobGrant,
 			Problem: fmt.Sprintf("%s's job account holds no %s on the credentials service (%s), so a run of it that is on the switch would fail to fetch a model credential", p, runInvokeRoles[0], infra.CredentialsServiceName),
-			Fix:     selfCommand() + " update --repo in " + quoteWord(row.Canonical) + "'s checkout grants its job accounts " + runInvokeRoles[0] + " on the service"}
+			Fix:     selfCommand() + " update in " + quoteWord(row.Canonical) + "'s checkout grants its job accounts " + runInvokeRoles[0] + " on the service"}
 	}
 	return doctorCheck{ID: reposStatusRowJobGrant, OK: true, Severity: "info",
 		Problem: fmt.Sprintf("%s's job is deployed and its job account holds %s on the credentials service", p, runInvokeRoles[0])}

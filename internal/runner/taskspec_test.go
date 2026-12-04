@@ -238,8 +238,8 @@ func TestResolveReviewSpecOrder(t *testing.T) {
 	}
 
 	// A none record is a record of why there is nothing, which a review says
-	// rather than failing on: the run with no block at all is the old-image
-	// case (D2933), whose reason names the launcher.
+	// rather than failing on: a launcher that wrote no block at all records the
+	// reason that names the launcher (D2933).
 	r, _ := reviewSpecRun(t, spec, nil)
 	r.review = true
 	r.readReviewSpec(ctx)

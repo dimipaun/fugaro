@@ -958,7 +958,7 @@ func (e *cloudEnv) budgetJobBackend(ctx context.Context, slug string, spec *task
 	if !deployed || env[runner.RTDBURLEnv] != "" {
 		return nil
 	}
-	return userErr("the job %s this launch would start carries no budget database (%s is not set in its environment), and it was deployed by a fugaro update run for %s from before this installation had a database: a repository's job is re-applied only by an update run for that repository, so the budget identity this launch would mint would be one the run cannot use. Nothing is launched: run fugaro update --repo in %s's checkout, which re-deploys the job with the database, then launch the run again",
+	return userErr("the job %s this launch would start carries no budget database (%s is not set in its environment), and it was deployed by a fugaro update run for %s from before this installation had a database: a repository's job is re-applied only by an update run for that repository, so the budget identity this launch would mint would be one the run cannot use. Nothing is launched: run fugaro update in %s's checkout, which re-deploys the job with the database, then launch the run again",
 		name, runner.RTDBURLEnv, spec.Repo, spec.Repo)
 }
 

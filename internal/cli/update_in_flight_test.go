@@ -706,7 +706,7 @@ func TestUpdateInFlightLineNamesEveryStepThatCanReachARun(t *testing.T) {
 			// of the document this run is about to write.
 			name: "the shared project job a profile no longer names", mode: budget.ModeEnforce,
 			live:    []liveProjectJob{{profile: "standard", provider: "github", account: "team-a"}},
-			want:    []string{"1 run in flight", "shared jobs:", "no profile names", "a run's job is kept"},
+			want:    []string{"1 run in flight", "shared jobs:", "undeclared ones", "a run's job is kept"},
 			notWant: []string{"budget mode", "policy:", "retirement"},
 		},
 		{
@@ -721,6 +721,21 @@ func TestUpdateInFlightLineNamesEveryStepThatCanReachARun(t *testing.T) {
 			live:    []liveProjectJob{{profile: "standard", provider: "github", account: "team-a"}},
 			want:    []string{"1 run in flight", "no step reaches them"},
 			notWant: []string{"shared jobs", "budget mode", "policy:", "retirement"},
+		},
+		{
+			// The same job, one release later: the mapping the switch published
+			// is in this run's config, so the per-account jobs have no caller
+			// left and this update deletes them whatever the config declares —
+			// the row above, one release on. The line has to be there: the
+			// delete takes the executions of a run in flight with it, which is
+			// exactly what the note exists to name.
+			name: "the shared project job the job model switch retires", mode: budget.ModeEnforce,
+			extra: "claude_accounts:\n  team-a: { allow_data_to: [acme/app] }\n" +
+				"profiles:\n  standard: { provider: github, allow_repos: [github/acme/app], claude_accounts: [team-a] }\n" +
+				"workflow_images: {github/acme/app/web: base, bitbucket/acme/other/web: base}\n",
+			live:    []liveProjectJob{{profile: "standard", provider: "github", account: "team-a"}},
+			want:    []string{"1 run in flight", "shared jobs:", "the switch's jobs", "a run's job is kept"},
+			notWant: []string{"budget mode", "policy:", "retirement"},
 		},
 		{
 			// J4's switch: the mapping this update keeps moves every launch

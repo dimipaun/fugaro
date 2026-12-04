@@ -27,7 +27,7 @@
 #   go test ./internal/cli -run TestNoMessageHandsOverAFollowedUpCommand -update-next-step-allow
 accounts_add_converge.go	run fugaro update
 accounts_allow.go	next: fugaro update
-accounts_craft.go	fugaro update --repo . writes it
+accounts_craft.go	fugaro update writes it
 accounts_rm.go	run fugaro update
 apply.go	Run fugaro update
 catalog_copy.go	run fugaro image build
@@ -80,6 +80,7 @@ image_refresh.go	run next (fugaro image refresh
 image_refresh.go	with fugaro update
 image_refresh_rules.go	rerun %s. To keep your own base image, rebuild from it with fugaro image build
 image_refresh_rules.go	with fugaro image build
+image_refresh_steps.go	fugaro update in this checkout deploys it
 image_refresh_steps.go	next fugaro update
 image_survey.go	fugaro update publishes it
 imagecheck.go	run fugaro config publish

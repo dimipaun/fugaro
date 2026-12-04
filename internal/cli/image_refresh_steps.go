@@ -170,7 +170,7 @@ func (r *initRun) refreshCheckJob(ctx context.Context, t *refreshTarget) error {
 		// state every such repository is left in: Readiness deploys a check
 		// job only where the cloud already holds one (IS2), so no command
 		// fixes this and none is named — the remedy the line printed before,
-		// `fugaro update --repo`, deploys no check job either.
+		// `fugaro update`, deploys no check job either.
 		fmt.Fprintf(w, "  the daily image check job %s is not deployed, though this repository's spec has one: repo-level images are disabled, so a repository whose cloud holds no check job is given none (nothing was updated)\n", pluginwire.Printable(gcp.CheckJobName(t.spec.Slug)))
 		return nil
 	case u == nil:
@@ -186,7 +186,7 @@ func (r *initRun) refreshCheckJob(ctx context.Context, t *refreshTarget) error {
 	}
 	fmt.Fprintf(r.w, "  %s: image %s -> %s\n  %s base_images:\n%s  no other field of %s or the job changes; its execution tokens (startExecutionToken, runExecutionToken) are not sent back\n", pluginwire.Printable(u.Job()),
 		pluginwire.Printable(u.OldImage()), pluginwire.Printable(u.NewImage()), infra.CheckSpecEnv, diff, infra.CheckSpecEnv)
-	if err := r.confirm(fmt.Sprintf("updates the daily image check job %s in place through the Cloud Run Admin API, as you: its image and %s's base images, as listed above; no other field of %s or the job changes; its execution tokens (startExecutionToken, runExecutionToken) are not sent back, and the next fugaro update --repo from this local config is designed to plan no change to it (not yet verified against the real API: see docs/gcp-live-checklist.md Check 30)",
+	if err := r.confirm(fmt.Sprintf("updates the daily image check job %s in place through the Cloud Run Admin API, as you: its image and %s's base images, as listed above; no other field of %s or the job changes; its execution tokens (startExecutionToken, runExecutionToken) are not sent back, and the next fugaro update from this local config is designed to plan no change to it (not yet verified against the real API: see docs/gcp-live-checklist.md Check 30)",
 		pluginwire.Printable(u.Job()), infra.CheckSpecEnv, infra.CheckSpecEnv), "the daily image check job was not updated"); err != nil {
 		return err
 	}
@@ -390,7 +390,7 @@ func (r *initRun) refreshBuilds(ctx context.Context, p *refreshPlan, t *refreshT
 	}
 	notes := func() {
 		for _, wf := range unrecorded {
-			fmt.Fprintf(w, "note: %s had no build record; if its job is not deployed yet, fugaro update --repo in this checkout deploys it\n", wf)
+			fmt.Fprintf(w, "note: %s had no build record; if its job is not deployed yet, fugaro update in this checkout deploys it\n", wf)
 		}
 	}
 	// The provider credential's ID the rebuilds' clones read: a refresh has
