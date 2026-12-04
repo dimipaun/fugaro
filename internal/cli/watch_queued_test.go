@@ -16,6 +16,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/testutil"
 	"github.com/dimipaun/fugaro/internal/watch"
@@ -341,6 +342,7 @@ func TestWatchStreamShowsQueuedRun(t *testing.T) {
 type queuedJSONRun struct {
 	Run         string `json:"run"`
 	Title       string `json:"title"`
+	Stage       string `json:"stage"`
 	Queued      bool   `json:"queued"`
 	Stuck       bool   `json:"stuck"`
 	Workflow    string `json:"workflow"`
@@ -371,9 +373,13 @@ func watchOnceJSON(t *testing.T) (map[string]queuedJSONRun, string, string) {
 	return runs, doc.QueuedNote, out
 }
 
-// Past runstore.ClaimTTL runview gives a launch up (lost, or unlaunched for
-// a claim alone); watch keeps showing it, stuck, so the warning is seen
-// exactly when it applies. A run with a record has started: never queued.
+// Past runstore.ClaimTTL runview gives a launch up. A claim alone is
+// unlaunched: watch keeps showing it, stuck, so the warning is seen exactly
+// when it applies. A launch.json with no record is a run whose runner died
+// before it wrote anything: it is not waiting in a queue and reads `failed`,
+// in the JSON and in the plain frame alike, for the whole queued window rather
+// than a finished row's short one. A run with a record has started: never
+// queued.
 func TestWatchStaleLaunchShowsStuck(t *testing.T) {
 	f := newBudgetFixture(t, "")
 	seedWatch(f, "mine")
@@ -390,7 +396,7 @@ func TestWatchStaleLaunchShowsStuck(t *testing.T) {
 	f.writeTask(t, appSlug, started, "")
 	f.writeLaunch(t, appSlug, started, time.Now().Add(-11*time.Minute))
 	f.writeResult(t, appSlug, started, "running")
-	old := runID(40*time.Minute, "b005") // past the lookback
+	old := runID(40*time.Minute, "b005") // past the queued lookback
 	f.writeTask(t, appSlug, old, "")
 	f.writeLaunch(t, appSlug, old, time.Now().Add(-40*time.Minute))
 
@@ -398,17 +404,18 @@ func TestWatchStaleLaunchShowsStuck(t *testing.T) {
 	if note != "" {
 		t.Fatalf("note = %q", note)
 	}
-	for _, id := range []string{lost, claimed} {
-		if r, ok := runs[id]; !ok || !r.Queued || !r.Stuck {
-			t.Fatalf("%s: want a stuck queued row: %s", id, out)
-		}
+	if r, ok := runs[claimed]; !ok || !r.Queued || !r.Stuck {
+		t.Fatalf("%s: want a stuck queued row: %s", claimed, out)
 	}
 	if r := runs[fresh]; !r.Queued || r.Stuck {
 		t.Fatalf("fresh: want queued, not stuck: %s", out)
 	}
+	if r, ok := runs[lost]; !ok || r.Queued || r.Stage != string(runstore.StatusFailed) {
+		t.Fatalf("%s: want a failed row that is not queued: %s", lost, out)
+	}
 	for _, id := range []string{started, old} {
 		if _, ok := runs[id]; ok {
-			t.Fatalf("%s must not show as queued: %s", id, out)
+			t.Fatalf("%s must not show: %s", id, out)
 		}
 	}
 	plain, _, err := execute(t, "watch", "--once", "--plain")
@@ -416,7 +423,10 @@ func TestWatchStaleLaunchShowsStuck(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !strings.Contains(plain, "not started after 11 min") {
-		t.Fatalf("plain lacks the stuck warning:\n%s", plain)
+		t.Fatalf("plain lacks the stuck warning for the claim:\n%s", plain)
+	}
+	if !strings.Contains(plain, "failed") || !strings.Contains(plain, "ended before it started") {
+		t.Fatalf("plain does not show the dead run as failed:\n%s", plain)
 	}
 }
 

@@ -7984,9 +7984,12 @@ func TestDocsDesktopConsoleScrubVocabularyMatchesTheGoSource(t *testing.T) {
 	if len(budgetStageCalls) != 1 || budgetStageCalls[0] != "name" {
 		t.Fatalf("internal/runner calls beginBudgetStage(%v, ...); this test reads the stage names off r.stage's call sites because that call is what puts them in the registry entry", budgetStageCalls)
 	}
-	// A runs-bucket row with no registry entry yet carries watch's own "queued".
-	stages = append(stages, sourceValues(t, "internal/watch/queued.go",
-		readDoc(t, "internal/watch/queued.go"), `Stage: "([a-z_]+)"`)...)
+	// A runs-bucket row with no registry entry yet carries watch's own stages:
+	// "queued" while it waits, and "failed" once runview has given the launch up
+	// (internal/watch/queued.go's queuedRow).
+	queuedSrc := readDoc(t, "internal/watch/queued.go")
+	stages = append(stages, sourceValues(t, "internal/watch/queued.go", queuedSrc, `Stage: "([a-z_]+)"`)...)
+	stages = append(stages, collect(queuedSrc, `\.Stage = "([a-z_]+)"`)...)
 	sameSet(t, "stage", stages, tsList(t, scrub, `\bstage: \[([^\]]*)\]`, "VOCAB.stage"))
 
 	// The auth values: the config's allowed set, which is the one a run is

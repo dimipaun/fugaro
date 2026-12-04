@@ -8,13 +8,12 @@ import (
 	"github.com/dimipaun/fugaro/internal/safetext"
 )
 
-// QueuedStuckAfter is how long a queued run may go since its launch claim or
-// launch.json without a registry entry showing up before watch flags it
-// "not started after N min". It is runstore.ClaimTTL on purpose: past
-// ClaimTTL, runview (and so fugaro runs ls) gives the launch up (a claim alone is
-// unlaunched, a launch.json with no record is lost), and watch keeps showing
-// exactly those runs, flagged Stale, as stuck queued rows within its
-// lookback (design docs/watch-queued/spec.md §3).
+// QueuedStuckAfter is how long a queued run may go since its launch claim
+// without a registry entry showing up before watch flags it "not started
+// after N min". It is runstore.ClaimTTL on purpose: past ClaimTTL, runview
+// (and so fugaro runs ls) gives the launch claim up (unlaunched), and watch
+// keeps showing exactly those runs, flagged Stale, as stuck queued rows
+// within its lookback (design docs/watch-queued/spec.md §3).
 const QueuedStuckAfter = 10 * time.Minute
 
 // QueuedRun is a run known only from the runs bucket: a launch claim or a
@@ -38,10 +37,18 @@ type QueuedRun struct {
 	// LaunchedAt is when the run entered its claimed or launched state: the
 	// claim's or launch.json's own timestamp, else the run id's mint time.
 	LaunchedAt time.Time
-	// Stale means runview has given the launch up (a claim past
-	// runstore.ClaimTTL with no launch.json, or a launch.json past it with
-	// no record): the row is stuck whatever its age says.
+	// Stale means runview has given the launch up: a claim past
+	// runstore.ClaimTTL with no launch.json, so the row is stuck whatever its
+	// age says.
 	Stale bool
+	// Failed means runview has given the launch up and the run never started:
+	// a launch.json past runstore.ClaimTTL with no record, which is a run
+	// whose runner died on its way up. The row reads `failed` rather than
+	// `queued` -- the same verdict `fugaro runs ls` derives from the
+	// execution this scan never opens (runview.ReasonEndedBeforeStarted) --
+	// and keeps the queued window, where a person sees it, rather than a
+	// finished row's short one.
+	Failed bool
 }
 
 // queuedRow is q as a RunRow, aged as of now.
@@ -56,7 +63,7 @@ func queuedRow(q QueuedRun, now time.Time) RunRow {
 	if title == "" {
 		title = q.RequestedBy
 	}
-	return RunRow{
+	row := RunRow{
 		Run: clean(q.Run), Slug: budget.Key(q.Slug),
 		Title: dash(title), Stage: "queued", Round: "-", Verify: "-", Models: "-", Auth: "-",
 		// A queued run has no registry entry yet, so it has no mode either:
@@ -69,9 +76,17 @@ func queuedRow(q QueuedRun, now time.Time) RunRow {
 		Recipe: clean(q.Recipe), Workflow: clean(q.Workflow), RequestedBy: clean(q.RequestedBy),
 		LaunchedBy: safetext.Field(q.LaunchedBy),
 		Age:        age, HasAge: true,
-		Queued: true, Stuck: q.Stale || age > QueuedStuckAfter,
+		Queued: !q.Failed, Stuck: !q.Failed && (q.Stale || age > QueuedStuckAfter),
+		Failed:    q.Failed,
 		StartedAt: q.LaunchedAt.UnixMilli(),
 	}
+	// A run whose runner never started reads `failed`, not `queued`: it is not
+	// waiting for anything, and the STAGE word is where the difference shows
+	// (the row keeps its place and its age, so it stays visible).
+	if q.Failed {
+		row.Stage = "failed"
+	}
+	return row
 }
 
 // MergeQueued adds queued as extra rows of v's repository blocks (creating a

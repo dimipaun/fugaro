@@ -54,14 +54,15 @@ func preemptedExec() *backend.Execution {
 //   - a run that DID finalize keeps its record: the record is the run's own
 //     account of itself and a platform fact about the machine it ran on does
 //     not overwrite it;
-//   - a terminal failure that is not a preemption stays what it is today
-//     (infra_error, `execution ended without finalizing`), so a crashed
-//     runnable is never called reclaimed;
+//   - a terminal failure that is not a preemption stays what it is today when
+//     a record exists (infra_error, `execution ended without finalizing`), so
+//     a crashed runnable is never called reclaimed -- and with no record at
+//     all it is `ended before it started`, the run that never got going;
 //   - a cancelled execution stays cancelled;
 //   - a PENDING or RUNNING execution is not derived: a live run must never be
 //     shown as failed;
-//   - and a run with no execution at all is not derived either, whether it is
-//     merely pending or has been given up for lost.
+//   - and a run with no execution at all is derived only once its launch is
+//     past the claim TTL, while a merely pending one is left pending.
 func TestJoinDerivesAPreemption(t *testing.T) {
 	running := func() *runstore.Record {
 		r := rec(runstore.StatusRunning, nil)
@@ -81,13 +82,15 @@ func TestJoinDerivesAPreemption(t *testing.T) {
 			Input{Task: spec, Launch: launch, Record: rec(runstore.StatusSucceeded, nil), Exec: preemptedExec()}},
 		{"a terminal failure that is not a preemption", "infra_error", ReasonNoFinalRecord + " (failed)", "",
 			Input{Task: spec, Launch: launch, Record: rec(runstore.StatusRunning, nil), Exec: exec(backend.StateFailed)}},
+		{"ended before it started", "failed", ReasonEndedBeforeStarted, "",
+			Input{Task: spec, Launch: launch, Exec: exec(backend.StateFailed)}},
 		{"a cancelled execution", "cancelled", "execution cancelled before the run finalized", "",
 			Input{Task: spec, Launch: launch, Record: rec(runstore.StatusRunning, nil), Exec: exec(backend.StateCancelled)}},
 		{"still running", "running", "", "",
 			Input{Task: spec, Launch: launch, Record: running(), Exec: exec(backend.StateRunning)}},
 		{"pending", StatusPending, "", "",
 			Input{Task: spec, Launch: launch, Exec: exec(backend.StatePending)}},
-		{"lost", "infra_error", ReasonLost, "",
+		{"lost", "failed", ReasonEndedBeforeStarted, "",
 			Input{Task: spec, Launch: &runstore.Launch{Execution: "exec-1", LaunchedAt: now.Add(-runstore.ClaimTTL - time.Hour)}}},
 	}
 	for _, tc := range cases {
@@ -258,19 +261,20 @@ func TestJoinProblemIsAnErrorRow(t *testing.T) {
 }
 
 // A launched run that never wrote a record, and whose execution the
-// backend doesn't know, is lost once the claim TTL has passed: it failed
+// backend doesn't know, is dead once the claim TTL has passed: it died
 // before the runner started (an image pull, a crash at start) and was
-// garbage-collected. It must settle, so runs ls --watch can stop.
+// garbage-collected, so it is `failed`, `ended before it started`. It must
+// settle, so runs ls --watch can stop.
 func TestJoinLaunchedRunLostWithoutRecord(t *testing.T) {
 	old := *launch
 	old.LaunchedAt = now.Add(-runstore.ClaimTTL - time.Second)
 	row := Join(Input{Task: spec, Launch: &old}, prices, now)
-	if row.Status != "infra_error" || !row.Terminal || !row.Settled || !strings.Contains(row.Reason, "never recorded") {
+	if row.Status != "failed" || row.Reason != ReasonEndedBeforeStarted || !row.Terminal || !row.Settled {
 		t.Fatalf("lost run: %+v", row)
 	}
 	// Without a launch time, the run ID's time bounds it.
 	old.LaunchedAt = time.Time{}
-	if row := Join(Input{RunID: spec.RunID, Task: spec, Launch: &old}, prices, now); row.Status != "infra_error" {
+	if row := Join(Input{RunID: spec.RunID, Task: spec, Launch: &old}, prices, now); row.Status != "failed" {
 		t.Fatalf("lost run without launched_at: %+v", row)
 	}
 	// Within the TTL the backend may just not list it yet.

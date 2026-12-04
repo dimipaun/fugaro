@@ -26,7 +26,9 @@ import (
 
 // `fugaro watch` shows queued runs (launched, or about to be, but with no
 // registry entry yet) from the same runs bucket ls reads (design
-// docs/watch-queued/spec.md): never the backend, and never a new object.
+// docs/watch-queued/spec.md): never the backend, and never a new object. A
+// launch.json past runstore.ClaimTTL with no record is not a run waiting in a
+// queue: its runner never started, so its row reads `failed`.
 // Only someone who can read the runs bucket (a launcher or an operator)
 // sees them; a plain Firebase Viewer always gets the one-line "queued runs
 // unavailable" note instead (gcp-setup.md "the runs bucket's Viewer
@@ -279,27 +281,39 @@ func runTitle(t *task.Spec) string {
 	return title
 }
 
-// queuedResult is run's scanResult when it has no record yet: queued when
-// runview.Join calls it launching or pending (fresh) or unlaunched with a
-// claim or lost (stale: runview gave the launch up after
-// runstore.ClaimTTL, so the row is stuck) and it is within queuedSince of
-// its launch; else nothing. queuedMinted excludes a stale ID outside the
-// original queued margin even though the scanner's wider listing (for
-// finished runs) surfaced it, so queued detection is unchanged from before
-// finished runs were added.
+// queuedResult is run's scanResult when it has no record yet: a row for the
+// run's slot in the RUN table when runview.Join says the run died before the
+// runner wrote anything (ReasonEndedBeforeStarted) -- this scan opens no
+// execution, so the launch runview has given up after runstore.ClaimTTL is the
+// backend's report it cannot read, and the run that never started is a failure
+// to see, not a queue to wait in. The row keeps a queued row's window (a stuck
+// launch stays worth a look for the whole lookback, not the three minutes a
+// finished row gets) and reads `failed`. Otherwise queued when Join calls it
+// launching or pending (fresh) or unlaunched with a claim (stale, stuck) and
+// it is within queuedSince of its launch; else nothing. queuedMinted excludes
+// a stale ID outside the original queued margin even though the scanner's
+// wider listing (for finished runs) surfaced it, so queued detection is
+// unchanged from before finished runs were added.
 func queuedResult(in runview.Input, queuedSince, queuedMinted, now time.Time) scanResult {
 	row := runview.Join(in, noComputePrices, now)
+	at := launchedAt(in, row.Created)
+	if row.Status == string(runstore.StatusFailed) && row.Reason == runview.ReasonEndedBeforeStarted {
+		if at.Before(queuedSince) || row.Created.Before(queuedMinted) {
+			return scanResult{}
+		}
+		return scanResult{IsQueued: true, Queued: watch.QueuedRun{
+			Run: in.RunID, Slug: in.Slug, Title: runTitle(in.Task), Workflow: row.Workflow, Recipe: row.Recipe,
+			RequestedBy: row.RequestedBy, LaunchedBy: row.LaunchedBy, LaunchedAt: at, Failed: true,
+		}}
+	}
 	var stale bool
 	switch {
 	case row.Status == runview.StatusLaunching, row.Status == runview.StatusPending:
 	case row.Status == runview.StatusUnlaunched && in.Claim != nil:
 		stale = true
-	case row.Status == string(runstore.StatusInfraError) && row.Reason == runview.ReasonLost:
-		stale = true
 	default:
 		return scanResult{}
 	}
-	at := launchedAt(in, row.Created)
 	if at.Before(queuedSince) || row.Created.Before(queuedMinted) {
 		return scanResult{}
 	}

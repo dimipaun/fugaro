@@ -151,12 +151,14 @@ export const VOCAB = {
   // created with, `bootstrap` (internal/runner/budget_session.go's
   // registryEntry), and beginBudgetStage, whose only caller is the runner's
   // `r.stage(ctx, name, ...)`, so the rest of them are that helper's call
-  // sites. `queued` is not the entry at all: internal/watch/queued.go gives it
-  // to a runs-bucket row that has no entry yet. The runner's other stage
+  // sites. `queued` and `failed` are not the entry at all:
+  // internal/watch/queued.go gives them to a runs-bucket row that has no entry
+  // yet -- `queued` while it waits, `failed` once runview has given the launch
+  // up. The runner's other stage
   // strings are other documents: `render`, `writeback`, `check` and `finalize`
   // are `r.rec.Stage` (the run record in result.json) and `provision` is the
   // name provisioning records its own time under, so none can appear here.
-  stage: ['bootstrap', 'queued', 'plan', 'implement', 'review_first', 'review', 'fix'],
+  stage: ['bootstrap', 'queued', 'failed', 'plan', 'implement', 'review_first', 'review', 'fix'],
   // internal/config/defaults.go's `AgentAuths` — the one list the validator,
   // the layer's own auth key and the launcher's check of a run's spec all read
   // — plus the `-` internal/watch/build.go's `dash` writes for an empty one.

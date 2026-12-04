@@ -324,6 +324,9 @@ func runSpend(r RunRow) string {
 }
 
 func flags(r RunRow, warn string) string {
+	if r.Failed {
+		return "ended before it started"
+	}
 	if r.Queued {
 		if r.Stuck {
 			return fmt.Sprintf("%s not started after %d min", warn, int(r.Age/time.Minute))
