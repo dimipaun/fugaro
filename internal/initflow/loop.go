@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 	"unicode"
 
 	"github.com/dimipaun/fugaro/internal/report"
@@ -30,6 +31,11 @@ type Options struct {
 	Terminal bool
 	// JSON is --json: it never prompts for what --yes does not cover.
 	JSON bool
+	// Now is the clock a stage's turn is measured against, for the duration
+	// the result carries (DurationMS). A nil Now is time.Now; a test hands in
+	// its own so a stage's measured time is the test's to set rather than the
+	// machine's.
+	Now func() time.Time
 	// Agent is the environment marker of a coding agent's session (CLAUDECODE
 	// and the like), "" for none. With one set nothing is applied, --yes or
 	// not: every applying stage is needs-you ("run this in your own terminal
@@ -210,6 +216,12 @@ type StageResult struct {
 	// (Repos), so the output contract is unchanged — and it is what the loop's
 	// own account reads (heldLines) and what it hands on.
 	Held []string `json:"-"`
+	// DurationMS is how long the stage's turn took, the gate and the check
+	// and the plan and the apply together: the wall clock of the one unit of
+	// work the line is about. Added, never renamed, so a reader that ignores
+	// it reads the document it always did. Absent for a stage that never ran
+	// (a wait, a stop) and for the plan view, which runs nothing.
+	DurationMS int64 `json:"duration_ms,omitempty"`
 }
 
 // Failure is the stage a run stopped at, in one line each.
@@ -394,11 +406,25 @@ type loop struct {
 	// through the helpers that call it, which carry the stage's name alone.
 	// Both passes set it as they reach a stage.
 	settling Stage
+	// dur is the settling stage's own turn, set in settle beside settling and
+	// read by record where the result is made. It is the plan view's zero: the
+	// view runs nothing, so there is no turn to time.
+	dur time.Duration
 }
 
 // defaultProgram is what the run's lines name when the caller names no
 // program: the binary, because the loop cannot know the verb.
 const defaultProgram = "fugaro"
+
+// now is the clock a stage's turn is measured against: the caller's own where
+// it gave one (a test, so the duration is deterministic), and the wall clock
+// otherwise.
+func (l *loop) now() time.Time {
+	if l.o.Now != nil {
+		return l.o.Now()
+	}
+	return time.Now()
+}
 
 // program is the name the run's own lines use: the caller's Program, or the
 // program alone when it did not name one. It goes through the same redaction
@@ -1180,6 +1206,10 @@ type turn struct {
 	// rec is a result the stage's own path built rather than the loop: a coding
 	// agent's session, whose stage plans read-only and says "No changes".
 	rec *StageResult
+	// duration is how long the stage's turn took — the gate, the check, the
+	// plan, the apply and the verify together — and it is the wall clock the
+	// line is about, carried to the result as DurationMS.
+	duration time.Duration
 }
 
 type turnKind int
@@ -1198,7 +1228,9 @@ const (
 // and the verify, and nothing of the run's own state — what it answers is a
 // value the loop settles. Everything here touches the stage and the world, so
 // two of them run at once.
-func (l *loop) turnOf(ctx context.Context, s Stage, stops []stop) turn {
+func (l *loop) turnOf(ctx context.Context, s Stage, stops []stop) (t turn) {
+	start := l.now()
+	defer func() { t.duration = l.now().Sub(start) }()
 	name := s.Name()
 	l.pastStops(s, name, stops)
 	if l.o.StageGate != nil {
@@ -1289,6 +1321,7 @@ func (l *loop) turnOf(ctx context.Context, s Stage, stops []stop) turn {
 func (l *loop) settle(s Stage, stops []stop, t turn) {
 	name := s.Name()
 	l.settling = s
+	l.dur = t.duration
 	// The stop the stage ran past is read here and not where it ran: a wave
 	// settles in the canonical order, and a stage only this machine's
 	// (MachineLocal) may have run beside the stage that stopped rather than
@@ -1462,6 +1495,7 @@ func (l *loop) needsYou(stage, detail string, lf Left) {
 // the run in the middle of an apply. A run with no reporter records exactly
 // what it recorded before, and the plan view's rows are not a run at all.
 func (l *loop) record(r StageResult) {
+	r.DurationMS = l.dur.Milliseconds()
 	r = l.reposOf(l.settling, r)
 	shown := r.Detail
 	if l.ranPast != nil && !waitingState(r.State) {
