@@ -14,6 +14,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/imagecheck"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
@@ -743,6 +744,75 @@ func TestNoPerRepoJobPlanned(t *testing.T) {
 			t.Errorf("modules/repo/%s instantiates the workflow module beside workflows.tf: the workflow set is not the only place a per-repository job is planned", f.Name())
 		}
 	}
+}
+
+// TestNoPerRepoJobPlannedDropsTheRetiredCredentialsRows is J5c's acceptance on
+// the credentials service's per-repository table: with no per-repository job
+// planned, the table loses the row of every job the step retires — the drop
+// J5b left here — and keeps the repository's own row, which binds no caller and
+// is what the launch scope resolves a run's slug with and what the repository's
+// build is admitted by (internal/infra's CredentialsJobAccounts, the reader's
+// credentialsServiceJobAccounts).
+//
+// Both halves are asserted because they are two writers of one table: the row
+// the config derives under the switch, and the row the refresh writes into the
+// installation's own document, which is where an installation at release N
+// still holds the jobs' rows. A row either half leaves behind is an account the
+// service still admits (credsvc's ticket route keys a caller on the row) while
+// the job it names is deployed by no root.
+//
+// The drop is the switch's own: with it off the same document keeps every row
+// it had, which is what a repository whose root was never re-applied expects
+// (G9, D147).
+func TestNoPerRepoJobPlannedDropsTheRetiredCredentialsRows(t *testing.T) {
+	lc := parseLC(t, noPerRepoJobLC)
+	if !ProjectJobModelSwitchOn(lc) {
+		t.Fatal("the fixture's config does not switch the job model: ProjectJobModelSwitchOn would answer false and this test would assert nothing")
+	}
+	jobs, err := CredentialsJobAccounts(lc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []CredentialsJob{{Provider: "github", Repo: "acme/webapp"}}
+	if !slices.Equal(jobs, want) {
+		t.Errorf("the credentials table of a switched installation is %+v, want %+v: a row that names a workflow is the row of a job no repository root plans", jobs, want)
+	}
+	vars := []byte(`{"credentials_service":{"url":"https://creds.invalid","job_accounts":[
+		{"provider":"github","repo":"acme/webapp","workflow":"web"},
+		{"provider":"github","repo":"acme/webapp","workflow":"api"}]}}`)
+	got := refreshedCredentialsJobs(t, vars, lc)
+	if !slices.Equal(got, want) {
+		t.Errorf("the refresh left %+v, want %+v: a row of a retired job is an account the service still admits while the job it names is gone", got, want)
+	}
+	// The other half of the rule: the switch is what drops the rows, and an
+	// installation whose root was never re-applied keeps every one of them.
+	off := parseLC(t, strings.Replace(noPerRepoJobLC, "  github/acme/webapp/api: fast\n", "", 1))
+	if ProjectJobModelSwitchOn(off) {
+		t.Fatal("the fixture's config still switches the job model with one workflow unmapped: the switch-off half of this test would assert nothing")
+	}
+	kept := refreshedCredentialsJobs(t, vars, off)
+	if len(kept) != 2 {
+		t.Errorf("an installation without the switch holds %+v, want both the rows it found: the repository's own root still plans those jobs", kept)
+	}
+}
+
+// refreshedCredentialsJobs is RefreshCredentialsServiceJobAccounts over one
+// document, with the table it wrote read back.
+func refreshedCredentialsJobs(t *testing.T, vars []byte, lc *localcfg.Config) []CredentialsJob {
+	t.Helper()
+	out, err := RefreshCredentialsServiceJobAccounts(vars, lc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		CredentialsService struct {
+			Jobs []CredentialsJob `json:"job_accounts"`
+		} `json:"credentials_service"`
+	}
+	if err := json.Unmarshal(out, &doc); err != nil {
+		t.Fatalf("the refreshed document is not readable: %v", err)
+	}
+	return doc.CredentialsService.Jobs
 }
 
 // TestNoPerRepoJobPlannedRetiresTheReleaseNJobs is J5c's other half, and the

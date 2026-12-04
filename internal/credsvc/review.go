@@ -34,6 +34,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/gitprov/github"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/task"
 )
 
 // JobClass is the kind of job a verified caller's service account belongs to:
@@ -275,26 +276,34 @@ func ReviewJobAccountFor(profile, provider, account, gcpProject string) ReviewJo
 // published policy speaks (projectpolicy.Canonical), over the same input
 // JobAccountsFor takes.
 //
-// It is that function's own rows read the other way round, and deliberately:
-// the slug a review caller's run token carries is resolved by the table the
+// Its rows are that function's read the other way round, and deliberately: the
+// slug a review caller's run token carries is resolved by the table the
 // per-repository callers are bound by, so a service cannot bind an account one
 // way and resolve a slug another. The keys are the two derivations the run
 // identity and the mint already use, and nothing here guesses: a slug the
 // table does not hold is a refusal at the pairing (D1066), never a canonical
 // name invented from the slug's own text.
 //
+// A row's WORKFLOW is not read: a row that names none is the job model's own
+// repository row (J5c), which binds no caller and still names its repository,
+// and the two rows of one repository resolve alike either way.
+//
 // The table holds the installation's own jobs and nothing else. A repository
 // the project's policy admits but no job serves has no row, and a review call
 // about it is refused — which is the same statement the per-repository class
 // makes by having no account to call as.
-func RepositoryTableFor(fugaroProject, gcpProject, provider string, jobs []RepoJob) (map[string]string, error) {
-	accounts, err := JobAccountsFor(fugaroProject, gcpProject, provider, jobs)
-	if err != nil {
-		return nil, err
-	}
-	out := make(map[string]string, len(accounts))
-	for _, ja := range accounts {
-		out[ja.Slug] = ja.Repo
+func RepositoryTableFor(provider string, repos []RepoJob) (map[string]string, error) {
+	out := make(map[string]string, len(repos))
+	for _, j := range repos {
+		slug, err := task.Slug(provider, j.Repo)
+		if err != nil {
+			return nil, fmt.Errorf("credsvc: repository table for %q: %w", j.Repo, err)
+		}
+		canonical, err := projectpolicy.Canonical(provider, j.Repo)
+		if err != nil {
+			return nil, fmt.Errorf("credsvc: repository table for %q: %w", j.Repo, err)
+		}
+		out[slug] = canonical
 	}
 	return out, nil
 }

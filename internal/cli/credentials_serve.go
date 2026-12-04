@@ -546,7 +546,10 @@ func credentialsDatabase(ctx context.Context, url string, ts oauth2.TokenSource)
 //     is a list rather than a name, and it cannot be recovered from anything
 //     else: an account's ID is a hash of the slug and the workflow
 //     (gcp.ServiceAccountID) and the slug is a hash of the provider and the
-//     repository (task.Slug). An empty table is refused rather than defaulted
+//     repository (task.Slug). A triple whose workflow is empty is the job
+//     model's repository row (J5c): it binds no caller, and it is where the
+//     service reads the repository a run's slug resolves to and the row its
+//     build is admitted by. An empty table is refused rather than defaulted
 //     -- a service that admits nobody is one an operator would read as
 //     healthy while every run halted (D143).
 //
@@ -1850,16 +1853,26 @@ func credentialsServiceCoordinator(raw string) (string, error) {
 // bindings are made from — a service that resolved a slug another way could
 // pair an account with a repository its own binding table disagrees about.
 //
+// A row that names no workflow is the job model's own repository row (J5c):
+// once the switch is on the repository root plans no per-repository job, so
+// there is no job of it to bind a caller to — and the row still names the
+// repository, which is what the launch scope resolves a run's slug with and
+// what the repository's own build is admitted by. So the row binds no caller
+// (no account is derived from it) and the other two answers are derived from
+// it exactly as they are from a job's row.
+//
 // The document is strict: a JSON array of objects with exactly those three
-// fields, all of them non-empty. Terraform writes it from an input the owner
-// supplies (credentials.tf), so a malformed one is a deployment that is wrong;
-// an unknown field is refused rather than ignored because a triple that names
-// a fact this command does not read (say "project") is an owner expecting a
-// binding that would not be made.
+// fields, a provider and a repository that are both non-empty, and a workflow
+// that may be empty (the repository row above). Terraform writes it from an
+// input the owner supplies (credentials.tf), so a malformed one is a
+// deployment that is wrong; an unknown field is refused rather than ignored
+// because a triple that names a fact this command does not read (say
+// "project") is an owner expecting a binding that would not be made.
 //
 // An empty array is refused here rather than left to NewServer: the two agree
-// (NewServer refuses a table that binds nothing), and refusing it by name says
-// which variable was empty, which is the thing an operator has to fix.
+// (NewServer refuses a table that binds no run to a repository), and refusing
+// it by name says which variable was empty, which is the thing an operator has
+// to fix.
 func credentialsServiceJobAccounts(raw, fugaroProject, gcpProject string) ([]credsvc.JobAccount, map[string]string, []credsvc.RepoBuildAccount, error) {
 	var jobs []struct {
 		Provider string `json:"provider"`
@@ -1872,16 +1885,16 @@ func credentialsServiceJobAccounts(raw, fugaroProject, gcpProject string) ([]cre
 		return nil, nil, nil, fmt.Errorf("%s is not the installation's job accounts: it must be a JSON array of {\"provider\": ..., \"repo\": ..., \"workflow\": ...} objects, one per job whose service account may call the service. Nothing was started and no credential was issued", envJobAccounts)
 	}
 	if len(jobs) == 0 {
-		return nil, nil, nil, fmt.Errorf("%s names no job, so the service would bind no run to a repository: an empty table refuses every caller, and a service that admits nobody is one an operator would read as healthy while every run halted. Nothing was started and no credential was issued", envJobAccounts)
+		return nil, nil, nil, fmt.Errorf("%s names no job and no repository, so the service would bind no run to a repository: an empty table refuses every caller, and a service that admits nobody is one an operator would read as healthy while every run halted. Nothing was started and no credential was issued", envJobAccounts)
 	}
 	byProvider := map[string][]credsvc.RepoJob{}
 	for i, j := range jobs {
-		if j.Provider == "" || j.Repo == "" || j.Workflow == "" {
+		if j.Provider == "" || j.Repo == "" {
 			// The index and the field names, not the entry: a triple is the
 			// one value in this environment that can hold a name an operator
 			// would not want in a log, and the refusal has to be actionable
 			// without it.
-			return nil, nil, nil, fmt.Errorf("%s: entry %d has no provider, repository or workflow (all three are required: the account's name is derived from the repository and the workflow, and the repository's slug from the provider and the repository)", envJobAccounts, i)
+			return nil, nil, nil, fmt.Errorf("%s: entry %d has no provider or repository (both are required: the account's name is derived from the repository and the workflow, and the repository's slug from the provider and the repository)", envJobAccounts, i)
 		}
 		byProvider[j.Provider] = append(byProvider[j.Provider], credsvc.RepoJob{Repo: j.Repo, Workflow: j.Workflow})
 	}
@@ -1889,7 +1902,12 @@ func credentialsServiceJobAccounts(raw, fugaroProject, gcpProject string) ([]cre
 	builds := make([]credsvc.RepoBuildAccount, 0, len(jobs))
 	repos := make(map[string]string, len(jobs))
 	for _, provider := range slices.Sorted(maps.Keys(byProvider)) {
-		accts, err := credsvc.JobAccountsFor(fugaroProject, gcpProject, provider, byProvider[provider])
+		rows := byProvider[provider]
+		// Only a row that names a workflow is a job of this installation: a row
+		// that names none is the repository row, and JobAccountsFor refuses it
+		// by name rather than deriving an account no deployment creates.
+		jobRows := slices.DeleteFunc(slices.Clone(rows), func(j credsvc.RepoJob) bool { return j.Workflow == "" })
+		accts, err := credsvc.JobAccountsFor(fugaroProject, gcpProject, provider, jobRows)
 		if err != nil {
 			// Not the derivation's own error: it quotes the repository. What
 			// is left is actionable because the entry above has been checked
@@ -1897,7 +1915,7 @@ func credentialsServiceJobAccounts(raw, fugaroProject, gcpProject string) ([]cre
 			// or the repository's shape.
 			return nil, nil, nil, fmt.Errorf("%s names a job whose service account cannot be derived: the provider must be a provider kind (lower case, starting with a letter) and the repository a canonical path this build can name, because the account's name is derived from the two rather than configured. Nothing was started and no credential was issued", envJobAccounts)
 		}
-		table, err := credsvc.RepositoryTableFor(fugaroProject, gcpProject, provider, byProvider[provider])
+		table, err := credsvc.RepositoryTableFor(provider, rows)
 		if err != nil {
 			// Unreachable: the same input has just been derived above. The
 			// branch is here rather than a second copy of the table's rule,
@@ -1906,13 +1924,15 @@ func credentialsServiceJobAccounts(raw, fugaroProject, gcpProject string) ([]cre
 			return nil, nil, nil, fmt.Errorf("%s names a job whose repository cannot be derived: the provider must be a provider kind (lower case, starting with a letter) and the repository a canonical path this build can name. Nothing was started and no credential was issued", envJobAccounts)
 		}
 		// A repository's build class is derived from the SAME document and the
-		// same per-provider list (B4.3, G20): the repositories whose jobs this
-		// deployment holds are exactly the repositories whose builds it runs,
-		// so the class the build-credentials route admits is the set the
-		// deployer created rather than a second list that can drift from it.
+		// same per-provider list (B4.3, G20): the repositories this deployment
+		// holds are exactly the repositories whose builds it runs, so the class
+		// the build-credentials route admits is the set the deployer created
+		// rather than a second list that can drift from it. A repository row
+		// (one that names no job) is read here like any other: a repository
+		// whose own job the job model's switch took away still has its build.
 		// The derivation's own error quotes the repository, so it is respelled
 		// for the same reason JobAccountsFor's is.
-		repoBuilds, err := credsvc.RepoBuildAccountsFor(gcpProject, provider, byProvider[provider])
+		repoBuilds, err := credsvc.RepoBuildAccountsFor(gcpProject, provider, rows)
 		if err != nil {
 			return nil, nil, nil, fmt.Errorf("%s names a job whose repository's build service account cannot be derived: the provider must be a provider kind (lower case, starting with a letter) and the repository a canonical path this build can name, because the account's name is derived from the two rather than configured. Nothing was started and no credential was issued", envJobAccounts)
 		}

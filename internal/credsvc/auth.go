@@ -753,8 +753,13 @@ func NewAuthenticator(cfg AuthConfig) (*Authenticator, error) {
 		return nil, errors.New("credsvc: no Firebase project: the run identity's aud and iss could not be checked")
 	case cfg.Audience == "":
 		return nil, errors.New("credsvc: no audience: the caller's Google ID token could not be checked")
-	case len(cfg.JobAccounts) == 0:
-		return nil, errors.New("credsvc: no job service accounts: any identity IAM admits would be admitted here too")
+	case len(cfg.JobAccounts) == 0 && len(cfg.SharedJobAccounts) == 0 && len(cfg.ReviewJobAccounts) == 0:
+		// All three classes and not the per-repository one alone: a deployment
+		// whose per-repository jobs the job model's switch retired (J5c) has
+		// an empty table of its own and serves its runs as shared and review
+		// jobs — and a service with no class at all admits no run and is one an
+		// operator would read as healthy (D143).
+		return nil, errors.New("credsvc: no job service account of any class: the service would admit no run at all")
 	case cfg.Keys == nil:
 		return nil, errors.New("credsvc: no key source: the run identity's signature could not be checked")
 	case cfg.JobKeys == nil:

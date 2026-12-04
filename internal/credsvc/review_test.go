@@ -827,10 +827,12 @@ func TestReviewTableIsKeyedTheWayTheVerifierKeysItsOwn(t *testing.T) {
 // resolves the run identity's slug through is the per-repository binding table
 // read the other way round, so a service cannot bind an account one way and
 // resolve a slug another. Its keys and values are the two derivations the run
-// identity and the mint already use.
+// identity and the mint already use, and a row that names no workflow — the job
+// model's own repository row (J5c) — resolves its repository exactly as a job's
+// row does.
 func TestRepositoryTableResolvesASlugToItsCanonicalName(t *testing.T) {
-	table, err := RepositoryTableFor(testProject, testFirebase, "github", []RepoJob{
-		{Repo: testRepoPath, Workflow: "web"},
+	table, err := RepositoryTableFor("github", []RepoJob{
+		{Repo: testRepoPath},
 		{Repo: testOtherRepoPath, Workflow: "web"},
 	})
 	if err != nil {

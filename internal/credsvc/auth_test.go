@@ -1738,10 +1738,17 @@ func TestNewAuthenticatorRefusesAnIncompleteConfig(t *testing.T) {
 		"no project":          func(c *AuthConfig) { c.Project = "" },
 		"no firebase project": func(c *AuthConfig) { c.FirebaseProject = "" },
 		"no audience":         func(c *AuthConfig) { c.Audience = "" },
-		"no job accounts":     func(c *AuthConfig) { c.JobAccounts = nil },
-		"no keys":             func(c *AuthConfig) { c.Keys = nil },
-		"no job keys":         func(c *AuthConfig) { c.JobKeys = nil },
-		"no outcomes":         func(c *AuthConfig) { c.Outcomes = nil },
+		// No class at all, and not the per-repository one alone: an
+		// installation whose per-repository jobs the job model's switch
+		// retired (J5c) has none of them and starts on the classes it does
+		// have, so the empty class that is a defect is the empty service
+		// (D143).
+		"no job account of any class": func(c *AuthConfig) {
+			c.JobAccounts, c.SharedJobAccounts, c.ReviewJobAccounts = nil, nil, nil
+		},
+		"no keys":     func(c *AuthConfig) { c.Keys = nil },
+		"no job keys": func(c *AuthConfig) { c.JobKeys = nil },
+		"no outcomes": func(c *AuthConfig) { c.Outcomes = nil },
 		"an empty shared job account": func(c *AuthConfig) {
 			c.SharedJobAccounts = []SharedJobAccount{sharedRow(), {Email: ""}}
 		},
@@ -1811,6 +1818,15 @@ func TestNewAuthenticatorRefusesAnIncompleteConfig(t *testing.T) {
 	noShared.SharedJobAccounts = nil
 	if _, err := NewAuthenticator(noShared); err != nil {
 		t.Fatalf("NewAuthenticator refused a configuration with no shared project jobs: %v", err)
+	}
+	// An empty PER-REPOSITORY set is the same statement one class over: the
+	// job model's switch retires every per-repository job (J5c), so an
+	// installation that serves its runs as shared ones has none of them, and
+	// the class is refused whole rather than the service refusing to start.
+	noPerRepo := base
+	noPerRepo.JobAccounts = nil
+	if _, err := NewAuthenticator(noPerRepo); err != nil {
+		t.Fatalf("NewAuthenticator refused a configuration whose per-repository jobs the job model's switch retired: %v", err)
 	}
 }
 
