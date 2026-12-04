@@ -9,7 +9,6 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -391,11 +390,9 @@ func TestInitRepoUnchanged(t *testing.T) {
 }
 
 // The repository stage runs the same engine as update --repo: against the
-// rig, an installation of another project is refused with the engine's words.
-// The refusal holds the repository and does not fail the run (D3644): the
-// stage's result carries the held slug and one needs-you line with the
-// engine's own reason, the run leaves the owner one step, and no later stage
-// touches the repository the engine refused.
+// rig, an installation of another project is refused with the engine's words,
+// as the stage's failure, in the converge's result and with the engine's exit
+// code.
 func TestRepoStageRunsTheEngine(t *testing.T) {
 	r := newInitRig(t)
 	r.stateBucket()
@@ -420,28 +417,12 @@ func TestRepoStageRunsTheEngine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Failed != nil || res.Cause != nil {
-		t.Fatalf("a refused repository failed the run: stages %+v, cause %v", res.Stages, res.Cause)
-	}
-	if len(res.Left) == 0 || res.ExitCode() != ExitUserError {
-		t.Fatalf("exit %d, left %+v", res.ExitCode(), res.Left)
-	}
-	var stage *initflow.StageResult
-	for i := range res.Stages {
-		if res.Stages[i].Name == initflow.Repository {
-			stage = &res.Stages[i]
-		}
-	}
-	if stage == nil {
+	if res.Failed == nil || res.Failed.Stage != "repository" {
 		t.Fatalf("stages %+v", res.Stages)
 	}
-	if !slices.Equal(stage.Held, []string{"acme/sandbox"}) {
-		t.Errorf("held %q", stage.Held)
-	}
-	const engineRefusal = "fugaro.yaml names project aurora, but this installation is project borealis"
-	if len(stage.Repos) != 1 || stage.Repos[0].Repo != "acme/sandbox" || stage.Repos[0].State != initflow.RepoNeedsYou ||
-		!strings.Contains(stage.Repos[0].Detail, engineRefusal) {
-		t.Errorf("repos %+v", stage.Repos)
+	err = res.Cause
+	if err == nil || !strings.Contains(err.Error(), "fugaro.yaml names project aurora, but this installation is project borealis") || ExitCode(err) != ExitUserError {
+		t.Fatalf("exit %d, err %v", ExitCode(err), err)
 	}
 	if len(r.ran(t, "apply")) != 0 {
 		t.Errorf("a refused repository was applied: %q", r.calls(t))

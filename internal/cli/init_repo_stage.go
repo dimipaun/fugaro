@@ -60,7 +60,18 @@ func newRepositoryStage(e *initEngine) *repositoryStage {
 					// stop rather than a failure of the run — and a failure is
 					// what would stop the stages that converge the project's
 					// other repositories.
+					if !repoRefusalHolds(err) {
+						return err
+					}
 					s.hold(s.tg.repo, oneLineCLI(err.Error()))
+					var ny *initflow.NeedsYouError
+					if errors.As(err, &ny) {
+						// The engine's own step for the user (a billable first
+						// build parked for a terminal) already says what to run:
+						// keep it rather than replacing it with the hold's own
+						// line, which names the door and not the step.
+						return err
+					}
 					return &initflow.NeedsYouError{Left: heldLeft(s.e.r.o, s.ledger.Holds())}
 				}
 				return nil
@@ -124,6 +135,24 @@ func heldLeft(o *initOptions, held []string) initflow.Left {
 		Text: fmt.Sprintf("%d %s held for you: clear each line above, then run the command below",
 			len(held), plural(len(held), "repository is", "repositories are")),
 		Commands: []string{selfCommand() + " " + o.doorName()}}
+}
+
+// repoRefusalHolds is whether a refusal the repository engine returned is one
+// this repository is held for rather than a failure of the run (D3644): the
+// engine's own step for the user (a billable first build parked for a
+// terminal, an App ID the gate needs) and a read of this repository that did
+// not answer (a 403 listing its jobs or executions, a root that would not
+// plan). A refusal about a document that must be fixed before any repository
+// can be converged — the machine's local config, a spec that cannot be
+// composed — stays the run's failure: holding every repository for it would
+// name one hole once per repository and converge none of them.
+func repoRefusalHolds(err error) bool {
+	var ny *initflow.NeedsYouError
+	if errors.As(err, &ny) {
+		return true
+	}
+	var ee *ExitError
+	return !errors.As(err, &ee) || ee.Code != ExitUserError
 }
 
 // holdRepo records one repository a stage could not finish, once: the
