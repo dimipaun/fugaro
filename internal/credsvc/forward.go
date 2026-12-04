@@ -126,6 +126,13 @@ type call struct {
 	// refuses to send upstream: a call that carried the stage on would hand the
 	// agent's own stage name to the model's API.
 	stage bool
+	// stageName is the validated stage name the caller sent (HeaderStage), and
+	// "" when it sent none. It is kept apart from stage so a log line can trace
+	// a mark or a pause back to the stage that met it — the same reason the
+	// name is validated at all (ValidStageName) — and it is never sent
+	// upstream: it is the agent's own name, and the header it came from is
+	// stripped before the call goes out (readCall).
+	stageName string
 	// probed is every tier this call made a probe on (C1.12), in the order
 	// the probes were made and once per tier: what the answer carries to the
 	// run (HeaderProbe), which settles each probe by it — notional on tier A,
@@ -183,6 +190,12 @@ func readCall(r *http.Request, scrubs []string) (*call, error) {
 		body = bytes.ReplaceAll(body, []byte(tok), []byte(redactedValue))
 	}
 	stage := SentStage(r.Header)
+	// The name is read only where it is a stage name (SentStage validated it),
+	// so a value that is not one is never carried into a log line.
+	stageName := ""
+	if stage {
+		stageName = r.Header.Get(HeaderStage)
+	}
 	h := r.Header.Clone()
 	for k := range h {
 		if strings.HasPrefix(http.CanonicalHeaderKey(k), headerPrefixFugaro) {
@@ -195,6 +208,7 @@ func readCall(r *http.Request, scrubs []string) (*call, error) {
 		body:      body,
 		header:    h,
 		stage:     stage,
+		stageName: stageName,
 		requested: strings.Contains(r.Header.Get("Accept"), "text/event-stream"),
 		scrubs:    scrubs,
 	}, nil
@@ -1851,7 +1865,7 @@ func (s *Server) providerCall(ctx context.Context, w http.ResponseWriter, r *htt
 		// be served by (the class rule and the provider tie — checkCandidates),
 		// Check 50's gate for a Claude model, a wait on an entry the owner's own
 		// marks hold, and an unreadable state.
-		s.refuseSelection(ctx, w, id, err, nil, cl.stage)
+		s.refuseSelection(ctx, w, id, err, nil, cl.stageName)
 		return
 	}
 	ans, err := s.send(ctx, cl, e)
@@ -2164,13 +2178,24 @@ func logResetField(t time.Time, now time.Time) (string, string) {
 	return t.UTC().Format(time.RFC3339), in.Round(time.Second).String()
 }
 
+// stageOf is the stage name a log line carries for a call, and "" when the
+// call sent no stage header (or there is no call). It is the ONE reading of the
+// field a line may use, so a mark or a pause is traced to the same name
+// everywhere and never to a name that was not validated (ValidStageName).
+func stageOf(cl *call) string {
+	if cl == nil {
+		return ""
+	}
+	return cl.stageName
+}
+
 // logUsageMark writes the operator's line for the moment a credential is marked
 // exhausted, which is the fact a pause is investigated from afterwards (the
 // owner's ruling of 2026-12-04: the account may really have hit the five-hour
 // limit that has since reset, and nothing before this proved it either way). It
 // carries the evidence and never a value: the credential's NAME, the status, the
 // error type, Retry-After, every Anthropic unified rate-limit header, the chosen
-// reset and which header chose it, the run and whether the call carried a stage.
+// reset and which header chose it, the run and the stage that met it.
 func (s *Server) logUsageMark(id Identity, cl *call, name string, status int, h http.Header, read usageLimitReading, errType string) {
 	now := s.now()
 	reset, in := logResetField(read.reset, now)
@@ -2178,7 +2203,7 @@ func (s *Server) logUsageMark(id Identity, cl *call, name string, status int, h 
 		"credential", name,
 		"repository", id.Slug,
 		"run", id.Run,
-		"staged", cl != nil && cl.stage,
+		"stage", stageOf(cl),
 		"upstream_status", status,
 		"error_type", errType,
 		"retry_after", h.Get("Retry-After"),
@@ -2199,7 +2224,7 @@ func (s *Server) logRateLimitRelayed(id Identity, cl *call, name string, status 
 		"credential", name,
 		"repository", id.Slug,
 		"run", id.Run,
-		"staged", cl != nil && cl.stage,
+		"stage", stageOf(cl),
 		"upstream_status", status,
 		"error_type", errType,
 		"retry_after", h.Get("Retry-After"),

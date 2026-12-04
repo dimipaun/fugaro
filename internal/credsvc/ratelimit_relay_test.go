@@ -47,7 +47,9 @@ func TestAShort429IsRelayedWithoutAMark(t *testing.T) {
 		rateLimited429(http.Header{"Retry-After": []string{"360"}}),
 	}
 
-	resp, body := s.call(t, callBody("short-limit"))
+	resp, body := s.call(t, callBody("short-limit"), func(r *http.Request) {
+		r.Header.Set(HeaderStage, "implement")
+	})
 	if resp.StatusCode != http.StatusTooManyRequests {
 		t.Fatalf("the answer is %d, want the upstream's own 429 relayed", resp.StatusCode)
 	}
@@ -73,7 +75,7 @@ func TestAShort429IsRelayedWithoutAMark(t *testing.T) {
 	if !strings.Contains(logs, "a rate limit was relayed without marking the credential") {
 		t.Errorf("the relay wrote no line: %s", logs)
 	}
-	for _, want := range []string{"upstream_status=429", "reset_source=none", "retry_after=360"} {
+	for _, want := range []string{"upstream_status=429", "reset_source=none", "retry_after=360", "stage=implement"} {
 		if !strings.Contains(logs, want) {
 			t.Errorf("the relay line carries no %q: %s", want, logs)
 		}
@@ -152,7 +154,9 @@ func TestTheMarkLogNamesItsEvidenceAndNoValue(t *testing.T) {
 		rateLimited429(h),
 		anthropicfake.MessageOK(testModel, testUsage),
 	}
-	if resp, body := s.call(t, callBody("mark-log")); resp.StatusCode != http.StatusOK {
+	if resp, body := s.call(t, callBody("mark-log"), func(r *http.Request) {
+		r.Header.Set(HeaderStage, "implement")
+	}); resp.StatusCode != http.StatusOK {
 		t.Fatalf("the answer is %d %s, want the second member's 200", resp.StatusCode, body)
 	}
 
@@ -162,6 +166,7 @@ func TestTheMarkLogNamesItsEvidenceAndNoValue(t *testing.T) {
 	}
 	for _, want := range []string{
 		"credential=default",
+		"stage=implement",
 		"upstream_status=429",
 		"error_type=rate_limit_error",
 		"Anthropic-Ratelimit-Unified-5h-Reset=",
@@ -198,7 +203,7 @@ func TestThePauseDecisionLogNamesItsInputs(t *testing.T) {
 		"wait_in_job=5m0s",
 		"min_pause=30m0s",
 		"max_pause=6h0m0s",
-		"staged=true",
+		"stage=implement",
 	} {
 		if !strings.Contains(logs, want) {
 			t.Errorf("the decision line carries no %q: %s", want, logs)

@@ -1274,6 +1274,21 @@ func TestProbeSuccessInsideTheWindow(t *testing.T) {
 	if got := line["status"]; got != StatusOK {
 		t.Errorf("the audit line's status is %q, want %q: the probe worked, the control is what holds the token", got, StatusOK)
 	}
+	// The line follows the mark that was WRITTEN and not the probe's own answer:
+	// this probe did not clear anything, so no clear may be logged, and the hold
+	// it left is the mark line with the window as its source.
+	logs := s.logs.String()
+	if strings.Contains(logs, "a credential's mark was cleared by a successful probe") {
+		t.Errorf("a probe that did NOT clear the mark was logged as a clear: %s", logs)
+	}
+	if !strings.Contains(logs, "a credential was marked exhausted by a usage limit") {
+		t.Fatalf("the probe's window hold wrote no mark line: %s", logs)
+	}
+	for _, want := range []string{"reset_source=window", "reset_at=" + m.Until.UTC().Format(time.RFC3339)} {
+		if !strings.Contains(logs, want) {
+			t.Errorf("the mark line carries no %q: %s", want, logs)
+		}
+	}
 }
 
 // TestScrubRemovesWhatTheLoaderHolds is the arming audit.go insists on: the

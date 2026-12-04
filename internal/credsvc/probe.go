@@ -711,13 +711,23 @@ func (s *Server) probeOne(ctx context.Context, sel *creds.Selector, id Identity,
 	var werr error
 	switch outcome {
 	case probeWorked:
-		_, werr = sel.Probed(recordCtx, c.Name, c.Tier)
+		var m creds.Mark
+		m, werr = sel.Probed(recordCtx, c.Name, c.Tier)
 		if werr == nil {
-			// A probe that worked is how a backed-off mark is CLEARED (Probed):
-			// the line says so, so a mark that vanishes has a record of why.
-			s.log.Info("credsvc: a credential's mark was cleared by a successful probe",
-				"credential", c.Name, "repository", id.Slug, "run", id.Run,
-				"staged", cl != nil && cl.stage)
+			// A successful probe is how a backed-off mark is CLEARED (Probed),
+			// with one exception: D142's first control holds a shared token for
+			// the rest of the window its exhaustion opened, and the mark comes
+			// back exhausted rather than available (ProbeSucceeded). The line
+			// follows what was WRITTEN and not what the probe answered — a clear
+			// logged for a mark that is still held is a mark nobody investigates.
+			if m.State == creds.StateAvailable {
+				s.log.Info("credsvc: a credential's mark was cleared by a successful probe",
+					"credential", c.Name, "repository", id.Slug, "run", id.Run,
+					"stage", stageOf(cl))
+			} else {
+				s.logUsageMark(id, cl, c.Name, ans.resp.StatusCode, ans.resp.Header,
+					usageLimitReading{limit: true, reset: m.Until, source: "window"}, rateLimitEventType)
+			}
 		}
 	case probeRefused:
 		_, werr = sel.Broken(recordCtx, c.Name)

@@ -320,7 +320,11 @@ func (b *pauseBook) forget(slug, run string) {
 // launcher is the run's own launcher, out of the slip the call presents and
 // never out of the job (R8): a run a service account launched is halted rather
 // than paused, because nothing could resume it.
-func (s *Server) answerExhausted(ctx context.Context, slug, run, resumes string, launcher routing.Principal, staged bool, now, reset time.Time) (runstore.PauseAction, time.Time) {
+//
+// stage is the caller's validated stage name, and "" when it sent none. It is
+// carried only into the decision's log line, so a pause can be traced to the
+// stage that met it.
+func (s *Server) answerExhausted(ctx context.Context, slug, run, resumes string, launcher routing.Principal, stage string, now, reset time.Time) (runstore.PauseAction, time.Time) {
 	set, err := s.pauseSettingsOf(ctx)
 	if err != nil {
 		// The settings could not be read, which is this service's own state:
@@ -353,7 +357,7 @@ func (s *Server) answerExhausted(ctx context.Context, slug, run, resumes string,
 		"wait_in_job", set.waitInJob.String(),
 		"min_pause", set.minPause.String(),
 		"max_pause", set.maxPause.String(),
-		"staged", staged,
+		"stage", stage,
 		"resident", set.resident,
 	)
 	if dec.action != runstore.ActionPause {

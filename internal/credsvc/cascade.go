@@ -1179,7 +1179,7 @@ func (s *Server) forward(ctx context.Context, w http.ResponseWriter, cl *call, s
 			if due {
 				continue
 			}
-			s.refuseSelection(ctx, w, id, err, tried, cl.stage)
+			s.refuseSelection(ctx, w, id, err, tried, cl.stageName)
 			return
 		}
 		if sent[c.Name] {
@@ -1862,13 +1862,14 @@ const waitFloor = 15 * time.Second
 // typed wait carries it structurally (ExhaustedUntil), and a refusal that
 // halts carries it in the same field of the same body (WriteWireError), so a
 // run reading either finds the same list in the same place.
-// stage is whether the caller sent the stage header, and it is the one fact
-// that decides whether the exhausted answer carries the pause's own members
-// (C3's PauseMemberAction, R24/F57): a gateway of a release behind decodes the
-// refusal strictly, so a member it does not know would halt a run this release
-// means to pause. A caller that sent no stage is answered as it always was, and
-// its run waits in its job.
-func (s *Server) refuseSelection(ctx context.Context, w http.ResponseWriter, id Identity, err error, tried []Tried, stage bool) {
+// stage is the caller's validated stage name ("" when it sent none), and
+// whether it is set is the one fact that decides whether the exhausted answer
+// carries the pause's own members (C3's PauseMemberAction, R24/F57): a gateway
+// of a release behind decodes the refusal strictly, so a member it does not know
+// would halt a run this release means to pause. A caller that sent no stage is
+// answered as it always was, and its run waits in its job. The name itself is
+// carried only into the log lines below, so a pause can be traced to its stage.
+func (s *Server) refuseSelection(ctx context.Context, w http.ResponseWriter, id Identity, err error, tried []Tried, stage string) {
 	var until *creds.ExhaustedUntil
 	if errors.As(err, &until) {
 		now := s.now()
@@ -1882,14 +1883,14 @@ func (s *Server) refuseSelection(ctx context.Context, w http.ResponseWriter, id 
 			// hold that suspended the run is no longer the one the state reads.
 			s.log.Info("credsvc: a credential's hold had already lapsed when the selection was answered",
 				"repository", id.Slug, "run", id.Run,
-				"staged", stage, "held_until", until.At.UTC().Format(time.RFC3339))
+				"stage", stage, "held_until", until.At.UTC().Format(time.RFC3339))
 			reset = now.Add(waitFloor)
 		}
 		if aerr := s.auditCall(ctx, id, PurposeForward, "", "", ErrorExhaustedUntil); aerr != nil {
 			s.log.Error("credsvc: a refused call could not be audited", "error", aerr)
 		}
 		ans := ExhaustedUntil{ResetAt: reset, Tried: tried}
-		if stage {
+		if stage != "" {
 			// The action is this service's decision (R19) and it is recorded
 			// here, before the answer leaves: a run that takes a pause and then
 			// posts /pause is honoured against the answer this call gave it and

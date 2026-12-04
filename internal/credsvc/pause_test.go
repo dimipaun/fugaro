@@ -95,7 +95,7 @@ func (s *pauses) answerPause(t *testing.T, resumes string, reset time.Time) (run
 // could ever be resumed.
 func (s *pauses) answerPauseAs(t *testing.T, launcher routing.Principal, resumes string, reset time.Time) (runstore.PauseAction, time.Time) {
 	t.Helper()
-	return s.server.answerExhausted(context.Background(), s.slug, s.run, resumes, launcher, true, s.now, reset)
+	return s.server.answerExhausted(context.Background(), s.slug, s.run, resumes, launcher, "implement", s.now, reset)
 }
 
 // pauseCall is the run's own report that it has saved: the /pause POST under the
@@ -353,7 +353,7 @@ func TestTheActionIsTheServices(t *testing.T) {
 		}
 		id := Identity{Slug: s.slug, Run: s.run, Job: s.job, JobAccount: testJobSA, JobClass: ClassRepository}
 
-		asked := func(stage bool) ExhaustedUntil {
+		asked := func(stage string) ExhaustedUntil {
 			t.Helper()
 			rec := httptest.NewRecorder()
 			ctx := withCallSlip(context.Background(), binding)
@@ -368,7 +368,7 @@ func TestTheActionIsTheServices(t *testing.T) {
 			return eu
 		}
 
-		staged := asked(true)
+		staged := asked("implement")
 		if staged.Action != runstore.ActionPause {
 			t.Errorf("the staged answer's action is %q, want %q", staged.Action, runstore.ActionPause)
 		}
@@ -378,7 +378,7 @@ func TestTheActionIsTheServices(t *testing.T) {
 		// A gateway of a release behind decodes the refusal strictly, so the
 		// members must be absent for a caller that sent no stage (R24, F57): a
 		// member it does not know would halt a run this release means to pause.
-		unstaged := asked(false)
+		unstaged := asked("")
 		if unstaged.Action != "" || !unstaged.ResumeAt.IsZero() {
 			t.Errorf("the unstaged answer carries action %q and the instant %v, want neither", unstaged.Action, unstaged.ResumeAt)
 		}
