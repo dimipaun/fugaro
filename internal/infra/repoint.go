@@ -23,9 +23,8 @@ import (
 // produces can never be on it — and a managed project's refusal names no flag
 // and no command. A plain `fugaro update` on such a project then stopped at a
 // refusal with nothing to do next, which is the defect this file answers: the
-// owner's run of 2026-11-27 read "Next command: fugaro update
-// --retire", and --retire refused the same addresses, because they are not
-// retirements at all.
+// owner's run of 2026-11-27 was handed `--retire` as its next command, and
+// --retire refused the same addresses, because they are not retirements at all.
 //
 // Why admitting them is not a widening of the fence: a replace destroys
 // nothing. The create is in the same plan at the same address, so the object

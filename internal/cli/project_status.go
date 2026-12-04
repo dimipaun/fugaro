@@ -31,7 +31,7 @@ package cli
 //
 // Every failing row names one command: `secrets set` for a container with no
 // enabled version, `image build <entry>` for an entry nothing built,
-// `update <checkout>` for a missing job, and `project repos add` for a
+// `update in <checkout>` for a missing job, and `project repos add` for a
 // repository nothing admits. A row that says what is wrong and not what to type
 // is the state the empty container already put the operator in (F11).
 //

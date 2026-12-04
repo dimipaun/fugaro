@@ -1823,8 +1823,7 @@ func (c *repoCtx) workflow(name, token string) (WorkflowSpec, error) {
 	// holds. A run reads an empty stamp as "no entry" and passes none of its
 	// image's own variables, which is the fail-closed direction; a job
 	// deployed before this variable existed behaves as it did, and stays open
-	// to that forgery, until its next `fugaro update` redeploys it:
-	// the repository stage, which a plain `fugaro update` does not run
+	// to that forgery, until its next apply writes the key
 	// (docs/image-env, reconciliation D1371).
 	ws.Env[ImageEntryEnv] = entry.Name
 	// The job's clone shape: a job whose image holds no checkout of this
