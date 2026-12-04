@@ -2037,7 +2037,7 @@ func TestDoctorBrokeringBitbucketDirect(t *testing.T) {
 		// that job nothing the launcher derives or this check reads — it is what
 		// `fugaro update` retires — so bitbucket-direct is clean and the
 		// retirement is doctorPerAccountJobs' own line.
-		variant := gcp.JobName(mustSlug("bitbucket", "workspace-a/repo-a"), gcp.WorkflowVariant("app", "workspace-a-team"))
+		variant := gcp.JobName(mustSlug("bitbucket", "workspace-a/repo-a"), "app_workspace-a-team")
 		r.jobMountingToken(t, variant)
 
 		o, err := r.doctor(t)

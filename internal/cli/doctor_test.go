@@ -2782,7 +2782,7 @@ func TestDoctorDoesNotAttributeARetiredVariantAccount(t *testing.T) {
 	const name = "claude-oauth-token-acme-personal"
 	projID := putProjectSecret(t, r.sm, "aurora", name, []byte("project-value"))
 	slug := mustSlug("github", "acme/other")
-	variant := gcp.ServiceAccountID(slug, gcp.WorkflowVariant("app", "acme-personal"))
+	variant := gcp.ServiceAccountID(slug, "app_acme-personal")
 	if variant == gcp.ServiceAccountID(slug, "app") {
 		t.Fatal("the variant account id equals the bare workflow's: this test proves nothing")
 	}
