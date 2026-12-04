@@ -1366,29 +1366,6 @@ func (c *cycle) releaseClaims(ctx context.Context) error {
 	return c.tick.Claims.Refresh(ctx, held)
 }
 
-// fold writes what the finished runs mean into the items, and says so once the
-// write has landed. It is also where a run the workspace's credentials service
-// refused is noticed: the marker is the run's own record's, and the seam that
-// tells a refusal the workspace answered from an ordinary outage — a rule over
-// the marker and the halt beside it — is ee/'s (WorkspaceRefused, O19). A
-// refusal this build's seam claims is remembered on the cycle, which asks a
-// person at once rather than spending the attempts the streak would take.
-//
-// The question that refusal raises goes into this same patch (O19). The outcome
-// that spends the attempt and the pause that stops the next item are one write,
-// so a write that does not land leaves the intent still unreported and the next
-// cycle reads the same report, folds the same refusal and asks then. A second
-// write is the pause's whole risk: an ETag a person's or a session's write
-// moved, a database that refused it, or the daemon dying between the two would
-// leave the outcome landed and the refusal never folded again — openRunIDs
-// skips an intent that has reported — so the queue would carry on into the
-// workspace's refusal with no question and no line.
-//
-// What it asks about is the reports the reader answered for the intents that
-// have not reported, which is every report the fold looks at: an attempt that
-// has already reported is history, and a refusal folded in an earlier cycle is
-// one this cycle cannot see again, so a question already asked is never asked
-// twice by a fold.
 // compactTransition is the audit line's transition for a compaction. Its
 // subject is the state node's own name, so the log keeps one line per
 // compaction — and a repeated cycle over a node that is already under target
@@ -1438,6 +1415,29 @@ func (c *cycle) compactNode(ctx context.Context) error {
 	return err
 }
 
+// fold writes what the finished runs mean into the items, and says so once the
+// write has landed. It is also where a run the workspace's credentials service
+// refused is noticed: the marker is the run's own record's, and the seam that
+// tells a refusal the workspace answered from an ordinary outage — a rule over
+// the marker and the halt beside it — is ee/'s (WorkspaceRefused, O19). A
+// refusal this build's seam claims is remembered on the cycle, which asks a
+// person at once rather than spending the attempts the streak would take.
+//
+// The question that refusal raises goes into this same patch (O19). The outcome
+// that spends the attempt and the pause that stops the next item are one write,
+// so a write that does not land leaves the intent still unreported and the next
+// cycle reads the same report, folds the same refusal and asks then. A second
+// write is the pause's whole risk: an ETag a person's or a session's write
+// moved, a database that refused it, or the daemon dying between the two would
+// leave the outcome landed and the refusal never folded again — openRunIDs
+// skips an intent that has reported — so the queue would carry on into the
+// workspace's refusal with no question and no line.
+//
+// What it asks about is the reports the reader answered for the intents that
+// have not reported, which is every report the fold looks at: an attempt that
+// has already reported is history, and a refusal folded in an earlier cycle is
+// one this cycle cannot see again, so a question already asked is never asked
+// twice by a fold.
 func (c *cycle) fold(ctx context.Context, reports []RunReport) error {
 	ops, notes, err := foldOps(c.state, reports)
 	if err != nil {
