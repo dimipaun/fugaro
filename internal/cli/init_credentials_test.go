@@ -1510,47 +1510,6 @@ func upgradeRigWithCascade(t *testing.T) *anchorModeRig {
 	return r
 }
 
-// TestUpgradeNoteNamesTheStage (plan C1.20): a version upgrade is where the
-// operator of a cascade repository learns that two OWNER-RUN steps stand
-// between the file they just edited and a run that works — the note names
-// both, in the order they have to run, and never suggests that upgrading
-// does any of it.
-//
-// The clause is orthogonal to the drift the rest of the note is about, so it
-// is owed even when every deployed job's env copy matches (the case here),
-// and that is what makes it its own reason to speak: without it the whole
-// note would stay silent for exactly the operators who need it.
-//
-// Mutation (verified, run and restored): make jobConfigCopyCredentialsNote
-// return "": this test fails, finding no clause at all.
-func TestUpgradeNoteNamesTheStage(t *testing.T) {
-	r := upgradeRigWithCascade(t)
-	stubCurrentRefresh(t, r)
-	setJobConfigCopyEnv(t, r, "api", nil)
-	fakeSteps(t, "", nil)
-	fakeTerminal(t)
-	out, _, err := runCloudStep(t)
-	if err != nil {
-		t.Fatalf("%v\n%s", err, out)
-	}
-	for _, want := range []string{
-		"note: the deployed job's environment matches the local project config",
-		"agent.auth: cascade",
-		"must mount no model credential at all",
-		"fugaro update --firebase-project",
-		"One `fugaro update` of the project reaches every other repository of it",
-	} {
-		if !strings.Contains(out, want) {
-			t.Errorf("the note lacks %q:\n%s", want, out)
-		}
-	}
-	// The service is the identity the repository jobs' model credentials move
-	// to, so the note must not read as something an upgrade does on its own.
-	if strings.Contains(out, "agent.auth: oauth") {
-		t.Errorf("the note reports the wrong auth mode:\n%s", out)
-	}
-}
-
 // The clause is silent for every other auth: a repository whose jobs mount
 // their own credential has nothing to be told about the service, and a note
 // that named it anyway would be noise the operator learns to skip.

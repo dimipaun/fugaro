@@ -108,7 +108,7 @@ func validateSecurity(t *testing.T, securityLines string) (validateOutput, error
 	t.Helper()
 	isolateProjects(t, t.TempDir())
 	dir := t.TempDir()
-	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": "version: 1\nproject: example\ngit: { provider: github, base_branch: main }\nagent: { auth: api-key }\n" +
+	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": "version: 1\nproject: example\ngit: { provider: github, base_branch: main }\nagent: {}\n" +
 		securityLines + "workflows:\n  app: { commands: { build: go build ./..., test: go test ./... } }\n"})
 	out, _, err := execute(t, "validate", "--json", filepath.Join(dir, "fugaro.yaml"))
 	var doc validateOutput

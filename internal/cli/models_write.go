@@ -195,7 +195,8 @@ func readCheckoutConfigs(lc *localcfg.Config) (map[string]*config.Config, map[st
 			unseen = append(unseen, name)
 			continue
 		}
-		cfg, res, ps := config.Resolve(data, layer)
+		// The migration moves the retired keys, so it reads them.
+		cfg, res, ps := config.ResolveKeepingRetired(data, layer)
 		if len(ps) > 0 {
 			unseen = append(unseen, name)
 			continue

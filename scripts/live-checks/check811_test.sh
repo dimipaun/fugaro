@@ -1,24 +1,24 @@
 #!/usr/bin/env bash
 # Tests for scripts/live-checks/check811.sh. NOTHING here is a cloud, a project,
-# an installation or a run: every case builds THREE REAL local git checkouts in a
+# an installation or a run: every case builds TWO REAL local git checkouts in a
 # temporary directory and drives the check against a fake `gcloud`, a fake
 # `fugaro` and a fake `curl` on PATH whose answers the case owns — the database's
 # three reads, the job's own document, the two updates, the runs listings, the
-# run's own record out of the runs bucket, the service's own log lines, the
-# validation of a file that still writes a retired key and the launch that must be
-# refused. No case can spend anything, because the only thing that spends is
-# `fugaro run`, and here that is a script in $work.
+# run's own record out of the runs bucket, the service's own log lines, and the
+# validation of a file that still writes a retired key. No case can spend
+# anything, because the only thing that spends is `fugaro run`, and here that is
+# a script in $work.
 #
 # The readings are the point. Check 811 watches ONE release's second half against
 # a repository on a subscription: a run whose agent must hold no token, an update
-# that must keep a record while that run is in flight and delete it after, a file
-# that still writes a retired key and a launch on an image too old. The cases that
+# that must keep a record while that run is in flight and delete it after, and a
+# file that still writes a retired key. The cases that
 # matter are the ones where a reading is bent: a file that still writes a retired
 # key (a premise that must STOP the check), a job that still mounts the token, a
 # stage that names a subscription credential, an update that writes a record the
 # installation never had, a record that goes while a run is in flight, a record
-# that stays once none is, a validation that accepts the file, a refusal that
-# names no fix, a launch that is not refused.
+# that stays once none is, a validation that accepts the file, and a refusal that
+# names no fix.
 #
 # Usage: bash scripts/live-checks/check811_test.sh
 set -euo pipefail
@@ -407,7 +407,7 @@ open(sys.argv[1], "w").write(json.dumps(rows))
 PY
 }
 
-# case_dir builds one case's own world: the three checkouts, the installation's
+# case_dir builds one case's own world: the two checkouts, the installation's
 # own documents and every answer the fakes give, all in the state the happy path
 # needs. A case then bends exactly one of them.
 case_dir() { # case_dir <name>
@@ -418,16 +418,12 @@ case_dir() { # case_dir <name>
   : >"$CALLS"
   sub=$root/sub
   retired=$root/retired
-  oldimage=$root/oldimage
   # The repository on a subscription: its committed file writes no retired key,
   # because release 2 refuses a launch on one that does.
   make_sandbox "$sub" sub-app 'agent:\n  model: claude-sonnet-5\ncrafts:\n  code:\n    model: claude-sonnet-5\n'
   # A checkout whose file still writes a retired key: the `retired-key` row runs
   # `fugaro validate` in it.
   make_sandbox "$retired" retired-app 'agent:\n  auth: oauth\n'
-  # A checkout whose repository's job image is older than release 1: the
-  # `old-image` row launches in it and reads the refusal.
-  mkdir -p "$oldimage"
   # The installation's own local project config, which is where the check reads
   # the database's URL from (`budget.rtdb_url`): `fugaro doctor --json` carries no
   # such member, so a case that invented one in a doctor document would be
@@ -455,9 +451,6 @@ case_dir() { # case_dir <name>
     printf "no longer writes its own model credential. Run 'fugaro update' in this checkout\n"
     printf 'to be offered the removal as a diff you commit yourself.\n'
   } >"$answers/validate.out"
-  printf 1 >"$answers/launch-status-oldimage"
-  printf 'fugaro: a run of a repository whose model credential is brokered needs a job image whose runner knows the credentials service (fugaro 0.25.0 or later), but the job image of acme/sub-app workflow default was built from base image ghcr.io/dimipaun/fugaro-base:0.24.0, release 0.24.0. Run fugaro update in its checkout, in your own terminal window\n' \
-    >"$answers/launch-refusal-oldimage"
 }
 
 # ------------------------------------------------------------------ the runs
@@ -480,7 +473,7 @@ run811_raw() { # run811_raw <args...>
 run811() { # run811 [extra args...]
   run811_raw --installation test --gcp-project test-project --region us-test1 \
     --subscription "$sub" --job test-job \
-    --retired-key "$retired" --old-image "$oldimage" "$@"
+    --retired-key "$retired" "$@"
 }
 
 # ------------------------------------------------------------------- the cases
@@ -496,7 +489,6 @@ test_the_happy_path() {
   expect_row "$out" token PASS "the happy path"
   expect_row "$out" record-gone PASS "the happy path"
   expect_row "$out" retired-key PASS "the happy path"
-  expect_row "$out" old-image PASS "the happy path"
   expect_row "$out" restore PASS "the happy path"
   expect_not_contains "$out" "UNVERIFIED" "the happy path"
   expect_not_contains "$out" "|FAIL|" "the happy path"
@@ -510,11 +502,11 @@ test_the_happy_path() {
   expect_contains "$(cat "$CALLS")" "curl https://db.invalid/creds.json" "the premise read the database"
   expect_contains "$(cat "$CALLS")" "header = \"Authorization: Bearer <token>\"" "the database read presented the owner's token"
   expect_contains "$(cat "$CALLS")" "fugaro validate (in $retired)" "the retired-key row validated the checkout it was pointed at"
-  # One launch, one launch that must be refused, and two updates.
+  # One launch, and two updates.
   local launches updates
   launches=$(grep -c '^fugaro run ' "$CALLS" || true)
   updates=$(grep -c '^fugaro update ' "$CALLS" || true)
-  [ "$launches" = 2 ] || fail "the happy path: expected 2 launches, saw $launches"
+  [ "$launches" = 1 ] || fail "the happy path: expected 1 launch, saw $launches"
   [ "$updates" = 2 ] || fail "the happy path: expected 2 updates, saw $updates"
 }
 
@@ -528,7 +520,7 @@ test_help() {
 test_a_dry_run_calls_nothing() {
   case_dir dry_run
   run811_raw --dry-run --installation test --gcp-project test-project --region us-test1 \
-    --subscription "$sub" --job test-job --retired-key "$retired" --old-image "$oldimage"
+    --subscription "$sub" --job test-job --retired-key "$retired"
   expect_status "$status" 0 "a dry run"
   expect_contains "$out" "Check 811 plan" "a dry run"
   [ ! -s "$CALLS" ] || fail "a dry run: it called something: $(head -c 400 "$CALLS")"
@@ -940,43 +932,6 @@ test_no_retired_key_flag_leaves_the_row_unverified() {
   expect_contains "$out" "no --retired-key was given" "no --retired-key"
 }
 
-test_a_launch_on_an_old_image_that_is_not_refused_is_a_finding() {
-  case_dir old_image_served
-  rm -f "$answers/launch-status-oldimage"
-  printf '{"run_id":"%s","run":"%s"}\n' "$OID" "$REF" >"$answers/launch-oldimage.json"
-  run811
-  expect_status "$status" 1 "a launch on an old image that is not refused"
-  expect_row "$out" old-image FAIL "a launch on an old image that is not refused"
-  expect_contains "$out" "was NOT refused (exit 0)" "a launch on an old image that is not refused"
-}
-
-test_a_refusal_that_names_no_rebuild_command_leaves_the_row_unverified() {
-  case_dir old_image_no_command
-  printf 'fugaro: the launch was refused for another reason\n' >"$answers/launch-refusal-oldimage"
-  run811
-  expect_status "$status" 3 "a refusal that names no rebuild command"
-  expect_row "$out" old-image UNVERIFIED "a refusal that names no rebuild command"
-  expect_contains "$out" "names no command that rebuilds the image" "a refusal that names no rebuild command"
-}
-
-test_a_refusal_that_names_no_release_leaves_the_row_unverified() {
-  case_dir old_image_no_release
-  printf 'fugaro: the image is too old: run fugaro update in its checkout\n' \
-    >"$answers/launch-refusal-oldimage"
-  run811
-  expect_status "$status" 3 "a refusal that names no release"
-  expect_row "$out" old-image UNVERIFIED "a refusal that names no release"
-  expect_contains "$out" "names no fugaro release the image has to be at or past" "a refusal that names no release"
-}
-
-test_no_old_image_flag_leaves_the_row_unverified() {
-  case_dir no_old_image_flag
-  run811 --old-image ""
-  expect_status "$status" 3 "no --old-image"
-  expect_row "$out" old-image UNVERIFIED "no --old-image"
-  expect_contains "$out" "no --old-image was given" "no --old-image"
-}
-
 test_an_unknown_argument_is_refused() {
   CALLS=
   run811_raw --nonsense
@@ -1043,10 +998,6 @@ t test_a_validate_that_names_no_fix_is_a_finding
 t test_a_validate_whose_refusal_names_no_retired_key_leaves_the_row_unverified
 t test_a_retired_key_checkout_whose_file_writes_none_leaves_the_row_unverified
 t test_no_retired_key_flag_leaves_the_row_unverified
-t test_a_launch_on_an_old_image_that_is_not_refused_is_a_finding
-t test_a_refusal_that_names_no_rebuild_command_leaves_the_row_unverified
-t test_a_refusal_that_names_no_release_leaves_the_row_unverified
-t test_no_old_image_flag_leaves_the_row_unverified
 t test_an_unknown_argument_is_refused
 
 if [ "$failures" -ne 0 ]; then

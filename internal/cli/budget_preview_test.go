@@ -126,7 +126,7 @@ func (f *budgetFixture) checkout(t *testing.T, agentYAML string, publish bool) {
 	testutil.Git(t, dir, "init", "-q")
 	testutil.Git(t, dir, "remote", "add", "origin", "https://github.com/acme/app.git")
 	yaml := "version: 1\nproject: aurora\ngit: { provider: github, base_branch: main }\n" +
-		"agent:\n  auth: api-key\n" + agentYAML +
+		"agent:\n" + agentYAML +
 		"workflows:\n  web: { commands: { build: sh build.sh, test: sh test.sh } }\n"
 	if publish {
 		// A model or a rigor default this file writes is a lifted key since S1
@@ -1593,7 +1593,7 @@ func TestBudgetPreviewCountsTheLevelThreeKnob(t *testing.T) {
 // gcp_project an unanchored file reads as "no layer applies".
 func previewCheckoutYAML(agentYAML string) string {
 	return "version: 1\nproject: aurora\ngcp_project: proj-1234\ngit: { provider: github, base_branch: main }\n" +
-		"agent:\n  auth: api-key\n" + agentYAML +
+		"agent:\n" + agentYAML +
 		"workflows:\n  web: { commands: { build: sh build.sh, test: sh test.sh } }\n"
 }
 
@@ -1784,14 +1784,14 @@ func TestBudgetPreviewTypicalStaysAbsentBelowTheMinimumInEveryMode(t *testing.T)
 // from: testProjectLayer's shape with defaults.rigor.default set to mode, at
 // the project and GCP project the budget fixture names.
 func previewLayer(mode string) string {
-	return strings.Replace(previewLayerNoMode, "  agent: { auth: api-key }\n",
-		"  agent: { auth: api-key }\n  rigor: { default: "+mode+" }\n", 1)
+	return strings.Replace(previewLayerNoMode, "  agent: {}\n",
+		"  agent: {}\n  rigor: { default: "+mode+" }\n", 1)
 }
 
 // previewLayerNoMode is previewLayer's shape without a rigor default: the base
 // a checkout publishes the pins its file wrote over.
 const previewLayerNoMode = "version: 1\nproject: aurora\ngcp_project: proj-1234\ndefaults:\n" +
-	"  git: { provider: github }\n  agent: { auth: api-key }\n" +
+	"  git: { provider: github }\n  agent: {}\n" +
 	"profiles:\n  svc:\n    commands: { build: sh build.sh, test: sh test.sh }\ndefault_profile: svc\n"
 
 // TestBudgetPreviewRecipeNote: resolveRecipe's note explains figures that did
@@ -1834,7 +1834,7 @@ func checkoutWorkflows(t *testing.T, agentYAML, workflows string) {
 	testutil.Git(t, dir, "init", "-q")
 	testutil.Git(t, dir, "remote", "add", "origin", "https://github.com/acme/app.git")
 	yaml := "version: 1\nproject: aurora\ngit: { provider: github, base_branch: main }\n" +
-		"agent:\n  auth: api-key\n" + agentYAML + "workflows:\n" + workflows
+		"agent:\n" + agentYAML + "workflows:\n" + workflows
 	if err := os.WriteFile(filepath.Join(dir, "fugaro.yaml"), []byte(yaml), 0o644); err != nil {
 		t.Fatal(err)
 	}

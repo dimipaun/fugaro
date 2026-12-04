@@ -100,44 +100,43 @@ func TestVertexInAChainIsAcceptedUnderEnforce(t *testing.T) {
 	}
 }
 
-// TestLegacyVertexIsStillRefusedUnderEnforce (CS5, D1626): an unmigrated
-// repository whose file still says `auth: vertex` runs on the job's own GCP
-// identity — its chain is the file's, and no chain of the project's table may
-// serve it — so nothing caps its Vertex calls and the refusal stands, at
-// bootstrap and for a pool that lists the credential.
-//
-// Its job carrying the service's address does not change that, and this is the
-// test of it: a launch hands the address to a job whose document it could not
-// read, judged on the repository's record or the deploy root's tfvars, and a
-// `vertex` run in that job still authenticates to Vertex itself
-// (gatewayUpstream's vertex arm). Keyed on the address, the two refusals would
-// stand down over exactly the uncapped path they exist for.
+// TestLegacyVertexIsStillRefusedUnderEnforce (CS5, D1626): a vertex run whose
+// job carries no credentials service address runs on the job's own GCP
+// identity, which nothing caps, so the refusal stands at bootstrap and for a
+// pool that lists the credential. A job carrying the address is served: release
+// 2 has no job account holding the Vertex permission (X8), so the address is
+// the fact and both refusals stand down.
 func TestLegacyVertexIsStillRefusedUnderEnforce(t *testing.T) {
 	ctx := context.Background()
 	for _, tc := range []struct {
-		name string
-		env  []string
+		name   string
+		env    []string
+		served bool
 	}{
-		{"a job with no address", nil},
-		{"a job carrying the address anyway", vertexServiceEnv()},
+		{"a job with no address", nil, false},
+		{"a job carrying the address", vertexServiceEnv(), true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r, _ := poolRun(t, poolSpec{auth: "vertex", model: poolDirectModel, env: tc.env})
-			if r.vertexServedByTheService() {
-				t.Fatal("a vertex run whose model path is the job's own identity is read as served by the service")
+			if got := r.vertexServedByTheService(); got != tc.served {
+				t.Fatalf("vertexServedByTheService = %v, want %v", got, tc.served)
 			}
 			r.spend = enforceSpend()
-			if err := r.checkBudget(ctx); !vertexRefused(err) {
-				t.Fatalf("an unmigrated vertex run was not refused under enforce: %v", err)
+			if err := r.checkBudget(ctx); vertexRefused(err) == tc.served {
+				t.Fatalf("checkBudget under enforce: %v (served %v)", err, tc.served)
 			}
-			// The pool's half: the built-in credential in a pool of the same
-			// run, whose Vertex calls are the job's own.
 			r, _ = poolRun(t, poolSpec{auth: "vertex", access: "with-vertex", pools: []config.Pool{vertexPool()},
 				creds: poolCreds("acct-one"), model: poolDirectModel, env: tc.env})
 			r.spend = enforceSpend()
 			got := r.vertexPoolRefusal(ctx)
+			if tc.served {
+				if got != "" {
+					t.Fatalf("a served run's pool listing vertex was refused: %q", got)
+				}
+				return
+			}
 			if !strings.Contains(got, VertexBudgetRefusal) || !strings.Contains(got, "with-vertex") || !strings.Contains(got, "vertex") {
-				t.Fatalf("a pool listing the built-in vertex was not refused for an unmigrated run: %q", got)
+				t.Fatalf("a pool listing the built-in vertex was not refused: %q", got)
 			}
 		})
 	}

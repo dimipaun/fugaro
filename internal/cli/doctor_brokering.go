@@ -1405,11 +1405,6 @@ func doctorBitbucketDirect(ctx context.Context, lc *localcfg.Config, repo, provi
 			Problem: fmt.Sprintf("%s is a Bitbucket repository that is not proxied: its jobs mount their own %s, so a run of it holds a credential that reaches the repository itself (D462)", printable, config.BitbucketSecret),
 			Fix:     "to broker it instead, add it to the local config's project_secrets entry for " + config.BitbucketSecret + " (allow_data_to with " + printable + ", proxy: true), publish the policy, then re-apply the repository: run " + selfCommand() + " update in " + quoteWord(repo) + "'s checkout"}}
 	}
-	if !flipServes(lc, repo, auth) {
-		return []doctorCheck{{ID: id, Severity: "info",
-			Problem: fmt.Sprintf("%s is admitted with proxy: true and the credentials service does not serve it — %s — so its jobs keep their own %s: the flip is per repository, and it drops a mount only where the whole switch is on", printable, flipNotServed(lc, repo, auth), config.BitbucketSecret),
-			Fix:     "nothing to do: these jobs mount and reach their own token, exactly as a repository the policy does not proxy"}}
-	}
 	if lc.Endpoints.NoAuth && lc.Endpoints.Run == "" {
 		return []doctorCheck{{ID: id, Severity: "warning",
 			Problem: fmt.Sprintf("%s is proxied, and the deployed jobs could not be read (a test configuration), so whether a job still mounts %s could not be checked", printable, config.BitbucketSecret),
@@ -1473,28 +1468,6 @@ func doctorBitbucketDirect(ctx context.Context, lc *localcfg.Config, repo, provi
 	return []doctorCheck{{ID: id, Severity: "warning",
 		Problem: fmt.Sprintf("%s is proxied, and %s still mounts %s: the job was applied before the flip, so its account's accessor is gone and the next deploy of it fails on the mount", printable, strings.Join(mounting, ", "), config.BitbucketSecret),
 		Fix:     "re-apply the repository so the jobs are deployed without the mount: run " + selfCommand() + " update in " + quoteWord(repo) + "'s checkout"}}
-}
-
-// flipServes is the flip's own switch for one repository, judged through the
-// one predicate the plan a re-apply writes is built with
-// (infra.CredentialsServiceServes), so doctor cannot report a stale mount for
-// a repository whose jobs the flip deliberately leaves alone. The switch's own
-// two conditions are read here — the local config's per-repository record of a
-// root applied with the service on, and the checkout's agent.auth — and the
-// installation's block, which the predicate takes first, is the caller's own
-// early return: a caller that reached the check at all holds it.
-func flipServes(lc *localcfg.Config, repo, auth string) bool {
-	return infra.CredentialsServiceServes(true, auth)
-}
-
-// flipNotServed names the condition that holds the switch off, in the words of
-// the state rather than of the predicate: the record first, since a root that
-// was never applied with the service on is the state an operator can act on.
-// The budget mode is no longer one of those conditions (AB15, D3009), so an
-// `api-key` or `oauth` repository reaches this function only with its record
-// off, and the auth the service does not serve at all is the other state here.
-func flipNotServed(lc *localcfg.Config, repo, auth string) string {
-	return fmt.Sprintf("its agent.auth is %q, and the service serves the %q, %q and %q ones", auth, config.AuthCascade, config.AuthAPIKey, config.AuthOAuth)
 }
 
 // proxiedBitbucketRepos are the repositories of this installation's local

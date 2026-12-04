@@ -391,7 +391,7 @@ func newSlipID() (string, error) {
 // credential to read and no admission to consult; the policy is read for its
 // pools and for nothing else.
 func (s *Server) slipGrant(ctx context.Context, w http.ResponseWriter, r *http.Request) {
-	tok, err := personBearerFromHTTP(r)
+	tok, err := PersonBearerFromHTTP(r)
 	if err != nil {
 		// No line: the call is refused before its caller was verified, which is
 		// the one refusal on this route with nothing to name.
@@ -1359,7 +1359,7 @@ const personGrantRefused = "the workspace did not grant this call a slip"
 // the installation's grant and claim have, and for the same reason (a StatusOK
 // audit line requires a credential and a grant issues none, audit.go).
 func (s *Server) personGrant(ctx context.Context, w http.ResponseWriter, r *http.Request, ps personScope) {
-	tok, err := personBearerFromHTTP(r)
+	tok, err := PersonBearerFromHTTP(r)
 	if err != nil {
 		s.refuse(w, StatusUnverified, ErrorUnverifiedJobIdentity, err.Error())
 		return

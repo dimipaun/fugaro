@@ -203,20 +203,6 @@ func TestSpecFromTheTable(t *testing.T) {
 		t.Errorf("a table that admits this repository nowhere leaves it mounting %v, and the same repository with no table mounts %v: nothing about the job is planned from a chain that does not reach it", got, want)
 	}
 
-	// And the release-1 bridge itself, which the table replaces one repository
-	// at a time and does not yet retire (O7). KS13 is what made the two arms
-	// one for an api-key repository: the bridge planned `anthropic` and kept
-	// the provider's key for the route that forwards it until R10 widened
-	// `ready` to R12's fact in full, so a repository the table does not place
-	// is `all` now, exactly like the one it does.
-	if !bridge.CredentialsServiceServed() {
-		t.Error("a repository with no table is not served: agent.auth is still the answer there (O7), and since KS13 an auth in the list is served whole, because the service holds every entry R12 requires (R5, R10)")
-	}
-	claude, provider, other := mountKindsOf(modelMountsOf(bridge.Workflows["web"]))
-	if len(claude) > 0 || len(provider) > 0 || len(other) > 0 {
-		t.Errorf("the bridge's job mounts %v (claude %v, providers %v, other %v), want none: the service serves this repository every model credential its calls name, the provider's key included (KS13, R10)", modelMountsOf(bridge.Workflows["web"]), claude, provider, other)
-	}
-
 	// A `vertex` repository is the case agent.auth cannot answer at all: the
 	// service is not a credential Vertex is held in — the service calls Vertex
 	// on its own identity (D3174) — so CredentialsServiceServes answers false
@@ -250,9 +236,6 @@ func TestSpecFromTheTable(t *testing.T) {
 	}
 	if unserved.Installation.CredentialsService != nil {
 		t.Error("the spec tells a job about a credentials service the installation does not have")
-	}
-	if mounts := modelMountsOf(unserved.Workflows["web"]); len(mounts) == 0 {
-		t.Error("a table-served repository on an installation with no credentials service mounts nothing and is told about no service: the run then reaches no credential its chain names, which is what the installed-and-ready gate is for")
 	}
 }
 

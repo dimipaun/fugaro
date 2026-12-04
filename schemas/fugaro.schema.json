@@ -56,7 +56,6 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "auth": { "enum": ["vertex", "api-key", "oauth", "cascade"], "description": "Retired: this release still reads it and a later one rejects it — the project's routing table and pools say which credential reaches which model (docs/model-credentials-routing/spec.md), and `fugaro update` migrates it and offers its removal. Where the run's model calls are authenticated. cascade asks for the project's credentials cascade (docs/credentials-service): it is refused with followup.allow_public, needs budget.mode observe or enforce, and is enabled only by the project policy's routing.claude: {via: cascade}, which only the operator can set. Fugaro before 0.10.0 refuses the value." },
         "crafts": {
           "type": "object",
           "additionalProperties": false,
@@ -98,13 +97,6 @@
         "review_against_task": { "type": "boolean", "description": "Whether every review stage is given the task the pull request was written for and asked whether the change does what it asks (docs/review-against-task/, R7): absent is on, and a written false turns the check off for this repository's reviews alone. Only the repository's own fugaro.yaml may set it: the key is repo-scope alone (config.Scopes), so the project layer and a profile refuse it, and a task's own embedded project layer cannot turn the check off after the base branch turned it on. The value is read from the base branch (config.Agent.ReviewAgainstTaskOn, config.RepoReviewAgainstTaskSet) and never from the run's own checkout, so a run's agent cannot switch off the review of its own work. The owner's published policy node is the other home (review_against_task), merged tighter-only and read from the base branch beside this key: a published true forces the check on everywhere and a published false is the project-wide default a repository's true overrides (D2935). Needs fugaro 0.27.0: the key is refused by an older binary whatever it says, its decoder being strict, so fugaro run refuses to launch onto a job image older than that release (internal/cli's reviewSpecSince), naming the key and the image to move." },
         "workspace_beat": { "type": "boolean", "description": "Whether a run that has routed a kind of credential to its own workspace's credentials service keeps that service warm (docs/workspace-service/, R10, D2985): the run beats the workspace's keep-warm route (credsvc.WorkspaceKeepWarmPath) at the slip beat's cadence, so a service scaled to zero between the calls the run pays for is warm when the next one arrives. The beat carries the job's own identity and no slip id and no claim secret (F33), and a run that routed nothing to the workspace sends none. Absent is on (config.Agent.WorkspaceBeatOn); a written false turns the beat off for this repository alone. Both scopes carry it (config.Scopes): the project layer sets it for every repository of the project and a repository's own value replaces it, and neither is a widening, because a run that sends no beat is slower at a call and never less correct. Needs fugaro 0.27.0: the key is refused by an older binary whatever it says, its decoder being strict, so fugaro run refuses to launch onto a job image older than that release (internal/cli's workspaceBeatSince), naming the key and the image to move." },
         "recipe": { "type": "string", "pattern": "^(?:[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?)?$", "description": "The recipe (task loop) runs use unless fugaro run --recipe names one: .fugaro/recipes/<name>.yaml, the project's fugaro/recipes/<name>.yaml, or the catalog (default, solo, standard, premium, review-only, pick, test-and-fix, lint-fix, run-digest). Fugaro before 0.5.0 refuses this key." },
-        "oauth_token": {
-          "type": "string",
-          "pattern": "^[a-z](?:[a-z0-9]|-[a-z0-9]){0,30}$",
-          "maxLength": 31,
-          "not": { "enum": ["default", "bitbucket-token"] },
-          "description": "Retired: this release still reads it and a later one rejects it — a Claude account is a source the project's routing table names now (docs/model-credentials-routing/spec.md), and `fugaro update` migrates it into the pools and offers its removal. The named Claude account (claude_accounts in the local config) this workflow's agent.auth: oauth uses; absent means the repository's default account, the existing claude-oauth-token secret (docs/named-oauth-tokens/spec.md). fugaro run --token NAME overrides it per run. The local config's claude_accounts.<name>.allow_data_to must list this repository, checked at launch, not by this schema. Fugaro before 0.6.5 refuses this key. The not clause refuses two names: \"default\" (the empty value already means it) and bitbucket-token, the one name the credentials bundle reserves for the platform's own git credential (config.ReservedClaudeAccountName, refused by config.Validate in the same words)."
-        },
         "compression": { "enum": [""], "description": "The context-compression proxy this workflow's model calls route through (docs/headroom-compression/spec.md). The key is reserved and refused: the only value this schema admits is \"\" (off, the default), and the real value is admitted by the same change that implements the proxy. A repository that sets it is refused with \"not yet implemented\", not as an unknown key." },
         "max_budget_usd": { "type": "number", "minimum": 0 },
         "instructions": { "type": "string" },
@@ -581,10 +573,7 @@
     "craft": {
       "type": "object",
       "additionalProperties": false,
-      "description": "One craft: the credential or pool its calls go out on and, in a project layer, the model they use (docs/model-crafts/spec.md §3). A craft's model is the project's (D3237): this file may not write one from release B on, and the project layer states it in defaults.agent.crafts.<craft>.model.",
-      "properties": {
-        "access": { "$ref": "#/$defs/credentialName", "description": "Retired: this release still reads it and a later one rejects it — the project's routing table and pools say which source serves each model (docs/model-credentials-routing/spec.md), and `fugaro update` moves it there and offers its removal. The credential or pool its calls go out on, by name; the secret is a Secret Manager entry under that name and never appears in a config" }
-      }
+      "description": "One craft. From release B a repository's file states neither half: a craft's model is the project's (D3237), stated in the project layer's defaults.agent.crafts.<craft>.model, and its credential or pool is the project's routing table's (docs/model-credentials-routing/spec.md), so this object carries no key."
     },
     "credentialName": {
       "type": "string",

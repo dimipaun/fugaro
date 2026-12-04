@@ -65,7 +65,7 @@ gcp_project: aurora-gcp
 git: { provider: github }
 workflows:
   web: { commands: { build: sh b.sh, test: sh t.sh } }
-agent: { auth: api-key }
+agent: {}
 `
 
 // routingProjectLayer is the project layer file the last cloud read cached: the
@@ -82,7 +82,6 @@ gcp_project: aurora-gcp
 defaults:
   git: { provider: github }
   agent:
-    auth: api-key
     model: claude-fable-5-1
     models:
       background: claude-opus-5
@@ -218,7 +217,6 @@ gcp_project: aurora-gcp
 defaults:
   git: { provider: github }
   agent:
-    auth: api-key
     levels:
       l2:
         model: claude-opus-5
@@ -249,7 +247,6 @@ gcp_project: aurora-gcp
 defaults:
   git: { provider: github }
   agent:
-    auth: api-key
     models:
       background: gemini-3-pro
 `)
