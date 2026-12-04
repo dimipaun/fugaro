@@ -108,6 +108,13 @@ type orchestratorStateItem struct {
 	// it: the approval binds what this digest covers, and the state model
 	// refuses one that does not match.
 	Digest string `json:"digest"`
+	// Note is the item's own line, and for a stalled pull request it is the stop
+	// the daemon recorded (SF4 of docs/stalled-pr-follow-up): the pull request,
+	// the class of each attempt and the setting a person changes, in closed
+	// codes. It is here so that a consumer reads the stop off this document
+	// rather than parsing the capped summary's prose (SF5, D3625). Absent for an
+	// item that carries none.
+	Note string `json:"note,omitempty"`
 }
 
 func orchestratorStateItems(s orchestrator.State) []orchestratorStateItem {
@@ -115,7 +122,7 @@ func orchestratorStateItems(s orchestrator.State) []orchestratorStateItem {
 	for _, w := range s.WorkItems {
 		items = append(items, orchestratorStateItem{
 			ID: w.ID, Phase: string(w.Phase), RunID: w.RunID, Attempts: w.Attempts, Repo: w.Repo, Spec: w.Spec,
-			Digest: string(orchestrator.SpecDigest(w)),
+			Digest: string(orchestrator.SpecDigest(w)), Note: w.Note,
 		})
 	}
 	return items
