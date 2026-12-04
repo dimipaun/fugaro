@@ -27,6 +27,22 @@ func installationRun(t *testing.T, r *initRig, o *initOptions) (*initEngine, *in
 	return e, res, err
 }
 
+// TestRootMovedInputEqualBytesIsNoMove: within one run the embedded tree, the
+// release and the terraform binary cannot change, so an equal tfvars digest
+// means no input moved and the root must not be replanned. A digest that did
+// move is the tfvars a stage between wrote, named as the file it is (D3477).
+func TestRootMovedInputEqualBytesIsNoMove(t *testing.T) {
+	r := &initRun{}
+	vars := []byte(`{"project":"aurora"}`)
+	r.noteRootTFVars("installation", vars)
+	if got := r.rootMovedInput("installation", vars); got != "" {
+		t.Errorf("an unchanged digest reads as a move: %q", got)
+	}
+	if got := r.rootMovedInput("installation", []byte(`{"project":"other"}`)); got != infra.VarsFile {
+		t.Errorf("a changed digest reads as %q, want %s", got, infra.VarsFile)
+	}
+}
+
 // storedRootFingerprint is the installation root's record in the state bucket as
 // the run left it, and whether there is one at all.
 func storedRootFingerprint(t *testing.T, r *initRig) (infra.Fingerprint, time.Time, bool) {

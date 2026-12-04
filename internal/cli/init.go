@@ -1137,8 +1137,9 @@ type initRun struct {
 	// rootTFVars is, per root, the digest of the tfvars this run last computed a
 	// fingerprint from. A stage that plans the same root again inside one run
 	// reads it to say WHICH input moved rather than planning it blind (D3477):
-	// a different digest is the tfvars a step between wrote, an equal one is the
-	// tree or the release.
+	// a different digest is the tfvars a step between wrote, an equal one means
+	// no input moved at all — within one run the embedded tree, the release and
+	// the terraform binary are the same bytes.
 	rootTFVars map[string]string
 	// tfBin and tfVersion are the terraform on PATH and its own version, read
 	// once per run: the version is one of a fingerprint's inputs (NU1), and a
@@ -4322,7 +4323,12 @@ func (r *initRun) rootMovedInput(root string, vars []byte) string {
 	if prev != fmt.Sprintf("%x", sha256.Sum256(vars)) {
 		return infra.VarsFile
 	}
-	return "the embedded tree or this release"
+	// The bytes are equal, and so the inputs are: within one run the embedded
+	// tree, the release and the terraform binary are the same bytes, so nothing
+	// a stage between could have written moved this root's plan. It is the one
+	// case that must NOT read as a move: the replan it forced on a converged
+	// installation is the churn this rule exists to stop.
+	return ""
 }
 
 // settleRootFingerprint writes the installation root's fingerprint once the
