@@ -48,6 +48,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
+	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
@@ -94,6 +95,8 @@ func probeIssuer(ctx context.Context, service string, mint func(context.Context,
 		hreq.Header.Set("Content-Type", "application/json")
 		hreq.Header.Set("Accept", "application/json")
 		hreq.Header.Set("Authorization", "Bearer "+token)
+		// A front end replaces Authorization; the person's own token also travels here.
+		hreq.Header.Set(credsvc.HeaderPersonIdentity, token)
 		return slipClient().Do(hreq)
 	})
 	if err != nil {
