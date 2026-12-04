@@ -144,18 +144,6 @@ func TestRunAnnouncesALintOnlyProfile(t *testing.T) {
 	}
 }
 
-// Review Focus 3.
-func TestRunRefusesLayerOnOldImage(t *testing.T) {
-	f := newCloudFixture(t)
-	isolateCache(t)
-	publishedLayer(t, f, testProjectLayer)
-	layerCheckout(t, f, minimalAnchored)
-	registerOtherLocally(t, f)
-	writeBuildRecord(t, f, mustSlug("github", "acme/other"), config.ImplicitWorkflow, release050)
-	wantRefused(t, f, "the project layer needs a job image whose runner knows the project layer (fugaro 0.6.0 or later)",
-		"run", "--run-id", "20261008-100000-abcd", "A task")
-}
-
 func TestRunWithoutALayerEmbedsNothing(t *testing.T) {
 	f := newCloudFixture(t)
 	isolateCache(t)

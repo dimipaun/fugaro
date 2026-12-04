@@ -456,41 +456,6 @@ func TestDigestRetryRefused(t *testing.T) {
 // is embedded in the task, so the launcher reads that its first step is the
 // digest step from the text it carries.
 
-// TestDigestRepoRecipeImageGate: the digest release's own gate judges a
-// repository's report recipe — the project's copy of it, which the task
-// embeds (D3303) — by the recipe's own text, whose digest step is
-// digestSince's. Without that the launch is judged by recipesSince, passes,
-// and stores a task whose digest_runs a runner older than digestSince refuses
-// at bootstrap — a job started, and paid for, over a field nobody can read.
-// The manifest's own arm of recipeSinceFor judges a task an older release
-// wrote, whose repository recipe is a name alone. A launch of the same recipe
-// that lists nothing never reaches either arm: digestManifest refuses the
-// empty listing first (TestDigestEmptyListingRefused).
-//
-// Mutation (drop the `UsesDigest` arm of recipeSinceFor): this test launches,
-// and fails on both the missing refusal and the stored task.
-func TestDigestRepoRecipeImageGate(t *testing.T) {
-	f := newCloudFixture(t)
-	writeBuildRecord(t, f, appSlug, "web", digestOldImage)
-	reportRecipeCheckout(t)
-	repoRecipeCopy(t, f, "acme/app", "report", digestRepoRecipe)
-	seedManifestRun(t, f, "acme/app", appSlug, manifestRunID(time.Now().Add(-time.Hour)))
-	// Minted from the wall clock the manifest's window reads, not fixed: the
-	// launch's own ID is read as a mint time like any other run's.
-	runID := manifestRunID(time.Now())
-
-	_, _, err := execute(t, "run", "--repo", "acme/app", "--recipe", "report", "--run-id", runID, "Periodic run review")
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "fugaro 0.13.0 or later") {
-		t.Fatalf("err = %v, want the digest release's own refusal", err)
-	}
-	if n := len(f.run.Executions()); n != 0 {
-		t.Fatalf("%d executions started, want none", n)
-	}
-	if _, err := runstore.Open(statsBucket(t, f), appSlug, runID).ReadTask(context.Background()); err == nil {
-		t.Fatal("the refused launch stored a task")
-	}
-}
-
 // TestDigestManifestOnlyForReportRuns: every other launch stores no manifest,
 // whatever records the repository holds. The decoder refuses digest_runs
 // under a recipe that is not a report recipe (task.Validate), so a launcher

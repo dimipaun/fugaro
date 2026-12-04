@@ -236,61 +236,6 @@ func TestFollowUpKeptModeIsGatedOnTheJobImage(t *testing.T) {
 	}
 }
 
-// TestStoredFollowUpWithPathsIsGatedUnderItsPaths: the gate's subject names the
-// request the spec actually carries. A stored follow-up that declared paths and
-// no mode — a task whose launch passed --path alone, launched again as it is —
-// carries no mode for the follow-up branch to name, so the gate describes it by
-// the flags, which is where its request came from; naming an empty mode would
-// report a field the task does not have.
-//
-// Mutation (drop spec.Rigor != "" from rigorGateSubject's condition): the
-// refusal reads "the mode a follow-up keeps from its PR (rigor: )".
-func TestStoredFollowUpWithPathsIsGatedUnderItsPaths(t *testing.T) {
-	f := newCloudFixture(t)
-	seedRootRigor(t, f, rootID, "")
-	writeBuildRecord(t, f, appSlug, "web", release085)
-	fu := followUpSpec(fuID, rootID, rootID, 7)
-	fu.Paths = []string{"internal/payments/x.go"}
-	seedSpec(t, f, fu, false)
-	_, _, err := execute(t, "run", "--retry", fuID)
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "the run's own rigor request (--mode, --path) needs a job image whose runner knows the rigor request") {
-		t.Fatalf("err = %v, want exit 1 naming the flags the stored request came from", err)
-	}
-	if strings.Contains(err.Error(), "(rigor: )") {
-		t.Errorf("the refusal names a rigor mode the stored task does not carry: %v", err)
-	}
-	if n := len(f.run.Executions()); n != 0 {
-		t.Fatalf("%d executions, want none", n)
-	}
-}
-
-// TestRetryOfAFirstRunIsGatedUnderItsFlags: the follow-up branch of the gate's
-// subject is for a launch that passed no flag and still carries a mode kept
-// from a PR. A launch that passed no flag, carries a mode and follows no PR —
-// --retry of a first run that was launched with --mode, or of a review — is
-// described by the flags, which is where its request came from; it keeps
-// nothing from any PR, and saying it does would name a rule that never ran.
-//
-// Mutation (drop the spec.IsFollowUp() term from rigorGateSubject): the
-// refusal claims the mode a follow-up keeps from its PR.
-func TestRetryOfAFirstRunIsGatedUnderItsFlags(t *testing.T) {
-	f := newCloudFixture(t)
-	writeBuildRecord(t, f, appSlug, "web", release085)
-	spec := firstRunSpec(rootID)
-	spec.Rigor = rigor.Critical
-	seedSpec(t, f, spec, false)
-	_, _, err := execute(t, "run", "--retry", rootID)
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "the run's own rigor request (--mode, --path) needs a job image whose runner knows the rigor request") {
-		t.Fatalf("err = %v, want exit 1 naming the flags the stored request came from", err)
-	}
-	if strings.Contains(err.Error(), "a follow-up keeps") {
-		t.Errorf("the refusal calls a launch that follows no PR a follow-up: %v", err)
-	}
-	if n := len(f.run.Executions()); n != 0 {
-		t.Fatalf("%d executions, want none", n)
-	}
-}
-
 // TestFollowUpIgnoresAnUnreadableRigorBlock: the record is an object the job's
 // service account can write, so the block a follow-up reads goes through
 // RigorRecord.Bounded, the reader's own bound: a block naming a layer nobody

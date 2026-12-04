@@ -16,12 +16,14 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gitprov"
+	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/policy"
 	"github.com/dimipaun/fugaro/internal/pricing"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/rigor"
+	"github.com/dimipaun/fugaro/internal/routing"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -713,6 +715,71 @@ func (e *cloudEnv) batchBudgetPrecheck(ctx context.Context, slug, repo string, n
 	if res.Refused {
 		return userErr("the budget refuses this batch of %d runs on %s: %s (%s, %s); --attempts needs headroom for all %d at once, not one at a time; fugaro run --no-budget-check skips this check, but each run is held to the same limits when it starts",
 			n, slug, oneLine(res.Detail), res.Reason, res.Scope, n)
+	}
+	return nil
+}
+
+// oauthServiceGate refuses a launch of an `oauth` repository the credentials
+// service does not serve (X1, release 2): this release's runner hands a job's
+// agent no subscription token of its own (agentenv's chainServed), and an oauth
+// run the service does not serve has no gateway to reach it through, so the run
+// would stop at bootstrap with nothing to call with. Refused here, before the
+// claim and the task like every gate in this file, with the update that deploys
+// the service.
+//
+// The condition is the launch's own: the document's auth — read through
+// launchFileConfig and checkoutAgentAuth, the two repoServiceAuth reads it with
+// — is `oauth`, and credentialsServiceLaunchEnv, the same call that writes the
+// execution's environment, hands this repository's own job no address.
+// repoServiceAuth is not used, and deliberately: it answers "" when the
+// installation carries no service at all (its first guard), which is exactly
+// the launch this gate is about, and the guard would hide the auth it is asked
+// to judge. A repository this launcher cannot read leaves the auth unknown and
+// is not judged, and a review launch is not judged either: its variant carries
+// the address from its own deployment. `api-key` is deliberately not here: its
+// gateway exists whatever the service says (GatewayOn), so an unserved api-key
+// run still has a gateway to carry its key and holds no credential in the
+// agent's environment.
+func (e *cloudEnv) oauthServiceGate(ctx context.Context, spec *task.Spec) error {
+	if spec.Mode == recipe.ModeReview || spec.ReviewClass {
+		return nil
+	}
+	auth := checkoutAgentAuth(launchFileConfig(ctx, e, spec))
+	if auth != config.AuthOAuth {
+		return nil
+	}
+	if len(credentialsServiceLaunchEnv(e.lc, "", spec.Repo, auth, e.policyMode(ctx), false)) > 0 {
+		return nil
+	}
+	return userErr("agent.auth: oauth needs the credentials service, which is not deployed: run '%s update' in your own terminal, then launch again",
+		selfCommand())
+}
+
+// chainRoutingGate refuses a launch of a repository whose project publishes a
+// routing table where a model the run can call has no entry (R22, D3172): such
+// a run has no source to be served from at all, and it is refused here — before
+// the claim and before the task, like every gate in this file — rather than by
+// the run that cannot start.
+//
+// It reads the project's table (the local config's `model_routing`, the
+// document `fugaro update` publishes from, CS11) and the models the rungs can
+// choose, the same two the launch's grant is read from (launchRunModels), so
+// the sources asked for and the refusal are one answer.
+//
+// A repository the table does not serve is not judged either: a project that
+// publishes no table and one whose every source is admitted to another
+// repository are one answer here (infra.ChainPlanFor), because such a run goes
+// out on the release-1 bridge exactly as it did (O7, R25) and a model no entry
+// matches there is the config's own refusal to make. The table governs a run's
+// models only where it serves the run.
+func (e *cloudEnv) chainRoutingGate(ctx context.Context, spec *task.Spec) error {
+	if e.lc == nil || !infra.ChainPlanFor(e.lc, spec.Repo).Serves {
+		return nil
+	}
+	for _, model := range launchRunModels(ctx, e, spec) {
+		if _, err := routing.Resolve(e.lc.ModelRouting, model); errors.Is(err, routing.ErrNoEntry) {
+			return userErr("no model_routing entry matches %s: this run has no source to be served from, so add one with fugaro routing set", oneLineCLI(model))
+		}
 	}
 	return nil
 }
