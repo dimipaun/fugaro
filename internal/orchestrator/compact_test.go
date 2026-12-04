@@ -256,6 +256,28 @@ func TestCompactIsAllowedOverTarget(t *testing.T) {
 		}
 	})
 
+	t.Run("a shrinking op that is not a compact is still refused over target", func(t *testing.T) {
+		held := overTargetPartialCompactionState(t, now)
+		held.Facts = map[string]orchestrator.Fact{
+			"big": {Value: strings.Repeat("x", 250), By: orchestrator.Daemon},
+		}
+		// The fact_delete makes the node smaller but leaves it over the target: the
+		// fact is inside MaxFactValueRunes, and dropping 250 bytes off a node that
+		// is tens of kilobytes over brings it nowhere near the target. Shrinking is
+		// not enough: the exemption is a compact's alone, so this is ErrTooLarge
+		// where the same drop under a compact patch would land.
+		_, err := orchestrator.Apply(held, orchestrator.Patch{
+			BaseRev: held.Rev,
+			Ops:     []orchestrator.Op{{Op: orchestrator.OpFactDelete, Fact: &orchestrator.FactOp{Key: "big"}}},
+		}, orchestrator.Actor{Class: orchestrator.Daemon, Now: now})
+		if err == nil {
+			t.Fatalf("a fact_delete shrank an over-target node and landed, and only a compaction may write over target")
+		}
+		if !errors.Is(err, orchestrator.ErrTooLarge) {
+			t.Errorf("the refusal was %v, not ErrTooLarge", err)
+		}
+	})
+
 	t.Run("a compact that does not shrink is refused", func(t *testing.T) {
 		held := runningProtectedState(t, now, 40)
 		// A revision with one fewer digit: the compaction has nothing to drop,
@@ -265,6 +287,28 @@ func TestCompactIsAllowedOverTarget(t *testing.T) {
 		_, err := orchestrator.Apply(held, compactOpPatch(held.Rev), orchestrator.Actor{Class: orchestrator.Daemon, Now: now})
 		if err == nil {
 			t.Fatalf("a compact that leaves the node over target and no smaller landed")
+		}
+		if !errors.Is(err, orchestrator.ErrTooLarge) {
+			t.Errorf("the refusal was %v, not ErrTooLarge", err)
+		}
+	})
+
+	t.Run("a compact that leaves the node the same size is refused", func(t *testing.T) {
+		held := runningProtectedState(t, now, 40)
+		// A revision whose bump does not change the byte count, and a node with
+		// nothing droppable: the compaction returns it as it came in, so the
+		// result Apply builds is the size it started at. The fence is strictly
+		// smaller, so an equal-size compact is refused like any other non-shrink.
+		held.Rev = 7
+		compacted, _ := orchestrator.Compact(held, now)
+		compacted.Rev = held.Rev + 1
+		compacted.Counters = orchestrator.DecisionCalls(compacted, now)
+		if stateBytes(t, compacted) != stateBytes(t, held) {
+			t.Fatalf("the equal-size case is %d bytes against %d, and it must be equal", stateBytes(t, compacted), stateBytes(t, held))
+		}
+		_, err := orchestrator.Apply(held, compactOpPatch(held.Rev), orchestrator.Actor{Class: orchestrator.Daemon, Now: now})
+		if err == nil {
+			t.Fatalf("a compact that leaves the node the same size landed, and only one that strictly shrinks may")
 		}
 		if !errors.Is(err, orchestrator.ErrTooLarge) {
 			t.Errorf("the refusal was %v, not ErrTooLarge", err)
