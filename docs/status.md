@@ -87,7 +87,7 @@ Merged since the last read (pull requests on `main` after `6e4c15027`): always-s
 | stateless-orchestrator | not counted | owner Checks 301 to 305 (O16b; 301 deferred); the orchestrator's state is stale (goal not set) |
 | subscriptions | about 41/50 | owner-run S0.7 (the app's first release), S1.10 (Check 178, deferred), S3.7 and S3.8 (now the portal's P0.4 to P0.6 and licence-key-v2's K0.2), S6.4, S7.4, S8.1, S8.2, S8.5 and S8.6 |
 | task-governance | not counted | owner Checks 137 and 138 |
-| troubleshoot-cloud | not counted | owner Check 680 (part (a) retired 2026-12-04, D3446; parts (b) and (c) wait on the next release, then `fugaro update`) |
+| troubleshoot-cloud | not counted | owner Check 680 (part (a) preempted by the cloud tier's review-account gate: fixed, #4699; run 2026-12-03, blocked; part c waits on a release with #4468, then `fugaro update`) |
 | update-overhaul | 20/20 | owner Check 960 (NU4 waits on it); UP3 merged (#4686) after its revert (#4589) and PU2 merged (#4601); docs/update-overhaul |
 | vision-model | not counted | owner Checks 520 and 521 (521's refusal reason merged, #4702; 521 run 2026-12-03, blocked; they wait on a release that carries `agent.auth`'s removal), the reserved Check 522; issue #1865 (milestone 0.26.0) |
 | workspace-credentials | 18/18 | owner-run Checks 850 and 851 |
