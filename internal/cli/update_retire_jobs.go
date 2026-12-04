@@ -178,63 +178,62 @@ func (r *initRun) retireProjectJobs(ctx context.Context, c *infra.Clients, t *tf
 	if err != nil {
 		return nil, userErr("%v", err)
 	}
-	if len(rets) == 0 {
-		// Nothing in the state is left to retire, but the document this run
-		// applies must still hold no row for a job the switch retired: prepare's
-		// refresh ran over the record before WithoutOldProjectJobs took the old
-		// declarations out of it, so it kept the rows the config still derives for
-		// them. Asked again here, over the stripped record, the same refresh
-		// forgets them (J5b): an installation whose old jobs are all gone admits
-		// none, and an update that retires nothing has to say so.
-		if err := r.forgetRetiredJobAccounts(wd); err != nil {
-			r.warn(fmt.Sprintf("the credentials service's job table was not refreshed: %v", err))
+	var kept []string
+	var byFamily []jobFamilyRetire
+	var rows []infra.Retirement
+	if len(rets) > 0 {
+		// A row no update retires by itself stops the whole set: a table entry
+		// this program has not decided on, or a resource the project module grew
+		// that holds data, is not something an unasked update takes down, and
+		// taking the rest of the instance apart around it would be half a
+		// retirement. Nothing was removed and nothing was deleted when this fires.
+		if stops := infra.ProjectJobRetireStops(rets); len(stops) > 0 {
+			var b strings.Builder
+			fmt.Fprintf(&b, "this update does not retire the %d project %s its configuration no longer declares: nothing was removed from Terraform's state and nothing was deleted.\n",
+				len(stops), plural(len(stops), "job resource", "job resources"))
+			for _, s := range stops {
+				fmt.Fprintf(&b, "  %s — %s\n", s.Address, s.Why)
+			}
+			b.WriteString("The project module is not one this release retires: report it, and keep the job declared until then.")
+			return nil, userErr("%s", b.String())
 		}
-		return nil, nil
-	}
-	// A row no update retires by itself stops the whole set: a table entry
-	// this program has not decided on, or a resource the project module grew
-	// that holds data, is not something an unasked update takes down, and
-	// taking the rest of the instance apart around it would be half a
-	// retirement. Nothing was removed and nothing was deleted when this fires.
-	if stops := infra.ProjectJobRetireStops(rets); len(stops) > 0 {
-		var b strings.Builder
-		fmt.Fprintf(&b, "this update does not retire the %d project %s its configuration no longer declares: nothing was removed from Terraform's state and nothing was deleted.\n",
-			len(stops), plural(len(stops), "job resource", "job resources"))
-		for _, s := range stops {
-			fmt.Fprintf(&b, "  %s — %s\n", s.Address, s.Why)
-		}
-		b.WriteString("The project module is not one this release retires: report it, and keep the job declared until then.")
-		return nil, userErr("%s", b.String())
-	}
-	kept, byFamily := r.deleteRetiredJobs(ctx, c, spec, declared, rets)
-	// An instance this run could not take down is a change left for a later
-	// update, and this run writes no fingerprint over one: the next run would
-	// skip the installation root before reaching this step (D3450).
-	r.rootDeferred = r.rootDeferred || len(kept) > 0
-	// An instance this run keeps stays WHOLE: its rows stay in Terraform's
-	// state, no delete at its addresses is admitted to the plan, and its job
-	// goes back into the document the plan is made from, out of the record this
-	// machine holds (carryKeptProjectJobs). Nothing about it is this run's to
-	// take apart, so the plan produces no address of it, and the next update
-	// retires it once the execution has finished. Removing its job's row
-	// instead — what this step used to do — left the apply below free to
-	// destroy the service account and the grants the run in flight reaches the
-	// runs bucket and Vertex through; and leaving the row in place without the
-	// job in the document is a plan that deletes a protected job, which refuses
-	// the whole update.
-	rows := infra.ProjectJobRetiredRows(rets, kept)
-	if len(kept) > 0 {
-		if err := r.carryKeptProjectJobs(wd, kept); err != nil {
-			return nil, err
+		kept, byFamily = r.deleteRetiredJobs(ctx, c, spec, declared, rets)
+		// An instance this run could not take down is a change left for a later
+		// update, and this run writes no fingerprint over one: the next run would
+		// skip the installation root before reaching this step (D3450).
+		r.rootDeferred = r.rootDeferred || len(kept) > 0
+		// An instance this run keeps stays WHOLE: its rows stay in Terraform's
+		// state, no delete at its addresses is admitted to the plan, and its job
+		// goes back into the document the plan is made from, out of the record this
+		// machine holds (carryKeptProjectJobs). Nothing about it is this run's to
+		// take apart, so the plan produces no address of it, and the next update
+		// retires it once the execution has finished. Removing its job's row
+		// instead — what this step used to do — left the apply below free to
+		// destroy the service account and the grants the run in flight reaches the
+		// runs bucket and Vertex through; and leaving the row in place without the
+		// job in the document is a plan that deletes a protected job, which refuses
+		// the whole update.
+		rows = infra.ProjectJobRetiredRows(rets, kept)
+		if len(kept) > 0 {
+			if err := r.carryKeptProjectJobs(wd, kept); err != nil {
+				return nil, err
+			}
 		}
 	}
-	// The service forgets the accounts of the jobs this run retires (J5b): the
-	// refresh runs in prepare, over the record the installation held BEFORE this
-	// step — where these jobs were still declared — so it is asked again here,
-	// over the document the retirement and the carry have just left: the jobs a
-	// run in flight kept are the ones it still names, and their rows stay.
+	// The service forgets the accounts of the jobs this run retires (J5b), and
+	// the refresh is asked on EVERY switched update whatever that update retires:
+	// prepare's own runs over the record before WithoutOldProjectJobs takes the
+	// old declarations out of it, so an update that retires nothing — an
+	// installation whose old jobs are all gone — would otherwise leave the rows
+	// the config still derives for them, and the next apply would admit accounts
+	// of jobs the installation does not hold. Asked here, over the document the
+	// strip and the carry have just left, the same refresh forgets them: the jobs
+	// a run in flight kept are the ones it still names, and their rows stay.
 	if err := r.forgetRetiredJobAccounts(wd); err != nil {
 		r.warn(fmt.Sprintf("the credentials service's job table was not refreshed: %v", err))
+	}
+	if len(rets) == 0 {
+		return nil, nil
 	}
 	// The addresses of the instances this run retires leave Terraform's state
 	// before the plan, which destroys nothing: the job is already gone (it was
