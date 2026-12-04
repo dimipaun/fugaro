@@ -56,6 +56,14 @@ type RepoRootOptions struct {
 // RepoRootVars is the repository root's terraform.tfvars.json: RepoVars,
 // plus allow_job_delete, which is always written so that a run without
 // --allow-job-delete puts the protection back.
+//
+// NoPerRepoJobs empties the repository's workflow set, and that is the whole of
+// J5c: modules/repo/workflows.tf instantiates the workflow module with
+// for_each = var.repo.workflows, so an empty set is a root that plans no
+// per-repository job, no job service account and no secret mount. Nothing else
+// of the module reads the workflow set but its two validations. The rest of the
+// repository's spec — its build account, its registry and its check job — is
+// not this step's and stays (IM3, IM4, IM5).
 func RepoRootVars(spec RepoSpec, o RepoRootOptions) ([]byte, error) {
 	data, err := RepoVars(spec)
 	if err != nil {
@@ -68,6 +76,11 @@ func RepoRootVars(spec RepoSpec, o RepoRootOptions) ([]byte, error) {
 		return nil, err
 	}
 	doc["allow_job_delete"] = o.AllowJobDelete
+	if o.NoPerRepoJobs {
+		if repo, ok := doc["repo"].(map[string]any); ok {
+			repo["workflows"] = map[string]any{}
+		}
+	}
 	return sortedJSON(doc)
 }
 

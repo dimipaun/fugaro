@@ -6301,7 +6301,10 @@ func (r *initRun) repoEngine(ctx context.Context, dir, bin string, embedded bool
 			return initErr(err)
 		}
 	}
-	rootOpts := infra.RepoRootOptions{}
+	// Once the installation's launches have moved to the profile jobs, a
+	// repository's root plans none of the jobs the job model retired (J5c):
+	// every workflow of the config is mapped, which is what the switch is.
+	rootOpts := infra.RepoRootOptions{NoPerRepoJobs: infra.ProjectJobModelSwitchOn(lc)}
 	if o.printVars {
 		data, err := infra.RepoRootVars(spec, rootOpts)
 		if err != nil {
