@@ -725,8 +725,12 @@ func (s *Server) probeOne(ctx context.Context, sel *creds.Selector, id Identity,
 					"credential", c.Name, "repository", id.Slug, "run", id.Run,
 					"stage", stageOf(cl))
 			} else {
+				// The answer is a 2xx — the credential works — so it carried no
+				// error type of its own; the mark line records that, rather than
+				// a rate_limit_error the probe never said, which is the "why" an
+				// operator reads a past hold back from.
 				s.logUsageMark(id, cl, c.Name, ans.resp.StatusCode, ans.resp.Header,
-					usageLimitReading{limit: true, reset: m.Until, source: "window"}, rateLimitEventType)
+					usageLimitReading{limit: true, reset: m.Until, source: "window"}, errorTypeOfBody(ans.resp.Body))
 			}
 		}
 	case probeRefused:
@@ -739,8 +743,11 @@ func (s *Server) probeOne(ctx context.Context, sel *creds.Selector, id Identity,
 		}
 		_, werr = sel.Exhausted(recordCtx, c.Name, c.Tier, reset)
 		if werr == nil {
+			// The answer's OWN type, as the forward path reads it: the probe's
+			// 429 is the answer this hold is investigated from, and a constant
+			// would name a type the answer may never have carried.
 			s.logUsageMark(id, cl, c.Name, ans.resp.StatusCode, hdr,
-				usageLimitReading{limit: true, reset: reset, source: src}, rateLimitEventType)
+				usageLimitReading{limit: true, reset: reset, source: src}, errorTypeOfBody(ans.resp.Body))
 		}
 	default:
 		_, werr = sel.ProbeFailed(recordCtx, c.Name, c.Tier)

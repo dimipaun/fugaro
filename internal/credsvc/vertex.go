@@ -332,7 +332,17 @@ func (s *Server) serveVertex(ctx context.Context, w http.ResponseWriter, id Iden
 		// A usage limit, or Google's own quota refusal: nothing has been
 		// streamed, so the walk may move to its next source, and the mark
 		// carries whatever reset the answer named.
-		errType := rateLimitEventType
+		//
+		// The error type is the answer's OWN, read here because the answer is
+		// withheld and nothing downstream needs its body: a Google quota refusal
+		// logs the Google status it carried, and a Claude one on Vertex the
+		// Anthropic type it carried, rather than a constant neither of them may
+		// have said. A Gemini body was already read whole (geminiRaw) and its
+		// reader replaced with NoBody, so it is read from there.
+		errType := errorTypeOfBody(ans.resp.Body)
+		if gemini {
+			errType = errorTypeOfBody(bytes.NewReader(geminiRaw))
+		}
 		ans.resp.Body.Close()
 		if fail := s.settleCall(ctx, cl, unchargedUsage()); fail != nil {
 			s.refuseMeter(ctx, w, id, PurposeForward, fail)

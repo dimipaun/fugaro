@@ -204,6 +204,10 @@ func TestThePauseDecisionLogNamesItsInputs(t *testing.T) {
 		"min_pause=30m0s",
 		"max_pause=6h0m0s",
 		"stage=implement",
+		// resumable is whether the stage the pause was decided in is one a
+		// resumed run can enter; implement is, so a pause in it is one a resume
+		// picks up rather than a record nothing acts on.
+		"resumable=true",
 	} {
 		if !strings.Contains(logs, want) {
 			t.Errorf("the decision line carries no %q: %s", want, logs)

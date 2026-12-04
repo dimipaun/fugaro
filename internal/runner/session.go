@@ -470,14 +470,11 @@ func (r *run) prepareResume(ctx context.Context) error {
 }
 
 // resumeStage is the stage a resume enters: the stage the paused run was in,
-// when it is one this image can enter. Those are the runner's two work stages
-// and the review stages — the stages whose whole state is what the pause
-// names, the session the branch was worked in, the checkout at the commit it
-// pushed and the pull request's own diff — so entering one of them again is
-// carrying on the paused stage and not starting it afresh.
+// when it is one this image can enter. config.IsResumableStage is that set and
+// the one place it is spelled, so the credentials service's pause line and this
+// reader cannot disagree about which stages a pause may return to.
 func resumeStage(stage string) (string, error) {
-	switch {
-	case stage == "implement" || stage == "fix" || config.IsReviewStage(stage):
+	if config.IsResumableStage(stage) {
 		return stage, nil
 	}
 	// Anything else — a plan, a render, a digest, a finalize, a stage a later

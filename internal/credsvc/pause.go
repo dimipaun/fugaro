@@ -47,6 +47,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/routing"
@@ -358,6 +359,13 @@ func (s *Server) answerExhausted(ctx context.Context, slug, run, resumes string,
 		"min_pause", set.minPause.String(),
 		"max_pause", set.maxPause.String(),
 		"stage", stage,
+		// resumable is whether the stage the pause was decided in is one a
+		// resumed run can enter (config.IsResumableStage). A pause in a stage no
+		// resume can pick up is a record nothing acts on, which is the failure
+		// this part of the contract exists to prevent, so the line says which of
+		// the two it decided: the runner refuses such a pause at the writer, and
+		// this is the same fact read at the decision.
+		"resumable", config.IsResumableStage(stage),
 		"resident", set.resident,
 	)
 	if dec.action != runstore.ActionPause {

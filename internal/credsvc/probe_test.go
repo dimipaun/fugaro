@@ -1289,6 +1289,13 @@ func TestProbeSuccessInsideTheWindow(t *testing.T) {
 			t.Errorf("the mark line carries no %q: %s", want, logs)
 		}
 	}
+	// The hold's error_type is the answer's OWN, and the answer was a 2xx: the
+	// credential worked, so it carried no error type. A rate_limit_error here
+	// would be a type the probe never said, which is the "why" an operator reads
+	// a past hold back from.
+	if strings.Contains(logs, "error_type=rate_limit_error") {
+		t.Errorf("the window hold logs an error type its 2xx answer never carried: %s", logs)
+	}
 }
 
 // TestScrubRemovesWhatTheLoaderHolds is the arming audit.go insists on: the

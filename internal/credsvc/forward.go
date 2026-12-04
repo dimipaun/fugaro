@@ -2122,9 +2122,13 @@ func readUsageLimit(h http.Header, now time.Time) usageLimitReading {
 const maxErrorTypeBytes = 4 << 10
 
 // errorTypeOfBody reads at most maxErrorTypeBytes of an error body and answers
-// the JSON error's own type — "rate_limit_error", "overloaded_error" — or ""
-// when the body is not the JSON this reads. It is the ONLY part of a body a log
-// line of this service may carry: never a message, never a token, never a value.
+// the JSON error's own type: Anthropic's "rate_limit_error" or
+// "overloaded_error" from `error.type` (or a bare top-level `type`), or a
+// Google answer's `error.status` — "RESOURCE_EXHAUSTED" — which is that wire's
+// spelling of the same fact. It answers "" when the body is not the JSON this
+// reads, and for a 2xx there is no error to name at all. It is the ONLY part of
+// a body a log line of this service may carry: never a message, never a token,
+// never a value.
 func errorTypeOfBody(body io.Reader) string {
 	if body == nil {
 		return ""
@@ -2133,16 +2137,20 @@ func errorTypeOfBody(body io.Reader) string {
 	var doc struct {
 		Type  string `json:"type"`
 		Error struct {
-			Type string `json:"type"`
+			Type   string `json:"type"`
+			Status string `json:"status"`
 		} `json:"error"`
 	}
 	if json.Unmarshal(buf, &doc) != nil {
 		return ""
 	}
-	if doc.Error.Type != "" {
+	switch {
+	case doc.Error.Type != "":
 		return doc.Error.Type
+	case doc.Type != "":
+		return doc.Type
 	}
-	return doc.Type
+	return doc.Error.Status
 }
 
 // ratelimitHeaderPairs are one answer's Anthropic unified rate-limit headers as
