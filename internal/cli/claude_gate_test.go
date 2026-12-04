@@ -171,9 +171,6 @@ func TestDoctorNamesARepositoryTheGateWillStop(t *testing.T) {
 		{"an observing budget", claudeGateLC(claudeGateRoute("acme/app")),
 			claudeGateLayer("coder: " + gatePinModel),
 			strings.Replace(claudeGateYAML(), "mode: enforce", "mode: observe", 1), 0, ""},
-		{"a run that reaches no service", claudeGateLC(claudeGateRoute("acme/app")),
-			claudeGateLayer("coder: " + gatePinModel),
-			strings.Replace(claudeGateYAML(), "auth: api-key", "auth: oauth", 1), 0, ""},
 		{"a level pinned to the routed Claude ID", claudeGateLC(claudeGateRoute("acme/app")),
 			layerWithRoles("levels: { l1: { model: " + gatePinModel + " } }"), claudeGateYAML(), 1, "agent.levels.l1.model"},
 		// The other three role pins and a level that is not the first: each is

@@ -41,8 +41,8 @@ func TestValidatePricesEveryMode(t *testing.T) {
 	// refusal above sends the reader (P8).
 	const priced = "model_prices:\n  claude-acme-1: { input_per_m: 1, output_per_m: 5 }\n"
 	for name, budget := range modes {
-		if _, err := validateProblems(t, budgetProject(t, budget+priced, pins)); err != nil {
-			t.Errorf("%s with a price: %v", name, err)
+		if out, err := validateProblems(t, budgetProject(t, budget+priced, pins)); err != nil {
+			t.Errorf("%s with a price: %v\n%s", name, err, out)
 		}
 	}
 }

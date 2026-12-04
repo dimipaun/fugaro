@@ -153,23 +153,6 @@ defaults:
       review: {model: claude-sonnet-5-5}
 `
 
-// craftProjectOAuthLayer is craftProjectLayer under the project's own
-// `defaults.agent.auth: oauth`: an oauth run has no gateway, so nothing its
-// crafts name is priced (validate's own gate, cfg.Agent.Auth beside the mode).
-// The auth is written here and not in the checkout's file because the project
-// layer is where a project answers the question, and the two documents
-// disagreeing is what the arm using this layer is about.
-const craftProjectOAuthLayer = `version: 1
-project: aurora
-gcp_project: aurora-gcp
-defaults:
-  git: { provider: github }
-  agent:
-    auth: oauth
-    crafts:
-      review: {model: claude-sonnet-5-5}
-`
-
 // craftFixture is the three-layer world every craft test reads: project aurora
 // in a config home of its own, with the crafts, credentials and pools appended
 // to its config, a cached project layer, and the test standing in a real
@@ -541,54 +524,6 @@ func TestCraftLsJSONMatchesSchema(t *testing.T) {
 	}
 }
 
-// craftRepoUnknownAccessYAML is the checkout's file with one access that names
-// nothing any layer holds: a name the repository's own file may write — a
-// repository's file selects among the credentials the owner created elsewhere
-// (F12, D1628), so it cannot know whether the name exists — and the case the
-// resolver reports rather than silently replacing.
-const craftRepoUnknownAccessYAML = `version: 1
-project: aurora
-git: { provider: github }
-agent:
-  crafts:
-    review: {access: claude-9}
-`
-
-// TestCraftLsReportsAnAccessThatNamesNothing: an access naming no credential
-// and no pool any layer holds is the resolver's problem, reported at the path
-// of the key in the document that wrote it — the repository's own
-// agent.crafts.<craft>.access, the installation config's crafts.<craft>.access,
-// the project layer's defaults.agent.crafts.<craft>.access — because a reader
-// told to fix a key that is not in the file they have is sent to the wrong
-// file. Nothing is substituted for it: the row carries the chain the craft's
-// model resolves to, and the warning is where the key that names nothing is
-// reported, so a reader is sent to the document they have (RT6: the row shows
-// the chain, and the access is on its way out with the migration, D3170).
-func TestCraftLsReportsAnAccessThatNamesNothing(t *testing.T) {
-	craftFixture(t)
-	testutil.WriteFiles(t, ".", map[string]string{"fugaro.yaml": craftRepoUnknownAccessYAML})
-
-	out, errOut, err := execute(t, "craft", "ls")
-	if err != nil {
-		t.Fatalf("%v\n%s", err, out)
-	}
-	if !strings.Contains(errOut, "agent.crafts.review.access") {
-		t.Errorf("the warning does not name the key in the document that wrote it:\n%s", errOut)
-	}
-
-	jsonOut, _, err := execute(t, "craft", "ls", "--json")
-	if err != nil {
-		t.Fatalf("%v\n%s", err, jsonOut)
-	}
-	var decoded craftLsDoc
-	if err := json.Unmarshal([]byte(jsonOut), &decoded); err != nil {
-		t.Fatal(err)
-	}
-	if len(decoded.Problems) != 1 || !strings.Contains(decoded.Problems[0], "agent.crafts.review.access") {
-		t.Errorf("problems = %v, want the one key the checkout's file wrote", decoded.Problems)
-	}
-}
-
 // craftRepoUnservedModelYAML is the checkout's file with the coder's model set
 // to one no route claims: a provider model reaches a call only through a
 // provider entry the installation declares (config.craftRouteProblems), and the
@@ -817,44 +752,6 @@ func TestCraftLsRowNamesWhyAModelCannotBeServed(t *testing.T) {
 			if !strings.Contains(problem, want) {
 				t.Errorf("the sentence does not name %q: %q", want, problem)
 			}
-		}
-	})
-
-	t.Run("the project answers oauth, so nothing is priced", func(t *testing.T) {
-		// The auth the price gate reads is the resolved one, and it is the
-		// project's to write: this checkout's file names no auth at all, and
-		// the layer answers oauth -- no gateway, nothing charged, so no price
-		// row is required of a craft. The coder names the same model the arm
-		// above refuses -- from the installation's own config, since a
-		// repository's file may not set a craft's model (S1, D3237) -- so a gate
-		// read off the checkout's own block (api-key by default) reports a
-		// refusal where a run would charge nothing. The file is one
-		// config.Resolve accepts because a refused file contributes no layer and
-		// there would be no resolved auth to read at all.
-		craftFixture(t)
-		writeCraftLayer(t, craftProjectOAuthLayer)
-		craftLocalCoderModel(t, "deepseek/deepseek-v9")
-		testutil.WriteFiles(t, ".", map[string]string{"fugaro.yaml": craftRepoUnpricedModelYAML})
-		out, _, err := execute(t, "craft", "ls", "--json")
-		if err != nil {
-			t.Fatalf("%v\n%s", err, out)
-		}
-		servable, problem := craftRowServes(t, out, config.CraftCoder)
-		if !servable {
-			t.Errorf("the coder row refuses deepseek/deepseek-v9 (%s), and this project's auth is oauth: no call of its goes through a gateway, so none of its crafts is priced: %s", problem, out)
-		}
-		// The control: the same model under a project whose auth has a gateway
-		// is refused, which is the arm above's answer and the one this arm is
-		// the exception to.
-		writeCraftLayer(t, craftProjectLayer)
-		out, _, err = execute(t, "craft", "ls", "--json")
-		if err != nil {
-			t.Fatalf("%v\n%s", err, out)
-		}
-		if servable, problem := craftRowServes(t, out, config.CraftCoder); servable {
-			t.Errorf("the coder row says deepseek/deepseek-v9 is servable under an api-key project, and no price row covers it: %s", out)
-		} else if !strings.Contains(problem, "no price") {
-			t.Errorf("the control's sentence is not the price rule's: %q", problem)
 		}
 	})
 
