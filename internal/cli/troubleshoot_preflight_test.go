@@ -117,6 +117,10 @@ func preflightRuns(f *cloudFixture) string { return filepath.Join(f.dir, "runs")
 func TestTroubleshootPreflightLaunchesNothing(t *testing.T) {
 	f := preflightFixture(t, "off")
 	f.appendConfig(t, "credentials_service: { url: "+credentialsServiceFixtureURL+" }\n")
+	// The implicit review-only job is composed only from a config that records
+	// one GitHub App ID; without it the launch, and so the pre-flight, refuse.
+	recordGitHubAppID(t)
+	publishPolicy(t, f, `{"version":9,"allow_repos":["github/acme/*"]}`)
 	before := bucketTree(t, preflightRuns(f.cloudFixture))
 	spec := preflightSpec()
 	if err := runPreflight(t, f, spec); err != nil {

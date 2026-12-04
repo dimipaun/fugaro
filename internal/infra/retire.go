@@ -434,13 +434,15 @@ func workflowKind(typ string) string {
 	return "IAM member"
 }
 
-// variantCause is why a workflow variant retired, in the user's words. A
-// variant key is gcp.WorkflowVariant's "<workflow>" or
-// "<workflow>_<account>" -- a workflow name never contains "_" (its charset
-// is what makes the join unambiguous) -- so the key says which of the two
-// config changes it was: a named account that is no longer a variant this
-// repository deploys (design row A), or a workflow that left fugaro.yaml
-// altogether (row C).
+// variantCause is why a workflow variant retired, in the user's words. Every
+// key this release plans IS a workflow name (JX7); the key a release-1
+// installation's state still holds may be "<workflow>_<account>" -- a
+// workflow name never contains "_" (its charset is what makes the join
+// unambiguous) -- so that older form says which of the two config changes it
+// was: a named Claude account that is no longer a variant this repository
+// deploys (design row A, which is what the switch away from a job per account
+// makes of every such key), or a workflow that left fugaro.yaml altogether
+// (row C).
 func variantCause(key string, spec RepoSpec) string {
 	names := map[string]bool{}
 	for _, ws := range spec.Workflows {

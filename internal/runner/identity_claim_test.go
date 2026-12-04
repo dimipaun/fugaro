@@ -16,6 +16,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/runstore"
+	"github.com/dimipaun/fugaro/internal/selfupgrade"
 	"golang.org/x/oauth2"
 )
 
@@ -738,5 +739,405 @@ func TestAReexecdRunClaimsWithTheNonceItsProcessDrew(t *testing.T) {
 	}
 	if req.Nonce != drawn {
 		t.Errorf("the claim carries a fresh nonce, want the one the pre-exec process drew: the service reads another nonce as a second claimant")
+	}
+}
+
+// TestReexecRunReusesTheClaimNonce: a process an upgrade re-exec'd into claims
+// the ticket again with the nonce the process before it drew, and the service
+// answers the same identity -- its own retry (R2) and not a second claim. The
+// run then completes on it, so the sequence the re-exec runs twice ends with
+// one identity and one finished run.
+func TestReexecRunReusesTheClaimNonce(t *testing.T) {
+	b := newCascade(t, cascadeConfig(t), &cascadeService{})
+	custom, err := mintClaimed(t, b, claimedClaims("app"), time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	shared := strings.Repeat("n", 43)
+	answerClaim(t, b, func(_ int, _ http.Header, body []byte) anthropicfake.Reply {
+		var req identitywire.ClaimRequest
+		if err := json.Unmarshal(body, &req); err != nil {
+			t.Fatal(err)
+		}
+		if req.Nonce != shared {
+			// A nonce other than the one the pre-exec process drew is a second
+			// claimant and the service refuses it (R5); the shared nonce is the
+			// same claim retried and is answered.
+			refused, _ := json.Marshal(credsvc.WireError{Error: identitywire.RefusalIdentityRefused, Message: "the ticket was already claimed"})
+			return anthropicfake.Reply{Status: http.StatusConflict, Header: jsonHeader(), Body: string(refused)}
+		}
+		return claimAnswer(t, custom)
+	})
+	claimed(t, b)
+	b.deps.UpgradedDir = "/installed"
+	b.deps.Env = append(b.deps.Env, selfupgrade.EnvDir+"=/installed", runner.ClaimNonceEnv+"="+shared)
+
+	rec, err := b.run(t, implement("feature"), review("ship", 0))
+	if err != nil || rec == nil || rec.Status != runstore.StatusSucceeded {
+		t.Fatalf("a re-exec'd run that reuses the claim's nonce must finish on it: rec = %+v, err = %v", rec, err)
+	}
+	calls := claimCalls(t, b.fake)
+	if len(calls) != 1 {
+		t.Fatalf("the claim was sent %d times, want the run's one", len(calls))
+	}
+	var req identitywire.ClaimRequest
+	if err := json.Unmarshal(calls[0].body, &req); err != nil {
+		t.Fatal(err)
+	}
+	if req.Nonce != shared {
+		t.Errorf("the claim presents the nonce %q, want the pre-exec process's %q: a fresh one is a second claim (R5)", req.Nonce, shared)
+	}
+	// One run, one record: the re-exec's two executions of this sequence do not
+	// write the run down twice, and the run's budget opens once (the run would
+	// halt, not succeed, on a second session or a lost claim).
+	if _, err := b.store.ReadRecord(context.Background()); err != nil {
+		t.Fatalf("the finished run wrote no record: %v", err)
+	}
+}
+
+// TestReexecWithoutTheClaimNonceNamesTheFix: the process an upgrade re-exec'd
+// into has no nonce to reuse because the image's runner predates it, so its own
+// pre-exec claim is why the service refuses. The halt names that step and the
+// fix -- `fugaro update`, which rebuilds the image -- and never the generic
+// "start a new run", which would halt the same way on the same image.
+func TestReexecWithoutTheClaimNonceNamesTheFix(t *testing.T) {
+	b := newCascade(t, cascadeConfig(t), &cascadeService{})
+	body, err := json.Marshal(credsvc.WireError{Error: identitywire.RefusalIdentityRefused, Message: "the ticket was already claimed"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	answerClaim(t, b, func(int, http.Header, []byte) anthropicfake.Reply {
+		return anthropicfake.Reply{Status: http.StatusConflict, Header: jsonHeader(), Body: string(body)}
+	})
+	claimed(t, b)
+	// The marker of a process the upgrade re-exec'd into, with no ClaimNonceEnv:
+	// the pre-exec runner did not carry the nonce across the exec.
+	b.deps.UpgradedDir = "/installed"
+	b.deps.Env = append(b.deps.Env, selfupgrade.EnvDir+"=/installed")
+
+	rec, err := b.run(t, implement("feature"), review("ship", 0))
+	if err != nil {
+		t.Fatalf("a halt is an outcome and not an error: %v", err)
+	}
+	if rec == nil || rec.Status != runstore.StatusHalted || rec.Halt == nil || rec.Halt.Reason != runstore.HaltBudgetUnavailable {
+		t.Fatalf("the run did not halt on the claim its pre-exec process made: %+v", rec)
+	}
+	detail := rec.Halt.Detail
+	for _, want := range []string{"ticket", "upgrad", "fugaro update", "rebuilds the run's image"} {
+		if !strings.Contains(detail, want) {
+			t.Errorf("the halt does not name %q: %q", want, detail)
+		}
+	}
+	if strings.Contains(detail, "Start a new run") {
+		t.Errorf("the halt falls back to the generic fix a second run onto the same image would hit: %q", detail)
+	}
+}
+
+// TestReexecHoldsItsPreclaimedIdentity: the identity the pre-exec process
+// claimed travels the upgrade as Deps.ClaimedToken, so the re-exec'd run holds
+// it and claims nothing again -- the claim, the budget session and the record
+// are each written once however many times the upgrade re-runs the sequence.
+func TestReexecHoldsItsPreclaimedIdentity(t *testing.T) {
+	b := newCascade(t, cascadeConfig(t), &cascadeService{})
+	custom, err := mintClaimed(t, b, claimedClaims("app"), time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	claimed(t, b)
+	b.deps.ClaimedToken = custom
+	b.deps.UpgradedDir = "/installed"
+	b.deps.Env = append(b.deps.Env, selfupgrade.EnvDir+"=/installed")
+	// Any claim at all is refused, so a run that succeeds proves it made none.
+	body, err := json.Marshal(credsvc.WireError{Error: identitywire.RefusalIdentityRefused, Message: "the ticket was already claimed"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	answerClaim(t, b, func(int, http.Header, []byte) anthropicfake.Reply {
+		return anthropicfake.Reply{Status: http.StatusConflict, Header: jsonHeader(), Body: string(body)}
+	})
+
+	rec, err := b.run(t, implement("feature"), review("ship", 0))
+	if err != nil || rec == nil || rec.Status != runstore.StatusSucceeded {
+		t.Fatalf("a re-exec'd run holding the identity its process claimed must finish on it: rec = %+v, err = %v", rec, err)
+	}
+	if got := b.claimCount(); got != 0 {
+		t.Errorf("the re-exec'd run claimed the ticket %d times, want none: it holds the identity the process before it claimed (R5)", got)
+	}
+}
+
+// bucketConfigFor is the launch state OpenRunBucket opens a run's bucket with,
+// as exec.go builds it: the fixture's job environment and budget backend, a
+// bucket of this test's own, and upgradedDir when this process is one an
+// upgrade re-exec'd into. The claim route answers from the fake's own Func, so
+// the test scripts it before calling this.
+func bucketConfigFor(t *testing.T, b *bk, upgradedDir string) runner.RunBucketConfig {
+	t.Helper()
+	return runner.RunBucketConfig{
+		URL: "file://" + t.TempDir(), Slug: repoSlug, RunID: runID,
+		Backend: b.deps.Backend, Env: append([]string{}, b.deps.Env...),
+		Execution: b.deps.Execution, Log: b.deps.Log, UpgradedDir: upgradedDir,
+	}
+}
+
+// answerClaimAndNoStorage makes the fixture's upstream answer the claim route
+// with answer (n is the claim's number, 1 for the first) and the storage route
+// as absent (404). The absent route is what a rig's directory bucket is opened
+// past: OpenRunBucket reads it as a service that serves no storage route and
+// opens the bucket on the job's own credentials (C-RS).
+func answerClaimAndNoStorage(t *testing.T, b *bk, answer func(n int, header http.Header, body []byte) anthropicfake.Reply) {
+	t.Helper()
+	model := b.fake.Func
+	if model == nil {
+		t.Fatal("the fixture's upstream answers no calls: a cascade run's own route through the service is what these tests read")
+	}
+	var mu sync.Mutex
+	n := 0
+	b.fake.Func = func(r *http.Request, body []byte) anthropicfake.Reply {
+		switch r.URL.Path {
+		case identitywire.ClaimPath:
+			mu.Lock()
+			n++
+			this := n
+			mu.Unlock()
+			return answer(this, r.Header, body)
+		case credsvc.StorageTokenPath:
+			return anthropicfake.Reply{Status: http.StatusNotFound, Body: "this stand-in serves no storage route"}
+		}
+		return model(r, body)
+	}
+}
+
+// storageAsks is how many times the fixture's upstream was asked for a storage
+// token: the ask the re-exec's two processes each make, if the step is
+// duplicated at all.
+func storageAsks(b *bk) int {
+	n := 0
+	for _, r := range b.fake.Seen() {
+		if r.URL.Path == credsvc.StorageTokenPath {
+			n++
+		}
+	}
+	return n
+}
+
+// TestOpenRunBucketReclaimsWithTheNonceThePreExecProcessDrew: the start of a
+// run the upgrade re-execs is OpenRunBucket, run twice -- once in the process
+// before the exec, once in the one after it. The claim those two share is the
+// same claim both times: the nonce the first drew travels in the environment
+// (ClaimNonceEnv) and the service answers the second with the same identity
+// (R2). A fresh nonce is a second claimant, which the service refuses (R5) --
+// the halt this whole sequence exists to avoid.
+func TestOpenRunBucketReclaimsWithTheNonceThePreExecProcessDrew(t *testing.T) {
+	b := newCascade(t, cascadeConfig(t), &cascadeService{})
+	custom, err := mintClaimed(t, b, claimedClaims("app"), time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	nonces := map[string]int{}
+	answerClaimAndNoStorage(t, b, func(_ int, _ http.Header, body []byte) anthropicfake.Reply {
+		var req identitywire.ClaimRequest
+		if err := json.Unmarshal(body, &req); err != nil {
+			t.Fatal(err)
+		}
+		mu.Lock()
+		nonces[req.Nonce]++
+		mu.Unlock()
+		return claimAnswer(t, custom)
+	})
+	ctx := context.Background()
+
+	pre := bucketConfigFor(t, b, "")
+	var nonce string
+	pre.Nonce = &nonce
+	preBucket, preToken, err := runner.OpenRunBucket(ctx, pre)
+	if err != nil {
+		t.Fatalf("the pre-exec process could not open the run's bucket: %v", err)
+	}
+	preBucket.Close()
+	if nonce == "" {
+		t.Fatal("the pre-exec process drew no nonce to hand the process it re-execs into")
+	}
+
+	// The process the upgrade re-execs into: the same job, the marker of the
+	// install, and the nonce the process before it handed across the exec.
+	post := bucketConfigFor(t, b, "/installed")
+	post.Env = append(post.Env, runner.ClaimNonceEnv+"="+nonce)
+	postBucket, postToken, err := runner.OpenRunBucket(ctx, post)
+	if err != nil {
+		t.Fatalf("the re-exec'd process could not reopen the run's bucket on the same claim: %v", err)
+	}
+	defer postBucket.Close()
+
+	if preToken == "" || preToken != postToken {
+		t.Fatalf("the two processes hold %q and %q: the re-exec'd process takes the identity the first claimed, not a second one", preToken, postToken)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(nonces) != 1 || nonces[nonce] != 2 {
+		t.Fatalf("the service read the nonces %v, want the one the pre-exec process drew, twice (R2)", nonces)
+	}
+	// Opening a bucket writes no record: the record, the budget session and its
+	// lease belong to the process after the exec, so the steps that do NOT run
+	// twice have nothing written here yet.
+	if _, rerr := runstore.Open(postBucket.Bucket, repoSlug, runID).ReadRecord(ctx); rerr == nil {
+		t.Error("opening the bucket wrote the run's record: the record is the post-exec process's, and nothing before the exec writes one")
+	}
+}
+
+// TestOpenRunBucketRerunsTheExchangeAndStorageAskSafely: the other two steps
+// both of the re-exec's processes run -- the exchange of the custom token for
+// the run's Firebase identity, and the ask for the storage token -- hold no
+// one-time resource, so the second execution is a second token for the same
+// identity and nothing is spent twice. Both asks are counted at their own
+// stand-in: the identity toolkit's exchanges, and the upstream's storage route.
+func TestOpenRunBucketRerunsTheExchangeAndStorageAskSafely(t *testing.T) {
+	b := newCascade(t, cascadeConfig(t), &cascadeService{})
+	custom, err := mintClaimed(t, b, claimedClaims("app"), time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	answerClaimAndNoStorage(t, b, func(int, http.Header, []byte) anthropicfake.Reply {
+		return claimAnswer(t, custom)
+	})
+	ctx := context.Background()
+
+	pre := bucketConfigFor(t, b, "")
+	var nonce string
+	pre.Nonce = &nonce
+	preBucket, _, err := runner.OpenRunBucket(ctx, pre)
+	if err != nil {
+		t.Fatalf("the pre-exec process could not open the run's bucket: %v", err)
+	}
+	preBucket.Close()
+	if got := b.itk.Exchanges(); got != 1 {
+		t.Fatalf("the pre-exec process exchanged the identity %d times, want its one", got)
+	}
+
+	post := bucketConfigFor(t, b, "/installed")
+	post.Env = append(post.Env, runner.ClaimNonceEnv+"="+nonce)
+	postBucket, _, err := runner.OpenRunBucket(ctx, post)
+	if err != nil {
+		t.Fatalf("the re-exec'd process could not open the run's bucket: %v", err)
+	}
+	defer postBucket.Close()
+	if got := b.itk.Exchanges(); got != 2 {
+		t.Errorf("the re-exec'd process exchanged the identity %d times, want a second: the exchange is repeatable and the process holds no session of the first", got)
+	}
+	if got := storageAsks(b); got != 2 {
+		t.Errorf("the storage token was asked for %d times, want once per process: the ask is repeatable and holds no one-time resource", got)
+	}
+}
+
+// TestOpenRunBucketAfterTheReexecNamesTheImage: an image whose runner predates
+// the claim nonce claims the run's ticket before it upgrades and can hand
+// nothing across the exec, so the re-exec'd process's own claim is refused as
+// already claimed (identity_refused). The halt names the step and the fix that
+// works -- fugaro update, which rebuilds the run's image -- and never the
+// generic "start a new run", which halts the same way on the same image.
+//
+// Mutation (verified, run and restored): gate claimLostToPreExec on
+// r.d.UpgradedDir left unset by OpenRunBucket -- this test fails, and the halt
+// reads "Start a new run".
+func TestOpenRunBucketAfterTheReexecNamesTheImage(t *testing.T) {
+	b := newCascade(t, cascadeConfig(t), &cascadeService{})
+	custom, err := mintClaimed(t, b, claimedClaims("app"), time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused, err := json.Marshal(credsvc.WireError{Error: identitywire.RefusalIdentityRefused, Message: "the ticket was already claimed"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	answerClaimAndNoStorage(t, b, func(n int, _ http.Header, _ []byte) anthropicfake.Reply {
+		if n > 1 {
+			return anthropicfake.Reply{Status: http.StatusConflict, Header: jsonHeader(), Body: string(refused)}
+		}
+		return claimAnswer(t, custom)
+	})
+	ctx := context.Background()
+
+	pre := bucketConfigFor(t, b, "")
+	var nonce string
+	pre.Nonce = &nonce
+	preBucket, _, err := runner.OpenRunBucket(ctx, pre)
+	if err != nil {
+		t.Fatalf("the pre-exec process's claim was refused, so the test proves nothing: %v", err)
+	}
+	preBucket.Close()
+
+	// The re-exec'd process: the install marker is set and the environment
+	// carries no nonce -- the image's runner had none to hand across.
+	post := bucketConfigFor(t, b, "/installed")
+	if _, _, err := runner.OpenRunBucket(ctx, post); err == nil {
+		t.Fatal("the re-exec'd process advanced on a claim the service refused")
+	} else {
+		msg := err.Error()
+		for _, want := range []string{"image's runner", "fugaro update", "rebuilds the run's image"} {
+			if !strings.Contains(msg, want) {
+				t.Errorf("the refusal does not name %q: %q", want, msg)
+			}
+		}
+		if strings.Contains(msg, "Start a new run") {
+			t.Errorf("the refusal falls back to the fix a second run onto the same image would hit: %q", msg)
+		}
+	}
+}
+
+// TestOpenRunBucketAfterTheReexecNamesALostRace: a re-exec'd process that DID
+// carry the pre-exec process's nonce and is still refused is an ordinary lost
+// race -- someone claimed the ticket first -- and must read as one (Start a new
+// run), never as the old-image halt whose fix (fugaro update) would not help.
+// The marker alone is not the shape: the marker with no nonce is the image
+// (TestOpenRunBucketAfterTheReexecNamesTheImage); the marker with a nonce is
+// this.
+//
+// Mutation (verified, run and restored): drop the nonce half of
+// claimLostToPreExec (return r.d.UpgradedDir != "") -- this test fails, and the
+// lost race reads "image's runner" and sends the owner to fugaro update.
+func TestOpenRunBucketAfterTheReexecNamesALostRace(t *testing.T) {
+	b := newCascade(t, cascadeConfig(t), &cascadeService{})
+	custom, err := mintClaimed(t, b, claimedClaims("app"), time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused, err := json.Marshal(credsvc.WireError{Error: identitywire.RefusalIdentityRefused, Message: "the ticket was already claimed"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	answerClaimAndNoStorage(t, b, func(n int, _ http.Header, _ []byte) anthropicfake.Reply {
+		if n > 1 {
+			return anthropicfake.Reply{Status: http.StatusConflict, Header: jsonHeader(), Body: string(refused)}
+		}
+		return claimAnswer(t, custom)
+	})
+	ctx := context.Background()
+
+	pre := bucketConfigFor(t, b, "")
+	var nonce string
+	pre.Nonce = &nonce
+	preBucket, _, err := runner.OpenRunBucket(ctx, pre)
+	if err != nil {
+		t.Fatalf("the pre-exec process's claim was refused, so the test proves nothing: %v", err)
+	}
+	preBucket.Close()
+
+	// The re-exec'd process: the install marker is set AND the nonce the process
+	// before it drew travelled across -- a run that upgraded, not an image that
+	// predates the nonce.
+	post := bucketConfigFor(t, b, "/installed")
+	post.Env = append(post.Env, runner.ClaimNonceEnv+"="+nonce)
+	if _, _, err := runner.OpenRunBucket(ctx, post); err == nil {
+		t.Fatal("the re-exec'd process advanced on a claim the service refused")
+	} else {
+		msg := err.Error()
+		for _, want := range []string{"identity_refused", "Start a new run"} {
+			if !strings.Contains(msg, want) {
+				t.Errorf("the lost race does not read as one (%q missing): %q", want, msg)
+			}
+		}
+		if strings.Contains(msg, "image's runner") {
+			t.Errorf("a re-exec'd run that carried its nonce is an ordinary lost race, not the old-image halt: %q", msg)
+		}
 	}
 }

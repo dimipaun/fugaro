@@ -151,12 +151,14 @@ export const VOCAB = {
   // created with, `bootstrap` (internal/runner/budget_session.go's
   // registryEntry), and beginBudgetStage, whose only caller is the runner's
   // `r.stage(ctx, name, ...)`, so the rest of them are that helper's call
-  // sites. `queued` is not the entry at all: internal/watch/queued.go gives it
-  // to a runs-bucket row that has no entry yet. The runner's other stage
+  // sites. `queued` and `failed` are not the entry at all:
+  // internal/watch/queued.go gives them to a runs-bucket row that has no entry
+  // yet -- `queued` while it waits, `failed` once runview has given the launch
+  // up. The runner's other stage
   // strings are other documents: `render`, `writeback`, `check` and `finalize`
   // are `r.rec.Stage` (the run record in result.json) and `provision` is the
   // name provisioning records its own time under, so none can appear here.
-  stage: ['bootstrap', 'queued', 'plan', 'implement', 'review_first', 'review', 'fix'],
+  stage: ['bootstrap', 'queued', 'failed', 'plan', 'implement', 'review_first', 'review', 'fix'],
   // internal/config/defaults.go's `AgentAuths` — the one list the validator,
   // the layer's own auth key and the launcher's check of a run's spec all read
   // — plus the `-` internal/watch/build.go's `dash` writes for an empty one.
@@ -165,6 +167,13 @@ export const VOCAB = {
   deadline: ['ok', 'near', 'over'],
   status: ['succeeded', 'failed', 'unreviewed', 'halted', 'cancelled', 'infra_error', 'paused'],
   outcome: ['ready', 'draft', 'none', 'reviewed', 'artifacts'],
+  // The one verdict a runs[] row carries: internal/runview's
+  // ReasonEndedBeforeStarted, which internal/cli/watch_queued.go puts on the
+  // queued row of a run whose runner died before it wrote anything (the
+  // --json row's `reason`, beside `failed`). A word of the CLI's own table, so
+  // it is kept when it is that one and refused otherwise -- no other value
+  // reaches the key.
+  reason: ['ended before it started'],
 } as const
 
 /** VERIFY_KINDS mirrors internal/verify/verify.go's Kind constants. */
@@ -774,6 +783,12 @@ function scrubRun(
     stuck: bool,
     workflow: invent('example-workflow'),
     requested_by: invent('redacted@example.invalid'),
+    // A dead run's row: the two keys watch adds to a queued row runview has
+    // given up on (`failed`, and the verdict in `reason`). `queued` stays set
+    // on it -- the row is still one only the runs bucket knows -- so the pair
+    // is what tells a reader it is not a run to wait for.
+    failed: bool,
+    reason: oneOf(VOCAB.reason),
     ...JOB_RULES,
     // GV2.5: a live run carries its draft pull request number once it has one,
     // so this table needs a rule for it or a current recording is refused whole

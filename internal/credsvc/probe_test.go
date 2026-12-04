@@ -1274,6 +1274,28 @@ func TestProbeSuccessInsideTheWindow(t *testing.T) {
 	if got := line["status"]; got != StatusOK {
 		t.Errorf("the audit line's status is %q, want %q: the probe worked, the control is what holds the token", got, StatusOK)
 	}
+	// The line follows the mark that was WRITTEN and not the probe's own answer:
+	// this probe did not clear anything, so no clear may be logged, and the hold
+	// it left is the mark line with the window as its source.
+	logs := s.logs.String()
+	if strings.Contains(logs, "a credential's mark was cleared by a successful probe") {
+		t.Errorf("a probe that did NOT clear the mark was logged as a clear: %s", logs)
+	}
+	if !strings.Contains(logs, "a credential was marked exhausted by a usage limit") {
+		t.Fatalf("the probe's window hold wrote no mark line: %s", logs)
+	}
+	for _, want := range []string{"reset_source=window", "reset_at=" + m.Until.UTC().Format(time.RFC3339)} {
+		if !strings.Contains(logs, want) {
+			t.Errorf("the mark line carries no %q: %s", want, logs)
+		}
+	}
+	// The hold's error_type is the answer's OWN, and the answer was a 2xx: the
+	// credential worked, so it carried no error type. A rate_limit_error here
+	// would be a type the probe never said, which is the "why" an operator reads
+	// a past hold back from.
+	if strings.Contains(logs, "error_type=rate_limit_error") {
+		t.Errorf("the window hold logs an error type its 2xx answer never carried: %s", logs)
+	}
 }
 
 // TestScrubRemovesWhatTheLoaderHolds is the arming audit.go insists on: the

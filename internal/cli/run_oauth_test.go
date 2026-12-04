@@ -11,9 +11,7 @@ import (
 	"gocloud.dev/blob"
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
-	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/runstore"
-	"github.com/dimipaun/fugaro/internal/runview"
 	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
@@ -87,84 +85,6 @@ func seedAppFollowUpRoot(t *testing.T, f *cloudFixture, account string) {
 	writeRecord(t, f, rootID, rec)
 }
 
-// TestFollowUpNoTokenInheritsPreviousAccount: with no --token at all, a
-// follow-up's task.Spec.OAuthToken is the previous run's, unchanged by the
-// task 9b review's override rule below (no --token means no override).
-func TestFollowUpNoTokenInheritsPreviousAccount(t *testing.T) {
-	f := newCloudFixture(t)
-	f.appendConfig(t, appClaudeAccountsConfig)
-	f.run.AddJob(gcp.JobName(appSlug, gcp.WorkflowVariant("web", "acme-personal")), "4", "8Gi")
-	writeBuildRecord(t, f, appSlug, "web", releaseIdentity)
-	seedAppFollowUpRoot(t, f, "acme-personal")
-	_, errOut, err := execute(t, "run", "--repo", "acme/app", "--pr", "7", "--run-id", fuID, "more work")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := readSpec(t, f, fuID).OAuthToken; got != "acme-personal" {
-		t.Fatalf("follow-up OAuthToken = %q, want acme-personal (inherited)", got)
-	}
-	if strings.Contains(errOut, "ignored") || strings.Contains(errOut, "switches") {
-		t.Fatalf("stderr %q should say nothing about a switch when --token was not given", errOut)
-	}
-}
-
-// TestFollowUpExplicitTokenOverridesInheritedAccount is the owner's ruling
-// (2026-10-12, task 9b review): an EXPLICIT --token on a follow-up now
-// overrides the inherited account instead of being ignored. The root run
-// used the default account; the follow-up switches to acme-personal and
-// must launch THAT account's variant job (gcp.WorkflowVariant("web",
-// "acme-personal")), never the default job the root run used.
-func TestFollowUpExplicitTokenOverridesInheritedAccount(t *testing.T) {
-	f := newCloudFixture(t)
-	f.appendConfig(t, appClaudeAccountsConfig)
-	variant := gcp.WorkflowVariant("web", "acme-personal")
-	f.run.AddJob(gcp.JobName(appSlug, variant), "4", "8Gi")
-	writeBuildRecord(t, f, appSlug, "web", releaseIdentity)
-	seedAppFollowUpRoot(t, f, "") // root used the default account
-	var got gcpfake.RunCall
-	f.run.OnRun = func(c gcpfake.RunCall) { got = c }
-	_, errOut, err := execute(t, "run", "--repo", "acme/app", "--pr", "7", "--run-id", fuID, "--token", "acme-personal", "more work")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if spec := readSpec(t, f, fuID); spec.OAuthToken != "acme-personal" {
-		t.Fatalf("follow-up OAuthToken = %q, want acme-personal (the override)", spec.OAuthToken)
-	}
-	if want := gcp.JobName(appSlug, variant); got.Job != want {
-		t.Fatalf("launched job = %q, want the new account's variant %q, not the default job", got.Job, want)
-	}
-	if !strings.Contains(errOut, "acme-personal") || !strings.Contains(errOut, "switches") {
-		t.Fatalf("stderr %q should note the switch from default to acme-personal", errOut)
-	}
-
-	// Followable: a repeated --run-id reports already-launched (checkExecution
-	// compares against the NEW variant, not the job the root run used), and
-	// fugaro runs ls shows it pending, not an error.
-	out2, _, err := execute(t, "run", "--repo", "acme/app", "--pr", "7", "--run-id", fuID, "--token", "acme-personal", "--json", "more work")
-	if err != nil {
-		t.Fatalf("repeated --run-id: %v", err)
-	}
-	if !strings.Contains(out2, `"status": "already-launched"`) {
-		t.Fatalf("repeat result = %s, want already-launched", out2)
-	}
-	if len(f.run.Executions()) != 1 {
-		t.Fatalf("%d executions, want exactly 1 (no second launch)", len(f.run.Executions()))
-	}
-	lsGot, lsErrOut := lsJSON(t, "--repo", "acme/app")
-	if len(lsGot.Runs) != 2 { // root (unlaunched here) is not an execution; fuID is
-		t.Fatalf("ls --repo acme/app: %d runs (%s)", len(lsGot.Runs), lsErrOut)
-	}
-	var fuRow *runview.Row
-	for i := range lsGot.Runs {
-		if lsGot.Runs[i].RunID == fuID {
-			fuRow = &lsGot.Runs[i]
-		}
-	}
-	if fuRow == nil || fuRow.Status != "pending" {
-		t.Fatalf("ls row for %s = %+v, want status pending (stderr %q)", fuID, fuRow, lsErrOut)
-	}
-}
-
 // TestFollowUpTokenOverrideRefusedWhenNotAllowed: an override naming an
 // account this repository is not configured to use is refused through the
 // identical claudeAccountAllowed gate a first run's --token goes through,
@@ -216,52 +136,6 @@ func TestFollowUpTokenOverrideRefusedWhenVariantJobMissing(t *testing.T) {
 	}
 	if n := len(f.run.Executions()); n != 0 {
 		t.Fatalf("%d executions, want none (the default job must never run instead)", n)
-	}
-}
-
-// TestFollowUpRepeatRunIDRefusesDifferentToken is review finding (task 9b
-// round 3): storedFollowUp's "different task" comparison checked PR, text,
-// batch, overrides and recipe, but never --token, so a repeated --run-id
-// naming a DIFFERENT account than the one already stored silently reported
-// "already-launched" instead of refusing — the opposite of what the
-// skill's own account-switch procedure needs (a repeated --run-id there
-// means "confirm this launch went through," never "silently keep the
-// account that was already launched").
-func TestFollowUpRepeatRunIDRefusesDifferentToken(t *testing.T) {
-	f := newCloudFixture(t)
-	f.appendConfig(t, appClaudeAccountsConfig) // allows acme-personal and acme-overflow for acme/app
-	variant := gcp.WorkflowVariant("web", "acme-personal")
-	f.run.AddJob(gcp.JobName(appSlug, variant), "4", "8Gi")
-	writeBuildRecord(t, f, appSlug, "web", releaseIdentity)
-	seedAppFollowUpRoot(t, f, "")
-	if _, _, err := execute(t, "run", "--repo", "acme/app", "--pr", "7", "--run-id", fuID, "--token", "acme-personal", "more work"); err != nil {
-		t.Fatal(err)
-	}
-	// A different --token on the repeat is refused as a different task,
-	// before any second launch: the stored task is acme-personal's.
-	_, _, err := execute(t, "run", "--repo", "acme/app", "--pr", "7", "--run-id", fuID, "--token", "acme-overflow", "more work")
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "different task") {
-		t.Fatalf("different --token: err = %v", err)
-	}
-	if n := len(f.run.Executions()); n != 1 {
-		t.Fatalf("%d executions, want 1 (no launch under acme-overflow)", n)
-	}
-	// The SAME --token the stored task already has still reports
-	// already-launched, not a refusal.
-	out, _, err := execute(t, "run", "--repo", "acme/app", "--pr", "7", "--run-id", fuID, "--token", "acme-personal", "--json", "more work")
-	if err != nil || !strings.Contains(out, `"already-launched"`) {
-		t.Fatalf("same --token: %s, %v", out, err)
-	}
-	// No --token at all is the ordinary idempotent repeat and is unchanged.
-	out, _, err = execute(t, "run", "--repo", "acme/app", "--pr", "7", "--run-id", fuID, "--json", "more work")
-	if err != nil || !strings.Contains(out, `"already-launched"`) {
-		t.Fatalf("no --token: %s, %v", out, err)
-	}
-	if n := len(f.run.Executions()); n != 1 {
-		t.Fatalf("%d executions, want 1 (still, after both idempotent repeats)", n)
-	}
-	if got := readSpec(t, f, fuID).OAuthToken; got != "acme-personal" {
-		t.Fatalf("stored OAuthToken = %q, want acme-personal (unchanged)", got)
 	}
 }
 

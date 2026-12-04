@@ -607,10 +607,9 @@ type VoiceServiceSpec struct {
 
 // CredentialsJob is one job of the installation as the credentials service
 // names it: the git provider, the repository and the workflow, where
-// workflow is the JOB's own name — a repository that runs one workflow under
-// a named Claude account has two jobs of it, the plain workflow and the
-// account's variant (gcp.WorkflowVariant), and each has its own service
-// account and so its own row here.
+// workflow is the JOB's own name — one job per workflow since the infra
+// plans none per account (JX7), so the row is the workflow name and the
+// account is the service's own answer.
 type CredentialsJob struct {
 	Provider string `json:"provider"`
 	Repo     string `json:"repo"`
@@ -964,31 +963,24 @@ func verifierAccountsField(effective []string) *[]string {
 
 // CredentialsJobAccounts is every job of the installation that may call the
 // credentials service, as the triples the module's var.credentials_service
-// carries: one row per repository, workflow and Claude account the repository
-// may run it under — or, once the job model's switch is on, one row per
+// carries: one row per repository and workflow — or, once the job model's switch is on, one row per
 // repository with no workflow in it at all (below).
 //
-// It is the same set of accounts the repository roots grant roles/run.invoker
-// to (modules/workflow/sa.tf creates one job account per workflow and per
-// account its own root allows), derived the same way but from the LOCAL
-// config alone: the installation's tfvars are written by the installation
-// stage, which never reads a repository's fugaro.yaml. So the account axis is
-// config.AllowedClaudeAccounts — the accounts a repository's allow_data_to
-// names — which is exactly WorkflowAccounts's list for an oauth repository and
-// a superset of it for one whose agent authenticates with an API key. A
-// superset is the fail-closed direction here: a row for an account a
-// repository does not create binds an account no token is ever minted for,
-// while a MISSING row is a job that holds an invoker grant and is refused by
-// the service (the account is derived from the row, and the row is where the
-// service learns which repository a caller belongs to).
+// It is the same set the repository roots grant roles/run.invoker to
+// (modules/workflow/sa.tf creates one job account per workflow), derived from
+// the LOCAL config alone: the installation's tfvars are written by the
+// installation stage, which never reads a repository's fugaro.yaml. The
+// account axis is gone with the job per account (JX7): a repository's job is
+// its workflow's name, and which account a call goes out on is the
+// credentials service's answer, derived from the request rather than from the
+// job's name.
 //
 // A repository whose provider the local config does not name is refused
-// rather than skipped: without it neither the account's name nor the row is
-// derivable, and a table that quietly left that repository's jobs out would
-// deploy a service that refuses every one of their calls. doctor.go's
-// projectSecretAccountOwners skips such a repository, which is right for a
-// check that lists who owns a secret and wrong for the table a running
-// service authenticates against.
+// rather than skipped: without it the row is not derivable, and a table that
+// quietly left that repository's jobs out would deploy a service that refuses
+// every one of their calls. doctor.go's projectSecretAccountOwners skips such
+// a repository, which is right for a check that lists who owns a secret and
+// wrong for the table a running service authenticates against.
 //
 // Once the job model's switch is on (ProjectJobModelSwitchOn), no repository
 // has a job of its own: the root plans none (J5c), so a row naming one would
@@ -1018,16 +1010,11 @@ func CredentialsJobAccounts(lc *localcfg.Config) ([]CredentialsJob, error) {
 		}
 		seen := map[string]bool{}
 		for _, w := range r.Workflows {
-			for _, acct := range config.AllowedClaudeAccounts(lc.ClaudeAccounts, repo) {
-				// The default account IS the workflow's own job: its variant
-				// is the workflow name itself (gcp.WorkflowVariant).
-				v := gcp.WorkflowVariant(w, acct)
-				if seen[v] {
-					continue
-				}
-				seen[v] = true
-				out = append(out, CredentialsJob{Provider: r.Provider, Repo: repo, Workflow: v})
+			if seen[w] {
+				continue
 			}
+			seen[w] = true
+			out = append(out, CredentialsJob{Provider: r.Provider, Repo: repo, Workflow: w})
 		}
 	}
 	if len(out) == 0 {

@@ -711,11 +711,44 @@ func (s *Server) probeOne(ctx context.Context, sel *creds.Selector, id Identity,
 	var werr error
 	switch outcome {
 	case probeWorked:
-		_, werr = sel.Probed(recordCtx, c.Name, c.Tier)
+		var m creds.Mark
+		m, werr = sel.Probed(recordCtx, c.Name, c.Tier)
+		if werr == nil {
+			// A successful probe is how a backed-off mark is CLEARED (Probed),
+			// with one exception: D142's first control holds a shared token for
+			// the rest of the window its exhaustion opened, and the mark comes
+			// back exhausted rather than available (ProbeSucceeded). The line
+			// follows what was WRITTEN and not what the probe answered — a clear
+			// logged for a mark that is still held is a mark nobody investigates.
+			if m.State == creds.StateAvailable {
+				s.log.Info("credsvc: a credential's mark was cleared by a successful probe",
+					"credential", c.Name, "repository", id.Slug, "run", id.Run,
+					"stage", stageOf(cl))
+			} else {
+				// The answer is a 2xx — the credential works — so it carried no
+				// error type of its own; the mark line records that, rather than
+				// a rate_limit_error the probe never said, which is the "why" an
+				// operator reads a past hold back from.
+				s.logUsageMark(id, cl, c.Name, ans.resp.StatusCode, ans.resp.Header,
+					usageLimitReading{limit: true, reset: m.Until, source: "window"}, errorTypeOfBody(ans.resp.Body))
+			}
+		}
 	case probeRefused:
 		_, werr = sel.Broken(recordCtx, c.Name)
 	case probeLimited:
+		hdr := ans.resp.Header
+		_, src := usageLimitResetSource(hdr, s.now())
+		if reset.IsZero() {
+			src = "backoff"
+		}
 		_, werr = sel.Exhausted(recordCtx, c.Name, c.Tier, reset)
+		if werr == nil {
+			// The answer's OWN type, as the forward path reads it: the probe's
+			// 429 is the answer this hold is investigated from, and a constant
+			// would name a type the answer may never have carried.
+			s.logUsageMark(id, cl, c.Name, ans.resp.StatusCode, hdr,
+				usageLimitReading{limit: true, reset: reset, source: src}, errorTypeOfBody(ans.resp.Body))
+		}
 	default:
 		_, werr = sel.ProbeFailed(recordCtx, c.Name, c.Tier)
 	}

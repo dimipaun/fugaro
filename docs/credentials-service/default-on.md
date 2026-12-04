@@ -1579,7 +1579,10 @@ there are three answers:
 | **pause** | the run saves its session and checkpoint, writes a **paused** node holding the time it resumes, and exits `paused`; the resident orchestrator resumes it **on the original launcher's pool** at that time | `pause.min_pause` 30 minutes, `pause.max_pause` 6 hours |
 | **halt** | the run ends `no_credential` | — |
 
-A **hotfix** run never waits and never pauses: it halts `no_credential` at once (R10). An installation
+A **pause** is taken only in a stage a resumed run can enter; a stage it cannot — a **triage**, say —
+is waited out in the run's own job instead, because the pause names the stage a resume must enter and
+one no resume could enter would leave work nothing picks up (R18). A **hotfix** run never waits and
+never pauses: it halts `no_credential` at once (R10). An installation
 with no orchestrator to resume it fails fast rather than pausing into a wait nothing will end (D3186). A
 halt is the only one of the three that is a person's (§4): the run is over, and §4's `no_credential` row
 says what the service's refusal meant. **A paused run needs nothing from a person** — it is waiting, the

@@ -236,9 +236,13 @@ func runAccountsAdd(cmd *cobra.Command, name string, o accountsAddOptions) error
 	// job that reads an empty token, advertise the name in `fugaro accounts ls`
 	// and in the node as a run's account, and leave doctor's own
 	// claude-accounts-stored check with a fix line no run of it could ever clear.
-	// What bounds a key credential is claude_accounts.<name>.allow_data_to, which
-	// the edit below writes, and what carries its value to a call is the serving
-	// half of its type (D1670, MC23) — never a job of the account's own.
+	// claude_accounts.<name>.allow_data_to, which the edit below writes, is the
+	// whole of the bound for an Anthropic key. A provider's key is served once
+	// for the project instead, bounded by providers.<name>.allow_data_to and the
+	// published allow-list (D3670), so a project-wide write is refused while that
+	// list is wider than the credential's. What carries a key's value to a call
+	// is the serving half of its type (D1670, MC23) — never a job of the
+	// account's own.
 	typ := accountsAddSecretType(lc, name, o.typ)
 	// --pool, decided here with the type because the two go together: a pool
 	// walks a subscription token, so a name that is not a claude-oauth
@@ -297,8 +301,16 @@ func runAccountsAdd(cmd *cobra.Command, name string, o accountsAddOptions) error
 	profile := ""
 	if config.KeyCredentialType(typ) {
 		if o.profile != "" {
-			return userErr("--profile %s: profiles.<p>.claude_accounts serves a Claude account TOKEN to a run, and %s is a key credential — its value is stored under %s and no job mounts it as CLAUDE_CODE_OAUTH_TOKEN, so this would deploy a job reading an empty token. What bounds the key is claude_accounts.%s.allow_data_to, which this command writes either way; drop --profile",
-				pluginwire.Printable(o.profile), pluginwire.Printable(name), config.CredentialSecret(name), pluginwire.Printable(name))
+			// The bound is not the same for the two key types: a provider's key is
+			// entered once for the project and bounded by the provider's own list
+			// (D3670), while an Anthropic key is bounded by the credential's list,
+			// which the edit below writes.
+			bound := "claude_accounts." + pluginwire.Printable(name) + ".allow_data_to"
+			if config.ProviderKeyCredentialType(typ) {
+				bound = "providers." + pluginwire.Printable(name) + ".allow_data_to"
+			}
+			return userErr("--profile %s: a key credential is served by the credentials service, bound by %s, not by a profile; drop --profile",
+				pluginwire.Printable(o.profile), bound)
 		}
 		// The other half of that state, and the one no flag of this run shows: a
 		// name a profile ALREADY lists is the file's, not this run's, so refusing
@@ -456,6 +468,18 @@ func runAccountsAdd(cmd *cobra.Command, name string, o accountsAddOptions) error
 		what += fmt.Sprintf("; run %s setup-token on this terminal", pluginwire.Printable(claudeBin))
 	}
 
+	// The project's ONE provider entry (D3671) serves the provider's whole
+	// allow_data_to, so a credential this edit leaves narrower is refused on the
+	// config it WOULD write, here, before that config reaches disk and before
+	// the token is asked for: the guard the store makes too
+	// (providerKeyProjectBoundRefusal), asked ahead of it so a first-time
+	// declaration leaves the file exactly as it was.
+	if config.ProviderKeyCredentialType(typ) {
+		if err := providerKeyProjectBoundRefusal(after, name); err != nil {
+			return err
+		}
+	}
+
 	// Managed is the gate's answer above, passed into the one write path: its
 	// zero value is what every other caller of that helper passes, and it is the
 	// refusal this file has always made, byte for byte.
@@ -522,11 +546,13 @@ func runAccountsAdd(cmd *cobra.Command, name string, o accountsAddOptions) error
 		if config.KeyCredentialType(typ) {
 			serves := "the credentials service, which reads the value from the bundle"
 			if config.ProviderKeyCredentialType(typ) {
-				// A provider's key is named by the repositories it may be sent
-				// to rather than by a mount: no job carries it any more (KS11,
-				// D1634 reversed by D2975), and a line that named one would send
-				// the owner to look at a container no run reads.
-				serves = "the credentials service, which serves the provider's address and auth out of the bundle's entry for each repository claude_accounts." + pluginwire.Printable(name) + ".allow_data_to names"
+				// A provider's key is named by the provider's own reach rather
+				// than by a mount or by the credential: no job carries it any
+				// more (KS11, D1634 reversed by D2975), and one project-wide
+				// entry serves every repository the provider's allow_data_to
+				// names (D3670, D3671). A line that named a container would send
+				// the owner to one no run reads.
+				serves = "the credentials service, which serves the provider's address and auth out of the project's one bundle entry (provider-key--<provider>)"
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "no job is deployed for %s: a key credential is not a run's Claude account token, so no profile lists it — what carries its key to a call is %s\n", pluginwire.Printable(name), serves)
 		} else {

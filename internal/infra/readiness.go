@@ -679,9 +679,9 @@ func Readiness(ctx context.Context, c *Clients, spec RepoSpec, ex Existing, plan
 			}
 			built = b
 			if !built {
-				// --workflow takes a fugaro.yaml workflow name, never a
-				// gcp.WorkflowVariant key (several of out.Workflows' keys can
-				// share one ws.Name and its one shared image).
+				// --workflow takes a fugaro.yaml workflow name, which is
+				// every key of out.Workflows since the infra plans no job per
+				// account (JX7).
 				reasons = append(reasons, gate{MissingImage, fmt.Sprintf("image not built yet: fugaro image build --repo %s --workflow %s", spec.Name, ws.Name)})
 			}
 		}
@@ -696,7 +696,7 @@ func Readiness(ctx context.Context, c *Clients, spec RepoSpec, ex Existing, plan
 					// is no base_images.base to name), so the message names
 					// the missing config key instead of an empty image.
 					// --workflow takes a fugaro.yaml workflow name (ws.Name),
-					// never a gcp.WorkflowVariant key.
+					// which is every key of out.Workflows (JX7).
 					what := fmt.Sprintf("%s is not built yet", ws.Image)
 					fix := fmt.Sprintf("build it (fugaro image build --repo %s --workflow %s)", spec.Name, ws.Name)
 					if entry := workflowCatalogEntry(ws); entry != "" {

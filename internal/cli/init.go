@@ -1137,9 +1137,21 @@ type initRun struct {
 	// rootTFVars is, per root, the digest of the tfvars this run last computed a
 	// fingerprint from. A stage that plans the same root again inside one run
 	// reads it to say WHICH input moved rather than planning it blind (D3477):
-	// a different digest is the tfvars a step between wrote, an equal one is the
-	// tree or the release.
+	// a different digest is the tfvars a step between wrote, an equal one means
+	// no input moved at all — within one run the embedded tree, the release and
+	// the terraform binary are the same bytes.
 	rootTFVars map[string]string
+	// rootConverged is, per root, what this run's own plan of it left when that
+	// plan had nothing to apply: the outputs it read, and the digest of the
+	// tfvars it was made from. A stage between two entries of the same root can
+	// write the tfvars back with the bytes the entry before already planned — a
+	// writer whose change is nothing — and then that entry has nothing of its
+	// own to plan: it serves this pair instead, with no init, no plan and no
+	// "moved" line (D3477). Bytes that moved are the other case: the root is
+	// planned once more and the log names the input. The pair is dropped the
+	// moment the root is planned again, because the outputs of a plan that had
+	// changes to apply are the state before that apply.
+	rootConverged map[string]convergedRoot
 	// tfBin and tfVersion are the terraform on PATH and its own version, read
 	// once per run: the version is one of a fingerprint's inputs (NU1), and a
 	// plan made by another one is not the plan a fingerprint stands for.
@@ -4270,6 +4282,20 @@ func (r *initRun) rootUnchanged(ctx context.Context, c *infra.Clients, bucket st
 	if stored, ok := r.storedRootFingerprint(ctx, c, bucket, fp); ok {
 		return stored, true
 	}
+	if moved == "" {
+		// The bytes are the ones this run already planned, and that plan had
+		// nothing to apply: no input moved, so there is nothing for a second
+		// plan of this root to find. The first plan's outputs are what the
+		// steps after it read, and the root is not planned again — the replan a
+		// stage that wrote the same bytes back used to force is the churn this
+		// rule exists to stop (D3477). The saved pair is served only for the
+		// bytes it was made from: a root planned again since has been dropped
+		// (forgetRootConverged), and the digest says so even if one were not.
+		if saved, ok := r.rootConverged[fp.Root]; ok && saved.vars == tfVarsDigest(vars) {
+			fp.Outputs = saved.outputs
+			return fp, true
+		}
+	}
 	if moved != "" {
 		// A stage between moved one of the root's inputs, so the plan this run
 		// made of it is stale: it is planned once more, and the log names what
@@ -4307,7 +4333,51 @@ func (r *initRun) noteRootTFVars(root string, vars []byte) {
 	if r.rootTFVars == nil {
 		r.rootTFVars = map[string]string{}
 	}
-	r.rootTFVars[root] = fmt.Sprintf("%x", sha256.Sum256(vars))
+	r.rootTFVars[root] = tfVarsDigest(vars)
+}
+
+// tfVarsDigest is the digest this run keys a root's tfvars by: the same bytes
+// mean the same inputs, because within one run the embedded tree, the release
+// and the terraform binary cannot change.
+func tfVarsDigest(vars []byte) string {
+	return fmt.Sprintf("%x", sha256.Sum256(vars))
+}
+
+// convergedRoot is one root's converged plan as this run left it: the outputs
+// that plan read, and the digest of the tfvars it was made from. Both halves
+// are needed — the outputs to serve, the digest to refuse serving them for
+// bytes they were not planned from (rootUnchanged).
+type convergedRoot struct {
+	vars    string
+	outputs []byte
+}
+
+// noteRootConverged records the outputs this run's plan of root left, with the
+// digest of the tfvars it was made from, for a root that plan found nothing to
+// apply for: what a later entry of the same root serves while no input moved
+// between them (rootUnchanged). Outputs that cannot be encoded are not
+// recorded, which costs a second plan and nothing else.
+func (r *initRun) noteRootConverged(root string, vars []byte, raw map[string]json.RawMessage) {
+	if raw == nil {
+		return
+	}
+	doc, err := json.Marshal(raw)
+	if err != nil {
+		return
+	}
+	if r.rootConverged == nil {
+		r.rootConverged = map[string]convergedRoot{}
+	}
+	r.rootConverged[root] = convergedRoot{vars: tfVarsDigest(vars), outputs: doc}
+}
+
+// forgetRootConverged drops what an earlier entry of this run left for root,
+// because this root is being planned again: the outputs of a plan that had
+// changes to apply are the state before that apply, so a later entry serving
+// them would hand the steps after a plan what the installation held before it
+// converged.
+func (r *initRun) forgetRootConverged(root string) {
+	delete(r.rootConverged, root)
 }
 
 // rootMovedInput names the input of root that moved since this run last computed
@@ -4319,10 +4389,14 @@ func (r *initRun) rootMovedInput(root string, vars []byte) string {
 	if !ok {
 		return ""
 	}
-	if prev != fmt.Sprintf("%x", sha256.Sum256(vars)) {
+	if prev != tfVarsDigest(vars) {
 		return infra.VarsFile
 	}
-	return "the embedded tree or this release"
+	// Equal bytes, equal inputs: within one run the embedded tree, the release
+	// and the terraform binary cannot change, so nothing a stage between wrote
+	// moved this root's plan. Reading it as a move is the churn this rule is
+	// for.
+	return ""
 }
 
 // settleRootFingerprint writes the installation root's fingerprint once the
@@ -4606,6 +4680,13 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 		return outs, false, nil
 	}
 
+	// This call is about to plan the root, and a plan is what the outputs the
+	// steps after read come from: what an earlier entry of this run left for it
+	// was made from other bytes or from a plan this call's apply moves past, so
+	// it may not be served again. The tail below records the pair anew when
+	// this plan finds nothing to apply.
+	r.forgetRootConverged(infra.StatePrefixInstallation)
+
 	// 5. Plan, show, guard, summary.
 	if err := t.Init(ctx, backend); err != nil {
 		return outs, false, remote(err)
@@ -4819,6 +4900,16 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 		return outs, false, remote(err)
 	}
 	r.settleRootFingerprint(ctx, c, spec.StateBucket, wd, raw)
+	if r.rootPlanEmpty && !r.rootApplied {
+		// A plan with nothing to apply, over the bytes this call prepared: a
+		// later entry of this root that is handed the same bytes again has
+		// nothing of its own to plan, and serves these outputs (D3477). A
+		// tfvars this call cannot read back records nothing, which costs a
+		// second plan and nothing else.
+		if vars, err := wd.Vars(); err == nil {
+			r.noteRootConverged(infra.StatePrefixInstallation, vars, raw)
+		}
+	}
 	return outs, false, nil
 }
 

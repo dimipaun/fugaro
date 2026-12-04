@@ -2748,12 +2748,12 @@ func TestDoctorNoExtraAccessorWhenTheRepoIsAllowed(t *testing.T) {
 	}
 }
 
-// TestDoctorFlagsExtraAccessorForNamedAccountVariant (MUST-FIX 4): a named
-// Claude account's own job runs under its own, variant-keyed service
-// account, so the live grant to be found is that account's, not the bare
-// workflow's. A precomputed set built only from bare repository/workflow
-// pairs would miss this finding entirely.
-func TestDoctorFlagsExtraAccessorForNamedAccountVariant(t *testing.T) {
+// TestDoctorNamesAGrantLeftOnARetiredVariantAccount: a named Claude account's
+// per-account job is retired (JX6, JX7): the credentials table names no variant,
+// so a live grant left on its account reads as unexpected until the update's
+// apply removes it, and it is no grant the project-secret accessor check
+// attributes to a repository.
+func TestDoctorNamesAGrantLeftOnARetiredVariantAccount(t *testing.T) {
 	r := newDoctorRig(t)
 	dir := checkoutWith(t, map[string]string{"fugaro.yaml": cliMinimalYAML})
 	testutil.Git(t, dir, "remote", "set-url", "origin", "https://github.com/acme/app.git")
@@ -2761,8 +2761,10 @@ func TestDoctorFlagsExtraAccessorForNamedAccountVariant(t *testing.T) {
 	// (config.ValidateProjectSecrets accepts only config.ReservedSecrets
 	// keys): its eligibility for project-wide storage comes from the
 	// account's own allow_data_to, and ProjectSecretCandidate reads it from
-	// there.
-	addLocalLines(t, r, "claude_accounts:\n  acme-personal:\n    allow_data_to: [acme/app]\n"+
+	// there. acme-personal admits acme/other too, which is what makes the
+	// credentials table name the variant account of that repository — the
+	// grant this test is about.
+	addLocalLines(t, r, "claude_accounts:\n  acme-personal:\n    allow_data_to: [acme/app, acme/other]\n"+
 		"repos:\n  acme/app: { provider: github, github_app_id: \"12345\", workflows: [app] }\n"+
 		"  acme/other: { provider: github, workflows: [app] }\n")
 	// claude-accounts-stored's own business: the account acme/app may choose
@@ -2788,18 +2790,29 @@ func TestDoctorFlagsExtraAccessorForNamedAccountVariant(t *testing.T) {
 
 	out, _, err := execute(t, "doctor", "--json")
 	if err != nil {
-		t.Fatalf("a warning must not fail doctor without --strict: %v\n%s", err, out)
+		t.Fatalf("an informational line must not fail doctor without --strict: %v\n%s", err, out)
 	}
 	var o doctorOutput
 	if jerr := json.Unmarshal([]byte(out), &o); jerr != nil {
 		t.Fatalf("json: %v\n%s", jerr, out)
 	}
-	c, ok := doctorCheckByID(o.Checks, "project-secret-extra-accessors")
-	if !ok || c.OK || c.Severity != "warning" {
-		t.Fatalf("project-secret-extra-accessors = %+v", c)
+	// A named account derives no job, and so no service account, of its own
+	// (JX6): the grant lingers on a retired per-account account, which is a
+	// retirement `fugaro update` finishes and no grant this check attributes to
+	// acme/other.
+	if c, ok := doctorCheckByID(o.Checks, "project-secret-extra-accessors"); ok && !c.OK {
+		t.Fatalf("project-secret-extra-accessors = %+v, want no warning for a retired per-account account's grant", c)
 	}
-	if !strings.Contains(c.Problem, "acme/other") || !strings.Contains(c.Problem, name) {
-		t.Fatalf("problem doesn't name the repository and the secret: %q", c.Problem)
+	// The credentials table no longer names the variant (JX7), so the grant is
+	// no longer Fugaro's own: the sweep reports it as unexpected until the
+	// update's Terraform apply removes it.
+	variantEmail := "serviceAccount:" + variant + "@proj-1234.iam.gserviceaccount.com"
+	found := false
+	for _, c := range readerWarnings(o) {
+		found = found || strings.Contains(c.Problem, variantEmail)
+	}
+	if !found {
+		t.Fatalf("the reader sweep does not name the retired per-account account's grant: %+v", readerWarnings(o))
 	}
 }
 
