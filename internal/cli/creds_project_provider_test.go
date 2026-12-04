@@ -42,6 +42,13 @@ func TestSetOfAProviderKeyWritesTheProjectEntryOnce(t *testing.T) {
 		t.Fatalf("creds set %s: %v\n%s", config.CredentialSecret("team-a"), err, errOut)
 	}
 	b := bundleOf(t, r.sm, bundleID)
+	// ONE version for the ONE entry: the credential is bound to two repositories
+	// and the write adds a version for the project, not one per repository. A
+	// writer that looped the repositories would leave the document identical and
+	// each earlier version disabled, which is the write PK2 must not make.
+	if got := len(r.sm.EnabledVersions(bundleID)); got != 1 {
+		t.Errorf("the write left %d enabled version(s) of %s, want 1: a project-wide key is written once for the project (D3671)", got, bundleID)
+	}
 	project := projectProviderEntry(t, "team-a")
 	if got := b.Names(); !slices.Equal(got, []string{project}) {
 		t.Fatalf("the document holds %v, want the ONE project entry %s: the credential is bound to two repositories and the key is written once for the project (D3671)", got, project)
@@ -104,6 +111,34 @@ func TestCredsLsShowsTheProjectEntry(t *testing.T) {
 		t.Errorf("the listing holds the repository entry %s: a project-wide write sets the project's one entry and creds ls reads that document (D3671, D3672)", repoEntry)
 	}
 	assertNoValue(t, out+errOut, value)
+}
+
+// TestARepositoryScopeWriteThatNamedNoRepositoryWritesNothing pins the refusal
+// providerKeyBundleStore's contract carries, and it is called directly because
+// no door of the CLI reaches it: every one of them names its repository. The
+// repository half is the shape that carries a list, and a list holding none
+// would build the document it just read and add a version of it — a version
+// with no entry in it, which disables the one before for nothing. The two
+// things the refusal promises are what the test asserts: the sentence, and that
+// the bundle gained no version.
+func TestARepositoryScopeWriteThatNamedNoRepositoryWritesNothing(t *testing.T) {
+	r := providerKeyRig(t, providerKeyTwoReposLocal)
+	bundleID := bundleFixtureFor(t, r.sm, "aurora", nil)
+	cmd := NewRootCmd()
+	cmd.SetIn(strings.NewReader(""))
+
+	_, _, _, err := providerKeyBundleStore(nil, cmd, nil, r.addLocal(t), "team-a", config.CredentialSecret("team-a"), nil, false, false)
+	if err == nil {
+		t.Fatal("a repository-scope write naming no repository was accepted: it sets one repository's own entry, and there is no repository to set one for")
+	}
+	for _, want := range []string{"nothing was written", "this write named none"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal is %q, and it has to say %q: the person named no repository and has to read why nothing happened", err, want)
+		}
+	}
+	if raw := r.sm.Latest(bundleID); raw != nil {
+		t.Errorf("the refusal left a version of %s, want none: %s", bundleID, raw)
+	}
 }
 
 // TestARepositoryScopeSecretKeepsItsRepositoryEntry is the fence PK2 must not

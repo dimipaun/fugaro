@@ -844,12 +844,12 @@ func accountsAddWhat(lc *localcfg.Config, name, profile string, beyond []string,
 	}
 	keyType := config.KeyCredentialType(accountsAddSecretType(lc, name, typ))
 	// A provider key has no container of its own since KS2 (R2, D1670 reversed):
-	// the value goes into the credentials service's bundle, under C1's name,
-	// once for each repository the credential is bound to, and the sentence
-	// naming a version of `credential-<name>-key` would describe a container
-	// this command no longer writes.
+	// the value goes into the credentials service's bundle, once for the whole
+	// project (D3671), and the sentence naming a version of
+	// `credential-<name>-key` would describe a container this command no longer
+	// writes.
 	if keyType && config.ProviderKeyCredentialType(accountsAddSecretType(lc, name, typ)) {
-		what += fmt.Sprintf("; enter %s's key in the credentials service's bundle, one entry per repository in the list above, and write no container of the credential's own", pluginwire.Printable(name))
+		what += fmt.Sprintf("; enter %s's key in the credentials service's bundle, once for the whole project under provider-key--<provider>, and write no container of the credential's own", pluginwire.Printable(name))
 	} else {
 		what += fmt.Sprintf("; secret a new version of %s (project-wide)", accountsAddSecretName(name, accountsAddSecretType(lc, name, typ)))
 	}

@@ -2463,10 +2463,11 @@ func providerKeySecretCredential(lc *localcfg.Config, secret string) (string, bo
 // secrets stage of `fugaro setup` and `fugaro update` prompts at a terminal and
 // writes a container of the name it was handed, which is neither of the two
 // things a provider key's write is now — a bundle entry, read from stdin. It
-// names the command that writes this repository's own entry, because the bare
-// form Left() hands the same name stores the project's copy instead.
+// names both commands that write one: the project's entry, which the bare form
+// stores (projectProviderEntrySince's family, D3671), and this repository's own
+// entry, which is the override `--repo` writes (D3672).
 func providerKeyInitRefusal(provider, name, repo string) error {
-	return userErr("%s is %s's key, and a provider key is entered in the credentials service's bundle since KS2 (D1670 reversed), one entry per repository, rather than stored in a container of its own: this step stores a value in Secret Manager and cannot write that entry. Nothing was read from you and nothing was written. Run `%s secrets set %s --repo %s` in your own terminal to enter the key for this repository, and run it once more for each further repository the key is for",
+	return userErr("%s is %s's key, and a provider key is entered in the credentials service's bundle since KS2 (D1670 reversed), once for the whole project (provider-key--<provider>, D3671) or as one repository's own entry, rather than stored in a container of its own: this step stores a value in Secret Manager and cannot write that entry. Nothing was read from you and nothing was written. Enter it with `%s secrets set %s` in your own terminal — the project's entry — or add --repo %s for this repository's own",
 		pluginwire.Printable(name), pluginwire.Printable(provider), selfCommand(), pluginwire.Printable(name), pluginwire.Printable(repo))
 }
 
@@ -2749,6 +2750,15 @@ func providerKeyBundleStore(run *stepRun, cmd *cobra.Command, st *report.Step, l
 	if err := providerKeyOwnerOnly(os.Getenv, "stored"); err != nil {
 		return "", "", nil, err
 	}
+	// A repository half that named no repository would set no entry at all and
+	// write a version of the document identical to the one before it — disabling
+	// the version it replaced for nothing. The project half is the only shape
+	// with no list (D3670, an open provider serves every policy-admitted
+	// repository), so an empty list is refused here and before the store opens,
+	// with nothing read from the person.
+	if !projectWide && len(repos) == 0 {
+		return "", "", nil, userErr("nothing was written: a repository's own provider entry is set for the repository the write names, and this write named none")
+	}
 	if _, _, err := providerKeyFacts(lc, credential); err != nil {
 		return "", "", nil, err
 	}
@@ -2785,25 +2795,21 @@ func providerKeyBundleStore(run *stepRun, cmd *cobra.Command, st *report.Step, l
 	return store.id, res.version, res.overrides, nil
 }
 
-// providerKeyWrittenLine is what a provider-key write says about the entries it
-// left, for the stores whose output a person reads: the repositories the key is
-// now entered for, one entry each, in the version just written.
+// providerKeyWrittenLine is what a REPOSITORY-scope provider-key write says
+// about the entry it left, for the stores whose output a person reads: this
+// repository's own entry, in the version just written.
 //
-// It is a line of its own and not decoration: a provider key's write is the one
-// store whose reach is a LIST (R2, D3008), and the person who stored one value
-// has to be able to read which repositories it now serves without opening the
-// bundle — the entries are named after slugs they did not type.
-func providerKeyWrittenLine(lc *localcfg.Config, provider string, repos []string, version string) string {
-	entries := make([]string, 0, len(repos))
-	for _, repo := range repos {
-		key, err := providerKeyEntry(lc, provider, repo)
-		if err != nil {
-			continue
-		}
-		entries = append(entries, key)
+// It is a line of its own and not decoration: the entry's name carries a slug
+// the person did not type, and it is the one place the value they just entered
+// now lives — the project's entry is the other write (providerKeyProjectWrittenLine,
+// D3671), and saying which of the two this one left is the whole of the line.
+func providerKeyWrittenLine(lc *localcfg.Config, provider string, repo, version string) string {
+	key, err := providerKeyEntry(lc, provider, repo)
+	if err != nil {
+		key = ""
 	}
-	return fmt.Sprintf("note: %s's key is entered in the credentials service's bundle at version %s, one entry per repository: %s\n",
-		pluginwire.Printable(provider), safetext.Field(version), safetext.Field(strings.Join(entries, ", ")))
+	return fmt.Sprintf("note: %s's key is entered in the credentials service's bundle at version %s, for this repository: %s\n",
+		pluginwire.Printable(provider), safetext.Field(version), safetext.Field(key))
 }
 
 // providerKeyProjectWrittenLine is what a PROJECT-wide provider-key write says:

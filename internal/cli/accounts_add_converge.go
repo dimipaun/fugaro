@@ -484,37 +484,40 @@ func accountsAddReport(cmd *cobra.Command, lc *localcfg.Config, stages map[strin
 //
 // Neither type is a job of the credential's own, and both are served by the
 // credentials service since KS11 (D1634 reversed by D2975): the provider key
-// from C1's named entries, which this very command wrote since KS2 (R2), and
-// the Anthropic key from the bundle's own entry. The line therefore names the
-// value's OWN container (config.CredentialSecret) for one and the bundle's
-// entries for the other, so an operator who meets the credential again — in
-// `fugaro accounts ls`, in a pool, in a run's log — can read out of it where
-// the key goes without a second document.
+// from the project's ONE entry (provider-key--<provider>, D3670/D3671), which
+// this very command wrote since KS2 (R2), and the Anthropic key from the
+// bundle's own entry. The line therefore names the value's OWN container
+// (config.CredentialSecret) for one and the bundle's entry for the other, so an
+// operator who meets the credential again — in `fugaro accounts ls`, in a pool,
+// in a run's log — can read out of it where the key goes without a second
+// document.
 //
 // The Anthropic half needs one write of its own, and the line says so rather
 // than closing on "nothing else to run": the value sits in the credential's own
 // container after this run, and the bundle entry the service reads it from is
 // written by `fugaro creds set`, which reads the value itself and is refused in
 // an agent's session. The provider half is complete: this command entered the
-// bundle's entries itself, and the provider whose address and auth they carry
-// was refused as missing before a value was read (providerKeyFacts).
+// bundle's project entry itself, and the provider whose address and auth that
+// entry carries was refused as missing before a value was read
+// (providerKeyFacts).
 func accountsAddKeyServingLine(name, typ string) string {
 	shown := pluginwire.Printable(name)
 	secret := pluginwire.Printable(config.CredentialSecret(name))
 	if config.ProviderKeyCredentialType(typ) {
 		// A provider key's home is the credentials service's bundle since KS2
 		// (R2, D1670 reversed by D2975): the value this command stored went into
-		// C1's named entries, one per repository the credential is bound to, and
-		// the service serves a routed call out of them — the address and the auth
-		// it forwards to are the entry's own, read from providers.<name>.
+		// the project's ONE entry (provider-key--<provider>, D3671), and the
+		// service serves a routed call out of it — the address and the auth it
+		// forwards to are the entry's own, read from providers.<name>. A
+		// repository's own entry overrides it where update left one (D3672).
 		//
 		// There is nothing else to run, and the one thing the line may not do is
 		// leave the operator looking for the key in a mount: no job carries a
 		// provider key any more (KS11, D1634 reversed by D2975). A line that
 		// named a mount as what serves the key would send the owner to a
 		// container no run reads.
-		return fmt.Sprintf("Nothing else to run: %s is declared and its key is entered in the credentials service's bundle, one entry per repository claude_accounts.%s.allow_data_to names. The service serves a routed call from that entry, whose address and auth are providers.%s's: a job mounts no copy of %s any more.\n",
-			shown, shown, shown, secret)
+		return fmt.Sprintf("Nothing else to run: %s is declared and its key is entered in the credentials service's bundle, once for the project under provider-key--<provider>. The service serves a routed call from that entry, whose address and auth are providers.%s's: a job mounts no copy of %s any more.\n",
+			shown, shown, secret)
 	}
 	return fmt.Sprintf("%s is declared and its key is stored under %s. The credentials service serves %s from the bundle it reads, and that bundle is written by one command: run `fugaro creds set %s` at your own terminal to put the value where the service reads it — a run whose craft's access names %s cannot authenticate with it until then.\n",
 		shown, secret, shown, secret, shown)
@@ -574,12 +577,12 @@ func accountsAddDeployLine(lc *localcfg.Config, typ, profile, name string, st in
 	if profile == "" {
 		if config.KeyCredentialType(typ) {
 			// The line says where the key IS served: a runner-path credential's
-			// entries in the bundle are the provider's address and auth for the
-			// repositories its declaration names, and a service-served one is read
-			// from the same bundle (KS2, D1670 reversed by D2975). The mount a
-			// provider's job still carries is named as left without a version
-			// rather than as serving the key, which is what reading it would say.
-			return "no job: a key credential rides no job of its own — the credentials service serves its key from the bundle, one entry per repository claude_accounts." + pluginwire.Printable(name) + ".allow_data_to names, and the mount of " + pluginwire.Printable(config.CredentialSecret(name)) + " a provider job carries is left without a version"
+			// entry in the bundle is the provider's address and auth once for the
+			// project, and a service-served one is read from the same bundle (KS2,
+			// D1670 reversed by D2975). The mount a provider's job still carries
+			// is named as left without a version rather than as serving the key,
+			// which is what reading it would say.
+			return "no job: a key credential rides no job of its own — the credentials service serves its key from the bundle, once for the project under provider-key--<provider>, and the mount of " + pluginwire.Printable(config.CredentialSecret(name)) + " a provider job carries is left without a version"
 		}
 		return "no job: no profile serves " + pluginwire.Printable(name) + " yet"
 	}

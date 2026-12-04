@@ -980,12 +980,11 @@ func secretsSet(cmd *cobra.Command, o secretsOptions, name string, hasName bool)
 	}
 	// Both notes below are about the precedence between a project copy and a
 	// repository's own copy of ONE name, and a provider key has neither since
-	// KS2: it is entered in the credentials service's bundle once per
-	// repository (R2, D3008), so the value a person stores here reaches this
-	// repository's entry and no copy of this name exists to override anything
-	// — the note would describe a container the command no longer writes, and
-	// the line that does answer for this store is the list of entries it left
-	// (providerKeyWrittenLine, below).
+	// KS2: it is entered in the credentials service's bundle, so the value a
+	// person stores here reaches this repository's entry and no copy of this
+	// name exists to override anything — the note would describe a container the
+	// command no longer writes, and the line that does answer for this store is
+	// the entry it left (providerKeyWrittenLine, below).
 	providerKey := providerKeyName(env.lc, name)
 	if !providerKey && repo != "" && projectScopeName(env.lc, name, "") {
 		// The name has a project-wide meaning that does not reach this
@@ -1024,19 +1023,20 @@ func secretsSet(cmd *cobra.Command, o secretsOptions, name string, hasName bool)
 	defer run.close()
 	// A provider's own secret is the one store this command makes that writes
 	// no container of its own (KS2, R2): the key goes into the credentials
-	// service's bundle, under C1's name for THIS repository — the one
-	// repository the value was scoped to — and the entries are what a run's
-	// routed call is served from. Which name the store is under is the
-	// config's answer (config.ProviderBySecret), so a provider whose key is
-	// stored under any other name takes this branch too, and the name's own
-	// container is never written.
+	// service's bundle, under this repository's own entry — the one repository
+	// the value was scoped to — and that entry is what a run's routed call is
+	// served from, ahead of the project's entry it overrides (D3672). Which
+	// name the store is under is the config's answer
+	// (config.ProviderBySecret), so a provider whose key is stored under any
+	// other name takes this branch too, and the name's own container is never
+	// written.
 	if provider, isProvider := config.ProviderBySecret(env.lc.Providers, name); isProvider {
 		_, err = secretsStoreStep(run, name, func(st *report.Step) (string, string, error) {
 			id, version, _, werr := providerKeyBundleStore(run, cmd, st, env.lc, provider, name, []string{r.repo}, false, o.asJSON)
 			if werr != nil {
 				return "", "", werr
 			}
-			fmt.Fprint(cmd.ErrOrStderr(), providerKeyWrittenLine(env.lc, provider, []string{r.repo}, version))
+			fmt.Fprint(cmd.ErrOrStderr(), providerKeyWrittenLine(env.lc, provider, r.repo, version))
 			return id, version, nil
 		})
 		return err
