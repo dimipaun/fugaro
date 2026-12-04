@@ -1419,15 +1419,13 @@ func TestUpdateConvergesAPrebuiltDefaultBesideAWorkflowsOwnImage(t *testing.T) {
 	if len(p.WorkflowImages) != 0 {
 		t.Errorf("the node maps %v, want none: an installation recording none of the four pieces keeps its launches on the per-account jobs", p.WorkflowImages)
 	}
-	for _, piece := range []string{
-		"launcher-does-not-mint",
-		"secrets-brokering's switch",
-		"the App key served by the service (#907)",
-		"model-credentials-routing release 2",
-	} {
-		if !strings.Contains(out, "the job switch waits on "+piece) {
-			t.Errorf("the run dropped the mapping without naming %s:\n%s", piece, out)
-		}
+	// All four are absent here, and ONE line names every one of them, in the
+	// order D3604 sequences them (update_job_model.go): the whole list a person
+	// has to work through, rather than the first piece that blocked the switch.
+	want := "shared job: missing launcher-does-not-mint, secrets-brokering's switch, " +
+		"the App key served by the service (#907), model-credentials-routing release 2"
+	if !strings.Contains(out, want) {
+		t.Errorf("the run dropped the mapping without naming every missing piece in one line, want %q:\n%s", want, out)
 	}
 	// The per-repository images the records show are not the run's to rebuild:
 	// the checkout is admitted by the profile this run writes for its provider,

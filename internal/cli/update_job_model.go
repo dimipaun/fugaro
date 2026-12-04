@@ -77,6 +77,13 @@ func (e *initEngine) jobModelSwitch(ctx context.Context) bool {
 	if len(e.lc.WorkflowImages) == 0 {
 		return false
 	}
+	// The pieces that are off are gathered and named in ONE line: D3604's order
+	// is a chain, so an installation usually lacks several at once, and what a
+	// person needs is the whole list to work through rather than the first piece
+	// the loop reached. A piece whose record could not be read is not one of
+	// them — nothing says it is missing — so it keeps its own line, naming the
+	// read that failed.
+	var missing []string
 	blocked := false
 	for _, p := range e.jobModelSwitchPieces(ctx) {
 		switch {
@@ -86,8 +93,11 @@ func (e *initEngine) jobModelSwitch(ctx context.Context) bool {
 				p.name, oneLineCLI(p.readErr.Error())))
 		case !p.on:
 			blocked = true
-			e.r.warn(fmt.Sprintf("the job switch waits on %s: launches stay on the per-account jobs", p.name))
+			missing = append(missing, p.name)
 		}
+	}
+	if len(missing) > 0 {
+		e.r.warn(fmt.Sprintf("shared job: missing %s: launches stay on the per-account jobs", strings.Join(missing, ", ")))
 	}
 	if blocked {
 		e.dropJobModelMapping()

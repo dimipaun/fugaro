@@ -18,7 +18,8 @@ import (
 // update_job_model_test.go is plan task J4 of docs/job-model: the gate around
 // the workflow-to-entry mapping IM7 writes. TestUpdateSwitchesJobs asks it of
 // an installation that records every piece D3604 sequences before the switch;
-// TestUpdateSkipsWithMissingPiece asks it of one piece at a time.
+// TestUpdateSkipsWithMissingPiece asks it of one piece at a time and of
+// several at once.
 //
 // The rig runs IM7's migration for real and then the gate on its output, so
 // what a test judges is the state the update leaves and not a mapping a test
@@ -191,7 +192,7 @@ func TestUpdateSwitchesJobs(t *testing.T) {
 // piece's own record this run cannot read. Every case drops the whole mapping —
 // a written map with no entry, which is how a published one is taken away — so
 // an installation that switched too early is put back on the per-account jobs,
-// and every case names what the switch waits for.
+// and every case names every piece the switch waits for, on one line.
 func TestUpdateSkipsWithMissingPiece(t *testing.T) {
 	for _, tc := range []struct{ name, off string }{
 		{name: "launcher-does-not-mint", off: "launcher-does-not-mint"},
@@ -204,7 +205,7 @@ func TestUpdateSkipsWithMissingPiece(t *testing.T) {
 			if h.s.e.jobModelSwitch(t.Context()) {
 				t.Fatalf("the gate switched with %s missing:\n%s", tc.name, h.out.String())
 			}
-			if want := "the job switch waits on " + tc.name + ": launches stay on the per-account jobs"; !strings.Contains(h.out.String(), want) {
+			if want := "shared job: missing " + tc.name + ": launches stay on the per-account jobs"; !strings.Contains(h.out.String(), want) {
 				t.Errorf("the skip does not name %s:\n%s", tc.name, h.out.String())
 			}
 			got := h.s.e.lc.WorkflowImages
@@ -216,6 +217,28 @@ func TestUpdateSkipsWithMissingPiece(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("several pieces at once", func(t *testing.T) {
+		// D3604's order is a chain, so an installation that has moved none of it
+		// lacks several pieces at once: the one line names them all, in the
+		// order the gate reads them, so a person works through the whole list
+		// instead of learning of one piece per update.
+		h, _ := jobModelGateRig(t, []string{"launcher-does-not-mint", "model-credentials-routing release 2"}, true)
+		if h.s.e.jobModelSwitch(t.Context()) {
+			t.Fatalf("the gate switched with two pieces missing:\n%s", h.out.String())
+		}
+		out := h.out.String()
+		want := "shared job: missing launcher-does-not-mint, model-credentials-routing release 2: launches stay on the per-account jobs"
+		if !strings.Contains(out, want) {
+			t.Errorf("the skip does not name both missing pieces in one line, want %q:\n%s", want, out)
+		}
+		if n := strings.Count(out, "shared job: missing"); n != 1 {
+			t.Errorf("the skip named the missing pieces on %d lines, want one:\n%s", n, out)
+		}
+		if got := h.s.e.lc.WorkflowImages; len(got) != 0 {
+			t.Errorf("the mapping the gate left is %v, want a written map with no entry", got)
+		}
+	})
 
 	t.Run("the model class not served to a shared job", func(t *testing.T) {
 		h, _ := jobModelGateRig(t, nil, true)
@@ -230,7 +253,7 @@ func TestUpdateSkipsWithMissingPiece(t *testing.T) {
 		if h.s.e.jobModelSwitch(t.Context()) {
 			t.Fatalf("the gate switched with the model class not served to a shared job:\n%s", h.out.String())
 		}
-		want := "the job switch waits on the App key served by the service (#907)"
+		want := "shared job: missing the App key served by the service (#907)"
 		if out := h.out.String(); !strings.Contains(out, want) {
 			t.Errorf("the skip does not name the App-key piece:\n%s", out)
 		}
@@ -248,7 +271,7 @@ func TestUpdateSkipsWithMissingPiece(t *testing.T) {
 		if h.s.e.jobModelSwitch(t.Context()) {
 			t.Fatalf("the gate switched on a node migrated to release 1 alone:\n%s", h.out.String())
 		}
-		want := "the job switch waits on model-credentials-routing release 2"
+		want := "shared job: missing model-credentials-routing release 2"
 		if out := h.out.String(); !strings.Contains(out, want) {
 			t.Errorf("the skip does not name release 2:\n%s", out)
 		}
@@ -273,7 +296,7 @@ func TestUpdateSkipsWithMissingPiece(t *testing.T) {
 		if e.jobModelSwitch(t.Context()) {
 			t.Fatalf("the gate switched over a mapped repository the service does not serve:\n%s", h.out.String())
 		}
-		want := "the job switch waits on secrets-brokering's switch for acme/other"
+		want := "shared job: missing secrets-brokering's switch for acme/other"
 		if out := h.out.String(); !strings.Contains(out, want) {
 			t.Errorf("the skip does not name the unserved repository:\n%s", out)
 		}
