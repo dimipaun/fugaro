@@ -1207,7 +1207,7 @@ probe account carries predefined grants only).
 | 811 | **The auth retirement's second release: the token out of the agent's environment, the retired key and the old record** ([`docs/credentials-belong-to-models/`](credentials-belong-to-models/implementation-plan.md), its task **CM22** and its "Check 811, after release 2"; **CM9**, **CM28**, **CM29** and **CM31** read together): a run of the subscription repository comes out of a **job whose container environment carries no `CLAUDE_CODE_OAUTH_TOKEN`**, whose calls the **credentials service's own log** shows served through its gateway, and whose **own record names no subscription credential for any of its stages** (**CM9**, **CM28**, **D3067**); a file that still writes a **retired key** (`agent.auth`, `agent.oauth_token`, a craft's `access`, a grade's `access`) is **rejected by `fugaro validate` naming the key and the fix** (**CM29**); and the repository's **old record** (`creds/repoauth/<slug>`) is **kept while its run is in flight** and **gone** once none is going, with release 2's update **never writing one** where the installation had none (**CM31**, **D3063**) | See "Check 811" below; `bash scripts/live-checks/check811.sh --installation <name> --subscription <checkout> --job <the subscription repository's Cloud Run job> --gcp-project <project> --region <region> [--retired-key <checkout>]` is the whole of it, its sibling test `scripts/live-checks/check811_test.sh` drives it against fake `gcloud`, `fugaro` and `curl` on PATH with two **real local git checkouts** in a temp directory (no network, no cloud, nothing spent), and **you** run it, at your own terminal, on an installation release 1 reached and release 2 is reaching, on a subscription repository you may spend on, **never `belong`** (a coding agent's session is refused outright, as is a traced shell); **no agent runs any step of it** | **ONE billable run** (the subscription repository's own model spend, bounded by its cap), and **two** `fugaro update` calls in the subscription checkout. **No secret is read at all**: every document is a name, a status or a record, and the job's own document is read for the **names** of its container's environment and the **ids** of the secrets it mounts, never a value. A premise that does not hold — a committed or working file that still writes a retired key, a database that cannot be read, a repository with no access record, a subscription this check cannot read off the records — **stops the check (exit 2)** before anything is launched. Its scratch directory is removed from the exit trap and the `restore` row says whether it really went; the run is left to end on its own and nothing else was created. **Replaced by Check 885** ([`docs/model-credentials-routing/`](model-credentials-routing/implementation-plan.md), its "Checks the plan takes" row 885): the retired-key half of this check is that plan's own Check 885 — after release 2 it bends a copy of a clean `fugaro.yaml` for each retired key, in the document that really carries it, and reads the refusal and the fix it names — so this check is **kept for the record and never run**; what is not in 885 is the old `creds/repoauth/<slug>` record, which release 2's own tasks carry and no check replaces. **OWNER-RUN, NOT RUN.** |
 | 740 | **Messaging a run that is going**, live ([`docs/run-messages/`](run-messages/implementation-plan.md), its **Check 740** and task **RM8**; the reconciliation's **U2**, **U3** and **U4**, and **D2941**'s read-only prefix): one real run of a repository you name, sent a plain message and a `--now` message while its implement stage is going, and read four ways — the plain message **`delivered`** at the next coder stage; the `--now` message delivered into that same stage carrying **no reason** on its fate, which is the runner finding a quiet point **and** going on in the same session, so `no quiet point in 10m` and `session lost at forced stop` are exactly what **U2** and **U3** answer with when the answer is no; the **IAM Policy Troubleshooter** asked whether the **real** job account of the run's execution — and, where the installation has one, the account of a shared project job — holds `storage.objects.create` on the runs bucket — asked of the bucket, because the Troubleshooter refuses an object-level resource name, with the `tokens/` prefix fence read off the condition the answer explains — and it must be **denied** (**D2941**), a throwaway account given only `objectViewer` proving nothing because the role cannot write by definition; and the runs bucket's **lifecycle configuration**, where the `.msg.json` rule must select the messages and leave the sealed `budget-token` beside them alone (**U4**) | See "Check 740" below; **the script is how you run it**: `bash scripts/live-checks/check-740-run-messages.sh --installation <name> --repo <owner/name>`, with the test that drives every step of it against fakes, `scripts/live-checks/check-740-run-messages_test.sh` (run by `go test ./scripts`); **you** run it, at your own terminal, on a **scratch installation you own** (**never `belong`**), after the release and `fugaro update`, and **no agent runs any step of it** | It launches **one real run** of the repository you name: that run's own model spend, one branch and one pull request, plus the two small objects `fugaro tell` writes under `tokens/`, which expire by the bucket's own rule. Everything else is a read (`fugaro doctor`, `fugaro version`, `fugaro runs ls`, `gcloud run jobs describe`/`list`, `gcloud storage cat`/`buckets describe`, the troubleshooter). It changes nothing anywhere else: the run it launched stays, the `restore` row says the scratch directory went, and no credential value is read. **OWNER-RUN, NOT RUN.** |
 | 670 | **Enrolling the GitHub sandbox end to end, and removing it under a run in flight** ([`docs/repos-management/`](repos-management/implementation-plan.md), its **Check 670** and task **RE6**; **D2400**'s six steps read in their own order, **F11** read with **D2411**, **D2405** and the six leaves of **D2406**, and **D2407**'s typed confirmation): `fugaro project repos add` prints the **six steps** it is about to converge — the repository's own `fugaro.yaml`, this machine's config entry, the image map, the allow-list, the publish and the job with its `roles/run.invoker` grant — names the first image build as **billable and not part of it**, and closes with the `enrolled ... is ready` line; the `github-app-key` container is then **left empty**, and `fugaro project repos status` must name that row, say the container holds no enabled version, name `fugaro secrets set` as its fix and exit **nonzero** (**F11** — the enrolment that reads complete while the readiness gate plans no job, which is the failure this whole order answers); filling it from a `0600` `.pem` by redirection and converging again turns the row **green** and the exit **zero**; a first real run is launched and its row reaches the listing; a **second** run is launched, and **while it is going** `fugaro project repos rm` is run and must take the **strict confirmation** — the sentence naming the run and the typed project name, the only thing that confirms it while a run is in flight — before the removal proceeds, after which **the run finishes anyway** (**D2407**: nothing rewrites what a run in flight holds); and the **six things `rm` leaves** are read back from the outside afterwards — the provider's App installation, the built image, the secret and its version, the run history, the pull request and the remote branch (**D2406**) — with `fugaro update` afterwards writing nothing new | See "Check 670" below; **the script is how you run it**: `bash scripts/live-checks/check670.sh --installation <name> --app-key-file <the App's .pem>`, with the test that drives every step of it against fake `gcloud`, `fugaro`, `gh` and `git`, `scripts/live-checks/check670_test.sh` (run by `go test ./scripts`); **you** run it, at your own terminal, on a **throwaway installation** and the GitHub sandbox repository (`dimipaun/fugarosandbox`, the name must contain `sandbox` and is the default), **never `belong`**, after the release and `fugaro update`, and **no agent runs any step of it** | It launches **TWO billable runs** of the sandbox repository — the one it only watches start and the one the removal is run under — on that installation's own budget, plus the `fugaro update` and the deployment the enrolment drives; whatever the first image build costs is **not** part of it (`add` says so itself and leaves the build to `fugaro image build <entry>`). Everything else is a read or a config write: the six steps' own output, `fugaro project repos status` twice (its screen and its `--json` document, which is where the fix survives whole), the container's metadata, the run listing, `gh api`/`gh pr view`, `git ls-remote --heads`, `fugaro image ls --shared --json` with `gcloud` for the image, `gcloud secrets describe` for the container, the runs bucket for the history (`gcloud storage ls`) and `fugaro project show --json` for the allow-list and the enrolled set the update reads before and after. **No credential value is read by any step**: the private key goes into `fugaro secrets set` by redirection from a `0600` file and reaches no command line and no fact. Its scratch directory and the throwaway checkout in it are removed from the exit trap, and the `restore` row names what is left by design — the branch, the pull request it opened and the App's installation, which a person takes away on the provider's side. **OWNER-RUN, NOT RUN.** |
-| 680 | **The cloud tier of `fugaro troubleshoot`, end to end** ([`docs/troubleshoot-cloud/`](troubleshoot-cloud/implementation-plan.md), its task **T-TC10** and its **D2408**, read under **D2401**, **D2403**, **D2404**, **D2405**, **D2407**, **D2409** and **D2411**; the owner renumbered this check from 620 on 2026-11-21, because 620 is mobile-auth's and 670 is repos-management's RE6): **the launch path being broken is what the cloud tier exists for** (**spec acceptance 3**, **F8**), so part **(a)** rolls the installation's **own base image** back — in the installation's own project config, the ONE file this check writes — to a release older than the one the checkout's workflow's job has to know, and reads `fugaro troubleshoot <run>` declining the **cloud tier** in the **gate's own sentence**, quoting the release the job needs, the workflow and the command that fixes it (`fugaro update`), from tier 4 with **no execution created**; the deliberately refused `fugaro run` is made **only after** that decline has read the LOCAL CONFIG as the image's judge (a repository whose image is judged from the runs bucket's build record is measurable only there: a **stale** record declines the pre-flight and the part reads **NOT MEASURED**, and a **current** one passes it and the tier **launches one billable job**, a FAIL), and it must be refused by **the same gate the decline quoted** and create no execution either. Part **(b)** puts that roll-back back **first** and points the config's `gcp_project` — with **every other literal in that file that names the project**, `registry_host`, `log_view`, the service accounts, the base images' registry paths and the budget block's own project and database, because the config's own consistency check refuses a `registry_host` naming another GCP project than `gcp_project` before the tier's reads are reached — at a project `gcloud projects describe` confirms is **not there**, and reads tier 4 with the pre-flight's own sentence naming the read the tier could not make in its project — the credentials service's own switch is the other lever **T-TC10(b)** names, and the row says which one answered — and it creates no execution either, read over the same window (a) opened. Part **(c)** restores the config and diagnoses the deliberately failed command's own log with **no local login** — the only state the cloud tier answers in (**D2400**) — and reads a **cloud answer**, the cost it printed held against the run record's own `cost_usd` (**D2407**), the record itself, the answer read back out of the run's **own artifacts** (**D2404**), the bundle **deleted** (**D2405**), **exactly one** execution — counted in the window the check opened at its start, narrowed with `--job` to the job the record names, and held to the execution that record names — and the task's own `review_class: true` marker — which is also the only reading that shows **T-TC12**'s marker admitting a diagnosis to the review-only variant end to end, since a run without it is halted at bootstrap | See "Check 680" below; **one command**, run by **you** at your own terminal, from the **sandbox checkout** (the `checkout: clone` repository the diagnosis is scoped to), on the **sandbox installation** and **never `belong`** (a value naming belong is refused before the first call, as is an installation whose project is `fugaro-prod` and a coding agent's session, and a traced shell): `bash scripts/live-checks/check680.sh [--dry-run]`, whose sibling test `scripts/live-checks/check680_test.sh` drives every step against fake `fugaro`, `gcloud` and `git` on PATH (no cloud, no installation, no run) and is run by `go test ./scripts`; **no agent runs any step of it** | **ONE job**, in part (c): the diagnosis, on the project's own account, bounded by the recipe's own fifteen minutes and its USD 0.25 cap (**D2407**) plus one container start's storage. Parts (a) and (b) launch **nothing** — (a)'s launch is refused by the gate before the backend is reached and (b) never gets past the tier's pre-flight — and no `gcloud` call here is billable. The check writes **one file**: the installation's project config, a copy of which it takes to `<config>.check680-backup` (mode 0600) before the first write and puts back from the exit trap — on a failure and on a Ctrl-C as well — so its **Restore** is one command (`cp <config>.check680-backup <config>`) if it is killed outright. What is left behind is what a diagnosis leaves anywhere: the run's record and its two answer artifacts in the runs bucket, which `fugaro diagnose <ref>` explains and the bucket's lifecycle expires. **OWNER-RUN, RUN 2026-11-29 on `fugaro-dev`: part (a) PASS with its restore, part (b) NOT MEASURED — the CLI refused the config part (b) had half-rewritten, so (b) and (c) have no result and a rerun is owed (see the run at the end of the section; the fix is in the same pull request). RUN 2026-12-02 on `fugaro`: (a) NOT MEASURED — the launch path's **account gate** refused the cloud diagnosis raw (its published policy reviews as another default Claude account), and because that gate is **behind** the pre-flight and its image gates, the raw refusal proves the **pre-flight passed over the rolled-back image** (the workflow's image was judged from the runs bucket's build record, not the local config, or the workflow was not `checkout: clone`); the check now reads the checkout's own `fugaro.yaml` and refuses before its first write unless its single workflow reads `checkout: clone`, a raw refusal like it is a **FAIL** (the pre-flight passed despite the roll-back), and the run left the diagnosis's **bundle and task** in the runs bucket (written before the gate refused, deleted only after an answer). A rerun on a `checkout: clone` checkout whose build record is not the judge is owed.** |
+| 680 | **The cloud tier of `fugaro troubleshoot`, end to end** ([`docs/troubleshoot-cloud/`](troubleshoot-cloud/implementation-plan.md), its task **T-TC10** and its **D2408**, read under **D2401**, **D2403**, **D2404**, **D2405**, **D2407**, **D2409** and **D2411**; the owner renumbered this check from 620 on 2026-11-21, because 620 is mobile-auth's and 670 is repos-management's RE6): **the launch path being broken is what the cloud tier exists for** (**spec acceptance 3**, **F8**). Part **(a)** is **retired 2026-12-04: the image-age gates it read are gone (D3446)**. Part **(b)** starts from the untouched config and points its `gcp_project` — with **every other literal in that file that names the project**, `registry_host`, `log_view`, the service accounts, the base images' registry paths and the budget block's own project and database, because the config's own consistency check refuses a `registry_host` naming another GCP project than `gcp_project` before the tier's reads are reached — at a project `gcloud projects describe` confirms is **not there**, and reads tier 4 with the pre-flight's own sentence naming the read the tier could not make in its project — the credentials service's own switch is the other lever **T-TC10(b)** names, and the row says which one answered — and it creates no execution, read over the window the check opened at its start. Part **(c)** restores the config and diagnoses the newest failed command's own log with **no local login** — the only state the cloud tier answers in (**D2400**) — and reads a **cloud answer**, the cost it printed held against the run record's own `cost_usd` (**D2407**), the record itself, the answer read back out of the run's **own artifacts** (**D2404**), the bundle **deleted** (**D2405**), **exactly one** execution — counted in the same window, narrowed with `--job` to the job the record names, and held to the execution that record names — and the task's own `review_class: true` marker — which is also the only reading that shows **T-TC12**'s marker admitting a diagnosis to the review-only variant end to end, since a run without it is halted at bootstrap | See "Check 680" below; **one command**, run by **you** at your own terminal, from the **sandbox checkout** (the repository the diagnosis is scoped to), on the **sandbox installation** and **never `belong`** (a value naming belong is refused before the first call, as is an installation whose project is `fugaro-prod` and a coding agent's session, and a traced shell): `bash scripts/live-checks/check680.sh [--dry-run]`, whose sibling test `scripts/live-checks/check680_test.sh` drives every step against fake `fugaro`, `gcloud` and `git` on PATH (no cloud, no installation, no run) and is run by `go test ./scripts`; **no agent runs any step of it** | **ONE job**, in part (c): the diagnosis, on the project's own account, bounded by the recipe's own fifteen minutes and its USD 0.25 cap (**D2407**) plus one container start's storage. Part (b) launches **nothing** — it never gets past the tier's pre-flight — and no `gcloud` call here is billable. The check writes **one file**: the installation's project config, a copy of which it takes to `<config>.check680-backup` (mode 0600) before the first write and puts back from the exit trap — on a failure and on a Ctrl-C as well — so its **Restore** is one command (`cp <config>.check680-backup <config>`) if it is killed outright. What is left behind is what a diagnosis leaves anywhere: the run's record and its two answer artifacts in the runs bucket, which `fugaro diagnose <ref>` explains and the bucket's lifecycle expires. **OWNER-RUN, RUN 2026-11-29 on `fugaro-dev`: part (a) PASS with its restore, part (b) NOT MEASURED — the CLI refused the config part (b) had half-rewritten (fixed in the same pull request). RUN 2026-12-02 on `fugaro`: (a) NOT MEASURED — the launch path's account gate refused the cloud diagnosis raw, after the run had left the diagnosis's bundle and task in the runs bucket. RUN 2026-12-04 on `fugaro`: (a) FAIL — the pre-flight passed over a base image rolled back to 0.1.0 (no image-age gate remains), and the launch's account gate refused the diagnosis as `default` on the implicit review job serving `bmb`; fixed in the same pull request (the diagnosis takes the project's default account; the pre-flight resolves the review job). (a) retired; rerun (b) and (c) after the next release.** |
 | 750 | **A review judged against its task**, live ([`docs/review-against-task/`](review-against-task/implementation-plan.md), its **Check 750** and the release that carries **RA10**; **D2930**–**D2939**, and **R8**'s one-line `against`): three reviews of pull requests a Fugaro run opened — `fugaro review --pr <N>` on the pull request you name, whose artifact must print the line `against: run <the run that opened it>` naming **that** run, which the check finds for itself in the rows of `fugaro runs ls --pr N --json` (`--repo .`: the repository of the checkout it is run from, resolved from that checkout's origin, so a local config listing several repositories neither refuses the read nor answers it out of another one) and never takes from the launcher it is measuring; a second review of a **second** pull request a Fugaro run opened whose head deliberately leaves out one item of its brief, which must list an issue with scope `unmet` and carry the verdict `fix first`; and `fugaro review --pr <N> --code-only` on the first pull request, whose line must be exactly `against: none (--code-only)` | See "Check 750" below; **the script is how you run it**: `bash scripts/live-checks/check-750-review-against-task.sh --installation <name> --pr <N>`, with the test that drives every step of it against fakes, `scripts/live-checks/check-750-review-against-task_test.sh` (run by `go test ./scripts`); **you** run it, at your own terminal, on a **scratch installation you own** (**never `belong`**), after the release and `fugaro update`, and **no agent runs any step of it** | It launches **two real review jobs** — **three** when `--unmet-pr <M>` is given — each a run of its own with a review stage's model spend, bounded by the project's own per-run ceiling and the gateway's accounting: the ceiling is read from `fugaro project show --json` and printed before the first launch, and nothing asks you to confirm a launch. Everything else it does is a read (`fugaro doctor`, `fugaro version`, `fugaro review show`, `fugaro runs ls`, `fugaro project show`); no cloud tool is called at all, no review posts a comment or a review on the pull request, and the `restore` row says whether its scratch directory really went. **OWNER-RUN, NOT RUN.** |
 | 880 | **Whether an answer on a subscription token carries a utilisation figure** ([`docs/model-credentials-routing/`](model-credentials-routing/implementation-plan.md), its task **PL7** and its own **Check 880**; the reconciliation's **U1** and **D3178**, and the gate on **PL8**): for every source the credentials service has served, the **names** of the rate-limit headers that source's **last** answer carried (the record `internal/creds/observed.go` keeps in a node of its own, `creds/observed/<name>`, written on the answer path in `internal/credsvc`), and whether one of them is a utilisation figure — read by name alone, so no figure and no value is ever needed, recorded or printed | See "Check 880" below; **one command**, run by **you**, after a run on a subscription token, on the dev installation (**never** `belong`): `bash scripts/live-checks/check-880-token-utilisation.sh <fugaro-project> [source…]`, with the hermetic test that drives it against fakes, `scripts/live-checks/check-880-token-utilisation_test.sh` (run by `go test ./scripts`). **No agent runs any step of it.** | It **only reads**: the local config's two members, `gcloud auth print-access-token` and one curl GET of `<rtdb>/creds/observed.json`. It makes **no model call of its own** (a model route admits a run's identity only) and prints no value the record holds. **PASS** (exit 0) is **one** source whose record names a utilisation figure — the question is existential, so a key's own rate-limit names beside it change nothing — the answer that lets **PL8** be launched; **FAIL** (exit 1) is no source naming one while at least one names rate-limit headers, or a record that is not the shape the service writes, the answer on which PL8 is withdrawn; exit **2** is stopped before it could read; exit **3** is nothing to judge at all (**UNVERIFIED**: no source in the record, no name recorded for any, or a name the service has never served). **NOT RUN.** |
 | 881 | **A live chain falls through from an exhausted pool to the key, flagged and counted** ([`docs/model-credentials-routing/`](model-credentials-routing/implementation-plan.md), its task **CK1** and its own **Check 881**; the reconciliation's **D3180**, **R4**, **R16**, **CS8** and **F26**/**F27**): one real run of the repository you name, whose winning table entry starts with the launcher's pool and lists the project's Anthropic key after it, with that pool out of room (every member at its limit, or a pool of that name not designated at all) — the run's own record out of the runs bucket shows every stage that carries a `source` naming a kind other than the launcher's pool, at least one of them the paid source the chain lists after it, at least one stage carrying `fallback: true`, and `cost.fallback_usd` above zero. That is what a chain is for — the next source serves, the step is flagged and the money it spent is counted — and no offline test can show it | See "Check 881" below; `bash scripts/live-checks/check-881-chain-falls-through.sh --checkout <checkout> [--pool <name>] [--model <id>] [--installation <name>] [--gcp-project <project>] [--region <region>] [--bucket <bucket>] [--dry-run]` is the whole of it, its sibling test `scripts/live-checks/check-881-chain-falls-through_test.sh` drives it against fake `fugaro` and fake `gcloud` on PATH (no network, no cloud project, no run), and **you** run it, at your own terminal, after release 1 is installed through the real `fugaro update`, **never `belong`** (a coding agent's session and a traced shell are refused outright); **no agent runs any step of it** | **ONE billable run** on the repository's own budget under its effective per-run cap — the money this check exists to see counted — plus `fugaro routing ls`, `fugaro accounts pool ls`, `fugaro budget show` and `fugaro runs ls` reads. A **source is a name here and never a value**: the pool's name, the source's kind, the model id and the dollars, and every document read is a table, a state or a run record. A chain that does not start with the launcher's pool or lists no source after it, a pool that could still serve the call, and a project that is not on `enforce` with an effective per-run cap are **STOPs (exit 2)** before anything is launched. Its scratch directory is removed from the exit trap and the run is left to end on its own. **OWNER-RUN, NOT RUN.** |
@@ -26048,74 +26048,47 @@ the check as written.
 failing and unmeasurable form. Its registration and its description are in `scripts/live_checks_test.go`
 (`liveCheckScripts`), and it is run by `go test ./scripts`.
 
-## Check 680: the cloud tier of `fugaro troubleshoot`, end to end (the sandbox installation and its `checkout: clone` checkout, never `belong`; run by you; **RUN 2026-11-29: (a) and its restore PASS, (b) not measured, rerun owed. RUN 2026-12-02 on `fugaro`: (a) not measured — the launch path's account gate refused the diagnosis raw, which proves the pre-flight had already passed over the rolled-back image, and the check now refuses before its first write unless the checkout's own workflow reads `checkout: clone`; the run left the diagnosis's bundle and task in the runs bucket** — see the runs at the end of this section)
+## Check 680: the cloud tier of `fugaro troubleshoot`, end to end (the sandbox installation and its checkout, never `belong`; run by you; **(a) retired 2026-12-04: the image-age gates it read are gone (D3446). RUN 2026-11-29: (b) not measured. RUN 2026-12-02 on `fugaro`: (a) not measured. RUN 2026-12-04 on `fugaro`: (a) FAIL, fixed in the same pull request; rerun (b) and (c) after the next release** — see the runs at the end of this section)
 
 **NOT RUN.** Written by task **T-TC10** of
 [docs/troubleshoot-cloud/implementation-plan.md](troubleshoot-cloud/implementation-plan.md) — its "### T-TC10: Check 680,
 the live check (OWNER-RUN)" — and the owner renumbered it from Check 620 on 2026-11-21, because 620 is
 mobile-auth's and 670 is repos-management's RE6. **Run by the owner**, at their own terminal, from the
 sandbox checkout, on the sandbox installation, **never `belong`**. It is the live half of the
-troubleshoot-cloud work: **D2408**'s three parts, which no hermetic test can read, because every one of them
-is about a machine with **no local login**, a **real installation's own config** and a **real job**.
-**No agent runs any step of it**: it rolls an installation's base image back, rewrites its project config and
-launches one job on the project's own account. Its own automated proof is
+troubleshoot-cloud work: **D2408**'s parts (b) and (c), which no hermetic test can read, because both are
+about a machine with **no local login**, a **real installation's own config** and a **real job**.
+**No agent runs any step of it**: it rewrites an installation's project config and launches one job on the
+project's own account. Its own automated proof is
 `scripts/live-checks/check680_test.sh`, which drives every step against fake tools — fake `fugaro`, `gcloud`
 and `git` on PATH, a fake installation's project config, a mini object store and the project's own list of
 executions — which the fake answers a window out of, and refuses to answer when a read asks for a whole list
 longer than one page — no cloud and no run — and is run by `go test ./scripts`.
 
-**What it settles.** Three parts, and nothing else in this repository takes any of them:
+**What it settles.** Two parts, and nothing else in this repository takes either of them:
 
-- **(a) A broken launch path declines the tier instead of launching** (spec acceptance 3, F8, D2401). The
-  check rolls the installation's **own base image** back — `base_images.base` in the installation's own
-  project config, the ONE file it writes — to a release **older than the one this release's policy requires**
-  (default `0.1.0`), and then runs `fugaro troubleshoot <run>` with **no local login**. What it requires is
-  the **gate's own sentence**: `the cloud diagnosis is not available: <repo> needs a job image whose runner
-  knows <…> (fugaro <release> or later), but the checkout: clone job image of <repo> workflow <workflow> is
-  <ref>, release <rel>. Run fugaro update --base base …`, read from **tier 4** (`evidence`, `offline: true`,
-  exit 1) — `troubleshootDeclineCloud`, produced by the **pre-flight**, which runs **before** the bundle is
-  uploaded and **before** any execution exists — and **no execution created** since the moment the check
-  opened its window, which is read as the newest executions by creation time and never as a count of the
-  project's own (below).
-  The **deliberately refused launch** is a real `fugaro run`, and `fugaro run` has **no dry run**: a launch
-  that is not refused starts a billable run. So the check launches **only after** the decline has read which
-  gate judges that repository's image. The two gates are told apart by their own sentences: the one whose
-  image is judged by the **local config** says `the checkout: clone job image of …` (and its fix is `fugaro
-  update --base base`), the one judged by the **runs bucket's build record** does not. Which gate falls is a
-  property of the workflow's own `checkout:` and of the record in the runs bucket, and **neither is readable
-  before the check's first write**: the judge is known only from the decline, which is read after the tier has
-  run. So the check cannot leave a build-record repository entirely alone, and it does not pretend to. Where the
-  record is **STALE** the pre-flight declines and names it — nothing was uploaded, nothing was launched, and
-  (a) reads **NOT MEASURED**, never a pass. Where the record is **CURRENT** the pre-flight passes, the tier
-  uploads and **launches one billable diagnosis job**, and `a-decline` reads **FAIL on tier `cloud`**, whose row
-  says the job was already paid for over an arrangement this check could not make and names the workflow's own
-  `checkout:` as what tells the two readings apart. Part (a) is therefore measurable **only** on a `checkout:
-  clone` workflow, whose job image is the installation's own base — the sandbox repository's own workflow. When
-  the judge **is** the local config, the launch is made and must be refused by **the same gate the decline
-  quoted**: the same required release, the same workflow, the same fix, and **no execution** — a launch that
-  exits 0 is a FAIL that names the run it may have started, and the row says so.
-- **(b) The cloud tier made unavailable answers from tier 4 with the reason** (D2400's fourth tier, D2401).
-  A part is measured by making the tier's **own** reads impossible rather than by reading someone else's
-  outage. The roll-back of (a) is put back **first** — the image gate is the first question the pre-flight
-  asks, and leaving it broken would make this row read (a)'s sentence a second time — and then **every literal
-  in the config that names the project** is pointed at a project that `gcloud projects describe` confirms is
+- **(a) Retired 2026-12-04: the image-age gates it read are gone (D3446).** It rolled the installation's base
+  image back and expected the pre-flight to decline in an image gate's sentence; CF2c (#4721) made nothing
+  read the checkout mode and CV3 (#4739) deleted those gates. Part (b) is the broken launch path's reading now.
+- **(b) The cloud tier made unavailable answers from tier 4 with the reason** (spec acceptance 3, F8, D2400's
+  fourth tier, D2401). A part is measured by making the tier's **own** reads impossible rather than by reading
+  someone else's outage. Starting from the untouched config, **every literal in the config that names the
+  project** is pointed at a project that `gcloud projects describe` confirms is
   **not there**: `gcp_project`, `registry_host`, `log_view`, the service accounts, `base_images.<kind>`'s
   registry path and the budget block's own project, each by walking the file's own scalar values (a whole word
   equal to the real project moves; the OLD inside `fugaro-runs-OLD` or `OLD-default-rtdb` does not, a bucket's
   name and a database's being their own), plus the budget's database host, which is moved **by host** rather
   than by the project literal. That is not a list this check keeps: it is the file's own answer, because the
   CLI has a consistency check of its own — `localcfg` refuses a `registry_host` naming another GCP project
-  than `gcp_project`, in the file's parse, **before** the image gate and **before** the tier's own reads — and
+  than `gcp_project`, in the file's parse, **before** the tier's own reads — and
   on 2026-11-29 a run that moved `gcp_project` alone met exactly that refusal and measured nothing (below).
   The row names every key that moved. The row requires tier 4, `offline: true`, a non-zero
   exit and the pre-flight's own sentence, and it names **which lever** answered: the **budget/database read**
   in a project that is not there, or the **credentials service's own switch** (`checkReviewService`, which
   refuses a review-only job's account when the installation publishes no credentials service) —
-  T-TC10(b)'s two levers. A reason that is neither is **not measured**, and a reason that is still (a)'s
-  sentence is **not measured** too: the part proved nothing about the project it moved. **And it creates
-  nothing**: the project's executions are read once more over the window (a) opened — the `b-executions` row
-  — and an execution created there is a FAIL that names it, exactly as (a)'s row is, because a tier answered
-  by the pre-flight has no execution behind it at all.
+  T-TC10(b)'s two levers. A reason that is neither is **not measured**. **And it creates
+  nothing**: the project's executions are read once more over the window the check opened — the `b-executions`
+  row — and an execution created there is a FAIL that names it, because a tier answered by the pre-flight has
+  no execution behind it at all.
 - **(c) On a healthy sandbox the cloud diagnosis answers, costs, records, reads back and cleans up** (D2403,
   D2404, D2405, D2407, D2409, D2411). With the config **byte-identical** to what the check found, the failed
   command's **own** log — the newest `<command>-<14 digits>-<pid>.log` whose closing line is `Failed in …` or
@@ -26149,26 +26122,24 @@ read-only, offline and needs no credential, and so is the repository, from the c
 Every flag overrides a value the installation supplies: `--name` the installation (project config) name,
 `--config` its config file, `--checkout` a directory inside the checkout (default: this directory), `--repo`
 the repository as `owner/name`, `--project`, `--region`, `--bucket`, `--subject` the failed log to diagnose,
-`--bad-release` the release the base image is rolled back to (default `0.1.0`), `--absent-project` the project
-part (b) points the tier at (it must not exist, and the check asks `gcloud` to confirm that), `--task` the text
-of the deliberately refused launch, `--executions-limit` how many of the newest executions each `gcloud` read
+`--absent-project` the project part (b) points the tier at (it must not exist, and the check asks `gcloud` to
+confirm that), `--executions-limit` how many of the newest executions each `gcloud` read
 asks for (default 200; see **the window** below for what the number bounds), and `--cloud-seconds` the bound,
-in seconds, on **every call of this check that reaches the cloud**: the deliberately refused launch of (a), the
-diagnosis of (c), and the two `troubleshoot` reads of (a) and (b), each of which launches a job execution
-whenever its tier answers instead of declining. It is `timeout`'s own (default 1500: the tier's own
-fifteen-minute timeout and slack; `0` for no bound). `--dry-run` prints the plan — the one job, the one refused
-launch and the three parts as commands — and every row as `not reached`, calls nothing and writes nothing;
-`--help` prints the script's header.
+in seconds, on **every call of this check that reaches the cloud**: the `troubleshoot` reads of (b) and (c),
+each of which launches a job execution whenever its tier answers instead of declining. It is `timeout`'s own
+(default 1500: the tier's own fifteen-minute timeout and slack; `0` for no bound). `--dry-run` prints the
+plan — the one job and both parts as commands — and every row as `not reached`, calls nothing and writes
+nothing; `--help` prints the script's header.
 
 **The window.** Every reading of an execution is a **window on creation time** and never a count of the
-project's own: the check records the moment it opens one — before any part, and again before the tier's read of
-(a) — and asks `gcloud` for the newest executions, newest first, counting the ones created at or after that
+project's own: the check records the moment it opens the window — before any part — and asks `gcloud` for the
+newest executions, newest first, counting the ones created at or after that
 moment. How many executions the project holds never enters a row, so a project that has run for weeks reads
 exactly as an empty one does, and the total that stopped this check at its first row on a real installation is
 not read at all. `--executions-limit` is how deep into the newest few a window reaches, and a page that comes
 back full **and** entirely inside it is reported as a floor rather than widened. The timestamps are compared by
 the check itself and not by a `gcloud --filter`, because a filter key `gcloud` does not know answers an empty
-list, and an empty read must never be a pass. Parts (a) and (b) read the project's own executions; (c) narrows
+list, and an empty read must never be a pass. Part (b) reads the project's own executions; (c) narrows
 its read with `--job` to the job the run's **record** names, and holds the one execution the window contains to
 the execution that record names. A run of the project's own jobs going on while a window is open is said in the
 row rather than passed over: at the window's own opening it stops the check, and an execution that appears in
@@ -26184,55 +26155,34 @@ made of, and on a machine without one — macOS ships none, GNU coreutils has it
 before
 there was a bound at all. A **failed command already logged** on the machine is the premise of part
 (c) — the tier explains a failure this machine wrote, and a check that invented one would be diagnosing
-itself — so run a sandbox command that fails (a `fugaro run` whose launch the installation's gates refuse is
-the one this check is written around) before running it, or pass `--subject <run id>`. A log that already
-carries a `[fugaro-cause: …]` marker is refused as a subject: the **rules** tier answers that one from the log
-alone, with no model call, and none of D2408's three parts is about it.
-
-**The checkout's workflow must read `checkout: clone`.** Part (a) is measurable only on a `checkout: clone`
-workflow: only there is the job image judged by the **local config's** `base_images.base` line, which is the one
-thing this check can roll back. A `baked` (or absent — `baked` is what the key defaults to) or `shared` workflow
-takes its image from the runs bucket's **build record**, which this check does not doctor, so its launch would
-not be refused and part (a) would report a gate this check never arranged. `fugaro troubleshoot` resolves the
-workflow with **no `--workflow`** — the single one of the repository's own `fugaro.yaml` (`resolveWorkflow`) — so
-that file is the judge. The check reads it itself, `$CHECKOUT/fugaro.yaml`, which writes nothing and launches
-nothing, and refuses **before its first write**, with no copy taken and no `gcloud` call made, unless the one
-workflow it finds reads `checkout: clone`; a file with several workflows is refused the way the launch would
-refuse it (`cannot tell which workflow of <repo> to run`), since the check cannot tell which workflow's image
-the pre-flight judges. It does **not** hold the tier's own decline against that read: the judge is known only
-from the decline, which is read after the tier has run, and where the two disagree the launch is refused and the
-row records it (below). The run of 2026-12-02 on `fugaro` is why the image gate comes **first**: the pre-flight
-and its image gates run before the upload, before the task and before the launch path's own account gate, so the
-refusal the owner met was the account gate's — proof the pre-flight had already passed — and a raw refusal like
-it is now a **FAIL** (the pre-flight passed despite the roll-back), never a gate to settle and rerun.
+itself — so run a sandbox command that fails before running it, or pass `--subject <run id>`. A log that
+already carries a `[fugaro-cause: …]` marker is refused as a subject: the **rules** tier answers that one from
+the log alone, with no model call, and no part of this check is about it.
 
 **Reading the `CHECK 680 RESULT` block.** Progress goes to stderr; ONE block on stdout, headed
 `CHECK 680 RESULT` and ending `CHECK 680 RESULT END (exit N)`, is what you copy back. Its keys, in the order
 it prints them, are `xtrace`, `agent-session`, `project`, `belong`, `checkout`, `config`, `login`, `subject`,
-`baseline`, `a-config`, `a-decline`, `a-launch`, `a-executions`, `b-config`, `b-tier`, `b-executions`,
+`baseline`, `b-config`, `b-tier`, `b-executions`,
 `c-answer`, `c-run`, `c-cost`, `c-marker`, `c-artifacts`, `c-bundle`, `c-executions`, `restore`, `scratch` and
 `left-behind`,
 followed by `aborted` if a guard or an internal error ended the run: the guard rows first, so a refusal says
-what it refused, then (a), (b), (c) in the order they were measured. A criterion the check never reached
+what it refused, then (b) and (c) in the order they were measured. A criterion the check never reached
 prints `INFO — not reached`: it is neither a finding nor a row that was measured, and the rows before it say
 what stopped the run — the block is never short, and an abort is never padded with FAILs about facts nobody
 read. The `restore` row is written from the exit trap whatever ended the run, and reports what the trap did
 with the config: the file back and the sidecar gone, the file back with the copy still beside it, or the file
 not back, with the one command that puts it back. The last line is the verdict and it is
 the exit status: **0** when every criterion that was measured held; **1** when a criterion was measured and
-failed — the tier launched a job over a broken launch path, the decline carried a sentence the gate did not
-write, an execution appeared in a window where none may — the row names the executions it saw and says that a
+failed — the tier answered from a project that is not there, an execution appeared in a window where none
+may — the row names the executions it saw and says that a
 real run of the project's own jobs going on while the check ran looks exactly the same — the answer was not a
 cloud one, the record held no cost, the class marker was missing, the bundle survived the answer, or a guard
 refused the run, a run of the project's own jobs going on as the check opened its window included; **2**
 when a row could **not** be measured, for a reason that is this check's arrangement or the installation: no
-failed command is logged, the workflow's image is judged from the build record rather than the local config
-(a **stale** record declines and nothing is launched; a **current** one means the tier ANSWERS over the
-roll-back and launches one billable job, which is a **FAIL** and not this), the checkout's workflow does not
-read `checkout: clone` — so the roll-back could not be what refuses a launch (the precondition above, refused
-before the first write) — the config file is not there or does not read as the CLI reads it, the executions could not be listed,
-the record of the run names no execution (or one the list it is read against contradicts), the project part (b)
-would use exists. Exit 2 is **NOT MEASURED and never a pass**: only an all-PASS block is a PASS.
+failed command is logged, the config file is not there or does not read as the CLI reads it, the executions
+could not be listed, the record of the run names no execution (or one the list it is read against
+contradicts), the project part (b) would use exists. Exit 2 is **NOT MEASURED and never a pass**: only an
+all-PASS block is a PASS.
 
 **What it reads, and what it never reads.** Names, ids, stages, status words, a tier, a cost, a count and the
 gates' own sentences: the installation and its project, the checkout's `origin`, the config's own dotted keys,
@@ -26244,15 +26194,14 @@ prints every command as it runs, so the check **refuses** a shell that arrived w
 printing the installation's own names.
 
 **Restore.** The check writes **one file** — the installation's own project config — and it takes a copy of it
-beside it, `<config>.check680-backup` (mode 0600), **before the first write**. Every write replaces **one
-literal value on one line** and nothing else moves: `base_images.base`'s release tag for part (a), then every
-scalar value in the file that names the project — `gcp_project`, `registry_host`, `log_view`, the service
-accounts and the budget block's own project — for part (b), with the roll-back of (a) put **back** before
-(b)'s writes. The exit trap puts the file back and removes the sidecar — on a clean end, on a failed
+beside it, `<config>.check680-backup` (mode 0600), **before the first write**. Every write replaces a literal
+value and nothing else moves: every scalar value in the file that names the project — `gcp_project`,
+`registry_host`, `log_view`, the service accounts and the budget block's own project — for part (b), and the
+file is put back before (c). The exit trap puts the file back and removes the sidecar — on a clean end, on a failed
 assertion and on a Ctrl-C alike — and the `restore` row is recorded from that trap and reads the file's own
 hash against the one the check recorded first (and whether the sidecar is really gone), so a put-back that
 did nothing, or one that left the copy behind, is a FAIL and not a quiet success; and the row is in the block
-**whatever** ended the run, including a part that stopped it at (a) or (b). A check killed
+**whatever** ended the run, including a part that stopped it at (b). A check killed
 outright (SIGKILL, a power cut) leaves the sidecar, and the restore is **one command**:
 
 ```sh
@@ -26261,14 +26210,13 @@ cp <config>.check680-backup <config>
 
 Nothing else in the installation is written: no task, no run, no policy and no budget. What is left behind is
 what a diagnosis leaves anywhere — the run's record and its two answer artifacts in the runs bucket, which
-`fugaro diagnose <ref>` explains and the bucket's lifecycle expires — and parts (a) and (b) leave nothing at
-all: no execution, no run, and the file they arranged put back. The scratch directory (holding the task file
-and every document the check read) is removed from the exit trap, and the `scratch` row says whether it really
-went.
+`fugaro diagnose <ref>` explains and the bucket's lifecycle expires — and part (b) leaves nothing at
+all: no execution, no run, and the file it arranged put back. The scratch directory (holding every document
+the check read) is removed from the exit trap, and the `scratch` row says whether it really went.
 
 **The knobs.** `CHECK680_NAME`, `CHECK680_CONFIG`, `CHECK680_CHECKOUT`, `CHECK680_REPO`, `CHECK680_PROJECT`,
-`CHECK680_REGION`, `CHECK680_BUCKET`, `CHECK680_SUBJECT`, `CHECK680_BAD_RELEASE`,
-`CHECK680_ABSENT_PROJECT`, `CHECK680_TASK`, `CHECK680_EXECUTIONS_LIMIT` and `CHECK680_CLOUD_SECONDS` are the
+`CHECK680_REGION`, `CHECK680_BUCKET`, `CHECK680_SUBJECT`, `CHECK680_ABSENT_PROJECT`,
+`CHECK680_EXECUTIONS_LIMIT` and `CHECK680_CLOUD_SECONDS` are the
 inputs, beside `CHECK680_LOGS_DIR`, `CHECK680_DRY_RUN` and `CHECK680_KEEP_SCRATCH`. None of them can point a
 call at another project or another host — the project and the bucket come from the installation or the flags
 above — and none is needed to run the check as the register writes it. The `belong` refusal and the
@@ -26346,6 +26294,13 @@ refuses on the workflow's `checkout:` instead, which it can.
 **What this run leaves the register owing.** Nothing of this check is a pass: (a) is unmeasured on this
 installation, (b) and (c) were never reached, and the rerun after the workflow precondition is met is what the
 row waits for.
+
+### Run of 2026-12-04 (`fugaro`; owner-run, no agent ran any step of it)
+
+RUN 2026-12-04 on `fugaro`: (a) FAIL — the pre-flight passed over a base image rolled back to 0.1.0 (no
+image-age gate remains), and the launch's account gate refused the diagnosis as `default` on the implicit
+review job serving `bmb`; fixed in the same pull request (the diagnosis takes the project's default account;
+the pre-flight resolves the review job). (a) retired; rerun (b) and (c) after the next release.
 
 
 ## Check 341: the reports job's first firing, and what it stored (an installation and its own project, never `belong`; run by you; NOT RUN)
