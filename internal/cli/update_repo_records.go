@@ -11,7 +11,8 @@ import (
 )
 
 // convergeSharedEnrolments is the checkout door's own enrolment of a repository
-// a shared profile admits (repoEngine's spec.Shared path), run once per such
+// a shared profile admits (the admission repoEngine takes for every
+// repository), run once per such
 // repository of the project's whole list: the switch a launch reads and R12's
 // two facts (recordCredentialsServiceReady), then the entry and the project
 // sync (enrolSharedRepo over writeRepoConfig). It is what a `--repo` run did
@@ -31,7 +32,7 @@ import (
 // published after either.
 //
 // Its one caller is UO2's walk, whose own admission decides the list, so the
-// two read one rule (RepoSpec.Shared is infra.SharedRepo's own rule) and a
+// two read one rule (infra.SharedRepo) and a
 // repository the walk retires is enrolled here first, as the door's order for
 // one is (repoEngine: enrolSharedRepo, then retireSharedRoot) — a repository
 // whose retirement a hold leaves for a later update is still enrolled by this
@@ -67,17 +68,10 @@ func (r *initRun) convergeSharedEnrolments(ctx context.Context, lc *localcfg.Con
 	for _, s := range served {
 		repo, cfg := s.view.Repo, s.view.Cfg
 		// Whether this repository is served by a shared job at all, asked
-		// before anything is recorded for it: the walk's admission is
-		// SharedRepo, and the spec adds M6's second half — a repository whose
-		// workflows need its own image keeps its root, and the retirement loop
-		// below prints its own line for one — so this pass enrols only a
-		// repository the update really puts on the project's shared jobs.
-		pre, err := infra.Repo(infra.Inputs{LC: lc, Repo: repo, Cfg: cfg, Policy: policy, Installation: outs, GitHubAppID: r.o.githubAppID})
-		if err != nil {
-			r.warn(fmt.Sprintf("note: %s was not enrolled here: its spec could not be composed from its default branch (%v)", oneLineCLI(repo), oneLineCLI(err.Error())))
-			continue
-		}
-		if !pre.Shared {
+		// before anything is recorded for it: the walk's admission is the
+		// whole rule (SharedRepo), so this pass enrols only a repository the
+		// update really puts on the project's shared jobs.
+		if !infra.SharedRepo(policy, cfg.Git.Provider, repo) {
 			continue
 		}
 		// cfg.Git.Provider is the door's own value here (repoEngine resolves

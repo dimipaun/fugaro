@@ -322,9 +322,8 @@ func checkReviewJobAdmitted() error {
 // A launch that resolved no shared project job has no variant to derive from: a
 // repository the published policy serves no profile for keeps the per-repository
 // job it has always had — a project that published no profiles at all publishes
-// no job either — as does a `checkout: baked` workflow while a shared job does
-// not carry the image it needs (sharedJobBaked, project_job.go); a repository
-// the profile does not admit is refused long before this. What such a review
+// no job either; a repository the profile does not admit is refused long before
+// this. What such a review
 // runs on instead is the installation's implicit review-only job of the
 // repository's own provider (implicitReviewJobFor, plan task RJ8), and starting
 // the repository's own coding job in its place is the one thing this command
