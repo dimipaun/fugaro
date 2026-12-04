@@ -97,7 +97,11 @@ func (e *initEngine) jobModelSwitch(ctx context.Context) bool {
 		}
 	}
 	if len(missing) > 0 {
-		e.r.warn(fmt.Sprintf("shared job: missing %s: launches stay on the per-account jobs", strings.Join(missing, ", ")))
+		// No tail saying launches stay on the per-account jobs: with all four
+		// pieces named the line is already long, and the pieces themselves are
+		// what a person has to act on -- the rest of the gate's lines and the
+		// release that ships a piece are where the consequence is written.
+		e.r.warn("shared job: missing " + strings.Join(missing, ", "))
 	}
 	if blocked {
 		e.dropJobModelMapping()

@@ -205,7 +205,7 @@ func TestUpdateSkipsWithMissingPiece(t *testing.T) {
 			if h.s.e.jobModelSwitch(t.Context()) {
 				t.Fatalf("the gate switched with %s missing:\n%s", tc.name, h.out.String())
 			}
-			if want := "shared job: missing " + tc.name + ": launches stay on the per-account jobs"; !strings.Contains(h.out.String(), want) {
+			if want := "shared job: missing " + tc.name; !strings.Contains(h.out.String(), want) {
 				t.Errorf("the skip does not name %s:\n%s", tc.name, h.out.String())
 			}
 			got := h.s.e.lc.WorkflowImages
@@ -228,7 +228,7 @@ func TestUpdateSkipsWithMissingPiece(t *testing.T) {
 			t.Fatalf("the gate switched with two pieces missing:\n%s", h.out.String())
 		}
 		out := h.out.String()
-		want := "shared job: missing launcher-does-not-mint, model-credentials-routing release 2: launches stay on the per-account jobs"
+		want := "shared job: missing launcher-does-not-mint, model-credentials-routing release 2"
 		if !strings.Contains(out, want) {
 			t.Errorf("the skip does not name both missing pieces in one line, want %q:\n%s", want, out)
 		}
