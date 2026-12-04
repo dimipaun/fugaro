@@ -87,7 +87,7 @@ func validateWorkflowAB(t *testing.T, workflows string) (validateOutput, error) 
 	isolateProjects(t, t.TempDir())
 	dir := t.TempDir()
 	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": "version: 1\nproject: example\ngit: { provider: github }\n" +
-		"agent: { auth: api-key }\nworkflows:\n" + workflows})
+		"agent: {}\nworkflows:\n" + workflows})
 	out, _, err := execute(t, "validate", "--json", filepath.Join(dir, "fugaro.yaml"))
 	var doc validateOutput
 	if jerr := json.Unmarshal([]byte(out), &doc); jerr != nil {

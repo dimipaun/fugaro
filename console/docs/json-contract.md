@@ -1401,7 +1401,7 @@ beside the project configs and not among them: the `state` directory is created
 0700 and the file 0600, and the operator's config home itself is never
 chmodded), written best effort by the commands that resolve a checkout's
 project and are **not** reads the console spawns — `fugaro validate`,
-`fugaro run`, `fugaro update --repo` and the rest — bounded to 20 repositories
+`fugaro run`, `fugaro update` and the rest — bounded to 20 repositories
 per project and 5 paths per repository, **and to 1000 rows across the whole
 document**. A repository the project config does not enroll is **not
 recorded at all**: an un-enrolled clone must not push a real repository out of
@@ -3996,7 +3996,7 @@ than a list of booleans.
 | `id` | string | never | never | the row's stable identifier. The nine are `app-installation`, `credential-version`, `claude-accounts-stored`, `image-map`, `allow-data-to`, `credentials-service-ready`, `job-and-grant`, `project-layer-copy` and `last-run`; `enrolment` is the tenth and is the answer for a repository the caller named that nothing enrolls |
 | `ok` | bool | never | never | the row's own verdict. It is a fact about the repository and never a fact about the read: a row whose read did not answer is not ok and carries `severity` `warning` |
 | `problem` | string | never | never | the row's whole sentence, whether it passed or failed. Bounded text |
-| `fix` | string | yes | never | the one command that puts a failing row right, and **absent** for a row that passes (it is `omitempty`). Every failing row writes one (F11): `secrets set` for a container with no enabled version, `image build <entry>` for an entry nothing built, `update --repo <checkout>` for a missing job, `project repos add` for a repository nothing admits. Bounded text |
+| `fix` | string | yes | never | the one command that puts a failing row right, and **absent** for a row that passes (it is `omitempty`). Every failing row writes one (F11): `secrets set` for a container with no enabled version, `image build <entry>` for an entry nothing built, `update in <checkout>` for a missing job, `project repos add` for a repository nothing admits. Bounded text |
 | `severity` | string | yes | never | absent for a row that blocks a launch — a failure, whether `ok` or not — `warning` for one that does not, and `info` for a row that says what was found and refuses nothing. A `warning` never changes the exit status (D2412) |
 | `skipped` | bool | yes | never | true, and present only then (`omitempty`), for a row this build did not evaluate. No row writes it today — `status` evaluates all nine — and the member is here so a reader can tell "not checked" from "checked and fine" without a document version bump if a later release adds a skip |
 

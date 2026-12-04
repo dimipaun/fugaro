@@ -752,7 +752,7 @@ func (e *initEngine) makeOnboardingRepoEntry() {
 // repository whose root was applied with the switch OFF are two different
 // records, which bare bundle readiness could not tell apart. The one state it
 // closes is the natural adoption order — an owner fills the bundle, runs
-// `fugaro update --repo` while the checkout still says `agent.auth: oauth` (the
+// `fugaro update` while the checkout still says `agent.auth: oauth` (the
 // root is planned held off: mounts kept, no roles/run.invoker), and only then
 // commits the cascade. Under bare readiness that run recorded true, and the
 // next launch, reading the cascade live and the record as "ready", handed the
@@ -792,7 +792,7 @@ func (e *initEngine) makeOnboardingRepoEntry() {
 // function, provider and nothing else, and that is the onboarding's one-run
 // rule (the review of 2026-11-07's fourth round): the spec below reads the
 // entry, so an onboarding that created it only in the write after the apply
-// deployed a held-off root on its first `fugaro update --repo` — mounts kept,
+// deployed a held-off root on its first `fugaro update` — mounts kept,
 // no invoker grant — and the next launch, reading the record that write left
 // (false), withheld the address too, leaving a `cascade` run with no model
 // credential and nothing to swap it for until a second, unannounced update
@@ -880,8 +880,8 @@ func (r *initRun) recordCredentialsServiceReady(ctx context.Context, lc *localcf
 		// value, so a first onboarding whose entry is created afterwards is
 		// deployed with the switch off — mounts kept, no invoker grant — and
 		// the cascade the owner just committed keeps no address until a
-		// SECOND `fugaro update --repo` in the same checkout, which the run
-		// neither asks for nor announces. `fugaro update --repo` is the
+		// SECOND `fugaro update` in the same checkout, which the run
+		// neither asks for nor announces. `fugaro update` is the
 		// documented onboarding, and CLAUDE.md's HARD RULE is that it is the
 		// whole upgrade: one run, the same one main ran.
 		//
@@ -956,7 +956,7 @@ func credentialsServiceProbe(lc *localcfg.Config, outs infra.InstallationOutputs
 //
 // The switch (infra.CredentialsServiceServes) is judged on agent.auth, so a
 // plan that reads it from another document than the launch does is a job
-// deployed for one auth and launched for another. `fugaro update --repo` reads
+// deployed for one auth and launched for another. `fugaro update` reads
 // the working tree, which an uncommitted edit or a checkout parked on another
 // branch can leave saying oauth over a default branch that says cascade; the
 // launcher reads the file at the ref the run checks out (internal/cli/run.go's

@@ -81,7 +81,7 @@ func batchLaunchRefusal(ctx context.Context, env *cloudEnv, spec *task.Spec) err
 	if len(credentialsServiceLaunchEnv(env.lc, "", spec.Repo, auth, env.policyMode(ctx), false)) > 0 {
 		return nil
 	}
-	return userErr("a run of %s cannot be launched on cloud-batch: a Batch job mounts no secret at all, so the model credential this run's calls are made with has to come from the credentials service, and this installation's does not serve it (D3104, D3107). The service serves a repository where the installation carries it, that repository's record says a root of it was applied with the switch on, and its agent.auth is one the service serves -- agent.auth: cascade, or agent.auth: api-key or oauth under a project policy whose budget mode observes or enforces. Run '%s update' in your own terminal to deploy the service where the installation can carry it, then set agent.auth: cascade in %s's fugaro.yaml and run '%s update --repo' in that repository's checkout to apply its root with the switch on -- or launch this repository's runs on the Cloud Run backend, where its job carries its own model credential ('%s backends use cloud-run')",
+	return userErr("a run of %s cannot be launched on cloud-batch: a Batch job mounts no secret at all, so the model credential this run's calls are made with has to come from the credentials service, and this installation's does not serve it (D3104, D3107). The service serves a repository where the installation carries it, that repository's record says a root of it was applied with the switch on, and its agent.auth is one the service serves -- agent.auth: cascade, or agent.auth: api-key or oauth under a project policy whose budget mode observes or enforces. Run '%s update' in your own terminal to deploy the service where the installation can carry it, then set agent.auth: cascade in %s's fugaro.yaml and run '%s update' in that repository's checkout to apply its root with the switch on -- or launch this repository's runs on the Cloud Run backend, where its job carries its own model credential ('%s backends use cloud-run')",
 		spec.Repo, selfCommand(), spec.Repo, selfCommand(), selfCommand())
 }
 
@@ -127,14 +127,12 @@ func batchOptInLaunchFix(lc *localcfg.Config) string {
 // run's own parts -- the backend's own derivation (internal/backend/batch's
 // names.go) -- under the installation's project and region.
 //
-// variant is the workflow the create is made with, which is not
-// spec.Workflow: run.go hands the backend backend.LaunchSpec.Workflow =
-// jobWorkflow(spec.Workflow, spec.OAuthToken), and a named Claude account joins
-// its token to the workflow there (gcp.WorkflowVariant) -- the string both
-// backends name a job by and label a job with. A name derived from the plain
-// workflow would ask for a ticket for a job this launch never creates, on the
-// one axis where the two differ, and the id read-back that follows would find
-// no job at all.
+// variant is the workflow the create is made with: run.go hands the backend
+// backend.LaunchSpec.Workflow = repoJobVariant(spec.Workflow), and the job
+// carries no account segment (JX6) -- the string both backends name a job by
+// and label a job with. A name derived from anything but the workflow would
+// ask for a ticket for a job this launch never creates, and the id read-back
+// that follows would find no job at all.
 //
 // It is computed here, before the create, because the ask precedes the job: the
 // service writes the name on the run's issuance record with the ticket, and the

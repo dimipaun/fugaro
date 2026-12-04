@@ -735,9 +735,8 @@ func credsSet(cmd *cobra.Command, o credsOptions, name string, generate bool, bt
 		// longer whether it is admitted (KS2, D1670 reversed by D2975):
 		// Anthropic's own key (anthropic) keeps the tier-B entry under the
 		// credential's own name, and a model provider's (openrouter) is written
-		// into C1's repository-credential entries — one per repository
-		// claude_accounts.<name>.allow_data_to names — which is where the
-		// credentials service reads a provider key from now.
+		// into the project's ONE entry — provider-key--<provider> (D3671) — which
+		// is where the credentials service reads a provider key from now.
 		if cred, declared := config.CredentialNamed(lc.Credentials, credName); declared && config.ProviderKeyCredentialType(cred.Type) {
 			providerKey, providerKeyWrite = credName, true
 		}
@@ -830,6 +829,7 @@ func credsSet(cmd *cobra.Command, o credsOptions, name string, generate bool, bt
 		bundleEntryReader{entry: familyEntry, since: bitbucketTokenSince, held: family || bundleHoldsFamilyEntry(before.raw)},
 		bundleEntryReader{entry: keyEntry, since: keyCredentialSince, held: keyCredential && !providerKeyWrite || bundleHoldsKeyCredentialEntry(before.raw)},
 		bundleEntryReader{entry: repoCredentialFamily, since: repoCredentialSince, held: !providerKeyWrite && bundleHoldsRepoCredentialEntry(before.raw)},
+		bundleEntryReader{entry: projectProviderFamily, since: projectProviderEntrySince, held: !providerKeyWrite && bundleHoldsProjectProviderEntry(before.raw)},
 	); req != nil {
 		if err := refuseAnEntryTheServiceCannotRead(ctx, lc, req.entry, req.since); err != nil {
 			return err
@@ -908,21 +908,18 @@ func credsSet(cmd *cobra.Command, o credsOptions, name string, generate bool, bt
 	doc, window := before.raw, ""
 	var res bundleAddResult
 	if providerKeyWrite {
-		// The runner-path key credential's write, whole: one entry of C1's
-		// family per repository the credential is bound to (O8 — a shared key
-		// is entered once for each, and the several entries travel in ONE
-		// version because a version holding a shared key for some of its
-		// repositories is a key that serves a run on some of them), through the
-		// same guard, the same parse, the same add-and-verify and the same
-		// retirement every other write of this document goes through. It is one
-		// call and not four steps here because it is the same four steps the
-		// other two writers of a provider key make (F27), and a second copy of
-		// them is the one place the three could drift.
-		repos := providerKeyCredentialRepos(lc, providerKey)
-		if len(repos) == 0 {
-			return providerKeyNoReposRefusal(lc, providerKey)
-		}
-		res, err = providerKeyBundleWrite(ctx, cmd, st, store, before, lc, providerKey, repos, value)
+		// The runner-path key credential's write, whole: ONE entry of the
+		// project's family for the provider (provider-key--<provider>, D3671),
+		// which serves every repository the published policy admits (D3670) and
+		// is overridden by a repository's own entry where its value differs
+		// (D3672), through the same guard, the same parse, the same add-and-verify
+		// and the same retirement every other write of this document goes
+		// through. It is one call and not four steps here because it is the same
+		// four steps the other two writers of a project-wide provider key make
+		// (F27), and a second copy of them is the one place the three could
+		// drift. The credential's own allow_data_to no longer bounds the write:
+		// the route's gate does (PK5), so an open provider is writable.
+		res, err = providerKeyBundleWrite(ctx, cmd, st, store, before, lc, providerKey, nil, true, value)
 	} else {
 		switch {
 		case generate:
@@ -958,6 +955,12 @@ func credsSet(cmd *cobra.Command, o credsOptions, name string, generate bool, bt
 	}
 	if err != nil {
 		return err
+	}
+	// The F19 line: a project-wide write says in one line which repositories
+	// still hold their own entry and so keep their own value through this
+	// rotation. On stderr, so --json's stdout stays the document alone.
+	if providerKeyWrite {
+		fmt.Fprint(cmd.ErrOrStderr(), providerKeyProjectWrittenLine(lc, providerKey, res.overrides, res.version))
 	}
 	version, replaced, retired := res.version, res.replaced, res.retired
 	w := cmd.OutOrStdout()
@@ -1101,10 +1104,16 @@ var credsWriteBack = func(ctx context.Context, s *bundleStore) (bundleDoc, error
 // version it landed as, the version it replaced, and whether that one was
 // disabled (which is every replacement, unless the disable itself failed and
 // the warning below was printed instead).
+//
+// overrides is the F19 half of a project-wide provider-key write: the
+// repositories whose own entry the written document still holds for the
+// provider, so they keep their own value through this rotation. It is empty for
+// every other write.
 type bundleAddResult struct {
-	version  string
-	replaced string
-	retired  bool
+	version   string
+	replaced  string
+	retired   bool
+	overrides []string
 }
 
 // bundleAddVerified is the write tail every writer of the bundle shares, from
@@ -2364,6 +2373,12 @@ func presentCell(present bool) string {
 // about the entry a write sets (bundleHoldsRepoCredentialEntry).
 const repoCredentialFamily = credsvc.RepoCredentialPrefix + "<slug>--<credential>"
 
+// projectProviderFamily is repoCredentialFamily's sibling for the project's
+// provider entry family (credsvc.ProjectProviderPrefix, D3671): the guard is
+// about the reader a DOCUMENT needs, so it names the family rather than one
+// provider's entry.
+const projectProviderFamily = credsvc.ProjectProviderPrefix + "<provider>"
+
 // The two auth shapes one of C1's entries may hold, spelled here as the
 // loader spells them (credsvc's providerAuthBearer and providerAuthXAPIKey,
 // which are not exported) and as the config writes them in providers.<p>.auth.
@@ -2391,19 +2406,16 @@ func bundleHoldsRepoCredentialEntry(raw []byte) bool {
 	})
 }
 
-// providerKeyCredentialRepos is the repositories a provider key credential's
-// key may be sent to and so the repositories its entries are written for:
-// claude_accounts.<credential>.allow_data_to, the one field that bounds the key
-// (the copy writes one entry per repository named here, so the field the owner
-// wrote and the reach of the entries cannot disagree).
-//
-// A list that names no repository is not "every repository" and is not an empty
-// write: it is a credential nothing may spend, answered by
-// providerKeyNoReposRefusal. There is no --repo narrowing this list — the field
-// is the reach, and a key written for a repository the field does not name is a
-// key handed to a repository the owner's own config excludes.
-func providerKeyCredentialRepos(lc *localcfg.Config, credential string) []string {
-	return slices.Clone(lc.ClaudeAccounts[credential].AllowDataTo)
+// bundleHoldsProjectProviderEntry reports whether a bundle document holds any
+// entry of the project's provider family (credsvc.ProjectProviderPrefix,
+// D3671), the fifth family the guard judges: a document carrying
+// provider-key--openrouter is a document only a credentials service that reads
+// the family can load, whichever credential this write is setting.
+func bundleHoldsProjectProviderEntry(raw []byte) bool {
+	return bundleHoldsKey(raw, func(key string) bool {
+		_, ok := credsvc.ProjectProviderByKey(key)
+		return ok
+	})
 }
 
 // providerKeyName reports whether name is a provider key's own spelling in
@@ -2447,48 +2459,15 @@ func providerKeySecretCredential(lc *localcfg.Config, secret string) (string, bo
 	return name, true
 }
 
-// providerKeyProviderRepos is the same for a provider's own secret
-// (providers.<p>.secret) stored project-wide: the repositories
-// providers.<p>.allow_data_to names literally.
-//
-// An absent list, or one that is only "*", is "every repository" (design
-// docs/project-secrets/spec.md §3a) and answers nil: the entries are named
-// after each repository's slug, and a wildcard names none, so there is nothing
-// to write. The refusal says which field to write, because the value IS
-// storable the moment the field names its repositories.
-func providerKeyProviderRepos(lc *localcfg.Config, provider string) []string {
-	p := lc.Providers[provider]
-	if p.OpenToEveryRepo() {
-		return nil
-	}
-	return slices.Clone(p.AllowDataTo)
-}
-
-// providerKeyNoReposRefusal is the state a provider-key write cannot serve: the
-// list that bounds the key names no repository, so there is no entry to write
-// and no repository to write one for.
-//
-// It is the one refusal of this family that is about the config and not about
-// the value or the service, and it names the field, never a value: an absent
-// providers.<p>.allow_data_to means every repository, which is the one shape a
-// per-repository entry cannot be built from.
-func providerKeyNoReposRefusal(lc *localcfg.Config, provider string) error {
-	if p, ok := lc.Providers[provider]; ok && p.OpenToEveryRepo() {
-		return userErr("providers.%s.allow_data_to is absent or [\"*\"], which means EVERY repository, and a provider key is entered in the credentials service's bundle once per repository (D3008): the entry's name carries the repository, so a key open to every repository has no entry to write. Name the repositories the key is for — providers.%s.allow_data_to = [owner/name, ...] — and store it again; nothing was read from you and nothing was written",
-			pluginwire.Printable(provider), pluginwire.Printable(provider))
-	}
-	return userErr("claude_accounts.%s.allow_data_to names no repository, so %s's key may be sent to no repository and there is no entry to write: it is the one field that bounds the key, and the bundle's entry is written for each repository it names. Add the repositories the key is for — claude_accounts.%s.allow_data_to = [owner/name, ...] — and store it again; nothing was read from you and nothing was written",
-		pluginwire.Printable(provider), pluginwire.Printable(provider), pluginwire.Printable(provider))
-}
-
 // providerKeyInitRefusal is the fourth writer's refusal (initsecrets.go): the
 // secrets stage of `fugaro setup` and `fugaro update` prompts at a terminal and
 // writes a container of the name it was handed, which is neither of the two
 // things a provider key's write is now — a bundle entry, read from stdin. It
-// names the command that writes this repository's own entry, because the bare
-// form Left() hands the same name stores the project's copy instead.
+// names both commands that write one: the project's entry, which the bare form
+// stores (projectProviderEntrySince's family, D3671), and this repository's own
+// entry, which is the override `--repo` writes (D3672).
 func providerKeyInitRefusal(provider, name, repo string) error {
-	return userErr("%s is %s's key, and a provider key is entered in the credentials service's bundle since KS2 (D1670 reversed), one entry per repository, rather than stored in a container of its own: this step stores a value in Secret Manager and cannot write that entry. Nothing was read from you and nothing was written. Run `%s secrets set %s --repo %s` in your own terminal to enter the key for this repository, and run it once more for each further repository the key is for",
+	return userErr("%s is %s's key, and a provider key is entered in the credentials service's bundle since KS2 (D1670 reversed), once for the whole project (provider-key--<provider>, D3671) or as one repository's own entry, rather than stored in a container of its own: this step stores a value in Secret Manager and cannot write that entry. Nothing was read from you and nothing was written. Enter it with `%s secrets set %s` in your own terminal — the project's entry — or add --repo %s for this repository's own",
 		pluginwire.Printable(name), pluginwire.Printable(provider), selfCommand(), pluginwire.Printable(name), pluginwire.Printable(repo))
 }
 
@@ -2624,6 +2603,33 @@ func providerKeyBundleDoc(raw []byte, lc *localcfg.Config, provider string, repo
 	return marshalBundle(doc)
 }
 
+// providerKeyProjectBundleDoc is the document a PROJECT-wide provider-key write
+// leaves: the document as it is with the project's ONE entry set
+// (provider-key--<provider>, D3671), in one version.
+//
+// It is the same read-modify-write as providerKeyBundleDoc's repository half and
+// leaves every other entry's bytes alone — including any repository's own entry
+// for the provider, which is the override D3672 keeps: a rotation of the
+// project's key must not silently overwrite a repository that was given its own
+// (F19).
+func providerKeyProjectBundleDoc(raw []byte, lc *localcfg.Config, provider string, value []byte) ([]byte, error) {
+	doc, root, err := bundleNodes(raw)
+	if err != nil {
+		return nil, err
+	}
+	valueNode, err := providerKeyValueNode(lc, provider, value)
+	if err != nil {
+		return nil, err
+	}
+	entry, err := credsvc.ProjectProviderKey(provider)
+	if err != nil {
+		return nil, userErr("providers.%s is not a provider name the project entry can carry: %v; nothing was written",
+			pluginwire.Printable(provider), err)
+	}
+	setBundleNodeValue(root, entry, valueNode)
+	return marshalBundle(doc)
+}
+
 // providerKeyBundleBefore is the read half of a provider-key write: the
 // document as it is, with credsSet's own three answers — a container with no
 // version is the first write's starting point, a DISABLED newest version is
@@ -2660,18 +2666,46 @@ func providerKeyBundleBefore(ctx context.Context, store *bundleStore) (bundleDoc
 // same guard every other named entry goes through (F22) and it is about the
 // FAMILY, because the loader refuses a document holding a key it does not know
 // rather than that entry.
-func providerKeyBundleWrite(ctx context.Context, cmd *cobra.Command, st *report.Step, store *bundleStore, before bundleDoc, lc *localcfg.Config, provider string, repos []string, value []byte) (bundleAddResult, error) {
-	if err := refuseAnEntryTheServiceCannotRead(ctx, lc, repoCredentialFamily, repoCredentialSince); err != nil {
-		return bundleAddResult{}, err
+//
+// projectWide decides which family this write sets — the project's
+// (provider-key--<provider>, D3671) or one repository's (C1's, D3008) — and the
+// guard is judged over the newest of both families the document it leaves in
+// place will hold, because a service has to read every entry the document
+// carries: the project write requires projectProviderEntrySince and the
+// repository write repoCredentialSince, and either requires the other too where
+// the document already holds it. The top-level guard excludes both families for
+// this write for that reason (it cannot know which the write sets), so this is
+// the one place both are judged.
+func providerKeyBundleWrite(ctx context.Context, cmd *cobra.Command, st *report.Step, store *bundleStore, before bundleDoc, lc *localcfg.Config, provider string, repos []string, projectWide bool, value []byte) (bundleAddResult, error) {
+	if req := bundleReaderRequirement(
+		bundleEntryReader{entry: repoCredentialFamily, since: repoCredentialSince, held: !projectWide || bundleHoldsRepoCredentialEntry(before.raw)},
+		bundleEntryReader{entry: projectProviderFamily, since: projectProviderEntrySince, held: projectWide || bundleHoldsProjectProviderEntry(before.raw)},
+	); req != nil {
+		if err := refuseAnEntryTheServiceCannotRead(ctx, lc, req.entry, req.since); err != nil {
+			return bundleAddResult{}, err
+		}
 	}
-	doc, err := providerKeyBundleDoc(before.raw, lc, provider, repos, value)
+	var doc []byte
+	var err error
+	if projectWide {
+		doc, err = providerKeyProjectBundleDoc(before.raw, lc, provider, value)
+	} else {
+		doc, err = providerKeyBundleDoc(before.raw, lc, provider, repos, value)
+	}
 	if err != nil {
 		return bundleAddResult{}, err
 	}
 	if _, err := credsvc.ParseBundle(doc); err != nil {
 		return bundleAddResult{}, credsDocRefusal(store.id, err)
 	}
-	return bundleAddVerified(ctx, cmd, st, store, before, doc, value)
+	res, err := bundleAddVerified(ctx, cmd, st, store, before, doc, value)
+	if err != nil {
+		return bundleAddResult{}, err
+	}
+	if projectWide {
+		res.overrides = providerKeyOverrideRepos(lc, provider, doc)
+	}
+	return res, nil
 }
 
 // providerKeyBundleStore is the whole of one provider-key store as a command
@@ -2698,67 +2732,135 @@ func providerKeyBundleWrite(ctx context.Context, cmd *cobra.Command, st *report.
 // shape with the BUNDLE's container in it, because the bundle is the container
 // this write added a version to — no version of a repository's or a provider's
 // own container is written for a provider key any more.
-func providerKeyBundleStore(run *stepRun, cmd *cobra.Command, st *report.Step, lc *localcfg.Config, credential, prompt string, repos []string, asJSON bool) (string, string, error) {
+//
+// projectWide is the project's one entry (D3671) rather than one repository's:
+// the three project-wide doors — `fugaro creds set` of a key credential, a
+// project-scope `fugaro secrets set` and `fugaro accounts add --type openrouter`
+// — pass true and an empty repos, and the one repository-scope door
+// (`fugaro secrets set --repo`) passes false and the one repository. Only the
+// repository half needs a repository list, so an empty one is refused there and
+// is the ordinary shape here (D3670: an open provider serves every
+// policy-admitted repository, so there is no list to demand).
+//
+// The third answer is the repositories that still hold their own entry for the
+// provider after a PROJECT-wide write — D3672's overrides, which F19 says the
+// write must name — and is empty for the repository half.
+func providerKeyBundleStore(run *stepRun, cmd *cobra.Command, st *report.Step, lc *localcfg.Config, credential, prompt string, repos []string, projectWide bool, asJSON bool) (string, string, []string, error) {
 	ctx := cmd.Context()
 	if err := providerKeyOwnerOnly(os.Getenv, "stored"); err != nil {
-		return "", "", err
+		return "", "", nil, err
 	}
-	if len(repos) == 0 {
-		return "", "", providerKeyNoReposRefusal(lc, credential)
+	// A repository half that named no repository would set no entry at all and
+	// write a version of the document identical to the one before it — disabling
+	// the version it replaced for nothing. The project half is the only shape
+	// with no list (D3670, an open provider serves every policy-admitted
+	// repository), so an empty list is refused here and before the store opens,
+	// with nothing read from the person.
+	if !projectWide && len(repos) == 0 {
+		return "", "", nil, userErr("nothing was written: a repository's own provider entry is set for the repository the write names, and this write named none")
 	}
 	if _, _, err := providerKeyFacts(lc, credential); err != nil {
-		return "", "", err
+		return "", "", nil, err
 	}
 	store, err := openBundleStore(ctx, lc)
 	if err != nil {
-		return "", "", err
+		return "", "", nil, err
 	}
 	if err := store.check(ctx); err != nil {
-		return "", "", remoteErr(err, nil)
+		return "", "", nil, remoteErr(err, nil)
 	}
 	if err := bundleOwnerProbe(ctx, store, lc, "stored"); err != nil {
-		return "", "", err
+		return "", "", nil, err
 	}
 	before, err := providerKeyBundleBefore(ctx, store)
 	if err != nil {
-		return "", "", remoteErr(err, nil)
+		return "", "", nil, remoteErr(err, nil)
 	}
 	value, err := readStoreValue(run, cmd, prompt)
 	if err != nil {
-		return "", "", err
+		return "", "", nil, err
 	}
 	defer clear(value)
-	res, err := providerKeyBundleWrite(ctx, cmd, st, store, before, lc, credential, repos, value)
+	res, err := providerKeyBundleWrite(ctx, cmd, st, store, before, lc, credential, repos, projectWide, value)
 	if err != nil {
-		return "", "", err
+		return "", "", nil, err
 	}
 	if asJSON {
 		enc := json.NewEncoder(cmd.OutOrStdout())
 		enc.SetIndent("", "  ")
 		if err := enc.Encode(map[string]string{"project": lc.Name, "secret": store.id, "version": res.version}); err != nil {
-			return "", "", err
+			return "", "", nil, err
 		}
 	}
-	return store.id, res.version, nil
+	return store.id, res.version, res.overrides, nil
 }
 
-// providerKeyWrittenLine is what a provider-key write says about the entries it
-// left, for the stores whose output a person reads: the repositories the key is
-// now entered for, one entry each, in the version just written.
+// providerKeyWrittenLine is what a REPOSITORY-scope provider-key write says
+// about the entry it left, for the stores whose output a person reads: this
+// repository's own entry, in the version just written.
 //
-// It is a line of its own and not decoration: a provider key's write is the one
-// store whose reach is a LIST (R2, D3008), and the person who stored one value
-// has to be able to read which repositories it now serves without opening the
-// bundle — the entries are named after slugs they did not type.
-func providerKeyWrittenLine(lc *localcfg.Config, provider string, repos []string, version string) string {
-	entries := make([]string, 0, len(repos))
-	for _, repo := range repos {
-		key, err := providerKeyEntry(lc, provider, repo)
+// It is a line of its own and not decoration: the entry's name carries a slug
+// the person did not type, and it is the one place the value they just entered
+// now lives — the project's entry is the other write (providerKeyProjectWrittenLine,
+// D3671), and saying which of the two this one left is the whole of the line.
+func providerKeyWrittenLine(lc *localcfg.Config, provider string, repo, version string) string {
+	key, err := providerKeyEntry(lc, provider, repo)
+	if err != nil {
+		key = ""
+	}
+	return fmt.Sprintf("note: %s's key is entered in the credentials service's bundle at version %s, for this repository: %s\n",
+		pluginwire.Printable(provider), safetext.Field(version), safetext.Field(key))
+}
+
+// providerKeyProjectWrittenLine is what a PROJECT-wide provider-key write says:
+// the ONE entry the write left — provider-key--<provider> — and, when the
+// document still holds a repository's own entry for the provider, the
+// repositories that keep their own value through this rotation (F19).
+//
+// One line, not a list of entries: the project write sets one key, and the
+// person needs the two facts a rotation turns on — where the new value landed
+// and whose own value overrides it (D3672) — not a per-repository inventory.
+func providerKeyProjectWrittenLine(lc *localcfg.Config, provider string, overrides []string, version string) string {
+	key, err := credsvc.ProjectProviderKey(provider)
+	if err != nil {
+		// Unreachable: the write that called this built the same key and
+		// refused a name it could not build from before anything landed.
+		key = credsvc.ProjectProviderPrefix + provider
+	}
+	line := fmt.Sprintf("note: %s's key is entered in the credentials service's bundle at version %s, once for the project: %s",
+		pluginwire.Printable(provider), safetext.Field(version), safetext.Field(key))
+	if len(overrides) > 0 {
+		line += fmt.Sprintf("; %d repositories still hold their own entry and keep their own value: %s",
+			len(overrides), safetext.Field(strings.Join(overrides, ", ")))
+	}
+	return line + "\n"
+}
+
+// providerKeyOverrideRepos names the repositories whose OWN entry for provider
+// the written document still holds — D3672's overrides, which a project-wide
+// rotation leaves alone (F19).
+//
+// The mapping is the config's: an entry's name carries the repository's slug, so
+// the repositories come from walking the config's repositories and rebuilding
+// each slug (task.Slug over the git provider) exactly as the writer built it. A
+// repository the config does not list cannot be turned back into a name, so an
+// entry it holds (if any) is not named; the bundle is not a place a repository
+// name can be read from.
+func providerKeyOverrideRepos(lc *localcfg.Config, provider string, raw []byte) []string {
+	var out []string
+	for repo, r := range lc.Repos {
+		slug, err := task.Slug(r.Provider, repo)
 		if err != nil {
 			continue
 		}
-		entries = append(entries, key)
+		key, err := credsvc.RepoCredentialKey(slug, provider)
+		if err != nil {
+			continue
+		}
+		if bundleHoldsKey(raw, func(k string) bool { return k == key }) {
+			out = append(out, repo)
+		}
 	}
-	return fmt.Sprintf("note: %s's key is entered in the credentials service's bundle at version %s, one entry per repository: %s\n",
-		pluginwire.Printable(provider), safetext.Field(version), safetext.Field(strings.Join(entries, ", ")))
+	slices.Sort(out)
+	return out
 }

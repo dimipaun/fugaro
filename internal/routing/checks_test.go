@@ -187,19 +187,19 @@ func TestProblems(t *testing.T) {
 		wantProblems(t, in, CodeUndeclared)
 	})
 
-	t.Run("lone_subscription_is_a_warning", func(t *testing.T) {
+	t.Run("lone_subscription_is_refused", func(t *testing.T) {
 		in := checksFixture(goodTable(), "claude-sonnet-5-5", "deepseek/deepseek-v4")
 		in.BudgetMode, in.BudgetPerRunUSD = config.BudgetEnforce, 10
 		in.Credentials = append(in.Credentials, config.Credential{Name: "spare", Type: config.CredentialTypeClaudeOAuth})
 		ps, ws := Problems(in)
-		if len(ps) != 0 {
-			t.Fatalf("Problems refused a table that is fine: %s", problemsText(ps))
+		if len(ws) != 0 {
+			t.Fatalf("Problems warned about a table that release 2 refuses: %s", problemsText(ws))
 		}
-		if len(ws) != 1 || ws[0].Code != CodeLoneSubscription {
-			t.Fatalf("Problems reported the warnings %s, want exactly one %s: a token in no pool is reported in release 1 and refused in release 2 (X2)", problemsText(ws), CodeLoneSubscription)
+		if len(ps) != 1 || ps[0].Code != CodeLoneSubscription {
+			t.Fatalf("Problems reported the problems %s, want exactly one %s: a token in no pool is refused (X2, D3176)", problemsText(ps), CodeLoneSubscription)
 		}
-		if !strings.Contains(ws[0].Message, "spare") {
-			t.Errorf("the warning is %q, and it does not name the token that is in no pool", ws[0].Message)
+		if !strings.Contains(ps[0].Message, "spare") {
+			t.Errorf("the refusal is %q, and it does not name the token that is in no pool", ps[0].Message)
 		}
 	})
 

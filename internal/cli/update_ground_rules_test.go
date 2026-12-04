@@ -9,19 +9,16 @@ package cli
 // is a unit of the class table -- those are internal/infra/tf's -- and the only
 // confirmations a managed converge asks are the retirement's own.
 //
-// TWO sessions, because the tree has two answers about the retirement. A whole
-// root is retired through a typed confirmation (init_retire.go's retireConfirm:
-// the person types the project's name), and a session that cannot type -- a
-// coding agent's, --json, a pipe -- is told in one line that the root waits for
-// a later update. The acceptance's first two bullets ("an agent's `update` ...
-// retires an orphaned repository root", "applies a plan that replaces an idle
-// job and destroys a registry") are therefore pinned in the terminal session,
-// which is the session that makes them, and the agent's session pins what it
-// does instead: both roots named, nothing of either removed, the converge's own
-// plan applied. An agent's session retiring nothing is a gap against D3425
-// ("retirement is automatic for everyone", docs/ground-rules/reconciliation.md,
-// the §A row for `--retire`); it is reported in the pull request, not fixed
-// here, because this task adds a test.
+// TWO sessions, and one answer: since AS3 (D3682, R8) a whole root is retired
+// in every session the one command runs in -- the banner prints and nothing is
+// typed -- where a typed confirmation (init_retire.go's retireConfirm) once
+// left it to a later update at a terminal. The acceptance's first two bullets
+// ("an agent's `update` ... retires an orphaned repository root", "applies a
+// plan that replaces an idle job and destroys a registry") were made by the
+// terminal session alone, a gap against D3425 ("retirement is automatic for
+// everyone", docs/ground-rules/reconciliation.md, the §A row for `--retire`);
+// both sessions make them now. The one root either session leaves is the
+// sibling's, held by rootRetireHolds while a run is executing on it.
 //
 // The reading of "a plan that replaces an idle job and destroys a registry" is
 // the update's own two applies: the converge's, whose plan replaces the runner
@@ -121,7 +118,7 @@ func TestGroundRulesUpdateEndToEnd(t *testing.T) {
 		}
 	})
 
-	t.Run("an agent's update reaches the same stages, names both roots and removes neither", func(t *testing.T) {
+	t.Run("an agent's update retires the checkout's own root too and defers the running one", func(t *testing.T) {
 		const repo, sibling = enrolledRootsSandbox, enrolledRootsSibling
 		r := endToEndRig(t, sibling, repo)
 		agentSession(t)
@@ -130,45 +127,61 @@ func TestGroundRulesUpdateEndToEnd(t *testing.T) {
 			t.Fatalf("one fugaro update did not finish in an agent's session: %v\n%s", err, out)
 		}
 		_, lg := onlyLog(t, "update")
+		slug := r.slug[repo]
 		job := enrolledJobName(r.slug[sibling])
-		// The in-flight root, and then the one the session's own fence leaves:
-		// both are named, in the words of noteRootRetireHold.
-		for _, want := range []string{
-			"note: " + sibling + "'s own root is not retired here: a run is executing on " + job +
-				"; a later update retires it once that run has finished",
-			"note: " + repo + "'s own root is not retired here: no confirmation can be asked in this session; " +
-				"a later update at a terminal retires it",
+		// The in-flight root is the one root the session leaves, in the words
+		// of noteRootRetireHold.
+		want := "note: " + sibling + "'s own root is not retired here: a run is executing on " + job +
+			"; a later update retires it once that run has finished"
+		if !strings.Contains(out, want) {
+			t.Errorf("the agent's update does not defer %s's root:\n  want %q\n%s", sibling, want, out)
+		}
+		// The checkout's own root goes all the same (D3682), and a step that
+		// needs no answer may not read as a question (docs/no-prompt-policy).
+		if strings.Contains(out, "CONFIRM") {
+			t.Errorf("the agent's retirement reads as a question:\n%s", out)
+		}
+		for _, w := range []string{
+			"⚠ This change retires",
+			"deleted the orphaned Cloud Run job " + enrolledJobName(slug),
+			"deleted the orphaned Cloud Run job " + enrolledCheckJobName(slug),
 		} {
-			if !strings.Contains(out, want) {
-				t.Errorf("the agent's update does not print %q:\n%s", want, out)
+			if !strings.Contains(out, w) {
+				t.Errorf("the agent's update does not say %q:\n%s", w, out)
 			}
 		}
-		// What it decided is still the whole retirement -- the record names it,
-		// and the registry is among its addresses, destroyed rather than kept --
-		// and none of it was made: the converge's one apply, no state removal,
-		// no API delete, and both roots exactly as they were.
+		removed := removedFromState(t, r)
+		if !slices.Contains(removed, sharedSecretAddr) {
+			t.Errorf("the retirement does not take %s out of Terraform's state: the container leaves the state unmanaged and Secret Manager is untouched (M1, D2313): %v",
+				sharedSecretAddr, removed)
+		}
+		if gone := r.sm.Deleted(); len(gone) != 0 {
+			t.Errorf("the update deleted the secret container(s) %v, and Fugaro never deletes one", gone)
+		}
+		// The registry goes in the destroy plan rather than out of the state.
 		if row, ok := retireEntry(updateDocOf(t, out), sharedRegistryAddr); !ok || row.Kept != "" {
 			t.Errorf("the run does not name the registry of the root it decided to retire (%s):\n%s", sharedRegistryAddr, out)
 		}
-		if n := len(r.ran(t, "apply")); n != 1 {
-			t.Errorf("apply ran %d time(s) in an agent's session, want the converge's one alone: %q", n, r.retireCalls(t))
+		if !callsPlanDestroy(r.calls(t)) {
+			t.Errorf("the retirement planned with no -destroy, so it planned a root the module still declares:\n%s", strings.Join(r.retireCalls(t), "\n"))
 		}
-		if callsPlanDestroy(r.calls(t)) || len(r.ran(t, "state rm")) != 0 || len(r.run.JobDeletes()) != 0 {
-			t.Errorf("the agent's update took a root apart: %q", r.retireCalls(t))
+		if !strings.Contains(lg, sharedRegistryAddr) {
+			t.Errorf("the retirement does not name the registry it destroys (%s): the whole summary is in the log\n%s", sharedRegistryAddr, lg)
 		}
-		for _, name := range []string{sibling, repo} {
-			slug := r.slug[name]
-			for _, j := range []string{enrolledJobName(slug), enrolledCheckJobName(slug)} {
-				if !r.run.HasJob(j) {
-					t.Errorf("%s is gone in an agent's session", j)
-				}
+		if slices.Contains(removed, sharedRegistryAddr) {
+			t.Errorf("the registry left Terraform's state instead of being destroyed by the plan: %v", removed)
+		}
+		if n := len(r.ran(t, "apply")); n != 2 {
+			t.Errorf("apply ran %d time(s) in an agent's session, want the converge's one and the retirement's: %q", n, r.retireCalls(t))
+		}
+		// The deferred root is exactly as it was, and so is the run on it.
+		for _, j := range []string{job, enrolledCheckJobName(r.slug[sibling])} {
+			if !r.run.HasJob(j) {
+				t.Errorf("%s is gone, and deleting it takes the execution running on it with it", j)
 			}
-			if names := r.stateObjects(t, name); len(names) == 0 {
-				t.Errorf("the state object of %s went, so a later update has nothing left to retire", name)
-			}
 		}
-		if !strings.Contains(lg, "⚠ This change retires") {
-			t.Errorf("the run's log holds no retirement summary:\n%s", lg)
+		if names := r.stateObjects(t, sibling); len(names) == 0 {
+			t.Errorf("the deferred root's state object went, so a later update has nothing left to retire")
 		}
 		if execs := r.run.Executions(); len(execs) != 1 || r.run.State(execs[0]) != backend.StatePending {
 			t.Errorf("the update touched the run in flight: executions %v, want the fixture's one still pending",

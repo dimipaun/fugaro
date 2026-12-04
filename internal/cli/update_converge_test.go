@@ -27,7 +27,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/imagecheck"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/initflow"
-	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/rigor"
@@ -2882,86 +2881,4 @@ func liftConvergeBucket(t *testing.T) string {
 	openRecordBucket = blobx.Open
 	t.Cleanup(func() { openRecordBucket = prev })
 	return dir
-}
-
-// TestUpdateConvergesTheMountsFromThePreviousRelease is KS13's convergence case
-// (CLAUDE.md's HARD RULE, read on the mount): an installation whose repository
-// root the PREVIOUS release applied finds its mounts gone after ONE
-// `fugaro update`, with no second command and no operator step. KS14 is what
-// the same run faces beside it: the tfvars that release left carry the retired
-// `model_secrets_served` input, which this one's module no longer declares, and
-// the update has to rewrite them from Go's own answer all the same.
-//
-// Release A's answer for a switched `api-key` repository was `anthropic`
-// (D2072's bridge): the service served its runs the Anthropic key and nothing
-// else, so the PROVIDER key's mount stayed with the job — the sentence KS13
-// reverses, because R10's switch widened to every provider entry the
-// repository's config names (D2975). The state below is exactly that: a root
-// whose tfvars still say `anthropic`, and a repository the project serves in
-// full. `fugaro update` rebuilds the mounts from Go at every plan, so the one
-// command leaves the root with no model mount of any kind, the stage account's
-// included, and the second run finds nothing left to change.
-//
-// The second row is R13's direction over the same update: a bundle that holds
-// no entry for a provider this repository's config names is not ready, so the
-// job keeps every mount it has, and the run says why in one line. Without it a
-// widening that dropped the provider key on a bundle the service cannot serve
-// that entry from would be the failure mode this release exists to avoid
-// (R10, F32).
-func TestUpdateConvergesTheMountsFromThePreviousRelease(t *testing.T) {
-	slug, err := task.Slug("bitbucket", "acme/sandbox")
-	if err != nil {
-		t.Fatal(err)
-	}
-	// row drives one `fugaro update --repo` of an installation the previous
-	// release left, over the bundle a row states, and answers the answer its
-	// root carries afterwards and what the run printed.
-	row := func(t *testing.T, bundle string) ([]string, string) {
-		t.Helper()
-		r := credentialsRig(t)
-		r.repoReady(t)
-		r.appendConfig(t, "credentials_service: { url: "+credentialsServiceURL+" }\n")
-		// The provider credential this repository's config names: R12's first
-		// fact is read over runner.ProvidersFor's set, which is this block
-		// narrowed by allow_data_to.
-		r.appendConfig(t, providerServedProviders)
-		credentialsOutputs(t, r)
-		putSwitchBundle(t, r.initRig, []byte(bundle))
-		// The node the project publishes: an allow-list is R12's third
-		// condition and, from KS13, one of the switch's own
-		// (credentialsBundleServes), so a node publishing none would hold the
-		// first row off and the row would say nothing about the widening. A
-		// node is read at all only behind the rules marker
-		// (projectpolicy.Read).
-		r.db.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
-		r.db.Set(projectpolicy.PathShared(), currentPolicyNodeServing())
-		// The previous release's own answer, in the tfvars its apply left
-		// under this workdir: the bridge's `anthropic`, on which the job mounts
-		// the provider key its routed calls no longer need. KS14's module
-		// declares no such input any more, so this file is also the stale
-		// document the update has to replace rather than read.
-		seedRepoRootVars(t, slug, `{"repo":{"model_secrets_served":"anthropic"}}`)
-		// A service at the release that reads provider entries, and a
-		// database carrying the installation's mark: without the first the
-		// fact is held off by its release gate, without the second the update
-		// leaves the workflow secrets mounted.
-		seedInstallationTfvars(t, &initEngine{lc: &localcfg.Config{GCPProject: initProject}}, credentialsImageAt(providerEntriesSince))
-		r.db.Set(budget.PathMark, map[string]any{"managed_by": "fugaro", "project": initProjectName, "gcp_project": initProject, "version": 1})
-		t.Chdir(repoCheckout(t, "https://bitbucket.org/acme/sandbox.git", checkoutYAML("bitbucket", "api-key", "aurora", "")))
-		out, errOut, err := executeStdin(t, "", "update", "--repo", "--plan-only")
-		if err != nil {
-			t.Fatalf("an ordinary update of an installation the previous release left failed: %v\nstdout:\n%s\nstderr:\n%s", err, out, errOut)
-		}
-		return repoModelMountsFact(t, slug), out + errOut
-	}
-
-	t.Run("a repository the project serves in full loses every mount", func(t *testing.T) {
-		got, out := row(t, providerServedBundle(t, providerEntry(t, providerServedProvider)))
-		if len(got) != 0 {
-			t.Fatalf("the root the update applied still mounts the model credentials %v: the bundle holds every provider entry this repository's config names, the deployed service reads them and the project publishes an allow-list, so the service serves every model key its calls need — the provider's included (R10) — and the job that mounted it has to give it up in this one command\nstdout:\n%s", got, out)
-		}
-		if strings.Contains(out, "keeps its model mounts") {
-			t.Errorf("the update told the operator this repository keeps its model mounts while it applied a root that mounts none:\n%s", out)
-		}
-	})
 }

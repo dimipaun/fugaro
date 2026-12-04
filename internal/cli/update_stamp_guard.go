@@ -15,11 +15,11 @@ import (
 // how it chooses a project config, spelled as the arm's own loader spells it, so
 // the fence reads the installation the arm is about to write to and no other.
 type stampDoor struct {
-	// dir is the checkout the arm acts on: `update --repo`'s PATH argument, and
+	// dir is the checkout the arm acts on: `--repo`'s PATH argument, and
 	// "" for the converge and `setup`, which act on the working directory's.
 	dir string
 	// creating is setup's half of the selection: it may select a project config
-	// it has yet to write (loadInitConfig), where an `update --repo` may not
+	// it has yet to write (loadInitConfig), where the `--repo` arm may not
 	// (loadRepoConfig).
 	creating bool
 	// name is setup's --name, which selects one of several configs. `--repo`
@@ -68,8 +68,8 @@ func stampDoorProject(ctx context.Context, o *initOptions, d stampDoor) *localcf
 //
 // That is why the check sits at the top of the door's RunE and not in a stage:
 // the image catalog guard, syncAccess, rewriteLocalBudgetMode and the first
-// stage all come after it (F11). It is shared by `update`, `update --repo`,
-// `setup` and `restore`, which are the one constructor (newInitCmdWith).
+// stage all come after it (F11). It is shared by `update`, `setup` and
+// `restore`, which are the one constructor (newInitCmdWith).
 //
 // Two modes are not fenced, because neither makes a cloud call and neither can
 // act on the installation: `--check`, answered earlier in RunE, and

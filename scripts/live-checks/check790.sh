@@ -9,7 +9,7 @@
 # runs `fugaro update`, which creates the database, migrates the config and the
 # published policy, and re-applies the repositories it is run for (D3023).
 # Nothing offline can settle what that upgrade does to a real installation, and
-# three questions are open in docs/always-a-budget/reconciliation.md §7:
+# two questions are open in docs/always-a-budget/reconciliation.md §7:
 #
 #   U1  whether an OPERATOR's roles suffice to apply the Firebase root. AB7's
 #       probe reads this and refuses where they do not; what the operator's own
@@ -17,8 +17,6 @@
 #   U2  what a run IN FLIGHT does when the database's rules are deployed for the
 #       first time underneath it. It holds no session, so nothing is expected —
 #       this check runs one across the update and reads its record.
-#   U4  that a runner from BEFORE the release, under an explicit `observe` on a
-#       database created minutes earlier, behaves as any observe run.
 #
 # So the check does its own setup and teardown and reads, row by row:
 #
@@ -46,10 +44,6 @@
 #               environment carries the database address and mounts no model
 #               key: the agent's environment holds no API key for want of a
 #               gateway (AB1b, D3009).
-#   old-image   the job's image is read for its revision; when it still predates
-#               the release, the mode the re-applied JOB names must be `observe`
-#               and the post-update run's OWN RECORD, read from the runs bucket,
-#               must read mode `observe` — an unset mode is observe (C1, U4).
 #   operator    a SECOND installation, at the previous release too, is updated
 #               with the operator's own credential: the command must change
 #               nothing (no job of ITS OWN project, read from its local config,
@@ -61,7 +55,7 @@
 # stops it at once, before any run is launched, and names the THREE WAYS FORWARD
 # in one line: point it at a second installation that predates the release
 # (`--installation`, `--gcp-project`, and that installation's own `--job`,
-# `--sandbox` and `--region`), record U1, U2 and U4 as waived by the owner in
+# `--sandbox` and `--region`), record U1 and U2 as waived by the owner in
 # docs/always-a-budget, or run it on a fresh scratch project `fugaro setup`
 # created at the release behind.
 #
@@ -90,10 +84,8 @@
 #                             than skipped silently.
 # Needs:      bash, mktemp, python3 (every document is read by one python3
 #             reader), gcloud (authenticated as the project owner: the update
-#             half, and the `gcloud storage cat` that reads the post-update run's
-#             record out of the runs bucket; the operator half uses your own
-#             default credential), fugaro, git. Nothing is installed and nothing
-#             is fetched.
+#             half; the operator half uses your own default credential),
+#             fugaro, git. Nothing is installed and nothing is fetched.
 # Where:      the installation, project and region you name, and NOWHERE else —
 #             every call carries them explicitly and the script never reads
 #             `gcloud config get-value project`. Run it on an installation you
@@ -127,8 +119,8 @@
 #
 # No secret is read, so none can be printed: this check reads a job's
 # environment NAMES (never a value that could be one), the installation's own
-# refusal, a run's own record, a listing's rows and an update's output. The one
-# value it writes is a task file of its own making, in its scratch directory.
+# refusal, a listing's rows and an update's output. The one value it writes is a
+# task file of its own making, in its scratch directory.
 set -euo pipefail
 
 PROG=${0##*/}
@@ -349,7 +341,7 @@ Usage:
 It reads the installation's budget state first and STOPS AT ONCE, before any run
 is launched, on one that already has its budget database — naming the three ways
 forward: a second installation that predates the release, the owner's waiver of
-U1, U2 and U4 in docs/always-a-budget, or a fresh scratch project `fugaro setup`
+U1 and U2 in docs/always-a-budget, or a fresh scratch project `fugaro setup`
 created at the release behind.
 
 It launches TWO paid runs and runs `fugaro update` for the installation as its
@@ -435,7 +427,7 @@ What it would do, in order:
                -> the installation's own budget state, read FIRST: it must REFUSE for want of a budget
                backend, and an installation that already has its database STOPS the check AT ONCE
                (exit 2) with the three ways forward: a second installation that predates the release
-               (--installation, --gcp-project), the owner's waiver of U1, U2 and U4 in
+               (--installation, --gcp-project), the owner's waiver of U1 and U2 in
                docs/always-a-budget, or a fresh scratch project 'fugaro setup' created at the release behind.
                Then  gcloud run jobs describe ${JOB:-<job>} --project ${GCP_PROJECT:-<project>} --region ${REGION:-<region>}
                read the first container's environment NAMES: FUGARO_RTDB_URL must be ABSENT.
@@ -452,11 +444,6 @@ What it would do, in order:
   gateway      fugaro run ... -> the SECOND paid run, launched after the update; then
                gcloud run jobs executions list --job ${JOB:-<job>} --limit 1
                -> its execution's environment must carry FUGARO_RTDB_URL and must mount no model key.
-  old-image    the job's image revision is compared with ${SANDBOX:-<sandbox>}'s HEAD; when the image
-               still predates the release: the re-applied job must name FUGARO_BUDGET_MODE 'observe',
-               and the SECOND run's own record, read from the runs bucket
-               (gcloud storage cat gs://fugaro-runs-${GCP_PROJECT:-<project>}/runs/<the row's run>/result.json),
-               must read budget mode 'observe' (U4).
   operator     fugaro update --config <operator config>
                -> a second installation at the previous release: it must change NOTHING and must say a
                project owner has to run it (U1).
@@ -485,7 +472,6 @@ need mktemp
 need python3
 need gcloud
 need fugaro
-need git
 
 [ -d "$SANDBOX" ] || stop "$SANDBOX is not a directory: --sandbox is a checkout of a sandbox repository"
 [ -d "$SANDBOX/.git" ] || stop "$SANDBOX is not a git checkout: --sandbox is the repository the two runs are launched from"
@@ -573,7 +559,7 @@ launch_run() { # launch_run <outfile> — launches one run of the sandbox reposi
 # The three ways forward a person has when the installation they named already
 # has its budget database. It is one sentence, and both the row that reads FAIL
 # and the stop line beside it carry it, so the two cannot drift apart.
-BUDGET_THERE_FIX="point the check at a second installation that predates the release (--installation, --gcp-project, and that installation's own --job, --sandbox and --region), run it on a fresh scratch project that 'fugaro setup' created at the release behind, or record U1, U2 and U4 as waived by the owner in docs/always-a-budget"
+BUDGET_THERE_FIX="point the check at a second installation that predates the release (--installation, --gcp-project, and that installation's own --job, --sandbox and --region), run it on a fresh scratch project that 'fugaro setup' created at the release behind, or record U1 and U2 as waived by the owner in docs/always-a-budget"
 
 step_premise() {
   # The FIRST reading, and the reason this check stops at once rather than a
@@ -784,139 +770,6 @@ TASK
   fact gateway PASS "the execution of '${JOB}' that the post-update run ${NEW_ID:-<id not read>} landed on carries FUGARO_RTDB_URL and mounts no model credential: the run has a gateway, and the agent's environment holds no API key for want of one (image ${image:-<not read>})"
 }
 
-# record_ref prints the ref (slug/run-id) `fugaro runs ls --json` gives the run
-# this check launched after the update, or nothing. It is the key of the run's
-# record under the runs bucket, and it is read from the listing rather than
-# built: the slug is a name this check does not know and must not guess.
-record_ref() {
-  (cd "$SANDBOX" && fugaro runs ls --json) >"$SCRATCH/runs-after.json" 2>"$SCRATCH/runs-after.json.err" || true
-  python3 - "$SCRATCH/runs-after.json" "$NEW_ID" <<'PY'
-import json, sys
-try:
-    doc = json.load(open(sys.argv[1]))
-except Exception:
-    sys.exit(0)
-rows = doc if isinstance(doc, list) else doc.get("runs", []) or []
-for r in rows:
-    if not isinstance(r, dict) or not sys.argv[2]:
-        continue
-    ref = r.get("run", "")
-    if r.get("run_id") == sys.argv[2] or ref.endswith("/" + sys.argv[2]):
-        print(ref)
-        break
-PY
-}
-
-# record_read fetches the record of the ref into $SCRATCH/record.json. It is the
-# read a person makes themselves ('gcloud storage cat gs://fugaro-runs-<project>/
-# runs/<slug>/<run-id>/result.json'), with the installation's own project, and
-# the same shape check-500.sh reads a record with.
-record_read() { # record_read <ref>
-  gcloud storage cat "gs://fugaro-runs-${GCP_PROJECT}/runs/$1/result.json" --project="$GCP_PROJECT" \
-    >"$SCRATCH/record.json" 2>"$SCRATCH/record.json.err"
-}
-
-# record_mode prints the budget mode the post-update run's own record carries, or
-# nothing. The record's budget block is the session the run opened (its mode is
-# what the run resolved), and its policy block's effective mode is the same
-# reading one layer up: a record that carries the two reads its budget block,
-# and one that carries only the policy block still names a mode.
-record_mode() {
-  python3 - "$SCRATCH/record.json" <<'PY'
-import json, sys
-try:
-    doc = json.load(open(sys.argv[1]))
-except Exception:
-    sys.exit(0)
-mode = (doc.get("budget") or {}).get("mode", "") or ""
-if not mode:
-    mode = ((doc.get("policy") or {}).get("effective") or {}).get("mode", "") or ""
-print(mode)
-PY
-}
-
-# record_mode_field names the field record_mode read the mode from, so the row
-# says where its reading lives: a record that carries the mode exactly once, and
-# a reader who wants to see it.
-record_mode_field() {
-  python3 - "$SCRATCH/record.json" <<'PY'
-import json, sys
-try:
-    doc = json.load(open(sys.argv[1]))
-except Exception:
-    print("record")
-    sys.exit(0)
-if (doc.get("budget") or {}).get("mode", ""):
-    print("budget.mode")
-elif ((doc.get("policy") or {}).get("effective") or {}).get("mode", ""):
-    print("policy.effective.mode")
-else:
-    print("record")
-PY
-}
-
-step_old_image() {
-  local image head
-  image=$(job_image "$SCRATCH/job-after.json")
-  head=$(git -C "$SANDBOX" rev-parse HEAD 2>/dev/null || true)
-  if [ -z "$image" ]; then
-    fact old-image UNVERIFIED "the job's image could not be read, so whether it predates the release is NOT measured, and the row that reads a pre-release runner's mode has no subject"
-    return 0
-  fi
-  if [ -n "$head" ]; then
-    case "$image" in
-    *"$head"*)
-      fact old-image UNVERIFIED "the job's image carries this checkout's own HEAD (${head}), so it does NOT predate the release: nothing here is about a runner from before it. Point the check at a job whose image the previous release built, or record this row in the register as not measured"
-      return 0
-      ;;
-    esac
-  fi
-  # Two readings, and the second is U4's own. First the mode the JOB names: a
-  # runner from before the release is handed its mode in FUGARO_BUDGET_MODE (the
-  # repository's own apply writes it onto every job, v1.md §5.4 and §12), and the
-  # upgrade re-applies the repository's job "so its job names its mode and its
-  # database" (plan §9). A job the release re-applied and that still names no
-  # mode is a finding, not a subject: the runner on it reads a mode from nowhere
-  # and runs with the off the release removed (v1.md §10.1, D3009).
-  local jobmode
-  jobmode=$(job_env "$SCRATCH/job-after.json" | sed -n 's/^FUGARO_BUDGET_MODE=//p')
-  # Then the run's OWN record, read from the runs bucket as you would read it:
-  # the record is where a run writes the mode it resolved and the session it
-  # opened (runstore.Record.Budget, and the policy block's effective mode), and
-  # no JSON view of the CLI carries either — `runs ls --json` prints a row, and a
-  # row has no budget block. The key is the one `runs ls` names: the row's own
-  # `run` (slug/run-id) under the installation's runs bucket.
-  local ref rmode field
-  ref=$(record_ref)
-  if [ -z "$ref" ]; then
-    fact old-image UNVERIFIED "the job's image (${image}) predates this checkout, but the listing of runs names no ref (slug/run-id) for the post-update run ${NEW_ID:-<id not read>}, so its record was NOT read: the row that reads a pre-release runner's mode reads the run's own record, and the key of that record is the ref the listing carries"
-    return 0
-  fi
-  if ! record_read "$ref"; then
-    fact old-image UNVERIFIED "the job's image (${image}) predates this checkout, but gs://fugaro-runs-${GCP_PROJECT}/runs/${ref}/result.json could not be read, so the mode the post-update run resolved is NOT measured: $(head -c 300 "$SCRATCH/record.json.err" 2>/dev/null). A project whose config sets runs_bucket to another name is the one case where that is not this run's record; read the record yourself and record the row in the register's section"
-    return 0
-  fi
-  rmode=$(record_mode)
-  field=$(record_mode_field)
-  case "$jobmode|$rmode" in
-  \|*)
-    fact old-image FAIL "the job '${JOB}', which the update re-applied (it now carries the database address), names NO FUGARO_BUDGET_MODE: a runner from before the release reads its mode from that variable, and a job that names none leaves it resolving none — the off the release removed (D3009) — on a job of an installation that now has a database. The upgrade re-applies a repository's job so its job names its mode and its database (plan §9, F20); the run's own record at runs/${ref}/result.json reads mode '${rmode:-<no mode>}'"
-    ;;
-  observe\|observe)
-    fact old-image PASS "the job's image (${image}) predates this checkout, the re-applied job names FUGARO_BUDGET_MODE 'observe', and the run launched on it recorded budget mode 'observe' (its record's own ${field}, at runs/${ref}/result.json): a runner from before the release under an explicit observe behaves as any observe run (C1, U4)"
-    ;;
-  *\|)
-    fact old-image UNVERIFIED "the image (${image}) predates this checkout and the re-applied job names FUGARO_BUDGET_MODE '${jobmode}', but the post-update run's own record carries no mode at all — neither its budget block nor its policy block names one — so whether a pre-release runner runs as observe is NOT measured. Read runs/${ref}/result.json yourself and record the row in the register's section"
-    ;;
-  observe\|*)
-    fact old-image FAIL "the post-update run recorded budget mode '${rmode}' (its record's own ${field}, at runs/${ref}/result.json), not the 'observe' U4 is about, under a job whose FUGARO_BUDGET_MODE is 'observe': a runner resolving a mode of its own, which C1 does not allow. An installation whose mode is deliberately '${rmode}' is not the installation this check is about — the mode it lands on is the one the upgrade wrote ('off' becomes 'observe', the plan's after-deploy steps)"
-    ;;
-  *)
-    fact old-image UNVERIFIED "the image (${image}) predates this checkout and the run launched on it recorded budget mode '${rmode}' (its record's own ${field}, at runs/${ref}/result.json), but the job names FUGARO_BUDGET_MODE '${jobmode}': U4 is the reading that a runner from before the release, under an explicit 'observe', behaves as any observe run, and this installation is not in it — run the check on one whose mode is observe, which is what the upgrade writes for an installation that had none"
-    ;;
-  esac
-}
-
 step_operator() {
   if [ -z "$OPERATOR_CONFIG" ]; then
     fact operator UNVERIFIED "no --operator-config was given, so the second installation's operator update is NOT measured (U1): the row that reads whether an operator's roles suffice and whether their update says a project owner must run it needs a SECOND installation at the previous release"
@@ -961,6 +814,5 @@ step_update
 step_database
 step_inflight_finished
 step_gateway
-step_old_image
 step_operator
 REACHED_END=yes

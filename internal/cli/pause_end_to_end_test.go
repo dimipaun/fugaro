@@ -969,6 +969,14 @@ func (l *pauseLauncher) Resume(ctx context.Context, req orchestrator.ResumeReque
 	return pauseResumeID, nil
 }
 
+// Close is the launcher's other half (ResumeLauncher): these end-to-end cases
+// resume a pause whose pull request is open, so nothing asks it to close one —
+// and a close here would mean the pass read the pull request's state wrong.
+func (l *pauseLauncher) Close(_ context.Context, req orchestrator.ResumeRequest, reason string) error {
+	l.t.Errorf("the launcher was asked to close the pause of %s (%s), and these cases resume a pause on an open pull request", req.Run, reason)
+	return nil
+}
+
 // restoredSession asserts the stage it wraps ran in the session the pause saved,
 // which is the whole of what "the resumed run restores the session" means.
 func restoredSession(next sharedJobE2EStep) sharedJobE2EStep {

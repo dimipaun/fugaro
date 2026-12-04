@@ -195,82 +195,30 @@ func TestProjectLayerSchemaClaudeModels(t *testing.T) {
 	}
 }
 
-// TestSchemasAgentAuthAgreesWithGo pins both schemas' agent.auth enum to
-// config.AgentAuths — the one list the validator (internal/config/validate.go),
-// the layer's own defaults.agent.auth (layer.go, KnownAgentAuth) and the
-// launcher (internal/cli/run.go) read. Each schema carries its own copy of that
-// list, and with additionalProperties: false and an enum, a copy that lags the
-// Go side refuses at authoring time — in an editor, before any command runs — a
-// file or layer the binary accepts. That is the drift the cascade value
-// introduced: fugaro.schema.json's auth gained it while
-// project-layer.schema.json's defaults.agent.auth kept the three older values,
-// even though config.ParseProjectLayer accepted it (TestLayerAcceptsCascade in
-// internal/config) and docs/project-layer.md lists agent.auth as a key a layer
-// may set.
+// TestSchemasDropTheRetiredAuthKey is X2's reading of the two schemas' auth
+// node: release 2 retires agent.auth and defaults.agent.auth (R3), so the
+// schemas lose the property and refuse a document that still writes it — the
+// file an editor or a repository's CI validates, and the layer an operator
+// publishes — while config.ParseProjectLayer refuses the same layer. A
+// repository's file is still read by Parse on an older ref (the drop), so the
+// schema's refusal is the authoring half and the surfaces are the runtime
+// half.
 //
-// The layer's own round trip is the second half: the enum is compared here and
-// the node it lives on is exercised below, so a list that names the value while
-// the schema refuses the layer carrying it cannot pass. The file's half is
-// testdata/config/valid/agent-auth-cascade.yaml, which TestFugaroSchemaCorpus
-// validates against fugaro.schema.json.
-//
-// Mutation (run, restored): take "cascade" back out of either enum, or add a
-// value to config.AgentAuths, and the comparison fails naming the side that has
-// it.
-func TestSchemasAgentAuthAgreesWithGo(t *testing.T) {
-	for _, tc := range []struct {
-		file string
-		path []string
-	}{
-		{"fugaro.schema.json", []string{"properties", "agent", "properties", "auth"}},
-		{"project-layer.schema.json", []string{"properties", "defaults", "properties", "agent", "properties", "auth"}},
-	} {
-		data, err := os.ReadFile(tc.file)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var doc map[string]any
-		if err := json.Unmarshal(data, &doc); err != nil {
-			t.Fatal(err)
-		}
-		var node any = doc
-		for _, key := range tc.path {
-			m, ok := node.(map[string]any)
-			if !ok {
-				t.Fatalf("%s: %v: not an object at %q", tc.file, tc.path, key)
-			}
-			if node, ok = m[key]; !ok {
-				t.Fatalf("%s: %v: missing %q", tc.file, tc.path, key)
-			}
-		}
-		m, ok := node.(map[string]any)
-		if !ok {
-			t.Fatalf("%s: %v: not an object", tc.file, tc.path)
-		}
-		raw, ok := m["enum"].([]any)
-		if !ok {
-			t.Fatalf("%s: %v: no enum", tc.file, tc.path)
-		}
-		var got []string
-		for _, v := range raw {
-			s, ok := v.(string)
-			if !ok {
-				t.Fatalf("%s: %v: enum entry %v is not a string", tc.file, tc.path, v)
-			}
-			got = append(got, s)
-		}
-		if !sameStrings(got, config.AgentAuths) {
-			t.Errorf("%s: %v enum = %v, config.AgentAuths = %v", tc.file, tc.path, got, config.AgentAuths)
-		}
+// Mutation (run, restored): put the property back on either schema — this test
+// fails naming the file that admits the retired key again.
+func TestSchemasDropTheRetiredAuthKey(t *testing.T) {
+	const file = "version: 1\nproject: aurora\ngit: { provider: github }\nagent: { auth: api-key }\n" +
+		"workflows: { server: { commands: { build: b, test: t } } }\n"
+	if err := compile(t, "fugaro.schema.json").Validate(yamlInstance(t, []byte(file))); err == nil {
+		t.Error("fugaro.schema.json accepts a repository's agent.auth, which release 2 retires (X2)")
 	}
-
 	const layer = "version: 1\nproject: aurora\ngcp_project: proj-1234\ndefaults:\n  agent:\n    auth: cascade\n"
-	if err := compile(t, "project-layer.schema.json").Validate(yamlInstance(t, []byte(layer))); err != nil {
-		t.Errorf("project-layer.schema.json rejects a layer whose defaults.agent.auth is cascade: %v", err)
+	if err := compile(t, "project-layer.schema.json").Validate(yamlInstance(t, []byte(layer))); err == nil {
+		t.Error("project-layer.schema.json accepts a layer's defaults.agent.auth, which release 2 retires (X2)")
 	}
 	anchor := config.LayerAnchor{Project: "aurora", GCPProject: "proj-1234"}
-	if _, ps := config.ParseProjectLayer([]byte(layer), anchor); len(ps) > 0 {
-		t.Errorf("config.ParseProjectLayer rejects the same layer: %v", ps)
+	if _, ps := config.ParseProjectLayer([]byte(layer), anchor); len(ps) == 0 {
+		t.Error("config.ParseProjectLayer accepts the same layer, want the refusal")
 	}
 }
 
@@ -323,13 +271,12 @@ func TestFugaroSchemaRefusesALiftedKey(t *testing.T) {
 	sch := compile(t, "fugaro.schema.json")
 	const repoHead = "version: 1\nproject: aurora\ngit: { provider: github }\nworkflows:\n  default:\n    commands: { build: make, test: make test }\n"
 	const m = "anthropic/claude-sonnet-5.5"
-	const craft = "agent:\n  crafts:\n    %s: { model: " + m + ", access: vertex }\n"
-	const craftNoModel = "agent:\n  crafts:\n    %s: { access: vertex }\n"
+	const craft = "agent:\n  crafts:\n    %s: { model: " + m + " }\n"
+	const craftNoModel = "agent:\n  crafts:\n    %s: {}\n"
 	const level = "agent:\n  levels:\n    %s: { model: " + m + ", effort: high }\n"
 	const levelNoModel = "agent:\n  levels:\n    %s: { effort: high }\n"
 	const slot = "agent:\n  models:\n    %s: " + m + "\n"
-	const grade = "model_grades:\n  %s: { model: " + m + ", access: ai-gateway-main }\n"
-	const gradeNoModel = "model_grades:\n  %s: { access: ai-gateway-main }\n"
+	const grade = "model_grades:\n  %s: { model: " + m + " }\n"
 	// The five agent.models slots carry no `without`: the block itself is
 	// lifted, so no document states a sibling slot and the document alone is
 	// the pair.
@@ -343,14 +290,14 @@ func TestFugaroSchemaRefusesALiftedKey(t *testing.T) {
 		{"agent.levels.l1.model", fmt.Sprintf(level, "l1"), fmt.Sprintf(levelNoModel, "l1")},
 		{"agent.levels.l2.model", fmt.Sprintf(level, "l2"), fmt.Sprintf(levelNoModel, "l2")},
 		{"agent.levels.l3.model", fmt.Sprintf(level, "l3"), fmt.Sprintf(levelNoModel, "l3")},
-		{"agent.model", "agent: { model: " + m + ", auth: vertex }\n", "agent: { auth: vertex }\n"},
+		{"agent.model", "agent: { model: " + m + " }\n", "agent: {}\n"},
 		{"agent.models.background", fmt.Sprintf(slot, "background"), ""},
 		{"agent.models.coder", fmt.Sprintf(slot, "coder"), ""},
 		{"agent.models.diagnose", fmt.Sprintf(slot, "diagnose"), ""},
 		{"agent.models.reviewer", fmt.Sprintf(slot, "reviewer"), ""},
 		{"agent.models.vision", fmt.Sprintf(slot, "vision"), ""},
-		{"model_grades.strong.model", fmt.Sprintf(grade, "strong"), fmt.Sprintf(gradeNoModel, "strong")},
-		{"model_grades.strongest.model", fmt.Sprintf(grade, "strongest"), fmt.Sprintf(gradeNoModel, "strongest")},
+		{"model_grades.strong.model", fmt.Sprintf(grade, "strong"), ""},
+		{"model_grades.strongest.model", fmt.Sprintf(grade, "strongest"), ""},
 		{"rigor.areas", "rigor:\n  areas:\n    - { name: docs, match: \"docs/**\", level: pro }\n", "rigor: {}\n"},
 		{"rigor.default", "rigor: { default: pro }\n", "rigor: {}\n"},
 	}
@@ -4673,40 +4620,6 @@ func TestTaskSchemaCompressionOffMatchesTheGoField(t *testing.T) {
 	}
 }
 
-// TestFugaroSchemaOAuthTokenMatchesTheGoRules is TestTaskSchemaOAuthToken
-// MatchesTheGoRules's sibling for fugaro.schema.json's agent.oauth_token
-// (named oauth tokens plan Task 6): the two schema copies, and the Go rules
-// both mirror, must never drift apart.
-func TestFugaroSchemaOAuthTokenMatchesTheGoRules(t *testing.T) {
-	data, err := os.ReadFile("fugaro.schema.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var doc struct {
-		Properties struct {
-			Agent struct {
-				Properties map[string]struct {
-					Pattern   string `json:"pattern"`
-					MaxLength int    `json:"maxLength"`
-				} `json:"properties"`
-			} `json:"agent"`
-		} `json:"properties"`
-	}
-	if err := json.Unmarshal(data, &doc); err != nil {
-		t.Fatal(err)
-	}
-	p, ok := doc.Properties.Agent.Properties["oauth_token"]
-	if !ok {
-		t.Fatal("fugaro.schema.json's agent has no oauth_token property")
-	}
-	if p.Pattern != config.ClaudeAccountNameRE.String() {
-		t.Errorf("schema pattern %q != config.ClaudeAccountNameRE %q", p.Pattern, config.ClaudeAccountNameRE.String())
-	}
-	if p.MaxLength != config.MaxClaudeAccountNameLen {
-		t.Errorf("schema maxLength %d != config.MaxClaudeAccountNameLen %d", p.MaxLength, config.MaxClaudeAccountNameLen)
-	}
-}
-
 // TestFugaroSchemaAgentCompression is TestFugaroSchemaAgentOAuthToken's shape
 // for agent.compression while the key is reserved (headroom-compression plan
 // P11): the enum admits "" and nothing else, so the schema refuses the real
@@ -4717,7 +4630,7 @@ func TestFugaroSchemaAgentCompression(t *testing.T) {
 	head := "version: 1\nproject: acme\ngcp_project: acme-fugaro\n"
 	for text, valid := range map[string]bool{
 		head + "agent: { compression: \"\" }\n":     true,
-		head + "agent: { auth: api-key }\n":         true,
+		head + "agent: { review_rounds: 2 }\n":      true,
 		head + "agent: { compression: headroom }\n": false,
 		head + "agent: { compression: \"off\" }\n":  false,
 	} {
@@ -4727,65 +4640,42 @@ func TestFugaroSchemaAgentCompression(t *testing.T) {
 	}
 }
 
-// TestFugaroSchemaAgentOAuthToken is TestFugaroSchemaProfileKeys's shape for
-// agent.oauth_token: "default" is reserved (the empty value already means
-// it), and the schema's maxLength must refuse what the pattern alone would
-// still accept (schemas_test.go's own TestTaskSchemaOAuthTokenMatchesTheGoRules
-// doc comment explains why the pattern alone is not enough).
+// TestFugaroSchemaAgentOAuthToken is X2's reading of the retired account key:
+// release 2 drops agent.oauth_token from fugaro.schema.json (R3), so a
+// repository's file that writes it is refused at authoring time.
 func TestFugaroSchemaAgentOAuthToken(t *testing.T) {
 	sch := compile(t, "fugaro.schema.json")
 	head := "version: 1\nproject: acme\ngcp_project: acme-fugaro\n"
-	dashHeavy := "a" + strings.Repeat("-a", 30) // 61 chars, matches the pattern alone
-	for text, valid := range map[string]bool{
-		head + "agent: { oauth_token: acme-personal }\n":     true,
-		head + "agent: { oauth_token: default }\n":           false,
-		head + "agent: { oauth_token: Acme }\n":              false,
-		head + "agent: { oauth_token: " + dashHeavy + " }\n": false,
+	for _, text := range []string{
+		head + "agent: { oauth_token: acme-personal }\n",
+		head + "agent: { oauth_token: default }\n",
 	} {
-		if err := sch.Validate(yamlInstance(t, []byte(text))); (err == nil) != valid {
-			t.Errorf("%q: valid = %v, want %v (%v)", text, err == nil, valid, err)
+		if err := sch.Validate(yamlInstance(t, []byte(text))); err == nil {
+			t.Errorf("%q: accepted, want the retired key refused (X2)", text)
 		}
 	}
 }
 
-// TestSchemaRefusesReservedOAuthTokenName: fugaro.yaml's agent.oauth_token
-// may not name the account the credentials bundle reserves for the platform's
-// own git credential, nor either of the axis's non-account values (the
-// project's own Anthropic API key, config.AnthropicKeyAccount, and the
-// project's provider key, config.ProviderKeyAccount). The decoder is the
-// authority (config.Validate) and the schema is its published copy, so both are
-// held to the same fixture here: a name that is legal everywhere else passes
-// both, the reserved name and each non-account value fail both, and the decoder
-// refuses them at its own path — a schema that admitted a name, or a decoder
-// that accepted it, is the drift this catches.
-//
-// The non-account rows are the deliberate half: a *task's* oauth_token admits
-// them and a repository's document does not. Each key is a fact of the
-// installation and of the launch (a review names it as the run's own
-// credential, with --token or the pairing's own account), never of a
-// repository's fugaro.yaml, which speaks of the Claude accounts a repository's
-// runs may use — and config.Validate's own agent.oauth_token rule reads the
-// same shape rule the schema does.
-func TestSchemaRefusesReservedOAuthTokenName(t *testing.T) {
+// TestSchemaDropsReservedOAuthTokenName is X2's reading of the reserved-name
+// rule: agent.oauth_token is retired in release 2 (R3), so the schema refuses
+// the key outright. The decoder judges the file as written and then drops the
+// key, so a legal account name decides nothing and a reserved one is still
+// refused at the path.
+func TestSchemaDropsReservedOAuthTokenName(t *testing.T) {
 	sch := compile(t, "fugaro.schema.json")
 	const head = "version: 1\nproject: aurora\ngit: { provider: github }\nagent: { oauth_token: "
 	const tail = " }\nworkflows:\n  app: { commands: { build: sh build.sh, test: sh test.sh } }\n"
-	for name, valid := range map[string]bool{
-		"acme-personal":            true,
-		config.BitbucketSecret:     false,
-		config.AnthropicKeyAccount: false,
-		config.ProviderKeyAccount:  false,
-	} {
-		doc := []byte(head + name + tail)
-		if schemaOK := sch.Validate(yamlInstance(t, doc)) == nil; schemaOK != valid {
-			t.Errorf("agent.oauth_token: %s: schema accepts = %v, want %v", name, schemaOK, valid)
+	for _, name := range []string{"acme-personal", config.BitbucketSecret, config.AnthropicKeyAccount, config.ProviderKeyAccount} {
+		if err := sch.Validate(yamlInstance(t, []byte(head+name+tail))); err == nil {
+			t.Errorf("agent.oauth_token: %s: schema accepts the retired key", name)
 		}
-		_, problems := config.Parse(doc)
-		if goOK := len(problems) == 0; goOK != valid {
-			t.Errorf("agent.oauth_token: %s: config.Parse accepts = %v, want %v (%v)", name, goOK, valid, problems)
-		}
-		if !valid && !slices.ContainsFunc(problems, func(p config.Problem) bool { return p.Path == "agent.oauth_token" }) {
-			t.Errorf("config.Parse did not refuse the reserved name at agent.oauth_token: %v", problems)
+	}
+	if cfg, ps := config.Parse([]byte(head + "acme-personal" + tail)); len(ps) > 0 || cfg.Agent.OAuthToken != "" {
+		t.Errorf("a legal account name: Parse = %v, %v, want the key dropped", cfg.Agent.OAuthToken, ps)
+	}
+	for _, name := range []string{config.BitbucketSecret, config.AnthropicKeyAccount, config.ProviderKeyAccount} {
+		if _, ps := config.Parse([]byte(head + name + tail)); len(ps) == 0 {
+			t.Errorf("agent.oauth_token: %s: Parse accepts a reserved name", name)
 		}
 	}
 }
@@ -5987,20 +5877,12 @@ func TestSchemaCoversImageKeyFiles(t *testing.T) {
 	}
 }
 
-// TestSchemaCoversCheckoutShared: checkout: shared is a third kind
-// (design forge-authorship-images/shared-images.md §6, route A) whose job
-// runs a shared dependency-layer image and clones the source at launch, so
-// the schema accepts the dependency-layer keys and refuses the two that
-// would put this repository's own content into an image every repository on
-// the same dependency set runs. The schema and config.Parse agree on which
-// of those two is refused, and disagree on purpose about the kind itself:
-// the kind stays in the schema's enum — an editor's user still gets the
-// shape it will have — while validation refuses checkout: shared until a
-// release builds the image it would run (config/image.go's
-// sharedCheckoutShipped, whose rules internal/config/image_test.go pins
-// behind the flag; no release does yet). Nothing here reads a shared
-// workflow's key rules out of
-// config.Parse: those live in internal/config.
+// TestSchemaCoversCheckoutShared: checkout: shared is the third kind of a
+// key IM1 retires (F9), so the schema keeps it in the enum — an editor still
+// completes the key and an unmigrated branch still loads — and refuses none
+// of the keys a file may write beside it: the dependency layer's setup
+// included, since the job's image is its catalog entry's and the key decides
+// nothing. The schema and config.Parse agree, key by key.
 func TestSchemaCoversCheckoutShared(t *testing.T) {
 	sch := compile(t, "fugaro.schema.json")
 	const base = "version: 1\nproject: aurora\ngit: { provider: github }\nworkflows:\n  app: { checkout: shared, commands: { build: make, test: make } }\n"
@@ -6030,62 +5912,42 @@ func TestSchemaCoversCheckoutShared(t *testing.T) {
 		t.Errorf("fugaro.schema.json's checkout enum = %v, want the Go constants %v", got, want)
 	}
 
-	// The dependency layer's keys: the schema accepts them under checkout:
-	// shared, and config.Parse refuses the kind where the repository typed
-	// it, with the sentence a repository reads — which names no release.
-	body := strings.Replace(base, "commands:", `image: { apt: [libvips-dev], tools: { node: "24.19.0" }, key_files: [patches], skip_build_scripts: true }, commands:`, 1)
-	if err := sch.Validate(yamlInstance(t, []byte(body))); err != nil {
-		t.Errorf("the schema rejects checkout: shared with the dependency-layer keys: %v", err)
-	}
-	if _, ps := config.Parse([]byte(body)); len(ps) != 1 || ps[0].Path != "workflows.app.checkout" || ps[0].Message != config.SharedCheckoutRefusal {
-		t.Errorf("config.Parse problems = %v, want exactly one refusal at workflows.app.checkout: the shared-checkout refusal", ps)
-	}
-
-	// The per-repository keys: the schema refuses both — a schema that
-	// blessed a setup: validation refuses would send an editor's user away
-	// with a fugaro.yaml that fails at validate — and config.Parse refuses
-	// the kind before it reaches either key, so both halves still say this
-	// declaration is not one to ship.
-	for _, tc := range []struct{ name, extra, path string }{
-		{"image.setup", `image: { setup: ["make deps"] }, `, "workflows.app.image.setup"},
-		{"dockerfile", "dockerfile: .fugaro/app.Dockerfile, ", "workflows.app.dockerfile"},
+	for _, tc := range []struct{ name, extra string }{
+		{"dependency-layer keys", `image: { apt: [libvips-dev], tools: { node: "24.19.0" }, key_files: [patches], skip_build_scripts: true }, `},
+		{"image.setup", `image: { setup: ["make deps"] }, `},
+		{"dockerfile", "dockerfile: .fugaro/app.Dockerfile, "},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			body := strings.Replace(base, "commands:", tc.extra+"commands:", 1)
-			schemaErr := sch.Validate(yamlInstance(t, []byte(body)))
-			_, ps := config.Parse([]byte(body))
-			if schemaErr == nil {
-				t.Errorf("the schema accepts %s under checkout: shared", tc.path)
+			if err := sch.Validate(yamlInstance(t, []byte(body))); err != nil {
+				t.Errorf("the schema rejects checkout: shared with %s: %v", tc.name, err)
 			}
-			if len(ps) != 1 || ps[0].Path != "workflows.app.checkout" || ps[0].Message != config.SharedCheckoutRefusal {
-				t.Errorf("config.Parse problems = %v, want exactly one refusal at workflows.app.checkout: the shared-checkout refusal", ps)
+			if _, ps := config.Parse([]byte(body)); len(ps) != 0 {
+				t.Errorf("config.Parse problems = %v, want none: the key decodes and is ignored (IM1)", ps)
 			}
 		})
 	}
 }
 
-// TestSchemaDescribesCheckoutSharedAsNotYetShipped: the enum keeps shared,
-// so an editor still completes the key, and the description has to say why
-// validation refuses it — a user who types it is owed the reason, not just
-// the refusal, and no release lifts it yet.
-func TestSchemaDescribesCheckoutSharedAsNotYetShipped(t *testing.T) {
+// TestSchemaDescribesCheckoutSharedAsRetired: the enum keeps shared, so an
+// editor still completes the key, and the description has to say what became
+// of it — a user who types it is owed the reason, not just a silent pass
+// (IM1, F9).
+func TestSchemaDescribesCheckoutSharedAsRetired(t *testing.T) {
 	desc := schemaDescriptionAt(t, "fugaro.schema.json", "$defs", "workflow", "properties", "checkout")
-	for _, want := range []string{"no released fugaro builds or refreshes a shared image yet", "refuses checkout: shared"} {
+	for _, want := range []string{"Retired", "all decode and are ignored"} {
 		if !strings.Contains(desc, want) {
 			t.Errorf("fugaro.schema.json's checkout description does not say %q: %q", want, desc)
 		}
 	}
 }
 
-// TestProjectLayerSchemaCoversCheckoutShared: the same third kind in the
+// TestProjectLayerSchemaCoversCheckoutShared: the same retired kind in the
 // other layer. One validateCheckout serves both (config.ParseProjectLayer's
-// validateProfile calls it), so the project layer's profile schema has to
-// accept the same three values and refuse the one per-repository key under
-// shared — left alone it refused checkout: shared in a profile while the Go
-// validator accepted it, and no corpus file caught the disagreement the
-// test above pins for fugaro.schema.json. As there, validation refuses the
-// kind itself until a release builds a shared image, so what
-// config.ParseProjectLayer is asked for here is that refusal.
+// validateProfile calls it), so the project layer's profile schema accepts
+// the same three values, and the shared kind no longer carries rules of its
+// own — image.setup included, which the layer may write under any kind. The
+// schema and config.ParseProjectLayer agree, key by key (IM1, F9).
 func TestProjectLayerSchemaCoversCheckoutShared(t *testing.T) {
 	sch := compile(t, "project-layer.schema.json")
 	data, err := os.ReadFile("project-layer.schema.json")
@@ -6114,30 +5976,19 @@ func TestProjectLayerSchemaCoversCheckoutShared(t *testing.T) {
 	a := config.LayerAnchor{Project: "aurora", GCPProject: "proj-1234"}
 	const base = "version: 1\nproject: aurora\ngcp_project: proj-1234\nprofiles:\n  p:\n    checkout: shared\n    commands: { build: make, test: make }\n"
 
-	// The dependency layer's keys a profile may carry: the schema accepts
-	// them, the same shape
-	// testdata/project-layer/valid/checkout-shared-profile.yaml carries
-	// through the corpus (which internal/config runs with the flag open).
-	withKeys := strings.Replace(base, "    commands:", "    image: { apt: [libvips-dev], tools: { node: \"24.19.0\" }, skip_build_scripts: true }\n    commands:", 1)
-	if err := sch.Validate(yamlInstance(t, []byte(withKeys))); err != nil {
-		t.Errorf("the schema rejects a checkout: shared profile with the dependency-layer keys: %v", err)
-	}
-	if _, ps := config.ParseProjectLayer([]byte(withKeys), a); len(ps) != 1 || ps[0].Path != "profiles.p.checkout" || ps[0].Message != config.SharedCheckoutRefusal {
-		t.Errorf("config.ParseProjectLayer problems = %v, want exactly one refusal at profiles.p.checkout: the shared-checkout refusal", ps)
-	}
-
-	// image.setup is the one per-repository key a profile can carry
-	// (dockerfile and image.key_files are repo-only): refused by the schema,
-	// and by config.ParseProjectLayer through the refusal of the kind — the
-	// mirror of fugaro.schema.json's rule.
-	withSetup := strings.Replace(base, "    commands:", "    image: { setup: [\"./scripts/warm.sh\"] }\n    commands:", 1)
-	schemaErr := sch.Validate(yamlInstance(t, []byte(withSetup)))
-	_, ps := config.ParseProjectLayer([]byte(withSetup), a)
-	if schemaErr == nil {
-		t.Error("the schema accepts image.setup under a profile's checkout: shared")
-	}
-	if len(ps) != 1 || ps[0].Path != "profiles.p.checkout" || ps[0].Message != config.SharedCheckoutRefusal {
-		t.Errorf("config.ParseProjectLayer problems = %v, want exactly one refusal at profiles.p.checkout: the shared-checkout refusal", ps)
+	for _, tc := range []struct{ name, image string }{
+		{"the dependency-layer keys", "image: { apt: [libvips-dev], tools: { node: \"24.19.0\" }, skip_build_scripts: true }"},
+		{"image.setup", "image: { setup: [\"./scripts/warm.sh\"] }"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := strings.Replace(base, "    commands:", "    "+tc.image+"\n    commands:", 1)
+			if err := sch.Validate(yamlInstance(t, []byte(body))); err != nil {
+				t.Errorf("the schema rejects a checkout: shared profile with %s: %v", tc.name, err)
+			}
+			if _, ps := config.ParseProjectLayer([]byte(body), a); len(ps) != 0 {
+				t.Errorf("config.ParseProjectLayer problems = %v, want none: the key decodes and is ignored (IM1)", ps)
+			}
+		})
 	}
 }
 
@@ -6655,7 +6506,9 @@ func TestSchemasDecodeTheModelGradesKey(t *testing.T) {
 		{
 			file: "fugaro.schema.json", sch: compile(t, "fugaro.schema.json"), head: head,
 			ok: []string{
-				"model_grades:\n  strong: { access: ai-gateway-main }\n",
+				// A grade's access is retired in a repository's file (X2) and
+				// its model is lifted (XB3), so the file states no grade; the
+				// project layer below carries both.
 				"model_grades: {}\n",
 			},
 			bad: []string{

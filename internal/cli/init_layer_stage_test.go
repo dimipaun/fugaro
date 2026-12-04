@@ -244,7 +244,7 @@ gcp_project: proj-1234
 governance: { review_ratio: 20 }
 defaults:
   git: { provider: github }
-  agent: { auth: api-key }
+  agent: {}
 profiles:
   svc:
     commands: { build: sh build.sh, test: sh test.sh }
@@ -258,7 +258,7 @@ project: aurora
 gcp_project: proj-1234
 defaults:
   git: { provider: github }
-  agent: { auth: api-key }
+  agent: {}
 profiles:
   svc:
     commands: { build: sh build.sh, test: sh test-all.sh }

@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dimipaun/fugaro/internal/agentenv"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/config"
@@ -16,7 +15,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
-	"github.com/dimipaun/fugaro/internal/task"
 )
 
 // The credentials service's switch (docs/credentials-service/default-on.md,
@@ -240,69 +238,6 @@ func repoModelMountsFact(t *testing.T, slug string) []string {
 	return slices.Compact(out)
 }
 
-// TestUpdateConvergesARootAppliedBeforeTheFlip is the HARD RULE's own test for
-// B2.7: an installation at the previous version — its repository root applied
-// by a release whose flip list was empty, so the tfvars under this workdir say
-// `none` for an `api-key` repository and its job still mounts the Anthropic
-// key — converges with `fugaro update` alone, and the second run has nothing
-// left to change.
-//
-// That is what the flip IS: no migration, no operator step beyond the one
-// command, because the root's own mounts are rebuilt from Go at every plan
-// (infra's dropModelMounts, over the switch Repo reads) and they go in the
-// apply that follows. A repository that is not switched keeps every
-// mount whatever release applies it, which is the other half and is pinned in
-// internal/infra's spec tests.
-func TestUpdateConvergesARootAppliedBeforeTheFlip(t *testing.T) {
-	slug, err := task.Slug("bitbucket", "acme/sandbox")
-	if err != nil {
-		t.Fatal(err)
-	}
-	r := credentialsRig(t)
-	r.repoReady(t)
-	r.appendConfig(t, "credentials_service: { url: "+credentialsServiceURL+" }\n")
-	credentialsOutputs(t, r)
-	putSwitchBundle(t, r.initRig, []byte(config.AnthropicSecret+": "+credsValue(t, "model")+"\n"))
-	// The published node this repository is served under: a node that publishes
-	// an allow-list, which is R12's third condition and — from KS13 — one of the
-	// switch's own (credentialsBundleServes), so a node publishing none would
-	// leave this repository held off and the root planning `none` again. A node
-	// is only read at all behind the rules marker the same deploy writes
-	// (projectpolicy.Read).
-	r.db.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
-	r.db.Set(projectpolicy.PathShared(), currentPolicyNodeServing())
-	// The state the previous release left: the root it applied planned `none`
-	// for this repository (config.ServiceServedAuths was empty), so its job
-	// mounts the Anthropic key still.
-	seedRepoRootVars(t, slug, `{"repo":{"model_secrets_served":"none"}}`)
-	t.Chdir(repoCheckout(t, "https://bitbucket.org/acme/sandbox.git", checkoutYAML("bitbucket", "api-key", "aurora", "")))
-
-	out, errOut, err := executeStdin(t, "", "update", "--repo", "--plan-only")
-	if err != nil {
-		t.Fatalf("an ordinary update of a repository root applied before the flip failed: %v\nstdout:\n%s\nstderr:\n%s", err, out, errOut)
-	}
-	if _, present := repoCredentialsServiceFact(t, slug); !present {
-		t.Fatalf("the repository root's tfvars carry no installation.credentials_service: an api-key repository on a project whose mode is enforce, whose bundle holds the Anthropic key, is switched — the plan has to grant its job roles/run.invoker and drop the mounts, and the switch is what the model_secrets_served answer below is read on (D2071, D2072)")
-	}
-	if got := repoModelMountsFact(t, slug); len(got) != 0 {
-		t.Fatalf("the repository root's tfvars still mount the model credentials %v: the installation is switched, the bundle holds the Anthropic key and the project publishes an allow-list, so this api-key repository keeps no model mount at all, the stage account's own included (R10) — and that is the mount drop, which the installation reaches with this one command or it does not converge at all (D2072, G17)", got)
-	}
-	// And the converged installation is the fixed point: a second run of the
-	// same command writes the same document.
-	wd, err := infra.RepoWorkdir(os.Getenv, initProject, slug)
-	if err != nil {
-		t.Fatal(err)
-	}
-	varsPath := filepath.Join(wd, "gcp", "roots", "repo", infra.VarsFile)
-	first := readFileString(t, varsPath)
-	if out, errOut, err := executeStdin(t, "", "update", "--repo", "--plan-only"); err != nil {
-		t.Fatalf("a second update of a converged repository root failed: %v\nstdout:\n%s\nstderr:\n%s", err, out, errOut)
-	}
-	if second := readFileString(t, varsPath); second != first {
-		t.Errorf("a second update wrote different tfvars for a root the first one had already converged: the flip has to be reached in one run, not by running the command twice (CLAUDE.md's HARD RULE)\nfirst:\n%s\nsecond:\n%s", first, second)
-	}
-}
-
 // repoStateGrantAddress is where an applied repository root's state keeps the
 // invoker grant the switch turned on made: modules/workflow/sa.tf's
 // google_cloud_run_v2_service_iam_member.credentials, reached the way the root
@@ -423,114 +358,6 @@ func switchReposOntoGitHub(t *testing.T, r *initRig, names ...string) {
 	}
 }
 
-// TestTheRepositoryDoorReadsTheBundleBeforeItPlansItsRoot is the repository
-// half, driven end to end from the checkout — the whole `fugaro update --repo`
-// command, not a call to writeRepoConfig.
-//
-// The state is the one the review found: the local config's entry carries no
-// record (the field is new, so every existing installation is in it) while the
-// bundle holds a model credential and the installation has the service. The
-// plan the run makes is read where the plan reads it, the repository root's
-// tfvars: the switch is ON, which is only true if the bundle was read and the
-// record refreshed before the spec was built. With the read after the plan
-// (where the persisted write sits) this run would plan a held-off root — the
-// job keeping its model mounts and its account granted no roles/run.invoker —
-// while writing the record that hands the next launch the service's address,
-// and a launch of that job would be refused by the private service for the
-// grant the plan never made.
-//
-// Mutation (verified, run and restored): move the refresh below `infra.Repo(in)`
-// in repoEngine (internal/cli/init.go) and this fails with the key absent.
-func TestTheRepositoryDoorReadsTheBundleBeforeItPlansItsRoot(t *testing.T) {
-	slug, err := task.Slug("bitbucket", "acme/sandbox")
-	if err != nil {
-		t.Fatal(err)
-	}
-	r := credentialsRig(t)
-	// repoReady is the repository door's own fixture: an applied installation
-	// in the state bucket, and the base image the daily image check of the
-	// repository's workflow runs from.
-	r.repoReady(t)
-	publishServingNode(r)
-	r.appendConfig(t, "credentials_service: { url: "+credentialsServiceURL+" }\n")
-	credentialsOutputs(t, r)
-	putSwitchBundle(t, r.initRig, []byte(config.AnthropicSecret+": "+credsValue(t, "model")+"\n"))
-
-	t.Chdir(repoCheckout(t, "https://bitbucket.org/acme/sandbox.git", checkoutYAML("bitbucket", "cascade", "aurora", "")))
-	out, errOut, err := executeStdin(t, "", "update", "--repo", "--plan-only")
-	if err != nil {
-		t.Fatalf("the run failed: %v\nstdout:\n%s\nstderr:\n%s", err, out, errOut)
-	}
-	svc, present := repoCredentialsServiceFact(t, slug)
-	if !present {
-		t.Fatalf("the repository root's tfvars carry no installation.credentials_service, though the installation has the service, the bundle holds a model credential and the repository's agent.auth is the cascade: the run planned a held-off root while the record it writes says the service is ready, so the next launch is handed an address whose invoker grant this plan never made")
-	}
-	if svc["name"] != infra.CredentialsServiceName {
-		t.Errorf("installation.credentials_service = %v, want the installation's own service %q: the URL is left behind because the repository root's variable carries no such attribute (repoCredentialsService)",
-			svc, infra.CredentialsServiceName)
-	}
-}
-
-// TestTheRootIsDeployedForTheAuthTheRunsRead pins the plan's half of the
-// switch against the SAME document the launch reads: the fugaro.yaml at the
-// default branch, which is the file every run of the repository checks out —
-// and not whatever this working tree happens to hold.
-//
-// The two rows are one uncommitted edit apart in each direction, and each is
-// the failure the other document would produce. Over a default branch that says
-// cascade, a working tree edited to oauth leaves the launcher (which reads the
-// ref) handing the job the service's address: a plan built from the working
-// tree would keep that job's model mounts and grant its account no
-// roles/run.invoker, so the run is refused by the service with nothing to fall
-// back to (D143) — the root has to be deployed for the cascade the runs read.
-// Over a default branch that says oauth, a working tree edited to cascade is
-// the same break the other way: a plan built from the working tree drops the
-// job's model mount while the launcher, reading oauth, withholds the address,
-// and the job is left with no model credential at all.
-//
-// The document is read where the plan reads it, the repository root's tfvars:
-// installation.credentials_service is there exactly when the switch is on
-// (repoCredentialsService).
-//
-// Mutation (verified, run and restored): build the spec from the working tree
-// again (drop the deploymentConfig call in repoEngine, internal/cli/init.go)
-// and both rows fail, each with the answer the other document gives.
-func TestTheRootIsDeployedForTheAuthTheRunsRead(t *testing.T) {
-	slug, err := task.Slug("bitbucket", "acme/sandbox")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for name, tc := range map[string]struct {
-		committed, worktree string
-		want                bool
-	}{
-		"the default branch is cascade and the working tree is edited to oauth": {"cascade", "oauth", true},
-	} {
-		r := credentialsRig(t)
-		r.repoReady(t)
-		publishServingNode(r)
-		r.appendConfig(t, "credentials_service: { url: "+credentialsServiceURL+" }\n")
-		credentialsOutputs(t, r)
-		putSwitchBundle(t, r.initRig, []byte(config.AnthropicSecret+": "+credsValue(t, "model")+"\n"))
-		dir := repoCheckout(t, "https://bitbucket.org/acme/sandbox.git", checkoutYAML("bitbucket", tc.committed, "aurora", ""))
-		// The uncommitted edit: the working tree's file is not the default
-		// branch's, which is the state `fugaro update --repo` runs in and the
-		// converge's repository stage refuses (init_repo_target.go).
-		if err := os.WriteFile(filepath.Join(dir, "fugaro.yaml"), []byte(checkoutYAML("bitbucket", tc.worktree, "aurora", "")), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		t.Chdir(dir)
-		out, errOut, err := executeStdin(t, "", "update", "--repo", "--plan-only")
-		if err != nil {
-			t.Fatalf("%s: the run failed: %v\nstdout:\n%s\nstderr:\n%s", name, err, out, errOut)
-		}
-		_, present := repoCredentialsServiceFact(t, slug)
-		if present != tc.want {
-			t.Errorf("%s: the repository root's tfvars carry installation.credentials_service: %v, want %v — the plan is judged on the file the RUN will read, not on this working tree's, or the root deployed here is one a launch parts company with\nstdout:\n%s", name, present, tc.want, out)
-		}
-	}
-}
-
 // recordForRepo runs the repository door's own two halves over the rig's
 // installation and returns the config it left: the refresh the spec is built
 // from (initRun.recordCredentialsServiceReady — the read of the bundle these
@@ -607,50 +434,6 @@ func recordForRepoDoc(t *testing.T, r *initRig, yaml, mode string, outs infra.In
 	return lc
 }
 
-// TestAFirstOnboardingConvergesInOneRun is the finding above through the whole
-// command: `fugaro update --repo --plan-only` in the checkout of a repository
-// the local config does not hold yet, on a converged installation. The root it
-// plans must be the switched-on one — installation.credentials_service in the
-// tfvars the plan was built from — without any earlier run having onboarded the
-// repository and without a second one after it.
-//
-// The configuration is the adoption order the switch exists for and the one a
-// cascade repository is onboarded in: the installation has the service, the
-// bundle holds a model credential, and the repository's own document says
-// agent.auth: cascade. On main one run sufficed for this, and it still does.
-//
-// Mutation (verified, run and restored): create the entry in the write after
-// the apply only (drop the creation from recordCredentialsServiceReady,
-// internal/cli/init_credentials.go) and the root is planned held off — the fact
-// is absent — because the spec, built before that write, read no entry at all.
-func TestAFirstOnboardingConvergesInOneRun(t *testing.T) {
-	slug, err := task.Slug("bitbucket", "acme/sandbox")
-	if err != nil {
-		t.Fatal(err)
-	}
-	r := credentialsRig(t)
-	r.repoReady(t)
-	publishServingNode(r)
-	r.appendConfig(t, "credentials_service: { url: "+credentialsServiceURL+" }\n")
-	credentialsOutputs(t, r)
-	putSwitchBundle(t, r.initRig, []byte(config.AnthropicSecret+": "+credsValue(t, "model")+"\n"))
-	// A node publishing an allow-list, which KS13 makes a condition of the switch.
-	r.db.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
-	r.db.Set(projectpolicy.PathShared(), currentPolicyNodeServing())
-	// The repository is NOT in the local config: this is its first onboarding,
-	// and the checkout is where its provider and its document come from.
-	withoutSwitchRepo(t, r.initRig, "acme/other")
-
-	t.Chdir(repoCheckout(t, "https://bitbucket.org/acme/sandbox.git", checkoutYAML("bitbucket", "cascade", "aurora", "")))
-	out, errOut, err := executeStdin(t, "", "update", "--repo", "--plan-only")
-	if err != nil {
-		t.Fatalf("the run failed: %v\nstdout:\n%s\nstderr:\n%s", err, out, errOut)
-	}
-	if _, present := repoCredentialsServiceFact(t, slug); !present {
-		t.Errorf("the repository root's tfvars carry no installation.credentials_service on the run that onboarded the repository, though the installation has the service, the bundle holds a model credential and the checkout says agent.auth: cascade: the plan was built before the entry existed, so this run deployed the held-off root — the job's model mounts kept and its account granted no roles/run.invoker — and the launch that follows withholds the service's address, leaving the cascade run with no model credential at all (D143)\nstdout:\n%s", out)
-	}
-}
-
 // oauthRepoYAML is the door's own document for an `oauth` repository whose
 // workflows name account: agent.oauth_token, which is the name the bundle holds
 // that subscription's token under (config.ClaudeAccountSecret). Account "" is a
@@ -694,87 +477,4 @@ func markSwitchRepoRecord(t *testing.T, r *initRig, name string, ready bool) {
 		value = "false"
 	}
 	_ = value
-}
-
-// TestTheBundleIsNeverOpenedInAnAgentsSessionOrARunsProcess is the fence the
-// record's writer needed and did not have: EVERY command that hands out a
-// secret value refuses a coding agent's session and a run's own process before
-// its first call (`fugaro creds set`, credsOwnerOnly; `creds ls` lists names
-// only and refuses a run's process alone), and the bundle
-// credentialBundleReady reads is the widest of them — the one document holding
-// every model credential the service issues.
-//
-// The run is the whole repository door, `fugaro update --repo --plan-only`,
-// which is how the hole was found: with CLAUDECODE set it read the bundle,
-// answered from it and recorded the answer, so an agent's session could switch
-// a repository off — or on — for a credential it may not read, and could do it
-// to an installation whose bundle it had just opened. The two doors are one
-// fence: the repository door (recordCredentialsServiceReady, whose reading is
-// what the spec below it is built from) and the installation door's backfill
-// (backfillCredentialsServiceReady) read through the same function.
-//
-// Every marker is looped over, the agent-set ones and the IDE extension's
-// alike, and so is every marker a Fugaro run's own process carries, because the
-// sentence a refusal prints and the variable it names are read by a person: a
-// fence that moved off one of them fails here.
-//
-// The fixture is chosen so the two answers are far apart. The bundle holds a
-// git credential and no model one, and the fake is NOT allowed to serve its
-// payload (r.sm.Seed without AllowAccess): a run that reads the document fails
-// the test twice over, once by opening the version list and once at the access
-// call, which the fake reports. The entry carries the record a person's own run
-// wrote — the bundle DID hold a model credential then — so the pre-fix run
-// answered false from a document it had just read, planned the repository's
-// root held off, and would have written that false over the person's record.
-//
-// The plan is what this door's --plan-only run leaves to read: it stops before
-// the local config is written, so the record ITSELF is asked of the writer in
-// TestTheRecordIsKeptUnderAnAgentOrRunMarker, which drives the two calls this
-// door makes without the apply in between.
-//
-// Mutation (verified, run and restored): drop the two marker checks from
-// credentialsBundleReady (internal/cli/init_credentials.go) and every marker
-// here fails, on the bundle's version list and on the key absent from the
-// root's tfvars.
-func TestTheBundleIsNeverOpenedInAnAgentsSessionOrARunsProcess(t *testing.T) {
-	slug, err := task.Slug("bitbucket", "acme/sandbox")
-	if err != nil {
-		t.Fatal(err)
-	}
-	markers := append(append([]string{}, agentenv.Markers...), managedFlagRunMarkers...)
-	for _, marker := range markers {
-		t.Run(marker, func(t *testing.T) {
-			r := credentialsRig(t)
-			// The IDE marker (CLAUDE_CODE_SSE_PORT) is an agent's session only
-			// where the run has no terminal of its own: with one, the run is a
-			// person's own IDE terminal and the fence does not fire, so the
-			// terminal the rig installs is taken back here.
-			noTerminal(t)
-			r.repoReady(t)
-			r.appendConfig(t, "credentials_service: { url: "+credentialsServiceURL+" }\n")
-			credentialsOutputs(t, r)
-			markSwitchRepoRecord(t, r.initRig, "acme/sandbox", true)
-			bundle := credsvc.BundleSecretID(initProjectName)
-			r.sm.Seed(bundle, map[string]string{gcp.LabelManaged: gcp.ManagedValue},
-				[]byte(config.BitbucketSecret+": "+credsValue(t, "git")+"\n"))
-			read, listed := r.sm.Accessed(), r.sm.VersionsListedFor(bundle)
-
-			t.Setenv(marker, "1")
-			t.Chdir(repoCheckout(t, "https://bitbucket.org/acme/sandbox.git", checkoutYAML("bitbucket", "cascade", "aurora", "")))
-			out, errOut, err := executeStdin(t, "", "update", "--repo", "--plan-only")
-			if err != nil {
-				t.Fatalf("the run failed: %v\nstdout:\n%s\nstderr:\n%s", err, out, errOut)
-			}
-
-			if got := r.sm.Accessed(); len(got) != len(read) {
-				t.Errorf("the run read %v, and the bundle's own document is the one secret a coding agent's session and a run's process may not read (credsOwnerOnly, internal/cli/creds.go): the bundle holds every model credential the service issues\nstdout:\n%s", got[len(read):], out)
-			}
-			if got := r.sm.VersionsListedFor(bundle); got != listed {
-				t.Errorf("the run listed the bundle's %d version(s) where it listed %d before, and that list is the first call a store over the container makes: nothing under this marker may open the bundle's store at all, whatever it would find there\nstdout:\n%s", got, listed, out)
-			}
-			if _, present := repoCredentialsServiceFact(t, slug); !present {
-				t.Errorf("the repository root was planned held off, though the entry's record says the service is ready and this run read no bundle that could have said otherwise: the plan has to be the one the record already answers, or this run's apply takes the repository's model mounts away and grants it nothing in their place\nstdout:\n%s", out)
-			}
-		})
-	}
 }

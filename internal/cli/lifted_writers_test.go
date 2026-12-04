@@ -117,7 +117,7 @@ func TestModelsUseDefaultsToProject(t *testing.T) {
 	if got := readFileString(t, repoFile); got != before {
 		t.Errorf("a bare model write reached a repository's own file:\n%s", got)
 	}
-	if !strings.Contains(beforeLayer, "auth: api-key") {
+	if !strings.Contains(beforeLayer, "review_rounds: 2") {
 		t.Fatalf("the fixture's layer is not the one the writes were judged against:\n%s", beforeLayer)
 	}
 

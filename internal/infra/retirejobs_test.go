@@ -202,6 +202,54 @@ func TestProjectJobRetirementsKeepsTheAxisApart(t *testing.T) {
 	}
 }
 
+// TestWithoutOldProjectJobsDropsBothAxesAndNothingElse: the switch's own copy
+// of the document (J5a) takes the two keys the old project axes are declared
+// under out and leaves every other key of the root's tfvars exactly where it
+// was — an installation root planned from a document that still named them
+// would create the instances the same run is retiring, and one whose document
+// lost its profile jobs would drop what the job model still runs on.
+//
+// A document that names neither key is answered unchanged, byte for byte: the
+// same map re-encoded would be a rewrite of the file on every update of an
+// installation that retired its old jobs long ago.
+func TestWithoutOldProjectJobsDropsBothAxesAndNothingElse(t *testing.T) {
+	vars := []byte(`{
+	  "project": "proj-1234",
+	  "project_jobs": {"j": {"job": "j"}},
+	  "project_review_jobs": {"j-review": {"job": "j-review"}},
+	  "profile_jobs": {"fugaro-p-standard-base": {"job": "fugaro-p-standard-base"}}
+	}`)
+	got, err := WithoutOldProjectJobs(vars)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(got, &doc); err != nil {
+		t.Fatalf("the answer is not a document: %v", err)
+	}
+	for _, key := range []string{ProjectJobsKey, ProjectReviewJobsKey} {
+		if _, ok := doc[key]; ok {
+			t.Errorf("%s is still in the document the plan reads: the old instance would be created again", key)
+		}
+	}
+	if doc["project"] != "proj-1234" || doc[ProfileJobsKey] == nil {
+		t.Errorf("the rest of the document moved: %v", doc)
+	}
+
+	// Nothing to drop: the bytes are the caller's own, so no update rewrites a
+	// file whose old jobs are already gone.
+	same, err := WithoutOldProjectJobs(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(same) != string(got) {
+		t.Errorf("a document with neither key was rewritten: %s; want %s", same, got)
+	}
+	if _, err := WithoutOldProjectJobs([]byte("not json")); err == nil {
+		t.Fatal("an unreadable document was read as one that declares no old job")
+	}
+}
+
 // TestProjectJobRetireStopsRefusesATypeNobodyDecided: the allowlist is read
 // per address, and the resource the project module grows tomorrow is the case
 // it exists for. A project job is retirable — the job, its account and its

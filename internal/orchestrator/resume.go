@@ -68,6 +68,15 @@ type PausedRun struct {
 	// had not happened when it was written (runstore.PauseMemberResumedBy's own
 	// note).
 	ResumedBy string
+	// PRNumber is the pull request the paused run left, 0 for one that left
+	// none. It names the pull request in the reason a close records.
+	PRNumber int
+	// PRState is that pull request's lifecycle as the reader answered it, empty
+	// when the reader did not read it. Only a merged or a closed pull request
+	// closes the pause, because resuming one would spend on work already landed
+	// (the acceptance's own rule); an open pull request, and an answer this
+	// release did not read, leave the pause to be resumed.
+	PRState MergeState
 }
 
 // PauseReader reads the pauses the credentials service recorded for this
@@ -116,17 +125,28 @@ type ResumeRequest struct {
 // (ResumePauses).
 type ResumeLauncher interface {
 	Resume(ctx context.Context, r ResumeRequest) (string, error)
+	// Close ends a paused run whose pull request has merged or closed, with
+	// reason recording the merge on the chain. It is asked instead of Resume
+	// for exactly those pauses: resuming one would spend on work already landed
+	// (the acceptance's own rule), and a chain left `paused` for ever is a run
+	// a person keeps reading as in flight.
+	Close(ctx context.Context, r ResumeRequest, reason string) error
 }
 
 // ResumeOutcome is one pass over the project's pauses.
 type ResumeOutcome struct {
-	// Due is how many pauses the pass found to resume: the nodes whose resume
-	// time had passed, that nothing had resumed, whose run really ended
-	// `paused`, and that this release can read.
+	// Due is how many pauses the pass found due: the nodes whose resume time had
+	// passed, that nothing had resumed, whose run really ended `paused`, and
+	// that this release can read — whether the pass then resumed them or closed
+	// them.
 	Due int
 	// Resumed is how many of them a launcher started. It is what the report
 	// counts as progress.
 	Resumed int
+	// Closed is how many of them a launcher ended because the paused run's pull
+	// request had merged or closed. It is work like a resume — the chain is
+	// settled rather than left in flight — and the report counts it the same.
+	Closed int
 	// Refused is what the pass would not resume and why: a node this release
 	// cannot read, and a pause a launcher would not start. None of them fails
 	// the pass — one pause that cannot be resumed must not hold the daemon's
@@ -180,8 +200,15 @@ func resumeDue(ctx context.Context, pauses PauseReader, launcher ResumeLauncher,
 	if err != nil {
 		return ResumeOutcome{}, err
 	}
-	due, refused := duePauses(read, now)
-	out := ResumeOutcome{Due: len(due), Refused: refused}
+	due, closing, refused := duePauses(read, now)
+	out := ResumeOutcome{Due: len(due) + len(closing), Refused: refused}
+	for _, p := range closing {
+		if err := launcher.Close(ctx, ResumeRequest{Slug: p.slug, Run: p.run, Node: p.node}, p.reason); err != nil {
+			out.Refused = append(out.Refused, err)
+			continue
+		}
+		out.Closed++
+	}
 	for _, p := range due {
 		run, err := launcher.Resume(ctx, ResumeRequest{Slug: p.slug, Run: p.run, Node: p.node})
 		if err != nil {
@@ -209,9 +236,18 @@ type duePause struct {
 	node runstore.PauseNode
 }
 
+// closePause is one pause the pass decided to close: a due pause whose pull
+// request has merged or closed, with the reason the chain is ended with.
+type closePause struct {
+	slug   string
+	run    string
+	node   runstore.PauseNode
+	reason string
+}
+
 // duePauses is the decision, and it is the whole of what this side decides
 // about a pause: which of the nodes the service recorded are the resumer's to
-// resume now.
+// resume now, and which are the closer's because their work has already landed.
 //
 // A pause is due when its run's record ended `paused` — never a run that did
 // not, because a `/pause` a run posted while its runner went on waiting is a
@@ -220,12 +256,17 @@ type duePause struct {
 // (D3197: a cancelled pause is still readable as the pause it was, and it is
 // never resumed), and when nothing has resumed it yet.
 //
+// A due pause is CLOSED rather than resumed when the reader answered that the
+// paused run's pull request has merged or closed: the chain's work has landed,
+// and a resume would spend on it a second time. An open pull request, and one
+// the reader did not read, are resumed — the failure direction is to do the
+// work rather than to leave a live chain suspended on a fact nobody read.
+//
 // The order of the checks is the order of what they cost: the two the reader
 // answered beside the node first, then the node's own parse, then the two
-// members the parse made readable.
-func duePauses(paused []PausedRun, now time.Time) ([]duePause, []error) {
-	var due []duePause
-	var refused []error
+// members the parse made readable, and last the pull request the reader answered
+// beside the pause.
+func duePauses(paused []PausedRun, now time.Time) (due []duePause, closing []closePause, refused []error) {
 	for _, p := range paused {
 		if p.Slug == "" || p.Run == "" {
 			refused = append(refused, fmt.Errorf("a pause was read with no repository or no run, and a pause nothing names is a pause nothing can be resumed from"))
@@ -252,9 +293,29 @@ func duePauses(paused []PausedRun, now time.Time) ([]duePause, []error) {
 			// a duration this side computed.
 			continue
 		}
+		if p.PRState == MergeMerged || p.PRState == MergeClosed {
+			closing = append(closing, closePause{slug: p.Slug, run: p.Run, node: *node, reason: closeReason(p)})
+			continue
+		}
 		due = append(due, duePause{slug: p.Slug, run: p.Run, node: *node})
 	}
-	return due, refused
+	return due, closing, refused
+}
+
+// closeReason is why a pause is closed rather than resumed, in the words the
+// chain's record keeps: it names the pull request and what became of it, so a
+// person reading the ended chain is told which merge ended it.
+func closeReason(p PausedRun) string {
+	if p.PRNumber > 0 {
+		if p.PRState == MergeMerged {
+			return fmt.Sprintf("pull request #%d merged; the pause is closed rather than resumed", p.PRNumber)
+		}
+		return fmt.Sprintf("pull request #%d closed without merging; the pause is closed rather than resumed", p.PRNumber)
+	}
+	if p.PRState == MergeMerged {
+		return "the pull request merged; the pause is closed rather than resumed"
+	}
+	return "the pull request closed without merging; the pause is closed rather than resumed"
 }
 
 // The assignment stands only while nothing else has made one, exactly as the
