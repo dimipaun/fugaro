@@ -219,9 +219,9 @@ func (r *brokeringRig) jobMountingBitbucketToken(t *testing.T) string {
 	return r.jobMountingToken(t, gcp.JobName(mustSlug("bitbucket", "workspace-a/repo-a"), "app"))
 }
 
-// jobMountingToken is that mount on the job named job: the same workflow under
-// a named Claude account is a different job (gcp.WorkflowVariant), and it
-// mounts the token the same way.
+// jobMountingToken is that mount on the job named job: any job of the workflow
+// mounts the token the same way, whether it carries an account in its name or
+// not.
 func (r *brokeringRig) jobMountingToken(t *testing.T, job string) string {
 	t.Helper()
 	slug := mustSlug("bitbucket", "workspace-a/repo-a")
@@ -2031,22 +2031,28 @@ func TestDoctorBrokeringBitbucketDirect(t *testing.T) {
 		r.serveTheRepository(t)
 		addClaudeAccounts(t, r.doctorRig, "claude_accounts:\n  workspace-a-team:\n    allow_data_to: [workspace-a/repo-a]\n")
 		putProjectSecret(t, r.sm, "aurora", config.ClaudeAccountSecret("workspace-a-team"), []byte("account-token"))
-		// The named account runs the workflow as its own job
+		// A named account once ran the workflow as a job of its own
 		// (gcp.WorkflowVariant), which is the one left mounting the token: the
-		// default account's job was never deployed under that name.
+		// default account's job was never deployed under that name. JX6 makes
+		// that job nothing the launcher derives or this check reads — it is what
+		// `fugaro update` retires — so bitbucket-direct is clean and the
+		// retirement is doctorPerAccountJobs' own line.
 		variant := gcp.JobName(mustSlug("bitbucket", "workspace-a/repo-a"), gcp.WorkflowVariant("app", "workspace-a-team"))
 		r.jobMountingToken(t, variant)
 
 		o, err := r.doctor(t)
 		if err != nil {
-			t.Fatalf("a warning must not fail doctor without --strict: %v", err)
+			t.Fatalf("an informational line must not fail doctor without --strict: %v", err)
 		}
-		cs := checksByID(o, "bitbucket-direct")
-		if len(cs) != 1 || cs[0].OK || cs[0].Severity != "warning" {
-			t.Fatalf("bitbucket-direct = %+v, want one warning", cs)
+		if cs := checksByID(o, "bitbucket-direct"); len(cs) != 1 || !cs[0].OK {
+			t.Fatalf("bitbucket-direct = %+v, want one ok check: a per-account job it no longer derives is not a job it reads", cs)
 		}
-		if !strings.Contains(cs[0].Problem, variant) {
-			t.Errorf("the warning does not name the variant job that still mounts it: %q", cs[0].Problem)
+		cs := checksByID(o, "per-account-jobs")
+		if len(cs) != 1 || cs[0].OK || cs[0].Severity != "info" {
+			t.Fatalf("per-account-jobs = %+v, want one informational line", cs)
+		}
+		if !strings.Contains(cs[0].Problem, "workspace-a/repo-a (app_workspace-a-team)") || !strings.Contains(cs[0].Problem, "update") {
+			t.Errorf("the line does not name the per-account job and the command that retires it: %q", cs[0].Problem)
 		}
 	})
 

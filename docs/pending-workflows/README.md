@@ -4028,3 +4028,13 @@ does not get either way.
 verified offline is the script and its test, in fixture repositories and
 against this tree. That the step runs in the `check` job is what the first
 dispatch after the copy-in shows.
+
+## `ci-live-no-trace.yml.snippet`
+
+**Status: staged and pending (2026-12-04).** A one-line change to `ci.yml`'s `test-shard` step `go test -race`: the nightly's `strace` wrapper skips the `only: live` legs (`scripts-live-0..5`).
+
+**Why.** Every scheduled `ci (full)` since 2026-11-28 fails those six legs in `TestLiveCheckScripts` (`expected exit N, got 0`, `'fugaro tell --help' does not name --now`), while a dispatched full `ci` on the same sha passes. The `select` job sets `trace=true` for the `schedule` event only, and the shard wraps `go test` in `strace -f --seccomp-bpf` whenever it is true, live legs included (scheduled run 47272291737, sha `a5132ac7b`, shows the strace command in the failing legs). The cause is not proven: strace perturbing the shell-script fixtures is the working theory, and this change tests it.
+
+**Cost.** The read-map loses the reads of the live legs; they run scripts, not Go package code, so the map's packages are unaffected.
+
+**Copy in.** Apply the edit in `docs/pending-workflows/ci-live-no-trace.yml.snippet` to `.github/workflows/ci.yml` (the `if` before `traced=(strace ...` gains `&& [ "${ONLY:-}" != live ]`), commit, check the next scheduled run, then delete the snippet and this section (a dispatch does not trace, so it cannot confirm).

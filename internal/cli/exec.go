@@ -190,6 +190,10 @@ func runExec(cmd *cobra.Command, o execOptions) error {
 		bucket, claimed, err = runner.OpenRunBucket(ctx, runner.RunBucketConfig{
 			URL: o.bucket, Slug: slug, RunID: runID,
 			Backend: be, Env: env, Execution: execName, Log: log, Claimed: &claimed, Nonce: &claimNonce,
+			// When this process is the one an upgrade re-exec'd, the claim
+			// it makes is the second of the run: the marker is what tells a
+			// refusal of it (its own pre-exec claim) from a lost race.
+			UpgradedDir: os.Getenv(selfupgrade.EnvDir),
 		})
 	}
 	if err != nil {

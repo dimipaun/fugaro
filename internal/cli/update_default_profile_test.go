@@ -68,20 +68,21 @@ func TestUpdateDeploysTheDefaultProfilesJobInTheSameUpdate(t *testing.T) {
 		t.Errorf("the local config carries %+v under %s, want the profile the job above was deployed from",
 			lc.Profiles[projectpolicy.DefaultProfileName], projectpolicy.DefaultProfileName)
 	}
-	// The node's profile is the config's, field for field: a run reads the
-	// profile's own shape out of the policy (cpu, memory, the timeout class and
-	// the admissions), so a node that names the profile and states something
-	// else is a node whose job the run would not be launched onto — the name
-	// alone says the profile exists, not what it is.
+	// The node's profile is the config's in the shape a run reads out of the
+	// policy (provider, cpu, memory), so a node that names the profile and
+	// states something else is a node whose job the run would not be launched
+	// onto — the name alone says the profile exists, not what it is. The retired
+	// keys (timeout_class and the admissions) leave the node in the same update
+	// (P2), so they are not compared here: the job is deployed from the config's
+	// own profile, and this release's readers default a profile that names no
+	// class (ProfileFor).
 	node, ok := convergeNode(t, r).Profiles[projectpolicy.DefaultProfileName]
 	if !ok {
 		t.Errorf("the policy this update published defines no %s profile, so the job it deployed and the node a run reads disagree:\n%s",
 			projectpolicy.DefaultProfileName, out)
 	} else if written := updatedConfig(t).Profiles[projectpolicy.DefaultProfileName]; node.Provider != written.Provider ||
-		node.CPU != written.CPU || node.Memory != written.Memory || node.TimeoutClass != written.TimeoutClass ||
-		!slices.Equal(node.AllowRepos, written.AllowRepos) || !slices.Equal(node.Secrets, written.Secrets) ||
-		!slices.Equal(node.ClaudeAccounts, written.ClaudeAccounts) {
-		t.Errorf("the node's profiles.%s is\n%+v\nwant the profile this same run wrote to the local config, field for field:\n%+v\n%s",
+		node.CPU != written.CPU || node.Memory != written.Memory {
+		t.Errorf("the node's profiles.%s is\n%+v\nwant the profile this same run wrote to the local config, in the shape a run reads:\n%+v\n%s",
 			projectpolicy.DefaultProfileName, node.JobProfile, written, out)
 	}
 }

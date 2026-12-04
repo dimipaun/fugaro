@@ -13,7 +13,7 @@ workflows:
 
 Fugaro builds a per-repository image (`fugaro image build`, and the daily image check rebuilds it when it goes stale) with a full clone of your repository at the branch it was built from baked into it. At start the run opens that checkout and moves it to the task's ref, which costs one incremental fetch. The checkout is never wrong, only older, so a stale image costs time, not correctness.
 
-**What is in the image is a cache.** It is a head start — the repository's objects, and whatever warmed the runtimes — and it is never a permission: what a run may reach is decided by the credential layer, and which job it lands in by the profile its workflow selects, not by `checkout` (D2304). What still ties a baked workflow to its own job on this tree is not access but tools: a shared project job runs the image its profile was deployed with, and the keys a baked workflow declares — `image.apt`, `image.tools`, `image.key_files`, `image.setup`, `dockerfile` — live in the repository's own image and nowhere else, so a baked workflow keeps the job it has always had until that image is the project's catalog entry (D2305).
+**What is in the image is a cache.** It is a head start — the repository's objects, and whatever warmed the runtimes — and it is never a permission: what a run may reach is decided by the credential layer, and which job it lands in by the profile its workflow selects, not by `checkout` (D2304). **Every repository runs on the shared job its profile serves**, a `baked` workflow exactly as a `clone` one, and the job's image is the catalog entry the deployment gave that job (D2305). The keys a baked workflow declares — `image.apt`, `image.tools`, `image.key_files`, `image.setup`, `dockerfile` — no longer hold it on a job of its own: `fugaro validate` and `fugaro update` warn about them and ignore them ([project-layer.md](project-layer.md)). `fugaro update` retires the repository's own root — the Terraform state and the jobs it deployed — in every update, keeping its secret containers and naming a job a run holds so a later update retires it.
 
 What a rebuild buys is warm caches: the runtimes from your `mise.toml`, the `image.setup` command's work, and whatever your build leaves behind. Most real repositories need something only a build can give them — a system package, a service, a Dockerfile — and every one of those needs `baked`.
 
@@ -103,7 +103,6 @@ Everything else is **refused**, naming the cause and the checkout as the way out
 
 ## Known gaps
 
-Two smaller gaps are carried from this feature's review and are **not** closed yet. Neither of them changes what a `baked` workflow does today:
+One smaller gap is carried from this feature's review and is **not** closed yet:
 
 - **The base-image freshness check reads your local config.** `fugaro run` compares `base_images.base` as *your* `fugaro.yaml` names it, not the image the deployed job actually runs, so a job whose image drifted (an update that has not been run, a hand-edited job) is not caught.
-- **A clone-only repository still gets its own artifact registry**, plus the build account's writer grant, even though nothing is ever built into it. It is inert, and dropping it is a Terraform change (`deploy/terraform/gcp/modules/repo`) that has not been made.

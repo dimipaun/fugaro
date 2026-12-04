@@ -2,6 +2,7 @@ package tf
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -48,6 +49,37 @@ func TestSummaryHighlightsSensitiveUpdates(t *testing.T) {
 	}
 	if !strings.Contains(lines[0], "0 to import, 0 to create, 2 to update, 0 to forget") {
 		t.Errorf("counts line = %q", lines[0])
+	}
+}
+
+// TestSummaryNamesUpdatedAddresses: a plan whose resources carry an in-place
+// update with no input change — the perpetual diff a live Terraform plans and
+// a fake cannot reproduce — names them by address on the counts line, capped,
+// so a repeat update that touches nothing says which resources it keeps
+// re-planning. The addresses are the log's own line; the terminal's Brief
+// stays a count (D3438).
+func TestSummaryNamesUpdatedAddresses(t *testing.T) {
+	labelOnly := strings.Replace(jobBefore, `"a":"1"`, `"a":"2"`, 1)
+	var changes []string
+	for i := range 7 {
+		addr := fmt.Sprintf("module.installation.google_cloud_run_v2_job.job%d", i)
+		changes = append(changes, `{"address":"`+addr+`","type":"google_cloud_run_v2_job","change":{"actions":["update"],"before":`+jobBefore+`,"after":`+labelOnly+`}}`)
+	}
+	p := mustPlan(t, `{"resource_changes":[`+strings.Join(changes, ",")+`]}`)
+	line := strings.Split(Summary(p), "\n")[0]
+	if !strings.Contains(line, "7 to update") {
+		t.Fatalf("counts line = %q", line)
+	}
+	for _, want := range []string{"job0", "job4", "and 2 more"} {
+		if !strings.Contains(line, want) {
+			t.Errorf("counts line %q does not name %q", line, want)
+		}
+	}
+	if strings.Contains(line, "job5") {
+		t.Errorf("counts line %q names more than the cap", line)
+	}
+	if b := Brief(p); strings.Contains(b, "module.") {
+		t.Errorf("the terminal's line carries an address: %q", b)
 	}
 }
 

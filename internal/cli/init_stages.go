@@ -843,6 +843,14 @@ func (e *initEngine) outcome(ctx context.Context, res *initflow.Result, runErr e
 	// layer stage and the routing migration, so the documents it rewrites are
 	// the ones this run already converged.
 	e.tailStep(layerRoutingStep, func() { e.rewriteLayerRouting(ctx) })
+	// And P2's of docs/job-model (F8): the retired profile keys out of the
+	// published policy in place, with no version bump, so a run and a service of
+	// the release behind keep reading the node (update_profile_keys.go). It is
+	// after the policy stage for the reason the notices above are — the node it
+	// rewrites is the one this run already published — and it may not fail an
+	// update either: the keys it could not remove are ones this release still
+	// reads.
+	e.tailStep(profileKeysStep, func() { e.removeRetiredProfileKeys(ctx) })
 	// And D1543's: the creation fact a release behind left at version 3 carries
 	// the image build count this one no longer bounds a build by, and a fact is
 	// migrated where it was written (update_marker_version.go). It converges

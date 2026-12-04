@@ -102,49 +102,63 @@ func refuseBitbucketTokenReadInAgent(getenv func(string) string) error {
 	return refuseKeyReadInAgent(getenv, checkBitbucketTokenFlag, "the credentials service's bundle, which holds the Bitbucket token")
 }
 
-// credentialsServiceDeploys is the set of workflow variants repo's own root
-// deploys a job for — the variants a job account, and so a roles/run.invoker
-// grant, can exist for — or nil where the local config does not carry enough
-// to say which those are.
+// credentialsServiceDeploys is the set of workflow keys repo's own root
+// deploys a job for — the keys a job account, and so a roles/run.invoker
+// grant, can exist for — or nil where the local config names no such
+// repository.
 //
-// A repository whose entry records the switch ON is one whose own apply was
-// made with an auth the switch serves: infra.CredentialsServiceServes is what
-// wrote that record, and its auth condition admits the cascade always and
-// `api-key` or `oauth` under a gateway mode (B2.3). The list is
-// infra.WorkflowAccounts', the function RepoSpec deploys the jobs from, asked
-// with the cascade rather than with a rule restated here — under cascade it is
-// the default variant of each workflow and no other, so the table's named
-// variants are variants this repository has no job, and no job account, for.
-// The cascade is the one auth this reads for a switched repository, and the
-// local config is the INSTALLATION's side, which never holds a repository's
-// fugaro.yaml: a switched `api-key` or `oauth` repository whose own file names
-// Claude accounts may have deployed the variants of those accounts too, and
-// this then counts none of them. That is the direction this row is written to
-// fail in: a variant it does not count is one it does not warn about, where
-// counting one the root never deployed is the false warning the live Check 191
-// stopped on.
-//
-// Every other repository — record false, or no record at all, which the
-// switch's readers treat alike — may be running under any agent.auth: the auth
-// is not knowable here, so the answer is nil and the row keeps the service's
-// whole table for that repository, which is what it compared before. That is
-// not a guess about the repository: the sentence the row prints says in its own
-// words that the switch follows the repository's own agent.auth, and a
-// repository the service is held off for is named there so an operator can see
-// which one the fix has to be run for.
+// A per-repository job carries no account segment any more (JX6): the root
+// deploys one job per workflow, and every other key the credentials service's
+// table lists for the repository is a retired per-account variant no job, and
+// no job account, answers to. So a row whose key is not a workflow name here
+// is skipped rather than reported missing — it is what `fugaro update` retires.
 func credentialsServiceDeploys(lc *localcfg.Config, repo string) map[string]bool {
 	r, ok := lc.Repos[repo]
 	if !ok {
 		return nil
 	}
-	cfg := &config.Config{Agent: config.Agent{Auth: config.AuthCascade}}
 	out := map[string]bool{}
 	for _, w := range r.Workflows {
-		for _, acct := range infra.WorkflowAccounts(cfg, lc, repo) {
-			out[gcp.WorkflowVariant(w, acct)] = true
-		}
+		out[w] = true
 	}
 	return out
+}
+
+// doctorPerAccountJobs is doctor's report of every per-account job the
+// installation still names: a named Claude account derives no job, account or
+// secret of its own any more (JX6, F48), so a variant the credentials service's
+// table still carries is a job nothing launches on, and `fugaro update` is what
+// retires it.
+//
+// It reads the table the service was deployed with (infra.CredentialsJobAccounts,
+// which still counts a named account's variant until JX7 plans none) and never
+// derives a variant itself: the account is a run's credential and no job axis,
+// and a command that computed the name would be the very derivation JX6
+// removes.
+func doctorPerAccountJobs(lc *localcfg.Config) []doctorCheck {
+	jobs, err := infra.CredentialsJobAccounts(lc)
+	if err != nil {
+		return nil
+	}
+	deploys := map[string]map[string]bool{}
+	var retired []string
+	for _, j := range jobs {
+		set, seen := deploys[j.Repo]
+		if !seen {
+			set = credentialsServiceDeploys(lc, j.Repo)
+			deploys[j.Repo] = set
+		}
+		if set[j.Workflow] {
+			continue
+		}
+		retired = append(retired, pluginwire.Printable(j.Repo)+" ("+pluginwire.Printable(j.Workflow)+")")
+	}
+	if len(retired) == 0 {
+		return nil
+	}
+	return []doctorCheck{{ID: "per-account-jobs", Severity: "info",
+		Problem: fmt.Sprintf("named Claude account(s) still name per-account job(s) %s: a named account is a run's credential and no job axis, so these are jobs nothing launches on and %s retires them", strings.Join(retired, ", "), selfCommand()+" update"),
+		Fix:     selfCommand() + " update: it retires every per-account job and moves the repository's launches to the job its profile and catalog entry name"}}
 }
 
 // doctorCredentialsServiceDeployed is doctor's "credentials-service-deployed"
@@ -1417,13 +1431,13 @@ func doctorBitbucketDirect(ctx context.Context, lc *localcfg.Config, repo, provi
 			Problem: fmt.Sprintf("%s is proxied, and the Cloud Run API could not be reached (%s), so whether a job still mounts %s could not be checked", printable, oneLineCLI(err.Error()), config.BitbucketSecret),
 			Fix:     "rerun doctor with your credentials available"}}
 	}
-	// Every job the repository was deployed as, not only each workflow's
-	// default-account one: a named Claude account runs the same workflow as
-	// gcp.WorkflowVariant's job (infra.Workflow builds one job per (workflow,
-	// account)), it mounts the same token, and after the flip it is the same
-	// stale mount. The workflows are the local config's own record of what was
-	// deployed, unioned with the checkout's, since a job outlives the
-	// fugaro.yaml entry that made it.
+	// Every job the repository was deployed as: one per workflow, the job
+	// carrying no account segment (JX6). A named Claude account no longer runs
+	// a workflow as a job of its own, so a per-account variant still deployed is
+	// nothing this check derives or reads — it is what `fugaro update` retires,
+	// and doctorPerAccountJobs names it as being retired. The workflows are the
+	// local config's own record of what was deployed, unioned with the
+	// checkout's, since a job outlives the fugaro.yaml entry that made it.
 	workflows := slices.Clone(lc.Repos[repo].Workflows)
 	for _, w := range slices.Sorted(maps.Keys(facts.jobs)) {
 		if !slices.Contains(workflows, w) {
@@ -1432,13 +1446,11 @@ func doctorBitbucketDirect(ctx context.Context, lc *localcfg.Config, repo, provi
 	}
 	jobs := map[string]bool{}
 	for _, w := range workflows {
-		for _, acct := range config.AllowedClaudeAccounts(lc.ClaudeAccounts, repo) {
-			variant, ok := jobWorkflow(w, acct)
-			if !ok {
-				continue
-			}
-			jobs[gcp.JobName(repoSlug, variant)] = true
+		variant, ok := repoJobVariant(w)
+		if !ok {
+			continue
 		}
+		jobs[gcp.JobName(repoSlug, variant)] = true
 	}
 	env := config.ReservedSecrets[config.BitbucketSecret]
 	var (

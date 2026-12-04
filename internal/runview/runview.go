@@ -28,10 +28,17 @@ const (
 	StatusError = "error"
 )
 
-// ReasonLost explains a launched run that the backend doesn't know and that
-// never wrote a record, past runstore.ClaimTTL after its launch: it failed
-// before the runner started, and its execution is gone.
-const ReasonLost = "no execution found and the runner never recorded the run"
+// ReasonEndedBeforeStarted explains a run that died before the runner wrote
+// anything: no record exists, and either the backend reports its execution as
+// ended or the backend holds none at all past runstore.ClaimTTL. The runner
+// never got as far as its first stage, so the run never started and its record
+// is never coming -- it failed.
+//
+// It is derived at read time and never written back, like a preemption, and
+// both surfaces read it: `fugaro runs ls` follows the run's execution, while
+// `fugaro watch` never opens the backend and so covers the execution it cannot
+// see through the launch it has given up (Lost).
+const ReasonEndedBeforeStarted = "ended before it started"
 
 // ReasonNoFinalRecord explains a run whose execution is gone but whose
 // record never reached a final status (OOM kill, task timeout, node loss).
@@ -812,14 +819,17 @@ func Join(in Input, prices PriceBook, now time.Time) Row {
 		// written anywhere (DerivedPreempted). It comes after the record's own
 		// verdict and must: a run that DID finalize keeps what it recorded.
 		row.Status, row.Reason, row.Derived = string(runstore.StatusFailed), ReasonPreempted, DerivedPreempted
+	case endedBeforeStarted(e, r, in.Launch, row.Created, now):
+		// The backend's report closes the run out (an execution that ended, or
+		// none past the claim TTL) and nothing was ever recorded: the runner
+		// died on its way up, so this row is the run's only account of itself.
+		// It comes after the record's own verdict and after a preemption, and
+		// must: what did finalize, and what the platform named, keep their own.
+		row.Status, row.Reason = string(runstore.StatusFailed), ReasonEndedBeforeStarted
 	case e != nil && e.State.Terminal():
 		row.Status, row.Reason = string(runstore.StatusInfraError), ReasonNoFinalRecord+" ("+string(e.State)+")"
 	case e != nil && e.State == backend.StatePending:
 		row.Status = StatusPending
-	case e == nil && r == nil && Lost(in.Launch, row.Created, now):
-		// A live execution is always found by the backend; past the claim
-		// TTL, lag can't explain its absence.
-		row.Status, row.Reason = string(runstore.StatusInfraError), ReasonLost
 	case e == nil && r != nil && r.Deadline != nil && now.After(*r.Deadline):
 		row.Status, row.Reason = string(runstore.StatusInfraError), "no execution found and past the run's deadline"
 	case e == nil && r != nil && r.Deadline == nil:
@@ -915,6 +925,43 @@ func Lost(l *runstore.Launch, created, now time.Time) bool {
 		at = l.LaunchedAt
 	}
 	return l != nil && !at.IsZero() && now.Sub(at) > runstore.ClaimTTL
+}
+
+// endedBeforeStarted reports whether the backend's report of a run's execution
+// and the run's own objects say it died before the runner wrote anything.
+//
+// A record is what the runner writes as its stages run, so no record at all
+// means the runner never started; the evidence that it never will comes from
+// the backend. An execution the platform reports as ended is one (terminal,
+// and neither preempted nor cancelled: those have their own verdicts above),
+// and so is no execution at all once the launch is past runstore.ClaimTTL
+// (Lost). Both then wait out the same grace period from the execution's own
+// end: the runner writes its record as it exits (runner.save follows the final
+// status), so a record can still be landing when the execution is already
+// terminal, and a run judged in that window would be called dead a moment
+// before its own account of itself arrived.
+func endedBeforeStarted(e *backend.Execution, r *runstore.Record, l *runstore.Launch, created, now time.Time) bool {
+	if r != nil {
+		return false
+	}
+	if e == nil {
+		return Lost(l, created, now)
+	}
+	if e.Preempted || e.State == backend.StateCancelled || !e.State.Terminal() {
+		return false
+	}
+	return now.Sub(executionEndedAt(e)) >= runstore.ClaimTTL
+}
+
+// executionEndedAt is when the backend's report says an ended execution ended:
+// its Completed stamp, else its Created one (the Batch backend leaves Completed
+// zero). A zero time is no instant at all, so every grace period is measured
+// past it -- an execution whose end is unknown is judged by what is known.
+func executionEndedAt(e *backend.Execution) time.Time {
+	if !e.Completed.IsZero() {
+		return e.Completed
+	}
+	return e.Created
 }
 
 // cost is the row's cost: the model spend from the record, and compute
