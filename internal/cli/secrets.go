@@ -1032,7 +1032,7 @@ func secretsSet(cmd *cobra.Command, o secretsOptions, name string, hasName bool)
 	// container is never written.
 	if provider, isProvider := config.ProviderBySecret(env.lc.Providers, name); isProvider {
 		_, err = secretsStoreStep(run, name, func(st *report.Step) (string, string, error) {
-			id, version, werr := providerKeyBundleStore(run, cmd, st, env.lc, provider, name, []string{r.repo}, o.asJSON)
+			id, version, _, werr := providerKeyBundleStore(run, cmd, st, env.lc, provider, name, []string{r.repo}, false, o.asJSON)
 			if werr != nil {
 				return "", "", werr
 			}
@@ -1833,52 +1833,42 @@ func secretsSetProjectWide(run *stepRun, cmd *cobra.Command, st *report.Step, en
 	if !projectWideAccepted(env.lc, name) {
 		return "", "", projectWideRefusal(env.lc, name)
 	}
-	// A provider's own secret stored project-wide is C1's family for every
-	// repository the provider's own allow_data_to names (KS2, R2, D3008): one
-	// key, entered once per repository, because the entry's name carries the
-	// repository and a run asks for its own. It writes no container — the
-	// project's copy included — and what the person reads here is the list of
-	// repositories the key now serves rather than a reach sentence about a
-	// shared container, which is a different question and a different answer.
+	// A provider's own secret stored project-wide is the project's ONE entry
+	// (KS2, R2, D3671): provider-key--<provider>, written once for the project
+	// and not once per repository, because a repository's own entry is now an
+	// override of it (D3672) rather than the only place the key lives. It writes
+	// no container — the project's copy included — and what the person reads
+	// here is the entry the write left and the repositories that still hold
+	// their own entry, which is the one thing a rotation has to say (F19).
 	//
-	// The order is the same one every write of this family keeps: the
-	// repositories first, because a list that names none is a refusal that
-	// reads nothing from the person, and then the store.
+	// The reach is no longer the entry's: D3670 has the provider route bound by
+	// the policy's allow-list and the provider's own allow_data_to, so an open
+	// provider is writable here and serves every policy-admitted repository.
 	if provider, isProvider := config.ProviderBySecret(env.lc.Providers, name); isProvider {
-		repos := providerKeyProviderRepos(env.lc, provider)
-		if len(repos) == 0 {
-			return "", "", providerKeyNoReposRefusal(env.lc, provider)
-		}
 		// D3006: a provider key is the whole project's, so the person who writes
 		// one is a project owner. That gate is inside the store, before the value
-		// is read; the line printed beside it is the list of repositories the key
-		// is now entered for, which is the one thing the person who stored the
-		// value has to be able to read back.
-		id, version, err := providerKeyBundleStore(run, cmd, st, env.lc, provider, name, repos, o.asJSON)
+		// is read.
+		id, version, overrides, err := providerKeyBundleStore(run, cmd, st, env.lc, provider, name, nil, true, o.asJSON)
 		if err != nil {
 			return "", "", err
 		}
-		fmt.Fprint(cmd.ErrOrStderr(), providerKeyWrittenLine(env.lc, provider, repos, version))
+		fmt.Fprint(cmd.ErrOrStderr(), providerKeyProjectWrittenLine(env.lc, provider, overrides, version))
 		return id, version, nil
 	}
 	// The credential's own derived name is a provider key's second spelling
 	// (providerKeySecretCredential): the name is in the key credential namespace,
 	// it is a credential a pool may list, and the value under it is the key of
-	// the provider the credential is named after. It writes the same entries as
-	// the provider's own secret does, and no container: `fugaro creds set
-	// credential-<name>-key` is the command that spells this write for a runner
-	// path today, and a container written under this name would be one the
-	// service never reads (F33).
+	// the provider the credential is named after. It writes the same project
+	// entry as the provider's own secret does, and no container: `fugaro creds
+	// set credential-<name>-key` is the command that spells this write for a
+	// runner path today, and a container written under this name would be one
+	// the service never reads (F33).
 	if credential, isRunnerKey := providerKeySecretCredential(env.lc, name); isRunnerKey {
-		repos := providerKeyCredentialRepos(env.lc, credential)
-		if len(repos) == 0 {
-			return "", "", providerKeyNoReposRefusal(env.lc, credential)
-		}
-		id, version, err := providerKeyBundleStore(run, cmd, st, env.lc, credential, name, repos, o.asJSON)
+		id, version, overrides, err := providerKeyBundleStore(run, cmd, st, env.lc, credential, name, nil, true, o.asJSON)
 		if err != nil {
 			return "", "", err
 		}
-		fmt.Fprint(cmd.ErrOrStderr(), providerKeyWrittenLine(env.lc, credential, repos, version))
+		fmt.Fprint(cmd.ErrOrStderr(), providerKeyProjectWrittenLine(env.lc, credential, overrides, version))
 		return id, version, nil
 	}
 	// Design §5's precedence has no override-the-override, and §6 step 4a is

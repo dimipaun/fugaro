@@ -157,22 +157,27 @@ func accountsAddNodeAccount(ctx context.Context, lc *localcfg.Config, name strin
 // wrote: project-wide, as a new version of the secret this run's type owns
 // (secretsSetProjectWide, spec §2.2 step 5), or — for a provider key, whose
 // home is the credentials service's bundle since KS2 (R2, D1670 reversed) —
-// the bundle entries C1's family names, one per repository the credential is
-// bound to, and no container of the credential's own. secret is the name the
-// credential's value lives under, resolved by the caller from this run's type
-// and from the type the config declares the name with (accountsAddSecretType):
-// it is passed in rather than derived here so the step, the sentence and the
-// block all name the one container. It opens the step through the one opener
-// both stores share (secretsStoreStep), so this step of the account is `fugaro
-// secrets set`'s own: one line naming the container, a cross carrying the
-// server's error when the store fails, and the run's log beside it. The version
-// then reaches this command's block as the store's answer and not as a line read
-// back out of its output (CL7a): the step and the block are two accounts of one
-// store, and neither is parsed out of the other.
+// the project's ONE bundle entry (provider-key--<provider>, D3671), and no
+// container of the credential's own. secret is the name the credential's value
+// lives under, resolved by the caller from this run's type and from the type the
+// config declares the name with (accountsAddSecretType): it is passed in rather
+// than derived here so the step, the sentence and the block all name the one
+// container. It opens the step through the one opener both stores share
+// (secretsStoreStep), so this step of the account is `fugaro secrets set`'s own:
+// one line naming the container, a cross carrying the server's error when the
+// store fails, and the run's log beside it. The version then reaches this
+// command's block as the store's answer and not as a line read back out of its
+// output (CL7a): the step and the block are two accounts of one store, and
+// neither is parsed out of the other.
 func accountsAddStoreSecret(run *stepRun, cmd *cobra.Command, env *cloudEnv, lc *localcfg.Config, name, typ, secret string) (string, error) {
 	if config.ProviderKeyCredentialType(typ) {
 		return secretsStoreStep(run, secret, func(st *report.Step) (string, string, error) {
-			return providerKeyBundleStore(run, cmd, st, lc, name, secret, providerKeyCredentialRepos(lc, name), false)
+			id, version, overrides, err := providerKeyBundleStore(run, cmd, st, lc, name, secret, nil, true, false)
+			if err != nil {
+				return "", "", err
+			}
+			fmt.Fprint(cmd.ErrOrStderr(), providerKeyProjectWrittenLine(lc, name, overrides, version))
+			return id, version, nil
 		})
 	}
 	return secretsStoreStep(run, secret, func(st *report.Step) (string, string, error) {

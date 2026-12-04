@@ -303,6 +303,34 @@ const keyCredentialSince = "0.26.0"
 // that reading, and TestRepoCredentialSinceHasAReleaseBullet holds its bullet.
 const repoCredentialSince = "0.27.0"
 
+// projectProviderEntrySince is the first fugaro release whose credentials
+// service reads the bundle's PROJECT provider entry family
+// (credsvc.ProjectProviderPrefix, credsvc.ProjectProviderKey, D3671): the entry
+// provider-key--<provider>, one per provider for the whole project, serving
+// every repository the published policy admits (D3670) and overridden by a
+// repository's own entry where its value differs (D3672). It is a fifth entry
+// of the same kind as providerEntrySince, bitbucketTokenSince, keyCredentialSince
+// and repoCredentialSince above, and a constant of its own for the reason their
+// comments give: the loader refuses the WHOLE document for a key it does not
+// know, so the release a document is readable by is decided by the newest entry
+// it holds. PK1 added the family to the loader; an old service refuses a
+// document holding it whole.
+//
+// The guard sits in the ONE write the project-wide writers share
+// (providerKeyBundleWrite, F27): `fugaro creds set credential-<name>-key`,
+// `fugaro accounts add --type openrouter` and `fugaro secrets set` of a model
+// provider's own secret at project scope each refuse when the release that
+// SERVES the bundle predates this constant, with nothing written.
+//
+// It names 0.34.0, the release this work ships in, and that release is not
+// tagged yet: verify the constant against the tag actually cut, the way
+// keyCredentialSince's and repoCredentialSince's bullets record, and move it if
+// the family lands in another release. A release must not raise it: a value
+// above the tag that shipped the family refuses the project-wide writes on
+// installations whose deployed service already reads it, with `fugaro update` no
+// remedy for them.
+const projectProviderEntrySince = "0.34.0"
+
 // compressionForTest, for tests only, stands in for the resolved
 // agent.compression of the configuration a launch reads. It is the CLI's
 // counterpart of the runner's Deps.CompressionForTest: config.Validate

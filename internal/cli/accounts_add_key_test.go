@@ -775,15 +775,20 @@ func TestKeyCredentialReachesItsServingHalf(t *testing.T) {
 		value := credsValue(t, "keycred")
 
 		// The bundle takes it: this type's key is the key of the provider the
-		// credential is named after, and C1's entry is where a routed call is
-		// served from since KS2 (D1670 reversed).
+		// credential is named after, and the PROJECT's one entry
+		// (provider-key--<provider>, D3671) is where a routed call is served from
+		// since PK2 (D3670), a repository's own entry overriding it where it has
+		// one (D3672).
 		out, errOut, err := executeStdin(t, value+"\n", "creds", "set", config.CredentialSecret("team-or"))
 		if err != nil {
 			t.Fatalf("the bundle refused a provider credential's key: %v\n%s", err, errOut)
 		}
-		entry := bundleEntry(t, f.Secrets, f.id, appSlug, "team-or")
+		entry, key, ok := credsvc.ResolveProviderKey(bundleOf(t, f.Secrets, f.id), appSlug, "team-or")
+		if !ok || key != projectProviderEntry(t, "team-or") {
+			t.Fatalf("the resolver answers key %q, ok %v, for acme/app, want the project entry %s (D3671)", key, ok, projectProviderEntry(t, "team-or"))
+		}
 		if entry.Value() != value {
-			t.Errorf("the entry for acme/app holds %q, want the value this write read", entry.Value())
+			t.Errorf("the entry holds %q, want the value this write read", entry.Value())
 		}
 		if entry.BaseURL != providerKeyBaseURL || entry.Auth != "bearer" {
 			t.Errorf("the entry carries base_url %q and auth %q, want the provider's own facts (F45, D1418)", entry.BaseURL, entry.Auth)
@@ -1389,9 +1394,9 @@ const providerKeyCloudProvider = `providers:
 // round: `creds set credential-<name>-key` refused a RUNNER-path key
 // credential's name before this task (credsKeyCredentialHalfRefusal), and what
 // the command does now is enter the key where the credentials service serves a
-// routed call from — C1's family, one entry per repository the credential's own
-// allow_data_to names, ALL of them in one version (O8, R2, D3008) — and write
-// no container of the credential's own (F33).
+// routed call from — the PROJECT's one entry (provider-key--<provider>, D3671)
+// — and write no container of the credential's own (F33). The credential here is
+// bound to two repositories and the key is still written once.
 //
 // The entry carries the provider's own two routing facts and not the caller's
 // (F45, D1418), which is what the BaseURL and Auth assertions are about: the
@@ -1404,19 +1409,20 @@ func TestCredsSetAcceptsAnOpenRouterKey(t *testing.T) {
 	if _, errOut, err := executeStdin(t, value+"\n", "creds", "set", config.CredentialSecret("team-a")); err != nil {
 		t.Fatalf("creds set %s with a runner-path credential declared was refused: %v\n%s", config.CredentialSecret("team-a"), err, errOut)
 	}
-	for _, repo := range []string{"owner/repo-a", "owner/repo-b"} {
-		entry := bundleEntry(t, r.sm, bundleID, mustSlug("github", repo), "team-a")
-		if entry.Value() != value {
-			t.Errorf("the entry for %s holds %q, want the value the command read: a provider key IS the bundle now, and this is the second spelling of its write", repo, entry.Value())
-		}
-		if entry.BaseURL != providerKeyBaseURL || entry.Auth != "bearer" {
-			t.Errorf("the entry for %s carries base_url %q and auth %q, want the provider's own %q and bearer: the destination of a routed call is the entry's and never a caller's (F45, D1418)", repo, entry.BaseURL, entry.Auth, providerKeyBaseURL)
-		}
-		if !entry.Source.IsZero() {
-			t.Errorf("the entry for %s carries a copy's source (%+v): a value typed at a terminal was copied from no container", repo, entry.Source)
-		}
+	entry, key, ok := credsvc.ResolveProviderKey(bundleOf(t, r.sm, bundleID), mustSlug("github", "owner/repo-a"), "team-a")
+	if !ok || key != projectProviderEntry(t, "team-a") {
+		t.Fatalf("the resolver answers key %q, ok %v, want the project entry %s (D3671)", key, ok, projectProviderEntry(t, "team-a"))
 	}
-	// One version for the two entries, and no container of the credential's own.
+	if entry.Value() != value {
+		t.Errorf("the entry holds %q, want the value the command read: a provider key IS the bundle now, and this is the second spelling of its write", entry.Value())
+	}
+	if entry.BaseURL != providerKeyBaseURL || entry.Auth != "bearer" {
+		t.Errorf("the entry carries base_url %q and auth %q, want the provider's own %q and bearer: the destination of a routed call is the entry's and never a caller's (F45, D1418)", entry.BaseURL, entry.Auth, providerKeyBaseURL)
+	}
+	if !entry.Source.IsZero() {
+		t.Errorf("the entry carries a copy's source (%+v): a value typed at a terminal was copied from no container", entry.Source)
+	}
+	// No container of the credential's own.
 	if got := r.sm.Latest(credentialSecretID("team-a")); got != nil {
 		t.Errorf("%s holds %q: a provider key is entered in the bundle since KS2 and no container of the credential's own is written (F33)", credentialSecretID("team-a"), got)
 	}
@@ -1424,11 +1430,12 @@ func TestCredsSetAcceptsAnOpenRouterKey(t *testing.T) {
 
 // TestAccountsAddOpenRouterWritesTheBundle is MC22's declaration and KS2's
 // write in one run: `accounts add --type openrouter` declares the credential
-// and enters its key in the bundle, one entry per repository the credential is
-// bound to — the list this very run wrote into claude_accounts.<name>.allow_data_to
-// — and no container of the credential's own. The account's own Claude token
-// container is left without a version either: a key credential is not another
-// name for the account (MC22's own fence, which this test inherits).
+// and enters its key in the bundle as the PROJECT's one entry
+// (provider-key--<provider>, D3671) — the repositories the run wrote into
+// claude_accounts.<name>.allow_data_to are served it through the resolver
+// (D3670) — and no container of the credential's own. The account's own Claude
+// token container is left without a version either: a key credential is not
+// another name for the account (MC22's own fence, which this test inherits).
 func TestAccountsAddOpenRouterWritesTheBundle(t *testing.T) {
 	r := providerKeyRig(t, providerKeyTwoReposLocal)
 	writes := r.secretWrites(t)
@@ -1438,7 +1445,10 @@ func TestAccountsAddOpenRouterWritesTheBundle(t *testing.T) {
 	value := addToken()
 
 	for _, repo := range []string{"owner/repo-a", "owner/repo-b"} {
-		entry := bundleEntry(t, r.sm, bundleID, mustSlug("github", repo), "team-a")
+		entry, key, ok := credsvc.ResolveProviderKey(bundleOf(t, r.sm, bundleID), mustSlug("github", repo), "team-a")
+		if !ok || key != projectProviderEntry(t, "team-a") {
+			t.Fatalf("the resolver answers key %q, ok %v, for %s, want the project entry %s (D3671)", key, ok, repo, projectProviderEntry(t, "team-a"))
+		}
 		if entry.Value() != value {
 			t.Errorf("the entry for %s holds %q, want the value the command read", repo, entry.Value())
 		}
@@ -1453,7 +1463,7 @@ func TestAccountsAddOpenRouterWritesTheBundle(t *testing.T) {
 		t.Errorf("the credentials block is %v, want %v", lc.Credentials, want)
 	}
 	if got := lc.ClaudeAccounts["team-a"].AllowDataTo; !slices.Equal(got, []string{"owner/repo-a", "owner/repo-b"}) {
-		t.Errorf("claude_accounts.team-a.allow_data_to = %v, want the two repositories the entries were written for", got)
+		t.Errorf("claude_accounts.team-a.allow_data_to = %v, want the two repositories the credential is bound to", got)
 	}
 	// Nothing was CREATED: the bundle container exists before this command
 	// (C1.18's Terraform), and a container of the credential's own is what this
@@ -1516,10 +1526,10 @@ func TestAccountsAddOpenRouterWritesTheBundle(t *testing.T) {
 }
 
 // TestSecretsSetOfAProviderSecretWritesTheBundle: the third writer (F27). A
-// model provider's own secret is stored under two spellings, and both write the
-// bundle and no container: `--repo <r>` writes the one entry of the repository
-// the value was scoped to, and `--project-wide` writes one entry for every
-// repository providers.<p>.allow_data_to names.
+// model provider's own secret is stored under two spellings and both write the
+// bundle and no container, but they write different entries: `--repo <r>` writes
+// the repository's own entry (D3672), and `--project-wide` writes the project's
+// ONE entry (provider-key--<provider>, D3671).
 //
 // The container this command used to write — gcp.ProjectSecretID for the
 // project copy, gcp.SecretID for the repository's — is asserted absent, which is
@@ -1530,7 +1540,8 @@ func TestSecretsSetOfAProviderSecretWritesTheBundle(t *testing.T) {
 	bundleID := bundleFixtureFor(t, sm, "aurora", nil)
 	value := "or-not-a-real-key-1234"
 
-	// The repository-scope spelling: one repository named, one entry.
+	// The repository-scope spelling: one repository named, the repository's own
+	// entry.
 	if _, errOut, err := executeStdin(t, value, "secrets", "set", "team-a-api-key", "--repo", "acme/app"); err != nil {
 		t.Fatalf("a provider's own secret at repo scope was refused: %v\n%s", err, errOut)
 	}
@@ -1545,14 +1556,22 @@ func TestSecretsSetOfAProviderSecretWritesTheBundle(t *testing.T) {
 		t.Errorf("the repository's own container holds %q: a provider's key writes no container any more", got)
 	}
 
-	// The project-wide spelling: the provider's own allow_data_to, which is
-	// acme/app here, and the same entry in a new version.
+	// The project-wide spelling: the project's one entry, a new version of the
+	// same document, and the repository's own entry from above still overriding
+	// it for acme/app (D3672).
 	second := "or-not-a-real-key-5678"
 	if _, errOut, err := executeStdin(t, second, "secrets", "set", "team-a-api-key", "--project-wide"); err != nil {
 		t.Fatalf("a provider's own secret project-wide was refused: %v\n%s", err, errOut)
 	}
-	if got := bundleEntry(t, sm, bundleID, appSlug, "team-a").Value(); got != second {
-		t.Errorf("the entry holds %q, want the second value: the project-wide store writes the same entry", got)
+	// Read the project entry through a repository that holds none of its own:
+	// acme/app's own entry from above is the override, and the resolver answers it
+	// for acme/app (D3672).
+	projectEntry, key, ok := credsvc.ResolveProviderKey(bundleOf(t, sm, bundleID), mustSlug("github", "acme/other"), "team-a")
+	if !ok || key != projectProviderEntry(t, "team-a") {
+		t.Fatalf("the resolver answers key %q, ok %v, want the project entry %s (D3671)", key, ok, projectProviderEntry(t, "team-a"))
+	}
+	if projectEntry.Value() != second {
+		t.Errorf("the project entry holds %q, want the second value: the project-wide store writes the project's one entry", projectEntry.Value())
 	}
 	if got := sm.Latest(gcp.ProjectSecretID("aurora", "team-a-api-key")); got != nil {
 		t.Errorf("the project's own container holds %q: a provider's key writes no container any more", got)
@@ -1617,79 +1636,6 @@ func TestNoWriterCreatesAContainer(t *testing.T) {
 			t.Errorf("the bundle holds no version: this test asserts no container was created by a write that wrote nothing")
 		}
 	})
-}
-
-// TestAnOlderServiceIsNotWrittenANamedEntry: C1's family is a reader the
-// credentials service has only from repoCredentialSince on, and the loader
-// refuses the WHOLE document for a key it does not know — so a service older
-// than that release must refuse every provider-key write, and `fugaro update` is
-// the whole remedy (the shape providerEntrySince's and keyCredentialSince's own
-// tests have).
-//
-// All three writers are here because the guard is in the ONE write they share
-// (providerKeyBundleWrite, F27), and the release judged is the one the
-// deployed service SERVES — the 0.26.0 service beside it reads the
-// key-credential family and still cannot read this one, which is the case a
-// constant of its own exists for.
-func TestAnOlderServiceIsNotWrittenANamedEntry(t *testing.T) {
-	older := keyCredentialSince // a service that reads the tier-B family and not C1's
-
-	t.Run("creds set", func(t *testing.T) {
-		r := providerKeyRigAt(t, providerKeyLocal, older)
-		bundleID := bundleFixtureFor(t, r.sm, "aurora", nil)
-		value := addToken()
-		out, errOut, err := executeStdin(t, value+"\n", "creds", "set", config.CredentialSecret("team-a"))
-		if err == nil || ExitCode(err) != ExitUserError {
-			t.Fatalf("creds set against a service that cannot read the family: err = %v\n%s", err, errOut)
-		}
-		assertOlderServiceRefusal(t, err, out+errOut, value, r.sm, bundleID)
-	})
-	t.Run("accounts add", func(t *testing.T) {
-		r := providerKeyRigAt(t, providerKeyLocal, older)
-		ownerAtTheTerminal(t)
-		bundleID := bundleFixtureFor(t, r.sm, "aurora", nil)
-		value := addToken()
-		out, errOut, err := executeStdin(t, value+"\n", "accounts", "add", "team-a", "--repos", "owner/repo-a", "--type", "openrouter")
-		if err == nil || ExitCode(err) != ExitUserError {
-			t.Fatalf("accounts add against a service that cannot read the family: err = %v\n%s", err, errOut)
-		}
-		assertOlderServiceRefusal(t, err, out+errOut, value, r.sm, bundleID)
-		// The declaration is written before the store, and the refusal comes
-		// with nothing typed: the value is the last question this command asks.
-	})
-	t.Run("secrets set", func(t *testing.T) {
-		skew := newRunServiceSkew(t)
-		sm := gcpfake.NewSecrets(t)
-		f := newCloudFixture(t, "secret_manager: "+sm.URL+"/")
-		skew.deployedService(credentialsImage(older), credentialsImage(older))
-		providerKeyEndpoint(t, f.run, skew)
-		appendConfig(t, providerKeyCloudProvider)
-		bundleID := bundleFixtureFor(t, sm, "aurora", nil)
-		value := "or-not-a-real-key-1234"
-		out, errOut, err := executeStdin(t, value, "secrets", "set", "team-a-api-key", "--project-wide")
-		if err == nil || ExitCode(err) != ExitUserError {
-			t.Fatalf("secrets set against a service that cannot read the family: err = %v\n%s", err, errOut)
-		}
-		assertOlderServiceRefusal(t, err, out+errOut, value, sm, bundleID)
-	})
-}
-
-// assertOlderServiceRefusal is the one refusal the three writers share: the
-// family's name, the release that reads it and the ONE command that moves the
-// service, with the value nowhere on any stream and no version written.
-func assertOlderServiceRefusal(t *testing.T, err error, shown, value string, sm *gcpfake.Secrets, bundleID string) {
-	t.Helper()
-	for _, want := range []string{credsvc.RepoCredentialPrefix, repoCredentialSince, "fugaro update", "Nothing was read from you and nothing was written"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal does not say %q: %v", want, err)
-		}
-	}
-	if strings.Contains(shown+err.Error(), value) {
-		t.Errorf("the refusal echoed the value: %q", shown+err.Error())
-	}
-	if sm.Latest(bundleID) != nil {
-		t.Errorf("the refused write left a version in %s: a refusal that judged the reader writes nothing", bundleID)
-	}
 }
 
 // TestOnlyAProjectOwnerWritesAProviderKey is D3006 over the three writers: a

@@ -1034,11 +1034,11 @@ func TestSecretsSetProjectWideRefusesEmptyAllowList(t *testing.T) {
 	}
 }
 
-// TestSecretsSetProjectWideAcceptsProviderSecret: a provider's key
-// allow-listed for a repository is entered in the credentials service's
-// bundle for each repository the provider names (KS2, R2, D3008), and no
-// container of the name's own is written — the project copy this test used to
-// assert, with the installation's labels, is what KS2 removed.
+// TestSecretsSetProjectWideAcceptsProviderSecret: a provider's key stored
+// project-wide is entered in the credentials service's bundle as the PROJECT's
+// one entry (provider-key--<provider>, D3671), and no container of the name's
+// own is written — the project copy this test used to assert, with the
+// installation's labels, is what KS2 removed.
 func TestSecretsSetProjectWideAcceptsProviderSecret(t *testing.T) {
 	sm := secretsFixture(t)
 	projectSecretFixture(t, listedProvider)
@@ -1048,10 +1048,13 @@ func TestSecretsSetProjectWideAcceptsProviderSecret(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The entry is named after the PROVIDER (C1, and F45's provider-of-record
+	// The entry is named after the PROVIDER (D3671, and F45's provider-of-record
 	// ruling): the person typed the provider's conventional secret, and the
 	// credential the entry serves a routed call under is openrouter.
-	entry := bundleEntry(t, sm, bundleID, appSlug, "openrouter")
+	entry, entryKey, ok := credsvc.ResolveProviderKey(bundleOf(t, sm, bundleID), appSlug, "openrouter")
+	if !ok || entryKey != projectProviderEntry(t, "openrouter") {
+		t.Fatalf("the resolver answers key %q, ok %v, want the project entry %s", entryKey, ok, projectProviderEntry(t, "openrouter"))
+	}
 	if entry.Value() != key {
 		t.Fatalf("the entry holds %q, want the value the command read", entry.Value())
 	}
@@ -1063,39 +1066,34 @@ func TestSecretsSetProjectWideAcceptsProviderSecret(t *testing.T) {
 	}
 }
 
-// TestSecretsSetProjectWideRefusesAProviderSecretWithNoList: §3a reads an
-// absent allow_data_to as "every repository", and KS2's entries are named
-// after ONE repository each — a wildcard names none of them, so the
-// project-wide store has nothing to write and says which field to fill. It is
-// the state TestSecretsSetProjectWideRefusesEmptyAllowList meets for a
-// reserved name, and the two tests pin the two names' own refusals. The
-// repository-scope spelling below still stores: --repo names the one
-// repository the entry is for.
-func TestSecretsSetProjectWideRefusesAProviderSecretWithNoList(t *testing.T) {
+// TestSecretsSetProjectWideAcceptsAProviderSecretWithNoList is D3670 over the
+// third writer: §3a reads an absent allow_data_to as "every repository", and
+// what the project-wide store writes for one is the PROJECT's single entry —
+// there is no repository to name, and none is needed, because the provider
+// route is what bounds the key now (the policy's allow-list and the provider's
+// own allow_data_to, PK5). Before D3670 an open provider served nobody and this
+// door was refused; it now serves every policy-admitted repository, and the
+// write lands. The repository-scope spelling below is the one that still needs
+// a repository named: --repo supplies it.
+func TestSecretsSetProjectWideAcceptsAProviderSecretWithNoList(t *testing.T) {
 	sm := secretsFixture(t)
 	projectSecretFixture(t, noListProvider)
+	bundleID := bundleFixtureFor(t, sm, "aurora", nil)
 
-	spy := &readerSpy{Reader: strings.NewReader("or-not-a-real-key-1234" + "\n")}
-	cmd := NewRootCmd()
-	var out, errOut bytes.Buffer
-	cmd.SetIn(spy)
-	cmd.SetOut(&out)
-	cmd.SetErr(&errOut)
-	cmd.SetArgs([]string{"secrets", "set", "openrouter-api-key", "--project-wide"})
-	err := cmd.Execute()
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "providers.openrouter.allow_data_to") {
-		t.Fatalf("a provider with no allow_data_to, project-wide: err = %v", err)
+	const key = "or-not-a-real-key-1234"
+	out, errOut, err := executeStdin(t, key, "secrets", "set", "openrouter-api-key", "--project-wide")
+	if err != nil {
+		t.Fatalf("a no-list provider, project-wide: %v\n%s", err, errOut)
 	}
-	if spy.read {
-		t.Fatal("the value was read before the refusal")
+	entry, entryKey, ok := credsvc.ResolveProviderKey(bundleOf(t, sm, bundleID), appSlug, "openrouter")
+	if !ok || entryKey != projectProviderEntry(t, "openrouter") {
+		t.Fatalf("the resolver answers key %q, ok %v, want the project entry %s", entryKey, ok, projectProviderEntry(t, "openrouter"))
 	}
-	if strings.Contains(out.String()+errOut.String()+err.Error(), "or-not-a-real-key-1234") {
-		t.Fatal("the refusal echoed the value")
+	if entry.Value() != key {
+		t.Fatalf("the entry holds %q, want the value the command read", entry.Value())
 	}
-	for _, r := range sm.Requests() {
-		if r.Method == "POST" {
-			t.Fatalf("a refused command wrote something: %s %s", r.Method, r.Path)
-		}
+	if strings.Contains(out+errOut, key) {
+		t.Fatalf("the value reached a stream: out %q errOut %q", out, errOut)
 	}
 }
 
@@ -2003,20 +2001,23 @@ func TestSecretsSetRefusedProviderKeyPrintsNoRepoCopyNote(t *testing.T) {
 	if sm.Latest(gcp.SecretID(appSlug, "openrouter-api-key")) != nil {
 		t.Error("a refused value was stored")
 	}
-	// The store the refusal names writes the entries of the repositories the
-	// provider does list (KS2): acme/other's, and not acme/app's — the
-	// repository that stands here, whose refusal this test is about.
+	// The store the refusal names writes the PROJECT's one entry (D3671): the
+	// provider's allow_data_to no longer bounds the entry, and acme/other — the
+	// repository the provider does list — is served it through the resolver.
 	bundleID := bundleFixtureFor(t, sm, "aurora", nil)
 	if _, _, err := executeStdin(t, tokenValue, "secrets", "set", "openrouter-api-key", "--project-wide"); err != nil {
 		t.Fatalf("the command the refusal names: %v", err)
 	}
 	other := mustSlug("github", "acme/other")
-	if got := bundleEntry(t, sm, bundleID, other, "openrouter").Value(); got != tokenValue {
-		t.Errorf("acme/other's entry = %q, want the value the refusal pointed at", got)
+	entry, key, ok := credsvc.ResolveProviderKey(bundleOf(t, sm, bundleID), other, "openrouter")
+	if !ok || key != projectProviderEntry(t, "openrouter") {
+		t.Fatalf("the resolver answers key %q, ok %v, want the project entry", key, ok)
 	}
-	if doc := string(sm.Latest(bundleID)); strings.Count(doc, credsvc.RepoCredentialPrefix) != 1 {
-		t.Errorf("the bundle holds %d entries, want acme/other's alone (the provider's allow_data_to does not list acme/app): %s",
-			strings.Count(doc, credsvc.RepoCredentialPrefix), doc)
+	if entry.Value() != tokenValue {
+		t.Errorf("the entry = %q, want the value the refusal pointed at", entry.Value())
+	}
+	if doc := string(sm.Latest(bundleID)); strings.Contains(doc, credsvc.RepoCredentialPrefix) {
+		t.Errorf("the bundle holds a repository entry, want the project's one entry alone: %s", doc)
 	}
 	if sm.Latest(gcp.ProjectSecretID("aurora", "openrouter-api-key")) != nil {
 		t.Error("the store wrote a container of the name's own: a provider's key is an entry of the bundle (KS2)")
