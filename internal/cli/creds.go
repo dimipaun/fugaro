@@ -2570,6 +2570,51 @@ func providerKeyFacts(lc *localcfg.Config, provider string) (string, string, err
 	return p.BaseURL, p.Auth, nil
 }
 
+// providerKeyProjectBoundRefusal refuses a PROJECT-wide provider-key write whose
+// credential is bound to fewer repositories than the provider it serves.
+//
+// The write sets the project's ONE entry (provider-key--<provider>, D3671),
+// whose reach is the published allow-list and providers.<p>.allow_data_to
+// (D3670) and which carries no list of its own. Before PK2 the credential's own
+// claude_accounts.<n>.allow_data_to bounded the key by the entries' existence
+// (one entry per repository it named); with one project entry it no longer
+// does, so a credential bound to fewer repositories would have its key served
+// to a repository its own list excludes. Refused until the two agree: narrow
+// providers.<p>.allow_data_to to what claude_accounts.<n>.allow_data_to names,
+// or widen the credential's list.
+//
+// A credential with no claude_accounts entry has no list of its own to respect
+// and is left alone (the provider's allow_data_to is then the only bound). An
+// open provider reaches every policy-admitted repository, which no named
+// credential's exact list can cover, and is refused with the same fix.
+func providerKeyProjectBoundRefusal(lc *localcfg.Config, provider string) error {
+	cred, bound := lc.ClaudeAccounts[provider]
+	if !bound {
+		return nil
+	}
+	p, declared := lc.Providers[provider]
+	if !declared {
+		// providerKeyFacts refuses the write itself, in its own sentence.
+		return nil
+	}
+	if p.OpenToEveryRepo() {
+		return userErr("providers.%s.allow_data_to is absent or [\"*\"], so the provider serves every repository the policy admits, and a project-wide key is entered once for the project (provider-key--<provider>): claude_accounts.%s.allow_data_to names fewer, so the entry would send the key to a repository its own list excludes. Narrow providers.%s.allow_data_to to the repositories claude_accounts.%s.allow_data_to names, or widen that list; nothing was written",
+			pluginwire.Printable(provider), pluginwire.Printable(provider), pluginwire.Printable(provider), pluginwire.Printable(provider))
+	}
+	var outside []string
+	for _, repo := range p.AllowDataTo {
+		if !cred.AllowsData(repo) {
+			outside = append(outside, repo)
+		}
+	}
+	if len(outside) == 0 {
+		return nil
+	}
+	slices.Sort(outside)
+	return userErr("providers.%s.allow_data_to names %s, which claude_accounts.%s.allow_data_to does not, and a project-wide key is entered once for the project (provider-key--<provider>): the entry serves the provider's whole list, so the key would reach a repository the credential's own list excludes. Narrow providers.%s.allow_data_to to the repositories claude_accounts.%s.allow_data_to names, or widen that list; nothing was written",
+		pluginwire.Printable(provider), strings.Join(outside, ", "), pluginwire.Printable(provider), pluginwire.Printable(provider), pluginwire.Printable(provider))
+}
+
 // providerKeyBundleDoc is the document a provider-key write leaves in place:
 // the document as it is with one entry of C1's family set for each repository
 // named, all of them in ONE version.
@@ -2677,6 +2722,15 @@ func providerKeyBundleBefore(ctx context.Context, store *bundleStore) (bundleDoc
 // this write for that reason (it cannot know which the write sets), so this is
 // the one place both are judged.
 func providerKeyBundleWrite(ctx context.Context, cmd *cobra.Command, st *report.Step, store *bundleStore, before bundleDoc, lc *localcfg.Config, provider string, repos []string, projectWide bool, value []byte) (bundleAddResult, error) {
+	// The credential's own bound is judged first on a project-wide write: the
+	// ONE entry (D3671) serves the provider's whole allow_data_to, so a narrower
+	// credential would have its key served to a repository its own list
+	// excludes.
+	if projectWide {
+		if err := providerKeyProjectBoundRefusal(lc, provider); err != nil {
+			return bundleAddResult{}, err
+		}
+	}
 	if req := bundleReaderRequirement(
 		bundleEntryReader{entry: repoCredentialFamily, since: repoCredentialSince, held: !projectWide || bundleHoldsRepoCredentialEntry(before.raw)},
 		bundleEntryReader{entry: projectProviderFamily, since: projectProviderEntrySince, held: projectWide || bundleHoldsProjectProviderEntry(before.raw)},

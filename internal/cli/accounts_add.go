@@ -236,9 +236,11 @@ func runAccountsAdd(cmd *cobra.Command, name string, o accountsAddOptions) error
 	// job that reads an empty token, advertise the name in `fugaro accounts ls`
 	// and in the node as a run's account, and leave doctor's own
 	// claude-accounts-stored check with a fix line no run of it could ever clear.
-	// What bounds a key credential is claude_accounts.<name>.allow_data_to, which
-	// the edit below writes, and what carries its value to a call is the serving
-	// half of its type (D1670, MC23) — never a job of the account's own.
+	// claude_accounts.<name>.allow_data_to, which the edit below writes, bounds
+	// the key only through the store's refusal: a project-wide entry serves the
+	// provider's whole allow_data_to (D3670), so the write is refused while that
+	// list is wider than this one. What carries its value to a call is the
+	// serving half of its type (D1670, MC23) — never a job of the account's own.
 	typ := accountsAddSecretType(lc, name, o.typ)
 	// --pool, decided here with the type because the two go together: a pool
 	// walks a subscription token, so a name that is not a claude-oauth
@@ -297,7 +299,7 @@ func runAccountsAdd(cmd *cobra.Command, name string, o accountsAddOptions) error
 	profile := ""
 	if config.KeyCredentialType(typ) {
 		if o.profile != "" {
-			return userErr("--profile %s: profiles.<p>.claude_accounts serves a Claude account TOKEN to a run, and %s is a key credential — its value is stored under %s and no job mounts it as CLAUDE_CODE_OAUTH_TOKEN, so this would deploy a job reading an empty token. What bounds the key is claude_accounts.%s.allow_data_to, which this command writes either way; drop --profile",
+			return userErr("--profile %s: profiles.<p>.claude_accounts serves a Claude account TOKEN to a run, and %s is a key credential — its value is stored under %s and no job mounts it as CLAUDE_CODE_OAUTH_TOKEN, so this would deploy a job reading an empty token. A key credential is served from the credentials service's bundle, bound by providers.%s.allow_data_to and the published allow-list (D3670), not by a profile; drop --profile",
 				pluginwire.Printable(o.profile), pluginwire.Printable(name), config.CredentialSecret(name), pluginwire.Printable(name))
 		}
 		// The other half of that state, and the one no flag of this run shows: a
@@ -522,11 +524,13 @@ func runAccountsAdd(cmd *cobra.Command, name string, o accountsAddOptions) error
 		if config.KeyCredentialType(typ) {
 			serves := "the credentials service, which reads the value from the bundle"
 			if config.ProviderKeyCredentialType(typ) {
-				// A provider's key is named by the repositories it may be sent
-				// to rather than by a mount: no job carries it any more (KS11,
-				// D1634 reversed by D2975), and a line that named one would send
-				// the owner to look at a container no run reads.
-				serves = "the credentials service, which serves the provider's address and auth out of the bundle's entry for each repository claude_accounts." + pluginwire.Printable(name) + ".allow_data_to names"
+				// A provider's key is named by the provider's own reach rather
+				// than by a mount or by the credential: no job carries it any
+				// more (KS11, D1634 reversed by D2975), and one project-wide
+				// entry serves every repository the provider's allow_data_to
+				// names (D3670, D3671). A line that named a container would send
+				// the owner to one no run reads.
+				serves = "the credentials service, which serves the provider's address and auth out of the project's one bundle entry (provider-key--<provider>)"
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "no job is deployed for %s: a key credential is not a run's Claude account token, so no profile lists it — what carries its key to a call is %s\n", pluginwire.Printable(name), serves)
 		} else {

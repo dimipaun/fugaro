@@ -426,3 +426,203 @@ func f19Line(errOut string) string {
 	}
 	return ""
 }
+
+// ---------------------------------------------------------------------------
+// PK2 follow-up: a project-wide key write respects the credential's
+// claude_accounts.<name>.allow_data_to.
+
+// providerKeyNarrowCredentialLocal is the world where the credential names
+// fewer repositories than its provider: the project-wide write sets the ONE
+// project entry (provider-key--<provider>, D3671), whose reach is
+// providers.team-a.allow_data_to and the published allow-list (D3670), so the
+// credential's own list (owner/repo-a) no longer bounds it and repo-b would be
+// served the credential's key. The write is refused.
+const providerKeyNarrowCredentialLocal = addRigLocal + `  owner/repo-b: { provider: github, github_app_id: "12345", workflows: [web] }
+providers:
+  team-a:
+    kind: anthropic-compat
+    base_url: ` + providerKeyBaseURL + `
+    auth: bearer
+    secret: team-a-api-key
+    models: ["deepseek/*"]
+    allow_data_to: [owner/repo-a, owner/repo-b]
+credentials:
+  - { name: team-a, type: openrouter }
+claude_accounts:
+  team-a:
+    allow_data_to:
+      - owner/repo-a
+`
+
+// providerKeyOpenProviderLocal is the same world with an open provider: an
+// absent allow_data_to or the literal ["*"] reaches every policy-admitted
+// repository (D3670), and no named credential's exact list can cover it, so the
+// project-wide write is refused too.
+const providerKeyOpenProviderLocal = addRigLocal + `providers:
+  team-a:
+    kind: anthropic-compat
+    base_url: ` + providerKeyBaseURL + `
+    auth: bearer
+    secret: team-a-api-key
+    models: ["deepseek/*"]
+    allow_data_to: ["*"]
+credentials:
+  - { name: team-a, type: openrouter }
+claude_accounts:
+  team-a:
+    allow_data_to:
+      - owner/repo-a
+`
+
+// providerKeyNarrowCredentialCloud is the same narrow credential over the cloud
+// fixture's own repository (acme/app): the `secrets set` door of the refusal.
+const providerKeyNarrowCredentialCloud = `providers:
+  team-a:
+    kind: anthropic-compat
+    base_url: ` + providerKeyBaseURL + `
+    auth: bearer
+    secret: team-a-api-key
+    models: ["deepseek/*"]
+    allow_data_to: [acme/app, acme/other]
+claude_accounts:
+  team-a:
+    allow_data_to:
+      - acme/app
+`
+
+// TestAProjectWideWriteIsRefusedWhenTheCredentialIsNarrowerThanTheProvider is
+// the follow-up's red step: PK2 made the three project-wide writers set the ONE
+// project entry (provider-key--<provider>, D3671), the entry carries no list of
+// its own, and its reach — providers.<p>.allow_data_to and the published
+// allow-list (D3670) — is no longer the credential's. A credential bound to
+// fewer repositories would have its key served to one its own list excludes, so
+// the write is refused, with the fix in the sentence, and nothing is written.
+//
+// All three project-wide writers are here because the guard is in the ONE write
+// they share (providerKeyBundleWrite, F27).
+func TestAProjectWideWriteIsRefusedWhenTheCredentialIsNarrowerThanTheProvider(t *testing.T) {
+	t.Run("creds set", func(t *testing.T) {
+		r := providerKeyRig(t, providerKeyNarrowCredentialLocal)
+		bundleID := bundleFixtureFor(t, r.sm, "aurora", nil)
+		value := addToken()
+		out, errOut, err := executeStdin(t, value+"\n", "creds", "set", config.CredentialSecret("team-a"))
+		if err == nil || ExitCode(err) != ExitUserError {
+			t.Fatalf("creds set with a credential narrower than its provider: err = %v\n%s", err, errOut)
+		}
+		assertProjectBoundRefusal(t, err, out+errOut, value, r.sm, bundleID)
+	})
+	t.Run("accounts add", func(t *testing.T) {
+		r := providerKeyRig(t, providerKeyNarrowCredentialLocal)
+		ownerAtTheTerminal(t)
+		bundleID := bundleFixtureFor(t, r.sm, "aurora", nil)
+		value := addToken()
+		out, errOut, err := executeStdin(t, value+"\n", "accounts", "add", "team-a", "--repos", "owner/repo-a", "--type", "openrouter")
+		if err == nil || ExitCode(err) != ExitUserError {
+			t.Fatalf("accounts add with a credential narrower than its provider: err = %v\n%s", err, errOut)
+		}
+		assertProjectBoundRefusal(t, err, out+errOut, value, r.sm, bundleID)
+	})
+	t.Run("secrets set", func(t *testing.T) {
+		sm := secretsFixture(t)
+		appendConfig(t, providerKeyNarrowCredentialCloud)
+		bundleID := bundleFixtureFor(t, sm, "aurora", nil)
+		value := "or-not-a-real-key-1234"
+		out, errOut, err := executeStdin(t, value, "secrets", "set", "team-a-api-key", "--project-wide")
+		if err == nil || ExitCode(err) != ExitUserError {
+			t.Fatalf("secrets set --project-wide with a credential narrower than its provider: err = %v\n%s", err, errOut)
+		}
+		assertProjectBoundRefusal(t, err, out+errOut, value, sm, bundleID)
+	})
+}
+
+// assertProjectBoundRefusal is the sentence all three doors share: the two
+// fields the write cannot reconcile, the ONE project entry it would set, the
+// fix, and no value on either stream and no version written.
+func assertProjectBoundRefusal(t *testing.T, err error, shown, value string, sm *gcpfake.Secrets, bundleID string) {
+	t.Helper()
+	for _, want := range []string{
+		"providers.team-a.allow_data_to",
+		"claude_accounts.team-a.allow_data_to",
+		"provider-key--<provider>",
+		"Narrow providers.team-a.allow_data_to",
+		"nothing was written",
+	} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal does not say %q: %v", want, err)
+		}
+	}
+	if strings.Contains(shown+err.Error(), value) {
+		t.Errorf("the refusal echoed the value: %q", shown+err.Error())
+	}
+	if sm.Latest(bundleID) != nil {
+		t.Errorf("the refused write left a version in %s: a refusal writes nothing", bundleID)
+	}
+}
+
+// TestAProjectWideWriteIsRefusedForAnOpenProvider is the other half of the
+// bound: an open provider (allow_data_to ["*"], D3670) reaches every
+// policy-admitted repository, and no named credential's exact list can cover
+// it, so the project-wide write is refused.
+func TestAProjectWideWriteIsRefusedForAnOpenProvider(t *testing.T) {
+	r := providerKeyRig(t, providerKeyOpenProviderLocal)
+	bundleID := bundleFixtureFor(t, r.sm, "aurora", nil)
+	value := addToken()
+	out, errOut, err := executeStdin(t, value+"\n", "creds", "set", config.CredentialSecret("team-a"))
+	if err == nil || ExitCode(err) != ExitUserError {
+		t.Fatalf("creds set for a credential over an open provider: err = %v\n%s", err, errOut)
+	}
+	for _, want := range []string{
+		"providers.team-a.allow_data_to",
+		"serves every repository the policy admits",
+		"provider-key--<provider>",
+		"nothing was written",
+	} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal does not say %q: %v", want, err)
+		}
+	}
+	if strings.Contains(out+errOut, value) {
+		t.Errorf("the refusal echoed the value: %q", out+errOut)
+	}
+	if r.sm.Latest(bundleID) != nil {
+		t.Errorf("the refused write left a version in %s: a refusal writes nothing", bundleID)
+	}
+}
+
+// TestAccountsAddNamesTheProjectEntryNotTheCredentialList pins the corrected
+// serving line: a provider key is served from the project's ONE entry
+// (provider-key--<provider>, D3671), not one entry per repository
+// claude_accounts.<name>.allow_data_to names.
+func TestAccountsAddNamesTheProjectEntryNotTheCredentialList(t *testing.T) {
+	r := providerKeyRig(t, providerKeyTwoReposLocal)
+	bundleFixtureFor(t, r.sm, "aurora", nil)
+	out, errOut := r.add(t, "team-a", "--repos", "owner/repo-a,owner/repo-b", "--type", "openrouter")
+	shown := out + errOut
+	if !strings.Contains(shown, "provider-key--<provider>") {
+		t.Errorf("the serving line does not name the project's one entry:\n%s", shown)
+	}
+	for _, wrong := range []string{"for each repository", "allow_data_to names"} {
+		if strings.Contains(shown, wrong) {
+			t.Errorf("the serving line still says %q, the per-repository shape PK2 replaced:\n%s", wrong, shown)
+		}
+	}
+}
+
+// TestAccountsAddRefusesAProfileNamingTheProvidersBound pins the corrected
+// --profile refusal: what bounds a key credential is providers.<p>.allow_data_to
+// and the published allow-list (D3670), not claude_accounts.<n>.allow_data_to.
+func TestAccountsAddRefusesAProfileNamingTheProvidersBound(t *testing.T) {
+	r := providerKeyRig(t, providerKeyLocal)
+	bundleFixtureFor(t, r.sm, "aurora", nil)
+	ownerAtTheTerminal(t)
+	_, errOut, err := executeStdin(t, "", "accounts", "add", "team-a", "--repos", "owner/repo-a", "--type", "openrouter", "--profile", "standard")
+	if err == nil || ExitCode(err) != ExitUserError {
+		t.Fatalf("accounts add --profile for a key credential: err = %v\n%s", err, errOut)
+	}
+	if !strings.Contains(err.Error(), "providers.team-a.allow_data_to") {
+		t.Errorf("the --profile refusal does not name what bounds the key, providers.team-a.allow_data_to: %v", err)
+	}
+	if strings.Contains(err.Error(), "What bounds the key is claude_accounts.team-a.allow_data_to") {
+		t.Errorf("the --profile refusal still says the credential's own list bounds the key: %v", err)
+	}
+}
