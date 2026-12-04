@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"slices"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/config"
@@ -229,7 +230,8 @@ func runsPhrase(n int) string {
 
 // pausedRuns counts the runs of this project a pause still holds: the runs that
 // ended `paused` and whose node under runstore.PauseNodeRoot the service has not
-// cancelled (C3, R26; D3195, D3197). It is the count of the note's paused line.
+// cancelled, and whose resume time has not yet come (C3, R26; D3195, D3197). It
+// is the count of the note's paused line.
 //
 // A node on its own is not a paused run: the node is the service's record that a
 // pause was asked for, and the run's own record is what says the run ended
@@ -242,13 +244,22 @@ func runsPhrase(n int) string {
 // the bucket for a window and age out together, which is what bounds this figure
 // over an installation's history.
 //
+// A pause whose resume time has passed is not counted either. The orchestrator
+// owes it a resume the moment its time comes (D3185), so it is not a pause the
+// update finds standing: a run past its `resume_at` and nothing resumed it is
+// the defect this line is written against (the pause that never came back), not
+// one the update should keep claiming holds a chain. The node keeps its instant
+// in epoch milliseconds UTC, the unit the service computed it in (runstore.
+// PauseNode), so the comparison is that one figure against the clock's.
+//
 // It is what the door can read, and not a promise that the orchestrator still has
 // this resume to do. The contract puts no resumed mark on the node (C3), and the
 // run a pause was resumed with is found in the chain instead — the run whose task
 // names `resumes` with the paused run's id (PR5) — which this count does not
 // walk. A pause that has already been resumed is therefore still counted while
-// its record ends `paused`, and the line under the count says what was read — a
-// pause that stands — rather than that one is still due.
+// its record ends `paused` and its time has not come, and the line under the
+// count says what was read — a pause that stands — rather than that one is still
+// due.
 //
 // A suspended run's execution has ended and released its lease (R12), so the
 // registry the count otherwise reads holds no entry of it, and a node a launcher
@@ -273,6 +284,7 @@ func (e *initEngine) pausedRuns(ctx context.Context, db *rtdb.Client) int {
 		return 0
 	}
 	defer b.Close()
+	now := time.Now()
 	n := 0
 	for slugKey, runs := range nodes {
 		slug, err := budget.Unkey(slugKey)
@@ -282,6 +294,11 @@ func (e *initEngine) pausedRuns(ctx context.Context, db *rtdb.Client) int {
 		for runKey, raw := range runs {
 			node, err := runstore.ParsePauseNode(raw)
 			if err != nil || node.Cancelled {
+				continue
+			}
+			if node.ResumeAt <= now.UnixMilli() {
+				// Due: the orchestrator resumes (or closes) it at this tick, so it
+				// is not a pause the update finds standing.
 				continue
 			}
 			runID, err := budget.Unkey(runKey)
