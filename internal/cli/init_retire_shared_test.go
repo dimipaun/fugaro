@@ -848,8 +848,8 @@ func callsHave(calls [][]string, sub string) bool {
 func TestRetireForgetsTheRetiredReposCredentialsRows(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	vars := []byte(`{"credentials_service":{"url":"https://creds.invalid","job_accounts":[
-		{"provider":"github","repo":"github/acme/webapp"},
-		{"provider":"github","repo":"github/acme/webapp","workflow":"api"}]}}`)
+		{"provider":"github","repo":"acme/webapp"},
+		{"provider":"github","repo":"acme/webapp","workflow":"api"}]}}`)
 	run := func(t *testing.T, lc *localcfg.Config, repo string) []byte {
 		t.Helper()
 		dir, err := infra.InstallationWorkdir(os.Getenv, lc.GCPProject)
@@ -878,7 +878,7 @@ func TestRetireForgetsTheRetiredReposCredentialsRows(t *testing.T) {
 	switched := &localcfg.Config{
 		Name:       "aurora",
 		GCPProject: "proj-1234",
-		Repos:      map[string]localcfg.Repo{"github/acme/webapp": {Provider: "github", Workflows: []string{"api"}}},
+		Repos:      map[string]localcfg.Repo{"acme/webapp": {Provider: "github", Workflows: []string{"api"}}},
 		WorkflowImages: map[string]string{
 			"github/acme/webapp/api": "base",
 		},
@@ -892,10 +892,10 @@ func TestRetireForgetsTheRetiredReposCredentialsRows(t *testing.T) {
 			Jobs []infra.CredentialsJob `json:"job_accounts"`
 		} `json:"credentials_service"`
 	}
-	if err := json.Unmarshal(run(t, switched, "github/acme/webapp"), &doc); err != nil {
+	if err := json.Unmarshal(run(t, switched, "acme/webapp"), &doc); err != nil {
 		t.Fatal(err)
 	}
-	want := []infra.CredentialsJob{{Provider: "github", Repo: "github/acme/webapp"}}
+	want := []infra.CredentialsJob{{Provider: "github", Repo: "acme/webapp"}}
 	if !slices.Equal(doc.CredentialsService.Jobs, want) {
 		t.Errorf("the retired repository's table is %+v, want %+v: the rows of the jobs the retirement took down are accounts the service would still admit", doc.CredentialsService.Jobs, want)
 	}
@@ -907,12 +907,12 @@ func TestRetireForgetsTheRetiredReposCredentialsRows(t *testing.T) {
 	off := &localcfg.Config{
 		Name:       "aurora",
 		GCPProject: "proj-1234",
-		Repos:      map[string]localcfg.Repo{"github/acme/webapp": {Provider: "github", Workflows: []string{"api"}}},
+		Repos:      map[string]localcfg.Repo{"acme/webapp": {Provider: "github", Workflows: []string{"api"}}},
 	}
 	if infra.ProjectJobModelSwitchOn(off) {
 		t.Fatal("the switch-off fixture switches the job model")
 	}
-	if got := run(t, off, "github/acme/webapp"); !slices.Equal(got, vars) {
+	if got := run(t, off, "acme/webapp"); !slices.Equal(got, vars) {
 		t.Errorf("a switch-off installation's table changed:\n%s", got)
 	}
 }
