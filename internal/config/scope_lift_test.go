@@ -58,8 +58,10 @@ var (
 )
 
 // TestKeptRowsCiteD3237 is S0 of docs/repo-override-rulings/implementation-plan.md:
-// every row D3237 kept says so in its Why, docs/project-layer.md prints the
-// same beside the row, and no lifted row is marked Retired.
+// every row D3237 kept says so in its Why, with the ruling's own sentence
+// (whyKept — no decision number reaches the person a refusal prints it to),
+// docs/project-layer.md prints the same beside the row, and no lifted row is
+// marked Retired.
 //
 // The last is what the spec first asked for and R1 (amended after review) took
 // back. On this tree "retired" means named and still honoured (D3063,
@@ -69,7 +71,7 @@ var (
 // before `fugaro update` can move it. Release B takes InRepo off the lifted
 // rows instead (XB1).
 //
-// Mutation (drop the citation from one kept row, add it to a row D3237 never
+// Mutation (drop the sentence from one kept row, add it to a row D3237 never
 // ruled on, or mark a lifted row Retired): this test fails.
 func TestKeptRowsCiteD3237(t *testing.T) {
 	kept := make(map[string]bool, len(keptByD3237))
@@ -80,16 +82,16 @@ func TestKeptRowsCiteD3237(t *testing.T) {
 			t.Errorf("%s is a key D3237 kept and has no Scopes row", key)
 			continue
 		}
-		if !strings.Contains(row.Why, "D3237") {
-			t.Errorf("%s is a row D3237 kept, and its Why cites no decision: %q", key, row.Why)
+		if !strings.Contains(row.Why, whyKept) {
+			t.Errorf("%s is a row D3237 kept, and its Why does not say so: %q", key, row.Why)
 		}
 	}
 
 	// The other direction, so a sentence shared with a row D3237 never reached
-	// cannot carry the citation onto it.
+	// cannot carry the kept sentence onto it.
 	for _, r := range Scopes {
-		if strings.Contains(r.Why, "D3237") && !kept[r.Key] {
-			t.Errorf("%s cites D3237 and is not a row D3237 kept", r.Key)
+		if strings.Contains(r.Why, whyKept) && !kept[r.Key] {
+			t.Errorf("%s says the owner kept it settable in a repository and is not a row D3237 kept", r.Key)
 		}
 	}
 
