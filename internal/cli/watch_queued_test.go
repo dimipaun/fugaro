@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -424,11 +425,17 @@ func TestWatchStaleLaunchShowsStuck(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(plain, "not started after 11 min") {
-		t.Fatalf("plain lacks the stuck warning for the claim:\n%s", plain)
-	}
-	if !strings.Contains(plain, "failed") || !strings.Contains(plain, "ended before it started") {
-		t.Fatalf("plain does not show the dead run as failed:\n%s", plain)
+	// Each row's own line, not a substring of the frame: the two rows carry
+	// two different flags, and the age the warning quotes comes off the wall
+	// clock, so pinning its minute count would only pin the second the test
+	// happened to run in.
+	for _, want := range []struct{ re, why string }{
+		{`(?m)^\s+b001\s.*failed\s.*ended before it started\s*$`, "the dead run as a failed row carrying the reason"},
+		{`(?m)^\s+b002\s.*queued\s.*not started after \d+ min\s*$`, "the claim's stuck warning"},
+	} {
+		if !regexp.MustCompile(want.re).MatchString(plain) {
+			t.Fatalf("plain does not show %s:\n%s", want.why, plain)
+		}
 	}
 }
 
