@@ -999,7 +999,7 @@ Change nothing that matters: add one line to README.md naming this run as Check
 811's subscription run, and open a pull request.
 TASK
   if ! launch_run "$SUBSCRIPTION" "$SCRATCH/run.json"; then
-    fact launch FAIL "the run on the subscription repository could not be launched: $(head -c 400 "$SCRATCH/run.json.err" 2>/dev/null). Every row below reads THIS run — the record kept across the update that reaches the repository, and the token its agent does not hold — so the two record rows are not measured without it. A launch REFUSED here is one of the two refusals release 2 makes on purpose — a subscription the credentials service does not serve, or a job image older than release 1 (CM28) — and either message names the command that fixes it; read it and run the check again"
+    fact launch FAIL "the run on the subscription repository could not be launched: $(head -c 400 "$SCRATCH/run.json.err" 2>/dev/null). Every row below reads THIS run — the record kept across the update that reaches the repository, and the token its agent does not hold — so the two record rows are not measured without it. A launch REFUSED here is the refusal release 2 makes on purpose — a subscription the credentials service does not serve — and its message names the command that fixes it; read it and run the check again"
     return 0
   fi
   RUN_ID=$(jget "$SCRATCH/run.json" run_id)
