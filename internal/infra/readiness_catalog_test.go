@@ -310,24 +310,6 @@ func TestReadinessDeploysAPrebuiltCatalogEntry(t *testing.T) {
 	}
 }
 
-// TestReadinessHoldsBackAPrebuiltEntryBeforeTheCatalogShips: the shipped gate
-// covers a prebuilt entry exactly as it covers a built one, and its refusal
-// names the entry rather than a build.
-func TestReadinessHoldsBackAPrebuiltEntryBeforeTheCatalogShips(t *testing.T) {
-	f, spec := prebuiltSpec(t)
-	got, missing := catalogReadiness(t, f, spec, false)
-	if !slices.ContainsFunc(missing, func(m Missing) bool {
-		return m.Kind == MissingImage && strings.Contains(m.Reason, "entry team") && strings.Contains(m.Reason, "image_catalog")
-	}) {
-		t.Errorf("missing = %v, want the shipped gate's refusal naming the entry", missing)
-	}
-	for name, ws := range got.Workflows {
-		if ws.DeployJob {
-			t.Errorf("workflow %s is deployed on a catalog entry no released fugaro reads the key for", name)
-		}
-	}
-}
-
 // TestSpecRecordsABuiltCatalogEntry: a built entry's job carries the entry it
 // runs and is not marked prebuilt, so readiness keeps asking the entry's own
 // build record or tag about it.
@@ -340,37 +322,46 @@ func TestSpecRecordsABuiltCatalogEntry(t *testing.T) {
 	}
 }
 
-// TestReadinessHoldsBackACatalogJobNoReleasedFugaroCanRun: the key ships with
-// the catalog's own release (imageCatalogShipped), and until it does no job
-// may be deployed on an entry — the runner image would meet the key as
-// configuration it does not read. The refusal says so and names fugaro
-// update, not a build the operator could run today.
-func TestReadinessHoldsBackACatalogJobNoReleasedFugaroCanRun(t *testing.T) {
+// TestReadinessAsksCatalogOnly: for a workflow whose image comes from the
+// project's catalog, readiness asks the installation's shared registry and
+// never the repository's own, so a job is ready on the entry's built image
+// there and on nothing the repository owns. The catalog's rollout gate went
+// with the release that reads the key (R5, IM4): it shipped in 0.18.0, so
+// readiness no longer holds a catalog job back for an installation's fugaro
+// being older than that release — the seam is set false, as 0.17.0 shipped it,
+// and the job still deploys on the shared registry's tag.
+func TestReadinessAsksCatalogOnly(t *testing.T) {
+	// The repository the catalog covers plans no registry of its own (IM3),
+	// so there is nothing of the repository's to read: the entry is built in
+	// the shared registry, the gate is as 0.17.0 shipped it, and the job
+	// deploys.
 	f, spec := catalogSpec(t)
-	key, err := gcp.CatalogRecordKey(spec.Slug, "base")
-	if err != nil {
-		t.Fatal(err)
+	if spec.Registry != (Registry{}) || spec.RegistryPath != "" {
+		t.Fatalf("a repository the catalog covers plans registry %+v (%q), want none", spec.Registry, spec.RegistryPath)
 	}
-	f.gcs.Put(spec.Installation.RunsBucket, key, []byte(`{"entry":"base"}`))
+	f.ar.AddRepository(spec.GCPProject, "us-east5", spec.Installation.SharedRegistry, nil)
+	f.ar.SetTag(spec.GCPProject, "us-east5", spec.Installation.SharedRegistry, catalogImagePrefix+"base", "latest")
 	got, missing := catalogReadiness(t, f, spec, false)
-	if !slices.ContainsFunc(missing, func(m Missing) bool {
-		return m.Kind == MissingImage && strings.Contains(m.Reason, "fugaro update") && strings.Contains(m.Reason, "image_catalog")
-	}) {
-		t.Errorf("missing = %v, want the shipped gate's refusal naming fugaro update and image_catalog", missing)
+	if slices.ContainsFunc(missing, func(m Missing) bool { return m.Kind == MissingImage }) {
+		t.Fatalf("missing = %v, want the entry built in the shared registry to be no gate", missing)
 	}
 	for name, ws := range got.Workflows {
-		if ws.DeployJob {
-			t.Errorf("workflow %s is deployed on a catalog entry no released fugaro reads the key for", name)
+		if !ws.DeployJob {
+			t.Errorf("workflow %s is not deployed: %v", name, missing)
 		}
 	}
-}
 
-// The shipped state itself is pinned here: every other readiness test sets the
-// gate through catalogReadiness, so none of them would notice the gate being
-// false in the code that ships (issue 1659: 0.17.0 was tagged that way).
-func TestImageCatalogGateIsShipped(t *testing.T) {
-	if !imageCatalogShipped {
-		t.Fatal("imageCatalogShipped is false: readiness holds back every job a catalog entry gives its image to, in every release")
+	// The control: the shared registry holds no tag for the entry, and the job
+	// is refused with the command that builds it there — readiness fell back
+	// to no repository registry, which this spec does not have.
+	f2, spec2 := catalogSpec(t)
+	_, missing2 := catalogReadiness(t, f2, spec2, true)
+	if !slices.ContainsFunc(missing2, func(m Missing) bool {
+		return m.Kind == MissingImage && strings.Contains(m.Reason, "entry base") &&
+			strings.Contains(m.Reason, "fugaro image build base") &&
+			strings.Contains(m.Reason, spec2.Installation.SharedRegistry)
+	}) {
+		t.Errorf("missing = %v, want the unbuilt entry's refusal naming the entry, building it and the shared registry", missing2)
 	}
 }
 
