@@ -174,18 +174,30 @@ func TestResolveTable(t *testing.T) {
 
 func TestResolveProblemsNameTheLayer(t *testing.T) {
 	l := mustLayer(t, strings.Replace(testLayer, "default_profile:", "  bare: {}\ndefault_profile:", 1))
-	for _, tc := range []struct{ name, repo, want string }{
-		{"an unknown profile", minimalRepo + "profile: nope\n", `profile: names profile "nope", which project acme's layer does not have (its profiles: bare, java-service, node-web)`},
-		{"profile: beside workflows:", minimalRepo + "profile: node-web\nworkflows:\n  web: { commands: { build: a, test: b } }\n", "applies only to a fugaro.yaml with no workflows:"},
-		{"a value the repository set says nothing more", minimalRepo + "workflows:\n  api:\n    profile: node-web\n    commands: { test: '' }\n", "workflows.api.commands.test: is required; "},
-		{"a value the profile set names the profile", minimalRepo + "workflows:\n  api:\n    profile: java-service\n    checkout: clone\n", "workflows.api.image.apt: checkout: clone runs the base image with no build; use checkout: baked to build an image (set by profile java-service)"},
-		{"a value neither set names the profile", minimalRepo + "workflows:\n  api:\n    profile: bare\n", "workflows.api.commands.build: is required (set neither by the repository nor by profile bare)"},
-		{"a value the profile set names the profile for a bidi workflow name", minimalRepo + "workflows:\n  \"a\\u202eb\":\n    profile: bare\n", "commands.build: is required (set neither by the repository nor by profile bare)"},
-		{"another project's layer", "version: 1\nproject: other\ngcp_project: acme-fugaro\n", `the project layer given is project "acme"'s`},
-		{"an unanchored file", "version: 1\nproject: acme\n", "the project layer applies only to a fugaro.yaml whose gcp_project: names it"},
+	// A profile whose timeout pair only the merged workflow can be judged on:
+	// the profile is valid alone — validateProfile checks each timeout is
+	// positive, not that the reserve fits the total — and the problem is the
+	// workflow's own, at a path the profile set.
+	shortLayer := mustLayer(t, strings.Replace(testLayer, "default_profile:", "  short: { timeouts: { total: 1m, finalize_reserve: 5m } }\ndefault_profile:", 1))
+	for _, tc := range []struct {
+		name, repo, want string
+		layer            *ProjectLayer
+	}{
+		{"an unknown profile", minimalRepo + "profile: nope\n", `profile: names profile "nope", which project acme's layer does not have (its profiles: bare, java-service, node-web)`, nil},
+		{"profile: beside workflows:", minimalRepo + "profile: node-web\nworkflows:\n  web: { commands: { build: a, test: b } }\n", "applies only to a fugaro.yaml with no workflows:", nil},
+		{"a value the repository set says nothing more", minimalRepo + "workflows:\n  api:\n    profile: node-web\n    commands: { test: '' }\n", "workflows.api.commands.test: is required; ", nil},
+		{"a value the profile set names the profile", minimalRepo + "workflows:\n  api:\n    profile: short\n", "workflows.api.timeouts.finalize_reserve: must be shorter than timeouts.total (set by profile short)", shortLayer},
+		{"a value neither set names the profile", minimalRepo + "workflows:\n  api:\n    profile: bare\n", "workflows.api.commands.build: is required (set neither by the repository nor by profile bare)", nil},
+		{"a value the profile set names the profile for a bidi workflow name", minimalRepo + "workflows:\n  \"a\\u202eb\":\n    profile: bare\n", "commands.build: is required (set neither by the repository nor by profile bare)", nil},
+		{"another project's layer", "version: 1\nproject: other\ngcp_project: acme-fugaro\n", `the project layer given is project "acme"'s`, nil},
+		{"an unanchored file", "version: 1\nproject: acme\n", "the project layer applies only to a fugaro.yaml whose gcp_project: names it", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, _, ps := Resolve([]byte(tc.repo), l)
+			lyr := l
+			if tc.layer != nil {
+				lyr = tc.layer
+			}
+			_, _, ps := Resolve([]byte(tc.repo), lyr)
 			var msgs []string
 			for _, p := range ps {
 				msgs = append(msgs, p.String())
@@ -577,41 +589,23 @@ func btoa(b bool) string {
 	return "false"
 }
 
-// TestResolveProfileCheckoutSurvivesDefaulting pins that a profile's
-// checkout: clone reaches the resolved config: applyDefaults (defaults.go)
-// only fills Checkout when it is "", and in Resolve's layered path that
-// check runs after the project layer, the profile and the repository are
-// already merged into one tree (resolve.go: the merged YAML is decoded into
-// c before applyDefaults(&c) runs), so a profile's value is never seen as
-// unset and clobbered back to the baked default.
-func TestResolveProfileCheckoutSurvivesDefaulting(t *testing.T) {
+// TestResolveDropsAProfilesRetiredCheckout pins that a profile's checkout
+// retires with the repository's (D3440): ParseProjectLayer drops the two
+// retired values, baked and clone, from the tree Resolve merges, so the
+// profile's value reaches nothing and the workflow resolves to the baked
+// default.
+func TestResolveDropsAProfilesRetiredCheckout(t *testing.T) {
 	head := "version: 1\nproject: acme\ngcp_project: acme-fugaro\n"
 	l := mustLayer(t, head+"profiles:\n  p:\n    checkout: clone\n    commands: { build: make, test: make test }\n")
 	c, res, ps := Resolve([]byte(minimalRepo+"git: { provider: github }\nprofile: p\n"), l)
 	if len(ps) > 0 {
 		t.Fatalf("problems: %v", ps)
 	}
-	w := c.Workflows[ImplicitWorkflow]
-	if w.Checkout != CheckoutClone {
-		t.Fatalf("Checkout = %q, want %q (the default must not override a profile's value)", w.Checkout, CheckoutClone)
+	if w := c.Workflows[ImplicitWorkflow]; w.Checkout != CheckoutBaked {
+		t.Fatalf("Checkout = %q, want %q (a profile's retired checkout must decide nothing)", w.Checkout, CheckoutBaked)
 	}
-	if got := res.SourceOf("workflows.default.checkout"); got != SourceProfile("p") {
-		t.Fatalf("SourceOf(checkout) = %q, want %q", got, SourceProfile("p"))
-	}
-}
-
-// TestResolveCrossLayerCheckoutConflict pins that checkout: clone's refusal
-// of a build-only key sees the merged workflow, not each layer alone: a
-// profile's image.apt plus the repository's own checkout: clone must be
-// refused together, with the problem attributed to the profile that set the
-// conflicting key (annotate in resolve.go).
-func TestResolveCrossLayerCheckoutConflict(t *testing.T) {
-	head := "version: 1\nproject: acme\ngcp_project: acme-fugaro\n"
-	l := mustLayer(t, head+"profiles:\n  p:\n    image: { apt: [jq] }\n    commands: { build: make, test: make test }\n")
-	_, _, ps := Resolve([]byte(minimalRepo+"git: { provider: github }\nworkflows:\n  web:\n    profile: p\n    checkout: clone\n"), l)
-	const path, msg = "workflows.web.image.apt", "checkout: clone runs the base image with no build; use checkout: baked to build an image"
-	if !hasProblem(ps, path, msg, 0) {
-		t.Fatalf("problems = %v, want one at %s: %s (a profile's image.apt and the repo's own checkout: clone must be checked together)", ps, path, msg)
+	if got := res.SourceOf("workflows.default.checkout"); got != SourceDefault {
+		t.Fatalf("SourceOf(checkout) = %q, want %q", got, SourceDefault)
 	}
 }
 
