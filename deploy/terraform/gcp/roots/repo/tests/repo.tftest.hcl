@@ -1292,56 +1292,11 @@ run "no_check" {
   }
 }
 
-run "vertex_only_when_asked" {
-  command = plan
-
-  module {
-    source = "../../modules/workflow"
-  }
-
-  variables {
-    project         = var.github.project
-    fugaro_project  = var.github.fugaro_project
-    region          = var.github.region
-    name            = "api"
-    repo_label      = var.github.repo.label
-    workflow        = var.github.repo.workflows.api
-    secrets         = var.github.repo.secrets
-    runs_bucket     = var.github.installation.runs_bucket
-    job_runner_role = var.github.installation.role_ids.job_runner
-  }
-
-  assert {
-    condition     = length(google_project_iam_member.vertex) == 1 && google_project_iam_member.vertex[0].role == "roles/aiplatform.user"
-    error_message = "a vertex workflow's account must get aiplatform.user"
-  }
-}
-
-run "vertex_not_asked" {
-  command = plan
-
-  module {
-    source = "../../modules/workflow"
-  }
-
-  variables {
-    project         = var.bitbucket.project
-    fugaro_project  = var.bitbucket.fugaro_project
-    region          = var.bitbucket.region
-    name            = "web"
-    repo_label      = var.bitbucket.repo.label
-    workflow        = var.bitbucket.repo.workflows.web
-    secrets         = var.bitbucket.repo.secrets
-    runs_bucket     = var.bitbucket.installation.runs_bucket
-    job_runner_role = var.bitbucket.installation.role_ids.job_runner
-  }
-
-  assert {
-    condition     = length(google_project_iam_member.vertex) == 0
-    error_message = "a workflow without vertex must not get aiplatform.user"
-  }
-}
-
+# No run here asserts on a job's Vertex grant any more: X8's release 2 plans
+# no job's account roles/aiplatform.user in any budget mode, so modules/workflow
+# declares no google_project_iam_member for a plan test to read. The absence is
+# pinned where the module's files are read,
+# deploy/terraform/terraform_test.go's TestJobAccountsProjectRolesAreExactly.
 run "deploy_job_false" {
   command = plan
 

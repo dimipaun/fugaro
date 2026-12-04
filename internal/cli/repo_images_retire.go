@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
+	"slices"
 
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/initflow"
@@ -63,6 +65,16 @@ const (
 	imageMapRetireDone   = "the repository-to-image map: repo_images only"
 	imageMapRetireWaits  = "the repository-to-image map: image_map stays, repo_images is not on the node yet"
 	imageMapRetireNoNode = "the repository-to-image map: no policy is published"
+	// imageMapRetireHeld is a member every key of which belongs to a repository
+	// this run holds: nothing here may be taken off, so the member stays whole
+	// (D3644 as amended).
+	imageMapRetireHeld = "the repository-to-image map: image_map stays for the repositories this run holds"
+	// imageMapRetireHeldPart is a member holding a key this run takes off
+	// beside one a held repository owns: the removal reaches the other key and
+	// leaves the held one's entry exactly as the node carries it (D3644 as
+	// amended), so the node keeps the member and may not be said to serve from
+	// repo_images alone.
+	imageMapRetireHeldPart = "the repository-to-image map: repo_images, and image_map stays for the repositories this run holds"
 	// imageMapRetireOtherVersion is the node written by another release, which
 	// is what a run reads at its own preview, before the policy stage — which
 	// runs earlier in this order — has migrated the node. The removal is the
@@ -107,6 +119,12 @@ type imageMapRetirePlan struct {
 	// that answers repo_images may lose the member the release behind reads.
 	retired bool
 	served  bool
+	// held is whether every key of the legacy member belongs to a repository
+	// this run holds: nothing here may be taken off, so the member stays whole
+	// (D3644 as amended). heldKeys is the node's own entry for each held
+	// repository, kept on the node the write lands — what Verify reads back.
+	held     bool
+	heldKeys projectpolicy.ImageMap
 	// found is whether a policy node is published at all, and wroteIt whether
 	// this run put the document at it.
 	found   bool
@@ -123,14 +141,20 @@ func (p *imageMapRetirePlan) line() string {
 		return imageMapRetireDone
 	case !p.served:
 		return imageMapRetireWaits
+	case p.held:
+		return imageMapRetireHeld
+	case len(p.heldKeys) > 0:
+		return imageMapRetireHeldPart
 	}
 	return imageMapRetireDone
 }
 
 // writes is whether this run has a write to make: the node carries the old
-// member, its map is served from repo_images (R2), and the credentials service
-// that reads the old member has been replaced by this run.
-func (p *imageMapRetirePlan) writes() bool { return p.retired && p.served }
+// member, its map is served from repo_images (R2), the credentials service that
+// reads the old member has been replaced by this run, and there is a key left
+// to take off — a member every key of which belongs to a held repository stays
+// whole (D3644 as amended).
+func (p *imageMapRetirePlan) writes() bool { return p.retired && p.served && !p.held }
 
 // imageMapRetireStage is the stage itself. It is SelfConfirming, like the
 // policy, the credentials copy and the required-CLI stamp: it takes its own
@@ -143,12 +167,29 @@ type imageMapRetireStage struct {
 	// across Check, Plan and Apply: each reads the node itself, so the ETag the
 	// write is conditional on is the one the write's own read took.
 	p *imageMapRetirePlan
+	// heldRepos is the repositories the run held before this stage (Held, D3644
+	// as amended): their keys stay on the node (read) and the stage says so in
+	// its own line (RepoLines).
+	heldRepos []string
 }
 
 func newImageMapRetireStage(e *initEngine) *imageMapRetireStage { return &imageMapRetireStage{e: e} }
 
 func (imageMapRetireStage) Name() string    { return initflow.ImageMapRetire }
 func (imageMapRetireStage) SelfConfirming() {}
+
+// Held takes the set of repositories the run held before this stage (D3644).
+func (s *imageMapRetireStage) Held(held []string) { s.heldRepos = held }
+
+// RepoLines is the stage's line for each repository the run holds: the removal
+// reached every other one, so this release's policy has not reached that one
+// (O4). A run that removed nothing, and one that holds nothing, reports none.
+func (s *imageMapRetireStage) RepoLines() []initflow.RepoLine {
+	if s.p == nil || !s.p.wroteIt || len(s.heldRepos) == 0 {
+		return nil
+	}
+	return heldRepoLines(s.heldRepos)
+}
 
 func (imageMapRetireStage) Left() initflow.Left {
 	return initflow.Left{Stage: initflow.ImageMapRetire, Kind: initflow.LeftCommand, Text: selfCommand() + " update"}
@@ -218,12 +259,50 @@ func (s *imageMapRetireStage) read(ctx context.Context) (*imageMapRetirePlan, er
 	if why := s.held(); why != "" {
 		return nil, &imageMapRetireSkip{reason: s.heldLine(why), undone: true}
 	}
+	// A held repository's key is not this run's to take off (D3644 as amended):
+	// the removal reaches every other repository and leaves this one exactly as
+	// the node carries it, so a release that retires the member does not reach a
+	// repository the run could not finish. A member every key of which is held
+	// stays whole, and the run has nothing to write.
+	heldKeys, restKeys := splitHeldImageMap(node.ImageMap, s.heldRepos)
+	if len(restKeys) == 0 && len(heldKeys) > 0 {
+		p.held, p.heldKeys = true, heldKeys
+		return p, nil
+	}
+	if len(heldKeys) > 0 {
+		body, err := patchPolicyJSON(raw, imageMapMemberKey, heldKeys)
+		if err != nil {
+			return nil, userErr("keeping the held repositories' entries in the repository-to-image map on %s: %v", projectpolicy.PathShared(), err)
+		}
+		p.body, p.heldKeys = body, heldKeys
+		return p, nil
+	}
 	body, err := dropPolicyJSONMember(raw, imageMapMemberKey)
 	if err != nil {
 		return nil, userErr("removing the repository-to-image map's legacy member from %s: %v", projectpolicy.PathShared(), err)
 	}
 	p.body = body
 	return p, nil
+}
+
+// splitHeldImageMap splits the legacy member's entries into the ones a held
+// repository owns and the ones this run takes off. A slug is a repository's
+// owner/name, and the member's keys are the same spelling (projectpolicy.ImageMap).
+func splitHeldImageMap(m projectpolicy.ImageMap, held []string) (heldKeys, restKeys projectpolicy.ImageMap) {
+	for key, entry := range m {
+		if slices.Contains(held, key) {
+			if heldKeys == nil {
+				heldKeys = projectpolicy.ImageMap{}
+			}
+			heldKeys[key] = entry
+			continue
+		}
+		if restKeys == nil {
+			restKeys = projectpolicy.ImageMap{}
+		}
+		restKeys[key] = entry
+	}
+	return heldKeys, restKeys
 }
 
 // held is why this run may not take the legacy member away even though there is
@@ -285,6 +364,9 @@ func (s *imageMapRetireStage) Check(ctx context.Context) (initflow.Status, error
 		return initflow.Status{State: initflow.Done, Detail: p.line()}, nil
 	}
 	if !p.served {
+		return initflow.Status{State: initflow.Skipped, Detail: p.line()}, nil
+	}
+	if p.held {
 		return initflow.Status{State: initflow.Skipped, Detail: p.line()}, nil
 	}
 	return initflow.Status{State: initflow.Todo, Detail: p.line()}, nil
@@ -394,8 +476,19 @@ func (s *imageMapRetireStage) Verify(ctx context.Context) error {
 	}
 	if _, has, err := jsonMember(raw, imageMapMemberKey); err != nil {
 		return err
-	} else if has {
+	} else if has && len(p.heldKeys) == 0 {
 		return fmt.Errorf("the policy node still carries its %s member, though this run removed it", imageMapMemberKey)
+	}
+	if len(p.heldKeys) > 0 {
+		// The removal kept the held repositories' keys: the node still carries
+		// the member, and nothing else.
+		node, ok, err := projectpolicy.Decode(raw)
+		if err != nil || !ok {
+			return fmt.Errorf("reading back the policy node's %s member (found=%v): %v", imageMapMemberKey, ok, err)
+		}
+		if !maps.Equal(node.ImageMap, p.heldKeys) {
+			return fmt.Errorf("the policy node's %s is %v, want the held repositories' entries alone (%v), which this run keeps", imageMapMemberKey, node.ImageMap, p.heldKeys)
+		}
 	}
 	return nil
 }

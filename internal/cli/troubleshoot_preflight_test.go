@@ -30,8 +30,12 @@ func preflightSpec() *task.Spec {
 }
 
 // preflightRepoYAML is the fixture repository's fugaro.yaml on the workflow a
-// diagnosis is judged on: checkout: baked, the mode whose job image is judged
-// from its build record rather than from the installation's base image.
+// diagnosis is judged on: checkout: baked. The fixture publishes no profile, so
+// the repository's provider has no shared job and the diagnosis keeps the
+// per-repository job, whose derived image the image gates judge from its build
+// record (checkImageSince). A baked workflow on a project that does serve the
+// repository runs on a shared job instead, whose image is the catalog default
+// or the installation's base image (projectJobImage), judged by that.
 func preflightRepoYAML() string {
 	return strings.Replace(projectJobRepoYAML, "checkout: clone", "checkout: baked", 1)
 }

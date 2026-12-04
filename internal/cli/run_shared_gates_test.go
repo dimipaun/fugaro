@@ -22,13 +22,12 @@ const sharedJobCatalogYAML = `image_catalog:
 `
 
 // bakedSharedJobFixture is a shared-job fixture whose web workflow is
-// checkout: baked and whose launch therefore lands on the shared job
-// (infra.SharedJobBaked, which AS1 deletes): the state AS9's gates are about,
-// before the launcher change that makes it the ordinary one.
+// checkout: baked and whose launch therefore lands on the shared job — the
+// ordinary state since AS1 dropped the checkout gate: what AS9's gates are
+// about.
 func bakedSharedJobFixture(t *testing.T, catalog string) *projectJobFixture {
 	t.Helper()
 	f := newProjectJobFixture(t)
-	admitSharedJobBaked(t)
 	if catalog != "" {
 		f.appendConfig(t, catalog)
 	}

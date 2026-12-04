@@ -66,7 +66,6 @@ defaults:
 // become every repository's (internal/infra's projectJobEnv).
 func TestSharedJobLaunchWritesNoModelEnvironment(t *testing.T) {
 	f := newProjectJobFixtureMode(t, "enforce")
-	admitSharedJobBaked(t)
 	isolateCache(t)
 	f.appendConfig(t, sharedJobProviderConfig)
 	publishedLayer(t, f.cloudFixture, sharedJobModelLayer)
