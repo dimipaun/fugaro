@@ -3456,8 +3456,8 @@ func claudeAccountFor(ctx context.Context, env *cloudEnv, repo, flag, stage, ref
 //
 // Reading such a name through the block again is wrong in both shapes that
 // carry one, and neither is a missing check: a task launched as it stands — a
-// repeat, a --retry — is placed in the job of its own variant
-// (JobName(slug, WorkflowVariant(workflow, spec.OAuthToken))), so the checks
+// repeat, a --retry — is placed on its repository's per-repository job
+// (JobName(slug, workflow)), so the checks
 // would be asked about the alias' target while the credential mounted is the
 // recorded name's, and a follow-up would be moved onto that target, off the
 // account its previous run resolved, which is exactly what a follow-up may not
@@ -3703,22 +3703,19 @@ func claudeAccountChoice(ctx context.Context, env *cloudEnv, repo, flag, stage, 
 // no mix at all (docs/mixed-credentials/spec.md §11).
 //
 // It is the launch's own account for a mixed run and not the stages' alone,
-// because the account is what picks the job: spec.OAuthToken names the job
-// variant (JobName(slug, WorkflowVariant(workflow, token)), internal/cli), the
-// job that mounts the account's token is that variant and no other, and the
-// runner's own environment is where the review stage reads the credential from
-// (agent.OAuthStageEnv). A mixed run that started on the base job would refuse
-// its own review stage for a token nothing mounted — Check 290's failure. The
-// account stays the stages': the coder's stages keep the provider key the
-// gateway holds, and the runner is what builds each stage's environment (B3).
+// because the account is what the run's identity carries and what the review
+// stage reads its credential from: the runner's own environment is where the
+// review stage reads it (agent.OAuthStageEnv), and a mixed run whose identity
+// named no such account would refuse its own review stage for a credential the
+// service does not serve it — Check 290's failure. The account stays the
+// stages': the coder's stages keep the provider key the gateway holds, and the
+// runner is what builds each stage's environment (B3).
 //
 // Rung 2 comes first and is served as written — a stage key is a declaration
 // about that stage, whatever its model — and rung 4 follows under the whole of
 // mixedStageAccount's rule, so the two rungs and the order are exactly the ones
-// claudeAccountFor's stage path reads. That is what keeps the launch's job and
-// the credential the review stage runs on the same account, and the job set
-// agrees: mixedStageAccounts (internal/infra) builds a variant for each stage
-// key and for rung 4's account, so the job this resolves always exists.
+// claudeAccountFor's stage path reads. That is what keeps the launch's identity
+// and the credential the review stage runs on the same account.
 func mixedRunAccount(ctx context.Context, env *cloudEnv, repo, auth string, co *config.Config) (string, string, error) {
 	if auth != "api-key" {
 		return "", "", nil
@@ -6174,14 +6171,24 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	// job whose account segment is that value — and on the review-only variant
 	// of it, which is the one job a review served by that credential runs on
 	// (D1417, D1422, AK6a). A launch the shared path resolved can be on either;
-	// a per-repository launch derives its job's name from the account segment
-	// (gcp.WorkflowVariant), and no installation deploys a job of its own under
-	// this one. Starting it would be Cloud Run's 404 for a job this
-	// installation was never asked for; the launch stops here instead, before
-	// the claim, as the account gate's refusals do.
+	// a per-repository launch has no account axis to place the value on (JX6),
+	// so starting it would run a job this installation was never asked for. The
+	// launch stops here, before the claim, as the account gate's refusals do.
 	if job == nil && config.AxisNonAccountValue(spec.OAuthToken) {
-		return res, userErr("this launch names %s (%s) as the run's own account, and this repository runs on a job of its own: the value is not a Claude account and no per-repository job holds it, so the job this launch derived from the name is one no installation was ever asked for. The jobs it names are the shared project job of a profile that lists it and that job's review-only variant, and a repository reaches them when the published policy serves a profile for its provider and its workflow runs on a shared job — which a repository the policy serves no profile for does not. Nothing was launched: no claim was taken, no budget token was minted and Cloud Run was not called. Have the published policy serve this repository from a profile of its provider, or launch without --token",
+		return res, userErr("this launch names %s (%s) as the run's own account, but the value is not a Claude account and a per-repository job carries no account segment: the shared project job of a profile that lists it is the job it names, and a repository reaches one only when the published policy serves a profile for its provider. Nothing was launched: have the published policy serve this repository from a profile of its provider, or launch without --token",
 			nonAccountPhrase(spec.OAuthToken), spec.OAuthToken)
+	}
+	// A named Claude account cannot run on a per-repository job (JX6, F48): the
+	// job carries no account segment, so the runner — which still places a
+	// per-repository run by the account variant until JX9 — would halt it at
+	// bootstrap, and on a repository the credentials service does not serve the
+	// plain job mounts only the default account's token, so the run would
+	// silently use the wrong account. The launch stops here, before the claim,
+	// and starts again once `fugaro update` has moved the repository onto the
+	// profile job that serves the account.
+	if job == nil && projectJobAccount(spec.OAuthToken) != "" {
+		return res, userErr("a per-repository job mounts only the default account, so %s cannot ride it: run `fugaro update` to serve the account from a profile job",
+			pluginwire.Printable(spec.OAuthToken))
 	}
 	// R4: the job this launch targets — the repository's own, where the shared
 	// path resolved none — is read before the claim and before the mint, and a
@@ -6193,10 +6200,9 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	// where the job is the repository's own and nowhere else: a launch that
 	// resolved a shared project job runs the job the project named (lspec.Job
 	// below), and the backend reads no workflow from the spec for a job it is
-	// handed by name. It is also the one derivation the account axis's
-	// non-account value cannot survive — gcp.WorkflowVariant refuses the
-	// sentinel's doubled hyphen — and a launch on the job the sentinel's
-	// profile deploys needs no per-repository name at all.
+	// handed by name. The account is no part of it (JX6): a per-repository job
+	// carries no account segment, and every launch runs the job its profile and
+	// entry decide.
 	//
 	// It is derived here, before the ask below, because the variant is half of
 	// the account a per-repository job's execution runs as (runAccount): a
@@ -6207,10 +6213,10 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	// tampered bucket data could all reach here.
 	variant, ok := spec.Workflow, true
 	if job == nil {
-		variant, ok = jobWorkflow(spec.Workflow, spec.OAuthToken)
+		variant, ok = repoJobVariant(spec.Workflow)
 	}
 	if !ok {
-		return res, userErr("workflow %s is not a plain workflow name, so it can't be combined with Claude account %s; nothing started", oneLineCLI(spec.Workflow), pluginwire.Printable(spec.OAuthToken))
+		return res, userErr("workflow %s is not a plain workflow name, so no per-repository job can be derived from it; nothing started", oneLineCLI(spec.Workflow))
 	}
 	// The run's identity, asked of the installation's credentials service
 	// before this launch takes its claim and before it writes anything of the
