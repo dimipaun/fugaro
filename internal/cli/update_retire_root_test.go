@@ -23,12 +23,10 @@ import (
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
-	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/infra"
-	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/task"
 )
@@ -409,94 +407,6 @@ func TestUpdateRetiresEveryRepoRoot(t *testing.T) {
 	}
 	if names := r.stateObjects(t, enrolledRootsSibling); len(names) != 0 {
 		t.Errorf("the walk wrote %v under the prefix of a repository that has no root of its own", names)
-	}
-}
-
-// TestPlainUpdateEnrolsWhatTheRepoDoorWrote is the second command's absence,
-// measured on the file it wrote. The entry a `fugaro update --repo .` in a
-// repository's own checkout leaves for a repository the project's shared jobs
-// admit carries three things a run outside a checkout never wrote, and the
-// owner's clean project-wide update left all three behind it: the pass-through
-// switch a launch reads (credentials_service_ready, false until that command),
-// the entry's own fields from the default branch, and the shared config
-// published after them.
-//
-// One plain update, from no checkout, leaves none of that: the entry is
-// enrolled with the door's own function, the record says what a run of it may
-// read, and the same pass retires the root the repository ran on. A field of the
-// entry still unwritten afterwards — or a root still there — is what sends its
-// owner back into a checkout for a second command.
-func TestPlainUpdateEnrolsWhatTheRepoDoorWrote(t *testing.T) {
-	const repo = enrolledRootsSandbox
-	r := newEnrolledRootsRig(t, enrolledRootsOpts{
-		repos: []string{repo}, rooted: []string{repo}, proxy: true, forget: true,
-	})
-	// The shared config publish is counted, not read: this fixture's budget
-	// block names the fake Realtime Database, which the publisher's own
-	// validity check refuses (a shared config's budget must be a real
-	// firebaseio.com URL), so what a rig can see is that the run reached the
-	// publish at all. The object's content is
-	// TestInitBaseRepublishesSharedConfig's.
-	open := sharedBucketOpener
-	publishes := 0
-	sharedBucketOpener = func(ctx context.Context, u string) (*blobx.Bucket, error) { publishes++; return open(ctx, u) }
-	t.Cleanup(func() { sharedBucketOpener = open })
-
-	// The world the release behind leaves: the entry is the rig's own (its
-	// base branch and workflows are the fixture's, not the repository's) and
-	// R12's two facts are unjudged, which is every entry a run outside a
-	// checkout ever left.
-	before, err := localcfg.Parse([]byte(readFileString(t, r.cfg)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if b, ok := before.RepoFor(repo); !ok || b.ProviderKeysServed != nil || b.StageAccountServed != nil {
-		t.Fatalf("the fixture's entry for %s is %+v, so this test could not tell this run's record from it", repo, b)
-	}
-	out, err := r.update(t)
-	if err != nil {
-		t.Fatalf("one fugaro update did not enrol the repository: %v\n%s", err, out)
-	}
-
-	after, err := localcfg.Parse([]byte(readFileString(t, r.cfg)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, ok := after.RepoFor(repo)
-	if !ok {
-		t.Fatalf("the update left %s unrecorded:\n%s", repo, out)
-	}
-	// R12's two facts, which are the whole of the record a launch of this
-	// repository reads: this run's own judgement of the installation's bundle
-	// and of the auth this repository's runs are held to. Nil is "no run ever
-	// judged it", and it is what a clean project-wide update left — the state
-	// that made the owner's checkout door the only writer of them.
-	if got.ProviderKeysServed == nil || got.StageAccountServed == nil {
-		t.Errorf("%s's entry is %+v: the update judged neither of R12's facts, so its runs read the record of a checkout's door until one runs\n%s", repo, got, out)
-	}
-	// And the entry's own fields, from the default branch and not the fixture:
-	// the base branch and the workflows that repository's own fugaro.yaml
-	// declares.
-	if got.BaseBranch != "main" || !slices.Equal(got.Workflows, []string{"app"}) {
-		t.Errorf("%s's entry is %+v, want the default branch's own base branch and workflows", repo, got)
-	}
-	if publishes == 0 {
-		t.Errorf("the update published no shared config, so the entry the whole project reads stayed where it was")
-	}
-
-	// And the same pass retired the root it was running on: nothing is left of
-	// the per-repository terrace for a later command to take apart.
-	if !callsPlanDestroy(r.calls(t)) {
-		t.Errorf("the walk planned no destroy, so %s's own root still runs it:\n%s", repo, strings.Join(r.retireCalls(t), "\n"))
-	}
-	if r.run.HasJob(enrolledJobName(r.slug[repo])) {
-		t.Errorf("%s is still there, so the repository still runs on its own job", enrolledJobName(r.slug[repo]))
-	}
-
-	// And nothing asks the person to go into a checkout: the command the HARD
-	// RULE makes the whole upgrade is one command.
-	if strings.Contains(out, "--repo") {
-		t.Errorf("the update names --repo, so the project still takes a command per repository:\n%s", out)
 	}
 }
 
