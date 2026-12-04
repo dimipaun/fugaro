@@ -234,8 +234,13 @@ while :; do
 done
 
 if [ "$timed_out" = 1 ]; then
-  "$fugaro" cancel "$run_id" --project "$project" --repo "$target_repo" >"$scratch/cancel.out" 2>&1 \
+  # cancel takes no --repo: <repo-slug>/<run-id> names the run. It lets the runner open a
+  # draft PR first, so the run is read again for it.
+  cancel_ref=$(jq -r '.run // empty' "$scratch/show.json" 2>/dev/null || true)
+  "$fugaro" cancel "${cancel_ref:-$run_id}" --project "$project" >"$scratch/cancel.out" 2>&1 \
     || printf '%s: could not cancel %s: see %s\n' "$prog" "$run_id" "$scratch/cancel.out" >&2
+  "$fugaro" runs show "$run_id" --project "$project" --repo "$target_repo" --json >"$scratch/show.json" 2>"$scratch/show.err" || true
+  pr=$(jq -r '.pr // empty' "$scratch/show.json" 2>/dev/null || true)
 fi
 
 # The pull request is closed either way: the canary only proves the run, and the

@@ -480,6 +480,9 @@ func TestCanaryCancelsATimedOutRun(t *testing.T) {
 	if !strings.Contains(string(cancel), "run-abc123") {
 		t.Errorf("cancel did not name the run: %q", string(cancel))
 	}
+	if strings.Contains(string(cancel), "--repo") {
+		t.Errorf("fugaro cancel takes no --repo: %q", string(cancel))
+	}
 }
 
 // TestCanaryPassesNoTotalTimeout: the run takes its bound from the rehearsal
