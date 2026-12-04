@@ -87,7 +87,7 @@ func runOrchestratorCompact(cmd *cobra.Command, o *orchestratorCompactOptions) e
 	}
 	_, rep := orchestrator.Compact(s, now)
 	if len(rep.Dropped) == 0 {
-		return printOrchestratorCompact(cmd, o, t.id, rep, nil, false)
+		return printOrchestratorCompact(cmd, o, t.id, rep, nil, o.dryRun)
 	}
 	if o.dryRun {
 		return printOrchestratorCompact(cmd, o, t.id, rep, nil, true)

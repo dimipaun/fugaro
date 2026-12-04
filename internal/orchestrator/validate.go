@@ -158,11 +158,24 @@ func decodeStateForStore(raw []byte) (State, error) {
 }
 
 // encodeStateForStore is the writing the state node's store does, and it leaves
-// the size target to Apply for the reason decodeStateForStore leaves it to the
-// reader: Apply refuses a patch whose result is over the target (patch.go), so
-// a state that reaches a store's write is one Apply already judged. A compaction
-// that shrank a node without reaching the compact target is such a state, and
-// refusing it here would throw away the one write the corner lets through.
+// the size target out for the reason decodeStateForStore leaves it to the
+// reader: the target is Apply's fence, not the transport's, and the store's own
+// write must be able to land the two states Apply admits over it.
+//
+// The first is a compaction that shrank the node without reaching the compact
+// target — a node whose protected history is itself over the target, which the
+// daemon and `fugaro orchestrator compact` still write, so that what could be
+// dropped is dropped rather than left for a node that can take no other write.
+// The second is a writer that does not go through Apply at all: adoption adds
+// the runs already in flight to the node (adopt.go), and a daemon's start-up
+// migration rewrites a node it read. A refusal here would leave both undone — an
+// in-flight run unadopted, a node unmigrated — and what adoption can add is
+// bounded by the item cap it checks, while every cycle compacts before it writes
+// anything else (compact.go, OpCompact), so a node over the target is one the
+// very next tick brings back under it.
+//
+// What keeps the target a fence is Apply: an ordinary patch whose result is over
+// it is refused there, whatever this writes.
 func encodeStateForStore(s State) ([]byte, error) {
 	if err := validateState(s, false); err != nil {
 		return nil, err

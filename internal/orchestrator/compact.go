@@ -146,8 +146,11 @@ func compacted(orig, s State, rep CompactReport, dropped map[string]int) (State,
 		// Nothing was droppable: the node is returned exactly as it came in, so
 		// a compaction of a node it cannot shrink is a byte-for-byte no-op
 		// rather than a rewrite that happens to leave the same sections behind.
-		// The op that writes it (OpCompact) is admitted over target only when it
-		// strictly shrinks, and this is what keeps that fence honest.
+		// Clone alone would have moved the bytes — it writes a nil slice as []
+		// where the document it read said null, two bytes a slice — and a write
+		// that lands no drop should not be a write at all. The op that writes it
+		// (OpCompact) is admitted over target only when it strictly shrinks, and
+		// this is what keeps that fence honest.
 		rep.After = rep.Before
 		rep.Reached = rep.Before <= CompactTarget
 		return orig, rep
