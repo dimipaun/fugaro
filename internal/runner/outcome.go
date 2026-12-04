@@ -39,6 +39,15 @@ func latestVerifiedTest(records []verify.Record, sha string) *verify.Record {
 // exists for the final commit.
 const ReasonNoVerifiedTest = "no verified test run on the final commit"
 
+// ReasonVerifyTimeout is Decide's reason when the final commit's test verify
+// was still running when its own clock ran out. Its class is verify_timeout
+// (failure.ClassForVerify), and the sentence says the suite did not finish
+// rather than that it failed: the two read differently to a person deciding
+// whether to raise timeouts.verify or fix the work (owner ruling 2026-12-04;
+// the stalled-PR follow-up's F65 is the gap this closes, a timeout that read as
+// "tests failing" with zero failures).
+const ReasonVerifyTimeout = "the final commit's test verify ran out of time"
+
 // ReasonNoHandBack is Decide's reason when the level the run resolved owes the
 // agent's own hand-back file and the agent wrote none (LV5.1). The file is
 // pr.md on a first run and followup.md on a follow-up, which is handBack's own
@@ -223,6 +232,12 @@ func Decide(records []verify.Record, finalSHA string, last *runstore.ReviewSumma
 	case latest == nil:
 		return blockedDecision(ReasonNoVerifiedTest, failure.ClassForVerify(verify.Record{}, finalSHA))
 	case !latest.Passed:
+		if latest.TimedOut {
+			// A stopped suite left no result to call failing: it is the
+			// setting's clock, not the work, and the class says so
+			// (failure.ClassForVerify asks the timeout first).
+			return blockedDecision(ReasonVerifyTimeout, failure.ClassForVerify(*latest, finalSHA))
+		}
 		return blockedDecision("tests failing on the final commit", failure.ClassForVerify(*latest, finalSHA))
 	case pendingOwner(owner) > 0:
 		// Above the verdicts, and above the tolerance below: the round that

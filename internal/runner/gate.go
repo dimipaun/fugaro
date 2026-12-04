@@ -481,22 +481,79 @@ func (r *run) endHalted(ctx context.Context, h *runstore.Halt) {
 // here: its step's commit is the commit its pull request carries
 // (deterministicFinalize, digest.go), so the step's verify is the run's last.
 func (r *run) verifyOnce(ctx context.Context, kind verify.Kind, what string, final bool) {
-	if _, err := verify.Run(ctx, verify.Options{StateDir: r.d.StateDir, Kind: kind, Fence: r.childFence(), Final: final, Env: r.env}); err != nil {
-		r.d.Log.Warn("verifying "+what+" failed", "err", r.redact(err.Error()))
-	}
+	r.verifyRecord(ctx, verify.Options{StateDir: r.d.StateDir, Kind: kind, Fence: r.childFence(), Final: final, Env: r.env}, what)
 }
 
-// finalVerify is the run's last verify, made once after its stages and before
+// verifyRecord runs one verify.Options and answers its record; false when the
+// run could not make one (verify.Run's own error, logged and never
+// special-cased: it leaves no passing record, so the run ends a draft the same
+// way a failed `fugaro verify` during implement would). what names the work,
+// for the log alone.
+func (r *run) verifyRecord(ctx context.Context, o verify.Options, what string) (verify.Record, bool) {
+	rec, err := verify.Run(ctx, o)
+	if err != nil {
+		r.d.Log.Warn("verifying "+what+" failed", "err", r.redact(err.Error()))
+		return verify.Record{}, false
+	}
+	return rec, true
+}
+
+// verifyAttempt bounds one verify attempt by timeouts.verify and the run's
+// finalize reserve, measured from when it starts, and runs it. ok is false
+// when the reserve already holds: there is no budget for another attempt, which
+// is what lets finalVerify's own retry spend the run's remaining time after an
+// attempt that ended at its wall.
+func (r *run) verifyAttempt(ctx context.Context, o verify.Options, what string) (verify.Record, bool) {
+	deadline, _ := r.budget.StepDeadline(r.wf.Timeouts.Verify.Duration)
+	if !r.budget.Now().Before(deadline) {
+		return verify.Record{}, false
+	}
+	actx, cancel := context.WithDeadline(ctx, deadline)
+	defer cancel()
+	o.StateDir, o.Fence, o.Env = r.d.StateDir, r.childFence(), r.env
+	return r.verifyRecord(actx, o, what)
+}
+
+// finalVerify is the run's last verify, made after its stages and before
 // finalize, on the commit the run ships. It is what a pull request's readiness
 // reads (latestVerifiedTest, outcome.go), and what a repository whose test
 // command has never heard of the two scopes runs exactly as it always did.
 //
-// The caller bounds its context by timeouts.verify and the run's finalize
-// reserve: it is not a stage — no model call, no stage timeout — and finalize's
-// own context is the reserve alone, which is shorter than a repository's test
-// command. A failure here is not special-cased, exactly as verifyOnce's is not:
-// it leaves no passing record for the commit, so the run ends a draft the same
-// way a failed `fugaro verify` during implement would.
+// It makes at most two attempts (owner ruling 2026-12-04: flakes are a reality
+// and the final verify must tolerate them), each bounded by timeouts.verify and
+// the finalize reserve from when it starts (verifyAttempt), so an attempt that
+// ends at its own wall leaves the retry its share of the run's budget:
+//
+//   - a run that failed on tests re-runs those tests through the repository's
+//     commands.rerun_failed. A test that passes the second time is recorded
+//     flaky and counts as passed for readiness (verify.compareRerun), and a
+//     test that fails both times stays failed (item 4 of the ruling).
+//   - a run whose suite was still going when its clock ran out (0 failures)
+//     is a verify_timeout, not tests failing (failure.ClassForVerify), and gets
+//     one more attempt of the selection with the time that is left.
+//
+// A repository without commands.rerun_failed cannot re-run a failed set, so it
+// keeps the old behavior: one attempt, the record it leaves. No retry is made
+// when the run itself was cancelled or halted: verifyAttempt's fresh deadline
+// and the guard here keep a dead context from spawning one.
 func (r *run) finalVerify(ctx context.Context) {
-	r.verifyOnce(ctx, verify.KindTest, "the run's last verify", true)
+	const what = "the run's last verify"
+	rec, ok := r.verifyAttempt(ctx, verify.Options{Kind: verify.KindTest, Final: true}, what)
+	if !ok || rec.Passed {
+		return
+	}
+	switch {
+	case len(rec.Failed) > 0:
+		if r.wf.Commands.RerunFailed == nil || ctx.Err() != nil {
+			return
+		}
+		r.d.Log.Info("the final verify failed; rerunning the failed tests once", "failed", len(rec.Failed))
+		r.verifyAttempt(ctx, verify.Options{Kind: verify.KindTest, Rerun: true}, what+" (rerun of the failed tests)")
+	case rec.TimedOut:
+		if ctx.Err() != nil {
+			return
+		}
+		r.d.Log.Info("the final verify timed out; running it once more")
+		r.verifyAttempt(ctx, verify.Options{Kind: verify.KindTest, Final: true}, what+" (rerun after the timeout)")
+	}
 }

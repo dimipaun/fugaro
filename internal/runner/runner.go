@@ -1339,18 +1339,15 @@ func Run(ctx context.Context, d Deps) (rec *runstore.Record, err error) {
 	// verify on the commit that ships (latestVerifiedTest, outcome.go). It
 	// runs here, before finalize and on the run's own budget, because
 	// finalize's context is the reserve alone and a repository's test command
-	// is longer than that; the deadline below is timeouts.verify, or the
-	// reserve's own moment when that comes first. A report run makes its own
-	// last verify, on the step's commit finalize puts the branch back to
-	// (verifyOnce, digest.go); a reviewer replay runs no test of its own
+	// is longer than that; finalVerify bounds each of its attempts by
+	// timeouts.verify and the reserve (verifyAttempt, gate.go). A report run
+	// makes its own last verify, on the step's commit finalize puts the branch
+	// back to (verifyOnce, digest.go); a reviewer replay runs no test of its own
 	// (abreplay.go, D728), so it gets none here either; a run that halted,
 	// opens no pull request, or has only the reserve left, spends nothing on it.
 	_, reportRun := r.deterministicStepOf()
 	if !reportRun && r.replay == "" && !r.skipPR && r.haltValue() == nil && !r.budget.Exhausted() {
-		deadline, _ := r.budget.StepDeadline(r.wf.Timeouts.Verify.Duration)
-		vctx, cancelVerify := context.WithDeadline(runCtx, deadline)
-		r.finalVerify(vctx)
-		cancelVerify()
+		r.finalVerify(runCtx)
 	}
 	// The stop's own last call, before anything that cannot make one: a
 	// governance halt asks the stopping agent for the three fields of its
