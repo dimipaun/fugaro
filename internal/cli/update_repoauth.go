@@ -25,6 +25,9 @@ const authVertex = "vertex"
 // checkout's agent.oauth_token alone: that function is what decided which job
 // variants exist and which token each mounts, so reading it from the job set
 // keeps this answer and the deployed jobs from ever naming different accounts.
+// That set is the default account alone since JX7, which plans no job per
+// named account, so the accounts a run may still reach through the credentials
+// service are the routing table's own business and not this line's.
 //
 // The cascade's answer is the launcher's own credentials first and the project's
 // key after them, which is the cascade's two tiers as the ordinary configuration
