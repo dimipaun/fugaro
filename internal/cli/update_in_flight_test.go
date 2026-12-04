@@ -411,17 +411,25 @@ func TestUpdateCountsPausedRuns(t *testing.T) {
 			t.Errorf("the note counts a node whose run did not end paused as a paused run in flight, and nothing will resume it: %q", got)
 		}
 	})
-	t.Run("a pause past its resume time is not", func(t *testing.T) {
+	t.Run("a pause past its resume time still stands over nothing", func(t *testing.T) {
 		r := newConvergeRig(t, v7Node())
 		startRunInFlight(t, r)
 		// The pause is one the orchestrator owes a resume: its time has passed, so
-		// it is due and not standing, and the note must not claim the update finds
-		// it holding a chain (the defect of the fourteen runs the update kept
-		// calling in flight).
+		// it is due and not standing, and the paused line must not claim the update
+		// finds it holding a chain (the defect of the fourteen runs the update kept
+		// calling in flight). Its chain is still live, though — the orchestrator is
+		// about to resume it on a job this update may have rewritten — so the count
+		// and the steps still see it (mountsDropReachesPausedRuns).
 		startPausedRunWith(t, r, false, runstore.StatusPaused, time.Now().Add(-time.Minute))
 		got := inFlightLine(t, convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"}))
-		if !strings.Contains(got, "1 run in flight") || strings.Contains(got, "paused") {
+		if !strings.Contains(got, "2 runs in flight") {
+			t.Errorf("the note drops a due pause's chain from the count, and it is in flight: the orchestrator resumes it at its tick: %q", got)
+		}
+		if strings.Contains(got, "\n  paused: ") {
 			t.Errorf("the note counts a pause whose resume time has passed as one that still stands, and the orchestrator owes it a resume: %q", got)
+		}
+		if !strings.Contains(got, "model mounts: a paused run resumes without them") {
+			t.Errorf("the note drops a due pause before the steps that reach it, and the mounts this update takes off the job are exactly what the resumed chain meets: %q", got)
 		}
 	})
 	t.Run("no pause, no line", func(t *testing.T) {

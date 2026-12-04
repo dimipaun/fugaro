@@ -277,11 +277,16 @@ launcher has cancelled is not counted either — the chain is over and no guard 
 in the bucket for a window and age out together, which is what bounds this figure over an
 installation's history.
 
-A pause whose resume time has passed is not counted. The orchestrator owes it a resume the moment
-its time comes (D3185), so it is due and not standing: a node past its `resume_at` that nothing has
-resumed is the defect the line was written against — the pause that never came back — and the note
-must not keep claiming it holds a chain. The comparison is the service's own instant, in epoch
-milliseconds UTC (the unit `runstore.PauseNode` keeps), against the door's clock.
+A pause whose resume time has passed is not counted as one that still stands, though it is still in
+flight. The orchestrator owes it a resume the moment its time comes (D3185), so it is due and not
+standing: a node past its `resume_at` that nothing has resumed is the defect the paused line was
+written against — the pause that never came back — and that line must not keep claiming it holds a
+chain. The pause is not out of the count itself, and must not be: its chain is live and the
+orchestrator brings it back on a job this update may have rewritten, which is exactly what the
+model mounts' step is about (`mountsDropReachesPausedRuns`) — so the count and the steps read every
+suspended chain, and only the paused line under the count reads the ones whose time has not come.
+The comparison is the service's own instant, in epoch milliseconds UTC (the unit
+`runstore.PauseNode` keeps), against the door's clock.
 
 What that figure is, exactly, is the count of the pauses the door can see standing, and not a
 promise that the orchestrator still has each resume to do. The contract puts no resumed mark on the
