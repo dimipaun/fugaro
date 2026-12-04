@@ -378,7 +378,11 @@ func retirement(addr string, spec RepoSpec) Retirement {
 		}
 		r.Kind = "image registry"
 		r.Cause = registryCause(spec)
-		r.Kept = KeptRegistry
+		// A registry the repository no longer plans is recreatable (D3430):
+		// the module destroys it, so the row promises nothing survives it.
+		if spec.DerivedImage {
+			r.Kept = KeptRegistry
+		}
 	case "google_artifact_registry_repository_iam_member":
 		r.Kind = "IAM member"
 		if name == "operator_images" {
@@ -862,7 +866,7 @@ func RetireAllowDelete(p *tf.Plan, rets []Retirement) []string {
 		if !slices.Contains(rc.Change.Actions, "delete") {
 			continue
 		}
-		if inSet[rc.Address] {
+		if inSet[rc.Address] || inSet[addressBeforeTheCount(rc.Address)] {
 			out = append(out, rc.Address)
 		}
 	}

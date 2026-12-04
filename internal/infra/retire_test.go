@@ -705,7 +705,7 @@ func TestFillFromStateProtectsTheRegistry(t *testing.T) {
 	if rets[0].Logical != "" || rets[0].Job != "" || rets[0].Region != "" || rets[0].SecretID != "" {
 		t.Errorf("the registry filled %+v; it has none of those attributes", rets[0])
 	}
-	if got := retirement("module.repo.google_artifact_registry_repository.images", RepoSpec{}); got.Kind != "image registry" || got.Kept == "" {
+	if got := retirement("module.repo.google_artifact_registry_repository.images", RepoSpec{DerivedImage: true}); got.Kind != "image registry" || got.Kept == "" {
 		t.Errorf("retirement = %+v, want the registry's own words", got)
 	}
 }
