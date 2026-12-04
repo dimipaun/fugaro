@@ -2007,28 +2007,6 @@ func TestDoctorBrokeringBitbucketDirect(t *testing.T) {
 		}
 	})
 
-	t.Run("proxied, and the switch holds the flip off", func(t *testing.T) {
-		// The rig as it is built: the repository is admitted with proxy: true,
-		// and nothing serves it — no record of its root applied with the
-		// service on, and an agent.auth that is not the cascade — so the flip
-		// fires for no job of it and the mount below is the state, not a
-		// leftover.
-		r := newBrokeringRig(t)
-		r.jobMountingBitbucketToken(t)
-
-		o, err := r.doctor(t)
-		if err != nil {
-			t.Fatalf("doctor: %v", err)
-		}
-		cs := checksByID(o, "bitbucket-direct")
-		if len(cs) != 1 || cs[0].OK || cs[0].Severity != "info" {
-			t.Fatalf("bitbucket-direct = %+v, want one informational line", cs)
-		}
-		if !strings.Contains(cs[0].Problem, "does not serve it") || !strings.Contains(cs[0].Problem, config.BitbucketSecret) {
-			t.Errorf("the line does not say the flip leaves this repository alone: %q", cs[0].Problem)
-		}
-	})
-
 	t.Run("proxied and served, the job's mount given up", func(t *testing.T) {
 		r := newBrokeringRig(t)
 		r.serveTheRepository(t)

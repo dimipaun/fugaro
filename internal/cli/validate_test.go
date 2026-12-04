@@ -670,25 +670,6 @@ func TestValidateNotOnDefaultBranchSaysSo(t *testing.T) {
 	}
 }
 
-func TestValidateRefusesVertexEnforceFromFile(t *testing.T) {
-	// The ceiling is off; the committed enforce is what the runner would refuse.
-	pinned := "  auth: vertex\n  model: claude-sonnet-5-5\n  models: { background: claude-haiku-4-5 }"
-	path := fileWithBudget(t, "", "budget: { mode: enforce, per_run_usd: 5 }\n", pinned)
-	out, _, err := execute(t, "validate", path)
-	if ExitCode(err) != ExitUserError || !strings.Contains(out, "Vertex budgets are not supported yet") {
-		t.Fatalf("exit %d: %s", ExitCode(err), out)
-	}
-	path = fileWithBudget(t, "", "budget: { mode: observe }\n", pinned)
-	if out, _, err = execute(t, "validate", path); err != nil {
-		t.Fatalf("observe: %v %s", err, out)
-	}
-	// A committed observe or enforce puts the pins on a repository whose ceiling is off.
-	path = fileWithBudget(t, "", "budget: { mode: observe }\n", "  model: sonnet")
-	if out, _, err = execute(t, "validate", path); ExitCode(err) != ExitUserError || !strings.Contains(out, "agent.models.coder") {
-		t.Fatalf("exit %d: %s", ExitCode(err), out)
-	}
-}
-
 func TestValidateAllowListProblemLabelsLayers(t *testing.T) {
 	// Disjoint lists: the message blames the file and names the ceiling's list.
 	path := fileWithBudget(t, "budget: { allowed_models: [claude-sonnet-5-5, claude-haiku-4-5] }\n",

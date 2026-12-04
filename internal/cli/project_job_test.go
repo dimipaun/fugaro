@@ -523,7 +523,7 @@ git:
   provider: github
   base_branch: main
 agent:
-  auth: oauth
+  review_rounds: 2
 workflows:
   web:
     checkout: clone

@@ -254,6 +254,12 @@ func (r *run) baseRigor(ctx context.Context) (rigor.Config, string, error) {
 	if err := liftedRefusal(out.Problems); err != nil {
 		return rigor.Config{}, "", err
 	}
+	if onlyRetiredRefused(out.Problems) {
+		// The launcher is the judge of a retired key on the default branch; a run
+		// that reached here still reads the file's rigor, triage and review
+		// switches, with the key dropped, rather than losing them all.
+		out = ResolveConfig(data, r.spec.ProjectLayer, r.d.Project, r.spec.BaseBranch)
+	}
 	switch {
 	case out.LayerErr != nil:
 		err = out.LayerErr
@@ -283,6 +289,17 @@ func (r *run) baseRigorConfig(data []byte) ConfigResolution {
 		return ResolveConfigAtDefaultBranch(data, r.spec.ProjectLayer, r.d.Project, r.spec.BaseBranch)
 	}
 	return ResolveConfig(data, r.spec.ProjectLayer, r.d.Project, r.spec.BaseBranch)
+}
+
+// onlyRetiredRefused is whether every problem is release 2's refusal of a
+// retired key, which leaves a file that resolves once the key is dropped.
+func onlyRetiredRefused(ps []config.Problem) bool {
+	for _, p := range ps {
+		if p.Code != config.CodeRetiredRefused {
+			return false
+		}
+	}
+	return len(ps) > 0
 }
 
 // liftedRefusal is release B's refusal of a default branch's file as the error a

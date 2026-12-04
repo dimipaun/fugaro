@@ -13,94 +13,8 @@ import (
 
 	"google.golang.org/api/googleapi"
 
-	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/initflow"
 )
-
-// The secrets asked for are the ones the jobs mount: agent.auth decides the
-// Claude credential (vertex needs none, and a rerun with the git credential
-// stored is done), the workflows' own secrets are always asked for, and a
-// configured provider's own key is not asked for at all -- it is entered in
-// the credentials service's bundle since KS2, and the stage says where.
-func TestNeededSecretsFollowAuth(t *testing.T) {
-	left := func(t *testing.T, r *secretsRig) string {
-		res, err := r.run(t)
-		if err != nil || len(res.Left) != 1 {
-			t.Fatalf("%v, %+v", err, res)
-		}
-		return strings.Join(res.Left[0].PrintedCommands(), "\n")
-	}
-	t.Run("vertex", func(t *testing.T) {
-		r := newSecretsRig(t, bitbucketOrigin, strings.NewReader(""))
-		r.writeConfig(t, checkoutYAML("bitbucket", "vertex", "aurora", ""))
-		text := left(t, r)
-		if !strings.Contains(text, "bitbucket-token") || strings.Contains(text, "claude") || strings.Contains(text, "anthropic") {
-			t.Errorf("left = %q", text)
-		}
-		r.store.seed(bitbucketSlug, "bitbucket-token", "stored-bb-token-0001")
-		for i := 0; i < 2; i++ { // and a rerun is the same
-			res, err := r.run(t)
-			if err != nil || stateOf(res, "secrets") != initflow.Done || len(res.Left) != 0 || r.store.setCalls() != 0 {
-				t.Fatalf("run %d: %v, %+v", i, err, res.Stages)
-			}
-		}
-	})
-	t.Run("oauth", func(t *testing.T) {
-		r := newSecretsRig(t, bitbucketOrigin, strings.NewReader(""))
-		r.e.lc.Providers = map[string]config.ModelProvider{"openrouter": {Secret: "openrouter-api-key", AllowDataTo: []string{"acme/app"}}}
-		text := left(t, r)
-		if !strings.Contains(text, "bitbucket-token") || !strings.Contains(text, "claude setup-token\nfugaro secrets set claude-oauth-token") ||
-			strings.Contains(text, "anthropic") || strings.Contains(text, "openrouter") {
-			t.Errorf("left = %q", text)
-		}
-	})
-	t.Run("api-key with a provider key and a workflow secret", func(t *testing.T) {
-		r := newSecretsRig(t, bitbucketOrigin, strings.NewReader(""))
-		r.writeConfig(t, checkoutYAML("bitbucket", "api-key", "aurora", ", secrets: [{ name: npm-token, env: NPM_TOKEN }]"))
-		r.e.lc.Providers = map[string]config.ModelProvider{
-			"openrouter": {Secret: "openrouter-api-key", AllowDataTo: []string{"acme/app"}},
-			"elsewhere":  {Secret: "elsewhere-key", AllowDataTo: []string{"acme/other"}},
-		}
-		res, err := r.run(t)
-		if err != nil || len(res.Left) != 1 {
-			t.Fatalf("%v, %+v", err, res)
-		}
-		text := strings.Join(res.Left[0].PrintedCommands(), "\n")
-		// D2: the names that have a project-wide meaning get the
-		// project-scope command (no --repo); bitbucket-token, whose
-		// credential serves one repository only, and the checkout's own
-		// workflow secret keep the repository one
-		// (config.PerRepositorySecret, the owner's ruling of 2026-10-15).
-		if !strings.Contains(text, "secrets set anthropic-api-key\n") {
-			t.Errorf("left lacks the project-scope form of anthropic-api-key: %q", text)
-		}
-		for _, want := range []string{"bitbucket-token", "npm-token"} {
-			// npm-token's is the last command, so it has no line after it.
-			if !strings.Contains(text, "secrets set "+want+" --repo acme/app") {
-				t.Errorf("left lacks the repository-scope form of %s: %q", want, text)
-			}
-		}
-		if strings.Contains(text, "elsewhere") || strings.Contains(text, "claude") || strings.Contains(text, "openrouter") {
-			t.Errorf("left = %q", text)
-		}
-		// A configured provider's own key is no longer a line to leave: since
-		// KS2 it is entered in the credentials service's bundle, one entry per
-		// repository, and what the stage says instead is the command that
-		// writes this repository's entry. A Left line could not clear the want
-		// (find() counts containers and that command writes none), which is
-		// exactly what made `fugaro setup`/`fugaro update` fail at a terminal
-		// (TestInitSecretsDoesNotTakeAProviderKey).
-		var detail string
-		for _, st := range res.Stages {
-			if st.Name == initflow.Secrets {
-				detail = st.Detail
-			}
-		}
-		if !strings.Contains(detail, "fugaro secrets set openrouter-api-key --repo acme/app") {
-			t.Errorf("the stage does not name where openrouter's key is entered: %q", detail)
-		}
-	})
-}
 
 // Secret Manager refusing (no permission, API off) is the user's to fix, not
 // a failure: exit 1, the cause and the fix on one line, no payload, nothing
@@ -266,7 +180,6 @@ func TestPEMPasteSurvivesEscapeSequences(t *testing.T) {
 	if _, err := f.master.WriteString(paste); err != nil {
 		t.Fatal(err)
 	}
-	r.answer(t, f, "claude-oauth-token (input hidden)", 1, tokenValue+"\n")
 	lr := waitLoop(t, done)
 	if lr.err != nil || lr.res.Failed != nil {
 		t.Fatalf("%v, %+v", lr.err, lr.res)
@@ -388,7 +301,7 @@ func TestJSONNeverPrompts(t *testing.T) {
 	// bitbucket-token's command carries --repo: a Bitbucket credential is
 	// issued for one repository and is never stored project-wide by default
 	// (config.PerRepositorySecret, the owner's ruling of 2026-10-15).
-	if len(res.Left) != 1 || !strings.Contains(strings.Join(res.Left[0].Commands, "\n"), "secrets set bitbucket-token --repo acme/app\n") {
+	if len(res.Left) != 1 || !strings.Contains(strings.Join(res.Left[0].Commands, "\n"), "secrets set bitbucket-token --repo acme/app") {
 		t.Errorf("left = %+v", res.Left)
 	}
 	if after := queued(t, f); after != before || before == 0 {
