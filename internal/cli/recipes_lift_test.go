@@ -25,7 +25,7 @@ func appCopyCheckout(t *testing.T, folder map[string]string) string {
 	testutil.Git(t, dir, "remote", "add", "origin", "https://github.com/acme/app.git")
 	files := map[string]string{
 		"fugaro.yaml": "version: 1\nproject: aurora\ngit: { provider: github, base_branch: main }\n" +
-			"agent:\n  auth: api-key\nworkflows:\n  web: { commands: { build: sh build.sh, test: sh test.sh } }\n",
+			"agent:\nworkflows:\n  web: { commands: { build: sh build.sh, test: sh test.sh } }\n",
 		"README.md": "code\n",
 	}
 	for k, v := range folder {

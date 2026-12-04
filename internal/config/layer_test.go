@@ -444,7 +444,7 @@ func TestParseProjectLayerRefusesMore(t *testing.T) {
 		{"a project name", "version: 1\nproject: Acme_1\ngcp_project: acme-fugaro\n", "project: must be a project name"},
 		{"a gcp project", "version: 1\nproject: acme\ngcp_project: X\n", "gcp_project: must be a GCP project ID"},
 		{"a provider", layerHead + "defaults: {git: {provider: gitlab-ish}}\n", "defaults.git.provider: must be one of"},
-		{"an auth", agent("    auth: token\n"), "defaults.agent.auth: must be one of"},
+		{"an auth", agent("    auth: token\n"), "defaults.agent.auth: a repository has no auth mode any more"},
 		{"review rounds", agent("    review_rounds: 11\n"), "defaults.agent.review_rounds: must be between 1 and 10"},
 		{"first-line review", agent("    first_line_review: maybe\n"), "defaults.agent.first_line_review: must be one of"},
 		{"first-line rounds", agent("    first_line_rounds: 99\n"), "defaults.agent.first_line_rounds: must be between"},

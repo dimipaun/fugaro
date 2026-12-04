@@ -424,32 +424,16 @@ func (r *run) serviceModelPath() bool {
 }
 
 // vertexServedByTheService reports whether this run's Vertex calls are the
-// credentials service's — made on the service's own identity and priced and
-// capped like a key's (D3174, CS4) — rather than this job's own GCP identity,
-// which nothing in this gateway can cap (D1626).
+// credentials service's, made on its own identity and priced and capped like a
+// key's (D3174, CS4), rather than this job's own GCP identity, which nothing in
+// this gateway can cap (D1626).
 //
-// The fact is this run's model path (serviceModelPath), the predicate
-// gatewayUpstream builds the upstream from, and never the service's address
-// alone: the two cannot then disagree about where a Vertex call of this run
-// goes. The address is not that fact — a launch hands it to a job whose
-// document it could not read, judged on the repository's record or the deploy
-// root's tfvars (internal/cli's credentialsServiceLaunchEnv) — so a `vertex`
-// job can carry it while its Vertex calls are still the job's own identity
-// (gatewayUpstream's vertex arm), and reading the address here would lift both
-// refusals over exactly the uncapped path they exist for.
-//
-// For a `vertex` auth the predicate is false in this release, and that is what
-// D3174's dependency asks for: the release-1 bridge serves api-key and oauth
-// alone (ServiceSwitchedAuth) and a served project job admits a vertex run
-// without the service (projectjob's checkProjectJobServed, where Vertex is the
-// job's own identity and no mount), so nothing serves a vertex repository's
-// Vertex yet and the refusal holds. It goes when the served path does: a
-// repository the table serves would have to be handed the service's address
-// for this auth, and a `vertex` file's run keeps the job's own GCP identity
-// until it is (the run's model path is the launch's own address,
-// serviceModelPath). A local run is never the service's (D149).
+// Release 2 (X8) grants no job account the Vertex permission, so a job carrying
+// the service's address has no Vertex path of its own left: the address alone is
+// the fact, beside the run's model path (serviceModelPath). A local run is never
+// the service's (D149).
 func (r *run) vertexServedByTheService() bool {
-	return r.serviceModelPath()
+	return r.serviceModelPath() || (!r.d.Local && envLookup(r.d.Env, credentialsServiceURLEnv) != "")
 }
 
 // servedAuth is the auth this run's model path is spelled as for the arms that
