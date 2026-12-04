@@ -431,15 +431,15 @@ func TestFanOutStopsWhenANewerPublisherWonTheCopyRace(t *testing.T) {
 	}
 }
 
-func TestPublishWarnsAboutOldImages(t *testing.T) {
+func TestPublishDoesNotWarnAboutOldImages(t *testing.T) {
 	f := newCloudFixture(t)
 	isolateCache(t)
 	publishedLayer(t, f, "")
 	noAgentSession(t)
 	writeBuildRecord(t, f, appSlug, "web", release050)
 	_, errOut, err := execute(t, "config", "publish", "--executable-changes", layerFile(t, testProjectLayer))
-	if err != nil || !strings.Contains(errOut, "acme/app workflow web runs a job image built from") || !strings.Contains(errOut, "fugaro image refresh") {
-		t.Fatalf("stderr %q, err %v", errOut, err)
+	if err != nil || strings.Contains(errOut, "runs a job image built from") {
+		t.Fatalf("an old image is no longer warned about (CV3): stderr %q, err %v", errOut, err)
 	}
 }
 

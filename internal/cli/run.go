@@ -1921,12 +1921,6 @@ func launchChallenger(ctx context.Context, env *cloudEnv, slug string, champion 
 	return arm.RunID
 }
 
-// pairOldImage is the launcher's own closed reason for sampling nothing: the
-// job image this launch will run on is not one the pair may be written for
-// (pairImageWhy). Like the planner's reasons it is one word, because the skip
-// line prints it and `fugaro run --json` carries it.
-const pairOldImage = "old-image"
-
 // pairSkip is the one line a launch prints when it meant to sample a pair and
 // did not: what was wrong, and what happened instead. The champion always
 // reaches the developer (D554).
