@@ -279,7 +279,9 @@ func TestSecretMountsRequiredSecretsIsTheMountSet(t *testing.T) {
 	}{
 		{"github", "vertex", []string{"github-app-key", "npm-token", "pypi-token"}},
 		{"bitbucket", "vertex", []string{"bitbucket-token", "npm-token", "pypi-token"}},
-		{"github", "oauth", []string{"claude-oauth-token", "claude-oauth-token-work", "github-app-key", "npm-token", "pypi-token"}},
+		// The named account adds no mount: the infra plans no job of its own
+		// for it (JX7), so its token is the credentials service's to serve.
+		{"github", "oauth", []string{"claude-oauth-token", "github-app-key", "npm-token", "pypi-token"}},
 		// anthropic-api-key is mounted under api-key but optional (OptionalSecret:
 		// the job mounts it only when it has a version), so it is not required.
 		{"github", "api-key", []string{"github-app-key", "npm-token", "openrouter-api-key", "pypi-token"}},

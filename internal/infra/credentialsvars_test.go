@@ -657,10 +657,12 @@ func TestRefreshCredentialsServiceJobAccountsUnionsTheReviewVariants(t *testing.
 		{Profile: "standard", Provider: "github", Account: "", Repos: []string{"github/acme/webapp"}},
 		{Profile: "standard", Provider: "github", Account: "acme-personal", Repos: []string{"github/acme/webapp"}},
 	}
+	// The coding table's rows are the record's own plus the derivation's, one
+	// per workflow (JX7): the named-account variant the block already holds
+	// stays, because the union never narrows, and the derivation adds none.
 	svc.JobAccounts = []CredentialsJob{
 		{Provider: "bitbucket", Repo: "acme/sandbox", Workflow: "web"},
 		{Provider: "github", Repo: "acme/webapp", Workflow: "web"},
-		{Provider: "github", Repo: "acme/webapp", Workflow: "web_acme-personal"},
 		{Provider: "github", Repo: "acme/webapp", Workflow: "web_bmb"},
 	}
 	if !credsVarsSpecEqual(*doc.CredentialsService, svc) {
@@ -771,10 +773,12 @@ func TestRefreshCredentialsServiceJobAccountsUnionsTheSharedJobs(t *testing.T) {
 		{Profile: "standard", Provider: "github", Account: "acme-personal"},
 		{Profile: "standard", Provider: "github", Account: config.DefaultClaudeAccount},
 	}
+	// The coding table's rows are the record's own plus the derivation's, one
+	// per workflow (JX7): the named-account variant the block already holds
+	// stays, because the union never narrows, and the derivation adds none.
 	svc.JobAccounts = []CredentialsJob{
 		{Provider: "bitbucket", Repo: "acme/sandbox", Workflow: "web"},
 		{Provider: "github", Repo: "acme/webapp", Workflow: "web"},
-		{Provider: "github", Repo: "acme/webapp", Workflow: "web_acme-personal"},
 		{Provider: "github", Repo: "acme/webapp", Workflow: "web_bmb"},
 	}
 	if !credsVarsSpecEqual(*doc.CredentialsService, svc) {
