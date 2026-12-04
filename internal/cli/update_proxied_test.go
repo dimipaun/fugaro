@@ -254,7 +254,7 @@ func proxiedDropRig(t *testing.T) (*initRig, *gcpfake.RTDB) {
 	// flag that skipped it away), through the builder seam.
 	useFakeBuilder(t)
 	r.save(t)
-	rewriteConfigLine(t, "fugaro-base:0.4.0", "fugaro-base:"+shiftRelease(t, cascadeSince, 1))
+	rewriteConfigLine(t, "fugaro-base:0.4.0", "fugaro-base:"+nodeRelease)
 	return r, db
 }
 

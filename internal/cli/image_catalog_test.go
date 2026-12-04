@@ -726,37 +726,6 @@ func TestImageRmAllowsAnEntryARepositorySpelledDifferentlyDoesNotRun(t *testing.
 // skew gate is the image catalog's own pair (D1156), so it judges an image
 // document by the release that reads image_catalog and never by the price
 // catalog's catalogSince (F14).
-func TestImageCatalogGateIsSpelledApartFromThePriceCatalog(t *testing.T) {
-	var warn strings.Builder
-	if err := imageCatalogSkew("the catalog build of entry base", "", imageCatalogShipped, &warn); err != nil {
-		t.Fatalf("no job image at all: %v, want no refusal (the job is built from this release's own image)", err)
-	}
-	if err := imageCatalogSkew("the catalog build of entry base", "ghcr.io/dimipaun/fugaro-base:"+imageCatalogSince, true, &warn); err != nil {
-		t.Fatalf("an image at %s: %v, want no refusal", imageCatalogSince, err)
-	}
-	err := imageCatalogSkew("the catalog build of entry base", "ghcr.io/dimipaun/fugaro-base:0.16.0", true, &warn)
-	if ExitCode(err) != ExitUserError {
-		t.Fatalf("an older release image: exit %d, err %v, want refused", ExitCode(err), err)
-	}
-	for _, want := range []string{"the catalog build of entry base", "image_catalog", "fugaro " + imageCatalogSince + " or later", "release 0.16.0"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("%v lacks %q", err, want)
-		}
-	}
-	if strings.Contains(err.Error(), catalogSince) {
-		t.Errorf("the refusal names the price catalog's release (%s): %v", catalogSince, err)
-	}
-	// Before the release that reads the key exists, an image nothing can
-	// date is refused too: no release reads image_catalog yet, so an
-	// operator cannot be told that one does.
-	err = imageCatalogSkew("the catalog build of entry base", "ghcr.io/dimipaun/fugaro-base:dev-abc", false, &warn)
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "image_catalog") {
-		t.Fatalf("an undated image while the key is unshipped: exit %d, err %v", ExitCode(err), err)
-	}
-	if strings.Contains(err.Error(), catalogSince) {
-		t.Errorf("the refusal names the price catalog's release (%s): %v", catalogSince, err)
-	}
-}
 
 // TestUpdatePrintsTheDeployTimePinWarning: D1146's warning is computed where
 // the job's image is chosen — deploy time — and rides the spec

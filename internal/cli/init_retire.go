@@ -1906,7 +1906,12 @@ type servedRepo struct {
 // that does not resolve and a Bitbucket proxy that is off each leave the
 // repository with one line and are retried by a later update (rootRetireHolds,
 // F38, D3450).
-func (r *initRun) retireEnrolledRoots(ctx context.Context, e *initEngine) error {
+// One repository's own refusal never ends the walk (D3644): the root that could
+// not be read or retired is held for the owner — its line names it and the
+// reason — and the repositories behind it are retired in the same update. Only
+// a failure of the project's own read (its policy, its installation, its
+// clients) stops the walk, because there is nothing left for it to converge.
+func (r *initRun) retireEnrolledRoots(ctx context.Context, e *initEngine, l *initflow.Ledger) error {
 	lc := e.lc
 	views, _ := e.repos(ctx)
 	if len(views) == 0 {
@@ -1988,7 +1993,8 @@ func (r *initRun) retireEnrolledRoots(ctx context.Context, e *initEngine) error 
 		}
 		wd, t, err := r.terraform(e.bin, rdir, "repo")
 		if err != nil {
-			return err
+			holdRepo(l, s.view.Repo, "its own root is not retired here: "+err.Error())
+			continue
 		}
 		r.res.Workdir = wd.Dir
 		spec, err := infra.Repo(infra.Inputs{LC: lc, Repo: s.view.Repo, Cfg: s.view.Cfg, Policy: policy, Installation: outs, GitHubAppID: r.o.githubAppID})
@@ -1998,11 +2004,13 @@ func (r *initRun) retireEnrolledRoots(ctx context.Context, e *initEngine) error 
 		}
 		r.retired, r.retireWholeRoot, r.retireSet = false, false, nil
 		if err := r.retireSharedRoot(ctx, c, t, wd, lc, policy, policyHoldCause, spec, inst.StateBucket, slug, infra.RepoRootOptions{}, true); err != nil {
-			return err
+			holdRepo(l, s.view.Repo, "its own root is not retired here: "+err.Error())
+			continue
 		}
 		if r.retired {
 			retired++
 			rets = append(rets, r.retireSet...)
+			l.Add(newRepoLine(s.view.Repo, initflow.RepoDone, ""))
 			continue
 		}
 		holds++

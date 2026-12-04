@@ -41,7 +41,7 @@ func newModelsUseCmd() *cobra.Command {
 			"--layer project, the default for a model key, writes this machine's project\n" +
 			"layer file, where the key is the layer.defaults.agent.<same> one and\n" +
 			"applies to every repository of the project — a model is the project's\n" +
-			"choice (D3237), so agent.model, agent.models.* and agent.levels.<l>.model\n" +
+			"choice, so agent.model, agent.models.* and agent.levels.<l>.model\n" +
 			"are stated there and nowhere else, and a write of one into a repository\n" +
 			"(its name, or --layer repo) is refused. --layer repo writes the\n" +
 			"repository's own fugaro.yaml in the checkout's working tree for the owner\n" +

@@ -131,6 +131,11 @@
                 "type": "string",
                 "pattern": "^sha256:[0-9a-f]{64}$",
                 "description": "The item's spec digest, the same value internal/orchestrator.SpecDigest computes and the one an approval binds: an approval op carries it back, and the state model refuses one that is not the item's now. It is here so an approver reads it off this document instead of computing it."
+              },
+              "note": {
+                "type": "string",
+                "maxLength": 600,
+                "description": "The item's own line, and for a stalled pull request it is the stop the daemon recorded (stalled-pr-follow-up SF4): the pull request, the class of each attempt and the setting a person changes, in closed codes. It is here so a consumer reads the stop off this document rather than parsing the capped summary's prose (SF5, D3625). Absent for an item that carries none, and capped like the state model's own note (internal/orchestrator.MaxNoteRunes)."
               }
             }
           }

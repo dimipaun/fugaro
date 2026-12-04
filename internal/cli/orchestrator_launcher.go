@@ -40,9 +40,8 @@ import (
 // stating because freshLaunchGates is what the other two launch shapes pass.
 // Those gates judge two things this launcher has no hand in: the spec they
 // would build (the workflow's kind, the account, the levels, the layer, the
-// fields a flag asked for) and the task they would write (the drop a skew gate
-// makes lands in what createTask stores, and the image gate judges the task the
-// run will read). Here both halves are somebody else's and already done: the
+// fields a flag asked for) and the task they would write. Here both halves are
+// somebody else's and already done: the
 // task was gated by the launch that stored it, and this process neither rebuilds
 // it nor writes it. What a skip can cost is bounded and is not a widening: a
 // task whose deployed image has since moved under it starts and dies at
@@ -425,10 +424,8 @@ func residentRunIsTheItems(spec orchestrator.Spec, slug string, ts *task.Spec) e
 	}
 	// The external ticket is the other such pair, with a THIRD state, and it is
 	// not a bug in the launch that writes it: the daemon's launch copies the
-	// item's id into the task, and externalSkew — the one thing that ever clears
-	// it — DROPS it rather than refusing the attempt when the job image predates
-	// the release that reads the field (a task an older runner refuses is a
-	// paid-for attempt that never started, that gate's own reason). So a stored
+	// item's id into the task, and a launch that could not carry it drops it
+	// rather than refusing the attempt. So a stored
 	// task carrying no ticket where the item names one is a task a launch really
 	// wrote, and refusing it would strand an approved attempt on every tick. An
 	// empty task field is read as the item's own; a task naming a DIFFERENT
@@ -721,25 +718,14 @@ func (l *orchestratorLauncher) prepare(ctx context.Context, spec orchestrator.Sp
 	}
 	// The item's external id, which no flag carries and only this launch
 	// writes: it is the ticket the item came from, and the pull request of a
-	// run for it names that ticket so a merge closes it (B5, D2727). It is
-	// dropped rather than refused against a job image whose runner cannot read
-	// it (externalSkew), because what the drop costs is one `Fixes` line and
-	// what a refusal costs is the approved attempt — so it is set here, before
-	// every gate that judges the task and before createTask writes it, and the
-	// task the runner reads is the one this launch decided on.
+	// run for it names that ticket so a merge closes it (B5, D2727). It is set
+	// here, before every gate that judges the task and before createTask writes
+	// it, and the task the runner reads is the one this launch decided on.
 	//
-	// The plan task above is the other half of the same pair and is passed
-	// through runOptions instead, because it is a field `fugaro run` also
-	// writes (--plan-task) and its gate is therefore the command's own. It
-	// lands in task.json and in launch.json — the two records `plan status`
-	// joins a daemon's run to its node by, and the ones the --plan-task
-	// duplicate refusal reads (F38, B7). An item's plan task is never dropped:
-	// it is part of what a person approved, so an image whose runner cannot
-	// read it is refused by that gate in freshLaunchGates (planTaskSince),
-	// exactly as `fugaro run --plan-task` is, and the approved attempt is not
-	// spent on a run that dies at bootstrap.
+	// The plan task above lands in task.json and in launch.json — the two
+	// records `plan status` joins a daemon's run to its node by, and the ones
+	// the --plan-task duplicate refusal reads (F38, B7).
 	ts.External = spec.External
-	externalSkew(ctx, l.env, slug, ts, nil, l.stderr)
 	// The project layer goes into the task's own copy, the way `fugaro run`
 	// puts it there: the runner resolves the run's configuration from the
 	// task and nowhere else, so a launch that skipped this would start a run

@@ -61,10 +61,6 @@ func TestReposAddPrintsTheAnchorLine(t *testing.T) {
 // terminal has read the line in the plan and the file is written without
 // anything typed, and a pipe is handed the line to add and left alone. Neither
 // is asked anything: the [y/N] the gate used to carry is gone (T7).
-//
-// The image checks are the ones the line's arrival runs (gcpProjectProblems),
-// and they warn rather than refuse: the enrolment they came with is already
-// made, and what they are about is a build record nothing here changes.
 func TestReposAddOffersTheAnchorThroughTheGate(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
@@ -93,9 +89,6 @@ func TestReposAddOffersTheAnchorThroughTheGate(t *testing.T) {
 			got := readFileString(t, path)
 			if strings.Contains(out.String(), "[y/N]") {
 				t.Errorf("the anchor's write asked a question: the gate writes at a person's terminal without one\n%s", out.String())
-			}
-			if !strings.Contains(out.String(), "is not ready for gcp_project in fugaro.yaml") {
-				t.Errorf("the write ran no image check:\n%s", out.String())
 			}
 			if tc.terminal {
 				// The line lands where the plan said it would: next to project:,

@@ -81,7 +81,7 @@ func TestPlanAB(t *testing.T) {
 		if len(got.LayerEdits) != 0 || len(got.Records) != 0 {
 			t.Errorf("Change = %+v, want no write and no record for a repository already migrated", got)
 		}
-		wantLine(t, got, "acme/app: ab.rate is the project's (D3237): remove the ab: block from fugaro.yaml")
+		wantLine(t, got, "acme/app: ab.rate is the project's: remove the ab: block from fugaro.yaml")
 	})
 
 	t.Run("a rate a repository may not write", func(t *testing.T) {

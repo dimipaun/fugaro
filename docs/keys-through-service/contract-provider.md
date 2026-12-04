@@ -13,6 +13,14 @@ gateway's mirror is `internal/gateway/providerwire.go`, the facts' names are
 `internal/config/provider_served.go`, and the side that wires the accessor to the bundle's real
 reader is `internal/credsvc/provider_wire_bundle.go`.
 
+**Amended 2026-12-02 ([one provider key](../one-provider-key/README.md), D3674): D3008 is
+amended, not reversed.** A provider key is held once for the project, under
+`provider-key--<provider>` ([contract-project-entry.md](../one-provider-key/contract-project-entry.md)),
+and a repository's own entry is kept only where its value differs, as the override D3672 names:
+the reader prefers it and falls back to the project's. So "one entry per repository" above is the
+override's name and not the rule. D3015's narrowing stands: an account's OAuth token keeps its
+entry by account name.
+
 **KS1** (named entries in the bundle), **KS2** (the writers), **KS3** (what the service offers),
 **KS4** (the provider route), **KS5** (the run's gateway), **KS6** (the pins), **KS12** (the copy)
 and **KS19** (the record and the job) are written against this document; **KS10** reads the second

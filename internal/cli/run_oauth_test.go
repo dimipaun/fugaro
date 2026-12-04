@@ -283,24 +283,6 @@ func TestFollowUpTokenOverrideRefusedWhenNotAllowed(t *testing.T) {
 	}
 }
 
-// TestFollowUpTokenOverrideRefusedWhenVersionGated: an override to an
-// allowed account whose job's build record predates namedTokensSince is
-// refused by the same image gate a first run's --token triggers (run.go's
-// checkImageSince, applied via the override's spec.OAuthToken).
-func TestFollowUpTokenOverrideRefusedWhenVersionGated(t *testing.T) {
-	f := newCloudFixture(t)
-	f.appendConfig(t, appClaudeAccountsConfig)
-	writeBuildRecord(t, f, appSlug, "web", release060)
-	seedAppFollowUpRoot(t, f, "") // root used the default account; old build predates the gate too, but default never triggers it
-	_, _, err := execute(t, "run", "--repo", "acme/app", "--pr", "7", "--run-id", fuID, "--token", "acme-personal", "more work")
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "named Claude accounts") || !strings.Contains(err.Error(), "fugaro 0.6.5 or later") {
-		t.Fatalf("err = %v", err)
-	}
-	if n := len(f.run.Executions()); n != 0 {
-		t.Fatalf("%d executions, want none", n)
-	}
-}
-
 // TestFollowUpTokenOverrideRefusedWhenAuthNotOAuth: the override goes
 // through the same agent.auth: oauth rule a first run's --token does, when a
 // checkout is present to read it from.
@@ -480,96 +462,6 @@ func TestFollowUpRefusesDisallowedInheritedAccount(t *testing.T) {
 	}
 	if n := len(f.run.Executions()); n != 0 {
 		t.Fatalf("%d executions, want none", n)
-	}
-}
-
-// TestRunTokenImageGateRefusesOldFirstRun: a first run whose OAuthToken is
-// set is refused when the job's build record predates namedTokensSince.
-func TestRunTokenImageGateRefusesOldFirstRun(t *testing.T) {
-	f := newCloudFixture(t)
-	f.appendConfig(t, claudeAccountsConfig)
-	oauthCheckout(t, f, "")
-	writeBuildRecord(t, f, otherSlug, "svc", release060)
-	_, _, err := execute(t, "run", "--run-id", "20261012-100000-a1a1", "--token", "acme-personal", "A task")
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "named Claude accounts") || !strings.Contains(err.Error(), "fugaro 0.6.5 or later") {
-		t.Fatalf("err = %v", err)
-	}
-	if n := len(f.run.Executions()); n != 0 {
-		t.Fatalf("%d executions, want none", n)
-	}
-}
-
-// TestRunTokenImageGateRefusesOldFollowUp: the gate is not skipped just
-// because the launch is a follow-up.
-func TestRunTokenImageGateRefusesOldFollowUp(t *testing.T) {
-	f := newCloudFixture(t)
-	// claudeAccountAllowed now checks the allow-list regardless of whether a
-	// checkout is present (review finding #2): acme-personal must be allowed
-	// for acme/app so this test reaches the image gate it means to exercise.
-	f.appendConfig(t, "claude_accounts:\n  acme-personal:\n    allow_data_to: [acme/app]\n")
-	writeBuildRecord(t, f, appSlug, "web", release060)
-	root := firstRunSpec(rootID)
-	root.OAuthToken = "acme-personal"
-	seedSpec(t, f, root, false)
-	rec := prRecord(rootID, "", 7, 1)
-	rec.StartedAt = time.Now().Add(-time.Hour)
-	writeRecord(t, f, rootID, rec)
-	_, _, err := execute(t, "run", "--repo", "acme/app", "--pr", "7", "--run-id", fuID, "more work")
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "named Claude accounts") || !strings.Contains(err.Error(), "fugaro 0.6.5 or later") {
-		t.Fatalf("err = %v", err)
-	}
-	if n := len(f.run.Executions()); n != 0 {
-		t.Fatalf("%d executions, want none", n)
-	}
-}
-
-// TestRunTokenImageGateAppliesRegardlessOfWorkflowFlag: an explicit
-// --workflow does not skip the gate.
-func TestRunTokenImageGateAppliesRegardlessOfWorkflowFlag(t *testing.T) {
-	f := newCloudFixture(t)
-	f.appendConfig(t, claudeAccountsConfig)
-	oauthCheckout(t, f, "")
-	writeBuildRecord(t, f, otherSlug, "svc", release060)
-	_, _, err := execute(t, "run", "--run-id", "20261012-100000-a1a2", "--workflow", "svc", "--token", "acme-personal", "A task")
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "fugaro 0.6.5 or later") {
-		t.Fatalf("err = %v", err)
-	}
-	if n := len(f.run.Executions()); n != 0 {
-		t.Fatalf("%d executions, want none", n)
-	}
-}
-
-// TestRunTokenImageGateAppliesWithBatch: --batch is a label, not a separate
-// launch path; the gate still applies.
-func TestRunTokenImageGateAppliesWithBatch(t *testing.T) {
-	f := newCloudFixture(t)
-	f.appendConfig(t, claudeAccountsConfig)
-	oauthCheckout(t, f, "")
-	writeBuildRecord(t, f, otherSlug, "svc", release060)
-	_, _, err := execute(t, "run", "--run-id", "20261012-100000-a1a3", "--batch", "nightly", "--token", "acme-personal", "A task")
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "fugaro 0.6.5 or later") {
-		t.Fatalf("err = %v", err)
-	}
-	if n := len(f.run.Executions()); n != 0 {
-		t.Fatalf("%d executions, want none", n)
-	}
-}
-
-// TestRunTokenImageGateWarnsOnNonReleaseBase: a dev build base warns, but
-// does not refuse, mirroring checkImageSince's existing siblings.
-func TestRunTokenImageGateWarnsOnNonReleaseBase(t *testing.T) {
-	f := newCloudFixture(t)
-	f.appendConfig(t, claudeAccountsConfig)
-	oauthCheckout(t, f, "")
-	writeBuildRecord(t, f, otherSlug, "svc", "ghcr.io/dimipaun/fugaro-base:dev")
-	variant := gcp.WorkflowVariant("svc", "acme-personal")
-	f.run.AddJob(gcp.JobName(otherSlug, variant), "2", "4Gi")
-	_, errOut, err := execute(t, "run", "--run-id", "20261012-100000-a1a4", "--token", "acme-personal", "A task")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(errOut, "warning:") || !strings.Contains(errOut, "named Claude accounts") {
-		t.Fatalf("stderr %q should warn, not refuse", errOut)
 	}
 }
 

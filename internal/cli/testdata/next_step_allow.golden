@@ -32,7 +32,6 @@ accounts_rm.go	run fugaro update
 apply.go	Run fugaro update
 catalog_copy.go	run fugaro image build
 config_publish.go	run fugaro config publish
-config_publish.go	run fugaro image refresh
 config_publish.go	run fugaro update
 config_show.go	with fugaro config publish
 credentials_serve.go	fugaro update is what publishes it
@@ -99,7 +98,6 @@ init_new_machine.go	run fugaro update
 init_plugin_stage.go	then fugaro update
 init_policy_publish.go	fugaro update publishes it
 init_policy_publish.go	next publish of one (fugaro project policy publish
-init_policy_publish.go	run of the project fails on it until someone removes it. Run fugaro update
 init_policy_publish.go	then fugaro update
 init_policy_publish.go	then publish it with fugaro project policy publish
 init_project.go	run fugaro update
@@ -142,16 +140,7 @@ project_repos_set.go	then holds and fugaro project policy publish
 project_repos_set.go	then holds, and fugaro project policy publish
 project_routing.go	run through fugaro update
 recipes_resolve.go	then run fugaro update
-recipes_skew.go	Run fugaro image build
 recipes_skew.go	Run fugaro update
-recipes_skew.go	run at bootstrap on a key it does not know. Run fugaro update
-recipes_skew.go	run at bootstrap on the spelling it does not know. Run fugaro update
-recipes_skew.go	run at bootstrap. Run fugaro update
-recipes_skew.go	run fugaro update
-recipes_skew.go	run of this repository. Run fugaro update
-recipes_skew.go	run opens no Fixes line for its issue; fugaro update
-recipes_skew.go	run. Run fugaro update
-recipes_skew.go	runs commits stay the runs own identity. Run fugaro update
 restore.go	run pins this releases base images again (fugaro update
 restore.go	with fugaro config publish
 restore.go	with fugaro update

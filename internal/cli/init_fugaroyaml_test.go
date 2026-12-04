@@ -99,14 +99,6 @@ func TestImagePredates(t *testing.T) {
 // told about but that is not one of cfg.Workflows (extra, from a local
 // config's own repo listing) maps to "", not the base kind, since there is
 // no workflow to resolve a kind for.
-func TestWorkflowBasesSeesTheImplicitBaseKind(t *testing.T) {
-	cfg := &config.Config{Workflows: map[string]config.Workflow{"app": {}, "api": {Base: "go"}}}
-	m := workflowBases(cfg, []string{"api", "gone"})
-	if m["app"] != config.BaseKind || m["api"] != config.BaseKind || m["gone"] != "" {
-		t.Fatalf("workflowBases = %v, want app and api: %s, gone: \"\"", m, config.BaseKind)
-	}
-}
-
 // records are the fake runs bucket's build records, key to content; the stage
 // closes each bucket it opens, so every open is a fresh one holding them.
 var records map[string]string

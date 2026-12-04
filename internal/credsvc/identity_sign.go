@@ -129,7 +129,7 @@ func (s *Server) identityProbe(ctx context.Context, w http.ResponseWriter, r *ht
 		s.refuseIdentityNotServed(w)
 		return
 	}
-	tok, err := bearerFromHTTP(r)
+	tok, err := personBearerFromHTTP(r)
 	if err != nil {
 		// No line: the call is refused before its caller was verified, which is
 		// the one refusal on this route with nothing to name.

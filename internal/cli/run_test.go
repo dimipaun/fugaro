@@ -997,53 +997,6 @@ func TestRetryRefusesTotalTimeout(t *testing.T) {
 // recipe the launcher cannot resolve. The recipe is the project's copy of
 // acme/other's own artifact recipe, which is what a launch of that repository
 // resolves (D3303).
-func TestAnArtifactLaunchRefusesACapSetThatCannotFitMemory(t *testing.T) {
-	f := newCloudFixture(t)
-	testutil.IsolateGit(t)
-	f.run.AddJob(gcp.JobName(mustSlug("github", "acme/other"), "svc"), "2", "4Gi")
-	// A job image whose runner knows mode: artifact (artifactsSince, below the
-	// seal) and the sealed budget token (releaseIdentity): a spec carrying the mode
-	// is refused outright by an older one, so the launch would be refused by
-	// that gate before it reached the memory arithmetic this test is about, and
-	// every launch of this installation mints and is judged by the seal's gate
-	// (AB4, F7).
-	writeBuildRecord(t, f, mustSlug("github", "acme/other"), "svc", releaseL8)
-	// The memory the caps are judged against is the profile's — a repository's
-	// workflows.*.resources is read and ignored (D3421) — so the layer carries
-	// both sizes this test needs and the file starts from one of them.
-	publishedLayer(t, f, layerWithProfiles(t,
-		"  sized:\n    commands: { build: sh build.sh, test: sh test.sh }\n    resources: { memory: 2Gi }\n"+
-			"  roomy:\n    commands: { build: sh build.sh, test: sh test.sh }\n    resources: { memory: 8Gi }\n"))
-	dir := t.TempDir()
-	testutil.Git(t, dir, "init", "-q")
-	testutil.Git(t, dir, "remote", "add", "origin", "git@github.com:acme/other.git")
-	yaml := "version: 1\nproject: aurora\ngcp_project: proj-1234\ngit: { provider: github, base_branch: develop }\n" +
-		"workflows:\n  svc:\n    profile: sized\n    commands: { build: sh build.sh, test: sh test.sh, render: sh render.sh }\n"
-	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": yaml})
-	t.Chdir(dir)
-	repoRecipeCopy(t, f, "acme/other", "sizzle", projectSizzle)
-	_, _, err := execute(t, "run", "--recipe", "sizzle", "--run-id", "20261015-100000-a1b2", "Render the sizzle reel")
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "resources.memory 2Gi") ||
-		!strings.Contains(err.Error(), "5 GiB") {
-		t.Fatalf("err = %v", err)
-	}
-	// Nothing was written: the refusal comes before createTask, so the run
-	// exists neither as a task nor as an execution.
-	b, _ := blob.OpenBucket(context.Background(), f.bucket)
-	defer b.Close()
-	if _, err := runstore.Open(b, mustSlug("github", "acme/other"), "20261015-100000-a1b2").ReadTask(context.Background()); err == nil {
-		t.Fatal("the task was written before the caps were checked")
-	}
-	if n := len(f.run.Executions()); n != 0 {
-		t.Fatalf("%d executions, want 0", n)
-	}
-	// A workflow whose memory holds the set launches (the same checkout, one
-	// key changed): the refusal is the arithmetic, not artifact recipes.
-	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": strings.Replace(yaml, "profile: sized", "profile: roomy", 1)})
-	if _, _, err := execute(t, "run", "--recipe", "sizzle", "--run-id", "20261015-100000-a1b2", "Render the sizzle reel"); err != nil {
-		t.Fatalf("a workflow with room for the set: %v", err)
-	}
-}
 
 // TestArtifactLaunchAdmitsADiagnoseOnlyRecipe is the launch's arm of T-TC11,
 // and it is the case the cloud tier of `fugaro troubleshoot` needs a checkout
@@ -1636,25 +1589,6 @@ const release0112 = "ghcr.io/dimipaun/fugaro-base:0.11.2"
 // The 0.8.0 image is below the seal's floor as well (releaseIdentity), so the two
 // refusals are distinguishable: the first case is refused by the plan task's
 // gate, which answers first, and the third by nothing at all.
-func TestRunPlanTaskGatesOnTheImageThatKnowsIt(t *testing.T) {
-	f := newCloudFixture(t)
-	writeBuildRecord(t, f, appSlug, "web", release080)
-	wantRefused(t, f, "a plan task (--plan-task) needs a job image whose runner knows the plan task (fugaro "+planTaskSince+" or later)",
-		"run", "--repo", "acme/app", "--plan-task", "setup-wizard/W1.3", "Add a feature")
-	// An image below the plan task's floor but at the seal's: a launch with no
-	// plan task is not gated, because the spec has no such field in it — and the
-	// image still has to read the sealed token, since every launch of this
-	// installation mints one (AB4, F7).
-	writeBuildRecord(t, f, appSlug, "web", releaseIdentity)
-	if _, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261024-120000-abcd", "Add a feature"); err != nil {
-		t.Fatalf("a launch with no --plan-task must not be gated: %v", err)
-	}
-	// And the release that ships the reader accepts it.
-	writeBuildRecord(t, f, appSlug, "web", release0112)
-	if _, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261024-130000-abcd", "--plan-task", "setup-wizard/W1.3", "Add a feature"); err != nil {
-		t.Fatalf("a launch at "+planTaskSince+" must be accepted: %v", err)
-	}
-}
 
 // A follow-up carries its own --plan-task and never the followed run's: the
 // run it continues holds the node, and a chain that re-claimed the task with

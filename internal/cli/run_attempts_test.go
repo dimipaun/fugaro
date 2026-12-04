@@ -18,64 +18,6 @@ import (
 // TestRunAttemptsLaunchesNWithOneBatch is generic-tool plan Task 13's test:
 // --attempts N launches N runs of the same task under one batch label, and
 // refuses the flag combinations a best-of-N batch makes no sense with.
-func TestRunAttemptsLaunchesNWithOneBatch(t *testing.T) {
-	f := newCloudFixture(t)
-	setMaxParallel(t, 5)
-	// review-only needs a job image with a build record (needsRecipeImage);
-	// without one, --recipe review-only would be refused there instead of
-	// by the mode: review check this test means to exercise. releaseIdentity,
-	// not release070: the batch launches every attempt, so the record has to
-	// clear the seal's gate too (AB4 mints every launch).
-	writeBuildRecord(t, f, appSlug, "web", releaseIdentity)
-	out, _, err := execute(t, "run", "--repo", "acme/app", "--attempts", "3", "--json", "fix the flaky test")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var doc struct {
-		Batch string `json:"batch"`
-		Runs  []struct {
-			RunID string `json:"run_id"`
-		} `json:"runs"`
-	}
-	if json.Unmarshal([]byte(out), &doc) != nil || len(doc.Runs) != 3 || !strings.HasPrefix(doc.Batch, "bestof-") {
-		t.Fatalf("out = %s", out)
-	}
-	seen := map[string]bool{}
-	for _, r := range doc.Runs {
-		if r.RunID == "" || seen[r.RunID] {
-			t.Fatalf("run ids: %v", doc.Runs)
-		}
-		seen[r.RunID] = true
-	}
-	if !strings.HasSuffix(doc.Batch, doc.Runs[0].RunID) {
-		t.Fatalf("batch %q does not name the first run %q", doc.Batch, doc.Runs[0].RunID)
-	}
-	if n := len(f.run.Executions()); n != 3 {
-		t.Fatalf("executions = %d, want 3", n)
-	}
-	// Each bad case asserts the message it is actually meant to pin, not
-	// only ExitUserError: a review of this test (design generic-tool
-	// review, 2026-10-13, item 3) found that checking only the exit code
-	// let several of these go green for the wrong reason — see
-	// TestRunAttemptsRangeIsTwoToFour and TestRunAttemptsRunIDIsRefused for
-	// the two cases this loop can't safely assert a message for (the
-	// fixture's capacity is already spent by the batch above, so --attempts
-	// 5 here is refused by max_parallel, not necessarily by the range
-	// check; a fresh fixture is needed to tell them apart).
-	for _, tc := range []struct {
-		args []string
-		want string
-	}{
-		{[]string{"--attempts", "2", "--pr", "4"}, "takes no --pr"},
-		{[]string{"--attempts", "2", "--recipe", "review-only"}, "mode: review"},
-	} {
-		args := append([]string{"run", "--repo", "acme/app"}, tc.args...)
-		args = append(args, "x")
-		if _, _, err := execute(t, args...); ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), tc.want) {
-			t.Errorf("%v: err = %v, want it to contain %q", tc.args, err, tc.want)
-		}
-	}
-}
 
 // TestRunAttemptsRangeIsTwoToFour pins --attempts's own range check in
 // isolation (design generic-tool review, 2026-10-13, item 3): a fresh

@@ -708,3 +708,35 @@ func TestRunHoldsAClaimedIdentityToItsTask(t *testing.T) {
 		t.Errorf("the claim was sent %d times, want none", got)
 	}
 }
+
+// TestAReexecdRunClaimsWithTheNonceItsProcessDrew: the process that claims in
+// OpenRunBucket may re-exec into the launcher's release (upgradeToStamp), and
+// the new process claims again. A fresh nonce is a second claimant and the
+// service refuses it as already claimed (R5); the same nonce is the claim's
+// own retry (R2). So the nonce travels in the environment across the exec.
+func TestAReexecdRunClaimsWithTheNonceItsProcessDrew(t *testing.T) {
+	b := newCascade(t, cascadeConfig(t), &cascadeService{})
+	custom, err := mintClaimed(t, b, claimedClaims("app"), time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	answerClaim(t, b, func(int, http.Header, []byte) anthropicfake.Reply { return claimAnswer(t, custom) })
+	claimed(t, b)
+	drawn := strings.Repeat("n", 43)
+	b.deps.Env = append(b.deps.Env, runner.ClaimNonceEnv+"="+drawn)
+
+	if _, err := b.run(t, implement("feature"), review("ship", 0)); err != nil {
+		t.Fatal(err)
+	}
+	calls := claimCalls(t, b.fake)
+	if len(calls) == 0 {
+		t.Fatal("the run made no claim")
+	}
+	var req identitywire.ClaimRequest
+	if err := json.Unmarshal(calls[0].body, &req); err != nil {
+		t.Fatal(err)
+	}
+	if req.Nonce != drawn {
+		t.Errorf("the claim carries a fresh nonce, want the one the pre-exec process drew: the service reads another nonce as a second claimant")
+	}
+}

@@ -184,9 +184,10 @@ type Deps struct {
 }
 
 type run struct {
-	d    Deps
-	rec  *runstore.Record
-	spec *task.Spec
+	claimNonce string // the nonce this process's claim was made with
+	d          Deps
+	rec        *runstore.Record
+	spec       *task.Spec
 	// slug and runID are the run's own names, set at launch for a run whose
 	// identity is claimed before its store exists — the bucket opens on the
 	// run's token, so what the store would have said is known first (RS4).
@@ -930,6 +931,9 @@ type RunBucketConfig struct {
 	// run that follows holds the identity it already claimed instead of
 	// claiming the same ticket a second time (a ticket is claimed once, R5).
 	Claimed *string
+	// Nonce, when set, receives the nonce the claim was made with, for the
+	// process to hand to the one it re-execs into (ClaimNonceEnv).
+	Nonce *string
 }
 
 // OpenRunBucket opens the runs bucket this run reads task.json and everything
@@ -997,6 +1001,9 @@ func OpenRunBucket(ctx context.Context, cfg RunBucketConfig) (*blobx.Bucket, str
 	r.addSecret(custom)
 	if cfg.Claimed != nil {
 		*cfg.Claimed = custom
+	}
+	if cfg.Nonce != nil {
+		*cfg.Nonce = r.claimNonce
 	}
 	bcfg := r.budgetConfig()
 	if _, err := r.exchangeIdentity(ctx, &bcfg, custom); err != nil {

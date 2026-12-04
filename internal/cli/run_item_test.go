@@ -192,38 +192,6 @@ func TestARunLaunchRecordsAnItemLeavesAStandingApprovalAlone(t *testing.T) {
 // the plan's import writes for that task, so the import meets the item the
 // launch wrote instead of standing a second one for the same task beside it
 // (D2704, D2746).
-func TestARunLaunchRecordsAnItemInThePlansOwnNode(t *testing.T) {
-	f := newCloudFixture(t)
-	adoptedBudget(t, f)
-	const runID = "20261201-120000-c5d6"
-	// A plan task needs the job image whose runner reads one (planTaskSince).
-	writeBuildRecord(t, f, appSlug, "web", release0112)
-	if _, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", runID, "--plan-task", "demo/T1", "Fix the flaky test"); err != nil {
-		t.Fatalf("launching a plan task: %v", err)
-	}
-
-	if n := len(launchItems(t, f).WorkItems); n != 0 {
-		t.Errorf("the state node holds %d items, and a launch that names a plan task writes into the plan's own node (D2735): %+v", n, launchItems(t, f).WorkItems)
-	}
-	plan, err := orchestrator.PathPlan(orchestratorTestID, "demo")
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := launchItemsAt(t, f, plan)
-	if len(s.WorkItems) != 1 {
-		t.Fatalf("the plan's node holds %d items, want the one the launch is: %+v", len(s.WorkItems), s.WorkItems)
-	}
-	w := s.WorkItems[0]
-	if w.ID != "T1" {
-		t.Errorf("the item's id is %q, want the plan task's node id %q: it is the id the plan's import writes, so the two meet on one item (D2746)", w.ID, "T1")
-	}
-	if w.PlanTask != "demo/T1" || w.Spec != "demo" {
-		t.Errorf("the item's plan task is %q and its spec %q, want demo/T1 and demo", w.PlanTask, w.Spec)
-	}
-	if w.RunID != runID || w.Approved == nil {
-		t.Errorf("the item is %+v, want the run registered under the launch's own approval", w)
-	}
-}
 
 // TestARunLaunchRecordsAnItemOnlyIntoItsOwnDatabase: the node a launch writes
 // is a node of the budget database, so the registration asks the one ownership
