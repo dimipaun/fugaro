@@ -87,7 +87,7 @@ func TestDocsCheck740(t *testing.T) {
 	for _, want := range []string{
 		// The register's own marker for an owner-run check that has not been
 		// run: a row that lost either half reads as something an agent did.
-		"**owner-run, not run.**",
+		"**owner-run. ran 2026-12-04: incomplete (exit 3)**",
 		"no agent runs any step of it",
 		// The installation this check must never touch, and where its one
 		// command lives.
@@ -106,7 +106,7 @@ func TestDocsCheck740(t *testing.T) {
 	section := check740Section(t, register)
 	flat := strings.ToLower(flattenDoc(section))
 	for _, want := range []string{
-		"**not run.**",
+		"**ran 2026-12-04: incomplete (exit 3)**",
 		"no agent runs any step of it",
 		"never `belong`",
 		check740Run,

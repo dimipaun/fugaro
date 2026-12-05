@@ -100,14 +100,15 @@ code. A `:line` is a **declaration** line at `777b902d`; the symbol is what to s
   job's image is written into the job, and a run cannot change it. A refusal for a bad image therefore
   has to happen where the spec is built, not where the run starts.
 
-- **F15: Missing. There is no `fugaro image migrate`.** The only converter is
-  `fugaro image promote` (`internal/cli/image_promote.go:19`), which reads the repository's definition
-  and writes a catalog entry. The brief's example command does not exist, and the one that does is the
-  one this design proposes to remove.
+- **F15: Missing. There is no `fugaro image migrate`.** The only converter was
+  `fugaro image promote`, which read the repository's definition and wrote a catalog entry; it is gone
+  with the per-repository image commands (job-model IM5). The brief's example command does not exist,
+  and the one that did is the one this design removed.
 
 - **F16: Exists. Exactly two writers touch a workflow's image keys today, and neither is `fugaro
-  config init`.** `internal/cli/image_promote.go:179` (`setWorkflowImageName`) removes `image:` and
-  `dockerfile:` and writes `image_name`; the **setup skill** writes the keys by hand
+  config init`.** `fugaro image promote`'s `setWorkflowImageName` (gone with the command, job-model
+  IM5) removed `image:` and
+  `dockerfile:` and wrote `image_name`; the **setup skill** writes the keys by hand
   (`plugin/skills/setup/SKILL.md:82`, `:89`). `internal/cli/config_init.go:21` (`minimalFugaroYAML`)
   writes `version`, `project`, `gcp_project` and at most `git.base_branch` and `profile` — **no image
   key at all**, so the brief's "`config init`" is not a writer to remove.
@@ -262,9 +263,9 @@ its `Recommendation` and both costs, so the answer and the price of the other re
 
 - **D1192 (how an existing repository migrates) — ANSWERED by the owner, 2026-11-04, as recommended: no migration command.** The reason: the dogfood repository and the sandbox repository run `fugaro image promote` **before** the removal lands, and the removed key's refusal names `fugaro image add`.
   Recommendation: **no migration command.** The migration is the two dogfood repositories' steps of
-  [spec.md](spec.md) §3.1, run with the binary that still has `fugaro image promote`
-  (`internal/cli/image_promote.go:19`) **before** the removal lands, and `promote` is removed in the
-  same release as the keys it reads. The refusal a person meets names the forward path:
+  [spec.md](spec.md) §3.1, run with the binary that still had `fugaro image promote` **before** the
+  removal, and `promote` went with the keys it reads (job-model IM5). The refusal a person meets names
+  the forward path:
   `fugaro image add --dockerfile <path> --tags <tags>` (or `--inline` with the block the old `image:`
   held) plus `image_name: <name>`.
   Cost of the alternative: a `fugaro image migrate` — or a `promote` kept for one release — is a

@@ -552,7 +552,7 @@ func newImageRefreshCmd() *cobra.Command {
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if repoImagesOff {
-				return repoImagesDisabled(cmd.OutOrStdout())
+				return repoImagesRemoved()
 			}
 			return runImageRefresh(cmd, o)
 		},

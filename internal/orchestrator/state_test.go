@@ -2274,7 +2274,18 @@ func checkSchemaOps(t *testing.T, where string, op map[string]any) {
 		kind, _ := const_["const"].(string)
 		payload := orchestrator.OpPayload(orchestrator.OpKind(kind))
 		if payload == "" {
-			t.Fatalf("%s declares the op %q, which this release does not have", where, kind)
+			if orchestrator.OpKind(kind) != orchestrator.OpCompact {
+				t.Fatalf("%s declares the op %q, which this release does not have", where, kind)
+			}
+			// The compaction carries no payload: what to drop is Compact's and
+			// not the caller's, so its branch names the op and requires
+			// nothing beside it.
+			required := branch["required"].([]any)
+			if len(required) != 1 || required[0] != "op" {
+				t.Fatalf("%s declares %q requiring %v, want [op]", where, kind, required)
+			}
+			seen = append(seen, kind)
+			continue
 		}
 		if _, ok := props[payload]; !ok {
 			t.Fatalf("%s declares %q carrying no %s", where, kind, payload)

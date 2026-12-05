@@ -219,7 +219,7 @@ func TestRunnerCandidatesIncludeAccountJobs(t *testing.T) {
 			t.Errorf("the candidate %+v carries the default account: it rides the no-account job, whose account segment is empty", c)
 		}
 		job := gcp.ProjectJobName(c.Profile, c.Provider, c.Account)
-		if got, project, err := matchJobName(job, p, true, identitySlug(t, "github", "other/repo"), identityWorkflow, ""); err != nil || !project || got != c {
+		if got, project, err := matchJobName(job, p, true, identitySlug(t, "github", "other/repo"), identityWorkflow); err != nil || !project || got != c {
 			t.Errorf("matchJobName(%s) = %+v, project %v, %v; want the candidate %+v", job, got, project, err, c)
 		}
 	}
@@ -292,7 +292,7 @@ func TestJobIdentityIsNotAParser(t *testing.T) {
 		},
 		{
 			why: "a per-repository job of a repository whose owner is p",
-			job: gcp.JobName(legacySlug, gcp.WorkflowVariant(identityWorkflow, "")),
+			job: gcp.JobName(legacySlug, identityWorkflow),
 			// A project job of a profile named "p" would be this name's own
 			// shape, so the policy that defines one is the near miss: the
 			// legacy name must still take the phase-1 path, and it must not
@@ -302,14 +302,14 @@ func TestJobIdentityIsNotAParser(t *testing.T) {
 	} {
 		t.Run(tc.why, func(t *testing.T) {
 			if tc.defines != nil {
-				got, project, err := matchJobName(tc.job, policyOf(tc.defines), true, legacySlug, identityWorkflow, "")
+				got, project, err := matchJobName(tc.job, policyOf(tc.defines), true, legacySlug, identityWorkflow)
 				if err != nil || !project || got != tc.triple {
 					t.Fatalf("matchJobName(%s) = %+v, project %v, %v; want %+v as a project job", tc.job, got, project, err, tc.triple)
 				}
 			}
 			// The same bytes, under a policy that does not compute them.
 			p, found := policyOf(tc.not), tc.not != nil
-			got, project, err := matchJobName(tc.job, p, found, legacySlug, identityWorkflow, "")
+			got, project, err := matchJobName(tc.job, p, found, legacySlug, identityWorkflow)
 			legacy := tc.defines == nil
 			switch {
 			case legacy && (err != nil || project):
@@ -364,7 +364,7 @@ func TestJobIdentityRefusesAnUnknownProjectJob(t *testing.T) {
 // a policy stops, including the ones this task must not break.
 func TestLegacyJobNameTakesThePhaseOnePath(t *testing.T) {
 	slug := identitySlug(t, "github", "acme/app")
-	job := gcp.JobName(slug, gcp.WorkflowVariant(identityWorkflow, ""))
+	job := gcp.JobName(slug, identityWorkflow)
 	for _, tc := range []struct {
 		name  string
 		p     *projectpolicy.Policy
@@ -388,19 +388,20 @@ func TestLegacyJobNameTakesThePhaseOnePath(t *testing.T) {
 }
 
 // TestLegacyJobNameOfANamedOAuthRunMatches is B2's regression test, and the
-// analogue of the bug internal/cli's cloud.go documents: the deployed job of a
-// named OAuth run is JobName(slug, WorkflowVariant(wf, token)), so a run that
-// recomputed it with the plain workflow would fail to match its own job and
-// halt. task.json carries both the workflow and the token, and both go into the
-// recomputation.
+// analogue of the bug internal/cli's cloud.go documents: a named OAuth run's
+// deployed job is JobName(slug, workflow) like every other run's — the account
+// selects a credential, not a job (spec item 4) — so a run that recomputed it
+// from anything but the workflow its task.json names would fail to match its
+// own job and halt.
 //
-// Mutation (run, restored): pass spec.Workflow alone to gcp.JobName. This case
-// fails, and so does every named-account run of every per-repository job.
+// Mutation (run, restored): make matchJobName require a variant job name again.
+// This case fails, and so does every named-account run of every per-repository
+// job.
 func TestLegacyJobNameOfANamedOAuthRunMatches(t *testing.T) {
 	slug := identitySlug(t, "bitbucket", "acme/app")
 	spec := &task.Spec{Version: 1, RunID: "20260926-221530-abcd", Repo: "acme/app", Ref: "main",
 		Workflow: identityWorkflow, OAuthToken: "acme-personal", Task: "Add a feature"}
-	job := gcp.JobName(slug, gcp.WorkflowVariant(identityWorkflow, "acme-personal"))
+	job := gcp.JobName(slug, identityWorkflow)
 	r := identityRun(t, job, slug, spec, policyOf(map[string]config.JobProfile{"standard": profileOf("bitbucket")}), true)
 	if profile, provider, account, err := r.jobIdentity(context.Background()); err != nil || profile != "" || provider != "" || account != "" {
 		t.Fatalf("jobIdentity = %q/%q/%q, %v; want the per-repository path: a named OAuth run must match its own job", profile, provider, account, err)
@@ -408,11 +409,10 @@ func TestLegacyJobNameOfANamedOAuthRunMatches(t *testing.T) {
 }
 
 // TestLegacyJobNameOfAnEmptyWorkflowIsRefused: a per-repository job's name is
-// computed from a workflow, and WorkflowVariant panics on one outside
-// config.WorkflowNameRE — an empty string included — so a task.json naming no
-// workflow is refused before the variant is computed. The launcher always
-// resolves a workflow (internal/cli's resolveWorkflow), so this is a
-// hand-written or edited task, and the run stops rather than guessing.
+// computed from a workflow, and an empty one cannot be one the deployer built,
+// so a task.json naming no workflow is refused before the name is computed. The
+// launcher always resolves a workflow (internal/cli's resolveWorkflow), so this
+// is a hand-written or edited task, and the run stops rather than guessing.
 func TestLegacyJobNameOfAnEmptyWorkflowIsRefused(t *testing.T) {
 	slug := identitySlug(t, "github", "acme/app")
 	spec := &task.Spec{Version: 1, RunID: "20260926-221530-abcd", Repo: "acme/app", Ref: "main", Task: "Add a feature"}
@@ -430,10 +430,9 @@ func TestLegacyJobNameOfAnEmptyWorkflowIsRefused(t *testing.T) {
 
 // TestLegacyJobNameOfAnUnshapeableWorkflowIsRefused: task.Spec.Workflow is
 // never shape-checked (config.WorkflowNameRE constrains fugaro.yaml's keys, not
-// what reaches the spec), and gcp.WorkflowVariant panics on a name outside it.
-// The run refuses instead of crashing — internal/cli's jobWorkflow is the
-// shipped precedent — and the recover() is what makes that true for every
-// value, not only the two spelled here.
+// what reaches the spec), and a name outside it cannot be one the deployer
+// built. The run refuses instead of crashing, and the recover() is what makes
+// that true for every value, not only the two spelled here.
 func TestLegacyJobNameOfAnUnshapeableWorkflowIsRefused(t *testing.T) {
 	slug := identitySlug(t, "github", "acme/app")
 	for _, workflow := range []string{"Not A Workflow", "app/../other", "APP"} {
@@ -462,8 +461,8 @@ func TestJobIdentityRefusesANameItCannotPlace(t *testing.T) {
 	slug := identitySlug(t, "github", "acme/app")
 	for _, job := range []string{
 		"someone-elses-job",
-		gcp.JobName(identitySlug(t, "github", "other/repo"), gcp.WorkflowVariant(identityWorkflow, "")),
-		gcp.JobName(slug, gcp.WorkflowVariant("other-workflow", "")),
+		gcp.JobName(identitySlug(t, "github", "other/repo"), identityWorkflow),
+		gcp.JobName(slug, "other-workflow"),
 	} {
 		t.Run(job, func(t *testing.T) {
 			r := identityRun(t, job, slug, nil, policyOf(map[string]config.JobProfile{"standard": profileOf("github")}), true)
@@ -597,7 +596,7 @@ func TestCheckJobProfileHoldsTheRunToTheJobItIsIn(t *testing.T) {
 		{"the job of the profile the workflow selects", bigJob, config.Workflow{JobProfile: "big"}, false},
 		{"a job of another profile", bigJob, config.Workflow{JobProfile: "standard"}, true},
 		{"a job of another profile, selected by omission", bigJob, config.Workflow{}, true},
-		{"a per-repository job, whose workflow names no profile", gcp.JobName(slug, gcp.WorkflowVariant(identityWorkflow, "")), config.Workflow{}, false},
+		{"a per-repository job, whose workflow names no profile", gcp.JobName(slug, identityWorkflow), config.Workflow{}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := identityRun(t, tc.job, slug, nil, policy, true)
@@ -919,12 +918,11 @@ func TestRunnerAdmitsTheAccountJobItsOwnConfigSelects(t *testing.T) {
 }
 
 // A run in a per-repository job is not this check's business (the legacy path,
-// plan task 3.3): there the account is part of the job's own name
-// (gcp.WorkflowVariant), the job mounts exactly the selected account's token,
-// and the per-repository rules hold unchanged. The check must leave such a run
-// alone whatever the policy's accounts block says — a profile's jobs and a
-// per-repository job are two different things, and the second must not start
-// depending on the first.
+// plan task 3.3): there the repository owns the job, the job mounts exactly the
+// selected account's token, and the per-repository rules hold unchanged. The
+// check must leave such a run alone whatever the policy's accounts block says —
+// a profile's jobs and a per-repository job are two different things, and the
+// second must not start depending on the first.
 //
 // Mutation (run, restored): make the check look the profile up for a run with
 // no project identity (match the slug's own job name against the policy's
@@ -936,7 +934,7 @@ func TestRunnerLeavesAPerRepositoryJobToTheOldRules(t *testing.T) {
 	})
 	spec := &task.Spec{Version: 1, RunID: "20261018-101010-abcd", Repo: "acme/app", Ref: "main",
 		Workflow: identityWorkflow, OAuthToken: "acme-personal", Task: "Add a feature"}
-	r := identityRun(t, gcp.JobName(slug, gcp.WorkflowVariant(identityWorkflow, "acme-personal")), slug, spec, serving, true)
+	r := identityRun(t, gcp.JobName(slug, identityWorkflow), slug, spec, serving, true)
 	if _, _, _, err := r.jobIdentity(context.Background()); err != nil {
 		t.Fatalf("jobIdentity = %v: a named per-repository job must still match its own name", err)
 	}
@@ -1694,7 +1692,7 @@ func TestForeignJobStillHalts(t *testing.T) {
 		})
 	}
 	t.Run("this run's own per-repository job", func(t *testing.T) {
-		job := gcp.JobName(slug, gcp.WorkflowVariant(identityWorkflow, ""))
+		job := gcp.JobName(slug, identityWorkflow)
 		r := identityRun(t, job, slug, nil, p, true)
 		if _, _, _, err := r.jobIdentity(context.Background()); err != nil {
 			t.Fatalf("jobIdentity(%s) = %v: a per-repository job keeps the phase-1 path whatever the policy computes", job, err)
