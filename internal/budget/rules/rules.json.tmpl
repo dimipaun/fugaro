@@ -253,6 +253,10 @@
           "coder": { ".validate": "STR && RBOK" },
           "reviewer": { ".validate": "STR && RBOK" },
           "recipe": { ".validate": "STR && RBOK" },
+          "contextRepos": {
+            ".validate": "newData.hasChildren()",
+            "$i": { ".validate": "CONTEXTREPOIDX && STR" }
+          },
           "auth": { ".validate": "STR && RBOK" },
           "prUrl": { ".validate": "STR && RBOK" },
           "action": { ".validate": "STR && RBOK" },

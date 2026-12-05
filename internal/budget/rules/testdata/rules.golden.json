@@ -330,6 +330,12 @@
           "recipe": {
             ".validate": "(newData.isString() && newData.val().length <= 200) && (auth.token.rb != null && newData.parent().child('requestedBy').val() == auth.token.rb)"
           },
+          "contextRepos": {
+            ".validate": "newData.hasChildren()",
+            "$i": {
+              ".validate": "$i.matches(/^(0|1|2|3|4)$/) && (newData.isString() && newData.val().length <= 200)"
+            }
+          },
           "auth": {
             ".validate": "(newData.isString() && newData.val().length <= 200) && (auth.token.rb != null && newData.parent().child('requestedBy').val() == auth.token.rb)"
           },

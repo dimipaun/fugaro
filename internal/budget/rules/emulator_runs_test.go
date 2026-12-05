@@ -20,6 +20,7 @@ package rules
 
 import (
 	"os"
+	"strconv"
 	"testing"
 	"time"
 
@@ -110,4 +111,53 @@ func TestEmulatorRunsADeviceReadsOutcomes(t *testing.T) {
 // validator requires, with `requestedBy` naming the token's own rb (RBOK).
 func anOutcome() map[string]any {
 	return map[string]any{"status": "succeeded", "requestedBy": "alice@example.invalid"}
+}
+
+// TestEmulatorRunsContextRepos: the registry entry's contextRepos list at the
+// database (D3705, plan task FL1). A run reads the repositories beside the one
+// it writes, and the runner writes their names on its entry; what this proves
+// is that the deployed document admits that write and bounds it — an object
+// keyed by index below MaxContextRepos, each value a short string — instead of
+// refusing a field the writer needs or storing a list the reader never bounded.
+//
+// The document behind is this binary's own, which is the point: the field is an
+// optional child of the entry (like `recipe`), so it ships with no rules-version
+// bump and no migration.
+func TestEmulatorRunsContextRepos(t *testing.T) {
+	h := newHarness(t)
+	const slug, run = "aurora-app", "20261205-100000-ab12"
+	c := h.run(slug, run)
+	agent := budget.PathAgent(slug, run)
+
+	h.mustAllow(c, "a run's entry naming two context repositories", map[string]any{agent: map[string]any{
+		"repo":         "aurora/web",
+		"requestedBy":  "alice@example.invalid",
+		"contextRepos": map[string]any{"0": "aurora/db", "1": "aurora/api"},
+	}})
+	h.mustRead(c, agent)
+
+	// A leaf write at an admitted index, the runner's heartbeat shape.
+	h.mustAllow(c, "one context repository at index 0", map[string]any{agent + "/contextRepos/0": "aurora/db"})
+
+	// The bound is MaxContextRepos keys, 0..4 (token.MaxContextRepos): the fifth
+	// is the last admitted, the sixth is refused.
+	full := map[string]any{}
+	for i := 0; i < MaxContextRepos; i++ {
+		full[strconv.Itoa(i)] = "aurora/repo" + strconv.Itoa(i)
+	}
+	h.mustAllow(c, "a list of exactly MaxContextRepos", map[string]any{agent: map[string]any{
+		"repo": "aurora/web", "requestedBy": "alice@example.invalid", "contextRepos": full,
+	}})
+	h.mustDeny(c, "a list one over MaxContextRepos", map[string]any{agent + "/contextRepos/" + strconv.Itoa(MaxContextRepos): "aurora/extra"})
+
+	// A scalar in the list's place, a value that is not a string, and an index
+	// that is not one of the bound's keys are each something the reader could
+	// not use, so the database refuses them rather than storing them.
+	h.mustDeny(c, "a scalar contextRepos", map[string]any{agent + "/contextRepos": "aurora/db"})
+	h.mustDeny(c, "a context repository that is not a string", map[string]any{agent + "/contextRepos/0": 7})
+	h.mustDeny(c, "a context repository at an index past the bound", map[string]any{agent + "/contextRepos/9": "aurora/db"})
+
+	// The list is the run's own entry's, so the run token is what writes and
+	// reads it and no other run's token reaches it.
+	h.mustDeny(h.run(slug, "20261205-110000-cd34"), "another run's context list", map[string]any{agent + "/contextRepos/0": "aurora/db"})
 }

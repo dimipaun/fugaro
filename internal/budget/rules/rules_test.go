@@ -14,10 +14,12 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/budget"
+	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/coordpath"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/runstore"
+	"github.com/dimipaun/fugaro/internal/task"
 )
 
 const goldenPath = "testdata/rules.golden.json"
@@ -1899,6 +1901,27 @@ func TestMailboxRulesCheckTheSchemasCharacters(t *testing.T) {
 	}
 }
 
+// TestContextReposListIsBounded pins the registry entry's contextRepos node
+// (D3705, plan task FL1): a run's entry names the repositories it reads as an
+// object keyed by index, each value a short string, and no key above the bound.
+// The bound is one number in three places -- internal/task's spec validation,
+// internal/budget/token's identity claim and this document -- and the rules
+// must refuse a list one of the others would, so the three are asserted equal
+// here rather than left to drift.
+func TestContextReposListIsBounded(t *testing.T) {
+	if MaxContextRepos != task.MaxContextRepos {
+		t.Errorf("MaxContextRepos = %d, task's = %d", MaxContextRepos, task.MaxContextRepos)
+	}
+	if MaxContextRepos != token.MaxContextRepos {
+		t.Errorf("MaxContextRepos = %d, token's = %d", MaxContextRepos, token.MaxContextRepos)
+	}
+	paths := generatedPaths(t)
+	base := "agents/" + slugForPath + "/$run/contextRepos"
+	wantFrag(t, paths, base, "newData.hasChildren()")
+	wantFrag(t, paths, base+"/$i", "$i.matches("+indexPattern(MaxContextRepos)+")")
+	wantFrag(t, paths, base+"/$i", "newData.isString()")
+}
+
 // TestIndexPattern: the index pattern admits exactly 0..n-1, so a list keyed
 // by its indexes holds at most n entries.
 func TestIndexPattern(t *testing.T) {
@@ -2412,6 +2435,13 @@ func TestRulesPreexistingPathsUnchanged(t *testing.T) {
 			t.Errorf("the generated rules carry no /%s node: the shaped task a launch carries is what P5.4.2 adds", p)
 		}
 	}
+	// And FL1's, per node: the run's context-repository list.
+	contextRepos := "agents/" + slugForPath + "/$run/contextRepos"
+	for _, p := range []string{contextRepos, contextRepos + "/$i"} {
+		if _, ok := after[p]; !ok {
+			t.Errorf("the generated rules carry no /%s node: the repositories a run reads are what FL1 adds", p)
+		}
+	}
 }
 
 // outcomeStatusPath is the one existing rule this branch changes, spelled as
@@ -2807,7 +2837,18 @@ func isNamedAddition(p string) bool {
 	return isNewCredsPath(p) || p == coordpath.PathRoot || p == PathMCPAuth ||
 		p == PathBuildLeases || p == PathOrchestrator || isNewWorkspacePath(p) || isNewVoicePath(p) ||
 		isNewRegistrationPath(p) || isNewEscalationReadPath(p) || isNewSpendAccuracyPath(p) ||
-		isNewRoutePath(p) || isNewLaunchPath(p) || isNewSignaturePath(p) || isNewBriefPath(p)
+		isNewRoutePath(p) || isNewLaunchPath(p) || isNewSignaturePath(p) || isNewBriefPath(p) ||
+		isNewContextReposPath(p)
+}
+
+// isNewContextReposPath reports whether p is one of the two nodes a run's
+// context-repository list adds to its registry entry (D3705, plan task FL1):
+// the list itself, and one repository's slot under it. Both are equalities, for
+// isNewSignaturePath's reason: the list is one field on the entry and nothing
+// under it, and a path *under* a slot would be a shape no reader models.
+func isNewContextReposPath(p string) bool {
+	base := "agents/" + slugForPath + "/$run/contextRepos"
+	return p == base || p == base+"/$i"
 }
 
 // isNewLaunchPath reports whether p is one of the four nodes the launch
