@@ -2107,10 +2107,13 @@ the CLI's, not a screen's rule:
 - `running` — a live run is joined to the task (a status of `running`, `pending`
   or `launching`), and `stage` comes from it. The task is being worked on now.
 - `done` — a joined run's pull request is **merged**, according to the
-  operator's own `gh` (GitHub only, fail-open); or a finished run recorded a
-  ready or reviewed pull request and **no lookup could answer at all** (the
-  default read's cap reached, or `--no-merges`, which asks nothing), and then
-  `mark` is `merge unknown`. Either way the work is in.
+  operator's own `gh` (GitHub only, fail-open); or a **commit on the checkout's
+  default branch** names the plan and the task (below), so a task merged there
+  is done whatever its runs ended as — no run, or a run that failed or left a
+  draft; or a finished run recorded a ready or reviewed pull request and **no
+  lookup could answer at all** (the default read's cap reached, or
+  `--no-merges`, which asks nothing), and then `mark` is `merge unknown`. Either
+  way the work is in.
 - `cancelled` — the latest run was cancelled **and it is the task's only run**.
   The work was dropped.
 - `blocked` — at least one task it needs is not `done`. It cannot start yet.
@@ -2127,7 +2130,12 @@ URL — a Bitbucket one, one with anything appended to it — is never handed to
 subprocess. A URL that matches but names **another repository** than the
 checkout's is not asked about either, and answers *not merged*: a run's
 `pr_url` is job-written, and a job must not mark its own task done by pointing
-at somebody else's merged pull request. Where there is no answer (no `gh`, a
+at somebody else's merged pull request. Failing that, the merge is read from
+the checkout's own **default branch**: a commit whose subject names the plan and
+the task id (the rule `docs/status.md` counts a plan's merged tasks by) makes
+the task `done` whatever its runs ended as — no run, or a run that failed or
+left a draft — and it is counted closed. That read spawns no `gh`, and
+`--no-merges` skips it along with the lookups. Where there is no answer (no `gh`, a
 Bitbucket repository, a failed or timed-out lookup, one past the cap, or
 `--no-merges`, which asks nothing at all), a task
 whose run's record says its pull request is ready shows `done` with the mark,

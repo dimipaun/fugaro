@@ -6924,9 +6924,10 @@ Print every plan's graph under docs/, with each task's state from the runs.
 
 A task's state joins the graph to the runs the project's index holds:
 running with the stage of the run working on it, done when the run's pull
-request is merged, cancelled when the task's only run was, blocked while a
-task it needs is not done, ready when the work can start (the task a launch
-may act on), and not-started otherwise.
+request is merged or a commit on the default branch names its merge,
+cancelled when the task's only run was, blocked while a task it needs is
+not done, ready when the work can start (the task a launch may act on),
+and not-started otherwise.
 
 A run joins a task by the --plan-task its launch recorded, and only when it
 is a run of this checkout's own repository: a run of another repository
@@ -6943,13 +6944,18 @@ and one read asks about at most 32 pull requests, the newest runs' first.
 Whether a pull request is merged is asked of your own gh, when it is
 installed, and only about a pull request of this checkout's own
 repository: a run that recorded another repository's pull request is not
-merged here. Where gh cannot answer (a Bitbucket repository, no gh, a
-lookup that failed, one past the 32) a task whose run recorded a ready pull
-request shows done with the mark "merge unknown" rather than nothing.
+merged here. A task's merge is found from its own pull request when the run
+recorded one, else from a commit on the default branch whose subject names
+the plan and the task id, so a task merged there is done whatever its runs
+ended as. Where gh cannot answer (a Bitbucket repository, no gh, a lookup
+that failed, one past the 32) a task whose run recorded a ready pull request
+and whose merge no commit names shows done with the mark "merge unknown"
+rather than nothing.
 
---no-merges does not ask your gh at all: every task whose run recorded a
-ready pull request reads the same way, and the document says merges_read is
-false. It is the read a screen paints before merge state.
+--no-merges reads no merge state at all, from gh or the default branch:
+every task whose run recorded a ready pull request reads the same way, and
+the document says merges_read is false. It is the read a screen paints
+before merge state.
 
 Two artifacts that would be one plan id — docs/plans/foo.graph.json and
 docs/plans/foo/bar.graph.json both give plans/foo — cannot be joined apart,
