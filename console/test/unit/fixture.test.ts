@@ -755,6 +755,19 @@ describe('the committed synthetic fixture', () => {
       // every key of it against the structs.
       'orchestrator-map.json',
       'orchestrator-map.json.license',
+      // `orchestrator-map-built.json` is the same plan's I-MAP fixture, and it
+      // is *recorded* rather than hand-written: the map builder's own document
+      // over one fixed fake database, written by
+      // `ee/orchestrator/cli/map_test.go`'s `TestMapFixtureMatchesConsole`
+      // (record it with `-update-orchestrator-map`). It carries a driven
+      // orchestrator with running, queued, blocked and review items beside a
+      // named one nobody drives and the dependency between them, so the two
+      // sides of the tab -- CL1's open-work list and CL2's drawing -- meet over
+      // a document this release really produces. It is JSON and not `.ndjson`,
+      // so the sweep above never reads it, and `test/unit/coordinator.test.ts`
+      // draws it.
+      'orchestrator-map-built.json',
+      'orchestrator-map-built.json.license',
       // `released-console-status.ts` is not a document but the pinned reader the
       // same task's acceptance asks for: console-v0.125.0's own expression for
       // a finished row's `status`, checked in so `run-paused.test.ts` can ask

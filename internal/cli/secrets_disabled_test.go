@@ -395,6 +395,7 @@ func TestTheBuildReadsTheMountsTheDeploymentHas(t *testing.T) {
 // spec.BuildMountsServed() (internal/cli's submitAndWait), which is why that
 // gate is asserted here beside the request it decides.
 func TestVertexRepoBuildRequestNamesNoWorkflowSecret(t *testing.T) {
+	serveBuildClassCLI(t)
 	cfg, problems := config.Parse([]byte(workflowSecretsYAML))
 	if len(problems) > 0 {
 		t.Fatal(problems)

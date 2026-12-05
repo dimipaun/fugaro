@@ -388,6 +388,7 @@ func checkEverySubstitution(t *testing.T, spec BuildSpec) {
 // that fails: a switched repository would submit "the service is off" to a step
 // that then reads a secret its installation does not mount.
 func TestBuildRequestCarriesTheServiceURL(t *testing.T) {
+	serveBuildClass(t)
 	spec := buildSpec(t)
 	b, err := BuildRequest("proj-1234", spec)
 	if err != nil {
@@ -419,6 +420,39 @@ func TestBuildRequestCarriesTheServiceURL(t *testing.T) {
 	}
 }
 
+// serveBuildClass fills the class list with the build's own class for one
+// test: the shipped list withdrew it (no build account may mint the ID token
+// the service asks for), and the mechanism stays tested for its return.
+func serveBuildClass(t *testing.T) {
+	t.Helper()
+	saved := config.BuildServedSecretClasses
+	config.BuildServedSecretClasses = []string{config.BuildSecretClassGit, config.BuildSecretClassBuild}
+	t.Cleanup(func() { config.BuildServedSecretClasses = saved })
+}
+
+// TestShippedBuildRequestMountsItsSecrets is the withdrawn build class pinned:
+// a repository's build runs as its build account, which cannot mint an ID
+// token, so a request handed the service's address still mounts the git
+// credential and the workflow's secrets and names no address — the credential
+// step fetches whenever an address is set, and that fetch is refused.
+func TestShippedBuildRequestMountsItsSecrets(t *testing.T) {
+	if config.BuildServesClass(config.BuildSecretClassBuild) {
+		t.Fatalf("config.BuildServedSecretClasses = %v serves the build class, which no build account can authenticate for", config.BuildServedSecretClasses)
+	}
+	spec := buildSpec(t)
+	spec.CredentialsServiceURL = "https://credentials.example.com"
+	b, err := BuildRequest("proj-1234", spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := b.Substitutions["_CREDENTIALS_SERVICE_URL"]; got != "" {
+		t.Errorf("_CREDENTIALS_SERVICE_URL = %q, want empty: the credential step would fetch instead of reading its mount", got)
+	}
+	if b.AvailableSecrets == nil || len(b.AvailableSecrets.SecretManager) != 2 || !slices.Contains(step(t, b, "credential").SecretEnv, gitTokenEnv) {
+		t.Errorf("the request mounts %+v / %v, want the git credential and the workflow secret", b.AvailableSecrets, step(t, b, "credential").SecretEnv)
+	}
+}
+
 // TestSwitchedBuildRequestHasNoAvailableSecrets is B4.9's request half pinned
 // (D2076, D2077): a repository the credentials service serves submits a
 // request that names no secret at all — no availableSecrets, no step's
@@ -435,9 +469,7 @@ func TestBuildRequestCarriesTheServiceURL(t *testing.T) {
 // first assertion below fails and every request mounts what it mounted before,
 // which is the state B4.5 shipped.
 func TestSwitchedBuildRequestHasNoAvailableSecrets(t *testing.T) {
-	if !config.BuildServesClass(config.BuildSecretClassBuild) {
-		t.Fatalf("config.BuildServedSecretClasses = %v and does not carry %q: B4.9's flip is what makes a switched build name no secret and fetch them at the service instead (D2076, D2077)", config.BuildServedSecretClasses, config.BuildSecretClassBuild)
-	}
+	serveBuildClass(t)
 	spec := buildSpec(t)
 	spec.CredentialsServiceURL = "https://credentials.example.com"
 	// No ID: a served request names no container, so the check must not be the
@@ -499,9 +531,7 @@ func TestSwitchedBuildRequestHasNoAvailableSecrets(t *testing.T) {
 // repository's, so it has no secret to move and the flip changes nothing for
 // it.
 func TestCatalogBuildNamesNoSecretWhenServed(t *testing.T) {
-	if !config.BuildServesClass(config.BuildSecretClassBuild) {
-		t.Fatalf("config.BuildServedSecretClasses = %v and does not carry %q: this case is about the flip being filled and a catalog build still naming no secret (D147)", config.BuildServedSecretClasses, config.BuildSecretClassBuild)
-	}
+	serveBuildClass(t)
 	spec := catalogBuildSpec(t)
 	b, err := CatalogBuildRequest("proj-1234", spec)
 	if err != nil {

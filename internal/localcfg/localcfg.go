@@ -3662,7 +3662,7 @@ func (c *Config) validate() error {
 	// admits (docs/accounts-add/spec.md §11.1). What the segment may *name* is
 	// the auth's business and not this file's: under an api-key run only the
 	// senior review and the adversarial review take an account
-	// (config.CheckStageAccountMix), and this loader holds no repository and so
+	// (the retired stage-account mix rule), and this loader holds no repository and so
 	// no auth. That rule fires at the launch and in `fugaro validate`, where
 	// the auth is known.
 	if c.DefaultClaudeAccount != "" {

@@ -234,22 +234,24 @@ type buildRepo struct {
 //     wrote for a provider this installation has no repository at, must not stop
 //     a build of the rest of the entry.
 //   - a legacy image_map keys it owner/name with no provider to read, so it is
-//     read as it always was: its names are held to the installation's table, and
-//     a name the table does not serve at the request's provider is refused,
-//     because there the map itself names something the installation does not
-//     have.
+//     read as it always was: its names are held to the project's published
+//     allow_repos, and a name the policy does not admit at the request's
+//     provider is refused, because there the map itself names something the
+//     project does not admit.
 //
-// The set is then held to the INSTALLATION's own table, one repository at a
-// time, which is githubRepository's reading of a repository and not a second
-// one: the slug is task.Slug(provider, name), the canonical name is
-// projectpolicy.Canonical(provider, name), and the table must map one to the
-// other. What a table that does not is answered with depends on whether the
-// other provider holds it: a repository the project has at the OTHER provider is
-// the call naming the wrong one (the contract's own case, "a request that names
-// the other one is refused"), which is the caller's to fix and a refused
-// request; a repository the project has at neither is the entry's map naming
-// something this installation does not serve, which the caller cannot fix and is
-// the service being unable to answer.
+// The set is then held to the PROJECT'S published policy, one repository at a
+// time, and not to the installation's own table (D3741, R3): a build's
+// credential may reach the repositories the published allow_repos admits, which
+// is the ceiling every run route re-checks per call. The name is read the way
+// githubRepository reads a repository and not a second way: the canonical name
+// is projectpolicy.Canonical(provider, name) and AdmitRepo decides. What a
+// repository the policy does not admit is answered with depends on whether the
+// other provider admits it: a repository the policy holds at the OTHER provider
+// is the call naming the wrong one (the contract's own case, "a request that
+// names the other one is refused"), which is the caller's to fix and a refused
+// request; one the policy holds at neither is the entry's map naming something
+// the project does not admit, which the caller cannot fix and is the service
+// being unable to answer.
 func (s *Server) buildEntryRepos(shared *projectpolicy.Policy, req BuildTokenRequest) ([]buildRepo, error) {
 	images, fromRepoImages := shared.EffectiveRepoImages()
 	onEntry := make(map[string]bool, len(images))
@@ -264,7 +266,7 @@ func (s *Server) buildEntryRepos(shared *projectpolicy.Policy, req BuildTokenReq
 			continue
 		}
 		provider, repo, ok := strings.Cut(key, "/")
-		if !ok || provider != req.Provider || !s.servesRepo(provider, repo) {
+		if !ok || provider != req.Provider || !s.servesRepo(shared, provider, repo) {
 			// A key at another provider is another repository's, and a key this
 			// installation does not serve at that provider is skipped: neither may
 			// refuse the entry the call named (R9).
@@ -314,13 +316,13 @@ func (s *Server) buildEntryRepos(shared *projectpolicy.Policy, req BuildTokenReq
 				message: "the project's image map puts " + name + " on " + req.Entry + ", and it is not a repository name this service can read"}
 		}
 		slug, _ := task.Slug(req.Provider, name)
-		if s.cfg.Repos[slug] != canonical {
-			if s.reposElsewhere(name, req.Provider) {
+		if !projectpolicy.AdmitRepo(shared.AllowRepos, canonical) {
+			if s.reposElsewhere(shared, name, req.Provider) {
 				return nil, buildRepos{status: StatusRequestRefused, typ: ErrorRequestRefused,
 					message: requestRefused + "the image map puts " + name + " on " + req.Entry + " at the other provider, and a build's credential is minted at the entry's own provider and not at the caller's choice of host"}
 			}
 			return nil, buildRepos{status: StatusUnavailable, typ: ErrorStateUnavailable,
-				message: "the repository " + name + ", which the image map puts on " + req.Entry + ", is not one this installation serves at " + req.Provider}
+				message: "the repository " + name + ", which the image map puts on " + req.Entry + ", is not one the project's policy admits at " + req.Provider}
 		}
 		owner, short, ok := strings.Cut(name, "/")
 		if !ok || owner == "" || short == "" || strings.Contains(short, "/") {
@@ -353,26 +355,27 @@ func entrySourceRepo(shared *projectpolicy.Policy, entry string) (string, bool) 
 	return "", false
 }
 
-// reposElsewhere reports whether the installation serves name at the provider
-// other than the one the call named, which is what tells "the call named the
-// wrong provider" from "the project does not have this repository at all".
-func (s *Server) reposElsewhere(name, provider string) bool {
-	return s.servesRepo(otherProvider(provider), name)
+// reposElsewhere reports whether the project's published policy admits name at
+// the provider other than the one the call named, which is what tells "the call
+// named the wrong provider" from "the project does not have this repository at
+// all".
+func (s *Server) reposElsewhere(shared *projectpolicy.Policy, name, provider string) bool {
+	return s.servesRepo(shared, otherProvider(provider), name)
 }
 
-// servesRepo reports whether this installation's own table holds repo at
-// provider: the enrolled set a build's credential may reach (R9), read the way
-// githubRepository reads a repository and not a second way.
-func (s *Server) servesRepo(provider, repo string) bool {
-	slug, err := task.Slug(provider, repo)
-	if err != nil {
-		return false
-	}
+// servesRepo reports whether the project's published policy admits repo at
+// provider: the set a build's credential may reach (R9, D3741), read the way
+// githubRepository reads a repository and not a second way. It is a membership
+// question about the allow-list and never the installation's own table, which
+// the run routes beside it stopped reading for the same reason: the ceiling
+// moves to the database with the release that lets a name be launched
+// (F7, D3740).
+func (s *Server) servesRepo(shared *projectpolicy.Policy, provider, repo string) bool {
 	canonical, err := projectpolicy.Canonical(provider, repo)
 	if err != nil {
 		return false
 	}
-	return s.cfg.Repos[slug] == canonical
+	return projectpolicy.AdmitRepo(shared.AllowRepos, canonical)
 }
 
 // otherProvider is the provider the call did not name: owner/name is not unique

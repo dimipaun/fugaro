@@ -1038,9 +1038,18 @@ export interface FinishedView {
   readonly run: string
   readonly slug: string
   readonly repo: string
+  /** allRepos is the run's repositories (`all_repos`, D3705; C-REPOS, FL3b),
+   * read exactly as on `RunView`: the written `repo` first, then the read-only
+   * context repositories. Absent on an older CLI's row, and a screen then falls
+   * back to `repo` alone. */
+  readonly allRepos: readonly string[]
   readonly title: string
   readonly status: string
   readonly outcome: string
+  /** recipe is the recipe the run launched under (`recipe`, F14), the same
+   * value `RunView` holds, so a recipe filter covers finished rows (D3706).
+   * The empty string is "the record names none", never a recipe. */
+  readonly recipe: string
   readonly failed: boolean
   readonly prUrl: string | null
   readonly prNumber: number | null
@@ -1322,12 +1331,22 @@ export const REPO_KEYS = [
  * as nothing and every view prints `-` for it (D3070): `auth` keeps its member
  * and its meaning, and this key is what says what the run goes out on instead.
  *
+ * **`all_repos` arrived with the repos contract** (D3705; C-REPOS, FL3b): the
+ * run's repositories as one list, the written `repo` first and then the
+ * read-only context repositories (C-REPOS). It sits after `repo` in the struct,
+ * the key it extends and never replaces. It is a list of **repository** names,
+ * so each member is classed as `repository` (C-REPOS); the console draws the
+ * shortened cell (`shortRepos`) and keeps the full list on hover. A row whose
+ * key is absent is an older CLI's, and the screen falls back to the one
+ * repository `repo` names.
+ *
  * Exported so `schema.test.ts` can pin it against the struct, as it pins
  * `RECORD_KEYS` and `REPO_KEYS`. */
 export const RUN_KEYS = [
   'run',
   'slug',
   'repo',
+  'all_repos',
   'title',
   'stage',
   'round',
@@ -1368,15 +1387,22 @@ export const RUN_KEYS = [
  * GV1.2's `plan_task` as well, for the same reason: a run that finishes does
  * not stop having been asked to work on a task. The two keys it does *not*
  * carry -- `credential` and `waiting_until` -- are `JSONRun`'s alone, as its own
- * row in this file says.
+ * row in this file says. **`all_repos` and `recipe` arrived with the repos
+ * contract** (D3705; C-REPOS, FL3b): a finished row is a run's row, so it names
+ * its repositories and the recipe it launched under (F14) exactly as a live row
+ * does, and a reader that follows a run out of `runs[]` into `finished[]` loses
+ * neither. They sit after `repo` and `outcome` in the struct, beside the keys
+ * they mirror.
  * Exported so `schema.test.ts` can pin it against the struct. */
 export const FINISHED_KEYS = [
   'run',
   'slug',
   'repo',
+  'all_repos',
   'title',
   'status',
   'outcome',
+  'recipe',
   'failed',
   'pr_url',
   'pr_number',
@@ -1720,9 +1746,11 @@ function finishedAt(raw: unknown, index: number, list: string, where: string): F
     run: stringAt(required(item, 'run', field, where), `${field}.run`, where),
     slug: stringAt(required(item, 'slug', field, where), `${field}.slug`, where),
     repo: stringAt(required(item, 'repo', field, where), `${field}.repo`, where),
+    allRepos: optionalTextList(item, 'all_repos', field, where),
     title: stringAt(required(item, 'title', field, where), `${field}.title`, where),
     status: stringAt(required(item, 'status', field, where), `${field}.status`, where),
     outcome: stringAt(required(item, 'outcome', field, where), `${field}.outcome`, where),
+    recipe: optionalText(item, 'recipe', field, where),
     failed: boolAt(required(item, 'failed', field, where), `${field}.failed`, where),
     // `pr_url` and `pr_number` are `omitempty` on the wire: absent means the run
     // has no pull request, and `null` here is that fact rather than a value

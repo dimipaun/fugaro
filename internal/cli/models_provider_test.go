@@ -104,6 +104,36 @@ func TestProviderSetRefusesANameTheFileDoesNotCarry(t *testing.T) {
 	}
 }
 
+// TestModelsProviderRefuseNewNamesModelsAdd is T5's red step: the refusal a
+// name the file does not carry meets, and the help that says the same thing,
+// name the one command that creates the openrouter route rather than leaving
+// the file as the only way. `models add` takes a model ID, so the sentence has
+// to say <catalog id> and not a provider name, or it sends the owner to a call
+// that creates nothing.
+func TestModelsProviderRefuseNewNamesModelsAdd(t *testing.T) {
+	modelsWriteHome(t)
+
+	_, _, err := execute(t, "models", "provider", "set", "fresh", "--kind", "anthropic-compat")
+	if err == nil {
+		t.Fatalf("a name the file does not carry was written")
+	}
+	refusal := err.Error()
+	for _, want := range []string{"fugaro models add <catalog id>", "openrouter", "creates it"} {
+		if !strings.Contains(refusal, want) {
+			t.Errorf("the refusal does not say %q: %v", want, err)
+		}
+	}
+
+	out, _, err := execute(t, "models", "provider", "set", "--help")
+	if err != nil {
+		t.Fatalf("models provider set --help: %v\n%s", err, out)
+	}
+	help := strings.Join(strings.Fields(out), " ")
+	if !strings.Contains(help, "`fugaro models add <catalog id>` creates that route") {
+		t.Errorf("the help does not say models add creates the openrouter route:\n%s", out)
+	}
+}
+
 // TestProviderSecretIsAReferenceNeverAValue is the plan's red step: before
 // modelsProviderSecretRef a value that looks like a provider key was accepted
 // and written into the `secret:` leaf, which is the one thing that leaf must

@@ -85,6 +85,13 @@ const SYNTHETIC_FIXTURE = join(__dirname, '..', 'fixtures', 'synthetic.ndjson')
  * shows is the graph the unit suite's cases are written against. */
 const PLAN_FIXTURE = join(__dirname, '..', 'fixtures', 'plan-status.json')
 
+/** ORCHESTRATOR_MAP_FIXTURE is the committed `orchestrator map --json` document
+ * the stub's `orchestrator map` answers with (the console-fixes plan's CG7a;
+ * C-ORCH's document). It is the document `coordinator.spec.ts` draws its goldens
+ * from, so the map an e2e window shows is the one the unit suite's cases are
+ * written against. */
+const ORCHESTRATOR_MAP_FIXTURE = join(__dirname, '..', 'fixtures', 'orchestrator-map.json')
+
 /** DEFAULT_PROJECT is the project a stub answers for until a spec seeds one. */
 const DEFAULT_PROJECT = 'e2e'
 
@@ -349,6 +356,7 @@ export function installCliStub(line: string): CliStub {
   let installationsList: string | null = null
   const frames = syntheticFrames()
   let plan = readFileSync(PLAN_FIXTURE, 'utf8')
+  const orchestratorMap = readFileSync(ORCHESTRATOR_MAP_FIXTURE, 'utf8')
   // The last seeded file, kept so `seedActiveCheckout` can add a directory to
   // the active entry without a spec having to name the entry again.
   let seeded: {
@@ -365,6 +373,7 @@ export function installCliStub(line: string): CliStub {
       writeFileSync(join(where, 'project.txt'), `${project}\n`)
       writeFileSync(join(where, 'frames.ndjson'), frames)
       writeFileSync(join(where, 'plan-status.json'), plan)
+      writeFileSync(join(where, 'orchestrator-map.json'), orchestratorMap)
       if (installationsList !== null) writeFileSync(join(where, 'installations.ndjson'), installationsList)
     }
   }
@@ -464,6 +473,7 @@ export function installCliStub(line: string): CliStub {
       writeFileSync(join(where, 'project.txt'), `${project}\n`)
       writeFileSync(join(where, 'frames.ndjson'), frames)
       writeFileSync(join(where, 'plan-status.json'), plan)
+      writeFileSync(join(where, 'orchestrator-map.json'), orchestratorMap)
       return join(where, 'fugaro')
     },
     seedInstallationsList(

@@ -648,40 +648,6 @@ span.console-rail-spend {
   font-variant-numeric: tabular-nums;
 }
 
-div.console-rail-add {
-  border-top: 1px solid var(--line);
-}
-
-button.console-rail-add {
-  display: block;
-  width: 100%;
-  min-height: 40px;
-  padding: var(--space-2xs) var(--space-md);
-  color: var(--text-2);
-  transition: color var(--duration-fast) var(--ease-out);
-}
-
-button.console-rail-add:hover {
-  color: var(--text);
-}
-
-/* The foot's second door (SW3c): drawn only when the rail has a row, so it is
- * sized and toned like the add row above it rather than given a rule of its own
- * -- the two are the same line of the same foot, and one of them alone on a
- * machine with no installation would be a second control for one state. */
-button.console-rail-add-project {
-  display: block;
-  width: 100%;
-  min-height: 40px;
-  padding: var(--space-2xs) var(--space-md);
-  color: var(--text-2);
-  transition: color var(--duration-fast) var(--ease-out);
-}
-
-button.console-rail-add-project:hover {
-  color: var(--text);
-}
-
 p.console-rail-empty {
   padding: var(--space-xs) var(--space-md);
   color: var(--text-2);
@@ -1145,7 +1111,6 @@ p.installation-binary {
   div.console-switcher-menu,
   div.console-rail-head,
   button.console-rail-row,
-  div.console-rail-add,
   section.console-installation {
     border-color: CanvasText;
   }

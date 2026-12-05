@@ -142,8 +142,15 @@ func (r *run) pauseSession(stage, session string) (string, string) {
 	if r.pauseNoBranch() {
 		return "", "this run has no branch of its own to push, so a pause would leave no work in progress for a resume"
 	}
+	// The work session, not the stage's own, for every stage whose session is
+	// not the conversation that built the branch: a review runs in a session of
+	// its own (agentLoop hands each one a fresh ID), and so does the triage that
+	// follows it, and what a resume restores from session/session.json is the
+	// work session alone (D138). A triage pause re-enters the review loop rather
+	// than the judge's own session (resumeStage, config.IsResumableStage), so it
+	// saves the work session the same way a review pause does.
 	work := session
-	if config.IsReviewStage(stage) {
+	if config.IsReviewStage(stage) || stage == stageTriage {
 		r.mu.Lock()
 		work = r.sessionID
 		r.mu.Unlock()

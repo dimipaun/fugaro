@@ -1137,6 +1137,14 @@ func summaryOf(f *planSummaryFake, id string) (runindex.PlanSummary, int) {
 	return f.summaries[id], len(f.summaries)
 }
 
+// summaryQueries is every plan set Summaries was asked for, in the order it was
+// asked, which is what a test that counts the window's summary reads reads.
+func (f *planSummaryFake) summaryQueries() [][]string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([][]string(nil), f.summaryCalls...)
+}
+
 // TestWindowRecentEntryBeatsSummary: the window reads the per-plan summaries and
 // then one range query over the entries updated after the oldest summary, which
 // are laid over it, so a run the fold has not reached shows and a plan with one

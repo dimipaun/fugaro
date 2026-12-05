@@ -2,12 +2,116 @@ package watch
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/budget"
 )
+
+// TestWatchJSONFlatOrder: `watch --json`'s runs[] is View.Runs's one flat
+// order (D3704) -- every running run, sorted together -- and not the
+// repository blocks concatenated, which is what the document was written as
+// before FL3b. Two repositories whose runs interleave in time is the case that
+// tells the two apart.
+//
+// Mutation (iterating v.Repos' blocks instead of View.Runs): the order is
+// a-1, a-3, b-2, and the first mismatch fails.
+func TestWatchJSONFlatOrder(t *testing.T) {
+	at := func(min int) int64 {
+		return time.Date(2026, 11, 8, 12, 0, 0, 0, time.UTC).Add(time.Duration(min) * time.Minute).UnixMilli()
+	}
+	run := func(id string, started int) RunRow {
+		return RunRow{Run: id, Title: id, Stage: "implement", Round: "1",
+			Verify: "-", Models: "-", Mode: "-", From: "-", Source: "-", Auth: "api",
+			Health: HealthOK, Deadline: DeadlineOK, StartedAt: at(started)}
+	}
+	v := View{Now: t0, Repos: []RepoBlock{
+		{Slug: "acme__aaa", Name: "acme/aaa", Runs: []RunRow{run("a-1", 1), run("a-3", 3)}},
+		{Slug: "acme__bbb", Name: "acme/bbb", Runs: []RunRow{run("b-2", 2)}},
+	}}
+	doc := BuildJSON("aurora", v)
+	var got []string
+	for _, r := range doc.Runs {
+		got = append(got, r.Run)
+	}
+	if want := []string{"a-1", "b-2", "a-3"}; !slices.Equal(got, want) {
+		t.Fatalf("runs[] = %v, want the flat order %v", got, want)
+	}
+}
+
+// TestWatchJSONRunsCarryAllRepos: every runs[] row names its repositories
+// (`all_repos`, D3705; C-REPOS), the written one first and the read-only
+// context repositories after it, so the console's repos column never has to
+// read a run's position in the document. A row a caller built without AllRepos
+// falls back to the name of the block it is in, exactly as the plain table's
+// REPOS cell does.
+//
+// Mutation (leaving AllRepos off JSONRun): the first row carries no key, and
+// the first assertion fails.
+func TestWatchJSONRunsCarryAllRepos(t *testing.T) {
+	v := View{Now: t0, Repos: []RepoBlock{
+		{Slug: "acme__app", Name: "acme/app", Runs: []RunRow{
+			{Run: "r-with", Slug: "acme__app", AllRepos: []string{"acme/app", "acme/web", "acme/db"}},
+			{Run: "r-fallback", Slug: "acme__app"},
+		}},
+	}}
+	doc := BuildJSON("aurora", v)
+	if len(doc.Runs) != 2 {
+		t.Fatalf("runs = %+v, want both rows", doc.Runs)
+	}
+	byRun := map[string][]string{}
+	for _, r := range doc.Runs {
+		byRun[r.Run] = r.AllRepos
+	}
+	if want := []string{"acme/app", "acme/web", "acme/db"}; !slices.Equal(byRun["r-with"], want) {
+		t.Fatalf("r-with all_repos = %v, want %v", byRun["r-with"], want)
+	}
+	if want := []string{"acme/app"}; !slices.Equal(byRun["r-fallback"], want) {
+		t.Fatalf("r-fallback all_repos = %v, want the block's name %v", byRun["r-fallback"], want)
+	}
+	data, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(string(data), `"all_repos"`) != 2 {
+		t.Fatalf("all_repos keys = %d, want 2:\n%s", strings.Count(string(data), `"all_repos"`), data)
+	}
+}
+
+// TestWatchJSONFinishedCarriesRecipeAndRepos: a finished row is a run's row,
+// so it names its repositories (`all_repos`) and the recipe it launched under
+// (`recipe`, F14), exactly as a live row does -- a reader that follows a run
+// out of runs[] into finished[] loses neither, and the recipe filter covers
+// finished rows (D3706).
+//
+// It goes through MergeFinished, so the whole chain is exercised: the
+// scanner's FinishedRun.Recipe and .ContextRepos reach the row and then the
+// document.
+//
+// Mutation (leaving Recipe off FinishedRun or jsonFinished): the recipe
+// assertion fails. Mutation (leaving ContextRepos off finishedRow): the row
+// names only its written repository.
+func TestWatchJSONFinishedCarriesRecipeAndRepos(t *testing.T) {
+	v := View{Now: t0}
+	v = MergeFinished(v, Config{}, []FinishedRun{{
+		Run: "r-done", Slug: "acme/app", Title: "Old work", Status: "succeeded", Outcome: "ready",
+		Recipe: "ship", ContextRepos: []string{"acme/web", "acme/db"},
+		FinishedAt: t0.Add(-time.Hour),
+	}}, t0)
+	doc := BuildJSON("aurora", v)
+	if len(doc.Finished) != 1 {
+		t.Fatalf("finished = %+v, want the one row", doc.Finished)
+	}
+	f := doc.Finished[0]
+	if f.Recipe != "ship" {
+		t.Fatalf("finished recipe = %q, want the launch's %q", f.Recipe, "ship")
+	}
+	if want := []string{"acme/app", "acme/web", "acme/db"}; !slices.Equal(f.AllRepos, want) {
+		t.Fatalf("finished all_repos = %v, want %v", f.AllRepos, want)
+	}
+}
 
 // --json is the machine view and stays unfiltered (design generic-tool
 // §10.3): it gains "finished" (every finished row) and "ready" (just the
