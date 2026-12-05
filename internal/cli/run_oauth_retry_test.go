@@ -24,7 +24,7 @@ func TestRunRetryRefusesDisallowedStoredAccount(t *testing.T) {
 	// No claude_accounts configured at all: acme-personal is not allowed
 	// for acme/app. The variant job is deployed anyway, so the bug this
 	// pins would have let the retry actually launch.
-	variant := gcp.WorkflowVariant("web", "acme-personal")
+	const variant = "web_acme-personal"
 	f.run.AddJob(gcp.JobName(appSlug, variant), "4", "8Gi")
 	ctx := context.Background()
 	b, err := blob.OpenBucket(ctx, f.bucket)
@@ -53,7 +53,7 @@ func TestRunRetryRefusesDisallowedStoredAccount(t *testing.T) {
 func TestFollowUpRepeatRunIDRefusesDisallowedStoredAccount(t *testing.T) {
 	f := newCloudFixture(t)
 	// No claude_accounts configured at all: acme-personal is not allowed.
-	variant := gcp.WorkflowVariant("web", "acme-personal")
+	const variant = "web_acme-personal"
 	f.run.AddJob(gcp.JobName(appSlug, variant), "4", "8Gi")
 	root := firstRunSpec(rootID)
 	seedSpec(t, f, root, false)

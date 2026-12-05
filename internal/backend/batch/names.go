@@ -108,10 +108,10 @@ func readableSlug(slug string) string { return slugHashRE.ReplaceAllString(slug,
 //
 // The set is the one every other Fugaro resource carries (gcp's label
 // constants, reused verbatim) plus the per-run label. workflow is the
-// workflow variant, which is a label value as it stands: it is already
-// constrained to [a-z0-9_-]{1,63} by the Terraform module that writes it
-// (gcp.WorkflowVariant's doc comment). An error means a value cannot be a
-// label at all, which is a name the installation must not adopt against.
+// repository's workflow name, which is a label value as it stands: it is
+// already constrained to [a-z0-9_-]{1,63} by the Terraform module that
+// writes it. An error means a value cannot be a label at all, which is a
+// name the installation must not adopt against.
 func Labels(slug, workflow, runID string) (map[string]string, error) {
 	repo, err := gcp.RepoLabel(slug)
 	if err != nil {
