@@ -63,6 +63,7 @@ import type { ElementLike } from '../app'
 import { putReading, putText } from '../app'
 import { LayoutClient, WORKER_URL } from '../graph/layout-client'
 import { stageTimer } from '../perf'
+import type { StageTimer } from '../perf'
 import type {
   LayoutEdge,
   LayoutGraph,
@@ -1424,8 +1425,11 @@ export interface CoordinatorDeps {
  * than a section held on a mark that never comes down.
  *
  * **Every load reports its stages** through `stageTimer` (C-PERF): the fold, the
- * layout and the draw, with the node count. `fetch` is the entry's own read and
- * is not timed here; the contract admits a partial map.
+ * layout and the draw, with the node count. **`timer` is the load's stage
+ * record**: the entry makes one for the map read it is drawing and hands it in,
+ * so the `fetch` it measured and this screen's `transform`, `layout` and
+ * `render` are one record. The door makes its own when it is not given one, the
+ * way the Graph's doors do.
  */
 export class CoordinatorScreen {
   private model: CoordinatorModel | null = null
@@ -1456,9 +1460,11 @@ export class CoordinatorScreen {
 
   /** load takes one map document and answers the next drawing, or `null` when a
    * later ask has already superseded this one. */
-  async load(view: OrchestratorMapView): Promise<ScreenElement | null> {
+  async load(
+    view: OrchestratorMapView,
+    timer: StageTimer = stageTimer('coordinator'),
+  ): Promise<ScreenElement | null> {
     const mine = ++this.asked
-    const timer = stageTimer('coordinator')
     let mark = clock()
     const model = buildCoordinatorModel(view)
     timer.stage('transform', clock() - mark)

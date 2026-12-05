@@ -52,7 +52,10 @@ checkout under `.worktrees/` or `.claude/worktrees/` cannot fail it) and one
 says so — the go tool descends into it otherwise, `go list ./...` prints its
 packages as this module's, and so a `.go` file put under
 `console/node_modules/` is a `.go` file in this directory and fails a test by
-name. `testdata/` is read deliberately.
+name. `testdata/` is read deliberately. A `.go` entry that is not a regular file
+— a symlink, a FIFO, a device — is refused by name rather than read, because the
+go tool builds a symlinked `.go` file and opening anything else there is a read
+that may never return.
 
 What is here today: this file, the contract the console reads
 (`docs/json-contract.md`, pinned by plan Task 0.1), and the pinned toolchain

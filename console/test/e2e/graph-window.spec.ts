@@ -140,6 +140,7 @@ const MODULES: readonly string[] = Object.freeze([
   'shared/sanitize.js',
   'shared/shortid.js',
   'shared/schema.js',
+  'shared/perf.js',
   'shared/planwindow.js',
   'renderer/graph/model.js',
   'renderer/graph/layout-client.js',
@@ -149,6 +150,7 @@ const MODULES: readonly string[] = Object.freeze([
   'renderer/screens/reading.js',
   'renderer/section.js',
   'renderer/writes.js',
+  'renderer/perf.js',
   'renderer/screens/graph.js',
 ])
 

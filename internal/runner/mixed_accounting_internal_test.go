@@ -68,7 +68,7 @@ func claudeAccountModels(reviewer string) config.Agent {
 // resolved — a node naming a stage account resolves to no stage at all: the
 // keys keep whatever meaning that auth gives them and no stage of the run
 // runs on the account. The refusals those modes carry are config's and the
-// launcher's (config.CheckStageAccountMix); the run's own answer is that
+// launcher's (the retired stage-account mix rule); the run's own answer is that
 // nothing is served.
 //
 // The mutation this fails on is inverting or dropping the auth arm: a run that

@@ -16,8 +16,9 @@ locals {
   # TestBuildServedClassesMatchTheModule, the way the module's other flip lists
   # are held to theirs: Terraform cannot ask Go.
   #
-  # It is FILLED, which is the flip itself, and it carries both classes since
-  # the flip's second commit filled it. The empty list is the inert state, and
+  # It carries "git" alone: "build" was withdrawn (2026-12-05) because the
+  # build account cannot mint the ID token the service asks for, so the build
+  # mounts its credentials again. The empty list is the inert state, and
   # it is what the release before this one planned: with it empty both gates
   # below are false whatever Go wrote, so this file plans exactly what it
   # planned before it knew about the service. Filled, what it moves is one
@@ -28,7 +29,7 @@ locals {
   # request would otherwise name is the installation's fugaro_p_<name> copy,
   # which Go stopped deriving (D3324) and the next update retires, so a
   # request still naming it is one Cloud Build refuses.
-  build_served_secret_classes = ["git", "build"]
+  build_served_secret_classes = ["git"]
 
   # The build's own mounts leave with the class "build" (D2077): the build
   # account's accessor list, the request's availableSecrets and the build

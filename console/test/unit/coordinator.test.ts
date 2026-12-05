@@ -34,6 +34,9 @@
 // picture, so every case below is a case about the drawing rather than about a
 // window.
 
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+
 import { describe, expect, it, vi } from 'vitest'
 
 import {
@@ -391,6 +394,21 @@ const WIDE = {
     note: '',
   },
 }
+
+/**
+ * BUILT is `test/fixtures/orchestrator-map-built.json`: the map builder's own
+ * document (I-MAP), the read `fugaro orchestrator map --json` prints. It is
+ * *recorded* rather than hand-written -- `ee/orchestrator/cli/map_test.go`'s
+ * `TestMapFixtureMatchesConsole` runs CL1's builder over one fixed fake
+ * database, and records it again with `-update-orchestrator-map`. It carries
+ * the project's own driven orchestrator with a running, a queued (waiting on the
+ * named one), a blocked and a review item, beside a named orchestrator nobody
+ * drives with open work of its own -- so the tab draws the pair CL1 wrote, and
+ * the dependency between them.
+ */
+const BUILT = JSON.parse(
+  readFileSync(fileURLToPath(new URL('../fixtures/orchestrator-map-built.json', import.meta.url)), 'utf8'),
+)
 
 /** mapDecoded decodes a map document, or the failure is the decoder's own
  * sentence rather than an assertion three lines later. */
@@ -770,6 +788,74 @@ describe('the Coordinator tab as a graph (CG7b, D3210)', () => {
       expect(rects).toHaveLength(2)
       expect(rects[0]?.getAttribute('width')).toBe(String(COORDINATOR_NODE_WIDTH))
       expect(rects[0]?.getAttribute('height')).toBe(String(COORDINATOR_NODE_HEIGHT))
+    })
+
+    it("draws the builder's document", () => {
+      // The document the CLI's own builder wrote (I-MAP): the wide
+      // `orchestrators` pair wins, so both orchestrators with open work are
+      // drawn -- the driven default one and the named one nobody carries -- and
+      // the lease-active `nodes`, which is the same default orchestrator, is
+      // drawn once and not twice.
+      const model = modelOf(BUILT)
+      expect(model.project).toBe('aurora')
+      expect(model.nodes).toEqual([
+        {
+          id: 'aurora',
+          name: '',
+          driver: 'user:operator@example.com',
+          activeTasks: 3,
+          blockedTasks: 1,
+          reviewTasks: 1,
+          runningJobs: 1,
+          leaseAgeSeconds: 10,
+          daemon: true,
+          unreadable: false,
+        },
+        {
+          id: 'aurora~night',
+          name: 'night',
+          driver: 'user:reviewer@example.com',
+          activeTasks: 1,
+          blockedTasks: 1,
+          reviewTasks: 0,
+          runningJobs: 0,
+          leaseAgeSeconds: null,
+          daemon: false,
+          unreadable: false,
+        },
+      ])
+      // The builder's own dependency edge, and its health: no heartbeat was read,
+      // so the sweep is off and a missing overlap edge is never "nothing
+      // overlaps".
+      expect(model.edges).toEqual([
+        { from: 'aurora', to: 'aurora~night', kind: 'dependency', reason: '' },
+      ])
+      expect(model.health.sweep).toBe(false)
+
+      const tree = renders(pictureOf(BUILT))
+      expect(all(tree, COORDINATOR_NODE_CLASS).map((box) => box.getAttribute(COORDINATOR_ATTRIBUTE))).toEqual([
+        'aurora',
+        'aurora~night',
+      ])
+      expect(all(tree, COORDINATOR_NODE_NAME_CLASS).map((name) => name.textContent)).toEqual(['aurora', 'night'])
+      expect(drawn(tree)).toContain('user:operator@example.com')
+      expect(drawn(tree)).toContain('user:reviewer@example.com')
+      expect(said(tree)).toContain(`${COORDINATOR_TASKS_COUNT_WORD} 3`)
+      expect(said(tree)).toContain(`${COORDINATOR_BLOCKED_COUNT_WORD} 1`)
+      expect(said(tree)).toContain(`${COORDINATOR_REVIEW_COUNT_WORD} 1`)
+      expect(said(tree)).toContain(`${COORDINATOR_JOBS_COUNT_WORD} 1`)
+      // The one lease the builder could measure is drawn as its age; the
+      // orchestrator nobody carries says so rather than drawing a zero.
+      const ages = all(tree, COORDINATOR_LEASE_AGE_CLASS)
+      expect(ages).toHaveLength(2)
+      expect(ages[0]?.textContent).toBe('10s')
+      expect(ages[1]?.textContent).toBe(UNAVAILABLE_MARK)
+      expect(drawn(tree)).toContain(COORDINATOR_NO_DAEMON_WORD)
+      // One dependency, solid; the sweep being off means no overlap edge is
+      // drawn at all.
+      expect(all(tree, COORDINATOR_EDGE_DEPENDS_CLASS)).toHaveLength(1)
+      expect(all(tree, COORDINATOR_WARNING_CLASS)).toHaveLength(0)
+      expect(one(tree, COORDINATOR_HEALTH_CLASS).getAttribute(COORDINATOR_SWEEP_ATTRIBUTE)).toBe('off')
     })
 
     it('names the driver and the counts', () => {

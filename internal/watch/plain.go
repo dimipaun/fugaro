@@ -18,18 +18,30 @@ import (
 // count (D3705; C-REPOS's own example, `api, web +2`).
 const reposMax = 2
 
+// rowRepos is a run's repositories for a reader that has an older document's
+// one name as a fallback: AllRepos when the row carries it, else the block's
+// own name, else nothing. The plain cell and `watch --json`'s `all_repos` read
+// the same list from it, so a finished row (the scanner fills its context
+// repos) and a hand-built one agree.
+func rowRepos(r RunRow, fallback string) []string {
+	if len(r.AllRepos) > 0 {
+		return r.AllRepos
+	}
+	if fallback == "" {
+		return nil
+	}
+	return []string{fallback}
+}
+
 // reposCell is a run's REPOS cell: the repositories it touches, shortened by
 // C-REPOS's rule to the same string the console's Live table draws. A row
-// built without AllRepos (a finished row, or a View a caller made by hand)
-// falls back to the name of the block it is in, and a row with neither reads
-// the dash every empty cell reads.
+// built without AllRepos (a View a caller made by hand) falls back to the name
+// of the block it is in, and a row with neither reads the dash every empty
+// cell reads.
 func reposCell(r RunRow, fallback string) string {
-	names := r.AllRepos
+	names := rowRepos(r, fallback)
 	if len(names) == 0 {
-		if fallback == "" {
-			return "-"
-		}
-		names = []string{fallback}
+		return "-"
 	}
 	return ShortRepos(names[0], names[1:], reposMax)
 }

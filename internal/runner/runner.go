@@ -5146,9 +5146,13 @@ func (r *run) agentLoop(ctx context.Context) {
 	// one (R18, D3185): a pause taken in the review loop skips implement
 	// altogether — the work is on the branch and in the restored session —
 	// and one taken in a fix round enters that stage, in the session that
-	// round was in, before the loop reviews what the branch carries.
+	// round was in, before the loop reviews what the branch carries. A pause
+	// taken in the triage a review round bought enters the review loop too:
+	// triage's input is that round's verdict and no record, so the round is
+	// re-read on the branch the pause pushed and the triage re-runs on the
+	// verdict it buys, which is the work carried on and not started afresh.
 	resumedFix := r.follow != nil && r.follow.resumedStage == "fix"
-	if f := r.follow; f != nil && config.IsReviewStage(f.resumedStage) {
+	if f := r.follow; f != nil && (config.IsReviewStage(f.resumedStage) || f.resumedStage == stageTriage) {
 		skipImplement = true
 	}
 	// "" until implement actually runs and starts one: a Fixed gate skips

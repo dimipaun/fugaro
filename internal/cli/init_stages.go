@@ -637,6 +637,10 @@ func (e *initEngine) converge(ctx context.Context) error {
 	// all — and the tail that writes the table reads the answer this line
 	// computed (update_routing_migrate.go).
 	e.r.routingMigrationFor(e.lc)
+	// The retired routing keys leave the published layer before any stage
+	// resolves against it: this release refuses a layer that writes one
+	// (update_layer_routing.go).
+	e.stripTheLayerFirst(ctx)
 	// The door's note about the runs that are running while it converges, and
 	// the last thing the run prints before its own confirmation and before any
 	// stage writes: a person deciding whether it is safe to update now reads it
@@ -833,15 +837,12 @@ func (e *initEngine) outcome(ctx context.Context, res *initflow.Result, runErr e
 	// because both are steps of the update door's and neither may fail an
 	// update (the HARD RULE).
 	e.tailStep("Naming the values a release behind left", func() { e.noticeRepoValues(ctx) })
-	// And X5's of docs/model-credentials-routing: the retired routing keys out
-	// of the published project layer and out of this machine's layer file, both
-	// rewritten in place, and the same removal offered, as a diff, out of every
-	// enrolled repository's file, which its own owner commits or does not
-	// (update_layer_routing.go). It is here with the notices above because it is
-	// the same kind of step — one pass over the enrolled list for the offer, and
-	// no state of it may fail an update (the HARD RULE) — and it is after the
-	// layer stage and the routing migration, so the documents it rewrites are
-	// the ones this run already converged.
+	// And X5's of docs/model-credentials-routing: the removal of the retired
+	// routing keys offered, as a diff, out of every enrolled repository's file,
+	// which its own owner commits or does not (update_layer_routing.go; the
+	// layer's own documents were rewritten before the first stage). It is here
+	// with the notices above because it is the same kind of step — one pass over
+	// the enrolled list, and no state of it may fail an update (the HARD RULE).
 	e.tailStep(layerRoutingStep, func() { e.rewriteLayerRouting(ctx) })
 	// And P2's of docs/job-model (F8): the retired profile keys out of the
 	// published policy in place, with no version bump, so a run and a service of
