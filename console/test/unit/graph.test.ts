@@ -42,7 +42,7 @@ import { PLAN_STATUS_MIN_INTERVAL_MS } from '../../src/source/cli'
 import { CONSOLE_WINDOW_SIZE } from '../../src/main/window'
 import { GRAPH_DOCUMENT_VERSION, decodeGraphDocument } from '../../src/shared/schema'
 import type { GraphView, PlanStatusView, RunView } from '../../src/shared/schema'
-import { GRAPH_ROW_CARDS, GRAPH_ROW_GAP, nodeKey } from '../../src/renderer/graph/layout'
+import { GRAPH_ROW_GAP, nodeKey } from '../../src/renderer/graph/layout'
 import type { WorkerLike } from '../../src/renderer/graph/layout-client'
 import { GRAPH_MAX_TITLE_CODE_POINTS, GRAPH_NODE_WIDTH, GRAPH_SCOPE_NO_RELEASE, STATE_WORDS, buildGraphModel } from '../../src/renderer/graph/model'
 import { STAMP_LEAD, stampOf } from '../../src/renderer/section'
@@ -1496,9 +1496,10 @@ describe('the graph screen and its navigation', () => {
 
   it('clamps a zoom where it is stored, so the next step is taken from a bound', () => {
     // The bound is applied where the zoom is *kept* and not only where it is
-    // drawn: the entry takes each wheel step from `current.zoom`, so a screen
-    // that stored an unbounded one would need a hundred scrolls to come back
-    // from a pinch -- and a `viewBox` written from the stored number is a
+    // drawn: `moveView` computes each step from the frame and the view on the
+    // element, and the entry stores the clamped number it hands back, so a
+    // screen that stored an unbounded one would need a hundred scrolls to come
+    // back from a pinch -- and a `viewBox` written from the stored number is a
     // picture a person cannot find their way out of.
     const { screen } = screenWith()
     screen.change({ zoom: 1000 })
@@ -1533,6 +1534,7 @@ describe('the graph screen and its navigation', () => {
       selected: null,
       expanded: [],
       zoom: 1,
+      pan: { x: 0, y: 0 },
       move: null,
       scope: GRAPH_SCOPE_PLAN,
     })
@@ -2416,15 +2418,15 @@ describe('the graph screen and the scale it is drawn at', () => {
   })
 
   it('graph: never scrolls across, with the canvas the pane’s width', async () => {
-    // **The pane never scrolls across** (D2900's second half, which reversed the
-    // sideways reading below the floor). Where the pane is narrower than the
-    // picture at its floor -- a window narrower than the console opens in -- the
-    // canvas is drawn at the pane's width and scaled with it rather than held at
-    // the floor and scrolled. The picture is read top to bottom, and it is the
-    // page around the pane that carries it down: nothing bounds the pane's
-    // height, so `overflow-y` is only the value `overflow-x: hidden` computes it
-    // to. The browser's own reading of the width is `graph.spec.ts`'s, in a real
-    // window.
+    // **The pane never scrolls at all** (D2900's "never scrolls across", under
+    // GF6). Where the pane is narrower than the picture at its floor -- a window
+    // narrower than the console opens in -- the canvas is drawn at the pane's
+    // width and scaled with it rather than held at the floor and scrolled. The
+    // picture is moved by the pan surface instead: the pane is a **fixed height**
+    // that clips the picture (`overflow: hidden` on both axes), and drag,
+    // two-finger scroll, pinch and Ctrl-scroll write the canvas's `viewBox` in
+    // place (`graph-move.test.ts`). The browser's own reading of the width is
+    // `graph.spec.ts`'s, in a real window.
     const screen = elkScreen()
     await screen.load(DOCUMENT, RUNS)
     const root = drawingOf(screen)
@@ -2441,10 +2443,10 @@ describe('the graph screen and the scale it is drawn at', () => {
     expect(stage?.children.map((each) => each.getAttribute('class'))).toEqual(['graph-canvas-pane'])
 
     const paneRule = themeRule('flight-deck.css', 'div.graph-canvas-pane')
-    expect(paneRule['overflow-x'], 'the pane still scrolls across').toBe('hidden')
-    // And the other axis is `auto`, which is the value `overflow-x: hidden`
-    // gives it whether or not the stylesheet writes it out.
-    expect(paneRule['overflow-y']).toBe('auto')
+    expect(paneRule['overflow'], 'the pane still scrolls').toBe('hidden')
+    // And the height is bounded, which is what gives the pan somewhere to go
+    // past the picture's own top and bottom edges.
+    expect(paneRule['height'], 'the pane grows with the picture, so there is nothing to pan').toBeDefined()
     expect(themeRule('flight-deck.css', 'section.graph svg.graph-canvas')['width']).toBe('100%')
     // The floor is below the picture's own width, or the attributes above would
     // be the frame itself and the scale they carry would say nothing.
@@ -2489,39 +2491,27 @@ describe('the graph screen and the scale it is drawn at', () => {
     }
   })
 
-  it('graph: stacks a level wider than a row, so the picture fits the pane at the floor', async () => {
-    // **The pane is the design target and the row is what fits it** (D2900's
-    // second half). A row of `GRAPH_ROW_CARDS` cards and the gaps between them
-    // has to fit the pane the console opens with once the picture is drawn at its
-    // floor -- the pane is the console's own window less the page's own padding,
-    // and a card at the floor is 195 px -- and one card more has to *not* fit, or
-    // the row bound would be a number nothing was measured against. The document
-    // is a task, seven tasks that wait on it, and one that waits on the first of
-    // those: a level nothing could draw in one row of a 1116 px pane.
-    const pane = CONSOLE_WINDOW_SIZE.width - 2 * pagePadIn()
-    const card = GRAPH_NODE_WIDTH * GRAPH_MIN_SCALE
-    const gap = GRAPH_LAYER_GAP * GRAPH_MIN_SCALE
-    expect(GRAPH_ROW_CARDS * card + (GRAPH_ROW_CARDS - 1) * gap, 'a full row does not fit the pane').toBeLessThanOrEqual(pane)
-    expect((GRAPH_ROW_CARDS + 1) * card + GRAPH_ROW_CARDS * gap, 'one card more would still fit the pane').toBeGreaterThan(pane)
-
+  it('graph: draws a level wider than a row in one layer, for pan to reach', async () => {
+    // **A wide level is drawn wide** (D3711). The row wrap that cut a level into
+    // rows of `GRAPH_ROW_CARDS` and chained them is gone: the layout is the
+    // dependency graph, so seven cards that wait on one root are one layer. The
+    // picture is wider than the pane at the floor -- which is what the pan
+    // surface is for (`graph-move.test.ts`).
     const screen = elkScreen()
     await screen.load(wideLevel(7), [])
     const root = drawingOf(screen)
     const cards = cardsIn(root)
     expect(cards, 'the wide document was drawn with no cards').toHaveLength(9)
 
-    // Every card of one row is drawn at that row's own y, so the rows are the
-    // distinct y values -- and **the widest of them is the row bound itself**,
-    // which is the fact that tells a stacked level from a level drawn in one
-    // line: a card per row would be a level six cards wide.
+    // Three layers -- the root, the seven that wait on it, and the tail -- and
+    // the seven of the middle layer share that layer's own y.
     const rows = new Map<number, number>()
     for (const drawn of cards) rows.set(drawn.rect.y, (rows.get(drawn.rect.y) ?? 0) + 1)
-    expect(Math.max(...rows.values()), 'no row carries the cards the pane fits').toBe(GRAPH_ROW_CARDS)
+    expect(rows.size, 'the wide level was folded into more than one layer').toBe(3)
+    expect(Math.max(...rows.values()), 'the wide level was not drawn as one layer').toBe(7)
 
-    // And the whole picture, bands included, is inside the pane at the floor:
-    // this is the acceptance -- no layout wider than the pane -- measured on the
-    // picture the screen itself computed rather than on the arithmetic above.
+    const pane = CONSOLE_WINDOW_SIZE.width - 2 * pagePadIn()
     const frame = viewBoxIn(root)
-    expect(frame.width * GRAPH_MIN_SCALE, 'the picture is wider than the pane at its floor').toBeLessThanOrEqual(pane)
+    expect(frame.width * GRAPH_MIN_SCALE, 'a wide level is drawn wide, for pan to reach').toBeGreaterThan(pane)
   })
 })

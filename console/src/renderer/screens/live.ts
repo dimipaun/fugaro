@@ -67,6 +67,8 @@ import { putReading, putText } from '../app'
 import type { ElementLike } from '../app'
 import { BUSY_SLOT_CLASS } from '../section'
 import { disabledWrite } from '../writes'
+import { applyLiveView, liveViewSession, renderLiveFilterBar } from './live-filter'
+import type { LiveSort, LiveSortColumn } from './live-filter'
 
 // ---------------------------------------------------------------------------
 // The thresholds.
@@ -1289,7 +1291,7 @@ const MARK_DANGER = 'danger'
  * beside `stateWordInto` because the status cell has to *compare* a flag's name
  * with the word it draws, and a comparison against a second copy of the word
  * would be a comparison that can drift from the one on screen. */
-function stateWord(state: RunState): string {
+export function stateWord(state: RunState): string {
   if (state === 'queued') return RUN_QUEUED_WORD
   if (state === 'failed') return RUN_FAILED_WORD
   if (state === 'lost') return RUN_LOST_WORD
@@ -1300,7 +1302,7 @@ function stateWord(state: RunState): string {
 /** stateWordInto writes the console's word for a run's state into an element.
  * It keeps the five branches rather than drawing `stateWord(state)`: each branch
  * names its constant at the sink, which is the shape the vocabulary scan reads. */
-function stateWordInto(element: ScreenElement, state: RunState): void {
+export function stateWordInto(element: ScreenElement, state: RunState): void {
   if (state === 'queued') literal(element, RUN_QUEUED_WORD)
   else if (state === 'failed') literal(element, RUN_FAILED_WORD)
   else if (state === 'lost') literal(element, RUN_LOST_WORD)
@@ -1855,7 +1857,7 @@ export interface LiveFactory extends ScreenFactory {
 // element whose navigating, resource, `style` and `on*` attributes throw.
 
 /** make is a fresh element with its classes. */
-function make(factory: ScreenFactory, tag: string, ...classes: string[]): ScreenElement {
+export function make(factory: ScreenFactory, tag: string, ...classes: string[]): ScreenElement {
   const element = factory.create(tag)
   element.setAttribute('class', classes.join(' '))
   return element
@@ -1877,13 +1879,13 @@ function makeNS(factory: LiveFactory, tag: string, ...classes: string[]): Screen
  * Nothing a job wrote ever reaches this function, and that is a property of
  * this file rather than of the string.
  */
-function literal(element: ScreenElement, text: string): ScreenElement {
+export function literal(element: ScreenElement, text: string): ScreenElement {
   element.textContent = text
   return element
 }
 
 /** cell is a text cell of the console's own making, appended to a parent. */
-function cell(parent: ScreenElement, factory: ScreenFactory, tag: string, ...classes: string[]): ScreenElement {
+export function cell(parent: ScreenElement, factory: ScreenFactory, tag: string, ...classes: string[]): ScreenElement {
   const element = make(factory, tag, ...classes)
   parent.append(element)
   return element
@@ -2375,18 +2377,48 @@ const RUN_PIP = '●'
  * `watch` prints it -- after the elapsed time and before the run's state, which
  * is the same order as `RUN TITLE STAGE ROUND AGE SPENT BY FLAGS` -- so a reader
  * moving between the two tables finds the columns in one order. */
-function runTableHead(factory: ScreenFactory): ScreenElement {
+function runTableHead(factory: ScreenFactory, sort: LiveSort | null): ScreenElement {
   const head = make(factory, 'thead')
   const row = cell(head, factory, 'tr')
-  literal(cell(row, factory, 'th', 'live-table-head'), 'RUN')
-  literal(cell(row, factory, 'th', 'live-table-head'), 'TASK')
-  literal(cell(row, factory, 'th', 'live-table-head'), 'PIPELINE')
-  literal(cell(row, factory, 'th', 'live-table-head'), 'CODER / REVIEWER')
-  literal(cell(row, factory, 'th', 'live-table-head'), 'COST')
-  literal(cell(row, factory, 'th', 'live-table-head'), 'ELAPSED')
-  literal(cell(row, factory, 'th', 'live-table-head'), 'BY')
-  literal(cell(row, factory, 'th', 'live-table-head'), 'STATUS')
+  headCell(row, factory, 'run', sort)
+  headCell(row, factory, 'task', sort)
+  headCell(row, factory, 'pipeline', sort)
+  headCell(row, factory, 'coder', sort)
+  headCell(row, factory, 'cost', sort)
+  headCell(row, factory, 'elapsed', sort)
+  headCell(row, factory, 'by', sort)
+  headCell(row, factory, 'status', sort)
   return head
+}
+
+/**
+ * headCell draws one column heading: its word, the column it orders by
+ * (`data-sort`, the hook `entry.ts`'s wiring reads) and how the table is
+ * currently ordered by it (`aria-sort`).
+ *
+ * **The word is chosen by an if-chain rather than passed in** so that every
+ * argument the `literal` sink sees is a string constant (`stateWordInto` keeps
+ * the same shape) -- a heading a caller could pass would be a document's word
+ * reaching the one sink with no sanitizer between it and the screen.
+ */
+function headCell(parent: ScreenElement, factory: ScreenFactory, column: LiveSortColumn, sort: LiveSort | null): void {
+  const th = cell(parent, factory, 'th', 'live-table-head')
+  if (column === 'run') literal(th, 'RUN')
+  else if (column === 'task') literal(th, 'TASK')
+  else if (column === 'pipeline') literal(th, 'PIPELINE')
+  else if (column === 'coder') literal(th, 'CODER / REVIEWER')
+  else if (column === 'cost') literal(th, 'COST')
+  else if (column === 'elapsed') literal(th, 'ELAPSED')
+  else if (column === 'by') literal(th, 'BY')
+  else if (column === 'status') literal(th, 'STATUS')
+  else literal(th, 'REPOS')
+  th.setAttribute('data-sort', column)
+  if (sort !== null && sort.column === column) {
+    if (sort.direction === 'asc') th.setAttribute('aria-sort', 'ascending')
+    else th.setAttribute('aria-sort', 'descending')
+  } else {
+    th.setAttribute('aria-sort', 'none')
+  }
 }
 
 /**
@@ -2406,11 +2438,19 @@ function runTableHead(factory: ScreenFactory): ScreenElement {
  * repository's rows are one group and the orphan table is another.
  */
 function runTable(factory: ScreenFactory, rows: readonly LiveRunRow[]): ScreenElement {
+  // **The one place the session's choice reaches the screen** (FL7): filter
+  // first, then order what is left, and draw that. An empty filter and a `null`
+  // sort -- the default -- hand back the rows untouched, so `watch`'s own order
+  // is what a fresh screen shows and a redraw with nothing chosen is byte for
+  // byte the table it was before. The endings are cut over the rows as drawn,
+  // because the collision rule is a property of what is printed together (F15).
+  const view = liveViewSession()
+  const shown = applyLiveView(rows, view)
   const table = make(factory, 'table', 'live-table')
-  table.append(runTableHead(factory))
+  table.append(runTableHead(factory, view.sort))
   const body = cell(table, factory, 'tbody')
-  const endings = runEndings(rows, 'runs[].run')
-  rows.forEach((row, at) => {
+  const endings = runEndings(shown, 'runs[].run')
+  shown.forEach((row, at) => {
     body.append(runRow(factory, row, endings[at] ?? shortRun(row.run)))
   })
   return table
@@ -3532,6 +3572,18 @@ export function renderLive(factory: LiveFactory, model: LiveModel, theme: LiveTh
   root.setAttribute('data-received-at', drawn.feed === null ? '' : (drawn.feed.since ?? ''))
   root.append(header(factory, drawn))
   root.append(total(factory, drawn))
+
+  // The filter bar sits between the totals and the tables it narrows (FL7).
+  // **It reads the whole model, not the narrowed list**: the chips and their
+  // counts are built from every run, so a chip cannot fall to zero and vanish
+  // the moment it is pressed -- which is what lets a person turn it back off.
+  // `null` is a project with no run at all, where a bar would be a control over
+  // an empty table.
+  const allRuns: LiveRunRow[] = []
+  for (const repo of drawn.repos) allRuns.push(...repo.runs)
+  allRuns.push(...drawn.orphans)
+  const filterBar = renderLiveFilterBar(factory, allRuns)
+  if (filterBar !== null) root.append(filterBar)
 
   // A `div` and not an `ol`: each child is a `section`, and a list whose items
   // are not list items is markup that says one thing and means another.

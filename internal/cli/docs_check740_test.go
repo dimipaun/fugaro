@@ -176,6 +176,12 @@ func TestDocsCheck740StatesWhatOnlyTheRunSettles(t *testing.T) {
 		"role cannot write **by definition**",
 		"roles/storage.objectviewer",
 		"not_granted",
+		// The object the fence is about goes in the condition context, and the
+		// condition the answer explains is evaluated rather than the bucket-level
+		// decision read as the fence: a fence read off the condition text alone
+		// says so in the row.
+		"condition context",
+		"read from the condition, not settled by iam",
 		// The object the question is asked about, and the prefix a job account
 		// may only read.
 		".msg.json",

@@ -277,3 +277,79 @@ func TestRegistryOutageDoesNotDropNewKeys(t *testing.T) {
 		t.Fatalf("an outage was mistaken for old rules refusing the keys: %s", logs.String())
 	}
 }
+
+// TestRegistryDropsContextReposOnOldRules (D3705): rules deployed before the
+// contextRepos child refuse the whole entry, and the run must still register —
+// dropping the child, as it does for recipe, and warning once naming the
+// redeploy. Start meets this at bootstrap, where the write carries the child;
+// a heartbeat meets it when an older document is redeployed under a running
+// run, and since the child is the newest of the entry's children it is asked
+// first, so a document older than it only is never mistaken for one that is
+// older than the routing source or the rigor mode.
+func TestRegistryDropsContextReposOnOldRules(t *testing.T) {
+	t.Run("start", func(t *testing.T) {
+		f := newFixture(t)
+		logs := captureLog(f)
+		f.db.DenyKeys("contextRepos") // the previous document: no child, and $other refuses the whole entry
+		s := f.started(budget.AgentEntry{Stage: "bootstrap", ContextRepos: []string{"acme/lib"}})
+		e, _ := f.db.Value(budget.PathAgent(slug, runID)).(map[string]any)
+		if e == nil || e["stage"] != "bootstrap" {
+			t.Fatalf("the run did not register under the previous document: %v", e)
+		}
+		if e["contextRepos"] != nil {
+			t.Fatalf("the refused child was sent anyway: %v", e["contextRepos"])
+		}
+		waitFor(t, "the fallback warning naming the redeploy", func() bool {
+			return strings.Contains(logs.String(), "fugaro update --firebase-project")
+		})
+		if n := strings.Count(logs.String(), "predate context repositories"); n != 1 {
+			t.Fatalf("warned %d times, want once: %s", n, logs.String())
+		}
+		// Dropped for the rest of the session: a later stage does not bring it
+		// back.
+		s.Update(func(e *budget.AgentEntry) { e.Stage = "implement" })
+		waitFor(t, "the stage change without the child", func() bool {
+			e, _ := f.db.Value(budget.PathAgent(slug, runID)).(map[string]any)
+			return e != nil && e["stage"] == "implement"
+		})
+		if e, _ := f.db.Value(budget.PathAgent(slug, runID)).(map[string]any); e["contextRepos"] != nil {
+			t.Fatalf("the dropped child came back: %v", e)
+		}
+	})
+
+	t.Run("heartbeat", func(t *testing.T) {
+		f := newFixture(t)
+		logs := captureLog(f)
+		s := f.started(budget.AgentEntry{Stage: "implement", ContextRepos: []string{"acme/lib"}})
+		waitFor(t, "the entry to carry the child under the rules that know it", func() bool {
+			e, _ := f.db.Value(budget.PathAgent(slug, runID)).(map[string]any)
+			repos, _ := e["contextRepos"].([]any)
+			return e != nil && len(repos) == 1
+		})
+		f.db.DenyKeys("contextRepos") // the document is downgraded under the running run
+		waitFor(t, "the entry to settle without the refused child", func() bool {
+			e, _ := f.db.Value(budget.PathAgent(slug, runID)).(map[string]any)
+			return e != nil && e["stage"] == "implement" && e["contextRepos"] == nil
+		})
+		waitFor(t, "the fallback warning", func() bool {
+			return strings.Contains(logs.String(), "fugaro update --firebase-project")
+		})
+		for _, other := range []string{"predate the routing table's source", "predate the rigor mode"} {
+			if strings.Contains(logs.String(), other) {
+				t.Fatalf("the heartbeat blamed another child:\n%s", logs.String())
+			}
+		}
+		if n := strings.Count(logs.String(), "predate context repositories"); n != 1 {
+			t.Fatalf("warned %d times, want once: %s", n, logs.String())
+		}
+		if h, ok := f.nextHalt(50 * time.Millisecond); ok {
+			t.Fatalf("the run halted under the previous document (%+v): the child is the dashboard's, and dropping it is what a run under older rules does", h)
+		}
+		// The run goes on: a later stage still lands.
+		s.Update(func(e *budget.AgentEntry) { e.Stage = "review" })
+		waitFor(t, "a heartbeat carrying the new stage", func() bool {
+			e, _ := f.db.Value(budget.PathAgent(slug, runID)).(map[string]any)
+			return e != nil && e["stage"] == "review" && e["contextRepos"] == nil
+		})
+	})
+}

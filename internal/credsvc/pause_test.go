@@ -95,7 +95,7 @@ func (s *pauses) answerPause(t *testing.T, resumes string, reset time.Time) (run
 // could ever be resumed.
 func (s *pauses) answerPauseAs(t *testing.T, launcher routing.Principal, resumes string, reset time.Time) (runstore.PauseAction, time.Time) {
 	t.Helper()
-	return s.server.answerExhausted(context.Background(), s.slug, s.run, resumes, launcher, "implement", s.now, reset)
+	return s.server.answerExhausted(context.Background(), s.slug, s.run, resumes, launcher, "implement", "", s.now, reset)
 }
 
 // pauseCall is the run's own report that it has saved: the /pause POST under the
@@ -357,7 +357,7 @@ func TestTheActionIsTheServices(t *testing.T) {
 			t.Helper()
 			rec := httptest.NewRecorder()
 			ctx := withCallSlip(context.Background(), binding)
-			s.server.refuseSelection(ctx, rec, id, &creds.ExhaustedUntil{At: reset}, nil, stage)
+			s.server.refuseSelection(ctx, rec, id, &creds.ExhaustedUntil{At: reset}, nil, stage, "")
 			if rec.Code != StatusExhaustedUntil {
 				t.Fatalf("the answer is %d, want the typed wait (%d): %s", rec.Code, StatusExhaustedUntil, rec.Body)
 			}

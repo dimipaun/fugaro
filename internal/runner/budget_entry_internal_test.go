@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
@@ -23,6 +24,26 @@ func TestRegistryEntryRecipe(t *testing.T) {
 	r.rec.Recipe = nil
 	if e := r.registryEntry(); e.Recipe != "" {
 		t.Fatalf("entry = %+v", e)
+	}
+}
+
+// The registry entry carries the repositories the run reads and never writes,
+// in the task's own order (D3705): a live view spells them with the written
+// repo in one cell, and `watch --json` and `runs ls --json` carry the row's
+// `all_repos`. They come from the task, which is where the launcher recorded
+// them.
+func TestRegistryEntryContextRepos(t *testing.T) {
+	r := &run{
+		spec: &task.Spec{Repo: "o/api", Task: "x", ContextRepos: []string{"o/web", "o/db"}},
+		cfg:  &config.Config{}, rec: &runstore.Record{},
+	}
+	if got := r.registryEntry().ContextRepos; !reflect.DeepEqual(got, []string{"o/web", "o/db"}) {
+		t.Fatalf("contextRepos = %v, want the task's list in order", got)
+	}
+	// A task with no --context carries none, and the child is omitted.
+	r.spec.ContextRepos = nil
+	if got := r.registryEntry().ContextRepos; len(got) != 0 {
+		t.Fatalf("a run with no context repositories writes %v", got)
 	}
 }
 

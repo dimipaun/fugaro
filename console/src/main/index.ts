@@ -62,7 +62,7 @@ import { createSpawnLog } from './spawnlog'
 import type { SpawnLogWriter } from './spawnlog'
 import { parseInstallationsDocument } from './installlist'
 import { createHaltFleet } from './halt-entry'
-import { haltConfirmer } from './halt'
+import { haltConfirmer, haltOutcomeView } from './halt'
 import { HALT_COUNT_ARGV, HALT_KILL_ARGV } from '../shared/halt'
 import type { HaltFleet, HaltOutcome, HaltRun } from '../shared/halt'
 import { createLaunchRunner, DECLINING_CONFIRMER } from './launch'
@@ -73,8 +73,13 @@ import { createCrashSettings, readCrashSwitch } from './crashstore'
 import { startUpdates } from './updater-electron'
 import { createUpdateSettings } from './updatestore'
 import type { UpdateController } from './updates'
-import { CONFIRM_ENTRY_URL, DECLINING_MANAGE_ADD_CONFIRMER, createConfirmWindow } from './confirm'
-import type { ManageAddConfirmer } from './confirm'
+import {
+  CONFIRM_ENTRY_URL,
+  DECLINING_HALT_OUTCOME_CONFIRMER,
+  DECLINING_MANAGE_ADD_CONFIRMER,
+  createConfirmWindow,
+} from './confirm'
+import type { HaltOutcomeConfirmer, ManageAddConfirmer } from './confirm'
 import {
   createSettingsEdit,
   createSettingsEditor,
@@ -953,10 +958,16 @@ let licenceEditorRunner: LicenceEditorRunner = DECLINING_LICENCE_EDITOR
  * **It carries the Manage writes' two-phase half too** (ED3, D3536): a models or
  * image add opens the same one window, so this name is the whole seam set and
  * its default declines the adds as well (`DECLINING_MANAGE_ADD_CONFIRMER`).
+ *
+ * **And the halt's outcome phase** (D3701): a finished halt is reported through
+ * the same window (`showOutcome`), so a halt asked for from the native menu --
+ * which draws no line of its own -- still states what became of it. The default
+ * declines it too (`DECLINING_HALT_OUTCOME_CONFIRMER`).
  */
-let confirmWindow: LaunchConfirmer & ManageAddConfirmer = {
+let confirmWindow: LaunchConfirmer & ManageAddConfirmer & HaltOutcomeConfirmer = {
   ...DECLINING_CONFIRMER,
   ...DECLINING_MANAGE_ADD_CONFIRMER,
+  ...DECLINING_HALT_OUTCOME_CONFIRMER,
 }
 
 /** HaltSpawnRow is one of the halt's two argv as the allow-list spells it: the
@@ -1069,11 +1080,57 @@ function haltFleetFor(): Promise<HaltOutcome> {
         // `DECLINING_CONFIRMER` with the window's own confirmer, and a halt
         // asked for before that must reach whichever of the two is current.
         openConfirm: (question) => haltConfirmer(confirmWindow)(question),
+        // The outcome phase, through the same name for the same reason: the
+        // window that asked the question states the answer (D3701), and a
+        // finished halt the menu started -- which draws no line of its own --
+        // is reported here. The project is this fleet's own, so the line lands
+        // in the installation the halt was asked for.
+        showOutcome: (outcome) => confirmWindow.showOutcome(haltOutcomeView(project, outcome)),
         project,
       }),
     }
   }
   return haltFleet.fleet()
+}
+
+/**
+ * showMenuRefusal is where the native menu's own refusals go (AM1): a gate
+ * refusal the halt menu item's handler threw, or the sentence main's Add project
+ * door answered with. The menu click is the one path with no renderer and no IPC
+ * reply behind it.
+ *
+ * **There is no window to draw in yet.** A gate refusal comes from
+ * `reducedModeHandlers` -- a withheld view, or `storedCompatibility` before the
+ * handshake landed -- and rejects before `fleet.halt` reaches `createHaltFleet`,
+ * so no confirm window was opened and this sentence has nowhere to be read but
+ * this log line. Opening the confirm window's own one-line-and-Close surface
+ * from this path is AM2's, whose row covers it.
+ *
+ * It never throws and never re-raises: a refusal out of a menu click that
+ * escaped would be Electron's uncaught-error dialog over a running app, which is
+ * exactly what AM1's template catch exists to prevent.
+ */
+function showMenuRefusal(message: string): void {
+  console.error(`[console] the menu refused: ${message}`)
+}
+
+/**
+ * addProjectFromMain is main's Add project door (SW3c, R4), shared by the
+ * picker window's row and the File menu's item (D3703) so there is one door and
+ * one refusal rule.
+ *
+ * It answers a sentence where the console has nowhere to draw the wizard -- a
+ * handshake still in flight or a refused installation (`addProjectRefusal`) --
+ * and `undefined` when the request was handed over. The request flag goes up
+ * before `choose`, because the boot that reads it is the one `choose` is about
+ * to cause.
+ */
+function addProjectFromMain(): string | undefined {
+  const refusal = addProjectRefusal(current)
+  if (refusal !== undefined) return refusal
+  if (!addProject.please()) return undefined
+  void lifecycle.choose(storedCompatibility()).catch(reportAndQuit)
+  return undefined
 }
 
 /**
@@ -1235,6 +1292,22 @@ const gated: ConsoleHandlers = {
 }
 
 /**
+ * surface is the whole console surface behind both gates, built **once** and
+ * outside `registerHandlers` (the console-fixes December plan's AM1, D3701).
+ *
+ * There is one object and the native menu calls `fleet.halt` on it exactly as
+ * IPC does, so the reduced-mode and lapse gates are one gate whichever door a
+ * halt came through -- a second, menu-only path would be a second place the
+ * gate could be dropped. The two wrappers read their state per call
+ * (`storedCompatibility`, `licenceReplyFor`), so an object built here still
+ * answers for the mode and the installation as they stand at the click.
+ */
+const surface: ConsoleHandlers = lapseHandlers(
+  reducedModeHandlers(gated, storedCompatibility),
+  licenceReplyFor,
+)
+
+/**
  * railSurface is the rail's half of the surface as `handlersFor` reaches it:
  * the picker module's own answers, so the dashboard's document and the picker
  * window's are one implementation rather than two.
@@ -1290,10 +1363,7 @@ let registered = false
 function registerHandlers(): void {
   if (registered) return
   registered = true
-  registerConsoleHandlers(
-    ipcMain,
-    lapseHandlers(reducedModeHandlers(gated, storedCompatibility), licenceReplyFor),
-  )
+  registerConsoleHandlers(ipcMain, surface)
 }
 
 /**
@@ -1319,6 +1389,11 @@ function onDecided(compatibility: CliCompatibility): void {
   const read = handshakeProject
   handshakeProject = null
   if (read !== null) picker?.remember(read, compatibility)
+  // The Fleet item's enabled state is the mode's and the installation's, and
+  // both have just moved: the menu is drawn again from the answer the surface
+  // now holds. It is drawn in the refused mode too -- a refused console still
+  // needs File, where choosing another installation is the way out.
+  picker?.installMenu()
   if (compatibility.mode === 'refused') return
   registerHandlers()
 }
@@ -1599,24 +1674,27 @@ async function main(): Promise<void> {
     // delivery. The same call a re-choice makes, with the answer the console
     // already holds: nothing about which installation is active changes, and the
     // operator is put back on the console with the wizard in its main area.
-    onAddProject: () => {
-      // **A console with no dashboard refuses, and holds nothing.** Neither a
-      // handshake still in flight (`current` is null: `storedCompatibility`
-      // would throw, and the throw would come after the flag went up) nor a
-      // refused one has a dashboard for the wizard to be drawn in -- the refusal
-      // window registers no `installation.current` read at all, so a flag set
-      // here would be spent by whatever reads next, and the row would answer
-      // `ok` for a door that opened nothing, repeatably.
-      const refusal = addProjectRefusal(current)
-      if (refusal !== undefined) return refusal
-      // A request already waiting for the window it asked for is not asked a
-      // second time: a second `choose` remakes the window the first one opened,
-      // and which of the two boots spends the flag is a race the operator would
-      // see as a console that flashed and came up on Live.
-      if (!addProject.please()) return undefined
-      void lifecycle.choose(storedCompatibility()).catch(reportAndQuit)
-      return undefined
-    },
+    onAddProject: () => addProjectFromMain(),
+    // The Fleet menu's gated halt and state, and the File menu's two doors
+    // (AM1, D3701-D3703). Both are providers rather than values: the Fleet item's
+    // enabled state is the handshake's and the installation's, `onDecided` and
+    // `onRemoved` redraw the menu when they move, and each redraw asks again.
+    fleetMenu: () => ({
+      halt: () => surface['fleet.halt']({}),
+      compatibility: current,
+      active: activeBinding() !== null,
+      refused: showMenuRefusal,
+    }),
+    fileMenu: () => ({
+      // "New Installation…" is the same door the app menu's `Installations…`
+      // item is: the picker's own `open`. The picker is read by name here, so a
+      // menu built before `main` assigned it opens whichever picker is current.
+      onNewInstallation: () => {
+        void picker?.open().catch(reportAndQuit)
+      },
+      onAddProject: () => addProjectFromMain(),
+      refused: showMenuRefusal,
+    }),
     // A removal that took the active installation drops the bound source (Task
     // 3.4c; the seam 3.4b left for it). Without this the surface would keep
     // answering from a source built for a binary the store no longer names --
@@ -1625,6 +1703,9 @@ async function main(): Promise<void> {
     // unconditional.
     onRemoved: () => {
       void boundSource.forget()
+      // With the active installation gone the Fleet item has nothing to halt:
+      // the menu is redrawn from the state this removal just changed.
+      picker?.installMenu()
     },
     // And rule 11's "removed": the launch window's own half of the same fact.
     // `onRemoved` above is not it -- that one fires only when the removal took

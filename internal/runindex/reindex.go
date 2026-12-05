@@ -311,9 +311,20 @@ func (f *Fold) beginWalk(ctx context.Context, start time.Time) error {
 // and the counts are a sum over what is there rather than a running total any
 // pass could have got wrong (F13, D3215).
 func (f *Fold) complete(ctx context.Context, start time.Time, was Summary, rep *WalkReport) error {
-	sum, err := f.recompute(ctx)
+	sum, plans, err := f.recompute(ctx)
 	if err != nil {
 		return err
+	}
+	// The plan summaries are rebuilt from the same scan and written before the
+	// installation summary, so a write that fails keeps the walk owed and the
+	// next pass rebuilds them rather than leaving a stamp with no summaries
+	// behind it (D3710: `runs reindex` rebuilds them all).
+	for plan, ps := range plans {
+		ps.Plan = plan
+		ps.UpdatedAt = f.now()
+		if err := f.writePlanSummary(ctx, *ps); err != nil {
+			return err
+		}
 	}
 	fields := map[string]any{
 		"version":               int64(Version),
@@ -357,14 +368,16 @@ func (f *Fold) complete(ctx context.Context, start time.Time, was Summary, rep *
 	return err
 }
 
-// recompute sums the summary over the index document: one read of every entry
-// the index holds, in pages whose count is bounded by the index's own size and
-// never by the walk's.
-func (f *Fold) recompute(ctx context.Context) (Summary, error) {
+// recompute sums the summary over the index documents and rebuilds every
+// plan's summary from the same scan: one read of every entry the index holds,
+// in pages whose count is bounded by the index's own size and never by the
+// walk's.
+func (f *Fold) recompute(ctx context.Context) (Summary, map[string]*PlanSummary, error) {
 	sum := Summary{Version: Version, States: map[string]int64{}}
 	for _, s := range runstore.Statuses {
 		sum.States[string(s)] = 0
 	}
+	plans := map[string]*PlanSummary{}
 	var (
 		compute int64
 		last    *firestore.Doc
@@ -376,13 +389,14 @@ func (f *Fold) recompute(ctx context.Context) (Summary, error) {
 			StartAfter: last,
 		})
 		if err != nil {
-			return Summary{}, err
+			return Summary{}, nil, err
 		}
 		for i := range docs {
 			e, err := decodeEntry(docs[i])
 			if err != nil {
-				return Summary{}, err
+				return Summary{}, nil, err
 			}
+			planTaskLatest(plans, e)
 			sum.Runs++
 			if e.Status != "" {
 				sum.States[string(e.Status)]++
@@ -402,7 +416,7 @@ func (f *Fold) recompute(ctx context.Context) (Summary, error) {
 	if sum.ComputeRuns > 0 {
 		sum.ComputeMicros = &compute
 	}
-	return sum, nil
+	return sum, plans, nil
 }
 
 // pastLimit reports whether a pass has run past the moment it may start work

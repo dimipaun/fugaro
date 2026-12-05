@@ -3,45 +3,41 @@
 
 # Services, the base and the image
 
-An image is the one Fugaro base plus the repository's checkout at `base_branch`, its installed runtimes and dependencies, and whatever `image:` adds (or a repository Dockerfile built `FROM` that base). A repository with `base:`, `image.node` or `image.jdk` is a 0.6 configuration: follow [docs/base-image-migration.md](https://github.com/dimipaun/fugaro/blob/main/docs/base-image-migration.md) to move it to `mise.toml`.
+An image is the one Fugaro base plus a catalog entry's build. A job runs a **project-level image from the project's catalog**, never a per-repository one: the repository's `image:`, `dockerfile:`, `rebuild:`, `checkout:` and `resources:` are retired keys that `fugaro validate` warns about and nothing reads. Proposing entries, their Dockerfiles and their builds is the `images` skill's work (`/fugaro:images`).
 
 ## The base and `mise.toml`
 
-There is one base. Its runtimes come from `mise.toml` at the repository root (`fugaro image build` runs `mise install` in the checkout); `image.tools` is the in-`fugaro.yaml` alternative, for when the user does not want a `mise.toml` file — never both. **Never** `apt-get install <language>` or a `curl | sh` installer for a runtime: that bypasses the version pin and the cache `mise install` gives you, and the rebuild trigger that watches `mise.toml`.
+There is one base. Its runtimes come from `mise.toml` at the repository root (the entry's build runs `mise install` in the checkout). **Never** `apt-get install <language>` or a `curl | sh` installer for a runtime: that bypasses the version pin and the cache `mise install` gives you. A runtime `mise` cannot install, or a system package the tests need, is the catalog entry's build, the `images` skill's work.
 
 ## Services the tests need
 
 | Need | How it is provided |
 |---|---|
-| Postgres (PostGIS, pgvector), Redis, Firebase emulators | `image.apt: [postgresql-17, postgresql-17-postgis-3, postgresql-17-pgvector, redis-server]` (only those used), firebase-tools as `"npm:firebase-tools"` in `mise.toml` with `java` and `node`, `firebase setup:emulators:<name>` in `image.setup`, and `fugaro-services start` first in `commands.test`. `fugaro-services start` tries `postgres redis firebase` by default and fails on whichever of those you did not install: when you install fewer than all three, set `FUGARO_SERVICES` to exactly the ones you did (space separated), for example `FUGARO_SERVICES=postgres fugaro-services start` |
-| Other servers (MySQL, Mongo, Kafka, Elasticsearch, a browser) | `image.apt` or `image.setup`; a Dockerfile when a vendor installer is needed; started in the test command; counted against the job's memory (Cloud Run's `/tmp` is memory) |
+| Postgres (PostGIS, pgvector), Redis, Firebase emulators | the catalog entry's tags; the workflow's `needs:` names them, and `commands.test` starts them with `fugaro-services start` first |
+| Other servers (MySQL, Mongo, Kafka, Elasticsearch, a browser) | the catalog entry's build, the `images` skill's work |
 | A Docker daemon, docker-compose, Testcontainers | **not available in a Cloud Run job.** Say so to the user and offer: the repository's own local-services mode (a switch that makes its tests start Postgres and Redis directly instead of through Docker; each repository names it differently), a test command that covers only the suites that don't need Docker (CI stays the gate for the rest), or the user running those tests elsewhere. Never work around it |
 
 How to find the need: `docker-compose*.yml`, `compose.yaml`, Testcontainers dependencies, `services:` in a CI file, `firebase.json`, `DATABASE_URL`-style test variables, `.env.test` files (read for names only), emulator configs.
-If the tests use those services, `commands.test` starts them first with `fugaro-services start`, then runs the repository's own task with its local-services switch. The repository must have such a mode; the example below is illustrative (`TEST_SERVICES=local` and the task names are one repository's convention, not Fugaro's). Warming the Gradle caches with a task that resolves test dependencies, in `image.setup`, is usual.
+If the tests use those services, the entry must carry the tags, the workflow's `needs:` must name them, and `commands.test` starts them first with `fugaro-services start`, then runs the repository's own task with its local-services switch. The repository must have such a mode; the example below is illustrative (`TEST_SERVICES=local` and the task names are one repository's convention, not Fugaro's). Warming a dependency cache in the entry's build is the `images` skill's work.
 
-Services share the job's memory, `/tmp` included: count them in `resources`. And the in-run verify command is not the merge gate — CI is: make `commands.test` finish in about the verify timeout (25 to 30 minutes), leave out slow packages, `-race` runs and anything needing Docker, and say which CI job covers what you left out.
+`fugaro-services start` tries `postgres redis firebase` by default and fails on whichever of those the entry does not carry: when the entry has fewer than all three, set `FUGARO_SERVICES` to exactly the ones it has (space separated), for example `FUGARO_SERVICES=postgres fugaro-services start`.
 
-## The `image:` block (the default)
+Services share the job's memory, `/tmp` included: the job profile sizes it, and a service the tests start belongs in that decision (`reference/discovery.md`, "Machine size"). And the in-run verify command is not the merge gate — CI is: make `commands.test` finish in about the verify timeout (25 to 30 minutes), leave out slow packages, `-race` runs and anything needing Docker, and say which CI job covers what you left out.
 
-| Evidence | Setting |
-|---|---|
-| a pinned Node version | `node` in `mise.toml` |
-| `apt-get install` in CI | `image.apt` |
-| `playwright install --with-deps`, or CI in a `mcr.microsoft.com/playwright` image | `image.setup`: install the browsers through the repository's own Playwright so the version matches the lockfile: `npx playwright install --with-deps chromium`, `pnpm exec playwright install --with-deps chromium`, `yarn playwright install --with-deps chromium`; in a Yarn workspace `yarn workspace <workspace> playwright install --with-deps chromium` |
-| CI installs with `--mode=skip-build` or `--ignore-scripts`, or notes that install scripts oversubscribe the container | `image.skip_build_scripts: true`; then `commands.build` must build what the tests need. Leave it off when dependencies need install scripts (native modules) |
-| code generation CI runs after install and before building | `image.setup`, one step each, only if the build can't run without it |
-| a Go module cache or warm build | `image.setup: ["go mod download && go build ./..."]` |
+## How a workflow names its image
 
-`setup` steps run after the dependency install, as the non-root `fugaro` user, in `/work/repo`; `sudo` works only during them (that is what `--with-deps` needs); downloads land in `fugaro`'s home so they are there at run time. Each step is one line: no newline, no `<<`, no trailing backslash, and it must not start with `-` or `[`. Chain with `&&` or call a script in the repository. `ENV` lines in a Dockerfile don't reach the agent, so put variables the commands need into the commands.
+A workflow names the catalog entry its job runs, in one of three ways, first that applies:
+- `image_name: <entry>` — the entry this workflow runs.
+- `needs: [<tag>, ...]` — asks the catalog for an entry carrying those tags.
+- neither — the project's `repo_images` map, keyed `provider/owner/name`, else the catalog's default entry.
 
-`rebuild:` is almost always left out: Fugaro rebuilds when `image:`, a Dockerfile or the lockfiles change and at least every 14 days. Propose `rebuild.paths` only with evidence, such as an `image.setup` step that builds internal packages whose sources live under `packages/`. `rebuild.check: off` is for repositories rebuilt by hand; only when the user asks.
+The two keys are mutually exclusive. `fugaro validate` checks only that `needs:` are well formed, never that an entry's tags cover them, so step 7 of the skill is where the entry is read back (`fugaro image ls --json`). Where the catalog gives the workflow no entry, its job runs nothing until the project's catalog has one: say so and point at the `images` skill; nothing in this repository builds an image.
 
 ## Examples that validate
 
-The names are examples (`project: acme` stands for the name `fugaro config example` printed). Each example is the shape to write from your own evidence; don't copy one's commands. None sets `base:`: every workflow builds on the one Fugaro base.
+The names are examples (`project: acme` stands for the name `fugaro config example` printed). Each example is the shape to write from your own evidence; don't copy one's commands.
 
-A web workflow with a repository `mise.toml`, an apt package and Playwright:
+A web workflow that runs a catalog entry by name:
 
 ```toml mise.toml
 [tools]
@@ -54,19 +50,36 @@ project: acme
 git: { provider: github, base_branch: main }
 workflows:
   web:
-    image:
-      apt: [libvips-dev]
-      setup: ["npx playwright install --with-deps chromium"]
+    image_name: web
     commands:
       build: npm run build
       test: CI=true npm test
       reports: ["**/junit*.xml"]
     secrets:
       - { name: npm-token, env: NPM_TOKEN }
-    resources: { cpu: 4, memory: 8Gi }
 ```
 
-A Go workflow (`go` and `GOTOOLCHAIN` in `mise.toml`) whose verify command leaves out the slow and Docker-needing packages (CI is the merge gate):
+A server workflow whose tests use Postgres, asking the catalog for an entry by tag:
+
+```toml mise.toml
+[tools]
+java = "temurin-25"
+```
+
+```yaml fugaro.yaml
+version: 1
+project: acme
+git: { provider: bitbucket, base_branch: main }
+workflows:
+  server:
+    needs: [postgres]
+    commands:
+      build: ./gradlew --no-daemon testClasses
+      test: FUGARO_SERVICES=postgres fugaro-services start && TEST_SERVICES=local ./gradlew --no-daemon integrationTest
+      reports: ["**/build/test-results/**/*.xml"]
+```
+
+A workflow that names neither key runs the project's map entry, else the default entry:
 
 ```toml mise.toml
 [tools]
@@ -82,58 +95,7 @@ project: acme
 git: { provider: github, base_branch: main }
 workflows:
   go:
-    image:
-      setup: ["go mod download && go build ./..."]
     commands:
       build: go build ./... && go vet ./...
-      test: go test $(go list ./... | grep -v -e /integration)
-    resources: { cpu: 4, memory: 8Gi }
+      test: go test ./...
 ```
-
-An illustrative server workflow whose tests use the local services (the task names and the `TEST_SERVICES=local` switch are placeholders for the repository's own):
-
-```yaml fugaro.yaml
-version: 1
-project: acme
-git: { provider: bitbucket, base_branch: main }
-workflows:
-  server:
-    image:
-      tools: { java: "temurin-25" }
-      apt: [postgresql-17]
-      setup: ["./gradlew --no-daemon testClasses"]
-    commands:
-      build: ./gradlew --no-daemon testClasses
-      test: FUGARO_SERVICES=postgres fugaro-services start && TEST_SERVICES=local ./gradlew --no-daemon integrationTest
-      reports: ["**/build/test-results/**/*.xml"]
-    resources: { cpu: 4, memory: 16Gi }
-```
-
-A workflow that builds from a repository Dockerfile instead of `image:` (the two are exclusive):
-
-```yaml fugaro.yaml
-version: 1
-project: acme
-git: { provider: github, base_branch: main }
-workflows:
-  web:
-    dockerfile: .fugaro/web.Dockerfile
-    commands: { build: npm run build, test: npm test }
-```
-
-## The Dockerfile rule
-
-Use `image:` unless the evidence needs something it can't express: a toolchain `mise` can't install, a vendor installer, a multi-stage tool build, or build arguments the template doesn't have. The template carries what is security-critical and easy to get wrong (the git credential as a build secret no layer keeps, workflow secrets as mounts, the sudo rule and setuid bits removed, `finalize-checkout`). So:
-
-`fugaro validate` checks that a `dockerfile:` path is relative, inside the repository and exists, and lints the contract; it does **not** enforce the `.fugaro/<workflow>.Dockerfile` location (a root `Dockerfile` passes). That location is Fugaro's rule, which you keep.
-
-1. Run `fugaro image render --workflow <name>` and save the output as `.fugaro/<workflow>.Dockerfile`. Never start from a blank Dockerfile. Never write one at the repository root: that is the application's.
-2. In `fugaro.yaml`, remove the workflow's `image:` block and set `dockerfile: .fugaro/<workflow>.Dockerfile`. They can't both be set.
-3. Edit the rendered file **minimally**: add your lines, change nothing else. System packages go in the `USER root` block above the clone; steps that need the checkout go after the `mise install` step, where the build's sudo rule still exists. Always the same shape: the render, plus your lines in those two places.
-4. Keep the contract that `fugaro validate` and the smoke test check: the final stage starts `FROM ${FUGARO_BASE}`; the checkout is cloned into `/work/repo`; `finalize-checkout` stays after every step that touches git config; the image ends as `USER fugaro` in `WORKDIR /work/repo`; no `ENTRYPOINT`; no `VOLUME` under `/work`; nothing writes credentials, setuid or setgid bits or sudo rules.
-5. The build context holds only the repository bundle: use files from `/work/repo` after the clone rather than `COPY`.
-6. Pin every download by version and checksum. Never pipe a download into a shell; no unpinned `latest`, no remote script. Show every line you added to the user (step 6 of the skill).
-
-Every build is Cloud Build's, and it is the image the job runs: nothing is built on anyone's machine, whatever architecture that machine is (a laptop's arm64 image is not what Cloud Run runs). The user submits it in their own terminal window, not through the agent — `fugaro image build <entry>` for a catalog entry the `images` skill proposes, or `fugaro image build --workflow <name>` for the repository's own image, which is the first build setup submits from the merged checkout (step 10 of the skill). It is billable, and its cost is reserved against the project's budget caps before it is submitted.
-
-Where the project's catalog gives this workflow its image, there is nothing here to build: finish with `fugaro validate --json` and the entry check (step 7 of the skill).

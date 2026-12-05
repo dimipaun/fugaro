@@ -210,6 +210,102 @@ func TestDiagnoseShowsThePauseAndItsResume(t *testing.T) {
 	})
 }
 
+// pausedNodeWhy is pausedNode with the cause the credentials service named for
+// the suspension (C3): the node's own `why` member, the line `diagnose` and
+// `runs show` print under a paused run (contract-pause, "why"). It is written
+// by the service alone and read by this view; the run's own records carry none
+// of it.
+func pausedNodeWhy(t *testing.T, f *cloudFixture, id, chain string, resumeAt time.Time, why string) {
+	t.Helper()
+	n := runstore.PauseNode{
+		Launcher: "112233445566778899", ResumeAt: resumeAt.UnixMilli(),
+		Chain: chain, PausedSeconds: 600, Why: why,
+	}
+	raw, err := n.Bytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.budget.DB.Set(runstore.PauseNodePath(appSlug, id), json.RawMessage(raw))
+}
+
+// TestDiagnosePauseWhy: a paused run says why the credentials service suspended
+// it. The cause rides on the service's own node (runstore.PauseNode.Why) and
+// `diagnose` prints it on a `Paused:` line under the status — in text and as a
+// `pause_why` member — one short line naming the credential, the upstream
+// status and the reset source and never a value. A node that carries no cause
+// (every service of a release behind this one) prints the instant alone and
+// claims nothing it was not told (C3, contract-pause "why").
+func TestDiagnosePauseWhy(t *testing.T) {
+	f := newCloudFixture(t)
+	const why = "usage limit on bmb (http 503; unified-header reset)"
+	at := time.Now().UTC().Add(-2 * time.Hour).Truncate(time.Second)
+	resume := time.Now().UTC().Add(-30 * time.Minute).Truncate(time.Second)
+	suspended := wallRunID(t, 2*time.Hour, "7d3e")
+	pausedRun(t, f, suspended, "", 0, at)
+	pausedNodeWhy(t, f, suspended, suspended, resume, why)
+	// A pause whose node carries no cause, as a service of a release behind
+	// this one writes it.
+	causeless := wallRunID(t, 3*time.Hour, "cafe")
+	pausedRun(t, f, causeless, "", 0, at)
+	pausedNode(t, f, causeless, causeless, resume, false)
+
+	t.Run("the diagnosis carries the cause", func(t *testing.T) {
+		out, _, err := execute(t, "diagnose", "--json", suspended)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var d Diagnosis
+		if err := json.Unmarshal([]byte(out), &d); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		if d.PauseWhy != why {
+			t.Errorf("pause_why = %q, want %q", d.PauseWhy, why)
+		}
+		var doc map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(out), &doc); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		if got := string(doc["pause_why"]); got != `"`+why+`"` {
+			t.Errorf("pause_why on the wire = %s, want %q", got, why)
+		}
+	})
+
+	t.Run("the text says it under the status", func(t *testing.T) {
+		human, _, err := execute(t, "diagnose", suspended)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := "Paused:   paused until " + resume.Format(pauseStamp) + ": " + why
+		if !strings.Contains(human, want) {
+			t.Errorf("the text lacks %q:\n%s", want, human)
+		}
+	})
+
+	t.Run("a pause with no cause prints the instant alone", func(t *testing.T) {
+		human, _, err := execute(t, "diagnose", causeless)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := "Paused:   paused until " + resume.Format(pauseStamp); !strings.Contains(human, want) {
+			t.Errorf("the text lacks %q:\n%s", want, human)
+		}
+		if strings.Contains(human, "usage limit") {
+			t.Errorf("a cause the node never carried is printed:\n%s", human)
+		}
+		out, _, err := execute(t, "diagnose", "--json", causeless)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var d Diagnosis
+		if err := json.Unmarshal([]byte(out), &d); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		if d.PauseWhy != "" {
+			t.Errorf("pause_why = %q, want none", d.PauseWhy)
+		}
+	})
+}
+
 // TestDiagnoseStopsTheResumerScanAtItsBound is the scan's own edge: a diagnose
 // of a paused run asks a bounded number of the repository's runs — the ones
 // nearest the pause's resume instant — and what it does at the bound is fixed

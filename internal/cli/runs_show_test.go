@@ -483,6 +483,55 @@ func TestRunsShowNamesTheHalt(t *testing.T) {
 	}
 }
 
+// TestRunsShowSaysWhyAPausedRunWasSuspended: a run the credentials service
+// suspended says when it comes back and why it went (C3, contract-pause
+// "why"). The pause lives on the service's own node — namespace `paused/`,
+// written by the service alone (runstore.PauseNode, D3189) — and nowhere the
+// runs bucket holds, so `runs show` reads it for the one run it was asked about
+// and prints the resume instant and the cause, in text and in `--json`. A run
+// that did not pause carries no `pause` member at all.
+func TestRunsShowSaysWhyAPausedRunWasSuspended(t *testing.T) {
+	f := showRig(t)
+	const why = "usage limit on bmb (http 503; unified-header reset)"
+	resume := time.Date(2026, 11, 1, 16, 0, 0, 0, time.UTC)
+	rec := showRecord(t, f, showTip)
+	rec.Status, rec.Outcome, rec.Halt = runstore.StatusPaused, runstore.OutcomeNone, nil
+	writeRecord(t, f, showTip, rec)
+	node := runstore.PauseNode{Launcher: "112233445566778899", ResumeAt: resume.UnixMilli(),
+		Chain: showRoot, PausedSeconds: 600, Why: why}
+	raw, err := node.Bytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.ledgerDB.Set(runstore.PauseNodePath(appSlug, showTip), json.RawMessage(raw))
+
+	out, errOut, err := execute(t, "runs", "show", showTip)
+	if err != nil {
+		t.Fatalf("runs show: %v (%s)", err, errOut)
+	}
+	want := "Paused:   paused until " + resume.Format(pauseStamp) + ": " + why
+	if !strings.Contains(out, want) {
+		t.Errorf("runs show lacks %q:\n%s", want, out)
+	}
+	jout, jerrOut, err := execute(t, "runs", "show", "--json", showTip)
+	if err != nil {
+		t.Fatalf("runs show --json: %v (%s)", err, jerrOut)
+	}
+	validateRunsShowDoc(t, jout)
+	var doc struct {
+		Pause *struct {
+			ResumeAt string `json:"resume_at"`
+			Why      string `json:"why"`
+		} `json:"pause"`
+	}
+	if err := json.Unmarshal([]byte(jout), &doc); err != nil {
+		t.Fatalf("%v: %s", err, jout)
+	}
+	if doc.Pause == nil || doc.Pause.Why != why || doc.Pause.ResumeAt != resume.Format(time.RFC3339) {
+		t.Errorf("pause on the wire = %+v, want why %q at %s", doc.Pause, why, resume.Format(time.RFC3339))
+	}
+}
+
 // TestRunsShowJSONMatchesTheSchema validates the document against
 // schemas/runs-show.schema.json, the contract the console, the coordinator and
 // an orchestrator read it by (D1056), and pins the members a consumer branches
