@@ -2132,24 +2132,12 @@ run "credentials_service_off_github_app_key" {
   }
 }
 
-# The build account's Secret Manager list with the service ON (B4.9, the S4
-# flip; D2076, D2077): the class list carries "git" and "build", so a
-# repository the service serves names no secret in its build request — the
-# credential step reads the git credential and the workflow's build secrets
-# from the service instead (B4.5) — and the accessor list goes whole with it.
-# The request and the list leave together, and they have to: a build that named
-# a secret its account may no longer read is a job Cloud Build refuses. The
-# check job's mount goes with the class "git" (check.tf), the credential it
-# mounted being the build account's own: a mount that stayed would be the job
-# Cloud Run refuses to create (C2.3).
-#
-# This run is the guard on the gate, and the run below is its other side — the
-# same repository with the service off, where every accessor and the mount must
-# be exactly what the release before the flip planned (G9, D147). It fails if
-# the flip is backed out (the class list emptied again), and the pair fails if
-# the switch stops gating: with the gate ignored the repository below would
-# give up credentials nothing serves it.
-run "credentials_service_on_build_gives_up_the_accessors" {
+# The build account's Secret Manager list with the service ON: the class
+# "build" is withdrawn (#4903), because the build account cannot mint the ID
+# token the service asks for, so the build mounts its credentials and the
+# account keeps its accessors. The check job's mount still goes with the class
+# "git" (check.tf): the job runs on Cloud Run and fetches its clone credential.
+run "credentials_service_on_build_keeps_the_accessors" {
   command = plan
 
   module {
@@ -2165,8 +2153,11 @@ run "credentials_service_on_build_gives_up_the_accessors" {
   }
 
   assert {
-    condition     = length(google_secret_manager_secret_iam_member.build) == 0
-    error_message = "with the credentials service serving this repository's builds, the build account must hold no secretAccessor at all: the build request names none of these secrets (D2076, D2077), so an accessor left behind is one nothing reads, and the release before the flip's list is not what a switched repository gets"
+    condition = tomap({ for k, m in google_secret_manager_secret_iam_member.build : k => m.secret_id }) == tomap({
+      github-app-key = "fugaro-acme-webapp-github-app-key-35b331db19bcc682"
+      npm-token      = "fugaro-acme-webapp-npm-token-bacfa0e910c36bb9"
+    })
+    error_message = "with the class build withdrawn, a served repository's build account keeps secretAccessor on its git credential and build secrets: the build mounts them (#4903)"
   }
   assert {
     condition = length([for e in google_cloud_run_v2_job.check[0].template[0].template[0].containers[0].env :
@@ -2279,7 +2270,8 @@ run "build_account_invokes_the_service" {
 # the installation's fugaro_p_<name> copy, which Go stopped deriving (D3324), so
 # a request still naming it is one Cloud Build refuses. What the serves fact
 # keeps for this repository is the SERVICE's own accessors on the job's
-# containers (D2074, the workflow run above): the build account keeps none.
+# containers (D2074, the workflow run above). With the class "build" withdrawn
+# (#4903) its build account keeps its accessors and the build mounts them.
 run "vertex_repo_build_account_invokes_the_service" {
   command = plan
 
@@ -2303,8 +2295,8 @@ run "vertex_repo_build_account_invokes_the_service" {
     error_message = "a vertex repository's build account must invoke the installation's credentials service: its build request names no secret, so the credential step fetches at the address (IS6)"
   }
   assert {
-    condition     = length(google_secret_manager_secret_iam_member.build) == 0
-    error_message = "a vertex repository's build account holds no secretAccessor: its request names none of these secrets (IS6, D2076, D2077), the accessors going with the address the way a served repository's do"
+    condition     = length(google_secret_manager_secret_iam_member.build) == 2
+    error_message = "a vertex repository's build account keeps its secretAccessors: with the class build withdrawn its build mounts them (#4903)"
   }
   assert {
     condition = length([for e in google_cloud_run_v2_job.check[0].template[0].template[0].containers[0].env : e
