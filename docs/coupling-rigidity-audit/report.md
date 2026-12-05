@@ -5,8 +5,9 @@ passes: class C (#4891) and class S (#4892), merged here. Each pass's worktree w
 agent's run; the executor ran the `git log` checks below and screened for R4 and R7. The inputs the
 passes added are folded into [inventory.md](inventory.md).
 
-Findings are ranked by R3 ([implementation-plan.md](implementation-plan.md), Formats). The two reported
-privately are listed last, outside the ranking. Among operator findings, frequency decides first: a roster change (CR4, CR5) is more common than a profile removal (CR7).
+Findings are ranked by R3 ([implementation-plan.md](implementation-plan.md), Formats). CR10 and CR11 were
+first held back for private reporting and stay last, outside the ranking; the owner ruled on 2026-12-05
+that neither needs it. Among operator findings, frequency decides first: a roster change (CR4, CR5) is more common than a profile removal (CR7).
 
 ## Findings
 
@@ -225,11 +226,19 @@ privately are listed last, outside the ranking. Among operator findings, frequen
 - **owner:** `docs/credentials-identity-repo` T8 removes the `NewAuthenticator` check (`implementation-plan.md:90`). No task's acceptance names `accountDomain` or `profileJobAccountAdmitted`.
 - **confidence:** low. A hermetic test with an empty table and a profile-job ask would settle it; the plan's T12 is the natural place.
 
-### CR10: reported privately
-Class S; area: the credentials service's people classes.
+### CR10: a revoked launcher keeps the slip route and the intake until the next `fugaro update`
 
-### CR11: reported privately
-Class S; area: the credentials service's job tables.
+- **class:** S. The launcher class is derived from the access node at deploy time and read once.
+- **evidence:** `fugaro user revoke` and `offboard` write `config/admin/access` at once. `FUGARO_LAUNCHER_ACCOUNTS` (the credentials service's and the intake's launcher class), `FUGARO_ROSTER_SERVICE_ACCOUNTS` and the invoker grants are re-derived only by `fugaro update` (`internal/cli/update_access.go`, `initEngine.deriveAccess`; `deploy/terraform/gcp/modules/installation/credentials.tf:880`, "refused from the next update on"). The ticket route's launch scope reads the access node live (`credsvc.RTDBAccess`, `internal/cli/credentials_serve.go:1779`). The workspace service re-reads its roster every 60 seconds (`SECURITY.md`, "A workspace's own slip").
+- **verdict:** known and accepted (owner, 2026-12-05): a revoke takes effect at the next `fugaro update`. `SECURITY.md` now says so.
+- **owner:** none.
+
+### CR11: review-job rows outlive their profile while the job model switch is off
+
+- **class:** S. The review table is a union of the deployed rows and the derived ones.
+- **evidence:** `RefreshCredentialsServiceJobAccounts` (`internal/infra/tfvars.go:1181-1233`) drops a review row only when the job record is declared (the job model switch on). With it off, a row whose profile or provider the config no longer names stays. `pairReview` (`internal/credsvc/review.go:504`) re-checks the row's account against the published policy on every call (`admittedAccounts`, `reviewAccountName`), so a removed or withdrawn account admits nothing.
+- **verdict:** cleanup, not a fence gap (owner, 2026-12-05). A stale row can only serve an account that is still admitted to the repository.
+- **owner:** none by name; the job model switch removes the rows.
 
 ## Findings table
 
@@ -244,8 +253,8 @@ Class S; area: the credentials service's job tables.
 | CR7 | S | real defect (the removal half of D3472 lapsed) | the shared table only grows; no removal with the switch off (F9) | NU4/D3472 landed; no removal plan |
 | CR8 | C | unclear | managed-deployer identity: one switch, operator-scoped impersonation | D75, `SECURITY.md` |
 | CR9 | C | unclear | the profile job's account is derived from the job-account rows' domain | `docs/credentials-identity-repo` T8 (not named) |
-| CR10 | S | reported privately | reported privately | reported privately |
-| CR11 | S | reported privately | reported privately | reported privately |
+| CR10 | S | known, accepted | a revoked launcher keeps the slip route and the intake until the next `fugaro update` | none |
+| CR11 | S | cleanup | review-job rows outlive their profile while the job model switch is off | none (the job model switch) |
 
 ## Areas not covered
 
