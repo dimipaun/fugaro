@@ -45,14 +45,17 @@ spelling costs nothing until the file does something with the path, and both the
 import check and the `go:embed` check see a path that is actually used — and an
 over-reported one costs an entry in the list, said out loud.
 
-The scan reads every `.go` file of the module except two kinds of directory: a
+The scan reads every `.go` file of the module except three kinds of directory: a
 name beginning with `.` or `_` (ignored by the go tool everywhere, so a nested
-checkout under `.worktrees/` or `.claude/worktrees/` cannot fail it) and one
-`go.mod`'s `ignore` directive names. `node_modules` is neither unless `go.mod`
-says so — the go tool descends into it otherwise, `go list ./...` prints its
-packages as this module's, and so a `.go` file put under
-`console/node_modules/` is a `.go` file in this directory and fails a test by
-name. `testdata/` is read deliberately.
+checkout under `.worktrees/` or `.claude/worktrees/` cannot fail it), one
+`go.mod`'s `ignore` directive names, and `node_modules` — stepped over by name
+at any depth, whether it is the directory `npm ci` writes or a symlink to one,
+because it is a package manager's tree that this repository gitignores and never
+commits, so nothing under it is part of the module and its size is whatever a
+developer installed. A `.go` entry that is not a regular file — a symlink, a
+FIFO, a device — is refused by name rather than read, because the go tool builds
+a symlinked `.go` file and opening anything else there is a read that may never
+return. `testdata/` is read deliberately.
 
 What is here today: this file, the contract the console reads
 (`docs/json-contract.md`, pinned by plan Task 0.1), and the pinned toolchain
