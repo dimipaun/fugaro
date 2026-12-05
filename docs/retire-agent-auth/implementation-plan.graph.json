@@ -13,9 +13,9 @@
    "footprint": {
     "prediction": true,
     "paths": [
-     "README.md",
      "deploy/sandbox/fugaro.yaml",
      "internal/config/example.yaml",
+     "internal/cli/docs_credentials_auth_list_test.go",
      "internal/cli/docs_retire_agent_auth_test.go"
     ]
    }
@@ -87,7 +87,8 @@
      "internal/cli/launch_batch.go",
      "internal/cli/followup.go",
      "internal/cli/run_attach.go",
-     "internal/cli/budget_stops.go"
+     "internal/cli/budget_stops.go",
+     "internal/cli/testdata/laconic_allowlist.txt"
     ]
    }
   },
@@ -236,6 +237,7 @@
      "internal/credsvc/provider_wire.go",
      "internal/creds/select.go",
      "internal/projectpolicy/policy.go",
+     "internal/projectpolicy/stage_accounts_test.go",
      "internal/gateway/gateway.go",
      "internal/credsvc/access_key_test.go"
     ]
@@ -368,13 +370,18 @@
      "internal/config/layer.go",
      "internal/config/defaults.go",
      "internal/config/resolve.go",
+     "internal/config/lifted_drop.go",
+     "internal/config/validate.go",
+     "internal/config/providers.go",
      "internal/config/routing.go",
      "internal/config/access_names.go",
      "internal/config/lifted.go",
      "internal/craft/legacy.go",
      "internal/craft/access.go",
      "internal/routing/migrate.go",
-     "internal/localcfg/localcfg.go"
+     "internal/cli/update_repoauth.go",
+     "internal/localcfg/localcfg.go",
+     "internal/cli/docs_credentials_auth_list_test.go"
     ]
    }
   },
@@ -512,7 +519,23 @@
      "internal/cli/launch_identity.go",
      "internal/cli/launch_budget.go",
      "internal/cli/budget_stops.go",
-     "internal/cli/init_credentials.go"
+     "internal/cli/init_credentials.go",
+     "internal/config/no_auth_reader_test.go"
+    ]
+   }
+  },
+  {
+   "id": "RA28",
+   "title": "test fixtures name no auth",
+   "run": null,
+   "version": null,
+   "tier": "large",
+   "size": 3,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/**/*_test.go",
+     "internal/**/testdata/**"
     ]
    }
   }
@@ -682,6 +705,16 @@
    "task": "RA20",
    "needs": "RA15",
    "reason": "kept: the settings rows read DefaultAgentAuth and AgentAuths"
+  },
+  {
+   "task": "RA28",
+   "needs": "RA20",
+   "reason": "kept, behaviour: a fixture may lose the key only once nothing reads it"
+  },
+  {
+   "task": "RA25",
+   "needs": "RA28",
+   "reason": "kept, behaviour: the guard asserts its result"
   }
  ],
  "decoupling": [],

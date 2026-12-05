@@ -22,11 +22,13 @@ docs and scripts that still read, write, name or teach the key.
   `servedAuth`), and the words "auth mode". It does not mean `providers.<p>.auth` (how a provider key
   is sent: `bearer` or `x-api-key`), `rtdb.Auth`, Firebase Auth, `mcpauth`, or the routing table's
   source kinds `vertex` and `anthropic`, which are other concepts.
-- A2. Every run resolves `agent.auth` to its default, `vertex`, today: the default branch refuses the
-  key, any other ref drops it (except the runner, F4), and the layer's key is stripped. So every branch
-  of the code that tests the value takes its `vertex` arm on `main` now.
-- A3. The removal changes no behaviour a run on `main` shows today: each reader collapses to the arm
-  `vertex` takes (R1). A reader whose `vertex` arm is itself a bug is a finding, not a silent fix.
+- A2 (amended after review). A run from the default branch resolves `agent.auth` to its default,
+  `vertex`: the default branch refuses the key and the layer's key is stripped. A branch file that still
+  writes it is kept by `runner.ResolveConfig` (`ResolveKeepingRetired`), which the runner, a local
+  `fugaro exec` and the CLI's launch reads of that branch (`run.go`, `project_job.go`) all go through
+  (F4). Only those branch-file runs still reach a non-`vertex` arm.
+- A3. The removal changes no behaviour of a run from the default branch: each reader collapses to the
+  arm `vertex` takes (R1). Branch-file runs change, and that is D3762 and D3764. A reader whose `vertex` arm is itself a bug is a finding, not a silent fix.
 - A4. One plan, shipped across one or more CLI releases and one console release; no version gate
   beyond what D3763 settles.
 
@@ -63,7 +65,10 @@ are read 161 times in 37 non-test Go files and 252 times in tests.
   repository's file with `config.ResolveKeepingRetired` (CS6), which keeps a retired key a non-default
   ref writes. A run on a branch cut before X2 whose file says `agent.auth: oauth` still takes the
   oauth arms: `agent.BuildEnv`'s, `accountchoice.go`'s account walk, `runstore.ModelBasis`'s
-  subscription basis. `internal/cli/models_write.go` is the other caller. D3762.
+  subscription basis. `runner.ResolveConfig` wraps it, so the CLI's launch reads of a branch file
+  (`run.go`'s ref auth, `project_job.go`) and a local `fugaro exec` honour it too; `launch_budget.go`'s
+  `checkoutConfig` oauth checks read the checkout the same way. `internal/cli/models_write.go` calls it
+  directly for the migration (F25). D3762.
 - **F5 (Gap, security path).** The credentials-service switch is two arms: `infra.CredentialsServiceServes(installed, auth)`
   (true only for `cascade`, `api-key`, `oauth`) or `CredentialsServiceServesChains`. Under A2 the first
   is always false and `CredentialsServiceAddress(installed, "vertex")` still hands the address (D3326).
@@ -75,8 +80,9 @@ are read 161 times in 37 non-test Go files and 252 times in tests.
   set. D3768.
 - **F7 (Gap).** `fugaro exec` in a local run (`run.d.Local`) chooses its credential by the auth:
   `cascadeLocalRefusal` tells the user to "use agent.auth api-key or oauth locally", and the live test
-  `internal/e2e/live_gateway_test.go` runs a fixture with `auth: api-key`. Under A2 a local run is a
-  Vertex run on the developer's ADC. D3764.
+  `internal/e2e/live_gateway_test.go` runs a fixture with `auth: api-key`. A local run whose file
+  writes nothing is a Vertex run on the developer's ADC; one whose file writes `api-key` goes through
+  the gateway on the developer's `ANTHROPIC_API_KEY` today (amended after review). D3764.
 - **F8 (Rule: a field never changes meaning).** `fugaro watch --json` writes `runs[].auth` as a
   required string (`internal/watch/json.go`), `-` since D3070 when there is no mode; the console decodes
   it as required (`console/src/shared/schema.ts`, `required(run, 'auth', ...)`) and draws it
@@ -102,7 +108,10 @@ are read 161 times in 37 non-test Go files and 252 times in tests.
   to read the raw document first. D3761.
 - **F12 (Rule: update is the whole upgrade).** The strict decoder (`decodeBytes`, `KnownFields`) reads
   the whole file before the retired-key drop; its callers are `resolve`, `config.AgentOf`, `RepoOf` and
-  `SecurityOf` (which `credsvc/workflowsecrets.go` and `cli/security.go` read). With `Agent.Auth`
+  `SecurityOf` (`credsvc/workflowsecrets.go` reads `RepoOf`, `cli/security.go` reads `SecurityOf`).
+  `decodeTree` (`lifted_drop.go`) strictly decodes the tree too, in resolve's layer arm, its
+  keep-retired arm and `AgentOf`; RA20 drops the key from the tree before every one of these decodes,
+  the keep-retired arm included, or the migration's own read fails on the files it migrates. With `Agent.Auth`
   deleted, a file that writes the key would fail as an unknown key in each, and the credentials service
   would start refusing that repository's workflow secrets. RA20 moves the drop into `decodeBytes`.
 - **F13 (Gap, infra).** `infra.repoCtx.reachesVertex` is `Agent.Auth == "vertex" || chain.Vertex`.
@@ -193,11 +202,11 @@ are read 161 times in 37 non-test Go files and 252 times in tests.
 | --- | --- | --- | --- | --- |
 | D3760 | Are history documents rewritten? | (a) No: release notes, superseded or finished plans' `spec.md`/`reconciliation.md`/`implementation-plan.md`, and the live checklist's records stay as written; the guard allow-lists them by path. (b) Rewrite every mention. (c) Keep release notes only. | (a). They record what was true then; rewriting them falsifies the record and touches ~90 files for no reader. | |
 | D3761 | How long does the migration reader live? | (a) For good, as data: the key stays one row of the retired-key table (named and dropped from a branch file, stripped from a layer), and the routing migration reads the old value from the raw document, never from `Config`. (b) One more release, then removed: an installation that skips that release fails its layer read and a branch file fails strict decode. (c) Removed now. | (a). It costs one table row and one raw read, and every installation at any older release still converges with `fugaro update` alone (CLAUDE.md hard rule). (b) and (c) need an operator step for a skipped release. | |
-| D3762 | Does the runner still honour a retired key on a non-default ref (`ResolveKeepingRetired`, CS6)? | (a) No: the runner reads with `Resolve`, every ref drops the key (and the other retired keys, which no runner file reads) and names it, `ResolveKeepingRetired` stays for the migration alone (F25), and `vertexNamedByTheFile` ignores a dropped key, so such a run takes the service path (F22): new model access for runs that fail today. (b) No, but such a run is refused at bootstrap with the fix (remove the key or rebase on the default branch). (c) Keep honouring it until a later release: then RA9, RA10, RA14 and RA17, which already collapse the branch file's auth, wait too. | (a). Under release 2 no job carries a credential, so an honoured oauth arm can only fail; the service path is the one every other run of the repository takes, under the same table and budget. (b) is the cautious choice if the owner does not want an old branch to gain the path silently. | |
+| D3762 | Does the runner still honour a retired key on a non-default ref (`ResolveKeepingRetired`, CS6)? | (a) No: the runner reads with `Resolve`, every ref drops the key (and the other retired keys, which no runner file reads) and names it — and so do the CLI's launch reads and a local `fugaro exec`, which go through `runner.ResolveConfig` — `ResolveKeepingRetired` stays for the migration alone (F25), and `vertexNamedByTheFile` ignores a dropped key, so such a run takes the service path (F22): new model access for runs that fail today. (b) No, but such a run is refused at bootstrap with the fix (remove the key or rebase on the default branch). (c) Keep honouring it until a later release: then RA9, RA10, RA14 and RA17, which already collapse the branch file's auth, wait too. | (a). Under release 2 no job carries a credential, so an honoured oauth arm can only fail; the service path is the one every other run of the repository takes, under the same table and budget. (b) is the cautious choice if the owner does not want an old branch to gain the path silently. | |
 | D3763 | What happens to the run feed's `auth` key? | (a) `watch --json` keeps `runs[].auth` and always writes `-` (its D3070 meaning, "no auth mode"); the console stops drawing it and accepts it absent; the registry entry and `budget --json` stop writing it (it is `omitempty`, so absent is already valid); the rules leaf stays while an older image can write it. The guard allow-lists those three spots. (b) Remove `runs[].auth` now: every deployed console refuses the document. (c) Add a version to `watch --json` and bump it. | (a). It is the only option that keeps every deployed console working (F8, F9). Removing the key for good waits for a `watch --json` version, which is its own change. | |
-| D3764 | How does a local `fugaro exec` authenticate? | (a) As today: Vertex on the developer's ADC through the gateway; `cascadeLocalRefusal`'s advice goes; the live e2e fixture moves to Vertex. (b) Pick `ANTHROPIC_API_KEY` from the environment when set, else Vertex: an implicit mode. (c) Read the project's routing table locally: its own spec. | (a). It is what runs today (A2) and adds nothing. (b) reintroduces an auth mode under another name. | |
+| D3764 (amended after review) | How does a local `fugaro exec` authenticate? | (a) Vertex on the developer's ADC through the gateway, for every file: a local file that writes `api-key` moves from `ANTHROPIC_API_KEY` to ADC; `cascadeLocalRefusal`'s advice goes; the live e2e fixture moves to Vertex. (b) Pick `ANTHROPIC_API_KEY` from the environment when set, else Vertex: an implicit mode. (c) Read the project's routing table locally: its own spec. | (a). It is a change only for a local file that still writes the retired key, and the credential is the developer's own, not a job's. (b) reintroduces an auth mode under another name. | |
 | D3765 | What happens to the live-check scripts that set the key? | (a) Delete the scripts of checks recorded passed or withdrawn that exist only to exercise an old mode; rewrite the pending ones without the key; keep `check-885-retired-keys.sh` (it writes the key to see it refused) on the allow-list. (b) Leave all 20 as history on the allow-list. | (a). A script an owner may still run must not set a refused key; a withdrawn one is dead code. The list per script is RA21's first step, checked against `docs/gcp-live-checklist.md`. | |
-| D3766 | Do the settings rows `agent.auth` and `layer.defaults.agent.auth` go? | (a) Yes, with no settings version bump: a row is one registry key, and keys come and go within version 1. (b) Keep them as retired rows, the place `fugaro settings agent.auth` explains the retirement. (c) Remove them and bump the settings document to version 2. | (a). Precedent: rows such as `batch.seal_key.public_key` and `agent.models.diagnose` left `schemas/settings.schema.json` while its `version` stayed 1. The spec asks for no trace, and `validate` already explains the refusal with the fix. | |
+| D3766 (amended after review) | Do the settings rows `agent.auth` and `layer.defaults.agent.auth` go? | (a) Keep them as retired rows with no default value: they are the settings projection of the retired-key table D3761 keeps (`TestRegistryCoversEveryConfigField` requires a row for every `config.Scopes` key), and `fugaro settings agent.auth` explains the retirement. (b) Remove them, with the `Scopes` row, which reverses D3761 (a). (c) Remove them and bump the settings document to version 2. | (a). It follows from D3761 (a); the rows lose only their `vertex` default. (b) and (c) cost the migration reader. | |
 | D3767 | Do `oauth_account` and `model_basis` change? | (a) Keep both names; reword `oauth_account`'s descriptions ("the Claude account the credentials service served last"); `model_basis` keeps both values for old records and new ones write `api_list` (R4). (b) Rename `oauth_account` to `claude_account`, bumping `result`, `run-summary` and the run index's versions. | (a). The field still means the account a run held (F10); only its wording names the auth. A rename costs three version bumps and every reader. | |
 | D3768 | What does `--context` on a shared project job need once no repository can be `cascade` (F6)? | (a) Out of scope: the shared-profile refusal stays (its `vertex` arm, R1) with its wording freed of the key, and a follow-up decides. (b) In scope: a shared job is gated on the service's address alone, as a repository's own job already is. | (a). (b) lets runs on shared jobs read context repositories they cannot today, a security decision beyond removing a key. | |
 
@@ -208,6 +217,14 @@ are read 161 times in 37 non-test Go files and 252 times in tests.
 - O1. The owner's launch pause on credits (2026-11-27) may still stand; the plan launches nothing.
 - O2. `docs/model-credentials-routing`'s R25 left the published policy's retired members in the
   format for a later release with a gate; this plan does not take them out (they are not `agent.auth`).
+- O3 (review round 3, left open). The in-flight registry write is pinned only by a `firebase`-tagged
+  emulator test (RA17); the rules leaf is optional (`rules.json.tmpl` requires only `repo` and
+  `requestedBy`), which is why D3763 holds, but no hermetic test says so.
+- O4 (review round 3, left open). The same-level test-file rule (plan conventions) is a rule, not a
+  proof: two level-1 tasks in `internal/runner` or `internal/cli` may still both need one test file. A
+  run that meets it rebases on the sibling that merged first.
+- O5 (review round 3, left open). RA20, RA27 and RA28 are compile-driven sweeps of many files; each
+  says how it splits if it passes a run's cap.
 
 ## UNVERIFIED
 
