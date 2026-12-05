@@ -45,6 +45,8 @@ locals {
 }
 
 resource "google_service_account" "build" {
+  count = var.repo.derived_image ? 1 : 0
+
   project      = var.project
   account_id   = var.repo.build_service_account.account_id
   display_name = var.repo.build_service_account.display_name
@@ -60,42 +62,48 @@ resource "google_service_account" "build" {
 # accessor kept here would be one nothing reads, and the check job's own mount
 # leaves with it (check.tf).
 resource "google_secret_manager_secret_iam_member" "build" {
-  for_each = toset(local.build_mounts_served ? [] : var.repo.build_secrets)
+  for_each = toset(var.repo.derived_image && !local.build_mounts_served ? var.repo.build_secrets : [])
 
   project   = var.project
   secret_id = local.secrets[each.value]
   role      = "roles/secretmanager.secretAccessor"
-  member    = google_service_account.build.member
+  member    = google_service_account.build[0].member
 }
 
 # Writer on its own registry only; no admin role is ever granted.
 resource "google_artifact_registry_repository_iam_member" "build_images" {
+  count = var.repo.derived_image ? 1 : 0
+
   project    = var.project
-  location   = google_artifact_registry_repository.images.location
-  repository = google_artifact_registry_repository.images.repository_id
+  location   = google_artifact_registry_repository.images[0].location
+  repository = google_artifact_registry_repository.images[0].repository_id
   role       = "roles/artifactregistry.writer"
-  member     = google_service_account.build.member
+  member     = google_service_account.build[0].member
 }
 
 # The installation's tag mover role (tags.delete only), on its own registry
 # only: writer lacks tags.delete, which the build's promote needs to move an
 # existing :latest, and its untag to remove the candidate tag.
 resource "google_artifact_registry_repository_iam_member" "build_tag_mover" {
+  count = var.repo.derived_image ? 1 : 0
+
   project    = var.project
-  location   = google_artifact_registry_repository.images.location
-  repository = google_artifact_registry_repository.images.repository_id
+  location   = google_artifact_registry_repository.images[0].location
+  repository = google_artifact_registry_repository.images[0].repository_id
   role       = var.installation.role_ids.tag_mover
-  member     = google_service_account.build.member
+  member     = google_service_account.build[0].member
 }
 
 # Only operators write the base images, which every repository's build
 # runs while holding that repository's credential.
 resource "google_artifact_registry_repository_iam_member" "build_base" {
+  count = var.repo.derived_image ? 1 : 0
+
   project    = var.project
   location   = var.region
   repository = var.installation.base_registry
   role       = "roles/artifactregistry.reader"
-  member     = google_service_account.build.member
+  member     = google_service_account.build[0].member
 }
 
 # The remote repository holds the ghcr.io images the derived build pulls
@@ -103,22 +111,24 @@ resource "google_artifact_registry_repository_iam_member" "build_base" {
 # is a reader there like it is on fugaro-base, which stays for custom
 # bases (design §5.2).
 resource "google_artifact_registry_repository_iam_member" "build_ghcr" {
+  count = var.repo.derived_image ? 1 : 0
+
   project    = var.project
   location   = var.region
   repository = var.installation.ghcr_registry
   role       = "roles/artifactregistry.reader"
-  member     = google_service_account.build.member
+  member     = google_service_account.build[0].member
 }
 
 resource "google_project_iam_member" "build" {
-  for_each = {
+  for_each = var.repo.derived_image ? {
     log_writer      = "roles/logging.logWriter"
     build_submitter = var.installation.role_ids.build_submitter
-  }
+  } : {}
 
   project = var.project
   role    = each.value
-  member  = google_service_account.build.member
+  member  = google_service_account.build[0].member
 }
 
 # The installation's credentials service, once it has one (D2076, D2077): the
@@ -145,28 +155,30 @@ resource "google_project_iam_member" "build" {
 # other account allowed to call the service is judged by the service's own
 # ID-token check.
 resource "google_cloud_run_v2_service_iam_member" "build_credentials" {
-  count = var.installation.credentials_service == null ? 0 : 1
+  count = var.repo.derived_image && var.installation.credentials_service != null ? 1 : 0
 
   project  = var.project
   location = var.installation.credentials_service.region
   name     = var.installation.credentials_service.name
   role     = "roles/run.invoker"
-  member   = google_service_account.build.member
+  member   = google_service_account.build[0].member
 }
 
 # A build that names this account needs actAs on it, and on nothing else.
 resource "google_service_account_iam_member" "build_self" {
-  service_account_id = google_service_account.build.name
+  count = var.repo.derived_image ? 1 : 0
+
+  service_account_id = google_service_account.build[0].name
   role               = "roles/iam.serviceAccountUser"
-  member             = google_service_account.build.member
+  member             = google_service_account.build[0].member
 }
 
 # Operators submit the repository's builds, so they act as its account,
 # which amounts to reading its secrets.
 resource "google_service_account_iam_member" "operator_build" {
-  for_each = toset(var.installation.operators)
+  for_each = var.repo.derived_image ? toset(var.installation.operators) : toset([])
 
-  service_account_id = google_service_account.build.name
+  service_account_id = google_service_account.build[0].name
   role               = "roles/iam.serviceAccountUser"
   member             = each.value
 }
@@ -182,12 +194,14 @@ resource "google_service_account_iam_member" "operator_build" {
 # that matters: a build account that could write a definition could make
 # every other repository's jobs run an image of its choosing.
 resource "google_storage_bucket_iam_member" "catalog_read" {
+  count = var.repo.derived_image ? 1 : 0
+
   bucket = var.installation.runs_bucket
   role   = "roles/storage.objectViewer"
-  member = google_service_account.build.member
+  member = google_service_account.build[0].member
 
   condition {
-    title      = "fugaro-catalog-read-${google_service_account.build.account_id}"
+    title      = "fugaro-catalog-read-${google_service_account.build[0].account_id}"
     expression = "resource.name.startsWith(\"projects/_/buckets/${var.installation.runs_bucket}/objects/builds/catalog/\")"
   }
 }
@@ -195,12 +209,60 @@ resource "google_storage_bucket_iam_member" "catalog_read" {
 # builds/<slug>/ only: the build records and the check's decisions. The
 # condition is the input byte for byte.
 resource "google_storage_bucket_iam_member" "build" {
+  count = var.repo.derived_image ? 1 : 0
+
   bucket = var.installation.runs_bucket
   role   = "roles/storage.objectUser"
-  member = google_service_account.build.member
+  member = google_service_account.build[0].member
 
   condition {
     title      = var.repo.build_bucket_condition.title
     expression = var.repo.build_bucket_condition.expression
   }
+}
+
+# IM3 gave the build account and its grants a count (var.repo.derived_image),
+# which moves each address from name to name[0]. These blocks re-identify the
+# objects a state written before it holds, so the update after that release
+# moves them instead of planning their destroy. A repository that runs no image
+# of its own has no instance under either address, and there the blocks are
+# inert -- the count is 0, and nothing is in the state to move.
+moved {
+  from = google_service_account.build
+  to   = google_service_account.build[0]
+}
+
+moved {
+  from = google_service_account_iam_member.build_self
+  to   = google_service_account_iam_member.build_self[0]
+}
+
+moved {
+  from = google_artifact_registry_repository_iam_member.build_images
+  to   = google_artifact_registry_repository_iam_member.build_images[0]
+}
+
+moved {
+  from = google_artifact_registry_repository_iam_member.build_tag_mover
+  to   = google_artifact_registry_repository_iam_member.build_tag_mover[0]
+}
+
+moved {
+  from = google_artifact_registry_repository_iam_member.build_base
+  to   = google_artifact_registry_repository_iam_member.build_base[0]
+}
+
+moved {
+  from = google_artifact_registry_repository_iam_member.build_ghcr
+  to   = google_artifact_registry_repository_iam_member.build_ghcr[0]
+}
+
+moved {
+  from = google_storage_bucket_iam_member.build
+  to   = google_storage_bucket_iam_member.build[0]
+}
+
+moved {
+  from = google_storage_bucket_iam_member.catalog_read
+  to   = google_storage_bucket_iam_member.catalog_read[0]
 }

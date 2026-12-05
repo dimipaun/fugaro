@@ -366,12 +366,12 @@ func TestTagMoverRoleIsTagsDeleteOnly(t *testing.T) {
 					// The member is the repository's own build account: an
 					// account the module creates, never a person, a job
 					// account or another repository's build.
-					if !hasAttr(blk.body, "member", "google_service_account.build.member") {
+					if !hasAttr(blk.body, "member", "google_service_account.build[0].member") {
 						t.Errorf("%s: %s grants the tag mover to a member that is not the repository's own build account", path, blk.name)
 					}
 					switch path {
 					case "gcp/modules/repo/build.tf":
-						if !hasAttr(blk.body, "repository", "google_artifact_registry_repository.images.repository_id") {
+						if !hasAttr(blk.body, "repository", "google_artifact_registry_repository.images[0].repository_id") {
 							t.Errorf("%s: %s must grant the tag mover on the repository's own registry", path, blk.name)
 						}
 					case "gcp/modules/repo/registry.tf":
@@ -499,7 +499,7 @@ func TestRemoteRepositoryReaderGrants(t *testing.T) {
 		"google_artifact_registry_repository_iam_member.build_identity_ghcr_reader"
 	want := map[string]string{
 		"gcp/modules/installation/iam.tf|google_artifact_registry_repository_iam_member.ghcr_reader": "toset(var.operators)",
-		"gcp/modules/repo/build.tf|google_artifact_registry_repository_iam_member.build_ghcr":        "google_service_account.build.member",
+		"gcp/modules/repo/build.tf|google_artifact_registry_repository_iam_member.build_ghcr":        "google_service_account.build[0].member",
 		identityGhcr: "google_service_account.build_identity[0].member",
 	}
 	seen := map[string]bool{}
@@ -2142,7 +2142,7 @@ var (
 	// internal/infra's TestTheComputeModulesCredentialsAccount pins, value and
 	// count together, since a name-based entry is only as narrow as the local
 	// it names.
-	allowedMemberExprs = regexp.MustCompile(`^(each\.(value|key)(\.member)?|each\.value\.member|google_service_account\.(job|build|scheduler|reaper|preload|fugaro_deployer)\.member|google_service_account\.(history|credentials|coordinator|mcp_server|fugaro_verifier|intake|build_identity|mobile)\[0\]\.member|google_service_account\.(catalog_check|reports|licence|voice)\[0\]\.member|google_service_account\.workspace\.member|local\.cloud_(build|scheduler)_agent|local\.credentials_account|"serviceAccount:\$\{each\.value\}"|"user:\$\{each\.value\}"|"serviceAccount:\$\{var\.(history_account|coordinator_account|mobile_account|workspace_service_account|installation\.scheduler_service_account|installation\.catalog_check_service_account|credentials_service\.account|issuer_account)\}"|"serviceAccount:\$\{var\.orchestrator\.account_id\}@\$\{var\.project\}\.iam\.gserviceaccount\.com"|"serviceAccount:` + identitywire.ProfileJobAccountID + `@\$\{var\.project\}\.iam\.gserviceaccount\.com")$`)
+	allowedMemberExprs = regexp.MustCompile(`^(each\.(value|key)(\.member)?|each\.value\.member|google_service_account\.(job|scheduler|reaper|preload|fugaro_deployer)\.member|google_service_account\.(build|history|credentials|coordinator|mcp_server|fugaro_verifier|intake|build_identity|mobile)\[0\]\.member|google_service_account\.(catalog_check|reports|licence|voice)\[0\]\.member|google_service_account\.workspace\.member|local\.cloud_(build|scheduler)_agent|local\.credentials_account|"serviceAccount:\$\{each\.value\}"|"user:\$\{each\.value\}"|"serviceAccount:\$\{var\.(history_account|coordinator_account|mobile_account|workspace_service_account|installation\.scheduler_service_account|installation\.catalog_check_service_account|credentials_service\.account|issuer_account)\}"|"serviceAccount:\$\{var\.orchestrator\.account_id\}@\$\{var\.project\}\.iam\.gserviceaccount\.com"|"serviceAccount:` + identitywire.ProfileJobAccountID + `@\$\{var\.project\}\.iam\.gserviceaccount\.com")$`)
 
 	// workspaceRolePath and workspaceRoleType name the ONE custom role in this
 	// tree no module creates: the workspace root's own (W3 of the workspaces
@@ -5491,8 +5491,10 @@ func TestBuildAccountInvokesOnlyTheService(t *testing.T) {
 		// The address is the switch's own answer on this side, and the whole of
 		// it: an installation that has not opted in plans no binding at all, and
 		// one that has plans this one — the `vertex` repository included, whose
-		// build fetches where a served one's does (IS6).
-		"count = var.installation.credentials_service == null ? 0 : 1",
+		// build fetches where a served one's does (IS6). It is also gated on
+		// var.repo.derived_image (IM3/R4): a repository the catalog covers has
+		// no build account to invoke the service as.
+		"count = var.repo.derived_image && var.installation.credentials_service != null ? 1 : 0",
 		// The service's own name and the region it runs in: the two values
 		// internal/infra writes (infra.CredentialsServiceName and the
 		// installation's region), and never a URL.
@@ -5500,7 +5502,7 @@ func TestBuildAccountInvokesOnlyTheService(t *testing.T) {
 		"name     = var.installation.credentials_service.name",
 		`role     = "roles/run.invoker"`,
 		// The build account and no other member, ever.
-		"member   = google_service_account.build.member",
+		"member   = google_service_account.build[0].member",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("%s: %s does not hold %q:\n%s", path, name, want, body)
@@ -5543,7 +5545,7 @@ func TestBuildAccountInvokesOnlyTheService(t *testing.T) {
 			// The account however a plan would name it — .member, .email,
 			// .name — so a second binding written the other way round is
 			// caught as well.
-			if !strings.Contains(blk.body, "google_service_account.build.") {
+			if !strings.Contains(blk.body, "google_service_account.build[0].") {
 				continue
 			}
 			if blk.name != name {
@@ -6346,6 +6348,119 @@ func TestCredentialsServiceResourcesAreCounted(t *testing.T) {
 		if body := code[open+1 : end]; !strings.Contains(body, "local.credentials_service_on") && !strings.Contains(body, "local.mobile_service_on") && !strings.Contains(body, "local.credentials_vertex_on") {
 			t.Errorf("%s: %s is gated on none of local.credentials_service_on, local.mobile_service_on or local.credentials_vertex_on, so a null var.credentials_service does not leave the file creating nothing (D147):\n%s", path, name, squash(body))
 		}
+	}
+}
+
+// repoDerivedImageGate is IM3's guard as the module writes it: the attribute
+// that decides whether a resource exists at all, whose condition is the
+// repository's own-image fact, or local.deploy_check -- that fact AND the check
+// switch (check.tf's job and its Scheduler, which exist only where a check is
+// deployed).
+var repoDerivedImageGate = regexp.MustCompile(`(?m)^\s*(?:count|for_each)\s*=\s*(?:toset\()?var\.repo\.derived_image\b.*$|^\s*(?:count|for_each)\s*=\s*local\.deploy_check\b.*$`)
+
+// repoDerivedImageOffBranch is that gate's false branch when it creates
+// nothing: no instances (0), no keys (an empty toset, or the empty list inside
+// one). The one map-shaped for_each writes its false branch on its closing
+// line, "} : {}", which the test reads from the resource body instead.
+var repoDerivedImageOffBranch = regexp.MustCompile(`:\s*(?:0|\[\]\)?|toset\(\[\]\))\s*$`)
+
+// deployCheckLocal reads check.tf's local.deploy_check, the gate that file's
+// three resources name in place of the variable.
+var deployCheckLocal = regexp.MustCompile(`(?m)^\s*deploy_check\s*=\s*(.*)$`)
+
+// TestRepoDerivedImageResourcesAreCounted reads IM3's guard where it lives: the
+// module's own files. The acceptance -- a repository the catalog covers plans
+// no registry, no build account, no check job and no Scheduler -- is Terraform's
+// count and for_each and nothing else, so a gate deleted from one of these
+// files puts the resource back for exactly the repositories IM3 keeps it off
+// while every other test stays green: the Go side's TestNoDerivedImagePlanned
+// reads RepoSpec and the tfvars key and never the module, and a golden plan has
+// an instance wherever the repository has one.
+//
+// Every resource in the four files is therefore gated on
+// var.repo.derived_image, or on local.deploy_check. The one that is not is
+// named here with why, and it is asserted UNGATED so the exemption cannot become
+// a hole: a repository's job accounts read the installation's shared registry
+// whether or not the repository runs an image of its own, and gating them would
+// leave a catalog-covered repository's jobs unable to pull the image they run.
+//
+// Mutation (run, restore): deleting the count from any resource above, or
+// var.repo.derived_image from local.deploy_check, fails.
+func TestRepoDerivedImageResourcesAreCounted(t *testing.T) {
+	const (
+		checkPath = "gcp/modules/repo/check.tf"
+		// job_shared is this module's job accounts' reader on the shared
+		// registry (registry.tf), and every repository has one: a job on a
+		// shared image pulls it from there, and the build is the one writer.
+		ungated = "google_artifact_registry_repository_iam_member.job_shared"
+	)
+	files := []string{
+		"gcp/modules/repo/registry.tf",
+		"gcp/modules/repo/build.tf",
+		checkPath,
+		// The catalog check acts as the build account, so it goes with one.
+		"gcp/modules/repo/catalogcheck.tf",
+	}
+	code := make(map[string]string, len(files))
+	for _, path := range files {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		code[path] = stripComments(string(b))
+	}
+
+	// The gate check.tf's own resources name: read, so that the variable
+	// leaving this local is the same failure as the count leaving a resource.
+	m := deployCheckLocal.FindStringSubmatch(code[checkPath])
+	if m == nil {
+		t.Fatalf("%s no longer declares local.deploy_check, which is the gate its resources name: that local is part of this test's subject", checkPath)
+	}
+	if !strings.Contains(m[1], "var.repo.derived_image") {
+		t.Errorf("%s: local.deploy_check is %q, with no var.repo.derived_image in it: the check job and its Scheduler are then gated on the switch alone, and a repository the catalog covers plans both", checkPath, strings.TrimSpace(m[1]))
+	}
+
+	exempted := 0
+	for _, path := range files {
+		all := resourceHeader.FindAllStringSubmatchIndex(code[path], -1)
+		if len(all) == 0 {
+			t.Errorf("%s declares no resource at all, and this test's subject is gone:\n%s", path, code[path])
+			continue
+		}
+		for _, r := range all {
+			name := code[path][r[2]:r[3]] + "." + code[path][r[4]:r[5]]
+			open := r[1] - 1
+			end := matchBrace(code[path], open)
+			if end < 0 {
+				t.Fatalf("%s: unbalanced braces in %s", path, name)
+			}
+			body := code[path][open+1 : end]
+			if name == ungated {
+				exempted++
+				if repoDerivedImageGate.MatchString(body) {
+					t.Errorf("%s: %s is gated on var.repo.derived_image, so a repository the catalog covers gives its own jobs no reader on the shared registry -- the image they run is pulled from there", path, name)
+				}
+				continue
+			}
+			gates := repoDerivedImageGate.FindAllString(body, -1)
+			if len(gates) == 0 {
+				t.Errorf("%s: %s is not gated on var.repo.derived_image, so it is planned for a repository the catalog covers:\n%s", path, name, squash(body))
+				continue
+			}
+			// The gate's other branch has to create nothing: the variable
+			// chooses between the resource and nothing, not between two plans.
+			off := false
+			for _, g := range gates {
+				off = off || repoDerivedImageOffBranch.MatchString(g) ||
+					(strings.Contains(g, "? {") && strings.Contains(body, "} : {}"))
+			}
+			if !off {
+				t.Errorf("%s: %s is gated on var.repo.derived_image, but what its false branch creates is not nothing:\n%s", path, name, squash(strings.Join(gates, "\n")))
+			}
+		}
+	}
+	if exempted != 1 {
+		t.Errorf("%s is the one resource in these files that is not gated on var.repo.derived_image, and %d of them are: renaming or removing it makes a resource this test silently stops reading, so decide its gate again and name it here", ungated, exempted)
 	}
 }
 
@@ -8059,8 +8174,8 @@ func TestBuildServedClassesMatchTheModule(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(code, "for_each = toset(local.build_mounts_served ? [] : var.repo.build_secrets)") {
-		t.Errorf("%s: google_secret_manager_secret_iam_member.build does not read local.build_mounts_served: the build account keeps an accessor on every secret the served request no longer names (D2076, D2077):\n%s", path, code)
+	if !strings.Contains(code, "for_each = toset(var.repo.derived_image && !local.build_mounts_served ? var.repo.build_secrets : [])") {
+		t.Errorf("%s: google_secret_manager_secret_iam_member.build does not read local.build_mounts_served: the build account keeps an accessor on every secret the served request no longer names (D2076, D2077), and plans none at all for a repository the catalog covers (IM3, R4):\n%s", path, code)
 	}
 	if !strings.Contains(stripComments(string(check)), "for_each = local.check_mount_served ? {} : var.repo.check.secret_env") {
 		t.Errorf("gcp/modules/repo/check.tf: the check job's secret_key_ref mounts do not read local.check_mount_served: a repository the service serves would keep a mount whose credential nothing reads, and the accessor it goes with is the build account's own (B4.9, C2.3)")

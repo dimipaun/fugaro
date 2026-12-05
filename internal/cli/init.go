@@ -6392,7 +6392,15 @@ func (r *initRun) repoEngine(ctx context.Context, dir, bin string, embedded bool
 			return initErr(err)
 		}
 	}
-	rootOpts := infra.RepoRootOptions{}
+	// Once the installation's launches have moved to the profile jobs, a
+	// repository's root plans none of the jobs the job model retired (J5c):
+	// every workflow of the config is mapped, which is what the switch is. It
+	// is applied to the spec and not to the tfvars alone, because the spec is
+	// what names the addresses the retirement is the difference of: a root
+	// whose plan carries no workflow while its spec still produces the jobs
+	// plans a delete of a deletion-protected job, which no apply makes.
+	rootOpts := infra.RepoRootOptions{NoPerRepoJobs: infra.ProjectJobModelSwitchOn(lc)}
+	spec = infra.RepoRootSpec(spec, rootOpts)
 	if o.printVars {
 		data, err := infra.RepoRootVars(spec, rootOpts)
 		if err != nil {

@@ -2221,6 +2221,108 @@ workflows:
 	}
 }
 
+// TestNoDerivedImagePlanned is IM3 (R4): a repository whose every workflow
+// runs the project's image — a catalog entry, or the installation's base
+// image — plans no per-repository image machinery at all: no registry, no
+// build account, no daily check job and no Scheduler. The catalog is the
+// project's now, and the image the job runs is the entry's, so the tag, the
+// account that writes it and the check that rebuilds it are nothing this
+// repository has.
+//
+// A repository that still runs an image of its own — here, one whose project
+// publishes no catalog, so every workflow falls back to the repository's own
+// tag (O4 b) — keeps all of it, which is the half that makes the assertion
+// about the catalog mean something rather than a spec that plans nothing.
+//
+// Mutation (run, restore): drop the DerivedImage gate in Repo() (or the
+// `derived_image` gate on registry.tf, build.tf or check.tf), and the
+// catalog-covered fixture plans a registry again.
+func TestNoDerivedImagePlanned(t *testing.T) {
+	t.Run("the catalog covers the repository", func(t *testing.T) {
+		spec, err := Repo(budgetInputs(t, catalogBlock))
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The fixture must be the one this test is about: every workflow's job
+		// runs the entry, so none of them runs the repository's own tag.
+		for name, ws := range spec.Workflows {
+			if !strings.Contains(ws.Image, "/"+catalogImagePrefix+"base:latest") {
+				t.Fatalf("workflow %s's image is %s, want the catalog entry's: the fixture must pin nothing of its own", name, ws.Image)
+			}
+		}
+		if spec.DerivedImage {
+			t.Error("a repository the catalog covers still carries a derived image")
+		}
+		if spec.Registry != (Registry{}) || spec.RegistryPath != "" {
+			t.Errorf("a repository the catalog covers plans registry %+v (%q), want none", spec.Registry, spec.RegistryPath)
+		}
+		if spec.BuildServiceAccount != (ServiceAccount{}) || spec.BuildServiceAccountEmail != "" {
+			t.Errorf("a repository the catalog covers plans build account %+v (%q), want none", spec.BuildServiceAccount, spec.BuildServiceAccountEmail)
+		}
+		if spec.Check != nil {
+			t.Errorf("a repository the catalog covers plans a check job %+v, want none", spec.Check)
+		}
+		// The tfvars the module reads say so too: an optional key an older
+		// writer omitted reads true, so the writer must write false.
+		vars, err := RepoVars(spec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var doc struct {
+			Repo struct {
+				DerivedImage bool `json:"derived_image"`
+			} `json:"repo"`
+		}
+		if err := json.Unmarshal(vars, &doc); err != nil {
+			t.Fatal(err)
+		}
+		if doc.Repo.DerivedImage {
+			t.Error("the tfvars a catalog-covered repository writes still say derived_image")
+		}
+		// Addresses() mirrors the module's count and for_each, so every
+		// per-repository image resource must be absent from it as well.
+		got := spec.Addresses()
+		for _, a := range []string{
+			"google_artifact_registry_repository.images[0]",
+			"google_service_account.build[0]",
+			"google_artifact_registry_repository_iam_member.build_images[0]",
+			"google_artifact_registry_repository_iam_member.build_shared[0]",
+			"google_artifact_registry_repository_iam_member.build_shared_tag_mover[0]",
+			"google_artifact_registry_repository_iam_member.build_base[0]",
+			"google_artifact_registry_repository_iam_member.build_ghcr[0]",
+			"google_service_account_iam_member.build_self[0]",
+			"google_storage_bucket_iam_member.build[0]",
+			"google_storage_bucket_iam_member.catalog_read[0]",
+			"google_cloud_run_v2_job.check[0]",
+			"google_cloud_run_v2_job_iam_member.check_invoker[0]",
+			"google_cloud_scheduler_job.check[0]",
+		} {
+			if slices.Contains(got, "module.repo."+a) {
+				t.Errorf("a repository the catalog covers still plans %s", a)
+			}
+		}
+	})
+
+	t.Run("the repository keeps its own image", func(t *testing.T) {
+		spec, err := Repo(budgetInputs(t, ""))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !spec.DerivedImage {
+			t.Fatal("a repository whose project publishes no catalog runs no image of its own, want the O4 b fallback")
+		}
+		if spec.Registry.RepositoryID == "" || spec.RegistryPath == "" {
+			t.Error("a repository that runs its own image plans no registry")
+		}
+		if spec.BuildServiceAccount.AccountID == "" || spec.BuildServiceAccountEmail == "" {
+			t.Error("a repository that runs its own image plans no build account")
+		}
+		if spec.Check == nil {
+			t.Error("a repository with a checked workflow plans no check job")
+		}
+	})
+}
+
 // No spec's addresses name a job's Vertex grant: X8's release 2 plans no job's
 // account roles/aiplatform.user in any budget mode, so modules/workflow declares
 // no member for Addresses to name — neither for agent.auth: vertex nor for an

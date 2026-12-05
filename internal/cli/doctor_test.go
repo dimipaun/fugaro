@@ -2748,13 +2748,12 @@ func TestDoctorNoExtraAccessorWhenTheRepoIsAllowed(t *testing.T) {
 	}
 }
 
-// TestDoctorDoesNotAttributeARetiredVariantAccount: a named Claude account's
-// per-account job is retired (JX6), but the credentials table still names its
-// variant until JX7 — Terraform keeps the job's own account, and its accessor
-// grant on a stored token, until then — so a live grant to that account is
-// Fugaro's own and must not read as a stranger's. What per-account-jobs reports
-// (doctor_brokering) is the retirement; this sweep reports no grant.
-func TestDoctorDoesNotAttributeARetiredVariantAccount(t *testing.T) {
+// TestDoctorNamesAGrantLeftOnARetiredVariantAccount: a named Claude account's
+// per-account job is retired (JX6, JX7): the credentials table names no variant,
+// so a live grant left on its account reads as unexpected until the update's
+// apply removes it, and it is no grant the project-secret accessor check
+// attributes to a repository.
+func TestDoctorNamesAGrantLeftOnARetiredVariantAccount(t *testing.T) {
 	r := newDoctorRig(t)
 	dir := checkoutWith(t, map[string]string{"fugaro.yaml": cliMinimalYAML})
 	testutil.Git(t, dir, "remote", "set-url", "origin", "https://github.com/acme/app.git")
@@ -2804,14 +2803,16 @@ func TestDoctorDoesNotAttributeARetiredVariantAccount(t *testing.T) {
 	if c, ok := doctorCheckByID(o.Checks, "project-secret-extra-accessors"); ok && !c.OK {
 		t.Fatalf("project-secret-extra-accessors = %+v, want no warning for a retired per-account account's grant", c)
 	}
-	// Nor is that grant a stranger's: the credentials table still names the
-	// variant, so the reader sweep reports it as Fugaro's own and leaves the
-	// retirement to per-account-jobs.
+	// The credentials table no longer names the variant (JX7), so the grant is
+	// no longer Fugaro's own: the sweep reports it as unexpected until the
+	// update's Terraform apply removes it.
 	variantEmail := "serviceAccount:" + variant + "@proj-1234.iam.gserviceaccount.com"
+	found := false
 	for _, c := range readerWarnings(o) {
-		if strings.Contains(c.Problem, variantEmail) {
-			t.Fatalf("the reader sweep names the retired per-account account's grant: %+v", c)
-		}
+		found = found || strings.Contains(c.Problem, variantEmail)
+	}
+	if !found {
+		t.Fatalf("the reader sweep does not name the retired per-account account's grant: %+v", readerWarnings(o))
 	}
 }
 

@@ -1,6 +1,11 @@
 # The repository's secret containers. They hold no value here: values are
 # added with fugaro secrets set, so none ever reaches Terraform or its
 # state. The labels are the marks fugaro secrets set checks.
+#
+# No per-job mount is here (those are the workflow module's, workflows.tf), so
+# nothing of this file goes with the per-repository jobs (J5c): a profile job
+# fetches a workflow secret's value from the service at bootstrap, so the
+# container it is read from stays.
 resource "google_secret_manager_secret" "this" {
   for_each = var.repo.secrets
 

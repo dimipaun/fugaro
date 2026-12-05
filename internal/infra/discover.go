@@ -997,28 +997,31 @@ func DiscoverRepo(ctx context.Context, c *Clients, spec RepoSpec) (Imports, Exis
 		ex.ProjectSecretsOK[logical] = true
 	}
 
-	// The repository's image registry.
-	repoMarks := map[string]string{gcp.LabelManaged: gcp.ManagedValue, gcp.LabelRepo: spec.Label}
-	r, err := d.registry(spec.Region, spec.Registry.RepositoryID)
-	if err != nil {
-		return Imports{}, Existing{}, err
-	}
-	switch {
-	case r != nil && hasMarks(r.Labels, repoMarks):
-		d.add(importRepoRegistry, spec.Region, "", spec.Registry.RepositoryID)
-	case r != nil:
-		d.foreign("Artifact Registry repository "+spec.Registry.RepositoryID, r.Labels, repoMarks)
-	}
+	// The repository's image registry, and the build account: a repository the
+	// catalog covers has neither (RepoSpec.DerivedImage), so there is nothing
+	// to import and nothing to judge foreign.
+	if spec.DerivedImage {
+		repoMarks := map[string]string{gcp.LabelManaged: gcp.ManagedValue, gcp.LabelRepo: spec.Label}
+		r, err := d.registry(spec.Region, spec.Registry.RepositoryID)
+		if err != nil {
+			return Imports{}, Existing{}, err
+		}
+		switch {
+		case r != nil && hasMarks(r.Labels, repoMarks):
+			d.add(importRepoRegistry, spec.Region, "", spec.Registry.RepositoryID)
+		case r != nil:
+			d.foreign("Artifact Registry repository "+spec.Registry.RepositoryID, r.Labels, repoMarks)
+		}
 
-	// The build account.
-	if dn, ok, err := d.accountName(spec.BuildServiceAccountEmail); err != nil {
-		return Imports{}, Existing{}, err
-	} else if ok {
-		if dn == spec.BuildServiceAccount.DisplayName {
-			d.add(importBuildSA, spec.Region, "", spec.BuildServiceAccountEmail)
-		} else {
-			d.refuse(&ForeignError{Resource: "service account " + spec.BuildServiceAccountEmail,
-				Found: "display name " + strconv.Quote(dn), Want: "display name " + strconv.Quote(spec.BuildServiceAccount.DisplayName)})
+		if dn, ok, err := d.accountName(spec.BuildServiceAccountEmail); err != nil {
+			return Imports{}, Existing{}, err
+		} else if ok {
+			if dn == spec.BuildServiceAccount.DisplayName {
+				d.add(importBuildSA, spec.Region, "", spec.BuildServiceAccountEmail)
+			} else {
+				d.refuse(&ForeignError{Resource: "service account " + spec.BuildServiceAccountEmail,
+					Found: "display name " + strconv.Quote(dn), Want: "display name " + strconv.Quote(spec.BuildServiceAccount.DisplayName)})
+			}
 		}
 	}
 
@@ -1290,8 +1293,10 @@ func (d *discovery) noteExtraAccessors(spec RepoSpec, extras map[string]string, 
 			plan(logical, ws.ServiceAccountEmail)
 		}
 	}
-	for _, logical := range spec.BuildSecrets {
-		plan(logical, spec.BuildServiceAccountEmail)
+	if spec.DerivedImage {
+		for _, logical := range spec.BuildSecrets {
+			plan(logical, spec.BuildServiceAccountEmail)
+		}
 	}
 	for _, logical := range slices.Sorted(maps.Keys(secretPolicies)) {
 		var extra []string
