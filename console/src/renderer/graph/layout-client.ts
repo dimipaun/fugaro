@@ -16,7 +16,10 @@
  * finite number, or a node or edge this layout did not ask about, refuses that
  * one layout, with the reason. A reply whose request id this client never sent
  * cannot be matched to any layout, so it drops the worker: every outstanding
- * layout is refused and the worker is not asked again.
+ * layout is refused and the worker is not asked again. A worker that answers
+ * nothing at all is dropped the same way, by `LAYOUT_TIMEOUT_MS`: a layout
+ * nobody is waiting for any more is a section held on a mark that will never
+ * come down, and the screens draw their list fallback instead.
  */
 
 export interface LayoutNode {
@@ -86,6 +89,13 @@ export interface WorkerLike {
  * under the console's unchanged `script-src 'self'`. */
 export const WORKER_URL = 'elk-worker.min.js'
 
+/** LAYOUT_TIMEOUT_MS is how long one layout may take before the client gives up
+ * on it and drops the worker: ELK lays a map of boxes out in milliseconds, so
+ * five seconds is an engine that has stopped answering rather than one that is
+ * thinking. It is the client's bound and not the screen's, because a screen that
+ * made its own would wait on a promise this file never settles. */
+export const LAYOUT_TIMEOUT_MS = 5000
+
 const ALGORITHM = 'layered'
 
 /** ReplyRefusal is a bad reply, as opposed to a failed layout: the engine
@@ -141,7 +151,10 @@ export class LayoutClient {
   private broken: Error | undefined
   private worker: WorkerLike | undefined
 
-  constructor(private readonly createWorker: () => WorkerLike) {
+  constructor(
+    private readonly createWorker: () => WorkerLike,
+    private readonly timeoutMs: number = LAYOUT_TIMEOUT_MS,
+  ) {
     this.registerId = 1
     this.next = 1
     const worker = createWorker()
@@ -153,15 +166,38 @@ export class LayoutClient {
     worker.postMessage({ id: this.registerId, cmd: 'register', algorithms: [ALGORITHM] })
   }
 
-  /** layout resolves with the positions of `graph`, or rejects: either the
-   * worker failed, or it answered something this client will not draw. */
+  /** layout resolves with the positions of `graph`, or rejects: the worker
+   * failed, it answered something this client will not draw, or it did not
+   * answer within `LAYOUT_TIMEOUT_MS`. */
   layout(graph: LayoutGraph, request: LayoutRequest = {}): Promise<Positions> {
     if (this.broken !== undefined) return Promise.reject(this.broken)
     const worker = this.worker
     if (worker === undefined) return Promise.reject(new Error('this layout client was terminated'))
     const id = ++this.next
     return new Promise<Positions>((resolve, reject) => {
-      this.pending.set(id, { resolve, reject, graph })
+      // A worker that never answers is dropped with the layout it held: the
+      // timer removes this layout before it fails, so the drop does not report
+      // the refusal a second time, and a late reply for the id it never
+      // answered is dropped by the same rule as any unknown id.
+      const handle = setTimeout(() => {
+        this.pending.delete(id)
+        const reason = new Error(
+          `the layout worker did not answer in ${String(this.timeoutMs)} ms`,
+        )
+        this.fail(reason)
+        reject(reason)
+      }, this.timeoutMs)
+      this.pending.set(id, {
+        resolve: (positions) => {
+          clearTimeout(handle)
+          resolve(positions)
+        },
+        reject: (error) => {
+          clearTimeout(handle)
+          reject(error)
+        },
+        graph,
+      })
       worker.postMessage({
         id,
         cmd: 'layout',

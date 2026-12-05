@@ -310,11 +310,13 @@ export const STAMP_REFRESH_LABEL = 'Refresh'
 
 /** DrawnStamp is the stamp and the control the caller wires: this file draws the
  * action and attaches no listener, because a listener needs a document and only
- * the caller has one. */
-export interface DrawnStamp {
-  readonly root: SectionElement
-  readonly at: SectionElement
-  readonly refresh: SectionElement
+ * the caller has one. It is generic in the factory's own element, like
+ * `renderRetry` and `renderEmpty`, so a screen that draws its own cached view
+ * gets its surface's element back and not one it must widen. */
+export interface DrawnStamp<T extends SectionElement = SectionElement> {
+  readonly root: T
+  readonly at: T
+  readonly refresh: T
 }
 
 /**
@@ -335,7 +337,10 @@ export interface DrawnStamp {
  * when the view was read, while the line as a whole still reads "as of 14:05
  * Refresh" to a person.
  */
-export function renderStamp(factory: SectionFactory, at: number): DrawnStamp {
+export function renderStamp<T extends SectionElement>(
+  factory: { create(tag: string): T },
+  at: number,
+): DrawnStamp<T> {
   const root = factory.create('p')
   root.setAttribute('class', STAMP_CLASS)
   const words = factory.create('span')

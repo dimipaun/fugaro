@@ -42,21 +42,28 @@ import (
 //
 // The table is checked in both directions. A row MISSING is an account that
 // cannot do what section 4.3 says it does — no launch, no `fugaro ls`/`watch`/
-// `cancel`, no mailbox write, or no mint — and a row EXTRA is a reach the
-// design has not priced, on the one account whose whole point is that its
-// envelope is enumerated. The roles are compared as they are BOUND rather than
-// as they resolve, so a predefined role that happens to carry the same
-// permissions is not the row: the design's table names its sources, and a
-// substitution is a change of source rather than a spelling of one.
+// `cancel`, no mailbox write — and a row EXTRA is a reach the design has not
+// priced, on the one account whose whole point is that its envelope is
+// enumerated. The roles are compared as they are BOUND rather than as they
+// resolve, so a predefined role that happens to carry the same permissions is
+// not the row: the design's table names its sources, and a substitution is a
+// change of source rather than a spelling of one.
+//
+// The token-minter row on the signer account is one the table does NOT have:
+// section 4.3 strikes it (LM16, D3121) — the resident orchestrator launches
+// through the credentials service like every other launcher — so a row still
+// bound is an EXTRA finding, and the `fugaro update` that moves the grant is its
+// fix. The installation module keeps the row behind var.people_minter until that
+// update turns it off, so an installation mid-move is exactly what this reports.
 //
 // What it does not read, and says so in its own line: folder- and
 // organization-inherited bindings and deny policies (nothing in the installation
 // is granted there), and — for an installation whose Firebase backend is not in
 // the local config, or a configuration that reads no Cloud Run or no storage —
 // the rows that live in those scopes. An unread row is named as unread, never
-// counted as absent: a check that answered "the token-minter row is missing"
-// because it could not read the policy would send an owner to re-apply an
-// installation that is fine.
+// counted as absent: a check that answered "the launcher's project role is
+// missing" because it could not read the policy would send an owner to re-apply
+// an installation that is fine.
 func doctorOrchestratorIdentity(ctx context.Context, lc *localcfg.Config, c *crm.Service) []doctorCheck {
 	const id = "orchestrator-identity"
 	if lc.Endpoints.NoAuth && lc.Endpoints.IAM == "" {
@@ -195,7 +202,18 @@ func doctorOrchestratorIdentity(ctx context.Context, lc *localcfg.Config, c *crm
 		{scope: "the installation project", role: "projects/" + lc.GCPProject + "/roles/" + infra.RoleLauncher},
 	}
 	if fp != "" {
-		want = append(want, orchestratorGrant{scope: "the signer account", role: "projects/" + fp + "/roles/" + infra.MinterRoleID})
+		// The tick's read of the installation's database, the design's section
+		// 4.3 row: state_read.tf's one-permission role, bound to this account by
+		// orchestrator.tf's orchestrator_state_read. It is the one row of the
+		// table that lives in the Firebase project rather than the
+		// installation's, so its scope is the policy it is read from — and the
+		// two are one project wherever the installation's Firebase backend is
+		// its own.
+		scope := "the Firebase project"
+		if fp == lc.GCPProject {
+			scope = "the installation project"
+		}
+		want = append(want, orchestratorGrant{scope: scope, role: "projects/" + fp + "/roles/fugaroStateRead"})
 	}
 	if bucket != "" {
 		want = append(want,
@@ -272,6 +290,14 @@ func doctorOrchestratorIdentity(ctx context.Context, lc *localcfg.Config, c *crm
 	}
 	findings = append(findings, rewrites...)
 	for _, e := range extra {
+		// The row section 4.3 struck: the resident orchestrator holds the minter
+		// on the signer still. It is the one extra row `fugaro update` removes
+		// itself (var.people_minter), so it is named with that fix rather than
+		// with the hand removal every other extra carries.
+		if fp != "" && e.scope == "the signer account" && e.role == "projects/"+fp+"/roles/"+infra.MinterRoleID {
+			findings = append(findings, e.show()+" — the row the design moves to the credentials service, the only signer (D3121); one `fugaro update` removes it")
+			continue
+		}
 		if neverRole(e.role) {
 			findings = append(findings, e.show()+" — a role the launcher list's own membership grants, so the account has been added to var.launchers rather than granted its rows one binding at a time (design section 6 rule 11: the database read here bypasses the Realtime Database rules and reaches every mailbox of the installation)")
 			continue
@@ -289,7 +315,7 @@ func doctorOrchestratorIdentity(ctx context.Context, lc *localcfg.Config, c *crm
 		}
 		return out
 	}
-	table := "the launcher's project role (run.jobs.get/list, run.executions.get/list/cancel, run.operations.get and the two secret-list permissions), run.jobs.run and run.jobs.runWithOverrides on the installation's Cloud Run jobs, the runs bucket's write under the launchers' condition and its unconditioned read, and the token-minter role on the signer account"
+	table := "the launcher's project role, run.jobs.run/runWithOverrides on the jobs, the runs bucket's write and read, and the database read"
 	if len(findings) == 0 {
 		reach := " — the jobs' own policies were not read, so the launch reach is unknown rather than absent"
 		if jread > 0 {
@@ -301,8 +327,8 @@ func doctorOrchestratorIdentity(ctx context.Context, lc *localcfg.Config, c *crm
 		}
 		return verdict("info", summary, "no action")
 	}
-	return verdict("warning", head+": "+strings.Join(findings, "; ")+". The table is the design's whole answer for this account — a row missing is a launch, a `fugaro ls`, a mailbox write or a mint the resident orchestrator cannot make, and a row beside it is a reach the design has not priced",
-		"review the bindings above before trusting the account: `fugaro update` in "+pluginwire.Printable(lc.GCPProject)+" re-applies the rows section 4.3 has and removes none, so a row the table does not have is one to remove by hand (gcloud projects get-iam-policy "+pluginwire.Printable(lc.GCPProject)+" shows the project's policy; the bucket's and each job's own policies carry theirs)")
+	return verdict("warning", head+": "+strings.Join(findings, "; ")+". The table is the design's whole answer for this account — a row missing is a launch, a `fugaro ls` or a mailbox write the resident orchestrator cannot make, and a row beside it is a reach the design has not priced",
+		"review the bindings above before trusting the account: `fugaro update` in "+pluginwire.Printable(lc.GCPProject)+" re-applies the rows section 4.3 has and removes only the token-minter row the design moved; any other row the table does not have is one to remove by hand (gcloud projects get-iam-policy "+pluginwire.Printable(lc.GCPProject)+" shows the project's policy; the bucket's and each job's own policies carry theirs)")
 }
 
 // orchestratorGrant is one grant the check found on the account, in the shape

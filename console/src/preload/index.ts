@@ -634,6 +634,12 @@ export const EXPOSED_OPERATIONS = Object.freeze([
   // inert until I-HALT lands the real factory: the stub behind it answers
   // `cancelled` and spawns nothing.
   ['fleet.halt', 'haltFleet'],
+  // **The perf log** (the console-fixes plan's GF7, D3715), the one operation
+  // the Graph and Coordinator screens time their own load through. It is
+  // appended here for the rows-above reason -- an operation and its member are
+  // one diff -- and it is main's own write (no child), so the record it takes is
+  // the single argument and the reply is nothing.
+  ['perf.log', 'logPerf'],
 ] as const) satisfies readonly (readonly [string, string])[]
 
 /**

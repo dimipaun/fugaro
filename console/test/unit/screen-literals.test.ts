@@ -351,7 +351,7 @@ const CLOSED_VOCABULARY: Readonly<Record<string, Readonly<Record<string, Entry>>
     word: {
       within: 'wordCellNS',
       reason:
-        'the parameter of the `wordCellNS` helper itself, which draws one of the console\'s own words as an SVG `tspan` on the canvas (CG7b): every call site passes one of this file\'s own words (`COORDINATOR_DEPENDS_WORD`, `COORDINATOR_OVERLAP_WORD`, `COORDINATOR_LEASE_WORD`, `COORDINATOR_TASKS_COUNT_WORD`, `COORDINATOR_JOBS_COUNT_WORD`, `COORDINATOR_HEALTH_BEAT_WORD`), so no document string reaches the sink',
+        'the parameter of the `wordCellNS` helper itself, which draws one of the console\'s own words as an SVG `tspan` on the canvas (CG7b): every call site passes one of this file\'s own words (`COORDINATOR_DEPENDS_WORD`, `COORDINATOR_OVERLAP_WORD`, `COORDINATOR_LEASE_WORD`, `COORDINATOR_TASKS_COUNT_WORD`, `COORDINATOR_BLOCKED_COUNT_WORD`, `COORDINATOR_REVIEW_COUNT_WORD`, `COORDINATOR_JOBS_COUNT_WORD`, `COORDINATOR_NO_DAEMON_WORD`, `COORDINATOR_UNREADABLE_WORD`, `COORDINATOR_HEALTH_BEAT_WORD`), so no document string reaches the sink',
     },
     'model.health.sweep ? COORDINATOR_HEALTH_ON_WORD : COORDINATOR_HEALTH_OFF_WORD': {
       within: 'healthLine',
@@ -363,7 +363,7 @@ const CLOSED_VOCABULARY: Readonly<Record<string, Readonly<Record<string, Entry>>
     '`${word} `': {
       within: 'factRow',
       reason:
-        'the parameter of the `factRow` helper itself, which draws one of a fallback row\'s two counts as the console\'s word then the document\'s number: its two call sites pass `COORDINATOR_TASKS_COUNT_WORD` and `COORDINATOR_JOBS_COUNT_WORD`, and the number goes through `putReading` rather than into this sentence',
+        'the parameter of the `factRow` helper itself, which draws one of a fallback row\'s counts as the console\'s word then the document\'s number: its four call sites pass `COORDINATOR_TASKS_COUNT_WORD`, `COORDINATOR_BLOCKED_COUNT_WORD`, `COORDINATOR_REVIEW_COUNT_WORD` and `COORDINATOR_JOBS_COUNT_WORD`, and the number goes through `putReading` rather than into this sentence',
     },
     '`${edge.kind === COORDINATOR_OVERLAP ? COORDINATOR_OVERLAP_WORD : COORDINATOR_DEPENDS_WORD} `': {
       within: 'fallbackList',
@@ -630,23 +630,17 @@ const ATTRIBUTE_VOCABULARY: Readonly<Record<string, Readonly<Record<string, Entr
     "classes.join(' ')": { within: 'make', reason: 'the class list of the `make` helper; every call site passes string-literal class names' },
     "formatReading(reading, 'percent')": '`formatReading` of a Reading: the console\'s own number formatting or its unavailable mark',
     'reading.state': 'a Reading\'s `state`, the closed `ReadingState` union',
-    'String(line.segments)': 'a count the model computed',
-    'none.state': 'a Reading\'s `state`, the closed `ReadingState` union',
-    'none.because':
-      'the reason of the empty sparkline\'s one bar, and this file\'s own sentence for the fact: `spark()` builds the reading a few lines above the write (`gap(\'no document has been seen for this repository yet\')`), and that branch runs when the history holds no sample at all, so no document is read for the value at all. The bar carries **no text** (D2901), which makes the `title` the only place the sentence can be, and design section 2.9 asks for exactly this shape on Live\'s empty state: a gap bar with the console\'s own sentence rather than an empty box',
-    "formatReading(point.height, 'percent')": '`formatReading` of a Reading: the console\'s own number formatting or its unavailable mark',
-    'point.height.state': 'a Reading\'s `state`, the closed `ReadingState` union',
-    'point.height.because':
-      'the reason sentence of one bar\'s own height reading, which is a `Reading` this console built: `sparkline()` in this file makes every height `measured(share)` or `gap(...)`, and the `gap` carries either this file\'s own "no sample arrived here" or the sample reading\'s reason, which `burnReading` and `readNumber` (`availability.ts`) wrote as the console\'s sentence about a value the document did not carry -- never a string the document chose. The bar draws **no text at all** (D2901), so this sentence is the only place the fact reaches a person, and it is the same `title` `putReading` writes for a reading with no number to draw',
-    "formatReading(point.rate, 'usd')": '`formatReading` of a Reading: the console\'s own number formatting or its unavailable mark',
     'row.tone': '`RunTone`, a closed union the model assigns',
     'flag.name': 'a RunFlag name from live.ts\'s own flag table (`runFlags`)',
     'flag.tone': '`RunTone`, from the same flag table',
     'flag.because': 'the flag table\'s own sentences, interpolating only console constants',
     '`the document carries no ${field}`':
       'the console\'s own sentence for a field the document left out of this run, interpolating the wire path the caller passes (`runs[].models`, `runs[].auth`) and nothing the document chose -- the same sentence `putReading` writes into the `title` of a reading with no number, written here because an actor is text rather than a reading',
-    'sanitizedKey(repo.slug)': 'the slug as `sanitizeText` drew it (slug class)',
-    "repo.kill === null ? 'false' : 'true'": 'a boolean drawn as one of two literals',
+    "names.join(', ')": {
+      within: 'reposCell',
+      reason:
+        'the run\'s repositories, each already through `sanitizeText` in `cleanRepoName` (`repository` for an `owner/name`, `slug` for a name with no owner, the console\'s `n/a` when the sanitizer refuses one), joined for the cell\'s `title` -- the whole list on hover, which the shortened cell cannot show. The join is console punctuation around strings that have each passed the door, so no raw document string reaches the attribute',
+    },
     "connection.textContent ?? ''": 'read back from a cell `putText` wrote, so it is the sanitized text',
     "formatReading(feedReading(feed), 'seconds')": '`formatReading` of a Reading: the console\'s own number formatting or its unavailable mark',
     "drawn.feed === null ? '' : (drawn.feed.since ?? '')":

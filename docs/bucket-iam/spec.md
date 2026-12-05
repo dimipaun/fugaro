@@ -14,7 +14,7 @@ The runs bucket `fugaro-runs-<gcp_project>` holds two kinds of data:
   - `fugaro/config.yaml`, the shared config.
   - `fugaro/recipes/`, the project recipes.
   - `fugaro/project.json`, the project marker.
-  - `builds/<slug>/`: the build records, `check.json`, and the per-repository layer copy `project-layer.yaml` (L6). The check job and Cloud Build read that copy.
+  - `builds/<slug>/`: the build records, `check.json`, `build.json` (the last build an operator's fugaro submitted) and the per-repository layer copy `project-layer.yaml` (L6). The check job and Cloud Build read that copy.
   - `cache/<slug>/`, which runs restore, and `locks/<slug>/`.
 
 Today `modules/installation/iam.tf` grants `roles/storage.objectAdmin` on the whole bucket to every launcher and every operator. So anyone allowed to launch can, with `gcloud storage cp`, do any of the following:
@@ -66,6 +66,7 @@ People are made operators or admins by `fugaro init --operator/--admin`, stored 
 | `locks/<slug>/...` | job (`internal/lock`) | job; launcher reads it (`checkBranchLock`, `internal/cli/followup.go`) |
 | `builds/<slug>/<wf>/image.json`, `gate.json` | build account (`fugaro image gate/record`, `internal/cli/image_record.go`, in Cloud Build) | launchers (`recipes_skew.go`, `image status`, `image_refresh_rules.go`, `init_fugaroyaml.go`), the check job |
 | `builds/<slug>/<wf>/check.json` | the check job as the build account (`internal/cli/imagecheck.go` `writeState`); an operator running `fugaro image check` without `--dry-run` | launchers, operators |
+| `builds/<slug>/<wf>/build.json` | the operator's own fugaro at submission (`internal/cli/buildrecord.go`, `image build` and `init`'s build) | `fugaro image status` (operators) |
 | `builds/<slug>/project-layer.yaml` | (0.6.0, layered-config plan Tasks 13 and 14) `config publish`, `image build`, `init --repo` and `image refresh`, all operators; the build account may also write it (L6) | the render step and the check job (build account) |
 | `fugaro/project.json` | Terraform (`google_storage_bucket_object.project_marker`), run by the operator running `fugaro init` | every cloud command (`infra.ReadProjectMarker`) |
 | `fugaro/config.yaml` | `fugaro init`, `init --repo`, `init --base`, `image refresh`, `init --publish-config` (`publishSharedWarn`, `internal/cli/sharedcfg.go`), all operator steps | every launcher without a local config (`sharedcfg.go`) |

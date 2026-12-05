@@ -394,14 +394,15 @@ describe('the confirmation window’s built preload', () => {
   it('is a third surface: the dashboard’s names no confirm channel anywhere', () => {
     // The mutation this catches: a `confirm:` row added to the dashboard's
     // operation table, or a dashboard method that reaches this window's
-    // channels. The dashboard's surface is fifty-six rows -- the console
+    // channels. The dashboard's surface is fifty-seven rows -- the console
     // improvements' plan's AL added nine, MW1 the models write and its plan and
     // MW2 the image write and its plan (D2903), the console-fixes plan's
     // CG7a the orchestrator map (D3221), and the same plan's I-ORCH took its
-    // four v2 rows away, and RH added the fleet halt, and ED3 the two writes'
+    // four v2 rows away, and RH added the fleet halt, ED3 the two writes'
+    // windows and the console-fixes December plan's GF7 the perf log (D3536, D3715) -- and every one of them is a method of
     // windows (D3536) -- and every one of them is a method of
     // the dashboard's bridge rather than of this window's.
-    expect(EXPOSED_OPERATIONS).toHaveLength(56)
+    expect(EXPOSED_OPERATIONS).toHaveLength(57)
     for (const [name, method] of [...EXPOSED_OPERATIONS, ...CONSOLE_OPERATIONS.map((row) => [row.name, row.method] as const)]) {
       expect(name, `${method} is on the confirm prefix`).not.toContain('confirm:')
       expect(method).not.toBe('fields')

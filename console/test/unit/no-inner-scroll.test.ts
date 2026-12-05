@@ -29,8 +29,6 @@ const ALLOWED = new Set([
  * it. OS2 removed the two log windows. OS4 empties this map once every one is
  * gone, and the guard then fails on any new offender. */
 const PENDING = new Map<string, string>([
-  ['div.live-runs', 'FL6'],
-  ['div.live-orphans', 'FL6'],
   ['pre.installation-issue-lines', 'OS3'],
   ['.console-confirm-task', 'OS3'],
 ])

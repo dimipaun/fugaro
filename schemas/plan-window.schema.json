@@ -68,7 +68,7 @@
         "done_count": {
           "type": "integer",
           "minimum": 0,
-          "description": "How many of the plan's tasks are closed — merged and cancelled, which A3 counts as done. It is the plan's own figure and is repeated unchanged on every page of an expand, so a page never moves the \"N done\" node."
+          "description": "How many of the plan's tasks are closed: a task whose latest run's outcome is done counts whatever its merge mark, and a cancelled task counts too, so a task whose merge could not be confirmed is a figure here rather than a node a screen still has to ask about (D3708). A task the plain read — `--all` — keeps open as merge-unknown is closed on a window. It is the plan's own figure and is repeated unchanged on every page of an expand, so a page never moves the \"N done\" node."
         },
         "more": {
           "type": "array",

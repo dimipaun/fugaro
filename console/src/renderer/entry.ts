@@ -95,10 +95,7 @@ import { readStream } from './stream'
 import type { StreamPaint, StreamWhole } from './stream'
 import { drawWizard } from './wizard/wizard'
 import type { NewOps, NewOpsReply, SettingsEditorOutcome } from '../shared/new-ops'
-import { readGate } from './gating'
-import { disabledWrite } from './writes'
 import type { CompatibilityBridge, MountLike, ScreenGate } from './app'
-import type { Gate } from './gating'
 import { formatReading, measured, notional, readNumber, unavailable } from '../shared/availability'
 import type { Reading } from '../shared/availability'
 import { rigorIndex } from '../shared/rigor'
@@ -119,7 +116,7 @@ import type {
   RunsSummaryView,
 } from '../shared/schema'
 import { sanitizeRefusal } from '../shared/sanitize'
-import { LIVE_STALE_AFTER_SECONDS, BurnHistory, HourHistory, buildLiveModel, renderLive } from './screens/live'
+import { KILLED_FLAG, LIVE_STALE_AFTER_SECONDS, BurnHistory, HourHistory, buildLiveModel, renderLive } from './screens/live'
 import type { FeedHealth, LiveModel } from './screens/live'
 import { isLiveFilterField, isLiveSortColumn, sortLiveTableInSession, toggleLiveFilterInSession } from './screens/live-filter'
 import {
@@ -144,6 +141,7 @@ import { cacheInvalidator } from './cache-invalidate'
 import type { CacheScope } from './cache-invalidate'
 import { prewarm } from './prewarm'
 import type { PrewarmTab } from './prewarm'
+import { stageTimer } from './perf'
 import {
   BUSY_SLOT_CLASS,
   CACHE_FRESH_MS,
@@ -153,6 +151,7 @@ import {
   renderStamp,
   resultCache,
   sectionRead,
+  STAMP_REFRESH_CLASS,
 } from './section'
 import {
   COORDINATOR_SHAPE,
@@ -277,8 +276,6 @@ import { NOTICE_HIDE_DETAILS, NOTICE_SHOW_DETAILS } from '../shared/notice'
 import type { DrawnNotice } from '../shared/notice'
 import { decodePlanWindow } from '../shared/planwindow'
 import type { PlanWindowDocument } from '../shared/planwindow'
-import { FLEET_HALT_METHOD, HALT_OUTCOME_KINDS } from '../shared/halt'
-import type { HaltOutcome, HaltOutcomeKind } from '../shared/halt'
 
 /**
  * CONSOLE_THEME is the theme every drawing is made for. It is one word rather
@@ -654,35 +651,6 @@ export interface LaunchBridge {
 export function launchBridgeFrom(fugaro: unknown): LaunchBridge {
   const ask = (name: string, args: Readonly<Record<string, unknown>>): Promise<unknown> => askMember(fugaro, name, args)
   return { launchRun: (args) => ask('launchRun', args) }
-}
-
-/**
- * HaltBridge is the header's More menu's one write: `fleet.halt`, the fleet halt
- * the console gained in the late-november plan (HM1; C-HALT's contract,
- * `src/shared/halt.ts`). It is a bridge of its own for `LaunchBridge`'s reason:
- * `ReadBridge` is the reads a screen is drawn from, and this one is **a kill** --
- * `budget kill --all`, driven from the main process's confirm window, which is
- * the only door to it (D3530, D3531).
- *
- * **It takes no argument.** The project the halt lands in is the main process's
- * own read of the active installation (`HaltDeps.project`), never a renderer's:
- * a renderer cannot name a scope, a reason or a repository, so the object passed
- * here is empty and there is no payload to get wrong. The member is named by the
- * contract's own constant, one spelling for the operation, the preload property
- * and this call.
- *
- * It is answered the way the other bridges' members are: a member the window
- * does not carry -- a console older than this one, a bridge with no such method
- * -- and a call that fails to answer are both `null`, which `haltLineOf` reads
- * as a halt this console could not read rather than as one that happened.
- */
-export interface HaltBridge {
-  haltFleet(): Promise<unknown>
-}
-
-export function haltBridgeFrom(fugaro: unknown): HaltBridge {
-  const ask = (name: string, args: Readonly<Record<string, unknown>>): Promise<unknown> => askMember(fugaro, name, args)
-  return { haltFleet: () => ask(FLEET_HALT_METHOD, {}) }
 }
 
 /**
@@ -2355,43 +2323,11 @@ export const GAUGE_BAR_CLASS = 'console-gauge-bar'
 export const GAUGE_TRACK_CLASS = 'console-gauge-track'
 export const GAUGE_FILL_CLASS = 'console-gauge-fill'
 export const GAUGE_CAP_CLASS = 'console-gauge-cap'
-export const MORE_CLASS = 'console-more'
-export const MORE_BUTTON_CLASS = 'console-more-button'
-export const MORE_MENU_CLASS = 'console-more-menu'
-export const MORE_MENU_ID = 'console-more-menu'
-export const MORE_ITEM_CLASS = 'console-more-item'
-export const MORE_OUTCOME_CLASS = 'console-more-outcome'
 
 export const WORDMARK_TEXT = 'fugaro'
 export const SWITCHER_TITLE = 'Switch installation'
 export const GAUGE_LABEL = 'GLOBAL'
 export const GAUGE_NAME = 'Global budget today'
-export const MORE_LABEL = 'More'
-export const MORE_TITLE = 'More actions'
-export const HALT_LABEL = 'Halt fleet'
-
-/** HALT_RESUME_COMMAND is the one command that clears the switch the halt sets,
- * and it is named because the console cannot run it: `budget resume` stays on
- * `NEVER_REACHABLE` (D3530), so the outcome line is the whole of how an operator
- * learns what to do next. */
-export const HALT_RESUME_COMMAND = 'fugaro budget resume --all'
-
-/** HALTED_LINE is what the menu's one line says after a halt (D3544). */
-export const HALTED_LINE = `Halted. Resume with ${HALT_RESUME_COMMAND}`
-
-/** The other two lines a halt answers with: nothing was halted (Cancel, the
- * window closed), and a second call while a dialog was already open (C-HALT's
- * `busy`, which opens no second window). */
-export const HALT_NOTHING_LINE = 'Nothing was halted.'
-export const HALT_BUSY_LINE = 'A halt is already being asked about.'
-
-/** HALT_UNREADABLE is the console's sentence for an answer that is this
- * console's envelope but not an outcome: an outcome kind outside
- * `HALT_OUTCOME_KINDS`, a missing `kind`, or a `count`/`error` of the wrong
- * shape. A reply that is no envelope at all is `READ_UNREADABLE`'s, one layer
- * out. A line is never drawn from a halt this console did not read -- claiming
- * one that did not happen is the one thing this control must not do. */
-export const HALT_UNREADABLE = 'the console could not read the answer to this halt'
 
 /** GAUGE_WIDTH and GAUGE_HEIGHT are the gauge's drawn size in CSS pixels, and
  * its SVG's user units: the fill's width is an attribute in those units, because
@@ -2667,193 +2603,6 @@ export function drawWordmark(surface: DomSurface, home: () => void): DomElement 
   return link
 }
 
-/** isHaltKind is the closed read of the contract's four kinds
- * (`HALT_OUTCOME_KINDS`): a kind outside them is not an outcome this build
- * draws, and the read that meets one draws the console's own sentence. */
-function isHaltKind(value: unknown): value is HaltOutcomeKind {
-  return typeof value === 'string' && (HALT_OUTCOME_KINDS as readonly string[]).includes(value)
-}
-
-/** numberOrNull is one `HaltOutcome` field that is a number or `null`, and
- * `undefined` for anything else -- which the reader below turns into the
- * unreadable sentence rather than into a zero. */
-function numberOrNull(value: unknown): number | null | undefined {
-  if (value === null) return null
-  return typeof value === 'number' ? value : undefined
-}
-
-/** stringOrNull is the same for the outcome's one sentence. */
-function stringOrNull(value: unknown): string | null | undefined {
-  if (value === null) return null
-  return typeof value === 'string' ? value : undefined
-}
-
-/**
- * haltOutcome reads C-HALT's `HaltOutcome` out of one reply's data, or `null`
- * when what arrived is not one: a missing `kind`, a kind outside the closed
- * four, or a `count`/`error` of some other shape. The read is deliberately
- * **closed on the kind and open on the rest** -- a field this build does not
- * know is ignored (CLAUDE.md), while the one field that decides whether a line
- * claims a halt is checked against the contract's own list.
- */
-function haltOutcome(data: unknown): HaltOutcome | null {
-  const value =
-    typeof data === 'object' && data !== null && !Array.isArray(data)
-      ? (data as Record<string, unknown>)
-      : null
-  if (value === null || !isHaltKind(value['kind'])) return null
-  const count = numberOrNull(value['count'])
-  if (count === undefined) return null
-  const error = stringOrNull(value['error'])
-  if (error === undefined) return null
-  return { kind: value['kind'], count, error }
-}
-
-/**
- * haltLineOf is the one line the More menu draws for a halt: the outcome read
- * out of `fleet.halt`'s reply. Every door out of it is a sentence, so a click
- * always answers something an operator can read.
- *
- * **A `halted` line names the resume command** (D3544): clearing the switch is
- * not the console's to do (`budget resume` stays on `NEVER_REACHABLE`), so the
- * line is where the operator learns the one command that undoes it. A `refused`
- * halt draws the CLI's own sentence -- one line, the contract's `error` -- and a
- * `cancelled` one says plainly that nothing was halted, which is what the
- * operator chose.
- */
-export function haltLineOf(reply: unknown): string {
-  const answer = replyData(reply)
-  if (!answer.ok) return textOf(answer.sentence, 'the halt’s refusal')
-  const outcome = haltOutcome(answer.data)
-  if (outcome === null) return HALT_UNREADABLE
-  if (outcome.kind === 'halted') return HALTED_LINE
-  if (outcome.kind === 'cancelled') return HALT_NOTHING_LINE
-  if (outcome.kind === 'busy') return HALT_BUSY_LINE
-  const refusal = outcome.error === null ? '' : textOf(outcome.error, 'the halt’s refusal')
-  return refusal === '' ? HALT_UNREADABLE : refusal
-}
-
-/**
- * drawMore draws the header's More menu (the late-november plan's HM1, D3544): a
- * button at the row's right end whose menu holds the console's rare
- * project-level actions -- today one, Halt fleet.
- *
- * **The halt is a write the console performs**, and it is why this control looks
- * the way it does: it is a real button the moment the caller's own role allows
- * it (`roles.can('manage-project')` -- `budget kill --all` is a project-level
- * change, RB4), and it goes through `disabledWrite` with the gate's own clause
- * when the role does not (the same sentence every other gated control draws).
- * Choosing it asks the main process for the halt (`HaltBridge`), which opens its
- * own confirm window (HM2) and answers the outcome this menu draws.
- *
- * **The menu is the switcher's disclosure.** `aria-expanded` on the button,
- * `hidden` on the menu, Escape and a click outside fold it -- the same three
- * behaviours `drawSwitcher` implements, deliberately, so a reader of one has
- * read the other. The one difference is the outcome line: it is **in the
- * header**, not in the menu, because choosing the item folds the menu (the
- * confirm window is what the operator reads next) and a line drawn inside it
- * would be drawn nowhere. It is `aria-live`, like every other outcome this
- * console draws, so an answer that lands while the operator is looking at the
- * window in front of them is still announced.
- */
-export function drawMore(
-  surface: DomSurface,
-  document: Document,
-  roles: Gate,
-  bridge: HaltBridge,
-): DomElement {
-  const factory = surface.factory
-  const root = factory.create('div')
-  root.setAttribute('class', MORE_CLASS)
-
-  const trigger = factory.create('button')
-  trigger.setAttribute('class', MORE_BUTTON_CLASS)
-  trigger.setAttribute('type', 'button')
-  trigger.setAttribute('title', MORE_TITLE)
-  trigger.setAttribute('aria-haspopup', 'menu')
-  trigger.setAttribute('aria-expanded', 'false')
-  trigger.setAttribute('aria-controls', MORE_MENU_ID)
-  // The burger is decoration: a glyph in the button's text would be read out as
-  // part of its name, so it is drawn `aria-hidden` and the word "More" is the
-  // name.
-  const glyph = factory.createNS('svg')
-  glyph.setAttribute('width', '16')
-  glyph.setAttribute('height', '16')
-  glyph.setAttribute('viewBox', '0 0 16 16')
-  glyph.setAttribute('aria-hidden', 'true')
-  for (const d of ['M2 4 H14', 'M2 8 H14', 'M2 12 H14']) {
-    const stroke = factory.createNS('path')
-    stroke.setAttribute('d', d)
-    glyph.append(stroke)
-  }
-  const name = factory.create('span')
-  name.textContent = MORE_LABEL
-  trigger.append(glyph)
-  trigger.append(name)
-
-  const menu = factory.create('div')
-  menu.setAttribute('class', MORE_MENU_CLASS)
-  menu.setAttribute('id', MORE_MENU_ID)
-  menu.setAttribute('hidden', '')
-
-  const outcome = factory.create('span')
-  outcome.setAttribute('class', MORE_OUTCOME_CLASS)
-  outcome.setAttribute('aria-live', 'polite')
-  outcome.textContent = ''
-
-  const close = (focusButton: boolean): void => {
-    menu.setAttribute('hidden', '')
-    trigger.setAttribute('aria-expanded', 'false')
-    if (focusButton) trigger.focus()
-  }
-
-  const choose = async (): Promise<void> => {
-    close(false)
-    outcome.textContent = haltLineOf(await bridge.haltFleet())
-  }
-
-  const decision = roles.can('manage-project')
-  if (decision.allowed) {
-    const item = factory.create('button')
-    item.setAttribute('class', MORE_ITEM_CLASS)
-    item.setAttribute('type', 'button')
-    item.textContent = HALT_LABEL
-    surface.nodeOf(item).addEventListener('click', () => {
-      void choose()
-    })
-    menu.append(item)
-  } else {
-    menu.append(disabledWrite(factory, MORE_ITEM_CLASS, HALT_LABEL, null, decision))
-  }
-
-  root.append(trigger)
-  root.append(menu)
-  root.append(outcome)
-
-  surface.nodeOf(trigger).addEventListener('click', () => {
-    if (trigger.getAttribute('aria-expanded') === 'true') {
-      close(false)
-      return
-    }
-    menu.removeAttribute('hidden')
-    trigger.setAttribute('aria-expanded', 'true')
-  })
-  keydownOn(surface.nodeOf(root), (event: KeyEventLike) => {
-    if (event.key !== 'Escape' || trigger.getAttribute('aria-expanded') !== 'true') return
-    event.preventDefault()
-    close(true)
-  })
-  const node = surface.nodeOf(root)
-  document.addEventListener('click', (event: Event) => {
-    if (trigger.getAttribute('aria-expanded') !== 'true') return
-    const target = event.target as Node | null
-    if (target !== null && typeof node.contains === 'function' && node.contains(target)) return
-    close(false)
-  })
-
-  return root
-}
-
 // ---------------------------------------------------------------------------
 // The dashboard (desktop-console plan Task 3.4c).
 // ---------------------------------------------------------------------------
@@ -3071,15 +2820,17 @@ export function feedHealthOf(receivedAt: unknown, at: string): FeedHealth {
  * drawing: `renderLive` draws a kill banner exactly when the model carries one,
  * so a model with none cannot draw one however the screen is written later.
  *
- * Both places the banner lives are cleared -- the project's own bar
- * (`LiveModel.total.kill`) and each repository's (`LiveRepoRow.kill`) -- because
- * a screen that cleared one of the two would still be showing the kill switch.
+ * Every place the kill state reaches the screen is cleared -- the project's own
+ * bar (`LiveModel.total.kill`), each repository's (`LiveRepoRow.kill`), and the
+ * `KILLED_FLAG` a killed repository's runs carry (`LiveRunRow.flags`) -- because
+ * a screen that cleared one of the three would still be showing the kill switch.
  */
 export function killWithheld(model: LiveModel): LiveModel {
   return {
     ...model,
     total: { ...model.total, kill: null },
     repos: model.repos.map((repo) => ({ ...repo, kill: null })),
+    runs: model.runs.map((run) => ({ ...run, flags: run.flags.filter((flag) => flag !== KILLED_FLAG) })),
   }
 }
 
@@ -3194,18 +2945,11 @@ export async function bootDashboard(scope: DashboardScope): Promise<void> {
     theme: CONSOLE_THEME,
   })
   if (gate.compatibility.mode === 'refused') return
-  // The caller's own role (RB4, D2907; the read is WH1's `user ls --me --json`):
-  // read once, here, off the version line the handshake already has, so the
-  // header's write control is drawn with the role the CLI published rather than
-  // with a guess. With no answer -- a CLI below `WHOAMI_CLI_FLOOR`, which is
-  // unset until a release carries `--me`, a refusal, a bridge that cannot ask --
-  // the gate allows every action and every control is drawn as it always was.
-  // One door is built and both callers share it: the gate's own read here, and
-  // the screens that ask a new operation when a control is pressed (`entry
-  // .ts`'s `DashboardDeps.ops`). Building it twice would be two objects with one
-  // behaviour, and the door holds nothing.
+  // One door is built and every caller shares it: the screens that ask a new
+  // operation when a control is pressed (`entry.ts`'s `DashboardDeps.ops`).
+  // Building it twice would be two objects with one behaviour, and the door
+  // holds nothing.
   const ops = newOpsFrom(scope.fugaro)
-  const roles = await readGate(ops, gate.compatibility.cliVersion)
   const bridge = readBridgeFrom(scope.fugaro)
   let installation: unknown
   try {
@@ -3273,13 +3017,11 @@ export async function bootDashboard(scope: DashboardScope): Promise<void> {
     document: scope.document,
     surface,
     gate,
-    roles,
     bridge,
     ops,
     rail,
     railBridge,
     launchBridge: launchBridgeFrom(scope.fugaro),
-    haltBridge: haltBridgeFrom(scope.fugaro),
     moveBridge: moveBridgeFrom(scope.fugaro),
     licenceBridge: licenceBridgeFrom(scope.fugaro),
     rows,
@@ -3384,14 +3126,11 @@ interface LaunchNow {
  * that the wiring can be read -- and driven -- apart from the startup. */
 interface DashboardDeps {
   /** header is the shell's header row: the wordmark and the switcher are in
-   * it, and the dashboard appends the navigation, the gauge and Halt fleet. */
+   * it, and the dashboard appends the navigation and the gauge. */
   readonly header: DomElement
   readonly document: Document
   readonly surface: DomSurface
   readonly gate: ScreenGate
-  /** roles is the caller's own role, read at startup (RB4, D2907): the reason a
-   * write control this console draws is disabled for is `roles.can(action)`. */
-  readonly roles: Gate
   readonly bridge: ReadBridge
   /** ops is the C-OPS door to the nine new operations (`newOpsFrom`), built once
    * at startup and handed down rather than rebuilt by each screen: the read is
@@ -3409,10 +3148,6 @@ interface DashboardDeps {
   /** launchBridge is the Live view's one write (`run.launch`, V2.5.1b), the
    * only operation of this console that spends money. */
   readonly launchBridge: LaunchBridge
-  /** haltBridge is the header More menu's one write (`fleet.halt`, HM1): the
-   * fleet halt, whose only reachable form is `budget kill --all` behind the main
-   * process's confirm window (D3530). */
-  readonly haltBridge: HaltBridge
   /** moveBridge is the Graph screen's own write (`roadmap.move`, GV3.2): the
    * console's third write, and the one that changes what every other console of
    * the project is drawn from. */
@@ -3450,7 +3185,7 @@ interface DashboardDeps {
  * figures in it rather than at an empty panel that fills in later.
  */
 async function mountDashboard(deps: DashboardDeps): Promise<void> {
-  const { document, surface, gate, roles, bridge, ops, rail, railBridge, launchBridge, haltBridge, moveBridge, licenceBridge, wiring, navigator, header } =
+  const { document, surface, gate, bridge, ops, rail, railBridge, launchBridge, moveBridge, licenceBridge, wiring, navigator, header } =
     deps
   const factory = surface.factory
   const theme = CONSOLE_THEME
@@ -3884,18 +3619,12 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
     showAddProject()
   }
 
-  // The gauge and the More menu close the header row. The gauge's figures are
-  // the global budget the console already reads: the Live frame's total on every
-  // poll, and `budget show`'s global block when Spend or Projects reads it.
+  // The gauge closes the header row. The gauge's figures are the global budget
+  // the console already reads: the Live frame's total on every poll, and
+  // `budget show`'s global block when Spend or Projects reads it.
   const gauge = drawGauge(surface, hidesView(gate.compatibility, 'caps'))
   setGauge = gauge.set
   header.append(gauge.root)
-  // The More menu is the header's only halt (HM1, D3544, D3548), and a mode that
-  // withholds the kill controls draws none of it: its one item is the halt, so a
-  // More button with an empty menu would be a control that does nothing.
-  if (!hidesView(gate.compatibility, 'kill')) {
-    header.append(drawMore(surface, document, roles, haltBridge))
-  }
 
   // The view on screen is marked from the first paint, not only after the first
   // click: `markButtons` writes these attributes on every switch, and a
@@ -4717,8 +4446,16 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
     // merge read that lands while this one is out puts merge state in hand, and
     // what this read asked for is what it answers with.
     const read = canvasRead()
+    // **The load's one timer** (C-PERF): the child's own `fetch` is measured
+    // here, from just before the ask to the answer, and the record is closed by
+    // the screen's own `finish` once it has transformed, laid out and drawn --
+    // or right here, with `fetch` alone, where this read never reaches a
+    // drawing.
+    const timer = stageTimer('graph')
+    const began = Date.now()
     try {
       const plan = documentOf(await bridge.planStatus(read.args))
+      timer.stage('fetch', Date.now() - began)
       // The section's token is settled before the refusal is drawn, for the
       // reason every other screen gives: the mark must come down for the
       // operator's own read, and a read an earlier press started must not take
@@ -4731,6 +4468,7 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
       // `plan.status` under a tab that asked for another read.
       if (stale(mine)) return
       if (!plan.ok) {
+        timer.finish(0)
         // **H9: the plan scope is the one scope that needs a checkout, and the
         // console does not open on a card for an installation that has one
         // scope it can read.** The sentence is the CLI's own precondition for
@@ -4776,6 +4514,7 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
       if (read.windowed) {
         const decoded = decodePlanWindow(plan.data, 'plan.status')
         if (!decoded.ok) {
+          timer.finish(0)
           refuseGraph(decoded.skew.because)
           return
         }
@@ -4783,6 +4522,7 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
       } else {
         const decoded = decodePlanStatus(plan.data, 'plan.status')
         if (!decoded.ok) {
+          timer.finish(0)
           refuseGraph(decoded.skew.because)
           return
         }
@@ -4790,8 +4530,8 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
       }
       const drawn =
         held.kind === 'window'
-          ? await graphScreenNow().loadWindow(held.document, graph.notice)
-          : await graphScreenNow().load(held.document, held.runs, graph.notice)
+          ? await graphScreenNow().loadWindow(held.document, graph.notice, timer)
+          : await graphScreenNow().load(held.document, held.runs, graph.notice, timer)
       if (stale(mine) || drawn === null) return
       // A read names no gesture: the keyboard stays where it was, and a reader
       // who is not in the graph is not pulled into it.
@@ -5100,6 +4840,10 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
       return
     }
     graph.merging = true
+    // The load's own timer, as the canvas read's: what this read fetches and what
+    // the screen then transforms, lays out and draws are one record (C-PERF).
+    const timer = stageTimer('graph')
+    const began = Date.now()
     try {
       // **The read asks for the canvas's own document** (I-WINDOW): above the
       // window floor that is `plan status --window`, the window with its merge
@@ -5108,17 +4852,20 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
       // has always been.
       const windowed = windowWanted()
       const plan = documentOf(await bridge.planStatus(windowed ? { window: true } : { all: true }))
+      timer.stage('fetch', Date.now() - began)
       // The generation is checked after the read, on `decorateRuns`'s terms: a
       // decoration nobody is waiting for must not replace a view the operator
       // has moved to.
       if (stale(mine)) return
       if (!plan.ok) {
+        timer.finish(0)
         refuseInPlace(plan.sentence)
         return
       }
       if (windowed) {
         const decoded = decodePlanWindow(plan.data, 'plan.status')
         if (!decoded.ok) {
+          timer.finish(0)
           refuseInPlace(decoded.skew.because)
           return
         }
@@ -5128,7 +4875,7 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
         // merged leaves the window for the "N done" count). `loadWindow` is
         // therefore the door, and a page already expanded from the window in
         // hand goes with the window it was read for.
-        const drawn = await graphScreenNow().loadWindow(decoded.value, graph.notice)
+        const drawn = await graphScreenNow().loadWindow(decoded.value, graph.notice, timer)
         if (stale(mine) || drawn === null) return
         graph.inPlaceNotice = null
         redraw(drawn, stopNow())
@@ -5137,6 +4884,7 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
       }
       const decoded = decodePlanStatus(plan.data, 'plan.status')
       if (!decoded.ok) {
+        timer.finish(0)
         refuseInPlace(decoded.skew.because)
         return
       }
@@ -5145,7 +4893,7 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
       // with, and this read is the one that answers it -- leaving it up over a
       // document that carries the merge state would be a sentence about a read
       // that has since been made.
-      const drawn = await graphScreenNow().decorateMerges(decoded.value, graph.notice)
+      const drawn = await graphScreenNow().decorateMerges(decoded.value, graph.notice, timer)
       if (stale(mine) || drawn === null) return
       graph.inPlaceNotice = null
       redraw(drawn, stopNow())
@@ -5210,20 +4958,25 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
   const readPage = async (mine: number, request: WindowExpand): Promise<void> => {
     const token = graphRead.start()
     markGraph(token, GRAPH_BUSY)
+    const timer = stageTimer('graph')
+    const began = Date.now()
     try {
       const page = documentOf(await bridge.planStatus({ ...request }))
+      timer.stage('fetch', Date.now() - began)
       if (!graphRead.settle(token)) return
       if (stale(mine)) return
       if (!page.ok) {
+        timer.finish(0)
         refuseInPlace(page.sentence)
         return
       }
       const decoded = decodePlanWindow(page.data, 'plan.status')
       if (!decoded.ok) {
+        timer.finish(0)
         refuseInPlace(decoded.skew.because)
         return
       }
-      const drawn = await graphScreenNow().loadPage(request, decoded.value, graph.notice)
+      const drawn = await graphScreenNow().loadPage(request, decoded.value, graph.notice, timer)
       if (stale(mine) || drawn === null) return
       graph.inPlaceNotice = null
       redraw(drawn, stopNow())
@@ -5408,15 +5161,27 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
       // door to read it again, and a view older than `CACHE_FRESH_MS` is read
       // again at once **as well** -- never served silently.
       //
+      // **The tab is drawn before even that await** (D3717, F27): the screen's
+      // own picture goes back up if it holds one, and a console whose Graph a
+      // refusal took down gets the placeholder -- either way what the operator
+      // clicked is on screen in the click's own frame, rather than the tab they
+      // were leaving. The cached document then replaces it through the door
+      // below, which paints with the positions its shape is already laid out
+      // for when they are in hand (`build`).
+      //
       // **Which door it is drawn through is the entry's own tag** (I-WINDOW):
       // `loadWindow` for a cached window and `load` for a cached plan, because
       // the two documents are two shapes and only the read that put one there
       // knows which it is.
       const screen = graphScreenNow()
+      const last = screen.redraw()
+      if (last !== null) redraw(last, stopNow())
+      else placeReading('graph', mine)
+      const timer = stageTimer('graph')
       const drawn =
         held.value.kind === 'window'
-          ? await screen.loadWindow(held.value.document, graph.inPlaceNotice ?? graph.notice)
-          : await screen.load(held.value.document, held.value.runs, graph.inPlaceNotice ?? graph.notice)
+          ? await screen.loadWindow(held.value.document, graph.inPlaceNotice ?? graph.notice, timer)
+          : await screen.load(held.value.document, held.value.runs, graph.inPlaceNotice ?? graph.notice, timer)
       if (stale(mine) || drawn === null) return
       graph.runs = held.value.runs
       redraw(drawn, stopNow())
@@ -5744,10 +5509,19 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
       const key = button.getAttribute('data-chip') ?? ''
       surface.nodeOf(button).addEventListener('click', () => {
         const open = screen.current.expanded
-        redraw(
-          screen.change({ expanded: open.includes(key) ? open.filter((each) => each !== key) : [...open, key] }),
-          chipStop(key),
-        )
+        const expanded = open.includes(key) ? open.filter((each) => each !== key) : [...open, key]
+        // The chip answers in the frame it was pressed in -- its own state and
+        // the whole list view -- and the tasks it has just revealed are laid out
+        // behind it: a shut chip's tasks are not in the picture the engine is
+        // handed (`layoutModel`), so the plan that owns this chip is the one
+        // column the ask touches (D3717).
+        redraw(screen.change({ expanded }), chipStop(key))
+        const token = graphRead.start()
+        markGraph(token, GRAPH_BUSY)
+        void screen.revealed().then((element) => {
+          if (!graphRead.settle(token)) return
+          redraw(element, chipStop(key))
+        })
       })
     }
 
@@ -8303,14 +8077,21 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
   }
 
   /** bindCoordinator wires one drawing's own controls: every box's press and
-   * Enter open that orchestrator's live tasks, and the panel's one control closes
-   * it.
+   * Enter open that orchestrator's live tasks, the panel's one control closes
+   * it, and a cached view's own Refresh reads the map again.
    *
    * It is called for **every** drawing rather than once, because a drawing is a
    * new tree each time: the boxes and the close control belong to the tree that
    * was drawn, and a listener bound to the last one is a control that stopped
-   * answering. */
+   * answering. The cached frame included: `section.ts` draws its stamp and its
+   * Refresh, and the control does nothing until this wires it. */
   const bindCoordinator = (screen: CoordinatorScreen, mine: number, drawn: Drawn): void => {
+    const refresh = classed(drawn, STAMP_REFRESH_CLASS)[0]
+    if (refresh !== undefined) {
+      surface.nodeOf(refresh).addEventListener('click', () => {
+        if (!stale(mine)) showCoordinator()
+      })
+    }
     for (const box of classed(drawn, COORDINATOR_NODE_CLASS)) {
       const id = box.getAttribute(COORDINATOR_ATTRIBUTE)
       if (id === null) continue
@@ -8333,9 +8114,9 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
   }
 
   /** loadCoordinatorMap reads the map and draws it: the document is the
-   * installation's live state, so a visit reads it rather than serving one from
-   * the session (`CoordinatorScreen.forget` drops the last drawing as the visit
-   * opens). */
+   * installation's live state, so a visit reads it as well as painting the one
+   * this session already has (`CoordinatorScreen.forget` keeps the last map for
+   * the frame and stamps it with when it was read, D3713). */
   const loadCoordinatorMap = async (
     screen: CoordinatorScreen,
     mine: number,
@@ -8360,7 +8141,10 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
 
   /**
    * showCoordinator opens the tab: the frame is drawn in the click's own turn
-   * with the section's mark over it, and the map is read behind it.
+   * and the map is read behind it. A first visit's frame is the section's mark
+   * over its skeleton; a visit this session already has a map for draws that map
+   * under its stamp, with no mark at all -- the read behind it is the visit's own
+   * and a skeleton over the figures on screen would be a second drawing (D3713).
    *
    * **Below the version floor the tab draws a sentence and spawns nothing**
    * (F40). `orchestrator map` is registered from `ee/`, so an older binary
@@ -8385,13 +8169,18 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
     }
     const screen = coordinatorNow()
     // No history (D3210): the map is what is being driven now, so the visit
-    // reads it. `forget` drops the last drawing rather than leaving it under the
-    // mark, where an old box would be a figure the operator cannot tell from a
-    // fresh one.
+    // reads it. `forget` drops the selection, the panel and a notice and keeps
+    // the last map, which `frame` paints at once, stamped with when it was read
+    // (D3713): an old box is then a figure the operator can tell from a fresh
+    // one, and the read below replaces it the moment it lands.
     screen.forget()
     const frame = screen.frame()
     const slot = classed(frame, BUSY_SLOT_CLASS)[0]
     replace(frame)
+    // A cached frame carries its own controls -- the boxes and the stamp's
+    // Refresh -- and they answer in the click's own frame, before the read the
+    // line below starts lands.
+    bindCoordinator(screen, mine, frame)
     const token = coordinatorRead.start()
     if (slot !== undefined) {
       coordinatorRead.mark(token, frame, slot, COORDINATOR_BUSY, COORDINATOR_SHAPE)

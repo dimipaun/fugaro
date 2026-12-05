@@ -134,6 +134,10 @@ type BuildResult struct {
 	// Superseded means the build found a newer record: it built and
 	// smoke-tested Digest but left latest (and the record) as they were.
 	Superseded bool `json:"superseded,omitempty"`
+	// FailedStep is the step ID Cloud Build marked FAILURE on a build that
+	// ended other than SUCCESS, "" when it names none: what a build record
+	// keeps so a failed build's log can be read at the step it stopped.
+	FailedStep string `json:"failed_step,omitempty"`
 }
 
 // TemplateSaltV2Prefix marks the salt of TemplateSalt: a record that carries it
@@ -254,7 +258,16 @@ const contextDirDefault = "/workspace/context"
 // admits, internal/cli's gitcred_build), so it is never served and keeps every
 // secret it mounted.
 func (s BuildSpec) served() bool {
-	return s.CredentialsServiceURL != "" && config.BuildServesClass(config.BuildSecretClassBuild)
+	return ServedByCredentialsService(s.CredentialsServiceURL)
+}
+
+// ServedByCredentialsService reports whether a build whose request names
+// serviceURL is served by the credentials service (B4.9): served()'s own two
+// conditions, exported for a caller that judges a build before composing it —
+// internal/cli's base-image gate, which refuses a served build whose base
+// image's fugaro does not read the address.
+func ServedByCredentialsService(serviceURL string) bool {
+	return serviceURL != "" && config.BuildServesClass(config.BuildSecretClassBuild)
 }
 
 // BuildRequest is the Cloud Build request for s in project: images.CloudBuild
@@ -748,6 +761,20 @@ func stepOutputs(bd *cloudbuild.Build) (digest string, superseded, ok bool) {
 	return digest, superseded, digest != ""
 }
 
+// failedStep is the step ID Cloud Build marked FAILURE in bd, "" when it
+// names none: a build that ended FAILURE stopped at that step, which is what
+// a caller reading the log wants first. A build that ended TIMEOUT or
+// CANCELLED has no FAILURE step, and one whose steps the API did not return
+// has none either.
+func failedStep(bd *cloudbuild.Build) string {
+	for _, st := range bd.Steps {
+		if st != nil && st.Status == "FAILURE" {
+			return st.Id
+		}
+	}
+	return ""
+}
+
 // noPush reports whether bd is a prebuilt entry's run: the smoke-only request
 // is the only one without a step that pushes an image, and promote is that
 // step. Such a run smokes a reference somebody else published — it moves no
@@ -800,7 +827,12 @@ func (b *Builder) Wait(ctx context.Context, id string, poll time.Duration) (Buil
 		last = res
 		if slices.Contains(terminal, bd.Status) {
 			if bd.Status != "SUCCESS" {
-				return res, fmt.Errorf("Cloud Build build %s ended %s; its log is at %s", id, bd.Status, bd.LogUrl)
+				res.FailedStep = failedStep(bd)
+				at := ""
+				if res.FailedStep != "" {
+					at = " at step " + res.FailedStep
+				}
+				return res, fmt.Errorf("Cloud Build build %s ended %s%s; its log is at %s", id, bd.Status, at, bd.LogUrl)
 			}
 			if digest, superseded, ok := stepOutputs(bd); ok {
 				res.Digest, res.Superseded = digest, superseded

@@ -130,6 +130,10 @@ func MergeQueued(v View, cfg Config, queued []QueuedRun, note string, now time.T
 			i = len(v.Repos) - 1
 			index[row.Slug] = i
 		}
+		// The block's kill switch rides the row (D3704), as it does for a
+		// registry row (Build): a queued run of a killed repository says
+		// `killed` on its own row whether or not it has started.
+		row.RepoKilled = v.Repos[i].Kill.On
 		v.Repos[i].Runs = append(v.Repos[i].Runs, row)
 		touched[row.Slug] = true
 	}
