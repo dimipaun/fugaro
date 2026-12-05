@@ -151,6 +151,34 @@ func (e *foldEnv) summary() map[string]any {
 	return m
 }
 
+// summaries reads the per-plan summaries back through the real reader: the
+// reader the window reads a plan's runs through (GF2).
+func (e *foldEnv) summaries(plans ...string) map[string]PlanSummary {
+	e.t.Helper()
+	r, ok := e.reader().(PlanSummaryReader)
+	if !ok {
+		e.t.Fatal("the index reader answers no per-plan summaries")
+	}
+	got, err := r.Summaries(context.Background(), plans)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return got
+}
+
+// deleteDoc removes one index document, the state a plan with entries and no
+// summary is in for the backfill test.
+func (e *foldEnv) deleteDoc(coll, id string) {
+	e.t.Helper()
+	client, err := firestore.New(e.fs.URL, "aurora-fp", oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "tok-SECRET"}))
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	if err := client.Delete(context.Background(), coll, id); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
 // keys lists the runs bucket's object names, which is how a fold that wrote a
 // run object would be caught.
 func (e *foldEnv) keys() []string {
@@ -748,5 +776,106 @@ func TestFoldProjectsTheTaskBranch(t *testing.T) {
 	}
 	if _, ok := two["record"]; ok {
 		t.Fatalf("a run that never finalized carries a record: %v", two)
+	}
+}
+
+// TestFoldUpdatesPlanSummary is GF2's own acceptance: writing an index entry
+// with a plan task updates that plan's summary in the same leased fold, so the
+// window can read one small document per plan instead of one query per plan
+// (C-PLANSUM, D3710). The summary carries the run's own facts -- its status,
+// its outcome and the pull request it recorded -- and the moment it last
+// changed, which is what the window's quiet rule is measured against.
+func TestFoldUpdatesPlanSummary(t *testing.T) {
+	e := newFoldEnv(t)
+	started := foldNow.Add(-3 * time.Hour)
+	rec := foldRecord(runOne, runstore.StatusSucceeded, started, foldCost(3.5, 1.0, 0.25, true))
+	rec.Outcome, rec.PR = runstore.OutcomeReady, &runstore.PRRef{Number: 3540}
+	e.agent(foldSlug, runOne, started)
+	e.objects(foldSlug, foldSpec(runOne), foldLaunch(runOne, started.Add(-time.Minute)), rec)
+
+	if _, err := e.fold(); err != nil {
+		t.Fatal(err)
+	}
+
+	got := e.summaries("console-fixes")
+	ps, ok := got["console-fixes"]
+	if !ok {
+		t.Fatalf("the fold wrote no summary for the plan: %v", got)
+	}
+	if ps.Plan != "console-fixes" {
+		t.Fatalf("summary plan = %q", ps.Plan)
+	}
+	latest, ok := ps.Tasks["console-fixes/RI4"]
+	if !ok {
+		t.Fatalf("the summary carries no task: %+v", ps)
+	}
+	want := TaskLatest{
+		RunID: runOne, State: runstore.StatusSucceeded, Outcome: runstore.OutcomeReady,
+		PR: 3540, At: started.Add(20 * time.Minute),
+	}
+	if latest != want {
+		t.Fatalf("task = %+v, want %+v", latest, want)
+	}
+	if !ps.UpdatedAt.Equal(foldNow) {
+		t.Fatalf("updated_at = %s, want the fold's own moment %s", ps.UpdatedAt, foldNow)
+	}
+	// A plan the fold has not touched is absent, not an error: nothing wrote a
+	// summary for it.
+	if _, ok := got["legacy-console"]; ok {
+		t.Fatalf("a plan with no entries got a summary: %v", got)
+	}
+}
+
+// TestFoldBackfillsMissingSummary is the fold's backfill (D3710, amended): a
+// plan that has entries and no summary -- an index built before the summary
+// existed, or one whose summary was lost -- is rebuilt from the plan's own
+// entries on the next pass that folds one of its runs. The rebuilt summary
+// carries every task of the plan, not only the run that triggered it.
+func TestFoldBackfillsMissingSummary(t *testing.T) {
+	e := newFoldEnv(t)
+	oneAt, twoAt := foldNow.Add(-3*time.Hour), foldNow.Add(-2*time.Hour)
+	e.agent(foldSlug, runOne, oneAt)
+	e.agent(foldSlug, runTwo, twoAt)
+	e.objects(foldSlug, foldSpec(runOne), foldLaunch(runOne, oneAt.Add(-time.Minute)),
+		foldRecord(runOne, runstore.StatusSucceeded, oneAt, foldCost(3.5, 1.0, 0.25, true)))
+	// A second task of the same plan: the backfill has to carry it too.
+	specTwo, launchTwo := foldSpec(runTwo), foldLaunch(runTwo, twoAt.Add(-time.Minute))
+	specTwo.PlanTask, launchTwo.PlanTask = "console-fixes/GF2", "console-fixes/GF2"
+	e.objects(foldSlug, specTwo, launchTwo, foldRecord(runTwo, runstore.StatusFailed, twoAt, foldCost(1.0, 0.0, 0.0, false)))
+
+	if _, err := e.fold(); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.summaries("console-fixes")["console-fixes"].Tasks; len(got) != 2 {
+		t.Fatalf("the first fold wrote %d tasks, want 2: %+v", len(got), got)
+	}
+
+	// The summary is lost, as an index built before the summary existed looks.
+	e.deleteDoc(PlanSummaryCollection, PlanSummaryDocumentID("console-fixes"))
+	if _, ok := e.fs.Value(PlanSummaryCollection, PlanSummaryDocumentID("console-fixes")); ok {
+		t.Fatal("the summary was not deleted")
+	}
+
+	// One run changes, and the next pass rebuilds the whole plan's summary --
+	// both tasks, from the plan's entries. The heartbeat moves with the record
+	// so the fold's discovery sees the run: the stamp is already at foldNow.
+	e.record(foldSlug, foldRecord(runOne, runstore.StatusSucceeded, oneAt, foldCost(9.0, 0.0, 0.0, false)))
+	e.agent(foldSlug, runOne, foldNow)
+	if _, err := e.fold(); err != nil {
+		t.Fatal(err)
+	}
+	ps, ok := e.summaries("console-fixes")["console-fixes"]
+	if !ok {
+		t.Fatal("the fold did not rebuild the plan's summary")
+	}
+	if len(ps.Tasks) != 2 {
+		t.Fatalf("the backfill carries %d tasks, want both: %+v", len(ps.Tasks), ps.Tasks)
+	}
+	if _, ok := ps.Tasks["console-fixes/RI4"]; !ok {
+		t.Fatalf("the backfill dropped the changed task: %+v", ps.Tasks)
+	}
+	untouched, ok := ps.Tasks["console-fixes/GF2"]
+	if !ok || untouched.RunID != runTwo || untouched.State != runstore.StatusFailed {
+		t.Fatalf("the backfill dropped the untouched task: %+v", ps.Tasks)
 	}
 }

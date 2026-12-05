@@ -44,7 +44,7 @@ working around it.
 | `plan` | string | the plan's id as `plan.IDFromPath` gives it |
 | `nodes` | array | the tasks this read hands a renderer, each `{id, state, title}` |
 | `edges` | array | `{from, to}`, both ends ids of this plan's `nodes`: `from` is the task and `to` is what it needs, the direction the CLI's wire edges already carry (contract §6.22) |
-| `done_count` | integer ≥ 0 | how many of the plan's tasks are closed — merged and cancelled (A3) |
+| `done_count` | integer ≥ 0 | how many of the plan's tasks are closed: a task whose latest run's outcome is done counts whatever its merge mark, and a cancelled task counts (D3708, A3) |
 | `more` | array | one entry per cut point, `{after, count}`: `after` is the drawn node the chain was cut after and `count` is how many nodes that cut hides, at least 1 |
 | `next_page` | string or null | only on an expand: the token that reads the page after this one, `null` (or absent) when this answer is the last page |
 
@@ -64,7 +64,7 @@ word, and a page never carries one that belongs to the other page.
 `next_page`. `--expand` answers for **one** plan — the renderer already holds the rest — and its
 `nodes` and `edges` are one page of that plan's closed or cut work:
 
-- `--expand <plan>` — the done page: the plan's merged and cancelled tasks, in the read's stable
+- `--expand <plan>` — the done page: the plan's closed tasks, in the read's stable
   order.
 - `--expand <plan> --node <after>` — the page behind the cut point whose `after` is that node: the
   nodes that cut hides, in the same stable order.

@@ -169,6 +169,36 @@ func (r *firestoreReader) Summary(ctx context.Context) (Summary, error) {
 	return r.summary(ctx)
 }
 
+// Summaries reads one per-plan summary per plan in plans, keyed by plan id: the
+// reader the window reads a plan's runs through (C-PLANSUM, D3710). A plan the
+// index has no summary for is left out of the map and is not an error -- the
+// window reads such a plan the old way and writes nothing -- and only a read
+// that could not be made at all returns one.
+func (r *firestoreReader) Summaries(ctx context.Context, plans []string) (map[string]PlanSummary, error) {
+	if r.db == nil {
+		return nil, errors.New("runindex: the summary reader needs a Firestore client")
+	}
+	out := make(map[string]PlanSummary, len(plans))
+	for _, plan := range plans {
+		doc, err := r.db.Get(ctx, PlanSummaryCollection, PlanSummaryDocumentID(plan))
+		if errors.Is(err, firestore.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("runindex: reading the summary of %s: %w", plan, err)
+		}
+		var ps PlanSummary
+		if err := fromDoc(doc, &ps); err != nil {
+			return nil, err
+		}
+		out[plan] = ps
+	}
+	return out, nil
+}
+
+// firestoreReader is C-PLANSUM's real PlanSummaryReader (GF2).
+var _ PlanSummaryReader = (*firestoreReader)(nil)
+
 // summary reads `runIndexMeta/summary`, or answers the summary of an index
 // that has never folded.
 //
@@ -552,7 +582,7 @@ func mergeEntry(e Entry, o overlayRow) Entry {
 // alternative is a row shown under a filter it may not match at all, and a run
 // the fold has not read yet is in the index within one fold either way.
 func overlayMatches(o overlayRow, f Filter) bool {
-	if f.PlanTask != "" || f.PlanPrefix != "" || f.PR != 0 || f.Mine != "" || f.Batch != "" {
+	if f.PlanTask != "" || f.PlanPrefix != "" || !f.UpdatedAfter.IsZero() || f.PR != 0 || f.Mine != "" || f.Batch != "" {
 		return false
 	}
 	if len(f.Slugs) > 0 && !slices.Contains(f.Slugs, o.Slug) {
@@ -601,6 +631,7 @@ func checkFilter(f Filter) error {
 	}{
 		{"plan", f.PlanPrefix != ""},
 		{"plan_task", f.PlanTask != ""},
+		{"updated_after", !f.UpdatedAfter.IsZero()},
 		{"pr", f.PR != 0},
 		{"requested_by", f.Mine != ""},
 		{"batch", f.Batch != ""},
@@ -610,13 +641,21 @@ func checkFilter(f Filter) error {
 		}
 	}
 	if keys > 1 {
-		return errors.New("runindex: the index carries one key filter at a time: a page is one plan, one plan task, one pull request, one identity or one batch, never two")
+		return errors.New("runindex: the index carries one key filter at a time: a page is one plan, one plan task, every plan task, one pull request, one identity or one batch, never two")
 	}
-	// A per-plan read is one range query over the plan's whole prefix, and a
-	// page of it would need a cursor over the range's own order. No caller
-	// pages one: `plan status` reads a plan's runs whole (D3535).
-	if f.PlanPrefix != "" && (f.After != "" || f.Limit > 0) {
-		return errors.New("runindex: a per-plan read is one range query over the whole plan: it takes no limit and no cursor")
+	// A per-plan read is one range query over the plan's whole prefix, and the
+	// recent-entries read is one over the sort key's window; a page of either
+	// would need a cursor over the range's own order. No caller pages one:
+	// `plan status` reads a plan's runs, or the runs no summary holds, whole
+	// (D3535, D3710).
+	if (f.PlanPrefix != "" || !f.UpdatedAfter.IsZero()) && (f.After != "" || f.Limit > 0) {
+		return errors.New("runindex: a whole-plan read is one range query: it takes no limit and no cursor")
+	}
+	// The two ranges are the plan task's prefix and the sort key's window, and
+	// a query carries one; a window over the sort key beside a window over the
+	// run's start is two orders for one page.
+	if !f.UpdatedAfter.IsZero() && !f.Since.IsZero() {
+		return errors.New("runindex: a page cannot carry both an updated-after window and a run-start window")
 	}
 	if f.Active && len(f.States) > 0 {
 		return errors.New("runindex: the active set and an explicit state are two answers to one question")
@@ -633,9 +672,12 @@ func checkFilter(f Filter) error {
 // values -- several repositories, several states -- is one query per pair the
 // closed list of composite indexes carries, and never a scan: the number of
 // requests is the values the caller named, not the history behind them (F10).
-// The one range is the per-plan read (Filter.PlanPrefix): a single query over
-// the plan task's prefix, which is what turns a plan's runs from one query per
-// node into one query per plan (D3535).
+// The ranges are the per-plan read (Filter.PlanPrefix), one query over the plan
+// task's prefix, which is what turns a plan's runs from one query per node into
+// one query per plan (D3535), and the recent-entries read
+// (Filter.UpdatedAfter), one query over the sort key's window, which is what
+// bounds the window read by the time it cares about rather than by the
+// repository's history (D3710).
 //
 // The active set is the runs whose own status is running. It is what the
 // overlay's live entries are merged with, and it is why a run that ended after
@@ -643,7 +685,13 @@ func checkFilter(f Filter) error {
 // it ended, and the merge settles it.
 func queriesOf(f Filter) []firestore.Query {
 	key := map[string]any{}
-	var rng *firestore.Range
+	var (
+		rng *firestore.Range
+		// rngDesc orders the range's own field descending, which the sort key's
+		// window needs: there the range and the order are one field (the
+		// slug ASC, updated_at DESC row the plain listing already reads).
+		rngDesc bool
+	)
 	switch {
 	case f.PlanPrefix != "":
 		// The plan's tasks are the plan task values that begin with "<plan>/".
@@ -654,6 +702,13 @@ func queriesOf(f Filter) []firestore.Query {
 		// the range and is dropped by the exact-plan check in page; a sibling
 		// ("<plan>-x/<task>") falls outside it.
 		rng = &firestore.Range{Field: "plan_task", From: f.PlanPrefix + "/", To: f.PlanPrefix + "0"}
+	case !f.UpdatedAfter.IsZero():
+		// The sort key's own window: at least the moment, with no upper bound,
+		// ordered by that key descending -- the row `slug` ASC, `updated_at`
+		// DESC serves it. What it returns is the repository's recent runs, and
+		// the window read drops the ones carrying no plan task.
+		rng = &firestore.Range{Field: sortField, From: f.UpdatedAfter}
+		rngDesc = true
 	case f.PlanTask != "":
 		key["plan_task"] = f.PlanTask
 	case f.PR != 0:
@@ -699,6 +754,11 @@ func queriesOf(f Filter) []firestore.Query {
 			switch {
 			case windowed(f):
 				orders = []firestore.Order{{Field: nameField, Direction: "DESCENDING"}}
+			case rng != nil && rngDesc:
+				// The sort key's window: the range's field is the first
+				// clause, as the service requires, and it is ordered the way
+				// the row the plain listing reads carries it.
+				orders = []firestore.Order{{Field: rng.Field, Direction: "DESCENDING"}}
 			case rng != nil:
 				// The range's field is the first clause, as the service
 				// requires, and the composite index the slug and the plan task

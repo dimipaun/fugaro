@@ -67,9 +67,10 @@ func newPlanStatusCmd() *cobra.Command {
 		Long: "Print every plan's graph under docs/, with each task's state from the runs.\n\n" +
 			"A task's state joins the graph to the runs the project's index holds:\n" +
 			"running with the stage of the run working on it, done when the run's pull\n" +
-			"request is merged, cancelled when the task's only run was, blocked while a\n" +
-			"task it needs is not done, ready when the work can start (the task a launch\n" +
-			"may act on), and not-started otherwise.\n\n" +
+			"request is merged or a commit on the default branch names its merge,\n" +
+			"cancelled when the task's only run was, blocked while a task it needs is\n" +
+			"not done, ready when the work can start (the task a launch may act on),\n" +
+			"and not-started otherwise.\n\n" +
 			"A run joins a task by the --plan-task its launch recorded, and only when it\n" +
 			"is a run of this checkout's own repository: a run of another repository\n" +
 			"naming the same task is ignored. The join is display-only — nothing here\n" +
@@ -83,12 +84,17 @@ func newPlanStatusCmd() *cobra.Command {
 			"Whether a pull request is merged is asked of your own gh, when it is\n" +
 			"installed, and only about a pull request of this checkout's own\n" +
 			"repository: a run that recorded another repository's pull request is not\n" +
-			"merged here. Where gh cannot answer (a Bitbucket repository, no gh, a\n" +
-			"lookup that failed, one past the 32) a task whose run recorded a ready pull\n" +
-			"request shows done with the mark \"merge unknown\" rather than nothing.\n\n" +
-			"--no-merges does not ask your gh at all: every task whose run recorded a\n" +
-			"ready pull request reads the same way, and the document says merges_read is\n" +
-			"false. It is the read a screen paints before merge state.\n\n" +
+			"merged here. A task's merge is found from its own pull request when the run\n" +
+			"recorded one, else from a commit on the default branch whose subject names\n" +
+			"the plan and the task id, so a task merged there is done whatever its runs\n" +
+			"ended as. Where gh cannot answer (a Bitbucket repository, no gh, a lookup\n" +
+			"that failed, one past the 32) a task whose run recorded a ready pull request\n" +
+			"and whose merge no commit names shows done with the mark \"merge unknown\"\n" +
+			"rather than nothing.\n\n" +
+			"--no-merges reads no merge state at all, from gh or the default branch:\n" +
+			"every task whose run recorded a ready pull request reads the same way, and\n" +
+			"the document says merges_read is false. It is the read a screen paints\n" +
+			"before merge state.\n\n" +
 			"Two artifacts that would be one plan id — docs/plans/foo.graph.json and\n" +
 			"docs/plans/foo/bar.graph.json both give plans/foo — cannot be joined apart,\n" +
 			"so the second is not listed and a warning names both.\n\n" +
@@ -309,6 +315,15 @@ func runPlanStatus(cmd *cobra.Command, o *planStatusOptions) error {
 		return runPlanStatusWindow(cmd, o, plans, paths, cat, doc, warn)
 	}
 
+	// A task's merge on the default branch is a done fact the runs cannot give
+	// (plan/state.go's answerOf): a superseded attempt, a run that failed or
+	// left a draft, or no run at all. --no-merges asks for no merge state at
+	// all, so it reads none.
+	var merged map[string]map[string]bool
+	if !o.noMerges {
+		merged = planMergedTasks(ctx, plans, warn)
+	}
+
 	// The runs of this checkout's own repository. An origin that cannot be read
 	// is not a reason to refuse the read: a plan's graph says a great deal on
 	// its own, and what is lost is said in a warning. The join itself is
@@ -390,6 +405,7 @@ func runPlanStatus(cmd *cobra.Command, o *planStatusOptions) error {
 		// turns on.
 		st, err := plan.State(p.ID, p.Doc, joined, plan.StateOptions{
 			Artifact: path, Repo: doc.Repo, All: true, Catalogue: cat, Merge: merge,
+			Merged: merged[p.ID],
 		})
 		if err != nil {
 			fmt.Fprintf(errw, "warning: %s\n", oneLine(err.Error()))
@@ -486,6 +502,7 @@ func openPlanStatusCloud(ctx context.Context, o *planStatusOptions) (planStatusC
 // one question.
 func runPlanStatusWindow(cmd *cobra.Command, o *planStatusOptions, plans []plan.PlanRef, paths map[string]string, cat streams.Catalogue, doc planStatusDoc, warn func(string)) error {
 	ctx := cmd.Context()
+	now := time.Now().UTC()
 	expandSet := cmd.Flags().Changed("expand")
 	switch {
 	case o.window && expandSet:
@@ -509,7 +526,15 @@ func runPlanStatusWindow(cmd *cobra.Command, o *planStatusOptions, plans []plan.
 	}
 
 	var merge plan.MergeCheck
+	// The merge on the default branch is read here as the plain read reads it
+	// (planMergedTasks), so the two agree about a task's state; --no-merges
+	// asks for no merge state at all.
+	var merged map[string]map[string]bool
+	if !o.noMerges {
+		merged = planMergedTasks(ctx, plans, warn)
+	}
 	entries := []runindex.Entry{}
+	last := map[string]time.Time{}
 	cloud, ok, err := openPlanStatusCloud(ctx, o)
 	if err != nil {
 		return err
@@ -523,7 +548,7 @@ func runPlanStatusWindow(cmd *cobra.Command, o *planStatusOptions, plans []plan.
 		// The merge lookups are read before the follow-up pass because they are
 		// what says which tasks the window draws, and the pass is scoped to
 		// those. They are the plain read's own over the same runs.
-		entries, err = planIndexByPlan(ctx, cloud.reader, plans, cloud.slug, warn)
+		entries, last, err = planWindowRuns(ctx, cloud.reader, plans, cloud.repo, cloud.slug, warn)
 		if err != nil {
 			return err
 		}
@@ -532,7 +557,7 @@ func runPlanStatusWindow(cmd *cobra.Command, o *planStatusOptions, plans []plan.
 		if !o.noMerges {
 			merge = planMerges(ctx, joined, doc.Repo, warn)
 		}
-		open := windowOpenTasks(plans, paths, joined, doc.Repo, cat, merge)
+		open := windowOpenTasks(plans, paths, joined, doc.Repo, cat, merge, merged)
 		prs := []int{}
 		seen := map[int]bool{}
 		for _, e := range entries {
@@ -562,6 +587,7 @@ func runPlanStatusWindow(cmd *cobra.Command, o *planStatusOptions, plans []plan.
 		// done page both read the closed nodes: a collapsed read carries none.
 		st, err := plan.State(p.ID, p.Doc, joined, plan.StateOptions{
 			Artifact: paths[p.ID], Repo: doc.Repo, All: true, Catalogue: cat, Merge: merge,
+			Merged: merged[p.ID],
 		})
 		if err != nil {
 			fmt.Fprintf(errw, "warning: %s\n", oneLine(err.Error()))
@@ -587,25 +613,184 @@ func runPlanStatusWindow(cmd *cobra.Command, o *planStatusOptions, plans []plan.
 		page.Warnings = doc.Warnings
 		return printPlanWindow(cmd.OutOrStdout(), page, o.asJSON)
 	}
+	// A plan with no running or ready task and no run in fourteen days is folded
+	// out of the window and into its one quiet node (D3709). An --expand is never
+	// folded: the caller named that plan, so it is drawn.
+	states, quiet := plan.FoldQuiet(states, last, now)
 	window := plan.Window(states)
+	window.Quiet = quiet
 	window.Warnings = doc.Warnings
 	return printPlanWindow(cmd.OutOrStdout(), window, o.asJSON)
 }
 
-// planEntriesOnce is the entries of one read, each run once and in the order the
-// queries answered: the per-plan pass and the follow-up pass answer the same run
-// where a run's pull request is one the plans' own runs carry, and joining it
-// twice would count it twice.
+// planEntriesOnce is the entries of one read, each run once, keeping the newest
+// account of it. The summary pass and the recent pass answer the same run where
+// a summary folded it and the index has updated it since — a run folded as
+// running that has finished — and the newer entry is the one laid over the
+// summary, so the older is dropped rather than the first seen kept. The order
+// is the queries' own otherwise: the per-plan pass and the follow-up pass answer
+// the same run where a run's pull request is one the plans' own runs carry, and
+// joining it twice would count it twice.
 func planEntriesOnce(entries []runindex.Entry) []runindex.Entry {
 	out := make([]runindex.Entry, 0, len(entries))
-	seen := map[string]bool{}
+	at := map[string]int{}
 	for _, e := range entries {
-		if !seen[e.RunID] {
-			seen[e.RunID] = true
+		i, ok := at[e.RunID]
+		if !ok {
+			at[e.RunID] = len(out)
+			out = append(out, e)
+			continue
+		}
+		if e.UpdatedAt.After(out[i].UpdatedAt) {
+			out[i] = e
+		}
+	}
+	return out
+}
+
+// planWindowRuns reads the runs a window joins, in the shape D3710 fixes: one
+// summary per plan where the index keeps one, the per-plan query for a plan it
+// does not, and one recent-entries range query over everything the summaries
+// have not seen. last is each plan's latest run moment, which is what the quiet
+// rule (D3709) is measured against.
+//
+// The summaries make the read cost what a project's open work holds rather than
+// what its history holds: a plan's runs come from one small document instead of
+// one query carrying every run of the plan. The per-plan query remains for the
+// plan the fold has not reached, which is the read this command always made, and
+// nothing here writes a summary (only the fold does, D3710).
+func planWindowRuns(ctx context.Context, reader runindex.Reader, plans []plan.PlanRef, repo, slug string, warn func(string)) ([]runindex.Entry, map[string]time.Time, error) {
+	summaries, err := planSummaries(ctx, reader, plans)
+	if err != nil {
+		return nil, nil, err
+	}
+	entries := []runindex.Entry{}
+	last := map[string]time.Time{}
+	for _, e := range summaryEntries(summaries, repo) {
+		entries = append(entries, e)
+		if p := planPartOf(e.PlanTask); p != "" {
+			last[p] = laterOf(last[p], e.UpdatedAt)
+		}
+	}
+	// A plan with no summary is read the old way and nothing is written: the
+	// index the fold has not reached is not a reason to print a plan with no
+	// runs.
+	plain, err := planIndexByPlan(ctx, reader, plansNoSummary(plans, summaries), slug, warn)
+	if err != nil {
+		return nil, nil, err
+	}
+	recent, err := planRecentEntries(ctx, reader, summaries, slug)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, e := range append(plain, recent...) {
+		entries = append(entries, e)
+		if p := planPartOf(e.PlanTask); p != "" {
+			last[p] = laterOf(last[p], e.UpdatedAt)
+		}
+	}
+	return planEntriesOnce(entries), last, nil
+}
+
+// planSummaries reads one summary per plan, when the index's reader answers
+// them. A reader that cannot — the stub between C-PLANSUM and the fold's real
+// one, or an installation with no index — answers none for every plan, which is
+// an index the fold has not reached: every plan is then read the old way.
+func planSummaries(ctx context.Context, reader runindex.Reader, plans []plan.PlanRef) (map[string]runindex.PlanSummary, error) {
+	r, ok := reader.(runindex.PlanSummaryReader)
+	if !ok {
+		r = runindex.NoPlanSummaries{}
+	}
+	ids := make([]string, 0, len(plans))
+	for _, p := range plans {
+		ids = append(ids, p.ID)
+	}
+	return r.Summaries(ctx, ids)
+}
+
+// plansNoSummary is the plans the index keeps no summary for: the ones read with
+// the per-plan query (D3710).
+func plansNoSummary(plans []plan.PlanRef, summaries map[string]runindex.PlanSummary) []plan.PlanRef {
+	out := make([]plan.PlanRef, 0, len(plans))
+	for _, p := range plans {
+		if _, ok := summaries[p.ID]; !ok {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// summaryEntries turns the summaries' task entries into the index entries the
+// join reads: one per plan task a run worked on, carrying the run's own facts.
+//
+// A summary keeps no pull request URL, so a task whose run recorded a ready pull
+// request cannot be looked up here and reads done with the merge-unknown mark —
+// which the window counts closed (D3708). repo is the checkout's own repository,
+// without which no summary entry would join, and the task is the entry's own
+// plan task, which the summary keyed it by.
+func summaryEntries(summaries map[string]runindex.PlanSummary, repo string) []runindex.Entry {
+	var out []runindex.Entry
+	for _, s := range summaries {
+		for key, t := range s.Tasks {
+			e := runindex.Entry{
+				RunID: t.RunID, Repo: repo, PlanTask: key,
+				Status: t.State, PR: t.PR, UpdatedAt: t.At,
+			}
+			if t.Outcome != "" || t.PR != 0 {
+				rec := &runstore.Record{Outcome: t.Outcome}
+				if t.PR != 0 {
+					rec.PR = &runstore.PRRef{Number: t.PR}
+				}
+				e.Record = rec
+			}
 			out = append(out, e)
 		}
 	}
 	return out
+}
+
+// planRecentEntries is the one range query that covers the gap between the
+// summaries and now: every index entry updated after the oldest summary, laid
+// over it so a run the fold has not reached shows and a plan with one is never
+// quiet (D3710). It is made once for the whole read, and only when the index
+// keeps a summary at all — an index with none is read entirely the old way,
+// with no gap to cover.
+//
+// The bound is the entry's own UpdatedAt (Filter.UpdatedAfter), which is the
+// index's sort key: a run launched before the oldest summary and finished after
+// it is one this read must find, and the run's start (Filter.Since) would miss
+// it. It is bounded by time and not by plan, so the entries carrying no plan
+// task — which no summary can place on a plan — are dropped here.
+func planRecentEntries(ctx context.Context, reader runindex.Reader, summaries map[string]runindex.PlanSummary, slug string) ([]runindex.Entry, error) {
+	if len(summaries) == 0 {
+		return nil, nil
+	}
+	oldest := time.Time{}
+	for _, s := range summaries {
+		if oldest.IsZero() || s.UpdatedAt.Before(oldest) {
+			oldest = s.UpdatedAt
+		}
+	}
+	page, err := reader.List(ctx, runindex.Filter{Slugs: []string{slug}, UpdatedAfter: oldest})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]runindex.Entry, 0, len(page.Entries))
+	for _, e := range page.Entries {
+		if e.PlanTask != "" {
+			out = append(out, e)
+		}
+	}
+	return out, nil
+}
+
+// laterOf is the later of two run moments, and b when a is zero: a plan's latest
+// run moment, gathered from the summaries and the recent entries alike.
+func laterOf(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+	return a
 }
 
 // windowOpenTasks is the plan tasks the window draws, as `<plan>/<task>`: every
@@ -615,17 +800,20 @@ func planEntriesOnce(entries []runindex.Entry) []runindex.Entry {
 // reads its pull request again.
 //
 // A plan this read refuses contributes nothing: it is not drawn either.
-func windowOpenTasks(plans []plan.PlanRef, paths map[string]string, joined []plan.RunFact, repo string, cat streams.Catalogue, merge plan.MergeCheck) map[string]bool {
+func windowOpenTasks(plans []plan.PlanRef, paths map[string]string, joined []plan.RunFact, repo string, cat streams.Catalogue, merge plan.MergeCheck, merged map[string]map[string]bool) map[string]bool {
 	open := map[string]bool{}
 	for _, p := range plans {
 		st, err := plan.State(p.ID, p.Doc, joined, plan.StateOptions{
 			Artifact: paths[p.ID], Repo: repo, All: true, Catalogue: cat, Merge: merge,
+			Merged: merged[p.ID],
 		})
 		if err != nil {
 			continue
 		}
 		for _, n := range st.Nodes {
-			if !n.Closed {
+			// The window's own closed rule (D3708): a task whose run ended done
+			// is not drawn, so its pull request is not asked about again.
+			if !plan.WindowClosed(n) {
 				open[p.ID+"/"+n.ID] = true
 			}
 		}
@@ -657,7 +845,7 @@ func printPlanWindow(w io.Writer, doc plan.WindowDoc, asJSON bool) error {
 	for _, line := range doc.Warnings {
 		fmt.Fprintf(w, "warning: %s\n", line)
 	}
-	if len(doc.Plans) == 0 {
+	if len(doc.Plans) == 0 && doc.Quiet == nil {
 		fmt.Fprintf(w, "no plan found under %s\n", planDocsDir)
 		return nil
 	}
@@ -675,6 +863,13 @@ func printPlanWindow(w io.Writer, doc plan.WindowDoc, asJSON bool) error {
 			fmt.Fprintf(w, "  +%d more after %s\n", m.Count, planCell(m.After))
 		}
 		fmt.Fprintf(w, "  %d done\n", p.DoneCount)
+	}
+	if doc.Quiet != nil {
+		if len(doc.Plans) > 0 {
+			fmt.Fprintln(w)
+		}
+		fmt.Fprintf(w, "%d quiet %s: %s\n", doc.Quiet.Count,
+			planWord(doc.Quiet.Count, "plan", "plans"), planCell(strings.Join(doc.Quiet.Plans, " ")))
 	}
 	if doc.NextPage != "" {
 		fmt.Fprintf(w, "next page: %s\n", planCell(doc.NextPage))
@@ -924,6 +1119,100 @@ func planEntryTask(e runindex.Entry) string {
 		return ""
 	}
 	return safetext.Field(e.PlanTask)
+}
+
+// planMergedTasks reads the checkout's default branch and answers, per plan id,
+// the task ids whose merge is on it: a commit whose subject names the plan and
+// the task id, the rule docs/status.md counts a plan's merged tasks by. It is
+// the read's second source of a done fact (plan/state.go's answerOf), after the
+// gh lookup: a task merged on the default branch is done whatever its runs
+// ended as, which is what keeps a merged task whose run failed, left a draft,
+// or was never recorded off the blocked and ready lists.
+//
+// It reads git and nothing else — no gh, no bucket, and the run index is not
+// written — so it costs one local process whatever the project holds. A
+// checkout with no default branch to read answers nil, and the read then falls
+// back to the lookup alone, as it did before.
+func planMergedTasks(ctx context.Context, plans []plan.PlanRef, warn func(string)) map[string]map[string]bool {
+	if len(plans) == 0 {
+		return nil
+	}
+	ref := defaultBranchRef(ctx, ".")
+	if ref == "" {
+		return nil
+	}
+	subjects, err := planCommitSubjects(ctx, ref, plans)
+	if err != nil {
+		warn("the default branch's commits could not be read: a merged task with no run shows as its runs left it")
+		return nil
+	}
+	out := map[string]map[string]bool{}
+	for _, p := range plans {
+		if ids := planMergedIDs(p.ID, p.Doc, subjects); len(ids) > 0 {
+			out[p.ID] = ids
+		}
+	}
+	return out
+}
+
+// planCommitSubjects is the default branch's commit subjects, read once for
+// every plan: git is asked only about commits whose message names one of the
+// plan ids, so the read is bounded by the plans rather than by the whole
+// history. The plan ids are matched as fixed strings, and --end-of-options
+// keeps the ref out of the option position.
+func planCommitSubjects(ctx context.Context, ref string, plans []plan.PlanRef) ([]string, error) {
+	args := []string{"log", "--format=%s", "--fixed-strings"}
+	for _, p := range plans {
+		args = append(args, "--grep="+p.ID)
+	}
+	args = append(args, "--end-of-options", ref)
+	out, err := gitCmd(ctx, ".", args...).Output()
+	if err != nil {
+		return nil, err
+	}
+	subjects := []string{}
+	for _, line := range strings.Split(string(out), "\n") {
+		if line != "" {
+			subjects = append(subjects, line)
+		}
+	}
+	return subjects, nil
+}
+
+// planMergedIDs is the task ids of one plan that a commit subject names: the
+// plan id as a whole word, and the next word the task id — `plan X10:` in the
+// subjects this repository writes, and `# Task: plan X10: ...` for one that
+// carries a brief's title line. The task word's trailing punctuation goes
+// before it is matched (a task id is letters, digits, '.', '_' and '-'), and a
+// word that is no task id of this plan names nothing.
+func planMergedIDs(planID string, doc plan.Document, subjects []string) map[string]bool {
+	ids := make(map[string]bool, len(doc.Nodes))
+	for _, n := range doc.Nodes {
+		ids[n.ID] = true
+	}
+	out := map[string]bool{}
+	for _, s := range subjects {
+		words := strings.Fields(s)
+		for i := 0; i+1 < len(words); i++ {
+			if words[i] != planID {
+				continue
+			}
+			if id := planTaskWord(words[i+1]); ids[id] {
+				out[id] = true
+			}
+		}
+	}
+	return out
+}
+
+// planTaskWord is a commit subject's word as a plan task id: its trailing
+// punctuation goes, and nothing else does, because a task id is letters,
+// digits, '.', '_' and '-' (task.PlanTaskElemRE). "X10:" is X10, and "X10." is
+// X10.
+func planTaskWord(w string) string {
+	return strings.TrimRightFunc(w, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '.' || r == '_' || r == '-')
+	})
 }
 
 // planMerges asks gh about every pull request the joined runs carry, once each,
@@ -1267,6 +1556,18 @@ func (in planEstimateInputs) progress(planID string, doc plan.Document, nodes []
 		out[n.ID] = p
 	}
 	return out
+}
+
+// planPartOf is the plan a plan task belongs to: everything before its last
+// slash, which is the plan id a launcher writes as `<plan>/<task>` (the join's
+// own split, plan/splitPlanTask). It is read here only to attribute an entry's
+// run moment to a plan for the quiet rule.
+func planPartOf(planTask string) string {
+	i := strings.LastIndexByte(planTask, '/')
+	if i <= 0 {
+		return ""
+	}
+	return planTask[:i]
 }
 
 // planClaim is the task of this plan a run's plan_task claims, and "" for a

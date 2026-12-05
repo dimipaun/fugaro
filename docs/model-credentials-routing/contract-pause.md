@@ -20,7 +20,7 @@ container — which is the property the whole mechanism exists for (D138's rule,
 | `pause.json` (`runstore.PauseRecord`) | the run's own bucket prefix | **the suspended run, inside the job** | the run that resumes it, and nobody else |
 | the paused node (`runstore.PauseNode`) | `paused/<slug>/<run>` in the Realtime Database (`runstore.PauseNodePath`) | **the credentials service alone** (R19, D3189) | the service, the orchestrator, and every launcher's view |
 | `/pause` (`runstore.PausePath`) | a request to the service | the suspended run, once it has saved | — |
-| `action`, `resume_at` (`runstore.PauseMemberAction`, `PauseMemberResumeAt`) | the service's exhausted answer | the credentials service | the gateway and the runner (PR2) |
+| `action`, `resume_at`, `why` (`runstore.PauseMemberAction`, `PauseMemberResumeAt`, `PauseMemberWhy`) | the service's exhausted answer | the credentials service | the gateway and the runner (PR2) |
 | `resumes` (`runstore.PauseMemberResumes`) | the resuming run's task | the resident orchestrator (PR4) | the resuming run (PR5) |
 | `resume_at`, `resumed_by` (`PauseMemberResumeAt`, `PauseMemberResumedBy`) | a run's row in `fugaro watch --json` and `runs ls --json` | the views (PR7) | people, the console and the mobile feed |
 
@@ -32,7 +32,7 @@ a word of it.
 
 ### `pause.json`
 
-`runstore.PauseVersion` is the format version, `version: 1` today, and the record carries four
+`runstore.PauseVersion` is the format version, `version: 1` today, and the record carries five
 members:
 
 | Member | What it is |
@@ -41,6 +41,11 @@ members:
 | `stage` | the stage that was running: the resumed run enters **that** stage, not the first one |
 | `session` | the name of the saved Claude Code session, which the resumed run restores (F34) |
 | `checkpoint` | the commit the suspended run pushed before it exited, which the resumed run checks out: a full commit id and nothing else (`gitops.ValidCommitSHA`) |
+| `why` | the cause the credentials service named for the suspension, when it named one: one short closed line (below) |
+
+`why` is optional and absent for a pause whose answer carried none, which is every service of a
+release behind this one. It is the cause the run was told (below, “The action the answer carries”),
+recorded so the run's own report and `fugaro diagnose` read the same words the service decided by.
 
 The session is saved and the work in progress is pushed as a checkpoint **before** the record is
 written (R18, F34): uncommitted work is lost unless it is pushed first
@@ -77,6 +82,7 @@ from the node instead.
 | `chain` | the id of the chain the run belongs to: `runstore.Chain`'s root (D1045) |
 | `paused_seconds` | the chain's paused time so far, this pause included, in seconds |
 | `cancelled` | the mark that stops the pause ever being resumed |
+| `why` | the cause the service named for the suspension, when it named one (optionally, below) |
 
 **The launcher and the resume time are the service's own record and never the job's** (R8, D3189).
 The service resolves the launcher from the verified owner of the run's slip and the pool from its
@@ -104,7 +110,7 @@ finds it in the chain: the run whose task names `resumes` with the paused run's 
 
 ### The action the answer carries
 
-When every source a chain can reach is exhausted, the service's refusal body gains two members,
+When every source a chain can reach is exhausted, the service's refusal body gains three members,
 and it decides which action the run is to take (R19 — the job follows the action, and the runner
 owns two rules: R10, a hotfix run treating `wait` and `pause` as `halt`, and R18's, a `pause` for a
 stage this image cannot resume waited out in the job instead):
@@ -133,11 +139,20 @@ nothing would ever resume what it recorded (D3186). The pause it names is never 
 `halt` the reset it refused to wait for, and neither carries a resume time, because neither is a
 pause.
 
+`why` (`runstore.PauseMemberWhy`) is the cause of the exhaustion, one short closed line a person
+reads, and rides with every action: the credential's name (never a value), the upstream status and
+error type, and the reset source — one of `unified-header`, `retry-after`, `backoff` or `quota`.
+It is optional and absent when the service has none to name; a reader that does not know it ignores
+it. The runner keeps it in the pause record's own `why`, in the pause's reason, and in the sentence
+a halted-for-credential run ends with, and `fugaro diagnose` and `runs show` print it on a paused
+or halted-for-credential run.
+
 **These members are sent only to a caller that sent the stage header** (R24, F57). The member is
 added to the answer for a caller that declared its stage and is absent from the answer to one that
 did not, so a gateway of a release behind — which decodes the refusal strictly — meets exactly
-today's answer and never a member it would refuse. The header itself belongs to the chain's
-contract (`internal/credsvc`'s stage header, C1) and not to this file.
+today's answer and never a member it would refuse. `why` rides the same gate and only ever
+alongside an action. The header itself belongs to the chain's contract (`internal/credsvc`'s stage
+header, C1) and not to this file.
 
 ### `/pause`
 

@@ -562,7 +562,12 @@ func shortGitHead(s string) string {
 	return s[:12]
 }
 
-// verifyPart is the section's account of the latest test record.
+// verifyPart is the section's account of the latest test record: its state, the
+// head it read, and the tests a rerun proved flaky. The run's own report says
+// the same (testsLine) and the record carries the list, but neither is what a
+// reader of the pull request sees: without the names here, a line that says the
+// suite passed is the whole story and the flake that was tolerated stays
+// silent (owner ruling 2026-12-04).
 func verifyPart(records []verify.Record) string {
 	for i := len(records) - 1; i >= 0; i-- {
 		v := records[i]
@@ -576,7 +581,19 @@ func verifyPart(records []verify.Record) string {
 		if !v.CleanTree {
 			state += " (tree not clean)"
 		}
-		return fmt.Sprintf("tests %s on `%s`", state, shortSHA(v.HeadSHA))
+		line := fmt.Sprintf("tests %s on `%s`", state, shortSHA(v.HeadSHA))
+		if len(v.Flaky) > 0 {
+			// The IDs come out of the repository's own reports, so each is
+			// escaped the way every other free text of the section is, and
+			// quoted the way the head is: a name is what a reader goes looking
+			// for, and the whole list is what the record and the report keep.
+			names := make([]string, 0, len(v.Flaky))
+			for _, id := range v.Flaky {
+				names = append(names, "`"+inlineText(id)+"`")
+			}
+			line += ", flaky: " + strings.Join(names, ", ")
+		}
+		return line
 	}
 	return "no test run yet"
 }

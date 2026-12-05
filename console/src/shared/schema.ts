@@ -109,6 +109,13 @@ export const WIRE_TEXT_CLASSES: Readonly<Record<string, TextClass>> = Object.fre
   // Repositories: the bucket key, and `owner/name`.
   slug: 'slug',
   repo: 'repository',
+  // A run's repositories as one list (D3705, C-REPOS): the repository it writes
+  // first, then its read-only context repositories. Each member is a repository
+  // name, the class `repo` above carries. The console draws the *shortened* cell
+  // (`shortRepos`), which is console-composed text rather than one wire value,
+  // so `live.ts` cleans each name through this class's sibling before it joins
+  // them and never hands the join to a `repository`-classed slot whole.
+  all_repos: 'repository',
   // A live or queued run.
   run: 'runId',
   run_id: 'runId',
@@ -724,6 +731,20 @@ function optionalText(raw: Record<string, unknown>, key: string, field: string, 
   return stringAt(value, field === '' ? key : `${field}.${key}`, where)
 }
 
+/** optionalTextList is a string-array key a shape may leave out (`all_repos`):
+ * absent and `null` both read as the empty list, because the contract says an
+ * absent `all_repos` is a CLI older than the field -- the row then has the one
+ * repository its own `repo` names -- and not a run that touches none. A key
+ * that is there and is not an array of strings is refused by field name, the
+ * way `optionalBool` refuses a non-boolean: half-reading it would draw a
+ * repository list the document did not write. */
+function optionalTextList(raw: Record<string, unknown>, key: string, field: string, where: string): readonly string[] {
+  const value = raw[key]
+  if (value === undefined || value === null) return []
+  const at = field === '' ? key : `${field}.${key}`
+  return arrayAt(value, at, where).map((item, index) => stringAt(item, `${at}[${String(index)}]`, where))
+}
+
 /** optionalInt is a number key the shape may leave out (`pr_number`): `null` is
  * what "the run has no pull request" looks like, and it is not the same fact as
  * `0`. */
@@ -875,6 +896,14 @@ export interface RunView {
   readonly run: string
   readonly slug: string
   readonly repo: string
+  /** allRepos is every repository the run touches (`all_repos`, D3705): the one
+   * it writes first, then its read-only context repositories, in the task's own
+   * order (C-REPOS). **The console reads it when present and falls back to the
+   * run's own `repo` when it is absent** -- an older CLI writes no `all_repos`,
+   * and the row then has exactly one repository, which is the same list. An
+   * empty list here is the absent field, never a run that writes nothing: a
+   * `JSONRun` always carries a `repo`. */
+  readonly allRepos: readonly string[]
   readonly title: string
   readonly stage: string
   readonly round: string
@@ -1651,6 +1680,7 @@ function runAt(raw: unknown, index: number, where: string): RunView {
     run: stringAt(required(run, 'run', field, where), `${field}.run`, where),
     slug: stringAt(required(run, 'slug', field, where), `${field}.slug`, where),
     repo: stringAt(required(run, 'repo', field, where), `${field}.repo`, where),
+    allRepos: optionalTextList(run, 'all_repos', field, where),
     title: stringAt(required(run, 'title', field, where), `${field}.title`, where),
     stage: stringAt(required(run, 'stage', field, where), `${field}.stage`, where),
     // A string, always: the CLI renders the round and writes "-" for a queued

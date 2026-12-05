@@ -284,7 +284,12 @@ status_doc() {
 case "$verb" in
 update)
   must update-status update
-  if [ -f "$dir/update-sleeps" ]; then sleep 30; fi
+  # A killed update has to be killed, so this one never returns: a plain sleep
+  # can be reached and left before run_bounded's zero-second deadline fires, and
+  # then the update reads as one that exited 0 on its own. Blocking until the
+  # kill makes the deadline the only way this ends, which is the reading the case
+  # is about.
+  if [ -f "$dir/update-sleeps" ]; then while :; do sleep 3600; done; fi
   if [ -f "$dir/update.out" ]; then cat "$dir/update.out"; else printf 'update: nothing to do\n'; fi
   date -u +%Y-%m-%dT%H:%M:%S.000000000Z >"$dir/state/updated-at"
   : >"$dir/state/updated"

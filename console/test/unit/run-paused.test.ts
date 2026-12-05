@@ -292,7 +292,7 @@ describe('the Live screen: the runs that suspended themselves', () => {
     const order = tree.childNodes().map((child) => (child as FakeScreen).classes[0] ?? '')
     const paused = order.indexOf('live-paused')
     expect(paused, 'the paused section is drawn').toBeGreaterThan(-1)
-    expect(order.indexOf('live-repos'), 'the tables come first').toBeLessThan(paused)
+    expect(order.indexOf('live-runs'), 'the table comes first').toBeLessThan(paused)
     expect(order.indexOf('live-review'), 'the inbox keeps the last word').toBeGreaterThan(paused)
   })
 })

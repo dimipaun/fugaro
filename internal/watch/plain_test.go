@@ -64,6 +64,40 @@ func TestRenderPlainReadySurvivesAFilteredView(t *testing.T) {
 	}
 }
 
+// TestRenderPlainFlatRepos: the plain frame draws one RUN table across every
+// repository (D3704), with a REPOS column and no per-repository meter or kill
+// banner, and a run of a killed repository says `killed` on its own row.
+func TestRenderPlainFlatRepos(t *testing.T) {
+	v := View{Now: t0, Repos: []RepoBlock{
+		{Slug: "acme__app", Name: "acme/app", Counted: 3 * usd, Kill: KillState{On: true}, Runs: []RunRow{
+			{Run: "r-live", Repo: "acme/app", AllRepos: []string{"acme/app", "acme/web", "acme/db", "acme/ui"}, RepoKilled: true,
+				Title: "Fix the bug", Stage: "coding", Round: "1", HasAge: true, Age: time.Minute},
+		}},
+		{Slug: "acme__lib", Name: "acme/lib", Counted: 1 * usd, Runs: []RunRow{
+			{Run: "r-two", Repo: "acme/lib", AllRepos: []string{"acme/lib"}, Title: "Speed up", Stage: "verify", Round: "2", HasAge: true, Age: 2 * time.Minute},
+		}},
+	}}
+	got := plainFrame(t, v)
+	if n := strings.Count(got, "REPOS"); n != 1 {
+		t.Fatalf("want exactly one table with a REPOS column, got %d:\n%s", n, got)
+	}
+	if n := strings.Count(got, "FLAGS"); n != 1 {
+		t.Fatalf("want exactly one RUN table, got %d FLAGS heads:\n%s", n, got)
+	}
+	for _, want := range []string{"app, web +2", "killed"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("the flat frame is missing %q:\n%s", want, got)
+		}
+	}
+	// The per-repository meter and kill banner are gone: the frame carries the
+	// project's total line and the runs, nothing per repository.
+	for _, gone := range []string{"counted $3.00", "KILLED by", "acme/app  counted"} {
+		if strings.Contains(got, gone) {
+			t.Fatalf("the flat frame still draws %q:\n%s", gone, got)
+		}
+	}
+}
+
 // shortRunView is one repository with an active run and a finished one: the
 // two tables of one block, which are the rows the collision rule works over.
 func shortRunView(active, finished string) View {

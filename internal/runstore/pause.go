@@ -71,6 +71,14 @@ type PauseRecord struct {
 	// by the job, so a ref name, HEAD or an option-shaped value is a value a
 	// hostile agent chose.
 	Checkpoint string `json:"checkpoint"`
+	// Why is the cause the credentials service suspended the run for, carried
+	// from the exhausted answer the run met (PauseMemberWhy). It is display
+	// text — the credential's name, the upstream status and error type and the
+	// reset source — and it is written by the job, so a reader holds it to its
+	// bound before it prints it. It is absent for a run whose answer carried no
+	// cause, which is not a failure: the record still names where the run
+	// stopped.
+	Why string `json:"why,omitempty"`
 }
 
 var (
@@ -149,8 +157,36 @@ func validatePause(p PauseRecord) error {
 		// agent chooses, and git accepts an option where a rev is expected
 		// (gitops' own rule for the revs it fetches).
 		return fmt.Errorf("%w: the checkpoint is not a commit id", ErrInvalidPause)
+	case p.Why != "" && !validPauseWhy(p.Why):
+		return fmt.Errorf("%w: its why is not one short line", ErrInvalidPause)
 	}
 	return nil
+}
+
+// PauseWhyMaxBytes bounds the why of both stored shapes. credsvc's own reader
+// holds the wire to the same figure (credsvc.maxWhyBytes); the two are kept in
+// step by the contract's tests, so a why one release writes is one the next
+// reads. It is small because the line a view prints is the why under a fixed
+// prefix and the whole line stays under the ~140 bytes a one-line message is
+// held to (CLAUDE.md).
+const PauseWhyMaxBytes = 80
+
+// validPauseWhy holds a stored why to one short printable line. It is the rule
+// credsvc.ValidWhy is on the wire, restated here because runstore cannot import
+// credsvc (credsvc imports runstore): a why that is empty is allowed — a record
+// or node written before the answer carried a cause has none — but one that is
+// over the bound, or carries a control character or a second line, is refused,
+// because both shapes reach a terminal and a log file.
+func validPauseWhy(why string) bool {
+	if len(why) > PauseWhyMaxBytes {
+		return false
+	}
+	for i := 0; i < len(why); i++ {
+		if c := why[i]; c < 0x20 || c == 0x7f {
+			return false
+		}
+	}
+	return true
 }
 
 // PauseNodeRoot is the database subtree the paused marks live under. Every
@@ -240,6 +276,14 @@ type PauseNode struct {
 	// orchestrator resumes no node carrying it. It is a mark and not a
 	// deletion, so a cancelled pause is still readable as the pause it was.
 	Cancelled bool `json:"cancelled,omitempty"`
+	// Why is the cause the credentials service suspended the run for
+	// (PauseMemberWhy): the credential's name, the upstream status and error
+	// type, and the reset source, in one short line. It is the service's own
+	// record of the decision, written here rather than in pause.json because
+	// the node is what every view reads a pause from, so a person opening a
+	// suspended run in `fugaro diagnose` or `runs show` sees why without the
+	// service's logs. Absent when the answering call carried no cause.
+	Why string `json:"why,omitempty"`
 }
 
 // Validate is the node's one rule, asked by the writer before it stores the
@@ -254,6 +298,8 @@ func (n PauseNode) Validate() error {
 		return fmt.Errorf("%w: it names no chain", ErrInvalidPauseNode)
 	case n.PausedSeconds < 0:
 		return fmt.Errorf("%w: its paused time is negative", ErrInvalidPauseNode)
+	case n.Why != "" && !validPauseWhy(n.Why):
+		return fmt.Errorf("%w: its why is not one short line", ErrInvalidPauseNode)
 	}
 	return nil
 }
@@ -364,6 +410,13 @@ const (
 	// not on the node, which is the service's record of the pause and holds
 	// nothing about a resume that had not happened when it was written.
 	PauseMemberResumedBy = "resumed_by"
+	// PauseMemberWhy is the member the cause of a pause is carried under: the
+	// exhausted answer the run met (with the action and the resume instant, and
+	// under the same stage-header rule), the record the suspended run writes and
+	// the node the service writes, and — for a person — the line `fugaro
+	// diagnose` and `runs show` print on a paused run. It is one short line
+	// naming a credential and never a value (credsvc.usageLimitWhy).
+	PauseMemberWhy = "why"
 	// PauseMemberResumes is the task member a resumed run is launched with: the
 	// id of the paused run whose pause.json it picks up. The orchestrator
 	// writes it (D3185), the run reads it, and it is the whole of what a
