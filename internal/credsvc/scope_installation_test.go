@@ -46,7 +46,7 @@ import (
 // path serving a call through it exactly as it did before the seam existed.
 func TestInstallationScopeIsTodaysBehaviour(t *testing.T) {
 	// The inventory whose slug→canonical row the scope's Repos answers from:
-	// the same map the read mint resolves a workspace out of (workspaceOf),
+	// the same map the body routes read a repository out of (bodyRepoOf),
 	// which is why it is the deployment's answer rather than a second table.
 	s := newSvcWith(t, func(sv *svc, cfg *Config) { cfg.Repos = map[string]string{sv.slug: testRepo} })
 	ctx := context.Background()

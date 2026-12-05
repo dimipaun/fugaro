@@ -72,7 +72,10 @@ function row(over: Partial<LiveRunRow> & { readonly run: string }): LiveRunRow {
 }
 
 const RUNNING = row({ run: '20261205-000000-aaaa', stage: 'implement' })
-const DONE = row({ run: '20261205-000000-bbbb', stage: 'done' })
+// `done` is the console's own word for a finished run, never a stage a document
+// carries: a row is done when its stage is one of the runner's finishing ones
+// (`stageSegment` in `live.ts`), so a done row is built with `finalize`.
+const DONE = row({ run: '20261205-000000-bbbb', stage: 'finalize' })
 const QUEUED = row({ run: '20261205-000000-cccc', queued: true })
 
 /** FakeScreen is the smallest thing the bar may draw into: no `document`, and a
@@ -146,7 +149,7 @@ describe('a Live filter narrows the run list', () => {
 
   it('fields are an intersection: a status and a launcher must both hold', () => {
     const ana = row({ run: '20261205-000000-dddd', launchedBy: 'ana@example.invalid' })
-    const bo = row({ run: '20261205-000000-eeee', launchedBy: 'bo@example.invalid', stage: 'done' })
+    const bo = row({ run: '20261205-000000-eeee', launchedBy: 'bo@example.invalid', stage: 'finalize' })
     let filter = toggleLiveFilter(LIVE_FILTER_NONE, 'status', 'running')
     filter = toggleLiveFilter(filter, 'launcher', 'ana@example.invalid')
     expect(filterLiveRuns([RUNNING, ana, bo], filter).map((one) => one.run)).toEqual([ana.run])
@@ -259,7 +262,7 @@ describe('the sort orders the table and watch’s order is the default', () => {
 
   it('applyLiveView filters first, then orders what is left', () => {
     const b = row({ run: '20261205-000000-bbbb', title: 'beta' })
-    const a = row({ run: '20261205-000000-aaaa', title: 'alpha', stage: 'done' })
+    const a = row({ run: '20261205-000000-aaaa', title: 'alpha', stage: 'finalize' })
     const view = {
       filter: toggleLiveFilter(LIVE_FILTER_NONE, 'status', 'running'),
       sort: { column: 'task', direction: 'asc' } as const,

@@ -57,7 +57,6 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
-	"strings"
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/gitprov"
@@ -266,35 +265,6 @@ func readReadRequest(body []byte) (BitbucketReadRequest, error) {
 	return req, nil
 }
 
-// workspaceOf resolves the workspace of one repository from the installation's
-// inventory: the slug the repository's runs are keyed by (task.Slug, the one
-// derivation the launcher, the runner and this service share), the canonical
-// name the inventory holds for it, and the workspace that name is under.
-//
-// It answers ErrReadUnknownRepository for a repository no row holds, and it
-// refuses a row whose value is not a Bitbucket canonical name: a table entry
-// this code cannot read is one it must not guess a workspace out of, because
-// the workspace is what the mint is then checked against.
-func workspaceOf(repos map[string]string, repo string) (slug, workspace string, err error) {
-	slug, err = task.Slug(gitprov.KindBitbucket, repo)
-	if err != nil {
-		return "", "", ErrReadUnknownRepository
-	}
-	canonical, ok := repos[slug]
-	if !ok {
-		return "", "", ErrReadUnknownRepository
-	}
-	provider, rest, ok := strings.Cut(canonical, "/")
-	if !ok || provider != gitprov.KindBitbucket {
-		return "", "", ErrReadUnknownRepository
-	}
-	workspace, name, ok := strings.Cut(rest, "/")
-	if !ok || workspace == "" || name == "" || strings.Contains(name, "/") {
-		return "", "", ErrReadUnknownRepository
-	}
-	return slug, workspace, nil
-}
-
 // bitbucketRead answers one read mint call. It is reached from ServeHTTP's
 // branch ahead of RequestFromHTTP, and it does there what every other route does
 // here: it verifies its caller, reads its call, resolves what the call names,
@@ -391,16 +361,21 @@ func (s *Server) bitbucketRead(ctx context.Context, w http.ResponseWriter, r *ht
 		s.refuseRead(ctx, w, caller, "", StatusUnavailable, ErrorStateUnavailable, ErrReadNoConsumer.Error())
 		return
 	}
-	slug, workspace, err := workspaceOf(s.cfg.Repos, req.Repository)
+	br, admitted, err := admittedBodyRepo(ctx, s.cfg.Policy, s.cfg.Repos, gitprov.KindBitbucket, req.Repository)
 	if err != nil {
+		s.refuseRead(ctx, w, caller, "", StatusUnavailable, ErrorStateUnavailable, err.Error())
+		return
+	}
+	if !admitted {
 		// The refusal names the repository, which is the caller's own text and
 		// not a credential: an operator reading it has to know which repository
 		// was asked about — and only while that text is a repository NAME, so
 		// nothing a caller sent that is not one is repeated (readRefusalMessage).
 		s.refuseRead(ctx, w, caller, "", StatusRequestRefused, ErrorRequestRefused,
-			readRefusalMessage(err, req.Repository))
+			readRefusalMessage(ErrReadUnknownRepository, req.Repository))
 		return
 	}
+	slug, workspace := br.slug, br.owner
 	if workspace != consumerWorkspace {
 		// G11's refusal, BY NAME: the repository is named and the consumer's
 		// workspace is not, which is all a caller needs to act on and one fact

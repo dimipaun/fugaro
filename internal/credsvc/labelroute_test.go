@@ -40,6 +40,7 @@ package credsvc
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -1329,4 +1330,57 @@ func TestLabelRouteReadsTheAdaptersAnswer(t *testing.T) {
 	if got.Number != 5 || got.State != string(gitprov.PRMerged) || len(got.Labels) != 1 || got.Labels[0] != wantFailedName {
 		t.Errorf("the read answered %+v, want pull request 5, merged, carrying %s", got, wantFailedName)
 	}
+}
+
+// TestLabelRouteAdmitsByThePublishedPolicy: the label route resolves its
+// repository with AdmitRepo against the project's published allow_repos per
+// call (D3741, R3) and not off the installation's table.
+//
+// A repository the policy has stopped admitting is refused before GitHub is
+// reached, and an unreadable policy is the service's own failure. A project
+// with no published policy keeps the table's answer (R5, phase 1). The
+// GitHub-versus-Bitbucket ambiguity the same rule decides is pinned by
+// TestAmbiguousRepositoryRefused.
+func TestLabelRouteAdmitsByThePublishedPolicy(t *testing.T) {
+	t.Run("a repository the policy no longer admits is refused", func(t *testing.T) {
+		s, gh := labelRouteSvcWith(t, func(s *svc, _ *Config) {
+			s.policy.shared = decodeTestPolicy(t, bodyPolicyDoc("github/acme/elsewhere"))
+		})
+		resp, body := s.labelCall(t, labelBody(testRepoPath, creds.LabelActionList, "", 0, ""))
+		if resp.StatusCode != StatusRequestRefused {
+			t.Fatalf("the table holds acme/aurora and the policy does not admit it, and the call was answered: HTTP %d %s", resp.StatusCode, body)
+		}
+		if e := refusal(t, resp.StatusCode, body); !strings.Contains(e.Message, ErrLabelUnknownRepository.Error()) {
+			t.Errorf("the refusal is %q, want it to name the class it refused (%s)", e.Message, ErrLabelUnknownRepository.Error())
+		}
+		if n := gh.count(); n != 0 {
+			t.Errorf("the service reached GitHub %d times for a repository the policy stopped admitting, want none", n)
+		}
+	})
+
+	t.Run("an unreadable policy is answered as unavailable", func(t *testing.T) {
+		s, gh := labelRouteSvcWith(t, func(s *svc, _ *Config) {
+			s.policy.sharedErr = errors.New("the policy node could not be read")
+		})
+		resp, body := s.labelCall(t, labelBody(testRepoPath, creds.LabelActionList, "", 0, ""))
+		if resp.StatusCode != StatusUnavailable {
+			t.Fatalf("a policy that could not be read was answered %d, want %d: %s", resp.StatusCode, StatusUnavailable, body)
+		}
+		if e := refusal(t, resp.StatusCode, body); e.Error != ErrorStateUnavailable {
+			t.Errorf("the refusal is %q, want %q: %s", e.Error, ErrorStateUnavailable, e.Message)
+		}
+		if n := gh.count(); n != 0 {
+			t.Errorf("the service reached GitHub %d times with no policy, want none", n)
+		}
+	})
+
+	t.Run("with no published policy the table answers", func(t *testing.T) {
+		s, _ := labelRouteSvcWith(t, func(s *svc, _ *Config) {
+			s.policy.sharedFound = false
+		})
+		resp, body := s.labelCall(t, labelBody(testRepoPath, creds.LabelActionList, "", 0, ""))
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("with no published policy the table holds acme/aurora and the call was refused: HTTP %d %s", resp.StatusCode, body)
+		}
+	})
 }
