@@ -311,7 +311,7 @@ func runWatch(cmd *cobra.Command, o *watchOptions) error {
 	d := &WatchDeps{In: cmd.InOrStdin(), Out: cmd.OutOrStdout(), Err: cmd.ErrOrStderr(), LC: lc, DB: db,
 		Config: watch.Config{BurnAlertPerHour: lc.BurnAlert(), RepoNames: repoNames(lc)}, RepoKey: repoKey, Repo: o.repo, ASCII: o.ascii, NoColor: o.noClr,
 		Filter:    watch.Filter{All: o.all, Keep: o.keep, KeepCount: o.keepCount, FailedKeep: watch.FinishedKeep},
-		RunFilter: watch.RunFilter{States: o.state, LaunchedBy: o.launchedBy, Recipes: o.recipe},
+		RunFilter: watch.RunFilter{States: o.state, Launchers: o.launchedBy, Recipes: o.recipe},
 		Acks:      watch.LoadAcks(watch.AckPath(os.Getenv)),
 		// The ready list's PR states come from the operator's own gh, when
 		// there is one; nothing here ever holds a credential of its own.

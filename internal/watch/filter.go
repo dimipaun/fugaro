@@ -159,9 +159,9 @@ func (r RunRow) State() string {
 // members, and every non-empty list must match, so the flags are ANDed with
 // each other and with --repo. The zero RunFilter keeps every run.
 type RunFilter struct {
-	States     []string
-	LaunchedBy []string
-	Recipes    []string
+	States    []string
+	Launchers []string
+	Recipes   []string
 }
 
 // Matches reports whether r is one the filter keeps.
@@ -169,7 +169,7 @@ func (f RunFilter) Matches(r RunRow) bool {
 	if len(f.States) > 0 && !slices.Contains(f.States, r.State()) {
 		return false
 	}
-	if len(f.LaunchedBy) > 0 && !launcherMatches(f.LaunchedBy, r.LaunchedBy) {
+	if len(f.Launchers) > 0 && !launcherMatches(f.Launchers, r.LaunchedBy) {
 		return false
 	}
 	if len(f.Recipes) > 0 && !slices.Contains(f.Recipes, r.Recipe) {
@@ -201,7 +201,7 @@ func launcherMatches(want []string, by string) bool {
 // (the project line is the whole project's either way), so the flat views
 // still draw its meter and the --json document still carries its repos[].
 func FilterRuns(v View, f RunFilter) View {
-	if len(f.States) == 0 && len(f.LaunchedBy) == 0 && len(f.Recipes) == 0 {
+	if len(f.States) == 0 && len(f.Launchers) == 0 && len(f.Recipes) == 0 {
 		return v
 	}
 	repos := make([]RepoBlock, len(v.Repos))

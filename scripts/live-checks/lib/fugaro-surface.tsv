@@ -1631,9 +1631,12 @@ flag	watch	value		--gcp-project
 flag	watch	value		--interval
 flag	watch	value		--keep
 flag	watch	value		--keep-count
+flag	watch	value		--launched-by
 flag	watch	value		--project
+flag	watch	value		--recipe
 flag	watch	value		--region
 flag	watch	value		--repo
+flag	watch	value		--state
 flag	workflow	bool	-h	--help
 flag	workflow	bool	-v	--verbose
 flag	workflow add	bool		--ask

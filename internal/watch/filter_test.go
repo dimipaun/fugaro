@@ -62,7 +62,7 @@ func TestFilterLaunchedBy(t *testing.T) {
 		}},
 	}}
 
-	got := FilterRuns(v, RunFilter{LaunchedBy: []string{"alice"}})
+	got := FilterRuns(v, RunFilter{Launchers: []string{"alice"}})
 	if len(got.Repos[0].Runs) != 1 || got.Repos[0].Runs[0].Run != "alice" {
 		t.Fatalf("running = %+v, want the short form to match the address", got.Repos[0].Runs)
 	}
@@ -70,7 +70,7 @@ func TestFilterLaunchedBy(t *testing.T) {
 		t.Fatalf("finished = %+v, want fin-alice", got.Repos[1].Finished)
 	}
 
-	got = FilterRuns(v, RunFilter{LaunchedBy: []string{"ALICE@EXAMPLE.COM", "ci-runner"}})
+	got = FilterRuns(v, RunFilter{Launchers: []string{"ALICE@EXAMPLE.COM", "ci-runner"}})
 	if len(got.Repos[0].Runs) != 2 {
 		t.Fatalf("repeatable --launched-by dropped a match: %+v", got.Repos[0].Runs)
 	}
@@ -80,7 +80,7 @@ func TestFilterLaunchedBy(t *testing.T) {
 
 	// A row with no recorded launcher matches no --launched-by.
 	got = FilterRuns(View{Repos: []RepoBlock{{Slug: "a", Runs: []RunRow{{Run: "none"}}}}},
-		RunFilter{LaunchedBy: []string{"alice"}})
+		RunFilter{Launchers: []string{"alice"}})
 	if len(got.Runs()) != 0 {
 		t.Fatalf("a run with no launcher matched: %+v", got.Runs())
 	}
