@@ -405,12 +405,19 @@ func TestMapDocRoundTrip(t *testing.T) {
 		Project:     "fugaro",
 		GeneratedAt: now,
 		Nodes: []orchestrator.MapNode{
-			{ID: "fugaro", Name: "", Driver: "person@example.com", ActiveTasks: 2, RunningJobs: 1, LeaseAgeSeconds: &age},
-			{ID: "fugaro~night", Name: "night", Driver: "daemon@example.iam.gserviceaccount.com"},
+			{ID: "fugaro", Name: "", Driver: "person@example.com", ActiveTasks: 2, RunningJobs: 1, BlockedTasks: 1, Daemon: true, LeaseAgeSeconds: &age},
+			{ID: "fugaro~night", Name: "night", Driver: "daemon@example.iam.gserviceaccount.com", Daemon: true},
 		},
 		Edges: []orchestrator.MapEdge{
 			{From: "fugaro~night", To: "fugaro", Kind: orchestrator.MapEdgeDependency},
 			{From: "fugaro", To: "fugaro~night", Kind: orchestrator.MapEdgeOverlap, Reason: "both orchestrators are on pull request #3541"},
+		},
+		Orchestrators: []orchestrator.MapNode{
+			{ID: "fugaro", Name: "", Driver: "person@example.com", ActiveTasks: 2, RunningJobs: 1, BlockedTasks: 1, Daemon: true, LeaseAgeSeconds: &age},
+			{ID: "fugaro~night", Name: "night", ReviewTasks: 3, Unreadable: true},
+		},
+		OrchestratorEdges: []orchestrator.MapEdge{
+			{From: "fugaro~night", To: "fugaro", Kind: orchestrator.MapEdgeDependency},
 		},
 		Health: orchestrator.MapHealth{Sweep: true, StartedAt: &started, OkAt: &ok, At: &now},
 	}
@@ -438,7 +445,7 @@ func TestMapDocRoundTrip(t *testing.T) {
 		if err := json.Unmarshal(raw, &doc); err != nil {
 			t.Fatal(err)
 		}
-		for _, key := range []string{"version", "project", "generated_at", "nodes", "edges", "health"} {
+		for _, key := range []string{"version", "project", "generated_at", "nodes", "edges", "orchestrators", "orchestrator_edges", "health"} {
 			if _, ok := doc[key]; !ok {
 				t.Errorf("the document carries no %q: %s", key, raw)
 			}
@@ -447,9 +454,21 @@ func TestMapDocRoundTrip(t *testing.T) {
 		if err := json.Unmarshal([]byte(must(raw, "nodes", 0)), &node); err != nil {
 			t.Fatal(err)
 		}
-		for _, key := range []string{"id", "name", "driver", "active_tasks", "running_jobs", "lease_age_seconds"} {
+		for _, key := range []string{"id", "name", "driver", "active_tasks", "running_jobs", "lease_age_seconds", "blocked_tasks", "review_tasks", "daemon", "unreadable"} {
 			if _, ok := node[key]; !ok {
 				t.Errorf("a node carries no %q: %s", key, raw)
+			}
+		}
+		// The wider list is the same shape, and it is what carries the "no
+		// daemon" node: the four keys above are additive under version 1, so a
+		// document that predates them is one this release still reads.
+		var wider map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(must(raw, "orchestrators", 1)), &wider); err != nil {
+			t.Fatal(err)
+		}
+		for _, key := range []string{"blocked_tasks", "review_tasks", "daemon", "unreadable"} {
+			if _, ok := wider[key]; !ok {
+				t.Errorf("an orchestrator carries no %q: %s", key, raw)
 			}
 		}
 		var edge map[string]json.RawMessage
@@ -477,15 +496,17 @@ func TestMapDocRoundTrip(t *testing.T) {
 		}
 	})
 
-	t.Run("the two lists are never null", func(t *testing.T) {
+	t.Run("the four lists are never null", func(t *testing.T) {
 		raw, err := orchestrator.EncodeMapDoc(orchestrator.MapDoc{
 			Version: orchestrator.MapDocVersion, Project: "fugaro", GeneratedAt: now,
 		})
 		if err != nil {
 			t.Fatalf("EncodeMapDoc of an empty map: %v", err)
 		}
-		if !strings.Contains(string(raw), `"nodes":[]`) || !strings.Contains(string(raw), `"edges":[]`) {
-			t.Errorf("an empty map writes %s, and its two lists are lists", raw)
+		for _, key := range []string{`"nodes":[]`, `"edges":[]`, `"orchestrators":[]`, `"orchestrator_edges":[]`} {
+			if !strings.Contains(string(raw), key) {
+				t.Errorf("an empty map writes %s, and %s is a list", raw, key)
+			}
 		}
 		if _, err := orchestrator.DecodeMapDoc(raw); err != nil {
 			t.Errorf("an empty map does not read back: %v", err)

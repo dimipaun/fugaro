@@ -3303,6 +3303,8 @@ export const ORCHESTRATOR_MAP_KEYS = [
   'generated_at',
   'nodes',
   'edges',
+  'orchestrators',
+  'orchestrator_edges',
   'health',
 ] as const
 export const ORCHESTRATOR_MAP_NODE_KEYS = [
@@ -3312,14 +3314,20 @@ export const ORCHESTRATOR_MAP_NODE_KEYS = [
   'active_tasks',
   'running_jobs',
   'lease_age_seconds',
+  'blocked_tasks',
+  'review_tasks',
+  'daemon',
+  'unreadable',
 ] as const
 export const ORCHESTRATOR_MAP_EDGE_KEYS = ['from', 'to', 'kind', 'reason'] as const
 export const ORCHESTRATOR_MAP_HEALTH_KEYS = ['sweep', 'started_at', 'ok_at', 'at', 'note'] as const
 
-/** OrchestratorMapNode is one **active** orchestrator: a node is on the map
- * because a credential is driving it now, so there is no node for an
+/** OrchestratorMapNode is one orchestrator: a node on `nodes` is **active**,
+ * because a credential is driving it now, so there is no node there for an
  * orchestrator nobody drives -- an empty `nodes` is "no orchestrator of this
- * project is being driven", which is a fact and not an unreadable document.
+ * project is being driven", which is a fact and not an unreadable document. The
+ * wider `orchestrators` list carries the same shape for every orchestrator with
+ * open work, driven or not (D3712, D3718).
  *
  * `name` is the id's own name half and `""` for the project's default
  * orchestrator: a screen draws the project's name for that one, and must not
@@ -3328,7 +3336,16 @@ export const ORCHESTRATOR_MAP_HEALTH_KEYS = ['sweep', 'started_at', 'ok_at', 'at
  * `""` when that node is absent or unreadable -- which is a read that failed and
  * not "nobody drives this". `leaseAgeSeconds` is `null` when the lease node
  * carries no readable stamp, and **null is not `0`**: zero would be a claim
- * about the beat this reader does not have. */
+ * about the beat this reader does not have.
+ *
+ * `blockedTasks` and `reviewTasks` are the items in the blocked and review
+ * phases, and `daemon` says whether the lease is fresh, so a screen draws "no
+ * daemon" where it is false -- the key that tells a driven orchestrator from one
+ * only carried on `orchestrators`. `unreadable` is a read the CLI marked failed
+ * on this node rather than failing the whole map. **The four are additive under
+ * version 1**: a document from a release that predates them carries none, and
+ * each is read as absent-and-so-zero or absent-and-so-false rather than
+ * refused, so an older `nodes` entry still decodes. */
 export interface OrchestratorMapNode {
   readonly id: string
   readonly name: string
@@ -3336,14 +3353,18 @@ export interface OrchestratorMapNode {
   readonly activeTasks: number
   readonly runningJobs: number
   readonly leaseAgeSeconds: number | null
+  readonly blockedTasks: number
+  readonly reviewTasks: number
+  readonly daemon: boolean
+  readonly unreadable: boolean
 }
 
-/** OrchestratorMapEdge is one connection between two active orchestrators.
- * `from` and `to` are orchestrator ids and **both nodes of the same document**:
- * an orchestrator nobody drives is drawn nowhere, so a consumer looks an
- * endpoint up in `nodes` and nowhere else. A dependency points from the
- * orchestrator that waits to the one it waits on; `reason` says what an overlap
- * is, in words, and is `""` for a dependency, which the two ids already say. */
+/** OrchestratorMapEdge is one connection between two orchestrators. On `edges`
+ * the two ends are **nodes of the same document**, because an orchestrator
+ * nobody drives is drawn nowhere; on `orchestratorEdges` they are entries of
+ * `orchestrators`. A dependency points from the orchestrator that waits to the
+ * one it waits on; `reason` says what an overlap is, in words, and is `""` for a
+ * dependency, which the two ids already say. */
 export interface OrchestratorMapEdge {
   readonly from: string
   readonly to: string
@@ -3368,13 +3389,23 @@ export interface OrchestratorMapHealth {
  * between them and the coordinator's health. `generatedAt` is the clock the
  * document was assembled at on the reader's own machine and **not an as-of**:
  * how old one node is, is its `leaseAgeSeconds`. One map is one project, so
- * every node belongs to `project` and there is no scope to narrow. */
+ * every node belongs to `project` and there is no scope to narrow.
+ *
+ * `orchestrators` and `orchestratorEdges` are the coordinator's live view
+ * (D3712, D3718): every orchestrator with open work and the connections among
+ * them, where `nodes` and `edges` stay the lease-active set so a console that
+ * knows no newer key draws them and stays right. Both are **additive under
+ * version 1** -- a document from a release that predates them carries neither,
+ * and each reads as an empty list then (`orchestratorMapListAt`), so the caller
+ * draws `nodes`/`edges` and nothing is refused. */
 export interface OrchestratorMapView {
   readonly version: number
   readonly project: string
   readonly generatedAt: string
   readonly nodes: readonly OrchestratorMapNode[]
   readonly edges: readonly OrchestratorMapEdge[]
+  readonly orchestrators: readonly OrchestratorMapNode[]
+  readonly orchestratorEdges: readonly OrchestratorMapEdge[]
   readonly health: OrchestratorMapHealth
 }
 
@@ -3402,8 +3433,25 @@ function orchestratorMapStampAt(raw: Record<string, unknown>, key: string, field
   return timestampAt(value, field === '' ? key : `${field}.${key}`, where)
 }
 
-function orchestratorMapNodeAt(raw: unknown, index: number, where: string): OrchestratorMapNode {
-  const field = `nodes[${String(index)}]`
+/** orchestratorMapCountAt reads a count the D3718 release adds (`blocked_tasks`,
+ * `review_tasks`). A document from a release that predates them carries neither,
+ * and the orchestrator then has no such item that this reader may claim -- so
+ * absent and `null` both read as `0`, while a value that is there and is not a
+ * whole number is refused by field name (the additive rule: a new key is read
+ * absent-and-so-zero, never used to refuse the document). */
+function orchestratorMapCountAt(raw: Record<string, unknown>, key: string, field: string, where: string): number {
+  const value = raw[key]
+  if (value === undefined || value === null) return 0
+  return intAt(value, field === '' ? key : `${field}.${key}`, where)
+}
+
+/** orchestratorMapNodeAt reads one entry of a node list. `list` is the key the
+ * entry came from (`nodes` or `orchestrators`), so a refusal names the field the
+ * caller can find. The four D3718 keys are additive and read via
+ * `orchestratorMapCountAt`/`optionalBool`; the six above them are the shape this
+ * build has always written. */
+function orchestratorMapNodeAt(raw: unknown, list: string, index: number, where: string): OrchestratorMapNode {
+  const field = `${list}[${String(index)}]`
   const node = objectAt(raw, field, where)
   return {
     id: stringAt(required(node, 'id', field, where), `${field}.id`, where),
@@ -3412,11 +3460,15 @@ function orchestratorMapNodeAt(raw: unknown, index: number, where: string): Orch
     activeTasks: intAt(required(node, 'active_tasks', field, where), `${field}.active_tasks`, where),
     runningJobs: intAt(required(node, 'running_jobs', field, where), `${field}.running_jobs`, where),
     leaseAgeSeconds: orchestratorMapAgeAt(node, 'lease_age_seconds', field, where),
+    blockedTasks: orchestratorMapCountAt(node, 'blocked_tasks', field, where),
+    reviewTasks: orchestratorMapCountAt(node, 'review_tasks', field, where),
+    daemon: optionalBool(node, 'daemon', field, where),
+    unreadable: optionalBool(node, 'unreadable', field, where),
   }
 }
 
-function orchestratorMapEdgeAt(raw: unknown, index: number, where: string): OrchestratorMapEdge {
-  const field = `edges[${String(index)}]`
+function orchestratorMapEdgeAt(raw: unknown, list: string, index: number, where: string): OrchestratorMapEdge {
+  const field = `${list}[${String(index)}]`
   const edge = objectAt(raw, field, where)
   return {
     from: stringAt(required(edge, 'from', field, where), `${field}.from`, where),
@@ -3424,6 +3476,19 @@ function orchestratorMapEdgeAt(raw: unknown, index: number, where: string): Orch
     kind: stringAt(required(edge, 'kind', field, where), `${field}.kind`, where),
     reason: stringAt(required(edge, 'reason', field, where), `${field}.reason`, where),
   }
+}
+
+/** orchestratorMapListAt reads one of the two lists the D3718 release adds
+ * (`orchestrators`, `orchestrator_edges`): a document from a release that
+ * predates them carries neither, and absent and `null` both read as an empty
+ * list there (a release that writes one always fills it, so a null is only an
+ * older document or a hand-built one, and either way the caller then draws
+ * `nodes`/`edges`). A value that is there and is not an array is refused by
+ * field name. */
+function orchestratorMapListAt(raw: Record<string, unknown>, key: string, where: string): readonly unknown[] {
+  const value = raw[key]
+  if (value === undefined || value === null) return []
+  return arrayAt(value, key, where)
 }
 
 function orchestratorMapHealthAt(raw: unknown, where: string): OrchestratorMapHealth {
@@ -3461,6 +3526,13 @@ function orchestratorMapHealthAt(raw: unknown, where: string): OrchestratorMapHe
  * never acted on (design §5.1 rule 2). The ids are not prose: the Go side
  * refuses a sanitised one (a rewritten id would name another orchestrator), and
  * this reader carries them as the identity they are.
+ *
+ * **`orchestrators` and `orchestrator_edges` are additive under version 1**, so
+ * an older document carries neither: both read as an empty list then
+ * (`orchestratorMapListAt`), and the caller draws `nodes`/`edges` and nothing is
+ * refused (`unknown is not older`, the map contract). The two new lists are not
+ * in the required set for exactly that reason; a release that writes them always
+ * fills them (the Go side's `withLists`).
  */
 function orchestratorMapAt(raw: Record<string, unknown>, where: string): OrchestratorMapView {
   const version = intAt(required(raw, 'version', '', where), 'version', where)
@@ -3470,10 +3542,16 @@ function orchestratorMapAt(raw: Record<string, unknown>, where: string): Orchest
     project: stringAt(required(raw, 'project', '', where), 'project', where),
     generatedAt: timestampAt(required(raw, 'generated_at', '', where), 'generated_at', where),
     nodes: arrayAt(required(raw, 'nodes', '', where), 'nodes', where).map((item, index) =>
-      orchestratorMapNodeAt(item, index, where),
+      orchestratorMapNodeAt(item, 'nodes', index, where),
     ),
     edges: arrayAt(required(raw, 'edges', '', where), 'edges', where).map((item, index) =>
-      orchestratorMapEdgeAt(item, index, where),
+      orchestratorMapEdgeAt(item, 'edges', index, where),
+    ),
+    orchestrators: orchestratorMapListAt(raw, 'orchestrators', where).map((item, index) =>
+      orchestratorMapNodeAt(item, 'orchestrators', index, where),
+    ),
+    orchestratorEdges: orchestratorMapListAt(raw, 'orchestrator_edges', where).map((item, index) =>
+      orchestratorMapEdgeAt(item, 'orchestrator_edges', index, where),
     ),
     health: orchestratorMapHealthAt(required(raw, 'health', '', where), where),
   }

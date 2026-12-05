@@ -181,6 +181,19 @@ const ORCHESTRATOR_MAP_SOURCE = readFileSync(
 )
 
 /**
+ * ORCHESTRATOR_MAP is `test/fixtures/orchestrator-map.json`: one
+ * `orchestrator map --json` document, written from the Go structs above rather
+ * than recorded. It carries the two node lists of D3712/D3718 -- the lease-active
+ * `nodes` and the wider `orchestrators` -- where one orchestrator has no daemon
+ * (`daemon: false`) and one is unreadable, and the two edge kinds over both. Its
+ * keys are pinned against the structs in the map block below, in the structs' own
+ * declaration order.
+ */
+const ORCHESTRATOR_MAP: JSONDoc = JSON.parse(
+  readFileSync(join('test', 'fixtures', 'orchestrator-map.json'), 'utf8'),
+) as JSONDoc
+
+/**
  * MEMBERS_SOURCE is `internal/cli/user_ls.go`, read the same way and for the
  * same reason (the roles-and-scopes plan's RS7): it is the one file the Members
  * view's document is written in, and `test/fixtures/members.json` stands for
@@ -1890,43 +1903,6 @@ describe('the orchestrator map document (CG7a)', () => {
     return []
   }
 
-  /**
-   * ORCHESTRATOR_MAP is one `orchestrator map --json` document, written from the
-   * Go structs (`internal/orchestrator/mapdoc.go`) rather than recorded: it
-   * carries the two edge kinds, a node whose lease has no readable stamp (`null`)
-   * beside one that has an age, and a sweep that is on with `ok_at` unset --
-   * which is the "a tick is running" state the health distinguishes from "no
-   * sweep at all". Its keys are pinned against the structs below, in the structs'
-   * own declaration order.
-   */
-  const ORCHESTRATOR_MAP: JSONDoc = {
-    version: 1,
-    project: 'acme',
-    generated_at: '2026-11-22T12:00:00Z',
-    nodes: [
-      { id: 'acme', name: '', driver: 'user:operator@example.com', active_tasks: 2, running_jobs: 1, lease_age_seconds: 12.5 },
-      {
-        id: 'acme~blue',
-        name: 'blue',
-        driver: '',
-        active_tasks: 0,
-        running_jobs: 0,
-        lease_age_seconds: null,
-      },
-    ],
-    edges: [
-      { from: 'acme', to: 'acme~blue', kind: 'dependency', reason: '' },
-      { from: 'acme~blue', to: 'acme', kind: 'overlap', reason: 'the collision the coordinator stored' },
-    ],
-    health: {
-      sweep: true,
-      started_at: '2026-11-22T11:59:30Z',
-      ok_at: null,
-      at: '2026-11-22T12:00:00Z',
-      note: '',
-    },
-  }
-
   /** mapDecoded is a map document that must decode, or the failure is the
    * refusal's own sentence rather than an assertion three lines later. */
   function mapDecoded(raw: unknown, where = 'the orchestrator map document'): OrchestratorMapView {
@@ -2000,6 +1976,13 @@ describe('the orchestrator map document (CG7a)', () => {
     expect(document.nodes[0]?.activeTasks).toBe(2)
     expect(document.nodes[1]?.driver).toBe('')
     expect(document.nodes[1]?.leaseAgeSeconds).toBeNull()
+    // The D3718 counts and flags come through beside them, on the lease-active
+    // list as on the wider one: a blocked count, a review count, a node whose
+    // daemon is on and one whose daemon is off.
+    expect(document.nodes[0]?.blockedTasks).toBe(1)
+    expect(document.nodes[0]?.reviewTasks).toBe(0)
+    expect(document.nodes[0]?.daemon).toBe(true)
+    expect(document.nodes[0]?.unreadable).toBe(false)
     // The edges are the two kinds, and a dependency's `reason` is `""` because
     // the two ids already say what it is.
     expect(document.edges.map((edge) => edge.kind)).toEqual(['dependency', 'overlap'])
@@ -2037,6 +2020,45 @@ describe('the orchestrator map document (CG7a)', () => {
     expect(off.health.sweep).toBe(false)
     expect(off.health.startedAt).toBeNull()
     expect(off.health.note).toBe('')
+  })
+
+  it('decodes the wider lists of open work beside the lease-active ones', () => {
+    // D3712/D3718: `orchestrators` is every orchestrator of the project with
+    // open work, driven or not, and `orchestrator_edges` is the same relation
+    // over that wider set, where `nodes`/`edges` stay the lease-active ones. The
+    // two node lists are the same shape, so a screen reads them the same way.
+    const document = mapDecoded(ORCHESTRATOR_MAP)
+    expect(document.orchestrators.map((node) => node.id)).toEqual(['acme', 'acme~blue', 'acme~green'])
+    expect(document.orchestratorEdges.map((edge) => edge.kind)).toEqual(['dependency', 'overlap'])
+    expect(document.orchestratorEdges[1]?.reason).toBe('both are on pull request #42 of acme/web')
+    // A node only carried with open work has no daemon (the key that tells it
+    // from a driven one) and a review count; one whose read failed is marked
+    // `unreadable` rather than failing the whole map.
+    expect(document.orchestrators[1]?.daemon).toBe(false)
+    expect(document.orchestrators[1]?.reviewTasks).toBe(3)
+    expect(document.orchestrators[2]?.daemon).toBe(false)
+    expect(document.orchestrators[2]?.unreadable).toBe(true)
+  })
+
+  it('reads a document that predates the new keys as one without them, not as a refusal', () => {
+    // The additive rule under version 1: a release before D3718 writes neither
+    // `orchestrators`/`orchestrator_edges` nor the four node keys, and this
+    // reader must draw `nodes`/`edges` and refuse nothing -- an absent list is an
+    // empty one, an absent count is zero and an absent flag is false. The two
+    // lists are not in the document's required set for exactly this reason.
+    let older = without(without(ORCHESTRATOR_MAP, ['orchestrators']), ['orchestrator_edges'])
+    for (const [index] of (ORCHESTRATOR_MAP.nodes as JSONDoc[]).entries()) {
+      for (const key of ['blocked_tasks', 'review_tasks', 'daemon', 'unreadable']) {
+        older = without(older, ['nodes', index, key])
+      }
+    }
+    const document = mapDecoded(older)
+    expect(document.orchestrators).toEqual([])
+    expect(document.orchestratorEdges).toEqual([])
+    expect(document.nodes[0]?.blockedTasks).toBe(0)
+    expect(document.nodes[0]?.reviewTasks).toBe(0)
+    expect(document.nodes[0]?.daemon).toBe(false)
+    expect(document.nodes[0]?.unreadable).toBe(false)
   })
 
   it('refuses a document of another version, by name', () => {
@@ -2081,6 +2103,12 @@ describe('the orchestrator map document (CG7a)', () => {
       [['nodes'], {}, 'not-an-array', 'nodes'],
       [['nodes', 0], 'a node', 'not-an-object', 'nodes[0]'],
       [['nodes', 0, 'active_tasks'], 1.5, 'not-a-number', 'nodes[0].active_tasks'],
+      [['nodes', 0, 'blocked_tasks'], 1.5, 'not-a-number', 'nodes[0].blocked_tasks'],
+      [['nodes', 0, 'daemon'], 'on', 'not-a-boolean', 'nodes[0].daemon'],
+      [['orchestrators'], {}, 'not-an-array', 'orchestrators'],
+      [['orchestrators', 0, 'review_tasks'], 'a few', 'not-a-number', 'orchestrators[0].review_tasks'],
+      [['orchestrators', 0, 'unreadable'], 1, 'not-a-boolean', 'orchestrators[0].unreadable'],
+      [['orchestrator_edges'], 'an edge', 'not-an-array', 'orchestrator_edges'],
       [['edges', 1, 'kind'], 3, 'not-a-string', 'edges[1].kind'],
       [['health'], [], 'not-an-object', 'health'],
       [['health', 'sweep'], 'on', 'not-a-boolean', 'health.sweep'],
