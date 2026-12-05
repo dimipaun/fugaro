@@ -12,7 +12,7 @@ import (
 //
 // Under the project-centric model the job a run is in is no longer one
 // repository's: it is the shared job of a (profile, provider, account), whose
-// name (gcp.ProjectJobName) does not spell any of the three back out. A reader
+// name does not spell any of the three back out. A reader
 // gets them by *computing* the name of every (profile, provider, account) the
 // project's published policy defines and matching (R2-5) — never by parsing
 // the name — and that computation is internal/cli's, which holds the policy
