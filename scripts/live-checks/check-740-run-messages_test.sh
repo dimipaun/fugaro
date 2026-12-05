@@ -189,7 +189,11 @@ ts_serve() { # ts_serve SURFACE RESOURCE ARGV... -- the Troubleshooter's own sur
   # the RESOURCE, positionally: a `--resource=` flag is refused ('unrecognized
   # arguments'), and the API refuses an object-level full resource name
   # (INVALID_ARGUMENT INVALID_RESOURCE_NAME) while accepting the bucket. Both
-  # refusals are here, so a check that asks the wrong shape gets nothing.
+  # refusals are here, so a check that asks the wrong shape gets nothing. The
+  # condition-context flags (`--resource-name`, `--resource-service`,
+  # `--resource-type`) are accepted: they name the object the condition is
+  # evaluated against while the resource stays the bucket, and the answer served
+  # is the same whichever form the check asks.
   local surface=$1 resource=$2
   shift 2
   case " $* " in
@@ -376,38 +380,61 @@ EOF
   fi
 }
 
-write_ts() { # dir OVERALL_ACCESS_STATE [variant]
+# json_expr escapes a condition expression for the answer's JSON string: a
+# backslash and a double quote are the two characters an IAM expression carries
+# that a JSON string must escape.
+json_expr() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
+
+write_ts() { # dir OVERALL_ACCESS_STATE [variant] [expression]
   # The answer the command really prints: the v3 Explainer, whose overall
   # decision is `overallAccessState` (CAN_ACCESS / CANNOT_ACCESS / UNKNOWN_*)
   # and whose bindings sit in
   # allowPolicyExplanation.explainedPolicies[].bindingExplanations[], each with a
   # `rolePermission` mark saying whether its role carries the permission asked
-  # about and a `memberships` map saying whose binding it is. The binding carries
-  # the tokens/ prefix condition on the object name, which is what a question
-  # asked at BUCKET level leaves the row to report.
+  # about and a `memberships` map saying whose binding it is. The default answer
+  # is the account's own grant as the installation really writes it: objectUser
+  # under its slug's runs/ prefix, a role that DOES carry storage.objects.create
+  # under a condition on the object name. That is the condition the rows must
+  # read and evaluate, and the reason a bucket-level decision alone is not the
+  # fence.
   #
-  # Variants: 'no-condition' answers with no condition at all, 'writer-role'
-  # makes the role one that DOES carry storage.objects.create
-  # (roles/storage.objectCreator, ROLE_PERMISSION_INCLUDED) instead of
-  # objectViewer, which does not, and 'writer-other-member' makes that writer
-  # binding belong to somebody who is not the account asked about.
-  local variant=${3:-} role=roles/storage.objectViewer permission=ROLE_PERMISSION_NOT_INCLUDED
+  # Variants pick the binding's condition: '' is the runs/<slug>/ prefix above;
+  # 'no-condition' answers with a read-only role and no condition at all;
+  # 'tokens' puts an objectCreator grant under the tokens/ prefix (admits the
+  # message object); 'widened' puts an objectUser grant over the whole objects/
+  # area (admits an object outside every allowed prefix); 'unknown-clause' carries
+  # a clause this check's reader cannot evaluate; and 'other-member' makes the
+  # binding belong to somebody who is not the account asked about. An explicit
+  # [expression] overrides the variant's own condition, which is how the
+  # condition table drives the reader with the conditions it must evaluate.
+  local variant=${3:-} expression=${4:-}
+  local role=roles/storage.objectUser permission=ROLE_PERMISSION_INCLUDED
   case "$variant" in
-  writer-role | writer-other-member)
+  no-condition)
+    role=roles/storage.objectViewer
+    permission=ROLE_PERMISSION_NOT_INCLUDED
+    ;;
+  tokens | widened | unknown-clause | other-member)
     role=roles/storage.objectCreator
-    permission=ROLE_PERMISSION_INCLUDED
     ;;
   esac
   local members
-  if [ "$variant" = writer-other-member ]; then
+  if [ "$variant" = other-member ]; then
     members=$(printf '"serviceAccount:someone-else@example.com":{"membership":"MEMBERSHIP_MATCHED"}')
   else
     members=$(printf '"serviceAccount:%s":{"membership":"MEMBERSHIP_MATCHED"},"serviceAccount:%s":{"membership":"MEMBERSHIP_MATCHED"}' "$WORKFLOW_SA" "$PROJECT_SA")
   fi
-  local cond=""
-  if [ "${3:-}" != no-condition ]; then
-    cond=$(printf ',"condition":{"expression":"resource.name.startsWith(\\"projects/_/buckets/%s/objects/tokens/\\")"}' "$BUCKET")
+  if [ -z "$expression" ]; then
+    case "$variant" in
+    no-condition) expression="" ;;
+    tokens) expression="resource.name.startsWith(\"projects/_/buckets/$BUCKET/objects/tokens/\")" ;;
+    widened) expression="resource.name.startsWith(\"projects/_/buckets/$BUCKET/objects/\")" ;;
+    unknown-clause) expression="request.time < timestamp(\"2020-01-01T00:00:00Z\")" ;;
+    *) expression="resource.name.startsWith(\"projects/_/buckets/$BUCKET/objects/runs/${RUN_REF%%/*}/\")" ;;
+    esac
   fi
+  local cond=""
+  [ -z "$expression" ] || cond=$(printf ',"condition":{"expression":"%s"}' "$(json_expr "$expression")")
   printf '{"accessTuple":{"fullResourceName":"//storage.googleapis.com/projects/_/buckets/%s","permission":"storage.objects.create"},"allowPolicyExplanation":{"explainedPolicies":[{"bindingExplanations":[{"role":"%s","rolePermission":"%s","memberships":{%s}%s}]}]},"overallAccessState":"%s","errors":[]}\n' \
     "$BUCKET" "$role" "$permission" "$members" "$cond" "$2" >"$1/state/ts.out"
 }
@@ -549,19 +576,23 @@ case_healthy() {
   # D2941 is asked about the REAL job account, and about the shared project
   # job's own account: the two calls name the accounts from the documents, the
   # resource is POSITIONAL and it is the BUCKET (the API refuses an object-level
-  # name), and the fence the question cannot evaluate at that level comes back as
-  # the condition the answer explains.
+  # name), and the message object the fence is about goes in the condition
+  # context, which is what lets the answer settle the object-name condition.
   expect_calls "policy-troubleshoot iam //storage.googleapis.com/projects/_/buckets/$BUCKET --permission=storage.objects.create" \
     "healthy: the Policy Troubleshooter is asked about the bucket, the resource positional"
   expect_calls "--quiet" "healthy: the call carries --quiet, or gcloud stops at a prompt no session can answer"
   expect_no_calls "policy-troubleshooter " "healthy: the old 'policy-troubleshooter' group is never asked"
   expect_no_calls "alpha " "healthy: the GA surface answers, so no alpha fallback is made"
   expect_no_calls " --resource=" "healthy: the resource is positional; --resource= is not a flag gcloud has"
-  expect_no_calls "/objects/" "healthy: no object-level resource name is asked"
+  expect_no_calls "policy-troubleshoot iam //storage.googleapis.com/projects/_/buckets/$BUCKET/objects/" \
+    "healthy: the object-level name is never the positional resource"
+  expect_calls "--resource-name=projects/_/buckets/$BUCKET/objects/tokens/acme-widgets/$RUN_ID/messages/0001.msg.json" \
+    "healthy: the message object the fence is about goes in the condition context"
+  expect_calls "--resource-type=storage.googleapis.com/Object" "healthy: the condition context names the object type"
   expect_calls "--principal-email=$WORKFLOW_SA" "healthy: the workflow job's OWN account is asked about"
   expect_calls "--principal-email=$PROJECT_SA" "healthy: the shared project job's own account is asked about"
   expect_contains "$out" "resource.name.startsWith" "healthy: the row reports the binding condition the answer explains"
-  expect_contains "$out" "object-name condition is not evaluated" "healthy: the row says the object-name fence is not evaluated at bucket level"
+  expect_contains "$out" "evaluated the message object's name as the condition context" "healthy: the row says the answer settled the object-name condition"
   expect_calls "storage buckets describe gs://$BUCKET" "healthy: the applied bucket's own configuration is read"
 }
 
@@ -723,8 +754,9 @@ case_iam_granted() {
 case_iam_unknown() {
   setup_case iam-unknown
   # An answer that is neither an access nor a denial settles nothing, and must
-  # never read as a pass.
-  write_ts "$dir" UNKNOWN_INFO_DENIED
+  # never read as a pass. The answer explains a read-only role and no condition
+  # at all, so there is nothing for the check to evaluate the fence from either.
+  write_ts "$dir" UNKNOWN_INFO_DENIED no-condition
   run740 --installation "$INSTALLATION" --repo "$REPO"
   expect_status "$status" 3 "iam-unknown"
   expect_fact iam-workflow-job UNVERIFIED "iam-unknown"
@@ -736,17 +768,17 @@ case_iam_conditional_writer() {
   setup_case iam-conditional-writer
   # CANNOT_ACCESS, but the same answer explains a CONDITIONAL binding whose role
   # DOES carry storage.objects.create -- the account's grant on tokens/ become
-  # objectCreator under the same condition, which is exactly the change D2941
-  # exists to catch. The bucket-level answer cannot evaluate that condition, so
-  # the row must not read the denial as the fence: it names the role and the
-  # condition and comes out not measured.
-  write_ts "$dir" CANNOT_ACCESS writer-role
+  # objectCreator under the tokens/ prefix, which is exactly the change D2941
+  # exists to catch. The condition ADMITS the message object, so the row must not
+  # read the denial as the fence: it names the role and the object the condition
+  # admits and comes out a FAIL.
+  write_ts "$dir" CANNOT_ACCESS tokens
   run740 --installation "$INSTALLATION" --repo "$REPO"
-  expect_status "$status" 3 "iam-conditional-writer"
-  expect_fact iam-workflow-job UNVERIFIED "iam-conditional-writer: a conditional role that carries the permission is not a pass"
-  expect_fact iam-project-job UNVERIFIED "iam-conditional-writer"
+  expect_status "$status" 1 "iam-conditional-writer: a condition that admits the message object is a break"
+  expect_fact iam-workflow-job FAIL "iam-conditional-writer: a conditional role that carries the permission is not a pass"
+  expect_fact iam-project-job FAIL "iam-conditional-writer"
   expect_contains "$out" "roles/storage.objectCreator" "iam-conditional-writer: the row prints the role the answer explains"
-  expect_contains "$out" "NOT measured by it" "iam-conditional-writer: the row says the fence was not measured"
+  expect_contains "$out" "admits" "iam-conditional-writer: the row says the condition admits an object the fence forbids"
 }
 
 case_iam_writer_other_member() {
@@ -755,11 +787,81 @@ case_iam_writer_other_member() {
   # somebody else's (its memberships name neither of the accounts asked about),
   # so it is not a statement about the job account and the denial stands as the
   # fence.
-  write_ts "$dir" CANNOT_ACCESS writer-other-member
+  write_ts "$dir" CANNOT_ACCESS other-member
   run740 --installation "$INSTALLATION" --repo "$REPO"
   expect_status "$status" 0 "iam-writer-other-member"
   expect_fact iam-workflow-job PASS "iam-writer-other-member: another member's writer binding is not the job account's"
   expect_fact iam-project-job PASS "iam-writer-other-member"
+}
+
+case_iam_condition_holds() {
+  setup_case iam-condition-holds
+  # UNKNOWN_CONDITIONAL at bucket level, but the answer explains the account's
+  # own objectUser grant under its slug's runs/ prefix. The check reads that
+  # condition, evaluates it against the message object and against an object
+  # outside every allowed prefix, and finds it admits neither -- so the fence
+  # holds and the row passes, saying it was read from the condition and not
+  # settled by IAM.
+  write_ts "$dir" UNKNOWN_CONDITIONAL
+  run740 --installation "$INSTALLATION" --repo "$REPO"
+  expect_status "$status" 0 "iam-condition-holds"
+  expect_fact iam-workflow-job PASS "iam-condition-holds"
+  expect_fact iam-project-job PASS "iam-condition-holds"
+  expect_contains "$out" "read from the condition, not settled by IAM" "iam-condition-holds: the row says how the fence was settled"
+  expect_contains "$out" "UNKNOWN_CONDITIONAL" "iam-condition-holds: the answer's own state is quoted as it stands"
+}
+
+case_iam_condition_admits_outside() {
+  setup_case iam-condition-admits-outside
+  # A conditional writer whose condition is widened past the account's own
+  # prefixes -- here to the whole objects/ area -- admits an object outside every
+  # prefix the account may write. That is a FAIL and not a fence read from the
+  # condition, and the row names the object the condition admits.
+  write_ts "$dir" UNKNOWN_CONDITIONAL widened
+  run740 --installation "$INSTALLATION" --repo "$REPO"
+  expect_status "$status" 1 "iam-condition-admits-outside"
+  expect_fact iam-workflow-job FAIL "iam-condition-admits-outside"
+  expect_fact iam-project-job FAIL "iam-condition-admits-outside"
+  expect_contains "$out" "admits" "iam-condition-admits-outside: the row names what the condition admits"
+  expect_contains "$out" "check740-outside" "iam-condition-admits-outside: the object outside every allowed prefix is named"
+}
+
+case_condition_table() {
+  # The reader's condition grammar, driven through the check one condition at a
+  # time. Each row is VARIANT;EXPRESSION;EXPECTED-FACT;PHRASE: the answer is
+  # UNKNOWN_CONDITIONAL with that binding condition, and the workflow row must
+  # come out with the expected verdict against the message object and an object
+  # outside every allowed prefix. A table and not a second copy of the reader, so
+  # the grammar the check really uses is what the cases pin.
+  local i=0 row variant expression expect phrase want
+  for row in \
+    ";resource.name.startsWith(\"projects/_/buckets/$BUCKET/objects/runs/acme-widgets/\");PASS;read from the condition" \
+    ";resource.name.startsWith(\"projects/_/buckets/$BUCKET/objects/runs/\") || resource.name.startsWith(\"projects/_/buckets/$BUCKET/objects/cache/\") || resource.name.startsWith(\"projects/_/buckets/$BUCKET/objects/locks/\");PASS;read from the condition" \
+    ";resource.name.startsWith(\"projects/_/buckets/$BUCKET/objects/tokens/\");FAIL;admits" \
+    ";resource.name.endsWith(\".msg.json\");FAIL;admits" \
+    ";resource.name == \"projects/_/buckets/$BUCKET/objects/check740-outside\";FAIL;admits" \
+    ";request.time < timestamp(\"2020-01-01T00:00:00Z\");UNVERIFIED;" \
+    "no-condition;;UNVERIFIED;"
+  do
+    variant=${row%%;*}
+    row=${row#*;}
+    expression=${row%%;*}
+    row=${row#*;}
+    expect=${row%%;*}
+    phrase=${row#*;}
+    i=$((i + 1))
+    setup_case "condition-table-$i"
+    write_ts "$dir" UNKNOWN_CONDITIONAL "$variant" "$expression"
+    run740 --installation "$INSTALLATION" --repo "$REPO"
+    case "$expect" in
+    PASS) want=0 ;;
+    FAIL) want=1 ;;
+    *) want=3 ;;
+    esac
+    expect_status "$status" "$want" "condition-table row $i: ${expression:-no condition}"
+    expect_fact iam-workflow-job "$expect" "condition-table row $i: ${expression:-no condition}"
+    [ -z "$phrase" ] || expect_contains "$out" "$phrase" "condition-table row $i: the row says how it settled the fence"
+  done
 }
 
 case_no_project_job() {
@@ -1053,6 +1155,7 @@ case_troubleshooter_silent() {
   expect_fact iam-workflow-job UNVERIFIED "ts-silent"
   expect_fact iam-project-job UNVERIFIED "ts-silent"
   expect_contains "$out" "Ask it yourself: gcloud policy-troubleshoot iam //storage.googleapis.com/projects/_/buckets/$BUCKET --permission=storage.objects.create" "ts-silent: the row hands over the command that works, resource positional"
+  expect_contains "$out" "--resource-name=projects/_/buckets/$BUCKET/objects/tokens/acme-widgets/$RUN_ID/messages/0001.msg.json" "ts-silent: the command it hands over names the message object in the condition context"
   expect_contains "$out" "--quiet" "ts-silent: the command it hands over carries --quiet"
   expect_absent "$out" "--resource=" "ts-silent: the row must not hand over the invented --resource= flag"
 }
@@ -1145,6 +1248,9 @@ t case_iam_granted
 t case_iam_unknown
 t case_iam_conditional_writer
 t case_iam_writer_other_member
+t case_iam_condition_holds
+t case_iam_condition_admits_outside
+t case_condition_table
 t case_no_project_job
 t case_job_unreadable
 t case_lifecycle_absent
