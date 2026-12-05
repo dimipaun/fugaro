@@ -14,9 +14,9 @@
 //
 // What this file pins is what the task's acceptance names:
 //
-//   - **the graph from a fixture map** -- a box per node with its name, driver
-//     and two counts; a dependency solid and an overlap dashed and marked; the
-//     overlap count as a warning beside it;
+//   - **the graph from a fixture map** -- a box per node with its name, driver,
+//     four counts and its `no daemon`/`unreadable` marks; a dependency solid and
+//     an overlap dashed and marked; the overlap count as a warning beside it;
 //   - **the drill-down** -- a press opens one orchestrator's live tasks, the
 //     read's own mark goes up while it is out, and a refusal or an empty
 //     document is drawn as itself;
@@ -38,6 +38,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import {
   COORDINATOR_ATTRIBUTE,
+  COORDINATOR_BLOCKED_COUNT_WORD,
   COORDINATOR_BUSY,
   COORDINATOR_CANVAS_LABEL,
   COORDINATOR_DEPENDS_WORD,
@@ -68,10 +69,12 @@ import {
   COORDINATOR_NO_AGE_WORD,
   COORDINATOR_NO_CANVAS,
   COORDINATOR_NO_CANVAS_CLASS,
+  COORDINATOR_NO_DAEMON_WORD,
   COORDINATOR_NODE_BOX_CLASS,
   COORDINATOR_NODE_CLASS,
   COORDINATOR_NODE_DRIVER_CLASS,
   COORDINATOR_NODE_HEIGHT,
+  COORDINATOR_NODE_MARK_CLASS,
   COORDINATOR_NODE_NAME_CLASS,
   COORDINATOR_NODE_OPTION,
   COORDINATOR_NODE_WIDTH,
@@ -79,6 +82,7 @@ import {
   COORDINATOR_OVERLAP_WARNING_WORD,
   COORDINATOR_OVERLAP_WORD,
   COORDINATOR_PAD,
+  COORDINATOR_REVIEW_COUNT_WORD,
   COORDINATOR_ROW_CLASS,
   COORDINATOR_ROW_EDGE_CLASS,
   COORDINATOR_SOURCE_CLASS,
@@ -107,6 +111,7 @@ import {
   COORDINATOR_TASKS_COUNT_WORD,
   COORDINATOR_JOBS_COUNT_WORD,
   COORDINATOR_UNKNOWN_DRIVER_WORD,
+  COORDINATOR_UNREADABLE_WORD,
   COORDINATOR_WARNING_ATTRIBUTE,
   COORDINATOR_WARNING_CLASS,
   COORDINATOR_WARNING_COUNT_CLASS,
@@ -127,7 +132,7 @@ import type {
   ScreenElement,
   ScreenFactory,
 } from '../../src/renderer/screens/coordinator'
-import { BUSY_SLOT_CLASS } from '../../src/renderer/section'
+import { BUSY_SLOT_CLASS, STAMP_AT_CLASS, STAMP_CLASS, STAMP_LEAD } from '../../src/renderer/section'
 import type { WorkerLike } from '../../src/renderer/graph/layout-client'
 import type { Positions } from '../../src/renderer/graph/layout-client'
 import { UNAVAILABLE_MARK } from '../../src/shared/availability'
@@ -318,6 +323,68 @@ const MAP = {
   },
 }
 
+/**
+ * WIDE is one map document from the release that carries the coordinator's own
+ * live view (CL0, D3712/D3718): `orchestrators`/`orchestrator_edges` beside a
+ * narrower `nodes`/`edges`. The tab draws the pair when it is there, so the
+ * document's `nodes` -- one lease-active orchestrator the wide list does not
+ * carry -- must be **nowhere** on the drawing (D3718). Of the two wide
+ * orchestrators the default one is driven, readable, and holds a blocked and a
+ * review item; the named one is neither driven now (`daemon` false) nor readable
+ * at all (`unreadable`), so one case can name both markers.
+ */
+const WIDE = {
+  version: 1,
+  project: 'repo-a',
+  generated_at: '2026-11-22T10:00:00Z',
+  nodes: [
+    {
+      id: 'repo-a~lease',
+      name: 'lease',
+      driver: 'person-9',
+      active_tasks: 9,
+      running_jobs: 9,
+      lease_age_seconds: 1,
+    },
+  ],
+  edges: [],
+  orchestrators: [
+    {
+      id: 'repo-a',
+      name: '',
+      driver: 'person-1',
+      active_tasks: 2,
+      blocked_tasks: 4,
+      review_tasks: 5,
+      running_jobs: 1,
+      lease_age_seconds: 90,
+      daemon: true,
+    },
+    {
+      id: 'repo-a~blue',
+      name: 'blue',
+      driver: 'person-3',
+      active_tasks: 0,
+      blocked_tasks: 0,
+      review_tasks: 0,
+      running_jobs: 3,
+      lease_age_seconds: null,
+      daemon: false,
+      unreadable: true,
+    },
+  ],
+  orchestrator_edges: [
+    { from: 'repo-a~blue', to: 'repo-a', kind: 'dependency', reason: '' },
+  ],
+  health: {
+    sweep: true,
+    started_at: '2026-11-22T09:59:00Z',
+    ok_at: '2026-11-22T09:59:30Z',
+    at: '2026-11-22T10:00:00Z',
+    note: '',
+  },
+}
+
 /** mapDecoded decodes a map document, or the failure is the decoder's own
  * sentence rather than an assertion three lines later. */
 function mapDecoded(raw: unknown): OrchestratorMapView {
@@ -422,7 +489,7 @@ function positionsFor(model: CoordinatorModel): Positions {
 }
 
 /** pictureOf is one drawing's picture: a map that has landed, placed, with no
- * panel open and no notice. */
+ * panel open, no notice and no session-cache stamp. */
 function pictureOf(raw: unknown, over: Partial<CoordinatorPicture> = {}): CoordinatorPicture {
   const model = modelOf(raw)
   return {
@@ -431,6 +498,7 @@ function pictureOf(raw: unknown, over: Partial<CoordinatorPicture> = {}): Coordi
     selected: null,
     tasks: { kind: 'closed' },
     notice: null,
+    stamp: null,
     ...over,
   }
 }
@@ -524,6 +592,12 @@ describe('the Coordinator tab as a graph (CG7b, D3210)', () => {
         activeTasks: 2,
         runningJobs: 1,
         leaseAgeSeconds: 90,
+        // The keys this document does not carry (an older release's map): no
+        // blocked or review item, no daemon, nothing unreadable.
+        blockedTasks: 0,
+        reviewTasks: 0,
+        daemon: false,
+        unreadable: false,
       })
       // Null is carried as null and never folded into a zero: the box draws the
       // console's sentence for it, which a zero would take away.
@@ -647,7 +721,14 @@ describe('the Coordinator tab as a graph (CG7b, D3210)', () => {
 
   describe('the drawing', () => {
     it('draws the heading and the command line before any read answers', () => {
-      const tree = renders({ model: null, positions: null, selected: null, tasks: { kind: 'closed' }, notice: null })
+      const tree = renders({
+        model: null,
+        positions: null,
+        selected: null,
+        tasks: { kind: 'closed' },
+        notice: null,
+        stamp: null,
+      })
       expect((tree as FakeScreen).classes).toContain('coordinator')
       expect(tree.getAttribute('data-theme')).toBe('dark')
       expect(textOf(tree, COORDINATOR_TITLE_CLASS)).toBe(COORDINATOR_TITLE)
@@ -675,6 +756,55 @@ describe('the Coordinator tab as a graph (CG7b, D3210)', () => {
       expect(rects).toHaveLength(2)
       expect(rects[0]?.getAttribute('width')).toBe(String(COORDINATOR_NODE_WIDTH))
       expect(rects[0]?.getAttribute('height')).toBe(String(COORDINATOR_NODE_HEIGHT))
+    })
+
+    it('names the driver and the counts', () => {
+      const tree = renders(pictureOf(WIDE))
+      // The wide pair wins when the release that read the map wrote it (D3712,
+      // D3718): the nodes are `orchestrators`, and the narrower `nodes` -- one
+      // lease-active orchestrator the wide list does not carry -- is nowhere.
+      expect(all(tree, COORDINATOR_NODE_CLASS).map((box) => box.getAttribute(COORDINATOR_ATTRIBUTE))).toEqual([
+        'repo-a',
+        'repo-a~blue',
+      ])
+      expect(all(tree, COORDINATOR_NODE_NAME_CLASS).map((name) => name.textContent)).toEqual(['repo-a', 'blue'])
+      expect(drawn(tree)).not.toContain('person-9')
+      // Each box names its driver, and all four counts are drawn with the
+      // console's own word for what they count.
+      expect(drawn(tree)).toContain('person-1')
+      expect(drawn(tree)).toContain('person-3')
+      expect(said(tree)).toContain(`${COORDINATOR_TASKS_COUNT_WORD} 2`)
+      expect(said(tree)).toContain(`${COORDINATOR_BLOCKED_COUNT_WORD} 4`)
+      expect(said(tree)).toContain(`${COORDINATOR_REVIEW_COUNT_WORD} 5`)
+      expect(said(tree)).toContain(`${COORDINATOR_JOBS_COUNT_WORD} 1`)
+      // The edges are the wide list's own: one dependency, drawn.
+      expect(all(tree, COORDINATOR_EDGE_DEPENDS_CLASS)).toHaveLength(1)
+    })
+
+    it('marks no daemon, and a node the read could not reach as unreadable', () => {
+      const tree = renders(pictureOf(WIDE))
+      // `daemon` false is a lease nothing is carrying now, and `unreadable` is
+      // a read the CLI marked failed (CL0's two keys): the node whose counts
+      // nobody could read says so rather than drawing a zero.
+      const unreadable = all(tree, COORDINATOR_NODE_CLASS).find(
+        (box) => box.getAttribute(COORDINATOR_ATTRIBUTE) === 'repo-a~blue',
+      )
+      expect(unreadable).toBeDefined()
+      const marked = drawn(unreadable as ScreenElement)
+      expect(marked).toContain(COORDINATOR_NO_DAEMON_WORD)
+      expect(marked).toContain(COORDINATOR_UNREADABLE_WORD)
+      // The driven, readable orchestrator carries no mark at all.
+      const driven = all(tree, COORDINATOR_NODE_CLASS).find(
+        (box) => box.getAttribute(COORDINATOR_ATTRIBUTE) === 'repo-a',
+      )
+      expect(driven).toBeDefined()
+      expect(all(driven as ScreenElement, COORDINATOR_NODE_MARK_CLASS)).toHaveLength(0)
+      // The list fallback says the same words, so a map the worker did not
+      // place reads the same facts.
+      const listed = renders(pictureOf(WIDE, { positions: null }))
+      const marks = all(listed, COORDINATOR_NODE_MARK_CLASS).map((mark) => mark.textContent)
+      expect(marks).toContain(COORDINATOR_NO_DAEMON_WORD)
+      expect(marks).toContain(COORDINATOR_UNREADABLE_WORD)
     })
 
     it('says a driver the read could not name is unknown, never nobody', () => {
@@ -1008,17 +1138,42 @@ describe('the Coordinator tab as a graph (CG7b, D3210)', () => {
       screen.dispose()
     })
 
-    it('forgets the drawing when the console moves to another installation', async () => {
+    it('paints the cached map first', async () => {
+      // The second visit's frame, before the read the entry starts behind it
+      // lands: `forget` is what the entry calls on the way in (D3713), and the
+      // map this session already read is drawn at once with the time it was
+      // read -- not the skeleton a first visit sees.
+      const { screen } = screenOver()
+      await screen.load(mapDecoded(MAP))
+      screen.forget()
+      const tree = screen.frame()
+      expect(all(tree, COORDINATOR_NODE_CLASS)).toHaveLength(2)
+      expect(all(tree, COORDINATOR_GRAPH_CLASS)).toHaveLength(1)
+      expect(all(tree, BUSY_SLOT_CLASS)).toHaveLength(0)
+      expect(textOf(tree, STAMP_AT_CLASS)).toContain(STAMP_LEAD)
+      // A frame that has no map yet -- a first visit -- is the header and the
+      // busy slot the mark goes into, and wears no stamp.
+      expect(all(renders(pictureOf(MAP)), STAMP_CLASS)).toHaveLength(0)
+      expect(all(renders(pictureOf(MAP)), BUSY_SLOT_CLASS)).toHaveLength(1)
+      screen.dispose()
+    })
+
+    it('forgets the visit, keeps the map, and drops it only when it is disposed of', async () => {
+      // `forget` drops the visit's own state -- selection, panel, notice -- and
+      // keeps the map stamped; `dispose` is what drops the map, when the
+      // console moves to another installation and the drawing would belong to
+      // the wrong one (D3713).
       const { screen } = screenOver()
       await screen.load(mapDecoded(MAP))
       screen.change('repo-a')
       screen.forget()
-      const tree = screen.frame()
+      const kept = screen.frame()
       expect(screen.current.selected).toBeNull()
-      expect(all(tree, COORDINATOR_HEALTH_CLASS)).toHaveLength(0)
-      expect(all(tree, COORDINATOR_GRAPH_CLASS)).toHaveLength(0)
-      expect(all(tree, COORDINATOR_TASKS_CLASS)).toHaveLength(0)
+      expect(all(kept, COORDINATOR_TASKS_CLASS)).toHaveLength(0)
+      expect(all(kept, COORDINATOR_GRAPH_CLASS)).toHaveLength(1)
+      expect(textOf(kept, STAMP_AT_CLASS)).toContain(STAMP_LEAD)
       screen.dispose()
+      expect(all(screen.frame(), COORDINATOR_GRAPH_CLASS)).toHaveLength(0)
     })
 
     it('answers nothing after it is disposed, and disposes its worker', async () => {

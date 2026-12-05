@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: LicenseRef-Fugaro-Subscription
 // See console/LICENSE.md for the terms.
-import { describe, expect, it } from 'vitest'
-import { LayoutClient, WORKER_URL, type LayoutGraph, type WorkerLike } from '../../src/renderer/graph/layout-client.js'
+import { describe, expect, it, vi } from 'vitest'
+import {
+  LAYOUT_TIMEOUT_MS,
+  LayoutClient,
+  WORKER_URL,
+  type LayoutGraph,
+  type WorkerLike,
+} from '../../src/renderer/graph/layout-client.js'
 
 /** FakeWorker is the protocol without a browser: it records what was posted and
  * answers when the test says so, so a reply is a test's decision rather than an
@@ -130,6 +136,29 @@ describe('the layout client', () => {
     layoutClient.dispose()
     await expect(pending).rejects.toThrow(/disposed of/)
     expect(worker.terminated).toBe(true)
+  })
+
+  it('times out to the list', async () => {
+    // A worker that answers nothing is a worker that has stopped, and a section
+    // held on its promise is a mark that never comes down. The client gives up
+    // on the layout, drops the worker with it, and the screen that asked draws
+    // its list fallback (`CoordinatorScreen.place` answers `null` for a refused
+    // layout) rather than waiting for an engine that is not coming back.
+    vi.useFakeTimers()
+    try {
+      const { worker, client: layoutClient } = client()
+      const pending = layoutClient.layout(GRAPH)
+      vi.advanceTimersByTime(LAYOUT_TIMEOUT_MS)
+      await expect(pending).rejects.toThrow(/did not answer in 5000 ms/)
+      expect(worker.terminated).toBe(true)
+      // A reply that arrives after the client gave up is dropped like any other
+      // id it never asked about, and it is not a second refusal: the worker is
+      // already gone.
+      expect(() => worker.answer({ id: 2, data: PLACED })).not.toThrow()
+      await expect(layoutClient.layout(GRAPH)).rejects.toThrow(/did not answer in 5000 ms/)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 

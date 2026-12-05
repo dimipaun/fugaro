@@ -8229,9 +8229,9 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
   }
 
   /** loadCoordinatorMap reads the map and draws it: the document is the
-   * installation's live state, so a visit reads it rather than serving one from
-   * the session (`CoordinatorScreen.forget` drops the last drawing as the visit
-   * opens). */
+   * installation's live state, so a visit reads it as well as painting the one
+   * this session already has (`CoordinatorScreen.forget` keeps the last map for
+   * the frame and stamps it with when it was read, D3713). */
   const loadCoordinatorMap = async (
     screen: CoordinatorScreen,
     mine: number,
@@ -8256,7 +8256,10 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
 
   /**
    * showCoordinator opens the tab: the frame is drawn in the click's own turn
-   * with the section's mark over it, and the map is read behind it.
+   * and the map is read behind it. A first visit's frame is the section's mark
+   * over its skeleton; a visit this session already has a map for draws that map
+   * under its stamp, with no mark at all -- the read behind it is the visit's own
+   * and a skeleton over the figures on screen would be a second drawing (D3713).
    *
    * **Below the version floor the tab draws a sentence and spawns nothing**
    * (F40). `orchestrator map` is registered from `ee/`, so an older binary
@@ -8281,9 +8284,10 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
     }
     const screen = coordinatorNow()
     // No history (D3210): the map is what is being driven now, so the visit
-    // reads it. `forget` drops the last drawing rather than leaving it under the
-    // mark, where an old box would be a figure the operator cannot tell from a
-    // fresh one.
+    // reads it. `forget` drops the selection, the panel and a notice and keeps
+    // the last map, which `frame` paints at once, stamped with when it was read
+    // (D3713): an old box is then a figure the operator can tell from a fresh
+    // one, and the read below replaces it the moment it lands.
     screen.forget()
     const frame = screen.frame()
     const slot = classed(frame, BUSY_SLOT_CLASS)[0]
