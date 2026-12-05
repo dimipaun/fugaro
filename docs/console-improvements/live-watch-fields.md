@@ -80,6 +80,7 @@ by, with `data-*` where the class is shared and the attribute is what says which
 | `runs[].run` | `live-run-id` (with `data-run-id`, the row's door) |
 | `runs[].slug` | not drawn — the row keeps it to disambiguate the drawn ending and to mark a killed repository's runs; the door is `runs[].run`, and a run's repositories are `runs[].all_repos` (`live-run-repos`) |
 | `runs[].repo` | not drawn — decoded and never read: a run's repositories are `runs[].all_repos` (`live-run-repos`) |
+| `runs[].all_repos` | `live-run-repos` — the REPOS cell: every repository the run touches, shortened by `shortRepos` with the whole cleaned list in the cell's `title`; a document with no `all_repos` reads as the one name `runs[].repo` carries (C-REPOS, D3705) |
 | `runs[].title` | `live-run-title` |
 | `runs[].stage` | `live-run-stage` |
 | `runs[].round` | `live-run-round` |
@@ -120,9 +121,11 @@ by, with `data-*` where the class is shared and the attribute is what says which
 | `finished[].run` | `live-paused-run-id` (with `data-run-id`, the row's door) — a ready run's door is `live-review-run-id` |
 | `finished[].slug` | not drawn — the paused row draws the repository's name (`finished[].repo`) and never its slug |
 | `finished[].repo` | `live-paused-repo` — a ready run's repository is `live-review-repo` |
+| `finished[].all_repos` | not drawn — decoded and carried on the row, and no cell draws it: the paused row's repository is `finished[].repo`, and the shortened list is the live runs table's (`live-run-repos`) |
 | `finished[].title` | `live-paused-run-title` — a ready run's title is `live-review-run-title` |
 | `finished[].status` | `live-paused-state` — it **selects** the paused rows (`paused`) as well as drawing the word; a finished run that is not paused has no row on this screen, and whether one is *ready* is still the CLI's own conclusion, arrived as `ready[]` |
 | `finished[].outcome` | not drawn — decoded and never read: a paused row draws the pause, not the outcome the run ended with |
+| `finished[].recipe` | not drawn — decoded and carried on the row, and no cell draws it |
 | `finished[].failed` | not drawn — decoded and never read, for the reason `finished[].outcome` gives |
 | `finished[].pr_url` | not drawn — a paused row draws no pull request; a ready run's is `live-review-url` |
 | `finished[].pr_number` | not drawn — the number a reader sees on this pane is a ready run's (`live-review-number`) |
@@ -138,9 +141,11 @@ by, with `data-*` where the class is shared and the attribute is what says which
 | `ready[].run` | `live-review-run-id` (with `data-run-id`) |
 | `ready[].slug` | not drawn — the row keeps the repository's display name (`ready[].repo`) and not the slug |
 | `ready[].repo` | `live-review-repo` |
+| `ready[].all_repos` | not drawn — decoded and carried on the row, and no cell draws it: a ready row's repository is `ready[].repo` |
 | `ready[].title` | `live-review-run-title` |
 | `ready[].status` | not drawn — decoded and never read: the CLI already decided this run is ready |
 | `ready[].outcome` | not drawn — decoded and never read, for the reason `ready[].status` gives |
+| `ready[].recipe` | not drawn — decoded and carried on the row, and no cell draws it |
 | `ready[].failed` | not drawn — decoded and never read |
 | `ready[].pr_url` | `live-review-url` |
 | `ready[].pr_number` | `live-review-number` |
@@ -173,8 +178,8 @@ candidate for a task by amendment rather than something this table lets pass.
    `burn.usd_per_min`, `burn.fast`, `kill`, `kill.by`, `kill.at` and `kill.reason` (the panel is
    why they were read; `repos[].kill`'s presence alone is drawn, as the `killed` flag on a run's
    row); `runs[]`'s `verify`, `recipe`, `workflow`, `requested_by`, `reason`, `halted`, `repo` and
-   `pr_number`; `total.burn.fast`; `finished[]`'s `slug`, `outcome` and `failed`; and `ready[]`'s
-   `slug`, `status`, `outcome` and `failed`.
+   `pr_number`; `total.burn.fast`; `finished[]`'s `slug`, `all_repos`, `outcome`, `recipe` and `failed`; and `ready[]`'s
+   `slug`, `all_repos`, `status`, `outcome`, `recipe` and `failed`.
 3. **Drawn only through another field** — the value is not a cell of its own: `now` (the histories'
    stamps), `runs[].notional` (the `~$` on the spent reading), and `total.burn.known` (the choice
    between a reading and `n/a`).
