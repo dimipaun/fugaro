@@ -76,8 +76,8 @@ token may be used by, and the field every other rule is built on — and adds th
 name to one profile's claude_accounts, so the profile's jobs may serve it. A key
 credential (--type openrouter or anthropic) is added to no profile's list and
 gets no job of its own: that list is what serves an account's Claude OAuth
-token, and a key credential's value is stored under the credential's own derived
-secret name, which no job mounts yet.
+token, and the credentials service serves a key credential's value, so no job
+of the account's own carries it.
 
 --repos defaults to this checkout's origin repository. A profile that lists
 accounts must write its own allow_repos, and every account it lists must cover
@@ -90,17 +90,19 @@ credentials block: the entry that lets a pool list the name as a member
 (fugaro accounts pool add). claude-oauth is the type this command's token step
 serves; openrouter and anthropic are the two key types, and a key is read the
 same way the token is — from stdin, or at the hidden prompt on your terminal —
-and stored project-wide under the credential's own derived secret name
-(credential-<name>-key) rather than the account's, so --profile is refused with
-them, and so is a name a profile already lists: a profile's list is what deploys
-the job mounting the account's token, and that job would read a container
-nothing writes. Take the name off that list first (fugaro accounts rm <name>
---profile <profile>) or declare the key credential under another name. vertex is
-built in and is never
-defined, and the two types the spec lists as future work are refused in words
-that say so. What carries a key credential's key to a model call is not
-installed by this command yet: the credential is declared and its key stored,
-and a run serves it once that half ships. Without the flag nothing but
+and served by the credentials service rather than by a job of the account's
+own, so --profile is refused with them, and so is a name a profile already
+lists: a profile's list is what deploys the job mounting the account's token,
+and that job would read a container nothing writes. Take the name off that list
+first (fugaro accounts rm <name> --profile <profile>) or declare the key
+credential under another name. An openrouter key is served by the credentials
+service through providers.<name>, which must already be declared: the key is
+entered once for the project under provider-key--<provider>, and providers.<name>
+carries the address and auth a routed call is served with. An OpenRouter model
+gets its route with fugaro models add <model id>. An anthropic key is stored
+under the credential's own derived secret name (credential-<name>-key). vertex
+is built in and is never defined, and the two types the spec lists as future
+work are refused in words that say so. Without the flag nothing but
 claude_accounts and the profile is written, which is what this command has
 always done.
 

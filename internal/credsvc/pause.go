@@ -262,6 +262,10 @@ type pauseAsked struct {
 	resumeAt time.Time
 	chain    pauseChain
 	seconds  int64
+	// why is the cause the run was suspended for (PauseMemberWhy), carried
+	// from the answer into the node the service writes when the run reports it
+	// has saved. It is display text and names a credential, never a value.
+	why string
 	// taken is the once-per-answer mark: the run's own /pause has been honoured
 	// for this answer, and a second one is refused.
 	taken bool
@@ -325,7 +329,7 @@ func (b *pauseBook) forget(slug, run string) {
 // stage is the caller's validated stage name, and "" when it sent none. It is
 // carried only into the decision's log line, so a pause can be traced to the
 // stage that met it.
-func (s *Server) answerExhausted(ctx context.Context, slug, run, resumes string, launcher routing.Principal, stage string, now, reset time.Time) (runstore.PauseAction, time.Time) {
+func (s *Server) answerExhausted(ctx context.Context, slug, run, resumes string, launcher routing.Principal, stage, why string, now, reset time.Time) (runstore.PauseAction, time.Time) {
 	set, err := s.pauseSettingsOf(ctx)
 	if err != nil {
 		// The settings could not be read, which is this service's own state:
@@ -367,6 +371,9 @@ func (s *Server) answerExhausted(ctx context.Context, slug, run, resumes string,
 		// this is the same fact read at the decision.
 		"resumable", config.IsResumableStage(stage),
 		"resident", set.resident,
+		// why is the cause the answer carries beside the action, and "-" when
+		// the call made no mark of its own so the answer carries none.
+		"why", whyOrDash(why),
 	)
 	if dec.action != runstore.ActionPause {
 		// A wait and a halt are the run's answer and nothing of this service's:
@@ -378,6 +385,7 @@ func (s *Server) answerExhausted(ctx context.Context, slug, run, resumes string,
 		resumeAt: dec.resumeAt,
 		chain:    dec.chain,
 		seconds:  dec.seconds,
+		why:      why,
 	})
 	return dec.action, dec.resumeAt
 }
@@ -441,6 +449,7 @@ func (s *Server) pauseRoute(ctx context.Context, w http.ResponseWriter, r *http.
 		ResumeAt:      asked.resumeAt.UnixMilli(),
 		Chain:         asked.chain.root,
 		PausedSeconds: asked.chain.pausedSeconds + asked.seconds,
+		Why:           asked.why,
 	}
 	node := runstore.PauseNode{
 		Launcher:      rec.Launcher.ID,
@@ -448,6 +457,11 @@ func (s *Server) pauseRoute(ctx context.Context, w http.ResponseWriter, r *http.
 		ResumeAt:      rec.ResumeAt,
 		Chain:         rec.Chain,
 		PausedSeconds: runstore.Amount(rec.PausedSeconds),
+		// The cause the answer carried (PauseMemberWhy): the node is the one
+		// place a view reads a pause from, so a run that says why it was
+		// suspended says it here too, and a reader of a node that carries none
+		// prints nothing rather than inventing one.
+		Why: asked.why,
 	}
 	raw, err := node.Bytes()
 	if err != nil {
@@ -474,8 +488,18 @@ func (s *Server) pauseRoute(ctx context.Context, w http.ResponseWriter, r *http.
 	}
 	s.log.Info("credsvc: a run reported that it had paused", "repository", id.Slug, "run", id.Run,
 		"launcher", rec.Launcher.ID, "chain", rec.Chain, "paused_seconds", rec.PausedSeconds,
-		"resume_at", asked.resumeAt.UTC().Format(time.RFC3339))
+		"resume_at", asked.resumeAt.UTC().Format(time.RFC3339), "why", whyOrDash(asked.why))
 	w.WriteHeader(http.StatusOK)
+}
+
+// whyOrDash renders a why for a log line: the cause, or "-" when the answer
+// carried none, so a line about a decision always says whether a cause was
+// recorded rather than leaving the field out.
+func whyOrDash(why string) string {
+	if why == "" {
+		return "-"
+	}
+	return why
 }
 
 // resumeRequest is the part of a grant's ask this file reads: a grant that

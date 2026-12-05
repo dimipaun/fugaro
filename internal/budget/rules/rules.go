@@ -727,6 +727,13 @@ func wordMacro(m string, depth int) (string, error) {
 	case "AGENTIDX":
 		// An advertised agent sits at an index below AGENTS_MAX.
 		return "$i.matches(" + indexPattern(MaxAgents) + ")", nil
+	case "CONTEXTREPOIDX":
+		// A run's context repository sits at an index below MaxContextRepos: the
+		// list is written as an object keyed by index, so the bound is a key
+		// pattern. It is the registry entry's own bound (internal/task's
+		// MaxContextRepos, held to internal/budget/token's), not a schema number:
+		// the shared schema does not model the registry entry.
+		return "$i.matches(" + indexPattern(MaxContextRepos) + ")", nil
 	case "PERRUNOK":
 		return perRunOK(depth)
 	case "GLOBALDAILY":
@@ -1310,3 +1317,20 @@ func exactlyOneTag(at string) string {
 // It sits at the end of the file for PathMCPAuth's reason: a constant added
 // above those citations moves the lines the tests that resolve them read.
 const PathByModel = "spend/$day/repos/$slug/byModel/$model"
+
+// MaxContextRepos bounds the context repositories one run's registry entry
+// names (the `contextRepos` child of agents/$slug/$run, D3705 and plan task
+// FL1): a run reads at most this many repositories beside the one it writes,
+// and the entry names each of them. It is internal/task's MaxContextRepos --
+// the bound the task's own spec validation applies -- held to
+// internal/budget/token's, which bounds the same list in the run's identity
+// claim; TestContextReposListIsBounded pins the three together, so the rules
+// cannot refuse a list the launcher admitted or admit one the identity refuses.
+//
+// The list is written as an object keyed by index (the Realtime Database
+// stores a slice that way), so the rules bound it through the keys rather than
+// a child count, which the rules language does not have (indexPattern).
+//
+// It sits at the end of the file for PathMCPAuth's reason: a constant added
+// above those citations moves the lines the tests that resolve them read.
+const MaxContextRepos = 5

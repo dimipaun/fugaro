@@ -822,9 +822,17 @@ const ATTRIBUTE_VOCABULARY: Readonly<Record<string, Readonly<Record<string, Entr
       reason:
         '`cardLabel`: a card\'s accessible name -- the same `Sanitized` title the card draws, **whole** rather than cut at three lines, and the `StateWord` list the model answered beside it. It is a name and not a drawing: it is never painted, and what a reader is told is therefore the title the card could not hold',
     },
-    'viewBoxOf(bounds, picture.state.zoom)': {
+    'viewBoxOf(bounds, picture.state.zoom, picture.state.pan)': {
       within: 'canvas',
-      reason: '`viewBoxOf`: four numbers off the picture\'s own bounds and the state\'s zoom, so what the canvas looks at is geometry rather than a style',
+      reason: '`viewBoxOf`: four numbers off the picture\'s own bounds, the state\'s zoom and the state\'s pan, so what the canvas looks at is geometry rather than a style -- and a redraw paints the view a gesture left rather than recentring it (GF6)',
+    },
+    'viewBoxOf(bounds, 1)': {
+      within: 'canvas',
+      reason: '`viewBoxOf`: the picture\'s own bounds at zoom 1, kept as `GRAPH_FRAME_ATTRIBUTE` (`data-frame`) so a gesture can scale the view from the frame rather than from whatever `picture.state.zoom` happens to be at the moment (GF6)',
+    },
+    '`${coord(next.x)} ${coord(next.y)} ${coord(next.width)} ${coord(next.height)}`': {
+      within: 'moveView',
+      reason: 'the four numbers of a `ViewBoxNumbers` a gesture computed, each through `coord`: the canvas\'s `viewBox` written in place, with no rebuilt node and no inline style (GF6)',
     },
     theme: 'a `GraphTheme`, the closed `GRAPH_THEMES` tuple, stamped on the root of **both** of this screen\'s drawings: `renderGraph` and the coordinator scope\'s `renderScopeGraph` (CG10) each draw the one `section.graph`, so the tuple is read in two places and a third reading would be the theme arriving from somewhere else',
     'state.scope': {

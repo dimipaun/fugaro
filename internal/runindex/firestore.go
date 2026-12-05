@@ -169,6 +169,36 @@ func (r *firestoreReader) Summary(ctx context.Context) (Summary, error) {
 	return r.summary(ctx)
 }
 
+// Summaries reads one per-plan summary per plan in plans, keyed by plan id: the
+// reader the window reads a plan's runs through (C-PLANSUM, D3710). A plan the
+// index has no summary for is left out of the map and is not an error -- the
+// window reads such a plan the old way and writes nothing -- and only a read
+// that could not be made at all returns one.
+func (r *firestoreReader) Summaries(ctx context.Context, plans []string) (map[string]PlanSummary, error) {
+	if r.db == nil {
+		return nil, errors.New("runindex: the summary reader needs a Firestore client")
+	}
+	out := make(map[string]PlanSummary, len(plans))
+	for _, plan := range plans {
+		doc, err := r.db.Get(ctx, PlanSummaryCollection, PlanSummaryDocumentID(plan))
+		if errors.Is(err, firestore.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("runindex: reading the summary of %s: %w", plan, err)
+		}
+		var ps PlanSummary
+		if err := fromDoc(doc, &ps); err != nil {
+			return nil, err
+		}
+		out[plan] = ps
+	}
+	return out, nil
+}
+
+// firestoreReader is C-PLANSUM's real PlanSummaryReader (GF2).
+var _ PlanSummaryReader = (*firestoreReader)(nil)
+
 // summary reads `runIndexMeta/summary`, or answers the summary of an index
 // that has never folded.
 //
