@@ -1,0 +1,580 @@
+{
+ "schema_version": 3,
+ "plan": "docs/retire-agent-auth/implementation-plan.md",
+ "stream": "cli",
+ "nodes": [
+  {
+   "id": "RA1",
+   "title": "the examples stop teaching the refused key",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "README.md",
+     "deploy/sandbox/fugaro.yaml",
+     "internal/config/example.yaml",
+     "internal/cli/docs_retire_agent_auth_test.go"
+    ]
+   }
+  },
+  {
+   "id": "RA2",
+   "title": "fugaro lift proposes no auth",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/lift/models.go",
+     "internal/lift/lift.go",
+     "internal/lift/models_test.go",
+     "internal/cli/init.go"
+    ]
+   }
+  },
+  {
+   "id": "RA3",
+   "title": "the mixed-account rule goes",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/config/stage_accounts.go",
+     "internal/config/stage_accounts_test.go",
+     "internal/cli/run.go",
+     "internal/cli/run_stage_account_test.go",
+     "internal/cli/docs_mixed_credentials_test.go"
+    ]
+   }
+  },
+  {
+   "id": "RA4",
+   "title": "the launch gates read no auth",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/run.go",
+     "internal/cli/claude_gate.go",
+     "internal/cli/project_job.go"
+    ]
+   }
+  },
+  {
+   "id": "RA5",
+   "title": "budget, batch, follow-up and attach read no auth",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/launch_budget.go",
+     "internal/cli/launch_batch.go",
+     "internal/cli/followup.go",
+     "internal/cli/run_attach.go",
+     "internal/cli/budget_stops.go"
+    ]
+   }
+  },
+  {
+   "id": "RA6",
+   "title": "validate and doctor read no auth",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/validate.go",
+     "internal/cli/doctor.go",
+     "internal/cli/doctor_brokering.go",
+     "internal/cli/doctor_render.go",
+     "internal/config/validate.go"
+    ]
+   }
+  },
+  {
+   "id": "RA7",
+   "title": "setup, init and secrets read and say no auth",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/init_credentials.go",
+     "internal/cli/initsecrets.go",
+     "internal/cli/init.go",
+     "internal/cli/setup.go",
+     "internal/cli/secrets.go",
+     "website/content/cli-reference.md"
+    ]
+   }
+  },
+  {
+   "id": "RA8",
+   "title": "update, project and craft read no auth",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/update_repo_records.go",
+     "internal/cli/upgrade_cloud.go",
+     "internal/cli/craft.go",
+     "internal/cli/models_write.go",
+     "internal/cli/update_routing_migrate.go",
+     "internal/cli/update_repoauth.go",
+     "internal/config/retired_auth.go"
+    ]
+   }
+  },
+  {
+   "id": "RA9",
+   "title": "the agent's environment has no auth arm",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/agent/env.go",
+     "internal/agent/env_test.go",
+     "internal/agent",
+     "internal/runner/agentenv.go",
+     "internal/runner/directcall.go"
+    ]
+   }
+  },
+  {
+   "id": "RA10",
+   "title": "the runner's gateway and routing read no auth",
+   "run": null,
+   "version": null,
+   "tier": "large",
+   "size": 3,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/runner/gateway.go",
+     "internal/runner/routing.go",
+     "internal/runner/projectjob.go",
+     "internal/e2e/live_gateway_test.go"
+    ]
+   }
+  },
+  {
+   "id": "RA11",
+   "title": "the runner's account walk reads no auth, and every ref drops the key",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/runner/accountchoice.go",
+     "internal/runner/poolchoice.go",
+     "internal/runner/runner.go",
+     "internal/config/resolve.go",
+     "internal/config/retired_refuse_test.go",
+     "layer_test.go",
+     "noauth_model_path_test.go"
+    ]
+   }
+  },
+  {
+   "id": "RA12",
+   "title": "the job spec reads no auth",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/infra/spec.go",
+     "internal/infra/chain_spec.go",
+     "internal/infra/tfvars.go",
+     "internal/infra/projectjobs.go",
+     "deploy/terraform/gcp/modules/installation/variables.tf"
+    ]
+   }
+  },
+  {
+   "id": "RA13",
+   "title": "the serving path's comments name no auth",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/credsvc/pool.go",
+     "internal/credsvc/provider_wire.go",
+     "internal/creds/select.go",
+     "internal/projectpolicy/policy.go",
+     "internal/gateway/gateway.go",
+     "internal/credsvc/access_key_test.go"
+    ]
+   }
+  },
+  {
+   "id": "RA14",
+   "title": "a run's cost reads no auth",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/runstore/cost.go",
+     "internal/runstore/runstore.go",
+     "internal/runner/cost.go",
+     "internal/runner/stephook.go",
+     "internal/runner/triage_stage.go"
+    ]
+   }
+  },
+  {
+   "id": "RA15",
+   "title": "the settings registry has no auth row",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/settings/registry.go",
+     "internal/settings/meta_agent.go",
+     "internal/settings/meta_layer.go",
+     "internal/settings/defaults_test.go",
+     "schemas/settings.schema.json"
+    ]
+   }
+  },
+  {
+   "id": "RA16",
+   "title": "the wire descriptions name no auth",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "schemas/result.schema.json",
+     "schemas/run-summary.schema.json",
+     "schemas/task.schema.json",
+     "schemas/pending-steps.schema.json",
+     "internal/runstore/runstore.go",
+     "internal/task/task.go"
+    ]
+   }
+  },
+  {
+   "id": "RA17",
+   "title": "the run feed stops carrying an auth",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/runner/budget_session.go",
+     "internal/budget/model.go",
+     "internal/watch/json.go",
+     "internal/cli/budget.go",
+     "console/docs/json-contract.md"
+    ]
+   }
+  },
+  {
+   "id": "RA18",
+   "title": "the console draws no auth mode",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "console/src/shared/schema.ts",
+     "console/src/renderer/screens/live.ts",
+     "console/test/unit/run-source.test.ts",
+     "console/test/unit/credentialsservice.test.ts",
+     "console/README.md"
+    ]
+   }
+  },
+  {
+   "id": "RA19",
+   "title": "ee reads no auth",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "ee/ab/launch.go",
+     "ee/ab/admit.go",
+     "ee/ab/admit_test.go",
+     "ee/ab/judge_test.go"
+    ]
+   }
+  },
+  {
+   "id": "RA20",
+   "title": "the field goes",
+   "run": null,
+   "version": null,
+   "tier": "large",
+   "size": 3,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/config/config.go",
+     "internal/config/layer.go",
+     "internal/config/defaults.go",
+     "internal/config/resolve.go",
+     "internal/config/validate.go",
+     "internal/config/routing.go",
+     "internal/config/access_names.go",
+     "internal/craft/legacy.go",
+     "internal/routing/migrate.go"
+    ]
+   }
+  },
+  {
+   "id": "RA21",
+   "title": "the security documents describe no auth mode",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "SECURITY.md",
+     "website/content/security.md",
+     ".claude/rules/credentials-service.md"
+    ]
+   }
+  },
+  {
+   "id": "RA22",
+   "title": "the user guides describe no auth mode",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": []
+   }
+  },
+  {
+   "id": "RA23",
+   "title": "the design and operator documents describe no auth mode",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": []
+   }
+  },
+  {
+   "id": "RA24",
+   "title": "the live-check scripts set no auth",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "scripts/live-checks/check{139,191,193,330,50,521,591,610,611,810,811,920}*.sh",
+     "docs/gcp-live-checklist.md"
+    ]
+   }
+  },
+  {
+   "id": "RA25",
+   "title": "the guard",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/config/retired_auth_guard_test.go"
+    ]
+   }
+  }
+ ],
+ "edges": [
+  {
+   "task": "RA4",
+   "needs": "RA3",
+   "reason": "kept: one file, internal/cli/run.go"
+  },
+  {
+   "task": "RA7",
+   "needs": "RA2",
+   "reason": "kept: one file, internal/cli/init.go, and the --ask help it rewrites"
+  },
+  {
+   "task": "RA11",
+   "needs": "RA8",
+   "reason": "kept: models_write.go is the other caller of ResolveKeepingRetired, which RA11 deletes"
+  },
+  {
+   "task": "RA16",
+   "needs": "RA14",
+   "reason": "kept: one file, internal/runstore/runstore.go"
+  },
+  {
+   "task": "RA20",
+   "needs": "RA2",
+   "reason": "kept, behaviour: the field can go only once no reader of it is left"
+  },
+  {
+   "task": "RA20",
+   "needs": "RA3",
+   "reason": "kept, behaviour: the field can go only once no reader of it is left"
+  },
+  {
+   "task": "RA20",
+   "needs": "RA4",
+   "reason": "kept, behaviour: the field can go only once no reader of it is left"
+  },
+  {
+   "task": "RA20",
+   "needs": "RA5",
+   "reason": "kept, behaviour: the field can go only once no reader of it is left"
+  },
+  {
+   "task": "RA20",
+   "needs": "RA6",
+   "reason": "kept, behaviour: the field can go only once no reader of it is left"
+  },
+  {
+   "task": "RA20",
+   "needs": "RA7",
+   "reason": "kept, behaviour: the field can go only once no reader of it is left"
+  },
+  {
+   "task": "RA20",
+   "needs": "RA8",
+   "reason": "kept, behaviour: the field can go only once no reader of it is left"
+  },
+  {
+   "task": "RA20",
+   "needs": "RA9",
+   "reason": "kept, behaviour: the field can go only once no reader of it is left"
+  },
+  {
+   "task": "RA20",
+   "needs": "RA10",
+   "reason": "kept, behaviour: the field can go only once no reader of it is left"
+  },
+  {
+   "task": "RA20",
+   "needs": "RA11",
+   "reason": "kept, behaviour: the field can go only once no reader of it is left"
+  },
+  {
+   "task": "RA20",
+   "needs": "RA12",
+   "reason": "kept, behaviour: the field can go only once no reader of it is left"
+  },
+  {
+   "task": "RA20",
+   "needs": "RA14",
+   "reason": "kept, behaviour: the field can go only once no reader of it is left"
+  },
+  {
+   "task": "RA20",
+   "needs": "RA17",
+   "reason": "kept, behaviour: the field can go only once no reader of it is left"
+  },
+  {
+   "task": "RA20",
+   "needs": "RA19",
+   "reason": "kept, behaviour: the field can go only once no reader of it is left"
+  },
+  {
+   "task": "RA25",
+   "needs": "RA1",
+   "reason": "kept, behaviour: the guard asserts its result"
+  },
+  {
+   "task": "RA25",
+   "needs": "RA15",
+   "reason": "kept, behaviour: the guard asserts its result"
+  },
+  {
+   "task": "RA25",
+   "needs": "RA16",
+   "reason": "kept, behaviour: the guard asserts its result"
+  },
+  {
+   "task": "RA25",
+   "needs": "RA18",
+   "reason": "kept, behaviour: the guard asserts its result"
+  },
+  {
+   "task": "RA25",
+   "needs": "RA20",
+   "reason": "kept, behaviour: the guard asserts its result"
+  },
+  {
+   "task": "RA25",
+   "needs": "RA21",
+   "reason": "kept, behaviour: the guard asserts its result"
+  },
+  {
+   "task": "RA25",
+   "needs": "RA22",
+   "reason": "kept, behaviour: the guard asserts its result"
+  },
+  {
+   "task": "RA25",
+   "needs": "RA23",
+   "reason": "kept, behaviour: the guard asserts its result"
+  },
+  {
+   "task": "RA25",
+   "needs": "RA24",
+   "reason": "kept, behaviour: the guard asserts its result"
+  }
+ ],
+ "decoupling": [],
+ "contract_changes": []
+}
