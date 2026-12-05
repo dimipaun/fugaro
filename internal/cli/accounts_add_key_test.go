@@ -1850,3 +1850,39 @@ func TestRepoCredentialSinceHasAReleaseBullet(t *testing.T) {
 		}
 	}
 }
+
+// TestAccountsAddHelpAgreesWithTheKeyServingLine is T2 of
+// docs/provider-routes-onboarding (F7, D3734): the help said what carries a key
+// credential's key "is not installed by this command yet", while the closing
+// line the command prints (accountsAddKeyServingLine) says the credentials
+// service serves it. The help must agree: no unshipped half, a provider key's
+// serving path named (the declared providers.<name> entry), and fugaro models
+// add named as how an OpenRouter model gets its route. The phrase wraps across
+// a help line, so the text is flattened before it is read.
+func TestAccountsAddHelpAgreesWithTheKeyServingLine(t *testing.T) {
+	help := strings.Join(strings.Fields(newAccountsAddCmd().Long), " ")
+	if strings.Contains(help, "not installed by this command yet") {
+		t.Errorf("accounts add --help still says a key credential's serving half has not shipped:\n%s", help)
+	}
+	for _, want := range []string{
+		"credentials service through providers.<name>",
+		"which must already be declared",
+		"An OpenRouter model gets its route with fugaro models add <model id>",
+	} {
+		if !strings.Contains(help, want) {
+			t.Errorf("accounts add --help does not say %q, and the closing line it must agree with does:\n%s", want, help)
+		}
+	}
+	// The provider half must not keep the derived secret name of the credentials
+	// that are NOT provider keys: a provider key's value is the bundle's, and
+	// naming credential-<name>-key there contradicts the closing line.
+	provider := help
+	if i := strings.Index(help, "openrouter key"); i >= 0 {
+		if j := strings.Index(help[i:], "An OpenRouter model"); j > 0 {
+			provider = help[i : i+j]
+		}
+	}
+	if strings.Contains(provider, "credential-<name>-key") {
+		t.Errorf("accounts add --help names credential-<name>-key for a provider key, whose value is the bundle's:\n%s", provider)
+	}
+}
