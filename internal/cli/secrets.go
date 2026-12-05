@@ -584,6 +584,40 @@ func resolveSecretRepo(cmd *cobra.Command, env *cloudEnv, o cloudOptions, flag s
 	return r, nil
 }
 
+// secretKeyConventionHint is the hint attached to a failed resolveSecretRepo
+// for a `-key` name no provider entry owns (T4, D3738): a person storing a
+// model provider's key learns the `<entry>-api-key` convention and the command
+// that shows how a route is made. It claims nothing about the name (it reads
+// "if it is a model provider's key"), names no value, and the command it names
+// exists on main.
+const secretKeyConventionHint = "hint: if it is a model provider's key, its name is %s, and `fugaro models add --help` says how a route is made"
+
+// secretKeyNameHint is secretKeyConventionHint's text for name, or "" when no
+// hint applies. It fires only for a name ending `-key` that no provider entry
+// owns — neither as its own .secret (config.ProviderBySecret) nor as the
+// conventional name of an entry (config.ReservedProviderSecret, `<p>-api-key`)
+// — which is the name a person reaches resolveSecretRepo with when they meant
+// a provider key and the config declares no such entry. The entry the
+// convention would name is the name without its `-key` tail (or without the
+// whole `-api-key` convention when it already carries one), so
+// `openrouter-key` hints `openrouter-api-key`.
+func secretKeyNameHint(lc *localcfg.Config, name string) string {
+	if !strings.HasSuffix(name, "-key") {
+		return ""
+	}
+	if _, ok := config.ProviderBySecret(lc.Providers, name); ok {
+		return ""
+	}
+	if _, ok := config.ReservedProviderSecret(lc.Providers, name); ok {
+		return ""
+	}
+	entry := strings.TrimSuffix(name, config.APIKeySuffix)
+	if entry == name {
+		entry = strings.TrimSuffix(name, "-key")
+	}
+	return fmt.Sprintf(secretKeyConventionHint, config.ProviderSecretConvention(entry))
+}
+
 // isClaudeOAuthSecret reports whether name is the bare default Claude OAuth
 // secret or a named account's derived one (config.ClaudeAccountSecret's
 // shape): the set of secrets claude setup-token mints a value for, so
@@ -893,6 +927,15 @@ func secretsSet(cmd *cobra.Command, o secretsOptions, name string, hasName bool)
 	}
 	r, err := resolveSecretRepo(cmd, env, o.cloud, o.repo)
 	if err != nil {
+		// T4, D3738: a `-key` name no provider entry owns is very often a
+		// person reaching for a model provider's key under the wrong name, and
+		// this failure is where they land when the checkout carries no
+		// fugaro.yaml to name its git provider. The hint is attached here and
+		// not inside resolveSecretRepo, which doctor and the secrets list share
+		// and whose refusals are about the repository alone.
+		if hint := secretKeyNameHint(env.lc, name); hint != "" {
+			return userErr("%v; %s", err, hint)
+		}
 		return err
 	}
 	// A repository's own copy is that repository's, so it is stored by its

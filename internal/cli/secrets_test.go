@@ -716,6 +716,47 @@ func TestSecretsSetProviderKey(t *testing.T) {
 	}
 }
 
+// TestSecretsSetKeyNameHintsTheConvention: a `-key` name that no provider
+// entry owns, typed from a checkout with no fugaro.yaml, fails in
+// resolveSecretRepo and its error carries the <entry>-api-key convention and
+// the command that shows how a route is made. The hint is attached at the
+// call site, so a name whose repository resolves (deploy-key in a working
+// checkout) never sees it, and resolveSecretRepo itself — which doctor and the
+// secrets list share — is untouched.
+func TestSecretsSetKeyNameHintsTheConvention(t *testing.T) {
+	secretsFixture(t)
+	// A real checkout whose origin the local config does not name, with no
+	// fugaro.yaml: repoSlug cannot tell the repository's git provider.
+	dir := t.TempDir()
+	testutil.IsolateGit(t)
+	testutil.Git(t, dir, "init", "-q")
+	testutil.Git(t, dir, "remote", "add", "origin", "git@github.com:acme/unknown.git")
+	t.Chdir(dir)
+	_, _, err := executeStdin(t, tokenValue, "secrets", "set", "openrouter-key")
+	if err == nil || ExitCode(err) != ExitUserError {
+		t.Fatalf("openrouter-key = %v, want a refusal", err)
+	}
+	for _, want := range []string{"openrouter-api-key", "fugaro models add --help"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal does not hint %q: %v", want, err)
+		}
+	}
+	if strings.Contains(err.Error(), tokenValue) {
+		t.Fatal("the hint echoed the value")
+	}
+
+	// deploy-key with a working repository: resolveSecretRepo succeeds, so the
+	// hint — which lives only on its failure — is never printed.
+	appCheckout(t)
+	_, _, err = executeStdin(t, tokenValue, "secrets", "set", "deploy-key")
+	if err == nil || ExitCode(err) != ExitUserError {
+		t.Fatalf("deploy-key = %v, want a refusal", err)
+	}
+	if strings.Contains(err.Error(), "openrouter-api-key") || strings.Contains(err.Error(), "fugaro models add --help") {
+		t.Errorf("a name whose repository resolved got the key hint: %v", err)
+	}
+}
+
 // TestSecretsSetRefusesCodexOAuthNames: codex-oauth-token, and the whole
 // codex-oauth-token-<name> namespace behind it, are reserved for the Codex
 // harness's OAuth credential ahead of the harness (owner ruling of
