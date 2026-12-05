@@ -2393,7 +2393,7 @@ const WELL_FORMED: Record<OperationName, Record<string, unknown>> = {
   // `isPerfRecord` and nothing else. `screen` and the stage names are the
   // contract's closed sets, and every number is a whole millisecond or a node
   // count inside the contract's bounds.
-  'perf.log': { screen: 'graph', stages: { fetch: 1, transform: 2, layout: 3, render: 4 }, nodes: 10 },
+  'perf.log': { record: { screen: 'graph', stages: { fetch: 1, transform: 2, layout: 3, render: 4 }, nodes: 10 } },
 }
 
 const RUN_ID = '20261016-121029-4a1b'
@@ -5562,7 +5562,7 @@ describe('the views a reduced console withholds, at the handler (rule 4)', () =>
 
   it('lets every other operation through, so a reduced console is still a console', async () => {
     const { bridge, reached } = reducedConsole(REDUCED_HANDSHAKE)
-    // The non-vacuity half: forty-six of the surface's fifty-seven operations,
+    // The non-vacuity half: forty-seven of the surface's fifty-seven operations,
     // all of them reachable in a reduced mode (the handshake is the one the loop
     // skips and its own test covers; `installation.current`, Task 3.4b, is among
     // the nineteen, because a reduced console's header still names its
@@ -5684,7 +5684,7 @@ describe('the views a reduced console withholds, at the handler (rule 4)', () =>
     // reduced mode to withhold. Withholding it would take away the one read
     // that says what is running, which is what an operator bringing an
     // installation back needs.
-    expect(THE_OPEN_OPERATIONS.length).toBe(46)
+    expect(THE_OPEN_OPERATIONS.length).toBe(47)
     expect(THE_OPEN_OPERATIONS).toContain('installation.current')
     for (const name of THE_OPEN_OPERATIONS) {
       const reply = await asCallable(
