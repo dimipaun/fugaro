@@ -281,7 +281,7 @@ func doctorOrchestratorIdentity(ctx context.Context, lc *localcfg.Config, c *crm
 		// itself (var.people_minter), so it is named with that fix rather than
 		// with the hand removal every other extra carries.
 		if fp != "" && e.scope == "the signer account" && e.role == "projects/"+fp+"/roles/"+infra.MinterRoleID {
-			findings = append(findings, e.show()+" — the row the design moves to the credentials service, which alone mints a run's identity now (D3121), and one `fugaro update` removes")
+			findings = append(findings, e.show()+" — the row the design moves to the credentials service, which alone mints a run's identity (D3121), and one `fugaro update` removes")
 			continue
 		}
 		if neverRole(e.role) {
@@ -301,7 +301,7 @@ func doctorOrchestratorIdentity(ctx context.Context, lc *localcfg.Config, c *crm
 		}
 		return out
 	}
-	table := "the launcher's project role (run.jobs.get/list, run.executions.get/list/cancel, run.operations.get and the two secret-list permissions), run.jobs.run and run.jobs.runWithOverrides on the installation's Cloud Run jobs, and the runs bucket's write under the launchers' condition and its unconditioned read"
+	table := "the launcher's project role, run.jobs.run/runWithOverrides on the jobs, and the runs bucket's conditioned write and unconditioned read"
 	if len(findings) == 0 {
 		reach := " — the jobs' own policies were not read, so the launch reach is unknown rather than absent"
 		if jread > 0 {
