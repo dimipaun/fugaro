@@ -1,12 +1,12 @@
 # The shared job table forgets what the project dropped: implementation plan
 
-Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). **Nothing is implemented, and no task is approved:** each needs the owner's explicit go. Shaped by R1–R8, D3760 (keep `repos`, confirmed after review), D3761 (no ticket-route change) and D3762 (the row follows the job).
+Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). **Nothing is implemented, and no task is approved:** each needs the owner's explicit go. Shaped by R1–R8, D3780 (keep `repos`, confirmed after review), D3781 (no ticket-route change) and D3782 (the row follows the job).
 
 ## Conventions
 
 - `CLAUDE.md` applies, with `.claude/rules/terraform.md` for `internal/infra/**`. Hermetic tests only; no live cloud action by an agent; no secret-shaped literal.
 - Targeted tests, never a whole package, then `go build ./... && gofmt -l . && go vet ./...`.
-- **Always:** a row leaves only in `forgetRetiredJobAccounts`, over the composed document (R1). **Ask first:** any change to the row's shape or the module variable (D3760 keeps them). **Never:** filter in the prepare-time refresh (F7); drop a row whose job is carried for a run in flight (R3); touch the per-repository `job_accounts` rule.
+- **Always:** a row leaves only in `forgetRetiredJobAccounts`, over the composed document (R1). **Ask first:** any change to the row's shape or the module variable (D3780 keeps them). **Never:** filter in the prepare-time refresh (F7); drop a row whose job is carried for a run in flight (R3); touch the per-repository `job_accounts` rule.
 
 ## Review focus
 
@@ -42,7 +42,7 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 
 ### T3: D3472's amendment
 
-- Acceptance: `docs/update-overhaul/reconciliation.md` D3472 carries a dated amendment: on the retiring doors a shared or review row leaves when its job does, per `docs/shared-table-removal`; and its clause "a repository leaves it only through the command that removes it from the project" is struck, since a fallback row's list still only grows (D3760) and `pairShared` bounds it.
+- Acceptance: `docs/update-overhaul/reconciliation.md` D3472 carries a dated amendment: on the retiring doors a shared or review row leaves when its job does, per `docs/shared-table-removal`; and its clause "a repository leaves it only through the command that removes it from the project" is struck, since a fallback row's list still only grows (D3780) and `pairShared` bounds it.
 - Files: `docs/update-overhaul/reconciliation.md`.
 - Tests and command: `go test ./internal/cli/ -run Docs -count=1`.
 - Red step: none (a documents change).

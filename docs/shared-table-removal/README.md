@@ -9,13 +9,13 @@ With the job model switch off, `fugaro update` already retires a shared job the 
 | File | What it is |
 | --- | --- |
 | [spec.md](spec.md) | The spec as received. No typo was fixed |
-| [reconciliation.md](reconciliation.md) | A1–A2, findings F1–F9, resolutions R1–R8, decisions D3760–D3762, open item O1, UNVERIFIED U1–U2. **Where it disagrees with the spec, it wins** |
+| [reconciliation.md](reconciliation.md) | A1–A2, findings F1–F9, resolutions R1–R8, decisions D3780–D3782, open item O1, UNVERIFIED U1–U2. **Where it disagrees with the spec, it wins** |
 | [implementation-plan.md](implementation-plan.md) | Three tasks (T1–T3) in two levels. Nothing in it is approved |
 | [implementation-plan.graph.json](implementation-plan.graph.json) | The plan's graph, as `fugaro plan graph` reads it |
 
-**The owner's answers:** D3760, keep the row's `repos` list (confirmed after review). D3761, no ticket-route change (amended after review). D3762, the row follows the job.
+**The owner's answers:** D3780, keep the row's `repos` list (confirmed after review). D3781, no ticket-route change (amended after review). D3782, the row follows the job.
 
-**Numbers reserved:** decisions D3760–D3769 (D3763–D3769 unused; the highest taken before was D3759). No check.
+**Numbers reserved:** decisions D3780–D3789 (D3783–D3789 unused; renumbered from D3760–D3769, which `docs/retire-agent-auth` took first; D3770–D3779 are reserved by `docs/intake-standalone`). No check.
 
 **What waits on something external:** the owner's go for each task.
 
