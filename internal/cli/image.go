@@ -650,6 +650,11 @@ func buildRecordNote(lc *localcfg.Config) string {
 // a request submitted without the address would name no secret and no service
 // and fail at its credential step, long after it was billed.
 func buildServiceURL(lc *localcfg.Config, repo string, plan bool) (string, error) {
+	// A root applied while the build class was served still records the
+	// switch on; with the class withdrawn its build mounts again.
+	if !config.BuildServesClass(config.BuildSecretClassBuild) {
+		return "", nil
+	}
 	if !plan && !appliedBuildMountsServed(lc, repo) {
 		return "", nil
 	}

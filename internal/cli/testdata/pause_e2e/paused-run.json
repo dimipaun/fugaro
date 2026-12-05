@@ -48,6 +48,9 @@
       "run": "20261130-120000-9a11",
       "slug": "acme-app-dc4d4e59e884fc44",
       "repo": "github/acme/app",
+      "all_repos": [
+        "github/acme/app"
+      ],
       "title": "Add the thing",
       "status": "paused",
       "outcome": "none",
@@ -61,6 +64,9 @@
       "run": "20261130-115000-4e77",
       "slug": "acme-app-dc4d4e59e884fc44",
       "repo": "github/acme/app",
+      "all_repos": [
+        "github/acme/app"
+      ],
       "title": "an older pause of the same chain",
       "status": "paused",
       "outcome": "none",
@@ -73,6 +79,9 @@
       "run": "20261130-113000-1f22",
       "slug": "acme-app-dc4d4e59e884fc44",
       "repo": "github/acme/app",
+      "all_repos": [
+        "github/acme/app"
+      ],
       "title": "a pause whose node the reader could not reach",
       "status": "paused",
       "outcome": "none",
@@ -84,6 +93,9 @@
       "run": "20261130-112000-6b40",
       "slug": "acme-app-dc4d4e59e884fc44",
       "repo": "github/acme/app",
+      "all_repos": [
+        "github/acme/app"
+      ],
       "title": "a status this build has never been taught",
       "status": "quarantined",
       "outcome": "none",

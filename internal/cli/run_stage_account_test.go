@@ -1,20 +1,11 @@
 package cli
 
 import (
-	"context"
+	"bytes"
 	"strings"
 	"testing"
 )
 
-// The account-choice keys of the accounts design (docs/accounts-add/spec.md
-// §11.1-§11.2) are read here, and the B0 ruling
-// (docs/mixed-credentials/spec.md §11) is what bounds the second one: an
-// api-key run may name an account for the senior review and the adversarial
-// review and no other stage, and it may name one account and not two. Release 2
-// retires the per-stage account keys (X2), so what remains is the pair of
-// refusals the ruling itself is, and the allow-list that holds wherever the key
-// is written.
-//
 // stagesBlock is a stages: block naming an account for each stage/account
 // pair, and stageAccountConfig is claudeAccountsConfig plus one.
 func stagesBlock(pairs ...string) string {
@@ -29,60 +20,49 @@ func stageAccountConfig(pairs ...string) string {
 	return claudeAccountsConfig + stagesBlock(pairs...)
 }
 
-// TestRunRefusesAStageAccountOnTheCodersStage is the B0 ruling's first
-// refusal, and the reason it is a refusal rather than a silent no-op: an
-// api-key run's coder runs on the provider key the gateway holds, so an
-// account named for implement (or review_first, or fix, or plan) would never
-// be used, and the operator would believe their coding stage ran on it.
-func TestRunRefusesAStageAccountOnTheCodersStage(t *testing.T) {
+// TestRunLaunchesWithRetiredStageAccounts: release 2 retired the per-stage
+// account choice (D3171), and an operator's file that still names stage
+// accounts and a project default (an update that stopped before it stripped
+// them) launches, with one note naming the skipped keys and no auth mode.
+func TestRunLaunchesWithRetiredStageAccounts(t *testing.T) {
 	f := newCloudFixture(t)
-	f.appendConfig(t, stageAccountConfig("implement", "acme-overflow"))
-	recipeCheckout(t, f, "", nil) // agent.auth: api-key
-	writeBuildRecord(t, f, otherSlug, "svc", releaseIdentity)
-	_, _, err := execute(t, "run", "--run-id", "20261105-100000-cccc", "A task")
-	if ExitCode(err) != ExitUserError {
-		t.Fatalf("err = %v, want a user refusal", err)
-	}
-	for _, want := range []string{"implement", "api-key", "review", "adversarial"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal does not name %q: %v", want, err)
-		}
-	}
-	if n := len(f.run.Executions()); n != 0 {
-		t.Fatalf("%d executions, want none", n)
-	}
-}
-
-// TestRunRefusesASecondStageAccount is the ruling's "never a second
-// provider's key" half read as what it admits: one provider key and one
-// Claude account. Two stage keys naming two accounts is one account too many,
-// and the launch is refused before anything is started.
-func TestRunRefusesASecondStageAccount(t *testing.T) {
-	f := newCloudFixture(t)
-	f.appendConfig(t, stageAccountConfig("review", "acme-overflow", "adversarial", "acme-personal"))
+	f.appendConfig(t, "default_claude_account: acme-overflow\n"+stageAccountConfig("review", "acme-overflow", "adversarial", "acme-overflow"))
 	recipeCheckout(t, f, "", nil)
 	writeBuildRecord(t, f, otherSlug, "svc", releaseIdentity)
-	_, _, err := execute(t, "run", "--run-id", "20261105-100000-dddd", "A task")
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "one") {
-		t.Fatalf("err = %v, want a refusal naming the one account a mixed run may hold", err)
+	var warned bytes.Buffer
+	prevWarn := launchWarn
+	launchWarn = &warned
+	t.Cleanup(func() { launchWarn = prevWarn })
+	if _, _, err := execute(t, "run", "--run-id", "20261205-100000-cccc", "A task"); err != nil {
+		t.Fatalf("a project naming stage accounts was refused: %v", err)
 	}
-	if n := len(f.run.Executions()); n != 0 {
-		t.Fatalf("%d executions, want none", n)
+	if n := len(f.run.Executions()); n != 1 {
+		t.Fatalf("%d executions, want 1", n)
+	}
+	if !strings.Contains(warned.String(), "stage accounts are retired") || !strings.Contains(warned.String(), "adversarial, review skipped") {
+		t.Errorf("no note naming the skipped stage accounts:\n%s", warned.String())
+	}
+	if strings.Contains(warned.String(), "agent.auth") {
+		t.Errorf("the note names an auth mode:\n%s", warned.String())
 	}
 }
 
-// TestClaudeAccountForHoldsTheDeclaredAccountsToTheAllowList: the allow-list
-// covers every declared name, not only the one a launch could resolve. A
-// stage account is a name the *run's review stages* will use, so it is checked
-// wherever it is written — including a launch that resolves no auth at all
-// (no checkout), which is exactly the state that used to skip the check.
-func TestClaudeAccountForHoldsTheDeclaredAccountsToTheAllowList(t *testing.T) {
+// TestRunRefusesAStageAccountNamingNoAccount: skipping a retired key is not
+// widening it: a stage key naming an account the file does not define is still
+// refused at load, with its own cause.
+func TestRunRefusesAStageAccountNamingNoAccount(t *testing.T) {
 	f := newCloudFixture(t)
-	f.appendConfig(t, "claude_accounts:\n  acme-elsewhere:\n    allow_data_to: [\"acme/person-1\"]\n"+
-		stagesBlock("review", "acme-elsewhere")+"default_claude_account: acme-elsewhere\n")
-	env := gcsEnv(t, f)
-	_, err := claudeAccountFor(context.Background(), env, "acme/other", "", "", "", nil, nameWritten)
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "acme-elsewhere") {
-		t.Fatalf("err = %v, want the allow-list refusal", err)
+	f.appendConfig(t, stageAccountConfig("review", "acme-nosuch"))
+	recipeCheckout(t, f, "", nil)
+	writeBuildRecord(t, f, otherSlug, "svc", releaseIdentity)
+	_, _, err := execute(t, "run", "--run-id", "20261205-100000-dddd", "A task")
+	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "stages.review.claude_account") || !strings.Contains(err.Error(), "acme-nosuch") {
+		t.Fatalf("err = %v, want the load refusal naming stages.review.claude_account and acme-nosuch", err)
+	}
+	if strings.Contains(err.Error(), "agent.auth") {
+		t.Errorf("the refusal names an auth mode: %v", err)
+	}
+	if n := len(f.run.Executions()); n != 0 {
+		t.Fatalf("%d executions, want none", n)
 	}
 }

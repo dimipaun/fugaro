@@ -25,6 +25,15 @@
 // refused, and a project-level action is refused to an admin whose role is held
 // elsewhere (`EffectiveAtProject`, F19).
 //
+// **And the menu's own halt, on the same gate** (console-fixes December plan,
+// AM4; D3701). The last describe is a second, reduced-mode console: the Fleet
+// menu's `fleet-halt` item is disabled where the mode withholds the kill view,
+// and a click forced on it -- the item is disabled, so only a forced click
+// reaches the handler -- is refused with the same sentence the same operation
+// answers over IPC. The menu calls `lapseHandlers(reducedModeHandlers(…))`'s
+// `fleet.halt` object the IPC surface is built from, so the two doors are one
+// gate; that the shipped wiring really is that object is what this proves.
+//
 // **Drawn, never raw.** As in `skew.spec.ts` and `live.spec.ts`, the drawing goes
 // through `executeJavaScript`: the console's CSP refuses an inline `<script>`, and
 // the module registry below exists only in the world `executeJavaScript` runs in.
@@ -39,9 +48,11 @@ import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import type { ElectronApplication, Page } from '@playwright/test'
 
+import { REDUCED_REFUSAL } from '../../src/main/ipc'
+import { HALT_FLEET_ITEM_ID } from '../../src/main/picker'
 import { WRITE_UNAVAILABLE } from '../../src/renderer/writes'
 import { WHOAMI_CLI_FLOOR } from '../../src/shared/version'
-import { inRangeCliStub } from '../support/cliStub'
+import { installCliStub, inRangeCliStub } from '../support/cliStub'
 import type { CliStub } from '../support/cliStub'
 import { launchConsole } from '../support/launch'
 
@@ -497,5 +508,116 @@ test.describe('the role-gated write controls', () => {
         expect(probe.ariaDisabled, `${what}: ${probe.className}`).toBe('true')
       }
     }
+  })
+})
+
+/** REDUCED_VERSION is a CLI line the console reads as the **reduced mode**
+ * (`classifyCliVersion`): `0.9.0` is above the hard floor (`0.6.0`) and below
+ * the minor this console is built against, so it draws the dashboard with the
+ * banner and withholds the kill view -- the mode this case is about. */
+const REDUCED_VERSION = '0.9.0'
+
+/** ForcedHalt is what a forced click on the Fleet menu's halt item left behind:
+ * whether the item was there at all, whether it was enabled, and the lines the
+ * main process reported while the click was being taken. */
+interface ForcedHalt {
+  readonly found: boolean
+  readonly enabled: boolean
+  readonly reported: readonly string[]
+}
+
+/**
+ * forceHaltClick reads the Fleet menu's `fleet-halt` item as the running app
+ * installed it, records whether it was drawn enabled, then **forces the click
+ * the disabled state would otherwise refuse**: it sets `enabled` true and
+ * clicks, so the handler runs whatever a click on a disabled item would do.
+ * That the handler is reached at all is the point -- the claim below is that the
+ * gate behind it, not the item's own flag, is what refuses the halt -- and it
+ * answers what the main process reported while the click was taken.
+ *
+ * The report is captured at `console.error`, which is where `showMenuRefusal`
+ * (`src/main/index.ts`) sends a gate refusal the menu click met: the menu is the
+ * one path with no IPC reply behind it, so its refusal is the app's own line.
+ * The gated handler is async, so the refusal lands a microtask after the click;
+ * the tick lets it be recorded before the listener goes away.
+ */
+function forceHaltClick(app: ElectronApplication): Promise<ForcedHalt> {
+  return app.evaluate(async ({ Menu }, id) => {
+    const reported: string[] = []
+    const original = console.error
+    console.error = (...args: unknown[]): void => {
+      reported.push(args.map((value) => String(value)).join(' '))
+      original(...args)
+    }
+    try {
+      for (const top of Menu.getApplicationMenu()?.items ?? []) {
+        for (const item of top.submenu?.items ?? []) {
+          if (item.id !== id) continue
+          const enabled = item.enabled === true
+          item.enabled = true
+          item.click()
+          await new Promise<void>((resolve) => {
+            setTimeout(resolve, 50)
+          })
+          return { found: true, enabled, reported }
+        }
+      }
+      return { found: false, enabled: false, reported }
+    } finally {
+      console.error = original
+    }
+  }, HALT_FLEET_ITEM_ID)
+}
+
+test.describe('the menu’s halt in the reduced mode', () => {
+  // A second console, launched in the reduced mode: the Fleet item's enabled
+  // state and the gate behind its click are the mode's, and the mode is read
+  // once, at the handshake -- so this is a launch of its own rather than a
+  // change to the window above.
+  test.describe.configure({ mode: 'serial', timeout: 60_000 })
+
+  let app: ElectronApplication
+  let page: Page
+  let cli: CliStub
+
+  test.beforeAll(async () => {
+    cli = installCliStub(REDUCED_VERSION)
+    cli.seedActiveInstallation()
+    app = await launchConsole({ args: cli.launchArgs(consoleDir), env: cli.env })
+    page = await app.firstWindow()
+    await page.waitForLoadState('domcontentloaded')
+    // The reduced console still draws the dashboard (with the banner), so the
+    // shell is what this waits for -- a console with no window would fail here.
+    await page.waitForSelector('body > header.console-header', { state: 'attached', timeout: 20_000 })
+  })
+
+  test.afterAll(async () => {
+    await app?.close()
+    cli.remove()
+  })
+
+  test('the halt item is disabled, and a click forced on it is refused by the same gate as IPC', async () => {
+    // D3701's disabled rule, in the shipped menu: the reduced mode withholds the
+    // kill view (`hidesView`), so the item is drawn disabled -- the same answer
+    // the IPC gate gives below. The enabled state is asserted against `false`
+    // rather than a truthiness test, because "disabled" is the whole claim.
+    const forced = await forceHaltClick(app)
+    expect(forced.found, `the application menu has no ${HALT_FLEET_ITEM_ID} item`).toBe(true)
+    expect(forced.enabled).toBe(false)
+
+    // The same operation over the real preload and the real registrar: the
+    // reduced mode refuses it with its one fixed sentence.
+    const overIpc = (await page.evaluate(async () => {
+      const api = (window as unknown as { fugaro: { haltFleet: () => Promise<unknown> } }).fugaro
+      return await api.haltFleet()
+    })) as { readonly ok: boolean; readonly reason?: string }
+    expect(overIpc).toEqual({ ok: false, reason: REDUCED_REFUSAL })
+
+    // And the forced click was refused with that same sentence: the menu calls
+    // the gated object IPC calls (AM1, D3701), so one gate answered both doors.
+    expect(
+      forced.reported.some((line) => line.includes(REDUCED_REFUSAL)),
+      `the forced menu click was not refused with the reduced mode’s sentence: ${forced.reported.join(' | ')}`,
+    ).toBe(true)
   })
 })

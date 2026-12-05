@@ -70,20 +70,6 @@ type Frame struct {
 // String is the frame as one text, lines joined by newlines.
 func (f Frame) String() string { return strings.Join(f.Lines, "\n") }
 
-// SelectedIndex is the index in v.Repos of the repository selected by slug; the
-// first when slug is empty or gone, -1 with no repositories.
-func SelectedIndex(v View, slug string) int {
-	for i, r := range v.Repos {
-		if r.Slug == slug {
-			return i
-		}
-	}
-	if len(v.Repos) > 0 {
-		return 0
-	}
-	return -1
-}
-
 type glyphs struct{ warn, full, empty, cur, sep, ell, up, down string }
 
 func glyphsOf(ascii bool) glyphs {
@@ -269,25 +255,48 @@ func Render(v View, o RenderOptions) Frame {
 		top = append(top, r.colHeader(tier, table.runW))
 	}
 
-	// Body.
+	// Body: one flat list of runs, whatever repository they are in (D3704).
+	// The repository is a fact of the row, never a heading: no per-repository
+	// meter and no per-repository kill banner is drawn -- the budget figures
+	// are the project line's and `budget show`'s, and a run of a killed
+	// repository carries the kill in its own FLAGS (rowFlags). Finished rows
+	// follow the active ones, one list too, newest first.
 	var body []string
+	// selTop/selBottom default to the body's first line: a cursor on a
+	// repository header (Run == "", until FL4b drops the headers) selects no
+	// run row, so following it must not send the viewport off the front of the
+	// body. A run selection overwrites both.
 	selTop, selBottom := 0, 0
-	// The selection falls back to the first block's header when it names no
-	// block in v (SelectedIndex's fallback, kept for a cursor the caller has
-	// not resolved yet: an empty Selected, or one from a stale view).
 	sel := o.Selected
-	if si := SelectedIndex(v, sel.Slug); si >= 0 && v.Repos[si].Slug != sel.Slug {
-		sel = Cursor{Slug: v.Repos[si].Slug}
-	}
 	if o.Help {
 		body = r.helpLines(o.Keys)
 	} else {
-		for _, b := range v.Repos {
-			before := len(body)
-			lines, rowTop, rowBottom := r.repo(tier, b, sel, o.Expanded, o.Collapsed[b.Slug], table)
-			body = append(body, lines...)
-			if rowTop >= 0 {
-				selTop, selBottom = before+rowTop, before+rowBottom
+		c := colsOf(tier, r.w, table.runW)
+		for _, run := range v.Runs() {
+			if o.Collapsed[run.Slug] {
+				continue
+			}
+			runSel := sel.Run != "" && sel.Slug == run.Slug && sel.Run == run.Run
+			idx := len(body)
+			body = append(body, r.runRows(tier, c, run, runSel, table.ending(run.Slug, run.Run))...)
+			last := len(body) - 1
+			if o.Expanded[Cursor{Slug: run.Slug, Run: run.Run}] {
+				body = append(body, r.detail(run)...)
+				last = len(body) - 1
+			}
+			if runSel {
+				selTop, selBottom = idx, last
+			}
+		}
+		for _, run := range finishedRuns(v) {
+			if o.Collapsed[run.Slug] {
+				continue
+			}
+			runSel := sel.Run != "" && sel.Slug == run.Slug && sel.Run == run.Run
+			idx := len(body)
+			body = append(body, r.finishedRow(run, runSel, table.ending(run.Slug, run.Run)))
+			if runSel {
+				selTop, selBottom = idx, idx
 			}
 		}
 		if len(v.Repos) == 0 {
@@ -665,7 +674,10 @@ func colsOf(tier, w, runW int) runCols {
 }
 
 func rowFlags(run RunRow, warn string, tier int) string {
-	f := flags(run, warn)
+	// plainFlags carries the repository kill switch, which the flat frame no
+	// longer draws a banner for (D3704): a run of a killed repository says so
+	// on its own row, as the plain table already does.
+	f := plainFlags(run, warn)
 	// The waiting sentence is the longest flag there is — 59 columns, past
 	// every FLAGS column this table has (tier 3's is 30) — and its instant is
 	// the part a clip would eat, taking any flag behind it (SILENT, a halt)
@@ -707,68 +719,6 @@ func flagColour(run RunRow) string {
 		return cWarn
 	}
 	return ""
-}
-
-// repo is a repository block: its header, its kill banner, its runs, and
-// every expanded run's detail (expanded is the truth: a run shows its
-// detail whenever its cursor is in the map, whether or not it is also the
-// selected row). selTop and selBottom are the first and last line of the
-// selected row within the returned lines (selBottom past an expanded
-// selected run's own detail), or -1 when sel names no row of this block.
-func (r *rend) repo(tier int, b RepoBlock, sel Cursor, expanded map[Cursor]bool, collapsed bool, table runTable) (lines []string, selTop, selBottom int) {
-	headerSel := sel.Slug == b.Slug && sel.Run == ""
-	cur, nameC := " ", ""
-	if headerSel {
-		cur, nameC = r.g.cur, cBold
-	}
-	var name seg
-	switch tier {
-	case 3:
-		name = seg{r.fit(b.Name, 24), nameC}
-	case 2:
-		name = seg{r.fit(b.Name, 18), nameC}
-	default:
-		name = seg{r.clipW(b.Name, 14) + " ", nameC}
-	}
-	hiddenCount := len(b.Runs) + len(b.Finished)
-	segs := append([]seg{{cur + " ", nameC}, name, {" ", ""}}, r.figures(tier, b.Bar, b.Counted, b.Spent, b.Notional, b.Burn, false)...)
-	if collapsed && hiddenCount > 0 {
-		segs = append(segs, seg{fmt.Sprintf(" [%d runs hidden]", hiddenCount), cFaint})
-	}
-	out := []string{r.line(segs...)}
-	selTop, selBottom = -1, -1
-	if headerSel {
-		selTop, selBottom = 0, 0
-	}
-	if b.Kill.On {
-		out = append(out, r.line(seg{"  " + killText(b.Kill, r.g.warn, "KILLED"), cBanner}))
-	}
-	if collapsed {
-		return out, selTop, selBottom
-	}
-	c := colsOf(tier, r.w, table.runW)
-	for _, run := range b.Runs {
-		runSel := sel.Slug == b.Slug && sel.Run != "" && sel.Run == run.Run
-		idx := len(out)
-		out = append(out, r.runRows(tier, c, run, runSel, table.ending(b.Slug, run.Run))...)
-		last := len(out) - 1
-		if expanded[Cursor{Slug: b.Slug, Run: run.Run}] {
-			out = append(out, r.detail(run)...)
-			last = len(out) - 1
-		}
-		if runSel {
-			selTop, selBottom = idx, last
-		}
-	}
-	for _, run := range b.Finished {
-		runSel := sel.Slug == b.Slug && sel.Run != "" && sel.Run == run.Run
-		idx := len(out)
-		out = append(out, r.finishedRow(run, runSel, table.ending(b.Slug, run.Run)))
-		if runSel {
-			selTop, selBottom = idx, idx
-		}
-	}
-	return out, selTop, selBottom
 }
 
 // finishedRow is one line for a run whose result.json already exists (design

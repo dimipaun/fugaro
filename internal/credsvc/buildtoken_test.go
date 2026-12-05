@@ -141,7 +141,10 @@ func buildBody(t *testing.T, req buildRequestBody) string {
 //
 // The document is decoded rather than built by hand (decodeTestPolicy): Decode
 // is the reader the service deploys, and a hand-built policy is one no operator
-// could publish. Its keys are the canonical names a --repo reads as and not the
+// could publish. Its allow_repos admits every repository the map names (T6,
+// D3741): the build class reads its set from the policy and not from the
+// installation's table, so a fixture whose list omitted them would refuse the
+// calls below for a reason none of them is about. Its keys are the canonical names a --repo reads as and not the
 // escaped form the node holds — UnmarshalJSON reads a key with no escape in it
 // as it is, which is what makes the document below a document an operator could
 // have written.
@@ -149,7 +152,7 @@ func buildPolicyDoc() string {
 	return `{
 		"version": 9,
 		"budget": ` + testBudgetDoc + `,
-		"allow_repos": ["` + testRepo + `", "` + testOtherRepo + `"],
+		"allow_repos": ["` + testRepo + `", "` + testOtherRepo + `", "bitbucket/` + testBitbucketRepo + `", "github/` + buildElsewhereRepo + `", "github/` + buildSecondOwnerRepo + `", "github/` + buildSecondOwnerOtherRepo + `"],
 		"accounts": {
 			"default": {"allow_repos": ["` + testRepo + `", "` + testOtherRepo + `"]},
 			"` + testAccount + `": {"allow_repos": ["` + testRepo + `", "` + testOtherRepo + `"]}
@@ -1742,6 +1745,55 @@ func TestBuildTokenSkipsUnservedKey(t *testing.T) {
 		}
 		if e := refusal(t, resp.StatusCode, body); !strings.Contains(e.Message, buildUnlistedRepo) {
 			t.Errorf("the refusal does not name the repository it refused (%s): %s", buildUnlistedRepo, e.Message)
+		}
+	})
+}
+
+// TestBuildEntryReposCheckThePolicyAndNotTheTable is T6's red step at the build
+// class (D3741, R3): the set a build's credential may reach is the project's
+// published allow_repos, and no longer the installation's own table. The two
+// subtests move one repository out of one of the two sources in opposite
+// directions, so the one is served only because the policy admitted it and the
+// other is refused only because the policy did not — a service still reading
+// the table answers both the other way, which is what makes this a red step and
+// not a restatement.
+func TestBuildEntryReposCheckThePolicyAndNotTheTable(t *testing.T) {
+	t.Run("a repository the policy admits and the table lacks is served", func(t *testing.T) {
+		s, gh := buildSvc(t, func(_ *svc, cfg *Config) {
+			// The table's own answer is gone; the published allow_repos still
+			// names the repository the entry's map puts it on.
+			delete(cfg.Repos, githubSlug(t, testRepoPath))
+		})
+		resp, body := s.buildCall(t, buildBody(t, buildRequestBody{
+			Entry: buildEntry, BuildID: buildBuildID, Provider: gitprov.KindGitHub,
+			Repositories: []string{testRepoPath}, TTLSeconds: 600, AppID: testAppID,
+		}), s.buildToken())
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("a repository the published allow_repos admits was refused because the table lacked it: HTTP %d %s", resp.StatusCode, body)
+		}
+		gh.both(t)
+	})
+
+	t.Run("a repository the table holds and the policy does not is refused", func(t *testing.T) {
+		s, gh := buildSvc(t, func(s *svc, _ *Config) {
+			// The allow-list loses the entry's second repository, and the table
+			// keeps it: the policy is the only thing that moved.
+			doc := strings.Replace(buildPolicyDoc(),
+				`"`+testOtherRepo+`", "bitbucket/`, `"bitbucket/`, 1)
+			if !strings.Contains(doc, `"allow_repos": ["`+testRepo+`", "bitbucket/`) {
+				t.Fatalf("the fixture's allow_repos was not narrowed, so the call below would not be refused by the policy")
+			}
+			s.policy.shared = decodeTestPolicy(t, doc)
+		})
+		resp, body := s.buildCall(t, buildBody(t, buildRequestBody{
+			Entry: buildEntry, BuildID: buildBuildID, Provider: gitprov.KindGitHub,
+			Repositories: []string{testOtherRepoPath}, TTLSeconds: 600, AppID: testAppID,
+		}), s.buildToken())
+		if resp.StatusCode == http.StatusOK {
+			t.Fatalf("a repository the published allow_repos does not admit was served because the table held it: %s", body)
+		}
+		if n := gh.count(); n != 0 {
+			t.Errorf("the fake GitHub saw %d requests for a refused call, want none: a refusal mints nothing", n)
 		}
 	})
 }
