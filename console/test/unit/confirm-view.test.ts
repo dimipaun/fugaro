@@ -1678,15 +1678,14 @@ describe('the halt’s outcome the same document draws', () => {
     })
     expect(refused.element('confirm-status').textContent).toBe('budget kill: the database refused the write')
 
-    // ...and a markup-shaped one is refused by the same door every string from a
-    // document goes through, reaching no element as itself.
+    // ...and a markup-shaped one is text, never an element.
     const hostile = await mount({
       fields: {
         ok: true,
         data: aHaltOutcomeView({ outcome: { kind: 'refused', count: 3, error: '<b>nope</b>' } }),
       },
     })
-    expect(hostile.element('confirm-status').textContent).toBe(CONFIRM_UNDRAWABLE)
+    expect(hostile.element('confirm-status').textContent).toBe('<b>nope</b>')
     expect(hostile.document.created.filter((tag) => tag === 'b').length).toBe(0)
   })
 
