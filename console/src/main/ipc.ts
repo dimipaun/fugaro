@@ -1823,11 +1823,12 @@ export const CONSOLE_OPERATIONS = [
   // scope a screen is looking at is not an argument of this read: the map is
   // already the project's active set.
   //
-  // **The command is registered from `ee/`** (`ee/orchestrator/cli/map.go`) and
-  // no released CLI carries it, so `ORCHESTRATOR_MAP_CLI_FLOOR` is `null` today
-  // (`src/shared/version.ts`) and the tab draws the version it needs rather than
-  // spawning this row at all. The two ends of that floor are one release: the
-  // command, and the named graph scope beside it (`GRAPH_SCOPE_RE`, F40).
+  // **The command is registered from `ee/`** (`ee/orchestrator/cli/map.go`), and
+  // `ORCHESTRATOR_MAP_CLI_FLOOR` names `0.29.0`, the release that wires it in
+  // (`src/shared/version.ts`): below the floor the tab draws the version it
+  // needs rather than spawning this row, and at or above it the read proceeds.
+  // The two ends of that floor are one release: the command, and the named graph
+  // scope beside it (`GRAPH_SCOPE_RE`, F40).
   //
   // Like the stored view, this read asks nothing of the host: the map is built
   // from the caller's own database -- the orchestrator nodes, their leases, the
