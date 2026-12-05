@@ -1,0 +1,277 @@
+package cli
+
+// The credentials service's mobile mode (I1): the same image in its second
+// Cloud Run service (P5), started with `credentials serve --mobile`, mounting
+// C1's allowlisted mobile routes and none of the credentials routes
+// (internal/credsvc's mobile_server.go). This file is the mode's configuration:
+// what the process reads to build a mobile Server, and nothing else.
+//
+// THE SEVEN NAMES ARE THE WHOLE ENVIRONMENT, and they are the same seven the
+// private service carries (credentialsServiceEnvNames, mobile_service.tf's own
+// env block). The mobile routes use a subset of them — this project, its
+// database and its Firebase project — and the rest are what the process refuses
+// to bind a port without, whatever mode it is in.
+//
+// WHAT THE SEVEN DO NOT CARRY, AND WHERE IT COMES FROM INSTEAD. The public
+// service's container cannot know facts a caller could then name: its own URL
+// (a resource cannot read its own uri), the restricted Firebase API key and the
+// challenge key the restore route stamps with, and the account the device-only
+// signer signs as. They are the deployment's own, read from the installation's
+// database under the admin-only subtree the rules deny every client
+// (config/admin/mobile/deployment), which is the one reach this service's
+// runtime account holds. A deployment that has not published the node is a
+// service that refuses to start and says so, rather than an endpoint that
+// admits a device and answers with empty values.
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+
+	"github.com/dimipaun/fugaro/internal/agent"
+	"github.com/dimipaun/fugaro/internal/assertion"
+	"github.com/dimipaun/fugaro/internal/budget/token"
+	"github.com/dimipaun/fugaro/internal/credsvc"
+	"github.com/dimipaun/fugaro/internal/rtdb"
+	"github.com/dimipaun/fugaro/internal/runner"
+
+	"github.com/spf13/cobra"
+)
+
+// mobileFlagName is the mode's own name: `credentials serve --mobile`. It is
+// three words in the module (internal/infra/tf's mobileServiceArgs) and the
+// whole of what tells the public service from the private one running the same
+// pin.
+const mobileFlagName = "mobile"
+
+// mobileDeploymentPath is where the deployment's mobile facts are published,
+// written by whoever provisions the public service. It is under the same
+// admin-only subtree the device nodes and the refresh families live in.
+const mobileDeploymentPath = "config/admin/mobile/deployment"
+
+// mobileSeqFloorPath is where the assertion verifier keeps the highest key set
+// sequence it has seen (O7, P1): plan-visible state, never a process's memory,
+// so a rotation is not replayable across instances.
+const mobileSeqFloorPath = "config/admin/mobile/keyset-seq"
+
+// mobileChallengeKeyBytes is the shortest challenge key the restore route
+// accepts, matching credsvc's own floor: a shorter one is a value a caller
+// could guess.
+const mobileChallengeKeyBytes = 32
+
+// mobileDeployment is the deployment's own mobile facts as published at
+// mobileDeploymentPath. Unknown keys are ignored, by the rule every document a
+// separately deployed binary may have written follows.
+type mobileDeployment struct {
+	// Endpoint is this service's own URL, the audience an assertion must name.
+	Endpoint string `json:"endpoint"`
+	// APIKey is the installation's restricted Firebase web API key, which a
+	// paired phone needs to reach its mailbox.
+	APIKey string `json:"api_key"`
+	// ChallengeKey is the unpadded base64url key the restore route stamps a
+	// challenge with.
+	ChallengeKey string `json:"challenge_key"`
+	// SignerAccount is the device-only signer service account (O8) the service
+	// mints a phone's custom token as.
+	SignerAccount string `json:"signer_account"`
+}
+
+// mobileFlag registers the mode on the command. It is a bool with no shorthand:
+// a container's argv spells it out (mobileServiceArgs), and a shorthand is one
+// more way to write a mode a plan is read for.
+func mobileFlag(cmd *cobra.Command) {
+	cmd.Flags().Bool(mobileFlagName, false, "Serve the mobile routes and none of the credentials routes")
+}
+
+// mobileServiceConfig builds the public service's configuration out of the same
+// seven names the private service carries, plus the deployment node above. It
+// refuses, by name, a deployment missing any of them: a public endpoint that
+// started with no challenge key or no signer would admit a phone and answer it
+// nothing.
+func mobileServiceConfig(ctx context.Context, getenv func(string) string, errw io.Writer) (credsvc.Config, error) {
+	env := map[string]string{}
+	for _, k := range credentialsServiceEnvNames {
+		if env[k] = getenv(k); env[k] == "" {
+			return credsvc.Config{}, userErr("%s", credentialsServiceMissing("", k))
+		}
+	}
+	if err := rtdb.ValidateURL(env[envRTDBURL], false); err != nil {
+		return credsvc.Config{}, userErr("%s is not a realtime database URL: it must be https://<database>.firebaseio.com or https://<database>.<region>.firebasedatabase.app, with no credentials, path, query or fragment. Nothing was started and no credential was issued", env[envRTDBURL])
+	}
+	if err := credentialsServiceDatabase(env[envRTDBURL], env[envFirebaseFP]); err != nil {
+		return credsvc.Config{}, userErr("%v", err)
+	}
+
+	tokens, _ := credentialsProductionWiring()
+	if credentialsTest != nil && credentialsTest.tokens != nil {
+		tokens = credentialsTest.tokens
+	}
+	ts, err := tokens(ctx)
+	if err != nil {
+		return credsvc.Config{}, remote(fmt.Errorf("no credentials for the installation's database: %w", err))
+	}
+	db, err := credentialsDatabase(ctx, env[envRTDBURL], ts)
+	if err != nil {
+		return credsvc.Config{}, userErr("%s: the database client could not be built (it must be https, and reachable as the service's own service account)", env[envRTDBURL])
+	}
+
+	deployment, err := mobileDeploymentRead(ctx, db)
+	if err != nil {
+		return credsvc.Config{}, err
+	}
+	challengeKey, err := mobileChallengeKey(deployment.ChallengeKey)
+	if err != nil {
+		return credsvc.Config{}, userErr("%v", err)
+	}
+
+	log := runner.NewLogger(errw)
+	audit, err := credsvc.NewAuditor(log.Handler(), credsvc.WithAuditScrub(agent.RedactFunc(mobileSecrets(deployment))))
+	if err != nil {
+		return credsvc.Config{}, userErr("the mobile service cannot record an act, so it will not start: %v", err)
+	}
+
+	signer, err := token.NewIAMSigner(deployment.SignerAccount, ts)
+	if err != nil {
+		return credsvc.Config{}, userErr("the mobile service cannot mint a device session, so it will not start: %v", err)
+	}
+	minter := credsvc.DeviceMinter{Signer: signer}
+
+	implicit, err := credentialsServiceImplicitAdmins(getenv(envImplicitAdmins))
+	if err != nil {
+		return credsvc.Config{}, userErr("%v", err)
+	}
+
+	project := credsvc.MobileProjectConfig{
+		ProjectID:   env[envProject],
+		Endpoint:    deployment.Endpoint,
+		DatabaseURL: env[envRTDBURL],
+		APIKey:      deployment.APIKey,
+	}
+	refresh := credsvc.RTDBRefreshStore{DB: db}
+	devices := credsvc.RTDBDevices{DB: db}
+	nodes := credsvc.NewMobileDevices(db)
+	members := credsvc.NewMobileMemberStore(db, nil)
+	records := credsvc.RTDBAccess{DB: db}
+	policy := credsvc.RTDBPolicy{DB: db}
+	claims := credsvc.RTDBClaimStore{DB: db}
+
+	floor, err := assertion.NewSeqFloor(db, mobileSeqFloorPath)
+	if err != nil {
+		return credsvc.Config{}, userErr("the mobile service cannot keep the identity key set's sequence, so it will not start: %v", err)
+	}
+	verifier, err := assertion.New(claims,
+		assertion.WithPins(assertion.DefaultPins()),
+		assertion.WithSeqFloorStore(floor))
+	if err != nil {
+		return credsvc.Config{}, userErr("the mobile service cannot verify an assertion, so it will not start: %v", err)
+	}
+	admit := credsvc.NewMobilePolicy(credsvc.MobilePolicyConfig{
+		Policy:         policy,
+		Records:        records,
+		Members:        members,
+		ImplicitAdmins: implicit,
+	})
+
+	pair := credsvc.NewMobilePairDeps(db, credsvc.MobilePairConfig{
+		Verifier:       verifier,
+		Refresh:        refresh,
+		Minter:         minter,
+		Policy:         policy,
+		Records:        records,
+		ImplicitAdmins: implicit,
+		Project:        project,
+	})
+	session, err := credsvc.NewMobileSession(credsvc.MobileSessionConfig{
+		Project: env[envProject],
+		Refresh: refresh,
+		Mint:    minter,
+		Devices: devices,
+		Roster:  credsvc.RTDBRoster{Records: records, Implicit: implicit},
+		Policy:  policy,
+		Audit:   audit,
+		Log:     log,
+	})
+	if err != nil {
+		return credsvc.Config{}, userErr("the mobile service cannot serve a session, so it will not start: %v", err)
+	}
+	restore, err := credsvc.NewMobileRestore(credsvc.MobileRestore{
+		Project:      project,
+		ChallengeKey: challengeKey,
+		Policy:       policy,
+		Verifier:     verifier,
+		Membership:   admit,
+		Members:      members,
+		Claims:       claims,
+		Refresh:      refresh,
+		Minter:       minter,
+		Devices:      nodes,
+		Audit:        audit,
+		Log:          log,
+	})
+	if err != nil {
+		return credsvc.Config{}, userErr("the mobile service cannot serve a restore, so it will not start: %v", err)
+	}
+
+	return credsvc.Config{
+		Log:      log,
+		AuditLog: log.Handler(),
+		Mobile: &credsvc.MobileConfig{
+			Pair:    pair,
+			Session: session,
+			Restore: restore,
+			Audit:   audit,
+		},
+	}, nil
+}
+
+// mobileDeploymentRead reads the deployment node and refuses a missing or
+// unreadable one by name. It is not an error to find unknown keys in it.
+func mobileDeploymentRead(ctx context.Context, db *rtdb.Client) (mobileDeployment, error) {
+	var raw json.RawMessage
+	found, err := db.Get(ctx, mobileDeploymentPath, &raw)
+	if err != nil {
+		return mobileDeployment{}, remote(fmt.Errorf("the mobile service could not read its deployment node %s: %w", mobileDeploymentPath, err))
+	}
+	if !found {
+		return mobileDeployment{}, userErr("the mobile service has no deployment node at %s, so it does not know its own URL, its API key, its challenge key or its signer account: whatever provisions the public service publishes that node before this service starts. Nothing was started and no session was issued", mobileDeploymentPath)
+	}
+	var d mobileDeployment
+	if err := json.Unmarshal(raw, &d); err != nil {
+		return mobileDeployment{}, userErr("the mobile service's deployment node %s is not the document this release reads: %v", mobileDeploymentPath, err)
+	}
+	switch {
+	case strings.TrimSpace(d.Endpoint) == "":
+		return mobileDeployment{}, userErr("the mobile service's deployment node %s names no endpoint, so no assertion's audience could be derived", mobileDeploymentPath)
+	case strings.TrimSpace(d.APIKey) == "":
+		return mobileDeployment{}, userErr("the mobile service's deployment node %s names no API key, so a paired phone could not reach its mailbox", mobileDeploymentPath)
+	case strings.TrimSpace(d.SignerAccount) == "":
+		return mobileDeployment{}, userErr("the mobile service's deployment node %s names no signer account, so no device session could be minted", mobileDeploymentPath)
+	}
+	return d, nil
+}
+
+// mobileChallengeKey decodes the deployment's challenge key and refuses one
+// shorter than the route's floor: a short key is one a caller could guess, and
+// the whole of what tells a challenge this service issued from one a phone
+// invented is that no caller can compute it.
+func mobileChallengeKey(encoded string) ([]byte, error) {
+	key, err := base64.RawURLEncoding.Strict().DecodeString(strings.TrimSpace(encoded))
+	if err != nil {
+		return nil, errors.New("the mobile service's challenge key is not unpadded base64url")
+	}
+	if len(key) < mobileChallengeKeyBytes {
+		return nil, fmt.Errorf("the mobile service's challenge key is %d bytes, and a key a caller could not guess is at least %d", len(key), mobileChallengeKeyBytes)
+	}
+	return key, nil
+}
+
+// mobileSecrets is the set the public service's auditor redacts: the two keys
+// its own container holds. The device-only signer's account is not a credential
+// and is kept out, so an audit line that names it reads as the account it is.
+func mobileSecrets(d mobileDeployment) []string {
+	return []string{strings.TrimSpace(d.APIKey), strings.TrimSpace(d.ChallengeKey)}
+}
