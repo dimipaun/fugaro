@@ -13,6 +13,7 @@
       "footprint": {
         "prediction": true,
         "paths": [
+          "SECURITY.md",
           "internal/budget/token/token.go",
           "internal/budget/token/token_test.go",
           "internal/credsvc/identityrepo.go",
@@ -35,7 +36,8 @@
           "internal/identitywire/wire_test.go",
           "internal/credsvc/identity_ticket.go",
           "internal/credsvc/identity_ticket_test.go",
-          "internal/credsvc/identity_record.go"
+          "internal/credsvc/identity_record.go",
+          "internal/credsvc/identity_record_test.go"
         ]
       }
     },
@@ -53,7 +55,11 @@
           "internal/credsvc/server.go",
           "internal/credsvc/scope.go",
           "internal/credsvc/review.go",
-          "internal/credsvc/scope_installation.go"
+          "internal/credsvc/scope_installation.go",
+          "internal/credsvc/auth_test.go",
+          "internal/credsvc/server_test.go",
+          "internal/credsvc/review_test.go",
+          "internal/credsvc/scope_installation_test.go"
         ]
       }
     },
@@ -127,8 +133,7 @@
           "internal/cli/launch_identity.go",
           "internal/cli/launch_identity_test.go",
           "internal/credsvc/identity_ticket.go",
-          "internal/credsvc/identity_scope.go",
-          "SECURITY.md"
+          "internal/credsvc/identity_scope.go"
         ]
       }
     },
@@ -234,6 +239,7 @@
       "footprint": {
         "prediction": true,
         "paths": [
+          "internal/cli/init_stages.go",
           "internal/cli/init_credentials.go",
           "internal/cli/init_credentials_test.go",
           "internal/localcfg/localcfg.go"
@@ -318,9 +324,14 @@
       "reason": "kept: the end-to-end test drives the ticket route with the launcher's name"
     },
     {
-      "task": "T8",
+      "task": "T9",
       "needs": "T13",
       "reason": "kept: the gate reads the time T13 records"
+    },
+    {
+      "task": "T13",
+      "needs": "T2",
+      "reason": "kept: the recorded time must come from a service that signs the name"
     }
   ],
   "decoupling": [],
