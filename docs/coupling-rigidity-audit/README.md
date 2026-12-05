@@ -1,6 +1,7 @@
 # Coupling and rigidity audit
 
-**Status: plan only; nothing is implemented; no task approved.** Every decision is answered. See
+**Status: first pass done ([report.md](report.md)); all five tasks merged.** What remains: the owner
+files the CR ids reported privately; a second pass runs only on request. See
 [docs/status.md](../status.md) for the current table.
 
 **Owner:** Dimi Paun. Received, reconciled and planned on 2026-12-05, against `origin/main` at
@@ -17,6 +18,8 @@ Terraform, the deployer and the stages between them, and writes one ranked repor
 | [reconciliation.md](reconciliation.md) | Assumptions A1–A5, findings F1–F18, decisions D3750–D3755 with the owner’s answers, resolutions R1–R7, open items O1–O3, UNVERIFIED U1–U3 (all settled). **Where it disagrees with the spec, it wins** |
 | [implementation-plan.md](implementation-plan.md) | The formats every task writes to, and five tasks (A1, P0, PC, PS, RP) in three levels. Nothing in it is approved |
 | [implementation-plan.graph.json](implementation-plan.graph.json) | The plan's graph, as `fugaro plan graph` reads it |
+| [inventory.md](inventory.md) | The first pass's inputs, producers and cadences |
+| [report.md](report.md) | The first pass's ranked findings, CR1–CR11 |
 
 **Headline findings:**
 - The spec's example is live on `main`: the repository table is built by `infra.CredentialsJobAccounts`,

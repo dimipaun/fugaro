@@ -2,7 +2,8 @@
 
 Base commit: `b2487d16e`. Method steps 1 and 2 of [spec.md](spec.md) over D3752's areas
 ([reconciliation.md](reconciliation.md), A5). Read from tracked files only; no verdicts (PC and PS
-give them). Lines are at the base commit.
+give them). Lines are at the base commit. Rows 52-60 and the notes under the table are the inputs the
+class C and S passes added, read at `8b83d2ae9`.
 
 Shorthand: **U** is every `fugaro setup` and `fugaro update` run (owner-run, on demand and after each
 release). **tfvars** is the installation root's tfvars document, written by `internal/infra` and
@@ -64,6 +65,23 @@ entry `serveCredentials` and `credentialsServiceConfig` in `internal/cli/credent
 | 49 | Deployer code | the workspace roster (database) | workspace commands (not covered) | per owner action | each roster change | `renderIntakePeople`, `rosterOf` (`internal/cli/init_stages.go:2442`) |
 | 50 | Deployer code | `infra.CredentialsInstallationFacts` (`internal/infra/tfvars.go:907`): Firebase database named and at least one repository job | the local config (rows 4, 37) | U | each enrolment | `deployCredentialsService` (prints "the credentials service is not deployed"), `projectJobs` (`internal/infra/projectjobs.go:409`) |
 | 51 | `fugaro creds set` and `doctor` | `infra.CredentialsNamesRepositoryJob` (`internal/infra/tfvars.go:1034`) and the facts of row 50 | the local config | per call | each enrolment | `bundleNextStep` (`internal/cli/creds.go:441`); `doctorCredentialsServiceDeployed` (`internal/cli/doctor_brokering.go:205`) |
+| 52 | Secrets intake | whether the intake block is written at all | `deployCredentialsService` (`internal/cli/init_stages.go:1943`) returns at 1948-1950, before `infra.SetIntake` (2009); `carriedIntake` (`init_stages.go:1595-1611`) needs `infra.CredentialsServiceImageOf` | U | each enrolment (through row 50); once per Firebase setup | `var.intake` into `intake_on` (`deploy/terraform/gcp/modules/installation/intake.tf:37`) |
+| 53 | Launcher, person side (`fugaro secrets set`) | the intake's URL, derived from the local config's `credentials_service.url` by swapping the service name (`secretsIntakeServiceURL`, `internal/cli/secrets_intake.go:662`) | `writeConfig` from the CS apply outputs (row 36) | U | once | the intake client |
+| 54 | CS | the profile-job account, derived from the job-account rows' shared email domain (`internal/credsvc/auth.go:754`; `internal/credsvc/identity_ticket.go:695-770`) | rows 7, 9 and 10's producers | U | each enrolment | `credsvc.NewAuthenticator`; `profileJobAccountAdmitted` (`identity_ticket.go:641`) |
+| 55 | CS launch scope | `LaunchScopeConfig.Repos` (`internal/credsvc/identity_scope.go:165-167`) | row 7's producer | U | each enrolment | the ticket route; the launcher's refusal (`internal/cli/launch_identity.go:716-717`) |
+| 56 | CS | the repository build class, derived from `FUGARO_JOB_ACCOUNTS` (`internal/cli/credentials_serve.go:1971`) | row 7's producer | U | each enrolment | the build route |
+| 57 | Coordinator job (not covered) | `var.coordinator.repos`, non-empty when `deploy_job` (`deploy/terraform/gcp/modules/installation/variables.tf:581-582`) | `infra.Coordinator` and `CoordinatorRepos` (`internal/infra/firebase.go:172, 218`) | U | each enrolment | the coordinator job |
+| 58 | Deployer code | the job model switch, `infra.ProjectJobModelSwitchOn(lc)` | the local config | U | once per installation | row 7's row shape (`internal/infra/tfvars.go:998-1010`) and the refresh rule, union or declared filter (`tfvars.go:1148-1152`, `:1218`, `:1315`) |
+| 59 | Deployer code | the declared project jobs in the previous tfvars (`DeclaredProjectJobs`) | the last apply | U | U | the only path that removes row 10's rows (`tfvars.go:1315-1327`) |
+| 60 | Deployer code (repository enrolment) | the enrolment command's stage list, `reposEnrolmentStageList` (`internal/cli/project_enroll_converge.go:1376`): Policy, Installation, Repository | the enrolment command | per enrolment | per enrolment | the Installation stage calls `ensureCredentialsService` (`internal/cli/init_stages.go:2491`), which refreshes and applies row 7, so each enrolment makes a new CS revision |
+
+Notes the passes added to existing rows:
+
+- Row 7: the enrolment command is a producer too (row 60), not only `fugaro setup` and `update`.
+- Row 20: `terraform.budget_admins` is per machine and does not come from the access node (`internal/cli/update_access.go:918-921`), unlike rows 13 and 14; the refresh replaces the list rather than unioning it (`internal/infra/tfvars.go:1411-1419`).
+- Row 24: `pairShared` (`internal/credsvc/review.go:609`) is a consumer, reading the published policy live as a second gate behind row 10.
+- Row 33: the mobile service uses only `FUGARO_PROJECT`, `FUGARO_RTDB_URL` and `FUGARO_FIREBASE_PROJECT` of the seven names it requires, plus optional `FUGARO_IMPLICIT_ADMINS` and the mobile deployment node (`internal/cli/credentials_mobile.go:96-149`).
+- Row 37: its producers also feed the CS through row 60.
 
 ## Not covered
 
