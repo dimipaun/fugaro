@@ -225,13 +225,13 @@ type Options struct {
 	// for (account.go), and JobAccounts below is where those are named.
 	ServiceAccount string
 	// JobAccounts is the account each deployed job runs as, keyed by that
-	// job's own name -- gcp.JobName(slug, workflow) for a per-repository job,
-	// gcp.ProjectJobName(profile, provider, account) for a shared project
-	// job. **BR10 reads it** (account.go): a shared project job's name is
-	// written, never parsed (R2-5), so the (profile, provider, account) triple
-	// it hashes cannot be recovered and its account has to be named. A
-	// per-repository job's account is not in here: it is
-	// gcp.ServiceAccountID(slug, workflow) in this installation's project,
+	// job's own name -- repoJobName(slug, workflow) for a per-repository job,
+	// a shared project job's own name otherwise. **BR10 reads it**
+	// (account.go): a shared project job's name is written, never parsed
+	// (R2-5), so the (profile, provider, account) triple it hashes cannot be
+	// recovered and its account has to be named. A per-repository job's
+	// account is not in here: it is
+	// repoJobAccountID(slug, workflow) in this installation's project,
 	// which is what a launch derives when the job is not recorded (F11: the
 	// block's single account is not a job's to run under). **No caller fills
 	// it yet**, so a project job's launch is refused rather than run under the
