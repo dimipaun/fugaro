@@ -6,7 +6,7 @@ agent's run; the executor ran the `git log` checks below and screened for R4 and
 passes added are folded into [inventory.md](inventory.md).
 
 Findings are ranked by R3 ([implementation-plan.md](implementation-plan.md), Formats). The two reported
-privately are listed last, outside the ranking.
+privately are listed last, outside the ranking. Among operator findings, frequency decides first: a roster change (CR4, CR5) is more common than a profile removal (CR7).
 
 ## Findings
 
@@ -60,8 +60,8 @@ privately are listed last, outside the ranking.
   - `internal/cli/creds.go`. `bundleNextStep` reads `CredentialsNamesRepositoryJob` directly, so T9 making the facts pass leaves the ordering message in place.
   - The `launch_identity.go:717` wording.
   - The mobile service's unused requirement. F13 says "needs no change", which is true only because `[]` is a non-empty string.
-- **confidence:** high on the code. Running `git log` on the documents (below) would settle whether "every installation" was ever true.
-- **class S side:** CR3. The table is rendered at `update` and read once at start, and the refresh unions without ever removing (`tfvars.go:1167-1179`).
+- **confidence:** high on the code.
+- **class S side:** CR3. The table is rendered at `update` and read once at start, and with the job model switch off the refresh unions without ever removing (`tfvars.go:1167-1179`).
 
 ### CR2: the secrets intake is deployed only beside the credentials service, so it inherits the repository table and the Firebase backend
 
@@ -186,13 +186,12 @@ privately are listed last, outside the ranking.
   - The table also keeps a static copy of each profile's `allow_repos`, which the service already reads live from the published policy (`internal/credsvc/review.go:609-628`, `p.Admits`).
 - **Who hits it:** owners who remove a profile, provider or account, or narrow a machine-fallback profile, on an installation whose job model switch is off. Nothing tells them: no message, and the row stays.
 - **Verdict:** real defect for the removal half; deliberate for the "no machine removes another's row" half, as D3472 decides.
-  - The trust cost is bounded: `pairShared` re-checks the live policy on every call, and a profile the policy no longer defines is refused (`review.go:613-619`).
 - **Seam:**
   - Where it can live: the published policy node (`config/policy/shared`) already holds profiles and `allow_repos` and is read live, and the declared-jobs record (`DeclaredProjectJobs`) already says which jobs exist.
   - Who writes them: the owner through policy publish, and update's installation apply.
   - What stays static: the invoker IAM grant on each shared job account.
   - Risk: a run in flight on a job whose row is removed. That is the hazard `rootRetireHolds` guards for the job table (`init_retire.go:880-887`).
-- **Owner:** update-overhaul NU4 (D3472) is landed and has no removal task. `docs/credentials-identity-repo` does not mention these two tables (a grep of the directory finds no `shared_job_accounts` or `review_job_accounts`). Effectively none.
+- **Owner:** update-overhaul NU4 (D3472) is landed and has no removal task. `docs/credentials-identity-repo` does not mention this table (a grep of the directory finds no `shared_job_accounts`). Effectively none.
 - **Confidence:** high that no removal path exists with the switch off.
 
 ### CR8: the managed-deployer identity: one switch gates seven roles, and operators gate impersonation
@@ -206,11 +205,11 @@ privately are listed last, outside the ranking.
 - **rests on:** both, read at `8b83d2ae9`.
 - **who hits it:** operators only.
 - **verdict:** unclear. The seed `SECURITY.md` says its fence "has not been measured", and D75 and `deployer.tf` are not seeds; the class C label is doubtful (access and managed projects are not concepts of the orthogonality rule).
-- **why it stays:** D75 (`deployer.tf:1-4`, `docs/managed-projects`), the managed-deployer fence spec and `SECURITY.md`. The one switch gates one identity's own roles, so there is no second concept. Impersonation scoped to operators is the fence itself. Moving it to runtime data would let a database writer grant `serviceAccountTokenCreator` on an account with project-wide create.
-- **owner:** none needed.
+- **reason given:** D75 (`deployer.tf:1-4`, `docs/managed-projects`), the managed-deployer fence spec and `SECURITY.md`. The one switch gates one identity's own roles, so there is no second concept. Impersonation scoped to operators is the fence itself. Moving it to runtime data would let a database writer grant `serviceAccountTokenCreator` on an account with project-wide create.
+- **owner:** none.
 - **confidence:** medium.
 
-### CR9: the profile job's account is derived from the repository rows' email domain, not from the installation's GCP project
+### CR9: the profile job's account is derived from the job-account rows' email domain, not from the installation's GCP project
 
 - **class:** C. The concepts are **jobs** (the profile job's admission) and **repositories** (the rows of `FUGARO_JOB_ACCOUNTS`).
 - **evidence:**
@@ -220,17 +219,17 @@ privately are listed last, outside the ranking.
   - The comment at 685-689 justifies not using `AuthConfig.Project` because that is the Fugaro project. But the process already holds `FUGARO_GCP_PROJECT` (`credentials_serve.go:721, 829`).
   - Tests: not checked.
 - **rests on:** code, read at `8b83d2ae9`.
-- **who hits it:** nobody today, because CR1's guards keep the table non-empty. `configuredJobAccountEmails` (`internal/credsvc/identity_ticket.go:757-770`) folds the job, shared, review and repository-build rows, so the account is empty only when every class is; whether that can happen once T8/T9 let the service start with an empty table is not settled.
-- **verdict:** unclear (review: the account derives from every class, not the repository rows alone). The reason given ("no project to hold an ask's account to") lapsed once `FUGARO_GCP_PROJECT` became a required input. This tightens admission rather than widening it, so it is not a trust weakening.
+- **who hits it:** nobody today, because CR1's guards keep the table non-empty. `configuredJobAccountEmails` folds the job, shared, review and repository-build rows, so the account is empty only when every class is; whether that can happen once T8/T9 let the service start with an empty table is not settled.
+- **verdict:** unclear. The reason given ("no project to hold an ask's account to") lapsed once `FUGARO_GCP_PROJECT` became a required input. This tightens admission rather than widening it, so it is not a trust weakening.
 - **seam:** `FUGARO_GCP_PROJECT`, written by Terraform `var.project`, which never changes (inventory row 2). It is already required and already read. Main risk: mixing the Fugaro project and the GCP project, which the existing comment warns about.
 - **owner:** `docs/credentials-identity-repo` T8 removes the `NewAuthenticator` check (`implementation-plan.md:90`). No task's acceptance names `accountDomain` or `profileJobAccountAdmitted`.
 - **confidence:** low. A hermetic test with an empty table and a profile-job ask would settle it; the plan's T12 is the natural place.
 
 ### CR10: reported privately
-Class S; area: the credentials service and intake launcher class (FUGARO_LAUNCHER_ACCOUNTS).
+Class S; area: the credentials service's people classes.
 
 ### CR11: reported privately
-Class S; area: the credentials service's review-job table.
+Class S; area: the credentials service's job tables.
 
 ## Findings table
 
@@ -244,7 +243,7 @@ Class S; area: the credentials service's review-job table.
 | CR6 | S | unclear | implicit admins follow the last updating machine's `budget_admins` | none |
 | CR7 | S | real defect (the removal half of D3472 lapsed) | the shared table only grows; no removal with the switch off (F9) | NU4/D3472 landed; no removal plan |
 | CR8 | C | unclear | managed-deployer identity: one switch, operator-scoped impersonation | D75, `SECURITY.md` |
-| CR9 | C | unclear | the profile job's account is derived from repository rows' domain | `docs/credentials-identity-repo` T8 (not named) |
+| CR9 | C | unclear | the profile job's account is derived from the job-account rows' domain | `docs/credentials-identity-repo` T8 (not named) |
 | CR10 | S | reported privately | reported privately | reported privately |
 | CR11 | S | reported privately | reported privately | reported privately |
 
@@ -276,7 +275,7 @@ Last commit touching each path a pass marked, at the base commit:
 
 - .claude/rules/credentials-service.md: 72801529a 2026-12-01 credsvc: no ticket and no registration where Batch is off (BR22) (#4571)
 - deploy/terraform/gcp/modules/installation/credentials.tf: 72801529a 2026-12-01 credsvc: no ticket and no registration where Batch is off (BR22) (#4571)
-- deploy/terraform/gcp/modules/installation/mobile_service.tf: c9a18190e 2026-11-20 terraform: a public mobile service beside credsvc with its own signer account (D2782, F31
+- deploy/terraform/gcp/modules/installation/mobile_service.tf: c9a18190e 2026-11-20 terraform: a public mobile service beside credsvc with its own signer account (D2782, F31) (#3245)
 - deploy/terraform/gcp/modules/installation/variables.tf: 7a88367f6 2026-12-04 job-model J5c: no per-repository job is planned (#4792)
 - docs/coupling-rigidity-audit/inventory.md: 8b83d2ae9 2026-12-05 coupling-rigidity-audit P0: the first-pass inventory (#4890)
 - docs/credentials-identity-repo/implementation-plan.md: f47ea63e8 2026-12-05 docs(credentials-identity-repo): spec, reconciliation and implementation plan (#4883)
@@ -284,9 +283,9 @@ Last commit touching each path a pass marked, at the base commit:
 - docs/repo-coupling-audit/report.md: ebc8d3563 2026-11-26 checks: record the owner's passes of 890 and 900 (0.29.5) (#4166)
 - docs/update-overhaul/reconciliation.md: 2a5092822 2026-12-04 update: rebuild catalog images left on an earlier release's base (#4771)
 - internal/cli/credentials_mobile.go: cf262c1a3 2026-12-05 mobile identity: wire the signer, verifier, credsvc and app together (#4858)
-- internal/infra/credentials_tables_test.go: 913d1fdf6 2026-12-01 update-overhaul NU4: the credentials service's shared table only grows between machines (
+- internal/infra/credentials_tables_test.go: 913d1fdf6 2026-12-01 update-overhaul NU4: the credentials service's shared table only grows between machines (D3472) (#4581)
 - internal/infra/credentialsvars_test.go: feff13ded 2026-12-04 job-model JX7: the infra plans no job per account (#4791)
-- internal/infra/tfvars.go: 458269f89 2026-12-05 provider-routes-onboarding T1: the bundle refusal says its next step, providerKeyFacts na
+- internal/infra/tfvars.go: 458269f89 2026-12-05 provider-routes-onboarding T1: the bundle refusal says its next step, providerKeyFacts names a working command (#4842)
 - SECURITY.md: 7c371ba57 2026-12-04 always-shared AS5b: the security text says every repository is shared (#4783)
 
 ## Three findings to read first
