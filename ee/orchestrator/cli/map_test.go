@@ -26,10 +26,18 @@ package cli
 //     not a command of its own — the family is the core's (CG6) — and it is the
 //     name ee/register registers it under (that package's own test pins the
 //     registration against the tree the tagged binary builds).
+//   - TestMapFixtureMatchesConsole: the console's Coordinator tab draws the
+//     document this command prints, and the fixture it draws is recorded here
+//     from the builder's own output over one fake database (I-MAP) — a change to
+//     the builder fails this test until the fixture is recorded again, and the
+//     console test then fails until the tab draws the new document.
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"flag"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -38,11 +46,14 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/dimipaun/fugaro/ee/coordinator"
+	eeorch "github.com/dimipaun/fugaro/ee/orchestrator"
 	"github.com/dimipaun/fugaro/internal/agentenv"
 	fcli "github.com/dimipaun/fugaro/internal/cli"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
+	"github.com/dimipaun/fugaro/internal/rtdb"
 )
 
 // TestMain fences this package's tests the way its siblings' do: no credential,
@@ -460,5 +471,209 @@ func TestMapIsASubcommandOfTheCoreFamily(t *testing.T) {
 	}
 	if err := cmd.Args(cmd, []string{"extra"}); err == nil {
 		t.Error("the command accepted an argument: the map is the whole project's and takes none")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// I-MAP: the map end to end.
+// ---------------------------------------------------------------------------
+
+// updateOrchestratorMap rewrites the console's fixture, the way
+// internal/watch's parity test rewrites its own: the map is recorded from the
+// builder's own output, never hand-written, so a reviewer reads the diff rather
+// than a transcription.
+var updateOrchestratorMap = flag.Bool("update-orchestrator-map", false,
+	"rewrite console/test/fixtures/orchestrator-map-built.json from the map builder's own output")
+
+// orchestratorMapBuiltFixture is the document the console's Coordinator tab
+// draws. The console reads it in console/test/unit/coordinator.test.ts; this
+// test is the writer, and the file is the only place the two sides meet.
+const orchestratorMapBuiltFixture = "../../../console/test/fixtures/orchestrator-map-built.json"
+
+// mapBuiltNow is the clock the fixture is recorded at: a fixed moment, so
+// `generated_at` and every lease age are the same bytes on every run.
+var mapBuiltNow = time.Date(2026, 11, 22, 12, 0, 10, 0, time.UTC)
+
+// mapBuiltBeat is when every lease of the fixture was beaten: ten seconds before
+// the read, so a driven orchestrator's age is a figure the fixture states rather
+// than a race with the machine it runs on.
+var mapBuiltBeat = mapBuiltNow.Add(-10 * time.Second)
+
+// TestMapFixtureMatchesConsole holds the console's fixture to the builder's own
+// output over one fake database (I-MAP). The document is the one `orchestrator
+// map --json` prints: CL1's builder reads a fake RTDB whose one project has a
+// driven orchestrator with running, queued, blocked and review items beside a
+// named orchestrator nobody drives and a dependency between them. A change to
+// the builder fails here until the fixture is recorded again; recording it fails
+// the console test until the tab draws what the builder now prints.
+func TestMapFixtureMatchesConsole(t *testing.T) {
+	want, err := orchestratorMapBuiltFixtureBytes(t)
+	if err != nil {
+		t.Fatalf("building the map for the console's fixture: %v", err)
+	}
+	if *updateOrchestratorMap {
+		if err := os.WriteFile(orchestratorMapBuiltFixture, want, 0o644); err != nil {
+			t.Fatalf("write %s: %v", orchestratorMapBuiltFixture, err)
+		}
+		return
+	}
+	got, err := os.ReadFile(orchestratorMapBuiltFixture)
+	if err != nil {
+		t.Fatalf("%v\nrecord it with\n  go test -tags ee ./ee/orchestrator/cli/ -run TestMapFixtureMatchesConsole -update-orchestrator-map", err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Fatalf("%s is not what the builder draws now: record it again with\n"+
+			"  go test -tags ee ./ee/orchestrator/cli/ -run TestMapFixtureMatchesConsole -update-orchestrator-map\n"+
+			"and bring the console's Coordinator tab to the new document.\nwant:\n%s\ngot:\n%s",
+			orchestratorMapBuiltFixture, want, got)
+	}
+}
+
+// orchestratorMapBuiltFixtureBytes is the fixture as it is written: the builder's
+// own document over one fake database, indented so a diff is readable, with one
+// trailing newline.
+func orchestratorMapBuiltFixtureBytes(t *testing.T) ([]byte, error) {
+	t.Helper()
+	f := gcpfake.NewRTDB(t)
+	f.SetClock(func() time.Time { return mapBuiltNow })
+	db, err := rtdb.New(f.URL, rtdb.Auth{IDToken: func() string { return "idtok" }})
+	if err != nil {
+		return nil, err
+	}
+
+	// The project's own orchestrator, driven now: a running item with a run, a
+	// queued one waiting on the named orchestrator, and one blocked and one under
+	// review. The run has no outcome, so the orchestrator has a job going.
+	running := builtMapItem("wi-1", orchestrator.PhaseRunning, "20261122-120000-aaaa")
+	builtMapState(t, f, "aurora", []orchestrator.WorkItem{
+		running,
+		builtMapItem("wi-2", orchestrator.PhaseQueued, "", "aurora~night/wi-1"),
+		builtMapItem("wi-3", orchestrator.PhaseBlocked, ""),
+		builtMapItem("wi-4", orchestrator.PhaseReview, ""),
+	}, []orchestrator.Intent{builtMapIntent(running, "20261122-120000-aaaa")})
+	builtMapLease(t, f, "aurora", "20261122-120000-aaaa")
+	builtMapDriver(t, f, "aurora", "user:operator@example.com")
+
+	// A named orchestrator of the same project that nobody drives, with open work
+	// of its own: no lease node, so `daemon` is false and it is on `orchestrators`
+	// and not on `nodes`.
+	builtMapState(t, f, "aurora~night", []orchestrator.WorkItem{
+		builtMapItem("wi-1", orchestrator.PhaseQueued, ""),
+		builtMapItem("wi-2", orchestrator.PhaseBlocked, ""),
+	}, nil)
+	builtMapDriver(t, f, "aurora~night", "user:reviewer@example.com")
+
+	doc, err := eeorch.BuildMap(context.Background(), eeorch.MapInput{
+		DB:      db,
+		Store:   coordinator.NewStore(db),
+		Project: "aurora",
+		Now:     mapBuiltNow,
+	})
+	if err != nil {
+		return nil, err
+	}
+	// The lease age is the one figure the builder measures against its estimate
+	// of the database's clock, and that estimate carries the microseconds between
+	// the answer and the read (rtdb.Client.ServerNow), so recording it raw would
+	// rewrite the fixture on every run. It is rounded to the whole second the
+	// contract's figure is in and every other figure is recorded as the builder
+	// wrote it, so the bytes are the same on every run and a real change still
+	// fails the comparison.
+	doc.Nodes = builtMapWholeSecondAges(doc.Nodes)
+	doc.Orchestrators = builtMapWholeSecondAges(doc.Orchestrators)
+	raw, err := orchestrator.EncodeMapDoc(doc)
+	if err != nil {
+		return nil, err
+	}
+	var buf bytes.Buffer
+	if err := json.Indent(&buf, raw, "", "  "); err != nil {
+		return nil, err
+	}
+	buf.WriteString("\n")
+	return buf.Bytes(), nil
+}
+
+// builtMapWholeSecondAges returns one node list with every lease age truncated
+// to a whole second, for the reason the caller records the fixture with it: the
+// age's sub-second half is the client's estimate of the server's clock, not a
+// fact the database holds.
+func builtMapWholeSecondAges(nodes []orchestrator.MapNode) []orchestrator.MapNode {
+	for i := range nodes {
+		if nodes[i].LeaseAgeSeconds == nil {
+			continue
+		}
+		whole := math.Trunc(*nodes[i].LeaseAgeSeconds)
+		nodes[i].LeaseAgeSeconds = &whole
+	}
+	return nodes
+}
+
+// builtMapState leaves one orchestrator's state node in the fake database,
+// written through the release's own encoder so the builder decodes what a
+// daemon writes.
+func builtMapState(t *testing.T, f *gcpfake.RTDB, id string, items []orchestrator.WorkItem, intents []orchestrator.Intent) {
+	t.Helper()
+	raw, err := orchestrator.EncodeState(orchestrator.State{
+		SchemaVersion: orchestrator.SchemaVersion,
+		AgentID:       id,
+		Role:          orchestrator.RoleOrchestrator,
+		Goal:          "keep the project's pull requests moving without a person watching",
+		WorkItems:     items,
+		Intents:       intents,
+	})
+	if err != nil {
+		t.Fatalf("the fixture state of %s is not one this release writes: %v", id, err)
+	}
+	path, err := orchestrator.PathState(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Set(path, json.RawMessage(raw))
+}
+
+// builtMapLease leaves one orchestrator's lease node beaten at the fixture's own
+// moment, which is the only thing that puts it on the lease-active list.
+func builtMapLease(t *testing.T, f *gcpfake.RTDB, id, holder string) {
+	t.Helper()
+	path, err := orchestrator.PathLease(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Set(path, map[string]any{"holder": holder, "at": mapBuiltBeat.Format(time.RFC3339)})
+}
+
+// builtMapDriver leaves one orchestrator's driver node in the fake database.
+func builtMapDriver(t *testing.T, f *gcpfake.RTDB, id, principal string) {
+	t.Helper()
+	path, err := orchestrator.PathDriver(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Set(path, map[string]any{"principal": principal, "at": mapBuiltBeat.Format(time.RFC3339)})
+}
+
+// builtMapItem is one work item of the fixture, shaped the way the release's own
+// fixtures shape theirs.
+func builtMapItem(id string, phase orchestrator.Phase, runID string, deps ...string) orchestrator.WorkItem {
+	w := orchestrator.WorkItem{
+		ID: id, Title: "the work of " + id, Repo: "acme/app",
+		Recipe: "standard", RigorTier: "medium",
+		Brief: "The brief of " + id + ".", Phase: phase, DependsOn: deps, RunID: runID,
+	}
+	if runID != "" {
+		w.Attempts = 1
+	}
+	return w
+}
+
+// builtMapIntent is the run committed against one item, which is what a going
+// job counts (D1231).
+func builtMapIntent(w orchestrator.WorkItem, runID string) orchestrator.Intent {
+	return orchestrator.Intent{
+		ID:         orchestrator.IntentID(w.ID, 1),
+		RunID:      runID,
+		SpecDigest: orchestrator.SpecDigest(w),
+		ApprovalAt: mapBuiltBeat.Add(-time.Hour),
+		At:         mapBuiltBeat.Add(-time.Hour),
 	}
 }

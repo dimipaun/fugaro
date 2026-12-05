@@ -26,9 +26,29 @@ import (
 	"fmt"
 	"time"
 
+	"golang.org/x/oauth2"
+
 	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/mobilesession"
 )
+
+// NewDeviceMinter builds the mobile service's minter over the device-only
+// signer account (O8, mobileDeployment.SignerAccount) and the credential this
+// service runs as.
+//
+// The signer is built HERE and not at the deployment's call site so that the
+// command that assembles the public service names no signer at all: a run's
+// identity is built by this service and by nothing outside it (LM18's census,
+// identity_census_test.go), and the mobile service is a second mode of this
+// same service, so its device-only signer belongs on this side of the seam
+// too.
+func NewDeviceMinter(account string, ts oauth2.TokenSource) (DeviceMinter, error) {
+	signer, err := token.NewIAMSigner(account, ts)
+	if err != nil {
+		return DeviceMinter{}, err
+	}
+	return DeviceMinter{Signer: signer}, nil
+}
 
 // DeviceMinter is C1's Minter over the device-only signer account.
 type DeviceMinter struct {

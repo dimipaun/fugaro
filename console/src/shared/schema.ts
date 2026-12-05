@@ -109,6 +109,13 @@ export const WIRE_TEXT_CLASSES: Readonly<Record<string, TextClass>> = Object.fre
   // Repositories: the bucket key, and `owner/name`.
   slug: 'slug',
   repo: 'repository',
+  // A run's repositories as one list (D3705, C-REPOS): the repository it writes
+  // first, then its read-only context repositories. Each member is a repository
+  // name, the class `repo` above carries. The console draws the *shortened* cell
+  // (`shortRepos`), which is console-composed text rather than one wire value,
+  // so `live.ts` cleans each name through this class's sibling before it joins
+  // them and never hands the join to a `repository`-classed slot whole.
+  all_repos: 'repository',
   // A live or queued run.
   run: 'runId',
   run_id: 'runId',
@@ -724,6 +731,20 @@ function optionalText(raw: Record<string, unknown>, key: string, field: string, 
   return stringAt(value, field === '' ? key : `${field}.${key}`, where)
 }
 
+/** optionalTextList is a string-array key a shape may leave out (`all_repos`):
+ * absent and `null` both read as the empty list, because the contract says an
+ * absent `all_repos` is a CLI older than the field -- the row then has the one
+ * repository its own `repo` names -- and not a run that touches none. A key
+ * that is there and is not an array of strings is refused by field name, the
+ * way `optionalBool` refuses a non-boolean: half-reading it would draw a
+ * repository list the document did not write. */
+function optionalTextList(raw: Record<string, unknown>, key: string, field: string, where: string): readonly string[] {
+  const value = raw[key]
+  if (value === undefined || value === null) return []
+  const at = field === '' ? key : `${field}.${key}`
+  return arrayAt(value, at, where).map((item, index) => stringAt(item, `${at}[${String(index)}]`, where))
+}
+
 /** optionalInt is a number key the shape may leave out (`pr_number`): `null` is
  * what "the run has no pull request" looks like, and it is not the same fact as
  * `0`. */
@@ -875,6 +896,14 @@ export interface RunView {
   readonly run: string
   readonly slug: string
   readonly repo: string
+  /** allRepos is every repository the run touches (`all_repos`, D3705): the one
+   * it writes first, then its read-only context repositories, in the task's own
+   * order (C-REPOS). **The console reads it when present and falls back to the
+   * run's own `repo` when it is absent** -- an older CLI writes no `all_repos`,
+   * and the row then has exactly one repository, which is the same list. An
+   * empty list here is the absent field, never a run that writes nothing: a
+   * `JSONRun` always carries a `repo`. */
+  readonly allRepos: readonly string[]
   readonly title: string
   readonly stage: string
   readonly round: string
@@ -1009,9 +1038,18 @@ export interface FinishedView {
   readonly run: string
   readonly slug: string
   readonly repo: string
+  /** allRepos is the run's repositories (`all_repos`, D3705; C-REPOS, FL3b),
+   * read exactly as on `RunView`: the written `repo` first, then the read-only
+   * context repositories. Absent on an older CLI's row, and a screen then falls
+   * back to `repo` alone. */
+  readonly allRepos: readonly string[]
   readonly title: string
   readonly status: string
   readonly outcome: string
+  /** recipe is the recipe the run launched under (`recipe`, F14), the same
+   * value `RunView` holds, so a recipe filter covers finished rows (D3706).
+   * The empty string is "the record names none", never a recipe. */
+  readonly recipe: string
   readonly failed: boolean
   readonly prUrl: string | null
   readonly prNumber: number | null
@@ -1293,12 +1331,22 @@ export const REPO_KEYS = [
  * as nothing and every view prints `-` for it (D3070): `auth` keeps its member
  * and its meaning, and this key is what says what the run goes out on instead.
  *
+ * **`all_repos` arrived with the repos contract** (D3705; C-REPOS, FL3b): the
+ * run's repositories as one list, the written `repo` first and then the
+ * read-only context repositories (C-REPOS). It sits after `repo` in the struct,
+ * the key it extends and never replaces. It is a list of **repository** names,
+ * so each member is classed as `repository` (C-REPOS); the console draws the
+ * shortened cell (`shortRepos`) and keeps the full list on hover. A row whose
+ * key is absent is an older CLI's, and the screen falls back to the one
+ * repository `repo` names.
+ *
  * Exported so `schema.test.ts` can pin it against the struct, as it pins
  * `RECORD_KEYS` and `REPO_KEYS`. */
 export const RUN_KEYS = [
   'run',
   'slug',
   'repo',
+  'all_repos',
   'title',
   'stage',
   'round',
@@ -1339,15 +1387,22 @@ export const RUN_KEYS = [
  * GV1.2's `plan_task` as well, for the same reason: a run that finishes does
  * not stop having been asked to work on a task. The two keys it does *not*
  * carry -- `credential` and `waiting_until` -- are `JSONRun`'s alone, as its own
- * row in this file says.
+ * row in this file says. **`all_repos` and `recipe` arrived with the repos
+ * contract** (D3705; C-REPOS, FL3b): a finished row is a run's row, so it names
+ * its repositories and the recipe it launched under (F14) exactly as a live row
+ * does, and a reader that follows a run out of `runs[]` into `finished[]` loses
+ * neither. They sit after `repo` and `outcome` in the struct, beside the keys
+ * they mirror.
  * Exported so `schema.test.ts` can pin it against the struct. */
 export const FINISHED_KEYS = [
   'run',
   'slug',
   'repo',
+  'all_repos',
   'title',
   'status',
   'outcome',
+  'recipe',
   'failed',
   'pr_url',
   'pr_number',
@@ -1651,6 +1706,7 @@ function runAt(raw: unknown, index: number, where: string): RunView {
     run: stringAt(required(run, 'run', field, where), `${field}.run`, where),
     slug: stringAt(required(run, 'slug', field, where), `${field}.slug`, where),
     repo: stringAt(required(run, 'repo', field, where), `${field}.repo`, where),
+    allRepos: optionalTextList(run, 'all_repos', field, where),
     title: stringAt(required(run, 'title', field, where), `${field}.title`, where),
     stage: stringAt(required(run, 'stage', field, where), `${field}.stage`, where),
     // A string, always: the CLI renders the round and writes "-" for a queued
@@ -1690,9 +1746,11 @@ function finishedAt(raw: unknown, index: number, list: string, where: string): F
     run: stringAt(required(item, 'run', field, where), `${field}.run`, where),
     slug: stringAt(required(item, 'slug', field, where), `${field}.slug`, where),
     repo: stringAt(required(item, 'repo', field, where), `${field}.repo`, where),
+    allRepos: optionalTextList(item, 'all_repos', field, where),
     title: stringAt(required(item, 'title', field, where), `${field}.title`, where),
     status: stringAt(required(item, 'status', field, where), `${field}.status`, where),
     outcome: stringAt(required(item, 'outcome', field, where), `${field}.outcome`, where),
+    recipe: optionalText(item, 'recipe', field, where),
     failed: boolAt(required(item, 'failed', field, where), `${field}.failed`, where),
     // `pr_url` and `pr_number` are `omitempty` on the wire: absent means the run
     // has no pull request, and `null` here is that fact rather than a value

@@ -75,6 +75,14 @@ const (
 	// maxTokenBytes): longer than it, or not a single clean value, is refused
 	// here rather than sent to be refused there.
 	maxBuildIDTokenBytes = 8 << 10
+	// buildMetadataAccountPath is the metadata server's endpoint for the
+	// account this build's worker runs as, read only to name it in a refusal.
+	// The identity endpoint answers 404 when that account may not mint a token
+	// for itself, and a sentence that names it says which account to grant.
+	buildMetadataAccountPath = "/computeMetadata/v1/instance/service-accounts/default/email"
+	// maxBuildAccountBytes bounds the account read: an email address is at
+	// most 254 bytes, and a body larger than this is not one.
+	maxBuildAccountBytes = 320
 )
 
 // Builds do not wait: the step's call is one round trip to the installation's
@@ -296,7 +304,7 @@ func buildIdentityToken(ctx context.Context, audience string) (string, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("the metadata server answered %d", resp.StatusCode)
+		return "", buildIdentityRefusal(ctx, host, resp.StatusCode)
 	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, maxBuildIDTokenBytes+1))
 	if err != nil {
@@ -307,6 +315,66 @@ func buildIdentityToken(ctx context.Context, audience string) (string, error) {
 		return "", errors.New("the metadata server answered with no usable identity token")
 	}
 	return tok, nil
+}
+
+// buildIdentityRefusal is why the metadata server served no identity token, in
+// one line: the account the server reports for this build's worker and, for a
+// 404, the cause. The account is read from the server's own endpoint for it, so
+// a build log names the principal a grant is missing on.
+//
+// Cloud Build serves a build an ID token only when the account the build runs
+// as holds roles/iam.serviceAccountOpenIdTokenCreator on its own account
+// (docs/gcp-live-checklist.md, Check 195): a 404 is that missing grant, or a
+// worker with no default service account at all, and the account endpoint tells
+// the two apart — it answers for an account that exists and needs no such
+// grant to be read.
+//
+// The audience is not named: it is the installation's own service address, and
+// no refusal in this file repeats it (checkBuildServiceURL). Neither is the
+// endpoint's path, which with an address and an account is what a one-line
+// message of 140 characters cannot hold; the ID token it was asked for says
+// which call failed.
+func buildIdentityRefusal(ctx context.Context, host string, status int) error {
+	account := buildMetadataAccount(ctx, host)
+	switch {
+	case account == "" && status == http.StatusNotFound:
+		return errors.New("the metadata server answered 404 and named no default service account for this build's worker")
+	case account == "":
+		return fmt.Errorf("the metadata server answered %d and named no default service account for this build's worker", status)
+	case status == http.StatusNotFound:
+		return fmt.Errorf("the metadata server answered 404 for the ID token of %s: the account needs roles/iam.serviceAccountOpenIdTokenCreator on its own account", account)
+	default:
+		return fmt.Errorf("the metadata server answered %d for the ID token of %s", status, account)
+	}
+}
+
+// buildMetadataAccount is the account the metadata server reports for this
+// build's worker, "" when it answers none or answers something that is not an
+// address. Its body is an email and not a credential, and it is held to that
+// shape so that whatever else answers there is not repeated into a build log.
+func buildMetadataAccount(ctx context.Context, host string) string {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+host+buildMetadataAccountPath, nil)
+	if err != nil {
+		return ""
+	}
+	req.Header.Set("Metadata-Flavor", "Google")
+	resp, err := buildMetadataClient.Do(req)
+	if err != nil {
+		return ""
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return ""
+	}
+	b, err := io.ReadAll(io.LimitReader(resp.Body, maxBuildAccountBytes+1))
+	if err != nil || len(b) > maxBuildAccountBytes {
+		return ""
+	}
+	account := strings.TrimSpace(string(b))
+	if !printableBuildToken(account) || !strings.Contains(account, "@") {
+		return ""
+	}
+	return account
 }
 
 // buildMetadataClient is the client the metadata request is made with: a bound

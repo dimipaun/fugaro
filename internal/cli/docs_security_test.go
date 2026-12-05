@@ -685,11 +685,11 @@ func TestSecurityMdStatesTheCredentialsService(t *testing.T) {
 		"asks the service's build route for the git credential and for every workflow build secret the build mounts",
 		// The wiring the review found missing: the tree carries the fetch in
 		// the step and the request builder, and no request it submits is
-		// given an address, so a repository's build and check job read their
-		// mounts today. Pinned, because a reader who takes "the build fetches"
+		// given an address, so a repository's build reads its mounts today, and
+		// a switched repository's check job fetches its clone credential. Pinned, because a reader who takes "the build fetches"
 		// as the tree's behaviour would conclude the mount is already unused.
-		"**No repository's build or check job is handed that address on this tree**",
-		"a repository's build and its daily image check therefore still read their mounts",
+		"**No repository's build is handed that address on this tree**",
+		"a repository's build therefore still reads its mounts",
 		// The check job runs as the same account (E3), so it fetches the same
 		// way: pinned, because a reader who takes "builds" to mean the image
 		// build alone would think the daily check never fetches.
@@ -703,7 +703,7 @@ func TestSecurityMdStatesTheCredentialsService(t *testing.T) {
 		"**And the build account has not given its copy up yet.**",
 		"the build account keeps its `secretAccessor`",
 		"`availableSecrets`",
-		"until the flip takes them away (B4.9)",
+		"until the class `build` comes back",
 		// The two classes do not read alike: the git credential's fetched
 		// value is the one the clone uses, while a workflow build secret's
 		// mount is what reaches the Dockerfile until the flip drops the
@@ -920,11 +920,11 @@ func TestSecurityMdNamesTheCredentialsServicesKnownLimits(t *testing.T) {
 		// job no longer holds one.
 		"the read leaves the job only for a name `fugaro update` has copied",
 		// S4's own limit (B4.6): the build's fetch is wired and reached by no
-		// repository's build or check job, so the read is still the mount's;
+		// repository's build, so the build's read is still the mount's;
 		// and the copy the flip ends is still there — the build account keeps
 		// its accessor on the git secret and on the workflow build secrets,
 		// and the request keeps the `availableSecrets` entries.
-		"a repository's build and its daily image check still read their mounts on this tree",
+		"a repository's build still reads its mounts on this tree",
 		"nothing hands a repository's build request the URL",
 		"the build's own copy of the git credential and of the workflow build secrets is still there",
 		// And the App key's own limit stays: the mount and the grant are
@@ -1047,13 +1047,14 @@ func TestSecurityMdStatesTheBitbucketGitProxy(t *testing.T) {
 		"holds no `secretAccessor` on the token",
 		// The build account's copy until S4 — and B4.6's half of the same
 		// fact: the read is the service's once the step is handed the
-		// address, this tree hands one to no repository's build or check job,
+		// address, this tree hands one to no repository's build (a switched
+		// repository's check job is handed one for its clone),
 		// the service hands the build this repository's own token when it is
 		// asked, and what the flip ends is the accessor and the mounted copy
 		// rather than the reach (D2076 (a)).
 		"build account still holds the token",
 		"until S4",
-		"hands one to no repository's build or check job",
+		"hands one to no repository's build**",
 		"the service hands the build this repository's own token",
 		"what the flip ends is the account's accessor and the mounted copy, not the reach",
 		// The three token types (T14 of docs/bitbucket-token-types, D2350,

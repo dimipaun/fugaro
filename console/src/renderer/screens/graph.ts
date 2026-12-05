@@ -61,6 +61,8 @@
 import { UNAVAILABLE_MARK, formatReading, unavailable } from '../../shared/availability'
 import type { Reading, Unit } from '../../shared/availability'
 import { BUSY_SLOT_CLASS } from '../section'
+import { stageTimer } from '../perf'
+import type { StageTimer } from '../perf'
 import { sanitizeText } from '../../shared/sanitize'
 import type { Sanitized } from '../../shared/sanitize'
 import type { GraphView, PlanEstimateView, PlanNodeView, PlanRangeView, PlanStatusView, RunView } from '../../shared/schema'
@@ -69,7 +71,7 @@ import type { ElementLike } from '../app'
 import { LayoutClient } from '../graph/layout-client'
 import type { LayoutGraph, LayoutRequest, Positions, RouteSection, WorkerLike } from '../graph/layout-client'
 import { WORKER_URL } from '../graph/layout-client'
-import { GraphLayout, edgeKey, nodeKey } from '../graph/layout'
+import { GraphLayout, edgeKey, nodeKey, structureHash } from '../graph/layout'
 import { STATE_WORDS, buildGraphModel, buildScopeModel, buildWindowModel } from '../graph/model'
 import { GRAPH_SCOPE_FROM_PLAN } from '../graph/model'
 import type {
@@ -1955,19 +1957,73 @@ function drawPlan(
  * that has not finished, plus the tasks of a finished release whose chip is open.
  *
  * A finished release's tasks are **not** drawn while its chip is shut -- that is
- * what the chip is for -- and the layout still placed them, which leaves the room
- * they take empty rather than moving every other box when a chip opens. A task
- * the plan gives no version is not a finished release's and is always drawn.
+ * what the chip is for -- and they are not laid out either (`layoutModel`), so a
+ * shut chip costs the picture nothing and opening one lays out the column that
+ * owns it. A task the plan gives no version is not a finished release's and is
+ * always drawn.
  */
 function visibleNodes(picture: GraphPicture, plan: GraphPlan): ReadonlySet<string> {
-  const finished = finishedVersions(picture.model, plan.id)
-  const expanded = new Set(picture.state.expanded)
+  return shownNodes(picture.model, plan, picture.state.expanded)
+}
+
+/**
+ * shownNodes is `visibleNodes` at its own level: which of a plan's nodes the
+ * engine and the canvas are given, out of the model, the plan and the chips the
+ * operator has open. The screen asks it twice and for two different things --
+ * what to lay out (`layoutModel`) and what to draw (`drawPlan`) -- so the two
+ * can never disagree about a task a shut chip hides.
+ */
+function shownNodes(model: GraphModel, plan: GraphPlan, expanded: readonly string[]): ReadonlySet<string> {
+  const finished = finishedVersions(model, plan.id)
+  const open = new Set(expanded)
   const shown = new Set<string>()
   for (const node of plan.nodes) {
-    if (finished.has(node.release) && !expanded.has(releaseKey(plan.id, node.release))) continue
+    if (finished.has(node.release) && !open.has(releaseKey(plan.id, node.release))) continue
     shown.add(nodeKey(plan.id, node.id))
   }
   return shown
+}
+
+/**
+ * layoutModel is the graph the engine is asked about: the model with the nodes a
+ * shut chip hides taken out, and the edges whose two ends are not both drawn with
+ * them (D3717, F28).
+ *
+ * **A hidden node is not laid out.** The canvas does not draw a finished
+ * release's tasks until its chip is open (`shownNodes`), so placing them would
+ * ask the engine for boxes nobody sees -- and, before the layout was layered, a
+ * thousand of them were the phantom-edged rows the row wrap existed for. What a
+ * chip costs when it opens is this column's own structure hash changing and that
+ * one stream being laid out again, which is the cache's ordinary work. The model
+ * itself is untouched: the list drawing still spells every task of every plan.
+ */
+function layoutModel(model: GraphModel, state: GraphState): GraphModel {
+  const columns = model.columns.map((column) => ({
+    ...column,
+    plans: column.plans.map((plan) => {
+      const shown = shownNodes(model, plan, state.expanded)
+      if (shown.size === plan.nodes.length) return plan
+      const nodes = plan.nodes.filter((node) => shown.has(nodeKey(plan.id, node.id)))
+      const kept = new Set(nodes.map((node) => node.id))
+      return { ...plan, nodes, edges: plan.edges.filter((edge) => kept.has(edge.from) && kept.has(edge.to)) }
+    }),
+  }))
+  return { ...model, columns }
+}
+
+/**
+ * shapeOf is the structure of the picture the engine would be asked about, as
+ * one string: every column's own hash (`structureHash`), in the picture's own
+ * order, joined. It is the key `GraphLayout` caches its runs by, joined so that
+ * one string covers the whole picture.
+ *
+ * **The screen keeps the positions it holds against this** (D3717): a read whose
+ * shape is the one already laid out paints with the positions in hand and asks
+ * the engine nothing, and a read that changed which nodes the engine is given (a
+ * chip, a page, a tab, a plan task) is the one that lays out.
+ */
+function shapeOf(model: GraphModel): string {
+  return model.columns.map(structureHash).join('|')
 }
 
 /**
@@ -2147,12 +2203,13 @@ function cardTitle(node: GraphNode): string {
  * design's §5.1 rule 2 and gap 7 leave the console no URL to build, so the pull
  * request is a number and its reason.
  *
- * **A window's own two cards are drawn by this same function** (GW3): their
- * title is the count they state ("7 done", "+4 more"), they have no words and no
- * run, and they carry `data-page` (which of the two they are) and `data-expand`
- * (whether a page is still left behind them) beside the hooks above. That is the
- * point of drawing them as nodes at all -- they are placed by the engine with the
- * tasks they belong to -- and it is why one function draws both.
+ * **A window's own cards are drawn by this same function** (GW3, D3709): their
+ * title is the count they state ("7 done", "+4 more", "3 quiet plans"), they have
+ * no words and no run, and they carry `data-page` (which card it is) and
+ * `data-expand` (whether a page is still left behind it) beside the hooks above.
+ * That is the point of drawing them as nodes at all -- they are placed by the
+ * engine with the tasks they belong to -- and it is why one function draws both
+ * a task and a card.
  *
  * Its `role` is what the keyboard does with it, and nothing else: where there is
  * a run or a page to open, Enter and Space open it and the card is a `button`;
@@ -2957,6 +3014,11 @@ export class GraphScreen {
   private pages: readonly WindowPage[] = []
   private model: GraphModel | null = null
   private positions: Positions | null = null
+  /** laidOut is the shape (`shapeOf`) the positions above were laid out for, or
+   * `null` when nothing has been placed. It is what makes a read of an unchanged
+   * graph a paint rather than a layout (D3717): `positions` is *the picture's*
+   * and only valid for the structure it was asked about. */
+  private laidOut: string | null = null
   /** notice is the sentence a **chosen** scope was refused with (T3), drawn
    * inside the drawing under the control that chose it: a read's own refusal
    * belongs where its scope was chosen, not on a screen that would take the
@@ -3011,8 +3073,18 @@ export class GraphScreen {
    * because each carries the document its own read answered with. The notice
    * defaults to `null` -- a read that was not refused says nothing -- and it is
    * per drawing rather than per screen, so the drawing that follows a refusal
-   * without one does not wear the refusal's sentence. */
-  async load(document: PlanStatusView, runs: readonly string[], notice: string | null = null): Promise<ScreenElement | null> {
+   * without one does not wear the refusal's sentence.
+   *
+   * **`timer` is the load's stage record** (C-PERF): the entry makes one for the
+   * read it is drawing and hands it in, so the `fetch` it measured and this
+   * screen's `transform`, `layout` and `render` are one record. Every door here
+   * takes one and makes its own when it is not given one. */
+  async load(
+    document: PlanStatusView,
+    runs: readonly string[],
+    notice: string | null = null,
+    timer: StageTimer = stageTimer('graph'),
+  ): Promise<ScreenElement | null> {
     this.state = { ...this.state, scope: GRAPH_SCOPE_PLAN }
     this.document = document
     this.window = null
@@ -3021,7 +3093,7 @@ export class GraphScreen {
     this.feed = []
     this.drawnStages = ''
     this.notice = notice
-    return this.build()
+    return this.build(timer)
   }
 
   /**
@@ -3052,16 +3124,23 @@ export class GraphScreen {
    * and the model ignores it, and a reader who switches back to the full document
    * finds the stream they had chosen.
    */
-  async loadWindow(window: PlanWindowDocument, notice: string | null = null): Promise<ScreenElement | null> {
+  async loadWindow(
+    window: PlanWindowDocument,
+    notice: string | null = null,
+    timer: StageTimer = stageTimer('graph'),
+  ): Promise<ScreenElement | null> {
     this.state = { ...this.state, scope: GRAPH_SCOPE_PLAN }
     this.window = window
-    const carried = new Set(window.plans.map((plan) => plan.plan))
+    // A quiet plan is not one of the window's `plans` entries, and a page read
+    // for one is a page of this window all the same (D3709): the fold's own ids
+    // are part of what the window carries.
+    const carried = new Set([...window.plans.map((plan) => plan.plan), ...(window.quiet?.plans ?? [])])
     this.pages = this.pages.filter((page) => carried.has(page.plan))
     this.document = null
     this.feed = []
     this.drawnStages = ''
     this.notice = notice
-    return this.build()
+    return this.build(timer)
   }
 
   /**
@@ -3112,13 +3191,14 @@ export class GraphScreen {
     request: WindowExpand,
     page: PlanWindowDocument,
     notice: string | null = null,
+    timer: StageTimer = stageTimer('graph'),
   ): Promise<ScreenElement | null> {
     if (this.window === null) return null
     this.notice = notice
     const answered = page.plans.find((plan) => plan.plan === request.expand)
     if (answered === undefined) return this.redraw()
     this.pages = [...this.pages, { plan: request.expand, node: request.node ?? null, page: answered }]
-    return this.build()
+    return this.build(timer)
   }
 
   /**
@@ -3204,12 +3284,16 @@ export class GraphScreen {
    * answered -- the sentence was about a read that did not answer, and the entry
    * hands the scope's own sentence (usually none) back with the document.
    */
-  decorateMerges(document: PlanStatusView, notice: string | null = null): Promise<ScreenElement | null> {
+  decorateMerges(
+    document: PlanStatusView,
+    notice: string | null = null,
+    timer: StageTimer = stageTimer('graph'),
+  ): Promise<ScreenElement | null> {
     this.document = document
     this.window = null
     this.pages = []
     this.notice = notice
-    return this.build()
+    return this.build(timer)
   }
 
   /**
@@ -3237,9 +3321,16 @@ export class GraphScreen {
 
   /**
    * change applies one state change and answers the drawing it makes, **without
-   * asking the layout anything at all**: the view, the selection, the open chips
-   * and the zoom are the screen's own, none of them is in the structure hash, and
-   * `redraw` is a function of what the last read already placed.
+   * asking the layout anything at all**: the view, the selection and the zoom are
+   * the screen's own, none of them is in the structure hash, and `redraw` is a
+   * function of what the last read already placed.
+   *
+   * **An open chip is answered here too, and it is the half that is not the whole
+   * of the gesture** (D3717): the chip's own state -- which is what the button
+   * says and what the list draws -- is this screen's and flips in the frame it
+   * was pressed in, and the tasks it reveals are not in the picture the engine
+   * was handed (`layoutModel`), so `revealed` below is the ask that places them.
+   * A control answered in the frame it happened in, with the work behind it.
    *
    * A **tab** is deliberately not one of them and is not accepted here. Choosing
    * a tab changes which plans the model holds, and with it the graph the engine
@@ -3253,6 +3344,22 @@ export class GraphScreen {
   change(part: Omit<Partial<GraphState>, 'tab' | 'scope'>): ScreenElement | null {
     this.state = { ...this.state, ...part, zoom: clampZoom(part.zoom ?? this.state.zoom) }
     return this.redraw()
+  }
+
+  /**
+   * revealed is the layout the chips just opened or shut need: the tasks a chip
+   * now shows are placed, and the plan that owns the chip is the only column the
+   * engine runs again (D3717).
+   *
+   * **It is `build` and not `redraw`**, and that is the difference GF4 makes: a
+   * shut chip's tasks are not in the picture the engine is handed, so the chip
+   * set is part of the structure (`layoutModel`), and a `change` that flipped one
+   * left the canvas with no positions for what it reveals. The entry draws that
+   * flip in the frame it happened in (`change`) and then draws this: the same
+   * picture, with the plan's own box and tasks in it.
+   */
+  revealed(): Promise<ScreenElement | null> {
+    return this.build()
   }
 
   /** view keeps the pan and zoom a gesture left, and draws nothing. The gesture
@@ -3347,6 +3454,7 @@ export class GraphScreen {
     this.scopeView = null
     this.model = null
     this.positions = null
+    this.laidOut = null
     this.feed = []
     this.drawnStages = ''
     this.notice = null
@@ -3361,26 +3469,68 @@ export class GraphScreen {
     this.layout.dispose()
   }
 
-  private async build(): Promise<ScreenElement | null> {
+  private async build(timer: StageTimer = stageTimer('graph')): Promise<ScreenElement | null> {
     if (this.disposed) return null
+    const began = Date.now()
     const built = this.builtModel()
     if (built === null) return null
     const model = this.deps.costWithheld === true ? estimateCostsWithheld(built) : built
+    const laid = layoutModel(model, this.state)
+    timer.stage('transform', Date.now() - began)
+    const shape = shapeOf(laid)
     const ticket = (this.asked += 1)
-    let positions: Positions
+    // **The model is in hand before the engine is asked** (D3717, F27). The
+    // drawing the last read made is replaced by this one in the frame it
+    // arrived in, and the layout's answer only fills in what it placed; setting
+    // both after the await is what left the previous screen up for as long as a
+    // cold layout took.
+    this.model = model
+    if (shape === this.laidOut) {
+      // **The graph did not change**, so the positions in hand are the ones this
+      // picture needs: the engine is asked nothing at all, and the read is a
+      // paint (a stage moved, a run list landed, a notice arrived). `layout` is
+      // therefore not one of the stages this load reports, which is what the
+      // contract means by a cached paint laying nothing out.
+      return this.painted(timer)
+    }
+    const waited = Date.now()
+    let positions: Positions = { nodes: [], edges: [] }
+    let placed = false
     try {
-      positions = await this.layout.positions(model)
+      positions = await this.layout.positions(laid)
+      placed = true
     } catch {
       // A worker that answered something undrawable, or one that failed: the
       // model is still a graph and the list view of it is still true, so the
       // drawing falls back to the list with `GRAPH_NO_CANVAS` rather than to a
-      // refusal screen. The canvas is the only thing lost.
-      positions = { nodes: [], edges: [] }
+      // refusal screen. The canvas is the only thing lost. The shape is **not**
+      // recorded as laid out: what is in hand is no layout at all, and the next
+      // read of the same graph asks again.
     }
+    timer.stage('layout', Date.now() - waited)
     if (ticket !== this.asked || this.disposed) return null
-    this.model = model
     this.positions = positions
-    return this.redraw()
+    // What was in hand is no longer a layout of anything once a run has failed,
+    // so the shape it was held for must not stay: the next read of that shape
+    // would paint with the empty positions above.
+    this.laidOut = placed ? shape : null
+    return this.painted(timer)
+  }
+
+  /** painted answers the drawing for the model and positions in hand, and closes
+   * the load's record with the two stages left: the drawing is `render`, and the
+   * node count is what the picture draws. */
+  private painted(timer: StageTimer): ScreenElement | null {
+    const began = Date.now()
+    const element = this.redraw()
+    timer.stage('render', Date.now() - began)
+    const model = this.model
+    let nodes = 0
+    if (model !== null) {
+      for (const column of model.columns) for (const plan of column.plans) nodes += plan.nodes.length
+    }
+    timer.finish(nodes)
+    return element
   }
 
   /** builtModel is the model the document in hand makes: the plan document's,

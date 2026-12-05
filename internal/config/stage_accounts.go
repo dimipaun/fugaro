@@ -162,84 +162,15 @@ func CheckStageSegment(stage, path string) []Problem {
 			stage, strings.Join(RunStages, ", "))}}
 }
 
-// CheckStageAccountMix judges the stage accounts a run's own credential
-// admits, and it is the B0 ruling written once
-// (docs/mixed-credentials/spec.md §11). auth is the agent.auth the run
-// resolves; stages is the stage account each stage would use, already
-// resolved from the config (empty values dropped by the caller or ignored
-// here).
-//
-// Under api-key the ruling admits exactly one Claude account, alongside the
-// provider key the gateway holds, and only for the senior review and the
-// adversarial review: the coder's stages keep the provider key, so an account
-// named for one of them would never be used, and a second account is a second
-// credential the ruling does not grant.
-//
-// Under oauth the keys keep the meaning the accounts design gives them — one
-// account for a stage and another for the rest is what the design's rung 2 is
-// for — so nothing is refused here. Under vertex a stage account cannot apply
-// at all (vertex reaches no Claude OAuth credential), and it is refused rather
-// than ignored, the way a segment outside RunStages is. Cascade is refused here
-// as well, but the readers that hold the operator's project keys drop them
-// before asking (CascadeSkippedStageAccounts, the exemption of Check 191):
-// those keys are the operator's own, written in the machine's project file and
-// nowhere else, so a cascade repository is told on one line which of them were
-// skipped rather than refused for a project they never chose. An unknown auth
-// ("") is not judged: the launch resolves it from a checkout it
-// may not have yet, and the run itself judges it with the auth it resolves.
-// Every *other* value is refused rather than read as oauth: the auth here can
-// be a committed fugaro.yaml's own bytes (config.AgentOf validates nothing),
-// so a value nobody can place must not be the one that admits a stage account.
-func CheckStageAccountMix(auth string, stages map[string]string, path string) []Problem {
-	switch auth {
-	case "api-key":
-		return mixedAccountProblems(stages, path)
-	case "oauth", "":
-		return nil
-	case "vertex", AuthCascade:
-		return stageAccountUnderOtherAuth(auth, stages, path)
-	default:
-		return stageAccountUnderUnknownAuth(auth, stages, path)
-	}
-}
-
-// CascadeSkippedStageAccounts is the stage accounts a run under auth applies,
-// rebuilt without the ones a cascade run never reaches, and the one note line
-// that says which were skipped for it ("" when none were).
-//
-// Under every auth but cascade it is the caller's own map and no note. Under
-// cascade a stage account cannot apply at all — the run's credential is the
-// credentials service's to pick from its own tiers, so no account of the
-// project's reaches a stage (docs/multi-model.md, "The cascade, and the
-// project policy switch") — and the accounts a reader can see here are the
-// *operator's*: `default_claude_account` and `stages.<stage>.claude_account`
-// are written in the operator's own project file and nowhere else (localcfg's
-// Config, which refuses them in the shared file and has no counterpart in a
-// repository's fugaro.yaml, the keys' only other would-be store; the published
-// node's claude_account_stages is the runner's own copy of that file, read
-// under api-key alone). So refusing them under cascade would make one
-// repository's auth invalidate the operator's whole project: the keys are a
-// project-wide default for the stages named, and a cascade repository of the
-// same project never asked for them. They are skipped with a note instead, the
-// way an api-key job's own mounts already skip them
-// (internal/infra/spec.go's mixedStageAccounts), so an operator hears which
-// keys of theirs this run does not read rather than losing the launch to them.
-//
-// What this deliberately does not do is read the accounts' *source*: a
-// repository cannot declare a stage account for itself under any auth — the
-// key does not exist in a repository's file, and an account choice in the
-// shared project file is refused by name (localcfg's sharedForbidden) — so a
-// stage account under cascade is always the operator's project-wide one.
-//
-// The exemption is cascade's, and vertex's refusal (stageAccountUnderOtherAuth)
-// stands as it was: the same argument would cover vertex, since that key can be
-// nothing but the operator's there too, but widening the exemption is a product
-// decision rather than a mechanical one, and the refusal Check 191 met is the
-// cascade one.
-func CascadeSkippedStageAccounts(auth string, stages map[string]string) (map[string]string, string) {
-	if auth != AuthCascade {
-		return stages, ""
-	}
+// RetiredStageAccounts is the stage accounts a run applies — none — and the
+// one note line that names the ones skipped ("" when none were). Release 2
+// retired the per-stage account choice (D3171): the routing table and pools
+// choose the account a model call goes out on, and `fugaro update` strips the
+// keys from the operator's file. A key that update has not stripped yet (an
+// update that stopped early) names an account no stage reads, so it is skipped
+// rather than refused: refusing it stopped every launch of the project.
+// Whether the account exists is still the local config's own load check.
+func RetiredStageAccounts(stages map[string]string) (map[string]string, string) {
 	var skipped []string
 	for _, stage := range slices.Sorted(maps.Keys(stages)) {
 		if stages[stage] != "" {
@@ -249,50 +180,8 @@ func CascadeSkippedStageAccounts(auth string, stages map[string]string) (map[str
 	if len(skipped) == 0 {
 		return stages, ""
 	}
-	return nil, fmt.Sprintf("project stage accounts do not apply to a cascade repository: %s skipped",
+	return nil, fmt.Sprintf("stage accounts are retired, the routing table and pools choose the account: %s skipped",
 		strings.Join(skipped, ", "))
-}
-
-// stageAccountUnderUnknownAuth refuses a stage account under an agent.auth
-// this binary cannot place. The launch refuses the same name with the same
-// sentence where it judges the run's own account (claudeAccountAllowed,
-// internal/cli/run.go), and it is here too because the stage keys are read
-// before that: an auth nothing knows admits no account, and a key that
-// silently never applies is what this whole rule refuses.
-func stageAccountUnderUnknownAuth(auth string, stages map[string]string, path string) []Problem {
-	var ps []Problem
-	for _, stage := range slices.Sorted(maps.Keys(stages)) {
-		if stages[stage] == "" {
-			continue
-		}
-		ps = append(ps, Problem{Path: path + "." + stage + ".claude_account",
-			Message: fmt.Sprintf("a stage account cannot be judged against an agent.auth of %q, which is not a value this Fugaro knows (agent.auth is one of %s): a stage account applies to a run whose agent.auth is oauth or api-key, so under a value nobody can place the account would never be used — fix agent.auth, or remove the key",
-				auth, strings.Join(AgentAuths, ", "))})
-	}
-	return ps
-}
-
-func mixedAccountProblems(stages map[string]string, path string) []Problem {
-	var ps []Problem
-	named := map[string]bool{}
-	for _, stage := range slices.Sorted(maps.Keys(stages)) {
-		account := stages[stage]
-		if account == "" {
-			continue
-		}
-		if !slices.Contains(MixedAccountStages, stage) {
-			ps = append(ps, Problem{Path: path + "." + stage + ".claude_account",
-				Message: fmt.Sprintf("an api-key run's %s stage runs on the provider key the gateway holds, so a Claude account named for it would never be used: the one account such a run may hold serves %s and no other stage (docs/mixed-credentials/spec.md §11) — name the account for %s, or remove this key",
-					stage, MixedStagePhrase(), MixedStageChoice())})
-		}
-		named[account] = true
-	}
-	if len(named) > 1 {
-		ps = append(ps, Problem{Path: path,
-			Message: fmt.Sprintf("an api-key run holds one provider key and one Claude account, and these keys name %d (%s): name one account for %s, or none",
-				len(named), strings.Join(slices.Sorted(maps.Keys(named)), ", "), MixedStagePhrase())})
-	}
-	return ps
 }
 
 // CheckMixBudget is the mix's budget-mode clause, and the second half of the
@@ -313,7 +202,7 @@ func mixedAccountProblems(stages map[string]string, path string) []Problem {
 // for it, so a project that spells the default key "default" declares no mix
 // and is not this clause's business (a local config that admitted the sentinel
 // for the key wrote it in so many words: localcfg's choiceRefProblem); stages
-// is the declared stage accounts, as CheckStageAccountMix reads them. path is
+// is the declared stage accounts, as the retired stage-account mix rule reads them. path is
 // where the caller spells the budget mode ("budget.mode" today), and it is the
 // key the problem points at: the fix is to raise the mode, or to drop the keys
 // that declare a mix this run cannot carry. The repository is deliberately not
@@ -353,19 +242,6 @@ func CheckMixBudget(auth, mode, coder, def string, stages map[string]string, rou
 // reads the same string.
 func modeName(mode string) string {
 	return policy.Mode(mode).Effective()
-}
-
-func stageAccountUnderOtherAuth(auth string, stages map[string]string, path string) []Problem {
-	var ps []Problem
-	for _, stage := range slices.Sorted(maps.Keys(stages)) {
-		if stages[stage] == "" {
-			continue
-		}
-		ps = append(ps, Problem{Path: path + "." + stage + ".claude_account",
-			Message: fmt.Sprintf("a stage account only applies to a run whose agent.auth is oauth or api-key, and this run's is %s: under %s no Claude OAuth credential reaches the run, so the account would never be used — remove the key, or set agent.auth to oauth (the run's one account) or api-key (one account for %s and no other stage)",
-				auth, auth, MixedStagePhrase())})
-	}
-	return ps
 }
 
 // The two paths of a run (F7), and the vocabulary the whole plan speaks with.

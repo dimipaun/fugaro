@@ -542,6 +542,9 @@ const FULL_LIVE_RUN: JSONDoc = Object.freeze({
   run: '20261015-120000-aa01',
   slug: 'slug-6a7c7d06',
   repo: 'r-4c25cf20/r-f1aa9214',
+  // C-REPOS/FL3b (D3705): the written repository first, then the read-only
+  // context repositories, exactly as the row's `all_repos` carries them.
+  all_repos: ['r-4c25cf20/r-f1aa9214', 'r-4c25cf20/r-f1aa9215'],
   title: 'wire the console to the live feed',
   stage: 'implement',
   round: '2',
@@ -612,9 +615,13 @@ const FULL_FINISHED_RUN: JSONDoc = Object.freeze({
   run: '20261015-113000-aa02',
   slug: 'slug-6a7c7d06',
   repo: 'r-4c25cf20/r-f1aa9214',
+  // FL3b (F14, D3705): a finished row is a run's row, so it names its
+  // repositories and the recipe it launched under, exactly as `JSONRun` does.
+  all_repos: ['r-4c25cf20/r-f1aa9214', 'r-4c25cf20/r-f1aa9215'],
   title: 'rotate the fixture tokens',
   status: 'succeeded',
   outcome: 'ready',
+  recipe: 'console-text-path',
   failed: false,
   pr_url: 'https://example.invalid/r-4c25cf20/r-f1aa9214/pull/411',
   pr_number: 411,
@@ -809,6 +816,15 @@ describe('both document shapes decode', () => {
     for (const name of ['JSONRun', 'JSONFinished'] as const) {
       expect(structTags(WATCH_SOURCE, name).map((tag) => tag.key), `${name} carries plan_task`).toContain('plan_task')
     }
+    // C-REPOS/FL3b's `all_repos` (D3705) and F14's `recipe` are named the same
+    // way: the comparison above cannot catch a key both the list and the struct
+    // lost together. `all_repos` is on both run shapes; `recipe` arrived on
+    // `JSONFinished` (a live row carried it already), so the recipe filter
+    // covers finished rows.
+    for (const name of ['JSONRun', 'JSONFinished'] as const) {
+      expect(structTags(WATCH_SOURCE, name).map((tag) => tag.key), `${name} carries all_repos`).toContain('all_repos')
+    }
+    expect(structTags(WATCH_SOURCE, 'JSONFinished').map((tag) => tag.key), 'JSONFinished carries recipe').toContain('recipe')
     // 0.10.0's two are named as well, and they are `JSONRun`'s alone -- a
     // finished run spends nothing and waits for nothing -- so they are asserted
     // here rather than in the loop above, which walks both structs. Naming them
@@ -1466,6 +1482,9 @@ describe('every wire string is classified', () => {
     // change it -- and a key with no class is refused rather than guessed at.
     expect(wireTextClass('title')).toBe('sentence')
     expect(wireTextClass('repo')).toBe('repository')
+    // C-REPOS/FL3b: a run's `all_repos` is a list of repository names, so each
+    // member carries the class `repo` beside it does (D3705).
+    expect(wireTextClass('all_repos')).toBe('repository')
     expect(wireTextClass('branch')).toBe('branch')
     expect(wireTextClass('requested_by')).toBe('person')
     // 0.9.0's five keys on the live run shapes: `launched_by` and `account` are

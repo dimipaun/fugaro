@@ -693,9 +693,11 @@ describe('the stale Live screen', () => {
     const later = theLaterFrame()
     const recovered = buildLiveModel(later, history, aFeed(later, 1))
     expect(recovered.repos[0]?.spark.segments).toBe(2)
+    // The flat table draws no sparkline (D3704), so the model's two segments are
+    // the whole answer: the screen keeps the last-known values (asserted below)
+    // rather than a drawn line across the silence.
     const tree = renderLive(factory, recovered, 'light')
-    expect(one(tree, 'live-burn').getAttribute('data-segments')).toBe('2')
-    expect(all(tree, 'live-burn-bar').some((bar) => bar.getAttribute('data-state') === 'gap')).toBe(true)
+    expect(all(tree, 'live-run')).toHaveLength(recovered.runs.length)
   })
 
   it('draws each sample once and in time order across repeated stale rebuilds', () => {
@@ -823,7 +825,7 @@ describe('the stale Live screen', () => {
     // they came from.
     expect(one(tree, 'live-since-at').textContent).toBe(frame.now)
     expect((tree as FakeScreen).getAttribute('data-received-at')).toBe(frame.now)
-    expect(all(tree, 'live-repo')).toHaveLength(model.repos.length)
+    expect(all(tree, 'live-run')).toHaveLength(model.runs.length)
   })
 
   it('draws no banner at all when the caller keeps no feed reading', () => {

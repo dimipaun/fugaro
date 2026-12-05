@@ -1,23 +1,27 @@
 // SPDX-License-Identifier: LicenseRef-Fugaro-Subscription
 // See console/LICENSE.md for the terms.
-// The Coordinator tab: the project's **active** orchestrators as a graph (CG7b,
-// D3210).
+// The Coordinator tab: the project's orchestrators with open work as a graph
+// (CG7b, D3210).
 //
 // One read -- `fugaro orchestrator map --json`, pinned in
-// `COORDINATOR_SOURCE_LINE` -- and one section: every orchestrator a credential
-// is driving now, drawn as a box the layout worker placed, the connections
-// between them as edges, and one health line under the drawing. The document is
-// C-ORCH's (`docs/console-fixes/contract-orchestrators.md`), and what it holds
-// is what this screen draws and nothing else.
+// `COORDINATOR_SOURCE_LINE` -- and one section: every orchestrator the map
+// carries, drawn as a box the layout worker placed, the connections between them
+// as edges, and one health line under the drawing. The document is C-ORCH's
+// (`docs/console-fixes/contract-orchestrators.md`), and what it holds is what
+// this screen draws and nothing else.
 //
 // Four rules shape the drawing, and each is a sentence the contract wrote:
 //
-//   - **A node is an orchestrator somebody drives now.** The map holds no
-//     history (D3210): an orchestrator nobody drives is not on it, so an empty
-//     `nodes` is the console's own sentence about a quiet project and never a
-//     spinner over an empty frame. The screen reads no stored view and keeps no
-//     session cache: the map is the installation's live state, which is the one
-//     thing worth re-reading rather than serving from memory.
+//   - **A node is an orchestrator the map carries, and the wider list wins.**
+//     The tab draws `orchestrators` and `orchestrator_edges` when the release
+//     that read the map wrote them -- every orchestrator with open work, driven
+//     or not -- and today's `nodes`/`edges` (the lease-active set) when it did
+//     not, so a console that knows no newer key stays right (D3712, D3718).
+//     **The map is the session's own cache** (D3713): a visit paints the last
+//     document it read at once, stamped with when that was, while the entry
+//     reads the map behind it -- the figures are never silently old, and a first
+//     visit, which has nothing to paint, shows the section's skeleton. `dispose`
+//     is what drops the map, when the console moves to another installation.
 //   - **A dependency is solid and an overlap is dashed and a warning.** The two
 //     are the document's own `kind`, drawn as two classes, and an overlap is
 //     drawn **twice**: the dashed edge, and the sentence above the canvas that
@@ -58,6 +62,8 @@ import {
 import type { ElementLike } from '../app'
 import { putReading, putText } from '../app'
 import { LayoutClient, WORKER_URL } from '../graph/layout-client'
+import { stageTimer } from '../perf'
+import type { StageTimer } from '../perf'
 import type {
   LayoutEdge,
   LayoutGraph,
@@ -68,7 +74,7 @@ import type {
   RouteSection,
   WorkerLike,
 } from '../graph/layout-client'
-import { BUSY_SLOT_CLASS } from '../section'
+import { BUSY_SLOT_CLASS, renderStamp } from '../section'
 
 // ---------------------------------------------------------------------------
 // The console's own words.
@@ -158,13 +164,26 @@ export const COORDINATOR_LEASE_WORD = 'lease'
 export const COORDINATOR_LEASE_AGE_WORD = 'old'
 export const COORDINATOR_NO_AGE_WORD = 'no readable lease stamp'
 
-/** COORDINATOR_TASKS_COUNT_WORD and COORDINATOR_JOBS_COUNT_WORD are the two
+/** COORDINATOR_TASKS_COUNT_WORD, COORDINATOR_BLOCKED_COUNT_WORD,
+ * COORDINATOR_REVIEW_COUNT_WORD and COORDINATOR_JOBS_COUNT_WORD are the four
  * figures a node is drawn with, and COORDINATOR_UNKNOWN_DRIVER_WORD is what a
  * node whose driver the CLI could not read says (contract reading 2: an empty
  * `driver` is a failed read, never "nobody drives this"). */
 export const COORDINATOR_TASKS_COUNT_WORD = 'tasks'
+export const COORDINATOR_BLOCKED_COUNT_WORD = 'blocked'
+export const COORDINATOR_REVIEW_COUNT_WORD = 'review'
 export const COORDINATOR_JOBS_COUNT_WORD = 'jobs'
 export const COORDINATOR_UNKNOWN_DRIVER_WORD = 'driver unknown'
+
+/** COORDINATOR_NO_DAEMON_WORD and COORDINATOR_UNREADABLE_WORD are the two facts
+ * about a node the counts cannot say: `daemon` false is an orchestrator the map
+ * carries for its open work but nothing is carrying it (the key that tells a
+ * driven orchestrator from one only on `orchestrators`), and `unreadable` is a
+ * read the CLI marked failed on this node rather than failing the whole map --
+ * the figures it would have read are then the console's unavailable mark, never a
+ * zero (D3718). */
+export const COORDINATOR_NO_DAEMON_WORD = 'no daemon'
+export const COORDINATOR_UNREADABLE_WORD = 'unreadable'
 
 /** COORDINATOR_TASKS_WORD is the drill-down panel's heading, and
  * COORDINATOR_TASKS_EMPTY_WORD is its sentence for an orchestrator whose own
@@ -259,6 +278,7 @@ export const COORDINATOR_NODE_BOX_CLASS = 'coordinator-node-box'
 export const COORDINATOR_NODE_NAME_CLASS = 'coordinator-node-name'
 export const COORDINATOR_NODE_DRIVER_CLASS = 'coordinator-node-driver'
 export const COORDINATOR_NODE_FACT_CLASS = 'coordinator-node-fact'
+export const COORDINATOR_NODE_MARK_CLASS = 'coordinator-node-mark'
 export const COORDINATOR_EDGE_CLASS = 'coordinator-edge'
 export const COORDINATOR_EDGE_DEPENDS_CLASS = 'coordinator-edge-depends'
 export const COORDINATOR_EDGE_OVERLAP_CLASS = 'coordinator-edge-overlap'
@@ -292,9 +312,11 @@ export const COORDINATOR_SWEEP_ATTRIBUTE = 'data-sweep'
 /** COORDINATOR_NODE_WIDTH and COORDINATOR_NODE_HEIGHT are one box's size, and
  * they are this screen's own numbers rather than the text's: the layout worker
  * is given sizes and never text (`layout-client.ts`), so the box a node's lines
- * are drawn into and the box the engine places are the one number. */
+ * are drawn into and the box the engine places are the one number. The height
+ * carries the name, the driver, the four counts on two lines and the state line
+ * under them. */
 export const COORDINATOR_NODE_WIDTH = 260
-export const COORDINATOR_NODE_HEIGHT = 92
+export const COORDINATOR_NODE_HEIGHT = 112
 
 /** COORDINATOR_PAD is the room the canvas keeps around the placed boxes. */
 export const COORDINATOR_PAD = 18
@@ -350,17 +372,28 @@ export const SVG_NAMESPACE_URI = 'http://www.w3.org/2000/svg'
 export const COORDINATOR_DEPENDENCY = 'dependency'
 export const COORDINATOR_OVERLAP = 'overlap'
 
-/** CoordinatorNode is one active orchestrator as the drawing needs it: the id
+/** CoordinatorNode is one orchestrator as the drawing needs it: the id
  * (identity, written as an attribute and never drawn), the name the box is
- * headed by, the principal driving it, the two counts and the lease age. */
+ * headed by, the principal driving it, the four counts, the lease age and the
+ * two states the counts cannot say. */
 export interface CoordinatorNode {
   readonly id: string
   /** `name` is the document's own, `''` for the project's orchestrator. */
   readonly name: string
   readonly driver: string
   readonly activeTasks: number
+  readonly blockedTasks: number
+  readonly reviewTasks: number
   readonly runningJobs: number
   readonly leaseAgeSeconds: number | null
+  /** `daemon` is whether a lease is fresh: false is an orchestrator the map
+   * carries for its open work while nothing is carrying it. Only the wider
+   * `orchestrators` list can say it: a lease-active node is driven by
+   * definition, so `buildCoordinatorModel` reads it as true there. */
+  readonly daemon: boolean
+  /** `unreadable` is a read the CLI marked failed on this node rather than
+   * failing the whole map: its figures are then unknown, not zero. */
+  readonly unreadable: boolean
 }
 
 /** CoordinatorEdge is one connection: the two ids, the document's own `kind`
@@ -393,17 +426,38 @@ export interface CoordinatorModel {
 /** buildCoordinatorModel folds one map document into the drawing's data. It
  * changes nothing: every field is carried as the decoder read it, and the one
  * thing it computes is the overlap count, which the warning and the fallback
- * rows both need. */
+ * rows both need.
+ *
+ * **The wider list is the tab's own view when the release that read the map
+ * wrote it** (D3712, D3718): `orchestrators`/`orchestratorEdges` carry every
+ * orchestrator with open work, and a document from an older release carries
+ * neither, so the lease-active `nodes`/`edges` are drawn as they always were.
+ * An empty `orchestrators` is a fact about the project -- nothing holds open
+ * work -- and the empty sentence above the drawing says so, which is why the
+ * pair is not drawn as an empty canvas.
+ *
+ * **A `nodes` entry is driven by definition** (the contract's own reading of
+ * `daemon`): that list is the lease-active set, so `daemon` is true there
+ * whatever the wire says -- and a release that writes the field at all writes
+ * `false` for a `nodes` entry it never set, which would mark every active
+ * orchestrator "no daemon". Only the wider `orchestrators` list carries the
+ * fact that tells a driven orchestrator from one the map holds for its open
+ * work while nothing is carrying it. */
 export function buildCoordinatorModel(view: OrchestratorMapView): CoordinatorModel {
-  const nodes: CoordinatorNode[] = view.nodes.map((node) => ({
+  const wide = view.orchestrators.length > 0
+  const nodes: CoordinatorNode[] = (wide ? view.orchestrators : view.nodes).map((node) => ({
     id: node.id,
     name: node.name,
     driver: node.driver,
     activeTasks: node.activeTasks,
+    blockedTasks: node.blockedTasks,
+    reviewTasks: node.reviewTasks,
     runningJobs: node.runningJobs,
     leaseAgeSeconds: node.leaseAgeSeconds,
+    daemon: wide ? node.daemon : true,
+    unreadable: node.unreadable,
   }))
-  const edges: CoordinatorEdge[] = view.edges.map((edge) => ({
+  const edges: CoordinatorEdge[] = (wide ? view.orchestratorEdges : view.edges).map((edge) => ({
     from: edge.from,
     to: edge.to,
     kind: edge.kind,
@@ -500,6 +554,11 @@ export interface CoordinatorPicture {
   /** notice is the CLI's or the decoder's own sentence for a refused map read,
    * drawn under the header: a refusal is not this screen's to paraphrase. */
   readonly notice: string | null
+  /** stamp is the clock a map drawn out of the session cache was read at, or
+   * `null` for a read made now (D3713). A stamped drawing carries no busy slot:
+   * the entry's mark would put a skeleton over figures the operator is already
+   * reading, and the read behind a cached paint is the visit's own. */
+  readonly stamp: number | null
 }
 
 // ---------------------------------------------------------------------------
@@ -734,6 +793,12 @@ function wordCellNS(
   return literal(cellNS(parent, factory, 'tspan', ...classes), word)
 }
 
+/** clock is the monotonic clock a load's stages are measured with: the time
+ * this screen spent, never a document's own time. */
+function clock(): number {
+  return performance.now()
+}
+
 /** coord writes one coordinate. Every number that reaches SVG geometry goes
  * through here, so a finite number the layout client let through is the only
  * kind of value that can be spelled into an attribute. */
@@ -805,18 +870,46 @@ function leaseReading(node: CoordinatorNode): Reading {
   return measured(node.leaseAgeSeconds)
 }
 
-/** countLine draws one of a node's two counts: the console's word for what it
- * counts, then the document's own number through `putReading`. */
-function countLine(
+/** countReading is one count as a reading: the document's own number, or the
+ * console's own sentence for a node whose read the CLI marked failed. **An
+ * unreadable node's figure is not a zero** -- zero would be a claim about a node
+ * nobody could read (D3718). */
+function countReading(node: CoordinatorNode, value: number): Reading {
+  return node.unreadable ? unavailable(COORDINATOR_UNREADABLE_WORD) : measured(value)
+}
+
+/** countAt draws one of a node's four counts where it belongs on its line: the
+ * console's word for what it counts, then the document's own number through
+ * `putReading`. */
+function countAt(
   parent: ScreenElement,
   factory: CoordinatorFactory,
+  x: number,
   y: number,
   word: string,
-  value: number,
+  reading: Reading,
 ): ScreenElement {
   const element = textAt(parent, factory, y, COORDINATOR_NODE_FACT_CLASS)
+  geometry(element, 'x', x)
   wordCellNS(element, factory, `${word} `)
-  countCellNS(element, factory, measured(value))
+  countCellNS(element, factory, reading)
+  return element
+}
+
+/** stateLine is the words under a node's counts for the two facts they cannot
+ * say: `no daemon` for an orchestrator nothing is carrying, `unreadable` for one
+ * whose own read failed. A node that is both says both, and a node that is
+ * neither draws no line at all. */
+function stateLine(
+  parent: ScreenElement,
+  factory: CoordinatorFactory,
+  node: CoordinatorNode,
+): ScreenElement | null {
+  if (node.daemon && !node.unreadable) return null
+  const element = textAt(parent, factory, 98, COORDINATOR_NODE_MARK_CLASS)
+  if (!node.daemon) wordCellNS(element, factory, COORDINATOR_NO_DAEMON_WORD)
+  if (!node.daemon && node.unreadable) literal(cellNS(element, factory, 'tspan'), ' · ')
+  if (node.unreadable) wordCellNS(element, factory, COORDINATOR_UNREADABLE_WORD)
   return element
 }
 
@@ -861,8 +954,39 @@ function nodeBox(
     geometry(driver, 'x', COORDINATOR_PAD)
     geometry(driver, 'y', 44)
   }
-  countLine(group, factory, 64, COORDINATOR_TASKS_COUNT_WORD, box.node.activeTasks)
-  countLine(group, factory, 80, COORDINATOR_JOBS_COUNT_WORD, box.node.runningJobs)
+  countAt(
+    group,
+    factory,
+    COORDINATOR_PAD,
+    64,
+    COORDINATOR_TASKS_COUNT_WORD,
+    countReading(box.node, box.node.activeTasks),
+  )
+  countAt(
+    group,
+    factory,
+    COORDINATOR_PAD + COORDINATOR_NODE_WIDTH / 2,
+    64,
+    COORDINATOR_BLOCKED_COUNT_WORD,
+    countReading(box.node, box.node.blockedTasks),
+  )
+  countAt(
+    group,
+    factory,
+    COORDINATOR_PAD,
+    80,
+    COORDINATOR_REVIEW_COUNT_WORD,
+    countReading(box.node, box.node.reviewTasks),
+  )
+  countAt(
+    group,
+    factory,
+    COORDINATOR_PAD + COORDINATOR_NODE_WIDTH / 2,
+    80,
+    COORDINATOR_JOBS_COUNT_WORD,
+    countReading(box.node, box.node.runningJobs),
+  )
+  stateLine(group, factory, box.node)
   return group
 }
 
@@ -1008,12 +1132,12 @@ function canvas(
   return svg
 }
 
-/** factRow is one of a fallback row's two counts: the console's word for what it
+/** factRow is one of a fallback row's counts: the console's word for what it
  * counts, then the document's own number through `putReading`. */
-function factRow(parent: ScreenElement, factory: ScreenFactory, word: string, value: number): void {
+function factRow(parent: ScreenElement, factory: ScreenFactory, word: string, reading: Reading): void {
   const element = cell(parent, factory, 'span', COORDINATOR_NODE_FACT_CLASS)
   literal(cell(element, factory, 'span'), `${word} `)
-  putReading(cell(element, factory, 'span'), measured(value))
+  putReading(cell(element, factory, 'span'), reading)
 }
 
 /** fallbackList draws the map as rows, for a worker that did not place it: each
@@ -1050,8 +1174,16 @@ function fallbackList(factory: ScreenFactory, model: CoordinatorModel): ScreenEl
         COORDINATOR_NODE_DRIVER_CLASS,
       )
     }
-    factRow(row, factory, COORDINATOR_TASKS_COUNT_WORD, node.activeTasks)
-    factRow(row, factory, COORDINATOR_JOBS_COUNT_WORD, node.runningJobs)
+    factRow(row, factory, COORDINATOR_TASKS_COUNT_WORD, countReading(node, node.activeTasks))
+    factRow(row, factory, COORDINATOR_BLOCKED_COUNT_WORD, countReading(node, node.blockedTasks))
+    factRow(row, factory, COORDINATOR_REVIEW_COUNT_WORD, countReading(node, node.reviewTasks))
+    factRow(row, factory, COORDINATOR_JOBS_COUNT_WORD, countReading(node, node.runningJobs))
+    if (!node.daemon) {
+      literal(cell(row, factory, 'span', COORDINATOR_NODE_MARK_CLASS), COORDINATOR_NO_DAEMON_WORD)
+    }
+    if (node.unreadable) {
+      literal(cell(row, factory, 'span', COORDINATOR_NODE_MARK_CLASS), COORDINATOR_UNREADABLE_WORD)
+    }
     const age = cell(row, factory, 'span', COORDINATOR_LEASE_AGE_CLASS)
     putReading(age, leaseReading(node), 'duration')
     for (const edge of model.edges) {
@@ -1165,6 +1297,15 @@ function header(factory: ScreenFactory): ScreenElement {
   return element
 }
 
+/** stampLine is the line a map drawn out of the session cache wears: when this
+ * session read it, and the console's own control to read it again (D3713).
+ * `../section.ts` draws both, as it does for every other cached view, and the
+ * entry wires the control (`bindCoordinator`) because a listener needs a
+ * document that only the entry has. */
+function stampLine(factory: CoordinatorFactory, at: number): ScreenElement {
+  return renderStamp(factory, at).root
+}
+
 /** renderCoordinatorFloor draws the tab for a CLI below the floor: the header
  * and the console's own sentence naming the installed version, the release the
  * read needs and the command that gets it. It draws no canvas and no mark,
@@ -1201,7 +1342,12 @@ export function renderCoordinatorFloor(
  *
  * The busy slot is the section's first child, for `renderGraph`'s reason: the
  * mark of a read that is running goes above the figures already drawn, and a
- * slot that is not there is a mark with nowhere to go.
+ * slot that is not there is a mark with nowhere to go. **A drawing out of the
+ * session cache draws the stamp in its place** (D3713): that drawing already has
+ * figures, and the entry's mark -- which carries the section's skeleton -- would
+ * put the shape of what is coming over what the operator is reading. The read
+ * behind the stamp is the visit's own and runs with no mark, exactly as a
+ * cadence read does.
  */
 export function renderCoordinator(
   factory: CoordinatorFactory,
@@ -1210,7 +1356,8 @@ export function renderCoordinator(
 ): ScreenElement {
   const root = make(factory, 'section', COORDINATOR_CLASS)
   root.setAttribute('data-theme', theme)
-  cell(root, factory, 'div', BUSY_SLOT_CLASS)
+  if (picture.stamp === null) cell(root, factory, 'div', BUSY_SLOT_CLASS)
+  else root.append(stampLine(factory, picture.stamp))
   root.append(header(factory))
   if (picture.notice !== null) {
     const note = cell(root, factory, 'p', COORDINATOR_EMPTY_CLASS)
@@ -1262,9 +1409,27 @@ export interface CoordinatorDeps {
  * and an ask whose ticket is no longer the latest answers `null` rather than
  * putting an older picture on the panel.
  *
+ * **It owns the session cache** (D3713): `forget` -- what the entry calls on the
+ * way into the tab -- drops the selection, the panel and a notice but **keeps**
+ * the last map and its positions, so `frame` paints them at once, stamped with
+ * the clock they were read at, while the entry reads the map behind it. The map
+ * itself goes with `dispose`, when the console moves to another installation and
+ * the drawing would belong to the wrong one. `load` records the clock of every
+ * read, so a stamp is the time of the document on screen and never the time the
+ * frame was drawn.
+ *
  * **A map the worker did not place is still a drawing**: `positions` stays
  * `null` and the picture's fallback list is what is drawn, with the console's
- * sentence above it.
+ * sentence above it. `place` answers `null` for a refused layout too, which is
+ * what makes the client's five-second bound (`LAYOUT_TIMEOUT_MS`) a list rather
+ * than a section held on a mark that never comes down.
+ *
+ * **Every load reports its stages** through `stageTimer` (C-PERF): the fold, the
+ * layout and the draw, with the node count. **`timer` is the load's stage
+ * record**: the entry makes one for the map read it is drawing and hands it in,
+ * so the `fetch` it measured and this screen's `transform`, `layout` and
+ * `render` are one record. The door makes its own when it is not given one, the
+ * way the Graph's doors do.
  */
 export class CoordinatorScreen {
   private model: CoordinatorModel | null = null
@@ -1272,6 +1437,11 @@ export class CoordinatorScreen {
   private selected: string | null = null
   private tasks: CoordinatorTasks = { kind: 'closed' }
   private notice: string | null = null
+  /** readAt is the clock the map in hand was read at, and `cached` says whether
+   * the drawing being asked for came out of the session cache rather than out of
+   * a read made now. */
+  private readAt: number | null = null
+  private cached = false
   private asked = 0
   private disposed = false
 
@@ -1282,29 +1452,45 @@ export class CoordinatorScreen {
     return { selected: this.selected }
   }
 
-  /** frame draws the section before any read: the header and the busy slot a
-   * mark goes into. */
+  /** frame draws the section before any read: the last map this session read,
+   * stamped, or the header and the busy slot a first visit's mark goes into. */
   frame(): ScreenElement {
     return this.draw()
   }
 
   /** load takes one map document and answers the next drawing, or `null` when a
    * later ask has already superseded this one. */
-  async load(view: OrchestratorMapView): Promise<ScreenElement | null> {
+  async load(
+    view: OrchestratorMapView,
+    timer: StageTimer = stageTimer('coordinator'),
+  ): Promise<ScreenElement | null> {
     const mine = ++this.asked
+    let mark = clock()
     const model = buildCoordinatorModel(view)
+    timer.stage('transform', clock() - mark)
     this.model = model
     this.notice = null
+    this.cached = false
     // A selection the new document does not hold is dropped: the panel would
     // otherwise draw an orchestrator the map no longer carries.
     if (this.selected !== null && !model.nodes.some((node) => node.id === this.selected)) {
       this.selected = null
       this.tasks = { kind: 'closed' }
     }
+    mark = clock()
     const positions = await this.place(model)
-    if (this.disposed || mine !== this.asked) return null
+    timer.stage('layout', clock() - mark)
+    if (this.disposed || mine !== this.asked) {
+      timer.finish(model.nodes.length)
+      return null
+    }
     this.positions = positions
-    return this.draw()
+    this.readAt = Date.now()
+    mark = clock()
+    const tree = this.draw()
+    timer.stage('render', clock() - mark)
+    timer.finish(model.nodes.length)
+    return tree
   }
 
   /** change is a selection's own door: a node's press opens its panel and the
@@ -1339,26 +1525,38 @@ export class CoordinatorScreen {
   }
 
   /** noticed is the sentence a refused map read is answered with, drawn under
-   * the header and over the drawing the console already has. */
+   * the header and over the drawing the console already has. A refusal is the
+   * answer to the visit's own read, so the stamp comes off with it and the
+   * section's busy slot comes back: `drawCoordinatorRefused` puts the Retry into
+   * that slot, and a cached drawing has none. */
   noticed(sentence: string): ScreenElement | null {
     if (this.disposed) return null
     this.notice = sentence
+    this.cached = false
     return this.draw()
   }
 
-  /** forget drops the drawing for a console that has moved to another
-   * installation: the next visit reads the map rather than serving one. */
+  /** forget opens a visit: the selection, the panel and a notice are the visit's
+   * own and go, and the last map this session read stays, stamped with when it
+   * was read, for the entry to paint in the click's own frame. `dispose` is what
+   * drops the map, which belongs to one installation. */
   forget(): void {
-    this.model = null
-    this.positions = null
     this.selected = null
     this.tasks = { kind: 'closed' }
     this.notice = null
+    this.cached = this.model !== null
   }
 
-  /** dispose drops the worker and the drawing with it. */
+  /** dispose drops the worker and the drawing with it: the map is one
+   * installation's, laid out by a worker this console started for it, so the
+   * next installation is drawn from its own document rather than from positions
+   * computed for a checkout that is gone. */
   dispose(): void {
     this.disposed = true
+    this.model = null
+    this.positions = null
+    this.readAt = null
+    this.cached = false
     this.deps.client.dispose()
   }
 
@@ -1371,6 +1569,7 @@ export class CoordinatorScreen {
         selected: this.selected,
         tasks: this.tasks,
         notice: this.notice,
+        stamp: this.cached ? this.readAt : null,
       },
       this.deps.theme,
     )
