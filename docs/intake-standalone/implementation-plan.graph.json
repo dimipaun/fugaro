@@ -5,16 +5,17 @@
  "nodes": [
   {
    "id": "T1",
-   "title": "update deploys the intake whatever the credentials service's state",
+   "title": "update deploys, moves and fills the intake whatever the credentials service's state",
    "run": null,
    "version": null,
-   "tier": "medium",
-   "size": 2,
+   "tier": "large",
+   "size": 3,
    "footprint": {
     "prediction": true,
     "paths": [
      "internal/cli/init_stages.go",
-     "internal/cli/init_intake_test.go"
+     "internal/cli/init_intake_test.go",
+     "internal/cli/testdata/laconic_allowlist.txt"
     ]
    }
   },
@@ -31,13 +32,14 @@
      "internal/localcfg/localcfg.go",
      "internal/cli/init.go",
      "internal/settings/registry.go",
-     "internal/cli/init_intake_config_test.go"
+     "schemas/settings.schema.json",
+     "internal/cli/testdata/writer_gaps.golden"
     ]
    }
   },
   {
    "id": "T3",
-   "title": "fugaro secrets reads the recorded address, and says when nothing serves yet",
+   "title": "the client reads the recorded address",
    "run": null,
    "version": null,
    "tier": "medium",
@@ -46,6 +48,43 @@
     "prediction": true,
     "paths": [
      "internal/cli/secrets_intake.go",
+     "internal/cli/secrets_intake_test.go",
+     "internal/cli/offboard.go",
+     "website/content/cli-reference.md",
+     "internal/cli/testdata/laconic_allowlist.txt"
+    ]
+   }
+  },
+  {
+   "id": "T4",
+   "title": "the intake's address is never published",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/localcfg/shared.go",
+     "internal/localcfg/shared_test.go",
+     "internal/cli/sharedcfg.go",
+     "internal/cli/sharedcfg_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T5",
+   "title": "a value stored before the service exists says what it waits for",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/secrets_intake.go",
+     "internal/cli/secrets.go",
+     "internal/cli/accounts_pool_personal.go",
      "internal/cli/secrets_intake_test.go"
     ]
    }
@@ -56,6 +95,21 @@
    "task": "T3",
    "needs": "T2",
    "reason": "T3 reads the localcfg field T2 adds; a contract holding the field would be nearly all of T2, and the read shows no gain"
+  },
+  {
+   "task": "T4",
+   "needs": "T2",
+   "reason": "T4 drops the localcfg field T2 adds from the published file; same reason as T3's"
+  },
+  {
+   "task": "T5",
+   "needs": "T3",
+   "reason": "one file: both edit secrets_intake.go and its test"
+  },
+  {
+   "task": "T3",
+   "needs": "T1",
+   "reason": "one file: both edit laconic_allowlist.txt"
   }
  ],
  "decoupling": []
