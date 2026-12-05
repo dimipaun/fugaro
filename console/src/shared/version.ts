@@ -216,7 +216,7 @@ export const BUDGET_COMPUTE_CLI_FLOOR = '0.13.0'
  * rather than writing its own comparison.
  */
 export function budgetComputeSupported(version: string): boolean {
-  return meetsCliFloor(version, BUDGET_COMPUTE_CLI_FLOOR)
+  return meetsReadFloor(version, BUDGET_COMPUTE_CLI_FLOOR)
 }
 
 /**
@@ -249,7 +249,7 @@ export const RUNS_LIST_PAGE_CLI_FLOOR = '0.16.0'
  * `--limit` whose `totals` are the page's is a figure this screen must not draw.
  */
 export function runsListPageSupported(version: string): boolean {
-  return meetsCliFloor(version, RUNS_LIST_PAGE_CLI_FLOOR)
+  return meetsReadFloor(version, RUNS_LIST_PAGE_CLI_FLOOR)
 }
 
 /**
@@ -299,7 +299,7 @@ export function runsListOlderSupported(
   floor: string | null = RUNS_LIST_OLDER_CLI_FLOOR,
 ): boolean {
   if (floor === null) return false
-  return meetsCliFloor(version, floor)
+  return meetsReadFloor(version, floor)
 }
 
 /**
@@ -335,7 +335,7 @@ export const RUNS_SUMMARY_CLI_FLOOR = '0.16.0'
  * `runs summary` this console makes is made against a CLI that cannot answer it.
  */
 export function runsSummarySupported(version: string): boolean {
-  return meetsCliFloor(version, RUNS_SUMMARY_CLI_FLOOR)
+  return meetsReadFloor(version, RUNS_SUMMARY_CLI_FLOOR)
 }
 
 /**
@@ -370,7 +370,7 @@ export const MODELS_LIST_CLI_FLOOR = '0.16.0'
  * `models ls` this console makes is made against a CLI that cannot answer it.
  */
 export function modelsListSupported(version: string): boolean {
-  return meetsCliFloor(version, MODELS_LIST_CLI_FLOOR)
+  return meetsReadFloor(version, MODELS_LIST_CLI_FLOOR)
 }
 
 /**
@@ -407,7 +407,7 @@ export const SEATS_CLI_FLOOR = '0.21.0'
  * makes is made against a CLI that cannot answer it.
  */
 export function seatsSupported(version: string): boolean {
-  return meetsCliFloor(version, SEATS_CLI_FLOOR)
+  return meetsReadFloor(version, SEATS_CLI_FLOOR)
 }
 
 /**
@@ -644,16 +644,18 @@ export function whoamiSupported(
   floor: string | null = WHOAMI_CLI_FLOOR,
 ): boolean {
   if (floor === null) return false
-  return meetsCliFloor(version, floor)
+  return meetsReadFloor(version, floor)
 }
 
 /**
- * meetsCliFloor is the one patch-level comparison every floor above is asked
- * by, so a rule learned on one of them cannot be missing from the others. It is
- * exported for the readers of the desktop-console improvements plan's six new
- * operations (`src/source/new-reads.ts`), whose one floor constant per read
- * arrives with the rows themselves: the table asks this comparison directly
- * until then, rather than carrying a second copy of it.
+ * meetsCliFloor is the patch-level comparison the **write and licence** floors
+ * are asked by, so a rule learned on one of them cannot be missing from the
+ * others. The read-only floors ask `meetsReadFloor` instead (D3714, below), and
+ * the two share `atOrAboveFloor` so they cannot drift. It is exported for the
+ * readers of the desktop-console improvements plan's six new operations
+ * (`src/source/new-reads.ts`), whose one floor constant per read arrives with
+ * the rows themselves: the table asks this comparison directly until then,
+ * rather than carrying a second copy of it.
  *
  * The order of the tests is the rule, and each refusal is on the safe side of a
  * spend. An unreadable line, a `dev` build and a prerelease are all `false`: the
@@ -670,11 +672,69 @@ export function meetsCliFloor(version: string, floorLine: string): boolean {
   if (!floor.ok || floor.version.kind !== 'release') return false
   const [core = ''] = parsed.version.raw.replace(/^v/, '').split('+')
   if (core.includes('-')) return false
-  const { major, minor, patch } = parsed.version
-  const { major: floorMajor, minor: floorMinor, patch: floorPatch } = floor.version
-  if (major !== floorMajor) return major > floorMajor
-  if (minor !== floorMinor) return minor > floorMinor
-  return patch >= floorPatch
+  return atOrAboveFloor(parsed.version, floor.version)
+}
+
+/** atOrAboveFloor is the patch-level comparison `meetsCliFloor` and
+ * `meetsReadFloor` share, so the two cannot drift: major first, then minor, then
+ * patch, each a strict `>` until the last one, which includes the floor. */
+function atOrAboveFloor(
+  version: { readonly major: number; readonly minor: number; readonly patch: number },
+  floor: { readonly major: number; readonly minor: number; readonly patch: number },
+): boolean {
+  if (version.major !== floor.major) return version.major > floor.major
+  if (version.minor !== floor.minor) return version.minor > floor.minor
+  return version.patch >= floor.patch
+}
+
+/**
+ * READ_FLOOR_WARNING is the one line a **read floor** emits when it admits a
+ * version it cannot place (`dev`, or a line the console could not read). It
+ * names no version, because there is none to name, and it is the console's own
+ * sentence: the CLI printed `dev` or something the console dropped.
+ */
+export const READ_FLOOR_WARNING =
+  'fugaro: this version cannot be placed (dev or unreadable), so the read-only floors are admitted'
+
+/** warnedReadFloor is the once-per-session latch behind READ_FLOOR_WARNING: the
+ * first read floor to meet an unplaceable version warns, and every later one is
+ * silent, so a dashboard that reads four floors does not print four lines. */
+let warnedReadFloor = false
+
+/** warnReadFloorOnce emits READ_FLOOR_WARNING at most once per session. */
+function warnReadFloorOnce(): void {
+  if (warnedReadFloor) return
+  warnedReadFloor = true
+  console.warn(READ_FLOOR_WARNING)
+}
+
+/**
+ * meetsReadFloor is `meetsCliFloor`'s counterpart for the **read-only** floors
+ * (D3714 as amended): a read may be offered a version `meetsCliFloor` refuses to
+ * place, because a read that goes wrong is a screen saying so while a write or a
+ * spend that goes wrong cannot be taken back. It is the whole of the admission,
+ * so `meetsCliFloor` and its write and licence callers stay exactly as they are.
+ *
+ * Three answers, and the first two are the admission. A prerelease or a
+ * git-describe line (`0.34.0-rc.1`, `v0.33.1-12-gabc`) is admitted when the
+ * **core it carries** meets the floor: `parseCliVersion` already reads that core
+ * (`0.34.0` and `0.33.1` above), and a build nobody has released is close enough
+ * for a read the operator can act on. A `dev` build or a line the console cannot
+ * read at all is admitted with `READ_FLOOR_WARNING`, once per session -- the
+ * "Unknown is not older" rule (CLAUDE.md), which says an unplaced version is
+ * carried on with a warning and never refused. A line whose core is below the
+ * floor is still refused, however close: the admission is about placement, not
+ * about age.
+ */
+export function meetsReadFloor(version: string, floorLine: string): boolean {
+  const parsed = parseCliVersion(version)
+  const floor = parseCliVersion(floorLine)
+  if (!floor.ok || floor.version.kind !== 'release') return false
+  if (!parsed.ok || parsed.version.kind === 'dev') {
+    warnReadFloorOnce()
+    return true
+  }
+  return atOrAboveFloor(parsed.version, floor.version)
 }
 
 /**
@@ -858,7 +918,7 @@ export function orchestratorMapSupported(
   floor: string | null = ORCHESTRATOR_MAP_CLI_FLOOR,
 ): boolean {
   if (floor === null) return false
-  return meetsCliFloor(version, floor)
+  return meetsReadFloor(version, floor)
 }
 
 /**
@@ -894,14 +954,14 @@ export const PLAN_STATUS_NO_MERGES_CLI_FLOOR: string | null = '0.28.0'
  *
  * `floor` is the constant by default and an argument only so that both branches
  * can be tested: a `null` floor refuses every version, and a named one is
- * `meetsCliFloor`'s comparison (`version.test.ts` drives both).
+ * `meetsReadFloor`'s comparison (`version.test.ts` drives both).
  */
 export function planStatusNoMergesSupported(
   version: string,
   floor: string | null = PLAN_STATUS_NO_MERGES_CLI_FLOOR,
 ): boolean {
   if (floor === null) return false
-  return meetsCliFloor(version, floor)
+  return meetsReadFloor(version, floor)
 }
 
 /**
@@ -942,14 +1002,14 @@ export const PLAN_STATUS_WINDOW_CLI_FLOOR: string | null = '0.32.0'
  *
  * `floor` is the constant by default and an argument only so that both branches
  * can be tested: a `null` floor refuses every version, and a named one is
- * `meetsCliFloor`'s comparison (`version.test.ts` drives both).
+ * `meetsReadFloor`'s comparison (`version.test.ts` drives both).
  */
 export function planStatusWindowSupported(
   version: string,
   floor: string | null = PLAN_STATUS_WINDOW_CLI_FLOOR,
 ): boolean {
   if (floor === null) return false
-  return meetsCliFloor(version, floor)
+  return meetsReadFloor(version, floor)
 }
 
 /**

@@ -37,7 +37,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { parseVersionLine } from '../../src/main/spawn'
 import {
@@ -72,8 +72,10 @@ import {
   launchSupported,
   licenceKeySupported,
   meetsCliFloor,
+  meetsReadFloor,
   noApplySupported,
   orchestratorMapSupported,
+  READ_FLOOR_WARNING,
   parseCliVersion,
   planStatusNoMergesSupported,
   planStatusWindowSupported,
@@ -467,12 +469,16 @@ describe('budgetComputeSupported', () => {
     }
   })
 
-  it('refuses a line it cannot place, rather than asking an older CLI for the flag', () => {
-    // The same rule `launchSupported` states: a prerelease is read as its
-    // release by `parseCliVersion`, and a `dev` build is unplaceable, so both
-    // are refusals here rather than an argv an older CLI rejects.
+  it('admits a prerelease or unreadable line as a read floor, and refuses a below-floor core', () => {
+    // `budget show --compute` is a read, so this floor is `meetsReadFloor`'s
+    // (D3714): a prerelease whose core meets the floor, a `dev` build and a
+    // line the console cannot read are all admitted, and only a core below the
+    // floor is refused.
     for (const line of ['0.13.0-rc.1', '0.13.0-rc', 'dev', 'devel', '', 'the binary did not answer']) {
-      expect(budgetComputeSupported(line), JSON.stringify(line)).toBe(false)
+      expect(budgetComputeSupported(line), JSON.stringify(line)).toBe(true)
+    }
+    for (const line of ['0.12.9', '0.12.9-rc.1', 'v0.12.9-3-gabc1234']) {
+      expect(budgetComputeSupported(line), line).toBe(false)
     }
     // A minor that names no patch is read as its x.y.0.
     expect(budgetComputeSupported('0.13')).toBe(true)
@@ -690,6 +696,71 @@ describe('setupBudgetSupported', () => {
 })
 
 // ---------------------------------------------------------------------------
+// The read floors' admission (D3714 as amended, CL3 of the console-fixes plan).
+// ---------------------------------------------------------------------------
+
+describe('meetsReadFloor', () => {
+  it('admits a prerelease or git-describe core that meets the floor', () => {
+    // The admission's first half: a prerelease or a `git describe` line is read
+    // as the core it carries, and a core at or above the floor passes. This is
+    // the whole of what a read needs -- a build the operator is running today
+    // reads a document whose shape has not changed under it.
+    const floor = '0.34.0'
+    for (const line of [
+      '0.34.0',
+      '0.34.1',
+      '0.35.0',
+      '0.34.0-rc.1',
+      'v0.34.0-rc.1',
+      'v0.34.1-12-gabc1234',
+      '0.34.1+build.7',
+    ]) {
+      expect(meetsReadFloor(line, floor), line).toBe(true)
+    }
+  })
+
+  it('still refuses a core below the floor, however the line is spelled', () => {
+    // The admission is about placement, not about age: a prerelease or a
+    // git-describe build whose core is below the floor is as old as its core.
+    const floor = '0.34.0'
+    for (const line of ['0.33.9', '0.33.9-rc.1', 'v0.33.1-12-gabc1234', '0.33.0']) {
+      expect(meetsReadFloor(line, floor), line).toBe(false)
+    }
+  })
+
+  it('admits `dev` and an unreadable line with one warning per session', async () => {
+    // The second half, and the CLAUDE.md rule "Unknown is not older": a version
+    // the console cannot place is carried on with one warning, never refused.
+    // **`vi.resetModules` is what makes "once per session" a boundary a test can
+    // see**: every earlier case in this file has already spent the warning, so a
+    // fresh module instance is the only way to observe the first one.
+    vi.resetModules()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const fresh = await import('../../src/shared/version')
+    for (const line of ['dev', '', 'devel', 'the binary did not answer']) {
+      expect(fresh.meetsReadFloor(line, '0.34.0'), JSON.stringify(line)).toBe(true)
+    }
+    // A line the session can place neither warns nor spends the one warning.
+    expect(fresh.meetsReadFloor('0.34.0-rc.1', '0.34.0')).toBe(true)
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(warn).toHaveBeenCalledWith(fresh.READ_FLOOR_WARNING)
+    warn.mockRestore()
+  })
+
+  it('is the admission `meetsCliFloor` does not make, which stays closed to all three', () => {
+    // The amendment's whole point (D3714): the read floors admit the three
+    // unplaceable lines, where `meetsCliFloor` -- and so every write and licence
+    // floor -- is unchanged and refuses them, because an old CLI reporting `dev`
+    // would do the wrong thing there silently.
+    const floor = '0.29.0'
+    for (const line of ['0.34.0-rc.1', 'v0.33.1-12-gabc', 'dev']) {
+      expect(meetsReadFloor(line, floor), line).toBe(true)
+      expect(meetsCliFloor(line, floor), `meetsCliFloor ${line}`).toBe(false)
+    }
+  })
+})
+
+// ---------------------------------------------------------------------------
 // The orchestrator map's floor (the console-fixes plan's CG7a, F40, D3221).
 // ---------------------------------------------------------------------------
 
@@ -709,29 +780,34 @@ describe('orchestratorMapSupported', () => {
   it('admits the floor and every line above it, and refuses every line below', () => {
     // The spec's own pair: the CLI it reports (0.30.5) is admitted, and the two
     // old lines it names (0.4.0 and 0.9.0) are refused. The comparison is
-    // `meetsCliFloor`'s -- below the floor is a refusal however close, the floor
-    // itself and everything above it are not, and a line that cannot be placed
-    // at all (a `dev` build, an empty line) is a refusal.
+    // `meetsReadFloor`'s (D3714): below the floor is a refusal however close,
+    // while a line it cannot place at all (a `dev` build, an empty answer) is
+    // admitted, because a read the operator can act on beats a version sentence.
     for (const line of ['0.30.5', '0.29.0', '1.0.0']) {
       expect(orchestratorMapSupported(line), line).toBe(true)
     }
-    for (const line of ['0.28.9', '0.9.0', '0.4.0', 'dev', '']) {
+    for (const line of ['0.28.9', '0.9.0', '0.4.0']) {
       expect(orchestratorMapSupported(line), line).toBe(false)
+    }
+    // The plan's red step, named: this is the read the Coordinator tab makes,
+    // and before D3714 it was refused a prerelease it could have read.
+    for (const line of ['0.34.0-rc.1', 'v0.30.0-3-gabc1234', 'dev', '']) {
+      expect(orchestratorMapSupported(line), line).toBe(true)
     }
   })
 
   it('is the patch comparison the other floors are, once a release names itself', () => {
     // The floor is driven as an argument here so the parameter's own branch is
     // exercised: a `null` floor refuses every version, and a named one is
-    // `meetsCliFloor`'s shape (`orchestratorMapSupported`'s note).
+    // `meetsReadFloor`'s shape (`orchestratorMapSupported`'s note).
     for (const line of ['0.30.0', '1.0.0', 'dev', '']) {
       expect(orchestratorMapSupported(line, null), line).toBe(false)
     }
     const floor = '0.32.0'
-    for (const line of ['0.31.9', '0.32.0-rc.1', 'dev', '']) {
+    for (const line of ['0.31.9']) {
       expect(orchestratorMapSupported(line, floor), line).toBe(false)
     }
-    for (const line of ['0.32.0', '0.32.1', '0.33.0', '1.0.0', '0.32.0+build.7']) {
+    for (const line of ['0.32.0', '0.32.1', '0.33.0', '1.0.0', '0.32.0+build.7', '0.32.0-rc.1', 'dev', '']) {
       expect(orchestratorMapSupported(line, floor), line).toBe(true)
     }
   })
@@ -756,29 +832,32 @@ describe('planStatusNoMergesSupported', () => {
   })
 
   it('admits the floor and every line above it, and refuses every line below', () => {
-    // The comparison is `meetsCliFloor`'s -- below the floor is not supported
-    // however close, the floor itself and everything above it are, and a line
-    // that cannot be placed at all (a `dev` build, an empty line) is not.
+    // The comparison is `meetsReadFloor`'s (D3714) -- below the floor is not
+    // supported however close, the floor itself and everything above it are,
+    // and a line that cannot be placed at all is admitted.
     for (const line of ['0.28.0', '0.30.0', '0.31.0', '1.0.0', '0.28.0+build.7']) {
       expect(planStatusNoMergesSupported(line), line).toBe(true)
     }
-    for (const line of ['0.27.9', '0.28.0-rc.1', 'dev', '']) {
+    for (const line of ['0.27.9']) {
       expect(planStatusNoMergesSupported(line), line).toBe(false)
+    }
+    for (const line of ['0.28.0-rc.1', 'dev', '']) {
+      expect(planStatusNoMergesSupported(line), line).toBe(true)
     }
   })
 
   it('is the patch comparison the other floors are, once a release names itself', () => {
     // The floor is driven as an argument here so the parameter's own branch is
     // exercised: a `null` floor refuses every version, and a named one is
-    // `meetsCliFloor`'s shape (`planStatusNoMergesSupported`'s note).
+    // `meetsReadFloor`'s shape (`planStatusNoMergesSupported`'s note).
     for (const line of ['0.30.0', '1.0.0', 'dev', '']) {
       expect(planStatusNoMergesSupported(line, null), line).toBe(false)
     }
     const floor = '0.33.0'
-    for (const line of ['0.32.9', '0.33.0-rc.1', 'dev', '']) {
+    for (const line of ['0.32.9']) {
       expect(planStatusNoMergesSupported(line, floor), line).toBe(false)
     }
-    for (const line of ['0.33.0', '0.33.1', '0.34.0', '1.0.0', '0.33.0+build.7']) {
+    for (const line of ['0.33.0', '0.33.1', '0.34.0', '1.0.0', '0.33.0+build.7', '0.33.0-rc.1', 'dev', '']) {
       expect(planStatusNoMergesSupported(line, floor), line).toBe(true)
     }
   })
@@ -798,29 +877,32 @@ describe('planStatusWindowSupported', () => {
   })
 
   it('admits the floor and every line above it, and refuses every line below', () => {
-    // The comparison is `meetsCliFloor`'s -- below the floor is not supported
-    // however close, the floor itself and everything above it are, and a line
-    // that cannot be placed at all (a `dev` build, an empty line) is not.
+    // The comparison is `meetsReadFloor`'s (D3714) -- below the floor is not
+    // supported however close, the floor itself and everything above it are,
+    // and a line that cannot be placed at all is admitted.
     for (const line of ['0.32.0', '0.32.1', '0.33.0', '1.0.0', '0.32.0+build.7']) {
       expect(planStatusWindowSupported(line), line).toBe(true)
     }
-    for (const line of ['0.31.9', '0.32.0-rc.1', 'dev', '']) {
+    for (const line of ['0.31.9']) {
       expect(planStatusWindowSupported(line), line).toBe(false)
+    }
+    for (const line of ['0.32.0-rc.1', 'dev', '']) {
+      expect(planStatusWindowSupported(line), line).toBe(true)
     }
   })
 
   it('is the patch comparison the other floors are, once a release names itself', () => {
     // The floor is driven as an argument here so the parameter's own branch is
     // exercised: a `null` floor refuses every version, and a named one is
-    // `meetsCliFloor`'s shape (`planStatusWindowSupported`'s note).
+    // `meetsReadFloor`'s shape (`planStatusWindowSupported`'s note).
     for (const line of ['0.34.0', '1.0.0', 'dev', '']) {
       expect(planStatusWindowSupported(line, null), line).toBe(false)
     }
     const floor = '0.34.0'
-    for (const line of ['0.33.9', '0.34.0-rc.1', 'dev', '']) {
+    for (const line of ['0.33.9']) {
       expect(planStatusWindowSupported(line, floor), line).toBe(false)
     }
-    for (const line of ['0.34.0', '0.34.1', '0.35.0', '1.0.0', '0.34.0+build.7']) {
+    for (const line of ['0.34.0', '0.34.1', '0.35.0', '1.0.0', '0.34.0+build.7', '0.34.0-rc.1', 'dev', '']) {
       expect(planStatusWindowSupported(line, floor), line).toBe(true)
     }
   })
@@ -913,8 +995,15 @@ describe('runsListOlderSupported', () => {
     }
     // Below the page floor neither is asked: the words themselves are the newer
     // CLI's, so the older floor is not the one refusing there.
-    for (const line of ['0.15.9', '0.15.2', 'dev', '']) {
+    for (const line of ['0.15.9', '0.15.2']) {
       expect(runsListPageSupported(line), line).toBe(false)
+      expect(runsListOlderSupported(line), line).toBe(false)
+    }
+    // The page floor is a read floor, so it admits an unplaceable line (D3714)
+    // where the older floor -- a `null` constant -- still answers no: the two
+    // floors stay distinguishable.
+    for (const line of ['dev', '']) {
+      expect(runsListPageSupported(line), line).toBe(true)
       expect(runsListOlderSupported(line), line).toBe(false)
     }
   })
@@ -924,16 +1013,16 @@ describe('runsListOlderSupported', () => {
       expect(runsListOlderSupported(line), line).toBe(false)
     }
     // The branch a release takes: the constant becomes the version whose index
-    // read lands, and the comparison is `meetsCliFloor`'s -- below the floor is
+    // read lands, and the comparison is `meetsReadFloor`'s -- below the floor is
     // not supported however close, the floor itself and everything above it are,
-    // and a line that cannot be placed at all is not. The floor is driven as an
-    // argument here because the constant is unset; that parameter exists for
-    // this case (`runsListOlderSupported`'s note).
+    // and a line that cannot be placed at all is admitted. The floor is driven
+    // as an argument here because the constant is unset; that parameter exists
+    // for this case (`runsListOlderSupported`'s note).
     const floor = '0.34.0'
-    for (const line of ['0.33.9', '0.34.0-rc.1', 'dev', '']) {
+    for (const line of ['0.33.9']) {
       expect(runsListOlderSupported(line, floor), line).toBe(false)
     }
-    for (const line of ['0.34.0', '0.34.1', '0.35.0', '1.0.0', '0.34.0+build.7']) {
+    for (const line of ['0.34.0', '0.34.1', '0.35.0', '1.0.0', '0.34.0+build.7', '0.34.0-rc.1', 'dev', '']) {
       expect(runsListOlderSupported(line, floor), line).toBe(true)
     }
   })
@@ -1025,40 +1114,29 @@ describe('runsListPageSupported', () => {
     }
   })
 
-  it('refuses a prerelease at the floor, which the parser alone would admit', () => {
-    // The one row whose answer is not the number's: `parseCliVersion` reads
-    // `0.16.0-rc.1` as the release 0.16.0 -- a comparison that stopped at the
-    // parse would put a release candidate on the offering side of a floor it has
-    // not been measured against -- and `meetsCliFloor` refuses **every** core
-    // carrying a `-`. So the prerelease falls below the floor, on the safe side
-    // of a spend: the console draws the console's own sentence naming the
-    // version it needs rather than paging with a build nobody has run this read
-    // against.
+  it('admits a prerelease or git-describe core at the floor, which the parser reads as its release', () => {
+    // This is a read, so the floor is `meetsReadFloor`'s (D3714): `parseCliVersion`
+    // reads `0.16.0-rc.1` as the release 0.16.0, and a core at or above the floor
+    // is admitted -- a build the operator is running today pages a document whose
+    // shape has not changed under it.
     expect(parseCliVersion('0.16.0-rc.1').ok, 'the prerelease no longer parses at all').toBe(true)
-    expect(runsListPageSupported('0.16.0-rc.1')).toBe(false)
-    // And the same rule one release up, where the number alone would be far
-    // above the floor.
-    expect(runsListPageSupported('1.0.0-rc.1')).toBe(false)
+    for (const line of ['0.16.0-rc.1', '1.0.0-rc.1', '1.0.0-3-gabc1234']) {
+      expect(runsListPageSupported(line), line).toBe(true)
+    }
+    // A core below the floor is still refused, however it is spelled.
+    for (const line of ['0.15.9', '0.15.9-rc.1']) {
+      expect(runsListPageSupported(line), line).toBe(false)
+    }
   })
 
-  it('refuses a line it cannot place, rather than paging with an older CLI', () => {
-    // The malformed lines, each refused for a reason the floor's own comment
-    // states: a `dev` build and an empty answer cannot be placed at all, and
-    // everything else is not the version line a release prints -- including a
-    // `git describe` tail, which is a release number with a suffix this console
-    // does not compare.
-    const unplaceable = [
-      '',
-      'dev',
-      'devel',
-      'the binary did not answer',
-      '0',
-      '0.16.0\n0.17.0',
-      '0.1234567890.0',
-      '1.0.0-3-gabc1234',
-    ]
+  it('admits a line it cannot place, rather than refusing a read it can attempt', () => {
+    // The malformed lines, each admitted now: a read floor carries on with a
+    // version it cannot place rather than drawing a sentence the operator cannot
+    // act on (D3714). `dev` and an empty answer are unplaceable, and the rest are
+    // not the version line a release prints.
+    const unplaceable = ['', 'dev', 'devel', 'the binary did not answer', '0', '0.16.0\n0.17.0', '0.1234567890.0']
     for (const line of unplaceable) {
-      expect(runsListPageSupported(line), JSON.stringify(line)).toBe(false)
+      expect(runsListPageSupported(line), JSON.stringify(line)).toBe(true)
     }
   })
 })
@@ -1079,12 +1157,13 @@ describe('seatsSupported', () => {
       { line: '0.21.1', supported: true },
       { line: '1.0.0', supported: true },
       { line: '0.21.0+build.7', supported: true },
-      // A prerelease is refused however close it is: `meetsCliFloor` refuses
-      // every core carrying a `-`, so the panel draws its own sentence rather
-      // than asking a build nobody has run this read against.
-      { line: '0.21.0-rc.1', supported: false },
-      { line: 'dev', supported: false },
-      { line: '', supported: false },
+      // A read floor admits a prerelease whose core meets it, and a line it
+      // cannot place at all (`dev`, an empty answer) with one warning (D3714).
+      { line: '0.21.0-rc.1', supported: true },
+      { line: 'dev', supported: true },
+      { line: '', supported: true },
+      // A core below the floor is still refused, however it is spelled.
+      { line: '0.20.9-rc.1', supported: false },
     ]
     for (const row of boundary) {
       expect(seatsSupported(row.line), row.line).toBe(row.supported)
