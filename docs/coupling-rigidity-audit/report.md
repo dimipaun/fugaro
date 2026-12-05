@@ -229,14 +229,14 @@ that neither needs it. Among operator findings, frequency decides first: a roste
 ### CR10: a revoked launcher keeps the slip route and the intake until the next `fugaro update`
 
 - **class:** S. The launcher class is derived from the access node at deploy time and read once.
-- **evidence:** `fugaro user revoke` and `offboard` write `config/admin/access` at once. `FUGARO_LAUNCHER_ACCOUNTS` (the credentials service's and the intake's launcher class), `FUGARO_ROSTER_SERVICE_ACCOUNTS` and the invoker grants are re-derived only by `fugaro update` (`internal/cli/update_access.go`, `deriveAccess`; `deploy/terraform/gcp/modules/installation/credentials.tf:880`, "refused from the next update on"). The ticket route's launch scope reads the access node live (`credsvc.RTDBAccess`, `internal/cli/credentials_serve.go:1779`). The workspace service re-reads its roster every 60 seconds (`SECURITY.md`, "A workspace's own slip").
+- **evidence:** `fugaro user revoke` and `offboard` write `config/admin/access` at once. `FUGARO_LAUNCHER_ACCOUNTS` (the credentials service's and the intake's launcher class), `FUGARO_ROSTER_SERVICE_ACCOUNTS` and the invoker grants are re-derived only by `fugaro update` (`internal/cli/update_access.go`, `initEngine.deriveAccess`; `deploy/terraform/gcp/modules/installation/credentials.tf:880`, "refused from the next update on"). The ticket route's launch scope reads the access node live (`credsvc.RTDBAccess`, `internal/cli/credentials_serve.go:1779`). The workspace service re-reads its roster every 60 seconds (`SECURITY.md`, "A workspace's own slip").
 - **verdict:** known and accepted (owner, 2026-12-05): a revoke takes effect at the next `fugaro update`. `SECURITY.md` now says so.
 - **owner:** none.
 
 ### CR11: review-job rows outlive their profile while the job model switch is off
 
 - **class:** S. The review table is a union of the deployed rows and the derived ones.
-- **evidence:** `RefreshCredentialsServiceJobAccounts` (`internal/infra/tfvars.go:1186-1230`) drops a review row only when the job record is declared (the job model switch on). With it off, a row whose profile or provider the config no longer names stays. `pairReview` (`internal/credsvc/review.go:504`) re-checks the row's account against the published policy on every call (`admittedAccounts`, `reviewAccountName`), so a removed or withdrawn account admits nothing.
+- **evidence:** `RefreshCredentialsServiceJobAccounts` (`internal/infra/tfvars.go:1181-1233`) drops a review row only when the job record is declared (the job model switch on). With it off, a row whose profile or provider the config no longer names stays. `pairReview` (`internal/credsvc/review.go:504`) re-checks the row's account against the published policy on every call (`admittedAccounts`, `reviewAccountName`), so a removed or withdrawn account admits nothing.
 - **verdict:** cleanup, not a fence gap (owner, 2026-12-05). A stale row can only serve an account that is still admitted to the repository.
 - **owner:** none by name; the job model switch removes the rows.
 
