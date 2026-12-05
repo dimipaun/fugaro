@@ -22,6 +22,7 @@ import (
 // the applied root's record, and this test fails on the git credential in
 // availableSecrets.
 func TestImageBuildServedNamesNoSecret(t *testing.T) {
+	serveBuildClassCLI(t)
 	fb, f := cloudBuildCheckout(t, false)
 	// No budget block at all is the loudest form of "no local budget.mode":
 	// the build is uncounted and still submitted
@@ -46,11 +47,52 @@ func TestImageBuildServedNamesNoSecret(t *testing.T) {
 	}
 }
 
+// serveBuildClassCLI fills the class list with the build's own class for one
+// test: the shipped list withdrew it (no build account may mint the ID token
+// the service asks for), and the mechanism stays tested for its return.
+func serveBuildClassCLI(t *testing.T) {
+	t.Helper()
+	saved := config.BuildServedSecretClasses
+	config.BuildServedSecretClasses = []string{config.BuildSecretClassGit, config.BuildSecretClassBuild}
+	t.Cleanup(func() { config.BuildServedSecretClasses = saved })
+}
+
+// TestImageBuildMountsAgainAfterTheBuildClassLeft is an installation whose
+// repository root was applied while the build class was served (its record
+// says the service serves it): with the class withdrawn the build mounts the
+// git credential again and hands the credential step no address, because the
+// build account cannot mint the ID token a fetch needs.
+func TestImageBuildMountsAgainAfterTheBuildClassLeft(t *testing.T) {
+	if config.BuildServesClass(config.BuildSecretClassBuild) {
+		t.Fatalf("config.BuildServedSecretClasses = %v serves the build class, which no build account can authenticate for", config.BuildServedSecretClasses)
+	}
+	fb, f := cloudBuildCheckout(t, false)
+	f.appendConfig(t, "credentials_service: { url: "+credentialsServiceURL+" }\n")
+	if url, err := buildServiceURL(&localcfg.Config{CredentialsService: &localcfg.CredentialsService{URL: credentialsServiceURL},
+		Repos: map[string]localcfg.Repo{"acme/app": {}}}, "acme/app", true); err != nil || url != "" {
+		t.Fatalf("buildServiceURL = %q, %v, want no address for a build that mounts its credential", url, err)
+	}
+
+	_, stderr, err := executeBuild(t, "image", "build", "--base", "b:1")
+	if err != nil {
+		t.Fatalf("the build failed: %v\n%s", err, stderr)
+	}
+	last := fb.Last()
+	if v, _ := last["availableSecrets"].(map[string]any); v == nil {
+		t.Errorf("the build names no secret: availableSecrets = %v", last["availableSecrets"])
+	}
+	subs, _ := last["substitutions"].(map[string]any)
+	if v := subs["_CREDENTIALS_SERVICE_URL"]; v != "" {
+		t.Errorf("the credential step was handed %v, want no address: it would fetch instead of reading its mount", v)
+	}
+}
+
 // TestBuildServiceURLReadsThePlanAndTheAppliedRoot: the switch a build is
 // submitted with is this run's plan where it has one, and the repository's
 // applied root otherwise, and a served repository this config records no
 // address for is refused rather than submitted without one (B4.9).
 func TestBuildServiceURLReadsThePlanAndTheAppliedRoot(t *testing.T) {
+	serveBuildClassCLI(t)
 	cases := []struct {
 		name    string
 		lc      *localcfg.Config
@@ -121,6 +163,7 @@ func TestBuildServiceURLReadsThePlanAndTheAppliedRoot(t *testing.T) {
 // Mutation (verified, run and restored): drop the refuseServedOnOldBase call
 // from runImageBuildCloud and the build is submitted.
 func TestImageBuildRefusesAServedBuildOnAnOldBase(t *testing.T) {
+	serveBuildClassCLI(t)
 	fb, _ := cloudBuildCheckout(t, false)
 	_, _, err := executeBuild(t, "image", "build", "--base", "ghcr.io/dimipaun/fugaro-base:0.26.0")
 	if err == nil {
