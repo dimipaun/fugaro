@@ -501,7 +501,7 @@ button.console-view[aria-current='page'] {
   box-shadow: inset 0 -2px 0 var(--live);
 }
 
-/* The fleet gauge and Halt fleet sit at the row's right end. */
+/* The fleet gauge sits at the row's right end. */
 div.console-gauge {
   display: flex;
   align-items: center;
