@@ -114,7 +114,6 @@ cached and nothing else going:
 
 - The retry the run shipped rebuilds on the cache the first attempt left; it does not wipe it. Emptying it compiles the whole dependency graph afresh, and the container's page cache with it, which is the killed row above — so 98 s is the figure that describes the step, and the 327 s row is a re-measure to take only if the retry ever stops keeping the cache.
 - `internal/cli` whole at `-p 1` does not finish inside 30m: measured at 1800 s, where the test timeout fired. That is why a package the first attempt named `[build failed]` is rebuilt with no test selected (`-run '^$'`) rather than re-run, and why `commands.test` shards the package three ways.
-- The retry runs `commands.rerun_failed` alone, with no second phase after it, so the 98 s rebuild comes out of whatever wall `timeouts.verify: 60m` has left when the first attempt ends.
 
 ## The two packages that are the step
 
