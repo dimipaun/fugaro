@@ -255,22 +255,20 @@ interface Screen {
   readonly mode: string | null
   readonly day: string | null
   readonly connection: string | null
-  readonly repos: readonly string[]
-  readonly counts: readonly string[]
+  /** each run row's repos cell, as drawn (the shortened list, D3705) */
+  readonly reposCells: readonly string[]
+  /** each repos cell's `title`: the run's whole repository list, on hover */
+  readonly reposTitles: readonly (string | null)[]
   readonly bars: readonly (string | null)[]
   readonly runs: readonly string[]
   readonly stages: readonly string[]
   readonly queued: readonly (string | null)[]
-  readonly killed: readonly (string | null)[]
-  readonly killText: string | null
+  /** the `killed` flag word on each run of a killed repository (D3704) */
+  readonly killedFlags: readonly string[]
   readonly flags: readonly string[]
   /** the rigor chip on each run row that carries one, in row order: empty when
    * no row's run is in the joined run list */
   readonly modes: readonly string[]
-  readonly sparkBars: number
-  /** each sparkline bar's own height, as drawn (`data-height`): the reading a
-   * clock that moved the burn window's cut would change */
-  readonly sparkHeights: readonly (string | null)[]
   readonly anchors: number
   readonly text: string
 }
@@ -293,18 +291,15 @@ function screen(page: Page): Promise<Screen> {
       mode: scope.querySelector('.live-mode')?.textContent ?? null,
       day: scope.querySelector('.live-day')?.textContent ?? null,
       connection: scope.querySelector('.live-connection')?.textContent ?? null,
-      repos: texts('.live-repo-name'),
-      counts: texts('.live-repo-counted'),
+      reposCells: texts('.live-run-repos'),
+      reposTitles: attributes('.live-run-repos', 'title'),
       bars: attributes('.live-bar', 'data-fill'),
       runs: texts('.live-run-id'),
       stages: texts('.live-run-stage'),
       queued: attributes('.live-run', 'data-queued'),
-      killed: attributes('.live-repo', 'data-killed'),
-      killText: scope.querySelector('.live-kill')?.textContent ?? null,
+      killedFlags: all('.live-run-flag[data-flag="killed"]').map((one) => one.textContent ?? ''),
       flags: texts('.live-run-flag'),
       modes: texts('.live-run-mode'),
-      sparkBars: all('.live-burn-bar').length,
-      sparkHeights: attributes('.live-burn-bar', 'data-height'),
       anchors: all('a').length,
       text: document.getElementById('live-mount')?.textContent ?? '',
     }
@@ -335,24 +330,10 @@ function theLastFrame(): JSONDoc {
  * frame: the mount and never the page (see this file's header). */
 const THE_MOUNT = '#live-mount'
 
-/** atAClock is one frame with its own `now` -- the document's clock, the stamp
- * this screen measures its burn window at -- moved by `seconds`. It is how a
- * test changes "what time the document says it is" without touching the wall
- * clock the spec runs on: a fixture is replayed, and a replay is read at the
- * timestamps it carries, so moving the document's own clock is the only way a
- * drawing derived from it can be made to move. */
-function atAClock(frame: JSONDoc, seconds: number): JSONDoc {
-  const now = frame['now']
-  if (typeof now !== 'string') throw new Error('the frame carries no clock reading')
-  const moved = Date.parse(now) + seconds * 1000
-  if (Number.isNaN(moved)) throw new Error(`the frame's clock reading is not a stamp: ${now}`)
-  return { ...frame, now: new Date(moved).toISOString().replace(/\.\d{3}Z$/, 'Z') }
-}
-
 /** withAKill is the last frame with its repository's switch thrown, which the
  * synthetic fixture deliberately does not carry: the design's "a killed
- * repository shows KILLED by <who> <time> \"<reason>\"" is asserted here rather
- * than hoped for in a recording. */
+ * repository flags its runs" (D3704) is asserted here rather than hoped for in a
+ * recording. */
 function withAKill(): JSONDoc {
   const frame = theLastFrame()
   // `JSONDoc` is the CLI's document as it arrived -- one JSON object, undecoded
@@ -431,21 +412,21 @@ test.describe('the Live screen', () => {
     expect(drawn.mode).toBe('observe')
     expect(drawn.day).toBe('2026-10-15')
     expect(drawn.connection).toBe('live')
-    expect(drawn.repos).toHaveLength(1)
-    expect(drawn.counts).toEqual(['$50.00'])
-    expect(drawn.sparkBars).toBeGreaterThan(0)
+    // One flat run table (D3704): every run carries a repos cell, and each cell
+    // holds its run's whole repository list on hover (D3705).
+    expect(drawn.reposCells).toHaveLength(drawn.runs.length)
+    expect(drawn.reposTitles).toEqual(Array.from({ length: drawn.runs.length }, () => 'r-4c25cf20/r-f1aa9214'))
     // No link is built on this screen (design section 4.3's gap 7), so the
     // window has nothing to click.
     expect(drawn.anchors).toBe(0)
   })
 
-  test('shows a killed repository\'s banner', async () => {
+  test('flags a run whose repository is killed', async () => {
     await mount(withAKill(), 'light')
     const drawn = await screen(page)
 
-    expect(drawn.killed).toEqual(['true'])
-    expect(drawn.killText).toContain('KILLED by')
-    expect(drawn.killText).toContain('runaway spend')
+    expect(drawn.killedFlags.length).toBeGreaterThan(0)
+    expect(drawn.killedFlags).toEqual(drawn.killedFlags.map(() => 'killed'))
   })
 
   test('shows the bucket side\'s queued row', async () => {
@@ -527,67 +508,24 @@ test.describe('the Live screen', () => {
     await expectGolden(page.locator(THE_MOUNT), 'live-dark.png', { spec: SPEC, consoleDir, testInfo })
   })
 
-  test('windows the burn sparkline at the document\'s own clock', async () => {
-    // The clock seam, proved in the window rather than read for. What this
-    // screen draws from a clock is the burn window: `sparkline` is a rate over
-    // the last `BurnWindow` **ending at the stamp its caller names**, and the
-    // stamp this screen names is `at` (`screens/live.ts`:
-    // `sparkline(history, repo.slug, at)`), which is the document's own `now`
-    // (`let at = document.now`) except for a stale feed, where it moves to the
-    // gap's stamp -- and this spec's mount passes no feed, so `at` is the
-    // document's `now` throughout. The history is observed at that same stamp,
-    // so two frames observed through one history and drawn at their own clock
-    // are the fixture's picture of that window; the same two frames with the
-    // last document's clock moved an hour on are drawn at a window that has lost
-    // the earlier of the two samples and still holds that last document's own.
-    //
-    // Mutation: a window cut at the renderer's wall clock instead (a `Date.now()`
-    // in `BurnHistory.window` or at its call site) fails the FIRST assertion
-    // below. The fixture's stamps are three days old, so both mounts window to
-    // nothing, and a window with no samples is not an empty chart: `spark`
-    // draws the one mark it draws when no document has been seen at all
-    // (`screens/live.ts`, the `line.bars.length === 0` branch), which carries no
-    // `data-height`. So `asRecorded.sparkBars` is 1, not 2, and the
-    // `sparkHeights.length` comparison further down is `1 < 1` rather than
-    // `1 < 2`. The re-mount assertions at the end still pass under that mutation
-    // -- the two mounts there are both the same empty mark -- which is exactly
-    // why the count and the height the window keeps are asserted first.
+  test('draws the same screen twice from the same documents', async () => {
+    // The frame a golden is taken from is a function of the documents and of
+    // nothing else -- which is what makes a committed baseline comparable at
+    // all. (The burn window this case used to prove at the document's own clock
+    // is no longer drawn: the flat table has no sparkline, D3704, so only the
+    // idempotence is left to hold here.)
     const observed = theFrames().slice(-2)
     expect(observed).toHaveLength(2)
 
     await mount(observed, 'light')
-    const asRecorded = await screen(page)
-    // The fixture's last two documents are one second apart (12:04:20Z and
-    // 12:04:21Z), so both samples are inside the window ending at the frame's own
-    // clock: two bars, each with the height it was measured at.
-    expect(asRecorded.sparkBars).toBe(2)
+    const first = await screen(page)
+    expect(first.runs).toHaveLength(2)
 
-    // The same documents with the last one's own clock an hour later: the window
-    // it is drawn at ends at `13:04:21Z`, so its cut is `12:59:21Z`, the sample
-    // the earlier document stamped at `12:04:20Z` is outside it, and the sample
-    // the LAST document stamped at `13:04:21Z` -- the drawing frame's own -- is
-    // still inside it. One bar, and it is that sample's measured height: what a
-    // window cut anywhere else loses is a MEASURED bar, never one of the marks
-    // for a sample that never arrived.
-    await mount([observed[0] as JSONDoc, atAClock(observed[1] as JSONDoc, 60 * 60)], 'light')
-    const anHourLater = await screen(page)
-    // The surviving bar is pinned, not just counted: a bar drawn for a sample
-    // that is not there is a gap mark (`—`, `formatReading`'s `GAP_MARK`), and a
-    // window with no samples at all is one bar too, so a count alone would read
-    // the same for the reading this test is about and for both of those.
-    expect(anHourLater.sparkBars).toBe(1)
-    expect(anHourLater.sparkHeights).toEqual([asRecorded.sparkHeights[1]])
-    expect(anHourLater.sparkHeights.length).toBeLessThan(asRecorded.sparkHeights.length)
-
-    // And the same two frames, at the same clock reading, draw the same screen
-    // twice: the frame a golden is taken from is a function of the documents and
-    // of nothing else -- which is what makes a committed baseline comparable at
-    // all.
     await mount(observed, 'light')
     const again = await screen(page)
-    expect(again.sparkHeights).toEqual(asRecorded.sparkHeights)
-    expect(again.text).toBe(asRecorded.text)
-    expect(again.runs).toEqual(asRecorded.runs)
+    expect(again.text).toBe(first.text)
+    expect(again.runs).toEqual(first.runs)
+    expect(again.reposCells).toEqual(first.reposCells)
   })
 
   test('has a golden for each theme the design names', () => {
@@ -634,7 +572,7 @@ test.describe('the Live screen', () => {
 
     // Rule 1, and the reason it is first: the words are the DOM's, so the system taking
     // every author colour away cannot take a state away with them.
-    expect(forced.words, 'the killed repository lost its word').toContain('KILLED by')
+    expect(forced.words, 'the killed repository lost its flag word').toContain('killed')
     expect(forced.words, 'the queued run lost its word').toContain('queued')
     expect(forced.words, 'the unreadable figure lost its mark').toContain('n/a')
     // The row boundary is still a boundary: the system forces a border to one of its own

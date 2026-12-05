@@ -1525,25 +1525,22 @@ main p {
  * design's inventory scan licenses a hook by.
  *
  * The task box is the reason this section exists. Rule 11 shows the **whole**
- * task text, never cut, so the box is bounded and scrolls rather than the
- * document shortening it -- and a 16 KiB task that pushed the two buttons off
- * the window would be a window an operator cannot answer.
+ * task text, never cut, so the box flows in the window and the window's own
+ * page scrolls rather than the box bounding it -- a 16 KiB task makes a long
+ * page, and the operator scrolls the window to read it (D3707).
  */
 
-/* `white-space: pre-wrap` with `overflow-wrap: anywhere` is what keeps the task
- * box bounded. This document's `main` is the body grid's only child, so it
- * auto-places into the `auto` column (base.css), whose base size is the item's
- * min-content contribution -- and a `<pre>`'s default `white-space: pre` makes
- * that contribution the longest line, so one unbroken 16 KiB line widens the
- * column and scrolls the page sideways. `pre-wrap` keeps the line breaks and the
- * spacing the text was written with while allowing a wrap, and `anywhere` -- not
- * `break-word`, which does not count toward min-content -- lets an unbroken
- * value break, so the box scrolls inside its bound instead of moving the window. */
+/* `white-space: pre-wrap` with `overflow-wrap: anywhere` is what keeps the box
+ * from widening the window. This document's `main` is the body's only child --
+ * a column (base.css) -- and a `<pre>`'s default `white-space: pre` makes its
+ * min-content contribution the longest line, so one unbroken 16 KiB line would
+ * widen the column and scroll the page sideways. `pre-wrap` keeps the line
+ * breaks and the spacing the text was written with while allowing a wrap, and
+ * `anywhere` -- not `break-word`, which does not count toward min-content --
+ * lets an unbroken value break, so the box stays inside the page. */
 .console-confirm-task {
-  max-height: 40vh;
   margin: 0 0 var(--space-md);
   padding: var(--space-xs);
-  overflow: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   color: var(--text);

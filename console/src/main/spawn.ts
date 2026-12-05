@@ -845,6 +845,12 @@ export type SpawnArgumentKind =
   | 'planWindowPlan'
   | 'planWindowNode'
   | 'planWindowPage'
+  // The perf log's one (the console-fixes December plan's GF7, D3715): the
+  // whole stage-timing record. The operation spawns nothing -- its write is the
+  // main process's own -- so the argument has no argv spelling at all, and this
+  // is the vocabulary's word for exactly that. It is not `stdin`: nothing
+  // reaches a child either, because there is no child.
+  | 'none'
 
 /**
  * SPAWN_KIND_FOR is the one place the two kind vocabularies are related: the
@@ -927,6 +933,11 @@ export const SPAWN_KIND_FOR: Record<ArgumentKind, SpawnArgumentKind> = Object.fr
   planWindowPlan: 'planWindowPlan',
   planWindowNode: 'planWindowNode',
   planWindowPage: 'planWindowPage',
+  // The perf log's record (GF7, D3715). The operation has no row in this table
+  // -- it spawns nothing -- so the mapping is never read; `none` is the word
+  // for an argument whose operation is not a spawn at all, and it keeps the
+  // `Record` total without claiming an argv spelling the record does not have.
+  perfRecord: 'none',
 })
 
 /** SpawnArgument is one declared argument of one command. `flag` is null for a
@@ -2568,6 +2579,12 @@ export function argvFor(
         if (typeof value !== 'string') refused(`${operation}'s ${spec.key} is not a string`)
         break
       }
+      case 'none': {
+        // The perf log's record (GF7, D3715): no row of this table declares the
+        // kind -- the operation spawns nothing -- so nothing is emitted and the
+        // case is here only to keep the switch exhaustive over the vocabulary.
+        break
+      }
       case 'title':
       case 'planTask': {
         // One word, `--flag=value`, and never two: a value inside the flag's
@@ -3043,6 +3060,7 @@ function emitsArgvWord(spec: SpawnArgument, value: ValidatedArgument): boolean {
     case 'secretScope':
       return value === 'project-wide'
     case 'stdin':
+    case 'none':
       return false
     case 'value':
     case 'limit':

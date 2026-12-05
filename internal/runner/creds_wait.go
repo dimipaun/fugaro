@@ -55,10 +55,37 @@ type exhaustedError struct {
 	// with a pause and zero for the other two actions. The job reads it and
 	// never chooses it (R8).
 	ResumeAt time.Time
+	// Why is the cause the service named for the suspension, one short closed
+	// line (C3): the credential's name, the upstream status and the reset
+	// source. Empty from a service that carries none, which is every release
+	// before this one, and the run then records and prints no cause.
+	Why string
 }
 
 func (e *exhaustedError) Error() string {
 	return "no credential is usable before " + e.Until.UTC().Format(time.RFC3339)
+}
+
+// whyOrDash is the cause as a log value: the line itself when there is one, a
+// dash when there is not, so a release-behind service's answer reads as an
+// absent cause rather than a blank field.
+func whyOrDash(why string) string {
+	if why == "" {
+		return "-"
+	}
+	return why
+}
+
+// withWhy appends the cause the service named to a sentence the run writes,
+// keeping the sentence's own words and adding nothing when there is no cause
+// (a service of a release behind, or an answer that carried none). It is how
+// a halt's detail, the suspend log line and pauseNotTaken's sentence carry the
+// cause on to the person who reads them (C3, D3184).
+func withWhy(sentence, why string) string {
+	if why == "" {
+		return sentence
+	}
+	return sentence + "; " + why
 }
 
 // noteExhausted is where the credential service's typed answer arrives, and
@@ -93,7 +120,7 @@ func (r *run) noteExhausted(e credsvc.ExhaustedUntil, action runstore.PauseActio
 		r.d.Log.Warn("the credential service answered exhausted-until between stages; ignoring it")
 		return
 	}
-	stop(&exhaustedError{Until: e.ResetAt.UTC(), Action: action, ResumeAt: resumeAt.UTC()})
+	stop(&exhaustedError{Until: e.ResetAt.UTC(), Action: action, ResumeAt: resumeAt.UTC(), Why: e.Why})
 }
 
 // followExhaustedAnswer carries out the action the exhausted answer named, and
@@ -126,13 +153,13 @@ func (r *run) noteExhausted(e credsvc.ExhaustedUntil, action runstore.PauseActio
 func (r *run) followExhaustedAnswer(ctx context.Context, stage, session string, ex exhaustedError) error {
 	until := ex.Until.UTC().Format(time.RFC3339)
 	if ex.Action != runstore.ActionHalt && r.reachedRigor() == rigor.Hotfix {
-		return r.haltNoCredential(fmt.Sprintf(
-			"a hotfix run never waits for a credential and never pauses: the credential service answered that no credential is usable before %s", until))
+		return r.haltNoCredential(withWhy(fmt.Sprintf(
+			"a hotfix run never waits for a credential and never pauses: the credential service answered that no credential is usable before %s", until), ex.Why))
 	}
 	switch ex.Action {
 	case runstore.ActionHalt:
-		return r.haltNoCredential(fmt.Sprintf(
-			"the credential service answered that no credential is usable before %s and that this run should end rather than wait for it", until))
+		return r.haltNoCredential(withWhy(fmt.Sprintf(
+			"the credential service answered that no credential is usable before %s and that this run should end rather than wait for it", until), ex.Why))
 	case runstore.ActionPause:
 		if _, err := resumeStage(stage); err != nil {
 			// A pause records the stage a resumed run must enter, so a pause in

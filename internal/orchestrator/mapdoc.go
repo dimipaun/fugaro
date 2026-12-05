@@ -35,10 +35,10 @@ const (
 )
 
 // MapSweepOffNote is what the health says when the coordinator's sweep is off
-// for the project: with no sweep there is no heartbeat and no stored collision,
-// so the map is the nodes and their dependencies alone, and a reader must not
-// draw the absence of overlap edges as "nothing overlaps".
-const MapSweepOffNote = "the coordinator sweep is off for this project, so the map carries no heartbeat and no overlap edge"
+// for the project: no heartbeat is read and a stored collision is not, so the
+// map's overlap edges are the pull requests two orchestrators share, and a
+// reader must not draw the absence of an overlap edge as "nothing overlaps".
+const MapSweepOffNote = "the coordinator sweep is off for this project, so no heartbeat is read and no stored collision is drawn"
 
 // MapDoc is `orchestrator map --json`: the project's active orchestrators, the
 // connections between them, and the coordinator's health.

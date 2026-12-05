@@ -207,8 +207,8 @@ token may be used by, and the field every other rule is built on — and adds th
 name to one profile's claude_accounts, so the profile's jobs may serve it. A key
 credential (--type openrouter or anthropic) is added to no profile's list and
 gets no job of its own: that list is what serves an account's Claude OAuth
-token, and a key credential's value is stored under the credential's own derived
-secret name, which no job mounts yet.
+token, and the credentials service serves a key credential's value, so no job
+of the account's own carries it.
 
 --repos defaults to this checkout's origin repository. A profile that lists
 accounts must write its own allow_repos, and every account it lists must cover
@@ -221,17 +221,19 @@ credentials block: the entry that lets a pool list the name as a member
 (fugaro accounts pool add). claude-oauth is the type this command's token step
 serves; openrouter and anthropic are the two key types, and a key is read the
 same way the token is — from stdin, or at the hidden prompt on your terminal —
-and stored project-wide under the credential's own derived secret name
-(credential-<name>-key) rather than the account's, so --profile is refused with
-them, and so is a name a profile already lists: a profile's list is what deploys
-the job mounting the account's token, and that job would read a container
-nothing writes. Take the name off that list first (fugaro accounts rm <name>
---profile <profile>) or declare the key credential under another name. vertex is
-built in and is never
-defined, and the two types the spec lists as future work are refused in words
-that say so. What carries a key credential's key to a model call is not
-installed by this command yet: the credential is declared and its key stored,
-and a run serves it once that half ships. Without the flag nothing but
+and served by the credentials service rather than by a job of the account's
+own, so --profile is refused with them, and so is a name a profile already
+lists: a profile's list is what deploys the job mounting the account's token,
+and that job would read a container nothing writes. Take the name off that list
+first (fugaro accounts rm <name> --profile <profile>) or declare the key
+credential under another name. An openrouter key is served by the credentials
+service through providers.<name>, which must already be declared: the key is
+entered once for the project under provider-key--<provider>, and providers.<name>
+carries the address and auth a routed call is served with. An OpenRouter model
+gets its route with fugaro models add <model id>. An anthropic key is stored
+under the credential's own derived secret name (credential-<name>-key). vertex
+is built in and is never defined, and the two types the spec lists as future
+work are refused in words that say so. Without the flag nothing but
 claude_accounts and the profile is written, which is what this command has
 always done.
 
@@ -6924,9 +6926,10 @@ Print every plan's graph under docs/, with each task's state from the runs.
 
 A task's state joins the graph to the runs the project's index holds:
 running with the stage of the run working on it, done when the run's pull
-request is merged, cancelled when the task's only run was, blocked while a
-task it needs is not done, ready when the work can start (the task a launch
-may act on), and not-started otherwise.
+request is merged or a commit on the default branch names its merge,
+cancelled when the task's only run was, blocked while a task it needs is
+not done, ready when the work can start (the task a launch may act on),
+and not-started otherwise.
 
 A run joins a task by the --plan-task its launch recorded, and only when it
 is a run of this checkout's own repository: a run of another repository
@@ -6943,13 +6946,18 @@ and one read asks about at most 32 pull requests, the newest runs' first.
 Whether a pull request is merged is asked of your own gh, when it is
 installed, and only about a pull request of this checkout's own
 repository: a run that recorded another repository's pull request is not
-merged here. Where gh cannot answer (a Bitbucket repository, no gh, a
-lookup that failed, one past the 32) a task whose run recorded a ready pull
-request shows done with the mark "merge unknown" rather than nothing.
+merged here. A task's merge is found from its own pull request when the run
+recorded one, else from a commit on the default branch whose subject names
+the plan and the task id, so a task merged there is done whatever its runs
+ended as. Where gh cannot answer (a Bitbucket repository, no gh, a lookup
+that failed, one past the 32) a task whose run recorded a ready pull request
+and whose merge no commit names shows done with the mark "merge unknown"
+rather than nothing.
 
---no-merges does not ask your gh at all: every task whose run recorded a
-ready pull request reads the same way, and the document says merges_read is
-false. It is the read a screen paints before merge state.
+--no-merges reads no merge state at all, from gh or the default branch:
+every task whose run recorded a ready pull request reads the same way, and
+the document says merges_read is false. It is the read a screen paints
+before merge state.
 
 Two artifacts that would be one plan id — docs/plans/foo.graph.json and
 docs/plans/foo/bar.graph.json both give plans/foo — cannot be joined apart,

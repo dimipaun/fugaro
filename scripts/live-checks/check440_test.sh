@@ -496,9 +496,15 @@ setup_case() { # name
   RUN440_ARGS=()
   RUN440_ENV=()
   MODE=ok
-  ACTIVE_TIMEOUT=3
-  CLI_TIMEOUT=10
-  LAUNCH_TIMEOUT=10
+  # Generous ceilings, not tight ones: every command here is a fake that answers
+  # at once, so the bound is never the thing under test in a case that does not
+  # override it — a tight bound only turns a loaded machine into a false FAIL
+  # (the launch reads as "did not finish", the bucket row as never reached). The
+  # cases that DO read a bound set their own value: launch-sleep (1s),
+  # no-feed and restore-slow (2s).
+  ACTIVE_TIMEOUT=30
+  CLI_TIMEOUT=30
+  LAUNCH_TIMEOUT=30
 }
 
 # iso_ago DAYS: an ISO stamp DAYS days ago. python3 is the clock because the two
@@ -539,9 +545,9 @@ run440() {
   RUN440_ARGS=()
   RUN440_ENV=()
   MODE=ok
-  ACTIVE_TIMEOUT=3
-  CLI_TIMEOUT=10
-  LAUNCH_TIMEOUT=10
+  ACTIVE_TIMEOUT=30
+  CLI_TIMEOUT=30
+  LAUNCH_TIMEOUT=30
 }
 run440_default() { run440 --installation "$INSTALLATION" --yes "$@"; }
 

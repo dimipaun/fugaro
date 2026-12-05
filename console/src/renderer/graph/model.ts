@@ -692,24 +692,33 @@ function compare(left: string, right: string): number {
  * a "+N more" card's (`#more:<after>`, after the cut point it belongs to, so one
  * plan with two cuts draws two cards the layout keys tell apart).
  *
- * Both begin with `#`, which no task id can: every id a plan document carries is
- * one element of a plan task id (`task.PlanTaskElemRE`), the same grammar
+ * Every card's id begins with `#`, which no task id can: every id a plan document
+ * carries is one element of a plan task id (`task.PlanTaskElemRE`), the same grammar
  * `--node` names a task with (`PLAN_WINDOW_NODE_RE`), and `#` is in neither. A
  * card's id is therefore never a task's. */
 export const WINDOW_DONE_ID = '#done'
 export const WINDOW_MORE_PREFIX = '#more:'
 
-/** WINDOW_DONE_WORD and WINDOW_MORE_WORD are the words the two cards are drawn
- * with: the title is the whole of what such a card says, and these are the two
- * halves it is made of. */
+/** WINDOW_QUIET_ID is the "N quiet plans" card's id (D3709): one node for every
+ * plan the read folded out of the picture because it had no running or ready
+ * task and no run in fourteen days. It is a card of the window's own, drawn in a
+ * column of its own -- a quiet plan is not one of the window's `plans` entries,
+ * so it has no column to sit in -- and like the other cards its id begins with
+ * `#`, which no task id can. */
+export const WINDOW_QUIET_ID = '#quiet'
+
+/** WINDOW_DONE_WORD, WINDOW_MORE_WORD and WINDOW_QUIET_WORD are the words the
+ * window's cards are drawn with: the title is the whole of what such a card
+ * says, and these are the words it is made of. */
 export const WINDOW_DONE_WORD = 'done'
 export const WINDOW_MORE_WORD = 'more'
+export const WINDOW_QUIET_WORD = 'quiet plans'
 
-/** WindowCardKind is which of the window's two cards a node is: the plan's
- * closed work as a count (D3533), or one cut point's hidden run (D3545). Both
- * are drawn as nodes of the graph -- that is what the two decisions ask for --
- * and the kind is what a drawing tells them apart by. */
-export type WindowCardKind = 'done' | 'more'
+/** WindowCardKind is which of the window's cards a node is: the plan's closed
+ * work as a count (D3533), one cut point's hidden run (D3545), or the folded
+ * quiet plans (D3709). Each is drawn as a node of the graph -- that is what the
+ * three decisions ask for -- and the kind is what a drawing tells them apart by. */
+export type WindowCardKind = 'done' | 'more' | 'quiet'
 
 /** WindowExpand is the expand arm of the contract's `PlanWindowRequest`: what a
  * card's own `expand` holds, and the request the entry hands the preload to read
@@ -744,6 +753,13 @@ export interface WindowInputs {
  * A page the window does not carry a plan for is dropped, and so is a node of a
  * page whose id the plan already draws: the window is the whole set of nodes, so
  * a page adds to the picture and never moves or renames what is on it.
+ *
+ * **A folded plan is not one of the window's `plans`** (D3709): the read folded
+ * it out, so the picture draws one card saying how many are folded and names the
+ * next one to read. The card asks for that plan by its own id -- the request a
+ * plan's own page is read with -- and the answer is drawn as the column the plan
+ * would have had, which is what makes a folded plan cost a press rather than a
+ * picture nobody can read.
  */
 export function buildWindowModel(inputs: WindowInputs): GraphModel {
   const pages = inputs.pages ?? []
@@ -760,7 +776,72 @@ export function buildWindowModel(inputs: WindowInputs): GraphModel {
     notShown += built.notShown
     columns.push({ stream: plan.plan, label: built.title, plans: [built] })
   }
+  // **The quiet fold** (D3709): a folded plan is read one at a time -- `--expand
+  // <plan>`, the answer a window of that plan -- and each answer is drawn as a
+  // column of its own, exactly as the plan would have been had the read not
+  // folded it. What is left folds into one card stating how many are still
+  // folded and naming the next one to read.
+  const quiet = inputs.window.quiet
+  if (quiet !== undefined && quiet.plans.length > 0) {
+    const folded = new Set(quiet.plans)
+    const read = new Map<string, PlanWindowPlan>()
+    for (const page of pages) {
+      if (page.node === null && folded.has(page.plan)) read.set(page.plan, page.page)
+    }
+    for (const plan of quiet.plans) {
+      const page = read.get(plan)
+      if (page === undefined) continue
+      if (columns.length >= GRAPH_MAX_PLANS) {
+        notShown += 1
+        continue
+      }
+      // The plan's own pages go with it, and never an empty list: the folded
+      // plan's window draws its own closed-work card and its own cut cards, and
+      // both are controls -- a cut page read for this plan adds its nodes to
+      // this column and advances the card's token, which an empty list would
+      // throw away, leaving a press that reads a page nothing ever draws.
+      const built = windowPlan(page, columns.length, pages.filter((each) => each.plan === plan), room)
+      room -= built.nodes.length
+      notShown += built.notShown
+      columns.push({ stream: plan, label: built.title, plans: [built] })
+    }
+    const left = quiet.plans.filter((plan) => !read.has(plan))
+    if (left.length > 0) {
+      if (columns.length >= GRAPH_MAX_PLANS) notShown += left.length
+      else columns.push(quietColumn(quiet.plans, read, left, room))
+    }
+  }
   return { tab: null, tabs: [], columns, chips: [], notShown }
+}
+
+/** quietColumn is the folded quiet plans as one column: one card stating how
+ * many are still folded, and the request that reads the next one. It is a column
+ * for the layout's own reason -- a stream is the unit the engine is handed, one
+ * run per stream -- and the card is the only node in it. */
+function quietColumn(
+  folded: readonly string[],
+  read: ReadonlyMap<string, PlanWindowPlan>,
+  left: readonly string[],
+  room: number,
+): GraphColumn {
+  const card = windowCard(
+    WINDOW_QUIET_ID,
+    WINDOW_QUIET_ID,
+    'quiet',
+    windowQuietTitle(left.length),
+    quietExpand(folded, read),
+  )
+  const plan: GraphPlan = {
+    id: WINDOW_QUIET_ID,
+    title: own(WINDOW_QUIET_WORD),
+    stream: WINDOW_QUIET_ID,
+    releases: [],
+    nodes: room > 0 ? [card] : [],
+    edges: [],
+    notShown: room > 0 ? 0 : 1,
+    estimate: null,
+  }
+  return { stream: WINDOW_QUIET_ID, label: plan.title, plans: [plan] }
 }
 
 /**
@@ -907,10 +988,11 @@ function windowNode(node: PlanWindowNode, where: string, at: number): GraphNode 
 }
 
 /**
- * windowCard is one of the window's own two cards: its title is the count it
- * states and nothing else -- no state word, because a card that is not a task has
- * no state, and "no state is a colour alone" is a rule about the words there are
- * rather than a word for every box.
+ * windowCard is one of the window's own cards: its title is the count it
+ * states -- a plan's closed work (D3533), the work a cut hides (D3545), or the
+ * quiet plans the read folded (D3709) -- and nothing else: no state word,
+ * because a card that is not a task has no state, and "no state is a colour
+ * alone" is a rule about the words there are rather than a word for every box.
  *
  * `expand` is the page behind it, or `null` once there is none: a card whose pages
  * have all been read keeps being drawn -- the count and the cut are the plan's own
@@ -943,6 +1025,21 @@ function windowDoneTitle(count: number): string {
  * the node the chain was cut at. */
 function windowMoreTitle(count: number): string {
   return `+${String(count)} ${WINDOW_MORE_WORD}`
+}
+
+/** windowQuietTitle is the quiet card's title (D3709): how many dormant plans
+ * the read folded and this picture still hides. */
+function windowQuietTitle(count: number): string {
+  return `${String(count)} ${WINDOW_QUIET_WORD}`
+}
+
+/** quietExpand is the request that reads the next folded plan: the folded plans
+ * are read one at a time in the read's own order, and this names the first one
+ * whose window is not in hand -- or `null` once every one has been read, which
+ * takes the card's control away. */
+function quietExpand(folded: readonly string[], read: ReadonlyMap<string, PlanWindowPlan>): WindowExpand | null {
+  const next = folded.find((plan) => !read.has(plan))
+  return next === undefined ? null : { expand: next }
 }
 
 /** doneExpand is the request that reads the page behind a plan's "N done" card:
