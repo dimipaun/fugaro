@@ -662,7 +662,7 @@ func addReviewVariant(out map[string]ProjectJob, coding map[string]ProjectJob, v
 			continue
 		}
 		return userErr("profiles.%s: the review variant of the account %q derives the job name %s and the service account %s, and the shared job %s of the account %q already holds them: a Claude account whose name ends in %q is the review variant of the account it names, and the review job would run as an account that mounts the App key. Rename that account (claude_accounts) and run fugaro update again",
-			v.Profile, v.Account, v.Job, v.ServiceAccount.AccountID, name, c.Account, credsvc.ReviewVariantSuffix)
+			v.Profile, v.Account, v.Job, v.ServiceAccount.AccountID, name, c.Account, config.ReviewVariantSuffix)
 	}
 	return addProjectJob(out, v)
 }
@@ -705,7 +705,7 @@ func reviewVariant(lc *localcfg.Config, j ProjectJob) ProjectJob {
 		Provider:       j.Provider,
 		Account:        account,
 		Job:            credsvc.ReviewJobName(j.Profile, j.Provider, account),
-		ServiceAccount: ServiceAccount{AccountID: saID, DisplayName: gcp.ProjectSADisplayName(j.Profile, j.Provider, account+credsvc.ReviewVariantSuffix)},
+		ServiceAccount: ServiceAccount{AccountID: saID, DisplayName: gcp.ProjectSADisplayName(j.Profile, j.Provider, account+config.ReviewVariantSuffix)},
 		Image:          j.Image,
 		CPU:            j.CPU,
 		Memory:         j.Memory,

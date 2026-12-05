@@ -37,6 +37,13 @@
 # TestReadMapNamesEveryLiteralPath then reads a path no other checkout has.
 /strace.log
 /test.json
+# The run's hand-back file: pr.md when the run wrote the pull request, followup.md
+# when a review sent it back. It is the run's own output, never repository content
+# (no root run-output is committed), and internal/ciselect indexes the untracked
+# files a checkout holds -- so an unignored one names a path no other checkout has
+# and leaves TestReadMapNamesNoMissingFile dangling the moment the run ends.
+/pr.md
+/followup.md
 # A local terraform init or test run in a Terraform root. Set TF_DATA_DIR
 # outside the tree instead: go:embed doesn't read .gitignore, and a
 # .terraform/ under deploy/terraform would put provider binaries in the fugaro

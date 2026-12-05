@@ -70,7 +70,7 @@ func admissionRunCfg(t *testing.T, kind, slugRepo, mode, capUSD, cfg, policy str
 	// run cannot place, and would halt these runs before the check they are
 	// about (TestJobIdentityRefusesANameItCannotPlace).
 	const workflow = "app"
-	b.deps.Execution = cloudRunExecution(gcp.JobName(slug, gcp.WorkflowVariant(workflow, "")))
+	b.deps.Execution = cloudRunExecution(gcp.JobName(slug, workflow))
 	store := runstore.Open(b.harness.bucket, slug, runID)
 	spec := &task.Spec{Version: 1, RunID: runID, Repo: "acme/app", Ref: "main", Workflow: workflow, Task: "Add a feature"}
 	b.taskWithLayer(spec)

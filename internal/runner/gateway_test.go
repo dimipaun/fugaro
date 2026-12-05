@@ -233,7 +233,7 @@ func TestCascadeEnforceWithoutCapsHaltsNoCap(t *testing.T) {
 	// job names.
 	g.deps.Local = false
 	g.deps.Project = "aurora"
-	g.deps.Execution = cloudRunExecution(gcp.JobName(repoSlug, gcp.WorkflowVariant("app", "")))
+	g.deps.Execution = cloudRunExecution(gcp.JobName(repoSlug, "app"))
 	g.deps.Env = append(g.deps.Env, "CLOUD_RUN_EXECUTION=exec-1")
 	b := publishPolicy(t, g, fmt.Sprintf(`{"version":%d,"allow_repos":["*"],"routing":{"claude":{"via":"cascade"}},"budget":{"mode":"enforce","allowed_models":["claude-sonnet-5-5"]}}`, projectpolicy.Version))
 	// Nothing to lease against, anywhere: the run may not begin.
@@ -1706,7 +1706,7 @@ func TestTestKnobIgnoredInCloud(t *testing.T) {
 	g.deps.Project = "aurora"   // and its job names the project, as every job does
 	// The execution the platform reports: the run's own per-repository job,
 	// so the admission places it (a cloud process with none is refused there).
-	g.deps.Execution = cloudRunExecution(gcp.JobName(repoSlug, gcp.WorkflowVariant("app", "")))
+	g.deps.Execution = cloudRunExecution(gcp.JobName(repoSlug, "app"))
 	g.deps.Env = append(g.deps.Env, "FUGARO_TEST_ALLOW_ROUTING_SETTINGS=1", "CLOUD_RUN_EXECUTION=exec-1")
 	rec, err := g.run(t)
 	if err == nil || rec.Status != runstore.StatusInfraError || !strings.Contains(rec.Reason, "ANTHROPIC_BASE_URL") {

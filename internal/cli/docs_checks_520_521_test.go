@@ -66,6 +66,10 @@ var visionChecks = []struct{ number, run, script, scriptTest string }{
 func TestDocsChecks520521AreRegistered(t *testing.T) {
 	register := readDoc(t, liveChecksDoc)
 	for _, c := range visionChecks {
+		rowMarker, sectionMarker := "**owner-run, not run.**", "**not run.**"
+		if c.number == "521" {
+			rowMarker, sectionMarker = "**owner-run. attempted 2026-12-04, blocked by #4765**", "**attempted 2026-12-04, no result.**"
+		}
 		row := bitbucketWorkspaceCheckRowRE(c.number).FindString(register)
 		if row == "" {
 			t.Errorf("%s's register has no `| %s |` row: Check %s is written below it, and the table is where a reader finds it", liveChecksDoc, c.number, c.number)
@@ -78,7 +82,7 @@ func TestDocsChecks520521AreRegistered(t *testing.T) {
 				// The register's own marker for an owner-run check that has not
 				// been run: a row that lost either half reads as something an
 				// agent did, on a sandbox.
-				"**owner-run, not run.**",
+				rowMarker,
 				"no agent runs any step of it",
 				// The installation this check must never touch.
 				"never `belong`",
@@ -112,7 +116,7 @@ func TestDocsChecks520521AreRegistered(t *testing.T) {
 		}
 		flat := strings.ToLower(flattenDoc(section))
 		for _, want := range []string{
-			"**not run.**",
+			sectionMarker,
 			"no agent runs any step of it",
 			"never `belong`",
 			c.run,
