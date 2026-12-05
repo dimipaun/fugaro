@@ -1106,6 +1106,7 @@ run_check() { # run_check DIR ENV... [-- ARGS...]
     CHECK292_REBUILD_TIMEOUT_SECONDS=30 CHECK292_CHECK_TIMEOUT_SECONDS=20 \
     CHECK292_LOG_WAIT_SECONDS="${CHECK292_LOG_WAIT_SECONDS:-2}" \
     CHECK292_LOG_POLL_SECONDS=1 CHECK292_STAGE_WAIT_SECONDS=5 \
+    CHECK292_TICK_MS=50 \
     ${args[@]+"${args[@]}"} \
     bash ${bashargs[@]+"${bashargs[@]}"} "$script" ${cli[@]+"${cli[@]}"} >"$dir/out" 2>"$dir/err" || status=$?
   out=$(cat "$dir/out")
