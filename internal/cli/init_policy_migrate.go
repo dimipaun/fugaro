@@ -2140,13 +2140,17 @@ func (s *policyMigrateStage) Verify(ctx context.Context) error {
 		// A publish that landed is a node the config states what it says: the
 		// write is the whole of the fix, and a node that still differs is a
 		// publish this Fugaro would make again on every run.
-		// The write emptied the cascade's retired members (RetireRelease2), which
-		// this run's in-memory config still states until the file is rewritten.
+		// A node release 2 marked had its retired members emptied
+		// (RetireRelease2), which this run's in-memory config still states until
+		// the converge's tail rewrites the file (migrateRouting), so the config is
+		// compared as that file will hold it.
 		lc := *s.m.lc
-		if lc.CredentialCascade != nil {
-			c := *lc.CredentialCascade
-			c.Fallback, c.WaitThreshold = "", ""
-			lc.CredentialCascade = &c
+		if p.ModelRouting != nil && p.ModelRouting.MigratedRelease >= jobModelRoutingRelease2 {
+			if lc.CredentialCascade != nil {
+				c := *lc.CredentialCascade
+				lc.CredentialCascade = &c
+			}
+			lc.RetireRelease2Members()
 		}
 		if drift := policyConfigDrift(&lc, p, s.m.identities); len(drift) > 0 {
 			return fmt.Errorf("the published policy was written but still does not carry what the local config states (%s)", memberListText(drift))
