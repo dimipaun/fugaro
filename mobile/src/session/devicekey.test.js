@@ -142,3 +142,30 @@ test('a store without the primitive refuses at construction, not at the first si
   assert.throws(() => new DeviceKeyStore({ port: new MemorySecureStore(), ed25519: {} }), TypeError);
   assert.throws(() => new DeviceKeyStore({ port: null, ed25519 }), TypeError);
 });
+
+test('a seed the pairing flow drew is adopted under the project it names', async () => {
+  // M2's own entry: the flow draws the seed before the project is known, sends
+  // the public half in the pair request, and adopts the same seed once the
+  // answer names the project. The public half it already sent is the one the
+  // store now derives, or the key signing every refresh is not the key the
+  // project recorded.
+  const port = new MemorySecureStore();
+  const store = new DeviceKeyStore({ port, ed25519 });
+  const seed = ed25519.utils.randomSecretKey();
+  const adopted = await store.adopt('fugaro-example', seed);
+  assert.equal(adopted.ok, true);
+  assert.deepEqual(adopted.publicKey, ed25519.getPublicKey(seed));
+  assert.deepEqual(port.keys(), ['fugaro.device-key.fugaro-example']);
+  // ... and the held key is the adopted one, not a fresh draw.
+  assert.deepEqual((await store.publicKey('fugaro-example')).publicKey, adopted.publicKey);
+  const signed = await store.sign('fugaro-example', new Uint8Array([7]));
+  assert.equal(ed25519.verify(signed.signature, new Uint8Array([7]), adopted.publicKey), true);
+
+  // A second adopt would orphan every token bound to the first, exactly as a
+  // second create would, so it is refused the same way.
+  assert.equal((await store.adopt('fugaro-example', ed25519.utils.randomSecretKey())).code, DEVICE_KEY_CODES.ALREADY_HELD);
+  // ... and a seed that is not 32 bytes never reaches the store.
+  assert.equal((await store.adopt('fugaro-new', new Uint8Array(31))).code, DEVICE_KEY_CODES.BAD_SEED);
+  assert.equal((await store.adopt('fugaro-new', 'not bytes')).code, DEVICE_KEY_CODES.BAD_SEED);
+  assert.deepEqual(port.keys(), ['fugaro.device-key.fugaro-example']);
+});

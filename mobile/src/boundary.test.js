@@ -200,6 +200,13 @@ const RULES = [
     // an egress. The rule reads the token in any spelling and cannot tell a file
     // read from a network call, so the file is named here deliberately and read
     // whole like the rest: the bytes never leave the device.
+    //
+    // `src/pairing/session.js` is M2's: the pairing flow's one POST to a
+    // project's `/mobile/v1/pair`, where the scanned invite's assertion and the
+    // new device's public key leave the phone. It is a new egress on purpose and
+    // named here for the same reason as the rest -- it is the file a reviewer
+    // reads whole to see what a pairing discloses, which the payload's own
+    // parsing (`payload.js`, no port) is what keeps small.
     allow: [
       'src/voice-switch/hop.js',
       'spike/src/firebase/idp.js',
@@ -209,6 +216,7 @@ const RULES = [
       'src/continuity/restore.js',
       'src/jobs/runs.js',
       'src/share/file-text.js',
+      'src/pairing/session.js',
     ],
     why: 'P5.3.7: the egress path is the only thing in the app that talks to a third party, and a second file that could open the network is a second place a byte could leave from',
   },

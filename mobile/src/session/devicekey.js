@@ -72,6 +72,8 @@ export const DEVICE_KEY_CODES = Object.freeze({
   ABSENT: 'absent',
   /** A stored seed is not one this module could have written. */
   UNREADABLE: 'unreadable',
+  /** A seed handed to `adopt` is not the 32 bytes a device key is. */
+  BAD_SEED: 'bad-seed',
   /** The platform store refused the write or the delete. */
   STORE_FAILED: 'store-failed',
   /** Something that is not bytes was handed to `sign`. */
@@ -181,6 +183,47 @@ export class DeviceKeyStore {
       await this.#port.setItem(deviceKeyItem(projectId), encodeBase64url(seed));
     } catch {
       // Loud, and what the platform said is not carried: it may quote the value.
+      return refuse(DEVICE_KEY_CODES.STORE_FAILED, 'projectId');
+    }
+    return Object.freeze({ ok: true, publicKey });
+  }
+
+  /**
+   * Store a seed this device already drew for `projectId` and return its public
+   * half -- the pairing flow's own entry (M2).
+   *
+   * **Why this exists beside `create`.** A pair request carries the new device's
+   * public key, but the QR names an endpoint and no project id, so the id the key
+   * belongs under arrives only with the answer (`session.js`'s header). So the
+   * flow draws the seed itself, sends the public half, and adopts the *same* seed
+   * once the project is known. `create` cannot serve that order, and letting the
+   * flow write the keychain item itself would put a second writer on the one
+   * spelling this module owns -- the place a key goes missing.
+   *
+   * **The seed is validated like any other.** A seed that is not 32 bytes would
+   * be stored as a key nothing can derive; `create`'s `ALREADY_HELD` refusal
+   * applies here too, because adopting over a held key would silently orphan
+   * every token bound to it.
+   */
+  async adopt(projectId, seed) {
+    if (!isProjectKeyId(projectId)) return refuse(DEVICE_KEY_CODES.BAD_PROJECT, 'projectId');
+    if (!(seed instanceof Uint8Array) || seed.length !== DEVICE_KEY_SEED_BYTES) {
+      return refuse(DEVICE_KEY_CODES.BAD_SEED, 'seed');
+    }
+    let existing;
+    try {
+      existing = await this.#port.getItem(deviceKeyItem(projectId));
+    } catch {
+      return refuse(DEVICE_KEY_CODES.STORE_FAILED, 'projectId');
+    }
+    if (existing !== null && existing !== undefined) return refuse(DEVICE_KEY_CODES.ALREADY_HELD, 'projectId');
+    const publicKey = this.#ed25519.getPublicKey(seed);
+    if (!(publicKey instanceof Uint8Array) || publicKey.length !== DEVICE_PUBLIC_KEY_BYTES) {
+      return refuse(DEVICE_KEY_CODES.BAD_PRIMITIVE, 'publicKey');
+    }
+    try {
+      await this.#port.setItem(deviceKeyItem(projectId), encodeBase64url(seed));
+    } catch {
       return refuse(DEVICE_KEY_CODES.STORE_FAILED, 'projectId');
     }
     return Object.freeze({ ok: true, publicKey });
