@@ -164,7 +164,7 @@ const ELEMENT_PREFIX = /^(?:a|aside|button|code|dd|details|div|dl|figure|form|g|
  * its hooks are named after the section rather than after the tab, because a
  * person reading the tree cannot tell a kind's table from the tab's own panels
  * otherwise. §2.15 is the table that names them. */
-const HOOK = /^(?:(?:live|spend|projects|policy|run|degraded|graph|coordinator|console|unavailable|installation|notice|manage)(?:-[a-z0-9-]+)?|(?:data|aria)-[a-z0-9-]+|hidden)$/
+const HOOK = /^(?:(?:live|spend|projects|policy|run|degraded|graph|coordinator|console|unavailable|installation|notice|manage)(?:-[a-z0-9-]+)?|(?:data|aria)-[a-z0-9-]+|hidden|clip)$/
 
 /** CLASS_HOOK is the class half of `HOOK`, and `SUFFIX` is the shorthand §2.7
  * and §2.8 write their hook sets with: the degraded screen's section is two
@@ -181,6 +181,10 @@ const HOOK = /^(?:(?:live|spend|projects|policy|run|degraded|graph|coordinator|c
  * is where they are listed; `hidden` is the attribute the theme puts a thing
  * away with, and the reset's `[hidden]` rule is the one rule that selects it.
  *
+ * **`clip` is the second hook with no family.** §2's own facts name it -- "A
+ * long value is cut, not scrolled" -- because every screen may cut a cell with
+ * it, so it carries neither a screen's prefix nor a `data-*` name (D3707).
+ *
  * **§2.7 abbreviates two ways in one paragraph, so both are read.** The run row
  * is `degraded-run-id`, `-repo`, `-status`, ... — the suffix **replaces** the
  * last segment (`degraded-run-repo`) — while the feed age is `degraded-since` +
@@ -194,7 +198,7 @@ const HOOK = /^(?:(?:live|spend|projects|policy|run|degraded|graph|coordinator|c
  * follows, and any token that is neither is skipped -- so the `-num` of §2.10's
  * prose, which follows a `cell(...)` signature rather than a hook, licenses
  * nothing. */
-const CLASS_HOOK = /^(?:live|spend|projects|policy|run|degraded|graph|coordinator|console|unavailable|installation|notice|manage)-[a-z0-9-]+$/
+const CLASS_HOOK = /^(?:(?:live|spend|projects|policy|run|degraded|graph|coordinator|console|unavailable|installation|notice|manage)-[a-z0-9-]+|clip)$/
 
 /** SUFFIX is one `-suffix`, or a run of them joined by `/` as §2.7's
  * `-word`/`-at`/`-age` is written. */
