@@ -106,6 +106,7 @@ As of 2026-12-05 (US Eastern), read from `main` at `c191c0b92`, the pull request
 
 | Spec | State |
 | --- | --- |
+| coupling-rigidity-audit | 0/5 merged; plan only, nothing approved: reconciled and planned 2026-12-05 (spec, reconciliation, plan and graph in one documents pull request); five local tasks, A1 and P0 first |
 | gitlab-support | parked by the owner: 0 merged; not built until a named need (a GitLab customer or repository), and then only after its own reconciliation of tokens and `Draft:` semantics (D610); no plan, no reconciliation written, nothing approved |
 | voice-module, collateral, backlog, plans, design | no plan or not a spec (plans holds v1's milestone plans M0 to M6, design holds v1 and update-in-flight) |
 

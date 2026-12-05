@@ -1,0 +1,129 @@
+# Reconciliation: the coupling and rigidity audit agent
+
+Checked against `origin/main` at `cf262c1a3` on 2026-12-05. **Where this document disagrees with
+[spec.md](spec.md), it wins.**
+
+The spec is one capability (an agent that audits and reports), so there is no capability map.
+
+## 1. Assumptions
+
+- **A1.** The agent audits this repository, Fugaro. It is a contributor's tool, not a feature shipped
+  to Fugaro users (D3740 confirms).
+- **A2.** The agent writes nothing. The session that invokes it writes the report from what it
+  returns.
+- **A3.** The 25-finding cap is the report's. A partial pass (one class) may hold more candidates;
+  the report keeps at most 25.
+- **A4.** "No cloud calls" covers `fugaro` commands that read the cloud (`settings`, `runs ls`,
+  `doctor`). The agent reads the checkout and `git` only.
+- **A5.** "Launcher" is the launch path of `fugaro run` (`internal/cli/run.go`) and the credentials
+  service's launcher class (`FUGARO_LAUNCHER_ACCOUNTS` in `internal/cli/credentials_serve.go`).
+  "Deployer" is `internal/infra` (the tfvars derivation, `projectjobs.go`) and the `setup` and
+  `update` stages that drive it (`internal/cli/init_stages.go`, `internal/cli/update_*.go`).
+
+## 2. Spec concept against what the repository already has
+
+| Spec concept | What the repository has |
+| --- | --- |
+| Class C, coupling between independent concepts | CLAUDE.md's rule "The concepts stay orthogonal", with "A reviewer flags any change that couples them" (F1) |
+| An audit of coupling | `docs/repo-coupling-audit/report.md`: RC1–RC107, coupling to one repository's identity, and B1–B19 with the owner's rulings (D3237) (F2) |
+| The example: a table rendered into the environment, read once | `FUGARO_JOB_ACCOUNTS`, live on `main` (F3) |
+| A read-only agent definition | None in the repository: `.claude/` holds `rules/`, `skills/` and `settings.json`. The two reviewer agents are the owner's own, outside the tree |
+| A report in `docs/` | The repo-coupling audit's `report.md` is the precedent (D3741) |
+
+## 3. Findings
+
+- **F1. Exists.** CLAUDE.md "The concepts stay orthogonal" already states class C as a rule for jobs,
+  credentials, models, repositories and images. Consequence: the agent's brief cites that rule, and a
+  class C finding names the two concepts in its terms.
+- **F2. Exists.** `docs/repo-coupling-audit/report.md` inventories coupling to a repository (RC1–RC107).
+  Class C is wider (any pair of concepts) and class S is new. Consequence: a finding the old report
+  already holds cites its RC id instead of re-deriving it (D3743). RC77 is the spec's example, filed
+  there as "Owned: M2", and it is still on `main`; an "owned elsewhere" row is not a resolution, so
+  the new report says who owns each finding and whether that owner has a plan.
+- **F3. Exists (the calibration case).** The spec's example is live on `main`:
+  - `infra.CredentialsJobAccounts` (`internal/infra/tfvars.go`) builds the table from the local
+    config's repositories with a workflow and refuses an empty one;
+  - the installation module's `credentials_service` validation
+    (`deploy/terraform/gcp/modules/installation/variables.tf`) requires "at least one job";
+  - `credentials.tf` in the same module renders it into `FUGARO_JOB_ACCOUNTS`, and `mobile_service.tf`
+    renders the same value into the mobile service;
+  - `serveCredentials` (`internal/cli/credentials_serve.go`) reads it once at start;
+  - `credsvc.NewAuthenticator` (`internal/credsvc/auth.go`) refuses a configuration with no job
+    account of any class.
+
+  Consequence: the first pass must report this coupling with every guard above, or the agent's brief
+  is defective (D3743). This is the report's acceptance test.
+- **F4. Wrong (minor).** The spec quotes the refusal as `no repository job to bind the service to`. The
+  text is "the installation has no repository job to bind the credentials service to (…)".
+  Consequence: the signals are patterns to search for, not literal strings.
+- **F5. Gap.** The spec's Rules call a deliberate boundary "class B"; its classes are C and S, and its
+  Output calls it a verdict. B1–B19 are also taken by the repo-coupling audit. Resolution R1.
+- **F6. Gap.** `SECURITY.md` ("The credentials service") and the code comments cite D143 (fail closed)
+  for the empty-table refusal. A seed of documented boundaries (D3744) would exempt the calibration
+  case if a document's say-so were enough. Resolution R2.
+- **F7. Exists, elsewhere.** The table already has owners: `docs/job-model/spec.md` ("What goes": the
+  repository comes from the run identity), `docs/provider-routes-onboarding` open item O2, and the
+  owner's three drafts (credentials without a repository, a runtime repository table, the identity
+  carrying the repository), which are on no branch of the repository (U1). Consequence: the report names
+  them as the finding's owners and does not propose a design (spec, Scope and limits).
+- **F8. Rule.** `.claude/rules/credentials-service.md` says `update` deploys the service for every
+  installation; the code refuses one whose config names no repository with a workflow (F3). This is
+  the documents-against-code split the spec warns about. Consequence: the format gives every finding a
+  "rests on" line, code or documents, with the commit it was read at.
+- **F9. Exists (a class S candidate).** #4581 ("the credentials service's shared table only grows
+  between machines", D3472) is a refresh that unions and never removes, the spec's own S signal.
+  Consequence: a candidate the S pass must classify against D3472; this document gives no verdict.
+- **F10. Gap.** The spec names the launcher and the deployer, not code. Resolution A5.
+- **F11. Gap.** In workspace mode `serveCredentials` reads the same names from the workspace root.
+  It is outside the first pass (D3742), so the report lists it under "areas not covered".
+- **F12. Gap.** "No builds that write": `go build` and `go test` write caches. Consequence: the agent
+  has no Edit or Write tool, runs no `go`, `npm` or `terraform` command, and checks tests by reading
+  them (method step 4), never by running them.
+- **F13. Gap.** Nothing tests an agent definition. Consequence: the agent file's acceptance is a
+  frontmatter check, and the agent's real test is the calibration case (F3) in the report.
+- **F14. Gap.** "Ranked by cost to a user" has no measure. Resolution R3.
+- **F15. Rule.** `.claude/**` and an agent's prompt are security paths (CLAUDE.md's reviewer routing).
+  Consequence: the agent file and its format contract are reviewed at opus.
+
+## 4. Resolutions
+
+- **R1.** "Deliberate" is a verdict, not a third class. Finding ids are `CR1`… (coupling and
+  rigidity); no `B` id.
+- **R2.** A seeded document is a claim, not an exemption. The verdict "deliberate boundary" stands only
+  where the reason the document gives still holds for the code at the read commit; otherwise the
+  finding says which part of the reason lapsed. This is the spec's method step 3 applied to the seed.
+- **R3.** The ranking: first who hits it (every new project, then every repository change, then
+  operators only), then how often, then how the user learns of it (a refusal that names the cause
+  ranks below one that does not). The format contract (C1) states it.
+
+## 5. Decisions
+
+| # | Question | Recommendation | Answer |
+| --- | --- | --- | --- |
+| D3740 | What is the agent? | A read-only `.claude/agents/coupling-auditor.md` in the repository, reviewed in a pull request and reused for the second pass. Alternatives: the owner's own agent outside the tree, a plugin skill for every user, or a one-off audit | 2026-12-05: as recommended. A reviewed file in the tree that a second pass reuses |
+| D3741 | Where does the report live? (spec open question 3) | `docs/coupling-rigidity-audit/report.md`, as the repo-coupling audit did. Cost: the tree may be public | 2026-12-05: as recommended. Later specs cite finding ids by path |
+| D3742 | Which areas first? (spec open question 1) | The spec's own: the credentials service, the launcher, installation Terraform, the deployer and the stages between (A5) | 2026-12-05: as recommended. The workspace service waits for a second pass (F11) |
+| D3743 | How are known couplings treated? | Report them, each marked with its owner, and use the repository table as the calibration case | 2026-12-05: as recommended. The calibration case is the report's acceptance (F3) |
+| D3744 | Deliberate statics not written down? (spec open question 2) | Seed from documents only: `.claude/rules/credentials-service.md`, `SECURITY.md`, `docs/ground-rules`, D3237's kept list; anything else is "unclear" | 2026-12-05: as recommended. Seeds are claims to check (R2) |
+| D3745 | How are approved tasks executed? | Locally, by subagents in worktrees, one pull request per task, no cloud runs | 2026-12-05: as recommended. The auditor makes no cloud call anyway |
+
+## 6. Open tensions
+
+None.
+
+## 7. Open items
+
+- **O1.** The repository table's fix is the owner's own drafts' (F7), not this plan's. The report
+  points at them.
+- **O2.** The second pass (the rest of the repository, the workspace service included) runs only when
+  the owner asks (spec, Scope and limits).
+
+## 8. UNVERIFIED
+
+- **U1.** Whether the owner's three drafts on the repository table are the live plan for it. They are
+  in another session's scratch space, not on any branch. The owner settles it.
+- **U2.** Whether a `tools` list in an agent's frontmatter can hold Bash to read-only commands. Assumed
+  not: read-only rests on the brief and on the absence of Edit and Write. The first local run settles
+  what the tool allows.
+- **U3.** Whether the mobile service reads `FUGARO_JOB_ACCOUNTS` at runtime. Only its Terraform
+  rendering was read. The first pass settles it (F3).
