@@ -1024,6 +1024,22 @@ func CredentialsJobAccounts(lc *localcfg.Config) ([]CredentialsJob, error) {
 	return out, nil
 }
 
+// CredentialsNamesRepositoryJob is whether the local config names a repository
+// with a workflow — the rows CredentialsJobAccounts builds the service's table
+// from. A config that names none has no table for the service, so its bundle
+// container is not created either, and this is the typed answer to that
+// question: CredentialsJobAccounts refuses the same state with an error, and
+// its error is not a marker, because it also refuses a repository that names no
+// git provider — a state with a different remedy.
+func CredentialsNamesRepositoryJob(lc *localcfg.Config) bool {
+	for _, r := range lc.Repos {
+		if len(r.Workflows) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // credentialsJobKey is one row's sort key and its identity: the three fields
 // the service derives a caller's job from, joined so that two rows are the same
 // row exactly when they name the same job. The separator is a NUL, which no

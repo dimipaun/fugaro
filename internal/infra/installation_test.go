@@ -317,6 +317,33 @@ claude_accounts: {bmb: {allow_data_to: ["acme/sandbox"]}}
 	}
 }
 
+// TestCredentialsNamesRepositoryJob: the typed answer to "does this config name
+// a repository with a workflow", which CredentialsJobAccounts states as an
+// error and cannot be read from — the same error is a repository that names no
+// git provider, a state with a different remedy.
+func TestCredentialsNamesRepositoryJob(t *testing.T) {
+	if !CredentialsNamesRepositoryJob(credentialsLC(t)) {
+		t.Error("a config naming a repository with a workflow reads as none")
+	}
+	// A repository with no workflow is no job of the service's, and a config
+	// naming none has no table at all.
+	for _, yaml := range []string{
+		credentialsBudgetYAML + "repos:\n  acme/sandbox: { provider: bitbucket, base_branch: master, workflows: [] }\n",
+		credentialsBudgetYAML,
+	} {
+		if CredentialsNamesRepositoryJob(parseLC(t, yaml)) {
+			t.Errorf("a config with no repository workflow reads as one:\n%s", yaml)
+		}
+	}
+	// A repository that names no git provider still has a workflow, so the
+	// answer is yes: the config names a job, and CredentialsJobAccounts' refusal
+	// about the provider is a different state.
+	noProvider := parseLC(t, credentialsBudgetYAML+"repos:\n  acme/sandbox: { workflows: [web] }\n")
+	if !CredentialsNamesRepositoryJob(noProvider) {
+		t.Error("a repository with a workflow but no provider reads as no repository job")
+	}
+}
+
 // CredentialsReviewJobAccounts is the review class's admitted set as the
 // service's environment carries it (FUGARO_REVIEW_JOB_ACCOUNTS), and it is
 // read off the deployment's own derivation rather than spelled a second time:

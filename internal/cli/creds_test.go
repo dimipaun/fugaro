@@ -31,6 +31,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/gitprov/github"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 )
 
 // This file is C1.25's tests: `fugaro creds set` and `fugaro creds ls`, the
@@ -1220,6 +1221,96 @@ func TestCredsLsRefusesAnUnreadableBundle(t *testing.T) {
 	assertNoValue(t, out+errOut+err.Error(), value)
 	if n := f.writes(); n != writes {
 		t.Fatalf("%d version(s) were written over a document that could not be read", n-writes)
+	}
+}
+
+// TestBundleMissingNamesItsNextStep: the refusal an operator reads when the
+// bundle container is absent ends with the one command that repairs THIS
+// config, chosen from the config the container was selected from. The
+// container is created by installation Terraform from the local config's
+// repository jobs, so an installation that names no repository with a workflow
+// has none to create it and is repaired by the merge and `fugaro setup`; every
+// other config — one with a repository job, and a workspace's own project,
+// whose bundle has no job table by design — by `fugaro update`.
+func TestBundleMissingNamesItsNextStep(t *testing.T) {
+	// The container is absent in every case (nothing is seeded), and the config
+	// the store was selected from is the only thing that changes: the
+	// installation's own, a first-time project's, and a workspace's.
+	fixture := func(t *testing.T) (*cloudFixture, string) {
+		t.Helper()
+		sm := gcpfake.NewSecrets(t)
+		sm.AllowAccess()
+		return newCloudFixture(t, "secret_manager: "+sm.URL+"/"), credsvc.BundleSecretID("aurora")
+	}
+
+	// An installation with a repository job: `fugaro update` converges it.
+	_, id := fixture(t)
+	_, _, err := execute(t, "creds", "ls")
+	if err == nil {
+		t.Fatal("a missing bundle was not refused")
+	}
+	msg := err.Error()
+	if !strings.HasPrefix(msg, "the credentials service's bundle container "+id+" is not in project proj-1234: ") {
+		t.Errorf("the refusal does not keep the pinned prefix and the container's own name: %s", msg)
+	}
+	if !strings.HasSuffix(msg, "run `fugaro update`") {
+		t.Errorf("an installation with a repository job is not told to run `fugaro update`: %s", msg)
+	}
+	if strings.Contains(msg, "fugaro setup") {
+		t.Errorf("an installation with a repository job is given the first-time setup advice: %s", msg)
+	}
+
+	// A first-time project: the config names no repository with a workflow, so
+	// there is no job table and no container until the merge and `fugaro setup`.
+	f, _ := fixture(t)
+	f.rewriteConfig(t, "repos:\n  acme/app: { provider: github, base_branch: main, workflows: [web] }\n", "")
+	_, _, err = execute(t, "creds", "ls")
+	if err == nil {
+		t.Fatal("a missing bundle was not refused for a first-time project")
+	}
+	msg = err.Error()
+	if !strings.HasSuffix(msg, "merge fugaro.yaml, run `fugaro setup`, then set the key") {
+		t.Errorf("a config that names no repository with a workflow is not told the merge, setup, key order: %s", msg)
+	}
+	if strings.Contains(msg, "fugaro update") {
+		t.Errorf("a first-time project is told to run `fugaro update`, which creates no container for it: %s", msg)
+	}
+
+	// A workspace's own project: its bundle has no job table by design, so the
+	// setup advice would send its owner to a command that cannot help.
+	f, _ = fixture(t)
+	f.appendConfig(t, "workspace_members: {}\nworkspace_cap:\n  monthly: 25\n")
+	_, _, err = execute(t, "creds", "ls")
+	if err == nil {
+		t.Fatal("a missing bundle was not refused for a workspace's own project")
+	}
+	msg = err.Error()
+	if !strings.HasSuffix(msg, "run `fugaro update`") {
+		t.Errorf("a workspace's own project is not told to run `fugaro update`: %s", msg)
+	}
+	if strings.Contains(msg, "fugaro setup") {
+		t.Errorf("a workspace's own project is given the setup advice its bundle cannot answer: %s", msg)
+	}
+}
+
+// TestProviderKeyFactsNamesAWorkingCommand: the refusal for a provider key
+// whose provider is not declared must name a command that works. `models add`
+// takes a model ID, so `models add openrouter` creates nothing; only
+// `models add <model id>` creates the openrouter entry.
+func TestProviderKeyFactsNamesAWorkingCommand(t *testing.T) {
+	lc := &localcfg.Config{Name: "aurora"}
+	_, _, err := providerKeyFacts(lc, "openrouter")
+	if err == nil {
+		t.Fatal("an undeclared provider was not refused")
+	}
+	msg := err.Error()
+	for _, want := range []string{"providers.openrouter is not declared", "providers block", "for openrouter alone", "fugaro models add <model id>"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("the refusal does not say %q: %s", want, msg)
+		}
+	}
+	if strings.Contains(msg, "models add openrouter") {
+		t.Errorf("the refusal names `models add openrouter`, which takes a model ID and creates nothing: %s", msg)
 	}
 }
 
