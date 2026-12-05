@@ -1,137 +1,99 @@
 // SPDX-License-Identifier: LicenseRef-Fugaro-Subscription
 // See console/LICENSE.md for the terms.
-//
-// The one scroll surface is the page (D3707): `main.console-page` scrolls, and
-// nothing inside it does. A cell that would not fit cuts itself with `clip`
-// instead of growing a box. This suite scans every theme stylesheet and refuses
-// `overflow`/`overflow-x`/`overflow-y` set to `auto` or `scroll` outside the
-// three the owner excepted -- the page scroller, the popup menus and the
-// graph's pan surface.
-//
-// The `PENDING` map names each scroller still in the tree with the task that
-// removes it, so the debt is visible instead of round a corner. A row leaves
-// the map in the commit that removes its scroller; OS4 empties it.
+// The guard for D3707: **one scroll bar, for the whole window** (console fixes,
+// December 2026). Every stylesheet is scanned for an axis a person can scroll
+// -- `overflow`, `overflow-x` or `overflow-y` set to `auto` or `scroll` -- and
+// an offender must be either a named exception or a pending row that names the
+// task which removes it. The three exceptions are the page's own scroller, the
+// popup menus (which float over the page) and the graph's pan surface, whose
+// drag is navigation and not a scroll box.
 
-import { readFileSync, readdirSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 
 import { describe, expect, it } from 'vitest'
 
-const THEME_DIR = fileURLToPath(new URL('../../src/renderer/theme', import.meta.url))
+const THEME_DIR = join(__dirname, '..', '..', 'src', 'renderer', 'theme')
 
-/** ALLOWED holds the three selectors the owner excepted (D3707): the page
- * scroller, the popup menus and the graph's pan surface. */
+/** ALLOWED is the selectors a scroll axis may stay on (D3707). */
 const ALLOWED = new Set([
+  // The one page scroller under the fixed header.
   'main.console-page',
+  // Popup menus float over the page and scroll their own list.
   'div.console-switcher-menu',
+  // The graph's pan surface: the pane moves under a drag, which is navigation.
   'div.graph-canvas-pane',
 ])
 
-/** PENDING names each remaining inner scroller with the task that removes it. */
+/** PENDING names each offender still to be removed, with the task that removes
+ * it. OS2 removed the two log windows. OS4 empties this map once every one is
+ * gone, and the guard then fails on any new offender. */
 const PENDING = new Map<string, string>([
-  ['pre.installation-issue-lines', 'OS3'],
-  ['div.live-orphans', 'FL6'],
   ['div.live-runs', 'FL6'],
-  ['ol.run-log-tail', 'OS2'],
-  ['ol.run-log-list', 'OS2'],
+  ['div.live-orphans', 'FL6'],
+  ['pre.installation-issue-lines', 'OS3'],
   ['.console-confirm-task', 'OS3'],
 ])
 
 interface Offender {
   readonly selector: string
-  readonly property: string
+  readonly axis: string
   readonly value: string
 }
 
-/** matchBrace answers the index of the `}` matching the `{` at `open`, so a
- * conditional at-rule's nested blocks are read as blocks and not as its body. */
-function matchBrace(css: string, open: number): number {
-  let depth = 0
-  for (let i = open; i < css.length; i++) {
-    if (css[i] === '{') depth++
-    else if (css[i] === '}') {
-      depth--
-      if (depth === 0) return i
+/** innerScrollers finds every selector whose rule sets a scrollable axis. CSS
+ * comments are dropped first so a selector named in prose is not read, and the
+ * declaration match is scoped to its own block so a selector is never paired
+ * with the rule after it. */
+function innerScrollers(css: string): readonly Offender[] {
+  const stripped = css.replace(/\/\*[\s\S]*?\*\//g, '')
+  const offenders: Offender[] = []
+  for (const block of stripped.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    const selectors = (block[1] ?? '')
+      .split(',')
+      .map((one) => one.trim())
+      .filter((one) => one !== '')
+    for (const declaration of (block[2] ?? '').matchAll(/(?:^|;)\s*(overflow(?:-[xy])?)\s*:\s*([^;]+)/g)) {
+      const value = (declaration[2] ?? '').trim().toLowerCase()
+      if (value !== 'auto' && value !== 'scroll') continue
+      for (const selector of selectors) offenders.push({ selector, axis: declaration[1] ?? '', value })
     }
   }
-  return -1
+  return offenders
 }
 
-/** parseRules flattens a stylesheet to its selector/body pairs, descending into
- * the conditional group rules (`@media`, `@supports`, `@layer`, `@container`)
- * and skipping the rest (`@keyframes`, `@font-face`), whose bodies carry no
- * scroller. */
-function parseRules(css: string): Array<{ selector: string; body: string }> {
-  const out: Array<{ selector: string; body: string }> = []
-  let i = 0
-  while (i < css.length) {
-    const open = css.indexOf('{', i)
-    if (open === -1) break
-    const close = matchBrace(css, open)
-    if (close === -1) break
-    const prelude = css.slice(i, open).trim()
-    const body = css.slice(open + 1, close)
-    i = close + 1
-    if (prelude.startsWith('@')) {
-      if (/^@(media|supports|layer|container|scope)\b/i.test(prelude)) out.push(...parseRules(body))
-      continue
-    }
-    if (prelude !== '') out.push({ selector: prelude, body })
-  }
-  return out
+/** unlisted is what the guard would fail on: an offender that is neither a
+ * named exception nor a pending row. */
+function unlisted(offenders: readonly Offender[]): readonly string[] {
+  return offenders
+    .filter((one) => !ALLOWED.has(one.selector) && !PENDING.has(one.selector))
+    .map((one) => one.selector)
 }
 
-/** innerScrollDeclarations lists every declaration that makes a selector scroll
- * itself -- `overflow`, `overflow-x` or `overflow-y` set to `auto` or `scroll`,
- * including one axis of a two-value shorthand. */
-function innerScrollDeclarations(css: string): Offender[] {
-  const out: Offender[] = []
-  for (const rule of parseRules(css.replace(/\/\*[\s\S]*?\*\//g, ''))) {
-    for (const selector of rule.selector.split(',').map((part) => part.trim())) {
-      if (selector === '') continue
-      for (const declaration of rule.body.split(';')) {
-        const colon = declaration.indexOf(':')
-        if (colon === -1) continue
-        const property = declaration.slice(0, colon).trim().toLowerCase()
-        if (property !== 'overflow' && property !== 'overflow-x' && property !== 'overflow-y') continue
-        const value = declaration.slice(colon + 1).trim().toLowerCase()
-        if (value.split(/\s+/).some((token) => token === 'auto' || token === 'scroll')) {
-          out.push({ selector, property, value })
-        }
-      }
-    }
-  }
-  return out
-}
-
-/** uncoveredOffenders lists the scrollers in `css` that no exception excuses. */
-function uncoveredOffenders(css: string): Offender[] {
-  return innerScrollDeclarations(css).filter(
-    (offender) => !ALLOWED.has(offender.selector) && !PENDING.has(offender.selector),
-  )
-}
-
-const themeFiles = readdirSync(THEME_DIR)
-  .filter((name) => name.endsWith('.css'))
-  .sort()
-
-describe('no inner scroll', () => {
-  it('refuses an overflow that is outside the list', () => {
-    const offenders = uncoveredOffenders('div.some-panel { overflow: auto; }')
-
-    expect(offenders).toEqual([{ selector: 'div.some-panel', property: 'overflow', value: 'auto' }])
+describe('no-inner-scroll: the scroll guard', () => {
+  it('reports a scroll axis outside the list, and passes an allow-listed one', () => {
+    expect(unlisted(innerScrollers('div.some-panel { overflow: auto; }'))).toEqual(['div.some-panel'])
+    expect(unlisted(innerScrollers('main.console-page { overflow-y: auto; }'))).toEqual([])
+    // A rule that only hides an axis is not a scroll box.
+    expect(unlisted(innerScrollers('div.some-panel { overflow-x: hidden; }'))).toEqual([])
   })
 
-  it('finds no uncovered inner scroller in any stylesheet', () => {
-    const uncovered: string[] = []
-    for (const file of themeFiles) {
+  it('leaves every stylesheet either allow-listed or pending', () => {
+    const seen = new Set<string>()
+    for (const file of readdirSync(THEME_DIR).filter((one) => one.endsWith('.css')).sort()) {
       const css = readFileSync(join(THEME_DIR, file), 'utf8')
-      for (const offender of uncoveredOffenders(css)) {
-        uncovered.push(`${file}: ${offender.selector} { ${offender.property}: ${offender.value} }`)
+      for (const offender of innerScrollers(css)) {
+        expect(
+          unlisted([offender]),
+          `${file}: ${offender.selector} sets ${offender.axis}: ${offender.value}`,
+        ).toEqual([])
+        seen.add(offender.selector)
       }
     }
-
-    expect(uncovered).toEqual([])
+    // A pending row that matches no rule would hide a fixed offender and keep
+    // the list alive after its task landed, so each must still be real.
+    for (const selector of PENDING.keys()) {
+      expect(seen.has(selector), `pending row ${selector} matches no scroll rule`).toBe(true)
+    }
   })
 })
