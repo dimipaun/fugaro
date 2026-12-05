@@ -131,13 +131,71 @@ export interface HaltQuestion {
  * carry the question and the boolean. */
 export type HaltConfirmer = (question: HaltQuestion) => Promise<boolean>
 
+/** HALT_RESUME_COMMAND is the one command that clears the switch a halt sets,
+ * and it is named because the console cannot run it: `budget resume` stays on
+ * `NEVER_REACHABLE` (D3530), so the outcome line is the whole of how an operator
+ * learns what to do next. */
+export const HALT_RESUME_COMMAND = 'fugaro budget resume --all'
+
+/** HALTED_LINE is what the outcome says after a halt (D3544, D3701). */
+export const HALTED_LINE = `Halted. Resume with ${HALT_RESUME_COMMAND}`
+
+/** The other two lines a halt answers with: nothing was halted (Cancel, the
+ * window closed), and a second call while a dialog was already open (the
+ * contract's `busy`, which opens no second window). */
+export const HALT_NOTHING_LINE = 'Nothing was halted.'
+export const HALT_BUSY_LINE = 'A halt is already being asked about.'
+
+/** HALT_UNREADABLE is the console's sentence for an outcome that carries no line
+ * of its own: a `refused` halt whose CLI printed nothing. A line is never drawn
+ * from a halt this console did not read -- claiming one that did not happen is
+ * the one thing this path must not do. */
+export const HALT_UNREADABLE = 'the console could not read the answer to this halt'
+
+/** haltLineOf is the one line a finished halt is drawn with (D3701): the
+ * console's own words for the three kinds that have them, and the CLI's own
+ * refusal sentence for a kill that failed. It is here rather than in a view
+ * because two views draw it now -- the header's More menu and the confirmation
+ * window's outcome phase -- and the line is never a figure either view computed.
+ * A refusal sentence is the CLI's, so a view sanitizes it before it reaches an
+ * element. */
+export function haltLineOf(outcome: HaltOutcome): string {
+  if (outcome.kind === 'halted') return HALTED_LINE
+  if (outcome.kind === 'cancelled') return HALT_NOTHING_LINE
+  if (outcome.kind === 'busy') return HALT_BUSY_LINE
+  const refusal = outcome.error ?? ''
+  return refusal === '' ? HALT_UNREADABLE : refusal
+}
+
+/**
+ * HaltOutcomeView is what the confirmation window's **outcome phase** is shown
+ * (D3701): the installation the halt landed in and the outcome itself. It is not
+ * a question -- there is nothing to answer and no argv behind it -- but it is the
+ * same window, one line and one Close button, so a halt asked for from the native
+ * menu (which draws no line of its own) is still reported. The line is
+ * `haltLineOf`'s, drawn by the window and never computed by it.
+ */
+export interface HaltOutcomeView {
+  readonly kind: 'halt-outcome'
+  readonly project: string
+  readonly outcome: HaltOutcome
+}
+
+/** HaltOutcomeShower is how a finished halt reaches that phase: it is called for
+ * the two outcomes a person must be told about -- a halt that happened and a kill
+ * the CLI refused -- and never for a cancel (the operator just made that choice)
+ * or a `busy` answer (no window was opened). */
+export type HaltOutcomeShower = (outcome: HaltOutcome) => void
+
 /** HaltDeps is what the factory is built from, and it is the whole of what
  * wiring the real side changes: the handler stays `createHaltFleet(deps)` whether
- * `spawn` and `openConfirm` are the stub's or the real ones (I-HALT). `project`
- * is the active installation main resolved itself, never a renderer's payload. */
+ * `spawn`, `openConfirm` and `showOutcome` are the stub's or the real ones
+ * (I-HALT). `project` is the active installation main resolved itself, never a
+ * renderer's payload. */
 export interface HaltDeps {
   readonly spawn: HaltSpawner
   readonly openConfirm: HaltConfirmer
+  readonly showOutcome: HaltOutcomeShower
   readonly project: string
 }
 

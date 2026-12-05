@@ -165,6 +165,18 @@ body {
   min-width: 0;
 }
 
+/* ---- The clip helper (D3707) --------------------------------------------- */
+
+/* The one cut new cells use, so a long value never needs an inner scroller:
+ * one line, an ellipsis, and the whole value in the title `clip()` writes.
+ * `.notice-title` and the graph's `cutTitle` keep their own cut; D3707 asks for
+ * no scroller, not for one helper everywhere. */
+.clip {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* ---- Notices (design section 2.14) --------------------------------------- */
 
 /* A notice is a card in the flow and never full-bleed: it keeps the window's

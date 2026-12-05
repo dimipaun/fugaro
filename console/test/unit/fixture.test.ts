@@ -743,6 +743,18 @@ describe('the committed synthetic fixture', () => {
       // file writes into `console/` (I-WINDOW).
       'plan-window.json',
       'plan-window.json.license',
+      // `orchestrator-map.json` is the console-fixes-dec plan's CL0 fixture:
+      // one `fugaro orchestrator map --json` document, written from the Go
+      // structs (`internal/orchestrator/mapdoc.go`) rather than recorded, so the
+      // map decoder has a document to run over without a CLI. It carries both
+      // node lists of D3712/D3718 -- the lease-active `nodes` and the wider
+      // `orchestrators` -- where one orchestrator has no daemon and one is
+      // unreadable, and both edge kinds over each. It is JSON and not `.ndjson`,
+      // so the sweep above never reads it, and no arm of the e2e stub answers
+      // with it: `schema.test.ts` feeds it to the map decoder directly and pins
+      // every key of it against the structs.
+      'orchestrator-map.json',
+      'orchestrator-map.json.license',
       // `released-console-status.ts` is not a document but the pinned reader the
       // same task's acceptance asks for: console-v0.125.0's own expression for
       // a finished row's `status`, checked in so `run-paused.test.ts` can ask

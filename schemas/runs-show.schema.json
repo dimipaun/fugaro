@@ -71,6 +71,9 @@
     "halt": {
       "$ref": "#/$defs/halt"
     },
+    "pause": {
+      "$ref": "#/$defs/pause"
+    },
     "messages": {
       "$ref": "#/$defs/messages",
       "$comment": "Absent, never null, for a run whose record carries no messages block: a run that reads no messages has the block with accepting false, and a run from before the channel existed has none at all (internal/cli.messagesOf)."
@@ -164,6 +167,22 @@
         }
       },
       "description": "The halt of a halted run, absent for a run that was not halted. A halted run's first question is how much is left, which is what this document's own figures answer (D1055)."
+    },
+    "pause": {
+      "type": "object",
+      "properties": {
+        "resume_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "The instant the credentials service will resume the run's chain at, RFC 3339 in UTC, from the service's own node under paused/ (runstore.PauseNode). Absent when the node could not be read, so a paused run that this read cannot see carries neither member."
+        },
+        "why": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The cause the credentials service named for the suspension (C3, contract-pause \"why\"): one short closed line naming the credential, the upstream status and the reset source, and never a value. Absent when the service named none, which is every service of a release behind this one."
+        }
+      },
+      "description": "What the credentials service recorded when it suspended this run (contract-pause, C3): the instant it resumes the chain at and the cause it named. Absent for a run that is not paused, for one whose pause could not be read, and for a pause that carries neither member. A halted-for-credential run has no pause node: its cause rides the halt's own detail instead (runstore.HaltNoCredential)."
     },
     "messages": {
       "type": "object",

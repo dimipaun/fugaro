@@ -56,31 +56,19 @@ A follow-up run (`fugaro run --pr N`) continues a Fugaro pull request and acts o
 - `followup.trusted`: account IDs, not names. The people come only from the user, never from CODEOWNERS, `git log` or a README. For a numeric GitHub user ID run `gh api users/<login> --jq .id` (read-only) with a login the user gave, and show the user the result, or a Bitbucket `account_id`. Empty by default, so a follow-up acts only on the launcher's instructions. Recommend leaving it empty unless the team wants reviewers to steer follow-ups, then list only the people the user names. It is read from the base branch, so a PR can't widen its own list.
 - `followup.allow_public`: on a **public** repository anyone can comment, and a follow-up run would act on comments from trusted accounts with the secrets in hand while untrusted comments are dropped; `allow_public: true` lets follow-ups run on such a repository at all. Without it they are refused, which is the safe default. **Explain this risk to the user and never set `allow_public` without their explicit decision** (a clear yes to the question, not silence and not a guess from the repository). Ask the user whether the repository is public; don't infer it from anything. If it is private, don't raise `allow_public`.
 
-## 7. `resources` (machine size)
-
-Its own topic, never combined with the review rounds. Evidence: the CI configuration's runner or `size:` and any memory flags (`machine size` in `discovery.md`), the test footprint (the parallel workers, a heap setting, services started in the same container, a browser), and the language's defaults. State the evidence with its file and line, the recommended CPUs and memory and why, and what you could not tell. Ask only this.
-
-## 8. `agent.review_rounds` (and `timeouts`)
+## 7. `agent.review_rounds` (and `timeouts`)
 
 Its own topic. `agent.review_rounds` (1 to 10, or left out): rounds before the PR. **Recommend leaving it out**: unwritten (or 0) it follows the rigor mode (poc 1, startup 2, pro 3, critical 5, hotfix 1), so a mode set later moves the loop with it, while a written number pins it. If the user wants one anyway, evidence is how risky the repository is (money, authentication, data migrations, production data) and what the code and its tests guard. Each extra round costs time and tokens. Ask only this. `timeouts`: the defaults (`total` 3h, `stage` 60m, `verify` 30m); the verify command should finish well inside `verify`.
 
-## 9. `agent.recipe`
+## 8. `agent.recipe`
 
-Its own topic, after 3 and 8. Say first, before suggesting anything: setting `agent.recipe` writes a key that fugaro older than 0.5.0 refuses, in every teammate's CLI, every CI pin and every workflow's job image, so the user must hear this before it goes into the file and decide whether everything is on 0.5.0 or later (`fugaro validate` warns about it). `standard` and `solo` need 0.7.0 or later, not just 0.5.0: both use `use_when`, a 0.7.0 recipe-format key.
+Its own topic, after 7. Say first, before suggesting anything: setting `agent.recipe` writes a key that fugaro older than 0.5.0 refuses, in every teammate's CLI, every CI pin and every workflow's job image, so the user must hear this before it goes into the file and decide whether everything is on 0.5.0 or later (`fugaro validate` warns about it). `standard` and `solo` need 0.7.0 or later, not just 0.5.0: both use `use_when`, a 0.7.0 recipe-format key.
 
 Then recommend `default`: leave `agent.recipe` out and say so. Never write `agent.recipe` without the user's explicit decision, and never guess a recipe from the repository's domain or language. Offer the others only if the user asks for them or says what they want. The recipe is the loop after implement: `default` is today's (a first-line review when `agent.first_line_review` turns it on, where `auto` turns it on for a provider coder with a non-provider reviewer, then `agent.review_rounds` senior rounds); `standard` is a first-line loop by the coder's model, then one senior round that can bounce back to the first-line loop on rejection; `solo` makes the coder's model also review, in a fresh session. A repository or project can define its own (`fugaro recipes ls` lists what exists).
 
-## 10. `rebuild`
-
-Almost always the defaults: leave it out and say so. Propose `rebuild.paths` only with evidence (`services-and-images.md`); `rebuild.check: off` only when the user wants a hand-rebuilt image.
-
-## 11. Workflow names and anything to keep off Fugaro
+## 9. Workflow names and anything to keep off Fugaro
 
 With several workflows, confirm the names (`fugaro run --workflow` selects one). Ask whether any task type must stay off Fugaro (money, security, production data): if so, write it in the file `agent.instructions` points to (a repository-relative path to a text file that must exist; it is appended to the agent's prompt, so it is shown to the user like any executed text and goes in the PR) or in the team's own routing notes, never in a secret.
-
-## 12. `checkout` (the workflow's job image)
-
-Its own topic, only for a workflow that needs nothing a build gives it. `checkout: baked` builds a per-repository image with the repository baked in, rebuilt by the daily image check; `checkout: clone` runs the installation's own base image instead, so there is no image build and no daily check, and the run pays a blobless clone plus `mise install` at start-up (bounded at ten minutes). Leave the key out: the default is `baked`. Offer `checkout: clone` only when the workflow needs no system package and no Dockerfile and no service, so none of `image.apt`, `image.tools`, `image.setup`, `image.skip_build_scripts`, `image.key_files` and `dockerfile:`, the exact keys `fugaro validate` refuses under clone (a service is one of those: it arrives through `image.apt` or `image.setup`; `docs/checkout.md`, "What `clone` refuses") — a plain Node, Go or Python workflow whose only requirement is what `mise.toml` declares. Say what clone trades away (a private repository pays the clone and the tool install at every start-up) and that **it is the user's decision**. **`checkout: clone` is shipped** (0.9.0): the `cloneShipped` gate (`internal/cli/recipes_skew.go`) is open, so deploying or moving its job goes through. A launch still checks the job image's release: fugaro 0.7.5 or later (`cloneSince`) — older is refused, a dev build only warns. [docs/checkout.md](https://github.com/dimipaun/fugaro/blob/main/docs/checkout.md) is the full text.
 
 ## What scope a secret's value goes to
 
