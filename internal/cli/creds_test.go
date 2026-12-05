@@ -1277,8 +1277,11 @@ func TestBundleMissingNamesItsNextStep(t *testing.T) {
 	}
 
 	// A workspace's own project: its bundle has no job table by design, so the
-	// setup advice would send its owner to a command that cannot help.
+	// setup advice would send its owner to a command that cannot help. The
+	// config names no repository with a workflow as well, so only
+	// workspaceDeclared keeps the setup advice away.
 	f, _ = fixture(t)
+	f.rewriteConfig(t, "repos:\n  acme/app: { provider: github, base_branch: main, workflows: [web] }\n", "")
 	f.appendConfig(t, "workspace_members: {}\nworkspace_cap:\n  monthly: 25\n")
 	_, _, err = execute(t, "creds", "ls")
 	if err == nil {
