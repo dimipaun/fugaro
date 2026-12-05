@@ -148,13 +148,25 @@ const (
 // no value; every string is sanitised and clipped.
 type RunRow struct {
 	Run, Slug string // run id; wire slug
-	Title     string
-	Stage     string
-	Round     string
-	Verify    string
-	Models    string
-	Recipe    string // the run's recipe when not default
-	Auth      string
+	// Repo is the repository the run writes, as its block names it (the wire
+	// key decoded, or the local config's readable name), and AllRepos is that
+	// repository first and then the run's read-only context repositories, in
+	// the task's own order, without duplicates or empty names (D3705,
+	// C-REPOS). The flat views show AllRepos as one shortened REPOS cell
+	// (ShortRepos) and never the row's position; `watch --json` carries the
+	// same list as `all_repos` (FL3b). RepoKilled says the run's repository
+	// has its kill switch on, which the flat views no longer draw a banner
+	// for (D3704): the fact rides the row's flags instead.
+	Repo       string
+	AllRepos   []string
+	RepoKilled bool
+	Title      string
+	Stage      string
+	Round      string
+	Verify     string
+	Models     string
+	Recipe     string // the run's recipe when not default
+	Auth       string
 	// Mode is the rigor mode the run resolved and From is the layer that won
 	// it (rigor-modes plan T1.7): the run writes the two from its own record
 	// (budget.AgentEntry.Mode and .From), so watch shows the same value the
@@ -492,18 +504,20 @@ func Build(s *State, now time.Time, cfg Config) View {
 		b.Bar = bar(b.Counted, daily, has)
 		b.Burn = burnOf(s, slug, now, daily, has, cfg)
 
-		for _, run := range s.Agents.Keys(slug) {
-			var e budget.AgentEntry
-			if ok, err := s.Agents.Decode(slug+"/"+run, &e); !ok || err != nil {
-				continue // a malformed entry shows no row
-			}
-			b.Runs = append(b.Runs, runRow(slug, run, e, now))
-		}
 		// The name is the wire key decoded: the authenticated identity. The
 		// job-written repo field is free text and never names a block.
 		// A readable name from the local config (trusted, still sanitised)
 		// wins over the decoded slug; the slug stays in Slug.
 		b.Name = repoDisplayName(slug, cfg)
+		for _, run := range s.Agents.Keys(slug) {
+			var e budget.AgentEntry
+			if ok, err := s.Agents.Decode(slug+"/"+run, &e); !ok || err != nil {
+				continue // a malformed entry shows no row
+			}
+			row := runRow(slug, run, e, now)
+			row.Repo, row.AllRepos, row.RepoKilled = b.Name, allRepos(b.Name, e.ContextRepos), b.Kill.On
+			b.Runs = append(b.Runs, row)
+		}
 		sortRuns(b.Runs)
 		for _, r := range b.Runs {
 			v.Project.Runs++
@@ -523,6 +537,44 @@ func Build(s *State, now time.Time, cfg Config) View {
 	sort.SliceStable(v.Repos, func(i, j int) bool { return lessRepoBlock(v.Repos[i], v.Repos[j]) })
 	v.Drift = driftLines(s)
 	return v
+}
+
+// Runs is every live run of v as one ordered list with no repository
+// grouping (D3704, F16): the rows of every block, in the same order sortRuns
+// gives them, so the flat list is watch's default order and a queued run
+// sorts in among the running ones chronologically. A run's repository is its
+// Repo and AllRepos, never its position in the list. Finished runs are not
+// here: they are their block's Finished rows (design generic-tool §10.3).
+//
+// It is a method and not a stored field on purpose: the merges that fill a
+// View (MergeQueued, MergeFacts, MergeFinished, MergePaused) mutate runs in
+// place inside RepoBlock.Runs, so a field built once by Build would go stale
+// the moment a later merge touched a run.
+func (v View) Runs() []RunRow {
+	var out []RunRow
+	for _, b := range v.Repos {
+		for _, r := range b.Runs {
+			// The flat row's Slug is its block's: a row a caller built by hand
+			// (tests, a decoded document) may carry the run id there, and the
+			// RUN cell is resolved by the block's slug (tableOf).
+			r.Slug = b.Slug
+			out = append(out, r)
+		}
+	}
+	sortRuns(out)
+	return out
+}
+
+// allRepos is a run's repositories as RunRow.AllRepos holds them and
+// `watch --json` writes `all_repos` (C-REPOS): the written repository first,
+// then the context repositories, each sanitised and clipped like every other
+// database-derived string, with duplicates and empty names dropped.
+func allRepos(repo string, context []string) []string {
+	names := make([]string, 0, len(context))
+	for _, c := range context {
+		names = append(names, clean(c))
+	}
+	return orderedRepos(clean(repo), names)
 }
 
 // driftLines are the models whose reported cost left the price table's band

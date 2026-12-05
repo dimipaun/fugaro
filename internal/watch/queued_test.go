@@ -47,6 +47,27 @@ func TestMergeQueuedAddsRowToExistingRepo(t *testing.T) {
 	}
 }
 
+// A queued run of a killed repository carries the kill flag on its own row,
+// as a registry row does (D3704): the block's kill switch rides the row
+// MergeQueued appends, so the flat frame's `killed` flag does not depend on
+// whether the run has started yet.
+//
+// Mutation caught: dropping the RepoKilled assignment in MergeQueued, which
+// leaves a queued run of acme__lib (killed in fixture) unflagged.
+func TestMergeQueuedCarriesTheRepoKillFlag(t *testing.T) {
+	q := []QueuedRun{{Run: "r-queued1", Slug: "acme__lib", Workflow: "web", LaunchedAt: t0.Add(-2 * time.Minute)}}
+	got := MergeQueued(fixture(), Config{}, q, "", t0)
+	for _, r := range got.Runs() {
+		if r.Run == "r-queued1" {
+			if !r.RepoKilled {
+				t.Fatalf("a queued run of a killed repository is not flagged: %+v", r)
+			}
+			return
+		}
+	}
+	t.Fatal("the queued run is missing")
+}
+
 // A queued run shows its own job title when fugaro run --title gave it one,
 // not its workflow: a --batch or --attempts launch would otherwise read
 // alike on every row while it queues, and only come apart once each run
