@@ -2,16 +2,17 @@
 
 Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). **Status: plan only;
 nothing is implemented; no task is approved.** Each task needs the owner's explicit go. Decisions
-D3760–D3768 are open: the tasks below are written to the recommendations, and a different answer
+D3760–D3769 are open: the tasks below are written to the recommendations, and a different answer
 reshapes the tasks named beside it.
 
 | Decision | Recommendation the plan assumes | Tasks it shapes |
 | --- | --- | --- |
 | D3760 | history stays; guard allow-lists it | RA25 |
 | D3761 | migration reader stays as one retired-key row and a raw read | RA8, RA20, RA25 |
-| D3762 | runner reads with `Resolve`; `ResolveKeepingRetired` goes | RA11 |
-| D3763 | `watch --json` keeps `auth: "-"`; registry and `budget --json` stop writing it; rules leaf stays | RA17, RA18 |
+| D3762 | runner reads with `Resolve`; a dropped key moves the run onto the service path | RA11 |
+| D3763 | `watch --json` keeps `auth: "-"`; registry and `budget --json` stop writing it; rules leaf stays | RA17, RA26, RA18 |
 | D3764 | local exec is Vertex, as today | RA10 |
+| D3769 | `enable_vertex` and the service's Vertex role keep today's answer | RA12 |
 | D3765 | dead check scripts deleted, pending ones rewritten, Check 885 kept | RA24 |
 | D3766 | settings rows removed, no version bump | RA15 |
 | D3767 | `oauth_account`, `model_basis` keep their names | RA14, RA16 |
@@ -25,6 +26,15 @@ reshapes the tasks named beside it.
 - **R1 is the rule of every reader task:** a branch on the auth collapses to the arm `vertex` takes
   today; the other arms and their tests are deleted, not ported. A `vertex` arm that looks wrong is
   reported in the pull request, not fixed.
+- **Shared helpers keep their signature until RA20.** A reader task deletes only an unexported symbol
+  whose every caller is in its own Files. A helper another task's file still calls
+  (`infra.CredentialsServiceServes`, `CredentialsServiceAddress`, `config.CheckCascadeGateway`,
+  `config.ServiceServedAuths`, `runner.GatewayOn`, `ServiceSwitchedAuth`, `RoutingInertReason`,
+  `modelAuth`, `servedAuth`, `checkProjectJobAccount`, `checkoutAgentAuth`, `repoServiceAuth`,
+  `credentialsServiceLaunchEnv`) keeps its signature; its body may collapse; RA20 deletes what is left.
+  This is the contract that lets level 1 build in any merge order.
+- **A `""` arm stays.** Where a reader has an arm for an auth it could not read (`""`, the document was
+  unreadable), that arm is kept as it is: it answers a different question from `vertex` (F21).
 - The field `config.Agent.Auth` stays until RA20. A reader task removes reads of it, and the tests of
   its own files stop setting it; it does not delete the field, the constants or `AgentAuths`.
 - A message that loses the key keeps its fix and stays under 140 characters; its line in
@@ -54,13 +64,13 @@ reshapes the tasks named beside it.
 1. **Stop teaching it** (RA1, RA2, RA21–RA23): what a user reads stops naming a refused key.
 2. **Readers collapse to vertex** (RA3–RA14, RA17, RA19): every package reads no auth; the field still
    exists.
-3. **Formats** (RA15, RA16, RA18): settings rows, schema wording, the console.
+3. **Formats** (RA15, RA16, RA18, RA26): settings rows, schema wording, the console.
 4. **The field goes** (RA20), **scripts** (RA24), **the guard** (RA25).
 
 ## Tasks
 
 ### RA1: the examples stop teaching the refused key
-- Acceptance: `README.md`'s example `fugaro.yaml` and "Spend caps" bullet, `deploy/sandbox/fugaro.yaml` and `internal/config/example.yaml` name no `agent.auth`; each `fugaro.yaml` among them resolves on the default branch with no problem (F1).
+- Acceptance: `README.md`'s two example files (`auth: oauth`, `auth: api-key`) and its "Spend caps" bullet, `deploy/sandbox/fugaro.yaml` and `internal/config/example.yaml`'s "auth mode" comment name no auth; each `fugaro.yaml` among them resolves on the default branch with no problem (F1).
 - Files: `README.md`, `deploy/sandbox/fugaro.yaml`, `internal/config/example.yaml`, `internal/cli/docs_retire_agent_auth_test.go` (new).
 - Interfaces: none.
 - Tests: `TestDocsExamplesResolveOnTheDefaultBranch`.
@@ -72,10 +82,10 @@ reshapes the tasks named beside it.
 
 ### RA2: `fugaro lift` proposes no auth
 - Acceptance: `lift` writes and asks no `agent.auth`; `authEdit` and `AuthOptions` are gone; `init --ask`'s help no longer says it asks for one (F2).
-- Files: `internal/lift/models.go`, `internal/lift/lift.go`, `internal/lift/models_test.go`, `internal/cli/init.go` (the `--ask` help line only).
+- Files: `internal/lift/models.go`, `internal/lift/lift.go`, `internal/lift/models_test.go`, `internal/cli/init.go` (the `--ask` help line only), `website/content/cli-reference.md` (regenerated, `go run ./ee/clidoc`).
 - Interfaces: none.
 - Tests: `TestPlanModelsProposesNoAuth` (replaces `TestPlanModelsSetsTheAuthTheRepositoriesWrite`).
-- Command: `go test ./internal/lift/ -run 'TestPlanModels' -count=1`
+- Command: `go test ./internal/lift/ -run 'TestPlanModels' -count=1 && go test ./ee/clidoc/ -run 'TestCliReferenceIsCurrent' -count=1`
 - Red step: the new test fails: the plan still carries `project: agent.auth -> ...`.
 - Depends on: none.
 - Commit: `retire-agent-auth RA2: lift proposes no auth`
@@ -83,21 +93,21 @@ reshapes the tasks named beside it.
 
 ### RA3: the mixed-account rule goes
 - Acceptance: `config.CheckMixBudget`, `run.go`'s `mixedStageAccount`, `mixedRunAccount` and the default-account check's `api-key` arm are deleted with their tests; a launch behaves as on `main` (F3).
-- Files: `internal/config/stage_accounts.go`, `internal/config/stage_accounts_test.go`, `internal/cli/run.go`, `internal/cli/run_stage_account_test.go`, `internal/cli/docs_mixed_credentials_test.go`.
+- Files: `internal/config/stage_accounts.go`, `internal/config/stage_accounts_test.go`, `internal/cli/run.go`, `internal/cli/run_stage_account_test.go`, `internal/cli/cascade_stage_accounts_test.go`, `internal/cli/docs_mixed_credentials_test.go`.
 - Interfaces: none.
-- Tests: `TestRunStageAccount` (the surviving cases), `TestDocsMixedCredentials`.
-- Command: `go test ./internal/config/ -run 'StageAccount' -count=1 && go test ./internal/cli/ -run 'TestRunStageAccount|TestDocsMixedCredentials|TestCascadeStageAccounts' -count=1`
-- Red step: a test asserting `CheckMixBudget` is gone (`go doc` via `go/parser` of the package) fails.
+- Tests: `TestRunLaunchesWithRetiredStageAccounts`, `TestRunRefusesAStageAccountNamingNoAccount`, `TestValidateRefusesARepositoryThatNamesItsOwnStageAccount`, `TestRetiredStageAccountsAreSkipped`, the Docs tests; `TestCheckMixBudgetIsTheModeClause` is deleted.
+- Command: `go test ./internal/config/ -run 'TestRetiredStageAccountsAreSkipped|TestRunStagesAreTheModelCallingStages' -count=1 && go test ./internal/cli/ -run 'TestRunLaunchesWithRetiredStageAccounts|TestRunRefusesAStageAccountNamingNoAccount|TestValidateRefusesARepositoryThatNamesItsOwnStageAccount|Docs' -count=1`
+- Red step: none: a deletion of code no run reaches. The build and the surviving tests prove it.
 - Depends on: none.
 - Commit: `retire-agent-auth RA3: the mixed-account rule goes`
 - Reviewer tier: standard.
 
 ### RA4: the launch gates read no auth
-- Acceptance: `run.go`'s account gate (`claudeAccountAllowed`, `checkoutAgentAuth`, the ref's auth read), `cascadeLaunchRefusal`, `claude_gate.go` and `project_job.go`'s `projectJobAgentAuth` read no auth; the `--context` refusal keeps its behaviour and drops the key from its words (D3768); the service address on an execution is unchanged (F5).
+- Acceptance: `run.go`'s account gate (`claudeAccountAllowed`, the ref's auth read), `cascadeLaunchRefusal`, `claude_gate.go` and `project_job.go`'s `projectJobAgentAuth` read no auth beyond the `""` arm (kept, F21); the `--context` refusal keeps its behaviour and drops the key from its words (D3768); the service address on an execution is unchanged for both `vertex` and `""`, including the shared-profile path (F5, F21). `checkoutAgentAuth`, `repoServiceAuth` and `credentialsServiceLaunchEnv` keep their signatures (callers in `launch_budget.go`, `launch_batch.go`, `launch_identity.go`).
 - Files: `internal/cli/run.go`, `internal/cli/claude_gate.go`, `internal/cli/project_job.go`, and the tests of these three.
 - Interfaces: none.
-- Tests: `TestLaunchGatesReadNoAuth` (new), `TestContextRefusalNamesNoAuth` (new).
-- Command: `go test ./internal/cli/ -run 'TestLaunchGatesReadNoAuth|TestContextRefusalNamesNoAuth|TestClaudeAccount|TestProjectJob' -count=1`
+- Tests: `TestLaunchGatesReadNoAuth` (new), `TestContextRefusalNamesNoAuth` (new), `TestServiceAddressKeepsTheUnreadArm` (new), `TestDoctorNamesARepositoryTheGateWillStop`.
+- Command: `go test ./internal/cli/ -run 'TestLaunchGatesReadNoAuth|TestContextRefusalNamesNoAuth|TestServiceAddressKeepsTheUnreadArm|TestDoctorNamesARepositoryTheGateWillStop' -count=1`
 - Red step: `TestContextRefusalNamesNoAuth` fails: the message says "agent.auth: cascade".
 - Depends on: RA3 (kept: one file, `run.go`).
 - Commit: `retire-agent-auth RA4: the launch gates read no auth`
@@ -107,15 +117,15 @@ reshapes the tasks named beside it.
 - Acceptance: `launch_budget.go`'s three `oauth` checks and its oauth-needs-the-service refusal, `launch_batch.go`, `followup.go`, `run_attach.go` and `budget_stops.go` read no auth and name none.
 - Files: `internal/cli/launch_budget.go`, `internal/cli/launch_batch.go`, `internal/cli/followup.go`, `internal/cli/run_attach.go`, `internal/cli/budget_stops.go`, and their tests.
 - Interfaces: none.
-- Tests: `TestLaunchBudgetReadsNoAuth` (new), the existing tests of the five files.
-- Command: `go test ./internal/cli/ -run 'TestLaunchBudget|TestLaunchBatch|TestFollowup|TestRunAttach|TestBudgetStops' -count=1`
+- Tests: `TestLaunchBudgetReadsNoAuth` (new), `TestBudgetStopsReadNoAuth` (new; the file has no test of its own), `TestAnUnservedRepositoryIsRefusedOnBatchWithItsFix`, `TestAttachUploadsBeforeTheTaskSpecIsWritten`.
+- Command: `go test ./internal/cli/ -run 'TestLaunchBudgetReadsNoAuth|TestBudgetStopsReadNoAuth|TestAnUnservedRepositoryIsRefusedOnBatchWithItsFix|TestAttachUploadsBeforeTheTaskSpecIsWritten' -count=1`
 - Red step: the new test fails on the `c.Agent.Auth == "oauth"` read.
 - Depends on: none.
 - Commit: `retire-agent-auth RA5: budget, batch, follow-up and attach read no auth`
 - Reviewer tier: standard.
 
 ### RA6: validate and doctor read no auth
-- Acceptance: `fugaro validate` and `fugaro doctor` print no auth line; `config.CheckCascadeGateway`, the `agent.compression` auth combination and the cascade `followup.allow_public` rule go from `internal/config/validate.go`; `KnownAgentAuth`'s check in `Validate` stays until RA20.
+- Acceptance: `fugaro validate` and `fugaro doctor` print no auth line; the `agent.compression` auth combination and the cascade `followup.allow_public` rule go from `internal/config/validate.go`; `config.CheckCascadeGateway` keeps its signature (RA4's `cascadeLaunchRefusal` calls it) and RA20 deletes it; `KnownAgentAuth`'s check in `Validate` stays until RA20.
 - Files: `internal/cli/validate.go`, `internal/cli/doctor.go`, `internal/cli/doctor_brokering.go`, `internal/cli/doctor_render.go`, `internal/config/validate.go`, and their tests.
 - Interfaces: none.
 - Tests: `TestValidatePrintsNoAuth` (new), `TestDoctorPrintsNoAuth` (new).
@@ -128,9 +138,9 @@ reshapes the tasks named beside it.
 ### RA7: setup, init and secrets read and say no auth
 - Acceptance: `init_credentials.go` (the served-auth switch and the database's auth override), `initsecrets.go`'s oauth entry, `init.go`'s two record calls, and the `setup` and `secrets ls` help name and read no auth; `website/content/cli-reference.md` is regenerated (`go run ./ee/clidoc`).
 - Files: `internal/cli/init_credentials.go`, `internal/cli/initsecrets.go`, `internal/cli/init.go`, `internal/cli/setup.go`, `internal/cli/secrets.go`, `website/content/cli-reference.md`, and their tests.
-- Interfaces: none.
-- Tests: `TestInitSecretsAskNoAuthEntry` (new), `TestCliRef` (ee/clidoc).
-- Command: `go test ./internal/cli/ -run 'TestInitSecrets|TestInitCredentials' -count=1 && go test ./ee/clidoc/ -count=1`
+- Interfaces: stops reading `config.ServiceServedAuths` (RA20 deletes it).
+- Tests: `TestInitSecretsAskNoAuthEntry` (new), `TestUpdateSetsCredentialsServiceOnEveryInstallation`, `TestCliReferenceIsCurrent`.
+- Command: `go test ./internal/cli/ -run 'TestInitSecretsAskNoAuthEntry|TestUpdateSetsCredentialsServiceOnEveryInstallation' -count=1 && go test ./ee/clidoc/ -run 'TestCliReferenceIsCurrent' -count=1`
 - Red step: the new test fails: an oauth file still gets its own entry.
 - Depends on: RA2 (kept: one file, `init.go`, and the `--ask` help it rewrites).
 - Commit: `retire-agent-auth RA7: setup, init and secrets read and say no auth`
@@ -138,10 +148,10 @@ reshapes the tasks named beside it.
 
 ### RA8: update, project and craft read no auth
 - Acceptance: `update_repo_records.go`, `upgrade_cloud.go`, `craft.go`, `project_cmd.go` and `models_write.go` read no `cfg.Agent.Auth`; `models_write.go` resolves with `config.Resolve` (D3762); the routing migration (`update_routing_migrate.go`, `update_repoauth.go`) reads the old value from the raw document through one config function, `config.RetiredAuthOf(data []byte) string`, not from `Config` (D3761).
-- Files: `internal/cli/update_repo_records.go`, `internal/cli/upgrade_cloud.go`, `internal/cli/craft.go`, `internal/cli/models_write.go`, `internal/cli/update_routing_migrate.go`, `internal/cli/update_repoauth.go`, `internal/config/retired_auth.go` (new), and their tests.
+- Files: `internal/cli/update_repo_records.go`, `internal/cli/upgrade_cloud.go`, `internal/cli/craft.go`, `internal/cli/project_cmd.go`, `internal/cli/models_write.go`, `internal/cli/update_routing_migrate.go`, `internal/cli/update_repoauth.go`, `internal/config/retired_auth.go` (new), and their tests. Larger than five files, but each is a read or a comment.
 - Interfaces: produces `config.RetiredAuthOf`, which RA20 keeps and `internal/craft/legacy.go` and `internal/routing/migrate.go` read once RA20 lands.
-- Tests: `TestRetiredAuthOfReadsTheRawKey` (new), `TestUpdateConvergesFromRelease1`.
-- Command: `go test ./internal/config/ -run 'TestRetiredAuthOf' -count=1 && go test ./internal/cli/ -run 'TestUpdateConvergesFromRelease1|TestUpdateDropsTheOldMembers|TestModelsWrite|TestCraft' -count=1`
+- Tests: `TestRetiredAuthOfReadsTheRawKey` (new), `TestModelsWriteReadsEveryRefTheSameWay` (new), `TestUpdateConvergesFromRelease1`, `TestCraftWriteReachesTheNode`.
+- Command: `go test ./internal/config/ -run 'TestRetiredAuthOf' -count=1 && go test ./internal/cli/ -run 'TestUpdateConvergesFromRelease1|TestUpdateDropsTheOldMembers|TestModelsWriteReadsEveryRefTheSameWay|TestCraftWriteReachesTheNode' -count=1`
 - Red step: `TestRetiredAuthOfReadsTheRawKey` fails before the file exists.
 - Depends on: none.
 - Commit: `retire-agent-auth RA8: update, project and craft read no auth`
@@ -150,7 +160,7 @@ reshapes the tasks named beside it.
 ### RA9: the agent's environment has no auth arm
 - Acceptance: `agent.BuildEnv` takes no auth: the served arm (`ChainServed`) and the Vertex arm are what remain, as `vertex` resolves today; `runner/agentenv.go` and `runner/directcall.go` read no auth; no environment gains a credential (A2, R1).
 - Files: `internal/agent/env.go`, `internal/agent/env_test.go` (and the other `internal/agent` tests that set it), `internal/runner/agentenv.go`, `internal/runner/directcall.go`.
-- Interfaces: `agent.Spec.Auth` is removed; the runner's one caller passes nothing.
+- Interfaces: `agent.Spec.Auth` is removed; the runner's one caller passes nothing. `modelAuth`/`servedAuth` (RA10's file) are still called, unchanged.
 - Tests: `TestBuildEnvHasNoAuthArm` (new), `TestNoCredentialInAnyEnvironment`.
 - Command: `go test ./internal/agent/ -count=1 && go test -timeout 40m ./internal/runner/ -run 'AgentEnv|DirectCall' -count=1`
 - Red step: `TestBuildEnvHasNoAuthArm` fails: the oauth arm still mounts a token.
@@ -161,34 +171,33 @@ reshapes the tasks named beside it.
 ### RA10: the runner's gateway and routing read no auth
 - Acceptance: `runner/gateway.go` (`upstream`, the enforce checks, `cascadeLocalRefusal`), `runner/routing.go` (the cascade switch and the review refusal) and `runner/projectjob.go` read no auth; a local run is Vertex on ADC through the gateway (D3764); the review class still takes the service upstream.
 - Files: `internal/runner/gateway.go`, `internal/runner/routing.go`, `internal/runner/projectjob.go`, `internal/e2e/live_gateway_test.go` (the fixture's `auth: api-key` goes), and the runner tests of the three files.
-- Interfaces: `modelAuth` becomes the review-class question it really asks, renamed `serviceUpstreamClass` or folded; no other package sees it.
-- Tests: `TestGatewayUpstreamReadsNoAuth` (new), `TestReviewClassTakesTheService`.
-- Command: `go test -timeout 40m ./internal/runner/ -run 'Gateway|Routing|ProjectJob|ReviewClass' -count=1 && go vet -tags live ./internal/e2e/`
+- Interfaces: `GatewayOn`, `ServiceSwitchedAuth`, `RoutingInertReason` (called from RA4's and RA6's files), `modelAuth`, `servedAuth` (RA9's, RA14's files) and `checkProjectJobAccount` (RA11's `runner.go`) keep their signatures; their bodies collapse; RA20 deletes them. `vertexNamedByTheFile` is RA11's.
+- Tests: `TestGatewayUpstreamReadsNoAuth` (new), `TestReviewClassTakesTheServiceUpstream` (new).
+- Command: `go test -timeout 40m ./internal/runner/ -run 'TestGatewayUpstreamReadsNoAuth|TestReviewClassTakesTheServiceUpstream|Routing|ProjectJob' -count=1 && go vet -tags live ./internal/e2e/`
 - Red step: the new test fails on the `case "api-key"` upstream arm.
 - Depends on: none.
 - Commit: `retire-agent-auth RA10: the runner's gateway and routing read no auth`
 - Reviewer tier: opus, with a mandatory independent review; `--security`.
 
 ### RA11: the runner's account walk reads no auth, and every ref drops the key
-- Acceptance: `accountchoice.go` and `poolchoice.go` read no auth; `runner.go` resolves the file with `config.Resolve` (D3762); `config.ResolveKeepingRetired` and its tests are deleted; a run on a branch whose file writes `agent.auth: oauth` runs as `vertex` and its record names the dropped key (F4).
-- Files: `internal/runner/accountchoice.go`, `internal/runner/poolchoice.go`, `internal/runner/runner.go`, `internal/config/resolve.go`, `internal/config/retired_refuse_test.go`, and the runner tests that call `ResolveKeepingRetired` (`layer_test.go`, `noauth_model_path_test.go`).
+- Acceptance: `accountchoice.go` and `poolchoice.go` read no auth; `runner.go` resolves the file with `config.Resolve` (D3762); `config.ResolveKeepingRetired` and its tests are deleted; `gateway.go`'s `vertexNamedByTheFile` no longer counts a dropped `agent.auth` as naming Vertex, so a run on a branch whose file writes the key goes the way a file without it goes (the service path), and its record names the dropped key (F4, F22, D3762).
+- Files: `internal/runner/accountchoice.go`, `internal/runner/poolchoice.go`, `internal/runner/runner.go`, `internal/runner/gateway.go` (`vertexNamedByTheFile` only), `internal/config/resolve.go`, `internal/config/retired_refuse_test.go`, `internal/runner/layer_test.go`, `internal/runner/noauth_model_path_test.go`.
 - Interfaces: none.
 - Tests: `TestABranchFileWithTheRetiredAuthRunsAsTheTableSays` (new).
-- Command: `go test ./internal/config/ -run 'TestRetired|TestResolve' -count=1 && go test -timeout 40m ./internal/runner/ -run 'AccountChoice|PoolChoice|Layer|NoAuth|ABranchFile' -count=1`
+- Command: `go test ./internal/config/ -run 'TestRetired|TestResolve' -count=1 && go test -timeout 40m ./internal/runner/ -run 'TestAuto|TestPool|Layer|NoAuth|TestABranchFileWithTheRetiredAuth' -count=1`
 - Red step: the new test fails: the oauth account walk runs.
-- Depends on: RA8 (kept: `models_write.go` is the other caller of the function it deletes).
+- Depends on: RA8 (kept: `models_write.go` is the other caller of the function it deletes); RA10 (kept: one file, `runner/gateway.go`).
 - Commit: `retire-agent-auth RA11: the runner's account walk reads no auth`
 - Reviewer tier: opus, with a mandatory independent review; `--security`.
 
 ### RA12: the job spec reads no auth
-- Acceptance: `infra/spec.go`, `chain_spec.go`, `tfvars.go`, `projectjobs.go` and `retire.go` read no auth; `CredentialsServiceServes(installed, auth)` goes and the switch is `CredentialsServiceServesChains`; the address stays what `vertex` gets today; `mixedStageAccounts` goes (F3); `reachesVertex` is the chain's answer, with a test settling U1 (a repository whose table names no Vertex chain resolves no Vertex source); `variables.tf`'s `enable_vertex` description drops the key.
-- Files: `internal/infra/spec.go`, `internal/infra/chain_spec.go`, `internal/infra/tfvars.go`, `internal/infra/projectjobs.go`, `deploy/terraform/gcp/modules/installation/variables.tf`, and their tests.
+- Acceptance: `infra/spec.go`, `chain_spec.go`, `tfvars.go`, `projectjobs.go` and `retire.go` (its "agent.auth no longer mounts" message) read and say no auth; the repository's switch is `CredentialsServiceServesChains` and its address what `vertex` gets today; `CredentialsServiceServes` and `CredentialsServiceAddress` keep their signatures for RA4–RA7's callers; `mixedStageAccounts` goes (F3); `reachesVertex` keeps today's answer, true, so `enable_vertex` and `credentials_vertex_on` do not move (D3769); `variables.tf`'s `enable_vertex` description drops the key. No Terraform plan changes.
+- Files: `internal/infra/spec.go`, `internal/infra/chain_spec.go`, `internal/infra/tfvars.go`, `internal/infra/projectjobs.go`, `internal/infra/retire.go`, `deploy/terraform/gcp/modules/installation/variables.tf`, and their tests.
 - Interfaces: none.
-- Tests: `TestServiceSwitchIsTheChainArm` (new), `TestNoVertexWithoutAVertexChain` (new), `TestNoJobAccountHoldsVertex`.
-- Command: `go test ./internal/infra/ -run 'TestServiceSwitch|TestNoVertex|TestNoJobAccountHoldsVertex|TestSpec' -count=1 && terraform fmt -check -recursive deploy/terraform`
-- Red step: `TestNoVertexWithoutAVertexChain` fails: `enable_vertex` is planned true for every repository.
+- Tests: `TestServiceSwitchIsTheChainArm` (new), `TestVertexEnablementUnchanged` (new), `TestNoJobAccountHoldsVertex`.
+- Command: `go test ./internal/infra/ -run 'TestServiceSwitchIsTheChainArm|TestVertexEnablementUnchanged|TestNoJobAccountHoldsVertex' -count=1 && terraform fmt -check -recursive deploy/terraform`
+- Red step: `TestServiceSwitchIsTheChainArm` fails while the switch still reads the auth.
 - Depends on: none.
-- Owner-run: if `TestNoVertexWithoutAVertexChain` shows a call does reach Vertex with no chain (U1), the task stops and reports; no live check is added by this plan.
 - Commit: `retire-agent-auth RA12: the job spec reads no auth`
 - Reviewer tier: opus, with a mandatory independent review; `--security` (IAM).
 
@@ -196,16 +205,16 @@ reshapes the tasks named beside it.
 - Acceptance: `internal/credsvc`, `internal/creds`, `internal/projectpolicy` and `internal/gateway` name no auth mode in comments or test names, and no comment names a function that no longer exists (`ValidAuthMode`, `ValidAuthAccount`) (F18).
 - Files: `internal/credsvc/pool.go`, `internal/credsvc/provider_wire.go`, `internal/creds/select.go`, `internal/projectpolicy/policy.go`, `internal/gateway/gateway.go`, plus `internal/credsvc/access_key_test.go`.
 - Interfaces: none.
-- Tests: `TestServingPathReadsNoRetiredKey` (the existing guard), the credsvc tests touched.
-- Command: `go test ./internal/config/ -run 'TestServingPath' -count=1 && go test ./internal/credsvc/ -run 'AccessKey' -count=1`
+- Tests: `TestNoReaderOfTheRetiredKeys` (the existing guard), `TestTheRetiredAPIKeyNamesAnEntryTheBundleHolds`.
+- Command: `go test ./internal/config/ -run 'TestNoReaderOfTheRetiredKeys' -count=1 && go test ./internal/credsvc/ -run 'TestTheRetiredAPIKeyNamesAnEntryTheBundleHolds' -count=1`
 - Red step: none (comments); the commit proves it with `git grep -n -i 'agent\.auth\|auth mode' internal/credsvc internal/creds internal/projectpolicy internal/gateway` printing nothing.
 - Depends on: none.
 - Commit: `retire-agent-auth RA13: the serving path's comments name no auth`
 - Reviewer tier: opus (security path, comment-only change).
 
 ### RA14: a run's cost reads no auth
-- Acceptance: `runstore.ModelBasis` and `CredentialForAuth` take no auth; a new record writes `model_basis: api_list` and readers keep `subscription` for old records (R4); `runner/cost.go`, `stephook.go` and `triage_stage.go` read no auth.
-- Files: `internal/runstore/cost.go`, `internal/runstore/runstore.go`, `internal/runner/cost.go`, `internal/runner/stephook.go`, `internal/runner/triage_stage.go`, and their tests.
+- Acceptance: `runstore.ModelBasis` and `CredentialForAuth` take no auth; a new record writes `model_basis: api_list` (true once RA11 lands too, F10) and readers keep `subscription` for old records (R4); `runner/cost.go`, `stephook.go`, `triage_stage.go` and `creds_wait.go` (a comment) read and name no auth.
+- Files: `internal/runstore/cost.go`, `internal/runstore/runstore.go`, `internal/runner/cost.go`, `internal/runner/stephook.go`, `internal/runner/triage_stage.go`, `internal/runner/creds_wait.go`, and their tests.
 - Interfaces: none outside the binary; `model_basis` keeps its values (D3767).
 - Tests: `TestNewRecordBasisIsAPIList` (new), `TestOldSubscriptionRecordStillReads` (new).
 - Command: `go test ./internal/runstore/ -run 'Basis|Cost' -count=1 && go test -timeout 40m ./internal/runner/ -run 'Cost|StepHook|Triage' -count=1`
@@ -218,8 +227,8 @@ reshapes the tasks named beside it.
 - Acceptance: `agent.auth` and `layer.defaults.agent.auth` are gone from the registry and `schemas/settings.schema.json`, whose `version` stays 1 (D3766).
 - Files: `internal/settings/registry.go`, `internal/settings/meta_agent.go`, `internal/settings/meta_layer.go`, `internal/settings/defaults_test.go`, `schemas/settings.schema.json`.
 - Interfaces: `fugaro settings --json` loses two rows; no member of the document's shape changes.
-- Tests: `TestRegistryMatchesTheSchema`, `TestDefaults`.
-- Command: `go test ./internal/settings/ -count=1 && go test ./schemas/ -count=1`
+- Tests: `TestRegistryCoversEveryConfigField`, `TestSettingsSchema` (schemas).
+- Command: `go test ./internal/settings/ -count=1 && go test ./schemas/ -run 'TestSettingsSchema' -count=1`
 - Red step: a registry test asserting no row named `agent.auth` fails.
 - Depends on: none.
 - Commit: `retire-agent-auth RA15: the settings registry has no auth row`
@@ -227,7 +236,7 @@ reshapes the tasks named beside it.
 
 ### RA16: the wire descriptions name no auth
 - Acceptance: `oauth_account`'s descriptions in `result.schema.json`, `run-summary.schema.json` and `task.schema.json`, the `pending-steps.schema.json` example and the Go doc comments of `runstore.Record.OAuthAccount`, `task.Spec`'s account field, `runindex` and `runview` say "the Claude account the credentials service served"; no field is renamed or retyped (D3767).
-- Files: `schemas/result.schema.json`, `schemas/run-summary.schema.json`, `schemas/task.schema.json`, `schemas/pending-steps.schema.json`, `internal/runstore/runstore.go`, `internal/task/task.go`.
+- Files: `schemas/result.schema.json`, `schemas/run-summary.schema.json`, `schemas/task.schema.json`, `schemas/pending-steps.schema.json`, `schemas/fugaro.schema.json`, `schemas/project-layer.schema.json` (their sensitivity-floor text), `internal/runstore/runstore.go`, `internal/task/task.go`, `internal/runview/runview.go`, `internal/runindex/contract.go`. Comments and descriptions only.
 - Interfaces: none (descriptions only).
 - Tests: `go test ./schemas/` (schema validity).
 - Command: `go test ./schemas/ -count=1 && go test ./internal/runstore/ ./internal/task/ -count=1`
@@ -237,19 +246,30 @@ reshapes the tasks named beside it.
 - Reviewer tier: standard.
 
 ### RA17: the run feed stops carrying an auth
-- Acceptance: the registry entry (`budget.AgentEntry.Auth`, written in `runner/budget_session.go`) and `fugaro budget --json` stop writing `auth`; `watch --json` writes `runs[].auth` as `-` always; the rules leaf stays, and an older image's entry with `auth` is still accepted (F8, F9, D3763); `console/docs/json-contract.md` says so.
-- Files: `internal/runner/budget_session.go`, `internal/budget/model.go`, `internal/watch/json.go`, `internal/cli/budget.go`, `console/docs/json-contract.md`, and their tests.
-- Interfaces: `watch --json`'s `runs[].auth` keeps its D3070 meaning; `budget --json`'s `auth` (omitempty) is absent.
-- Tests: `TestWatchJSONKeepsTheAuthMark` (new), `TestRegistryEntryCarriesNoAuth` (new), the rules emulator test that writes an entry with `auth` (kept, proves the in-flight case).
-- Command: `go test ./internal/watch/ ./internal/budget/ -run 'Auth|JSON|Entry' -count=1 && go test ./internal/cli/ -run 'TestBudget' -count=1`
+- Acceptance: the registry entry (`budget.AgentEntry.Auth`, written in `runner/budget_session.go`) and `fugaro budget --json` stop writing `auth`; the rules leaf stays, and an older image's entry with `auth` is still accepted (F8, F9, D3763).
+- Files: `internal/runner/budget_session.go`, `internal/budget/model.go`, `internal/cli/budget.go`, and their tests.
+- Interfaces: `budget --json`'s `auth` (omitempty) is absent; `AgentEntry.Auth` stays decodable for RA26's reader of older entries.
+- Tests: `TestRegistryEntryCarriesNoAuth` (new), `TestAllowedPaths` (firebase emulator; an entry with `auth` is still accepted).
+- Command: `go test ./internal/budget/ -run 'TestRegistryEntryCarriesNoAuth' -count=1 && go test ./internal/cli/ -run 'TestBudget' -count=1 && go test -tags firebase ./internal/budget/rules/ -run 'TestAllowedPaths' -count=1` (the last where the emulator is installed)
 - Red step: `TestRegistryEntryCarriesNoAuth` fails: the entry still names the auth.
 - Depends on: none.
 - Commit: `retire-agent-auth RA17: the run feed stops carrying an auth`
 - Reviewer tier: standard.
 
+### RA26: `watch --json` writes the auth mark only
+- Acceptance: `runs[].auth` is `-` for every run, queued and finished included; `notional` is no longer derived from an `oauth` entry for a new run, and an older entry that still says `oauth` keeps its `notional` (F8, D3763); `console/docs/json-contract.md` says so.
+- Files: `internal/watch/build.go`, `internal/watch/json.go`, `internal/watch/finished.go`, `internal/watch/queued.go`, `console/docs/json-contract.md`, and their tests.
+- Interfaces: `watch --json`'s `runs[].auth` keeps its D3070 meaning and stays required.
+- Tests: `TestWatchJSONKeepsTheAuthMark` (new), `TestOlderOAuthEntryStaysNotional` (new).
+- Command: `go test ./internal/watch/ -run 'TestWatchJSONKeepsTheAuthMark|TestOlderOAuthEntryStaysNotional' -count=1`
+- Red step: `TestWatchJSONKeepsTheAuthMark` fails: an entry naming `cascade` is written as `cascade`.
+- Depends on: none.
+- Commit: `retire-agent-auth RA26: watch --json writes the auth mark only`
+- Reviewer tier: standard.
+
 ### RA18: the console draws no auth mode
 - Acceptance: the Live screen draws no auth cell; `runs[].auth` decodes when absent or `-`; `authModeOf`, `NO_AUTH_MODE` and their tests go; `console/README.md` names no `agent.auth`; the credentials-service screen's problem texts name no key (D3763).
-- Files: `console/src/shared/schema.ts`, `console/src/renderer/screens/live.ts`, `console/test/unit/run-source.test.ts`, `console/test/unit/credentialsservice.test.ts`, `console/README.md`.
+- Files: `console/src/shared/schema.ts`, `console/src/renderer/screens/live.ts`, `console/src/source/redact.ts`, `console/test/unit/run-source.test.ts`, `console/test/unit/credentialsservice.test.ts`, `console/README.md`.
 - Interfaces: consumes RA17's contract (the key stays `-`), which is already today's document: no edge.
 - Tests: the two unit files.
 - Command: `cd console && npm run typecheck && npm run test:unit -- --maxWorkers=2 run-source credentialsservice`
@@ -270,13 +290,13 @@ reshapes the tasks named beside it.
 - Reviewer tier: standard.
 
 ### RA20: the field goes
-- Acceptance: `config.Agent.Auth`, `LayerAgent.Auth`, `AgentAuths`, `KnownAgentAuth`, `DefaultAgentAuth`, `AuthCascade`, `AuthAPIKey`, `AuthOAuth`, `authVertex`, `poolVertexAuth` and every remaining accessor are deleted; the retired-key table keeps `agent.auth` (D3761); the drop runs on the tree before the strict decode, so a branch file that writes it is dropped and named and a default-branch one is refused with the fix (F12); `craft/legacy.go` and `routing/migrate.go` read the old value through `config.RetiredAuthOf`; `fugaro update` at the previous release converges.
-- Files: `internal/config/config.go`, `internal/config/layer.go`, `internal/config/defaults.go`, `internal/config/resolve.go`, `internal/config/validate.go`, `internal/config/routing.go`, `internal/config/access_names.go`, `internal/craft/legacy.go`, `internal/routing/migrate.go`, and any test the build names (compile-driven deletion).
+- Acceptance: `config.Agent.Auth`, `LayerAgent.Auth`, `AgentAuths`, `KnownAgentAuth`, `DefaultAgentAuth`, `AuthCascade`, `AuthAPIKey`, `AuthOAuth`, `authVertex`, `poolVertexAuth`, `ServiceServedAuths`, `CheckCascadeGateway`, `CredentialsServiceServes`, the runner helpers the conventions list and every remaining accessor are deleted; the comments in `config/lifted.go`, `config/providers.go`, `craft/access.go` and `localcfg/localcfg.go` name no auth; the retired-key table keeps `agent.auth` (D3761); the drop runs on the tree before the strict decode, in `resolve` and in `AgentOf`, so a branch file that writes it is dropped and named and a default-branch one is refused with the fix (F12); `craft/legacy.go` and `routing/migrate.go` read the old value through `config.RetiredAuthOf`; `fugaro update` at the previous release converges.
+- Files: `internal/config/config.go`, `internal/config/layer.go`, `internal/config/defaults.go`, `internal/config/resolve.go`, `internal/config/validate.go`, `internal/config/routing.go`, `internal/config/access_names.go`, `internal/config/providers.go`, `internal/config/lifted.go`, `internal/craft/legacy.go`, `internal/craft/access.go`, `internal/routing/migrate.go`, `internal/localcfg/localcfg.go`, the leftover helpers in `internal/infra/spec.go`, `internal/runner/gateway.go` and `internal/cli/run.go`, and any test the build names. A compile-driven deletion: large in files, small in thought; if it passes the run's cap it splits into config (RA20) and the leftover helpers, in that order.
 - Interfaces: consumes `config.RetiredAuthOf` (RA8).
 - Tests: `TestRetiredAuthIsDroppedOnEveryRef` (new), `TestUpdateConvergesWithTheRetiredAuth` (new), `TestRetiredKeysAreRejectedWithTheFix`.
 - Command: `go build ./... && go vet ./... && go test ./internal/config/ ./internal/routing/ ./internal/craft/ -count=1 && go test ./internal/cli/ -run 'TestUpdateConvergesWithTheRetiredAuth|TestUpdateRewritesThePublishedLayer' -count=1`
 - Red step: `TestRetiredAuthIsDroppedOnEveryRef` fails once the field is deleted and the drop still follows the strict decode.
-- Depends on: RA2–RA12, RA14, RA17, RA19 (kept, behaviour: the field can go only once no reader of it is left; a stub cannot stand in for a deleted field).
+- Depends on: RA2–RA12, RA14, RA17, RA19, RA26 (kept, behaviour: the field can go only once no reader of it is left; a stub cannot stand in for a deleted field).
 - Commit: `retire-agent-auth RA20: the field goes`
 - Reviewer tier: opus, with a mandatory independent review; `--security` (the refusal and the resolve).
 
@@ -302,8 +322,8 @@ reshapes the tasks named beside it.
 - Reviewer tier: standard.
 
 ### RA23: the design and operator documents describe no auth mode
-- Acceptance: `docs/design/v1.md`, `docs/recipes.md`, `docs/release.md` and `docs/credentials-service/runbook.md` name no auth mode.
-- Files: those four, and the docs tests that pin them.
+- Acceptance: `docs/design/v1.md`, `docs/recipes.md`, `docs/release.md`, `docs/credentials-service/runbook.md` and `docs/credentials-service/README.md` name no auth mode.
+- Files: those five, and the docs tests that pin them.
 - Interfaces: none.
 - Tests, Command: `go test ./internal/cli/ -run Docs -count=1`
 - Red step: none (docs).
@@ -312,7 +332,7 @@ reshapes the tasks named beside it.
 - Reviewer tier: standard.
 
 ### RA24: the live-check scripts set no auth
-- Acceptance: each of the 20 scripts is classed against `docs/gcp-live-checklist.md`: a passed or withdrawn check's script that exists only for an old mode is deleted with its test and its checklist row says so; a pending check's script sets no key; `check-885-retired-keys.sh` stays (D3765). The class of each is listed in the pull request.
+- Acceptance: each of the 20 files (13 checks' scripts and their `_test.sh`) is classed against `docs/gcp-live-checklist.md`: a passed or withdrawn check's script that exists only for an old mode is deleted with its test and its checklist row says so; a pending check's script sets no key; `check-885-retired-keys.sh` stays (D3765). The class of each is listed in the pull request.
 - Files: `scripts/live-checks/check{139,191,193,330,50,521,591,610,611,810,811,920}*.sh` as classed, `docs/gcp-live-checklist.md` (the classed rows only).
 - Interfaces: none.
 - Tests: each kept script's `_test.sh`.
@@ -323,13 +343,13 @@ reshapes the tasks named beside it.
 - Reviewer tier: standard. Owner-run: none; the owner reads the class list before merge.
 
 ### RA25: the guard
-- Acceptance: a test fails on any line matching `agent\.auth|agent_auth|auth: oauth|auth mode` (case-insensitive) or the Go names of A1 outside an allow-list of paths, each with its reason: `docs/releases/`, the history folders of D3760, `docs/retire-agent-auth/`, `internal/config/scope.go`'s retired row and `retired*.go`, `config.RetiredAuthOf`, `update_layer_routing.go`, `check-885-retired-keys*.sh`, the rules leaf and `watch/json.go`'s mark (D3763), and the guard itself; an allow-listed path that no longer matches fails too.
+- Acceptance: a test fails on any line matching `agent\.auth|agent_auth|auth: oauth|auth mode` (case-insensitive) or the Go names of A1 outside an allow-list of paths, each with its reason. The allow-list: every `docs/<folder>/` (specs, plans and audits are history, D3760) except the current-state files RA21–RA23 clean; `docs/releases/`; `docs/status.md` (the merger's, CLAUDE.md) and `docs/gcp-live-checklist.md` (records); `internal/config/scope.go`'s retired row, `retired*.go` and their tests (`retired_refuse_test.go`, `retired_readers_guard_test.go`); `config.RetiredAuthOf` and its migration readers (`update_routing_migrate.go`, `update_repoauth.go`, `update_layer_routing.go`, `craft/legacy.go`, `routing/migrate.go`); the migration fixtures (`internal/routing/testdata/migrate/`, `internal/cli/testdata/craft_model_checkout.yaml`, `writer_gaps.golden`); RA20's update test; `check-885-retired-keys*.sh`; the rules leaf and the watch mark (D3763) and `schemas/schemas_test.go`'s retirement check; and the guard itself. An allow-listed path that no longer matches fails too. It follows `retired_readers_guard_test.go`'s pattern (R6).
 - Files: `internal/config/retired_auth_guard_test.go` (new).
 - Interfaces: none.
 - Tests: `TestNoAgentAuthOutsideTheAllowList`.
 - Command: `go test ./internal/config/ -run 'TestNoAgentAuthOutsideTheAllowList' -count=1`
 - Red step: the test, written first, fails on every file the other tasks have not yet cleaned; it is committed once it passes.
-- Depends on: RA1, RA15, RA16, RA18, RA20, RA21, RA22, RA23, RA24 (kept, behaviour: it asserts their result).
+- Depends on: RA1, RA13, RA15, RA16, RA18, RA20, RA21, RA22, RA23, RA24, RA26 (kept, behaviour: it asserts their result).
 - Commit: `retire-agent-auth RA25: the guard`
 - Reviewer tier: standard.
 
@@ -337,13 +357,13 @@ reshapes the tasks named beside it.
 
 | Level | Tasks | Why it waits |
 | --- | --- | --- |
-| 1 | RA1, RA2, RA3, RA5, RA6, RA8, RA9, RA10, RA12, RA13, RA14, RA15, RA17, RA18, RA19, RA21, RA22, RA23, RA24 (19) | nothing |
-| 2 | RA4 (RA3), RA7 (RA2), RA11 (RA8), RA16 (RA14) | one shared file each |
+| 1 | RA1, RA2, RA3, RA5, RA6, RA8, RA9, RA10, RA12, RA13, RA14, RA15, RA17, RA18, RA19, RA21, RA22, RA23, RA24, RA26 (20) | nothing |
+| 2 | RA4 (RA3), RA7 (RA2), RA11 (RA8, RA10), RA16 (RA14) | one shared file each |
 | 3 | RA20 | every reader gone |
 | 4 | RA25 | asserts the whole |
 
-Critical path, as `fugaro plan graph` reads it: RA2 → RA7 → RA20 → RA25 (four tasks; RA3 → RA4,
-RA8 → RA11 and RA14 → RA16 tie it). With no edge at all the path would still be
+Critical path, as `fugaro plan graph` reads it: RA10 → RA11 → RA20 → RA25 (four tasks; RA2 → RA7,
+RA3 → RA4, RA8 → RA11 and RA14 → RA16 tie it in tasks, and RA10 is the largest). With no edge at all the path would still be
 RA20 → RA25: the field cannot go before its readers.
 
 ## Dependencies broken and kept
@@ -351,9 +371,12 @@ RA20 → RA25: the field cannot go before its readers.
 The contract-first pass is on for this repository (`planning.decoupling`: true, read 2026-12-05).
 **No edge is broken.** Every kept edge is one of two kinds:
 
-- **One file** (RA3→RA4 `run.go`, RA2→RA7 `init.go`, RA8→RA11 `models_write.go`'s caller of the
-  function RA11 deletes, RA14→RA16 `runstore.go`): two writers of one file in one level is a conflict,
-  and the pairs are small.
+- **One file** (RA3→RA4 `run.go`, RA2→RA7 `init.go` and `cli-reference.md`, RA8→RA11 `models_write.go`'s
+  caller of the function RA11 deletes, RA10→RA11 `runner/gateway.go`, RA14→RA16 `runstore.go`): two
+  writers of one file in one level is a conflict, and the pairs are small.
+- **Symbols across files** are not edges: the conventions' shared-helper rule keeps every signature
+  another task calls until RA20, so level 1 builds in any merge order. That rule is this plan's one
+  contract; it needs no task of its own because it adds no code.
 - **Behaviour** (all → RA20, all → RA25): deleting a field needs every reader gone, and the guard
   asserts the result. A contract cannot stand in for either (R5).
 
@@ -370,10 +393,11 @@ already waits on RA8.
 | `internal/runstore/runstore.go` | RA14, RA16 | 1, 2 |
 | `internal/config/validate.go` | RA6, RA20 | 1, 3 |
 | `internal/config/resolve.go` | RA11, RA20 | 2, 3 |
-| `internal/runner/gateway.go` | RA10, RA20 | 1, 3 |
+| `internal/runner/gateway.go` | RA10, RA11, RA20 | 1, 2, 3 |
+| `website/content/cli-reference.md` | RA2, RA7 | 1, 2 |
 | `internal/runner/poolchoice.go` | RA11, RA20 | 2, 3 |
 | `docs/gcp-live-checklist.md` | RA24 | 1 |
-| `website/content/*.md` | RA7 (`cli-reference.md`), RA21 (`security.md`) | 2, 1 (different files) |
+| `website/content/security.md` | RA21 | 1 |
 
 No level holds two writers of one file. Test files: each task edits the tests of its own source files;
 a test file that exercises two tasks' files is edited by the earlier task only, and the later one
@@ -382,13 +406,13 @@ rebases on it.
 ## The estimate
 
 `fugaro plan graph` (0.34.1) printed **no estimate line** for this plan. It read the graph with no
-refusal: 25 tasks, 27 edges, four levels, critical path RA2 → RA7 → RA20 → RA25, no edge broken. Any
+refusal: 26 tasks, 31 edges, four levels, critical path RA10 → RA11 → RA20 → RA25, no edge broken. Any
 estimate is informational and reserves no budget.
 
 ## Checks the plan takes
 
-None. No check number is reserved. If RA12 finds U1 true, it stops and the owner decides whether a
-live check is needed.
+None. No check number is reserved. U1 stays open: narrowing the Vertex enablement is not in this plan
+(D3769).
 
 ## After deploy
 

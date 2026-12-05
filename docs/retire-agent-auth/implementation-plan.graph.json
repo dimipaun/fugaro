@@ -33,7 +33,8 @@
      "internal/lift/models.go",
      "internal/lift/lift.go",
      "internal/lift/models_test.go",
-     "internal/cli/init.go"
+     "internal/cli/init.go",
+     "website/content/cli-reference.md"
     ]
    }
   },
@@ -51,6 +52,7 @@
      "internal/config/stage_accounts_test.go",
      "internal/cli/run.go",
      "internal/cli/run_stage_account_test.go",
+     "internal/cli/cascade_stage_accounts_test.go",
      "internal/cli/docs_mixed_credentials_test.go"
     ]
    }
@@ -139,6 +141,7 @@
      "internal/cli/update_repo_records.go",
      "internal/cli/upgrade_cloud.go",
      "internal/cli/craft.go",
+     "internal/cli/project_cmd.go",
      "internal/cli/models_write.go",
      "internal/cli/update_routing_migrate.go",
      "internal/cli/update_repoauth.go",
@@ -194,10 +197,11 @@
      "internal/runner/accountchoice.go",
      "internal/runner/poolchoice.go",
      "internal/runner/runner.go",
+     "internal/runner/gateway.go",
      "internal/config/resolve.go",
      "internal/config/retired_refuse_test.go",
-     "layer_test.go",
-     "noauth_model_path_test.go"
+     "internal/runner/layer_test.go",
+     "internal/runner/noauth_model_path_test.go"
     ]
    }
   },
@@ -215,6 +219,7 @@
      "internal/infra/chain_spec.go",
      "internal/infra/tfvars.go",
      "internal/infra/projectjobs.go",
+     "internal/infra/retire.go",
      "deploy/terraform/gcp/modules/installation/variables.tf"
     ]
    }
@@ -252,7 +257,8 @@
      "internal/runstore/runstore.go",
      "internal/runner/cost.go",
      "internal/runner/stephook.go",
-     "internal/runner/triage_stage.go"
+     "internal/runner/triage_stage.go",
+     "internal/runner/creds_wait.go"
     ]
    }
   },
@@ -288,8 +294,12 @@
      "schemas/run-summary.schema.json",
      "schemas/task.schema.json",
      "schemas/pending-steps.schema.json",
+     "schemas/fugaro.schema.json",
+     "schemas/project-layer.schema.json",
      "internal/runstore/runstore.go",
-     "internal/task/task.go"
+     "internal/task/task.go",
+     "internal/runview/runview.go",
+     "internal/runindex/contract.go"
     ]
    }
   },
@@ -298,16 +308,14 @@
    "title": "the run feed stops carrying an auth",
    "run": null,
    "version": null,
-   "tier": "medium",
-   "size": 2,
+   "tier": "small",
+   "size": 1,
    "footprint": {
     "prediction": true,
     "paths": [
      "internal/runner/budget_session.go",
      "internal/budget/model.go",
-     "internal/watch/json.go",
-     "internal/cli/budget.go",
-     "console/docs/json-contract.md"
+     "internal/cli/budget.go"
     ]
    }
   },
@@ -323,6 +331,7 @@
     "paths": [
      "console/src/shared/schema.ts",
      "console/src/renderer/screens/live.ts",
+     "console/src/source/redact.ts",
      "console/test/unit/run-source.test.ts",
      "console/test/unit/credentialsservice.test.ts",
      "console/README.md"
@@ -363,8 +372,15 @@
      "internal/config/validate.go",
      "internal/config/routing.go",
      "internal/config/access_names.go",
+     "internal/config/providers.go",
+     "internal/config/lifted.go",
      "internal/craft/legacy.go",
-     "internal/routing/migrate.go"
+     "internal/craft/access.go",
+     "internal/routing/migrate.go",
+     "internal/localcfg/localcfg.go",
+     "internal/infra/spec.go",
+     "internal/runner/gateway.go",
+     "internal/cli/run.go"
     ]
    }
   },
@@ -393,7 +409,13 @@
    "size": 1,
    "footprint": {
     "prediction": true,
-    "paths": []
+    "paths": [
+     "docs/multi-model.md",
+     "docs/dogfooding.md",
+     "docs/project-layer.md",
+     "docs/git-providers.md",
+     "docs/project-claude-accounts.md"
+    ]
    }
   },
   {
@@ -405,7 +427,13 @@
    "size": 1,
    "footprint": {
     "prediction": true,
-    "paths": []
+    "paths": [
+     "docs/design/v1.md",
+     "docs/recipes.md",
+     "docs/release.md",
+     "docs/credentials-service/runbook.md",
+     "docs/credentials-service/README.md"
+    ]
    }
   },
   {
@@ -418,7 +446,7 @@
    "footprint": {
     "prediction": true,
     "paths": [
-     "scripts/live-checks/check{139,191,193,330,50,521,591,610,611,810,811,920}*.sh",
+     "scripts/live-checks/**",
      "docs/gcp-live-checklist.md"
     ]
    }
@@ -436,6 +464,24 @@
      "internal/config/retired_auth_guard_test.go"
     ]
    }
+  },
+  {
+   "id": "RA26",
+   "title": "watch --json writes the auth mark only",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/watch/build.go",
+     "internal/watch/json.go",
+     "internal/watch/finished.go",
+     "internal/watch/queued.go",
+     "console/docs/json-contract.md"
+    ]
+   }
   }
  ],
  "edges": [
@@ -447,12 +493,17 @@
   {
    "task": "RA7",
    "needs": "RA2",
-   "reason": "kept: one file, internal/cli/init.go, and the --ask help it rewrites"
+   "reason": "kept: one file, internal/cli/init.go, and website/content/cli-reference.md both regenerate"
   },
   {
    "task": "RA11",
    "needs": "RA8",
    "reason": "kept: models_write.go is the other caller of ResolveKeepingRetired, which RA11 deletes"
+  },
+  {
+   "task": "RA11",
+   "needs": "RA10",
+   "reason": "kept: one file, internal/runner/gateway.go"
   },
   {
    "task": "RA16",
@@ -462,76 +513,86 @@
   {
    "task": "RA20",
    "needs": "RA2",
-   "reason": "kept, behaviour: the field can go only once no reader of it is left"
+   "reason": "kept, behaviour: the field and the shared helpers go only once no reader of them is left"
   },
   {
    "task": "RA20",
    "needs": "RA3",
-   "reason": "kept, behaviour: the field can go only once no reader of it is left"
+   "reason": "kept, behaviour: the field and the shared helpers go only once no reader of them is left"
   },
   {
    "task": "RA20",
    "needs": "RA4",
-   "reason": "kept, behaviour: the field can go only once no reader of it is left"
+   "reason": "kept, behaviour: the field and the shared helpers go only once no reader of them is left"
   },
   {
    "task": "RA20",
    "needs": "RA5",
-   "reason": "kept, behaviour: the field can go only once no reader of it is left"
+   "reason": "kept, behaviour: the field and the shared helpers go only once no reader of them is left"
   },
   {
    "task": "RA20",
    "needs": "RA6",
-   "reason": "kept, behaviour: the field can go only once no reader of it is left"
+   "reason": "kept, behaviour: the field and the shared helpers go only once no reader of them is left"
   },
   {
    "task": "RA20",
    "needs": "RA7",
-   "reason": "kept, behaviour: the field can go only once no reader of it is left"
+   "reason": "kept, behaviour: the field and the shared helpers go only once no reader of them is left"
   },
   {
    "task": "RA20",
    "needs": "RA8",
-   "reason": "kept, behaviour: the field can go only once no reader of it is left"
+   "reason": "kept, behaviour: the field and the shared helpers go only once no reader of them is left"
   },
   {
    "task": "RA20",
    "needs": "RA9",
-   "reason": "kept, behaviour: the field can go only once no reader of it is left"
+   "reason": "kept, behaviour: the field and the shared helpers go only once no reader of them is left"
   },
   {
    "task": "RA20",
    "needs": "RA10",
-   "reason": "kept, behaviour: the field can go only once no reader of it is left"
+   "reason": "kept, behaviour: the field and the shared helpers go only once no reader of them is left"
   },
   {
    "task": "RA20",
    "needs": "RA11",
-   "reason": "kept, behaviour: the field can go only once no reader of it is left"
+   "reason": "kept, behaviour: the field and the shared helpers go only once no reader of them is left"
   },
   {
    "task": "RA20",
    "needs": "RA12",
-   "reason": "kept, behaviour: the field can go only once no reader of it is left"
+   "reason": "kept, behaviour: the field and the shared helpers go only once no reader of them is left"
   },
   {
    "task": "RA20",
    "needs": "RA14",
-   "reason": "kept, behaviour: the field can go only once no reader of it is left"
+   "reason": "kept, behaviour: the field and the shared helpers go only once no reader of them is left"
   },
   {
    "task": "RA20",
    "needs": "RA17",
-   "reason": "kept, behaviour: the field can go only once no reader of it is left"
+   "reason": "kept, behaviour: the field and the shared helpers go only once no reader of them is left"
   },
   {
    "task": "RA20",
    "needs": "RA19",
-   "reason": "kept, behaviour: the field can go only once no reader of it is left"
+   "reason": "kept, behaviour: the field and the shared helpers go only once no reader of them is left"
+  },
+  {
+   "task": "RA20",
+   "needs": "RA26",
+   "reason": "kept, behaviour: the field and the shared helpers go only once no reader of them is left"
   },
   {
    "task": "RA25",
    "needs": "RA1",
+   "reason": "kept, behaviour: the guard asserts its result"
+  },
+  {
+   "task": "RA25",
+   "needs": "RA13",
    "reason": "kept, behaviour: the guard asserts its result"
   },
   {
@@ -572,6 +633,11 @@
   {
    "task": "RA25",
    "needs": "RA24",
+   "reason": "kept, behaviour: the guard asserts its result"
+  },
+  {
+   "task": "RA25",
+   "needs": "RA26",
    "reason": "kept, behaviour: the guard asserts its result"
   }
  ],
