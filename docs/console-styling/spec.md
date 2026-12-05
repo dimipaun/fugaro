@@ -1311,7 +1311,7 @@ The Graph draws one model twice: a **picture** (an `svg` whose geometry is the l
 worker's answer, written as SVG attributes because `style-src 'self'` admits no inline
 style, §5.5) and a **list** that is the same model with every title whole. Regions in tree
 order: header (the heading and the toolbar) → chips → the stage, which holds the canvas —
-inside the pane that scrolls it sideways, below — or the list, and, while a task is
+inside the canvas pane, below — or the list, and, while a task is
 selected, the inspector beside it → the legend, under the canvas alone.
 
 **The screen answers a control in the frame it was pressed in** (0.117.0). The refresh, the
@@ -1329,72 +1329,63 @@ tasks that need it, the layers it computes are the **rows** a reader reads down,
 dependency is a line that leaves one card's edge and arrives at another's. What step 6a
 wanted survives the reversal — a dependency is a run of the picture a reader follows — and
 what the ruling changed is the axis: the graph is the one screen whose width grows with its
-data, and the console's window *is* a width, so the axis a picture may grow along is the one
-that scrolls. A card is **260 × 88** (`GRAPH_NODE_WIDTH`, `GRAPH_NODE_HEIGHT`), which is the
+data, and the console's window *is* a width, so a picture wider than the pane is **panned**
+rather than folded (**D3711**, the owner, 2026-12-04, below). A card is **260 × 88**
+(`GRAPH_NODE_WIDTH`, `GRAPH_NODE_HEIGHT`), which is the
 two constants the engine is told and the two **one stream's** layout cache is keyed by: the
 key is a serialization of that stream's **structure**, so the box sizes are in it and a
 card that changes size changes the key with it.
 
-**A level wider than a row is stacked into rows of four** (`GRAPH_ROW_CARDS`, D2900's second
-half). A level is a row of a top-to-bottom picture and a level can be wider than the pane —
-a plan of twelve tasks that need one task is one level of twelve cards — so the levels are
-worked out in `layout.ts` (the longest run of needs that ends at a card, which is the
-layering the option `elk.layered.layering.strategy: 'LONGEST_PATH_SOURCE'` names), each is
-cut into rows of at most `GRAPH_ROW_CARDS` **in the model's own order**, and each row is
-**chained** to the row above it by phantom edges the engine is handed and no picture draws.
-The engine's layers are then exactly those rows, and the chain is **exact** rather than
-approximate: every card of a row gets one edge from a card of the row above, so by induction
-the longest path of needs ending at a card is its own row. **The engine's own width controls
-do not do this for a vertical picture**: `elk.layered.wrapping` is ignored in that direction,
-and the bounds the layerer offers are loose — a bound of four came back as rows of five and
-six. `GRAPH_ROW_CARDS` is **4** because that is what the pane holds at the card's floor: the
-console's own window less the page's own padding is 1116 px, four cards and the three gaps
-between them drawn at `GRAPH_MIN_SCALE` are 978 px of it, and five are 1239 px. The two
-strategies named beside the layerer are part of the same bound and are measured rather than
-assumed: the default node placement spread a row of seven cards 5393 units wide, and
-`elk.separateConnectedComponents: 'false'` keeps the engine from packing the separate
-components of one row two-dimensionally, which drew a row of four 2000 units wide.
+**A level is drawn as wide as it is** (**D3711**, the owner, 2026-12-04, which supersedes
+D2900's second half). A level is a row of a top-to-bottom picture and a level can be wider
+than the pane — a plan of twelve tasks that need one task is one level of twelve cards — and
+it is drawn wide rather than folded. `layout.ts` hands the engine **the plan's own dependency
+graph and nothing else**: no phantom edge and no row chain, so the engine places only the
+nodes it is given. The layering is the engine's own —
+`elk.layered.layering.strategy: 'LONGEST_PATH_SOURCE'`, which gives every card the longest
+run of needs that ends at it, so a card's layer is its depth in the dependency graph and the
+layer count is the longest chain — with `elk.layered.nodePlacement.strategy: 'SIMPLE'`
+keeping a level in one compact line (the default placement spread a level of seven cards 5393
+units wide) and `elk.separateConnectedComponents: 'false'` keeping the engine from packing
+the separate components of one level two-dimensionally (which drew them 2000 units wide).
+**The engine's own width controls were never the answer for a vertical picture**:
+`elk.layered.wrapping` is ignored in that direction, and the bounds the layerer offers are
+loose, so the rows of four (`GRAPH_ROW_CARDS`) the module used to cut, and the phantom edges
+that chained them, are gone — a level is as wide as its dependency draws it.
 
-**The picture has a scale floor, and the pane never scrolls across** (the
-graph-fits-the-width slice's G1.1 and D735 for the floor; **D2900**, the owner, 2026-11-18,
-for the axis). Fitting the panel's width alone had one way to draw a wide graph: **small**.
-A picture wider than its panel was scaled down until a title wrapped over three lines arrived
-as a grey block, and the columns that made it wide — the streams, the releases, a level's own
-width — were the ones that decided how small. So a card may not be drawn narrower than
-**`GRAPH_MIN_SCALE`** of its own 260 px: at 0.75 that is 195 px, and the card's title (the
-theme's `--text-sm`, 13 px) is still drawn at 9.75 px, its footnotes (`--text-xs`, 12 px) at
-9 px. What keeps the scale at or above it is the **row bound**: a level is stacked into rows
-of `GRAPH_ROW_CARDS` cards, which is as many as the pane the console opens in holds at the
-floor (four cards and three gaps are 978 px of its 1116), so the picture is never wider than
-the pane. The canvas carries the whole picture at that scale as its own `width`/`height`
-geometry — **attributes, never an inline style**, `style-src 'self'` admitting none (§5.5) —
-and the stylesheet draws the element at the pane's width (`width: 100%`, its intrinsic ratio
-deciding the height), so the picture is the pane's width wherever the console is opened. The
-floor is the **whole picture's** width, bands and release boxes included, never one level's
-or one stream's: a bound taken from a narrower rectangle would leave the columns that made
-the picture wide drawn under it — and it is now the number the row bound is measured against
-rather than a size the canvas is held at. A pane **narrower** than the picture at the floor —
-a window taken below the console's own opening width — draws the canvas at the pane's width
-and **scales the picture with it**. **`div.graph-canvas-pane` carries `overflow-x: hidden`**,
-so a picture read sideways is one the window has to be wide for, which is the shape step 6a
-had and this ruling reversed; the picture is read top to bottom instead, and it is the page
-around the pane that carries it down — nothing bounds the pane's height, so the
-`overflow-y: auto` beside that rule is only the value a `hidden` axis computes a `visible`
-one to. **The pane wraps the canvas and nothing
-else** — the list has no width of its own to keep, and the coordinator scope draws no picture
-at all — and the zoom is untouched by it: the frame is the picture scaled by the zoom, which
-stays the operator's own control and the way to reach a card the pane draws small. **No ELK
-wrapping** (`elk.layered.wrapping`): the engine ignores it in a top-to-bottom picture, so the
-row bound above is built on the layering instead, and folding the layers toward a wide shape
-would widen the picture across the axis a reader moves along, for a new set of positions and
-a new cache key.
+**The picture has a scale floor, and the canvas pane is a pan surface that never scrolls
+across** (the graph-fits-the-width slice's G1.1 and D735 for the floor; **D2900**, the owner,
+2026-11-18, and **D3711**, 2026-12-04, for the axis and the surface). Fitting the panel's
+width alone had one way to draw a wide graph: **small**. A picture wider than its panel was
+scaled down until a title wrapped over three lines arrived as a grey block, and the columns
+that made it wide — the streams, the releases, a level's own width — were the ones that
+decided how small. So a card may not be drawn narrower than **`GRAPH_MIN_SCALE`** of its own
+260 px: at 0.75 that is 195 px, and the card's title (the theme's `--text-sm`, 13 px) is still
+drawn at 9.75 px, its footnotes (`--text-xs`, 12 px) at 9 px. **What keeps the scale at or
+above it is the pan surface, not a bound on the picture's width** — a level is drawn as wide
+as it is (**D3711**) — and the canvas carries the **whole picture** at that floor as its own
+`width`/`height` geometry — **attributes, never an inline style**, `style-src 'self'`
+admitting none (§5.5) — the stylesheet drawing the element at the pane's width
+(`width: 100%`, its intrinsic ratio deciding the height). The floor is the **whole picture's**
+width, bands and release boxes included, never one level's or one stream's.
+**`div.graph-canvas-pane`
+is a fixed-height pan surface and carries `overflow: hidden`**: drag or a two-finger scroll
+**pans** the picture on the `viewBox`, pinch or Ctrl-scroll **zooms** it, and Fit returns it
+to the floor — with no SVG node rebuilt — so a picture wider than the pane is read by panning
+it, not by scrolling it across. **The pane never scrolls across** (D2900's rule holds, because
+a pan surface is not a horizontal scroll — the reconciliation's F32). **The pane wraps the
+canvas and nothing else** — the list has no width of its own to keep, and the coordinator
+scope draws no picture at all. **No ELK wrapping** (`elk.layered.wrapping`): the engine
+ignores it in a top-to-bottom picture, so the layering above is the mechanism instead, and
+folding the layers toward a wide shape would widen the picture across the axis a reader moves
+along, for a new set of positions and a new cache key.
 
-**One engine run per stream, and the runs are stacked as rows** (the owner's ruling of
+**One engine run per stream, and the runs are stacked in bands** (the owner's ruling of
 2026-10-31). The engine's packing is two-dimensional: handed every stream at once, it
 places one stream's plans among another's wherever they fit, and the band drawn around a
 stream's cards then swallows another stream's cards. So each stream is laid out on its own
 run, and the runs are placed below one another **in the model's order**, `GRAPH_ROW_GAP`
-between two rows — the room two bands need to stay apart. A read that changes one stream's
+between two bands — the room two bands need to stay apart. A read that changes one stream's
 structure lays that stream out again and reuses every other stream's positions, because
 the key above is a stream's.
 
@@ -1405,13 +1396,13 @@ is the rectangle around the cards that stream has **on the picture** — a shut 
 tasks are outside it — padded by `GRAPH_PAD` and grown upward by `GRAPH_BAND_HEAD` for the
 band's own label, which is the stream's `Sanitized` name ("no stream" for the plans that
 name none). Bands are drawn **first**, so every card and every release box sits on its own
-stream's ground, and the picture's `viewBox` covers them. Because the rows are stacked, a
-band **is** a row: it cannot reach into another stream's. Under `forced-colors: active` the
-band's boundary is the one graph stroke drawn `GrayText`: both fills are `Canvas` there, and
-a boundary in the reading tone would leave the row's ground drawn as a card the size of a
-row (§4.4). An edge whose two ends land in
-different rows is the one thing no run has routed, and `crossStreamRoute` draws it as an
-orthogonal line through the gutter between the two rows — no document this console builds
+stream's ground, and the picture's `viewBox` covers them. Because the streams are stacked, a
+band is one stream's own: it cannot reach into another stream's. Under `forced-colors: active`
+the band's boundary is the one graph stroke drawn `GrayText`: both fills are `Canvas` there,
+and a boundary in the reading tone would leave the band's ground drawn as a card the size of
+a stream (§4.4). An edge whose two ends land in
+different streams is the one thing no run has routed, and `crossStreamRoute` draws it as an
+orthogonal line through the gutter between the two streams — no document this console builds
 has one today (a plan's `needs` name tasks of that plan, and a plan belongs to one stream:
 the reconciliation's F4, and GV4.1 is the slice that would add them).
 
@@ -1438,11 +1429,11 @@ key to press.
 
 **The chosen stream is removed from the model before the layout, and that is not the same as
 hiding it.** `buildGraphModel` builds its columns from the chosen tab alone, so the engine is
-asked for one stream's nodes and `GraphLayout` places the rows the model holds — a filter that
-merely hid the other streams' cards would leave their rows in the picture as empty bands,
-which is a graph with holes in it. The band under a row is drawn from the nodes placed **in
-that row**, so no empty band is drawn either way, and `graph.test.ts` counts the placement
-calls and the bands a filtered read draws.
+asked for one stream's nodes and `GraphLayout` places the streams the model holds — a filter
+that merely hid the other streams' cards would leave their bands in the picture empty,
+which is a graph with holes in it. A band is drawn from the nodes placed **in its stream**,
+so no empty band is drawn either way, and `graph.test.ts` counts the placement calls and the
+bands a filtered read draws.
 
 **The Graph draws two scopes from one control, and the control is a menu rather than a
 fourth segment** (the graph plan's CG10, D1356). *All (coordinator)* is `fugaro graph --json`
@@ -1507,9 +1498,9 @@ every word already and carries neither kind of line.
 | `graph-chip-name`, `graph-chip-mark`, `graph-chip-version` | `span`s inside the chip | the name, the `✓` mark and the version |
 | `graph-chip-body`, `graph-chip-tasks`, `graph-chip-task`, `graph-chip-task-title` | the open chip's own panel | drawn **only** while `aria-expanded` is `true` |
 | `graph-release-bar` | `p` (chip body) and `span` (list heading) | the "n of m done" bar, both places |
-| `graph-canvas` | `svg` | `viewBox` carries the zoom, and `width`/`height` carry the picture's **scale floor** (`GRAPH_MIN_SCALE`, the whole picture at 0.75) as the element's intrinsic size: the stylesheet draws the element at the pane's width (`width: 100%`, `height: auto`), so the box is the pane's own width and the picture's ratio decides the height (D2900). Its dotted-grid ground is a CSS background on this element rather than an element of its own |
-| `graph-canvas-pane` | `div` | the box the canvas is read through: it wraps the canvas alone and carries `overflow-x: hidden` — the picture is never read across (D2900) — with the `overflow-y: auto` that axis computes to. The page around it is what carries the picture down. The list and the coordinator scope draw no pane — neither has a width of its own to keep |
-| `graph-band`, `graph-band-box` | `g` + `rect` | one band per stream that has a task on the picture, drawn **first** so it is the ground of its own row: the `g` carries `data-stream`, and the box is the row's wash |
+| `graph-canvas` | `svg` | `viewBox` carries the pan and the zoom, and `width`/`height` carry the picture's **scale floor** (`GRAPH_MIN_SCALE`, the whole picture at 0.75) as the element's intrinsic size: the stylesheet draws the element at the pane's width (`width: 100%`, `height: auto`), so the box is the pane's own width and the picture's ratio decides the height (D3711). Its dotted-grid ground is a CSS background on this element rather than an element of its own |
+| `graph-canvas-pane` | `div` | the box the canvas is read through: a fixed-height pan surface that wraps the canvas alone and carries `overflow: hidden` — the picture is panned, never scrolled across (D3711, D2900's rule holding). The list and the coordinator scope draw no pane — neither has a width of its own to keep |
+| `graph-band`, `graph-band-box` | `g` + `rect` | one band per stream that has a task on the picture, drawn **first** so it is the ground of its own stream: the `g` carries `data-stream`, and the box is the band's wash |
 | `graph-band-label` | `text` at the band's head | the stream's own `Sanitized` name ("no stream" for the plans that name none) |
 | `graph-release`, `graph-release-box` | `g` + `rect` | one frame per release with a task on the picture |
 | `graph-release-heading`, `graph-release-bar` | `text` inside the box | the heading line and the bar under it |
