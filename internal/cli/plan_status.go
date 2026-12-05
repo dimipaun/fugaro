@@ -67,9 +67,10 @@ func newPlanStatusCmd() *cobra.Command {
 		Long: "Print every plan's graph under docs/, with each task's state from the runs.\n\n" +
 			"A task's state joins the graph to the runs the project's index holds:\n" +
 			"running with the stage of the run working on it, done when the run's pull\n" +
-			"request is merged, cancelled when the task's only run was, blocked while a\n" +
-			"task it needs is not done, ready when the work can start (the task a launch\n" +
-			"may act on), and not-started otherwise.\n\n" +
+			"request is merged or a commit on the default branch names its merge,\n" +
+			"cancelled when the task's only run was, blocked while a task it needs is\n" +
+			"not done, ready when the work can start (the task a launch may act on),\n" +
+			"and not-started otherwise.\n\n" +
 			"A run joins a task by the --plan-task its launch recorded, and only when it\n" +
 			"is a run of this checkout's own repository: a run of another repository\n" +
 			"naming the same task is ignored. The join is display-only — nothing here\n" +
@@ -83,12 +84,17 @@ func newPlanStatusCmd() *cobra.Command {
 			"Whether a pull request is merged is asked of your own gh, when it is\n" +
 			"installed, and only about a pull request of this checkout's own\n" +
 			"repository: a run that recorded another repository's pull request is not\n" +
-			"merged here. Where gh cannot answer (a Bitbucket repository, no gh, a\n" +
-			"lookup that failed, one past the 32) a task whose run recorded a ready pull\n" +
-			"request shows done with the mark \"merge unknown\" rather than nothing.\n\n" +
-			"--no-merges does not ask your gh at all: every task whose run recorded a\n" +
-			"ready pull request reads the same way, and the document says merges_read is\n" +
-			"false. It is the read a screen paints before merge state.\n\n" +
+			"merged here. A task's merge is found from its own pull request when the run\n" +
+			"recorded one, else from a commit on the default branch whose subject names\n" +
+			"the plan and the task id, so a task merged there is done whatever its runs\n" +
+			"ended as. Where gh cannot answer (a Bitbucket repository, no gh, a lookup\n" +
+			"that failed, one past the 32) a task whose run recorded a ready pull request\n" +
+			"and whose merge no commit names shows done with the mark \"merge unknown\"\n" +
+			"rather than nothing.\n\n" +
+			"--no-merges reads no merge state at all, from gh or the default branch:\n" +
+			"every task whose run recorded a ready pull request reads the same way, and\n" +
+			"the document says merges_read is false. It is the read a screen paints\n" +
+			"before merge state.\n\n" +
 			"Two artifacts that would be one plan id — docs/plans/foo.graph.json and\n" +
 			"docs/plans/foo/bar.graph.json both give plans/foo — cannot be joined apart,\n" +
 			"so the second is not listed and a warning names both.\n\n" +
@@ -309,6 +315,15 @@ func runPlanStatus(cmd *cobra.Command, o *planStatusOptions) error {
 		return runPlanStatusWindow(cmd, o, plans, paths, cat, doc, warn)
 	}
 
+	// A task's merge on the default branch is a done fact the runs cannot give
+	// (plan/state.go's answerOf): a superseded attempt, a run that failed or
+	// left a draft, or no run at all. --no-merges asks for no merge state at
+	// all, so it reads none.
+	var merged map[string]map[string]bool
+	if !o.noMerges {
+		merged = planMergedTasks(ctx, plans, warn)
+	}
+
 	// The runs of this checkout's own repository. An origin that cannot be read
 	// is not a reason to refuse the read: a plan's graph says a great deal on
 	// its own, and what is lost is said in a warning. The join itself is
@@ -390,6 +405,7 @@ func runPlanStatus(cmd *cobra.Command, o *planStatusOptions) error {
 		// turns on.
 		st, err := plan.State(p.ID, p.Doc, joined, plan.StateOptions{
 			Artifact: path, Repo: doc.Repo, All: true, Catalogue: cat, Merge: merge,
+			Merged: merged[p.ID],
 		})
 		if err != nil {
 			fmt.Fprintf(errw, "warning: %s\n", oneLine(err.Error()))
@@ -509,6 +525,13 @@ func runPlanStatusWindow(cmd *cobra.Command, o *planStatusOptions, plans []plan.
 	}
 
 	var merge plan.MergeCheck
+	// The merge on the default branch is read here as the plain read reads it
+	// (planMergedTasks), so the two agree about a task's state; --no-merges
+	// asks for no merge state at all.
+	var merged map[string]map[string]bool
+	if !o.noMerges {
+		merged = planMergedTasks(ctx, plans, warn)
+	}
 	entries := []runindex.Entry{}
 	cloud, ok, err := openPlanStatusCloud(ctx, o)
 	if err != nil {
@@ -532,7 +555,7 @@ func runPlanStatusWindow(cmd *cobra.Command, o *planStatusOptions, plans []plan.
 		if !o.noMerges {
 			merge = planMerges(ctx, joined, doc.Repo, warn)
 		}
-		open := windowOpenTasks(plans, paths, joined, doc.Repo, cat, merge)
+		open := windowOpenTasks(plans, paths, joined, doc.Repo, cat, merge, merged)
 		prs := []int{}
 		seen := map[int]bool{}
 		for _, e := range entries {
@@ -562,6 +585,7 @@ func runPlanStatusWindow(cmd *cobra.Command, o *planStatusOptions, plans []plan.
 		// done page both read the closed nodes: a collapsed read carries none.
 		st, err := plan.State(p.ID, p.Doc, joined, plan.StateOptions{
 			Artifact: paths[p.ID], Repo: doc.Repo, All: true, Catalogue: cat, Merge: merge,
+			Merged: merged[p.ID],
 		})
 		if err != nil {
 			fmt.Fprintf(errw, "warning: %s\n", oneLine(err.Error()))
@@ -615,11 +639,12 @@ func planEntriesOnce(entries []runindex.Entry) []runindex.Entry {
 // reads its pull request again.
 //
 // A plan this read refuses contributes nothing: it is not drawn either.
-func windowOpenTasks(plans []plan.PlanRef, paths map[string]string, joined []plan.RunFact, repo string, cat streams.Catalogue, merge plan.MergeCheck) map[string]bool {
+func windowOpenTasks(plans []plan.PlanRef, paths map[string]string, joined []plan.RunFact, repo string, cat streams.Catalogue, merge plan.MergeCheck, merged map[string]map[string]bool) map[string]bool {
 	open := map[string]bool{}
 	for _, p := range plans {
 		st, err := plan.State(p.ID, p.Doc, joined, plan.StateOptions{
 			Artifact: paths[p.ID], Repo: repo, All: true, Catalogue: cat, Merge: merge,
+			Merged: merged[p.ID],
 		})
 		if err != nil {
 			continue
@@ -924,6 +949,100 @@ func planEntryTask(e runindex.Entry) string {
 		return ""
 	}
 	return safetext.Field(e.PlanTask)
+}
+
+// planMergedTasks reads the checkout's default branch and answers, per plan id,
+// the task ids whose merge is on it: a commit whose subject names the plan and
+// the task id, the rule docs/status.md counts a plan's merged tasks by. It is
+// the read's second source of a done fact (plan/state.go's answerOf), after the
+// gh lookup: a task merged on the default branch is done whatever its runs
+// ended as, which is what keeps a merged task whose run failed, left a draft,
+// or was never recorded off the blocked and ready lists.
+//
+// It reads git and nothing else — no gh, no bucket, and the run index is not
+// written — so it costs one local process whatever the project holds. A
+// checkout with no default branch to read answers nil, and the read then falls
+// back to the lookup alone, as it did before.
+func planMergedTasks(ctx context.Context, plans []plan.PlanRef, warn func(string)) map[string]map[string]bool {
+	if len(plans) == 0 {
+		return nil
+	}
+	ref := defaultBranchRef(ctx, ".")
+	if ref == "" {
+		return nil
+	}
+	subjects, err := planCommitSubjects(ctx, ref, plans)
+	if err != nil {
+		warn("the default branch's commits could not be read: a merged task with no run shows as its runs left it")
+		return nil
+	}
+	out := map[string]map[string]bool{}
+	for _, p := range plans {
+		if ids := planMergedIDs(p.ID, p.Doc, subjects); len(ids) > 0 {
+			out[p.ID] = ids
+		}
+	}
+	return out
+}
+
+// planCommitSubjects is the default branch's commit subjects, read once for
+// every plan: git is asked only about commits whose message names one of the
+// plan ids, so the read is bounded by the plans rather than by the whole
+// history. The plan ids are matched as fixed strings, and --end-of-options
+// keeps the ref out of the option position.
+func planCommitSubjects(ctx context.Context, ref string, plans []plan.PlanRef) ([]string, error) {
+	args := []string{"log", "--format=%s", "--fixed-strings"}
+	for _, p := range plans {
+		args = append(args, "--grep="+p.ID)
+	}
+	args = append(args, "--end-of-options", ref)
+	out, err := gitCmd(ctx, ".", args...).Output()
+	if err != nil {
+		return nil, err
+	}
+	subjects := []string{}
+	for _, line := range strings.Split(string(out), "\n") {
+		if line != "" {
+			subjects = append(subjects, line)
+		}
+	}
+	return subjects, nil
+}
+
+// planMergedIDs is the task ids of one plan that a commit subject names: the
+// plan id as a whole word, and the next word the task id — `plan X10:` in the
+// subjects this repository writes, and `# Task: plan X10: ...` for one that
+// carries a brief's title line. The task word's trailing punctuation goes
+// before it is matched (a task id is letters, digits, '.', '_' and '-'), and a
+// word that is no task id of this plan names nothing.
+func planMergedIDs(planID string, doc plan.Document, subjects []string) map[string]bool {
+	ids := make(map[string]bool, len(doc.Nodes))
+	for _, n := range doc.Nodes {
+		ids[n.ID] = true
+	}
+	out := map[string]bool{}
+	for _, s := range subjects {
+		words := strings.Fields(s)
+		for i := 0; i+1 < len(words); i++ {
+			if words[i] != planID {
+				continue
+			}
+			if id := planTaskWord(words[i+1]); ids[id] {
+				out[id] = true
+			}
+		}
+	}
+	return out
+}
+
+// planTaskWord is a commit subject's word as a plan task id: its trailing
+// punctuation goes, and nothing else does, because a task id is letters,
+// digits, '.', '_' and '-' (task.PlanTaskElemRE). "X10:" is X10, and "X10." is
+// X10.
+func planTaskWord(w string) string {
+	return strings.TrimRightFunc(w, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '.' || r == '_' || r == '-')
+	})
 }
 
 // planMerges asks gh about every pull request the joined runs carry, once each,

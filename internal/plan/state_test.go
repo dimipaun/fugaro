@@ -186,6 +186,59 @@ func TestDoneNeedsMergeOrMarksUnknown(t *testing.T) {
 	}
 }
 
+// TestStatusMergedOnMain: a task whose merge is on the default branch is done
+// whatever its runs ended as — a superseded attempt, a run that failed or left
+// a draft, or no run at all — and a task no commit names is what its runs and
+// the graph say. It is the read's second source of a done fact, after the pull
+// request lookup, and what keeps a merged task off the blocked and ready lists.
+func TestStatusMergedOnMain(t *testing.T) {
+	// (a) merged on the default branch and no run at all: done, unmarked and
+	// closed, and the task that needs it is ready rather than blocked.
+	got := statePlan(t, joinDoc(), nil, StateOptions{All: true, Merged: map[string]bool{"A": true}})
+	if a := nodeOf(t, got, "A"); a.State != StateDone || a.Mark != "" || !a.Closed || a.Run != "" {
+		t.Errorf("A = %+v, want done, unmarked, closed and no run", a)
+	}
+	if b := nodeOf(t, got, "B"); b.State != StateReady {
+		t.Errorf("B = %+v, want ready: A's merge is on the default branch", b)
+	}
+
+	// (b) merged on the default branch and an old run that ended a draft: still
+	// done, and the superseded run is still the one the screen names.
+	draft := runFact("r001", "100000", "the-plan/A", statusSucceeded)
+	draft.Outcome = "draft"
+	got = statePlan(t, joinDoc(), []RunFact{draft}, StateOptions{All: true, Merged: map[string]bool{"A": true}})
+	if a := nodeOf(t, got, "A"); a.State != StateDone || a.Mark != "" || a.Run != "r001" {
+		t.Errorf("A = %+v, want done and the superseded run named", a)
+	}
+
+	// A cancelled only-run is the same: the merge outranks it.
+	got = statePlan(t, joinDoc(), []RunFact{runFact("r001", "100000", "the-plan/A", statusCancelled)},
+		StateOptions{All: true, Merged: map[string]bool{"A": true}})
+	if a := nodeOf(t, got, "A"); a.State != StateDone {
+		t.Errorf("A = %+v, want done: the merge is on the default branch", a)
+	}
+
+	// (c) no merge on the default branch and no run: the graph's own answer, and
+	// the dependent stays blocked — a blocked node means a parent edge is really
+	// unmerged.
+	got = statePlan(t, joinDoc(), nil, StateOptions{All: true})
+	if a := nodeOf(t, got, "A"); a.State != StateReady {
+		t.Errorf("A = %+v, want ready", a)
+	}
+	if b := nodeOf(t, got, "B"); b.State != StateBlocked {
+		t.Errorf("B = %+v, want blocked: no commit names A's merge", b)
+	}
+
+	// A live run still outranks a merge recorded on the default branch: the work
+	// is going on now, and a follow-up's run is the current truth.
+	live := runFact("r002", "110000", "the-plan/A", statusRunning)
+	live.Stage = "implement"
+	got = statePlan(t, joinDoc(), []RunFact{live}, StateOptions{All: true, Merged: map[string]bool{"A": true}})
+	if a := nodeOf(t, got, "A"); a.State != StateRunning {
+		t.Errorf("A = %+v, want running: a live run outranks the branch's merge", a)
+	}
+}
+
 // TestPlanIDFromPath: the join key is the artifact's own place under docs/,
 // which is what a launch recorded in plan_task has to name.
 func TestPlanIDFromPath(t *testing.T) {

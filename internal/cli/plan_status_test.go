@@ -737,6 +737,92 @@ func TestPlanStatusAsksOnlyAboutItsOwnRepository(t *testing.T) {
 	}
 }
 
+// TestPlanStatusMergedOnMain: a task whose merge is on the default branch is
+// done whatever its earlier runs ended as. The merge is found from a commit
+// whose subject names the plan and the task — the rule docs/status.md counts by
+// — so a merged task with no run at all, or one whose run left a draft, reads
+// done and its dependents stop being blocked. Mutation caught: a read that
+// answered only from the runs and the gh lookup, which is what showed a plan's
+// merged tasks as blocked.
+func TestPlanStatusMergedOnMain(t *testing.T) {
+	testutil.FakeCommand(t, "gh", "echo OPEN\n")
+	f := planStatusRig(t, statusGraph)
+	// B's own attempt: a run that ended a draft and whose pull request gh says
+	// is open. A and C have no run at all.
+	seedPlanRun(t, f, runDay()+"-090000-abcd", "plan/B", &runstore.Record{
+		Status: runstore.StatusSucceeded, Outcome: runstore.OutcomeDraft,
+		PR: &runstore.PRRef{Number: 9, URL: "https://github.com/acme/app/pull/9"},
+	})
+	dir := checkoutDir(t)
+	testutil.Git(t, dir, "commit", "-q", "--allow-empty", "-m", "plan A: the first task")
+	testutil.Git(t, dir, "commit", "-q", "--allow-empty", "-m", "plan B: the second task")
+	testutil.Git(t, dir, "update-ref", "refs/remotes/origin/main", "HEAD")
+
+	got, _ := planStatusJSON(t, "--all")
+	if len(got.Plans) != 1 {
+		t.Fatalf("plans = %+v", got.Plans)
+	}
+	state := map[string]plan.StateNode{}
+	for _, n := range got.Plans[0].Nodes {
+		state[n.ID] = n
+	}
+	if a := state["A"]; a.State != plan.StateDone || a.Mark != "" || !a.Closed {
+		t.Errorf("A = %+v, want done and closed: a commit on the default branch names its merge", a)
+	}
+	if b := state["B"]; b.State != plan.StateDone || b.Mark != "" || b.Run != "abcd" {
+		t.Errorf("B = %+v, want done with its superseded run named: the branch's merge outranks the draft run", b)
+	}
+	if c := state["C"]; c.State != plan.StateReady {
+		t.Errorf("C = %+v, want ready: both tasks it needs are merged", c)
+	}
+}
+
+// TestPlanStatusNoMergesReadsNoBranch: --no-merges is the read a screen paints
+// before merge state, so it consults no merge at all — not the gh lookup and
+// not a commit on the default branch. A merged task with no run reads what the
+// graph says, and the document still says merges_read is false. Mutation
+// caught: a --no-merges that still read the branch and closed a merged task.
+func TestPlanStatusNoMergesReadsNoBranch(t *testing.T) {
+	planStatusRig(t, statusGraph)
+	dir := checkoutDir(t)
+	testutil.Git(t, dir, "commit", "-q", "--allow-empty", "-m", "plan A: the first task")
+	testutil.Git(t, dir, "update-ref", "refs/remotes/origin/main", "HEAD")
+
+	got, _ := planStatusJSON(t, "--all", "--no-merges")
+	if got.MergesRead == nil || *got.MergesRead {
+		t.Fatalf("merges_read = %v, want a false the document carries", got.MergesRead)
+	}
+	state := map[string]plan.StateNode{}
+	for _, n := range got.Plans[0].Nodes {
+		state[n.ID] = n
+	}
+	if a := state["A"]; a.State != plan.StateReady || a.Closed {
+		t.Errorf("A = %+v, want ready and open: --no-merges reads no merge, the branch's commit included", a)
+	}
+}
+
+// TestPlanMergedIDs: a commit subject names a task when it carries the plan id
+// as a whole word and the task id as the next one — `plan X10:` in this
+// repository's subjects, and `# Task: plan X10: ...` for one that carries a
+// brief's title line. A word that is no task id of the plan, and a plan id that
+// only appears inside another word, name nothing.
+func TestPlanMergedIDs(t *testing.T) {
+	doc := plan.Document{Nodes: []plan.Node{{ID: "X1"}, {ID: "X10"}, {ID: "PL4"}}}
+	got := planMergedIDs("plan", doc, []string{
+		"plan X10: release 2: the notes (#4800)",
+		"# Task: plan X1: the installation's old keys go (#4793)",
+		"plan PL4: something, and more",
+		"plan X1: but X10 is the longer task",
+		"docs(plan): the spec (#4810)",
+		"plan: a no-auth run's model calls",
+		"plan X9: a task this plan does not have",
+	})
+	want := map[string]bool{"X1": true, "X10": true, "PL4": true}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("planMergedIDs = %v, want %v", got, want)
+	}
+}
+
 // TestPlanMergesCapsTheLookups: one read spawns at most planMaxLookups gh
 // processes, the newest runs' pull requests first; the rest have no answer
 // (merge unknown) and a warning says so. Mutation caught: dropping the cap.
