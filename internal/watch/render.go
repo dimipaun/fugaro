@@ -262,7 +262,11 @@ func Render(v View, o RenderOptions) Frame {
 	// repository carries the kill in its own FLAGS (rowFlags). Finished rows
 	// follow the active ones, one list too, newest first.
 	var body []string
-	selTop, selBottom := -1, -1
+	// selTop/selBottom default to the body's first line: a cursor on a
+	// repository header (Run == "", until FL4b drops the headers) selects no
+	// run row, so following it must not send the viewport off the front of the
+	// body. A run selection overwrites both.
+	selTop, selBottom := 0, 0
 	sel := o.Selected
 	if o.Help {
 		body = r.helpLines(o.Keys)

@@ -316,6 +316,19 @@ func TestFrameStaleCursorZeroAndOneRun(t *testing.T) {
 	}
 }
 
+// The cursor may sit on a repository header (Run == "", until FL4b drops the
+// headers): it selects no run row, so with Follow on the viewport must not be
+// sent off the front of the body.
+func TestFrameHeaderCursorFollowDoesNotPanic(t *testing.T) {
+	v := manyAgents(30)
+	got := frame(v, 100, 14, func(o *RenderOptions) {
+		o.Selected, o.Follow = Cursor{Slug: v.Repos[0].Slug}, true
+	})
+	if strings.Contains(got, "▸") {
+		t.Fatalf("a header cursor must mark no run row:\n%s", got)
+	}
+}
+
 func TestWideRunesClipByWidth(t *testing.T) {
 	v := fixture()
 	long := strings.Repeat("日本語", 30) + "🚀🚀🚀"
