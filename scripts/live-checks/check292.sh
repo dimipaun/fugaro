@@ -453,15 +453,19 @@ run_bounded() { # run_bounded SECONDS KEY DIR CMD...
   shift 3
   BOUNDED_TIMED_OUT=no
   ( trap - ERR; cd "$dir" || exit 1; exec "$@" ) </dev/null >>"$SCRATCH/$key.out" 2>>"$SCRATCH/$key.err" &
-  # The tick is a twentieth of a second, not a whole one: the shell reaps a
-  # finished child within a tick, so a fast command costs one tick rather than a
-  # full second, and one run of this check makes hundreds of these calls — the
-  # fixed second was most of its wall clock and, on a loaded machine, the suite's.
-  # The ceiling is unchanged: TICKS ticks of TICK_SECONDS is still SECONDS.
-  local pid=$! waited=0 ticks=$((secs * 20))
+  # The bound is a tick count, not a wall clock: a tick that overruns under load
+  # stretches the ceiling rather than shortening it, so a loaded machine cannot
+  # turn a slow cloud call into a false failure. CHECK292_TICK_MS is the poll
+  # interval — the suite lowers it, so a fake that answers at once costs a tick
+  # and not a whole second — and the ceiling is SECONDS either way: TICKS of
+  # TICK_SECONDS is SECONDS.
+  local tick_ms=${CHECK292_TICK_MS:-1000}
+  local tick
+  tick=$(printf '%d.%03d' $((tick_ms / 1000)) $((tick_ms % 1000)))
+  local pid=$! waited=0 ticks=$((secs * 1000 / tick_ms))
   while kill -0 "$pid" 2>/dev/null; do
     [ "$waited" -lt "$ticks" ] || break
-    sleep 0.05
+    sleep "$tick"
     waited=$((waited + 1))
   done
   if kill -0 "$pid" 2>/dev/null; then
