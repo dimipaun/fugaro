@@ -13,8 +13,9 @@
 import { join } from 'node:path'
 
 import { expect, test } from '@playwright/test'
+import type { ElectronApplication, Page } from '@playwright/test'
 
-import { PICKER_ENTRY_URL } from '../../src/main/picker'
+import { NEW_INSTALLATION_ITEM_LABEL, PICKER_ENTRY_URL } from '../../src/main/picker'
 import { APP_ENTRY_URL } from '../../src/main/protocol'
 import { CLI_VERSION_BUILT_AGAINST } from '../../src/shared/version'
 import { installCliStub } from '../support/cliStub'
@@ -22,6 +23,28 @@ import type { CliStub } from '../support/cliStub'
 import { launchConsole } from '../support/launch'
 
 const consoleDir = join(__dirname, '..', '..')
+
+/** openPickerFromFileMenu clicks the File menu's "New Installation…" -- the door
+ * the switcher's foot used to carry (D3703, AM5) -- and answers the picker's
+ * page. */
+async function openPickerFromFileMenu(app: ElectronApplication): Promise<Page> {
+  const opened = app.waitForEvent('window')
+  const clicked = await app.evaluate(({ Menu }, label) => {
+    for (const top of Menu.getApplicationMenu()?.items ?? []) {
+      for (const item of top.submenu?.items ?? []) {
+        if (item.label === label) {
+          item.click()
+          return true
+        }
+      }
+    }
+    return false
+  }, NEW_INSTALLATION_ITEM_LABEL)
+  expect(clicked, `the application menu has no ${NEW_INSTALLATION_ITEM_LABEL} item`).toBe(true)
+  const picker = await opened
+  await picker.waitForLoadState('domcontentloaded')
+  return picker
+}
 
 const AURORA_ID = '0123456789abcdef'
 const ORBIT_ID = 'fedcba9876543210'
@@ -90,12 +113,11 @@ test.describe('the installation rail, in the real window', () => {
       await expect(issue).toHaveCount(0)
       await expect(rows.nth(0)).toHaveAttribute('aria-selected', 'true')
 
-      // The + row opens the picker window, which is the one way to add one.
-      const opened = app.waitForEvent('window')
+      // The switcher's foot carries no add door (D3703, AM5): the File menu's
+      // "New Installation…" is the one way to add one, and it opens the picker.
       await page.locator('button.console-switcher-button').click()
-      await rail.locator('button.console-rail-add').click()
-      const picker = await opened
-      await picker.waitForLoadState('domcontentloaded')
+      await expect(rail.locator('button.console-rail-add')).toHaveCount(0)
+      const picker = await openPickerFromFileMenu(app)
       expect(picker.url()).toBe(PICKER_ENTRY_URL)
     } finally {
       await app.close()
@@ -125,7 +147,7 @@ test.describe('the installation rail, in the real window', () => {
     }
   })
 
-  test('with no installation at all, draws the onboarding and an empty rail whose + still works', async () => {
+  test('with no installation at all, draws the onboarding and an empty rail with no add door', async () => {
     stub = installCliStub(CLI_VERSION_BUILT_AGAINST)
     const app = await launchConsole({ args: stub.launchArgs(consoleDir), env: stub.env })
     try {
@@ -145,10 +167,10 @@ test.describe('the installation rail, in the real window', () => {
       await expect(rail.locator('button.console-rail-row')).toHaveCount(0)
       await page.locator('button.console-switcher-button').click()
       await expect(rail.locator('p.console-rail-empty')).toBeVisible()
-      const opened = app.waitForEvent('window')
-      await rail.locator('button.console-rail-add').click()
-      const picker = await opened
-      await picker.waitForLoadState('domcontentloaded')
+      // No add door in the foot (D3703, AM5): the File menu's "New
+      // Installation…" opens the picker instead.
+      await expect(rail.locator('button.console-rail-add')).toHaveCount(0)
+      const picker = await openPickerFromFileMenu(app)
       expect(picker.url()).toBe(PICKER_ENTRY_URL)
     } finally {
       await app.close()

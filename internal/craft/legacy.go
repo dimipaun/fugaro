@@ -227,7 +227,7 @@ func (in LegacyInput) stageAccount(stage string) (string, bool) {
 // (mixedStageAccount), and ok=false for every other stage and for a run whose
 // project names no such account. The mix's stages are config.MixedAccountStages — the
 // senior review, the adversarial review and the triage — and they are exactly
-// the stages an api-key run may name an account for (config.CheckStageAccountMix
+// the stages an api-key run may name an account for (the retired stage-account mix rule
 // refuses a stage key anywhere else, so such a file never reaches a launch).
 //
 // The stage's own key comes first and is served as written (mixedRunAccount's

@@ -82,11 +82,20 @@ package cli
 // and through the console-subtree check. Two directories are deliberately
 // walked in every case: console/ itself (a Go file there is exactly what (a3)
 // forbids) and testdata/ (a reference in a file the build ignores is still a
-// reference this contract forbids). A read error is returned rather than
-// skipped, so a file that disappears mid-scan fails the test instead of quietly
-// shortening the scan.
+// reference this contract forbids).
+//
+// The walk reads a file only where the entry is a regular one, and a .go entry
+// that is not is a refusal rather than a silent skip. The go tool builds a
+// symlinked .go file like any other, so stepping over a link would quietly
+// shorten the scan and leave the boundary a way around; a FIFO, a device or a
+// socket is not a file a checkout holds, and opening one is a read that may
+// never return -- which is what a FIFO named *.go under a console/node_modules
+// did to this scan, hanging it past the package timeout with only a goroutine
+// dump to say why. A read error is returned rather than skipped, so a file that
+// disappears mid-scan fails the test instead of quietly shortening it.
 
 import (
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -201,6 +210,17 @@ const consoleBoundarySelf = "internal/cli/docs_console_boundary_test.go"
 // internal/watch/console_parity_test.go. Bytes, like every entry above: no
 // import under console/, no go:embed, and nothing in that file is built against
 // anything the console holds -- it reads the JSON the console's own suite reads.
+//
+// The ninth is the console-fixes-dec plan's I-MAP, and it is the same kind of
+// fixture read as the eighth, from the map's own builder. The Coordinator tab
+// draws what `fugaro orchestrator map --json` prints, and the fixture it draws
+// (console/test/fixtures/orchestrator-map-built.json) is recorded from CL1's
+// builder (ee/orchestrator.BuildMap) over one fixed fake database by
+// ee/orchestrator/cli/map_test.go's TestMapFixtureMatchesConsole. Recording it
+// fails that test until the builder's output is accepted again, and fails the
+// console's coordinator.test.ts until the tab draws the new document. Bytes
+// again, like the eight above: no import under console/, no go:embed, and
+// nothing in that file is built against anything the console holds.
 var consoleBoundaryAllowList = []string{
 	"internal/cli/docs_desktop_console_test.go",
 	"ee/coordinator/cli/console_contract_test.go",
@@ -210,6 +230,7 @@ var consoleBoundaryAllowList = []string{
 	"internal/orchestrator/sensitivity/floor.go",
 	"internal/cli/security_test.go",
 	"internal/watch/console_parity_test.go",
+	"ee/orchestrator/cli/map_test.go",
 }
 
 // consoleGoModRequireBaseline is go.mod's require block as recorded when Task
@@ -464,11 +485,23 @@ func consoleBoundaryGoFiles(t *testing.T, root string) []string {
 	return files
 }
 
+// consoleBoundaryNotRegular is the refusal the walk returns for a .go entry that
+// is not a regular file. It is a failure and not a skip on purpose: the go tool
+// builds a symlinked .go file like any other, so stepping over one would quietly
+// shorten the scan, and a FIFO, a device or a socket is a read that may never
+// return -- a console/node_modules that holds a FIFO named *.go hangs this scan
+// instead of failing it. The message names the fix, since the file it points at
+// is the whole of what a reader has to change.
+func consoleBoundaryNotRegular(rel string) error {
+	return fmt.Errorf("%s is not a regular file (a symlink, FIFO, device or socket): the scan reads the module's own .go files, and the go tool builds a symlinked one, so this is a failure rather than a skip -- make it a regular file", rel)
+}
+
 // consoleBoundaryWalk is consoleBoundaryGoFiles without the "did it find the
 // module" guard, so a test can point it at a small tree it built itself, and
 // with the directories to step out of passed in rather than read from go.mod.
-// An error is returned, never swallowed: a file that cannot be read fails the
-// test rather than leaving the scan short.
+// An error is returned, never swallowed: a file that cannot be read, and a .go
+// entry that is not a regular file, fail the test rather than leaving the scan
+// short.
 func consoleBoundaryWalk(root string, ignored []string) ([]string, error) {
 	var files []string
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
@@ -495,7 +528,11 @@ func consoleBoundaryWalk(root string, ignored []string) ([]string, error) {
 		if err != nil {
 			return err
 		}
-		files = append(files, filepath.ToSlash(rel))
+		rel = filepath.ToSlash(rel)
+		if !d.Type().IsRegular() {
+			return consoleBoundaryNotRegular(rel)
+		}
+		files = append(files, rel)
 		return nil
 	})
 	if err != nil {
@@ -904,10 +941,12 @@ func TestConsoleIsOutsideTheGoModule(t *testing.T) {
 		// (the security paths read's own §6.23 check, which reads the contract
 		// document); the eighth is the short-run-ids plan's SR10 (the live tab's
 		// parity with watch, which reads the console's own fixtures -- the frame
-		// recorded from watch and the copy of SR1's case table); this number is
-		// what makes a ninth one impossible to add quietly.
-		if len(consoleBoundaryAllowList) != 8 {
-			t.Errorf("consoleBoundaryAllowList carries %d entries, %v: it holds the console contract's own docs tests, the moved halves of the coordinator's and the report's commands, the two halves of the settings fixture's check, the sensitivity floor's row naming the console's main process, the security paths read's §6.23 check and the live tab's watch-parity check, and a further entry is a widening of the boundary that must be argued for in the commit that adds it (plan Task 0.3 a3)", len(consoleBoundaryAllowList), consoleBoundaryAllowList)
+		// recorded from watch and the copy of SR1's case table); the ninth is the
+		// console-fixes-dec plan's I-MAP (the Coordinator tab's fixture, recorded
+		// from the map builder's own output); this number is what makes a tenth
+		// one impossible to add quietly.
+		if len(consoleBoundaryAllowList) != 9 {
+			t.Errorf("consoleBoundaryAllowList carries %d entries, %v: it holds the console contract's own docs tests, the moved halves of the coordinator's and the report's commands, the two halves of the settings fixture's check, the sensitivity floor's row naming the console's main process, the security paths read's §6.23 check, the live tab's watch-parity check and the map builder's console fixture, and a further entry is a widening of the boundary that must be argued for in the commit that adds it (plan Task 0.3 a3)", len(consoleBoundaryAllowList), consoleBoundaryAllowList)
 		}
 	})
 
@@ -1090,8 +1129,10 @@ func TestConsoleBoundaryWalkSkipsWhatTheGoToolSkips(t *testing.T) {
 	}
 	const visible = "internal/visible/probe.go"
 	const modules = "internal/node_modules/dep/probe.go"
+	const consoleModules = "console/node_modules/y/y.go"
 	plant(visible)
 	plant(modules)
+	plant(consoleModules)
 	ignored := []string{
 		".worktrees/wt/internal/cli/probe.go",
 		".claude/worktrees/wt/internal/cli/probe.go",
@@ -1112,6 +1153,9 @@ func TestConsoleBoundaryWalkSkipsWhatTheGoToolSkips(t *testing.T) {
 	}
 	if !slices.Contains(files, modules) {
 		t.Errorf("the walk did not read %s: node_modules is only ignored when go.mod says `ignore ./node_modules`, and this walk was told nothing was ignored (%v)", modules, files)
+	}
+	if !slices.Contains(files, consoleModules) {
+		t.Errorf("the walk did not read %s: the go tool builds a .go file under console/node_modules like any other (go list ./... prints github.com/dimipaun/fugaro/console/node_modules/y), so stepping over that tree reopens the hole this test exists to keep shut (%v)", consoleModules, files)
 	}
 	for _, rel := range ignored {
 		if slices.Contains(files, rel) {
@@ -1137,6 +1181,52 @@ func TestConsoleBoundaryWalkSkipsWhatTheGoToolSkips(t *testing.T) {
 	// silent empty result is how a scan passes by looking at nothing.
 	if _, err := consoleBoundaryWalk(filepath.Join(root, "no-such-directory"), nil); err == nil {
 		t.Error("consoleBoundaryWalk on a path that does not exist returned no error: a read failure must fail loudly, not shorten the scan")
+	}
+}
+
+// TestConsoleBoundaryWalkRefusesWhatIsNotARegularFile holds the walk's other
+// rule: a .go entry that is not a regular file is a refusal, not a silent skip
+// and not a read.
+//
+// The go tool builds a symlinked .go file like any other, so a link cannot be
+// stepped over -- that would quietly shorten the scan and leave the boundary a
+// way around. Anything else that is not a regular file (a FIFO, a device, a
+// socket) is a read that may never return, which is what hung this scan in the
+// first place; the FIFO half is in console_boundary_unix_test.go, since
+// making one is a unix call. This test is hermetic: a temp tree, no repository
+// write.
+func TestConsoleBoundaryWalkRefusesWhatIsNotARegularFile(t *testing.T) {
+	root := t.TempDir()
+	const body = "package probe\n\nvar zzzConsoleDoc = \"console/docs/json-contract.md\"\n"
+	regular := filepath.Join(root, "internal", "regular", "probe.go")
+	if err := os.MkdirAll(filepath.Dir(regular), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(regular, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if files, err := consoleBoundaryWalk(root, nil); err != nil || !slices.Contains(files, "internal/regular/probe.go") {
+		t.Fatalf("the walk read %v, %v over a tree holding one regular .go file: the refusal below would prove nothing", files, err)
+	}
+
+	// A link to a file outside the tree: the go tool would build the target's
+	// bytes as this module's, so the scan must not step over it.
+	target := filepath.Join(t.TempDir(), "target.go")
+	if err := os.WriteFile(target, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "internal", "linked", "probe.go")
+	if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	_, err := consoleBoundaryWalk(root, nil)
+	if err == nil {
+		t.Error("the walk read a symlinked .go file: the go tool builds one like any other, so stepping over it would leave the boundary a way around")
+	} else if !strings.Contains(err.Error(), "internal/linked/probe.go") {
+		t.Errorf("the walk refused a symlinked .go file without naming it: %v", err)
 	}
 }
 

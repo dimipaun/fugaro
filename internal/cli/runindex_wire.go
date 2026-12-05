@@ -97,3 +97,12 @@ func (emptyIndexReader) List(context.Context, runindex.Filter) (runindex.Page, e
 func (emptyIndexReader) Summary(context.Context) (runindex.Summary, error) {
 	return runindex.Summary{Version: runindex.Version, States: map[string]int64{}}, nil
 }
+
+// Summaries answers no summary for every plan, the way an index the fold has
+// not reached does (C-PLANSUM, D3710): a window read then reads every plan the
+// old way and writes nothing. It is here rather than left to a type assertion
+// so this reader is whole -- the window's summary read is reached by assertion,
+// and a reader without this method would fail a --window read outright.
+func (emptyIndexReader) Summaries(context.Context, []string) (map[string]runindex.PlanSummary, error) {
+	return map[string]runindex.PlanSummary{}, nil
+}

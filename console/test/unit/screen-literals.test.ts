@@ -98,6 +98,11 @@ const GRAPH = join(__dirname, '..', '..', 'src', 'renderer', 'graph')
  * screens would let one arrive there (Task 6.2; design section 5.5). */
 const RENDERER = join(__dirname, '..', '..', 'src', 'renderer')
 
+/** SCAN_TIMEOUT_MS is the budget of a case that scans a whole module once per
+ * doctored copy: a few seconds on an idle machine, well past vitest's 5 s
+ * default on a loaded one, which a busy CI runner is. */
+const SCAN_TIMEOUT_MS = 60_000
+
 /** SINKS are the functions whose argument is written to the screen unsanitized,
  * with the index of that argument. `note` is `projects.ts`'s wrapper around
  * `literal` and `term` is `managed.ts`'s, so their call sites are sinks of their
@@ -483,12 +488,26 @@ const CLOSED_VOCABULARY: Readonly<Record<string, Readonly<Record<string, Entry>>
   },
 })
 
+/** BLANKED and BLANKED_STRINGS memoize the two forms of a source that
+ * `blankComments` produces, keyed by the source itself. A scan asks for the
+ * same module's forms more than once -- `offences` blanks a source and then
+ * `sinkCalls` blanks it again, and the spec-text cases blank one file once per
+ * value they check -- and each form is a full pass over the text, which is
+ * where a mutation case that rescans a large module spends its time. The keys
+ * are the modules this suite reads and one string per doctored copy, so the
+ * maps stay small. */
+const BLANKED = new Map<string, string>()
+const BLANKED_STRINGS = new Map<string, string>()
+
 /** blankComments replaces every comment with spaces, keeping strings and line
  * breaks, so that a `literal(` in a comment is not a call and a `//` inside a
  * string is not a comment. With `blankStrings`, string and template text is
  * blanked too (an interpolation's code is kept), so a sink's name inside a
  * string is not a reference to it. Offsets are preserved either way. */
 function blankComments(source: string, blankStrings = false): string {
+  const cache = blankStrings ? BLANKED_STRINGS : BLANKED
+  const hit = cache.get(source)
+  if (hit !== undefined) return hit
   const kept = (text: string): string => (blankStrings ? text.replace(/[^\n]/g, ' ') : text)
   let out = ''
   let index = 0
@@ -550,6 +569,7 @@ function blankComments(source: string, blankStrings = false): string {
     out += char
     index += 1
   }
+  cache.set(source, out)
   return out
 }
 
@@ -1152,9 +1172,9 @@ function callsOf(code: string, name: string): { at: number; args: string[] }[] {
 }
 
 /** sinkCalls finds every call to a sink in one file's source, skipping the
- * sinks' own declarations. */
-function sinkCalls(source: string): SinkCall[] {
-  const code = blankComments(source)
+ * sinks' own declarations. `code` is the comment-blanked form the caller has
+ * already produced, when it has one. */
+function sinkCalls(source: string, code = blankComments(source)): SinkCall[] {
   const found: SinkCall[] = []
   for (const [sink, position] of Object.entries(SINKS)) {
     for (const { at, args } of callsOf(code, sink)) {
@@ -1170,9 +1190,29 @@ function lineOf(code: string, at: number): number {
   return code.slice(0, at).split('\n').length
 }
 
+/** BODIES is the bodyOf memo, keyed by the blanked code and then the name. */
+const BODIES = new Map<string, Map<string, readonly [number, number] | null>>()
+
 /** bodyOf is the [start, end) offsets of a named function's body in
- * comment-blanked code, or null when the file declares no such function. */
+ * comment-blanked code, or null when the file declares no such function. The
+ * answer is memoized by the code and the name: `within` asks for the same
+ * function's body once per match it checks, and every answer is a scan of the
+ * whole module. */
 function bodyOf(code: string, name: string): readonly [number, number] | null {
+  let perCode = BODIES.get(code)
+  if (perCode === undefined) {
+    perCode = new Map()
+    BODIES.set(code, perCode)
+  }
+  if (perCode.has(name)) return perCode.get(name) ?? null
+  const body = bodyOfUncached(code, name)
+  perCode.set(name, body)
+  return body
+}
+
+/** bodyOfUncached finds a named function's body the way `bodyOf` documents,
+ * without the memo. */
+function bodyOfUncached(code: string, name: string): readonly [number, number] | null {
   const declared = new RegExp(`function\\s+${name}\\s*\\(`).exec(code)
   if (declared === null) return null
   // Past the parameter list, then to the first brace: the body.
@@ -1353,7 +1393,7 @@ function offences(file: string, source: string): string[] {
   const code = blankComments(source)
   const bare = blankComments(source, true)
   const out: string[] = []
-  for (const call of sinkCalls(source)) {
+  for (const call of sinkCalls(source, code)) {
     if (isConstantArgument(call.argument, source) || allows(allowed[call.argument], code, call.at)) continue
     out.push(`${file}:${String(call.line)} ${call.sink}(..., ${call.argument})`)
   }
@@ -1665,7 +1705,7 @@ describe('a screen writes only its own vocabulary through literal', () => {
     // And a comment that mentions the call is not a call.
     const commented = `${source}\n// literal(p, row.repo)\n/* literal(p, row.repo) */\n`
     expect(offences('projects.ts', commented)).toHaveLength(before)
-  })
+  }, SCAN_TIMEOUT_MS)
 
   it('fails on the sinks a scan of literal( alone does not see (MUTATION)', () => {
     const source = readFileSync(join(SCREENS, 'projects.ts'), 'utf8')
@@ -1699,7 +1739,7 @@ describe('a screen writes only its own vocabulary through literal', () => {
       .filter(([, mutant]) => offences('projects.ts', mutant).length <= before)
       .map(([name]) => name)
     expect(missed, 'mutants the scan let through').toEqual([])
-  })
+  }, SCAN_TIMEOUT_MS)
 })
 
 /** SPEC_TEXT_PROPERTY is the properties that carry a notice's **text**: the
@@ -1823,7 +1863,7 @@ describe('the shared drawers are held to the same rules', () => {
       .filter(([, mutant]) => offences(SHARED_DRAWER, mutant).length <= before)
       .map(([name]) => name)
     expect(missed, 'mutants the scan let through').toEqual([])
-  })
+  }, SCAN_TIMEOUT_MS)
 
   it('composes the skew notice\'s text and writes no text slot of its own', () => {
     // `src/shared/version.ts` no longer writes a text slot: it hands the card a
@@ -1865,7 +1905,7 @@ describe('the shared drawers are held to the same rules', () => {
     for (const mutant of Object.values(mutants)) {
       expect(specTextValues(mutant).length).toBeGreaterThan(specTextValues(skew).length)
     }
-  })
+  }, SCAN_TIMEOUT_MS)
 })
 
 // ---------------------------------------------------------------------------
@@ -1998,5 +2038,5 @@ describe('no module under src/renderer writes an inline style', () => {
     // And a string that spells one is not one either.
     const quoted = `${source}\nconst mention = "node.style.color = 'red'"\n`
     expect(styleOffences('entry.ts', quoted)).toHaveLength(before)
-  })
+  }, SCAN_TIMEOUT_MS)
 })

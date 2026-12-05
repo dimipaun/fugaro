@@ -306,6 +306,14 @@ func (r *initRun) refreshCloneJobs(ctx context.Context, p *refreshPlan, t *refre
 // checkout: clone workflow has no build to decide (refreshCloneJobs moves
 // its job's image directly instead) and is skipped here.
 //
+// Two skips come before the rebuilds, and both are the catalog's (IM3, F21):
+// a repository the catalog covers runs no image of its own, so the whole step
+// has nothing to do and says so; and a workflow of a repository that still
+// runs one, whose own job is a catalog entry, needs no rebuild of a tag
+// nothing runs. They are the answer infra.NeedsBuild gives for the same
+// repository, from the same facts, so the step that builds an image and the
+// step that decides whether one is needed cannot disagree (F21).
+//
 // refreshCloneJobs runs first, but its outcome (including a declined
 // confirmation) never stops the baked rebuild offers below: moving a clone
 // workflow's job image and rebuilding a baked workflow's are independent
@@ -356,12 +364,35 @@ func (r *initRun) refreshBuilds(ctx context.Context, p *refreshPlan, t *refreshT
 	// stopping them (refreshSharedImages' own comment).
 	sharedErr := r.refreshSharedImages(ctx, p, t)
 	cloneErr := r.refreshCloneJobs(ctx, p, t)
+	// A repository the catalog covers runs no image of its own (IM3): every
+	// workflow's job is a catalog entry or the installation's base image, so
+	// the spec names no registry and no build account for it — and a build
+	// submitted from here would be handed an empty one and refused. There is
+	// nothing to rebuild, and nothing that could rebuild it. The entries its
+	// jobs run are the project's, rebuilt per project (M7's own line above).
+	// One decision read two ways inside one run cannot disagree: this is the
+	// fact the repository stage of the same run plans from (spec.DerivedImage),
+	// so it is the fact this step reads.
+	if !t.spec.DerivedImage {
+		fmt.Fprintf(w, "  %s runs no image of its own (every workflow is a catalog entry or the installation's base image): this run rebuilds none of them\n", oneLineCLI(t.spec.Name))
+		return errors.Join(sharedErr, cloneErr)
+	}
 	host, err := infra.RegistryHost(t.lc)
 	if err != nil {
 		return userErr("%v", err)
 	}
 	var todo, unrecorded []string
 	for _, wf := range p.workflows {
+		// The per-workflow half of the skip above, the same skip and for the
+		// same reason (infra.NeedsBuild's own: a catalog entry's image is not
+		// this repository's tag, so the record looked for below is one no build
+		// of this repository would ever write). A repository in the middle of
+		// the move keeps its derived image for every workflow that still runs
+		// one, and this is the one workflow of it that needs no rebuild.
+		if ws, ok := t.spec.Workflows[wf]; ok && ws.CatalogEntry != "" {
+			fmt.Fprintf(w, "  %s: runs the catalog entry %s: this repository builds no image for it\n", wf, pluginwire.Printable(ws.CatalogEntry))
+			continue
+		}
 		kind := t.cfg.Workflows[wf].BaseKind()
 		want := t.lc.BaseImage(kind)
 		if want == "" {

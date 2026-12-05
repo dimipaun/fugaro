@@ -745,6 +745,15 @@ function scrubRun(
     run: invent(`${runStamp(now, typeof age === 'number' ? age : 0)}-ee${String(i + 1).padStart(2, '0')}`),
     slug: invent(inventedSlug(n)),
     repo: invent(inventedRepo(n)),
+    // C-REPOS/FL3b (D3705): the run's repositories as one list, the written
+    // `repo` above first and the read-only context repositories after it. Each
+    // member is a repository name and takes the same invented replacement the
+    // row's own `repo` does, keyed by its own index, so the list and the block
+    // it belongs to stay consistent.
+    all_repos: (v, p) => {
+      if (!Array.isArray(v)) return refuse(p, 'not an array')
+      return v.map((name, j) => inventedRepo(repoIndex(name, `${p}[${j}]`)))
+    },
     title: invent(`# Task: example task ${i + 1}`),
     stage: oneOf(VOCAB.stage),
     round: shaped(ROUND_SHAPE),
@@ -812,9 +821,18 @@ function scrubFinished(
     run: invent(`${runStamp(now, typeof age === 'number' ? age : 0)}-ff${String(i + 1).padStart(2, '0')}`),
     slug: invent(inventedSlug(n)),
     repo: invent(inventedRepo(n)),
+    // FL3b (F14, D3705): a finished row is a run's row, so it names its
+    // repositories (`all_repos`) and the recipe it launched under (`recipe`,
+    // below) exactly as a live row does -- the same invented replacement, for
+    // the same reason.
+    all_repos: (v, p) => {
+      if (!Array.isArray(v)) return refuse(p, 'not an array')
+      return v.map((name, j) => inventedRepo(repoIndex(name, `${p}[${j}]`)))
+    },
     title: invent(`# Task: example finished task ${i + 1}`),
     status: oneOf(VOCAB.status),
     outcome: oneOf(VOCAB.outcome),
+    recipe: invent('example-recipe'),
     failed: bool,
     pr_url: invent(`https://example.invalid/example-owner/example-repo/pull/${100 + i}`),
     pr_number: () => 100 + i,

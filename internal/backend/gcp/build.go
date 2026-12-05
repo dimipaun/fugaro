@@ -270,6 +270,15 @@ func ServedByCredentialsService(serviceURL string) bool {
 	return serviceURL != "" && config.BuildServesClass(config.BuildSecretClassBuild)
 }
 
+// servedURL is the address a build's credential step fetches at: the
+// service's for a served build, "" for one that reads its mounts.
+func servedURL(s BuildSpec) string {
+	if !s.served() {
+		return ""
+	}
+	return s.CredentialsServiceURL
+}
+
 // BuildRequest is the Cloud Build request for s in project: images.CloudBuild
 // with its substitutions set, the credential step's secret and env chosen
 // by provider, the provider credential's version in availableSecrets, and
@@ -361,10 +370,10 @@ func BuildRequest(project string, s BuildSpec) (*cloudbuild.Build, error) {
 		"_BUCKET":               s.Bucket,
 		"_SLUG":                 s.Slug,
 		"_PROJECT_LAYER_SHA256": s.ProjectLayerSHA256,
-		// The installation's credentials service, "" for a repository that is
-		// not switched to it: the credential step reads it and fetches the
-		// build's credentials there when it is set (B4.5).
-		"_CREDENTIALS_SERVICE_URL": s.CredentialsServiceURL,
+		// The installation's credentials service, "" for a build it does not
+		// serve: the credential step fetches there whenever it is set (B4.5),
+		// so a request that mounts its secrets must not name it.
+		"_CREDENTIALS_SERVICE_URL": servedURL(s),
 		// The directory the build step builds from. A repository's own image
 		// renders its Dockerfile beside the checkout the source step made, so
 		// this is the template's default; a catalog entry that names a
