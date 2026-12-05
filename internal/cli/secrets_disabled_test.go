@@ -16,7 +16,7 @@ package cli
 //
 // Every other test in this package drives the machinery the ruling keeps with
 // the door open, exactly as they did before it (main_test.go, TestMain), so
-// what is here is the ruling alone — the shape TestRepoImageRefreshIsDisabled
+// what is here is the ruling alone — the shape TestRepoImageCommandsRefused
 // has for D1900's images.
 
 import (
@@ -156,7 +156,8 @@ func TestValidateWarnsThatRepoSecretsAreIgnored(t *testing.T) {
 
 // TestRepoScopeSecretsCommandsAnswerTheNotice: the repository-scope forms of
 // the secrets commands answer a notice, change nothing and exit 0 — the shape
-// `repoImagesDisabledNotice` gives a repository's own image build. They are
+// D1900's door gave a repository's own image build before job-model IM5 turned
+// that one into a refusal. They are
 // answered before the container is looked up and before the value is read, so
 // `secrets set` neither stores nor prompts, and `secrets rm` leaves the
 // container it already holds where it is: the ruling keeps what is there, and

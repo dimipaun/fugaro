@@ -1,14 +1,15 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/dimipaun/fugaro/main/schemas/orchestrator-output.schema.json",
-  "title": "fugaro orchestrator --json documents (ls, state, events, patch, plan_import)",
-  "description": "The five documents `fugaro orchestrator ls`, `state`, `events`, `patch` and `import --plan` print with --json (the stateless-orchestrator plan's O5 and the cli-output-console-graph plan's CG4, D1223, D1358). They are the CLI's own contract with whatever reads them — the console, a session, a script — and they are additives-only under version 1: a field never changes meaning, a new one is added, and a renamed one is a new version. The state document carries the generated summary rather than the raw state, because the summary is what the state model itself calls the state as a person or a session reads it and it is capped (internal/orchestrator.Summarize), so a consumer that reads it pays a bounded cost whatever the node grew to; `rev` is the revision the node was at, which is the `base_rev` a patch built from that read carries. The listing document is the orchestrators an installation has, and it is the one that reads two things rather than one: the database's subtree and this machine's cached briefs. The events document is the audit log in the order the server stamped it, oldest first, and it is what `internal/orchestrator.Entry` marshals: the id and the stamp are the log's own, derived on append and never by the caller. The patch document reports the write that landed — which class of actor made it among them. That class is `session` or `person` and never `daemon` or `decision-agent`: no flag, environment variable or field of the document makes the CLI act as either (G1). Every timestamp field the commands format themselves is second-precision UTC RFC 3339 — state's and patch's, and the listing's `updated_at` and `cached_at`; the audit's own stamps are too, because internal/orchestrator.audit's Append truncates them (stamp). The brief and the event texts carry stored text, already cleaned and, for the brief, fenced by the summary that generated it (G3).",
+  "title": "fugaro orchestrator --json documents (ls, state, events, patch, plan_import, compact)",
+  "description": "The six documents `fugaro orchestrator ls`, `state`, `events`, `patch`, `import --plan` and `compact` print with --json (the stateless-orchestrator plan's O5 and the cli-output-console-graph plan's CG4, D1223, D1358). They are the CLI's own contract with whatever reads them — the console, a session, a script — and they are additives-only under version 1: a field never changes meaning, a new one is added, and a renamed one is a new version. The state document carries the generated summary rather than the raw state, because the summary is what the state model itself calls the state as a person or a session reads it and it is capped (internal/orchestrator.Summarize), so a consumer that reads it pays a bounded cost whatever the node grew to; `rev` is the revision the node was at, which is the `base_rev` a patch built from that read carries. The listing document is the orchestrators an installation has, and it is the one that reads two things rather than one: the database's subtree and this machine's cached briefs. The events document is the audit log in the order the server stamped it, oldest first, and it is what `internal/orchestrator.Entry` marshals: the id and the stamp are the log's own, derived on append and never by the caller. The patch document reports the write that landed — which class of actor made it among them. That class is `session` or `person` and never `daemon` or `decision-agent`: no flag, environment variable or field of the document makes the CLI act as either (G1). Every timestamp field the commands format themselves is second-precision UTC RFC 3339 — state's and patch's, and the listing's `updated_at` and `cached_at`; the audit's own stamps are too, because internal/orchestrator.audit's Append truncates them (stamp). The brief and the event texts carry stored text, already cleaned and, for the brief, fenced by the summary that generated it (G3).",
   "oneOf": [
     { "$ref": "#/$defs/ls" },
     { "$ref": "#/$defs/state" },
     { "$ref": "#/$defs/events" },
     { "$ref": "#/$defs/patch" },
-    { "$ref": "#/$defs/plan_import" }
+    { "$ref": "#/$defs/plan_import" },
+    { "$ref": "#/$defs/compact" }
   ],
   "$defs": {
     "version": {
@@ -143,6 +144,38 @@
         "cached_at": {
           "allOf": [{ "$ref": "#/$defs/stamp" }],
           "description": "When the daemon wrote the cached brief, which is its freshness stamp: `--brief --offline` prints it so that a stale cache is visible rather than silent. Written for `source: cache` and never for `node`."
+        },
+        "sizes": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["items", "decisions", "facts", "intents", "archived", "counters", "total", "target", "compact_target"],
+          "description": "The node's bytes per section, written by `state --sizes` (step 0 of the compaction): what a node that has grown past its target is made of, so a person sees which section to look at. Each section's bytes are its own JSON, so they sum to about the total and not exactly to it — the total is the whole document, with the schema and the revision that are nobody's section. Absent unless --sizes was given.",
+          "properties": {
+            "items": { "type": "integer", "minimum": 0, "description": "The work-list section's JSON." },
+            "decisions": { "type": "integer", "minimum": 0, "description": "The decisions section's JSON." },
+            "facts": { "type": "integer", "minimum": 0, "description": "The facts section's JSON." },
+            "intents": { "type": "integer", "minimum": 0, "description": "The intents section's JSON." },
+            "archived": { "type": "integer", "minimum": 0, "description": "The archived section's JSON." },
+            "counters": { "type": "integer", "minimum": 0, "description": "The call counters' JSON." },
+            "total": { "type": "integer", "minimum": 0, "description": "The whole document's JSON, which is what over-target means (internal/orchestrator.OverCap)." },
+            "target": { "type": "integer", "minimum": 0, "description": "internal/orchestrator.MaxStateBytes, the size a node must stay under." },
+            "compact_target": { "type": "integer", "minimum": 0, "description": "internal/orchestrator.CompactTarget, the size a compaction brings a node under." },
+            "biggest": {
+              "type": "array",
+              "description": "The largest entries of every section, largest first, at most five per section, so the document says which items or facts fill the node. Absent when the node carries none.",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["section", "key", "bytes"],
+                "properties": {
+                  "section": { "type": "string", "description": "The section the entry belongs to: items, decisions, facts, intents or archived." },
+                  "key": { "type": "string", "description": "The entry's id, or its key for a fact." },
+                  "bytes": { "type": "integer", "minimum": 0, "description": "The entry's own JSON." },
+                  "age_seconds": { "type": "integer", "minimum": 0, "description": "The age of the entry's newest stamp in seconds, absent where the state records no time for it (a fact has none)." }
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -264,6 +297,39 @@
                 "description": "The item's spec digest, the same value internal/orchestrator.SpecDigest computes and the one an approval binds.",
                 "pattern": "^sha256:[0-9a-f]{64}$"
               }
+            }
+          }
+        }
+      }
+    },
+    "compact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "kind", "id", "before", "after", "reached"],
+      "description": "One compaction's report, what `fugaro orchestrator compact --json` prints: the drops by kind and count, the bytes before and after, and whether the node reached its compact target. A dry run reports the same drops and writes nothing, so `rev` is absent; a write reports the revision it landed at, and a node already under the target reports no drop at all and writes nothing either.",
+      "properties": {
+        "version": { "$ref": "#/$defs/version" },
+        "kind": { "const": "compact" },
+        "id": { "$ref": "#/$defs/id" },
+        "dry_run": { "type": "boolean", "description": "True for `--dry-run`: nothing was written. Absent on a write." },
+        "rev": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The revision the compaction landed at. Written for a write and never for a dry run, and written even when it is a node's first write, so a consumer that dropped it as an empty value would fail this contract."
+        },
+        "before": { "type": "integer", "minimum": 0, "description": "The node's bytes before the compaction." },
+        "after": { "type": "integer", "minimum": 0, "description": "The node's bytes after it." },
+        "reached": { "type": "boolean", "description": "Whether the node is now under internal/orchestrator.CompactTarget. False with drops means even dropping everything droppable left the node over its target — the work in flight, open questions and protected intents are themselves past it — and the compaction still dropped what it could." },
+        "dropped": {
+          "type": "array",
+          "description": "What left the node, by kind and count, in the state's own section order: decisions, items, intents, facts, archived. Absent when nothing was droppable, which is a node already under its target or one whose content is all protected.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind", "count"],
+            "properties": {
+              "kind": { "enum": ["decisions", "items", "intents", "facts", "archived"] },
+              "count": { "type": "integer", "minimum": 1 }
             }
           }
         }

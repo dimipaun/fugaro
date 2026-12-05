@@ -253,11 +253,16 @@ func ReadShard(ctx context.Context, db Reader, agentID, role string, shard Shard
 // and a reader's ReadState both do with the bytes they found. The role is
 // checked here rather than at the write, because two loops sharing an id would
 // read each other's work as their own.
+//
+// The size target is not checked, and a node over it reads back as it stands:
+// it is the corner the compaction exists for (compact.go), and a reader that
+// refused the document would leave the node neither repairable by the daemon
+// nor readable by a person.
 func stateAt(raw json.RawMessage, found bool, agentID, role string) (State, error) {
 	if !found {
 		return State{SchemaVersion: SchemaVersion, AgentID: agentID, Role: role}, nil
 	}
-	s, err := DecodeState(raw)
+	s, err := decodeStateForStore(raw)
 	if err != nil {
 		return State{}, err
 	}
@@ -300,7 +305,7 @@ func (n *Node) Save(ctx context.Context, s State, etag ETag) error {
 	if err := n.owns(s.AgentID, s.Role); err != nil {
 		return err
 	}
-	raw, err := EncodeState(s)
+	raw, err := encodeStateForStore(s)
 	if err != nil {
 		return err
 	}

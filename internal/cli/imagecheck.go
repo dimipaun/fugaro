@@ -96,12 +96,15 @@ func newImageCheckCmd() *cobra.Command {
 			}
 			if o.job {
 				if repoImagesOff {
-					return repoImagesDisabled(cmd.OutOrStdout())
+					return repoImagesCheckJobGone(cmd.OutOrStdout())
 				}
 				if err := refuseJobSubmission(o, "the repository's"); err != nil {
 					return err
 				}
 				return runImageCheckJob(cmd, o)
+			}
+			if repoImagesOff {
+				return repoImagesRemoved()
 			}
 			return runImageCheckLocal(cmd, o)
 		},

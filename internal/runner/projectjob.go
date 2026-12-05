@@ -357,7 +357,7 @@ func (r *run) jobIdentity(ctx context.Context) (profile, provider, account strin
 	if err != nil {
 		return "", "", "", err
 	}
-	id, project, err := matchJobName(job, p, found, r.d.Store.Slug(), r.spec.Workflow, r.spec.OAuthToken)
+	id, project, err := matchJobName(job, p, found, r.d.Store.Slug(), r.spec.Workflow)
 	if err != nil {
 		return "", "", "", err
 	}
@@ -442,7 +442,7 @@ func (r *run) checkJobClass(id jobTriple) error {
 // computed, and a run placed by it would end at cannotPlaceJob (F9). What a
 // Batch job carries instead is the name of the deployed job its run stands in
 // for (backend.DeployedJobEnv, R6): the very name CLOUD_RUN_JOB carries for a
-// run on Cloud Run — gcp.JobName(slug, gcp.WorkflowVariant(workflow, token)) of a
+// run on Cloud Run — gcp.JobName(slug, workflow) of a
 // per-repository job, gcp.ProjectJobName(profile, provider, account) of a
 // shared one — because the deployed job is the job the run's identity, its
 // admission and its clone URL are all read from, and on Batch the launch is
@@ -517,7 +517,7 @@ func (r *run) batchDeployedJob() (string, error) {
 
 // matchJobName decides which job job is, on values alone: the triple of the
 // project job whose computed name it is (project = true), or the per-repository
-// job of (slug, workflow, token) (project = false), or a halt.
+// job of (slug, workflow) (project = false), or a halt.
 //
 // The order is the plan's: the profile jobs first, then the per-account ones,
 // then the run's own per-repository name. A profile job is the model's own and
@@ -533,14 +533,10 @@ func (r *run) batchDeployedJob() (string, error) {
 // whether or not a policy is published (implicitReviewCandidates), and a
 // profile the policy defines under the same name wins, which is the same job
 // the deployer's collision gate leaves standing (internal/infra's
-// implicitReviewVariant); then the run's own per-repository job name, recomputed
-// with gcp.WorkflowVariant so a named OAuth run matches the job it was launched
-// as (B2 — the deployed job of a named run is JobName(slug,
-// WorkflowVariant(wf, token)), and comparing against the plain workflow would
-// refuse every one of its own executions, which is the bug internal/cli's
-// cloud.go:271-300 documents for --run-id repeats, ls, logs, diagnose and
-// follow-up); then nothing.
-func matchJobName(job string, p *projectpolicy.Policy, found bool, slug, workflow, token string) (jobTriple, bool, error) {
+// implicitReviewVariant); then the run's own per-repository job name, of the
+// workflow its task names: a named OAuth run is no longer a job of its own, so
+// the plain workflow is the one name to compare (JX9, spec item 4).
+func matchJobName(job string, p *projectpolicy.Policy, found bool, slug, workflow string) (jobTriple, bool, error) {
 	if found {
 		if profile, entry, ok := ProfileJobOfPolicy(p, job); ok {
 			return jobTriple{Profile: profile, Entry: entry}, true, nil
@@ -556,14 +552,31 @@ func matchJobName(job string, p *projectpolicy.Policy, found bool, slug, workflo
 			return c, true, nil
 		}
 	}
-	variant, err := legacyVariant(job, slug, workflow, token)
-	if err != nil {
+	if err := usableRepoJobWorkflow(job, workflow, slug); err != nil {
 		return jobTriple{}, false, err
 	}
-	if job == gcp.JobName(slug, variant) {
+	if job == gcp.JobName(slug, workflow) {
 		return jobTriple{}, false, nil
 	}
-	return jobTriple{}, false, cannotPlaceJob(job, p, found, slug, workflow, variant)
+	return jobTriple{}, false, cannotPlaceJob(job, p, found, slug, workflow)
+}
+
+// usableRepoJobWorkflow refuses the workflow a per-repository job cannot be
+// named from: an empty one, which a per-repository job's name is computed from
+// so a run whose task.json names none cannot be placed, and one outside
+// config.WorkflowNameRE, which an unvalidated --workflow flag, a stored task
+// another process wrote or bucket data a launcher wrote directly can carry.
+// Both are refused rather than passed to gcp.JobName, whose name would be one
+// no deployer computed (the empty workflow) or a name outside the charset a job
+// could have been built from.
+func usableRepoJobWorkflow(job, workflow, slug string) error {
+	if workflow == "" {
+		return fmt.Errorf("this run is in the Cloud Run job %s, and its task.json names no workflow for the repository %s: a per-repository job's name is computed from the slug the run is bound to and the workflow, so a run that names neither cannot be placed in the job it is in. The run stops rather than assuming the workflow its repository happens to have", job, slug)
+	}
+	if !config.WorkflowNameRE.MatchString(workflow) {
+		return fmt.Errorf("this run is in the Cloud Run job %s, and the workflow %q its task.json names is not a workflow name a job could have been built from (%s): the run stops rather than assuming another workflow", job, workflow, config.WorkflowNameRE)
+	}
+	return nil
 }
 
 // profileJobCandidates is every (profile, catalog entry) the published policy's
@@ -842,45 +855,6 @@ func ProjectJobIsImplicitReviewJob(p *projectpolicy.Policy, job string) bool {
 	return false
 }
 
-// legacyVariant is gcp.WorkflowVariant(workflow, token) for the workflow the
-// run's own task.json names, with the two refusals that keep the variant's
-// preconditions honest: WorkflowVariant panics on a workflow or a token outside
-// its charsets (its "_" join would be ambiguous), and task.Spec.Workflow is
-// never shape-checked — config.WorkflowNameRE constrains fugaro.yaml's keys,
-// not what reaches the spec, which an unvalidated --workflow flag, a stored
-// task another process wrote or bucket data a launcher wrote directly can all
-// carry unchanged.
-//
-// An empty workflow is refused here rather than passed on: a per-repository
-// job's name is computed from a workflow, so a run whose task.json names none
-// cannot be placed in the job it is in. The launcher always resolves one
-// (internal/cli's resolveWorkflow: --workflow, else the repository's single
-// workflow), so this is a bucket edit or a hand-written task, not a launch.
-func legacyVariant(job, slug, workflow, token string) (string, error) {
-	if workflow == "" {
-		return "", fmt.Errorf("this run is in the Cloud Run job %s, and its task.json names no workflow: a per-repository job's name is computed from the slug the run is bound to and the workflow (%s for the slug %s), so a run that names none cannot be placed in the job it is in. The run stops rather than assuming the workflow its repository happens to have", job, "gcp.JobName(slug, gcp.WorkflowVariant(workflow, token))", slug)
-	}
-	variant, ok := jobWorkflow(workflow, token)
-	if !ok {
-		return "", fmt.Errorf("this run is in the Cloud Run job %s, and the workflow %q its task.json names is not a workflow name a job could have been built from (%s): the run stops rather than panicking on it and rather than assuming another workflow", job, workflow, config.WorkflowNameRE)
-	}
-	return variant, nil
-}
-
-// jobWorkflow is gcp.WorkflowVariant, refusing instead of panicking when the
-// workflow or the account is outside the charset the variant's "_" join trusts.
-// internal/cli's helper of the same name is the shipped precedent and exists
-// for the same reason; the runner cannot call it (internal/cli is above the
-// runner), and the recover() guard is the whole of the helper.
-func jobWorkflow(workflow, token string) (variant string, ok bool) {
-	defer func() {
-		if recover() != nil {
-			variant, ok = "", false
-		}
-	}()
-	return gcp.WorkflowVariant(workflow, token), true
-}
-
 // cannotPlaceJob is the halt for a non-empty CLOUD_RUN_JOB that is neither a
 // project job the published policy defines nor this run's own per-repository
 // job: another installation's job, a job of a module version the policy no
@@ -907,7 +881,7 @@ func jobWorkflow(workflow, token string) (variant string, ok bool) {
 // only the installation's own GCP project and is refused for any other, and a
 // run holds no config to read that project from, so a placeholder after the
 // flag would be a command that only some readers can run.
-func cannotPlaceJob(job string, p *projectpolicy.Policy, found bool, slug, workflow, variant string) error {
+func cannotPlaceJob(job string, p *projectpolicy.Policy, found bool, slug, workflow string) error {
 	detail := "This project has published no policy, so it defines no project job at all"
 	fix := "The fix is `fugaro doctor`, then `fugaro project policy publish` with the profiles this project's fugaro.yaml defines"
 	if found {
@@ -924,7 +898,7 @@ func cannotPlaceJob(job string, p *projectpolicy.Policy, found bool, slug, workf
 		}
 	}
 	return fmt.Errorf("this run is in the Cloud Run job %s, and that is neither a project job of this project's policy nor the per-repository job of this run (%s for the slug %s and the workflow %s): a job the run cannot place may be another installation's, a job of a module version this policy no longer describes, or one created by hand, and the run adopts no identity from it. %s. %s",
-		job, gcp.JobName(slug, variant), slug, workflow, detail, fix)
+		job, gcp.JobName(slug, workflow), slug, workflow, detail, fix)
 }
 
 // checkProjectCheckoutOrigin settles the checkout a project job works on when
@@ -1335,9 +1309,9 @@ func (r *run) policyCloneURL(ctx context.Context, kind, where string) (string, e
 //     is the account's blast radius (§6.1), and accounts.<name>.allow_repos is
 //     the per-repository decision of which runs may use it (D3).
 //
-// A run in a per-repository job is not this check's business: there the account
-// is part of the job's own name (gcp.WorkflowVariant), the job mounts exactly
-// the selected account's token, and the per-repository rules hold unchanged.
+// A run in a per-repository job is not this check's business: the job's name is
+// its workflow and carries no account (JX9), the job mounts exactly the
+// selected account's token, and the per-repository rules hold unchanged.
 //
 // A run in a profile job is the served arm's (checkProjectJobServed), whatever
 // the container's environment says: such a job mounts nothing at all — no

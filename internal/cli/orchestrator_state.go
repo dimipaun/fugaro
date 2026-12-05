@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"runtime"
+	"sort"
 	"strings"
 	"time"
 
@@ -44,6 +46,7 @@ type orchestratorStateOptions struct {
 	name    string
 	brief   bool
 	offline bool
+	sizes   bool
 	json    bool
 }
 
@@ -68,6 +71,7 @@ func newOrchestratorStateCmd() *cobra.Command {
 	addOrchestratorNameFlag(cmd, &o.name)
 	f.BoolVar(&o.brief, "brief", false, "print only the generated summary")
 	f.BoolVar(&o.offline, "offline", false, "print the brief the daemon cached at session start, reaching no network (goes with --brief)")
+	f.BoolVar(&o.sizes, "sizes", false, "print the node's bytes per section and its biggest entries, over its size target or under it")
 	f.BoolVar(&o.json, "json", false, "print machine-readable output")
 	addCloudFlags(cmd, &o.cloudOptions)
 	return cmd
@@ -93,6 +97,41 @@ type orchestratorStateDoc struct {
 	// brief alone.
 	Items    []orchestratorStateItem `json:"items,omitempty"`
 	CachedAt string                  `json:"cached_at,omitempty"`
+	// Sizes is written by --sizes alone: the node's bytes per section, against
+	// the two targets, and the biggest entries of each section. It is additive
+	// under version 1: a consumer that does not read it sees the same document
+	// it always did.
+	Sizes *orchestratorStateSizes `json:"sizes,omitempty"`
+}
+
+// orchestratorStateSizes is one node's bytes per section, as `state --sizes`
+// prints them. The bytes are the JSON of each section as the document carries
+// it, so they sum to about the total and not exactly to it: the total is the
+// whole document with its schema and its revision, which are nobody's section.
+type orchestratorStateSizes struct {
+	Items         int `json:"items"`
+	Decisions     int `json:"decisions"`
+	Facts         int `json:"facts"`
+	Intents       int `json:"intents"`
+	Archived      int `json:"archived"`
+	Counters      int `json:"counters"`
+	Total         int `json:"total"`
+	Target        int `json:"target"`
+	CompactTarget int `json:"compact_target"`
+	// Biggest is the five largest entries of each section, largest first, with
+	// the age of each where the state records one: a fact has no time of its
+	// own, so its age_seconds is absent.
+	Biggest []orchestratorBigEntry `json:"biggest,omitempty"`
+}
+
+// orchestratorBigEntry is one entry of one section as --sizes lists it: its
+// section, its key or id, the bytes its JSON takes, and its age in seconds
+// where the state records one.
+type orchestratorBigEntry struct {
+	Section    string `json:"section"`
+	Key        string `json:"key"`
+	Bytes      int    `json:"bytes"`
+	AgeSeconds int64  `json:"age_seconds,omitempty"`
 }
 
 // orchestratorStateItem is one work item as `state --json` lists it.
@@ -133,6 +172,12 @@ func runOrchestratorState(cmd *cobra.Command, o *orchestratorStateOptions) error
 	if o.offline && !o.brief {
 		return userErr("--offline prints the brief the daemon cached, so it is used with --brief: fugaro orchestrator state --brief --offline")
 	}
+	if o.sizes && o.offline {
+		return userErr("--sizes reads the node's own bytes, so it is used without --offline: fugaro orchestrator state --sizes")
+	}
+	if o.sizes && o.brief {
+		return userErr("--sizes prints the node's bytes and not the summary, so it is used without --brief: fugaro orchestrator state --sizes")
+	}
 	if o.offline {
 		_, id, err := selectOrchestratorProject(ctx, o.cloudOptions, o.name)
 		if err != nil {
@@ -155,10 +200,18 @@ func runOrchestratorState(cmd *cobra.Command, o *orchestratorStateOptions) error
 	text := brief.String()
 	w := cmd.OutOrStdout()
 	if o.json {
-		return writeJSON(w, orchestratorStateDoc{
+		doc := orchestratorStateDoc{
 			Version: orchestratorOutputVersion, Kind: "state", ID: t.id, Source: "node",
 			Rev: &s.Rev, SchemaVersion: s.SchemaVersion, Brief: text, Items: orchestratorStateItems(s),
-		})
+		}
+		if o.sizes {
+			sizes := measureOrchestratorState(s)
+			doc.Sizes = &sizes
+		}
+		return writeJSON(w, doc)
+	}
+	if o.sizes {
+		return printOrchestratorSizes(w, t.id, s)
 	}
 	// The revision is what a patch is built from, so a reader who is about to
 	// write one is told it; --brief is the summary alone, because that is the
@@ -167,6 +220,151 @@ func runOrchestratorState(cmd *cobra.Command, o *orchestratorStateOptions) error
 		fmt.Fprintf(w, "orchestrator %s: rev %d, schema_version %d\n", safetext.Field(t.id), s.Rev, s.SchemaVersion)
 	}
 	fmt.Fprint(w, text)
+	return nil
+}
+
+// measureOrchestratorState is the node's bytes per section and its biggest
+// entries, as `state --sizes` prints them. The state's own size rule is
+// internal/orchestrator's (stateBytes), and this is the same json.Marshal over
+// each section instead of the whole: a section's bytes are the JSON the
+// document carries for it, so a reader sees which part of a node over its
+// target is the part that grew.
+func measureOrchestratorState(s orchestrator.State) orchestratorStateSizes {
+	sizes := orchestratorStateSizes{
+		Items:         jsonBytes(s.WorkItems),
+		Decisions:     jsonBytes(s.Decisions),
+		Facts:         jsonBytes(s.Facts),
+		Intents:       jsonBytes(s.Intents),
+		Archived:      jsonBytes(s.Archived),
+		Counters:      jsonBytes(s.Counters),
+		Total:         jsonBytes(s),
+		Target:        orchestrator.MaxStateBytes,
+		CompactTarget: orchestrator.CompactTarget,
+	}
+	sizes.Biggest = biggestOrchestratorEntries(s, 5)
+	return sizes
+}
+
+// biggestOrchestratorEntries is the largest entries of every section, largest
+// first, at most perSection of each. The age is the newest time the entry
+// carries: a decision's own stamp, an intent's, an archived item's, and — for
+// a work item, which has no stamp of its own — the newest intent recorded for
+// it. A fact carries no time, so its age is left absent.
+func biggestOrchestratorEntries(s orchestrator.State, perSection int) []orchestratorBigEntry {
+	now := time.Now()
+	itemAge := map[string]time.Time{}
+	for _, it := range s.Intents {
+		item := orchestrator.IntentItem(it.ID)
+		if cur, ok := itemAge[item]; !ok || it.At.After(cur) {
+			itemAge[item] = it.At
+		}
+	}
+	var out []orchestratorBigEntry
+	add := func(section string, entries []orchestratorBigEntry) {
+		sort.SliceStable(entries, func(i, j int) bool { return entries[i].Bytes > entries[j].Bytes })
+		if len(entries) > perSection {
+			entries = entries[:perSection]
+		}
+		out = append(out, entries...)
+	}
+	items := make([]orchestratorBigEntry, 0, len(s.WorkItems))
+	for _, wl := range s.WorkItems {
+		items = append(items, orchestratorBigEntry{Section: "work_items", Key: wl.ID, Bytes: jsonBytes(wl), AgeSeconds: ageSeconds(now, itemAge[wl.ID])})
+	}
+	add("work_items", items)
+	decisions := make([]orchestratorBigEntry, 0, len(s.Decisions))
+	for _, d := range s.Decisions {
+		at := d.At
+		if d.ResolvedAt != nil {
+			at = *d.ResolvedAt
+		}
+		decisions = append(decisions, orchestratorBigEntry{Section: "decisions", Key: d.ID, Bytes: jsonBytes(d), AgeSeconds: ageSeconds(now, at)})
+	}
+	add("decisions", decisions)
+	facts := make([]orchestratorBigEntry, 0, len(s.Facts))
+	for _, k := range sortedFactKeys(s.Facts) {
+		facts = append(facts, orchestratorBigEntry{Section: "facts", Key: k, Bytes: jsonBytes(s.Facts[k])})
+	}
+	add("facts", facts)
+	intents := make([]orchestratorBigEntry, 0, len(s.Intents))
+	for _, it := range s.Intents {
+		intents = append(intents, orchestratorBigEntry{Section: "intents", Key: it.ID, Bytes: jsonBytes(it), AgeSeconds: ageSeconds(now, it.At)})
+	}
+	add("intents", intents)
+	archived := make([]orchestratorBigEntry, 0, len(s.Archived))
+	for _, a := range s.Archived {
+		archived = append(archived, orchestratorBigEntry{Section: "archived", Key: a.ID, Bytes: jsonBytes(a), AgeSeconds: ageSeconds(now, a.At)})
+	}
+	add("archived", archived)
+	return out
+}
+
+// sortedFactKeys is the map's keys in order, so --sizes lists facts the same
+// way at every run.
+func sortedFactKeys(facts map[string]orchestrator.Fact) []string {
+	keys := make([]string, 0, len(facts))
+	for k := range facts {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+// ageSeconds is how long ago t was, in whole seconds, against the wall clock
+// this print reads. A zero t is no age to show, which is what a fact's absent
+// stamp and a work item with no intent both answer.
+func ageSeconds(now, t time.Time) int64 {
+	if t.IsZero() {
+		return 0
+	}
+	if d := now.Sub(t); d > 0 {
+		return int64(d / time.Second)
+	}
+	return 0
+}
+
+func jsonBytes(v any) int {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return 0
+	}
+	return len(raw)
+}
+
+// printOrchestratorSizes prints one node's sizes and biggest entries as text.
+// The node's total against the two targets comes first, because that is what a
+// reader of this command is asking, and the entries below name what is taking
+// the room.
+func printOrchestratorSizes(w io.Writer, id string, s orchestrator.State) error {
+	sizes := measureOrchestratorState(s)
+	fmt.Fprintf(w, "orchestrator %s: rev %d, schema_version %d\n", safetext.Field(id), s.Rev, s.SchemaVersion)
+	fmt.Fprintf(w, "sizes: total %d B, target %d B, compact target %d B\n", sizes.Total, sizes.Target, sizes.CompactTarget)
+	rows := []struct {
+		name  string
+		bytes int
+		count int
+	}{
+		{"work_items", sizes.Items, len(s.WorkItems)},
+		{"decisions", sizes.Decisions, len(s.Decisions)},
+		{"facts", sizes.Facts, len(s.Facts)},
+		{"intents", sizes.Intents, len(s.Intents)},
+		{"archived", sizes.Archived, len(s.Archived)},
+		{"counters", sizes.Counters, 0},
+	}
+	for _, r := range rows {
+		fmt.Fprintf(w, "  %-12s %6d B (%d)\n", r.name, r.bytes, r.count)
+	}
+	if len(sizes.Biggest) == 0 {
+		return nil
+	}
+	fmt.Fprintln(w, "biggest entries:")
+	for _, e := range sizes.Biggest {
+		age := "-"
+		if e.AgeSeconds > 0 {
+			age = (time.Duration(e.AgeSeconds) * time.Second).String()
+		}
+		fmt.Fprintf(w, "  %-12s %6d B  %-46s %s\n", e.Section, e.Bytes, safetext.OneLine(e.Key), age)
+	}
 	return nil
 }
 

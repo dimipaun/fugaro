@@ -161,7 +161,7 @@ func TestProjectCheckMissingEnvInCloud(t *testing.T) {
 	// A cloud run is in a job: its own per-repository one, so the admission
 	// places it (a cloud process with no execution at all is refused there,
 	// before this check: TestAdmissionRefusesAnUnclaimedProcessWithNoExecution).
-	h.deps.Execution = cloudRunExecution(gcp.JobName(repoSlug, gcp.WorkflowVariant("app", "")))
+	h.deps.Execution = cloudRunExecution(gcp.JobName(repoSlug, "app"))
 	refused(t, h, "job environment lacks FUGARO_PROJECT", "fugaro update")
 }
 

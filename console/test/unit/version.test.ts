@@ -785,29 +785,37 @@ describe('planStatusNoMergesSupported', () => {
 })
 
 describe('planStatusWindowSupported', () => {
-  it('names no release, because no release carries the plan window', () => {
-    // **GW2b has not landed** (`internal/cli/plan_status.go` registers `--window`
-    // and the three paged words in no tree), so there is no tag for the floor to
-    // name and the constant is `null` -- the state `PLAN_STATUS_NO_MERGES_CLI_FLOOR`
-    // was in before 0.28.0. The renderer's gated canvas and the source's own
-    // refusal both read this one fact, so a release that ships the read sets this
-    // line and this case fails, which is the point: the line that changes is the
-    // line a reviewer reads. It is a named exclusion in
-    // `console/scripts/floors-table.json` while the tree carries no registration
-    // for the audit to compare against.
-    expect(PLAN_STATUS_WINDOW_CLI_FLOOR).toBeNull()
+  it('names 0.32.0, the release that first carries the plan window', () => {
+    // **The row moved from the unreleased set** (D3716): `internal/cli/plan_status.go`
+    // registers the four window words and `git tag --contains` puts the first
+    // release carrying them at v0.32.0, so the constant names it and the Graph's
+    // first paint reads the window on every installation at or above that
+    // release. The value is pinned as read and in the module's own text, so a
+    // release that moves it is a line a reviewer reads.
+    expect(PLAN_STATUS_WINDOW_CLI_FLOOR).toBe('0.32.0')
     const source = readFileSync(join(__dirname, '..', '..', 'src', 'shared', 'version.ts'), 'utf8')
-    expect(source).toContain('export const PLAN_STATUS_WINDOW_CLI_FLOOR: string | null = null')
+    expect(source).toContain("export const PLAN_STATUS_WINDOW_CLI_FLOOR: string | null = '0.32.0'")
   })
 
-  it('answers no for every version while the constant is unset, and is the patch comparison once one names itself', () => {
-    for (const line of ['0.28.0', '0.32.0', '1.0.0', 'dev', '']) {
+  it('admits the floor and every line above it, and refuses every line below', () => {
+    // The comparison is `meetsCliFloor`'s -- below the floor is not supported
+    // however close, the floor itself and everything above it are, and a line
+    // that cannot be placed at all (a `dev` build, an empty line) is not.
+    for (const line of ['0.32.0', '0.32.1', '0.33.0', '1.0.0', '0.32.0+build.7']) {
+      expect(planStatusWindowSupported(line), line).toBe(true)
+    }
+    for (const line of ['0.31.9', '0.32.0-rc.1', 'dev', '']) {
       expect(planStatusWindowSupported(line), line).toBe(false)
     }
-    // The branch a release takes, driven as an argument because the constant is
-    // unset: below the floor is not supported however close, the floor itself and
-    // everything above it are, and a line that cannot be placed at all is not --
-    // `meetsCliFloor`'s shape, which is every other floor's.
+  })
+
+  it('is the patch comparison the other floors are, once a release names itself', () => {
+    // The floor is driven as an argument here so the parameter's own branch is
+    // exercised: a `null` floor refuses every version, and a named one is
+    // `meetsCliFloor`'s shape (`planStatusWindowSupported`'s note).
+    for (const line of ['0.34.0', '1.0.0', 'dev', '']) {
+      expect(planStatusWindowSupported(line, null), line).toBe(false)
+    }
     const floor = '0.34.0'
     for (const line of ['0.33.9', '0.34.0-rc.1', 'dev', '']) {
       expect(planStatusWindowSupported(line, floor), line).toBe(false)

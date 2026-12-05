@@ -205,10 +205,11 @@ landing (D1193).
 
 ### 3.2 `fugaro image promote` already is the migration — and it is removed (D1192)
 
-`fugaro image promote <repo> [name]` reads the repository's current definition — its `image:` block
-rendered through `internal/image/render.go`, or its `dockerfile:` path — writes the catalog entry, and
-repoints the repository in one commit (`internal/cli/image_promote.go:19`, `:179`). That is exactly the
-migration this design needs, and it exists today.
+`fugaro image promote <repo> [name]` read the repository's current definition — its `image:` block
+rendered through `internal/image/render.go`, or its `dockerfile:` path — wrote the catalog entry, and
+repointed the repository in one commit. That was exactly the migration this design needed, and it is
+gone now: job-model IM5 removed it with the rest of the per-repository image commands, and the command
+refuses and names `fugaro image add` instead (R7).
 
 **What the entry's Dockerfile has to do that a rendered one did for it** (D1208): promote writes the
 entry's **source**, and for a repository whose image bakes its own dependency cache — this one's

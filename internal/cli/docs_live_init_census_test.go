@@ -576,6 +576,14 @@ var censusOutputNames = []string{
 	// is committed repository text that the walk has to keep reading.
 	".env",
 	".env.local",
+	// .gitignore's /pr.md and /followup.md: the run's own hand-back file, which
+	// the runner leaves at the tree root and a later run carries away rather
+	// than a commit. Ignored for the same reason as test.json above:
+	// internal/ciselect indexes the untracked files a checkout holds, so an
+	// unignored one would enter the committed read map and leave it naming a
+	// path the next checkout does not have.
+	"pr.md",
+	"followup.md",
 }
 
 // censusOutputMarkers are matched against a file's base name, because the
@@ -998,6 +1006,8 @@ func TestCensusOutputAndExemptArePinned(t *testing.T) {
 		{"deploy/terraform/prod/.terraform/providers/x/terraform-provider-google", true},
 		{"deploy/sandbox/junit.xml", true},
 		{"test.json", true},
+		{"pr.md", true},
+		{"followup.md", true},
 		// Every marker on censusOutputMarkers.
 		{"deploy/terraform/prod/terraform.tfstate", true},
 		{"deploy/terraform/prod/terraform.tfstate.backup", true},
@@ -1147,6 +1157,11 @@ var censusIgnored = []struct {
 	// it a fact about the machine the scan ran on.
 	{".gitignore", "/strace.log", "strace.log", false, ""},
 	{".gitignore", "/test.json", "test.json", false, ""},
+	// The run's hand-back file, for the reason its censusOutputNames entry
+	// states: pr.md when the run wrote the pull request, followup.md when a
+	// review sent it back.
+	{".gitignore", "/pr.md", "pr.md", false, ""},
+	{".gitignore", "/followup.md", "followup.md", false, ""},
 	{".gitignore", "/deploy/terraform/**/.terraform/", "deploy/terraform/prod/.terraform/providers/registry.terraform.io/hashicorp/google/6.0.0/linux_amd64/terraform-provider-google", false, ""},
 	{".gitignore", "/deploy/terraform/**/*.tfstate", "deploy/terraform/prod/terraform.tfstate", false, ""},
 	{".gitignore", "/deploy/terraform/**/*.tfstate.*", "deploy/terraform/prod/terraform.tfstate.backup", false, ""},

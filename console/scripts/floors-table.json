@@ -1,12 +1,11 @@
 {
   "//": "One row per console version floor that gates a CLI command or flag, read by floors-release.mjs beside console/src/shared/version.ts. `registration` is the Go source string in `file` that registers the command or flag, and `tag` is the first release carrying it, recorded by hand from `git tag --contains` when the row is written. A floor still null while its registration is in the tree is a feature that shipped and was never turned on; the release cut lists it (CF2, D3539). No test reads git tags at run time.",
-  "//excluded": "Floors the table cannot describe. PLAN_STATUS_WINDOW_CLI_FLOOR is the one here whose registration is not in the tree at all: GW2b (the flags of `plan status --window`) has not landed, so there is no Go string and no tag to record. The release that lands it adds the row and drops the exclusion.",
+  "//excluded": "Floors the table cannot describe: no command of this tree registers the word each holds, so there is no Go registration string and no tag to record. The release that lands one adds its row and drops the exclusion.",
   "excluded": [
     "LICENCE_KEY_CLI_FLOOR",
     "MODELS_ADD_CLI_FLOOR",
     "IMAGE_ADD_CLI_FLOOR",
-    "SETUP_CLI_FLOOR",
-    "PLAN_STATUS_WINDOW_CLI_FLOOR"
+    "SETUP_CLI_FLOOR"
   ],
   "floors": [
     {
@@ -15,6 +14,12 @@
       "registration": "\"no-merges\"",
       "tag": "v0.28.0",
       "required": true
+    },
+    {
+      "constant": "PLAN_STATUS_WINDOW_CLI_FLOOR",
+      "file": "internal/cli/plan_status.go",
+      "registration": "\"window\", false",
+      "tag": "v0.32.0"
     },
     {
       "constant": "RUNS_STREAM_CLI_FLOOR",

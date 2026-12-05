@@ -413,8 +413,8 @@ func fugaroSecretReaderMembers(lc *localcfg.Config) map[string]bool {
 	// and every account row is a variant whose grant Terraform still writes
 	// until JX7 drops them. A named account derives no job any more (JX6), so
 	// projectSecretAccountOwners no longer names its variant — but the grant is
-	// Fugaro's own and must not read as a stranger's: the retirement is what
-	// per-account-jobs reports, never this sweep.
+	// Fugaro's own and must not read as a stranger's: the retirement is
+	// `fugaro update`'s, never this sweep.
 	if jobs, err := infra.CredentialsJobAccounts(lc); err == nil {
 		for _, j := range jobs {
 			slug, serr := task.Slug(j.Provider, j.Repo)
