@@ -1,6 +1,6 @@
 # Coupling and rigidity audit
 
-**Status: plan only; nothing is implemented; no task approved.** Every decision is answered; O3 asks the owner to confirm D3755's amendment. See
+**Status: plan only; nothing is implemented; no task approved.** Every decision is answered. See
 [docs/status.md](../status.md) for the current table.
 
 **Owner:** Dimi Paun. Received, reconciled and planned on 2026-12-05, against `origin/main` at
@@ -33,13 +33,13 @@ Terraform, the deployer and the stages between them, and writes one ranked repor
 `.claude/agents/coupling-auditor.md`; D3751 the report in this folder; D3752 the spec's areas first;
 D3753 known couplings reported with their owner, the repository table as calibration; D3754 seeds from
 documents only; D3755 tasks run locally, one pull request each (amended after review round 2: PC and PS
-run from a top-level session; O3 asks the owner to confirm).
+run from a top-level session; confirmed 2026-12-05).
 
 **Numbers reserved:** decisions **D3750–D3759** (D3750–D3755 used). They were first taken as
 D3740–D3745 and renumbered after review round 3: `docs/credentials-identity-repo` (#4883) reserved
 D3740–D3749 while this plan was under review. No open pull request carries a higher number. No check
 number is reserved.
 
-**What waits on something external:** the owner's confirmation of D3755's amendment (O3). The
+**What waits on something external:** the owner's go for each task. The
 repository table's fix is `docs/credentials-identity-repo`, which may remove the calibration case
 before the first pass (R6).

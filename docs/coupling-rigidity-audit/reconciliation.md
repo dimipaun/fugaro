@@ -80,7 +80,7 @@ The spec is one capability (an agent that audits and reports), so there is no ca
   `docs/credentials-identity-repo` (#4883, on `main` since 2026-12-05), whose plan signs the repository
   into the run identity and removes the table; it replaces the owner's other drafts. Consequence: the
   report names it as the calibration finding's owner and proposes no design (spec, Scope and limits).
-- **O3.** Confirm D3755's amendment: PC and PS run from a top-level session, not a subagent.
+- **O3.** Closed 2026-12-05: the owner confirmed D3755's amendment.
   Its tasks may remove the table before the first pass runs (R6).
 - **F8. Rule.** `.claude/rules/credentials-service.md` says `update` deploys the service for every
   installation; the code refuses one whose config names no repository with a workflow (F3). This is
@@ -154,11 +154,11 @@ The spec is one capability (an agent that audits and reports), so there is no ca
 | D3752 | Which areas first? (spec open question 1) | The spec's own: the credentials service, the launcher, installation Terraform, the deployer and the stages between (A5) | 2026-12-05: as recommended. The workspace service waits for a second pass (F11) |
 | D3753 | How are known couplings treated? | Report them, each marked with its owner, and use the repository table as the calibration case | 2026-12-05: as recommended. The calibration case is the report's acceptance (F3) |
 | D3754 | Deliberate statics not written down? (spec open question 2) | Seed from documents only: `.claude/rules/credentials-service.md`, `SECURITY.md`, `docs/ground-rules`, D3237's kept list; anything else is "unclear" | 2026-12-05: as recommended. Seeds are claims to check (R2) |
-| D3755 | How are approved tasks executed? | Locally, by subagents in worktrees, one pull request per task, no cloud runs | 2026-12-05: as recommended. The auditor makes no cloud call anyway. Amended after review round 2: PC and PS run from a top-level session, since a subagent cannot call the auditor (O3) |
+| D3755 | How are approved tasks executed? | Locally, by subagents in worktrees, one pull request per task, no cloud runs | 2026-12-05: as recommended. The auditor makes no cloud call anyway. Amended after review round 2: PC and PS run from a top-level session, since a subagent cannot call the auditor; confirmed by the owner 2026-12-05 (O3) |
 
 ## 6. Open tensions
 
-None. D3755's amendment is an open item (O3), not a tension.
+None.
 
 ## 7. Open items
 
@@ -166,7 +166,7 @@ None. D3755's amendment is an open item (O3), not a tension.
   report points at it.
 - **O2.** The second pass (the rest of the repository, the workspace service included) runs only when
   the owner asks (spec, Scope and limits).
-- **O3.** Confirm D3755's amendment: PC and PS run from a top-level session, not a subagent.
+- **O3.** Closed 2026-12-05: the owner confirmed D3755's amendment.
 
 ## 8. UNVERIFIED
 
