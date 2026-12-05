@@ -36,7 +36,6 @@ As of 2026-12-05 (US Eastern), read from `main` at `c191c0b92`, the pull request
 | console-fixes-late-nov | 27/27 | console 0.130.0 "Zucchini" is the owner's release (scope set 2026-11-30); R-window-fields and R-halt-count were never needed and are dropped from the plan; docs/console-fixes-late-nov |
 | console-improvements | 46/46 | owner-run Checks 710 (re-record the Live and Graph goldens), 711 (read timings) and 712 (the wizard on a scratch project) |
 | console-windows | not counted | owner Check 119 |
-| coupling-rigidity-audit | 5/5 | owner: file CR10 and CR11 of report.md through private vulnerability reporting; the second pass only on request |
 | credentials-service | not counted | owner-run Checks 91, 92, 94, 95 and 99 |
 | diagnose-agent | not counted | owner Checks 410 and 411 (the script fixes merged, #4709; their failure line and source rows passed 2026-12-03, the diagnosis rows not measured; 412 passed 2026-12-01) |
 | failure-classes | not counted | owner Check 350 |
@@ -137,6 +136,7 @@ As of 2026-12-05 (US Eastern), read from `main` at `c191c0b92`, the pull request
 | console-styling | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
 | contract-first-decoupling | none |
 | coordinator | P7 and P8 re-planned under mcp-server |
+| coupling-rigidity-audit | none (5/5; CR10 and CR11 ruled public on 2026-12-05); the second pass only on request |
 | credentials-belong-to-models | superseded by model-credentials-routing (2026-11-21): 5/38 merged; every not-merged task is withdrawn and carried by the new plan, and the owner halted any launch from this one |
 | desktop-console | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
 | desktop-console-v2 | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
