@@ -47,6 +47,18 @@ func clipEntry(e *AgentEntry) {
 	for _, p := range []*string{&e.Repo, &e.Workflow, &e.Title, &e.Stage, &e.Verify, &e.Coder, &e.Reviewer, &e.Recipe, &e.Auth, &e.PRURL, &e.Halted, &e.Action, &e.Credential, &e.Mode, &e.From, &e.Source} {
 		*p = clipString(*p)
 	}
+	// Every context repository is one repository path, but the rules bound it
+	// like every other registry string, so a value past MaxString (or carrying
+	// what safetext strips) would have the whole entry PATCH denied. Clip a
+	// fresh slice rather than the caller's: the task's own list is not this
+	// function's to rewrite.
+	if len(e.ContextRepos) > 0 {
+		repos := make([]string, len(e.ContextRepos))
+		for i, repo := range e.ContextRepos {
+			repos[i] = clipString(repo)
+		}
+		e.ContextRepos = repos
+	}
 	// The rules refuse the whole entry for a tokens value outside
 	// [0, MaxEntryTokens] or a non-integer; clamp here so a stage that
 	// miscounts (or a negative figure from a bug) can't silently stop every
@@ -76,6 +88,24 @@ func (s *Session) Start(ctx context.Context, entry AgentEntry) error {
 		return s.db.Patch(ctx, "", map[string]any{PathAgent(s.cfg.Slug, s.cfg.Run): entry})
 	}
 	err := s.retryBoot(ctx, "registry", write)
+	if errors.Is(err, ErrPermissionDenied) && len(entry.ContextRepos) > 0 {
+		// Rules deployed before context repositories reached the registry have no
+		// key for this child, and their $other refuses the whole entry rather
+		// than ignoring it: go on without it for the whole session. It is the
+		// newest child, so it is asked first — the older fallbacks below are
+		// dropped only once this write has landed, so none of them is lost for a
+		// refusal that was not about it. Warn only once the second write
+		// succeeded: a second refusal is a genuinely bad credential, not old
+		// rules.
+		entry.ContextRepos = nil
+		s.mu.Lock()
+		s.entry = entry
+		s.mu.Unlock()
+		err = s.retryBoot(ctx, "registry", write)
+		if err == nil {
+			s.log.Warn("budget: the database's rules predate context repositories in the registry, so the registry entry goes without them; run fugaro update --firebase-project <gcp-project-id> to update the rules")
+		}
+	}
 	if errors.Is(err, ErrPermissionDenied) && (entry.Source != "" || entry.Fallback) {
 		// Rules deployed before the routing table reached the registry have no
 		// key for these two children, and their $other refuses the whole entry
@@ -273,9 +303,9 @@ func (s *Session) checkNewKeys(ctx context.Context) {
 // report travels in the same patch (flush), so every beat is refused, the
 // grace clock the refusal fails runs out, and the run halts as
 // budget-unavailable — the wrong reason for facts the dashboard only ever
-// shows. Dropping costs the row its source, its mode and its layer, which is
-// what Start does under the same rules and what the row's `-` means: "not
-// recorded".
+// shows. Dropping costs the row its context repos, its source, its mode and its
+// layer, which is what Start does under the same rules and what the row's `-`
+// means: "not recorded".
 //
 // One pass, not one write per family: a child the rules have just refused is
 // still in the entry the next attempt would send, so two attempts that each
@@ -284,11 +314,12 @@ func (s *Session) checkNewKeys(ctx context.Context) {
 // both writes are refused and every beat after them too, so the live row the
 // operator is watching freezes for the rest of the run. Each attempt therefore
 // leaves out everything the attempts before it left out, as Start's own
-// fallback does with its one entry. The newest family — the routing table's
-// `source` and its `fallback` flag (model-credentials-routing CS9, D3070) — is
-// asked first, and the rules are a version chain: a document that knows an
-// older child knows every newer one, so what this settles on is the longest
-// prefix of the run's own children the installed document can take. The recipe
+// fallback does with its one entry. The newest family — a run's context
+// repositories (D3705) — is asked first, then the routing table's `source` and
+// its `fallback` flag (model-credentials-routing CS9, D3070), and the rules are
+// a version chain: a document that knows an older child knows every newer one,
+// so what this settles on is the longest prefix of the run's own children the
+// installed document can take. The recipe
 // is not among them — Start drops it and the session then never sends it, so no
 // heartbeat can be refused over it (noRecipe).
 //
@@ -315,12 +346,24 @@ func (s *Session) dropRefusedChildren(ctx context.Context) bool {
 	e := s.snapshotEntry()
 	path := PathAgent(s.cfg.Slug, s.cfg.Run)
 	write := func() error { return s.db.Patch(ctx, "", map[string]any{path: e}) }
+	contextCarried := len(e.ContextRepos) > 0
+	if contextCarried {
+		e.ContextRepos = nil
+		if err := write(); err == nil {
+			s.dbOK()
+			s.forgetContextRepos()
+			return true
+		}
+	}
 	sourceCarried := e.Source != "" || e.Fallback
 	if sourceCarried {
 		e.Source, e.Fallback = "", false
 		if err := write(); err == nil {
 			s.dbOK()
 			s.forgetSource()
+			if contextCarried {
+				s.forgetContextRepos()
+			}
 			return true
 		}
 	}
@@ -332,14 +375,28 @@ func (s *Session) dropRefusedChildren(ctx context.Context) bool {
 		return false // refused without them too: not about the children, or a blip
 	}
 	s.dbOK()
+	if contextCarried {
+		s.forgetContextRepos()
+	}
 	if sourceCarried {
-		// This is the write that landed, and it carried neither family: the
-		// source is gone with the mode, and it is said so exactly as the write
-		// above would have said it.
+		// This is the write that landed, and it carried none of the families
+		// above: the source is gone with them, and it is said so exactly as the
+		// writes above would have said it.
 		s.forgetSource()
 	}
 	s.forgetMode()
 	return true
+}
+
+// forgetContextRepos keeps a run's context repositories out of every later
+// entry of the session, and says once why they are gone. There is no session
+// flag beside it: nothing but Start ever puts the member in the entry, so
+// clearing it here is enough to keep it out.
+func (s *Session) forgetContextRepos() {
+	s.mu.Lock()
+	s.entry.ContextRepos = nil
+	s.mu.Unlock()
+	s.log.Warn("budget: the database's rules predate context repositories in the registry, so the registry entry goes without them; run fugaro update --firebase-project <gcp-project-id> to update the rules")
 }
 
 // forgetSource keeps the routing table's two children out of every later entry
@@ -497,7 +554,7 @@ func (s *Session) heartbeat(ctx context.Context) {
 	s.checkNewKeys(ctx)
 	e := s.snapshotEntry()
 	err := s.flush(ctx, map[string]any{PathAgent(s.cfg.Slug, s.cfg.Run): e}, "heartbeat")
-	if err != nil && errors.Is(err, rtdb.ErrPermission) && (e.Source != "" || e.Fallback || e.Mode != "" || e.From != "") {
+	if err != nil && errors.Is(err, rtdb.ErrPermission) && (len(e.ContextRepos) > 0 || e.Source != "" || e.Fallback || e.Mode != "" || e.From != "") {
 		// The bundled write carried children the deployed rules may not know
 		// into the refusal: find out, with the entry's own writes, whether they
 		// are the reason, and go on without them if they are. Once a write
