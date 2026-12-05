@@ -60,6 +60,9 @@ import {
 import type { SpawnTarget } from './spawn'
 import { createSpawnLog } from './spawnlog'
 import type { SpawnLogWriter } from './spawnlog'
+import { createPerfLog } from './perflog'
+import type { PerfLog } from './perflog'
+import type { PerfRecord } from '../shared/perf'
 import { parseInstallationsDocument } from './installlist'
 import { createHaltFleet } from './halt-entry'
 import { haltConfirmer, haltOutcomeView } from './halt'
@@ -1094,6 +1097,40 @@ function haltFleetFor(): Promise<HaltOutcome> {
 }
 
 /**
+ * perfLog is the writer the surface's `perf.log` handler appends through, or
+ * `null` before the first record. It is built lazily rather than at load
+ * because `app.getPath('logs')` -- the console's log folder, where Electron's
+ * own logs already sit -- does not exist before `app` is ready, and it is kept
+ * so the rate bound and the byte count are one writer's rather than a fresh
+ * one's per message.
+ */
+let perfLog: PerfLog | null = null
+
+/**
+ * perfLogFor is the surface's `perf.log` handler (the console-fixes plan's
+ * GF7, D3715). The record arrives as the JSON line `validateArguments` wrote
+ * (`perfRecordValue` in `src/main/ipc.ts`), so it is parsed back into the
+ * record `isPerfRecord` already admitted -- the one payload of this surface
+ * that is an object, which is why the operation's kind serialises it.
+ *
+ * The handler never throws and answers nothing: a timing that cannot be written
+ * must not fail a screen's load, which is the writer's own rule one layer up.
+ */
+function perfLogFor(args: Readonly<Record<string, unknown>>): null {
+  const record = args['record']
+  if (typeof record !== 'string') return null
+  try {
+    const parsed: unknown = JSON.parse(record)
+    perfLog ??= createPerfLog(app.getPath('logs'))
+    perfLog.record(parsed as PerfRecord)
+  } catch {
+    // A record the writer cannot keep is dropped, never raised: the log is
+    // diagnostic and the screen's load matters more.
+  }
+  return null
+}
+
+/**
  * showMenuRefusal is where the native menu's own refusals go (AM1): a gate
  * refusal the halt menu item's handler threw, or the sentence main's Add project
  * door answered with. The menu click is the one path with no renderer and no IPC
@@ -1265,6 +1302,14 @@ const gated: ConsoleHandlers = {
   // read now reaches: the fleet is the real factory over `haltRun` and the
   // window's halt phase, built for the installation the click found.
   'fleet.halt': () => haltFleetFor(),
+  // **The perf log** (the console-fixes plan's GF7, D3715): the Graph and
+  // Coordinator screens time their own load and hand the finished record here.
+  // It is joined for the launch's reason -- it is no read of a source, so
+  // `handlersFor` leaves it out (`CliBackedHandlers` says so from the other
+  // side) -- and what it needs is the console's own log folder, which is an
+  // `app` fact `main` owns. The record arrives as the line `validateArguments`
+  // serialised; `perfLogFor` parses it back and appends it.
+  'perf.log': (args) => perfLogFor(args),
   // **The console-improvements operations, on their real handlers** (I-OPS).
   // They are spread from one table rather than named one by one, and the table
   // is `handlers.ts`'s: the nine the contract names, the models and image
