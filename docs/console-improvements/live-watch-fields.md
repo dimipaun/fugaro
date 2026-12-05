@@ -35,7 +35,7 @@ by, with `data-*` where the class is shared and the attribute is what says which
 | `now` | not drawn — read for the histories' stamps, the red zone's cutoff and the silence mark; the only timestamp on screen is the feed's own (`live-since-at`) |
 | `connection` | `live-connection` |
 | `total` | `live-fleet` |
-| `repos` | `live-repo` |
+| `repos` | not drawn — the Live pane draws no per-repository panel (D3704); `repos[]` is decoded to mark a killed repository on its runs' rows and to split off the runs no repository holds |
 | `runs` | `live-runs` |
 | `drift` | not drawn — the CLI's own price-drift alarm (R6, F30); the console's decoder does not read the key at all, so no screen can |
 | `finished` | `live-paused` — read for the runs a pause suspended (model-credentials-routing plan **VS3**): the section draws those rows, and no other row of `finished[]`; the review inbox is still fed by `ready[]` alone, and the rest of `finished[]` is a history this pane deliberately is not |
@@ -57,30 +57,30 @@ by, with `data-*` where the class is shared and the attribute is what says which
 | `total.run_hours` | not drawn — the decoder does not read the key |
 | `total.burn.known` | not drawn — it chooses between the rate and `n/a`; the figure itself is `live-fleet-burn` |
 | `total.burn.usd_per_min` | `live-fleet-burn` |
-| `total.burn.fast` | not drawn — the console reads `known` and `usd_per_min` of the fleet's burn; `data-fast` is a repository's (`live-burn-unit`) |
+| `total.burn.fast` | not drawn — the console reads `known` and `usd_per_min` of the fleet's burn; the repository burn unit its `data-fast` was read from is gone (D3704) |
 | `total.kill.by` | `live-kill-by` |
 | `total.kill.at` | `live-kill-at` |
 | `total.kill.reason` | `live-kill-reason` |
-| `repos[].slug` | `live-repo` (as its `data-key`) |
-| `repos[].repo` | `live-repo-name` |
-| `repos[].counted_usd` | `live-repo-counted` |
-| `repos[].spent_usd` | not drawn — decoded and carried on the row, but the head draws `notional_usd` under the word `spent` (the `~` is what makes that honest); a repository's spent-within-a-lease is not a figure this screen holds |
-| `repos[].notional_usd` | `live-repo-notional` |
+| `repos[].slug` | not drawn — read to match runs to their repository (the kill set and the orphan split); no cell draws it |
+| `repos[].repo` | not drawn — a run's repositories are drawn from `runs[].all_repos` on its row (`live-run-repos`), not from this field |
+| `repos[].counted_usd` | not drawn — the per-repository figures are gone (D3704); the fleet's own is `live-counted` |
+| `repos[].spent_usd` | not drawn — decoded and carried on the row, and the panel that drew it is gone (D3704); a repository's spent-within-a-lease is not a figure this screen holds |
+| `repos[].notional_usd` | not drawn — the per-repository figures are gone (D3704) |
 | `repos[].leased_usd` | not drawn — decoded, and `buildLiveModel` does not even read it: the three-way money split belongs to the fleet panel |
-| `repos[].daily_cap_usd` | `live-repo-cap` |
-| `repos[].percent` | `live-repo-percent` |
-| `repos[].burn` | `live-burn-rate` |
-| `repos[].kill` | `live-kill` |
-| `repos[].burn.known` | not drawn — it chooses between the rate and `n/a`; the figure itself is `live-burn-rate` |
-| `repos[].burn.usd_per_min` | `live-burn-rate` |
-| `repos[].burn.fast` | `live-burn-unit` (as its `data-fast`) |
-| `repos[].kill.by` | `live-kill-by` |
-| `repos[].kill.at` | `live-kill-at` |
-| `repos[].kill.reason` | `live-kill-reason` |
+| `repos[].daily_cap_usd` | not drawn — the per-repository figures are gone (D3704); the fleet's own cap is `live-cap` |
+| `repos[].percent` | not drawn — the per-repository bar is gone (D3704); the fleet's own share is `live-percent` |
+| `repos[].burn` | not drawn — the per-repository meters are gone (D3704); the fleet's own rate is `live-fleet-burn` |
+| `repos[].kill` | not drawn — only its presence is drawn, as the `killed` flag (`live-run-flag`) on every run of that repository (D3704); the banner that drew the object itself is gone |
+| `repos[].burn.known` | not drawn — it chose between the rate and `n/a` in the repository's meters, which are gone (D3704) |
+| `repos[].burn.usd_per_min` | not drawn — the per-repository meters are gone (D3704); the fleet's own rate is `live-fleet-burn` |
+| `repos[].burn.fast` | not drawn — the repository's burn unit is gone (D3704); the fleet's own `fast` chooses its reading (`live-fleet-burn`) |
+| `repos[].kill.by` | not drawn — the repository's kill banner is gone (D3704); the `killed` flag carries only the fact |
+| `repos[].kill.at` | not drawn — the repository's kill banner is gone (D3704) |
+| `repos[].kill.reason` | not drawn — the repository's kill banner is gone (D3704) |
 | `runs[].run` | `live-run-id` (with `data-run-id`, the row's door) |
-| `runs[].slug` | not drawn — the row keeps it to group runs under their repository and to disambiguate the drawn ending; the door is `runs[].run` and the repository's name is `repos[].repo` |
-| `runs[].repo` | not drawn — decoded and never read: the name beside the table is `repos[].repo` |
-| `runs[].all_repos` | `live-run-repos` — the REPOS cell: every repository the run touches, the one it writes first, shortened by `shortRepos` with the whole cleaned list in the cell's `title`; a document with no `all_repos` reads as the one name `runs[].repo` carries (C-REPOS, D3705) |
+| `runs[].slug` | not drawn — the row keeps it to disambiguate the drawn ending and to mark a killed repository's runs; the door is `runs[].run`, and a run's repositories are `runs[].all_repos` (`live-run-repos`) |
+| `runs[].repo` | not drawn — decoded and never read: a run's repositories are `runs[].all_repos` (`live-run-repos`) |
+| `runs[].all_repos` | `live-run-repos` — the REPOS cell: every repository the run touches, shortened by `shortRepos` with the whole cleaned list in the cell's `title`; a document with no `all_repos` reads as the one name `runs[].repo` carries (C-REPOS, D3705) |
 | `runs[].title` | `live-run-title` |
 | `runs[].stage` | `live-run-stage` |
 | `runs[].round` | `live-run-round` |
@@ -172,13 +172,17 @@ candidate for a task by amendment rather than something this table lets pass.
    A screen that wants one of these needs the decoder first. (A **paused** row's `resume_at` and
    `resumed_by` are no longer in this kind: VS3's section is why the decoder reads them on
    `finished[]` at all — `ready[]`'s stay unread, since a ready run is not a pause.)
-2. **Decoded and never drawn** — the console reads it and no cell shows it: `runs[]`'s `verify`,
-   `recipe`, `workflow`, `requested_by`, `reason`, `halted`, `repo` and `pr_number`; `repos[].spent_usd` and
-   `repos[].leased_usd`; `total.burn.fast`; `finished[]`'s `slug`, `all_repos`, `outcome`, `recipe`
-   and `failed`; and `ready[]`'s `slug`, `all_repos`, `status`, `outcome`, `recipe` and `failed`.
+2. **Decoded and never drawn** — the console reads it and no cell shows it: the whole
+   per-repository panel D3704 dropped — `repos[]`'s `slug`, `repo`, `counted_usd`, `spent_usd`,
+   `notional_usd`, `leased_usd`, `daily_cap_usd`, `percent`, `burn`, `burn.known`,
+   `burn.usd_per_min`, `burn.fast`, `kill`, `kill.by`, `kill.at` and `kill.reason` (the panel is
+   why they were read; `repos[].kill`'s presence alone is drawn, as the `killed` flag on a run's
+   row); `runs[]`'s `verify`, `recipe`, `workflow`, `requested_by`, `reason`, `halted`, `repo` and
+   `pr_number`; `total.burn.fast`; `finished[]`'s `slug`, `all_repos`, `outcome`, `recipe` and `failed`; and `ready[]`'s
+   `slug`, `all_repos`, `status`, `outcome`, `recipe` and `failed`.
 3. **Drawn only through another field** — the value is not a cell of its own: `now` (the histories'
-   stamps), `runs[].notional` (the `~$` on the spent reading), and `total.burn.known` /
-   `repos[].burn.known` (the choice between a reading and `n/a`).
+   stamps), `runs[].notional` (the `~$` on the spent reading), and `total.burn.known` (the choice
+   between a reading and `n/a`).
 
 The gaps are the honest half of the parity claim: Live draws what Watch shows *that this build
 reads*, and everything it does not is written down here rather than left for a reader to discover by
