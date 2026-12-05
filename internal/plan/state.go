@@ -165,6 +165,16 @@ type StateOptions struct {
 	// Merge answers whether a pull request is merged. nil answers nothing,
 	// which reads as MergeUnknown for a run that recorded a ready one.
 	Merge MergeCheck
+	// Merged is the ids of this plan's tasks whose merge is on the checkout's
+	// default branch, from a commit whose subject names the plan and the task
+	// (the rule docs/status.md counts a plan's merged tasks by). It is the
+	// read's second source of a done fact, after the pull request lookup: a
+	// task whose merge is on the default branch is done whatever its runs
+	// ended as — a superseded attempt, a run that failed or left a draft, or
+	// no run at all — which is what keeps a merged task off the blocked and
+	// ready lists. nil when the read could not read the branch, and then the
+	// lookup alone decides.
+	Merged map[string]bool
 }
 
 // StateNode is one task of a plan status read: the plan's own node, and what the
@@ -465,16 +475,17 @@ func (r *resolver) answer(id string) nodeAnswer {
 }
 
 // answerOf computes one task's answer. It is the whole priority order in one
-// place: a confirmed merge, then a live run, then a cancel that is the task's
-// only run, then what the graph says.
+// place: a confirmed merge, then a live run, then a merge on the default
+// branch, then a cancel that is the task's only run, then what the graph says.
 func (r *resolver) answerOf(id string, facts []RunFact) nodeAnswer {
 	a := nodeAnswer{}
+	var latest *RunFact
 	if len(facts) > 0 {
-		latest := facts[len(facts)-1]
+		latest = &facts[len(facts)-1]
 		// The run a screen names, and the pull request number it shows, come
 		// from the latest run: the record's own number when it has one (F9),
 		// the run's otherwise.
-		a.run, a.pr = task.ShortRun(latest.RunID), prOf(latest)
+		a.run, a.pr = task.ShortRun(latest.RunID), prOf(*latest)
 
 		// A merged pull request anywhere in the task's runs is the task's own
 		// done fact — a run cancelled after the merge, or a follow-up that
@@ -486,10 +497,27 @@ func (r *resolver) answerOf(id string, facts []RunFact) nodeAnswer {
 				return nodeAnswer{state: StateDone, run: task.ShortRun(facts[i].RunID), pr: prOf(facts[i])}
 			}
 		}
+		// A live run outranks a merge recorded on the default branch: the work
+		// is going on now, and a follow-up's run is the current truth about the
+		// task.
 		switch latest.Status {
 		case statusRunning, statusPending, statusLaunching:
 			a.state, a.stage = StateRunning, latest.Stage
 			return a
+		}
+	}
+
+	// A merge on the default branch is the task's own done fact whatever its
+	// runs ended as: a superseded attempt, a run that failed or left a draft,
+	// or no run at all. It is the second source of done, after the pull
+	// request lookup above, and it is what settles a task with no run to look
+	// up, or one whose run recorded no pull request.
+	if r.o.Merged[id] {
+		return nodeAnswer{state: StateDone, run: a.run, pr: a.pr}
+	}
+
+	if latest != nil {
+		switch latest.Status {
 		case statusCancelled:
 			// The latest run cancelled: that is the task's answer only when it
 			// is the task's only run. With another behind it the task is what

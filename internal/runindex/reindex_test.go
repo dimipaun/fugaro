@@ -577,3 +577,41 @@ func TestDeadLeaseLapses(t *testing.T) {
 		t.Fatalf("the walk left its lease behind: %v", l)
 	}
 }
+
+// TestReindexRebuildsPlanSummary is GF2's reindex half (D3710): a walk reaching
+// the end of the bucket rebuilds every plan's summary from the index
+// documents, so `fugaro runs reindex` (and the reindex `fugaro update` starts)
+// backfills the summaries an index built before them has none of. The document
+// a reader reads equals one built from scratch over the same entries, and
+// carries each task's latest run.
+func TestReindexRebuildsPlanSummary(t *testing.T) {
+	e := newFoldEnv(t)
+	e.reindexTwoRuns()
+	if _, err := e.walk(time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+
+	ps, ok := e.summaries("console-fixes")["console-fixes"]
+	if !ok {
+		t.Fatal("the reindex wrote no summary for the plan")
+	}
+	latest, ok := ps.Tasks["console-fixes/RI4"]
+	if !ok {
+		t.Fatalf("the summary carries no task: %+v", ps)
+	}
+	// runTwo is the newer run of the plan task, so the summary carries it and
+	// not the older runOne.
+	want := TaskLatest{RunID: runTwo, State: runstore.StatusFailed, At: foldNow.Add(-100 * time.Minute)}
+	if latest != want {
+		t.Fatalf("task = %+v, want %+v", latest, want)
+	}
+	// The same summary built from scratch over the same index, which is what
+	// makes a fold's incremental summary and a reindex's rebuild one answer.
+	built, err := e.index().buildPlanSummary(context.Background(), "console-fixes")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ps.Plan != built.Plan || !reflect.DeepEqual(ps.Tasks, built.Tasks) {
+		t.Fatalf("the reindex summary %+v != one built from scratch %+v", ps, built)
+	}
+}

@@ -97,10 +97,12 @@ const CUT = pageOf(PLAN, {
 /** QUIET_PLANS is the fixture's folded plans, in the read's own order: the card
  * reads them one at a time, so which one is first is part of the claim, and the
  * ids are the fixture's rather than spelled here. */
-const QUIET_PLANS: readonly string[] = (() => {
+const QUIET_PLANS: readonly [string, string] = (() => {
   const plans = WINDOW.quiet?.plans
-  if (plans === undefined || plans.length < 2) throw new Error('the fixture no longer folds two plans')
-  return plans
+  const first = plans?.[0]
+  const second = plans?.[1]
+  if (first === undefined || second === undefined) throw new Error('the fixture no longer folds two plans')
+  return [first, second]
 })()
 
 /** quietPageOf is the answer a folded plan's card reads: one plan's page

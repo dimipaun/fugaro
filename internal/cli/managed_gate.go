@@ -24,7 +24,7 @@ import (
 // Why one helper and not a rule each command writes. The gate is a value in
 // internal/managed (D1021) and a command's own rules are its own, but FOUR
 // things around them are the same four things in `fugaro update`,
-// `config publish`, `project policy publish` and `image refresh`: read the two
+// `config publish`, `project policy publish` and `image build`: read the two
 // marks per command, ask the ownership question before the plan is judged
 // (D1017), re-read the marks immediately before the write (D1024), and write
 // the audit record for an admission and for a refusal alike (D1025). Written

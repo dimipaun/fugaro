@@ -89,17 +89,6 @@ import {
   GAUGE_FILL_CLASS,
   GAUGE_LABEL_CLASS,
   GAUGE_NOTIONAL_CLASS,
-  HALT_LABEL,
-  HALT_BUSY_LINE,
-  HALT_NOTHING_LINE,
-  HALTED_LINE,
-  haltLineOf,
-  MORE_BUTTON_CLASS,
-  MORE_CLASS,
-  MORE_ITEM_CLASS,
-  MORE_LABEL,
-  MORE_MENU_CLASS,
-  MORE_OUTCOME_CLASS,
   SHELL_HEADER_CLASS,
   SHELL_PAGE_CLASS,
   SHELL_WORDMARK_CLASS,
@@ -200,7 +189,6 @@ import {
   COORDINATOR_TITLE,
   COORDINATOR_TITLE_CLASS,
 } from '../../src/renderer/screens/coordinator'
-import { FLEET_HALT_METHOD } from '../../src/shared/halt'
 import { shortRun } from '../../src/shared/shortid'
 import {
   PROJECTS_ACCOUNT_KEYS_CLASS,
@@ -263,6 +251,7 @@ import {
   keyEvent,
   textOf,
 } from '../support/fakeDom'
+import type { FakeEvent } from '../support/fakeDom'
 
 /**
  * floor is the version floor the Coordinator's map cases set, and the mock below
@@ -278,7 +267,6 @@ const floor = vi.hoisted(() => ({
   value: null as string | null,
   merges: null as string | null,
   window: null as string | null,
-  whoami: null as string | null,
 }))
 
 vi.mock('../../src/shared/version', async (importOriginal) => {
@@ -306,11 +294,6 @@ vi.mock('../../src/shared/version', async (importOriginal) => {
     // of this file (`the Graph window read`).
     planStatusWindowSupported: (version: string, at: string | null = floor.window) =>
       real.planStatusWindowSupported(version, at),
-    // `WHOAMI_CLI_FLOOR` is `null` on this tree, so the gate reads no role and
-    // allows every control; a case that sets `floor.whoami` is the one that
-    // drives a role-refused control through the booted window.
-    whoamiSupported: (version: string, at: string | null = null) =>
-      real.whoamiSupported(version, floor.whoami ?? at),
   }
 })
 
@@ -359,7 +342,6 @@ afterEach(() => {
   floor.value = null
   floor.merges = null
   floor.window = null
-  floor.whoami = null
 })
 
 /** CONSOLE_ROOT is the package root, which is where the sources, the fixtures
@@ -427,14 +409,6 @@ function fakeBridge(options: {
   readonly compatibility?: Record<string, unknown>
   readonly installation?: unknown
   readonly replies?: Readonly<Record<string, AReply>>
-  /** halt is the More menu's one write (HM1): the outcome `haltFleet` answers
-   * with. A case that does not pass one drives a bridge whose halt the console
-   * cannot read, which is the refusal the menu's line has to survive. */
-  readonly halt?: AReply
-  /** whoAmI is the caller's own role read (`user ls --me`): a case that does not
-   * pass one drives a bridge with no such method, so the gate reads no role and
-   * allows every control. */
-  readonly whoAmI?: AReply
 }): FakeBridge {
   const calls: { name: string; args: unknown }[] = []
   const bridge: Record<string, unknown> = {
@@ -444,18 +418,6 @@ function fakeBridge(options: {
         ok: true,
         data: { chosen: true, id: '0123456789abcdef', project: 'acme', binary: '/opt/fugaro/bin/fugaro', cliVersion: '1.2.3', mode: 'ok' },
       },
-    [FLEET_HALT_METHOD]: (args: unknown): unknown => {
-      calls.push({ name: FLEET_HALT_METHOD, args })
-      const reply = options.halt
-      return reply === undefined ? { ok: true, data: { nothing: 'the console can read' } } : reply(args)
-    },
-  }
-  if (options.whoAmI !== undefined) {
-    const reply = options.whoAmI
-    bridge['whoAmI'] = (args: unknown): unknown => {
-      calls.push({ name: 'whoAmI', args })
-      return reply(args)
-    }
   }
   for (const name of READ_METHODS) {
     bridge[name] = (args: unknown): unknown => {
@@ -652,8 +614,8 @@ describe('the dashboard the entry mounts', () => {
     expect(drawn.attributes.get('data-kind')).toBe('refused')
     expect(textOf(drawn)).toContain(because)
     // No figure at all: nothing of the Live screen was drawn, so there is no
-    // repository row, no run and no reading to mistake for a measurement.
-    expect(classed(panel, 'live-repo-name')).toEqual([])
+    // repository cell, no run and no reading to mistake for a measurement.
+    expect(classed(panel, 'live-run-repos')).toEqual([])
     expect(classed(panel, 'live-run')).toEqual([])
   })
 
@@ -702,10 +664,12 @@ describe('the dashboard the entry mounts', () => {
     })
     const document = await boot(bridge, new FakeDocument())
     const panel = panelOf(document)
-    // The frame's own repository and both of its runs, drawn from the
-    // committed recording (the last frame carries `20261015-120400-aa03`
-    // alongside `20261015-120000-aa01`).
-    expect(classed(panel, 'live-repo-name').map((node) => node.textContent)).toEqual([
+    // Both of the frame's runs, drawn flat from the committed recording (the
+    // last frame carries `20261015-120400-aa03` alongside
+    // `20261015-120000-aa01`), each with the repository it writes in its repos
+    // cell -- the whole list is on the cell's `title`.
+    expect(classed(panel, 'live-run-repos').map((node) => node.attributes.get('title'))).toEqual([
+      'r-4c25cf20/r-f1aa9214',
       'r-4c25cf20/r-f1aa9214',
     ])
     const rows = classed(panel, 'live-run')
@@ -723,7 +687,7 @@ describe('the dashboard the entry mounts', () => {
     ])
     // And the Run screen is what the panel holds now, in place of the Live one.
     expect((panel.children[0] as FakeNode).attributes.get('class')).toBe('run')
-    expect(classed(panel, 'live-repo-name')).toEqual([])
+    expect(classed(panel, 'live-run-repos')).toEqual([])
   })
 
   it('goes back to Live from the Run screen’s own breadcrumb crumb', async () => {
@@ -931,10 +895,12 @@ describe('the dashboard the entry mounts', () => {
     ])
   })
 
-  it('draws a repository’s kill banner, and withholds it in the reduced mode', async () => {
-    // The `kill` view is one panel of the Live screen rather than a screen of its
-    // own, so the gate decides whether the model the screen is handed carries the
-    // kill state at all (C10). The same killed frame, in the two modes.
+  it('flags a run whose repository is killed, and withholds it in the reduced mode', async () => {
+    // The `kill` view is a flag on a run's row rather than a panel of its own
+    // (D3704), so the gate decides whether the model the screen is handed
+    // carries the kill state at all (C10). The same killed frame, in the two
+    // modes: in the ok mode every run of a killed repository carries the flag,
+    // and in the reduced mode the state is nulled before the screen sees it.
     const last = syntheticDocuments()[syntheticDocuments().length - 1] as Readonly<Record<string, unknown>>
     const killed = {
       ...last,
@@ -943,16 +909,18 @@ describe('the dashboard the entry mounts', () => {
         kill: { by: 'operator', at: '2026-10-15T12:04:00Z', reason: 'runaway spend' },
       })),
     }
-    const banners = async (compatibility: Record<string, unknown>): Promise<readonly FakeNode[]> => {
+    const killedFlags = async (compatibility: Record<string, unknown>): Promise<readonly FakeNode[]> => {
       const { bridge } = fakeBridge({ compatibility, replies: { subscribeLive: () => snapshotReply(killed) } })
       const document = await boot(bridge, new FakeDocument())
       const panel = panelOf(document)
-      expect(classed(panel, 'live-repo-name'), 'the Live screen was not drawn').toHaveLength(1)
-      return classed(panel, 'live-kill')
+      expect(classed(panel, 'live-run'), 'the Live screen was not drawn').not.toEqual([])
+      return classed(panel, 'live-run-flag').filter(
+        (flag) => flag.attributes.get('data-flag') === 'killed',
+      )
     }
-    const drawn = await banners(anOkCompatibility())
-    expect(drawn.map((banner) => banner.attributes.get('data-killed')), 'the ok mode drew no kill banner').toContain('true')
-    expect(await banners(aReducedCompatibility()), 'the reduced mode drew the kill state').toEqual([])
+    const drawn = await killedFlags(anOkCompatibility())
+    expect(drawn.length, 'the ok mode drew no killed flag').toBeGreaterThan(0)
+    expect(await killedFlags(aReducedCompatibility()), 'the reduced mode drew the kill state').toEqual([])
   })
 
   it('draws the spend-rate gauge and the runs cap bar, and withholds them in the reduced mode', async () => {
@@ -971,7 +939,7 @@ describe('the dashboard the entry mounts', () => {
       const { bridge } = fakeBridge({ compatibility, replies: { subscribeLive: () => snapshotReply(capped) } })
       const document = await boot(bridge, new FakeDocument())
       const panel = panelOf(document)
-      expect(classed(panel, 'live-repo-name'), 'the Live screen was not drawn').toHaveLength(1)
+      expect(classed(panel, 'live-table'), 'the Live screen was not drawn').toHaveLength(1)
       return panel
     }
     // The recording's day is at its cap, so its red zone is zero and the needle
@@ -2204,7 +2172,6 @@ describe('the installation rail', () => {
       SWITCHER_CLASS,
       VIEW_NAV_CLASS,
       GAUGE_CLASS,
-      MORE_CLASS,
     ])
     const page = document.body.children[1] as FakeNode
     expect(page.tagName).toBe('MAIN')
@@ -2237,136 +2204,20 @@ describe('the installation rail', () => {
     expect(menu.attributes.get('hidden')).toBe('')
   })
 
-  it('Halt fleet is reachable only through the More menu', async () => {
-    const { bridge, calls } = fakeBridge({ halt: () => ({ ok: true, data: { kind: 'halted', count: 3, error: null } }) })
-    const document = await boot(bridge, new FakeDocument())
-    // The header carries no halt of its own (HM1, D3544): the button that used
-    // to stand here said "Halt fleet" and did nothing.
-    expect(classed(document.body, 'console-halt')).toHaveLength(0)
-    const more = classed(document.body, MORE_CLASS)[0] as FakeNode
-    const trigger = classed(more, MORE_BUTTON_CLASS)[0] as FakeNode
-    const menu = classed(more, MORE_MENU_CLASS)[0] as FakeNode
-    expect(trigger.attributes.get('aria-haspopup')).toBe('menu')
-    expect(trigger.attributes.get('aria-expanded')).toBe('false')
-    expect(trigger.attributes.get('aria-controls')).toBe(menu.attributes.get('id'))
-    expect(menu.attributes.get('hidden')).toBe('')
-    expect(textOf(trigger)).toContain(MORE_LABEL)
-    // The header's one halt is this item, and it is inside the folded menu: no
-    // control on the shell reaches the fleet without the disclosure.
-    const halts = everyNode(document.body).filter(
-      (node) => node.tagName === 'BUTTON' && textOf(node).trim() === HALT_LABEL,
-    )
-    expect(halts).toHaveLength(1)
-    expect(halts[0]?.parent).toBe(menu)
-    const before = calls.length
-    document.body.click()
-    expect(calls.length).toBe(before)
-    trigger.click()
-    expect(menu.attributes.has('hidden')).toBe(false)
-    expect(trigger.attributes.get('aria-expanded')).toBe('true')
-    const item = classed(menu, MORE_ITEM_CLASS)[0] as FakeNode
-    expect(item.tagName).toBe('BUTTON')
-    expect(textOf(item).trim()).toBe(HALT_LABEL)
-    expect(item.listeners.size).toBeGreaterThan(0)
-    item.click()
-    await flush()
-    expect(calls.filter((call) => call.name === FLEET_HALT_METHOD)).toHaveLength(1)
-    expect(calls.find((call) => call.name === FLEET_HALT_METHOD)?.args).toEqual({})
-    // Choosing folds the menu: the outcome is the header's line, not the menu's.
-    expect(menu.attributes.get('hidden')).toBe('')
-    expect(trigger.attributes.get('aria-expanded')).toBe('false')
-  })
-
-  it('a role that cannot manage the project draws Halt fleet disabled and never calls it', async () => {
-    floor.whoami = '0.1.0'
-    const { bridge, calls } = fakeBridge({
-      halt: () => ({ ok: true, data: { kind: 'halted', count: 3, error: null } }),
-      whoAmI: () => ({ ok: true, data: { document: { version: 1, role: 'operator', scope: 'project', repos: [] } } }),
-    })
-    const document = await boot(bridge, new FakeDocument())
-    const more = classed(document.body, MORE_CLASS)[0] as FakeNode
-    const menu = classed(more, MORE_MENU_CLASS)[0] as FakeNode
-    ;(classed(more, MORE_BUTTON_CLASS)[0] as FakeNode).click()
-    const item = classed(menu, MORE_ITEM_CLASS)[0] as FakeNode
-    expect(item.attributes.get('aria-disabled')).toBe('true')
-    expect(item.attributes.get('title')).toContain(HALT_LABEL)
-    expect(item.attributes.get('title')).not.toBe(WRITE_UNAVAILABLE)
-    expect(item.listeners.size).toBe(0)
-    item.click()
-    await flush()
-    expect(calls.filter((call) => call.name === FLEET_HALT_METHOD)).toHaveLength(0)
-  })
-
-  it('the menu closes on Escape', async () => {
+  it('the header has no halt and no More', async () => {
     const { bridge } = fakeBridge({})
     const document = await boot(bridge, new FakeDocument())
-    const more = classed(document.body, MORE_CLASS)[0] as FakeNode
-    const trigger = classed(more, MORE_BUTTON_CLASS)[0] as FakeNode
-    const menu = classed(more, MORE_MENU_CLASS)[0] as FakeNode
-    trigger.click()
-    const escape = more.press('Escape')
-    expect(escape.defaultPrevented).toBe(true)
-    expect(menu.attributes.get('hidden')).toBe('')
-    expect(trigger.attributes.get('aria-expanded')).toBe('false')
-    // Escape hands the focus back, so the operator is where the menu opened.
-    expect(document.activeElement).toBe(trigger)
-    // An outside click folds it too, and the focus stays where the click left
-    // it. `fakeDom` fires no ancestor's listeners, so the document's own are
-    // what a bubbling click on the page reaches.
-    trigger.click()
-    expect(menu.attributes.has('hidden')).toBe(false)
-    const page = classed(document.body, SHELL_PAGE_CLASS)[0] as FakeNode
-    const outside = page.click(page)
-    for (const listener of document.listeners.get('click') ?? []) listener(outside)
-    expect(menu.attributes.get('hidden')).toBe('')
-    expect(trigger.attributes.get('aria-expanded')).toBe('false')
-  })
-
-  it('the outcome names the resume command', async () => {
-    const { bridge } = fakeBridge({
-      halt: () => ({ ok: true, data: { kind: 'halted', count: 3, error: null } }),
-    })
-    const document = await boot(bridge, new FakeDocument())
-    const more = classed(document.body, MORE_CLASS)[0] as FakeNode
-    ;(classed(more, MORE_BUTTON_CLASS)[0] as FakeNode).click()
-    ;(classed(more, MORE_ITEM_CLASS)[0] as FakeNode).click()
-    await flush()
-    const outcome = classed(more, MORE_OUTCOME_CLASS)[0] as FakeNode
-    expect(outcome.textContent).toBe(HALTED_LINE)
-    // The console cannot clear the switch it sets -- `budget resume` stays out
-    // of reach (D3530) -- so the line is the whole of what an operator has.
-    expect(HALTED_LINE).toContain('fugaro budget resume --all')
-  })
-
-  it('a halt this console did not read is never drawn as one', () => {
-    // The safety half of the line, and the reason the read is closed on the
-    // kind: `halted` is the one word that claims the kill switch is set, and
-    // every other answer -- Cancel, a second dialog, the CLI's refusal, a reply
-    // that is not C-HALT's outcome, a member the window does not carry -- has to
-    // answer something an operator can act on without being told the fleet
-    // stopped.
-    const answer = (data: unknown): unknown => ({ ok: true, data })
-    expect(haltLineOf(answer({ kind: 'cancelled', count: 3, error: null }))).toBe(HALT_NOTHING_LINE)
-    expect(haltLineOf(answer({ kind: 'busy', count: null, error: null }))).toBe(HALT_BUSY_LINE)
-    expect(haltLineOf(answer({ kind: 'refused', count: 3, error: 'the kill was refused' }))).toBe(
-      'the kill was refused',
+    // D3701/D3719: Halt Fleet… moved to the native Fleet menu (AM1), so the
+    // header carries no More disclosure, its menu and its outcome line.
+    // Nothing on the shell reaches the fleet.
+    expect(classed(document.body, 'console-more')).toHaveLength(0)
+    expect(classed(document.body, 'console-more-button')).toHaveLength(0)
+    const header = classed(document.body, SHELL_HEADER_CLASS)[0] as FakeNode
+    expect(header.children.map((child) => child.attributes.get('class'))).not.toContain('console-more')
+    const halts = everyNode(document.body).filter(
+      (node) => node.tagName === 'BUTTON' && textOf(node).trim() === 'Halt fleet',
     )
-    // The console's refusal envelope is drawn as the CLI's own sentence.
-    expect(haltLineOf({ ok: false, reason: 'the CLI would not take this kill' })).toBe(
-      'the CLI would not take this kill',
-    )
-    for (const unknown of [
-      null,
-      {},
-      answer({ kind: 'killed', count: 1, error: null }),
-      answer({ kind: 'halted', count: 'three', error: null }),
-      answer({ kind: 'halted', count: 1 }),
-      answer('halted'),
-    ]) {
-      const line = haltLineOf(unknown)
-      expect(line, JSON.stringify(unknown)).not.toBe(HALTED_LINE)
-      expect(line.length).toBeGreaterThan(0)
-    }
+    expect(halts).toHaveLength(0)
   })
 
   it('fills the fleet gauge from the Live total, and from the budget read', async () => {
@@ -2404,23 +2255,6 @@ describe('the installation rail', () => {
     const gauge = classed(document.body, GAUGE_CLASS)[0] as FakeNode
     expect(classed(gauge, GAUGE_CAP_CLASS)[0]?.textContent).toBe('n/a')
     expect(classed(gauge, GAUGE_FILL_CLASS)[0]?.attributes.get('width')).toBe('0')
-  })
-
-  it('draws no More menu when the mode withholds the kill controls', async () => {
-    const { bridge, calls } = fakeBridge({ compatibility: aReducedCompatibility() })
-    const document = await boot(bridge, new FakeDocument())
-    // The menu holds the halt and nothing else, so here it is not drawn at all:
-    // a disclosure with no item in it is a control that does nothing.
-    expect(classed(document.body, MORE_CLASS)).toHaveLength(0)
-    expect(calls.some((call) => call.name === FLEET_HALT_METHOD)).toBe(false)
-    // The reduced mode's notice card stands above the header, so the header is
-    // found by its own class rather than by being the body's first child.
-    const header = classed(document.body, SHELL_HEADER_CLASS)[0] as FakeNode
-    const children = header.children.map((child) => child.attributes.get('class'))
-    expect(children).not.toContain(MORE_CLASS)
-    // The row is still the row: the gauge and the navigation are drawn here.
-    expect(children).toContain(GAUGE_CLASS)
-    expect(children).toContain(VIEW_NAV_CLASS)
   })
 
   it('says silent when the live read was refused, and draws the budget read the console made itself', async () => {
@@ -4089,6 +3923,44 @@ describe('the graph view’s keyboard', () => {
     // And it drew: the panel is the graph rather than the view the console was
     // showing while the read was on its way.
     expect(classed(panelOf(document), 'graph-canvas').length).toBeGreaterThan(0)
+  })
+})
+
+describe('the graph view’s pan and click guard', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('pans past the drag threshold and swallows the click, but leaves a still press to the card', async () => {
+    const { bridge } = graphBridge()
+    const document = await openGraph(bridge)
+    const canvas = classed(panelOf(document), 'graph-canvas')[0] as FakeNode
+
+    const fire = (type: string, x: number, y: number): void => {
+      for (const listener of canvas.listeners.get(type) ?? []) {
+        listener({ clientX: x, clientY: y, preventDefault() {}, stopPropagation() {} } as unknown as FakeEvent)
+      }
+    }
+
+    // A press that drifts a pixel is still a click: nothing pans, and the card's
+    // own click is not swallowed (using a click-for-detail guard would break).
+    fire('pointerdown', 100, 100)
+    fire('pointermove', 101, 100)
+    fire('pointerup', 101, 100)
+    const still = canvas.click()
+    expect(still.propagationStopped, 'a still press swallowed the click').toBe(false)
+    expect(still.defaultPrevented).toBe(false)
+
+    // A press that drags past the threshold pans the picture and then swallows
+    // the click the press would otherwise leave on the card.
+    const before = canvas.getAttribute('viewBox')
+    fire('pointerdown', 100, 100)
+    fire('pointermove', 140, 100)
+    fire('pointerup', 140, 100)
+    expect(canvas.getAttribute('viewBox'), 'the drag panned nothing').not.toBe(before)
+    const dragged = canvas.click()
+    expect(dragged.propagationStopped, 'a drag left its click to the card').toBe(true)
+    expect(dragged.defaultPrevented).toBe(true)
   })
 })
 

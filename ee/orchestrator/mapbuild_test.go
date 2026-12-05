@@ -67,6 +67,18 @@ func mapInput(db *rtdb.Client, store *coordinator.Store, now time.Time, repos ..
 	}
 }
 
+// mapOverlap is the map's overlap half for one node set: the stored views read
+// through the builder's own door, then the join. It is what a case about the
+// edges between orchestrators calls directly, without building the document.
+func mapOverlap(t *testing.T, ctx context.Context, in MapInput, set []activeOrchestrator, sweep bool) []orchestrator.MapEdge {
+	t.Helper()
+	views, err := readStoredViews(ctx, in, set)
+	if err != nil {
+		t.Fatalf("reading the stored views: %v", err)
+	}
+	return overlapEdges(set, views, sweep)
+}
+
 // mapState writes one node of an orchestrator the way a writer of this release
 // writes it, so that the builder reads back through its own decoder a document
 // the tree really produces.
@@ -177,21 +189,21 @@ func active(id, driver string, states ...orchestrator.State) activeOrchestrator 
 	}
 }
 
-// TestMapReadsActiveOnly: the map is the orchestrators being driven — one
-// shallow read of the ids, one lease read each, and a full read of only those
-// whose lease is fresh — and each node carries the figures a screen shows: the
-// driver, the items still being worked, the jobs going and the lease's age
-// (D3221, and CG4's own liveness rule).
+// TestMapReadsActiveOnly: the two node lists answer two questions. `nodes` is
+// the orchestrators being driven — an orchestrator whose lease is fresh, with
+// the figures a screen shows: the driver, the items still being worked, the jobs
+// going and the lease's age (D3221, CG4's own liveness rule). `orchestrators` is
+// beside it, and an orchestrator whose lease has lapsed or that has none is no
+// node of `nodes` while it still carries its open work on `orchestrators`
+// (D3712, D3718).
 //
-// An orchestrator nobody is beating is not a node with empty figures but no node
-// at all, whether its last beat is past the lease's TTL or there is no lease node
-// for it, which are the two shapes Fresh answers false for; and an id of another
-// project is not this map's, because one map is one project.
+// An id of another project is neither list's, because one map is one project.
 //
-// Hand mutation this fails on: reading every id instead of the fresh ones (the
-// idle id becomes a node), counting the whole state as active work (the done and
-// the cancelled item are counted), stamping the lease's age from the reader's
-// clock rather than the database's, and dropping the project's own name half.
+// Hand mutation this fails on: dropping an orchestrator with open work from
+// `orchestrators` because its lease is stale, putting a stale one on `nodes`,
+// counting the whole state as active work (the done and the cancelled item are
+// counted), stamping the lease's age from the reader's clock rather than the
+// database's, and dropping the project's own name half.
 func TestMapReadsActiveOnly(t *testing.T) {
 	f, db, store, ctx := mapFixture(t)
 	beat := mapNow.Add(-30 * time.Second)
@@ -240,6 +252,9 @@ func TestMapReadsActiveOnly(t *testing.T) {
 	if n.RunningJobs != 1 {
 		t.Errorf("running_jobs = %d, want 1 (the one intent with no outcome)", n.RunningJobs)
 	}
+	if !n.Daemon {
+		t.Error("daemon is false on a node of the lease-active list, want true: a node is there because a credential drives it")
+	}
 	if n.LeaseAgeSeconds == nil {
 		t.Fatal("lease_age_seconds is null, want the age of a beat that carried a stamp")
 	}
@@ -249,10 +264,18 @@ func TestMapReadsActiveOnly(t *testing.T) {
 	if len(doc.Edges) != 0 {
 		t.Errorf("the map drew %d edges, want none: one node has nothing to join", len(doc.Edges))
 	}
+	// The open-work set is the same orchestrator here, and not the other
+	// project's: its item is queued and running, so it is carried.
+	if len(doc.Orchestrators) != 1 || doc.Orchestrators[0].ID != "aurora" {
+		t.Errorf("orchestrators = %+v, want the project's one orchestrator", doc.Orchestrators)
+	}
+	if len(doc.OrchestratorEdges) != 0 {
+		t.Errorf("the map drew %+v, want no orchestrator edge: one orchestrator has nothing to join", doc.OrchestratorEdges)
+	}
 
 	// The same read past the lease's TTL: the orchestrator is not being driven any
-	// more, so the document carries no node for it even though every other
-	// document under the id is still there.
+	// more, so `nodes` carries no node for it — while `orchestrators` still carries
+	// the open work it has, with no daemon (D3712).
 	later := mapNow.Add(orchestrator.LeaseTTL + time.Minute)
 	f.SetClock(func() time.Time { return later })
 	doc, err = BuildMap(ctx, mapInput(db, store, later))
@@ -262,14 +285,18 @@ func TestMapReadsActiveOnly(t *testing.T) {
 	if len(doc.Nodes) != 0 {
 		t.Errorf("the map drew %+v, want no node: nobody has beaten the lease for longer than its TTL", doc.Nodes)
 	}
+	if len(doc.Orchestrators) != 1 || doc.Orchestrators[0].ID != "aurora" || doc.Orchestrators[0].Daemon {
+		t.Errorf("orchestrators = %+v, want the lapsed orchestrator with open work and daemon false", doc.Orchestrators)
+	}
 	// The lists a reader ranges over are lists whatever the map holds: an absent
 	// list is the shape a decoder has to special-case (reading 4).
-	if doc.Nodes == nil || doc.Edges == nil {
+	if doc.Nodes == nil || doc.Edges == nil || doc.Orchestrators == nil || doc.OrchestratorEdges == nil {
 		t.Errorf("the map's lists are nil, want lists a reader can range over: %+v", doc)
 	}
 
 	// And with no lease node at all, which is the other shape of the same answer:
-	// an id the database has documents for and no holder.
+	// an id the database has documents for and no holder. `nodes` is empty and the
+	// open work is still listed.
 	f.SetClock(func() time.Time { return mapNow })
 	mapLease(t, f, "aurora", "", nil)
 	doc, err = BuildMap(ctx, mapInput(db, store, mapNow))
@@ -278,6 +305,273 @@ func TestMapReadsActiveOnly(t *testing.T) {
 	}
 	if len(doc.Nodes) != 0 {
 		t.Errorf("the map drew %+v, want no node: the id has no lease node", doc.Nodes)
+	}
+	if len(doc.Orchestrators) != 1 || doc.Orchestrators[0].Daemon {
+		t.Errorf("orchestrators = %+v, want the unleased orchestrator and daemon false", doc.Orchestrators)
+	}
+}
+
+// TestMapListsOpenWorkWithoutLease: an orchestrator of the project with open
+// items is on `orchestrators` whether or not a credential drives it, marked "no
+// daemon" where its lease is not fresh — while `nodes` stays the lease-active
+// set and carries only the driven one. This is the task's red step: before
+// D3712 the map carried no `orchestrators` at all, so an orchestrator nobody
+// drives was invisible however much work it held (F35).
+//
+// It is the read over the database, so it also pins that the builder reads the
+// shards of an id whose lease is not fresh: with only the fresh ids read the
+// unleased orchestrator would have no figures.
+//
+// Hand mutation this fails on: listing only the fresh ids on `orchestrators`
+// (the unleased one is missing), reading only the fresh ids' shards (its figures
+// are zero), and setting daemon true for a lease that is not fresh.
+func TestMapListsOpenWorkWithoutLease(t *testing.T) {
+	f, db, store, ctx := mapFixture(t)
+	beat := mapNow.Add(-5 * time.Second)
+
+	// The project's own orchestrator, driven now, with one item running.
+	mapState(t, f, "aurora", orchestrator.ShardState, orchestrator.State{
+		WorkItems: []orchestrator.WorkItem{mapItem("wi-1", orchestrator.PhaseRunning, "20261122-090000-aaaa")},
+	})
+	mapLease(t, f, "aurora", "20261122-090000-aaaa", &beat)
+
+	// A named orchestrator of the same project, nobody driving it, with a queued
+	// item and a blocked one — open work without a lease.
+	mapState(t, f, "aurora~night", orchestrator.ShardState, orchestrator.State{
+		WorkItems: []orchestrator.WorkItem{
+			mapItem("wi-1", orchestrator.PhaseQueued, ""),
+			mapItem("wi-2", orchestrator.PhaseBlocked, ""),
+		},
+	})
+
+	doc, err := BuildMap(ctx, mapInput(db, store, mapNow))
+	if err != nil {
+		t.Fatalf("building the map: %v", err)
+	}
+	if len(doc.Nodes) != 1 || doc.Nodes[0].ID != "aurora" {
+		t.Fatalf("nodes = %+v, want only the driven orchestrator", doc.Nodes)
+	}
+	if len(doc.Orchestrators) != 2 {
+		t.Fatalf("orchestrators = %+v, want both orchestrators of the project with open work", doc.Orchestrators)
+	}
+	if doc.Orchestrators[0].ID != "aurora" || doc.Orchestrators[1].ID != "aurora~night" {
+		t.Fatalf("orchestrators = %+v, want them in id order", doc.Orchestrators)
+	}
+	night := doc.Orchestrators[1]
+	if night.Daemon {
+		t.Error("the unleased orchestrator has daemon true, want false: its lease is not fresh")
+	}
+	if night.ActiveTasks != 1 {
+		t.Errorf("active_tasks = %d, want 1: the read must have read the unleased orchestrator's shards", night.ActiveTasks)
+	}
+	if night.BlockedTasks != 1 {
+		t.Errorf("blocked_tasks = %d, want 1", night.BlockedTasks)
+	}
+	if doc.Orchestrators[0].Daemon != true {
+		t.Error("the driven orchestrator has daemon false, want true")
+	}
+}
+
+// TestMapHidesIdle: an orchestrator with no open items — every item done,
+// cancelled or failed — is history and is absent from `orchestrators`, whether
+// or not it is still being driven (D3712). `nodes` keeps its own meaning, so a
+// driven one with nothing open is still a node there; it is only the open-work
+// list it leaves.
+//
+// Hand mutation this fails on: listing an orchestrator because its lease is
+// fresh (the idle driven one appears on `orchestrators`), and listing one whose
+// items are all done or cancelled.
+func TestMapHidesIdle(t *testing.T) {
+	f, db, store, ctx := mapFixture(t)
+	beat := mapNow.Add(-5 * time.Second)
+
+	// Driven, but every item is finished: a node of `nodes`, no entry of
+	// `orchestrators`.
+	mapState(t, f, "aurora", orchestrator.ShardState, orchestrator.State{
+		WorkItems: []orchestrator.WorkItem{
+			mapItem("wi-1", orchestrator.PhaseDone, ""),
+			mapItem("wi-2", orchestrator.PhaseCancelled, ""),
+			mapItem("wi-3", orchestrator.PhaseFailed, ""),
+		},
+	})
+	mapLease(t, f, "aurora", "20261122-090000-aaaa", &beat)
+
+	// Not driven and nothing open: neither list.
+	mapState(t, f, "aurora~night", orchestrator.ShardState, orchestrator.State{
+		WorkItems: []orchestrator.WorkItem{mapItem("wi-1", orchestrator.PhaseDone, "")},
+	})
+
+	// A driven orchestrator whose only open item is blocked: open work, so it is
+	// the one entry `orchestrators` carries.
+	mapState(t, f, "aurora~day", orchestrator.ShardState, orchestrator.State{
+		WorkItems: []orchestrator.WorkItem{mapItem("wi-1", orchestrator.PhaseBlocked, "")},
+	})
+	mapLease(t, f, "aurora~day", "20261122-090100-bbbb", &beat)
+
+	doc, err := BuildMap(ctx, mapInput(db, store, mapNow))
+	if err != nil {
+		t.Fatalf("building the map: %v", err)
+	}
+	if len(doc.Nodes) != 2 {
+		t.Fatalf("nodes = %+v, want the two driven orchestrators, idle work and all", doc.Nodes)
+	}
+	if len(doc.Orchestrators) != 1 {
+		t.Fatalf("orchestrators = %+v, want only the blocked one, the two idle ones hidden", doc.Orchestrators)
+	}
+	var ids []string
+	for _, node := range doc.Orchestrators {
+		ids = append(ids, node.ID)
+	}
+	if !slices.Contains(ids, "aurora~day") {
+		t.Errorf("orchestrators = %+v, want the blocked orchestrator carried", doc.Orchestrators)
+	}
+	if slices.Contains(ids, "aurora") || slices.Contains(ids, "aurora~night") {
+		t.Errorf("orchestrators = %+v, want the idle orchestrators hidden", doc.Orchestrators)
+	}
+}
+
+// TestMapOverlapWithoutSweep: a dependency and a shared pull request need no
+// coordinator sweep, and the map draws both with the sweep off; only the
+// collisions the sweep stored need it (F37, D3718). The health still says the
+// sweep is off, so a reader does not take the absence of a collision edge for
+// "nothing overlaps".
+//
+// It is the read over the database: two named orchestrators of the project with
+// open work, a stored view holding one collision and one pull request both
+// their runs are on, and no heartbeat at all.
+//
+// Hand mutation this fails on: gating every overlap edge on the sweep (the
+// shared pull request is missing), drawing a collision edge with no sweep (the
+// stored collision appears), and reading no view at all when the sweep is off.
+func TestMapOverlapWithoutSweep(t *testing.T) {
+	f, db, store, ctx := mapFixture(t)
+	const night, day = "aurora~night", "aurora~day"
+	const nightRun, dayRun = "20261122-080000-aaaa", "20261122-080000-bbbb"
+
+	mapState(t, f, night, orchestrator.ShardState, orchestrator.State{
+		WorkItems: []orchestrator.WorkItem{
+			mapItem("wi-1", orchestrator.PhaseRunning, nightRun),
+			mapItem("wi-2", orchestrator.PhaseQueued, "", day+"/wi-1"),
+		},
+	})
+	mapState(t, f, day, orchestrator.ShardState, orchestrator.State{
+		WorkItems: []orchestrator.WorkItem{mapItem("wi-1", orchestrator.PhaseRunning, dayRun)},
+	})
+
+	if err := store.Write(ctx, coordinator.PathView("acme/app"), coordinator.View{
+		Repo: "acme/app",
+		Records: []coordinator.Record{
+			{PR: &coordinator.PullRequest{Number: 12, State: coordinator.StateOpen}, InFlight: true,
+				Runs: []coordinator.Run{{ID: nightRun, PR: 12}}},
+			{PR: &coordinator.PullRequest{Number: 13, State: coordinator.StateOpen}, InFlight: true,
+				Runs: []coordinator.Run{{ID: dayRun, PR: 13}}},
+			// A pull request both orchestrators have a run on, with no collision
+			// behind it: D3222's own fact, and the one that needs no sweep.
+			{PR: &coordinator.PullRequest{Number: 14, State: coordinator.StateOpen}, InFlight: true,
+				Runs: []coordinator.Run{{ID: nightRun, PR: 14}, {ID: dayRun, PR: 14}}},
+		},
+		Collisions: []coordinator.Collision{
+			{A: "#12", B: "#13", Files: []string{"internal/cli/run.go"}},
+		},
+	}); err != nil {
+		t.Fatalf("storing the coordinator's view: %v", err)
+	}
+	// No heartbeat: the sweep is off (F23).
+
+	doc, err := BuildMap(ctx, mapInput(db, store, mapNow, "acme/app"))
+	if err != nil {
+		t.Fatalf("building the map: %v", err)
+	}
+	if doc.Health.Sweep {
+		t.Fatalf("the health says the sweep is on with no heartbeat: %+v", doc.Health)
+	}
+	if len(doc.Orchestrators) != 2 {
+		t.Fatalf("orchestrators = %+v, want both with open work", doc.Orchestrators)
+	}
+	want := []orchestrator.MapEdge{
+		{From: night, To: day, Kind: orchestrator.MapEdgeDependency},
+		{From: day, To: night, Kind: orchestrator.MapEdgeOverlap,
+			Reason: "both are on pull request #14 of acme/app"},
+	}
+	for _, w := range want {
+		if !slices.Contains(doc.OrchestratorEdges, w) {
+			t.Errorf("orchestrator_edges %+v carry no %+v, with the sweep off", doc.OrchestratorEdges, w)
+		}
+	}
+	for _, e := range doc.OrchestratorEdges {
+		if e.Kind == orchestrator.MapEdgeOverlap && strings.Contains(e.Reason, "collision") {
+			t.Errorf("orchestrator_edges %+v carry a stored collision with the sweep off, and nobody has looked", doc.OrchestratorEdges)
+		}
+	}
+	// The active edge list is the same relation over the lease-active set; with no
+	// leases at all it is empty, and that is not a failure.
+	if len(doc.Nodes) != 0 {
+		t.Errorf("nodes = %+v, want none: neither orchestrator has a lease", doc.Nodes)
+	}
+	if len(doc.Edges) != 0 {
+		t.Errorf("edges = %+v, want none: no orchestrator is lease-active", doc.Edges)
+	}
+
+	// The same view with the sweep on: the stored collision is drawn too.
+	f.Set(coordpath.PathHeartbeat, map[string]any{"started_at": mapNow.Add(-time.Minute).Format(time.RFC3339)})
+	doc, err = BuildMap(ctx, mapInput(db, store, mapNow, "acme/app"))
+	if err != nil {
+		t.Fatalf("building the map with the sweep on: %v", err)
+	}
+	collision := orchestrator.MapEdge{From: night, To: day, Kind: orchestrator.MapEdgeOverlap,
+		Reason: "the coordinator stored a collision between #12 and #13 in acme/app: 1 shared file"}
+	if !slices.Contains(doc.OrchestratorEdges, collision) {
+		t.Errorf("orchestrator_edges %+v carry no %+v with the sweep on", doc.OrchestratorEdges, collision)
+	}
+}
+
+// TestMapOneUnreadableNode: a read that fails for one orchestrator marks that
+// node unreadable and the map carries the others, rather than failing whole
+// (D3718, F39). The unreadable orchestrator is still on `orchestrators` — hiding
+// it would say it is idle, the one fact a failed read does not have — and it is
+// not on `nodes`, because whether a credential drives it could not be read.
+//
+// Hand mutation this fails on: returning the failed read as the map's error (the
+// whole document is refused), and dropping the unreadable orchestrator from
+// `orchestrators`.
+func TestMapOneUnreadableNode(t *testing.T) {
+	f, db, store, ctx := mapFixture(t)
+	beat := mapNow.Add(-5 * time.Second)
+
+	mapState(t, f, "aurora", orchestrator.ShardState, orchestrator.State{
+		WorkItems: []orchestrator.WorkItem{mapItem("wi-1", orchestrator.PhaseRunning, "20261122-090000-aaaa")},
+	})
+	mapLease(t, f, "aurora", "20261122-090000-aaaa", &beat)
+
+	// The second orchestrator carries open work, and its lease node is one this
+	// release cannot read: the node is unreadable, not absent.
+	mapState(t, f, "aurora~night", orchestrator.ShardState, orchestrator.State{
+		WorkItems: []orchestrator.WorkItem{mapItem("wi-1", orchestrator.PhaseQueued, "")},
+	})
+	mapLease(t, f, "aurora~night", "not a holder", &beat)
+
+	doc, err := BuildMap(ctx, mapInput(db, store, mapNow))
+	if err != nil {
+		t.Fatalf("building the map with one unreadable orchestrator: %v", err)
+	}
+	if len(doc.Nodes) != 1 || doc.Nodes[0].ID != "aurora" {
+		t.Fatalf("nodes = %+v, want only the readable driven orchestrator", doc.Nodes)
+	}
+	if len(doc.Orchestrators) != 2 {
+		t.Fatalf("orchestrators = %+v, want the readable one and the unreadable one", doc.Orchestrators)
+	}
+	night := doc.Orchestrators[1]
+	if night.ID != "aurora~night" {
+		t.Fatalf("orchestrators = %+v, want them in id order", doc.Orchestrators)
+	}
+	if !night.Unreadable {
+		t.Error("the node whose lease could not be read is not marked unreadable")
+	}
+	if night.Daemon {
+		t.Error("the unreadable node has daemon true, want false: its lease could not be read")
+	}
+	if doc.Orchestrators[0].Unreadable {
+		t.Error("the readable orchestrator is marked unreadable")
 	}
 }
 
@@ -392,10 +686,7 @@ func TestMapOverlapFromCollisions(t *testing.T) {
 		t.Fatalf("storing the coordinator's view: %v", err)
 	}
 
-	edges, err := overlapEdges(ctx, mapInput(db, store, mapNow, "acme/app"), []activeOrchestrator{night, day})
-	if err != nil {
-		t.Fatalf("reading the overlap: %v", err)
-	}
+	edges := mapOverlap(t, ctx, mapInput(db, store, mapNow, "acme/app"), []activeOrchestrator{night, day}, true)
 	want := []orchestrator.MapEdge{
 		// The collision is stored between #12 and #13, so the edge runs from the
 		// orchestrator whose run is on #12 to the one whose run is on #13.
@@ -416,11 +707,11 @@ func TestMapOverlapFromCollisions(t *testing.T) {
 	// A repository whose view is not stored, and a project whose repositories are
 	// not listed at all: nothing overlaps where nobody has looked.
 	other := mapInput(db, store, mapNow, "acme/other")
-	if edges, err := overlapEdges(ctx, other, []activeOrchestrator{night, day}); err != nil || len(edges) != 0 {
-		t.Errorf("an unreconciled repository drew %+v (%v), want nothing", edges, err)
+	if edges := mapOverlap(t, ctx, other, []activeOrchestrator{night, day}, true); len(edges) != 0 {
+		t.Errorf("an unreconciled repository drew %+v, want nothing", edges)
 	}
-	if edges, err := overlapEdges(ctx, mapInput(db, store, mapNow), []activeOrchestrator{night, day}); err != nil || len(edges) != 0 {
-		t.Errorf("a project with no repositories drew %+v (%v), want nothing", edges, err)
+	if edges := mapOverlap(t, ctx, mapInput(db, store, mapNow), []activeOrchestrator{night, day}, true); len(edges) != 0 {
+		t.Errorf("a project with no repositories drew %+v, want nothing", edges)
 	}
 
 	// Nothing running is nothing to join: the read stops before a repository's
@@ -436,8 +727,8 @@ func TestMapOverlapFromCollisions(t *testing.T) {
 		t.Fatal(err)
 	}
 	quietIn := mapInput(deniedDB, coordinator.NewStore(deniedDB), mapNow, "acme/app")
-	if edges, err := overlapEdges(ctx, quietIn, []activeOrchestrator{quiet}); err != nil || len(edges) != 0 {
-		t.Errorf("a map with nothing running drew %+v (%v), want nothing: the views are not read at all", edges, err)
+	if edges := mapOverlap(t, ctx, quietIn, []activeOrchestrator{quiet}, true); len(edges) != 0 {
+		t.Errorf("a map with nothing running drew %+v, want nothing: the views are not read at all", edges)
 	}
 }
 

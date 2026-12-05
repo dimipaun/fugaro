@@ -72,6 +72,8 @@ Then run `fugaro update`, which carries the provider list to every repository th
 
 ## 3. The key
 
+**For a first-time project the order is: merge it, then run `fugaro setup`, then set the key.** The credentials service's bundle container — the one the key is stored in — is created by the installation's apply, and the apply needs the merged `fugaro.yaml` to name a repository with a workflow; set the key before that and the container is not there yet.
+
 From a checkout of the repository (any listed repository), paste or pipe the key; it is read only from stdin, never an argument, and never printed:
 
 ```bash
