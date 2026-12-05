@@ -115,6 +115,26 @@ func TestBuildFlatOrder(t *testing.T) {
 	}
 }
 
+// A run's contextRepos are written by the run itself into its registry entry
+// (C-REPOS's writer side), so they are untrusted like every other
+// database-derived string and allRepos sanitises each one: an escape sequence
+// in a context repository never reaches a REPOS cell.
+//
+// Mutation caught: dropping clean() from allRepos, which leaves the raw
+// escape in AllRepos and fails the equality below.
+func TestBuildSanitizesContextRepos(t *testing.T) {
+	s := newState(t)
+	put(t, s, SrcAgents, "/", `{"acme%2Fapp":{"r1":`+agent("acme/app", "t", `,"contextRepos":["acme/\u001b[2Jweb","acme/db"]`)+`}}`, t0)
+	v := Build(s, t0, Config{})
+	runs := v.Runs()
+	if len(runs) != 1 {
+		t.Fatalf("runs %+v", runs)
+	}
+	if want := []string{"acme/app", "acme/web", "acme/db"}; !slices.Equal(runs[0].AllRepos, want) {
+		t.Fatalf("AllRepos = %q, want the sanitised %q", runs[0].AllRepos, want)
+	}
+}
+
 func TestCapBarMissingCap(t *testing.T) {
 	s := newState(t)
 	put(t, s, SrcRepos, "/", `{"r":{"counted":5000000}}`, t0)
