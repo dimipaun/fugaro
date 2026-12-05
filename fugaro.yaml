@@ -171,6 +171,15 @@ workflows:
         # killed compile costs the whole step.
         export GOGC=50
         export GOMAXPROCS=2
+        # GOMEMLIMIT is the absolute ceiling the three relative knobs leave out. GOGC=50
+        # still lets one compile of internal/cli's test binary reach about 3.9 GiB, and a
+        # bigger live set grows past the 8 GiB job whatever the ratio: that compile, in the
+        # rerun a package-level `[build failed]` id makes, is what still ended runs as
+        # drafts. 3 GiB is below that peak, so it binds -- measured 2026-12-05, same doc --
+        # and leaves the job's other half (the agent, the cache it keeps in memory, the tree
+        # invocation) room under 8192 MiB. 6 GiB, the usual 80% of a container, is above the
+        # peak and does nothing.
+        export GOMEMLIMIT=3GiB
         # What this change can reach (scripts/ci-affected): the working tree's diff against
         # the commit below, mapped through the reverse import graph and the committed read
         # map. The packages it names are what runs; an empty answer is the whole tree, which
