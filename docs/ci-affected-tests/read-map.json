@@ -8297,7 +8297,6 @@
         "internal/cli/history.go",
         "internal/cli/history_rollover.go",
         "internal/cli/image.go",
-        "internal/cli/image_promote.go",
         "internal/cli/image_refresh_steps.go",
         "internal/cli/init*.go",
         "internal/cli/init.go",

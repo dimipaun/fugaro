@@ -63,6 +63,7 @@ doctor_routing.go	run fugaro update
 doctor_workspace.go	fugaro update deploys it
 exec.go	run fugaro update
 history_rollover.go	run fugaro update
+image.go	run for it, and fugaro update
 image.go	run fugaro image build
 image_bake_note.go	run fugaro image build
 image_build_lease.go	fugaro update re-deploys this
@@ -75,7 +76,6 @@ image_layer.go	run fugaro image refresh
 image_layer.go	run the build again, or run fugaro config publish
 image_map.go	fugaro update publishes it
 image_map.go	now on: the mapping is in this machines project config, and fugaro update
-image_promote.go	run for it, and fugaro update
 image_refresh.go	run next (fugaro image refresh
 image_refresh.go	with fugaro update
 image_refresh_rules.go	rerun %s. To keep your own base image, rebuild from it with fugaro image build
