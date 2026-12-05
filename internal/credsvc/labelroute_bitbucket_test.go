@@ -426,6 +426,42 @@ func TestAmbiguousRepositoryRefused(t *testing.T) {
 	}
 }
 
+// TestWildcardPolicyBreaksTheTieWithTheTable: an allow_repos wildcard admits
+// both spellings of every name, and that alone does not make a label call
+// ambiguous.
+//
+// "*" is ValidPattern's "allow every repository", so every call now reaches
+// labelHostOf with both spellings admitted. The host is still what the name
+// cannot say, but the installation's table is what says it: a repository the
+// table holds on one host alone is served there, and the ambiguity is left for a
+// name the table also cannot pick between — the behaviour before the policy
+// existed, on a policy that admits everything.
+func TestWildcardPolicyBreaksTheTieWithTheTable(t *testing.T) {
+	s, _ := bitbucketLabelSvcWith(t, func(s *svc, _ *Config) {
+		// The project's own allow-list carries the wildcard; an ACCOUNT's list
+		// cannot (Decode refuses one there, D3), so the accounts name the
+		// fixture's repositories exactly, as every other fixture does.
+		s.policy.shared = decodeTestPolicy(t, testPolicyDocAllowRepos(
+			`["*"]`,
+			`"default": {"allow_repos": ["`+testRepo+`"]},
+				"`+testAccount+`": {"allow_repos": ["`+testRepo+`"]}`))
+	})
+
+	resp, body := s.bitbucketGet(t, 7)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("a repository the table holds on one host was refused under a wildcard policy: HTTP %d %s", resp.StatusCode, body)
+	}
+
+	const shared = "acme/shared"
+	resp, body = s.bitbucketCall(t, bitbucketLabelBody(shared, creds.LabelActionGet, 7, "", ""))
+	if resp.StatusCode != StatusRequestRefused {
+		t.Fatalf("a name absent from the table was answered %d under a wildcard policy, want %d: %s", resp.StatusCode, StatusRequestRefused, body)
+	}
+	if e := refusal(t, resp.StatusCode, body); !strings.Contains(e.Message, ErrLabelAmbiguousRepository.Error()) {
+		t.Errorf("the refusal is %q, want it to name the ambiguity (%q)", e.Message, ErrLabelAmbiguousRepository.Error())
+	}
+}
+
 // ---------------------------------------------------------------------------
 // The App ID
 // ---------------------------------------------------------------------------

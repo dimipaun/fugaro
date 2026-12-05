@@ -57,13 +57,14 @@ import (
 
 // The two refusals this half adds to the route's own.
 var (
-	// ErrLabelAmbiguousRepository is a repository name that resolves against
-	// BOTH of the installation's inventories. It is refused rather than
-	// resolved in either direction: the two readings are two different
-	// repositories — one GitHub's and one Bitbucket's — and this service would
-	// otherwise be deciding, from a name it cannot see the host of, which of
-	// them a caller meant.
-	ErrLabelAmbiguousRepository = errors.New("credsvc: the repository resolves against both of this installation's inventories")
+	// ErrLabelAmbiguousRepository is a repository name whose host cannot be
+	// resolved: the project's policy admits it under both spellings and the
+	// installation's table does not hold it on one host alone. It is refused
+	// rather than resolved in either direction: the two readings are two
+	// different repositories — one GitHub's and one Bitbucket's — and this
+	// service would otherwise be deciding, from a name it cannot see the host
+	// of, which of them a caller meant.
+	ErrLabelAmbiguousRepository = errors.New("credsvc: the repository is admitted under both hosts, and neither the project's policy nor the installation's table says which")
 	// ErrLabelBitbucket is bitbucket.org refusing the pull request read, or the
 	// call to it failing. It is ErrLabelGitHub's counterpart, and like it the
 	// host's own text reaches neither a caller nor a log line: the request that
@@ -103,13 +104,16 @@ type labelHost struct {
 // The repository is spelled "owner/name", and the same text is a candidate on
 // both hosts: the two canonical spellings differ only by the provider's kind, so
 // each is put to the project's published policy with AdmitRepo and the answer is
-// which host this repository is. Both spellings are put to it every time: a name
-// the policy admits under both is the ambiguous case and it is refused by name
-// (ErrLabelAmbiguousRepository) rather than resolved by precedence, because a
-// rule that preferred one host would be a rule a caller could not see and the
-// wrong answer to it is a read of another repository's pull request. A name the
-// policy admits under neither is refused as unknown (ErrLabelUnknownRepository,
-// the reading the GitHub read mint gives the same name).
+// which host this repository is. Both spellings are put to it every time. A name
+// the policy admits under both is not yet resolved — a wildcard allow_repos
+// entry admits every repository without saying which host one is on — so the
+// installation's table picks the host when exactly one of the two slugs is a
+// row, and the name is refused by name (ErrLabelAmbiguousRepository) only when
+// the table cannot break the tie either: a rule that preferred one host where
+// nothing names it would be a rule a caller could not see and the wrong answer
+// to it is a read of another repository's pull request. A name the policy admits
+// under neither is refused as unknown (ErrLabelUnknownRepository, the reading
+// the GitHub read mint gives the same name).
 //
 // A project with no published policy keeps the table's answer, phase 1's
 // fallback (R5): the table row's canonical value is then what decides the host,
@@ -127,6 +131,18 @@ func labelHostOf(ctx context.Context, policy PolicyReader, repos map[string]stri
 	bbAdmitted := bbOK && bodyRepoAdmitted(allow, published, repos, bb)
 	switch {
 	case ghAdmitted && bbAdmitted:
+		// Both spellings admitted (a wildcard) admits both without saying which
+		// host this repository is on: the table is what names it, so a row for
+		// exactly one slug picks that host and only a table that holds it on
+		// both (or neither) leaves the ambiguity.
+		ghRow := repos[gh.slug] == gh.canonical
+		bbRow := repos[bb.slug] == bb.canonical
+		switch {
+		case ghRow && !bbRow:
+			return labelHost{slug: gh.slug, owner: gh.owner, name: gh.name}, nil
+		case bbRow && !ghRow:
+			return labelHost{slug: bb.slug, bitbucket: true, owner: bb.owner, name: bb.name}, nil
+		}
 		return labelHost{}, ErrLabelAmbiguousRepository
 	case ghAdmitted:
 		return labelHost{slug: gh.slug, owner: gh.owner, name: gh.name}, nil
