@@ -2108,14 +2108,14 @@ export function createBoundSource(deps: BoundSourceDeps): BoundSource {
     /**
      * orchestratorMap is the map read (CG7a), and it is the one read here whose
      * **floor is asked before `resolve`**: `orchestrator map --json` is
-     * registered from `ee/` and no release carries it yet, so
-     * `ORCHESTRATOR_MAP_CLI_FLOOR` is unset and every installation is answered
-     * `orchestratorMapFloorRefusal` -- no binary probed, no child spawned, and
-     * no `unknown command "map"` for the Coordinator tab to draw as a failure
-     * the operator cannot act on. The sentence names the version in hand, the
-     * version the read needs and `CONSOLE_CLI_UPGRADE_COMMAND`, the one command
-     * that gets it (D3538, F19). Once a release carries the command the constant
-     * names it and every CLI at or above it reads the map. The handler is
+     * registered from `ee/` (`ee/orchestrator/cli/map.go`), and
+     * `ORCHESTRATOR_MAP_CLI_FLOOR` names `0.29.0`, the release that wires it
+     * in. Below the floor an installation is answered `orchestratorMapFloorRefusal`
+     * -- no binary probed, no child spawned, and no `unknown command "map"` for
+     * the Coordinator tab to draw as a failure the operator cannot act on. The
+     * sentence names the version in hand, the version the read needs and
+     * `CONSOLE_CLI_UPGRADE_COMMAND`, the one command that gets it (D3538, F19),
+     * and every CLI at or above the floor reads the map. The handler is
      * `async` for `graphRead`'s reason: the method is declared as one returning
      * a promise, so its refusal has to arrive as a rejected promise, never as a
      * synchronous throw out of a call the surface drew as pending.

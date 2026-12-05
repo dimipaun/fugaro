@@ -107,7 +107,7 @@ about this one (D3530):
 - **The halt is hidden and refused in the reduced mode, like every kill control.** HM1 withholds the menu item where
   `hidesView('kill')` holds, and `fleet.halt` is in `REDUCED_VIEW_OPERATIONS.kill` (RH), so a dialog never opens there
   and the factory's `refused` path is not the reduced mode's gate — the gate is the surface's, before the dialog
-  (`.claude/rules/console.md`). Whether the halt answers during a licence **lapse** is open (O5): it spends nothing,
+  (`.claude/rules/console.md`). Whether the halt answers during a licence **lapse** was open (O5), and the code settled it: it answers (`docs/console-fixes-dec/` F9). It spends nothing,
   but the lapse refuses writes.
 
 The dialog asks for **no typed text** (D3531, F5): one click on Halt, or Cancel.

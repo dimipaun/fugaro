@@ -847,7 +847,7 @@ func TestANamedAccountNeverLaunchesTheRetiredVariantJob(t *testing.T) {
 	writeBuildRecord(t, f.cloudFixture, appSlug, "web", releaseIdentity)
 	f.run.AddJob(gcp.JobName(appSlug, "web"), "4", "8Gi")
 	f.run.SetJobTimeout(gcp.JobName(appSlug, "web"), 30*time.Minute)
-	variant := gcp.WorkflowVariant("web", "acme-personal")
+	const variant = "web_acme-personal"
 	f.run.AddJob(gcp.JobName(appSlug, variant), "4", "8Gi")
 	f.run.SetJobTimeout(gcp.JobName(appSlug, variant), 6*time.Hour)
 

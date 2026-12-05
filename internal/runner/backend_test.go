@@ -135,7 +135,7 @@ func attachBackend(t *testing.T, g *gw, mode string) *bk {
 	}
 	g.deps.Local = false
 	g.deps.Project = "aurora"
-	g.deps.Execution = cloudRunExecution(gcp.JobName(repoSlug, gcp.WorkflowVariant("app", "")))
+	g.deps.Execution = cloudRunExecution(gcp.JobName(repoSlug, "app"))
 	g.deps.GatewayUpstream = ""
 	if envValue(g.deps.Env, runner.CredentialsServiceURLEnv) == "" {
 		g.deps.Env = append(g.deps.Env, runner.CredentialsServiceURLEnv+"="+g.up)

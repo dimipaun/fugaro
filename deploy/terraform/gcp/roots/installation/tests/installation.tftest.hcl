@@ -3464,10 +3464,9 @@ run "credentials_service_job_table_must_not_be_empty" {
   expect_failures = [var.credentials_service]
 }
 
-# A row with a field missing: the account's name is derived from the workflow
-# and the repository's slug from the provider and the repository, so an empty
-# field is a job whose account cannot be derived at all.
-run "credentials_service_job_row_needs_all_three_fields" {
+# A row needs its provider and repository; an empty workflow is allowed (the
+# job model's switch leaves such a row behind, J5c).
+run "credentials_service_job_row_needs_provider_and_repo" {
   command = plan
 
   module {
@@ -3484,8 +3483,8 @@ run "credentials_service_job_row_needs_all_three_fields" {
       rtdb_url         = "https://aurora-fp-default-rtdb.firebaseio.com"
       job_accounts = [{
         provider = "github"
-        repo     = "acme/webapp"
-        workflow = ""
+        repo     = ""
+        workflow = "ci"
       }]
     }
   }

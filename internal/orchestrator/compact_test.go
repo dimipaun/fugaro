@@ -1,0 +1,417 @@
+package orchestrator_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/dimipaun/fugaro/internal/gcpfake"
+	"github.com/dimipaun/fugaro/internal/orchestrator"
+)
+
+// compactStore is a Store holding one state in memory, so a test can drive the
+// tick over a node past its size target and see the write the compaction makes
+// (how many, and the revision it lands at) without the database's own CAS
+// wiring. Like the state node's store it is size-lenient (validate.go,
+// encodeStateForStore), so the over-target node loads and a partial result
+// saves.
+type compactStore struct {
+	state orchestrator.State
+	etag  orchestrator.ETag
+	saves int
+}
+
+func (n *compactStore) Load(context.Context) (orchestrator.State, orchestrator.ETag, error) {
+	return n.state, n.etag, nil
+}
+
+func (n *compactStore) Save(_ context.Context, s orchestrator.State, etag orchestrator.ETag) error {
+	if etag != n.etag {
+		return orchestrator.ErrStateMoved
+	}
+	n.state = s
+	n.saves++
+	n.etag = orchestrator.ETag(fmt.Sprintf("etag-%d", n.saves))
+	return nil
+}
+
+// lapsedWorkspaceState is a node past its size target whose bulk is n lapsed
+// workspace-pause questions: the ones a breaker no longer reads and nothing
+// else retires, which is the shape the live node grew into.
+func lapsedWorkspaceState(t *testing.T, now time.Time, n int) orchestrator.State {
+	t.Helper()
+	s := stateWithAQueuedItem(t, now)
+	s.Decisions = make([]orchestrator.Decision, 0, n)
+	for i := range n {
+		s.Decisions = append(s.Decisions, orchestrator.Decision{
+			ID:        fmt.Sprintf("%s-20260101T%06dZ", orchestrator.WorkspaceDecisionID, i),
+			Question:  strings.Repeat("the workspace refused; a person is asked to look ", 8),
+			WaitingOn: orchestrator.OnPerson,
+			At:        now.Add(-2 * time.Hour),
+		})
+	}
+	if !orchestrator.OverCap(s) {
+		t.Fatalf("the node under test is %d bytes, under the %d cap it is meant to be over", stateBytes(t, s), orchestrator.MaxStateBytes)
+	}
+	return s
+}
+
+// runningProtectedState is a node past its size target whose bulk is work in
+// flight: n running items, each with a run that has not reported and a brief
+// large enough that the protected set is over the compact target on its own.
+// Nothing here is droppable, which is what a compaction must not touch.
+func runningProtectedState(t *testing.T, now time.Time, n int) orchestrator.State {
+	t.Helper()
+	s := stateWithAQueuedItem(t, now)
+	s.WorkItems = nil
+	s.Intents = nil
+	for i := range n {
+		id := "wi-run-" + twoDigits(i)
+		w, it := o6OpenItem(id, fmt.Sprintf("20261107-0900%02d-abcd", i), now.Add(-10*time.Minute), now.Add(-5*time.Minute))
+		w.Brief = strings.Repeat("protected ", 180)
+		s.WorkItems = append(s.WorkItems, w)
+		s.Intents = append(s.Intents, it)
+	}
+	if !orchestrator.OverCap(s) {
+		t.Fatalf("the node under test is %d bytes, under the %d cap it is meant to be over", stateBytes(t, s), orchestrator.MaxStateBytes)
+	}
+	// Cloned, so the state is in the shape a write leaves it in: the fields
+	// Clone normalizes are the ones a byte count would otherwise move under a
+	// compaction that drops nothing.
+	return s.Clone()
+}
+
+func compactOpPatch(baseRev int64) orchestrator.Patch {
+	return orchestrator.Patch{BaseRev: baseRev, Ops: []orchestrator.Op{{Op: orchestrator.OpCompact}}}
+}
+
+// TestCompactOverTargetNodeShrinksWithoutAPerson is the whole point of the
+// task: a node of a hundred lapsed pause questions, over its size target with
+// every write refused, comes back under the compact target through the tick
+// alone, and the next write lands.
+func TestCompactOverTargetNodeShrinksWithoutAPerson(t *testing.T) {
+	now := o6Now()
+	s := lapsedWorkspaceState(t, now, 100)
+	before := stateBytes(t, s)
+
+	store := &compactStore{state: s, etag: "etag-0"}
+	f := gcpfake.NewRTDB(t)
+	tick := &orchestrator.Tick{
+		Store:    store,
+		Runs:     &tickReader{},
+		Launcher: &o6Launcher{},
+		Mint:     (&o6Mint{t: t}).mint,
+		Caps:     o6Caps(),
+		Now:      clockAt(now),
+		Notifier: &tickSink{},
+		Audit:    mustAudit(t, rtdbClient(t, f), clockAt(now)),
+	}
+	if _, err := tick.Step(context.Background()); err != nil {
+		t.Fatalf("the tick over an over-target node ended as %v", err)
+	}
+	got := store.state
+	after := stateBytes(t, got)
+	if orchestrator.OverCap(got) {
+		t.Errorf("the node is %d bytes after the tick and still over the %d cap", after, orchestrator.MaxStateBytes)
+	}
+	if after > orchestrator.CompactTarget {
+		t.Errorf("the node is %d bytes after the tick, over the %d compact target", after, orchestrator.CompactTarget)
+	}
+	if after >= before {
+		t.Errorf("the node went from %d to %d bytes, and a compaction only shrinks it", before, after)
+	}
+	if _, open := got.Decision(orchestrator.WorkspaceDecisionID + "-20260101T000000Z"); open {
+		t.Errorf("a lapsed workspace question survived the compaction")
+	}
+	if _, ok := got.Item("wi-1"); !ok {
+		t.Errorf("the queued work item did not survive the compaction")
+	}
+	// The next write lands: the fence is not the node's size any more.
+	if _, err := orchestrator.Apply(got, orchestrator.Patch{
+		BaseRev: got.Rev,
+		Ops:     []orchestrator.Op{{Op: orchestrator.OpFactSet, Fact: &orchestrator.FactOp{Key: "after-compact", Value: "the node takes writes again"}}},
+	}, orchestrator.Actor{Class: orchestrator.Daemon, Now: now}); err != nil {
+		t.Fatalf("the write after the compaction was refused: %v", err)
+	}
+}
+
+// TestCompactKeepsAnOpenDecision: the compaction drops history and never a
+// question a person still owes an answer to.
+func TestCompactKeepsAnOpenDecision(t *testing.T) {
+	now := o6Now()
+	s := lapsedWorkspaceState(t, now, 99)
+	s.Decisions = append(s.Decisions, orchestrator.Decision{
+		ID: "d-open", Question: "which branch ships this?", WaitingOn: orchestrator.OnPerson, At: now,
+	})
+	got, rep := orchestrator.Compact(s, now)
+	if !rep.Reached {
+		t.Fatalf("the compaction did not reach the compact target: %+v", rep)
+	}
+	d, ok := got.Decision("d-open")
+	if !ok {
+		t.Fatalf("the compaction dropped an open decision a person owes an answer to")
+	}
+	if d.Resolved() {
+		t.Errorf("the open decision reads resolved after the compaction")
+	}
+}
+
+// TestCompactRefusesToDropWhatARunningItemNeeds: a node whose only content is
+// work in flight has nothing droppable, so the compaction leaves it as it
+// stands and reports that it did not reach the target.
+func TestCompactRefusesToDropWhatARunningItemNeeds(t *testing.T) {
+	now := o6Now()
+	s := runningProtectedState(t, now, 40)
+	before := stateBytes(t, s)
+
+	got, rep := orchestrator.Compact(s, now)
+	if rep.Reached {
+		t.Errorf("a compaction reported reaching %d bytes on a node of nothing but work in flight", orchestrator.CompactTarget)
+	}
+	if len(rep.Dropped) != 0 {
+		t.Errorf("the compaction dropped %+v, and everything on this node is protected", rep.Dropped)
+	}
+	if stateBytes(t, got) != before {
+		t.Errorf("the compaction changed a node it had nothing to drop from: %d -> %d bytes", before, stateBytes(t, got))
+	}
+	for i := range 40 {
+		id := "wi-run-" + twoDigits(i)
+		w, ok := got.Item(id)
+		if !ok {
+			t.Fatalf("the running item %s did not survive the compaction", id)
+		}
+		if w.Phase != orchestrator.PhaseRunning {
+			t.Errorf("the running item %s is %s after the compaction", id, w.Phase)
+		}
+		if got := intentByID(t, got, orchestrator.IntentID(id, 1)); got.RunID == "" {
+			t.Errorf("the open intent of %s did not survive the compaction", id)
+		}
+	}
+}
+
+// overTargetPartialCompactionState is a node the compaction shrinks but cannot
+// bring under MaxStateBytes: its work in flight is itself over the target, and
+// the history on top of it — lapsed workspace questions — is what the compaction
+// drops. It is the shape the exemption's own branch exists for, so a test of
+// that branch has to start here rather than from a node the compaction empties.
+func overTargetPartialCompactionState(t *testing.T, now time.Time) orchestrator.State {
+	t.Helper()
+	s := runningProtectedState(t, now, 40)
+	for i := range 20 {
+		s.Decisions = append(s.Decisions, orchestrator.Decision{
+			ID:        fmt.Sprintf("%s-20260101T%06dZ", orchestrator.WorkspaceDecisionID, i),
+			Question:  strings.Repeat("the workspace refused; a person is asked to look ", 8),
+			WaitingOn: orchestrator.OnPerson,
+			At:        now.Add(-2 * time.Hour),
+		})
+	}
+	if !orchestrator.OverCap(s) {
+		t.Fatalf("the node under test is over its target as it must be")
+	}
+	// The compaction must shrink it and still leave it over target, or the branch
+	// under test is not reached.
+	if compacted, rep := orchestrator.Compact(s, now); rep.Reached || !orchestrator.OverCap(compacted) {
+		t.Fatalf("the compaction reaches the target, so the node is not the partial case: %+v", rep)
+	}
+	return s
+}
+
+// TestCompactIsAllowedOverTarget: the one write exempt from the size fence. A
+// compact patch lands on an over-target node when it strictly shrinks it, any
+// other op is still refused, and a compact that does not shrink is refused too.
+func TestCompactIsAllowedOverTarget(t *testing.T) {
+	now := o6Now()
+	s := overTargetPartialCompactionState(t, now)
+	before := stateBytes(t, s)
+
+	next, err := orchestrator.Apply(s, compactOpPatch(s.Rev), orchestrator.Actor{Class: orchestrator.Daemon, Now: now})
+	if err != nil {
+		t.Fatalf("a compact of an over-target node was refused: %v", err)
+	}
+	after := stateBytes(t, next)
+	// The exemption, not a node that fits: the compacted node is still over
+	// MaxStateBytes, so the branch that admits a compact over target when it
+	// strictly shrinks is what let this write land. Were it gone, Apply would
+	// return ErrTooLarge here.
+	if !orchestrator.OverCap(next) {
+		t.Fatalf("the compacted node is %d bytes, under the %d cap, so this test does not exercise the exemption", after, orchestrator.MaxStateBytes)
+	}
+	if after >= before {
+		t.Errorf("the compact left %d bytes where it started at %d", after, before)
+	}
+
+	t.Run("any other op is still refused over target", func(t *testing.T) {
+		_, err := orchestrator.Apply(s, orchestrator.Patch{
+			BaseRev: s.Rev,
+			Ops:     []orchestrator.Op{{Op: orchestrator.OpFactSet, Fact: &orchestrator.FactOp{Key: "k", Value: "v"}}},
+		}, orchestrator.Actor{Class: orchestrator.Daemon, Now: now})
+		if err == nil {
+			t.Fatalf("a fact_set landed on an over-target node, and only a compaction may")
+		}
+		if !errors.Is(err, orchestrator.ErrTooLarge) {
+			t.Errorf("the refusal was %v, not ErrTooLarge", err)
+		}
+	})
+
+	t.Run("a shrinking op that is not a compact is still refused over target", func(t *testing.T) {
+		held := overTargetPartialCompactionState(t, now)
+		held.Facts = map[string]orchestrator.Fact{
+			"big": {Value: strings.Repeat("x", 250), By: orchestrator.Daemon},
+		}
+		// The fact_delete makes the node smaller but leaves it over the target: the
+		// fact is inside MaxFactValueRunes, and dropping 250 bytes off a node that
+		// is tens of kilobytes over brings it nowhere near the target. Shrinking is
+		// not enough: the exemption is a compact's alone, so this is ErrTooLarge
+		// where the same drop under a compact patch would land.
+		_, err := orchestrator.Apply(held, orchestrator.Patch{
+			BaseRev: held.Rev,
+			Ops:     []orchestrator.Op{{Op: orchestrator.OpFactDelete, Fact: &orchestrator.FactOp{Key: "big"}}},
+		}, orchestrator.Actor{Class: orchestrator.Daemon, Now: now})
+		if err == nil {
+			t.Fatalf("a fact_delete shrank an over-target node and landed, and only a compaction may write over target")
+		}
+		if !errors.Is(err, orchestrator.ErrTooLarge) {
+			t.Errorf("the refusal was %v, not ErrTooLarge", err)
+		}
+	})
+
+	t.Run("a compact that does not shrink is refused", func(t *testing.T) {
+		held := runningProtectedState(t, now, 40)
+		// A revision with one fewer digit: the compaction has nothing to drop,
+		// and Apply's own revision bump makes the result a byte larger than the
+		// state it came from — which is exactly the growth the fence refuses.
+		held.Rev = 9
+		_, err := orchestrator.Apply(held, compactOpPatch(held.Rev), orchestrator.Actor{Class: orchestrator.Daemon, Now: now})
+		if err == nil {
+			t.Fatalf("a compact that leaves the node over target and no smaller landed")
+		}
+		if !errors.Is(err, orchestrator.ErrTooLarge) {
+			t.Errorf("the refusal was %v, not ErrTooLarge", err)
+		}
+	})
+
+	t.Run("a compact that leaves the node the same size is refused", func(t *testing.T) {
+		held := runningProtectedState(t, now, 40)
+		// A revision whose bump does not change the byte count, and a node with
+		// nothing droppable: the compaction returns it as it came in, so the
+		// result Apply builds is the size it started at. The fence is strictly
+		// smaller, so an equal-size compact is refused like any other non-shrink.
+		held.Rev = 7
+		compacted, _ := orchestrator.Compact(held, now)
+		compacted.Rev = held.Rev + 1
+		compacted.Counters = orchestrator.DecisionCalls(compacted, now)
+		if stateBytes(t, compacted) != stateBytes(t, held) {
+			t.Fatalf("the equal-size case is %d bytes against %d, and it must be equal", stateBytes(t, compacted), stateBytes(t, held))
+		}
+		_, err := orchestrator.Apply(held, compactOpPatch(held.Rev), orchestrator.Actor{Class: orchestrator.Daemon, Now: now})
+		if err == nil {
+			t.Fatalf("a compact that leaves the node the same size landed, and only one that strictly shrinks may")
+		}
+		if !errors.Is(err, orchestrator.ErrTooLarge) {
+			t.Errorf("the refusal was %v, not ErrTooLarge", err)
+		}
+	})
+
+	t.Run("the decision agent may not compact", func(t *testing.T) {
+		_, err := orchestrator.Apply(s, compactOpPatch(s.Rev), orchestrator.Actor{Class: orchestrator.DecisionAgent, Now: now})
+		if err == nil {
+			t.Fatalf("the decision agent compacted the state")
+		}
+	})
+}
+
+// TestCompactRepeatIsANoOp: a second compaction of an already-compact node
+// drops nothing, changes nothing and reports that it reached the target, so a
+// caller can see there is nothing to write.
+func TestCompactRepeatIsANoOp(t *testing.T) {
+	now := o6Now()
+	s := lapsedWorkspaceState(t, now, 100)
+	first, rep := orchestrator.Compact(s, now)
+	if !rep.Reached {
+		t.Fatalf("the first compaction did not reach the target: %+v", rep)
+	}
+	second, again := orchestrator.Compact(first, now)
+	if len(again.Dropped) != 0 {
+		t.Errorf("a repeat compaction dropped %+v", again.Dropped)
+	}
+	if !again.Reached {
+		t.Errorf("a repeat compaction reported not reaching the target")
+	}
+	if stateBytes(t, second) != stateBytes(t, first) {
+		t.Errorf("a repeat compaction changed the node: %d -> %d bytes", stateBytes(t, first), stateBytes(t, second))
+	}
+}
+
+// TestCompactAuditNamesWhatItDropped: the tick's compaction leaves one line in
+// the audit log naming what it dropped, by kind and count, and the bytes it
+// freed.
+func TestCompactAuditNamesWhatItDropped(t *testing.T) {
+	now := o6Now()
+	s := lapsedWorkspaceState(t, now, 100)
+	store := &compactStore{state: s, etag: "etag-0"}
+	f := gcpfake.NewRTDB(t)
+	tick := &orchestrator.Tick{
+		Store:    store,
+		Runs:     &tickReader{},
+		Launcher: &o6Launcher{},
+		Mint:     (&o6Mint{t: t}).mint,
+		Caps:     o6Caps(),
+		Now:      clockAt(now),
+		Notifier: &tickSink{},
+		Audit:    mustAudit(t, rtdbClient(t, f), clockAt(now)),
+	}
+	if _, err := tick.Step(context.Background()); err != nil {
+		t.Fatalf("the tick over an over-target node ended as %v", err)
+	}
+	entries := auditEntries(t, f, "orchestrator-a")
+	var found *orchestrator.Entry
+	for i := range entries {
+		// The transition carries the revision the compaction landed at, so two
+		// compactions keep two lines rather than overwriting one key.
+		if strings.HasPrefix(entries[i].Transition, "compacted-") {
+			found = &entries[i]
+		}
+	}
+	if found == nil {
+		t.Fatalf("the compaction left no audit line; the log is %+v", entries)
+	}
+	if found.Subject != "state" {
+		t.Errorf("the audit line's subject is %q, and the compaction is the state node's", found.Subject)
+	}
+	if !strings.Contains(found.Text, "decisions") || !strings.Contains(found.Text, "100") {
+		t.Errorf("the audit line %q names neither the kind nor the count it dropped", found.Text)
+	}
+}
+
+// TestCompactDropsAnArchiveOnlyNode: a node whose only droppable history is
+// archived entries — nothing in flight, no facts, no decisions to drop — still
+// shrinks. retainItems trims the archive past keptArchived, and a compaction
+// that did not count that trim dropped nothing it could report, so it returned
+// the node unchanged and left it over target.
+func TestCompactDropsAnArchiveOnlyNode(t *testing.T) {
+	now := o6Now()
+	s := orchestrator.State{Rev: 1}
+	for i := range 400 {
+		s.Archived = append(s.Archived, orchestrator.Archived{
+			ID:      fmt.Sprintf("wi-%03d", i),
+			Outcome: "done",
+			At:      now.Add(-24 * time.Hour),
+		})
+	}
+	if !orchestrator.OverCap(s) {
+		t.Fatalf("the node under test is %d bytes, under the %d cap it is meant to be over", stateBytes(t, s), orchestrator.MaxStateBytes)
+	}
+	got, rep := orchestrator.Compact(s, now)
+	if len(rep.Dropped) == 0 {
+		t.Fatalf("the compaction dropped nothing from an over-target archive-only node: %+v", rep)
+	}
+	if rep.After >= rep.Before {
+		t.Errorf("the compaction did not shrink the node: %d -> %d", rep.Before, rep.After)
+	}
+	if !rep.Reached || orchestrator.OverCap(got) {
+		t.Errorf("the compaction did not bring the node under target: %+v, %d bytes", rep, stateBytes(t, got))
+	}
+}
