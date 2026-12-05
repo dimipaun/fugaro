@@ -3456,8 +3456,8 @@ func claudeAccountFor(ctx context.Context, env *cloudEnv, repo, flag, stage, ref
 //
 // Reading such a name through the block again is wrong in both shapes that
 // carry one, and neither is a missing check: a task launched as it stands — a
-// repeat, a --retry — is placed on its repository's per-repository job
-// (JobName(slug, workflow)), so the checks
+// repeat, a --retry — is placed on the job its workflow's own name decides,
+// so the checks
 // would be asked about the alias' target while the credential mounted is the
 // recorded name's, and a follow-up would be moved onto that target, off the
 // account its previous run resolved, which is exactly what a follow-up may not
@@ -6380,12 +6380,12 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	//
 	// The account the slip names is the account THIS EXECUTION will call as,
 	// which is the job's own and not the repository's: a per-repository job is
-	// one account per (slug, workflow) (gcp.ServiceAccountID, the pair the
-	// backend derives the job's own name from), while the shared project job a
-	// switched profile's launch runs on is one account per (profile, provider,
-	// account) (gcp.ProjectServiceAccountID, the derivation internal/infra's
-	// ProjectJobs deployed that job's account with). The claim is checked
-	// against the account the grant named (slipIsThisRuns, D1937), so naming
+	// one account per (slug, workflow), the pair the backend derives the job's
+	// own name from, while the shared project job a switched profile's launch
+	// runs on is one account per (profile, provider, account), the derivation
+	// internal/infra's project jobs deployed that job's account with. The claim
+	// is checked against the account the grant named (slipIsThisRuns, D1937),
+	// so naming
 	// the per-repository account for a shared execution writes a slip that run
 	// can never claim: it spends its model call on the refusal, the service
 	// keeps the slip as a grant nobody claimed, and FUGARO_SLIP sits on an

@@ -144,9 +144,9 @@ type LaunchSpec struct {
 	// the per-repository job of (Repo.Slug, Workflow), which is what every
 	// project that has published no profiles gets, byte for byte, and what
 	// every workflow that is not a `checkout: clone` one keeps until phase 4
-	// ends (§4.4). The launcher computes it (gcp.ProjectJobName, from the
-	// published policy); the backend only runs what it is given, because the
-	// name is a fact about the project's profiles and not about the backend.
+	// ends (§4.4). The launcher computes it, from the published policy; the
+	// backend only runs what it is given, because the name is a fact about the
+	// project's profiles and not about the backend.
 	Job string
 	// Timeout is the workflow's total time for this run; zero means the job's own.
 	// The backend adds TaskTimeoutSlack to it.
@@ -303,8 +303,8 @@ type Execution struct {
 	// gcp.CheckRunExecution refuses an execution whose FUGARO_RUN is not the
 	// run's own <slug>/<run id> before `ls`, `logs`, `diagnose`, `cancel` and
 	// the retry paths act on a name the run's bucket objects — which the run's
-	// own service account can write — named. The job used to be that binding
-	// (JobName(slug, variant)); one project job serves every repository
+	// own service account can write — named. The job used to be that binding;
+	// one project job serves every repository
 	// admitted to a profile, so an execution's job no longer says which run it
 	// is (design §4.1, plan task 3.4 step 2).
 	//
