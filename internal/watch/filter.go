@@ -166,16 +166,38 @@ type RunFilter struct {
 
 // Matches reports whether r is one the filter keeps.
 func (f RunFilter) Matches(r RunRow) bool {
-	if len(f.States) > 0 && !slices.Contains(f.States, r.State()) {
+	return f.matches(r.State(), r.Recipe, r.LaunchedBy)
+}
+
+// MatchesRow reports whether r, a row of a degraded listing, is one the filter
+// keeps: the same state, launcher and recipe axes Matches applies to watch's
+// own rows, read over the fields runview.Row carries (its Status is the state
+// word). It is the one place the degraded mode reads a row's launcher, and it
+// reads it for the same thing the rest of the filter does -- which rows a
+// person asked to see -- so the display-only launcher permission stays here,
+// with the filter, and not in internal/cli.
+func (f RunFilter) MatchesRow(r runview.Row) bool {
+	return f.matches(string(r.Status), r.Recipe, r.LaunchedBy)
+}
+
+// matches is the three axes over a state word, recipe and recorded launcher.
+func (f RunFilter) matches(state, recipe, launchedBy string) bool {
+	if len(f.States) > 0 && !slices.Contains(f.States, state) {
 		return false
 	}
-	if len(f.Launchers) > 0 && !launcherMatches(f.Launchers, r.LaunchedBy) {
+	if len(f.Launchers) > 0 && !launcherMatches(f.Launchers, launchedBy) {
 		return false
 	}
-	if len(f.Recipes) > 0 && !slices.Contains(f.Recipes, r.Recipe) {
+	if len(f.Recipes) > 0 && !slices.Contains(f.Recipes, recipe) {
 		return false
 	}
 	return true
+}
+
+// Empty reports whether the filter keeps every run: nobody typed --state,
+// --launched-by or --recipe.
+func (f RunFilter) Empty() bool {
+	return len(f.States) == 0 && len(f.Launchers) == 0 && len(f.Recipes) == 0
 }
 
 // launcherMatches reports whether by, a row's recorded launcher, matches one of
@@ -201,7 +223,7 @@ func launcherMatches(want []string, by string) bool {
 // (the project line is the whole project's either way), so the flat views
 // still draw its meter and the --json document still carries its repos[].
 func FilterRuns(v View, f RunFilter) View {
-	if len(f.States) == 0 && len(f.Launchers) == 0 && len(f.Recipes) == 0 {
+	if f.Empty() {
 		return v
 	}
 	repos := make([]RepoBlock, len(v.Repos))

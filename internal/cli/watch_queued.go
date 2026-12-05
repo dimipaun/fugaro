@@ -258,7 +258,7 @@ func finishedResult(in runview.Input, finishedSince, now time.Time) scanResult {
 	return scanResult{IsFinished: true, Finished: watch.FinishedRun{
 		Run: in.RunID, Slug: in.Slug, Title: runTitle(in.Task), Workflow: row.Workflow,
 		Status: row.Status, Outcome: row.Outcome, PRNumber: row.PR, PRURL: row.PRURL,
-		LaunchedBy: row.LaunchedBy,
+		Recipe: row.Recipe, LaunchedBy: row.LaunchedBy,
 		FinishedAt: finishedAt,
 	}}
 }

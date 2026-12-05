@@ -18,6 +18,9 @@ type FinishedRun struct {
 	Outcome                    string // ready, draft, none, reviewed, artifacts
 	PRNumber                   int
 	PRURL                      string
+	// Recipe is the run's recipe, the record's or the task's (runview.Row),
+	// "" when neither names one; it is what --recipe narrows a finished row by.
+	Recipe string
 	// LaunchedBy is who started the run, as its launch.json recorded it (""
 	// when there is no launch.json, or the one there recorded no launcher).
 	LaunchedBy string
@@ -63,6 +66,7 @@ func finishedRow(f FinishedRun, now time.Time) RunRow {
 	return RunRow{
 		Run: clean(f.Run), Slug: budget.Key(f.Slug), Title: dash(clean(f.Title)), Stage: clean(f.Status),
 		Round: "-", Verify: "-", Models: "-", Auth: "-", Source: "-", Workflow: clean(f.Workflow),
+		Recipe:     clean(f.Recipe),
 		LaunchedBy: safetext.Field(f.LaunchedBy),
 		Age:        max(now.Sub(f.FinishedAt), 0), HasAge: true,
 		Finished: true, Failed: isFailure(f.Status), Outcome: clean(f.Outcome),

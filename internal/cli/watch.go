@@ -221,8 +221,9 @@ func newWatchCmd() *cobra.Command {
 			"against --keep-count like any other. In the interactive screen x\n" +
 			"dismisses the selected finished run at once, and a toggles showing every\n" +
 			"finished run again, the ones the window or a dismissal hid included; --all\n" +
-			"starts that way. --json is always unfiltered: it carries every finished run\n" +
-			"and, among them, the ones ready for review.\n\n" +
+			"starts that way. --json is not narrowed by that window: it carries every\n" +
+			"finished run, and among them the ones ready for review, whatever --keep,\n" +
+			"--keep-count or --all say.\n\n" +
 			"The \"Ready for your review\" list drops a pull request that is already merged\n" +
 			"or closed. The state is asked of your own gh (when it is installed and\n" +
 			"logged in), by pull request number and repository, never through a shell and\n" +
@@ -635,6 +636,11 @@ func runWatchDegraded(cmd *cobra.Command, o *watchOptions, lc *localcfg.Config) 
 	defer env.Close()
 	errw := cmd.ErrOrStderr()
 	f := lsFilter{warn: errw}
+	// The degraded mode lists runview.Row, not watch's own rows, so the three
+	// filters are applied over that shape's fields; the vocabulary and the
+	// matching are watch's, so a flag narrows the same way it does with a
+	// budget backend.
+	runFilter := watch.RunFilter{States: o.state, Launchers: o.launchedBy, Recipes: o.recipe}
 	if f.slugs, err = lsSlugs(ctx, env, &lsOptions{repo: o.repo}, errw); err != nil {
 		return err
 	}
@@ -663,6 +669,9 @@ func runWatchDegraded(cmd *cobra.Command, o *watchOptions, lc *localcfg.Config) 
 			case <-time.After(interval):
 			}
 			continue
+		}
+		if !runFilter.Empty() {
+			rows = slices.DeleteFunc(rows, func(r runview.Row) bool { return !runFilter.MatchesRow(r) })
 		}
 		if clear {
 			fmt.Fprint(out, "\x1b[H\x1b[2J")

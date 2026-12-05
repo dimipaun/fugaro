@@ -11880,8 +11880,9 @@ than a success, so raising it shows more failures, not fewer — and
 against --keep-count like any other. In the interactive screen x
 dismisses the selected finished run at once, and a toggles showing every
 finished run again, the ones the window or a dismissal hid included; --all
-starts that way. --json is always unfiltered: it carries every finished run
-and, among them, the ones ready for review.
+starts that way. --json is not narrowed by that window: it carries every
+finished run, and among them the ones ready for review, whatever --keep,
+--keep-count or --all say.
 
 The "Ready for your review" list drops a pull request that is already merged
 or closed. The state is asked of your own gh (when it is installed and
