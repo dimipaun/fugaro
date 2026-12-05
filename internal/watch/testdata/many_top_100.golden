@@ -3,7 +3,6 @@ live
 TOTAL  ▓▓▓▓▓▓▓▓▓▓▓▓▓░░░ counted $41.00 of $50.00 (82% ⚠) · burn $0.12/min ⚠ FAST · spent $40.00 + $…
        201 runs · 0.8 run-hours
   RUN  TITLE         STAGE     R   AGE     SPENT           BY        FLAGS
-▸ acme/app                 ▓▓▓▓▓▓▓▓▓▓▓▓░░░░ $30.00 of $40.00 (75%) · burn $0.09/min ⚠ FAST · spent …
   0000 job number 0  coding    r1  12m03s  $1.25           -
   0001 job number 1  coding    r1  12m03s  $1.25           -
   0002 job number 2  coding    r1  12m03s  $1.25           -
@@ -20,5 +19,6 @@ TOTAL  ▓▓▓▓▓▓▓▓▓▓▓▓▓░░░ counted $41.00 of $50.00
   0013 job number 13 coding    r1  12m03s  $1.25           -
   0014 job number 14 coding    r1  12m03s  $1.25           -
   0015 job number 15 coding    r1  12m03s  $1.25           -
-↓ 187 more below
+  0016 job number 16 coding    r1  12m03s  $1.25           -
+↓ 184 more below
 showing active + recent · a: all · ↑↓ select · space fold/expand · x dismiss · PgUp/PgDn scroll · ?…

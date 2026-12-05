@@ -162,22 +162,26 @@ func TestSelectionAndFold(t *testing.T) {
 	x := newTM(t)
 	x.seed()
 	s := x.screen()
-	if !strings.Contains(s, "▸ acme/app") || !strings.Contains(s, "build the") {
-		t.Fatalf("first repository selected:\n%s", s)
+	// One flat list (D3704): no repository heading line is on the screen.
+	if strings.Contains(s, "acme/app") || strings.Contains(s, "acme/lib") {
+		t.Fatalf("a repository header is on the screen:\n%s", s)
+	}
+	if !strings.Contains(s, "build the") {
+		t.Fatalf("the run is not listed:\n%s", s)
 	}
 	x.key("down") // onto acme/app's one run
-	if s = x.screen(); !strings.Contains(s, "▸ r1") || strings.Contains(s, "▸ acme/app") {
+	if s = x.screen(); !strings.Contains(s, "▸ r1") {
 		t.Fatalf("down onto the run:\n%s", s)
 	}
-	x.key("down") // onto the acme/lib header
-	if s = x.screen(); !strings.Contains(s, "▸ acme/lib") {
-		t.Fatalf("down onto the next header:\n%s", s)
+	x.key("down") // onto the acme/lib header (not drawn: nothing marked)
+	x.key("down") // onto acme/lib's one run
+	if s = x.screen(); !strings.Contains(s, "▸ r2") {
+		t.Fatalf("down onto the next run:\n%s", s)
 	}
-	x.key("down") // acme/lib's one run
 	x.key("down") // at the end: stays
 	x.key("up")   // back onto the acme/lib header
 	x.key("space")
-	if s = x.screen(); strings.Contains(s, "fix the o") || !strings.Contains(s, "[1 runs hidden]") {
+	if s = x.screen(); strings.Contains(s, "fix the o") {
 		t.Fatalf("fold:\n%s", s)
 	}
 	x.key("up")
@@ -356,10 +360,11 @@ func TestKillRepoThroughTheModel(t *testing.T) {
 	if s := x.screen(); !strings.Contains(s, "killing…") || !strings.Contains(s, "wrote") {
 		t.Fatalf("killing line stays until the stream shows it:\n%s", s)
 	}
-	// The stream delivers the switch: the line goes, the banner appears.
+	// The stream delivers the switch: the line goes, and the killed
+	// repository's run carries the kill on its own row, with no banner.
 	x.upd(ev(SrcConfig, "/kill", `{"repos":{"acme%2Flib":{"on":true,"by":"me","at":1,"reason":"from fugaro watch"}}}`, x.now))
 	s := x.screen()
-	if strings.Contains(s, "killing…") || !strings.Contains(s, "KILLED by me") {
+	if strings.Contains(s, "killing…") || strings.Contains(s, "KILLED by me") || !strings.Contains(s, "killed") {
 		t.Fatalf("after the stream:\n%s", s)
 	}
 }
@@ -623,8 +628,8 @@ func TestSelectionSurvivesResortTUI(t *testing.T) {
 		t.Fatalf("the key acted on %+v, not the repository selected when it was pressed", x.execs)
 	}
 	// And the cursor itself followed the repository, not the row.
-	if !strings.Contains(x.screen(), "▸ acme/lib") {
-		t.Fatal(x.screen())
+	if x.m.cur.Slug != "acme%2Flib" || x.m.cur.Run != "" {
+		t.Fatalf("cursor = %+v, want the acme/lib header", x.m.cur)
 	}
 }
 
@@ -805,7 +810,9 @@ func TestHostileTextNeverReachesScreen(t *testing.T) {
 		ev(SrcConfig, "/", `{}`, at), ev(SrcGlobal, "/", `{}`, at), ev(SrcRepos, "/", `{}`, at),
 		ev(SrcAgents, "/", `{`+strconv.Quote(budget.Key("evil\x1b[2Jrepo"))+`:{"r1":`+string(hostile)+`}}`, at))
 	s := x.screen()
-	if strings.ContainsAny(s, "\x1b\x07\u202e\u200b") || !strings.Contains(s, "evilrepo") {
+	// The flat frame draws no repository name, so the hostile repo string has
+	// no cell at all; the hostile title is the one it must sanitise on screen.
+	if strings.ContainsAny(s, "\x1b\x07\u202e\u200b") || !strings.Contains(s, "titlenext") {
 		t.Fatalf("%q", s)
 	}
 }
@@ -932,7 +939,14 @@ func TestProgramSmoke(t *testing.T) {
 		n, _ := f.Value("config/kill/repos/lib").(map[string]any)
 		return n != nil && n["on"] == true && n["by"] == "tester@x.io"
 	})
-	waitFor("the banner from the stream", func() bool { return strings.Contains(out.String(), "KILLED by tester@x.io") })
+	waitFor("the killed flag from the stream", func() bool {
+		for _, l := range strings.Split(out.String(), "\n") {
+			if strings.Contains(l, "t-r1") && strings.Contains(l, "killed") {
+				return true
+			}
+		}
+		return false
+	})
 	pw.Write([]byte("q"))
 	select {
 	case err := <-done:
