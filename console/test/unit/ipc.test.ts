@@ -2389,11 +2389,13 @@ const WELL_FORMED: Record<OperationName, Record<string, unknown>> = {
   // undeclared key (the pins below read that back).
   'fleet.halt': {},
   // The whole stage-timing record (the console-fixes plan's GF7, D3715): the one
-  // payload of this surface that is an object rather than a scalar, validated by
-  // `isPerfRecord` and nothing else. `screen` and the stage names are the
-  // contract's closed sets, and every number is a whole millisecond or a node
-  // count inside the contract's bounds.
-  'perf.log': { record: { screen: 'graph', stages: { fetch: 1, transform: 2, layout: 3, render: 4 }, nodes: 10 } },
+  // payload of this surface that is an object rather than a scalar, and the one
+  // whose member sends it positionally -- so the payload **is** the record, and
+  // `validateArguments` wraps it under the row's one key rather than reading it
+  // off a field. It is validated by `isPerfRecord` and nothing else. `screen`
+  // and the stage names are the contract's closed sets, and every number is a
+  // whole millisecond or a node count inside the contract's bounds.
+  'perf.log': { screen: 'graph', stages: { fetch: 1, transform: 2, layout: 3, render: 4 }, nodes: 10 },
 }
 
 const RUN_ID = '20261016-121029-4a1b'

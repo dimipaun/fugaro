@@ -4827,7 +4827,19 @@ function payloadWidth(payload: object, keys: readonly string[]): number {
  */
 export function validateArguments(name: OperationName, raw: unknown): ArgumentDecision {
   const operation = operationFor(name)
-  const supplied: unknown = raw === undefined ? {} : raw
+  // The perf log's one argument is a whole record, and its member sends it
+  // **positionally**, so what arrives on the channel is the record itself rather
+  // than an object holding one (contract
+  // `docs/console-fixes-dec/contract-perf.md`: "the argument is one
+  // `PerfRecord`"). Wrapping it under its one declared key here, before the
+  // key-by-key path, is what lets that path stay uniform: it would otherwise
+  // look for a `record` field no caller sends and refuse the record's own keys
+  // as undeclared. `isPerfRecord`, run by the `perfRecord` kind below, is still
+  // the whole reading of it.
+  const only: ArgumentSpec | undefined = operation.args.length === 1 ? operation.args[0] : undefined
+  const wrapped: unknown =
+    only !== undefined && only.kind === 'perfRecord' && raw !== undefined ? { record: raw } : raw
+  const supplied: unknown = wrapped === undefined ? {} : wrapped
   if (!isPlainPayload(supplied)) {
     return refuse(`${operation.name} takes a plain object of arguments`)
   }

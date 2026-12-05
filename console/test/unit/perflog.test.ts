@@ -8,7 +8,7 @@
 // record beyond the twentieth in a second is dropped, a file past 1 MB rotates
 // and only three generations are kept, and a line is exactly the record.
 
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 
 import {
   PERF_LOG_FILES,
@@ -18,6 +18,9 @@ import {
 } from '../../src/main/perflog'
 import type { PerfLogFs } from '../../src/main/perflog'
 import { validateArguments } from '../../src/main/ipc'
+import { createConsoleBridge } from '../../src/preload/index'
+import type { RendererLike } from '../../src/preload/index'
+import { stageTimer } from '../../src/renderer/perf'
 import type { PerfRecord } from '../../src/shared/perf'
 
 const LOG_DIRECTORY = '/logs'
@@ -70,7 +73,10 @@ function record(overrides: Partial<PerfRecord> = {}): PerfRecord {
 
 describe('the operation takes one record and nothing else', () => {
   it('accepts the well-formed record and serialises it to the line main writes', () => {
-    const decision = validateArguments('perf.log', { record: record() })
+    // The record is the payload, not a field of it: the member sends it
+    // positionally (`logPerf(record)`), which is why `validateArguments` wraps it
+    // under the row's one key and the handler reads a serialised string back.
+    const decision = validateArguments('perf.log', record())
     expect(decision.ok).toBe(true)
     if (!decision.ok) return
     expect(decision.args['record']).toBe(JSON.stringify(record()))
@@ -79,7 +85,9 @@ describe('the operation takes one record and nothing else', () => {
   it('refuses a record whose stage value is an argv string', () => {
     // The red step: the string a screen must never be able to put in the log.
     const decision = validateArguments('perf.log', {
-      record: { screen: 'graph', stages: { fetch: 'fugaro run' }, nodes: 10 },
+      screen: 'graph',
+      stages: { fetch: 'fugaro run' },
+      nodes: 10,
     })
     expect(decision.ok).toBe(false)
   })
@@ -96,7 +104,7 @@ describe('the operation takes one record and nothing else', () => {
       { screen: 'graph', stages: {}, nodes: 1, project: 'acme/app' },
     ]
     for (const value of bad) {
-      expect(validateArguments('perf.log', { record: value }).ok, JSON.stringify(value)).toBe(false)
+      expect(validateArguments('perf.log', value).ok, JSON.stringify(value)).toBe(false)
     }
   })
 })
@@ -161,5 +169,36 @@ describe('the file rotates at 1 MB and keeps three generations', () => {
     expect(fs.files.get(ROTATED(2))).toBe('one')
     expect(fs.files.get(ROTATED(1))).toBe('x'.repeat(PERF_LOG_MAX_BYTES))
     expect(fs.files.get(LIVE)).toBe(`${JSON.stringify(record())}\n`)
+  })
+})
+
+describe('the renderer to main path', () => {
+  afterEach(() => {
+    delete (globalThis as { fugaro?: unknown }).fugaro
+  })
+
+  it('sends stageTimer’s record through the bridge in the shape validateArguments admits', () => {
+    // The end-to-end half: the timer hands the record to the preload member, the
+    // bridge forwards it on the channel, and the main process's gate must admit
+    // exactly what arrived. The record travels **bare** -- `logPerf(record)`, not
+    // `logPerf({record})` -- and a shape the gate refuses is silent in the app,
+    // because the renderer voids the reply, so the three are pinned as one path.
+    const sent: unknown[] = []
+    const renderer: RendererLike = {
+      invoke: (channel, ...args) => {
+        sent.push({ channel, args })
+        return Promise.resolve({ ok: true, data: null })
+      },
+    }
+    ;(globalThis as { fugaro?: unknown }).fugaro = createConsoleBridge(renderer)
+    const timer = stageTimer('graph')
+    timer.stage('fetch', 12)
+    timer.finish(3)
+
+    expect(sent).toHaveLength(1)
+    const call = sent[0] as { channel: string; args: readonly unknown[] }
+    expect(call.channel).toContain('perf.log')
+    const decision = validateArguments('perf.log', call.args[0])
+    expect(decision.ok, decision.ok ? '' : decision.reason).toBe(true)
   })
 })
