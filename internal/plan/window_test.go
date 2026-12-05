@@ -5,7 +5,9 @@ import (
 	"reflect"
 	"sort"
 	"strconv"
+	"strings"
 	"testing"
+	"time"
 )
 
 // The window tests (GW2a) are all one shape: a plan status document built by
@@ -128,17 +130,19 @@ func TestWindowCountsDone(t *testing.T) {
 	}
 }
 
-func TestWindowKeepsAMergeUnknownTask(t *testing.T) {
-	// Done means merged: a task whose pull request nobody could confirm carries
-	// the mark and is open, so it is drawn — the screen still has to ask about
-	// it — and it is not part of the done count.
+func TestWindowDoneByOutcome(t *testing.T) {
+	// The run's outcome decides (D3708): a task whose latest run ended done with
+	// a merge nobody could confirm carries the mark and is closed all the same —
+	// it is a figure in the done count, not a node a screen still has to ask
+	// about. The plain read keeps such a task open (StateNode.Closed), which is a
+	// different read's rule.
 	unknown := StateNode{ID: "u1", Title: "task u1", State: StateDone, Mark: MergeUnknown}
 	got := Window([]StatePlan{windowPlan("p", unknown, windowDone("d1"))}).Plans[0]
-	if want := []string{"u1"}; !reflect.DeepEqual(nodeIDs(got.Nodes), want) {
-		t.Errorf("nodes: got %v, want %v", nodeIDs(got.Nodes), want)
+	if len(got.Nodes) != 0 {
+		t.Errorf("nodes: got %v, want none: a done task is counted, whatever its merge mark", nodeIDs(got.Nodes))
 	}
-	if got.DoneCount != 1 {
-		t.Errorf("done_count: got %d, want 1", got.DoneCount)
+	if got.DoneCount != 2 {
+		t.Errorf("done_count: got %d, want 2", got.DoneCount)
 	}
 }
 
@@ -158,6 +162,53 @@ func TestWindowWithNoOpenNodeIsOneDoneNode(t *testing.T) {
 	}
 	if got.DoneCount != 3 {
 		t.Errorf("done_count: got %d, want 3", got.DoneCount)
+	}
+}
+
+func TestWindowFoldsQuietPlans(t *testing.T) {
+	// D3709's rule, both halves. A plan is quiet when it has no running or ready
+	// task and no run inside the fourteen days: it is folded out of the window
+	// and into one node, whose ids are in the walk's own order. A plan with a
+	// running or a ready task is never quiet, however stale its runs, and a plan
+	// whose last run is inside the window is not quiet either.
+	now := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
+	old, recent := now.Add(-30*24*time.Hour), now.Add(-time.Hour)
+	notStarted := func(id string) []StateNode {
+		return []StateNode{{ID: id, Title: "task " + id, State: StateNotStarted}}
+	}
+	plans := []StatePlan{
+		windowPlan("ready", windowTask("a1")),                           // a ready task: never quiet
+		windowPlan("running", StateNode{ID: "r1", State: StateRunning}), // a running task: never quiet
+		windowPlan("fresh", notStarted("x1")...),                        // its run is inside the window
+		windowPlan("plans/abandoned", notStarted("y1")...),              // dormant, with a run long past
+		windowPlan("never", notStarted("z1")...),                        // dormant, and no run at all
+	}
+	last := map[string]time.Time{
+		"ready": old, "running": old, "fresh": recent, "plans/abandoned": old,
+		// "never" is absent: a plan no run has worked on.
+	}
+	kept, quiet := FoldQuiet(plans, last, now)
+	var keptIDs []string
+	for _, p := range kept {
+		keptIDs = append(keptIDs, p.ID)
+	}
+	if want := "ready running fresh"; strings.Join(keptIDs, " ") != want {
+		t.Errorf("kept = %v, want %q", keptIDs, want)
+	}
+	if quiet == nil {
+		t.Fatalf("quiet = nil, want the folded plans")
+	}
+	if quiet.Count != 2 {
+		t.Errorf("quiet.count = %d, want 2", quiet.Count)
+	}
+	if want := "plans/abandoned never"; strings.Join(quiet.Plans, " ") != want {
+		t.Errorf("quiet.plans = %v, want %q in the walk's own order", quiet.Plans, want)
+	}
+
+	// And the node is absent — nil, not an empty one — when nothing is quiet, so
+	// a read that folded no plan carries no `quiet` member at all.
+	if _, none := FoldQuiet([]StatePlan{windowPlan("ready", windowTask("a1"))}, last, now); none != nil {
+		t.Errorf("quiet = %+v, want nil when no plan is dormant", none)
 	}
 }
 

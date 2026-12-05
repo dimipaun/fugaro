@@ -42,6 +42,12 @@ spec, the reconciliation wins.
   the release after the 0.26.0 that carries B3.4's fetch — and its `### For operators` is the two
   commands the flip owes (`fugaro update`, then `fugaro update --repo` per repository to switch),
   with a repository that is not switched keeping every mount, before and after.
+- **2026-12-05: B4.9's build half is withdrawn (owner, option A of #4889; #4903).**
+  `config.BuildServedSecretClasses` is `git` alone: a repository's build runs as its build account,
+  which cannot mint the ID token the service asks for and is given no self-grant, so its builds
+  mount their credentials again and the account keeps its accessors. The check job's served clone (class
+  `git`) stays. The class `build` comes back only after the build account holds
+  `roles/iam.serviceAccountOpenIdTokenCreator` on itself, which is an owner decision (option B).
 - **The owner's answers of 2026-10-27 that shape the plan** (reconciliation §5):
   - **D490:** S0 in **0.13.0**; the Bitbucket proxy (S1) in **0.14.0** — the owner moved S1's proxy
     chain to **0.15.0** on 2026-10-30 (below), so 0.14.0 carries only S1's inert and data-only
@@ -156,7 +162,7 @@ not one whose branch fails `task.BranchRE` (G6).
 | **S1** | **0.15.0**, then the flip after it (O7) | The Bitbucket proxy for per-repository jobs of opted-in installations and the re-planned Bitbucket S2 tasks ship in 0.15.0 (owner, 2026-10-30); 0.14.0 ships only the inert and data-only pieces — policy v4 with the block and the `proxy` switch (BW-T2.1, BW-T2.3), the API-root pin (BW-T2.8), the bundle's Bitbucket token (B1.2), the proxy's parser and rules (B1.3, B1.4), the empty flip list (B1.8) and the operator draft (B1.13 part one); Check 191 runs against the released 0.15.0; the flip (B1.13 part two) and Check 192 follow in the next release | Inert on upgrade: a repository is proxied only when the owner publishes `proxy: true` (B1.7); the mount stays until the flip list is filled (B1.13); in 0.14.0 no run is proxied at all, whatever the node says. The policy v4 bump itself is a lockstep upgrade (D477) |
 | **S2** | **0.26.0** (the flip, B2.7; the tasks before it landed as they were merged, B2.2's runner half in 0.25.0) | Every `agent.auth` mode through the service (D498): `api-key` and `oauth` on the switch, then their mounts dropped (B2.1–B2.9; D2070–D2072 answered). The owner launched the chain on 2026-11-18, with the owner-run checks (B2.6, B2.8) moved to after the flip | The flip landed (B2.7, D2072): a SWITCHED `api-key` or `oauth` repository's job gives up the two Claude mounts — the Anthropic key and the Claude OAuth token — and keeps every provider key it mounts (R6, D1634); a repository the switch holds off keeps every mount |
 | **S3** | unscheduled | Workflow `secrets:` through a vault fetch (D491, D1267): the record, the route, the grant, the runner's fetch, then the flip (B3.1–B3.10; D2073–D2075 answered) | Until B3.8's flip: a mounted value always wins |
-| **S4** | unscheduled | The build exception's exit: builds and the image check through the service (D491, U4), gated on Check 195 (B4.1–B4.11; D2076, D2077 answered) | Until B4.9's flip |
+| **S4** | unscheduled | The build exception's exit: builds and the image check through the service (D491, U4), gated on Check 195 (B4.1–B4.11; D2076, D2077 answered) | Until B4.9's flip; its build half is withdrawn (2026-12-05) until the build account can mint its own ID token |
 | **S5** | unscheduled | Shared project jobs at the service (the credentials plan's C3.9 general half), then Bitbucket shared jobs (D505) (B5.1–B5.9; D2078, D2079 answered) | Until B5.7's flip |
 
 Considered and not planned: the spec's RTDB token store (D494), GitHub through the proxy (D497b),
@@ -995,6 +1001,9 @@ name any repository its identity names (G21 binds it to the profile; D475 is the
 - **Depends on:** B4.7 on a release.
 
 ##### B4.9: The S4 flip — SECURITY-SENSITIVE, owner-gated
+
+**Build half withdrawn (2026-12-05, #4889, #4903):** the list is `{"git"}`; `build` waits on the
+build account's self-grant, an owner decision. The record below is the task as planned.
 
 - **Files:** `internal/config/providers.go` (`BuildServedSecretClasses`, empty, then `{"git", "build"}`), `deploy/terraform/gcp/modules/repo/build.tf` (`google_secret_manager_secret_iam_member.build` dropped for a switched repository), `deploy/terraform/gcp/modules/repo/check.tf` (its `secret_key_ref` mounts dropped likewise), `internal/backend/gcp/build.go` and `internal/backend/gcp/catalog.go` (no `availableSecrets` for a switched repository), `internal/infra/spec.go` (the repository's `build_secrets` empty when switched), `deploy/terraform/terraform_test.go` (mirror guard), the tftest, golden plans, `deploy/terraform/secret_readers_test.go` and `docs/secrets-brokering/secret-readers.md` (E3, E6 leave for switched repositories), `.claude/rules/credentials-service.md`, the release's `### For operators`.
 - **Tests:** `TestBuildServedClassesMatchTheModule`, `TestEmptyBuildListChangesNothing`, `TestFilledBuildListDropsTheBuildAccessor`, `TestFilledBuildListDropsTheCheckMounts`, `TestSwitchedBuildRequestHasNoAvailableSecrets`; `TestUpdateLeavesARunInFlightRunning`.

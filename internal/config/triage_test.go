@@ -44,17 +44,10 @@ func TestTriageIsARunStage(t *testing.T) {
 // model and account (D1848), so under api-key it is one of the stages the
 // run's single Claude account serves, beside the senior review and the
 // adversarial review (docs/mixed-credentials/spec.md §11, "An allow-list,
-// not a denylist"). A coder's stage is still refused, so the list did not
-// widen into "any stage".
+// not a denylist").
 func TestTriageIsAMixedAccountStage(t *testing.T) {
 	if !slices.Contains(MixedAccountStages, "triage") {
 		t.Fatalf("MixedAccountStages = %v, want triage among them: the stage runs on the senior reviewer's model and account (D1848)", MixedAccountStages)
-	}
-	if ps := CheckStageAccountMix("api-key", map[string]string{"triage": "acme-overflow"}, "stages"); len(ps) != 0 {
-		t.Errorf("CheckStageAccountMix(api-key, an account for triage) = %+v, want none", ps)
-	}
-	if ps := CheckStageAccountMix("api-key", map[string]string{"implement": "acme-overflow"}, "stages"); len(ps) == 0 {
-		t.Error("CheckStageAccountMix admitted an account for the implement stage: the coder's stages keep the provider key the gateway holds")
 	}
 	// The two stages the list already named keep their places, and triage
 	// comes last of the three: the launch reads the list in order to decide

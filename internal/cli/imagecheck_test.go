@@ -401,9 +401,16 @@ func TestImageCheckFetchesFromTheService(t *testing.T) {
 	if len(lines) != 1 || lines[0].Decision != imagecheck.Rebuild || buildPosts(f.fb) != 1 {
 		t.Fatalf("lines = %+v, builds = %d", lines, buildPosts(f.fb))
 	}
-	subs, _ := f.fb.Last()["substitutions"].(map[string]any)
-	if got := subs["_CREDENTIALS_SERVICE_URL"]; got != srv.URL {
-		t.Errorf("the rebuild's substitutions name %v, want the service %q: its credential step fetches there too", got, srv.URL)
+	// The rebuild runs in Cloud Build as the build account, which cannot mint
+	// the ID token the service asks for: with the build class withdrawn it
+	// mounts the git credential and names no address.
+	last := f.fb.Last()
+	subs, _ := last["substitutions"].(map[string]any)
+	if got := subs["_CREDENTIALS_SERVICE_URL"]; got != "" {
+		t.Errorf("the rebuild's substitutions name the service %v, want none: its credential step would fetch instead of reading its mount", got)
+	}
+	if v, _ := last["availableSecrets"].(map[string]any); v == nil {
+		t.Errorf("the rebuild names no secret: availableSecrets = %v", last["availableSecrets"])
 	}
 }
 

@@ -141,21 +141,30 @@ func projectRetiredKeyNames() string {
 	return strings.Join(paths, ", ")
 }
 
-// rewriteLayerRouting is the converge's tail step: the retired routing keys out
-// of the published layer and out of this machine's own layer file, and the same
-// removal offered, as a diff, out of every enrolled repository's file. It
-// writes no repository's working tree and it asks nothing.
-func (e *initEngine) rewriteLayerRouting(ctx context.Context) {
-	r, o := e.r, e.r.o
-	if r == nil || e.lc == nil || o.doorName() != updateDoor.name || o.planOnly {
-		return
+// rewritesTheLayer is whether this run is one that takes the retired keys out:
+// the update door's, and not one that only plans.
+func (e *initEngine) rewritesTheLayer() bool {
+	return e.r != nil && e.lc != nil && e.r.o.doorName() == updateDoor.name && !e.r.o.planOnly
+}
+
+// stripTheLayerFirst takes the retired routing keys out of the published layer
+// and this machine's layer file before the first stage: this release refuses a
+// layer that writes one, and the images stage's rebuild resolves against it,
+// so a tail step would come after the stage that already failed on it.
+func (e *initEngine) stripTheLayerFirst(ctx context.Context) {
+	if e.rewritesTheLayer() {
+		e.rewriteTheLayer(ctx)
 	}
-	// The repositories' files first: they are the offer, which no state of the
-	// layer's own read can take away. It is not gated by the session — it writes
-	// nothing — though a session's enrolled read is refused, so there it shows
-	// no file (rewriteTheLayer is where the session's own refusal is decided).
-	e.offerRetiredKeyRemoval(ctx)
-	e.rewriteTheLayer(ctx)
+}
+
+// rewriteLayerRouting is the converge's tail step: the removal of the retired
+// routing keys offered, as a diff, out of every enrolled repository's file. It
+// writes no repository's working tree and it asks nothing. The layer's own two
+// documents were rewritten before the first stage (stripTheLayerFirst).
+func (e *initEngine) rewriteLayerRouting(ctx context.Context) {
+	if e.rewritesTheLayer() {
+		e.offerRetiredKeyRemoval(ctx)
+	}
 }
 
 // offerRetiredKeyRemoval prints, for every enrolled repository whose
@@ -255,7 +264,10 @@ func (e *initEngine) rewriteTheLayer(ctx context.Context) {
 	// belong to the refusal that points at them ("shown above"), which is the
 	// only path they are read on.
 	var held bytes.Buffer
-	gen, err = publishLayer(ctx, &held, b, l, false, at, rec, nil)
+	// executable is true because out is data with only the retired paths
+	// removed: its commands are the object's own, but the object no longer
+	// parses, so the gate would count every executable key as changed.
+	gen, err = publishLayer(ctx, &held, b, l, true, at, rec, nil)
 	if err != nil {
 		fmt.Fprint(r.w, held.String())
 		r.warn(fmt.Sprintf(layerRoutingWriteWarn, names, config.LayerKey, safetext.FieldErr(err)))

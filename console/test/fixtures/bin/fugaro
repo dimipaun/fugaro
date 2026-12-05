@@ -43,12 +43,21 @@
 #     (Task 3.4c), and it is the *whole* recording: the stub prints it and
 #     exits 0, which is the stream's own end and the supervisor's cue to restart
 #     it, exactly as a real `watch` that returned cleanly would be.
-#   * `plan status --json [--all] --project P` -- the document in
+#   * `plan status --json [--all] [--no-merges] --project P` -- the document in
 #     `plan-status.json` beside it, which `cliStub.ts` writes from the committed
 #     `test/fixtures/plan-status.json` (GV2.1). This is the read the **Graph**
 #     view makes (GV2.3b), and it is the one the stub answers with `--all` and
-#     without it alike: `--all` is the screen's own control over how much of the
-#     document the CLI lists, and the document is the same document.
+#     `--no-merges` and without either: `--all` is the screen's own control
+#     over how much of the document the CLI lists, and `--no-merges` is the flag
+#     it asks for above `PLAN_STATUS_NO_MERGES_CLI_FLOOR` so the canvas read
+#     skips the merge section -- the document is the same document either way.
+#   * `orchestrator map --json --project P` -- the document in
+#     `orchestrator-map.json` beside it, which `cliStub.ts` writes from the
+#     committed `test/fixtures/orchestrator-map.json`. This is the read the
+#     **Coordinator** view makes (the console-fixes plan's CG7a; C-ORCH's
+#     document; D3221), and the tab names the CLI version it needs below
+#     `ORCHESTRATOR_MAP_CLI_FLOOR` rather than spawning a command an older
+#     binary does not have.
 #   * `report --json [--by B] [--since S] [--until D] [--repo R] --project P` --
 #     one document per `--since`, in `spend-report-<since>.json` beside it, which
 #     `cliStub.ts`'s `seedSpend` writes. This is the read the **Spend** view's
@@ -214,7 +223,7 @@ refuse() {
 # failing spec's message is the only place a reader learns what it would have
 # answered.
 refuse_allowlist() {
-  echo "the stub fugaro answers 'version', 'config list --json', 'plan status --json', 'doctor --json', 'watch --json', 'report --json', 'budget show --json', 'budget kill --all', 'models ls --json', 'settings --json', 'settings set|unset', 'managed status --json', 'project policy show --json', 'project repos ls --json', 'project repos status --json', 'runs summary --json' and 'run --task-file - --json', and was asked for '$1'" >&2
+  echo "the stub fugaro answers 'version', 'config list --json', 'plan status --json', 'doctor --json', 'watch --json', 'report --json', 'budget show --json', 'budget kill --all', 'models ls --json', 'settings --json', 'settings set|unset', 'managed status --json', 'project policy show --json', 'project repos ls --json', 'project repos status --json', 'runs summary --json', 'orchestrator map --json' and 'run --task-file - --json', and was asked for '$1'" >&2
   exit 2
 }
 
@@ -448,8 +457,11 @@ case "$command" in
     fi
     ;;
   plan)
-    # `plan status --json` takes one flag of its own -- `--all`, the Graph
-    # screen's control over how much of the document the CLI lists -- and then
+    # `plan status --json` takes two flags of its own -- `--all`, the Graph
+    # screen's control over how much of the document the CLI lists, and
+    # `--no-merges`, the flag the screen asks for above
+    # `PLAN_STATUS_NO_MERGES_CLI_FLOOR` so the canvas read skips the merge
+    # section (the merge read follows it as a section of its own) -- and then
     # the `--project` every read carries, which the loop above has already held
     # to the seeded project. Anything else is refused rather than ignored: a
     # stub that answered whatever it was asked would hide a console asking for
@@ -460,7 +472,7 @@ case "$command" in
     shift 2
     while [ $# -gt 0 ]; do
       case "$1" in
-        --all)
+        --all | --no-merges)
           shift
           ;;
         --project | --config)
@@ -478,6 +490,40 @@ case "$command" in
       refuse 'no plan document is seeded beside this stub'
     fi
     cat "${here}/plan-status.json"
+    ;;
+  orchestrator)
+    # The Coordinator tab's one read (the console-fixes plan's CG7a; C-ORCH's
+    # document, `internal/orchestrator/mapdoc.go`; D3221): `orchestrator map
+    # --json --project P`, the project's active orchestrators, the connections
+    # between them and the coordinator's heartbeat, in `orchestrator-map.json`
+    # beside this script, which `cliStub.ts` writes from the committed
+    # `test/fixtures/orchestrator-map.json`. `map` is the verb and `--json` the
+    # row's fixed flag -- the console's spawn row is `orchestrator map --json`
+    # and declares no argument of its own -- so any other word is refused
+    # rather than answered. Unseeded, the read is refused by name, because the
+    # tab's drawing is a function of this document and a stub that invented one
+    # would answer a question about a project nobody read.
+    if [ "${1:-}" != 'map' ] || [ "${2:-}" != '--json' ]; then
+      refuse_allowlist 'orchestrator'
+    fi
+    shift 2
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --project | --config)
+          if [ $# -lt 2 ]; then
+            refuse "'orchestrator map --json' was given '$1' with no value"
+          fi
+          shift 2
+          ;;
+        *)
+          refuse "'orchestrator map --json' was asked for '$1'"
+          ;;
+      esac
+    done
+    if [ ! -f "${here}/orchestrator-map.json" ]; then
+      refuse 'no orchestrator map document is seeded beside this stub'
+    fi
+    cat "${here}/orchestrator-map.json"
     ;;
   models)
     # The Project tab's read-only models panel (console 0.119.0, contract

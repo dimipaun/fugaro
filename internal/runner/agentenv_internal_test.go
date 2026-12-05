@@ -275,7 +275,7 @@ func TestMixedRunStageEnvKeys(t *testing.T) {
 // stage the ruling does not admit — the coder's own, the cheap first review,
 // a fix — is never served by the account: the allow-list is the program's,
 // not the node's, and a node that named one would have been refused before the
-// launch (config.CheckStageAccountMix).
+// launch (the retired stage-account mix rule).
 func TestMixedRunStagesNotNamedByTheKeyKeepTheGateway(t *testing.T) {
 	named := mixedStageRun(t, nil)
 	for _, stage := range []string{"implement", "review_first", "review", "adversarial", "fix"} {

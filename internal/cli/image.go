@@ -463,6 +463,9 @@ func runImageBuildCloud(cmd *cobra.Command, o imageBuildOptions) error {
 		return err
 	}
 	spec.CredentialsServiceURL = serviceURL
+	if err := refuseServedOnOldBase(base, serviceURL); err != nil {
+		return err
+	}
 	spec.NoSmoke = o.noSmoke
 	b, err := gcp.NewBuilder(ctx, env.gcp, lc.BuildRegion())
 	if err != nil {
@@ -526,6 +529,10 @@ func runImageBuildCloud(cmd *cobra.Command, o imageBuildOptions) error {
 	case err != nil:
 		return failStep(sr.rep, step, withLease(remote(err), lease.release(ctx)))
 	}
+	// Recorded before it is waited for: a build that fails where its own record
+	// step never runs is one fugaro can still name (buildrecord.go).
+	rec := submittedBuild(lc, repo, name, base, res)
+	warnBuildRecord(cmd.ErrOrStderr(), recordBuild(ctx, lc, rs.Slug, name, rec), res.LogURL)
 	// The sentence this command has always printed on stdout is the step's own
 	// line now: one line per step, on the screen and in the log.
 	if o.noWait {
@@ -550,6 +557,11 @@ func runImageBuildCloud(cmd *cobra.Command, o imageBuildOptions) error {
 		done.LogURL = res.LogURL
 	}
 	res = done
+	// The wait's answer is written only when it really saw the end: a build
+	// nobody watched is not one that succeeded (imagecheck.Build.Status).
+	if gcp.TerminalStatus(res.Status) {
+		warnBuildRecord(cmd.ErrOrStderr(), recordBuild(ctx, lc, rs.Slug, name, endedBuild(rec, res)), res.LogURL)
+	}
 	if waitErr != nil {
 		waitErr = remote(waitErr)
 	}
@@ -638,6 +650,11 @@ func buildRecordNote(lc *localcfg.Config) string {
 // a request submitted without the address would name no secret and no service
 // and fail at its credential step, long after it was billed.
 func buildServiceURL(lc *localcfg.Config, repo string, plan bool) (string, error) {
+	// A root applied while the build class was served still records the
+	// switch on; with the class withdrawn its build mounts again.
+	if !config.BuildServesClass(config.BuildSecretClassBuild) {
+		return "", nil
+	}
 	if !plan && !appliedBuildMountsServed(lc, repo) {
 		return "", nil
 	}

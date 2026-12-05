@@ -7,11 +7,10 @@
 //
 // **What is real here and what is not.** Everything the console owns is real:
 // the window, the CSP, the entry that booted it, `renderer/gating.js` and
-// `renderer/writes.js` out of `dist/`, and the header's own Halt fleet control,
-// which the running app drew -- this spec reads it rather than drawing one. What
-// is stood in for is the **CLI**: no release carries `user ls --me`, so
-// `WHOAMI_CLI_FLOOR` is `null` (`src/shared/version.ts`) and a real console asks
-// nobody for a role; the allow-list row (AL) is not landed either, so the
+// `renderer/writes.js` out of `dist/`. What is stood in for is the **CLI**: no
+// release carries `user ls --me`, so `WHOAMI_CLI_FLOOR` is `null`
+// (`src/shared/version.ts`) and a real console asks nobody for a role; the
+// allow-list row (AL) is not landed either, so the
 // bridge has no `whoAmI` member to answer one. A spec that wanted a role out of a
 // real binary would therefore be asserting a read no installation can perform
 // today. Instead it hands the real `gateFrom`/`readGate` the bridge and the
@@ -20,15 +19,20 @@
 // fill in -- so what is asserted below is the drawing for each role this console
 // will meet, through the code that will draw it.
 //
-// **Two halves of RB4, and both are here.** The first is the header's own
-// control, which nothing answered for: with no role read, `can` allows every
-// action, so the More menu's Halt fleet is drawn as the live button it is
-// (HM1, D3544) and carries none of the refusal's marks. The second
-// is a role that was read: a viewer's controls are disabled with a tooltip
-// naming the role they need and the viewer's own, an operator's two run actions
-// are left to this release's sentence and only the admin's are refused, and a
-// project-level action is refused to an admin whose role is held elsewhere
-// (`EffectiveAtProject`, F19).
+// **The claim here is a role that was read.** A viewer's controls are disabled
+// with a tooltip naming the role they need and the viewer's own, an operator's
+// two run actions are left to this release's sentence and only the admin's are
+// refused, and a project-level action is refused to an admin whose role is held
+// elsewhere (`EffectiveAtProject`, F19).
+//
+// **And the menu's own halt, on the same gate** (console-fixes December plan,
+// AM4; D3701). The last describe is a second, reduced-mode console: the Fleet
+// menu's `fleet-halt` item is disabled where the mode withholds the kill view,
+// and a click forced on it -- the item is disabled, so only a forced click
+// reaches the handler -- is refused with the same sentence the same operation
+// answers over IPC. The menu calls `lapseHandlers(reducedModeHandlers(…))`'s
+// `fleet.halt` object the IPC surface is built from, so the two doors are one
+// gate; that the shipped wiring really is that object is what this proves.
 //
 // **Drawn, never raw.** As in `skew.spec.ts` and `live.spec.ts`, the drawing goes
 // through `executeJavaScript`: the console's CSP refuses an inline `<script>`, and
@@ -44,9 +48,11 @@ import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import type { ElectronApplication, Page } from '@playwright/test'
 
+import { REDUCED_REFUSAL } from '../../src/main/ipc'
+import { HALT_FLEET_ITEM_ID } from '../../src/main/picker'
 import { WRITE_UNAVAILABLE } from '../../src/renderer/writes'
 import { WHOAMI_CLI_FLOOR } from '../../src/shared/version'
-import { inRangeCliStub } from '../support/cliStub'
+import { installCliStub, inRangeCliStub } from '../support/cliStub'
 import type { CliStub } from '../support/cliStub'
 import { launchConsole } from '../support/launch'
 
@@ -162,8 +168,8 @@ function bundle(body: string): string {
 /**
  * Control is one write control this console draws, named as RB4's table names
  * the thing it does: the control's own class and label as its screen draws them
- * (`entry.ts`'s Halt fleet, and the three in `screens/`), and the action the
- * table is keyed by.
+ * (the three in `screens/`, and the project-level probe below), and the action
+ * the table is keyed by.
  *
  * The labels are placed here as strings rather than imported: this spec draws
  * them through `disabledWrite` itself, because the screens do not pass a
@@ -189,8 +195,9 @@ const CONTROLS: readonly Control[] = Object.freeze([
   Object.freeze({ className: 'live-reap', label: 'Reap', action: 'cancel' }),
   // The Projects screen's kill switch for one repository (`ActionManageRepo`).
   Object.freeze({ className: 'projects-kill-action', label: 'Kill', action: 'manage-repo' }),
-  // The header's Halt fleet, the More menu's one item: a project-level write
-  // (`ActionManageProject`), held only at project scope.
+  // A project-level write (`ActionManageProject`), held only at project scope.
+  // The class and label are this probe's own: the header control they were named
+  // for is gone (AM3), and this draws the action the table is keyed by.
   Object.freeze({ className: 'console-more-item', label: 'Halt fleet', action: 'manage-project' }),
 ])
 
@@ -272,14 +279,6 @@ function anEnvelope(document: Record<string, unknown>): string {
  * as a role (`new-bridge.ts`'s `refused`). */
 const A_REFUSAL = JSON.stringify({ ok: false, reason: 'the fugaro binary refused this read' })
 
-/** HEADER_HALT_SELECTOR is the header's own Halt fleet control as the entry
- * draws it: the More menu's one item, inside the shell's `header`, which is a
- * direct child of `body` -- so the selector cannot reach the probe section this
- * spec mounts, which draws a control with the same class. The menu is `hidden`
- * while folded and the item is inside it, which is why the reader asks for an
- * attached node rather than a visible one. */
-const HEADER_HALT_SELECTOR = 'body > header .console-more-item'
-
 /** Drawn is one control as the document holds it, before the class the case
  * looked it up by is put back on it (`Probe`). */
 interface Drawn {
@@ -305,19 +304,13 @@ interface Mounted {
   readonly gateRole: string | null
   readonly gateScope: string | null
   readonly probes: readonly Probe[]
-  /** headerHalt is the app's own header control -- the More menu's item -- which
-   * this spec looks up in the header rather than drawing, so it carries no
-   * `className` of its own. */
-  readonly headerHalt: Drawn | null
 }
 
-/** mounted reads every probe control back out of the mount, the role the gate
- * answered, and the header's own Halt fleet control out of the app's header --
- * by `HEADER_HALT_SELECTOR` and not a bare class lookup, because the probe
- * section draws a control with the same class inside `#console-mount`. */
+/** mounted reads every probe control back out of the mount and the role the gate
+ * answered. */
 function mounted(page: Page, classes: readonly string[]): Promise<Mounted> {
   return page.evaluate(
-    ([wanted, headerSelector]: readonly [readonly string[], string]) => {
+    (wanted: readonly string[]) => {
       const scope = document.getElementById('console-mount')
       const section = scope?.querySelector('.gating-probe') ?? null
       const one = (element: Element | null): Drawn => ({
@@ -329,7 +322,6 @@ function mounted(page: Page, classes: readonly string[]): Promise<Mounted> {
       })
       const byClass = (className: string): Drawn =>
         one(section?.querySelector(`.${className}`) ?? null)
-      const header = document.querySelector(headerSelector)
       const attribute = (name: string): string | null =>
         section?.getAttribute(name) === '' ? null : (section?.getAttribute(name) ?? null)
       return {
@@ -337,10 +329,9 @@ function mounted(page: Page, classes: readonly string[]): Promise<Mounted> {
         gateRole: attribute('data-gate-role'),
         gateScope: attribute('data-gate-scope'),
         probes: wanted.map((className) => ({ ...byClass(className), className })),
-        headerHalt: header === null ? null : one(header),
       }
     },
-    [classes, HEADER_HALT_SELECTOR] as const,
+    classes,
   )
 }
 
@@ -362,19 +353,18 @@ test.describe('the role-gated write controls', () => {
   let cli: CliStub
 
   test.beforeAll(async () => {
-    // A scratch profile with the stub as the active installation: the app under
-    // test has to boot its real dashboard for the header's own control to exist.
+    // A scratch profile with the stub as the active installation, so the app
+    // under test boots its real shell.
     cli = inRangeCliStub()
     cli.seedActiveInstallation()
     app = await launchConsole({ args: cli.launchArgs(consoleDir), env: cli.env })
     page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
-    // The entry boots the dashboard on its own time -- a handshake, then the
-    // installation's reads -- and the header's control is what the second case
-    // reads, so this waits for the drawing rather than for the document. A
-    // console that never draws it fails here with the selector, which is the
-    // fact a reader wants: there was no header to read.
-    await page.waitForSelector(HEADER_HALT_SELECTOR, { state: 'attached', timeout: 20_000 })
+    // The entry boots the shell on its own time -- a handshake, then the
+    // installation's reads -- so this waits for the drawn header rather than for
+    // the document. A console that never draws it fails here with the selector,
+    // which is the fact a reader wants: there was no shell to read.
+    await page.waitForSelector('body > header.console-header', { state: 'attached', timeout: 20_000 })
   })
 
   test.afterAll(async () => {
@@ -420,20 +410,6 @@ test.describe('the role-gated write controls', () => {
     // reads `gateFrom(null)` without asking anybody and the roles drawn below
     // have to be driven through the floor argument.
     expect(WHOAMI_CLI_FLOOR).toBeNull()
-  })
-
-  test('the header’s own Halt fleet is live, because nothing answered', async () => {
-    // The real app, its real header, its real control: the More menu's one
-    // item, drawn by the entry. No role was read (the floor is unset above), so
-    // `can` allowed the action and the item is the console's one kill (D3544):
-    // nothing about it is refused, and it carries none of the refusal's marks.
-    const { headerHalt, drew } = await mounted(page, [])
-    expect(drew).toBe(0)
-    expect(headerHalt).not.toBeNull()
-    expect(headerHalt?.tag).toBe('button')
-    expect(headerHalt?.ariaDisabled).toBeNull()
-    expect(headerHalt?.title).toBeNull()
-    expect(headerHalt?.text).toBe('Halt fleet')
   })
 
   test('a viewer’s write controls are disabled, each naming the role it needs and the viewer’s own', async () => {
@@ -533,14 +509,115 @@ test.describe('the role-gated write controls', () => {
       }
     }
   })
+})
 
-  test('and the drawing has teeth: the same reader finds the header’s control the app drew', async () => {
-    // The check on the check, as in `skew.spec.ts`: the assertions above are
-    // readings of a mounted section, and a reader that found nothing would pass
-    // them in silence. The app's own header carries the More menu's item, drawn
-    // by the entry rather than by this spec, and it is found here.
-    const { headerHalt } = await mounted(page, [])
-    expect(headerHalt?.text).toBe('Halt fleet')
-    expect(headerHalt?.title).toBeNull()
+/** REDUCED_VERSION is a CLI line the console reads as the **reduced mode**
+ * (`classifyCliVersion`): `0.9.0` is above the hard floor (`0.6.0`) and below
+ * the minor this console is built against, so it draws the dashboard with the
+ * banner and withholds the kill view -- the mode this case is about. */
+const REDUCED_VERSION = '0.9.0'
+
+/** ForcedHalt is what a forced click on the Fleet menu's halt item left behind:
+ * whether the item was there at all, whether it was enabled, and the lines the
+ * main process reported while the click was being taken. */
+interface ForcedHalt {
+  readonly found: boolean
+  readonly enabled: boolean
+  readonly reported: readonly string[]
+}
+
+/**
+ * forceHaltClick reads the Fleet menu's `fleet-halt` item as the running app
+ * installed it, records whether it was drawn enabled, then **forces the click
+ * the disabled state would otherwise refuse**: it sets `enabled` true and
+ * clicks, so the handler runs whatever a click on a disabled item would do.
+ * That the handler is reached at all is the point -- the claim below is that the
+ * gate behind it, not the item's own flag, is what refuses the halt -- and it
+ * answers what the main process reported while the click was taken.
+ *
+ * The report is captured at `console.error`, which is where `showMenuRefusal`
+ * (`src/main/index.ts`) sends a gate refusal the menu click met: the menu is the
+ * one path with no IPC reply behind it, so its refusal is the app's own line.
+ * The gated handler is async, so the refusal lands a microtask after the click;
+ * the tick lets it be recorded before the listener goes away.
+ */
+function forceHaltClick(app: ElectronApplication): Promise<ForcedHalt> {
+  return app.evaluate(async ({ Menu }, id) => {
+    const reported: string[] = []
+    const original = console.error
+    console.error = (...args: unknown[]): void => {
+      reported.push(args.map((value) => String(value)).join(' '))
+      original(...args)
+    }
+    try {
+      for (const top of Menu.getApplicationMenu()?.items ?? []) {
+        for (const item of top.submenu?.items ?? []) {
+          if (item.id !== id) continue
+          const enabled = item.enabled === true
+          item.enabled = true
+          item.click()
+          await new Promise<void>((resolve) => {
+            setTimeout(resolve, 50)
+          })
+          return { found: true, enabled, reported }
+        }
+      }
+      return { found: false, enabled: false, reported }
+    } finally {
+      console.error = original
+    }
+  }, HALT_FLEET_ITEM_ID)
+}
+
+test.describe('the menu’s halt in the reduced mode', () => {
+  // A second console, launched in the reduced mode: the Fleet item's enabled
+  // state and the gate behind its click are the mode's, and the mode is read
+  // once, at the handshake -- so this is a launch of its own rather than a
+  // change to the window above.
+  test.describe.configure({ mode: 'serial', timeout: 60_000 })
+
+  let app: ElectronApplication
+  let page: Page
+  let cli: CliStub
+
+  test.beforeAll(async () => {
+    cli = installCliStub(REDUCED_VERSION)
+    cli.seedActiveInstallation()
+    app = await launchConsole({ args: cli.launchArgs(consoleDir), env: cli.env })
+    page = await app.firstWindow()
+    await page.waitForLoadState('domcontentloaded')
+    // The reduced console still draws the dashboard (with the banner), so the
+    // shell is what this waits for -- a console with no window would fail here.
+    await page.waitForSelector('body > header.console-header', { state: 'attached', timeout: 20_000 })
+  })
+
+  test.afterAll(async () => {
+    await app?.close()
+    cli.remove()
+  })
+
+  test('the halt item is disabled, and a click forced on it is refused by the same gate as IPC', async () => {
+    // D3701's disabled rule, in the shipped menu: the reduced mode withholds the
+    // kill view (`hidesView`), so the item is drawn disabled -- the same answer
+    // the IPC gate gives below. The enabled state is asserted against `false`
+    // rather than a truthiness test, because "disabled" is the whole claim.
+    const forced = await forceHaltClick(app)
+    expect(forced.found, `the application menu has no ${HALT_FLEET_ITEM_ID} item`).toBe(true)
+    expect(forced.enabled).toBe(false)
+
+    // The same operation over the real preload and the real registrar: the
+    // reduced mode refuses it with its one fixed sentence.
+    const overIpc = (await page.evaluate(async () => {
+      const api = (window as unknown as { fugaro: { haltFleet: () => Promise<unknown> } }).fugaro
+      return await api.haltFleet()
+    })) as { readonly ok: boolean; readonly reason?: string }
+    expect(overIpc).toEqual({ ok: false, reason: REDUCED_REFUSAL })
+
+    // And the forced click was refused with that same sentence: the menu calls
+    // the gated object IPC calls (AM1, D3701), so one gate answered both doors.
+    expect(
+      forced.reported.some((line) => line.includes(REDUCED_REFUSAL)),
+      `the forced menu click was not refused with the reduced mode’s sentence: ${forced.reported.join(' | ')}`,
+    ).toBe(true)
   })
 })

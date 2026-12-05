@@ -1111,7 +1111,7 @@ describe("the allow-list's read-only invariant", () => {
     expect(driven).toHaveLength(DESIGN_ARGV.length)
   })
 
-  it('has exactly thirteen operations spawn nothing at all, and names each of them', () => {
+  it('has exactly fourteen operations spawn nothing at all, and names each of them', () => {
     // Task 3.3 added the handshake's answer, Task 3.4b `installation.current`
     // (plan step 6: "added to SHIPPED_SURFACE deliberately"), the owner's
     // design ruling of 2026-10-25 the rail's five store-and-window operations,
@@ -1122,7 +1122,7 @@ describe("the allow-list's read-only invariant", () => {
     // row). **ED3 added the two below it** -- the models and image writes'
     // windows, each of which spawns nothing itself: the dry run and the write
     // behind them are their own `.plan` and bare rows (D3536). The number is the
-    // claim: these rows are the console's own state, and a fourteenth operation
+    // claim: these rows are the console's own state, and a fifteenth operation
     // with no command would be a surface that answers something no CLI read
     // produced.
     //
@@ -1151,6 +1151,10 @@ describe("the allow-list's read-only invariant", () => {
       'models.add.open',
       'image.add.open',
       'settings.editor.open',
+      // The perf log (the console-fixes plan's GF7, D3715): the write is main's
+      // own, so it spawns nothing -- and it is the one of these that is a
+      // **renderer-driven** no-command row rather than the console's own state.
+      'perf.log',
     ])
     // Each of them, by name, so the test fails naming the row rather than on a
     // list that a reader has to diff.
@@ -1168,6 +1172,7 @@ describe("the allow-list's read-only invariant", () => {
       'openModelsAdd',
       'openImageAdd',
       'openSettingsEditor',
+      'logPerf',
     ])
   })
 
@@ -2383,6 +2388,15 @@ const WELL_FORMED: Record<OperationName, Record<string, unknown>> = {
   // payload that named a scope, a repository or a reason would be refused as an
   // undeclared key (the pins below read that back).
   'fleet.halt': {},
+  // The whole stage-timing record (the console-fixes plan's GF7, D3715): the
+  // second payload of this surface that is an object rather than a scalar (the
+  // wizard's answers are the first), and the one
+  // whose member sends it positionally -- so the payload **is** the record, and
+  // `validateArguments` wraps it under the row's one key rather than reading it
+  // off a field. It is validated by `isPerfRecord` and nothing else. `screen`
+  // and the stage names are the contract's closed sets, and every number is a
+  // whole millisecond or a node count inside the contract's bounds.
+  'perf.log': { screen: 'graph', stages: { fetch: 1, transform: 2, layout: 3, render: 4 }, nodes: 10 },
 }
 
 const RUN_ID = '20261016-121029-4a1b'
@@ -3952,7 +3966,7 @@ describe('the spend read’s arguments', () => {
  * table's order -- and it is the frozen list the plan asks for: it is spelled
  * here rather than read back from `EXPOSED_OPERATIONS`, because a test that
  * compared the table with itself would hold for a table that had just gained a
- * channel. The claim is "these fifty-six, and no others".
+ * channel. The claim is "these fifty-seven, and no others".
  *
  * Task 2.4 asserted the twelve and said the spend controls widened nothing;
  * Task 3.3 added the thirteenth (`startup.compatibility` / `getCompatibility`,
@@ -4371,6 +4385,14 @@ const SHIPPED_SURFACE: readonly (readonly [string, string])[] = [
   // surface's one kill, which the never table's `budget kill` row excepts by
   // this row's own name.
   ['fleet.halt', 'haltFleet'],
+  // The perf log (the console-fixes plan's GF7, D3715), appended for the reason
+  // every row above was: what the task added must be visible as a diff. It is
+  // the surface's fifteenth no-command operation -- the write is main's own, so
+  // it spawns no child and is no row of the exact-argv allow-list -- and its one
+  // argument is the whole stage-timing record the screens time, the second payload
+  // of this surface that is an object rather than a scalar (after the wizard's
+  // answers).
+  ['perf.log', 'logPerf'],
 ]
 
 /**
@@ -4401,7 +4423,7 @@ export function surfaceOffences(proposed: readonly (readonly [string, string])[]
 }
 
 describe('the frozen list of operations the preload exposes', () => {
-  it('is exactly these fifty-six, with `spend.report` on `runReport`, the handshake on `getCompatibility` and the rail on `listInstallations`', () => {
+  it('is exactly these fifty-seven, with `spend.report` on `runReport`, the handshake on `getCompatibility` and the rail on `listInstallations`', () => {
     expect(EXPOSED_OPERATIONS).toEqual(SHIPPED_SURFACE)
     expect(surfaceOffences(EXPOSED_OPERATIONS)).toEqual([])
     expect(Object.isFrozen(EXPOSED_OPERATIONS)).toBe(true)
@@ -4418,11 +4440,11 @@ describe('the frozen list of operations the preload exposes', () => {
     // unmutated surface is asserted clean first.
     expect(surfaceOffences(SHIPPED_SURFACE)).toEqual([])
 
-    // A fifty-seventh channel: what each task added must stay one row, and the
+    // A fifty-eighth channel: what each task added must stay one row, and the
     // next task that adds a read cannot do it quietly.
     const nextChannel = surfaceOffences([...SHIPPED_SURFACE, ['fleet.report', 'fleetReport']])
     expect(nextChannel).toContain('fleet.report: a channel this console does not ship')
-    expect(nextChannel).toContain('57 rows, and this console ships 56')
+    expect(nextChannel).toContain('58 rows, and this console ships 57')
 
     // A write verb, which the allow-list forbids outright: it is refused here
     // for the same reason, one step earlier than `assertReachableSurface`.
@@ -4436,7 +4458,7 @@ describe('the frozen list of operations the preload exposes', () => {
       SHIPPED_SURFACE.filter(([name]) => name !== 'startup.compatibility'),
     )
     expect(withoutTheNewRow).toContain('startup.compatibility: not on the surface at all')
-    expect(withoutTheNewRow).toContain('55 rows, and this console ships 56')
+    expect(withoutTheNewRow).toContain('56 rows, and this console ships 57')
     expect(
       surfaceOffences([
         ...SHIPPED_SURFACE.filter(([name]) => name !== 'startup.compatibility'),
@@ -4451,8 +4473,8 @@ describe('the frozen list of operations the preload exposes', () => {
     )
   })
 
-  it('is frozen, and hands the window a bridge with the fifty-six methods and nothing else', () => {
-    // The bridge the window is handed: the fifty-six methods and the names,
+  it('is frozen, and hands the window a bridge with the fifty-seven methods and nothing else', () => {
+    // The bridge the window is handed: the fifty-seven methods and the names,
     // with no `invoke`, no channel and no method of its own.
     const bridge = createConsoleBridge(fakeRenderer())
     expect(Object.keys(bridge).sort()).toEqual(
@@ -5544,7 +5566,7 @@ describe('the views a reduced console withholds, at the handler (rule 4)', () =>
 
   it('lets every other operation through, so a reduced console is still a console', async () => {
     const { bridge, reached } = reducedConsole(REDUCED_HANDSHAKE)
-    // The non-vacuity half: forty-six of the surface's fifty-six operations,
+    // The non-vacuity half: forty-seven of the surface's fifty-seven operations,
     // all of them reachable in a reduced mode (the handshake is the one the loop
     // skips and its own test covers; `installation.current`, Task 3.4b, is among
     // the nineteen, because a reduced console's header still names its
@@ -5666,7 +5688,7 @@ describe('the views a reduced console withholds, at the handler (rule 4)', () =>
     // reduced mode to withhold. Withholding it would take away the one read
     // that says what is running, which is what an operator bringing an
     // installation back needs.
-    expect(THE_OPEN_OPERATIONS.length).toBe(46)
+    expect(THE_OPEN_OPERATIONS.length).toBe(47)
     expect(THE_OPEN_OPERATIONS).toContain('installation.current')
     for (const name of THE_OPEN_OPERATIONS) {
       const reply = await asCallable(

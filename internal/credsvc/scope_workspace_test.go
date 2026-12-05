@@ -818,6 +818,47 @@ func TestWorkspaceScopeHoldsTheSlugToTheCallingAccount(t *testing.T) {
 	}
 }
 
+// TestWorkspaceScopeFenceChecksTheNameAgainstTheCallingAccountsOwnList is T6's
+// D3741 half at the workspace (F1 D): the fence that holds a forge call to a
+// repository is the repositories the workspace owner declared for the CALLING
+// job account, and it is asked BY NAME — the forge reader's Covers, which the
+// git proxy asks with the canonical repository the run resolved to. The
+// workspace's whole coverage is not the fence and neither is the member's own
+// list: a name another account of the SAME member is declared on is refused
+// here, and served for that other account's own call.
+func TestWorkspaceScopeFenceChecksTheNameAgainstTheCallingAccountsOwnList(t *testing.T) {
+	// Member A's first account is declared on the fixture's repository alone,
+	// its second on the other one: one workspace, one member, and one account's
+	// declaration is never another's.
+	node := wsNodeFor([]string{wsRepo}, []string{wsRepoOther}, []string{wsRepo})
+	s := newWS2Scope(t, wsPublished(node))
+	s.serveOn(wsMemberA, []string{wsRepo, wsRepoOther}, wsPoolName)
+	ctx := context.Background()
+
+	sc := s.served(t, MessagesPath, wsAccountA)
+	if got, err := sc.Forge().Covers(ctx, wsRepo); err != nil || !got {
+		t.Errorf("Covers(%q) = (%v, %v), want true: the calling account is declared on it", wsRepo, got, err)
+	}
+	if got, err := sc.Forge().Covers(ctx, wsRepoOther); err != nil || got {
+		t.Errorf("Covers(%q) = (%v, %v), want false: the fence is the CALLING account's own list and not the workspace's coverage", wsRepoOther, got, err)
+	}
+	if got, err := sc.Forge().Covers(ctx, "github/owner/repo-c"); err != nil || got {
+		t.Errorf("Covers(%q) = (%v, %v), want false: a name no declaration holds is refused", "github/owner/repo-c", got, err)
+	}
+
+	// The same name from the member's second account IS the fence's own, which
+	// is what makes the refusal above the account's declaration and not the
+	// workspace's: the name is checked against the list of the account the call
+	// verified from.
+	scOther := s.served(t, MessagesPath, wsAccountA2, onRepo(wsSlugOther))
+	if got, err := scOther.Forge().Covers(ctx, wsRepoOther); err != nil || !got {
+		t.Errorf("Covers(%q) for the member's second account = (%v, %v), want true: its own declaration holds it", wsRepoOther, got, err)
+	}
+	if got, err := scOther.Forge().Covers(ctx, wsRepo); err != nil || got {
+		t.Errorf("Covers(%q) for the member's second account = (%v, %v), want false: the first account's declaration is not this one's", wsRepo, got, err)
+	}
+}
+
 // TestWorkspaceScopeServesASharedProjectJob: a shared project job's account is
 // a job of SEVERAL repositories (O3, O4, D2992), and its declaration is what
 // holds each of its runs to the repository that run is on. The one account

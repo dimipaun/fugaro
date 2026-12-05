@@ -194,7 +194,15 @@ func relayTo(upstream string, w http.ResponseWriter, r *http.Request) {
 // bootstrap and the only call to the service is the pause's own.
 func pauseRun(t *testing.T, svc *pauseService) *bk {
 	t.Helper()
-	h := newHarnessFiles(t, secretsConfig(t, "  first_line_review: off\n"), nil, nil)
+	return pauseRunCfg(t, svc, secretsConfig(t, "  first_line_review: off\n"))
+}
+
+// pauseRunCfg is pauseRun with the repository's own configuration handed in
+// whole: a case whose pause is taken in a stage the default fixture does not
+// reach (triage) says so here.
+func pauseRunCfg(t *testing.T, svc *pauseService, cfg string) *bk {
+	t.Helper()
+	h := newHarnessFiles(t, cfg, nil, nil)
 	fake, up := anthropicfake.New(t)
 	fake.Func = func(*http.Request, []byte) anthropicfake.Reply {
 		rep := anthropicfake.MessageOK(sonnet, pricing.Usage{Input: 1000, Output: 3})
@@ -463,49 +471,97 @@ func TestSuspendFollowsTheAnswer(t *testing.T) {
 	})
 }
 
-// TestSuspendFallsBackToWaitForAStageThatCannotResume: a pause the service
+// TestSuspendFollowsTheAnswerForAStageThatCannotResume: a pause the service
 // decided for a stage this image cannot enter is waited out in the job instead
 // (R18). A pause records the stage a resumed run must enter, so a stage no
 // resume could reach would leave a record nothing picks up — and the answer's
 // reset is still the one to wait for, which is exactly what the run would have
-// done had the service said wait. The run below reaches its triage stage, which
-// resumeStage refuses where it accepts implement and fix, and the pause answer
-// is answered with a wait: the stage resumes on the session it was interrupted
-// in and carries on. Only a wait that does not fit the job would end the run,
-// which is the halt R10 already gives a hotfix.
-func TestSuspendFallsBackToWaitForAStageThatCannotResume(t *testing.T) {
-	h := newHarness(t, startupCfg(t, 2, ""), nil)
-	handle := watchRun(t)
-	var waits []time.Duration
-	runner.SetCredsWait(t, func(ctx context.Context, d time.Duration) error {
-		waits = append(waits, d)
+// done had the service said wait. The only stage an agent runs that is still
+// like this is the artifact plan stage, and no fixture in this package drives
+// one, so both arms are read here off the runner's own reaction: the plan stage
+// returns the wait, and the triage stage — one a resumed run can enter since a
+// pause in it re-enters the review loop (config.IsResumableStage) — is
+// suspended.
+func TestSuspendFollowsTheAnswerForAStageThatCannotResume(t *testing.T) {
+	h := newHarness(t, "", nil)
+	b := newHandleBox(t)
+	var paused []string
+	runner.SetSuspend(t, func(_ context.Context, stage, _ string, _, _ time.Time) error {
+		paused = append(paused, stage)
 		return nil
 	})
-	reset := time.Now().Add(3 * time.Minute)
-	resumeAt := reset.Add(30 * time.Minute)
-	rec, err := h.run(t,
-		implement("feature"),
-		reviewScored("changes", blockingFinding()),
-		answeredStage(t, handle, reset, gateway.ActionPause, resumeAt),
-		triageStep("defer"),
-	)
+	reset, resumeAt := time.Now().Add(3*time.Minute), time.Now().Add(time.Hour)
+	probe := func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
+		for _, stage := range []string{"plan", "triage"} {
+			if err := b.h.FollowExhaustedAnswer(ctx, stage, "session", reset, resumeAt, runstore.ActionPause); err != nil {
+				t.Errorf("followExhaustedAnswer(%q) = %v, want nil: the arm returns the wait, or suspends", stage, err)
+			}
+		}
+		return implement("feature")(t, ctx, req)
+	}
+	rec, err := h.run(t, probe, review("ship", 0))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rec.Status != runstore.StatusSucceeded || rec.Outcome != runstore.OutcomeReady || rec.Halt != nil {
-		t.Fatalf("rec = %+v, halt = %+v; want a run that waited the pause's reset out and carried on", rec, rec.Halt)
+	if rec.Status != runstore.StatusSucceeded || rec.Outcome != runstore.OutcomeReady {
+		t.Fatalf("rec = %+v, want the run the probe did not end", rec)
 	}
-	if len(waits) != 1 {
-		t.Fatalf("waits = %v; want one wait, for the reset the service named", waits)
+	if len(paused) != 1 || paused[0] != "triage" {
+		t.Fatalf("paused in %v, want the triage stage alone: a stage a resumed run cannot enter is waited out in the job, and triage is not one of those any more", paused)
 	}
-	if n := len(h.agent.calls); n != 4 {
-		t.Fatalf("%d agent calls; want the implement, the review, the interrupted triage and the resumed one", n)
+}
+
+// triagePauseCfg is the pause fixture's own configuration with the triage stage
+// on and a mode that runs it: the calls on the cascade and the credentials
+// service reachable (secretsConfig), so a pause answer that arrives while the
+// triage stage runs has somewhere to go.
+func triagePauseCfg(t *testing.T) string {
+	t.Helper()
+	cfg := secretsConfig(t, "  first_line_review: off\n")
+	cfg = strings.Replace(cfg, "agent:\n", "rigor:\n  default: startup\nagent:\n", 1)
+	return triageOn(t, cfg)
+}
+
+// TestSuspendInTriagePausesTheRun: a pause answer that arrives while the triage
+// stage runs is taken, and the run is suspended rather than waited out or
+// halted (R18, R19, D3185). Triage is a stage a resumed run can enter
+// (config.IsResumableStage): its input is the review round's verdict and no
+// record, so the resumed run re-enters the review loop and re-runs the triage
+// on the round it buys. Before that, triage was one resumeStage refused, and a
+// pause in it became a wait bounded by the job's own clock — a run whose reset
+// was beyond the job halted with no_credential at the stage, and the finished
+// work on its branch had to be landed by hand.
+func TestSuspendInTriagePausesTheRun(t *testing.T) {
+	svc := &pauseService{}
+	b := pauseRunCfg(t, svc, triagePauseCfg(t))
+	handle := watchRun(t)
+	runner.SetCredsWait(t, noWait(t))
+	reset := time.Now().Add(3 * time.Minute)
+	resumeAt := reset.Add(30 * time.Minute)
+	rec, err := b.run(t,
+		withSession(implement("feature"), "", pauseSessionBody),
+		reviewScored("changes", blockingFinding()),
+		answeredStage(t, handle, reset, gateway.ActionPause, resumeAt),
+	)
+	if err != nil {
+		t.Fatalf("a suspended run returned %v, want nil so the job exits 0", err)
 	}
-	if resumed := h.agent.calls[3]; !resumed.Resume || resumed.SessionID != h.agent.calls[2].SessionID {
-		t.Errorf("the triage stage resumed %q (resume %v); want the session the interrupted stage ran in, %q",
-			resumed.SessionID, resumed.Resume, h.agent.calls[2].SessionID)
+	if rec.Status != runstore.StatusPaused || rec.Outcome != runstore.OutcomeNone || rec.Halt != nil {
+		t.Fatalf("rec = %+v, halt = %+v; want a run that ended %q", rec, rec.Halt, runstore.StatusPaused)
 	}
-	assertStoredRecordValidates(t, h.store)
+	// The pause names the stage the resumed run must enter and the work session
+	// it restores, which is what makes it one a resume acts on.
+	p, err := b.store.ReadPause(context.Background())
+	if err != nil {
+		t.Fatalf("reading back the pause the run wrote: %v", err)
+	}
+	if p.Stage != "triage" || !agent.ValidSessionID(p.Session) || p.Checkpoint == "" {
+		t.Errorf("the pause = %+v, want stage triage, a session and a checkpoint", p)
+	}
+	if calls := svc.asked(); len(calls) != 1 {
+		t.Errorf("the service received %d /pause calls, want one: the run told it it had saved", len(calls))
+	}
+	assertStoredRecordValidates(t, b.store)
 }
 
 // TestSuspendSavesBeforeItExits: a run ends `paused` only once everything a

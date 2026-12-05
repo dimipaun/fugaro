@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"sort"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -12,6 +13,73 @@ import (
 	"github.com/dimipaun/fugaro/internal/runview"
 	"github.com/dimipaun/fugaro/internal/task"
 )
+
+// reposMax is how many repository names a REPOS cell writes before the "+N"
+// count (D3705; C-REPOS's own example, `api, web +2`).
+const reposMax = 2
+
+// rowRepos is a run's repositories for a reader that has an older document's
+// one name as a fallback: AllRepos when the row carries it, else the block's
+// own name, else nothing. The plain cell and `watch --json`'s `all_repos` read
+// the same list from it, so a finished row (the scanner fills its context
+// repos) and a hand-built one agree.
+func rowRepos(r RunRow, fallback string) []string {
+	if len(r.AllRepos) > 0 {
+		return r.AllRepos
+	}
+	if fallback == "" {
+		return nil
+	}
+	return []string{fallback}
+}
+
+// reposCell is a run's REPOS cell: the repositories it touches, shortened by
+// C-REPOS's rule to the same string the console's Live table draws. A row
+// built without AllRepos (a View a caller made by hand) falls back to the name
+// of the block it is in, and a row with neither reads the dash every empty
+// cell reads.
+func reposCell(r RunRow, fallback string) string {
+	names := rowRepos(r, fallback)
+	if len(names) == 0 {
+		return "-"
+	}
+	return ShortRepos(names[0], names[1:], reposMax)
+}
+
+// repoNames maps a block's wire slug to the name its rows show, so a row that
+// carries no AllRepos of its own can still name its repository.
+func repoNames(v View) map[string]string {
+	m := make(map[string]string, len(v.Repos))
+	for _, b := range v.Repos {
+		m[b.Slug] = b.Name
+	}
+	return m
+}
+
+// finishedRuns is every finished row of v, newest first, with no repository
+// grouping: the flat frame's FINISHED table is one table, like its RUN one.
+func finishedRuns(v View) []RunRow {
+	var out []RunRow
+	for _, b := range v.Repos {
+		out = append(out, b.Finished...)
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].StartedAt > out[j].StartedAt })
+	return out
+}
+
+// plainFlags is a run's FLAGS cell: flags() plus the repository kill switch,
+// which the flat frame no longer draws a banner for (D3704). A run of a killed
+// repository says so on its own row.
+func plainFlags(r RunRow, warn string) string {
+	f := flags(r, warn)
+	if !r.RepoKilled {
+		return f
+	}
+	if f == "" {
+		return "killed"
+	}
+	return "killed, " + f
+}
 
 // PlainOptions tune RenderPlain.
 type PlainOptions struct {
@@ -72,41 +140,42 @@ func RenderPlain(w io.Writer, project string, v View, ready []ReadyRow, o PlainO
 	}
 
 	table := tableOf(v)
-	for _, r := range v.Repos {
-		fmt.Fprintf(&b, "\n%s  %s%s%s%s\n", r.Name, barText(r.Bar, r.Counted, warn), sep, spendText(r.Spent, r.Notional), burnSuffix(r.Burn, sep, warn))
-		if r.Kill.On {
-			fmt.Fprintf(&b, "  %s\n", killText(r.Kill, warn, "KILLED"))
+	names := repoNames(v)
+	// One table for every running run, whatever repository it is in (D3704):
+	// the repository is a column, not a heading, and no per-repository meter
+	// or kill banner is drawn -- the budget figures are the project line's and
+	// `budget show`'s. The RUN cell keeps the frame's own ending (tableOf), so
+	// a collision still widens it across every row the frame prints.
+	if runs := v.Runs(); len(runs) > 0 {
+		b.WriteString("\n")
+		tw := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
+		fmt.Fprintln(tw, "  RUN\tREPOS\tTITLE\tSTAGE\tROUND\tAGE\tSPENT\tBY\tFLAGS")
+		for _, run := range runs {
+			fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", table.ending(run.Slug, run.Run), reposCell(run, names[run.Slug]), run.Title, run.Stage, run.Round, ageText(run), runSpend(run), launcherText(run), plainFlags(run, warn))
 		}
-		if len(r.Runs) > 0 {
-			tw := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
-			fmt.Fprintln(tw, "  RUN\tTITLE\tSTAGE\tROUND\tAGE\tSPENT\tBY\tFLAGS")
-			for _, run := range r.Runs {
-				fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", table.ending(r.Slug, run.Run), run.Title, run.Stage, run.Round, ageText(run), runSpend(run), launcherText(run), flags(run, warn))
-			}
-			tw.Flush()
+		tw.Flush()
+	}
+	// The finished runs, one table too, newest first, with the same REPOS
+	// column so a row still names its repository without a heading. The RESUME
+	// column is the frame's, not a repository's: the whole table shows it when
+	// any row suspended itself (the conditional-column rule `runs ls` uses).
+	if finished := finishedRuns(v); len(finished) > 0 {
+		b.WriteString("\n")
+		showResume := slices.ContainsFunc(finished, func(f RunRow) bool { return f.Paused })
+		ftw := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
+		if showResume {
+			fmt.Fprintln(ftw, "  FINISHED\tREPOS\tOUTCOME\tRESUME\tAGE\tBY\tPR")
+		} else {
+			fmt.Fprintln(ftw, "  FINISHED\tREPOS\tOUTCOME\tAGE\tBY\tPR")
 		}
-		if len(r.Finished) > 0 {
-			// The RESUME column is the block's, not the frame's: a repository
-			// whose finished runs never suspended themselves shows no column
-			// for a fact none of them has (the conditional-column rule
-			// `runs ls` uses), and one paused run brings it back for the whole
-			// block rather than for its own row alone.
-			showResume := slices.ContainsFunc(r.Finished, func(f RunRow) bool { return f.Paused })
-			ftw := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
+		for _, f := range finished {
 			if showResume {
-				fmt.Fprintln(ftw, "  FINISHED\tOUTCOME\tRESUME\tAGE\tBY\tPR")
-			} else {
-				fmt.Fprintln(ftw, "  FINISHED\tOUTCOME\tAGE\tBY\tPR")
+				fmt.Fprintf(ftw, "  %s\t%s\t%s\t%s\t%s\t%s\t%s\n", table.ending(f.Slug, f.Run), reposCell(f, names[f.Slug]), finishedOutcomeText(f), pauseCell(f), ageText(f), launcherText(f), dashIfEmpty(f.PRURL))
+				continue
 			}
-			for _, f := range r.Finished {
-				if showResume {
-					fmt.Fprintf(ftw, "  %s\t%s\t%s\t%s\t%s\t%s\n", table.ending(r.Slug, f.Run), finishedOutcomeText(f), pauseCell(f), ageText(f), launcherText(f), dashIfEmpty(f.PRURL))
-					continue
-				}
-				fmt.Fprintf(ftw, "  %s\t%s\t%s\t%s\t%s\n", table.ending(r.Slug, f.Run), finishedOutcomeText(f), ageText(f), launcherText(f), dashIfEmpty(f.PRURL))
-			}
-			ftw.Flush()
+			fmt.Fprintf(ftw, "  %s\t%s\t%s\t%s\t%s\t%s\n", table.ending(f.Slug, f.Run), reposCell(f, names[f.Slug]), finishedOutcomeText(f), ageText(f), launcherText(f), dashIfEmpty(f.PRURL))
 		}
+		ftw.Flush()
 	}
 	if len(v.Repos) == 0 {
 		b.WriteString("\nno repository has spend, runs or a kill switch today\n")

@@ -3,10 +3,11 @@
 // The guard for D3707: **one scroll bar, for the whole window** (console fixes,
 // December 2026). Every stylesheet is scanned for an axis a person can scroll
 // -- `overflow`, `overflow-x` or `overflow-y` set to `auto` or `scroll` -- and
-// an offender must be either a named exception or a pending row that names the
-// task which removes it. The three exceptions are the page's own scroller, the
-// popup menus (which float over the page) and the graph's pan surface, whose
-// drag is navigation and not a scroll box.
+// an offender must be a named exception or a pending row that names the task
+// which removes it. The three exceptions are the page's own scroller, the popup
+// menus (which float over the page) and the graph's pan surface, whose drag is
+// navigation and not a scroll box. The pending list is empty (OS4): every
+// offender a task named is gone, so the guard fails on any new one.
 
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -26,14 +27,11 @@ const ALLOWED = new Set([
 ])
 
 /** PENDING names each offender still to be removed, with the task that removes
- * it. OS2 removed the two log windows. OS4 empties this map once every one is
- * gone, and the guard then fails on any new offender. */
-const PENDING = new Map<string, string>([
-  ['div.live-runs', 'FL6'],
-  ['div.live-orphans', 'FL6'],
-  ['pre.installation-issue-lines', 'OS3'],
-  ['.console-confirm-task', 'OS3'],
-])
+ * it. It is empty (OS4): OS2, OS3, FL6 and GF6 removed the offenders they named
+ * and no task may leave one behind, so the guard fails on any new offender. A
+ * row can return only with the task that removes it, and the stale check below
+ * keeps it real. */
+const PENDING = new Map<string, string>()
 
 interface Offender {
   readonly selector: string

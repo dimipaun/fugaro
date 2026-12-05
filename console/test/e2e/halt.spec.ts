@@ -2,28 +2,30 @@
 // See console/LICENSE.md for the terms.
 // The fleet halt, end to end (console-fixes-late-nov plan, I-HALT; the contract
 // is `docs/console-fixes-late-nov/contract-halt.md`, the decisions D3530, D3531
-// and D3532).
+// and D3532; the console-fixes December plan's AM4 moves this spec onto the
+// native menu, D3701).
 //
-// **What is real here.** The console, its dashboard, the header's own More menu
-// (HM1), the main process's confirmation window (HM2), the IPC handler RH
-// registered, and the CLI spawn behind it: a real Electron app, a real
-// `budget kill` child, and the console's own spawn log as the only witness of
-// what was spawned. The one thing stood in for is the CLI's **database** -- the
-// fixture binary answers `budget kill --all` with the sentence a real kill ends
-// with and has no fleet to stop -- and the **count** the fixture's `budget show`
-// reports is the seeded document.
+// **What is real here.** The console, its dashboard, the **native Fleet menu**
+// the entry point installs (AM1), the main process's confirmation window (HM2)
+// and its outcome phase (AM2), the IPC handler RH registered, and the CLI spawn
+// behind it: a real Electron app, a real `budget kill` child, and the console's
+// own spawn log as the only witness of what was spawned. The one thing stood in
+// for is the CLI's **database** -- the fixture binary answers `budget kill --all`
+// with the sentence a real kill ends with and has no fleet to stop -- and the
+// **count** the fixture's `budget show` reports is the seeded document.
 //
-// **What it is about, and why it is the task's red step.** I-HALT is the task
-// that put the real factory behind `main/halt-entry.ts` in place of the stub
-// that answered `cancelled` and spawned nothing. With the stub in place this
-// spec's first case fails on the spawn log -- no child named `kill` is there --
-// and its second passes for the wrong reason, which is why the first is the one
-// the plan names.
+// **What it is about, and why it is the task's red step.** The header's More
+// control is gone (AM3), so a spec that still drove it cannot compile or run:
+// `HEADER_MORE_SELECTOR` no longer resolves, which is AM4's red step. The halt is
+// asked for the way an operator now asks for it -- the `fleet-halt` item of the
+// application menu, clicked through `electronApp.evaluate` -- and the outcome is
+// read where the shipped console now states it, the confirmation window's own
+// outcome phase (AM2, D3701), not the header line the More menu drew.
 //
-// **Three facts, in one drive:** More, then Halt fleet, then Halt, spawns
+// **Three facts, in one drive:** the menu's Halt Fleet, then Halt, spawns
 // **exactly one** `budget kill`, whose argv is the contract's own words plus the
-// installation's project; and More, Halt fleet, then Cancel, spawns **none** --
-// the spawn count is still one at the end of the second case, which is the
+// installation's project; and the menu's Halt Fleet, then Cancel, spawns **none**
+// -- the spawn count is still one at the end of the second case, which is the
 // assertion that a Cancel really did not reach a child. Nothing else in this
 // spec counts children: the console's other reads (`watch`, the rail's list, the
 // version probe) are every one of them `budget show`'s or a read's, and only the
@@ -41,25 +43,19 @@ import { expect, test } from '@playwright/test'
 import type { ElectronApplication, Page } from '@playwright/test'
 
 import { CONFIRM_ENTRY_URL } from '../../src/main/confirm'
+import { HALT_FLEET_ITEM_ID } from '../../src/main/picker'
 import { SPAWN_LOG_ENV } from '../../src/main/spawnlog'
 import type { SpawnLogEntry } from '../../src/main/spawnlog'
 import { APP_ENTRY_URL } from '../../src/main/protocol'
 import {
   CANCEL_LABEL,
+  HALT_CLOSE_LABEL,
   HALT_LABEL as CONFIRM_HALT_LABEL,
   TITLE_HALT,
+  TITLE_HALT_OUTCOME,
   haltQuestion,
 } from '../../src/renderer/confirm'
-import {
-  HALTED_LINE,
-  HALT_LABEL,
-  HALT_NOTHING_LINE,
-  MORE_BUTTON_CLASS,
-  MORE_ITEM_CLASS,
-  MORE_MENU_ID,
-  MORE_OUTCOME_CLASS,
-} from '../../src/renderer/entry'
-import { HALT_KILL_ARGV, HALT_REASON } from '../../src/shared/halt'
+import { HALTED_LINE, HALT_KILL_ARGV, HALT_REASON } from '../../src/shared/halt'
 import { inRangeCliStub } from '../support/cliStub'
 import type { CliStub } from '../support/cliStub'
 import { launchConsole } from '../support/launch'
@@ -87,11 +83,6 @@ const BUDGET = Object.freeze({
     Object.freeze({ id: 'run-c', repository: 'owner/repo-b', status: 'running' }),
   ]),
 })
-
-/** HEADER_MORE_SELECTOR is the header's own More control as the entry draws it:
- * a direct child of the shell's `header`, so the selector cannot reach anything
- * a screen mounted into the body. */
-const HEADER_MORE_SELECTOR = `body > header .${MORE_BUTTON_CLASS}`
 
 /** Running is one launched console: the app, its dashboard, the stub behind it
  * and the spawn log. */
@@ -132,7 +123,7 @@ function kills(spawns: readonly SpawnLogEntry[]): readonly SpawnLogEntry[] {
 /** start launches the console against a fresh stub, a fresh profile and the
  * spawn log switched on at a scratch path. The installation is the stub itself,
  * seeded as the active one, so the handshake reaches the dashboard and the
- * header's More control is drawn on it. */
+ * application menu installs the Fleet item the cases drive. */
 async function start(): Promise<Running> {
   const stub = inRangeCliStub()
   const scratch = mkdtempSync(join(tmpdir(), 'fugaro-console-halt-'))
@@ -159,6 +150,41 @@ async function start(): Promise<Running> {
   }
 }
 
+/** haltItemEnabled reads the Fleet menu's halt item as the running app installed
+ * it: whether the item is there at all, and whether it is live. The handshake
+ * lands after the window does (`onDecided` redraws the menu from it), so this is
+ * what the first case waits on rather than the document. */
+function haltItemEnabled(app: ElectronApplication): Promise<boolean> {
+  return app.evaluate(({ Menu }, id) => {
+    for (const top of Menu.getApplicationMenu()?.items ?? []) {
+      for (const item of top.submenu?.items ?? []) {
+        if (item.id === id) return item.enabled === true
+      }
+    }
+    return false
+  }, HALT_FLEET_ITEM_ID)
+}
+
+/** openHalt drives the native menu the way an operator does: the application
+ * menu's `fleet-halt` item, clicked through the main process -- the same door
+ * the accelerator opens. It answers nothing about the window: the case that
+ * called it waits for the window itself (`confirmWindow`), so a halt that opened
+ * none is that wait's failure rather than this helper's. */
+async function openHalt(app: ElectronApplication): Promise<void> {
+  const clicked = await app.evaluate(({ Menu }, id) => {
+    for (const top of Menu.getApplicationMenu()?.items ?? []) {
+      for (const item of top.submenu?.items ?? []) {
+        if (item.id === id) {
+          item.click()
+          return true
+        }
+      }
+    }
+    return false
+  }, HALT_FLEET_ITEM_ID)
+  expect(clicked, `the application menu has no ${HALT_FLEET_ITEM_ID} item`).toBe(true)
+}
+
 /** confirmWindow is the confirmation window among the app's windows, found by
  * the document it loads rather than by its title (`launch.spec.ts` reads it the
  * same way, for the same reason: the title is the `BrowserWindow`'s own). */
@@ -175,6 +201,19 @@ async function confirmWindow(app: ElectronApplication): Promise<Page> {
     .toBe('there')
   if (found === null) throw new Error('the confirmation window went away between the poll and this line')
   return found
+}
+
+/** outcomeWindow is the same confirmation document **after the halt ran**: main
+ * opens it on the outcome phase (AM2, D3701), so it is found by the window the
+ * question came from and then waited for the phase -- the one Close button that
+ * no question has -- rather than for the window, which a case could otherwise
+ * read back as the question it has just answered. */
+async function outcomeWindow(app: ElectronApplication): Promise<Page> {
+  const confirm = await confirmWindow(app)
+  await expect(confirm.getByRole('button', { name: HALT_CLOSE_LABEL })).toHaveCount(1, {
+    timeout: 15_000,
+  })
+  return confirm
 }
 
 /** pressUntilClosed presses one of the window's own buttons until the main
@@ -209,28 +248,6 @@ async function pressUntilClosed(confirm: Page, label: string): Promise<void> {
     .toBe('answered')
 }
 
-/** openHalt drives the header's More menu the way an operator does -- the
- * control, then the menu's one item -- and answers as soon as the item has been
- * clicked. It answers nothing about the window: the case that called it waits
- * for the window itself (`confirmWindow`), so a halt that opened none is that
- * wait's failure rather than this helper's. */
-async function openHalt(page: Page): Promise<void> {
-  await page.locator(HEADER_MORE_SELECTOR).click()
-  const item = page.locator(`#${MORE_MENU_ID} .${MORE_ITEM_CLASS}`)
-  // The menu's one item is the halt's (HM1): a console whose More menu offered
-  // something else would be a red case here rather than a window this spec then
-  // asserted about.
-  await expect(item).toHaveText(HALT_LABEL)
-  await item.click()
-}
-
-/** theOutcome is the menu's one line, read afresh: the renderer writes it when
- * the answer to `haltFleet` lands, so it is what a case waits on rather than a
- * sleep. */
-function theOutcome(page: Page): Promise<string> {
-  return page.locator(`.${MORE_OUTCOME_CLASS}`).innerText()
-}
-
 test.describe('the fleet halt', () => {
   // One window, one page, and the two cases in order: the second is about the
   // child the first one spawned not being spawned again. The timeout is the
@@ -242,7 +259,15 @@ test.describe('the fleet halt', () => {
 
   test.beforeAll(async () => {
     running = await start()
-    await running.page.waitForSelector(HEADER_MORE_SELECTOR, { state: 'attached', timeout: 20_000 })
+    await running.page.waitForSelector('body > header.console-header', {
+      state: 'attached',
+      timeout: 20_000,
+    })
+    // The menu is installed before the handshake lands and redrawn after it
+    // (`onDecided`), so the item is live only once the answer is in. Waiting for
+    // it here means the click below reaches a live item, which is the door this
+    // spec is about.
+    await expect.poll(() => haltItemEnabled(running.app), { timeout: 20_000 }).toBe(true)
   })
 
   test.afterAll(async () => {
@@ -254,7 +279,7 @@ test.describe('the fleet halt', () => {
     // case's own child and not a leftover.
     expect(kills(running.spawns())).toHaveLength(0)
 
-    await openHalt(running.page)
+    await openHalt(running.app)
     const confirm = await confirmWindow(running.app)
 
     // The window is the halt's, and its question is the count main read from the
@@ -267,7 +292,14 @@ test.describe('the fleet halt', () => {
     await expect(confirm.getByRole('heading', { name: TITLE_HALT })).toHaveCount(1)
 
     await pressUntilClosed(confirm, CONFIRM_HALT_LABEL)
-    await expect.poll(() => theOutcome(running.page), { timeout: 15_000 }).toBe(HALTED_LINE)
+
+    // The outcome phase (AM2, D3701): the same document reports what became of
+    // the halt -- the console's own line, stated where a menu-driven halt has a
+    // window to state it in -- and the one Close takes it away.
+    const outcome = await outcomeWindow(running.app)
+    await expect(outcome.locator('#confirm-status')).toHaveText(HALTED_LINE)
+    await expect(outcome.getByRole('heading', { name: TITLE_HALT_OUTCOME })).toHaveCount(1)
+    await outcome.getByRole('button', { name: HALT_CLOSE_LABEL }).click()
 
     // **The whole of the security claim**: exactly one child, and its argv is the
     // contract's own words -- `--all` is every repository of the installation's
@@ -290,7 +322,7 @@ test.describe('the fleet halt', () => {
     // of what this case is for.
     expect(kills(running.spawns())).toHaveLength(1)
 
-    await openHalt(running.page)
+    await openHalt(running.app)
     const confirm = await confirmWindow(running.app)
 
     // The count is read again for this question, so the window states it: the
@@ -300,11 +332,11 @@ test.describe('the fleet halt', () => {
     )
 
     await pressUntilClosed(confirm, CANCEL_LABEL)
-    await expect.poll(() => theOutcome(running.page), { timeout: 15_000 }).toBe(HALT_NOTHING_LINE)
 
     // The check on the check: Cancel reached the same door a Halt does -- a
     // window really opened, stated the count and really answered -- and no child
-    // came of it.
+    // came of it. A cancel opens no outcome window (AM2), so the kill count is
+    // the whole of what this case asserts about it.
     expect(kills(running.spawns())).toHaveLength(1)
   })
 })

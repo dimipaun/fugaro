@@ -350,6 +350,10 @@ excluded:
     reason: "Internal: how a run measures and scopes its own verify, with nothing a user configures."
   - spec: console-fixes-late-nov
     reason: "Fixes to the console's existing windows and dialogs, not a capability of their own."
+  - spec: console-fixes-dec
+    reason: "Fixes to the console's existing windows and dialogs, not a capability of their own."
+  - spec: provider-routes-onboarding
+    reason: "Wording and guidance (help text, hints, the setup skill) for the provider routes the model access feature already describes, not a capability of its own."
   - spec: always-shared
     reason: "Plumbing under the shared jobs already mapped: every repository launches on a shared job and the per-repository root retires, with no user-facing surface of its own."
   - spec: one-provider-key

@@ -40,127 +40,25 @@ func TestRunStagesAreTheModelCallingStages(t *testing.T) {
 	}
 }
 
-// TestCheckStageAccountMixIsTheB0Ruling is the ruling of
-// docs/mixed-credentials/spec.md §11 read as the one function every layer
-// that judges it calls: an api-key run holds one provider key and one Claude
-// account, and that account serves the senior review and the adversarial
-// review and no other stage.
-func TestCheckStageAccountMixIsTheB0Ruling(t *testing.T) {
-	cases := []struct {
-		name   string
-		auth   string
-		stages map[string]string
-		want   [][]string // one entry per expected problem, each the substrings it must name
-	}{
-		{name: "api-key, the permitted mix", auth: "api-key",
-			stages: map[string]string{"review": "acme-overflow", "adversarial": "acme-overflow"}},
-		{name: "api-key, review alone", auth: "api-key", stages: map[string]string{"review": "acme-overflow"}},
-		{name: "api-key, no stage account", auth: "api-key", stages: nil},
-		{name: "api-key, the coder's stage refused", auth: "api-key", stages: map[string]string{"implement": "acme-overflow"},
-			want: [][]string{{"stages.implement.claude_account", "would never be used", "review, adversarial and triage"}}},
-		{name: "api-key, review_first refused", auth: "api-key", stages: map[string]string{"review_first": "acme-overflow"},
-			want: [][]string{{"stages.review_first.claude_account", "review, adversarial and triage"}}},
-		{name: "api-key, fix refused", auth: "api-key", stages: map[string]string{"fix": "acme-overflow"},
-			want: [][]string{{"stages.fix.claude_account"}}},
-		{name: "api-key, plan refused", auth: "api-key", stages: map[string]string{"plan": "acme-overflow"},
-			want: [][]string{{"stages.plan.claude_account"}}},
-		{name: "api-key, two accounts refused", auth: "api-key",
-			stages: map[string]string{"review": "acme-overflow", "adversarial": "acme-personal"},
-			want:   [][]string{{"stages", "one provider key and one Claude account", "acme-overflow, acme-personal"}}},
-		{name: "api-key, a stage the tree does not have yet", auth: "api-key", stages: map[string]string{"digest": "acme-overflow"},
-			want: [][]string{{"stages.digest.claude_account"}}},
-		// Two problems at once: the stage key first (the sorted walk), the count
-		// after it, so the sentence a person reads starts with the key to fix.
-		{name: "api-key, a bad stage and a second account", auth: "api-key",
-			stages: map[string]string{"implement": "acme-overflow", "review": "acme-personal"},
-			want:   [][]string{{"stages.implement.claude_account"}, {"stages", "one provider key and one Claude account"}}},
-		// The accounts design's own rung 2 is what an oauth run's stage key is
-		// for: one account for a stage and another for the rest is admitted, and
-		// no stage is out of bounds.
-		{name: "oauth keeps the accounts design's meaning", auth: "oauth",
-			stages: map[string]string{"implement": "acme-overflow", "review": "acme-personal", "fix": "acme-overflow"}},
-		{name: "oauth names one account", auth: "oauth", stages: map[string]string{"review": "acme-overflow"}},
-		{name: "oauth names none", auth: "oauth", stages: nil},
-		// "Never under another auth": neither vertex nor cascade reaches a Claude
-		// OAuth credential, so an account there could never be used. Under
-		// cascade the readers of the machine's own keys drop the operator's
-		// project-wide accounts before asking this function
-		// (CascadeSkippedStageAccounts), so a cascade row here is a *declared*
-		// account of the run's own and not the state a cascade repository
-		// usually reaches.
-		{name: "vertex refused", auth: "vertex", stages: map[string]string{"review": "acme-overflow"},
-			want: [][]string{{"stages.review.claude_account", "this run's is vertex"}}},
-		{name: "cascade refused", auth: "cascade", stages: map[string]string{"review": "acme-overflow"},
-			want: [][]string{{"stages.review.claude_account", "this run's is cascade"}}},
-		{name: "vertex with no stage account", auth: "vertex", stages: nil},
-		// The launch resolves the auth from a checkout it may not have yet, so
-		// an auth it cannot place is not judged here: the run judges it with the
-		// auth it resolves.
-		{name: "an unknown auth is not judged", auth: "", stages: map[string]string{"implement": "acme-overflow"}},
-		// Every other value is refused rather than read as oauth: a committed
-		// fugaro.yaml's agent.auth is its own bytes, so a value this binary
-		// cannot place must not be the one that admits a stage account.
-		{name: "an auth this binary cannot place is refused", auth: "api_key",
-			stages: map[string]string{"review": "acme-overflow"},
-			want:   [][]string{{"stages.review.claude_account", `"api_key"`, "not a value this Fugaro knows"}}},
-		{name: "an auth this binary cannot place, with no stage account", auth: "apikey", stages: nil},
-		{name: "an auth this binary cannot place, with an empty value", auth: "nonesuch", stages: map[string]string{"review": ""}},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			ps := CheckStageAccountMix(tc.auth, tc.stages, "stages")
-			if len(ps) != len(tc.want) {
-				t.Fatalf("CheckStageAccountMix(%q, %v) = %+v, want %d problem(s)", tc.auth, tc.stages, ps, len(tc.want))
-			}
-			for i, wants := range tc.want {
-				for _, want := range wants {
-					if !strings.Contains(ps[i].Path, want) && !strings.Contains(ps[i].Message, want) {
-						t.Errorf("problem %d = %+v, want it to name %q", i, ps[i], want)
-					}
-				}
-			}
-		})
-	}
-}
-
-// TestCascadeSkippedStageAccountsIsTheCascadeExemption is the rule Check 191
-// asked for: the account-choice keys are the *operator's* project-wide default
-// for the stages they name, so a cascade repository of the same project — the
-// one auth whose credential comes from the credentials service's own tiers —
-// is not refused for keys it never wrote. Every other auth keeps the map it
-// passed, so the refusal under vertex is the caller's own.
-func TestCascadeSkippedStageAccountsIsTheCascadeExemption(t *testing.T) {
-	deklared := map[string]string{"review": "acme-overflow", "adversarial": "acme-personal"}
-	for _, auth := range []string{"api-key", "oauth", "vertex", ""} {
-		got, note := CascadeSkippedStageAccounts(auth, deklared)
-		if note != "" {
-			t.Errorf("auth %q: note = %q, want none", auth, note)
-		}
-		if len(got) != len(deklared) || got["review"] != "acme-overflow" || got["adversarial"] != "acme-personal" {
-			t.Errorf("auth %q: stages = %v, want the caller's own map", auth, got)
-		}
-	}
-	// A project that names no stage account says nothing: the note is about
-	// keys the operator wrote, and a cascade repository of a project without
-	// them must not be told about a rule it never met.
+// TestRetiredStageAccountsAreSkipped: release 2 retired the per-stage account
+// choice (D3171), so a key the operator's file still writes is skipped with one
+// note naming it, never refused, and the note names no auth mode.
+func TestRetiredStageAccountsAreSkipped(t *testing.T) {
 	for _, none := range []map[string]string{nil, {}, {"review": ""}} {
-		got, note := CascadeSkippedStageAccounts(AuthCascade, none)
-		if note != "" {
+		if _, note := RetiredStageAccounts(none); note != "" {
 			t.Errorf("stages %v: note = %q, want none", none, note)
 		}
-		if len(got) != len(none) {
-			t.Errorf("stages %v: got %v, want the caller's own map", none, got)
-		}
 	}
-	// Under cascade every declared stage is skipped, sorted, and the sentence
-	// is the one the launch and `fugaro validate` print.
-	got, note := CascadeSkippedStageAccounts(AuthCascade, deklared)
+	got, note := RetiredStageAccounts(map[string]string{"review": "acme-overflow", "adversarial": "acme-personal"})
 	if len(got) != 0 {
-		t.Errorf("cascade stages = %v, want none: no account of the project's reaches a cascade run", got)
+		t.Errorf("stages = %v, want none: no stage reads a retired account", got)
 	}
-	want := "project stage accounts do not apply to a cascade repository: adversarial, review skipped"
+	want := "stage accounts are retired, the routing table and pools choose the account: adversarial, review skipped"
 	if note != want {
 		t.Errorf("note = %q, want %q", note, want)
+	}
+	if len(note) > 140 {
+		t.Errorf("note is %d characters, over 140", len(note))
 	}
 }
 
