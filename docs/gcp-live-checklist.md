@@ -1242,6 +1242,9 @@ probe account carries predefined grants only).
 | 981 | **One run identity is the whole boundary** ([`docs/job-model/`](job-model/implementation-plan.md), its **Check 981** and task **CK**; the plan's items 2 and 5, its acceptance rows pairing the boundary claim with **RS2a**, **RS2b**, **RS3**, **RS4**, **RS6** and **I-RS** and the isolation claim with **RS5**): a run of one repository is answered **its own four prefixes** and none of another's, and the token it carries is **refused by Cloud Storage** on the other repository's prefix; the git route mints for the repository of the **identity** that asks, with the same caller account, and refuses a body that names one; the workflow-secrets route refuses a name the run's own workflow does not hold and a body that names a repository; **no repository-controlled process reaches the job's token or the run's ticket** (`unshare -Urnpf --mount-proc`, RS5 on RS0's spike: a sentinel where the ticket would be, read from an unisolated process and not from inside the fence); and a **ticket whose named job is not the policy's mapping is refused at issue** (**RS1**), against the control that names the mapping's own job | **You** run it, at your own terminal, from the **sandbox** installation's checkout, never the owner's own `belong`: `bash scripts/check-981.sh [--project <name>] [--repo <checkout>] [--job <job>]`, with `--no-probe` (no execution) and `--dry-run` (prints the plan and **calls nothing at all**). It needs `bash`, `mktemp`, `python3`, `gcloud`, `curl` and `fugaro`, an account that may read the sandbox project's Cloud Run and logs, and **`roles/iam.serviceAccountTokenCreator` on the profile-job account and on the installation's signer** — the two bindings it adds for the run and **removes again**; it refuses a shell that arrived tracing (`bash -x`), a coding agent's session, and `belong` anywhere in the installation or the job name. **No agent runs any step of it.** | It **creates and takes back**: two run identities (the two Firebase Auth users deleted in the last row), one git token per repository the route answers for (they expire within the hour and are used by nothing), **ONE probe execution of the profile job — billable**, which starts no run and makes no model call because the probe replaces the container's arguments, and **at most one ticket record** for the control's own invented run id, named in the `ticket` row. It **launches no run, writes no object and opens no pull request**, and **no token, key, secret value or ticket is ever printed**. **PASS** (exit 0) is every measured criterion held; **FAIL** (exit 1) a measured criterion that did not hold; exit **2** a row that could not be measured for a reason of the check's own setup, which the block names by key; exit **3** a row that reads **UNVERIFIED** (a probe that could not be launched or whose lines were not read whole, a launch scope the ticket route does not give you, a repository with no GitHub App ID, a second run identity the check could not mint). **OWNER-RUN, NOT RUN.** |
 | 800 | **The selected run is measured, and a broken pin breaks it** ([`docs/ci-affected-tests/`](ci-affected-tests/implementation-plan.md), its **Check 800** and task **CS9**, the one owner-run task of that plan; the plan's R2, R7, R8 and R11 and its Check 800 line): a **selected** run (`gh workflow run ci --ref <branch>`) on a commit that changes nothing and a **full** run (`-f full=true`) on the same throwaway branch each report their wall time and must be titled `ci (selected)` and `ci (full)` (the release gate reads the title), with the selected one the **faster**; the nightly's `strace -f` (traced) and a full dispatch (untraced) are compared, which is whether the trace is worth its cost on `ubuntu-latest` and the figure CS2b's flag follows; and one Docs pin's sentence is then **broken** on the branch, after which the selected run must **fail** that test — a selected run that passed it is a selector that never ran the test the change can break (R8) | See "Check 800" below; **one command**, run by **you**, from a checkout of this repository with `gh` authenticated for it: `bash scripts/live-checks/check800.sh` (`--dry-run` first: it prints the plan and calls nothing), with the hermetic test that drives it against a fake `gh` and a local bare repository, `scripts/live-checks/check800_test.sh` (run by `go test ./scripts`). **No agent runs any step of it.** | It **only reads** the workflow's runs and **dispatches three real CI runs** (selected, full, and the red one on the broken pin), which are **left as the evidence** the block reads and cost runner-minutes; it pushes ONE throwaway branch and **deletes it on every way out**, local and on `origin`, and never touches `.github/workflows/`. **PASS** (exit 0) is every row held; **FAIL** (exit 1) a row that did not hold (a selected run not the faster, a run titled wrong, a selected run that did not catch the broken pin, the trace above its cost bound); exit **2** is a row that could not be measured or a guard that stopped the run, which the block names by key. **OWNER-RUN, NOT RUN.** |
 | 1000 | **The front agent's turn reaches the person, the "go" starts exactly one run, and the run's task carries the brief's title** ([`docs/mobile/`](mobile/implementation-plan.md), its task **P5.4.9** and its own **Check 1000**; the design of record [`mobile/design/front-agent.md`](mobile/design/front-agent.md) §3.1–§3.5): on a sandbox installation you name, an utterance you speak to the front agent comes back **on the phone's screen**, the "go" you then say starts **exactly one** run (a second "go" starts none), and that run's **stored task** carries the brief's `# Task:` first line as its title — the three facts no offline test settles, because each needs a real phone, a real model session and a real run | **You** run it, at your own terminal, on the installation you name (never `belong`; refused in a coding agent's session): the front agent is the endpoint `fugaro mailbox` advertises, so the check needs a **paired phone** and a running consumer — `fugaro mailbox --once` behind the guard block in "Check 1000" below; **no agent runs any step of it** | It reads a real installation and starts **ONE real run** — billable: a job execution and its model calls — beside **one model-session turn** through the front agent's host, which is the operator's own model account and outside Fugaro's caps (D116). No secret value is read or printed, and the turn's text and the brief are a person's words that reach no log line. **USER-RUN, NOT RUN.** |
+| 1010 | **The graph window's read and its cold paint, timed on the dogfood installation** ([`docs/console-fixes-dec/`](console-fixes-dec/implementation-plan.md), its **Check 1010** and task **CK**; the plan's verification of **I-PLANSUM**, **GF4** and **I-PERF**, and the live half **Check 970** never got — **F33**): `time fugaro plan status --window --json`, run five times warm, is **under 1 s** each and the window holds **under 100 nodes**; a **cold** click on Graph paints within about 1 s; and the `graph` perf log line names the four stages `fetch`, `transform`, `layout` and `render` | See "Check 1010" below; **you** run it, at your own terminal, on the dogfood installation `fugaro` (**never `belong`**; refused in a coding agent's session), after the releases carrying **I-PLANSUM**, **GF4** and **I-PERF**; **no agent runs any step of it** | It **only reads** — five CLI reads and one console visit, no run and no model call. **OWNER-RUN, NOT RUN.** |
+| 1011 | **The menu's Halt Fleet… end to end, on a sandbox installation** ([`docs/console-fixes-dec/`](console-fixes-dec/implementation-plan.md), its **Check 1011** and task **CK**; the plan's verification of **AM1**–**AM4** and **D3701**): Fleet → **Halt Fleet…** opens the confirm dialog with the count of runs it would halt; **Cancel** spawns nothing and halts nothing; the accelerator **`CmdOrCtrl+Alt+Shift+H`** opens the same dialog rather than halting; **Halt** halves the fleet through the same reduced-mode-gated handler IPC uses and states its outcome; and `fugaro budget resume --all` clears it | See "Check 1011" below; **you** run it, at your own terminal, on a **sandbox installation you name** (**never `belong`**; refused in a coding agent's session), after the console release carrying **AM1**–**AM4**; **no agent runs any step of it** | It **halts real runs of a sandbox installation** — at least one run must be in flight for the count to be non-zero — and `fugaro budget resume --all` releases the halt afterwards; billable only for what a halted run already spent. **OWNER-RUN, NOT RUN.** |
+| 1012 | **The Coordinator lists a daemon-less orchestrator, on the dogfood installation** ([`docs/console-fixes-dec/`](console-fixes-dec/implementation-plan.md), its **Check 1012** and task **CK**; the plan's verification of **CL1** and **CL2**, and **D3712**): on project `fugaro`, the **Coordinator** tab lists the project's orchestrator with its **driver** (sanitized) and its **active**, **blocked** and **review** counts, marked **"no daemon"**, within about 1 s | See "Check 1012" below; **you** run it, at your own terminal, on installation `fugaro` (**never `belong`**; refused in a coding agent's session), after the releases carrying **CL1** and **CL2**; **no agent runs any step of it** | It **only reads** — one map read and one console visit, no run and no model call. **OWNER-RUN, NOT RUN.** |
 
 For check 13, `TestLiveSandboxRun` checks the following:
 
@@ -29039,3 +29042,110 @@ echo "Check 1000 ready: installation=$INST (a sandbox, never belong) — the pho
 **Restore.** The run from step 3 is a real run: let it finish or cancel it (`fugaro cancel <run>`). The conversation leaves nothing to remove: the consumer holds it in memory only and drops it when the process stops or the go ends it, the app holds the draft (the design §3.3), and the check seeds no node and mints no token. A turn that failed left its message in the inbox, which the mailbox's 72-hour TTL bounds (D118/O5).
 
 **USER-RUN, NOT RUN: no agent runs any step of it.** The turn must come from a **real paired phone** — its message is MAC-verified, so nothing an agent can seed reaches the front agent — and the steps are a person's: speaking a turn, saying the go, reading the phone's screen. This section carries the steps; there is no script.
+
+## Check 1010: the graph window's read and its cold paint, timed on the dogfood installation (installation `fugaro`, never `belong`; run by you; NOT RUN)
+
+**Check 1010** is the graph-fast slice's owner-run half ([`docs/console-fixes-dec/`](console-fixes-dec/implementation-plan.md), its **Check 1010** and task **CK**; **U3**), and it replaces **Check 970**, which was never written (**F33**). It measures the two figures no offline test settles: the windowed read's wall clock and the console's cold paint. It is **owner-run** and **NOT RUN**.
+
+**Guard block — re-run this before every step.** It pins the dogfood installation, refuses an installation that is not `fugaro` (and so refuses `belong`), and refuses a coding agent's session:
+
+```bash
+# === Check 1010: setup + guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+# INST is the dogfood installation this check is pinned to; another name is
+# refused, and so is belong.
+INST=${INST:-fugaro}
+set -u
+[ "$INST" = fugaro ] || { echo "Check 1010 stopped: this check measures installation 'fugaro' only (got '$INST')" >&2; exit 1; }
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1010 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1010 stopped: no fugaro on PATH" >&2; exit 1; }
+fugaro doctor --project "$INST" --all 2>/dev/null | grep -q '^project: ' || {
+  echo "Check 1010 stopped: installation '$INST' is not on this machine (read 'fugaro doctor --project <name>')" >&2; exit 1; }
+echo "Check 1010 ready: installation=$INST (never belong)"
+```
+
+**One FACT line per step, and what makes each pass.**
+
+1. **The windowed read is warm and small.** With the guard in force, in the checkout, run `time fugaro plan status --window --json` five times, warm (a first run may be cold). **FACT:** each of the five is **under 1 s**, and `fugaro plan status --window --json | jq '.nodes | length'` is **under 100**. **The failure this step catches** is a read that still walks the runs bucket (over 1 s) — I-PLANSUM's per-plan summary is not being read — or a window that returns every node (F28's about-1000).
+2. **A cold click paints at once.** Build the console from the release, open it against `fugaro`, go to another tab, and click **Graph** cold. **FACT:** the graph paints within about 1 s, with the skeleton drawn before any await. **The failure is the freeze F27 records** — the previous tab stays on screen while the layout runs.
+3. **The perf log names the four stages.** Read the newest `graph` line in the console's perf log (I-PERF). **FACT:** it carries the four stages `fetch`, `transform`, `layout` and `render`, each a millisecond figure. **The failure is a line missing a stage** (F31).
+
+**Passes when:** five warm reads are each under 1 s and under 100 nodes, a cold Graph click paints within about 1 s, and the `graph` perf line carries the four stages.
+
+**Fails when:** a warm read is at or over 1 s, the window holds 100 nodes or more, the cold click does not paint inside about 1 s, or the perf line misses a stage.
+
+**Restore.** Nothing to remove: the check opens tabs and reads, and writes no node and no object.
+
+**OWNER-RUN, NOT RUN: no agent runs any step of it.**
+
+## Check 1011: the menu's Halt Fleet… end to end, on a sandbox installation (a sandbox installation you name, never `belong`; run by you; NOT RUN)
+
+**Check 1011** is the app-menu slice's owner-run half ([`docs/console-fixes-dec/`](console-fixes-dec/implementation-plan.md), its **Check 1011** and task **CK**; **D3701**, **D3702**). It measures what only a real menu press shows: the Fleet menu's **Halt Fleet…** reaching the halt through the same gate IPC uses, and the fleet coming back. It is **owner-run** and **NOT RUN**.
+
+**Guard block — re-run this before every step.** It hard-stops unless you name a sandbox installation that is **not** `belong`, and refuses a coding agent's session:
+
+```bash
+# === Check 1011: setup + guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+# INST is the sandbox installation the check halts. NEVER the owner's production:
+# belong is refused here.
+INST=${INST:-}
+set -u
+[ -n "$INST" ] || { echo "Check 1011 stopped: name the sandbox installation (INST=<name>)" >&2; exit 1; }
+case "$INST" in *belong*) echo "Check 1011 stopped: never belong" >&2; exit 1;; esac
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1011 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1011 stopped: no fugaro on PATH" >&2; exit 1; }
+fugaro doctor --project "$INST" --all 2>/dev/null | grep -q '^project: ' || {
+  echo "Check 1011 stopped: installation '$INST' is not on this machine (read 'fugaro doctor --project <name>')" >&2; exit 1; }
+echo "Check 1011 ready: installation=$INST (a sandbox, never belong)"
+```
+
+**Setup.** With at least one run in flight on the sandbox (launch one with `fugaro run` if none is), point the console at `$INST`.
+
+**One FACT line per step, and what makes each pass.**
+
+1. **The dialog opens with the count.** Fleet → **Halt Fleet…**. **FACT:** the confirm dialog opens and states the number of runs it would halt, and the number equals `fugaro runs ls --json`'s in-flight count. **The failure is a dialog with no count** — the menu item reaching nothing, or a count read from the wrong source.
+2. **Cancel spawns nothing.** Click **Cancel**. **FACT:** no run is halted and no spawn is recorded; the count is unchanged. **The failure is a Cancel that halts or spawns.**
+3. **The accelerator opens the same dialog.** Press **`CmdOrCtrl+Alt+Shift+H`**. **FACT:** the same confirm dialog opens, and nothing is halted until **Halt** is clicked. **The failure is an accelerator that halts on the keypress** (D3702).
+4. **Halt halves through the one gate and states its outcome.** Click **Halt**. **FACT:** the runs are halted, and the confirm window states the outcome (D3701); a refusal in reduced mode, or during a lapse, comes from the CLI's own line, never an uncaught error. **The failure is a halt that bypasses the reduced-mode gate.**
+5. **The fleet comes back.** `fugaro budget resume --all`. **FACT:** a new run launches and the halt is cleared. **The failure is a halt `resume` cannot clear.**
+
+**Passes when:** the dialog opens with the right count; Cancel halts and spawns nothing; the accelerator opens the same dialog; Halt halts through the gate and states its outcome; and `fugaro budget resume --all` clears it.
+
+**Fails when:** the count is wrong or missing, Cancel halts, the accelerator halts on the press, the halt bypasses the reduced-mode gate, or `budget resume --all` does not clear it.
+
+**Restore.** `fugaro budget resume --all`, and let or cancel (`fugaro cancel <run>`) the run this check halted.
+
+**OWNER-RUN, NOT RUN: no agent runs any step of it.**
+
+## Check 1012: the Coordinator lists a daemon-less orchestrator, on the dogfood installation (installation `fugaro`, never `belong`; run by you; NOT RUN)
+
+**Check 1012** is the coordinator-live slice's owner-run half ([`docs/console-fixes-dec/`](console-fixes-dec/implementation-plan.md), its **Check 1012** and task **CK**; **D3712**). It measures what only the real installation shows: the map listing an orchestrator with open work and no daemon, and the Coordinator drawing it. It is **owner-run** and **NOT RUN**.
+
+**Guard block — re-run this before every step.** It pins the dogfood installation, refuses an installation that is not `fugaro` (and so refuses `belong`), and refuses a coding agent's session:
+
+```bash
+# === Check 1012: setup + guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+# INST is the dogfood installation this check is pinned to; another name is
+# refused, and so is belong.
+INST=${INST:-fugaro}
+set -u
+[ "$INST" = fugaro ] || { echo "Check 1012 stopped: this check measures installation 'fugaro' only (got '$INST')" >&2; exit 1; }
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1012 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1012 stopped: no fugaro on PATH" >&2; exit 1; }
+fugaro doctor --project "$INST" --all 2>/dev/null | grep -q '^project: ' || {
+  echo "Check 1012 stopped: installation '$INST' is not on this machine (read 'fugaro doctor --project <name>')" >&2; exit 1; }
+echo "Check 1012 ready: installation=$INST (never belong)"
+```
+
+**One FACT line per step, and what makes each pass.**
+
+1. **The map lists the orchestrator.** `fugaro orchestrator map --json` (CL1). **FACT:** `orchestrators` holds the project's orchestrator with `daemon: false` and its `blocked_tasks` and `review_tasks` counts; `nodes` holds only the lease-active ones. **The failure this step catches** is an empty `orchestrators` while open work exists (F35, the map hiding a daemon-less orchestrator) — the bug **D3712** fixes.
+2. **The tab draws it, cached, within about 1 s.** Open the console against `fugaro` and visit **Coordinator** once (cold: the skeleton), then leave and return. **FACT:** the second visit paints the session's last map at once with its "as of" time, within about 1 s. **The failure is a second visit showing the skeleton again** (CL2's cache not working).
+3. **The node names its driver and counts, and reads "no daemon".** **FACT:** the orchestrator's node shows the sanitized driver, its active, blocked and review counts, and the words **"no daemon"** where `daemon` is false (and **"unreadable"** where a read failed). **The failure is a node without its driver, its counts or the "no daemon" mark.**
+
+**Passes when:** the map lists the orchestrator with `daemon: false` and its counts; the Coordinator paints the cached map on a second visit within about 1 s; and the node shows the sanitized driver, the counts and "no daemon".
+
+**Fails when:** `orchestrators` is empty while open work exists, a second visit shows the skeleton again, the paint takes longer than about 1 s, or the node omits its driver, its counts or the "no daemon" mark.
+
+**Restore.** Nothing to remove: the check reads the map and visits a tab.
+
+**OWNER-RUN, NOT RUN: no agent runs any step of it.**
