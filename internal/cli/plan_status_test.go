@@ -9,8 +9,10 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -21,6 +23,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/estimate"
 	"github.com/dimipaun/fugaro/internal/plan"
 	"github.com/dimipaun/fugaro/internal/rigor"
+	"github.com/dimipaun/fugaro/internal/runindex"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/safetext"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -954,5 +957,166 @@ func TestPlanStatusJSONHasEstimate(t *testing.T) {
 		if k == "estimate" {
 			t.Errorf("the v2 plan's document carries an estimate key: %v", top.Plans[1])
 		}
+	}
+}
+
+// planSummaryFake is planIndexFake plus the per-plan summaries C-PLANSUM
+// declares: the reader a test points the window at when it wants the index to
+// have folded summaries. A bare planIndexFake answers none for every plan --
+// it is the stub's shape, not the fold's -- so a test about the summary path
+// installs this one instead (installPlanSummaryIndex).
+type planSummaryFake struct {
+	*planIndexFake
+	mu        sync.Mutex
+	summaries map[string]runindex.PlanSummary
+	// summaryCalls is every plan set Summaries was asked for, so a test can see
+	// which plans the read asked the summaries about.
+	summaryCalls [][]string
+}
+
+// Summaries answers the summaries the fold wrote, keyed by plan id. It returns
+// the fake's own map and not a copy, so a read that wrote to it -- which only
+// the fold may do (D3710) -- is caught by TestPlanStatusWindowWritesNothing.
+func (f *planSummaryFake) Summaries(_ context.Context, plans []string) (map[string]runindex.PlanSummary, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.summaryCalls = append(f.summaryCalls, append([]string(nil), plans...))
+	return f.summaries, nil
+}
+
+// List serves the recent-entries range query -- a filter with a Since bound and
+// no plan, plan task or pull request -- which a summary read makes to cover the
+// runs launched since the last fold. Everything else goes to planIndexFake.List,
+// whose own contract (one plan, one task or one pull request) still holds.
+func (f *planSummaryFake) List(ctx context.Context, q runindex.Filter) (runindex.Page, error) {
+	if q.Since.IsZero() {
+		return f.planIndexFake.List(ctx, q)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.queries = append(f.queries, q)
+	out := []runindex.Entry{}
+	for _, e := range f.entries {
+		if len(q.Slugs) > 0 && !indexHasSlug(q.Slugs, e.Slug) {
+			continue
+		}
+		if e.UpdatedAt.Before(q.Since) {
+			continue
+		}
+		out = append(out, e)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].RunID > out[j].RunID })
+	return runindex.Page{Entries: out, IndexComplete: f.complete, FoldedThrough: f.folded}, nil
+}
+
+// installPlanSummaryIndex points the CLI's plan reads at a fresh fake index that
+// keeps per-plan summaries, and returns it: installPlanIndex with the summaries
+// the fold would have written.
+func installPlanSummaryIndex(t *testing.T) *planSummaryFake {
+	t.Helper()
+	idx := &planSummaryFake{planIndexFake: newPlanIndexFake(), summaries: map[string]runindex.PlanSummary{}}
+	prevReader, prevIndex := runIndexReader, planIndex
+	planIndex, runIndexReader = idx.planIndexFake, func(context.Context, *cloudEnv) (runindex.Reader, error) { return idx, nil }
+	t.Cleanup(func() { planIndex, runIndexReader = prevIndex, prevReader })
+	return idx
+}
+
+// seedSummary writes one plan's summary, as the fold would: the moment it was
+// last written and the latest run of each plan task it names, keyed by the plan
+// task id a launch recorded.
+func seedSummary(t *testing.T, f *planSummaryFake, id string, updated time.Time, latest map[string]runindex.TaskLatest) {
+	t.Helper()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.summaries[id] = runindex.PlanSummary{Plan: id, UpdatedAt: updated, Tasks: latest}
+}
+
+// summaryOf is one plan's summary as the fake holds it, for a test that reads
+// it back after the command ran.
+func summaryOf(f *planSummaryFake, id string) (runindex.PlanSummary, int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.summaries[id], len(f.summaries)
+}
+
+// TestWindowRecentEntryBeatsSummary: the window reads the per-plan summaries and
+// then one range query over the entries updated since the oldest of them, so a
+// run launched after the last fold shows and a plan with one is never quiet
+// (D3710). The summary says the plan's task is done and long past; the recent
+// entry says a run is working on it, and the window draws the running task
+// rather than folding the plan away. Mutation caught: reading the summaries
+// alone, which would show the folded, dormant plan and hide the live run.
+func TestWindowRecentEntryBeatsSummary(t *testing.T) {
+	mergedGH(t)
+	planStatusRig(t, statusGraphOne)
+	idx := installPlanSummaryIndex(t)
+
+	old := time.Now().UTC().Add(-30 * 24 * time.Hour)
+	oldRun := old.Format("20060102") + "-090000-aaaa"
+	seedSummary(t, idx, "plan", old, map[string]runindex.TaskLatest{
+		"plan/R": {RunID: oldRun, State: runstore.StatusSucceeded, Outcome: runstore.OutcomeReady, PR: 5, At: old},
+	})
+	// A run launched since: it is in the index and in no summary, which is the
+	// gap the recent-entries query covers.
+	seedIndexRun(t, runDay()+"-100000-bbbb", "plan/R", &runstore.Record{
+		Status: runstore.StatusRunning, Stage: "implement",
+	})
+
+	got, _ := planWindowJSON(t, "--window")
+	if got.Quiet != nil {
+		t.Fatalf("quiet = %+v, want none: a plan with a run working on it is never quiet", got.Quiet)
+	}
+	if len(got.Plans) != 1 {
+		t.Fatalf("plans = %+v, want the plan the recent run keeps on the screen", got.Plans)
+	}
+	n := got.Plans[0].Nodes
+	if len(n) != 1 || n[0].State != plan.StateRunning || n[0].ID != "R" {
+		t.Errorf("nodes = %+v, want the one task running: the recent entry beats the summary's done", n)
+	}
+	// The plan was read from its summary: no per-plan query was made for it, only
+	// the one recent-entries range query.
+	byPlan, since := 0, 0
+	for _, q := range planIndexFakeFor(t).planIndexQueries() {
+		if q.PlanPrefix != "" {
+			byPlan++
+		}
+		if !q.Since.IsZero() {
+			since++
+		}
+	}
+	if byPlan != 0 || since != 1 {
+		t.Errorf("the read made %d per-plan and %d recent-entries queries, want 0 and 1", byPlan, since)
+	}
+}
+
+// TestPlanStatusWindowWritesNothing: the window reads the index and writes none
+// of it. plan status is not the fold -- only the fold writes a summary, in the
+// same leased write that folds a run (D3710) -- so a read that rewrote a
+// summary, or made one for a plan the fold had not reached, would be a second,
+// unleased writer. Mutation caught: a read that backfilled or refreshed a
+// summary as it went.
+func TestPlanStatusWindowWritesNothing(t *testing.T) {
+	mergedGH(t)
+	planStatusRig(t, statusGraphOne)
+	idx := installPlanSummaryIndex(t)
+	now := time.Now().UTC()
+	seedSummary(t, idx, "plan", now, map[string]runindex.TaskLatest{
+		"plan/R": {RunID: runDay() + "-090000-aaaa", State: runstore.StatusSucceeded,
+			Outcome: runstore.OutcomeReady, PR: 5, At: now},
+	})
+	before, count := summaryOf(idx, "plan")
+
+	first, _ := planWindowJSON(t, "--window")
+	second, _ := planWindowJSON(t, "--window")
+
+	after, count2 := summaryOf(idx, "plan")
+	if !reflect.DeepEqual(after, before) {
+		t.Errorf("the read changed the plan's summary:\n got %+v\nwant %+v", after, before)
+	}
+	if count2 != count {
+		t.Errorf("the read wrote %d summaries, want the %d the fold left", count2, count)
+	}
+	if !reflect.DeepEqual(first, second) {
+		t.Errorf("the same read twice gave two windows:\n got %+v\nwant %+v", second, first)
 	}
 }
