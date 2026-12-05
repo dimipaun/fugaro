@@ -91,6 +91,7 @@ import {
 import { buildHardenedWindow, consoleWebPreferences, openExternalValidated } from './window'
 import { wslDistributions } from './wsl'
 import type { BrowserWindow, BrowserWindowConstructorOptions, Session, Shell } from 'electron'
+import { hidesView } from '../shared/version'
 import type { CliCompatibility } from '../shared/version'
 import type { ChildSpawner, SpawnPlan } from './spawn'
 import type { SpawnLogWriter } from './spawnlog'
@@ -104,6 +105,29 @@ export { PICKER_ENTRY_PATH, PICKER_ENTRY_URL }
 /** INSTALLATIONS_MENU_LABEL is the application menu item's label, and it is the
  * only door to the picker (C9). */
 export const INSTALLATIONS_MENU_LABEL = 'Installations…'
+
+/** FILE_MENU_LABEL, FLEET_MENU_LABEL and their items are the native menus the
+ * console-fixes December plan's AM1 adds (D3701–D3703). The File menu holds the
+ * two doors the switcher's foot carries today -- "New Installation…" opens the
+ * picker (the same `open` the app menu's item calls) and "Add Project…" calls
+ * main's existing add door -- and the Fleet menu holds the fleet halt, moved out
+ * of the header's More button. */
+export const FILE_MENU_LABEL = 'File'
+export const NEW_INSTALLATION_ITEM_LABEL = 'New Installation…'
+export const ADD_PROJECT_ITEM_LABEL = 'Add Project…'
+export const FLEET_MENU_LABEL = 'Fleet'
+export const HALT_FLEET_ITEM_LABEL = 'Halt Fleet…'
+
+/** HALT_FLEET_ITEM_ID is the halt item's identity, and it is what a test (and
+ * the plan's red step) names the item by: a label is copy and may be reworded,
+ * and a `role` is none of ours. */
+export const HALT_FLEET_ITEM_ID = 'fleet-halt'
+
+/** HALT_FLEET_ACCELERATOR is the halt's keyboard shortcut (D3702): three
+ * modifiers so it cannot be pressed by accident, and `CmdOrCtrl` so the same
+ * template serves macOS, Windows and Linux. A press only opens the confirmation
+ * window, which still needs a click on Halt. */
+export const HALT_FLEET_ACCELERATOR = 'CmdOrCtrl+Alt+Shift+H'
 
 /** UPDATE_AUTO_LABEL and UPDATE_NOW_LABEL are the two items the owner's ruling
  * D768 (a) of 2026-10-30 puts in the application menu: the visible off switch
@@ -308,6 +332,53 @@ export interface CrashMenuOptions {
   readonly setSend: (on: boolean) => boolean
 }
 
+/**
+ * FleetMenuOptions is the Fleet menu as the template sees it: the gated
+ * `fleet.halt` handler and the state that decides whether the item may run
+ * (D3701). It is plain values and a callback rather than the entry point's
+ * surface, so the template stays a plain value a unit test can drive and this
+ * module keeps knowing nothing about how the console gates the halt.
+ *
+ * The disabled rule is one place and it is the item's whole state: the kill view
+ * must be drawable (`hidesView` is `true` for the refused mode too), the console
+ * must have an installation to halt, and there must be a handshake answer at all.
+ */
+export interface FleetMenuOptions {
+  /** halt is the surface's own gated handler -- `lapseHandlers(reducedModeHandlers(…))`
+   * applied to `fleet.halt` -- so the menu click and an IPC call pass one gate
+   * (D3701). The reduced mode and a lapsed installation therefore refuse the
+   * same way whichever door was used. */
+  readonly halt: () => unknown
+  /** compatibility is the console's handshake answer, `null` before it lands. */
+  readonly compatibility: CliCompatibility | null
+  /** active is whether the console has an installation chosen to halt. */
+  readonly active: boolean
+  /** refused shows a refusal the handler threw -- the one thing a menu click
+   * must never leave as an uncaught error. index.ts routes it to a sink that
+   * never throws; a person reads it in the confirm window's outcome phase, which
+   * reaches this path in AM2. */
+  readonly refused: (message: string) => void
+}
+
+/**
+ * FileMenuOptions is the File menu as the template sees it: the picker door, and
+ * main's Add project door with the sentence it answers a refusal with (D3703).
+ * The door that opens the picker is this module's own `open`, handed in so the
+ * template carries no window of its own; "Add Project…" is main's `onAddProject`,
+ * which returns a refusal sentence where it has nowhere to draw the wizard.
+ */
+export interface FileMenuOptions {
+  /** onNewInstallation opens the picker, the same door the `Installations…`
+   * item is: neither needs a renderer route. */
+  readonly onNewInstallation: () => void
+  /** onAddProject is main's door (behind `addProjectRefusal`): `undefined` when
+   * the request was handed over, a sentence when it refused. */
+  readonly onAddProject: () => string | undefined
+  /** refused shows the sentence `onAddProject` returned, and catches a throw
+   * from the door for the same reason Fleet's does. */
+  readonly refused: (message: string) => void
+}
+
 /** MenuLike is the slice of Electron's `Menu` this file uses. */
 export interface MenuLike {
   buildFromTemplate(template: readonly unknown[]): unknown
@@ -460,6 +531,14 @@ export interface InstallationPickerDeps {
    * setting rather than the updater's: the entry point hands it over on the
    * platforms the console ships a menu on, controller or no controller. */
   readonly crashMenu?: CrashMenuOptions | undefined
+  /** fleetMenu is the Fleet menu's gated halt and state, read afresh on every
+   * `installMenu` call: the enabled state is the handshake's and the
+   * installation's, and both move under a running console, so the entry point
+   * hands over a provider and redraws by calling `installMenu` again. */
+  readonly fleetMenu?: (() => FleetMenuOptions) | undefined
+  /** fileMenu is the File menu's two doors and its refusal sink, read afresh
+   * for the same reason `fleetMenu` is. */
+  readonly fileMenu?: (() => FileMenuOptions) | undefined
 }
 
 /** InstallationPicker is what the entry point holds. */
@@ -531,22 +610,40 @@ export interface InstallationPicker {
   close(): void
 }
 
+/** refusalSentence is the one line a menu click shows for a throw: an Error's
+ * own message where it has one, and a caught non-Error's string otherwise. It is
+ * never a stack: the sink draws one line. */
+function refusalSentence(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
 /** installationsMenuTemplate is the application menu, as a plain value.
  *
  * It is a template rather than a built menu so the unit test can assert the
  * item's label and that activating it calls `open` -- the one door to the
  * picker, and a door a test can hold. It keeps a **Quit** item because replacing
  * the application menu removes the default one, and an app whose menu has no
- * Quit is an app a person has to force-quit. */
+ * Quit is an app a person has to force-quit.
+ *
+ * The File and Fleet menus are handed in rather than built here for the reason
+ * the update and crash items are: what they do lives in the entry point (the
+ * gated halt, the add door, the picker's own open), and this module only knows
+ * how to draw them. They are absent from a picker built without them -- a unit
+ * test that drives the old surface -- and present in every console the entry
+ * point builds. */
 export function installationsMenuTemplate(options: {
   readonly onOpen: () => void
   readonly onQuit: () => void
   readonly appName: string
   readonly updateMenu?: UpdateMenuOptions | undefined
   readonly crashMenu?: CrashMenuOptions | undefined
+  readonly fleet?: FleetMenuOptions | undefined
+  readonly file?: FileMenuOptions | undefined
 }): readonly unknown[] {
   const updateMenu = options.updateMenu
   const crashMenu = options.crashMenu
+  const fleet = options.fleet
+  const file = options.file
   // **Not frozen**, unlike every other table in this module: Electron's
   // `Menu.buildFromTemplate` sorts the template in place and assigns each
   // item's `submenu`, and a frozen template makes it throw ("Cannot assign to
@@ -612,6 +709,70 @@ export function installationsMenuTemplate(options: {
         { role: 'quit', click: options.onQuit },
       ],
     },
+    // The File menu (D3703): the two doors the switcher's foot carried, "New
+    // Installation…" (the picker's own open) and "Add Project…" (main's door).
+    // Absent when the entry point hands over no `file`, which is a picker built
+    // without the shipped surface.
+    ...(file === undefined
+      ? []
+      : [
+          {
+            label: FILE_MENU_LABEL,
+            submenu: [
+              { label: NEW_INSTALLATION_ITEM_LABEL, click: file.onNewInstallation },
+              {
+                label: ADD_PROJECT_ITEM_LABEL,
+                click: () => {
+                  let refusal: string | undefined
+                  try {
+                    refusal = file.onAddProject()
+                  } catch (error) {
+                    file.refused(refusalSentence(error))
+                    return
+                  }
+                  if (refusal !== undefined) file.refused(refusal)
+                },
+              },
+            ],
+          },
+        ]),
+    // The Fleet menu (D3701, D3702): one item, the fleet halt, with the
+    // three-modifier accelerator. The item is disabled where the kill view is
+    // withheld, the mode is refused or there is no installation, and the whole
+    // menu is redrawn by the entry point when that answer moves.
+    ...(fleet === undefined
+      ? []
+      : [
+          {
+            label: FLEET_MENU_LABEL,
+            submenu: [
+              {
+                id: HALT_FLEET_ITEM_ID,
+                label: HALT_FLEET_ITEM_LABEL,
+                accelerator: HALT_FLEET_ACCELERATOR,
+                enabled:
+                  fleet.active &&
+                  fleet.compatibility !== null &&
+                  !hidesView(fleet.compatibility, 'kill'),
+                click: () => {
+                  let answer: unknown
+                  try {
+                    answer = fleet.halt()
+                  } catch (error) {
+                    fleet.refused(refusalSentence(error))
+                    return
+                  }
+                  // The gated handler is async, and the reduced mode's refusal
+                  // arrives as a rejected promise as well as a throw: both are
+                  // caught here so neither reaches Electron as an uncaught error.
+                  void Promise.resolve(answer).catch((error: unknown) => {
+                    fleet.refused(refusalSentence(error))
+                  })
+                },
+              },
+            ],
+          },
+        ]),
     { role: 'editMenu' },
     { role: 'windowMenu' },
   ]
@@ -1503,6 +1664,11 @@ export function createInstallationPicker(deps: InstallationPickerDeps): Installa
   const installMenu = (): void => {
     const updateMenu = deps.updateMenu
     const crashMenu = deps.crashMenu
+    // Both menus are read afresh on every install: `deps.fleetMenu` answers with
+    // the compatibility and the installation as they stand now, which is what
+    // makes the entry point's redraw on a handshake or a removal land.
+    const fleet = deps.fleetMenu?.()
+    const file = deps.fileMenu?.()
     deps.menu.setApplicationMenu(
       deps.menu.buildFromTemplate(
         installationsMenuTemplate({
@@ -1550,6 +1716,8 @@ export function createInstallationPicker(deps: InstallationPickerDeps): Installa
             // The real quit is Electron's `role: 'quit'`; the callback exists
             // so a test can hold the item's action without an app to quit.
           },
+          ...(fleet === undefined ? {} : { fleet }),
+          ...(file === undefined ? {} : { file }),
         }),
       ),
     )
@@ -1620,6 +1788,8 @@ export function installInstallationPicker(options: {
   readonly onRecordRemoved?: InstallationPickerDeps['onRecordRemoved']
   readonly updateMenu?: UpdateMenuOptions | undefined
   readonly crashMenu?: CrashMenuOptions | undefined
+  readonly fleetMenu?: (() => FleetMenuOptions) | undefined
+  readonly fileMenu?: (() => FileMenuOptions) | undefined
 }): InstallationPicker {
   const { electron } = options
   // **The home is this app's own environment's, and not `app.getPath('home')`.**
@@ -1686,6 +1856,8 @@ export function installInstallationPicker(options: {
     ...(options.onRecordRemoved === undefined ? {} : { onRecordRemoved: options.onRecordRemoved }),
     ...(options.updateMenu === undefined ? {} : { updateMenu: options.updateMenu }),
     ...(options.crashMenu === undefined ? {} : { crashMenu: options.crashMenu }),
+    ...(options.fleetMenu === undefined ? {} : { fleetMenu: options.fleetMenu }),
+    ...(options.fileMenu === undefined ? {} : { fileMenu: options.fileMenu }),
   })
 }
 
