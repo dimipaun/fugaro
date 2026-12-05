@@ -175,7 +175,7 @@ ten that are hooks here as well — `data-key` for the spend screen (§2.3, §2.
 `data-view` for the navigation and the people panel (§2.1, §2.5) — stay licensed, and §2.11
 says so.
 
-Four facts hold across every screen and are stated once:
+Five facts hold across every screen and are stated once:
 
 - **A number is never bare.** Every figure goes through `putReading` (`app.ts`), which
   calls `formatReading` (`console/src/shared/availability.ts`), so the marks are fixed console-wide:
@@ -204,6 +204,10 @@ Four facts hold across every screen and are stated once:
   above are the console's rather than one screen's — and the heights the blocks hold are
   `--skeleton-*` steps of `flight-deck.css`, so the section does not move when the read
   lands.
+- **A long value is cut, not scrolled.** A cell too narrow for its value carries `clip`
+  (`console/src/renderer/clip.ts`), written by `clip()`: one line with an ellipsis, and the
+  whole value in the element's `title`, so the cut text is readable on hover and the page
+  stays the console's one scroll surface (D3707).
 
 ### 2.1 The dashboard's chrome — `src/renderer/entry.ts`
 
