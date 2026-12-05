@@ -1971,6 +1971,7 @@ describe('no module under src/renderer writes an inline style', () => {
       'screens/graph.ts',
       'screens/launch.ts',
       'screens/licence.ts',
+      'screens/live-filter.ts',
       'screens/live.ts',
       'screens/managed.ts',
       'screens/nocheckout.ts',
