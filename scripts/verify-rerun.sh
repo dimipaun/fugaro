@@ -35,9 +35,13 @@
 set -u
 # The compile is this step's memory peak and the job has 8Gi
 # (docs/test-time/measurement.md): commands.test caps the selection the same
-# way, and the retry usually compiles the packages it re-runs.
+# way, and the retry usually compiles the packages it re-runs. GOMEMLIMIT is the
+# absolute ceiling GOGC leaves out -- a rebuilt package's live set grows past the
+# job whatever the ratio -- and it is the same 3 GiB commands.test exports,
+# because this is the path that rebuilds a `[build failed]` package.
 export GOGC=50
 export GOMAXPROCS=2
+export GOMEMLIMIT=3GiB
 # $json belongs to the `go test` the wrapper runs, never to the wrapper: it
 # reads the wrapper's own arguments up to the command and refuses one it does
 # not know (main.go's Usage), so a `-json` before `go test` fails the retry
