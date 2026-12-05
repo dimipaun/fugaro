@@ -266,6 +266,11 @@ const (
 	// maxTriedEntries bounds a refusal's tried list (credsvc's
 	// maxTriedEntries; C1.11 must refuse a bundle larger than it).
 	maxTriedEntries = 64
+	// maxWhyBytes bounds the answer's cause member (credsvc's maxWhyBytes,
+	// runstore's PauseWhyMaxBytes). It reaches a run's record and a terminal, so
+	// an answer that carries more of it than this contract writes is refused
+	// rather than carried.
+	maxWhyBytes = 80
 	// maxServiceHeaderBytes is the contract's bound on a token-shaped header
 	// value (credsvc's maxHeaderTokenBytes).
 	maxServiceHeaderBytes = 512
@@ -422,6 +427,12 @@ type Exhausted struct {
 	// (R8): pause.json carries no time, and the node the service writes is the
 	// only record of it.
 	ResumeAt time.Time
+	// Why is the cause the service suspended the run for (C3's
+	// PauseMemberWhy), one short line naming the credential, its status and
+	// error type and the reset source. It is carried with an action and empty
+	// for a service of a release behind, which writes none; a reader that finds
+	// it empty prints nothing.
+	Why string
 }
 
 // Tried is one credential the service considered and did not use
@@ -998,6 +1009,12 @@ type serviceRefusal struct {
 	// gateway reads as it always has.
 	Action   string `json:"action,omitempty"`
 	ResumeAt int64  `json:"resume_at,omitempty"`
+	// Why is the cause the service suspended the run for (C3's
+	// PauseMemberWhy): one short line naming the credential, its upstream
+	// status and error type and the reset source. It is written with the action
+	// and under the same stage-header rule, so a service of a release behind
+	// writes none and a body without it reads as it always did.
+	Why string `json:"why,omitempty"`
 }
 
 // serviceTried is one entry of a refusal's tried list (credsvc's Tried).
@@ -1176,7 +1193,29 @@ func exhaustedAnswer(e serviceRefusal) (Exhausted, error) {
 		// than waits on a guess.
 		return Exhausted{}, errors.New("the exhausted answer names no action this gateway knows")
 	}
+	// The cause rides with the action (C3's PauseMemberWhy, credsvc's
+	// checkWhy): an answer carrying one and no action is the release-behind
+	// shape this contract does not write, and a why over its bound or off one
+	// line is not text this gateway carries into a run's record.
+	if e.Why != "" {
+		if e.Action == "" || len(e.Why) > maxWhyBytes || !oneLineASCII(e.Why) {
+			return Exhausted{}, errors.New("the exhausted answer's cause is not one this contract carries")
+		}
+		a.Why = e.Why
+	}
 	return a, nil
+}
+
+// oneLineASCII reports whether s is one printable line: no control characters
+// and no DEL, the rule credsvc.ValidWhy and runstore.validPauseWhy both hold the
+// cause to (a multi-byte UTF-8 sequence passes byte by byte, as it does there).
+func oneLineASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if c := s[i]; c < 0x20 || c == 0x7f {
+			return false
+		}
+	}
+	return true
 }
 
 // serviceAnswer reads what the credentials service said about a call and acts
