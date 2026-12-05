@@ -400,6 +400,11 @@ type bundleStore struct {
 	svc     *secretmanager.Service
 	project string // the GCP project the container lives in
 	id      string // the container's ID (credsvc.BundleSecretID)
+	// nextStep is the one command the missing-container refusal ends with,
+	// chosen from the config the store was opened from (bundleNextStep): the
+	// container's absence has several causes and the config is what tells them
+	// apart.
+	nextStep string
 }
 
 // openBundleStore selects the container from the SELECTED CONFIG and from
@@ -420,7 +425,24 @@ func openBundleStore(ctx context.Context, lc *localcfg.Config) (*bundleStore, er
 	if err != nil {
 		return nil, remote(err)
 	}
-	return &bundleStore{svc: svc, project: lc.GCPProject, id: credsvc.BundleSecretID(lc.Name)}, nil
+	return &bundleStore{svc: svc, project: lc.GCPProject, id: credsvc.BundleSecretID(lc.Name), nextStep: bundleNextStep(lc)}, nil
+}
+
+// bundleNextStep is the one command the missing-container refusal ends with,
+// chosen from the config the store was opened from. The container is created by
+// installation Terraform, which builds the credentials service's job table from
+// the config's repositories that carry a workflow
+// (infra.CredentialsNamesRepositoryJob): a config that names none has no table
+// and no container, and the merge, `fugaro setup` and the key are the order that
+// creates one. Every other config — one with a repository job, and a workspace's
+// own project, whose bundle has no job table by design — is repaired by `fugaro
+// update`. workspaceDeclared is what tells the workspace's own config from an
+// installation's; `Workspace` is the member's side and would misread one.
+func bundleNextStep(lc *localcfg.Config) string {
+	if !workspaceDeclared(lc) && !infra.CredentialsNamesRepositoryJob(lc) {
+		return "merge fugaro.yaml, run `fugaro setup`, then set the key"
+	}
+	return "run `fugaro update`"
 }
 
 func (s *bundleStore) parent() string { return "projects/" + s.project + "/secrets/" + s.id }
@@ -596,16 +618,16 @@ func versionNumber(name string) (string, error) {
 
 // apiErr maps a Secret Manager failure to this command's own answer: a named
 // user error for the two an operator fixes at their own terminal — the
-// container is not there (Terraform creates it), and this identity may not
-// touch it — and otherwise the failure itself, which the caller bounds and
-// redacts (remoteErr) before it is shown. No branch carries a value: the
-// request this command makes is the document, and the container's name is a
-// name.
+// container is not there (Terraform creates it, and the store's own nextStep
+// says what creates it for this config), and this identity may not touch it —
+// and otherwise the failure itself, which the caller bounds and redacts
+// (remoteErr) before it is shown. No branch carries a value: the request this
+// command makes is the document, and the container's name is a name.
 func (s *bundleStore) apiErr(op string, err error) error {
 	var ge *googleapi.Error
 	switch {
 	case errors.As(err, &ge) && ge.Code == http.StatusNotFound:
-		return userErr("the credentials service's bundle container %s is not in project %s: the installation's Terraform creates it (Task C1.18) and no command of ours does, so apply the installation with the credentials service on, then set the first credential", safetext.Field(s.id), safetext.Field(s.project))
+		return userErr("the credentials service's bundle container %s is not in project %s: %s", safetext.Field(s.id), safetext.Field(s.project), s.nextStep)
 	case errors.As(err, &ge) && ge.Code == http.StatusForbidden:
 		return userErr("this identity may not %s the bundle container %s in project %s: these commands work with the owner's own project IAM, which carries secretmanager.versions.get, .add and .disable (Project Owner or Editor) — there is no service account, no actAs and no operator grant on this container", op, safetext.Field(s.id), safetext.Field(s.project))
 	}
@@ -2568,8 +2590,8 @@ func providerKeyValueNode(lc *localcfg.Config, provider string, value []byte) (*
 func providerKeyFacts(lc *localcfg.Config, provider string) (string, string, error) {
 	p, declared := lc.Providers[provider]
 	if !declared {
-		return "", "", userErr("providers.%s is not declared in this project's config, and C1's entry carries the provider's OWN address and auth — the destination of a routed call is the entry's and never the caller's (F45, D1418) — so there is nothing to build the entry from. Declare the provider first (fugaro models add %s, or the providers block of the project config) with its kind, base_url, auth and models, then store the key; nothing was read from you and nothing was written",
-			pluginwire.Printable(provider), pluginwire.Printable(provider))
+		return "", "", userErr("providers.%s is not declared: declare it in the providers block, and for openrouter alone `fugaro models add <model id>` creates the entry",
+			pluginwire.Printable(provider))
 	}
 	if err := config.CheckProviderBaseURL(p.BaseURL); err != nil {
 		return "", "", userErr("providers.%s.base_url is not one of C1's entries may hold (%v): the entry's base_url is the destination of every routed call spent on this key, and the loader and the gateway's routes hold it to the same rule. Fix providers.%s in the project config and store the key again; nothing was read from you and nothing was written",
