@@ -263,6 +263,44 @@ func TestWatchRefusesWithoutFirebaseConfigUsesDegraded(t *testing.T) {
 	}
 }
 
+// In a project with no budget backend the three run filters narrow the run
+// records the degraded listing shows, the same way they narrow watch's own
+// view: they are validated and applied, never accepted and silently ignored.
+// Mutation caught: runWatchDegraded dropping --state/--launched-by/--recipe on
+// the floor after validating them.
+func TestWatchDegradedAppliesTheRunFilters(t *testing.T) {
+	// A budget block with no database address: the installation as the
+	// degraded mode means it (lc.Budget.RTDBURL == "").
+	f := newBudgetFixture(t, "budget: { mode: observe, firebase_project: proj-1234 }\n")
+	mine := runID(2*time.Minute, "d001")
+	f.writeTask(t, appSlug, mine, `,"recipe":{"name":"claude-solo","source":"repo"}`)
+	f.writeResult(t, appSlug, mine, "succeeded")
+	other := runID(2*time.Minute, "d002")
+	f.writeTask(t, appSlug, other, `,"recipe":{"name":"codex-solo","source":"repo"}`)
+	f.writeResult(t, appSlug, other, "succeeded")
+
+	out, _, err := execute(t, "watch", "--once", "--json", "--recipe", "claude-solo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Degraded bool `json:"degraded"`
+		Runs     []struct {
+			Run    string `json:"run"`
+			Recipe string `json:"recipe"`
+		} `json:"runs"`
+	}
+	if err := json.Unmarshal([]byte(out), &doc); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	if !doc.Degraded {
+		t.Fatalf("the fixture is not in the degraded mode:\n%s", out)
+	}
+	if len(doc.Runs) != 1 || !strings.HasSuffix(doc.Runs[0].Run, mine) || doc.Runs[0].Recipe != "claude-solo" {
+		t.Fatalf("--recipe did not narrow the degraded listing: %+v", doc.Runs)
+	}
+}
+
 // lockedBuf is a writer the test can poll.
 type lockedBuf struct {
 	mu  sync.Mutex

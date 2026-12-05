@@ -1,8 +1,13 @@
 package watch
 
 import (
+	"slices"
 	"sort"
+	"strings"
 	"time"
+
+	"github.com/dimipaun/fugaro/internal/runstore"
+	"github.com/dimipaun/fugaro/internal/runview"
 )
 
 // FinishedKeep is how long a finished run stays listed by default: three
@@ -113,4 +118,132 @@ func DropEmptyFinishedBlocks(v View) View {
 	}
 	v.Repos = keep
 	return v
+}
+
+// RunStates is the closed vocabulary --state accepts, sorted: a finished row's
+// runstore status, plus "running" for a live row and "queued" for one the runs
+// bucket alone knows. It is the same runstore vocabulary `fugaro runs ls
+// --state` names, read from the row rather than from a record: a live registry
+// row has no status yet, so it reads "running" instead of its stage name.
+var RunStates = []string{
+	string(runstore.StatusCancelled),
+	string(runstore.StatusFailed),
+	string(runstore.StatusHalted),
+	string(runstore.StatusInfraError),
+	string(runstore.StatusPaused),
+	"queued",
+	string(runstore.StatusRunning),
+	string(runstore.StatusSucceeded),
+	string(runstore.StatusUnreviewed),
+}
+
+// State is the word `watch --state` matches on a row (D3706): a finished or
+// queued row's own Stage, which for the one is its runstore status and for the
+// other "queued" (or "failed" when runview gave the launch up), and "running"
+// for a row whose registry entry exists -- its Stage there is the stage name,
+// not a state. A live row Build marked Halted reads "halted" too, the word its
+// ending record will carry.
+func (r RunRow) State() string {
+	if r.Finished || r.Queued {
+		return r.Stage
+	}
+	if r.Halted != "" {
+		return string(runstore.StatusHalted)
+	}
+	return string(runstore.StatusRunning)
+}
+
+// RunFilter narrows which runs a view shows by state, launcher and recipe --
+// the axes `fugaro watch --state`, --launched-by and --recipe name (D3706).
+// Each list is repeatable: a run matches a list when it matches any one of its
+// members, and every non-empty list must match, so the flags are ANDed with
+// each other and with --repo. The zero RunFilter keeps every run.
+type RunFilter struct {
+	States    []string
+	Launchers []string
+	Recipes   []string
+}
+
+// Matches reports whether r is one the filter keeps.
+func (f RunFilter) Matches(r RunRow) bool {
+	return f.matches(r.State(), r.Recipe, r.LaunchedBy)
+}
+
+// MatchesRow reports whether r, a row of a degraded listing, is one the filter
+// keeps: the same state, launcher and recipe axes Matches applies to watch's
+// own rows, read over the fields runview.Row carries (its Status is the state
+// word). It is the one place the degraded mode reads a row's launcher, and it
+// reads it for the same thing the rest of the filter does -- which rows a
+// person asked to see -- so the display-only launcher permission stays here,
+// with the filter, and not in internal/cli.
+func (f RunFilter) MatchesRow(r runview.Row) bool {
+	return f.matches(string(r.Status), r.Recipe, r.LaunchedBy)
+}
+
+// matches is the three axes over a state word, recipe and recorded launcher.
+func (f RunFilter) matches(state, recipe, launchedBy string) bool {
+	if len(f.States) > 0 && !slices.Contains(f.States, state) {
+		return false
+	}
+	if len(f.Launchers) > 0 && !launcherMatches(f.Launchers, launchedBy) {
+		return false
+	}
+	if len(f.Recipes) > 0 && !slices.Contains(f.Recipes, recipe) {
+		return false
+	}
+	return true
+}
+
+// Empty reports whether the filter keeps every run: nobody typed --state,
+// --launched-by or --recipe.
+func (f RunFilter) Empty() bool {
+	return len(f.States) == 0 && len(f.Launchers) == 0 && len(f.Recipes) == 0
+}
+
+// launcherMatches reports whether by, a row's recorded launcher, matches one of
+// want. It compares case-insensitively and accepts the short form a BY cell
+// shows beside the whole recorded value (runview.LauncherShort), so a person
+// who types the local part of an address narrows to that launcher too.
+func launcherMatches(want []string, by string) bool {
+	if by == "" {
+		return false
+	}
+	short := runview.LauncherShort(by)
+	for _, w := range want {
+		if strings.EqualFold(w, by) || (short != "" && strings.EqualFold(w, short)) {
+			return true
+		}
+	}
+	return false
+}
+
+// FilterRuns narrows v to the rows f keeps, in both the running runs and the
+// finished rows of every repository block. A block left with neither keeps its
+// spend, kill switch and figures: the budget it accounts for did not change
+// (the project line is the whole project's either way), so the flat views
+// still draw its meter and the --json document still carries its repos[].
+func FilterRuns(v View, f RunFilter) View {
+	if f.Empty() {
+		return v
+	}
+	repos := make([]RepoBlock, len(v.Repos))
+	copy(repos, v.Repos)
+	for i := range repos {
+		repos[i].Runs = keepRuns(repos[i].Runs, f)
+		repos[i].Finished = keepRuns(repos[i].Finished, f)
+	}
+	v.Repos = repos
+	return v
+}
+
+// keepRuns is the rows of runs f keeps, in order, sharing no backing array
+// with runs so a caller's view is not mutated through the copy.
+func keepRuns(runs []RunRow, f RunFilter) []RunRow {
+	var kept []RunRow
+	for _, r := range runs {
+		if f.Matches(r) {
+			kept = append(kept, r)
+		}
+	}
+	return kept
 }

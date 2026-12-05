@@ -59,6 +59,13 @@ var launchedByReaders = map[string]string{
 	"internal/cli/runs_stats.go": "the runs stats by-person group key, sanitised display text",
 	"internal/watch/plain.go":    "the watch text column",
 	"internal/watch/render.go":   "the interactive screen's expanded run detail",
+	// The --launched-by filter (D3706): it narrows which rows a person asked
+	// to see, by the launcher they typed, and the match is read for nothing
+	// else -- no policy, admission, budget rule, grant or sweep is decided by
+	// it. It is a display filter, the same class as the two renderers above,
+	// and the spec's own "filtering by launcher is fine as a control" is what
+	// puts it here.
+	"internal/watch/filter.go": "the watch --launched-by filter: a display filter a person typed, deciding which rows to draw and nothing else",
 	// The coordinator's view (plan P1), which moved to ee/ with its command
 	// (ee-reorg E2.1b). The launcher is the ONE thing the view says about who
 	// did the work, and it says it as what it is: the string the run's own

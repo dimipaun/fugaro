@@ -20823,6 +20823,7 @@
         "internal/watch/**",
         "internal/watch/build.go",
         "internal/watch/facts.go",
+        "internal/watch/filter.go",
         "internal/watch/finished.go",
         "internal/watch/json.go",
         "internal/watch/plain.go",
