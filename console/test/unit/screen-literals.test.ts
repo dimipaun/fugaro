@@ -1879,6 +1879,7 @@ describe('no module under src/renderer writes an inline style', () => {
       'app.ts',
       'cache-invalidate.ts',
       'checkout.ts',
+      'clip.ts',
       'confirm.ts',
       'entry.ts',
       'gating.ts',
