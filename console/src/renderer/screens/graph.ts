@@ -442,15 +442,10 @@ export const GRAPH_ZOOM_MAX = 8
  * fitting the width alone shrinks a wide picture until nothing in it can be read
  * (D735).
  *
- * **It is the scale the layout's row bound is measured at, and not a size the
- * canvas is held at** (D2900). A level is stacked into rows of `GRAPH_ROW_CARDS`
- * cards, which is as many as the pane the console opens in holds at this scale,
- * so that pane never has to draw the picture under it; the canvas is drawn at the
- * pane's own width, and a window narrower than the console opens in draws the
- * picture under this scale rather than scrolling it across. The alternative --
- * folding the picture with `elk.layered.wrapping` -- is refused: the engine
- * ignores it in a top-to-bottom picture, and wrapping folds the layers across the
- * axis a reader moves along.
+ * **It is a floor the picture is drawn at, and not a size the canvas is held
+ * at** (D2900). The canvas is drawn at the pane's own width, and a window
+ * narrower than the console opens in draws the picture under this scale rather
+ * than scrolling it across.
  */
 export const GRAPH_MIN_SCALE = 0.75
 
