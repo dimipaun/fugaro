@@ -280,10 +280,9 @@ interface Drawn {
   readonly staleAt: string | null
   readonly sinceAt: string | null
   readonly counted: string | null
-  readonly segments: string | null
-  readonly bars: readonly (string | null)[]
-  readonly heights: readonly (string | null)[]
-  readonly gaps: number
+  /** the run rows the flat Live table drew (D3704): the last-known values the
+   * stale screen keeps, in place of the sparkline this spec used to read */
+  readonly runRows: number
   readonly anchors: number
   readonly buttons: number
   readonly text: string
@@ -299,8 +298,6 @@ function drawn(page: Page): Promise<Drawn> {
     const all = (selector: string): HTMLElement[] =>
       Array.from(scope.querySelectorAll<HTMLElement>(selector))
     const texts = (selector: string): string[] => all(selector).map((one) => one.textContent ?? '')
-    const attributes = (selector: string, name: string): (string | null)[] =>
-      all(selector).map((one) => one.getAttribute(name))
     const root = scope.querySelector('#console-mount > section')
     return {
       kind: root?.getAttribute('data-kind') ?? null,
@@ -332,10 +329,7 @@ function drawn(page: Page): Promise<Drawn> {
       staleAt: scope.querySelector('.live-stale-at')?.textContent ?? null,
       sinceAt: scope.querySelector('.live-since-at')?.textContent ?? null,
       counted: scope.querySelector('.live-counted')?.textContent ?? null,
-      segments: scope.querySelector('.live-burn')?.getAttribute('data-segments') ?? null,
-      bars: attributes('.live-burn-bar', 'data-state'),
-      heights: attributes('.live-burn-bar', 'data-height'),
-      gaps: all('.live-burn-bar[data-state="gap"]').length,
+      runRows: all('.live-run').length,
       anchors: all('a').length,
       buttons: all('button').length,
       text: document.getElementById('console-mount')?.textContent ?? '',
@@ -521,17 +515,11 @@ test.describe('the console with nothing to read', () => {
     expect(screen.sinceAt).toBe(arrived)
     expect(screen.receivedAt).toBe(arrived)
     expect(screen.counted).toBe('$50.00')
-    // And the graphs break rather than interpolate: the newest sample is a gap,
-    // drawn as the console's own mark for one, with the samples that were
-    // measured still in front of it. The mark is the bar's **`data-height`** --
-    // a bar carries no text at all (D2901, the owner's report of 2026-11-18), so
-    // the em dash `formatReading` gives a gap is the attribute's value and is
-    // never a character in the mount's text.
-    const bars = screen.bars
-    expect(bars.length).toBeGreaterThan(2)
-    expect(bars[bars.length - 1]).toBe('gap')
-    expect(screen.gaps).toBeGreaterThan(0)
-    expect(screen.heights[screen.heights.length - 1]).toBe('—')
+    // And the last-known values stay: the flat table draws every run it read
+    // (D3704). The gap the stale feed made in the burn window is held at the
+    // model level now (the sparkline is no longer drawn), which `degraded.test.ts`
+    // and `live.test.ts` assert.
+    expect(screen.runRows).toBeGreaterThan(0)
   })
 
   test('draws no stale banner for a feed that has just spoken', async () => {
@@ -561,7 +549,7 @@ test.describe('the console with nothing to read', () => {
     expect(screen.sinceAt).toBeNull()
     // The dashboard is still drawn: no reading is not no screen.
     expect(screen.liveRoots).toBe(1)
-    expect(screen.bars.length).toBeGreaterThan(2)
+    expect(screen.runRows).toBeGreaterThan(0)
   })
 
   test('draws the CLI\'s no-Firebase mode with the caps unavailable and not zero', async () => {
