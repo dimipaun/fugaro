@@ -501,16 +501,34 @@ test_repo_belong_is_refused() {
   expect_contains "$CASE/out" "FACT belong: FAIL" "the belong row"
   expect_absent "$LOG" "fugaro image" "nothing was created"
 
-  run291 --repo edgeappinc/sandbox --region us-east5 --yes
-  expect_status 2 "$(status_of)" "a repository named edgeappinc"
-  expect_contains "$CASE/out" "edgeappinc" "the refused name is named"
+  run291 --repo edge-devel-dimi/sandbox --region us-east5 --yes
+  expect_status 2 "$(status_of)" "a repository named edge-devel-dimi"
+  expect_contains "$CASE/out" "edge-devel-dimi" "the refused name is named"
 }
 
 test_the_origin_is_refused_by_name() {
   setup_case belongorigin
   set_origin "https://github.com/belong/sandbox.git"
-  run291 --repo belong/sandbox --region us-east5 --yes
+  run291 --repo sandbox/sandbox --region us-east5 --yes
   expect_status 2 "$(status_of)" "an origin that is belong"
+  expect_contains "$CASE/err" "the checkout's origin" "the refusal names the origin"
+
+  set_origin "https://github.com/edge-devel-dimi/sandbox.git"
+  run291 --repo sandbox/sandbox --region us-east5 --yes
+  expect_status 2 "$(status_of)" "an origin that is edge-devel-dimi"
+  expect_contains "$CASE/err" "the checkout's origin" "the refusal names the origin"
+}
+
+test_an_edgeappinc_origin_is_not_refused() {
+  setup_case edgeappincorigin
+  local bare=$CASE/edgeappinc-sandbox.git
+  git init -q --bare "$bare" >/dev/null 2>&1
+  git -C "$CHECKOUT" push -q "$bare" main
+  set_origin "$bare"
+  run291 --repo "${bare%.git}" --region us-east5 --dry-run
+  expect_status 0 "$(status_of)" "an origin naming edgeappinc is a sandbox"
+  expect_contains "$CASE/out" "FACT belong: PASS" "the belong row"
+  expect_absent "$CASE/out" "FACT belong: FAIL" "edgeappinc is not the belong installation"
 }
 
 test_a_checkout_of_another_repository_is_refused() {
@@ -731,6 +749,7 @@ t test_dry_run_calls_nothing
 t test_happy_path
 t test_repo_belong_is_refused
 t test_the_origin_is_refused_by_name
+t test_an_edgeappinc_origin_is_not_refused
 t test_a_checkout_of_another_repository_is_refused
 t test_a_dirty_checkout_is_refused
 t test_a_missing_yes_is_refused_before_anything_is_created

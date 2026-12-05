@@ -36,10 +36,9 @@
 #             is installed and nothing is fetched; a missing tool stops the run
 #             with one line naming it.
 # Where:      the SANDBOX installation and the SANDBOX repository only, and never
-#             `belong`, `edge-devel-dimi` or `edgeappinc`: the repository you
-#             name, the origin this checkout carries and the installation
-#             `fugaro doctor` answers are each refused by name before anything
-#             is run.
+#             `belong` or `edge-devel-dimi`: the repository you name, the origin
+#             this checkout carries and the installation `fugaro doctor` answers
+#             are each refused by name before anything is run.
 # Creates:    one catalog entry (published by `fugaro update`), one Cloud Build
 #             for it, one trivial sandbox run and the branch and pull request it
 #             opens, and two commits on the sandbox repository's default branch.
@@ -289,12 +288,12 @@ on_signal() {
 }
 
 # --------------------------------------------------------------- the guards
-# guard_belong NAME KIND KEY: the three names an agent's run may never touch.
-# `belong` is the owner's own installation, `edge-devel-dimi` and `edgeappinc`
-# are refused by check96.sh for the same reason (a workspace whose jobs, grants
-# and runs are not a sandbox), and this check publishes a catalog entry,
-# deploys two jobs and launches two runs, so it names all three.
-BELONG_NAMES="belong edge-devel-dimi edgeappinc"
+# guard_belong NAME KIND KEY: the names an agent's run may never touch.
+# `belong` is the owner's own installation and `edge-devel-dimi` its GCP
+# project; `edgeappinc` is the owner's sandbox workspace, not the belong
+# installation, so it is admitted. This check publishes a catalog entry,
+# deploys two jobs and launches two runs, so it refuses the two belong names.
+BELONG_NAMES="belong edge-devel-dimi"
 guard_belong() {
   local value=$1 kind=$2 key=$3 name
   [ -n "$value" ] || return 0
@@ -306,7 +305,7 @@ guard_belong() {
       ;;
     esac
   done
-  fact "$key" PASS "$kind is $value, which is none of belong, edge-devel-dimi or edgeappinc"
+  fact "$key" PASS "$kind is $value, which is neither belong nor edge-devel-dimi"
 }
 
 # guard_workflow_arg keeps --workflow to a workflow name: everything below hands
@@ -854,7 +853,7 @@ step_installation() {
   [ -r "$CFG" ] || stop "no project config at $CFG: this check reads the installation's own runs bucket and region out of that file (run 'fugaro doctor --project $INSTALLATION' and read its project line for the path)"
   BUCKET=$(yaml_scalar "$CFG" runs_bucket)
   REGION=$(yaml_scalar "$CFG" region)
-  fact installation PASS "the local config in force is installation $INSTALLATION on GCP project $GCP_PROJECT, it is not belong, edge-devel-dimi or edgeappinc, and its own config names runs bucket ${BUCKET:-none} and region ${REGION:-none}"
+  fact installation PASS "the local config in force is installation $INSTALLATION on GCP project $GCP_PROJECT, it is neither belong nor edge-devel-dimi, and its own config names runs bucket ${BUCKET:-none} and region ${REGION:-none}"
 }
 
 # step_checkout: everything below edits the checkout it was started in, so the

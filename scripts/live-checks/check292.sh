@@ -65,9 +65,8 @@
 #             drives is one you could type yourself).
 # Where:      your own machine, the **sandbox installation** and the **sandbox
 #             repository** only. A project, region, installation, repository or
-#             path naming belong (or edge-devel-dimi, or edgeappinc) is refused
-#             by name, and so is a coding agent's session: no agent runs any step
-#             of this check.
+#             path naming belong (or edge-devel-dimi) is refused by name, and so
+#             is a coding agent's session: no agent runs any step of this check.
 # Creates:    one catalog entry in this machine's project config (added with
 #             `--no-apply` and removed in the Restore), one throwaway branch on
 #             the remote carrying three commits, the entry's staged objects, its
@@ -708,7 +707,7 @@ guard_agent_session() {
   fact agent-session PASS "no coding agent's marker is set (CLAUDECODE and the like): this is your own session, which is the one this check is written for"
 }
 
-BELONG_NAMES="belong edge-devel-dimi edgeappinc"
+BELONG_NAMES="belong edge-devel-dimi"
 guard_belong() { # guard_belong VALUE KIND KEY
   local value=$1 kind=$2 key=$3 name
   [ -n "$value" ] || return 0

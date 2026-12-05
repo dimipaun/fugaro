@@ -1277,6 +1277,35 @@ test_belong_is_refused_by_name() {
   assert_no_live_command "$dir" "a sandbox path naming belong"
 }
 
+test_an_origin_naming_belong_is_refused() {
+  local dir=$work/belong-origin
+  prepare "$dir"
+  run_check "$dir" FAKE_GIT_ORIGIN="git@github.com:belong/sandbox.git"
+  expect_status "$status" 1 "an origin naming belong"
+  assert_row belong FAIL "an origin naming belong"
+  expect_contains "$(row belong)" "belong" "the refused name is named"
+  assert_no_live_command "$dir" "an origin naming belong"
+}
+
+test_an_origin_naming_edge_devel_dimi_is_refused() {
+  local dir=$work/edgedimi-origin
+  prepare "$dir"
+  run_check "$dir" FAKE_GIT_ORIGIN="git@github.com:edge-devel-dimi/sandbox.git"
+  expect_status "$status" 1 "an origin naming edge-devel-dimi"
+  assert_row belong FAIL "an origin naming edge-devel-dimi"
+  expect_contains "$(row belong)" "edge-devel-dimi" "the refused name is named"
+  assert_no_live_command "$dir" "an origin naming edge-devel-dimi"
+}
+
+test_an_edgeappinc_origin_is_not_refused() {
+  local dir=$work/edgeappinc-origin
+  prepare "$dir"
+  run_check "$dir" CHECK292_ENTRY=$trace_entry FAKE_GIT_ORIGIN="git@github.com:edgeappinc/fugarosandbox.git"
+  expect_status "$status" 0 "an origin naming edgeappinc is a sandbox"
+  assert_row belong PASS "an origin naming edgeappinc"
+  assert_row sandbox PASS "an origin naming edgeappinc"
+}
+
 test_an_entry_naming_belong_is_refused() {
   local dir=$work/belong-entry
   prepare "$dir"
@@ -1778,6 +1807,9 @@ t test_a_checkout_on_no_branch
 t test_xtrace_refused
 t test_a_coding_agents_session_is_refused
 t test_belong_is_refused_by_name
+t test_an_origin_naming_belong_is_refused
+t test_an_origin_naming_edge_devel_dimi_is_refused
+t test_an_edgeappinc_origin_is_not_refused
 t test_an_entry_naming_belong_is_refused
 t test_an_installation_naming_belong
 t test_doctor_that_does_not_answer
