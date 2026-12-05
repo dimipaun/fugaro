@@ -33,8 +33,8 @@
       The one stylesheet this document links: `./console.css`, the same file
       every document of the bundle links, served from this same origin by the
       same handler and admitted by the same `style-src 'self'`. The task box's
-      own rule -- `overflow: auto` under a bound -- lives there and not here,
-      because `style-src 'self'` admits no inline style.
+      own rule -- it flows, and this window's own page scrolls -- lives there
+      and not here, because `style-src 'self'` admits no inline style.
     -->
     <link rel="stylesheet" href="./console.css" />
     <title>Fugaro console — confirm the run</title>
@@ -48,8 +48,9 @@
       a promise -- there is no value in this file for a value to be markup in.
 
       `#confirm-task` is the whole task text, never cut: it is a `<pre>` so the
-      text keeps the shape it was written with, and the stylesheet bounds it and
-      scrolls it rather than the document shortening it. The three classes below
+      text keeps the shape it was written with, and it flows -- the stylesheet
+      wraps it and this window's own page scrolls -- rather than the document
+      shortening it. The three classes below
       are this window's hooks in the theme (design §2.13): its document carries
       classes rather than the picker's ids, because the id scan in
       `installations-view.test.ts` holds every id `screens.css` selects to the
