@@ -116,7 +116,7 @@ import type {
   RunsSummaryView,
 } from '../shared/schema'
 import { sanitizeRefusal } from '../shared/sanitize'
-import { LIVE_STALE_AFTER_SECONDS, BurnHistory, HourHistory, buildLiveModel, renderLive } from './screens/live'
+import { KILLED_FLAG, LIVE_STALE_AFTER_SECONDS, BurnHistory, HourHistory, buildLiveModel, renderLive } from './screens/live'
 import type { FeedHealth, LiveModel } from './screens/live'
 import { isLiveFilterField, isLiveSortColumn, sortLiveTableInSession, toggleLiveFilterInSession } from './screens/live-filter'
 import {
@@ -2818,15 +2818,17 @@ export function feedHealthOf(receivedAt: unknown, at: string): FeedHealth {
  * drawing: `renderLive` draws a kill banner exactly when the model carries one,
  * so a model with none cannot draw one however the screen is written later.
  *
- * Both places the banner lives are cleared -- the project's own bar
- * (`LiveModel.total.kill`) and each repository's (`LiveRepoRow.kill`) -- because
- * a screen that cleared one of the two would still be showing the kill switch.
+ * Every place the kill state reaches the screen is cleared -- the project's own
+ * bar (`LiveModel.total.kill`), each repository's (`LiveRepoRow.kill`), and the
+ * `KILLED_FLAG` a killed repository's runs carry (`LiveRunRow.flags`) -- because
+ * a screen that cleared one of the three would still be showing the kill switch.
  */
 export function killWithheld(model: LiveModel): LiveModel {
   return {
     ...model,
     total: { ...model.total, kill: null },
     repos: model.repos.map((repo) => ({ ...repo, kill: null })),
+    runs: model.runs.map((run) => ({ ...run, flags: run.flags.filter((flag) => flag !== KILLED_FLAG) })),
   }
 }
 
