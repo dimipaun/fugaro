@@ -11,9 +11,8 @@ import (
 // its owner only where another name of the same run shares its last segment,
 // so two repositories never read as one.
 //
-// It is the rule the console's shortRepos answers too
-// (console/src/shared/repos.ts); the two are held value for value, case by
-// case (docs/console-fixes-dec/contract-repos.md, D3705).
+// It is the rule the console's shortRepos answers too; the two are held value
+// for value, case by case (docs/console-fixes-dec/contract-repos.md, D3705).
 //
 // max is how many names are written before the count; max <= 0 writes them
 // all. The collision rule reads every name of the run, not only the ones

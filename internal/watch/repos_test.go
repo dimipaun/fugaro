@@ -4,8 +4,8 @@ import "testing"
 
 // TestShortRepos is the Go half of the repos rule (ShortRepos, C-REPOS of
 // docs/console-fixes-dec/implementation-plan.md, D3705). The table is the same
-// one console/test/unit/repos.test.ts runs against shortRepos, so the CLI and
-// the console spell a run's repositories the same way; the two are the rule
+// one the console's repos.test.ts runs against shortRepos, so the CLI and the
+// console spell a run's repositories the same way; the two are the rule
 // docs/console-fixes-dec/contract-repos.md states.
 func TestShortRepos(t *testing.T) {
 	cases := []struct {
