@@ -409,6 +409,53 @@ func TestSetupSkillContent(t *testing.T) {
 	}
 }
 
+// TestSetupSkillLinksMultiModelAndStatesEnforce (T3, D3735): the `agent.models`
+// topic has to send a reader who wants a provider coder to the guide, state the
+// two things that must hold before one is picked (the gateway in `enforce` mode
+// with a per-run cap, and the order merge, setup, then the key), and say that
+// `models add` opens the new route to every repository and how to narrow it.
+// `setup` and `secrets set` are on the plugin lint's user-runs list, so they sit
+// in a user-runs block; `models add` and `models provider set` are not, so they
+// stay in prose that says the owner runs them in their own terminal window.
+func TestSetupSkillLinksMultiModelAndStatesEnforce(t *testing.T) {
+	dec := setupFiles(t)["skills/setup/reference/decisions.md"]
+	topic := decisionsTopic(t, dec, "`agent.models`")
+	for _, want := range []string{
+		"https://github.com/dimipaun/fugaro/blob/main/docs/multi-model.md",
+		"`budget.mode: enforce`",
+		"per-run cap",
+		"merge it, then run setup, then set the key",
+		"every repository",
+		"`fugaro models provider set --allow-data-to`",
+	} {
+		if !strings.Contains(topic, want) {
+			t.Errorf("decisions.md's `agent.models` topic never says %q: a provider coder needs the guide, the gateway in enforce mode and the ordering before it is picked", want)
+		}
+	}
+	// The two commands the lint's user-runs list does not carry stay in prose
+	// that says the owner runs them in their own terminal, so an agent does not
+	// copy them.
+	para := ""
+	for _, p := range strings.Split(topic, "\n\n") {
+		if strings.Contains(p, "fugaro models add") {
+			para = p
+		}
+	}
+	if para == "" {
+		t.Fatal("decisions.md's `agent.models` topic never names `fugaro models add`")
+	}
+	for _, want := range []string{"fugaro models add", "fugaro models provider set", "in their own terminal window, not through the agent"} {
+		if !strings.Contains(para, want) {
+			t.Errorf("the paragraph naming `fugaro models add` never says %q: the lint allows neither command in a user-runs block, so prose has to say the owner runs them in their own terminal", want)
+		}
+	}
+	// The two lint-allowed commands sit in a user-runs block.
+	const block = "```bash user-runs\nfugaro setup\nfugaro secrets set openrouter-api-key\n```"
+	if !strings.Contains(topic, block) {
+		t.Errorf("decisions.md's `agent.models` topic does not put the lint-allowed commands in a user-runs block:\nwant %q", block)
+	}
+}
+
 // TestSetupSkillChecksCatalogTagsCoverNeeds (R3 review): a workflow that runs a
 // catalog entry builds no per-repository image, and `fugaro validate` checks
 // only that its `needs:` are well formed (internal/config/catalog.go's
