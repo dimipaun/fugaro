@@ -1245,10 +1245,8 @@ export function isMacPlatform(navigator: unknown): boolean {
 // The installation rail (desktop-console plan Task 6.3; design section 4.1).
 // ---------------------------------------------------------------------------
 
-/** RAIL_CLASS and the thirteen below it are the rail's **fourteen hooks** (design
- * sections 2.1 and 4.1): `RAIL_ADD_CLASS` names the foot row and the button
- * inside it both, because a row and the control in it are one region and the
- * class names the region. The rules that select them are `theme/base.css`'s, and
+/** RAIL_CLASS and the twelve below it are the rail's **thirteen hooks**. The
+ * rules that select them are `theme/base.css`'s, and
  * they land in this task's commit with these elements -- a hook and the rule that
  * selects it move together, because a stylesheet written against a tree nothing
  * draws is a rule nothing can see.
@@ -1256,7 +1254,10 @@ export function isMacPlatform(navigator: unknown): boolean {
  * `RAIL_NAMELINE_CLASS` and `RAIL_WARNING_CLASS` are the owner's design ruling of
  * 2026-10-25: a row's name line holds the installation's name **and the warning
  * mark beside it**, which is why the name and the mark share a line element
- * rather than sitting in the row's column one above the other. */
+ * rather than sitting in the row's column one above the other.
+ *
+ * The foot's two add doors left the rail for the File menu (D3703, AM5), so the
+ * `console-rail-add*` hooks and their rules went with them. */
 export const RAIL_CLASS = 'console-rail'
 export const RAIL_HEAD_CLASS = 'console-rail-head'
 export const RAIL_TITLE_CLASS = 'console-rail-title'
@@ -1268,17 +1269,9 @@ export const RAIL_WARNING_CLASS = 'console-rail-warning'
 export const RAIL_PROJECT_CLASS = 'console-rail-project'
 export const RAIL_STATE_CLASS = 'console-rail-state'
 export const RAIL_SPEND_CLASS = 'console-rail-spend'
-export const RAIL_ADD_CLASS = 'console-rail-add'
-/** RAIL_ADD_PROJECT_CLASS is the foot's **second** door (SW3c, R4): the add row
- * above it opens the picker window, which is how an installation is added by
- * checkout path, and this one opens the setup wizard in the main area. It is a
- * class of its own rather than a second `console-rail-add` because the two are
- * different affordances -- and because the rail's own e2e locator holds the add
- * row to being exactly one element. */
-export const RAIL_ADD_PROJECT_CLASS = 'console-rail-add-project'
 export const RAIL_HINT_CLASS = 'console-rail-hint'
 /** RAIL_EMPTY_CLASS is the line the rail draws in place of rows when it has
- * none; the `+` below it stays the way to add one. */
+ * none. */
 export const RAIL_EMPTY_CLASS = 'console-rail-empty'
 
 /** RAIL_TITLE_ID is the rail title's id, which names the rows' tablist
@@ -1286,18 +1279,12 @@ export const RAIL_EMPTY_CLASS = 'console-rail-empty'
  * list of tabs (review m5). */
 export const RAIL_TITLE_ID = 'console-rail-title'
 
-/** RAIL_TITLE, RAIL_HINT and RAIL_ADD_LABEL are the rail's own words, drawn
- * from here rather than from a document: the title names the region, the hint is
- * the design's own sentence about the shortcut keys (Task 6.5's), and the add
- * row's label is the design's. */
+/** RAIL_TITLE and RAIL_HINT are the rail's own words, drawn from here rather
+ * than from a document: the title names the region, and the hint is the design's
+ * own sentence about the shortcut keys (Task 6.5's). */
 export const RAIL_TITLE = 'Installations'
 export const RAIL_HINT = 'Switch with the shortcut keys 1 2 3'
 export const RAIL_EMPTY_TEXT = 'No installations yet'
-export const RAIL_ADD_LABEL = '+ Add installation'
-/** RAIL_ADD_PROJECT_LABEL is the second door's own word, and it is the same word
- * the picker window's button carries (`ADD_PROJECT_LABEL`,
- * `src/renderer/installations.ts`): one affordance, two windows. */
-export const RAIL_ADD_PROJECT_LABEL = 'Add project'
 
 /** RailState is the rail's three words, and the glyph each is drawn beside. The
  * word is drawn **and** the glyph is drawn, never one instead of the other
@@ -1642,18 +1629,15 @@ export interface RailView {
  * from it -- and a row the console cannot open is `idle` too, which is the
  * honest word for an installation this run is not reading.
  *
- * **The foot row opens the picker window**, which is the one thing the owner's
- * ruling leaves the picker for: adding an installation by checkout path. It is
- * `installation.open`, and the window it opens is the existing picker document
- * (`src/main/picker.ts`), not a second flow.
+ * **The rail carries no add door**: the File menu holds "New Installation…" and
+ * "Add Project…" (D3703, AM1), so the foot row that opened the picker window and
+ * the second door beside it are gone.
  */
 export function drawRail(
   surface: DomSurface,
   rows: readonly RailRow[],
   activate: (row: RailRow, byKeyboard: boolean) => void,
-  openPicker: () => void,
   onState: (shown: RailState) => void = () => undefined,
-  openAddProject: () => void = () => undefined,
 ): RailView {
   const factory = surface.factory
   const rail = factory.create('aside')
@@ -1674,30 +1658,6 @@ export function drawRail(
   list.setAttribute('class', RAIL_LIST_CLASS)
   list.setAttribute('role', 'tablist')
   list.setAttribute('aria-labelledby', RAIL_TITLE_ID)
-
-  const foot = factory.create('div')
-  foot.setAttribute('class', RAIL_ADD_CLASS)
-  const add = factory.create('button')
-  add.setAttribute('class', RAIL_ADD_CLASS)
-  add.setAttribute('type', 'button')
-  add.textContent = RAIL_ADD_LABEL
-  foot.append(add)
-  surface.nodeOf(add).addEventListener('click', openPicker)
-
-  // **The second door in the same foot** (SW3c, R4): with installations present,
-  // a console can set up another one from here, and the wizard opens in the main
-  // area over the installation it is reading. It is drawn **only with a row on
-  // the rail**: a machine with no installation is already showing the wizard in
-  // the main area (the onboarding screen), and a door beside it would be a second
-  // control for one state.
-  if (rows.length > 0) {
-    const addProject = factory.create('button')
-    addProject.setAttribute('class', RAIL_ADD_PROJECT_CLASS)
-    addProject.setAttribute('type', 'button')
-    addProject.textContent = RAIL_ADD_PROJECT_LABEL
-    foot.append(addProject)
-    surface.nodeOf(addProject).addEventListener('click', openAddProject)
-  }
 
   const hint = factory.create('p')
   hint.setAttribute('class', RAIL_HINT_CLASS)
@@ -1858,7 +1818,6 @@ export function drawRail(
   rail.append(head)
   rail.append(list)
   rail.append(empty)
-  rail.append(foot)
   rail.append(hint)
   setRows(rows)
 
@@ -2964,7 +2923,7 @@ export async function bootDashboard(scope: DashboardScope): Promise<void> {
   const onboarding = railOnboarding(listed)
   // The rail is drawn before the dashboard for the DOM order, and a click on it
   // is answered by the dashboard's own views: `mountDashboard` binds `activate`.
-  const wiring: RailWiring = { activate: () => undefined, home: () => undefined, addProject: () => undefined }
+  const wiring: RailWiring = { activate: () => undefined, home: () => undefined }
   // The switcher is drawn after the rail it holds, so the rail's first state
   // word reaches it through this holder rather than through a view not yet made.
   const status: { switcher: SwitcherView | null; word: RailState } = { switcher: null, word: 'running' }
@@ -2975,17 +2934,9 @@ export async function bootDashboard(scope: DashboardScope): Promise<void> {
       status.switcher?.close(false)
       wiring.activate(row, byKeyboard)
     },
-    () => {
-      status.switcher?.close(false)
-      void railBridge.openInstallations({})
-    },
     (shown) => {
       status.word = shown
       status.switcher?.setState(shown)
-    },
-    () => {
-      status.switcher?.close(false)
-      wiring.addProject()
     },
   )
   const header = surface.factory.create('header')
@@ -3055,9 +3006,6 @@ interface RailWiring {
   activate: (row: RailRow, byKeyboard: boolean) => void
   /** home is the wordmark's click: the Live view. */
   home: () => void
-  /** addProject is the rail's second foot door (SW3c, R4): the wizard, in the
-   * main area, in place of the installation the console is reading. */
-  addProject: () => void
 }
 
 /**
@@ -3614,9 +3562,6 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
   wiring.home = (): void => {
     show('live')
     buttons.get('live')?.focus()
-  }
-  wiring.addProject = (): void => {
-    showAddProject()
   }
 
   // The gauge closes the header row. The gauge's figures are the global budget
@@ -8631,11 +8576,11 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
   }
 
   /** showAddProject puts the wizard in the main area, in place of the
-   * installation the console is reading (SW3c, R4). It is the rail's second foot
-   * door's whole behaviour and the destination of the picker's Add project
-   * operation, and both are the same screen: `drawAddProject` draws one heading
-   * of its own over SW3b's wizard, and Cancel hands the main area back to the
-   * view this was opened from.
+   * installation the console is reading (SW3c, R4). It is the destination of the
+   * File menu's "Add Project…" door, which hands over a window request rather
+   * than a screen: `drawAddProject` draws one heading of its own over SW3b's
+   * wizard, and Cancel hands the main area back to the view this was opened
+   * from.
    *
    * **The setup run is main's** (SW3a) and this file starts nothing: the wizard's
    * two operations go through the console's own door (`ops`), which is the
