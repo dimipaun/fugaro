@@ -183,10 +183,15 @@ run_bounded() { # run_bounded SECONDS KEY CMD... (the KEY names the .out/.err pa
   BOUNDED_TIMED_OUT=no
   ( trap - ERR; if [ -d "${SANDBOX:-}" ]; then cd "$SANDBOX" || exit 1; fi; exec "$@" ) \
     >>"$SCRATCH/$key.out" 2>>"$SCRATCH/$key.err" &
-  local pid=$! waited=0
+  # A twentieth of a second per tick, not a whole one: the shell reaps a finished
+  # child within a tick, so a command that answers at once costs a tick rather
+  # than a full second, and this check makes hundreds of these calls — the fixed
+  # second was most of its wall clock and, on a loaded runner, the suite's. The
+  # ceiling is unchanged: TICKS ticks of TICK_SECONDS is still SECONDS.
+  local pid=$! waited=0 ticks=$((secs * 20))
   while kill -0 "$pid" 2>/dev/null; do
-    [ "$waited" -lt "$secs" ] || break
-    sleep 1
+    [ "$waited" -lt "$ticks" ] || break
+    sleep 0.05
     waited=$((waited + 1))
   done
   if kill -0 "$pid" 2>/dev/null; then
@@ -310,6 +315,14 @@ cleanup() {
 finish() {
   local status=$?
   trap - EXIT
+  # Nothing here may end the run early. This is the one place the RESULT block is
+  # written, and a run that writes no block reads as one that never ran: the rows
+  # it did measure are lost with it. A scratch the machine cannot write — a full
+  # or read-only /tmp — fails exactly here, on the last row of a run that recorded
+  # every other one, so the ERR trap is dropped and errexit with it: the block is
+  # printed whatever else fails.
+  trap - ERR
+  set +e
   CLEANUP_RUNNING=yes
   cleanup
   local facts=$FACTS_CAPTURED
@@ -1212,12 +1225,16 @@ on_signal() {
 }
 
 main() {
+  # Armed before the scratch is made: a scratch that cannot be written is an
+  # unguarded failing command like any other, and the ERR trap is what reports it
+  # as a check that could not measure (exit 2, with the block) rather than a bare
+  # exit that prints nothing.
+  trap on_error ERR
   need_tools
   if [ -z "$FUGARO_BIN" ]; then
     die "Check 582 needs 'fugaro' on PATH: the check drives the update and the run you have installed, and it is not there"
   fi
   scratch_up
-  trap on_error ERR
   write_reader
   guard_xtrace
   guard_agent_session
