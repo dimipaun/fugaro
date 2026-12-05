@@ -21,13 +21,13 @@ The evidence below gives the workflow name, usually, and the `mise.toml` entry t
 
 Several of these at one root is one workflow with several `mise.toml` tools. Several separate roots (`services/api/go.mod`, `web/package.json`) are one workflow each, and their commands run from the repository root, so `cd <dir> &&` in the command; several roots of the same kind are several workflows, but one root lockfile with workspaces is one. A toolchain with no row above (.NET, for example): tell the user plainly that it needs a Dockerfile built `FROM` the base (or a mise plugin, if one exists for it).
 
-**A version copied from repository text must be a plain version**: digits and dots (`24.19.0`), or a mise-style tag of letters, digits and hyphens (`temurin-25`). Nothing else — whitespace, `$(...)`, a pipe, a URL, a quote — is a version; if the evidence doesn't give you one of those, it's not evidence, so ask the user rather than writing what you found into `mise.toml` or `image.tools` verbatim.
+**A version copied from repository text must be a plain version**: digits and dots (`24.19.0`), or a mise-style tag of letters, digits and hyphens (`temurin-25`). Nothing else — whitespace, `$(...)`, a pipe, a URL, a quote — is a version; if the evidence doesn't give you one of those, it's not evidence, so ask the user rather than writing what you found into `mise.toml` verbatim.
 
 **No pin anywhere** (no version file, no `engines`/`toolchain`/CI pin, nothing): don't guess a default, the same rule the `java` row already states for its own evidence. Say so and ask the user for the version.
 
 ## Versions
 
-The base has the kit listed in [docs/base-image.md](https://github.com/dimipaun/fugaro/blob/main/docs/base-image.md); `image.apt` adds Debian 13 packages it lacks.
+The base has the kit listed in [docs/base-image.md](https://github.com/dimipaun/fugaro/blob/main/docs/base-image.md); a system package the tests need that it lacks is the catalog entry's build, the `images` skill's work.
 
 ## Commands
 
@@ -48,7 +48,7 @@ Look at `.github/workflows/*.yml`, `bitbucket-pipelines.yml`, `.gitlab-ci.yml`, 
 
 ## Package managers (Node)
 
-Fugaro detects the package manager itself, from `packageManager` in `package.json` or else the lockfile, and installs dependencies: `yarn install --immutable` (Yarn 2 and later), `yarn install --frozen-lockfile` (Yarn 1), `pnpm fetch` then an offline `pnpm install --frozen-lockfile`, or `npm ci`. You don't configure that, with one exception: `image.skip_build_scripts: true` skips package lifecycle and build scripts (`--mode=skip-build` for Yarn 2 and later, `--ignore-scripts` for the others), so the build command must build whatever the tests need. If `fugaro validate` says `packageManager` and the lockfile disagree, tell the user; don't delete either.
+Fugaro detects the package manager itself, from `packageManager` in `package.json` or else the lockfile, and installs dependencies: `yarn install --immutable` (Yarn 2 and later), `yarn install --frozen-lockfile` (Yarn 1), `pnpm fetch` then an offline `pnpm install --frozen-lockfile`, or `npm ci`. You don't configure that. Where install scripts oversubscribe the build, the catalog entry's build skips package lifecycle and build scripts (`--mode=skip-build` for Yarn 2 and later, `--ignore-scripts` for the others), and `commands.build` must build whatever the tests need: say so to the `images` skill. If `fugaro validate` says `packageManager` and the lockfile disagree, tell the user; don't delete either.
 
 ## The project layer
 
@@ -65,4 +65,4 @@ A real quirk needs the full form, not the minimal file's top-level `profile:`: `
 
 ## Machine size
 
-Match what CI gives its build and test steps. Bitbucket `size: 1x/2x/4x/8x` is 4/8/16/32 GB; GitHub-hosted `ubuntu-latest` has 7 GB on a private repository's standard runner and 16 GB on a public one. Use that memory, rounded up to a Cloud Run size, plus about 1Gi for the agent, which runs in the same container. When the estimate exceeds CI's memory, first look for how CI copes (`--maxWorkers=1`, a nightly-only suite) and mirror it. If CI raises the Node heap with `--max-old-space-size=<MB>` and the runner uses parallel workers, check workers times heap plus 2Gi against that figure. Defaults: 4 CPUs and 8Gi; a server whose tests start services usually needs 16Gi. Cloud Run allows 16Gi at most with 4 CPUs, and 32Gi with 8.
+The job's CPU and memory are the job profile's, a project-layer setting (`fugaro config layer`'s `profiles:`), not this file's: `resources:` is retired. Read what CI gives its build and test steps as evidence for the profile the repository fits, and tell the user. Bitbucket `size: 1x/2x/4x/8x` is 4/8/16/32 GB; GitHub-hosted `ubuntu-latest` has 7 GB on a private repository's standard runner and 16 GB on a public one. Round that memory up to a Cloud Run size, plus about 1Gi for the agent, which runs in the same container. When the estimate exceeds CI's memory, first look for how CI copes (`--maxWorkers=1`, a nightly-only suite) and mirror it. If CI raises the Node heap with `--max-old-space-size=<MB>` and the runner uses parallel workers, check workers times heap plus 2Gi against that figure. Defaults: 4 CPUs and 8Gi; a server whose tests start services usually needs 16Gi. Cloud Run allows 16Gi at most with 4 CPUs, and 32Gi with 8.

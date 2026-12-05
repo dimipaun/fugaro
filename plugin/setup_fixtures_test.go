@@ -504,12 +504,12 @@ func TestSetupFixtureTablesMatchTheSkill(t *testing.T) {
 	files := setupFiles(t)
 	discovery := files["skills/setup/reference/discovery.md"]
 	services := files["skills/setup/reference/services-and-images.md"]
-	for _, want := range []string{"`package.json` with a lockfile", "`gradlew`", "`go.mod`", "`.nvmrc`", "`mise.toml`", "`image.apt`", "`cd <dir> &&`"} {
+	for _, want := range []string{"`package.json` with a lockfile", "`gradlew`", "`go.mod`", "`.nvmrc`", "`mise.toml`", "`cd <dir> &&`"} {
 		if !strings.Contains(discovery, want) {
 			t.Errorf("discovery.md lost %s, which the fixtures rely on", want)
 		}
 	}
-	for _, want := range []string{"fugaro-services start", "Postgres (PostGIS, pgvector), Redis, Firebase emulators", ".fugaro/<workflow>.Dockerfile"} {
+	for _, want := range []string{"fugaro-services start", "Postgres (PostGIS, pgvector), Redis, Firebase emulators", "the catalog entry's tags"} {
 		if !strings.Contains(services, want) {
 			t.Errorf("services-and-images.md lost %q, which the fixtures rely on", want)
 		}
