@@ -89,9 +89,17 @@ func fixture() View {
 }
 
 func TestFrameWide(t *testing.T) {
-	golden(t, "wide_120", frame(fixture(), 120, 0))
+	got := frame(fixture(), 120, 0)
+	golden(t, "wide_120", got)
+	// One flat list: no repository heading line, and no per-repository meter
+	// or kill banner (D3704). The repository name is never drawn as a heading.
+	for _, header := range []string{"acme/app", "acme/lib", "acme/docs", "KILLED by"} {
+		if strings.Contains(got, header) {
+			t.Fatalf("the frame still groups by repository (%q):\n%s", header, got)
+		}
+	}
 	golden(t, "wide_120_selected_docs_folded", frame(fixture(), 120, 0, func(o *RenderOptions) {
-		o.Selected, o.Collapsed = Cursor{Slug: "acme__docs"}, map[string]bool{"acme__app": true}
+		o.Selected, o.Collapsed = Cursor{Slug: "acme__docs", Run: "r-dddd44"}, map[string]bool{"acme__app": true}
 	}))
 }
 
@@ -189,10 +197,26 @@ func TestFrameRefused(t *testing.T) {
 	golden(t, "refused_80", frame(v, 80, 0))
 }
 
+// A killed repository is no longer a banner of its own: the frame draws one
+// flat list, and a run of a killed repository carries the kill on its own row
+// (D3704), the way the plain table already says it.
 func TestFrameKilledRepo(t *testing.T) {
 	v := fixture()
-	v.Project.Kill = KillState{On: true, By: "ops@x.io", At: t0.Add(-time.Hour), Reason: "budget review"}
-	golden(t, "killed_project_100", frame(v, 100, 0))
+	v.Repos[1].Runs[0].RepoKilled = true // acme/lib is killed; Build sets this from the switch
+	got := frame(v, 100, 0)
+	if strings.Contains(got, "KILLED by") {
+		t.Fatalf("a per-repository kill banner is still drawn:\n%s", got)
+	}
+	var row string
+	for _, l := range strings.Split(got, "\n") {
+		if strings.Contains(l, task.ShortRun("r-cccc33")) {
+			row = l
+		}
+	}
+	if row == "" || !strings.Contains(row, "killed") {
+		t.Fatalf("the run of a killed repository must carry the killed flag:\n%s", got)
+	}
+	golden(t, "killed_repo_100", got)
 }
 
 func TestFrameQueued(t *testing.T) {
@@ -255,10 +279,10 @@ func TestFrameManyAgentsScrolls(t *testing.T) {
 	if end.Scroll != end.MaxScroll || strings.Contains(end.String(), "more below") || len(end.Lines) > 24 {
 		t.Fatalf("end frame: scroll %d max %d lines %d", end.Scroll, end.MaxScroll, len(end.Lines))
 	}
-	// Following the selection scrolls back to the second repository's header.
-	sel := Render(v, RenderOptions{Width: 100, Height: 24, Project: "aurora", Selected: Cursor{Slug: "acme__lib"}, Follow: true})
-	if !strings.Contains(sel.String(), "acme/lib") || len(sel.Lines) > 24 {
-		t.Fatalf("selected repository not shown:\n%s", sel)
+	// Following the selection scrolls back to the second repository's run.
+	sel := Render(v, RenderOptions{Width: 100, Height: 24, Project: "aurora", Selected: Cursor{Slug: "acme__lib", Run: "r-cccc33"}, Follow: true})
+	if !strings.Contains(sel.String(), task.ShortRun("r-cccc33")) || len(sel.Lines) > 24 {
+		t.Fatalf("selected run not shown:\n%s", sel)
 	}
 }
 
@@ -343,6 +367,7 @@ func TestNoColorHasNoEscapes(t *testing.T) {
 
 func TestColourFrameShape(t *testing.T) {
 	v := fixture()
+	v.Project.Kill = KillState{On: true, By: "ops@x.io", At: t0.Add(-time.Hour), Reason: "budget review"}
 	got := frame(v, 100, 0, func(o *RenderOptions) { o.Color = true })
 	golden(t, "colour_100", got)
 	// Only SGR sequences, each closed by a reset on its line; killed banners
@@ -379,7 +404,7 @@ func TestAsciiMode(t *testing.T) {
 
 func TestNotionalAndBurnAndFlagsShown(t *testing.T) {
 	got := frame(fixture(), 120, 0)
-	for _, want := range []string{"NOTIONAL", "FAST", "SILENT", "LOST", "OVER", "near deadline", "KILLED by dimi@x.io", "no cap", "4 runs", "0.8 run-hours", "r2", "burn …"} {
+	for _, want := range []string{"NOTIONAL", "FAST", "SILENT", "LOST", "OVER", "near deadline", "4 runs", "0.8 run-hours", "r2"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q", want)
 		}
