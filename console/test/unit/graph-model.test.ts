@@ -275,8 +275,9 @@ function manyStreams(
 /**
  * wideStream is a document of **one stream whose middle level is wider than a
  * row**: one task, `count` tasks that wait on it, and one task that waits on the
- * first of those. Level 1 therefore holds `count` cards, which is a level the
- * engine must be made to stack rather than to draw in one line.
+ * first of those. Level 1 therefore holds `count` cards -- the shape the row wrap
+ * used to fold -- so a case can tell the graph the engine is handed from the one
+ * the chain used to add to it.
  */
 function wideStream(count: number): GraphModel {
   const nodes: unknown[] = [
@@ -1265,18 +1266,11 @@ describe('the graph layout cache', () => {
     }
   })
 
-  it('asks for a wide level stacked as rows, and draws none of the scaffolding', async () => {
-    // **A level wider than a row is stacked, and the engine has to be told.**
-    // The engine's own width controls do not do this for a top-to-bottom
-    // picture: `elk.layered.wrapping` is ignored in that direction, and the
-    // bounds the layerer offers (`minWidth`, `coffmanGraham.layerBound`) are
-    // loose, so a level of seven cards came back as one row of seven. What the
-    // engine does honour is its layering: so this module works out the levels
-    // itself, cuts each into rows of `GRAPH_ROW_CARDS`, and chains each row to
-    // the one above it, which is what makes the engine's layers those rows. The
-    // chain is **scaffolding**: it is in the graph the worker is asked about and
-    // in no picture (the assertions below, and `graph.test.ts` over the real
-    // engine, are the two halves of that).
+  it('asks for the dependency graph and adds no edge of its own', async () => {
+    // **The engine is handed the model's own graph** (D3711). It used to be
+    // handed a row chain -- phantom edges that cut a wide level into rows -- and
+    // the picture dropped their routes; the chain is gone, so what the worker is
+    // asked about is exactly `graphOf` and nothing is added to it.
     const count = 7
     const value = wideStream(count)
     const stream = streamOf(value, 0)
@@ -1285,29 +1279,14 @@ describe('the graph layout cache', () => {
     const ask = worker.asked[0]
     if (ask === undefined) throw new Error('the worker was asked for no layout')
 
-    // The cards are the model's own cards, in the model's own order, and every
-    // edge of the stream is still there: the fold adds to the graph and takes
-    // nothing out of it.
     const asked = ask.graph
     const plain = graphOf(stream)
     expect(asked.children).toEqual(plain.children)
-    for (const edge of plain.edges) expect(asked.edges).toContainEqual(edge)
+    expect(asked.edges).toEqual(plain.edges)
+    for (const edge of asked.edges) expect(edge.id.startsWith('row:')).toBe(false)
 
-    // What it adds is the chain: one edge into each card of a row from a card of
-    // the row above, and none of them is an edge of any plan -- an edge key
-    // begins with the plan's own length, so no plan can mint an id this shape.
-    const chain = asked.edges.filter((edge) => !plain.edges.some((plainEdge) => plainEdge.id === edge.id))
-    expect(chain.length).toBeGreaterThan(0)
-    for (const edge of chain) expect(edge.id.startsWith('row:')).toBe(true)
-    // Seven cards of level 1 are two rows (four and three) under a row holding
-    // the root, so the level's cards reach the engine across two layers: the
-    // card that starts the second row is chained from the row above it.
-    const rowed = chain.filter((edge) => edge.targets[0]?.endsWith('wide-4'))
-    expect(rowed.length, 'the fifth card of the level was left in the first row').toBe(1)
-
-    // **And none of it is drawn**: the picture's edges are the model's own, the
-    // chain dropped rather than routed -- a line between two cards that no plan
-    // depends on would be an arrow a reader would read as a dependency.
+    // And the picture's edges are the model's own, routed by the engine that was
+    // asked about them -- there is no scaffolding left to drop.
     const drawn = new Set(positions.edges.map((edge) => edge.id))
     expect([...drawn].sort()).toEqual(plain.edges.map((edge) => edge.id).sort())
   })
