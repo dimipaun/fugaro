@@ -1,0 +1,1121 @@
+{
+  "schema_version": 3,
+  "plan": "docs/console-fixes-dec/implementation-plan.md",
+  "stream": "console",
+  "nodes": [
+    {
+      "id": "DK",
+      "title": "the contract docs name the new keys",
+      "run": null,
+      "version": null,
+      "tier": "trivial",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "console/docs/json-contract.md",
+          "docs/desktop-console/spec.md"
+        ]
+      }
+    },
+    {
+      "id": "CK",
+      "title": "the owner checks enter the checklist",
+      "run": null,
+      "version": null,
+      "tier": "trivial",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "docs/gcp-live-checklist.md"
+        ]
+      }
+    },
+    {
+      "id": "GF1",
+      "title": "the window turns on",
+      "run": null,
+      "version": null,
+      "tier": "trivial",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "console/src/shared/version.ts",
+          "console/scripts/floors-table.json",
+          "console/test/unit/version.test.ts"
+        ]
+      }
+    },
+    {
+      "id": "C-PLANSUM",
+      "title": "the per-plan summary and quiet-fold contract",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "docs/console-fixes-dec/contract-plansum.md",
+          "internal/runindex/plansum.go",
+          "internal/runindex/plansum_stub.go",
+          "schemas/plan-window.schema.json",
+          "console/src/shared/planwindow.ts",
+          "console/test/fixtures/plan-window.json"
+        ]
+      },
+      "kind": "contract",
+      "stubs": [
+        "internal/runindex/plansum_stub.go"
+      ]
+    },
+    {
+      "id": "GF2",
+      "title": "the fold keeps the per-plan summary",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runindex/fold.go",
+          "internal/runindex/firestore.go",
+          "internal/runindex/reindex.go",
+          "internal/runindex/fold_test.go",
+          "internal/runindex/reindex_test.go"
+        ]
+      }
+    },
+    {
+      "id": "GF3",
+      "title": "the window by outcome, with quiet plans folded",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/plan_status.go",
+          "internal/plan/window.go",
+          "internal/plan/window_test.go",
+          "internal/cli/plan_status_test.go"
+        ]
+      }
+    },
+    {
+      "id": "I-PLANSUM",
+      "title": "the summary wired in",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runindex/plansum_stub.go",
+          "internal/cli/plan_status.go",
+          "internal/cli/plan_window_e2e_test.go"
+        ]
+      },
+      "kind": "integration"
+    },
+    {
+      "id": "GF5",
+      "title": "a layered layout",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "console/src/renderer/graph/layout.ts",
+          "console/test/unit/graph-layout.test.ts"
+        ]
+      }
+    },
+    {
+      "id": "C-PERF",
+      "title": "the stage-timing contract",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "docs/console-fixes-dec/contract-perf.md",
+          "console/src/shared/perf.ts",
+          "console/src/renderer/perf.ts",
+          "console/test/unit/perf.test.ts"
+        ]
+      },
+      "kind": "contract"
+    },
+    {
+      "id": "GF4",
+      "title": "the graph tab switches at once",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "console/src/renderer/entry.ts",
+          "console/src/renderer/screens/graph.ts",
+          "console/test/unit/graph-window.test.ts",
+          "console/test/unit/entry-wiring.test.ts"
+        ]
+      }
+    },
+    {
+      "id": "GF6",
+      "title": "pan and zoom",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "console/src/renderer/entry.ts",
+          "console/src/renderer/screens/graph.ts",
+          "console/src/renderer/theme/flight-deck.css",
+          "console/test/unit/graph-move.test.ts",
+          "console/test/unit/graph.test.ts"
+        ]
+      }
+    },
+    {
+      "id": "GF7",
+      "title": "the perf log",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "console/src/main/perflog.ts",
+          "console/src/main/ipc.ts",
+          "console/src/main/index.ts",
+          "console/src/preload/index.ts",
+          "console/src/source/source.ts",
+          "console/test/unit/perflog.test.ts",
+          "console/test/unit/ipc.test.ts",
+          "docs/desktop-console/spec.md"
+        ]
+      }
+    },
+    {
+      "id": "I-PERF",
+      "title": "the perf log wired in",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "console/test/e2e/perf-log.spec.ts"
+        ]
+      },
+      "kind": "integration"
+    },
+    {
+      "id": "CL0",
+      "title": "the map's new fields",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/orchestrator/mapdoc.go",
+          "internal/orchestrator/naming_test.go",
+          "console/src/shared/schema.ts",
+          "console/test/unit/schema.test.ts",
+          "console/test/fixtures/orchestrator-map.json"
+        ]
+      }
+    },
+    {
+      "id": "CL1",
+      "title": "the map lists open work",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "ee/orchestrator/mapbuild.go",
+          "ee/orchestrator/mapbuild_test.go",
+          "ee/orchestrator/map_e2e_test.go"
+        ]
+      }
+    },
+    {
+      "id": "CL2",
+      "title": "the Coordinator from a session cache",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "console/src/renderer/screens/coordinator.ts",
+          "console/src/renderer/graph/layout-client.ts",
+          "console/test/unit/coordinator.test.ts",
+          "console/test/unit/layout-client.test.ts"
+        ]
+      }
+    },
+    {
+      "id": "CL3",
+      "title": "dev builds and floors",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "console/src/shared/version.ts",
+          "console/test/unit/version.test.ts",
+          "console/src/source/cli.ts",
+          "console/src/main/spawn.ts",
+          "console/src/main/ipc.ts"
+        ]
+      }
+    },
+    {
+      "id": "I-MAP",
+      "title": "the map end to end",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "ee/orchestrator/cli/map_test.go",
+          "console/test/fixtures/orchestrator-map-built.json",
+          "console/test/unit/coordinator.test.ts"
+        ]
+      }
+    },
+    {
+      "id": "AM1",
+      "title": "the Fleet and File menus",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "console/src/main/picker.ts",
+          "console/src/main/index.ts",
+          "console/test/unit/picker-menu.test.ts"
+        ]
+      }
+    },
+    {
+      "id": "AM2",
+      "title": "the halt's outcome in the confirm window",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "console/src/shared/halt.ts",
+          "console/src/main/halt.ts",
+          "console/src/main/confirm.ts",
+          "console/src/renderer/confirm.ts",
+          "console/src/main/index.ts",
+          "console/test/unit/halt.test.ts",
+          "console/test/unit/confirm-view.test.ts"
+        ]
+      }
+    },
+    {
+      "id": "AM3",
+      "title": "the More button goes",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "console/src/renderer/entry.ts",
+          "console/src/renderer/theme/base.css",
+          "console/test/unit/entry-wiring.test.ts",
+          "docs/console-styling/spec.md"
+        ]
+      }
+    },
+    {
+      "id": "AM5",
+      "title": "the switcher's add doors go",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "console/src/renderer/entry.ts",
+          "console/test/unit/theme-selectors.test.ts",
+          "console/test/e2e/entry.spec.ts",
+          "console/test/e2e/installations.spec.ts",
+          "console/test/e2e/rail.spec.ts"
+        ]
+      }
+    },
+    {
+      "id": "AM4",
+      "title": "the halt's end-to-end tests drive the menu",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "console/test/e2e/halt.spec.ts",
+          "console/test/e2e/gating.spec.ts"
+        ]
+      }
+    },
+    {
+      "id": "C-REPOS",
+      "title": "the repos contract",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "docs/console-fixes-dec/contract-repos.md",
+          "internal/watch/repos.go",
+          "internal/watch/repos_test.go",
+          "internal/budget/model.go",
+          "console/src/shared/repos.ts",
+          "console/test/unit/repos.test.ts"
+        ]
+      },
+      "kind": "contract"
+    },
+    {
+      "id": "FL1",
+      "title": "the rules admit contextRepos",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/budget/rules/rules.json.tmpl",
+          "internal/budget/rules/testdata/rules.golden.json",
+          "internal/budget/rules/rules_test.go",
+          "internal/budget/rules/emulator_runs_test.go"
+        ]
+      }
+    },
+    {
+      "id": "FL2a",
+      "title": "the registry writes contextRepos",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runner/budget_session.go",
+          "internal/runner/budget_entry_internal_test.go",
+          "internal/budget/registry.go",
+          "internal/budget/registry_test.go"
+        ]
+      }
+    },
+    {
+      "id": "FL3a",
+      "title": "watch's model and plain output flat",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/watch/build.go",
+          "internal/watch/plain.go",
+          "internal/watch/build_test.go",
+          "internal/watch/plain_test.go",
+          "internal/cli/watch_test.go",
+          "console/test/fixtures/watch-parity.json"
+        ]
+      }
+    },
+    {
+      "id": "FL3b",
+      "title": "watch --json flat",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/watch/json.go",
+          "internal/watch/json_test.go",
+          "console/src/shared/schema.ts",
+          "console/test/unit/schema.test.ts",
+          "console/test/fixtures/watch-parity.json"
+        ]
+      }
+    },
+    {
+      "id": "FL4a",
+      "title": "watch's frame flat",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/watch/render.go",
+          "internal/watch/render_test.go",
+          "internal/watch/tui_test.go",
+          "internal/watch/testdata/*.golden"
+        ]
+      }
+    },
+    {
+      "id": "FL4b",
+      "title": "watch's cursor and keys without the repo keys",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/watch/cursor.go",
+          "internal/watch/keys.go",
+          "internal/watch/tui.go",
+          "internal/watch/cursor_test.go",
+          "internal/watch/keys_test.go",
+          "internal/watch/tui_test.go"
+        ]
+      }
+    },
+    {
+      "id": "FL5",
+      "title": "watch filters",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/watch.go",
+          "internal/watch/filter.go",
+          "internal/watch/filter_test.go",
+          "website/content/cli-reference.md"
+        ]
+      }
+    },
+    {
+      "id": "FL2b",
+      "title": "runs ls rows name their repos",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runview/runview.go",
+          "internal/runview/repos_test.go",
+          "console/src/shared/schema.ts",
+          "console/test/unit/schema.test.ts"
+        ]
+      }
+    },
+    {
+      "id": "FL6",
+      "title": "Live lists runs flat",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "console/src/renderer/screens/live.ts",
+          "console/src/renderer/theme/flight-deck.css",
+          "console/test/unit/live.test.ts",
+          "console/test/unit/entry-wiring.test.ts",
+          "console/test/e2e/live.spec.ts",
+          "console/test/e2e/entry.spec.ts"
+        ]
+      }
+    },
+    {
+      "id": "FL7",
+      "title": "Live filters and sorting",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "console/src/renderer/screens/live.ts",
+          "console/src/renderer/screens/live-filter.ts",
+          "console/test/unit/live-filter.test.ts"
+        ]
+      }
+    },
+    {
+      "id": "I-REPOS",
+      "title": "repos end to end",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/watch/console_parity_test.go",
+          "console/test/unit/live-parity.test.ts",
+          "console/test/fixtures/watch-parity.json"
+        ]
+      },
+      "kind": "integration"
+    },
+    {
+      "id": "FL8",
+      "title": "the docs say flat",
+      "run": null,
+      "version": null,
+      "tier": "trivial",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "docs/desktop-console/spec.md",
+          "docs/generic-tool/spec.md",
+          "docs/design/v1.md"
+        ]
+      }
+    },
+    {
+      "id": "OS1",
+      "title": "the clip helper and the scroll guard",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "console/src/renderer/clip.ts",
+          "console/src/renderer/theme/base.css",
+          "console/test/unit/clip.test.ts",
+          "console/test/unit/no-inner-scroll.test.ts"
+        ]
+      }
+    },
+    {
+      "id": "OS2",
+      "title": "the Run screen's logs flow in the page",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "console/src/renderer/screens/run.ts",
+          "console/src/renderer/theme/flight-deck.css",
+          "console/test/unit/run.test.ts",
+          "console/test/unit/no-inner-scroll.test.ts"
+        ]
+      }
+    },
+    {
+      "id": "OS3",
+      "title": "the confirm task and the installation issue flow",
+      "run": null,
+      "version": null,
+      "tier": "trivial",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "console/src/renderer/theme/screens.css",
+          "console/src/renderer/theme/base.css",
+          "console/test/unit/confirm-view.test.ts"
+        ]
+      }
+    },
+    {
+      "id": "OS4",
+      "title": "the guard closes",
+      "run": null,
+      "version": null,
+      "tier": "trivial",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "console/test/unit/no-inner-scroll.test.ts"
+        ]
+      }
+    },
+    {
+      "id": "R-plansum",
+      "title": "amend the per-plan summary contract (only if raised)",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runindex/plansum.go",
+          "docs/console-fixes-dec/contract-plansum.md"
+        ]
+      },
+      "kind": "contract_change"
+    }
+  ],
+  "edges": [
+    {
+      "task": "GF3",
+      "needs": "C-PLANSUM",
+      "reason": "the summary reader and the quiet field"
+    },
+    {
+      "task": "GF3",
+      "needs": "DK",
+      "reason": "the Docs pin on quiet"
+    },
+    {
+      "task": "I-PLANSUM",
+      "needs": "C-PLANSUM",
+      "reason": "integration of the contract it re-joins"
+    },
+    {
+      "task": "I-PLANSUM",
+      "needs": "GF2",
+      "reason": "the real summary reader"
+    },
+    {
+      "task": "I-PLANSUM",
+      "needs": "GF3",
+      "reason": "the window that reads it; one file: plan_status.go"
+    },
+    {
+      "task": "I-PLANSUM",
+      "needs": "GF4",
+      "reason": "the console side that reads the quiet field"
+    },
+    {
+      "task": "GF4",
+      "needs": "C-PLANSUM",
+      "reason": "the quiet field's shape"
+    },
+    {
+      "task": "GF4",
+      "needs": "C-PERF",
+      "reason": "the stage timer"
+    },
+    {
+      "task": "GF4",
+      "needs": "GF5",
+      "reason": "behaviour: the cached-positions path keys on the new layout's output"
+    },
+    {
+      "task": "GF6",
+      "needs": "GF4",
+      "reason": "two files: entry.ts, screens/graph.ts"
+    },
+    {
+      "task": "GF6",
+      "needs": "OS2",
+      "reason": "one file: flight-deck.css"
+    },
+    {
+      "task": "GF7",
+      "needs": "DK",
+      "reason": "one file: docs/desktop-console/spec.md"
+    },
+    {
+      "task": "I-PERF",
+      "needs": "C-PERF",
+      "reason": "integration of the contract it re-joins"
+    },
+    {
+      "task": "I-PERF",
+      "needs": "GF7",
+      "reason": "the real log handler"
+    },
+    {
+      "task": "I-PERF",
+      "needs": "GF4",
+      "reason": "the graph's timed load"
+    },
+    {
+      "task": "I-PERF",
+      "needs": "CL2",
+      "reason": "the coordinator's timed load"
+    },
+    {
+      "task": "GF7",
+      "needs": "AM1",
+      "reason": "one file: index.ts"
+    },
+    {
+      "task": "CL0",
+      "needs": "DK",
+      "reason": "the Docs pin on the new keys"
+    },
+    {
+      "task": "CL2",
+      "needs": "CL0",
+      "reason": "the fields it draws, and their console keys"
+    },
+    {
+      "task": "CL1",
+      "needs": "CL0",
+      "reason": "the fields it fills, in the same struct"
+    },
+    {
+      "task": "CL2",
+      "needs": "C-PERF",
+      "reason": "the stage timer"
+    },
+    {
+      "task": "CL3",
+      "needs": "GF1",
+      "reason": "one file: version.ts"
+    },
+    {
+      "task": "CL3",
+      "needs": "GF7",
+      "reason": "one file: ipc.ts"
+    },
+    {
+      "task": "I-MAP",
+      "needs": "CL1",
+      "reason": "the builder's document"
+    },
+    {
+      "task": "I-MAP",
+      "needs": "CL2",
+      "reason": "the screen that draws it; one file: coordinator.test.ts"
+    },
+    {
+      "task": "AM3",
+      "needs": "AM1",
+      "reason": "behaviour: the menu holds the halt and the doors before the header loses them"
+    },
+    {
+      "task": "AM3",
+      "needs": "AM2",
+      "reason": "the halt lines it moves out of entry.ts"
+    },
+    {
+      "task": "AM3",
+      "needs": "GF6",
+      "reason": "one file: entry.ts"
+    },
+    {
+      "task": "AM3",
+      "needs": "OS3",
+      "reason": "one file: base.css"
+    },
+    {
+      "task": "AM4",
+      "needs": "AM1",
+      "reason": "behaviour: the menu item it clicks"
+    },
+    {
+      "task": "AM2",
+      "needs": "AM1",
+      "reason": "one file: index.ts"
+    },
+    {
+      "task": "GF7",
+      "needs": "AM2",
+      "reason": "one file: index.ts"
+    },
+    {
+      "task": "AM5",
+      "needs": "AM1",
+      "reason": "behaviour: the File menu holds the doors first"
+    },
+    {
+      "task": "AM5",
+      "needs": "AM3",
+      "reason": "one file: entry.ts"
+    },
+    {
+      "task": "AM5",
+      "needs": "FL6",
+      "reason": "one file: entry.spec.ts"
+    },
+    {
+      "task": "FL6",
+      "needs": "AM3",
+      "reason": "one file: entry-wiring.test.ts"
+    },
+    {
+      "task": "AM4",
+      "needs": "AM2",
+      "reason": "behaviour: the outcome phase it asserts"
+    },
+    {
+      "task": "AM4",
+      "needs": "AM3",
+      "reason": "the selectors AM3 removes"
+    },
+    {
+      "task": "FL3a",
+      "needs": "C-REPOS",
+      "reason": "the field and ShortRepos"
+    },
+    {
+      "task": "FL3b",
+      "needs": "FL3a",
+      "reason": "behaviour: View.Runs; one file: watch-parity.json"
+    },
+    {
+      "task": "FL3b",
+      "needs": "CL0",
+      "reason": "one file: schema.ts"
+    },
+    {
+      "task": "FL3b",
+      "needs": "DK",
+      "reason": "the Docs pin"
+    },
+    {
+      "task": "FL4a",
+      "needs": "FL3a",
+      "reason": "behaviour: the list it draws, one package"
+    },
+    {
+      "task": "FL4b",
+      "needs": "FL4a",
+      "reason": "behaviour: the frame the cursor walks"
+    },
+    {
+      "task": "FL5",
+      "needs": "FL3a",
+      "reason": "behaviour: the flat list it filters"
+    },
+    {
+      "task": "FL2b",
+      "needs": "FL3b",
+      "reason": "one file: schema.ts"
+    },
+    {
+      "task": "FL2b",
+      "needs": "DK",
+      "reason": "the Docs pin"
+    },
+    {
+      "task": "FL6",
+      "needs": "C-REPOS",
+      "reason": "the repos field and shortRepos"
+    },
+    {
+      "task": "FL6",
+      "needs": "OS1",
+      "reason": "the clip helper, smaller than a contract for it"
+    },
+    {
+      "task": "FL6",
+      "needs": "GF6",
+      "reason": "one file: flight-deck.css"
+    },
+    {
+      "task": "FL7",
+      "needs": "FL6",
+      "reason": "one file: live.ts"
+    },
+    {
+      "task": "I-REPOS",
+      "needs": "C-REPOS",
+      "reason": "integration of the contract it re-joins"
+    },
+    {
+      "task": "I-REPOS",
+      "needs": "FL2a",
+      "reason": "the writer"
+    },
+    {
+      "task": "I-REPOS",
+      "needs": "FL3a",
+      "reason": "the watch model"
+    },
+    {
+      "task": "I-REPOS",
+      "needs": "FL3b",
+      "reason": "the watch JSON"
+    },
+    {
+      "task": "I-REPOS",
+      "needs": "FL6",
+      "reason": "the console reader"
+    },
+    {
+      "task": "FL8",
+      "needs": "FL4b",
+      "reason": "behaviour it describes"
+    },
+    {
+      "task": "FL8",
+      "needs": "FL6",
+      "reason": "behaviour it describes"
+    },
+    {
+      "task": "FL8",
+      "needs": "GF7",
+      "reason": "one file: docs/desktop-console/spec.md"
+    },
+    {
+      "task": "OS2",
+      "needs": "OS1",
+      "reason": "one file: no-inner-scroll.test.ts"
+    },
+    {
+      "task": "OS3",
+      "needs": "OS1",
+      "reason": "one file: base.css"
+    },
+    {
+      "task": "OS3",
+      "needs": "AM2",
+      "reason": "one file: confirm-view.test.ts"
+    },
+    {
+      "task": "OS4",
+      "needs": "OS2",
+      "reason": "behaviour: its offenders removed; one file"
+    },
+    {
+      "task": "OS4",
+      "needs": "OS3",
+      "reason": "behaviour: its offenders removed"
+    },
+    {
+      "task": "OS4",
+      "needs": "FL6",
+      "reason": "behaviour: the Live scrollers removed"
+    },
+    {
+      "task": "OS4",
+      "needs": "GF6",
+      "reason": "behaviour: the graph pane becomes the pan surface"
+    },
+    {
+      "task": "R-plansum",
+      "needs": "C-PLANSUM",
+      "reason": "the contract it amends"
+    },
+    {
+      "task": "R-plansum",
+      "needs": "GF2",
+      "reason": "the task that would raise it"
+    }
+  ],
+  "decoupling": [
+    {
+      "contract": "C-PLANSUM",
+      "was": {
+        "task": "GF3",
+        "needs": "GF2"
+      },
+      "integration": "I-PLANSUM",
+      "reason": "the window needs the summary's shape, not real summaries"
+    },
+    {
+      "contract": "C-PLANSUM",
+      "was": {
+        "task": "GF4",
+        "needs": "GF3"
+      },
+      "integration": "I-PLANSUM",
+      "reason": "the console needs the quiet field's shape, not the CLI that fills it"
+    },
+    {
+      "contract": "C-PERF",
+      "was": {
+        "task": "GF4",
+        "needs": "GF7"
+      },
+      "integration": "I-PERF",
+      "reason": "the graph needs the timer's signature, not the log file"
+    },
+    {
+      "contract": "C-PERF",
+      "was": {
+        "task": "CL2",
+        "needs": "GF7"
+      },
+      "integration": "I-PERF",
+      "reason": "the coordinator needs the timer's signature, not the log file"
+    },
+    {
+      "contract": "C-REPOS",
+      "was": {
+        "task": "FL3a",
+        "needs": "FL2a"
+      },
+      "integration": "I-REPOS",
+      "reason": "watch needs the field name, not runs that carry it"
+    },
+    {
+      "contract": "C-REPOS",
+      "was": {
+        "task": "FL6",
+        "needs": "FL3b"
+      },
+      "integration": "I-REPOS",
+      "reason": "the console needs the field and the shortening rule, not watch's output"
+    }
+  ],
+  "contract_changes": [
+    {
+      "change": "R-plansum",
+      "contract": "C-PLANSUM",
+      "raised_by": "GF2",
+      "reason": "a summary per plan too large at about 1000 tasks needs pages",
+      "affects": [
+        "GF3",
+        "I-PLANSUM"
+      ]
+    }
+  ]
+}
