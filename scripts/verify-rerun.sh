@@ -57,7 +57,12 @@ done
 rc=0
 if [ -n "$whole" ]; then
   [ -n "$clean" ] && go clean -cache
-  w --junitfile reports/rerun-tree.xml $json go test -timeout 15m -p 1 $whole || rc=$?
+  # 30m, not the 15m the tree invocation carries: these packages are ones
+  # commands.test splits into shards against a cap, and a whole package at once
+  # is the sum of its shards (internal/cli is three, ~55m here before 2026-12-02).
+  # The step's own 60m `timeouts.verify` is the real bound; a -timeout below the
+  # package's need would kill a retry that was going to pass.
+  w --junitfile reports/rerun-tree.xml $json go test -timeout 30m -p 1 $whole || rc=$?
 fi
 if [ -n "$re" ]; then
   w --junitfile reports/rerun.xml $json go test -timeout 15m -p 1 -run "^($re)$" $named || rc=$?
