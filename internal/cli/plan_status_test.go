@@ -984,19 +984,19 @@ func (f *planSummaryFake) Summaries(_ context.Context, plans []string) (map[stri
 	return f.summaries, nil
 }
 
-// List serves the recent-entries range query -- a filter carrying a plan task
-// and nothing else -- which a summary read makes to cover the runs the fold has
-// not reached. It answers it the way the real reader does: every entry that
-// carries a plan task, in the index's order for that range (plan task
-// ascending, then the run's moment descending), and bounded by no moment. The
-// run's start is not a summary's clock, so a run launched before a summary and
-// updated after it is exactly the row this must not drop. Everything else goes
-// to planIndexFake.List, whose own contract (one plan, one task or one pull
-// request) still holds -- so a read that came with the old start-clock bound is
-// refused there rather than answered as if it matched (C-INDEX's Filter.Since
-// is a run's start, which this fake does not reimplement).
+// List serves the recent-entries range query -- a filter bounding the entry's
+// own UpdatedAt and nothing else -- which a summary read makes to cover the
+// runs the fold has not reached. It answers it the way the real reader does:
+// every entry updated at or after the bound, in the index's order (updated_at
+// descending, then the run id), and bounded by nothing else. The run's start is
+// not the entry's sort key, so an entry updated after the bound is returned
+// whatever its run id says -- which is why a read that came with the old
+// start-clock bound is refused rather than answered as if it matched: this fake
+// does not reimplement Filter.Since, and planIndexFake refuses it. Everything
+// else goes to planIndexFake.List, whose own contract (one plan, one task or
+// one pull request) still holds.
 func (f *planSummaryFake) List(ctx context.Context, q runindex.Filter) (runindex.Page, error) {
-	if !q.PlanTasks {
+	if q.UpdatedAfter.IsZero() {
 		return f.planIndexFake.List(ctx, q)
 	}
 	f.mu.Lock()
@@ -1004,7 +1004,7 @@ func (f *planSummaryFake) List(ctx context.Context, q runindex.Filter) (runindex
 	f.queries = append(f.queries, q)
 	out := []runindex.Entry{}
 	for _, e := range f.entries {
-		if e.PlanTask == "" {
+		if e.UpdatedAt.Before(q.UpdatedAfter) {
 			continue
 		}
 		if len(q.Slugs) > 0 && !indexHasSlug(q.Slugs, e.Slug) {
@@ -1013,9 +1013,6 @@ func (f *planSummaryFake) List(ctx context.Context, q runindex.Filter) (runindex
 		out = append(out, e)
 	}
 	sort.Slice(out, func(i, j int) bool {
-		if out[i].PlanTask != out[j].PlanTask {
-			return out[i].PlanTask < out[j].PlanTask
-		}
 		if !out[i].UpdatedAt.Equal(out[j].UpdatedAt) {
 			return out[i].UpdatedAt.After(out[j].UpdatedAt)
 		}
@@ -1055,12 +1052,11 @@ func summaryOf(f *planSummaryFake, id string) (runindex.PlanSummary, int) {
 }
 
 // TestWindowRecentEntryBeatsSummary: the window reads the per-plan summaries and
-// then one range query over every entry carrying a plan task, of which the ones
-// updated after the oldest summary are laid over it, so a run the fold has not
-// reached shows and a plan with one is never quiet (D3710). The summary says the
-// plan's task finished long ago; the index carries a run of the plan that
-// finished after the summary folded, and the window counts it rather than
-// folding the plan away.
+// then one range query over the entries updated after the oldest summary, which
+// are laid over it, so a run the fold has not reached shows and a plan with one
+// is never quiet (D3710). The summary says the plan's task finished long ago;
+// the index carries a run of the plan that finished after the summary folded,
+// and the window counts it rather than folding the plan away.
 //
 // The run's id is older than the summary's own moment and its record is newer:
 // the run started before the plan folded and finished after it. A bound on the
@@ -1100,19 +1096,99 @@ func TestWindowRecentEntryBeatsSummary(t *testing.T) {
 		t.Errorf("plan = %+v, want the done task counted: the recent entry beats the summary", p)
 	}
 	// The plan was read from its summary: no per-plan query was made for it, only
-	// the one recent-entries range query, and that query carries a plan task
-	// rather than a start-clock bound.
+	// the one recent-entries query, and that query is bounded by the oldest
+	// summary's own moment and not by a run's start.
 	byPlan, recent := 0, 0
 	for _, q := range planIndexFakeFor(t).planIndexQueries() {
 		if q.PlanPrefix != "" {
 			byPlan++
 		}
-		if q.PlanTasks {
+		if !q.UpdatedAfter.IsZero() {
 			recent++
+			if !q.UpdatedAfter.Equal(old) {
+				t.Errorf("the recent query is bounded at %v, want the oldest summary's %v", q.UpdatedAfter, old)
+			}
 		}
 	}
 	if byPlan != 0 || recent != 1 {
 		t.Errorf("the read made %d per-plan and %d recent-entries queries, want 0 and 1", byPlan, recent)
+	}
+}
+
+// TestWindowRecentEntryReplacesAStaleSummary: a summary folded a run as running
+// and the index has updated it since -- the run finished ready. The window lays
+// the newer entry over the summary, so the task reads done rather than the
+// running the summary still holds (D3710's "laid over the summaries"). Mutation
+// caught: keeping the first entry per run id, which shows the stale summary.
+func TestWindowRecentEntryReplacesAStaleSummary(t *testing.T) {
+	mergedGH(t)
+	planStatusRig(t, statusGraphOne)
+	idx := installPlanSummaryIndex(t)
+
+	id := runDay() + "-090000-aaaa"
+	summaryAt := time.Now().UTC().Add(-30 * time.Minute)
+	seedSummary(t, idx, "plan", summaryAt, map[string]runindex.TaskLatest{
+		"plan/R": {RunID: id, State: runstore.StatusRunning, At: summaryAt.Add(-30 * time.Minute)},
+	})
+	finished := time.Now().UTC().Add(-10 * time.Minute)
+	seedIndexRun(t, id, "plan/R", &runstore.Record{
+		Status: runstore.StatusSucceeded, Outcome: runstore.OutcomeReady, FinishedAt: &finished,
+		PR: &runstore.PRRef{Number: 7},
+	})
+
+	got, _ := planWindowJSON(t, "--window")
+	if got.Quiet != nil {
+		t.Fatalf("quiet = %+v, want none: a plan with a run finished ten minutes ago is never quiet", got.Quiet)
+	}
+	if len(got.Plans) != 1 {
+		t.Fatalf("plans = %+v, want the one plan", got.Plans)
+	}
+	if p := got.Plans[0]; p.DoneCount != 1 || len(p.Nodes) != 0 {
+		t.Errorf("plan = %+v, want the finished run counted done: the index entry is newer than the summary's running", p)
+	}
+}
+
+// TestWindowRecentEntriesBoundedByTheSummary: the recent-entries read is bounded
+// by the oldest summary's own moment, so a long history of plan-task runs costs
+// the same one query as a short one and none of the old runs is read -- the F26
+// cost D3710 exists to remove. Mutation caught: an unbounded read (the plan task
+// range), which walks every plan run the repository has ever had.
+func TestWindowRecentEntriesBoundedByTheSummary(t *testing.T) {
+	mergedGH(t)
+	planStatusRig(t, statusGraphOne)
+	idx := installPlanSummaryIndex(t)
+
+	old := time.Now().UTC().Add(-30 * 24 * time.Hour)
+	seedSummary(t, idx, "plan", old, map[string]runindex.TaskLatest{
+		"plan/R": {RunID: old.Format("20060102") + "-090000-aaaa", State: runstore.StatusSucceeded,
+			Outcome: runstore.OutcomeReady, PR: 5, At: old},
+	})
+	// Four hundred plan-task runs, every one older than the summary.
+	for i := 0; i < 400; i++ {
+		at := old.Add(-time.Duration(i+1) * time.Minute)
+		seedIndexRun(t, at.Format("20060102-150405")+"-aaaa", "plan/R", &runstore.Record{
+			Status: runstore.StatusSucceeded, Outcome: runstore.OutcomeReady, FinishedAt: &at,
+		})
+	}
+
+	got, _ := planWindowJSON(t, "--window")
+	if got.Quiet == nil || got.Quiet.Count != 1 {
+		t.Fatalf("quiet = %+v, want the plan folded: no run is newer than the summary", got.Quiet)
+	}
+	byPlan, recent := 0, 0
+	for _, q := range planIndexFakeFor(t).planIndexQueries() {
+		if q.PlanPrefix != "" {
+			byPlan++
+		}
+		if !q.UpdatedAfter.IsZero() {
+			recent++
+			if !q.UpdatedAfter.Equal(old) {
+				t.Errorf("the recent query is bounded at %v, want the oldest summary's %v", q.UpdatedAfter, old)
+			}
+		}
+	}
+	if byPlan != 0 || recent != 1 {
+		t.Errorf("the read made %d per-plan and %d recent-entries queries over 400 old runs, want 0 and 1", byPlan, recent)
 	}
 }
 

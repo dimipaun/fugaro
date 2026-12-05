@@ -220,19 +220,19 @@ Each row below is one composite index, and Firestore appends the document name
 to each as its final sort key **in the direction of the index's last field** —
 the tiebreak a page with no window ties on. The list is exactly these rows: none
 is made a second time under the name's own order. The index's ranges are the
-per-plan read (D3535) and, on the same rows, the window's recent-entries read
-(D3710): one query over the plan task's prefix, and one over the whole plan task
-field — both ordered first by the plan task, as the service requires, with the
-repository equality the row's first field when the caller names one — so U1
-needs no new index and no new field.
+per-plan read (D3535), one query over the plan task's prefix, and the window's
+recent-entries read (D3710), one query over the sort key's window — each ordered
+first by its own range field, as the service requires, and each served by a row
+this list already carries (`slug` ASC, `plan_task` ASC, `updated_at` DESC and
+`slug` ASC, `updated_at` DESC) — so U1 needs no new index and no new field.
 
 | Fields (in order) | The query it serves |
 | --- | --- |
-| `slug` ASC, `updated_at` DESC | one repository's runs, newest first: `runs ls`, `runs stats` |
+| `slug` ASC, `updated_at` DESC | one repository's runs, newest first: `runs ls`, `runs stats`, and a window's recent-entries read (D3710) |
 | `status` ASC, `updated_at` DESC | the active set across the installation (D3203) |
 | `slug` ASC, `status` ASC, `updated_at` DESC | a repository's runs in one state: `--state` |
 | `plan_task` ASC, `updated_at` DESC | one plan task's runs: `plan status`, `graph` |
-| `slug` ASC, `plan_task` ASC, `updated_at` DESC | a plan's runs in one repository (`plan status`), and every plan task's runs in one repository: the window's recent-entries read (D3710) |
+| `slug` ASC, `plan_task` ASC, `updated_at` DESC | a plan's runs in one repository: `plan status` |
 | `pr` ASC, `updated_at` DESC | one pull request's runs, unbounded by repository (D3204) |
 | `requested_by` ASC, `updated_at` DESC | one identity's runs, unbounded by repository |
 | `batch` ASC, `updated_at` DESC | one batch's runs, unbounded by repository |

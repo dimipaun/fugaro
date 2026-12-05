@@ -333,19 +333,22 @@ type Filter struct {
 	// has not been built comes back as ErrIndexMissing, which a caller answers
 	// by falling back to the per-task queries (GW1b).
 	PlanPrefix string
-	// PlanTasks keeps every entry that carries a plan task, whatever plan and
-	// whatever task of it: it is the window's recent-entries query (D3710),
-	// which lays the runs a plan's summary has not folded over it so a run
-	// launched since the last fold shows. It is one range over the plan task
-	// field, opened to every value ("plan_task" >= ""), and an entry the
-	// launch recorded no plan task for is one no summary can place on a plan,
-	// so the range leaves it out on its own.
+	// UpdatedAfter is the earliest moment an entry's own UpdatedAt may be, inclusive
+	// -- the run's finish, else its start, else the id's mint time, which is the
+	// index's sort key -- and the zero time is no bound. It is the window's
+	// recent-entries read (D3710): the entries a plan's summary has not folded,
+	// which are the ones updated since the summary was written, so a run that
+	// started before the summary and finished after it is read and a run the
+	// summary already holds is not. It is bounded by time and not by plan, so it
+	// reads every repository's runs in the window and the caller drops the ones
+	// carrying no plan task, which no summary can place on a plan.
 	//
-	// It answers whole, like the per-plan read: no cursor and no limit. The
-	// bound on the entries it returns -- a summary's own UpdatedAt -- is
-	// applied by the caller, because one query carries one range and the plan
-	// task has it.
-	PlanTasks bool
+	// It is one range over the sort key, ordered by it descending: the row
+	// `slug` ASC, `updated_at` DESC serves it, the same row `runs ls` reads, so
+	// it costs no new index. It answers whole, like the per-plan read -- no
+	// cursor and no limit -- and the request count is the entries inside the
+	// window, never the repository's history.
+	UpdatedAfter time.Time
 	// PR keeps the runs of one pull request number, as the run's record or its
 	// task names it. It is `runs ls --pr`, which reads the index rather than
 	// the bucket (D3204).

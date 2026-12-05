@@ -599,17 +599,26 @@ func runPlanStatusWindow(cmd *cobra.Command, o *planStatusOptions, plans []plan.
 	return printPlanWindow(cmd.OutOrStdout(), window, o.asJSON)
 }
 
-// planEntriesOnce is the entries of one read, each run once and in the order the
-// queries answered: the per-plan pass and the follow-up pass answer the same run
-// where a run's pull request is one the plans' own runs carry, and joining it
-// twice would count it twice.
+// planEntriesOnce is the entries of one read, each run once, keeping the newest
+// account of it. The summary pass and the recent pass answer the same run where
+// a summary folded it and the index has updated it since — a run folded as
+// running that has finished — and the newer entry is the one laid over the
+// summary, so the older is dropped rather than the first seen kept. The order
+// is the queries' own otherwise: the per-plan pass and the follow-up pass answer
+// the same run where a run's pull request is one the plans' own runs carry, and
+// joining it twice would count it twice.
 func planEntriesOnce(entries []runindex.Entry) []runindex.Entry {
 	out := make([]runindex.Entry, 0, len(entries))
-	seen := map[string]bool{}
+	at := map[string]int{}
 	for _, e := range entries {
-		if !seen[e.RunID] {
-			seen[e.RunID] = true
+		i, ok := at[e.RunID]
+		if !ok {
+			at[e.RunID] = len(out)
 			out = append(out, e)
+			continue
+		}
+		if e.UpdatedAt.After(out[i].UpdatedAt) {
+			out[i] = e
 		}
 	}
 	return out
@@ -717,18 +726,17 @@ func summaryEntries(summaries map[string]runindex.PlanSummary, repo string) []ru
 }
 
 // planRecentEntries is the one range query that covers the gap between the
-// summaries and now: every index entry carrying a plan task, of which the ones
-// updated after the oldest summary are laid over it, so a run launched since
-// the last fold shows and a plan with one is never quiet (D3710). It is made
-// once for the whole read, and only when the index keeps a summary at all — an
-// index with none is read entirely the old way, with no gap to cover.
+// summaries and now: every index entry updated after the oldest summary, laid
+// over it so a run the fold has not reached shows and a plan with one is never
+// quiet (D3710). It is made once for the whole read, and only when the index
+// keeps a summary at all — an index with none is read entirely the old way,
+// with no gap to cover.
 //
-// The query bounds the plan task and not the moment (Filter.PlanTasks): the
-// field is the one range a query carries, and the run's own start is not the
-// moment a summary is measured against. A run launched before the oldest
-// summary but updated after it is exactly the run this query has to find, so
-// the moment bounds the entries it answers — after the oldest summary — and
-// never the query itself.
+// The bound is the entry's own UpdatedAt (Filter.UpdatedAfter), which is the
+// index's sort key: a run launched before the oldest summary and finished after
+// it is one this read must find, and the run's start (Filter.Since) would miss
+// it. It is bounded by time and not by plan, so the entries carrying no plan
+// task — which no summary can place on a plan — are dropped here.
 func planRecentEntries(ctx context.Context, reader runindex.Reader, summaries map[string]runindex.PlanSummary, slug string) ([]runindex.Entry, error) {
 	if len(summaries) == 0 {
 		return nil, nil
@@ -739,13 +747,13 @@ func planRecentEntries(ctx context.Context, reader runindex.Reader, summaries ma
 			oldest = s.UpdatedAt
 		}
 	}
-	page, err := reader.List(ctx, runindex.Filter{Slugs: []string{slug}, PlanTasks: true})
+	page, err := reader.List(ctx, runindex.Filter{Slugs: []string{slug}, UpdatedAfter: oldest})
 	if err != nil {
 		return nil, err
 	}
 	out := make([]runindex.Entry, 0, len(page.Entries))
 	for _, e := range page.Entries {
-		if e.UpdatedAt.After(oldest) {
+		if e.PlanTask != "" {
 			out = append(out, e)
 		}
 	}
