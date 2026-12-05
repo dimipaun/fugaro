@@ -1,0 +1,180 @@
+{
+ "schema_version": 3,
+ "plan": "docs/intake-standalone/implementation-plan.md",
+ "stream": "cli",
+ "nodes": [
+  {
+   "id": "T1",
+   "title": "update deploys, moves and fills the intake whatever the credentials service's state",
+   "run": null,
+   "version": null,
+   "tier": "large",
+   "size": 3,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/init_stages.go",
+     "internal/cli/init_intake_test.go",
+     "internal/cli/init_credentials_test.go",
+     "internal/infra/tfvars.go"
+    ]
+   }
+  },
+  {
+   "id": "T2",
+   "title": "update records the intake's URL",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/init.go",
+     "internal/settings/registry.go",
+     "schemas/settings.schema.json",
+     "internal/cli/writers_labels.go",
+     "internal/cli/testdata/writer_gaps.golden",
+     "internal/cli/init_intake_config_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T3",
+   "title": "the client reads the recorded address",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/secrets_intake.go",
+     "internal/cli/secrets_intake_test.go",
+     "internal/cli/testdata/laconic_allowlist.txt"
+    ]
+   }
+  },
+  {
+   "id": "T4",
+   "title": "the intake's address: a field that is never published",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/localcfg/localcfg.go",
+     "internal/localcfg/shared.go",
+     "internal/localcfg/shared_test.go",
+     "internal/cli/sharedcfg.go",
+     "internal/cli/sharedcfg_validate_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T5",
+   "title": "a value stored before the service exists says what it waits for",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/secrets_intake.go",
+     "internal/cli/secrets.go",
+     "internal/cli/secrets_intake_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T6",
+   "title": "one refusal of a shared-config selection, and offboard uses it",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/selection_guard.go",
+     "internal/cli/selection_guard_test.go",
+     "internal/cli/offboard.go",
+     "internal/cli/offboard_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T7",
+   "title": "the launch ticket and mobile pairing use the refusal",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/launch_identity.go",
+     "internal/cli/launch_batch.go",
+     "internal/cli/pair_invite.go",
+     "internal/cli/launch_identity_test.go",
+     "internal/cli/pair_invite_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T8",
+   "title": "review-verify and the catalog reads use the refusal",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/reviewverify.go",
+     "internal/cli/catalog_provider.go",
+     "internal/cli/image_build_catalog.go",
+     "internal/cli/image.go",
+     "internal/cli/reviewverify_test.go",
+     "internal/cli/catalog_provider_test.go"
+    ]
+   }
+  }
+ ],
+ "edges": [
+  {
+   "task": "T1",
+   "needs": "T4",
+   "reason": "T1 seeds the block from the localcfg field T4 adds; T4 is already the small contract"
+  },
+  {
+   "task": "T2",
+   "needs": "T4",
+   "reason": "T2 writes the localcfg field T4 adds; ordering T4 first closes the publication window (R9)"
+  },
+  {
+   "task": "T3",
+   "needs": "T4",
+   "reason": "T3 reads the localcfg field T4 adds; T4 is already the small contract"
+  },
+  {
+   "task": "T5",
+   "needs": "T3",
+   "reason": "one file: both edit secrets_intake.go and its test"
+  },
+  {
+   "task": "T7",
+   "needs": "T6",
+   "reason": "T7 calls the helper T6 adds; T6 is already the small contract"
+  },
+  {
+   "task": "T8",
+   "needs": "T6",
+   "reason": "T8 calls the helper T6 adds; T6 is already the small contract"
+  }
+ ],
+ "decoupling": []
+}
