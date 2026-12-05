@@ -398,8 +398,8 @@ readiness branches that decide between them.
 
 ## R7. `promote` goes, the refusal names the forward path, and `setup` offers a catalog build (D1192, D1207). **SEC**
 
-- **Interface.** `fugaro image promote` (`internal/cli/image_promote.go:19`) and
-  `setWorkflowImageName` (`:179`) go: after R2 there is no definition for them to read. The refusal R2
+- **Interface.** `fugaro image promote` and its `setWorkflowImageName` go: after R2 there is no
+  definition for them to read. The refusal R2
   writes names the forward path (`fugaro image add --dockerfile … --tags …` plus `image_name`, or
   `--inline` with the block the old key held). `setup`'s first-build offer
   (`offerBuilds`, `internal/cli/init.go:3415`) offers a catalog entry's build in place of the derived

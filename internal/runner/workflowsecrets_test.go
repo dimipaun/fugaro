@@ -562,7 +562,7 @@ func secretsRunConfig(t *testing.T, cfg string, spec *task.Spec, svc *secretsSer
 }
 
 // fixtureJob is the job name the fixture's runs are in.
-func fixtureJob() string { return gcp.JobName(repoSlug, gcp.WorkflowVariant("app", "")) }
+func fixtureJob() string { return gcp.JobName(repoSlug, "app") }
 
 // imageEntryName is the catalog entry an image-env case's job is stamped with,
 // the way the flip's derived image stamps one (docs/image-env, D1370).

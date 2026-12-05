@@ -1002,18 +1002,20 @@ func TestTickAsksAboutAnItemWithALongID(t *testing.T) {
 }
 
 // overCap is a node past the size cap the state refuses: the item under test
-// with the attempts that put it where it is, and the tail of finished work a
-// node grows past 16 KiB with. It is valid in every other respect — EncodeState
-// and Apply would each take it but for the size — so the one thing a cycle
-// meets on it is the cap.
+// with the attempts that put it where it is, and a tail of blocked work a node
+// grows past 16 KiB with. The tail is blocked rather than finished so the node
+// stays over its cap even after the cycle's own compaction (compact.go): a
+// finished tail is archivable and would be dropped, which is the guard this
+// fixture exists to hold — a node over its cap after everything droppable has
+// gone is one whose record the ladder must not act on.
 func overCap(t *testing.T, now time.Time, w orchestrator.WorkItem, its []orchestrator.Intent) orchestrator.State {
 	t.Helper()
 	s := stack(t, now, []orchestrator.WorkItem{w}, its)
 	for i := range 12 {
-		done := workItemOf("wi-old-" + twoDigits(i))
-		done.Phase = orchestrator.PhaseDone
-		done.Brief = strings.Repeat("filler ", 250)
-		s.WorkItems = append(s.WorkItems, done)
+		held := workItemOf("wi-old-" + twoDigits(i))
+		held.Phase = orchestrator.PhaseBlocked
+		held.Brief = strings.Repeat("filler ", 250)
+		s.WorkItems = append(s.WorkItems, held)
 	}
 	if !orchestrator.OverCap(s) {
 		t.Fatalf("the node under test is %d bytes and the cap is %d", stateBytes(t, s), orchestrator.MaxStateBytes)
@@ -1022,11 +1024,11 @@ func overCap(t *testing.T, now time.Time, w orchestrator.WorkItem, its []orchest
 }
 
 // ladderHeldTick is a ladder tick over a node held in memory rather than in the
-// store. Two of the three states the guards are about are ones no store carries:
-// an over-cap node is what EncodeState refuses, and a node a person's question
-// has stopped is one the store would take but no test may write through it
-// without the question being the node's — so the cycle is handed the state the
-// guard is read against, and every write it does not make is the assertion.
+// store. The states the guards are about are ones the test builds directly: a
+// node past its cap after the cycle's own compaction is the one below, and a
+// node a person's question has stopped is one no test may write through without
+// the question being the node's. So the cycle is handed the state the guard is
+// read against, and every write it does not make is the assertion.
 func ladderHeldTick(t *testing.T, s orchestrator.State, now time.Time, caps orchestrator.Caps) (*orchestrator.Tick, *ladderStub) {
 	t.Helper()
 	l := &ladderStub{t: t, reads: map[string]orchestrator.LadderReading{}}

@@ -309,6 +309,15 @@ reading a document will meet.
 | `credential` | string | — | **yes** | the **name** — never the value — of the credential the run's cascade is currently spending on (`budget.AgentEntry.Credential`, written by the run itself under the rules of C1.3; the credentials service chooses it). **CLI 0.10.0.** Absent when the run has not reported one, which is **"not recorded", never "no credential"**: a run that has not written the field is one this reader cannot account for, not one spending on nothing. A name a run wrote, so it is sanitised like every other database-derived string here, and **never an authority** — no policy, admission or budget rule reads it. A console that wants to say which account a run is on must not treat the field as proof that the run is on that account now (the run reports it as it switches) |
 | `waiting_until` | string | RFC 3339, UTC | **yes** | when a run waiting for a credential expects to resume at (`budget.AgentEntry.WaitingUntil`, epoch ms, D152's "waiting, expected resume time"). **CLI 0.10.0.** Present **only while the run is still waiting**: presence is the state, so a reader that sees the field knows the run is held up rather than spending, and one that wants a countdown compares it with `now`. The text views show the same fact: the plain table as `waiting for a credential, expected resume T`, and the screen's FLAGS column as `waiting` with the instant on the run's detail lines (its column is 30 columns wide at its widest, and the sentence is 59 — a clip would eat the instant and any flag behind it) |
 
+**A row names the run's own repository and the ones it may read.** `repo` keeps
+its meaning: the one repository the run writes (`task.Spec.Repo`). A second key,
+**`all_repos`**, is the list a repos column draws (D3705) — the written `repo`
+first, then the run's read-only context repositories (`task.Spec.ContextRepos`),
+one repository name each. The text views shorten it (`api, web +2`,
+`watch.ShortRepos`) and a screen puts the full list behind a hover. It arrives
+in the release that writes it; a console older than that reads no such key and
+draws `repo` alone.
+
 **A live run carries no link and no URL** — no `pr_url`, no `pr` (design §4.3
 gap 6, §5.1 rule 2). The console renders no link for a live row; the run-detail
 screen reads `diagnose RUN --json` for the one run whose detail is open. It does
@@ -336,6 +345,13 @@ the same number through `record_pr`, has not landed.
 | `resume_at` | string | RFC 3339, UTC | **yes** | when the orchestrator will resume this run's chain (contract-pause R15, D3195), the same instant `runview.Row`'s key of the same name carries and from the same place: the credentials service's own node for the pause (`runstore.PauseNode.ResumeAt`, epoch ms, under `paused/<slug>/<run>`), written before the run ends `paused`. **The CLI release after 0.28.0.** Present **only on a paused run** — `status` is `paused` — so presence is the state, exactly as `waiting_until`'s is on `JSONRun`, and it is absent when the reader had no node to read (no pauses database, a read that failed, a node this release does not know), which is **"the resume time is unknown", never "no resume is coming"**: the run's own record still says it suspended itself. The plain table shows the same fact as `expected resume T`, and the screen's paused row as its own line |
 | `resumed_by` | string | — | **yes** | the run that picked this pause up (contract-pause R17), the same value `runview.Row`'s key of the same name carries: the run whose own task names this one under `resumes` (`task.Spec.Resumes`), joined off the row the read holds — so it is **a run id this read saw**, never text a job wrote. **The CLI release after 0.28.0.** Present only on a paused row, and absent while no run the read holds has resumed it — a page narrower than the resume — which is **"this read did not see the resumer", never "nothing resumed it"**. The plain table shows it as `resumed by <short id>` |
 | `age_seconds` | float64 | seconds | no | measured |
+
+**A finished row is a run's row, so it carries the same two new keys.** It has
+**`all_repos`** (the written `repo`, then the context repositories, read and
+shortened exactly as on `JSONRun`) and, where the launch recorded one,
+**`recipe`** — the recipe the run launched under, the same value `JSONRun`'s
+`recipe` holds and absent when the record has none (F14, D3705). Both arrive in
+the release that writes them.
 
 ### The three facts the whole feed turns on
 
@@ -720,6 +736,12 @@ reads:
 | `changed_files` | `*runstore.ChangedFiles` | **yes** | the paths the run changed, as the run itself recorded them (design D27, console v2 plan V2.1.2): `paths`, `total` and `truncated` below. **Absent for a run that recorded none** — every record written before the field existed, and every run that died before finalize — and absence means **"no record of what this run changed"**, never "it changed nothing" (the `-` cell of `runs ls`'s `FILES` column) |
 | `rigor` | `*runstore.RigorRecord` | **yes** | the level the run resolved, the layer that won and the areas that matched (docs/rigor-modes D22, D24, D25): `level` and `mode` — the one value under the axis's two keys — then `from`, `areas`, `at` and `revision` below. **Absent for a run that resolved none** — a record written before the field existed, a run that died before bootstrap, or a block that cannot be read as a decision — and absence means **"no record of this run's rigor"**, never "it resolved nothing" (the `-` cell of `runs ls`'s `MODE` column) |
 | `owner_decisions` | `*runstore.OwnerDecisions` | **yes** | what the run's review left for the repository's owner to settle (OD1): `decisions` (each one `file`° and `summary`, below) and `total`. **Absent for a run that left none** — every run whose review named no such finding, every run that stopped for its own reason, and every record written before the field existed — and absence means **"nothing is pending"**, never "the review had nothing to say" (the row's `reason` says the same sentence, and the `halt.reason` of `owner_decision` is the other half of the same fact where the loop stopped on the finding) |
+
+**A `runs ls` row names its repositories.** `repo` keeps its meaning (the one
+repository the run writes) and **`all_repos`** is the written repository first,
+then the run's read-only context repositories read from its task (D3705) — the
+same list and the same shortening as `watch --json`'s key of that name. It
+arrives in the release that writes it.
 
 **`rigor` is the level the run resolved, and it is read from the base branch.**
 The block is one decision (docs/rigor-modes D24), carrying the level, the layer
@@ -4568,11 +4590,30 @@ the `health` object:
 | `at` | string | never | **yes** | RFC 3339; the server time the heartbeat was written, null on the same rule |
 | `note` | string | never | never | why the health is what it is, `""` when there is nothing to say. **Untrusted display text**, sanitised with `safetext.Field` |
 
-**Nothing historical is on it.** A node is on the map because a credential is
-driving it now; an orchestrator nobody drives is **not a node with empty
-figures but no node at all**, and neither is an edge to it. A reader therefore
-tells "this project drives one orchestrator" from "this project has driven
-nothing", and the two are not the same fact.
+**A second list carries every orchestrator with open work.** `nodes` above is
+the lease-active set and keeps its meaning, so a console that knows no newer key
+stays right. Two keys beside it are the coordinator's live view (D3712, D3718):
+**`orchestrators`**, one entry per orchestrator of the project that has open
+items — queued, running, review or blocked — whether or not a credential drives
+it, each in the same shape as a `nodes` entry, and **`orchestrator_edges`**, the
+dependency and shared-pull-request connections among those entries. An
+orchestrator with no open items is history and is in neither list. Four keys an
+entry carries, additive under `MapDocVersion` 1: **`daemon`** (bool), whether
+the orchestrator's lease is fresh, so a reader draws "no daemon" where it is
+false; **`unreadable`** (bool), whether the lease, driver or summary read for
+that node failed, which the read marks on the node rather than failing the whole
+map; and **`blocked_tasks`** and **`review_tasks`**, the items in `PhaseBlocked`
+and `PhaseReview` (`internal/orchestrator/state.go`), counted the same way
+`active_tasks` is. A document from a release that predates them carries none of
+these keys, and a console reads `nodes` and `edges` then.
+
+**Nothing historical is in `nodes`.** A `nodes` entry is there because a
+credential is driving it now; an orchestrator nobody drives is **not a node with
+empty figures but no node at all**, and neither is an edge to it. A reader
+therefore tells "this project drives one orchestrator" from "this project has
+driven nothing", and the two are not the same fact. `orchestrators` is the
+wider, lease-independent set above, and the two lists answer two different
+questions.
 
 **Sweep off is a state and not an absence of overlaps.** With the coordinator's
 sweep off there is no heartbeat and no stored collision to read, so the health
@@ -4658,6 +4699,15 @@ one entry of `more`:
 | `after` | string | never | never | the drawn node a chain was cut after: the node a "+N more" card is drawn behind, and the word `--node` takes to page what the cut hides |
 | `count` | number | never | never | how many nodes the cut hides — the whole hidden run, not the first hop, so the card states how much work expanding reveals. Never `0`: a cut that hides nothing is not a cut point |
 
+**A quiet plan is folded, not drawn.** A plan with no running or ready task and
+no run activity in 14 days is not printed as a `plans` entry: the document
+carries one **`quiet`** object beside `plans` — `count`, how many plans folded,
+and `plans[]`, their plan ids — and a renderer draws one "N quiet plans" node
+that expands on demand (D3709). A plan is never both: a run launched since the
+last fold makes it active and keeps it out of the fold. A document from a
+release that predates the field carries no `quiet`, and a console reads the
+plans it was given.
+
 **Only open work is a node.** A closed task is never one of a window's `nodes`:
 it is a figure in the plan's `done_count`, and it is drawn only on a page of the
 done card. A `--window` read is therefore bounded by the plan's live work and not
@@ -4699,10 +4749,10 @@ read that follows is `plan status --window --json`, so the window **with
 merges** is asked for as a window and never as the full document (IR4,
 I-WINDOW). All four words arrive in one release, so one floor answers for all of
 them:
-`PLAN_STATUS_WINDOW_CLI_FLOOR` (`console/src/shared/version.ts`), whose read is
-refused with `NO_PLAN_WINDOW` below it and falls back to §6.12's `--all`
-document. The floor is `null` today — the read is in this tree and in no release
-— so a shipped console still reads `--all`.
+`PLAN_STATUS_WINDOW_CLI_FLOOR` (`console/src/shared/version.ts`), `0.32.0` —
+the release that first carries them (GF1, D3716). The read is refused with
+`NO_PLAN_WINDOW` below the floor and falls back to §6.12's `--all` document, so
+a console on an older CLI still reads `--all`.
 
 ## 7. The CLI gaps, settled against the code
 
