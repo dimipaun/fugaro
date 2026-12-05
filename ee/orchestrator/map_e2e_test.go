@@ -114,12 +114,24 @@ func TestOrchestratorMapEndToEnd(t *testing.T) {
 	if len(read.Nodes) != 2 || read.Nodes[0].ID != day || read.Nodes[1].ID != night {
 		t.Fatalf("the map drew %+v, want both driven orchestrators of the project, in id order", read.Nodes)
 	}
+	// The open-work list carries the same two, each marked daemon true because a
+	// credential is driving it (D3712, D3718).
+	if len(read.Orchestrators) != 2 || read.Orchestrators[0].ID != day || read.Orchestrators[1].ID != night {
+		t.Fatalf("the map drew %+v, want both orchestrators with open work, in id order", read.Orchestrators)
+	}
+	for _, o := range read.Orchestrators {
+		if !o.Daemon || o.Unreadable {
+			t.Errorf("orchestrator %+v, want daemon true and not unreadable: it is driven now", o)
+		}
+	}
 	if !read.Health.Sweep {
 		t.Fatalf("the health is %+v, want the sweep on over the heartbeat the fixture wrote", read.Health)
 	}
 
 	// One edge of each kind, and no third: the solid dependency and the dashed
 	// overlap are the whole picture two orchestrators of one project can draw.
+	// The open-work list is the same relation over the same two orchestrators, so
+	// its edges are the same two.
 	solid := []orchestrator.MapEdge{}
 	dashed := []orchestrator.MapEdge{}
 	for _, e := range read.Edges {
@@ -148,12 +160,16 @@ func TestOrchestratorMapEndToEnd(t *testing.T) {
 	if !slices.Contains(read.Edges, wantDashed) {
 		t.Errorf("the map's edges %+v carry no %+v: the coordinator stored that collision", read.Edges, wantDashed)
 	}
+	if len(read.OrchestratorEdges) != 2 ||
+		!slices.Contains(read.OrchestratorEdges, wantSolid) || !slices.Contains(read.OrchestratorEdges, wantDashed) {
+		t.Errorf("orchestrator_edges %+v, want the same two edges over the open-work set", read.OrchestratorEdges)
+	}
 
 	// The overlap's reason is free text the console draws beside the dashed edge,
 	// so the document that reaches a renderer carries it through safetext.Field
 	// and never a raw one (Sanitise at the command's boundary).
 	doc.Sanitise()
-	for _, e := range doc.Edges {
+	for _, e := range append(append([]orchestrator.MapEdge{}, doc.Edges...), doc.OrchestratorEdges...) {
 		if e.Kind == orchestrator.MapEdgeOverlap && e.Reason == "" {
 			t.Errorf("the overlap edge %+v carries no reason, and a dashed edge is drawn from its own sentence", e)
 		}
@@ -165,7 +181,7 @@ func TestOrchestratorMapEndToEnd(t *testing.T) {
 	if err := json.Unmarshal(wire, &raw); err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{"nodes", "edges", "health", "generated_at"} {
+	for _, key := range []string{"nodes", "edges", "orchestrators", "orchestrator_edges", "health", "generated_at"} {
 		if string(raw[key]) == "null" {
 			t.Errorf("the document's %s is null, want a value: %s", key, wire)
 		}
