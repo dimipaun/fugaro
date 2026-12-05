@@ -1,0 +1,58 @@
+{
+  "schema_version": 3,
+  "plan": "docs/provider-routes-onboarding/implementation-plan.md",
+  "stream": "cli",
+  "nodes": [
+    {
+      "id": "T1",
+      "title": "secret-ordering: the first-key refusals name the order merge, fugaro setup, then the key",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/creds.go",
+          "internal/cli/creds_test.go",
+          "internal/cli/secrets.go",
+          "internal/cli/secrets_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T2",
+      "title": "key-credential-help: accounts add help agrees with its closing line",
+      "run": null,
+      "version": null,
+      "tier": "trivial",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/accounts_add.go",
+          "internal/cli/accounts_add_key_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T3",
+      "title": "setup-guidance: the setup skill links multi-model, states enforce and the key ordering",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "plugin/skills/setup/reference/decisions.md",
+          "docs/multi-model.md",
+          "internal/cli/docs_providers_test.go"
+        ]
+      }
+    }
+  ],
+  "edges": [],
+  "decoupling": [],
+  "contract_changes": []
+}
