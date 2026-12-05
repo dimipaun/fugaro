@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -80,6 +81,9 @@ type buildRun struct {
 	outputs []string // base64 step outputs, by step index
 	digest  string
 	log     []string
+	// failAt is the index of the step the build stopped at, -1 for one that
+	// ran every step: the read back marks it FAILURE, as Cloud Build does.
+	failAt int
 }
 
 var (
@@ -149,7 +153,7 @@ func (f *Build) Log(id string) []string {
 
 // run simulates the build of req as id (see Build). f.mu is held.
 func (f *Build) run(id string, req map[string]any) *buildRun {
-	r := &buildRun{status: "SUCCESS"}
+	r := &buildRun{status: "SUCCESS", failAt: -1}
 	dir := f.Workspace(id)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		r.status, r.log = "INTERNAL_ERROR", []string{err.Error()}
@@ -174,7 +178,7 @@ func (f *Build) run(id string, req map[string]any) *buildRun {
 			continue
 		}
 		fail := func(msg string) *buildRun {
-			r.status = "FAILURE"
+			r.status, r.failAt = "FAILURE", i
 			r.log = append(r.log, sid+": "+msg)
 			return r
 		}
@@ -281,7 +285,7 @@ func (f *Build) handle(w http.ResponseWriter, r *http.Request, body []byte) {
 		}
 		run := f.runs[m[3]]
 		status := cmp.Or(f.Outcome, run.status)
-		out := map[string]any{"id": m[3], "status": status, "logUrl": logURL(m[1], m[2], m[3]), "steps": req["steps"]}
+		out := map[string]any{"id": m[3], "status": status, "logUrl": logURL(m[1], m[2], m[3]), "steps": stepStatuses(req["steps"], run.failAt)}
 		if subs, ok := req["substitutions"].(map[string]any); ok {
 			out["substitutions"] = subs
 		}
@@ -311,6 +315,27 @@ func (f *Build) handle(w http.ResponseWriter, r *http.Request, body []byte) {
 	default:
 		f.unhandled(w, r)
 	}
+}
+
+// stepStatuses is the steps of a read-back build, each with the status Cloud
+// Build gives it: SUCCESS up to failAt, FAILURE at it, and no status for the
+// steps the build never reached. failAt is -1 for a build that ran them all.
+func stepStatuses(steps any, failAt int) []any {
+	list, _ := steps.([]any)
+	out := make([]any, len(list))
+	for i, raw := range list {
+		st, _ := raw.(map[string]any)
+		cp := make(map[string]any, len(st)+1)
+		maps.Copy(cp, st)
+		switch {
+		case failAt < 0 || i < failAt:
+			cp["status"] = "SUCCESS"
+		case i == failAt:
+			cp["status"] = "FAILURE"
+		}
+		out[i] = cp
+	}
+	return out
 }
 
 func logURL(project, location, id string) string {

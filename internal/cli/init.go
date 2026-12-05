@@ -7389,6 +7389,9 @@ func (r *initRun) submitAndWait(ctx context.Context, b cloudBuilder, lc *localcf
 		return "", false, err
 	}
 	bs.CredentialsServiceURL = serviceURL
+	if err := refuseServedOnOldBase(base, serviceURL); err != nil {
+		return "", false, err
+	}
 	if cfg.Layer != nil {
 		rb, err := openRecordBucket(ctx, lc.RecordBucketURL())
 		if err != nil {
@@ -7411,6 +7414,12 @@ func (r *initRun) submitAndWait(ctx context.Context, b cloudBuilder, lc *localcf
 	// the default view stays one line per step and the log holds what the build
 	// reported, and a run with no log prints them where it always has.
 	w := r.stageDetail()
+	// Recorded before it is waited for: a build that fails where its own record
+	// step never runs is one fugaro can still name (buildrecord.go).
+	rec := submittedBuild(lc, spec.Name, name, base, res)
+	if err := recordBuild(ctx, lc, spec.Slug, name, rec); err != nil {
+		r.warn(buildRecordWarning(err, res.LogURL))
+	}
 	fmt.Fprintf(w, "Cloud Build build %s of %s submitted; log: %s\n", oneLine(res.ID), oneLine(res.Image), oneLine(res.LogURL))
 	done, err := b.Wait(ctx, res.ID, 0)
 	if err != nil {
@@ -7419,7 +7428,15 @@ func (r *initRun) submitAndWait(ctx context.Context, b cloudBuilder, lc *localcf
 		// terminal status means it did, and its own failure is the whole
 		// story; anything else is a lost watch over one that may still be
 		// running.
+		if gcp.TerminalStatus(done.Status) {
+			if err := recordBuild(ctx, lc, spec.Slug, name, endedBuild(rec, done)); err != nil {
+				r.warn(buildRecordWarning(err, done.LogURL))
+			}
+		}
 		return res.ID, gcp.TerminalStatus(done.Status), remote(err)
+	}
+	if err := recordBuild(ctx, lc, spec.Slug, name, endedBuild(rec, done)); err != nil {
+		r.warn(buildRecordWarning(err, done.LogURL))
 	}
 	fmt.Fprintf(w, "built %s/%s (Cloud Build build %s)\n", spec.Name, name, oneLine(done.ID))
 	r.res.Builds = append(r.res.Builds, done.ID)

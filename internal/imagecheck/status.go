@@ -10,10 +10,12 @@ import (
 )
 
 // Status is what the runs bucket says about one workflow's image: its
-// record and its last check, each nil when there is none.
+// record, its last check and the last build fugaro submitted for it, each nil
+// when there is none.
 type Status struct {
 	Image  *ImageStatus `json:"image"`
 	Check  *CheckState  `json:"check"`
+	Build  *Build       `json:"build"`
 	Errors []string     `json:"errors,omitempty"`
 }
 
@@ -29,8 +31,8 @@ type ImageStatus struct {
 	BuildID      string    `json:"build_id"`
 }
 
-// ReadStatus reads the workflow's image.json and check.json. An object
-// that is missing leaves its part nil; one that can't be read or parsed
+// ReadStatus reads the workflow's image.json, check.json and build.json. An
+// object that is missing leaves its part nil; one that can't be read or parsed
 // does too, with the problem in Errors. Only the bucket failing to answer
 // is an error.
 func ReadStatus(ctx context.Context, b *blobx.Bucket, slug, workflow string, now time.Time) (Status, error) {
@@ -67,6 +69,21 @@ func ReadStatus(ctx context.Context, b *blobx.Bucket, slug, workflow string, now
 			break
 		}
 		st.Check = cs
+	}
+	data, _, err = b.Read(ctx, BuildKey(slug, workflow))
+	switch {
+	case errors.Is(err, blobx.ErrNotExist):
+	case errors.Is(err, blobx.ErrTooLarge):
+		st.Errors = append(st.Errors, err.Error())
+	case err != nil:
+		return Status{}, fmt.Errorf("reading %s: %w", BuildKey(slug, workflow), err)
+	default:
+		rec, perr := ParseBuild(data)
+		if perr != nil {
+			st.Errors = append(st.Errors, BuildKey(slug, workflow)+": "+perr.Error())
+			break
+		}
+		st.Build = rec
 	}
 	return st, nil
 }

@@ -1073,8 +1073,10 @@ func newImageStatusCmd() *cobra.Command {
 		Short: "Show each workflow's image: when it was built and from what, and its last daily check",
 		Long: "For each workflow of the local config's repositories (or --repo's), print what\n" +
 			"the runs bucket records: the image's build time and age, source commit and base\n" +
-			"digest (builds/<slug>/<workflow>/image.json), and the last daily check's time,\n" +
-			"decision and reasons, and the last rebuild's status (check.json).",
+			"digest (builds/<slug>/<workflow>/image.json), the last build fugaro submitted\n" +
+			"and, when it failed, the step it stopped at and the command that reads its log\n" +
+			"(build.json), and the last daily check's time, decision and reasons, and the\n" +
+			"last rebuild's status (check.json).",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error { return runImageStatus(cmd, o, repo, asJSON) },
 	}
@@ -1141,6 +1143,19 @@ func runImageStatus(cmd *cobra.Command, o cloudOptions, only string, asJSON bool
 				oneLine(cmp.Or(im.BaseDigest, "unknown")), oneLine(cmp.Or(im.BuildID, "unknown")))
 		} else {
 			fmt.Fprintln(w, "  image: no record yet (fugaro image build writes the first one)")
+		}
+		if b := r.Build; b != nil && b.Failed() {
+			line := "  last build: " + oneLine(b.BuildID) + " ended " + oneLine(b.Status)
+			if b.FailedStep != "" {
+				line += " at step " + oneLine(b.FailedStep)
+			}
+			if b.Region != "" {
+				line += " (" + oneLine(b.Region) + ")"
+			}
+			if read := b.LogCommand(); read != "" {
+				line += ": " + read
+			}
+			fmt.Fprintln(w, oneLine(line))
 		}
 		if c := r.Check; c != nil {
 			line := "  check: " + c.CheckedAt.Format(time.RFC3339) + " " + c.Decision

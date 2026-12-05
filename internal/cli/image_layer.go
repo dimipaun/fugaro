@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/localcfg"
@@ -53,11 +54,51 @@ func resolveForBuildFile(ctx context.Context, root string, lc *localcfg.Config) 
 // matched release ("" when base doesn't match at all), for a refusal
 // message.
 func baseImagePredatesLayer(base string) (release string, predates bool) {
+	return baseImagePredates(base, layeredSince)
+}
+
+// baseImagePredates reports whether base is a release reference (one of
+// config.Bases, baseRefReleaseRE) older than since. release is the matched
+// release ("" when base doesn't match at all), for a refusal message; a
+// custom or dev base, an unreadable version and an empty one are all assumed
+// current (CLAUDE.md, "Unknown is not older").
+func baseImagePredates(base, since string) (release string, predates bool) {
 	m := baseRefReleaseRE.FindStringSubmatch(base)
 	if m == nil {
 		return "", false
 	}
-	return m[2], imagePredates(m[2], layeredSince)
+	return m[2], imagePredates(m[2], since)
+}
+
+// buildServedSince is the first fugaro release whose credential step reads
+// FUGARO_CREDENTIALS_SERVICE_URL and fetches the build's git credential and
+// the workflow's build secrets from the installation's credentials service
+// (B4.5, D2076/D2077, docs/releases/v0.27.0.md). The binary that runs that
+// step is the BASE image's own fugaro — images/derived/cloudbuild.yaml runs
+// it inside the base image — so a served build on an older base fails at that
+// step: that binary ignores the address, and the served request mounts no
+// secret for it to fall back to (internal/backend/gcp's BuildSpec.served
+// leaves availableSecrets and secretEnv empty).
+//
+// It names 0.27.0, the release that carries the fetch; docs/release.md's
+// Before-you-tag list verifies the *Since constants against the release cut.
+const buildServedSince = "0.27.0"
+
+// refuseServedOnOldBase refuses a build the credentials service serves whose
+// base image's fugaro predates buildServedSince, before anything is
+// submitted: the failure would be at the build's credential step, minutes and
+// a build-minute after the submission. A build the service does not serve,
+// and a base whose release cannot be read, are not judged.
+func refuseServedOnOldBase(base, serviceURL string) error {
+	if !gcp.ServedByCredentialsService(serviceURL) {
+		return nil
+	}
+	release, predates := baseImagePredates(base, buildServedSince)
+	if !predates {
+		return nil
+	}
+	return userErr("this fugaro %s serves the build's credentials from the installation's service, and the base image %s (release %s) predates that fetch (fugaro %s or later): the build would fail at its credential step. Rebuild the base image with fugaro update --base %s",
+		Version, pluginwire.Printable(base), release, buildServedSince, config.BaseKind)
 }
 
 // prepareLayerCopy makes the repository's copy hold the layer a build is
