@@ -269,8 +269,10 @@ func dropVaultMounts(ws *WorkflowSpec, w config.Workflow, copied []string, proje
 // changed, and shares no map or slice with the result) and what is still
 // missing:
 //   - A workflow's job is deployed when it already exists (a job is never
-//     removed), or when its image's latest tag exists in the repository's
-//     registry and every secret it mounts has an enabled version.
+//     removed), or when the image it runs has a latest tag where that image
+//     lives — the installation's shared registry for a catalog entry, the
+//     repository's own registry for an image the catalog does not hold — and
+//     every secret it mounts has an enabled version.
 //   - An existing job keeps its current image until the spec's image has
 //     a latest tag, so no apply points a job at a missing image. A job
 //     with no image and an unbuilt spec image is refused (a user error).
@@ -639,18 +641,15 @@ func Readiness(ctx context.Context, c *Clients, spec RepoSpec, ex Existing, plan
 			// through the installation's shared one), so hasLatest's question
 			// would be about a package this repository's build never writes
 			// and its answer would refuse the entry's job. Whether the entry
-			// is built is asked of the entry instead, and only once a release
-			// that reads the key exists at all: an older fugaro's image
-			// cannot read the catalog the entry is named in, so its job is
-			// held back with the fix that gives it one. A prebuilt entry's
-			// image is the reference the operator pushed and the entry
-			// states: no Fugaro build writes it, so there is no record or
-			// catalog :latest tag to ask about, and the job runs it as written.
-			if !imageCatalogShipped {
-				built = false
-				reasons = append(reasons, gate{MissingImage, fmt.Sprintf("workflow %s's job runs the project image catalog's entry %s (%s), and no released fugaro publishes or reads the project policy's image_catalog key yet: this installation's fugaro is older than the release that does, so run fugaro update, or take the job off the catalog (drop the workflow's image_name:, the repository-to-image map (`repo_images`) entry, or the entry's default). A workflow's own image: or dockerfile: block cannot do it: the image the catalog gives its job is the one it runs, and those keys are ignored beside it (D1900)",
-					ws.Name, entry, ws.Image)})
-			} else if !imageContextShipped && ws.CatalogContext {
+			// is built is asked of the entry in the installation's shared
+			// registry instead, and the repository's registry is never read
+			// for it (IM4, R5): the catalog's rollout gate went with the
+			// release that reads the key, so no pre-release refusal sits
+			// beside this probe any more. A prebuilt entry's image is the
+			// reference the operator pushed and the entry states: no Fugaro
+			// build writes it, so there is no record or catalog :latest tag
+			// to ask about, and the job runs it as written.
+			if !imageContextShipped && ws.CatalogContext {
 				// The catalog's key is readable here, but this entry's own
 				// source carries a member no released runner reads: the job is
 				// held back rather than deployed to meet it as an unknown
@@ -702,10 +701,7 @@ func Readiness(ctx context.Context, c *Clients, spec RepoSpec, ex Existing, plan
 					if entry := workflowCatalogEntry(ws); entry != "" {
 						what = fmt.Sprintf("the project image catalog's entry %s is not built yet", entry)
 						fix = fmt.Sprintf("build it (fugaro image build %s)", entry)
-						if !imageCatalogShipped {
-							what = fmt.Sprintf("workflow %s's job runs the project image catalog's entry %s, and no released fugaro reads that key yet", ws.Name, entry)
-							fix = "run fugaro update, or take the job off the catalog (drop the workflow's image_name:, the repository-to-image map (`repo_images`) entry, or the entry's default), which its own image: or dockerfile: cannot do while the catalog gives its job an image (D1900)"
-						} else if !imageContextShipped && ws.CatalogContext {
+						if !imageContextShipped && ws.CatalogContext {
 							what = fmt.Sprintf("workflow %s's job runs the project image catalog's entry %s, whose source names a build context, and no released fugaro reads that key yet", ws.Name, entry)
 							fix = "run fugaro update, or leave context: off the entry"
 						}
@@ -943,8 +939,11 @@ func hasEnabledVersion(ctx context.Context, sm *secretmanager.Service, tg target
 }
 
 // hasLatest reports whether image (<registry path>/<package>:latest, in
-// the repository's registry) has its latest tag. gcp.ImageName's package
-// is one path component, so it needs no escaping in the tag's name.
+// the repository's registry) has its latest tag. It is the probe for an image
+// the catalog does not hold, the repository's own; a catalog entry's image is
+// asked of the shared registry by catalogImageBuilt instead, and a workflow
+// whose image is an entry never reaches here (IM4, R5). gcp.ImageName's
+// package is one path component, so it needs no escaping in the tag's name.
 func hasLatest(ctx context.Context, c *Clients, tg target, spec RepoSpec, image string) (bool, error) {
 	rest, ok := strings.CutPrefix(image, spec.RegistryPath+"/")
 	pkg, tagged := strings.CutSuffix(rest, ":latest")
@@ -988,17 +987,18 @@ func hasLatest(ctx context.Context, c *Clients, tg target, spec RepoSpec, image 
 var imageContextShipped = true
 
 // imageCatalogShipped is the gate the release that publishes — and reads —
-// the project policy's image_catalog key flips (D1140, D1156). False means no
-// released fugaro writes that key, so a job whose image is a catalog entry is
-// not one this fugaro update made, and readiness holds it back with the fix
-// that gives the operator one that is.
+// the project policy's image_catalog key flips (D1140, D1156). It is true as
+// of 0.18.0, the first release that ships the flip: 0.17.0 published the key
+// but was tagged with this still false, so no job a catalog entry gives its
+// image to could deploy on it.
 //
 // internal/cli's imageCatalogShipped (recipes_skew.go) is the same fact at
 // the CLI's own edges, and this package cannot read it — internal/cli imports
-// internal/infra, never the other way round. The release that flips one flips
-// both in the same commit. It is true as of 0.18.0, the first release that
-// ships the flip: 0.17.0 published the key but was tagged with this still
-// false, so no job a catalog entry gives its image to could deploy on it.
+// internal/infra, never the other way round — so the two move together. R5
+// (IM4) removed the last branch that read this one: the key shipped long ago,
+// and readiness now asks the shared registry for a catalog entry directly, so
+// the flip is kept here as the release record the CLI's constant names and no
+// reader in this package consults it any more.
 var imageCatalogShipped = true
 
 // workflowCatalogEntry is the catalog entry ws's job runs, "" when none: the

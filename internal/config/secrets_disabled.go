@@ -32,9 +32,11 @@ var RepoSecretsOff = true
 // withdraw a repository-level secret answers under D2313. It is the whole
 // answer — the command changes nothing and exits 0, so a script that runs one
 // keeps working — and it says what runs instead, which is the half a person
-// needs: a run reads the project's secrets. It is worded in the shape of
-// `repoImagesDisabledNotice` (`internal/cli/image.go`), the ruling it is
-// modelled on.
+// needs: a run reads the project's secrets. It is worded in the shape of the
+// notice D1900's door gave a repository's own image (`internal/cli/image.go`),
+// the ruling it is modelled on — that door is a refusal since job-model IM5,
+// and this one stays a notice: a repository's `secrets:` is accepted and
+// ignored, not refused.
 const RepoSecretsDisabledNotice = "repo-level secrets are disabled; a run mounts the project's secrets"
 
 // RepoLevelSecret reports whether name is a repository-level secret: a name a

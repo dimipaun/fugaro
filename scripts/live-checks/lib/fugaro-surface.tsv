@@ -116,6 +116,7 @@ cmd	models rm
 cmd	models search
 cmd	models use
 cmd	orchestrator
+cmd	orchestrator compact
 cmd	orchestrator events
 cmd	orchestrator import
 cmd	orchestrator install
@@ -856,6 +857,14 @@ flag	models use	bool	-h	--help
 flag	models use	value		--layer
 flag	orchestrator	bool	-h	--help
 flag	orchestrator	bool	-v	--verbose
+flag	orchestrator compact	bool		--dry-run
+flag	orchestrator compact	bool		--json
+flag	orchestrator compact	bool	-h	--help
+flag	orchestrator compact	value		--config
+flag	orchestrator compact	value		--gcp-project
+flag	orchestrator compact	value		--name
+flag	orchestrator compact	value		--project
+flag	orchestrator compact	value		--region
 flag	orchestrator events	bool		--json
 flag	orchestrator events	bool	-h	--help
 flag	orchestrator events	value		--config
@@ -902,6 +911,7 @@ flag	orchestrator run	value		--region
 flag	orchestrator state	bool		--brief
 flag	orchestrator state	bool		--json
 flag	orchestrator state	bool		--offline
+flag	orchestrator state	bool		--sizes
 flag	orchestrator state	bool	-h	--help
 flag	orchestrator state	value		--config
 flag	orchestrator state	value		--gcp-project
