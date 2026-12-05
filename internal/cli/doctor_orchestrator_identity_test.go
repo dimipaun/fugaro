@@ -52,7 +52,8 @@ func newOrchestratorIdentityRig(t *testing.T) *orchestratorIdentityRig {
 	r.gcs.AddBucket(oiBucket, 123456789012, nil)
 	// The signer is the Firebase project's own account, and the IAM fake answers
 	// a policy read for an account it does not have with a 404: without this the
-	// token-minter row would read as unread rather than as present.
+	// signer's scope would read as unread rather than as present, and the drift
+	// case that binds the struck minter row on it would never be seen.
 	r.iam.AddServiceAccount(oiFP, oiSigner, "signer")
 	r.projBindings = []gcpfake.Binding{{Role: "roles/owner", Members: []string{"user:owner@example.com"}}}
 	r.fpBindings = []gcpfake.Binding{{Role: "roles/owner", Members: []string{"user:owner@example.com"}}}
@@ -93,13 +94,14 @@ func (r *orchestratorIdentityRig) grantOn(t *testing.T, project, role string) {
 
 // asDesigned gives the account exactly section 4.3's table, one row per place
 // the rows live: the launcher's project role, the runner's role on the
-// installation's Cloud Run job, the runs bucket's conditioned write and its
-// unconditioned read, and the token-minter role on the budget signer.
+// installation's Cloud Run job, and the runs bucket's conditioned write and its
+// unconditioned read. The token-minter row is not among them: section 4.3
+// strikes it (LM16, D3121), so an account that held it would be the drift case
+// below rather than the design.
 func (r *orchestratorIdentityRig) asDesigned(t *testing.T) {
 	t.Helper()
 	r.iam.AddServiceAccount("proj-1234", oiAccount, "orchestrator")
 	r.grantOn(t, "proj-1234", oiLauncherRole)
-	r.iam.SetServiceAccountPolicy(oiFP, oiSigner, gcpfake.Binding{Role: oiMinterRole, Members: []string{oiMember}})
 	r.gcs.SetBucketPolicy(oiBucket, []gcpfake.Binding{
 		{Role: "roles/storage.objectUser", Members: []string{oiMember},
 			Condition: &gcpfake.IAMCondition{Title: gcp.LauncherBucketConditionTitle, Expression: gcp.LauncherBucketCondition(oiBucket)}},
@@ -150,7 +152,7 @@ func TestDoctorOrchestratorIdentityTable(t *testing.T) {
 		{
 			name: "identity as designed",
 			ok:   true,
-			need: []string{"holds exactly the design's section 4.3 table", "run.jobs.run", "token-minter role on the signer account"},
+			need: []string{"holds exactly the design's section 4.3 table", "run.jobs.run"},
 		},
 		{
 			name:   "an installation that cannot carry one is told what it lacks, and asked for nothing",
@@ -227,12 +229,16 @@ func TestDoctorOrchestratorIdentityTable(t *testing.T) {
 			need: []string{"a Cloud Run job carrying", "roles/run.developer", "rather than the job runner's role"},
 		},
 		{
-			name: "the token-minter row is gone",
+			// Section 4.3 strikes this row (LM16, D3121): the resident
+			// orchestrator launches through the credentials service, so a minter
+			// row it still holds is the old path, and the update moves it.
+			name: "the token-minter row the design moved is still held",
 			drift: func(t *testing.T, r *orchestratorIdentityRig) {
-				r.iam.SetServiceAccountPolicy(oiFP, oiSigner)
+				r.iam.SetServiceAccountPolicy(oiFP, oiSigner, gcpfake.Binding{Role: oiMinterRole, Members: []string{oiMember}})
 			},
 			sev:  "warning",
-			need: []string{"missing", oiMinterRole},
+			need: []string{oiMinterRole, "the row the design moves to the credentials service"},
+			fix:  []string{"fugaro update"},
 		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
