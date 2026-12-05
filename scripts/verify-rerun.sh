@@ -23,6 +23,10 @@ set -u
 # way, and the retry usually compiles the packages it re-runs.
 export GOGC=50
 export GOMAXPROCS=2
+# $json belongs to the `go test` the wrapper runs, never to the wrapper: it
+# reads the wrapper's own arguments up to the command and refuses one it does
+# not know (main.go's Usage), so a `-json` before `go test` fails the retry
+# outright.
 if [ -f internal/verify/gotestjunit/main.go ]; then
   w() { go run ./internal/verify/gotestjunit "$@"; }
   json=-json
@@ -33,7 +37,6 @@ fi
 named=
 re=
 whole=
-clean=
 for id in "$@"; do
   pkg=${id%.*}
   name=${id##*.}
@@ -41,7 +44,7 @@ for id in "$@"; do
     \[*\])
       case " $whole " in
         *" $pkg "*) ;;
-        *) whole="$whole $pkg"; clean=1 ;;
+        *) whole="$whole $pkg" ;;
       esac
       ;;
     *)
@@ -56,15 +59,17 @@ for id in "$@"; do
 done
 rc=0
 if [ -n "$whole" ]; then
-  [ -n "$clean" ] && go clean -cache
+  # A package that never compiled is the only thing this path is reached for,
+  # and a stale build-cache entry is what would replay the same failure.
+  go clean -cache
   # 30m, not the 15m the tree invocation carries: these packages are ones
   # commands.test splits into shards against a cap, and a whole package at once
   # is the sum of its shards (internal/cli is three, ~55m here before 2026-12-02).
   # The step's own 60m `timeouts.verify` is the real bound; a -timeout below the
   # package's need would kill a retry that was going to pass.
-  w --junitfile reports/rerun-tree.xml $json go test -timeout 30m -p 1 $whole || rc=$?
+  w --junitfile reports/rerun-tree.xml go test $json -timeout 30m -p 1 $whole || rc=$?
 fi
 if [ -n "$re" ]; then
-  w --junitfile reports/rerun.xml $json go test -timeout 15m -p 1 -run "^($re)$" $named || rc=$?
+  w --junitfile reports/rerun.xml go test $json -timeout 15m -p 1 -run "^($re)$" $named || rc=$?
 fi
 exit $rc
