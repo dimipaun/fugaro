@@ -70,7 +70,8 @@
           "internal/credsvc/vertex.go",
           "internal/credsvc/forward.go",
           "internal/credsvc/github.go",
-          "internal/credsvc/bitbucketproxy.go"
+          "internal/credsvc/bitbucketproxy.go",
+          "internal/credsvc/storagetoken.go"
         ]
       }
     },
@@ -88,7 +89,8 @@
           "internal/credsvc/mergemint.go",
           "internal/credsvc/issueroute.go",
           "internal/credsvc/bitbucket.go",
-          "internal/credsvc/labelroute.go"
+          "internal/credsvc/labelroute.go",
+          "internal/credsvc/labelroute_bitbucket.go"
         ]
       }
     },
@@ -104,7 +106,9 @@
         "paths": [
           "internal/credsvc/buildtoken.go",
           "internal/credsvc/scope_workspace.go",
-          "internal/credsvc/workspace.go"
+          "internal/credsvc/workspace.go",
+          "internal/credsvc/github_workspace_test.go",
+          "internal/credsvc/bitbucket_workspace_test.go"
         ]
       }
     },
@@ -122,7 +126,8 @@
           "internal/identitywire/wire_test.go",
           "internal/cli/launch_identity.go",
           "internal/cli/launch_identity_test.go",
-          "internal/credsvc/identity_ticket.go"
+          "internal/credsvc/identity_ticket.go",
+          "internal/credsvc/identity_scope.go"
         ]
       }
     },
@@ -155,7 +160,10 @@
           "internal/credsvc/review.go",
           "internal/credsvc/identity_ticket.go",
           "internal/credsvc/identity_scope.go",
-          "internal/cli/credentials_serve.go"
+          "internal/cli/credentials_serve.go",
+          "internal/credsvc/scope_installation.go",
+          "internal/credsvc/github.go",
+          "internal/credsvc/identityrepo.go"
         ]
       }
     },
@@ -286,6 +294,11 @@
       "task": "T2",
       "needs": "T1",
       "reason": "kept: T2 needs the claim and ValidateRepoClaim it writes"
+    },
+    {
+      "task": "T12",
+      "needs": "T7",
+      "reason": "kept: the end-to-end test drives the ticket route with the launcher's name"
     }
   ],
   "decoupling": [],

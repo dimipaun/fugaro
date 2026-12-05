@@ -2,7 +2,7 @@
 
 **Status: plan only; nothing is implemented; no task approved.** Each task needs the owner's explicit go before any run starts. Every task touches a security path (identity, credentials code, Terraform, `SECURITY.md`): a security reviewer reviews it, and landing needs the owner's word.
 
-This plan builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md), which wins where they differ. It is phased (R1): **phase 1** (T1 to T7 and T12) signs and reads the name with the table as the fallback; **phase 2** (T8 to T11) removes the table, after one release carrying phase 1 and one identity lifetime (about seven days).
+This plan builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md), which wins where they differ. It is phased (R1): **phase 1** (T1 to T7 and T12) signs and reads the name with the table as the fallback; **phase 2** (T8 to T11) removes the table, after one release carrying phase 1 and one identity lifetime (169 h 5 min).
 
 ## Conventions every task follows
 
@@ -25,7 +25,7 @@ This plan builds [spec.md](spec.md) as amended by [reconciliation.md](reconcilia
 
 ## Decoupling
 
-`planning.decoupling` is on. The one candidate edge was the verifier (T3) off the issuer (T2), which needs only what the claim is. The graph read says breaking it gains nothing (the path weight goes from 12 to 13, `improves` false), so no contract and no integration task were built, and T1 is an ordinary task that both sides wait on.
+`planning.decoupling` is on. The one candidate edge was the verifier (T3) off the issuer (T2), which needs only what the claim is. The graph read says breaking it gains nothing (the path weight, as the graph counts it, goes from 12 to 13, `improves` false), so no contract and no integration task were built, and T1 is an ordinary task that both sides wait on.
 
 ## Phase 1: sign and read the name, the table as the fallback
 
@@ -37,57 +37,57 @@ This plan builds [spec.md](spec.md) as amended by [reconciliation.md](reconcilia
 - **Depends on:** none.
 
 ### T2 ticket-signs-the-name (tier small)
-- **Acceptance:** the ticket route signs the name it already holds into the record's claims, after `ValidateRepoClaim` and `AdmitRepo`, and refuses with the existing refusal vocabulary when either fails; the size check covers it; `Record.Claims` writes it `omitempty` (D3740, F4, F6).
+- **Acceptance:** the ticket route signs the name it already holds into the record's claims, after `ValidateRepoClaim` and `AdmitRepo` read through the scope's policy hook (`sc.Policy()`), and refuses with the existing refusal vocabulary when either fails; a policy that cannot be read is answered as unavailable and an unpublished one signs only the table's name (R5); the orchestrator class signs no name (its items name their own repository); the size check covers it; `Record.Claims` writes it `omitempty` (D3740, F4, F6).
 - **Files:** `internal/identitywire/wire.go`, `wire_test.go`, `internal/credsvc/identity_ticket.go`, `identity_ticket_test.go`, `identity_record.go`.
 - **Verification:** `go test ./internal/identitywire ./internal/credsvc -run 'Ticket|Record|IdentityWire'`.
 - **Depends on:** T1 (the claim and `ValidateRepoClaim` it uses).
 
 ### T3 verifier-reads-the-name (tier small)
-- **Acceptance:** `verifyRun` reads the claim into the identity, re-validated, and the global gate, the scope seam and review and shared pairing resolve the repository through `ResolveRepo`; an identity without the claim behaves exactly as today.
+- **Acceptance:** `verifyRun` reads the claim into the identity, re-validated, and the global gate, the scope seam and review and shared pairing resolve the repository through `ResolveRepo`, with the table as the fallback for every class including the profile-job class; `Forge.Covers` moves to the claim and `AdmitRepo`; an identity without the claim behaves exactly as today.
 - **Files:** `internal/credsvc/auth.go`, `server.go`, `scope.go`, `review.go`, `scope_installation.go`.
 - **Verification:** `go test ./internal/credsvc -run 'Verify|Scope|Review|Shared|Gate'`.
 - **Depends on:** T1.
 
 ### T4 run-routes-read-the-name (tier small)
-- **Acceptance:** vertex, the provider route, the git mint, the profile-job scope and the bitbucket proxy (run branch and `pairingCovers`) take the repository from the identity and re-check `AdmitRepo` on it per call (R3).
-- **Files:** `internal/credsvc/vertex.go`, `forward.go`, `github.go`, `bitbucketproxy.go`, and their tests.
+- **Acceptance:** vertex, the provider route, the git mint, the profile-job scope and the bitbucket proxy (run branch and `pairingCovers`) take the repository from the identity and re-check `AdmitRepo` on it per call (R3), including the storage token and the workflow-secret routes, which today check nothing but the table.
+- **Files:** `internal/credsvc/vertex.go`, `forward.go`, `github.go` (including `callScope`), `bitbucketproxy.go`, `storagetoken.go`, and their tests.
 - **Verification:** `go test ./internal/credsvc`.
 - **Depends on:** T3 (the identity's field is its file).
 
 ### T5 body-routes-use-allow-repos (tier small)
-- **Acceptance:** the routes that take a repository from a request body (github read, merge, issue, bitbucket, label) check it with `AdmitRepo` per call instead of the table (D3741).
-- **Files:** `internal/credsvc/githubread.go`, `mergemint.go`, `issueroute.go`, `bitbucket.go`, `labelroute.go`, and their tests.
+- **Acceptance:** the routes that take a repository from a request body (github read, merge, issue, bitbucket, label) check it with `AdmitRepo` per call instead of the table (D3741); the label route has a rule for a GitHub-versus-Bitbucket ambiguity (both spellings admitted refuses), pinned by a test.
+- **Files:** `internal/credsvc/githubread.go`, `mergemint.go`, `issueroute.go`, `bitbucket.go`, `labelroute.go`, `labelroute_bitbucket.go`, and their own tests (not the shared workspace fakes, which T6 owns).
 - **Verification:** `go test ./internal/credsvc`.
 - **Depends on:** none: it uses `AdmitRepo`, not the claim.
 
 ### T6 build-and-workspace-fence (tier small)
 - **Acceptance:** the build class checks the repository with `AdmitRepo`, and the workspace fence checks the name against the account's own list (D3741).
-- **Files:** `internal/credsvc/buildtoken.go`, `scope_workspace.go`, `workspace.go`, and their tests.
+- **Files:** `internal/credsvc/buildtoken.go`, `scope_workspace.go`, `workspace.go`, and their tests, including the shared fakes `github_workspace_test.go` and `bitbucket_workspace_test.go`.
 - **Verification:** `go test ./internal/credsvc -run 'Build|Workspace'`.
 - **Depends on:** none: it uses `AdmitRepo`, not the claim.
 
 ### T7 launcher-sends-the-name (tier small)
 - **Acceptance:** the ticket request carries an optional `repo`; the ticket route checks `task.Slug` of it equals the slug and uses it where the table has no answer; a CLI newer than the service gets the existing upgrade sentence, and an older CLI that omits it is served from the table in phase 1.
-- **Files:** `internal/identitywire/wire.go`, `wire_test.go`, `internal/cli/launch_identity.go`, `launch_identity_test.go`, `internal/credsvc/identity_ticket.go`.
-- **Verification:** `go test ./internal/identitywire ./internal/cli ./internal/credsvc -run 'Ticket|IdentityWire|LaunchIdentity'`.
+- **Files:** `internal/identitywire/wire.go`, `wire_test.go`, `internal/cli/launch_identity.go`, `launch_identity_test.go`, `internal/credsvc/identity_ticket.go`, `identity_scope.go` (the launch scope judges the validated name instead of refusing an unknown slug).
+- **Verification:** `go test ./internal/identitywire ./internal/cli ./internal/credsvc -run 'Ticket|IdentityWire|Scope'`. Release note: a new CLI against an old service fails until `fugaro update`, the existing posture.
 - **Depends on:** T2.
 
 ### T12 identity-repo-end-to-end (tier medium)
-- **Acceptance:** one hermetic test: a repository covered only by a glob is served with an identity that carries its name and an empty table; an identity without the claim is served from the table; a removed repository is refused on a run route, a body route and the build class; a malformed or non-hashing name is refused at the ticket and on read.
+- **Acceptance:** one hermetic test: a repository covered only by a glob is served, through the ticket route with the launcher's name (T7) and an empty table; an identity without the claim is served from the table; a removed repository is refused on a run route, the storage token and workflow-secret routes, a body route and the build class; a malformed or non-hashing name is refused at the ticket and on read.
 - **Files:** `internal/credsvc/identity_repo_e2e_test.go` (new).
 - **Verification:** `go test ./internal/credsvc -run IdentityRepoEndToEnd`.
-- **Depends on:** T2, T3, T4, T5, T6.
+- **Depends on:** T2, T3, T4, T5, T6, T7.
 
 ## Phase 2: after one release and one identity lifetime
 
 ### T8 service-drops-the-table (tier medium)
-- **Acceptance:** `Config.Repos`, `RepositoryTableFor`, `installationRepos` and the table fallback in `ResolveRepo` are gone; the service starts with an empty job table and the seven guards of F13 are removed in the service and its entry point; the ticket route needs the name from the launcher (R2).
-- **Files:** `internal/credsvc/server.go`, `auth.go`, `review.go`, `identity_ticket.go`, `identity_scope.go`, `internal/cli/credentials_serve.go`, and their tests.
+- **Acceptance:** `Config.Repos`, `RepositoryTableFor`, `installationRepos` and the table fallback in `ResolveRepo` are gone; the service starts with an empty job table: the three `NewServer` guards, the `credentialsServiceJobAccounts` guard and the `NewAuthenticator` no-job-class check go (F13, R6); the ticket route needs the name from the launcher (R2).
+- **Files:** `internal/credsvc/server.go`, `auth.go`, `review.go`, `identity_ticket.go`, `identity_scope.go`, `scope_installation.go` (`installationRepos`, `Covers`), `github.go` (its `installationRepos` call), `identityrepo.go` (the fallback), `internal/cli/credentials_serve.go`, and their tests; `buildtoken.go` is T6's.
 - **Verification:** `go test ./internal/credsvc ./internal/cli -run 'NewServer|NewAuthenticator|Ticket|Scope|CredentialsServe'`.
-- **Depends on:** T12, T7, and the release and window.
+- **Depends on:** T12, T7, and the gate of R1: the installation deployed phase 1 and 169 h 5 min passed, which `fugaro update` of this release enforces (U6).
 
 ### T9 terraform-and-deployer-drop-the-table (tier medium; may split at the run)
-- **Acceptance:** the module no longer validates `job_accounts` as non-empty; the key bundle container and the service deploy with no repository; `CredentialsJobAccounts` returns an empty table with no error and renders `[]`, never `null`; `fugaro update` deploys the service for every installation with a Firebase backend.
+- **Acceptance:** the module no longer validates `job_accounts` as non-empty; the key bundle container and the service deploy with no repository; `CredentialsJobAccounts` returns an empty table with no error and renders `[]`, never `null`; `fugaro update` deploys the service for every installation with a Firebase backend, and refuses to skip the phase-1 release (R1, U6).
 - **Files:** `deploy/terraform/gcp/modules/installation/credentials.tf`, `variables.tf`, `deploy/terraform/gcp/roots/installation/tests/installation.tftest.hcl`, `internal/infra/tfvars.go`, `installation_test.go`, `internal/cli/init_stages.go`.
 - **Verification:** `terraform -chdir=deploy/terraform/gcp/roots/installation test -filter=tests/installation.tftest.hcl` and `go test ./internal/infra ./internal/cli -run 'Credentials|TestUpdate'`.
 - **Depends on:** T8.
@@ -115,4 +115,4 @@ This plan builds [spec.md](spec.md) as amended by [reconciliation.md](reconcilia
 | 5 | T8 (after the release and window) |
 | 6 | T9, T10, T11 |
 
-Critical path: T1, T3, T4, T12, T8, T10 (six tasks). Owner-run **Check 1013**, after the release that carries T9: update a project with no repository, `fugaro secrets set <entry>-api-key`, enrol a repository covered only by a glob, launch a run, then remove it from `allow_repos` and see the next call refused. Reserved on `main` only; open pull requests were not searched.
+Critical path (the graph's read): T1, T2, T7, T12, T8, T10 (six tasks); T9 weighs more than T10 by size, so the heavier tail ends in T9. Owner-run **Check 1013**, after the release that carries T9: update a project with no repository, `fugaro secrets set <entry>-api-key`, enrol a repository covered only by a glob, launch a run, then remove it from `allow_repos` and see the next call refused. Reserved on `main` only; open pull requests were not searched.
