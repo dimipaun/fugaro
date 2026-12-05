@@ -224,6 +224,18 @@ ts_serve() { # ts_serve SURFACE RESOURCE ARGV... -- the Troubleshooter's own sur
     exit 64
     ;;
   esac
+  # ts.no-context makes a surface refuse the condition-context form the check
+  # asks with first, so a case can drive it onto the bucket-level fallback. The
+  # refusal is not a 'the verb moved' answer, so the alpha surface is not tried
+  # for it and the check asks again without the flags.
+  if [ -f "$FAKE740_DIR/ts.no-context" ]; then
+    case " $* " in
+    *" --resource-name="*)
+      printf 'ERROR: (gcloud.policy-troubleshoot.iam) INVALID_ARGUMENT: the condition context is not accepted by this surface\n' >&2
+      exit 1
+      ;;
+    esac
+  fi
   # ts.ga.status makes the GA surface answer the way a gcloud that does not know
   # the group does, so a case can drive the check onto the alpha surface. The
   # alpha surface has no such file: it is the surface the fallback reaches.
@@ -826,6 +838,24 @@ case_iam_condition_admits_outside() {
   expect_contains "$out" "check740-outside" "iam-condition-admits-outside: the object outside every allowed prefix is named"
 }
 
+case_iam_context_refused_writer() {
+  setup_case iam-context-refused-writer
+  # The surface refuses the condition-context form, so the check falls back to
+  # the bucket-level question. There the answer is a NOT_GRANTED that explains a
+  # conditional writer role whose condition carries a clause this check cannot
+  # evaluate: the denial says nothing about the object the condition could admit,
+  # so the row must be not measured, never a pass that quotes the role it could
+  # not read.
+  : >"$dir/state/ts.no-context"
+  write_ts "$dir" CANNOT_ACCESS unknown-clause
+  run740 --installation "$INSTALLATION" --repo "$REPO"
+  expect_status "$status" 3 "iam-context-refused-writer"
+  expect_fact iam-workflow-job UNVERIFIED "iam-context-refused-writer: a denial the condition does not settle is not a pass"
+  expect_fact iam-project-job UNVERIFIED "iam-context-refused-writer"
+  expect_contains "$out" "roles/storage.objectCreator" "iam-context-refused-writer: the row prints the writer role it could not evaluate"
+  expect_contains "$out" "cannot evaluate against the message object" "iam-context-refused-writer: the row says why the denial did not settle the fence"
+}
+
 case_condition_table() {
   # The reader's condition grammar, driven through the check one condition at a
   # time. Each row is VARIANT;EXPRESSION;EXPECTED-FACT;PHRASE: the answer is
@@ -1250,6 +1280,7 @@ t case_iam_conditional_writer
 t case_iam_writer_other_member
 t case_iam_condition_holds
 t case_iam_condition_admits_outside
+t case_iam_context_refused_writer
 t case_condition_table
 t case_no_project_job
 t case_job_unreadable

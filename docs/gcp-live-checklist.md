@@ -25825,8 +25825,11 @@ dropped rather than refused).
   ROLE_PERMISSION_INCLUDED`) but whose condition reaches past the account's own prefixes, which is exactly
   the change D2941 exists to catch. A condition that admits neither is the fence holding: the row **passes**,
   saying it was **read from the condition, not settled by IAM**, because a fence read off a condition text
-  and not off the decision is not the Troubleshooter's own verdict. An answer that is neither a denial nor a
-  grant and explains no condition this check can evaluate is **not measured**, never a pass. A refusal naming
+  and not off the decision is not the Troubleshooter's own verdict. An answer whose fence the check cannot
+  settle is **not measured**, never a pass: a decision that is neither a denial nor a grant and explains no
+  condition it can evaluate, and — the fallback when the condition-context form is refused — a denial that
+  explains a conditional writer role whose condition carries a clause the check cannot evaluate, because that
+  condition could still admit an object the fence forbids. A refusal naming
   `SERVICE_DISABLED` (the API not enabled on the project) is written **not measured** with the one command
   that fixes it, `gcloud services enable policytroubleshooter.googleapis.com --project=<project>`.
   A throwaway account given only `objectViewer` would prove nothing — the role cannot write **by definition**

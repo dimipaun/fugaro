@@ -1494,22 +1494,31 @@ step_messages() {
 }
 
 # iam_fence_outcome — the shared decision for the two IAM rows, read from the
-# answer alone. GRANTED is a break whatever the condition says; a condition the
-# reader evaluated that admits a forbidden object is a break too; a NOT_GRANTED
-# the answer reached with the object's name in the condition context is
-# conclusive; a NOT_GRANTED reached at bucket level where the explained
-# condition then denies both objects is settled from the condition; and an
-# answer that settled nothing is not measured. Sets TS_OUTCOME.
+# answer alone. GRANTED is a break whatever the condition says, and so is a
+# condition the reader evaluated that admits a forbidden object. A condition the
+# reader evaluated that admits neither object settles the fence: a NOT_GRANTED
+# that agrees is conclusive, and a decision that settled nothing is settled from
+# the condition (the row says so). Anything else settles nothing and is not
+# measured — including a NOT_GRANTED that explains a conditional writer role
+# whose condition this check cannot evaluate, because that condition could admit
+# an object the fence forbids and the denial says nothing about it. Sets
+# TS_OUTCOME.
 iam_fence_outcome() {
-  case "$TS_DECISION:$TS_FENCE_VERDICT:$TS_CONTEXT" in
-  GRANTED:*) TS_OUTCOME=granted ;;
-  *:break:*) TS_OUTCOME=break ;;
-  NOT_GRANTED:*:yes) TS_OUTCOME=conclusive ;;
-  NOT_GRANTED:hold:no) TS_OUTCOME=condition ;;
-  NOT_GRANTED:*:no) TS_OUTCOME=conclusive ;;
-  *:hold:*) TS_OUTCOME=condition ;;
-  *) TS_OUTCOME=unknown ;;
+  case "$TS_DECISION" in
+  GRANTED) TS_OUTCOME=granted; return ;;
   esac
+  case "$TS_FENCE_VERDICT" in
+  break) TS_OUTCOME=break; return ;;
+  hold)
+    if [ "$TS_DECISION" = NOT_GRANTED ]; then TS_OUTCOME=conclusive; else TS_OUTCOME=condition; fi
+    return
+    ;;
+  esac
+  # No condition was read: either no binding carries the permission under one, or
+  # one does and its condition has a clause this reader cannot evaluate. The
+  # latter leaves the fence unsettled whatever the decision says.
+  if [ -n "$TS_WRITE_ROLES" ]; then TS_OUTCOME=unknown; return; fi
+  if [ "$TS_DECISION" = NOT_GRANTED ]; then TS_OUTCOME=conclusive; else TS_OUTCOME=unknown; fi
 }
 
 # iam_row KEY WHO SHORT WIDER — one row of D2941's fence, emitted from the
@@ -1535,7 +1544,11 @@ iam_row() { # iam_row KEY WHO SHORT WIDER
     fact "$key" PASS "the answer for storage.objects.create by ${who} on the runs bucket //storage.googleapis.com/projects/_/buckets/${BUCKET} did not settle the object-name condition (${TS_DECISION}), but the check read that condition (${TS_WRITE_ROLES}${TS_WRITE_COND:+ under ${TS_WRITE_COND}}) and evaluated it against the message object (${MESSAGE_KEY}) and against an object outside every prefix the account may write: it admits neither — read from the condition, not settled by IAM. The object the fence is about is ${MESSAGE_KEY}"
     ;;
   *)
-    unmeasured "$key" "the IAM Policy Troubleshooter answered '${TS_DECISION}' for storage.objects.create by ${who} on the runs bucket //storage.googleapis.com/projects/_/buckets/${BUCKET}, which is neither GRANTED nor NOT_GRANTED, and the answer explains no condition this check can evaluate against the message object: the answer did not settle D2941's fence. ${TS_FENCE}${TS_NOTE:+ (${TS_NOTE})}"
+    if [ -n "$TS_WRITE_ROLES" ]; then
+      unmeasured "$key" "the IAM Policy Troubleshooter answered '${TS_DECISION}' for storage.objects.create by ${who} on the runs bucket //storage.googleapis.com/projects/_/buckets/${BUCKET}, and the answer explains a conditional binding whose role carries the permission (${TS_WRITE_ROLES}${TS_WRITE_COND:+ under the condition ${TS_WRITE_COND}}) whose condition this check cannot evaluate against the message object: that condition could admit an object D2941's fence forbids, so the answer did not settle the fence. ${TS_FENCE}${TS_NOTE:+ (${TS_NOTE})}"
+    else
+      unmeasured "$key" "the IAM Policy Troubleshooter answered '${TS_DECISION}' for storage.objects.create by ${who} on the runs bucket //storage.googleapis.com/projects/_/buckets/${BUCKET}, which is neither GRANTED nor NOT_GRANTED, and the answer explains no condition this check can evaluate against the message object: the answer did not settle D2941's fence. ${TS_FENCE}${TS_NOTE:+ (${TS_NOTE})}"
+    fi
     ;;
   esac
 }
