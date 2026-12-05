@@ -101,6 +101,10 @@ const EXPECTED: PlanWindowDocument = {
     },
   ],
   warnings: ['docs/secrets-brokering/implementation-plan.md could not be read: its tasks are not listed'],
+  quiet: {
+    count: 3,
+    plans: ['plans/2026-08-01-abandoned', 'legacy-console', 'secrets-brokering/image-secrets'],
+  },
 }
 
 /** PAGE is the same plan as the fixture's first one, answered one page at a time:
@@ -211,6 +215,21 @@ describe('the window document', () => {
     expect(page.more).toEqual([{ after: 'GW2b', count: 4 }])
   })
 
+  it('reads the one quiet node, and admits a document that folds nothing', () => {
+    expect(admitted(RAW).quiet).toEqual({
+      count: 3,
+      plans: ['plans/2026-08-01-abandoned', 'legacy-console', 'secrets-brokering/image-secrets'],
+    })
+    // A read that found no quiet plan omits the member (D3709), and a read whose
+    // CLI predates it carries none either: both draw the window without the node.
+    const older = clone()
+    delete older['quiet']
+    expect(admitted(older).quiet).toBeUndefined()
+    const nulled = clone()
+    nulled['quiet'] = null
+    expect(admitted(nulled).quiet).toBeUndefined()
+  })
+
   it('reads the last page, whether the token is null or absent', () => {
     const nulled = structuredClone(PAGE) as Record<string, unknown>
     planOf(nulled)['next_page'] = null
@@ -250,6 +269,12 @@ describe('the window document', () => {
       ['plans[0].more[0].count: not-a-number', (document) => (moreOf(planOf(document))[0]!['count'] = 0)],
       ['plans[0].more[0].after: not-a-string', (document) => (moreOf(planOf(document))[0]!['after'] = '')],
       ['plans[0].edges[0].to: unknown-value', (document) => (edgesOf(planOf(document))[0]!['to'] = 'GW9')],
+      ['quiet: not-an-object', (document) => (document['quiet'] = 'none')],
+      ['quiet.count: missing', (document) => delete quietOf(document)['count']],
+      ['quiet.count: not-a-number', (document) => (quietOf(document)['count'] = 0)],
+      ['quiet.plans: not-an-array', (document) => (quietOf(document)['plans'] = {})],
+      ['quiet.plans[0]: not-a-string', (document) => ((quietOf(document)['plans'] as unknown[])[0] = 7)],
+      ['quiet.plans[0]: not-a-string', (document) => ((quietOf(document)['plans'] as unknown[])[0] = '')],
     ]
     for (const [expected, mutate] of cases) {
       const document = clone()
@@ -334,6 +359,11 @@ describe('the argv grammar', () => {
       for (const node of plan.nodes) expect(PLAN_WINDOW_NODE_RE.test(node.id), node.id).toBe(true)
       for (const cut of plan.more) expect(PLAN_WINDOW_NODE_RE.test(cut.after), cut.after).toBe(true)
     }
+    // A quiet plan is asked for by its own id when the node is expanded, so it is
+    // a plan word too.
+    for (const plan of admitted(RAW).quiet?.plans ?? []) {
+      expect(PLAN_WINDOW_PLAN_RE.test(plan), plan).toBe(true)
+    }
   })
 })
 
@@ -351,6 +381,11 @@ describe('the schema', () => {
     expect(propertiesOf(def('plan'))['next_page']?.['pattern']).toBe(PLAN_WINDOW_PAGE_RE.source)
     expect(propertiesOf(def('plan'))['done_count']?.['minimum']).toBe(0)
     expect(propertiesOf(def('cut'))['count']?.['minimum']).toBe(1)
+    // The quiet node is a top-level member and not a plan's: it folds plans, so
+    // one document carries one node, and it is optional -- a read that folds
+    // nothing omits it (D3709).
+    expect(requiredOf(propertiesOf(SCHEMA)['quiet']!)).toEqual(['count', 'plans'])
+    expect(propertiesOf(propertiesOf(SCHEMA)['quiet']!)['count']?.['minimum']).toBe(1)
   })
 
   it('is open, so a newer CLI’s document is drawn rather than refused', () => {
@@ -531,6 +566,11 @@ function propertiesOf(schema: SchemaNode): Record<string, SchemaNode> {
  * spelling this file uses for each. */
 function edgesOf(plan: Record<string, unknown>): Record<string, unknown>[] {
   return plan['edges'] as Record<string, unknown>[]
+}
+
+/** quietOf is the document's own quiet node, as a mutable copy's. */
+function quietOf(document: Record<string, unknown>): Record<string, unknown> {
+  return document['quiet'] as Record<string, unknown>
 }
 
 function moreOf(plan: Record<string, unknown>): Record<string, unknown>[] {
