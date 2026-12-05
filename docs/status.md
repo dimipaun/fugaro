@@ -36,6 +36,7 @@ As of 2026-12-05 (US Eastern), read from `main` at `c191c0b92`, the pull request
 | console-fixes-late-nov | 27/27 | console 0.130.0 "Zucchini" is the owner's release (scope set 2026-11-30); R-window-fields and R-halt-count were never needed and are dropped from the plan; docs/console-fixes-late-nov |
 | console-improvements | 46/46 | owner-run Checks 710 (re-record the Live and Graph goldens), 711 (read timings) and 712 (the wizard on a scratch project) |
 | console-windows | not counted | owner Check 119 |
+| coupling-rigidity-audit | 5/5 | owner: file CR10 and CR11 of report.md through private vulnerability reporting; the second pass only on request |
 | credentials-service | not counted | owner-run Checks 91, 92, 94, 95 and 99 |
 | diagnose-agent | not counted | owner Checks 410 and 411 (the script fixes merged, #4709; their failure line and source rows passed 2026-12-03, the diagnosis rows not measured; 412 passed 2026-12-01) |
 | failure-classes | not counted | owner Check 350 |
@@ -107,7 +108,6 @@ As of 2026-12-05 (US Eastern), read from `main` at `c191c0b92`, the pull request
 
 | Spec | State |
 | --- | --- |
-| coupling-rigidity-audit | 0/5 merged; plan only, nothing approved: reconciled and planned 2026-12-05; five local tasks, A1 and P0 first |
 | gitlab-support | parked by the owner: 0 merged; not built until a named need (a GitLab customer or repository), and then only after its own reconciliation of tokens and `Draft:` semantics (D610); no plan, no reconciliation written, nothing approved |
 | voice-module, collateral, backlog, plans, design | no plan or not a spec (plans holds v1's milestone plans M0 to M6, design holds v1 and update-in-flight) |
 
