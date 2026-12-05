@@ -1178,7 +1178,7 @@ func TestConsoleBoundaryWalkSkipsWhatTheGoToolSkips(t *testing.T) {
 // stepped over -- that would quietly shorten the scan and leave the boundary a
 // way around. Anything else that is not a regular file (a FIFO, a device, a
 // socket) is a read that may never return, which is what hung this scan in the
-// first place; the FIFO half is in docs_console_boundary_unix_test.go, since
+// first place; the FIFO half is in console_boundary_unix_test.go, since
 // making one is a unix call. This test is hermetic: a temp tree, no repository
 // write.
 func TestConsoleBoundaryWalkRefusesWhatIsNotARegularFile(t *testing.T) {
