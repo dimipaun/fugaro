@@ -493,14 +493,21 @@ func (c Counters) Models() map[string]ModelUse {
 // AgentEntry is /agents/<slug>/<run>, the live registry; every string is
 // untrusted and clipped to 200 characters by the rules.
 type AgentEntry struct {
-	Repo     string `json:"repo"`
-	Workflow string `json:"workflow,omitempty"`
-	Title    string `json:"title,omitempty"`
-	Stage    string `json:"stage,omitempty"`
-	Round    int    `json:"round,omitempty"`
-	Verify   string `json:"verify,omitempty"`
-	Coder    string `json:"coder,omitempty"`
-	Reviewer string `json:"reviewer,omitempty"`
+	Repo string `json:"repo"`
+	// ContextRepos are the repositories the run reads and never writes, in
+	// the order the launcher recorded them on the task (D3705). A live view
+	// spells them with the run's repo in one cell (`watch.ShortRepos`,
+	// internal/watch/repos.go), and `watch --json` and `runs ls --json`
+	// carry the row's `all_repos`. Rules deployed before this child refuse
+	// it; Start then drops it and registers the run, as it does for recipe.
+	ContextRepos []string `json:"contextRepos,omitempty"`
+	Workflow     string   `json:"workflow,omitempty"`
+	Title        string   `json:"title,omitempty"`
+	Stage        string   `json:"stage,omitempty"`
+	Round        int      `json:"round,omitempty"`
+	Verify       string   `json:"verify,omitempty"`
+	Coder        string   `json:"coder,omitempty"`
+	Reviewer     string   `json:"reviewer,omitempty"`
 	// Recipe is the run's recipe when it is not default (docs/design/
 	// recipes.md §8). Rules deployed before 0.5.0 refuse it; Start then
 	// drops it.

@@ -3,6 +3,7 @@ package budget
 import (
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -105,7 +106,7 @@ func TestProbeCascadeKeysOnlyCachesADefiniteAnswer(t *testing.T) {
 			if len(sent) != tc.wantCall {
 				t.Fatalf("the probe wrote %d times, want %d", len(sent), tc.wantCall)
 			}
-			if sent[0] != e {
+			if !reflect.DeepEqual(sent[0], e) {
 				t.Fatalf("the first write = %+v, want the entry as sent, %+v", sent[0], e)
 			}
 			for i, s := range sent[1:] {
