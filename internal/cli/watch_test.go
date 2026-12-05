@@ -149,8 +149,10 @@ func TestWatchShowsReadableRepoName(t *testing.T) {
 	if r := doc.Repos[0]; r.Repo != "acme/app" || r.Slug != appSlug {
 		t.Fatalf("repo %+v, want name acme/app and slug %s", r, appSlug)
 	}
+	// The flat plain frame names a repository only in its shortened REPOS cell
+	// (C-REPOS, D3705): the readable name without its owner, never the slug.
 	plain, _, err := execute(t, "watch", "--once", "--plain")
-	if err != nil || !strings.Contains(plain, "acme/app") || strings.Contains(plain, appSlug) {
+	if err != nil || !strings.Contains(plain, "app") || strings.Contains(plain, appSlug) {
 		t.Fatalf("err %v plain:\n%s", err, plain)
 	}
 }
