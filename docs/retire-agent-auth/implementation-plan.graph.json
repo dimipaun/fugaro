@@ -59,7 +59,7 @@
   },
   {
    "id": "RA4",
-   "title": "the launch gates read no auth",
+   "title": "the launch gates read no auth, and a shared job is gated on the service address alone",
    "run": null,
    "version": null,
    "tier": "medium",
@@ -152,11 +152,11 @@
   },
   {
    "id": "RA9",
-   "title": "the agent's environment has no auth arm",
+   "title": "a cloud run's environment reads no file auth; local exec's arms are held",
    "run": null,
    "version": null,
-   "tier": "medium",
-   "size": 2,
+   "tier": "small",
+   "size": 1,
    "footprint": {
     "prediction": true,
     "paths": [
@@ -170,7 +170,7 @@
   },
   {
    "id": "RA10",
-   "title": "the runner's gateway and routing read no auth",
+   "title": "the runner's gateway and routing read no auth on a cloud run",
    "run": null,
    "version": null,
    "tier": "large",
@@ -180,14 +180,13 @@
     "paths": [
      "internal/runner/gateway.go",
      "internal/runner/routing.go",
-     "internal/runner/projectjob.go",
-     "internal/e2e/live_gateway_test.go"
+     "internal/runner/projectjob.go"
     ]
    }
   },
   {
    "id": "RA11",
-   "title": "the runner's account walk reads no auth, and every ref drops the key",
+   "title": "the runner's account walk reads no auth, every ref drops the key, and local exec holds its auth",
    "run": null,
    "version": null,
    "tier": "medium",
@@ -200,7 +199,8 @@
      "internal/runner/runner.go",
      "internal/runner/gateway.go",
      "internal/runner/layer_test.go",
-     "internal/runner/noauth_model_path_test.go"
+     "internal/runner/noauth_model_path_test.go",
+     "internal/runner/exec_auth_hold_test.go"
     ]
    }
   },
@@ -555,6 +555,11 @@
    "task": "RA11",
    "needs": "RA10",
    "reason": "kept: one file, internal/runner/gateway.go"
+  },
+  {
+   "task": "RA11",
+   "needs": "RA8",
+   "reason": "kept: interface, config.RetiredAuthOf, which local exec's held auth reads (D3764); no longer path, RA8 and RA10 are both level 1"
   },
   {
    "task": "RA16",
