@@ -4640,8 +4640,10 @@ Show each workflow's image: when it was built and from what, and its last daily 
 
 For each workflow of the local config's repositories (or --repo's), print what
 the runs bucket records: the image's build time and age, source commit and base
-digest (builds/<slug>/<workflow>/image.json), and the last daily check's time,
-decision and reasons, and the last rebuild's status (check.json).
+digest (builds/<slug>/<workflow>/image.json), the last build fugaro submitted
+and, when it failed, the step it stopped at and the command that reads its log
+(build.json), and the last daily check's time, decision and reasons, and the
+last rebuild's status (check.json).
 
 Usage: `fugaro image status`
 
