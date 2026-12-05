@@ -73,7 +73,7 @@ import type {
   RouteSection,
   WorkerLike,
 } from '../graph/layout-client'
-import { BUSY_SLOT_CLASS, STAMP_AT_CLASS, STAMP_CLASS, STAMP_LEAD, stampOf } from '../section'
+import { BUSY_SLOT_CLASS, renderStamp } from '../section'
 
 // ---------------------------------------------------------------------------
 // The console's own words.
@@ -386,7 +386,9 @@ export interface CoordinatorNode {
   readonly runningJobs: number
   readonly leaseAgeSeconds: number | null
   /** `daemon` is whether a lease is fresh: false is an orchestrator the map
-   * carries for its open work while nothing is carrying it. */
+   * carries for its open work while nothing is carrying it. Only the wider
+   * `orchestrators` list can say it: a lease-active node is driven by
+   * definition, so `buildCoordinatorModel` reads it as true there. */
   readonly daemon: boolean
   /** `unreadable` is a read the CLI marked failed on this node rather than
    * failing the whole map: its figures are then unknown, not zero. */
@@ -431,7 +433,15 @@ export interface CoordinatorModel {
  * neither, so the lease-active `nodes`/`edges` are drawn as they always were.
  * An empty `orchestrators` is a fact about the project -- nothing holds open
  * work -- and the empty sentence above the drawing says so, which is why the
- * pair is not drawn as an empty canvas. */
+ * pair is not drawn as an empty canvas.
+ *
+ * **A `nodes` entry is driven by definition** (the contract's own reading of
+ * `daemon`): that list is the lease-active set, so `daemon` is true there
+ * whatever the wire says -- and a release that writes the field at all writes
+ * `false` for a `nodes` entry it never set, which would mark every active
+ * orchestrator "no daemon". Only the wider `orchestrators` list carries the
+ * fact that tells a driven orchestrator from one the map holds for its open
+ * work while nothing is carrying it. */
 export function buildCoordinatorModel(view: OrchestratorMapView): CoordinatorModel {
   const wide = view.orchestrators.length > 0
   const nodes: CoordinatorNode[] = (wide ? view.orchestrators : view.nodes).map((node) => ({
@@ -443,7 +453,7 @@ export function buildCoordinatorModel(view: OrchestratorMapView): CoordinatorMod
     reviewTasks: node.reviewTasks,
     runningJobs: node.runningJobs,
     leaseAgeSeconds: node.leaseAgeSeconds,
-    daemon: node.daemon,
+    daemon: wide ? node.daemon : true,
     unreadable: node.unreadable,
   }))
   const edges: CoordinatorEdge[] = (wide ? view.orchestratorEdges : view.edges).map((edge) => ({
@@ -1287,15 +1297,12 @@ function header(factory: ScreenFactory): ScreenElement {
 }
 
 /** stampLine is the line a map drawn out of the session cache wears: when this
- * session read it (D3713). It carries no Refresh control, because the read is
- * the visit's own and already on its way (`showCoordinator` starts it before the
- * frame is drawn), and a control only the entry can wire would be a button that
- * does nothing. The words are `../section.ts`'s, which is what draws the same
- * line for every other cached view. */
-function stampLine(factory: ScreenFactory, at: number): ScreenElement {
-  const root = make(factory, 'p', STAMP_CLASS)
-  literal(cell(root, factory, 'span', STAMP_AT_CLASS), `${STAMP_LEAD} ${stampOf(at)}`)
-  return root
+ * session read it, and the console's own control to read it again (D3713).
+ * `../section.ts` draws both, as it does for every other cached view, and the
+ * entry wires the control (`bindCoordinator`) because a listener needs a
+ * document that only the entry has. */
+function stampLine(factory: CoordinatorFactory, at: number): ScreenElement {
+  return renderStamp(factory, at).root
 }
 
 /** renderCoordinatorFloor draws the tab for a CLI below the floor: the header

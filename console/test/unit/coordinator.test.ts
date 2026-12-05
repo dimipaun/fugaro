@@ -132,7 +132,14 @@ import type {
   ScreenElement,
   ScreenFactory,
 } from '../../src/renderer/screens/coordinator'
-import { BUSY_SLOT_CLASS, STAMP_AT_CLASS, STAMP_CLASS, STAMP_LEAD } from '../../src/renderer/section'
+import {
+  BUSY_SLOT_CLASS,
+  STAMP_AT_CLASS,
+  STAMP_CLASS,
+  STAMP_LEAD,
+  STAMP_REFRESH_CLASS,
+  STAMP_REFRESH_LABEL,
+} from '../../src/renderer/section'
 import type { WorkerLike } from '../../src/renderer/graph/layout-client'
 import type { Positions } from '../../src/renderer/graph/layout-client'
 import { UNAVAILABLE_MARK } from '../../src/shared/availability'
@@ -593,10 +600,13 @@ describe('the Coordinator tab as a graph (CG7b, D3210)', () => {
         runningJobs: 1,
         leaseAgeSeconds: 90,
         // The keys this document does not carry (an older release's map): no
-        // blocked or review item, no daemon, nothing unreadable.
+        // blocked or review item, nothing unreadable. `daemon` is true because
+        // a `nodes` entry is the lease-active set -- driven by definition --
+        // whatever a release that writes the field at all puts in it, so no
+        // active orchestrator is drawn "no daemon" (the contract's own reading).
         blockedTasks: 0,
         reviewTasks: 0,
-        daemon: false,
+        daemon: true,
         unreadable: false,
       })
       // Null is carried as null and never folded into a zero: the box draws the
@@ -752,6 +762,10 @@ describe('the Coordinator tab as a graph (CG7b, D3210)', () => {
       expect(said(tree)).toContain(`${COORDINATOR_TASKS_COUNT_WORD} 2`)
       expect(said(tree)).toContain(`${COORDINATOR_JOBS_COUNT_WORD} 1`)
       expect(drawn(tree)).toContain('1m 30s')
+      // A `nodes`-based map is the lease-active set: every node is driven and
+      // readable, so none of them is drawn "no daemon" -- a map of active
+      // orchestrators is the one place that mark must never appear.
+      expect(all(tree, COORDINATOR_NODE_MARK_CLASS)).toHaveLength(0)
       const rects = all(tree, COORDINATOR_NODE_BOX_CLASS)
       expect(rects).toHaveLength(2)
       expect(rects[0]?.getAttribute('width')).toBe(String(COORDINATOR_NODE_WIDTH))
@@ -1151,6 +1165,10 @@ describe('the Coordinator tab as a graph (CG7b, D3210)', () => {
       expect(all(tree, COORDINATOR_GRAPH_CLASS)).toHaveLength(1)
       expect(all(tree, BUSY_SLOT_CLASS)).toHaveLength(0)
       expect(textOf(tree, STAMP_AT_CLASS)).toContain(STAMP_LEAD)
+      // The stamp carries the console's own Refresh, as every cached view does
+      // (the ground rule): the entry wires it, and a control is never drawn
+      // dead.
+      expect(textOf(tree, STAMP_REFRESH_CLASS)).toBe(STAMP_REFRESH_LABEL)
       // A frame that has no map yet -- a first visit -- is the header and the
       // busy slot the mark goes into, and wears no stamp.
       expect(all(renders(pictureOf(MAP)), STAMP_CLASS)).toHaveLength(0)

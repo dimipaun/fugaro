@@ -153,6 +153,7 @@ import {
   renderStamp,
   resultCache,
   sectionRead,
+  STAMP_REFRESH_CLASS,
 } from './section'
 import {
   COORDINATOR_SHAPE,
@@ -8199,14 +8200,21 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
   }
 
   /** bindCoordinator wires one drawing's own controls: every box's press and
-   * Enter open that orchestrator's live tasks, and the panel's one control closes
-   * it.
+   * Enter open that orchestrator's live tasks, the panel's one control closes
+   * it, and a cached view's own Refresh reads the map again.
    *
    * It is called for **every** drawing rather than once, because a drawing is a
    * new tree each time: the boxes and the close control belong to the tree that
    * was drawn, and a listener bound to the last one is a control that stopped
-   * answering. */
+   * answering. The cached frame included: `section.ts` draws its stamp and its
+   * Refresh, and the control does nothing until this wires it. */
   const bindCoordinator = (screen: CoordinatorScreen, mine: number, drawn: Drawn): void => {
+    const refresh = classed(drawn, STAMP_REFRESH_CLASS)[0]
+    if (refresh !== undefined) {
+      surface.nodeOf(refresh).addEventListener('click', () => {
+        if (!stale(mine)) showCoordinator()
+      })
+    }
     for (const box of classed(drawn, COORDINATOR_NODE_CLASS)) {
       const id = box.getAttribute(COORDINATOR_ATTRIBUTE)
       if (id === null) continue
@@ -8292,6 +8300,10 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
     const frame = screen.frame()
     const slot = classed(frame, BUSY_SLOT_CLASS)[0]
     replace(frame)
+    // A cached frame carries its own controls -- the boxes and the stamp's
+    // Refresh -- and they answer in the click's own frame, before the read the
+    // line below starts lands.
+    bindCoordinator(screen, mine, frame)
     const token = coordinatorRead.start()
     if (slot !== undefined) {
       coordinatorRead.mark(token, frame, slot, COORDINATOR_BUSY, COORDINATOR_SHAPE)
