@@ -537,6 +537,11 @@ describe('the scrub: the keys the live run shapes write', () => {
    * and `reason` is the CLI's one verdict, which the scrub keeps.
    */
   const LIVE_VALUES: Readonly<Record<string, unknown>> = {
+    // C-REPOS/FL3b (D3705): a run's repositories as one list, the written
+    // `repo` first and the read-only context repositories after it. The scrub
+    // replaces each with the invented name of its own index, as its `repo` rule
+    // does, so this test's value only has to be a plausible list.
+    all_repos: ['x-org/x-repo', 'x-org/x-repo-2'],
     recipe: 'example-recipe', halted: 'example halt reason', queued: true, stuck: true,
     workflow: 'example-workflow', requested_by: 'redacted@example.invalid',
     // Watch's verdict on a queued row whose run never started: a word of the
