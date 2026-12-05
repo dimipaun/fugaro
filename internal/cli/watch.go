@@ -10,6 +10,7 @@ import (
 	"maps"
 	"os"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -107,6 +108,10 @@ type WatchDeps struct {
 	// Filter bounds which finished rows the interactive and plain views
 	// show (design generic-tool §10.3); --json stays unfiltered.
 	Filter watch.Filter
+	// RunFilter narrows which running and finished rows every output mode
+	// shows, by state, launcher and recipe (D3706). The zero value keeps every
+	// row. It is applied beside --repo's own narrowing.
+	RunFilter watch.RunFilter
 	// Acks is the local dismissal set the screen's x key writes and the plain
 	// path checks finished rows against (--json never filters).
 	Acks *watch.Acks
@@ -137,7 +142,8 @@ func watchTUIOptions(ctx context.Context, d *WatchDeps, by string) watch.TUIOpti
 	return watch.TUIOptions{
 		In: d.In, Out: d.Out, Project: d.LC.Name, Updates: d.Sup.Updates(), Config: d.Config,
 		RepoKey: d.RepoKey, Repo: d.Repo, Queued: d.Queued, Facts: d.Facts, Paused: d.Paused, PRState: d.PRState,
-		All: d.Filter.All, Keep: d.Filter.Keep, KeepCount: d.Filter.KeepCount, AckPath: watch.AckPath(os.Getenv),
+		RunFilter: d.RunFilter,
+		All:       d.Filter.All, Keep: d.Filter.Keep, KeepCount: d.Filter.KeepCount, AckPath: watch.AckPath(os.Getenv),
 		ASCII:   watch.UseASCII(d.ASCII, os.Getenv),
 		NoColor: watch.UseNoColor(d.NoColor, os.Getenv),
 		Exec: func(ctx context.Context, req watch.Request) watch.Outcome {
@@ -183,6 +189,7 @@ type watchOptions struct {
 	keep                                  time.Duration
 	keepCount                             int
 	noPRState                             bool
+	state, launchedBy, recipe             []string
 }
 
 func newWatchCmd() *cobra.Command {
@@ -191,10 +198,13 @@ func newWatchCmd() *cobra.Command {
 		Use:   "watch",
 		Short: "Watch the project's spend, repositories and running agents live",
 		Long: "Watch the project's budget backend live: the project's total against its caps,\n" +
-			"one block per repository (spend against its cap, burn rate, kill state) and one\n" +
-			"row per running agent (stage, round, age, spend, silent, lost and\n" +
-			"near-deadline flags). It reads the project's Firebase Realtime Database as you\n" +
-			"(the Viewer role), like fugaro budget show.\n\n" +
+			"one flat list of running agents (repository, title, stage, round, age, spend,\n" +
+			"launched by, silent, lost and near-deadline flags) and one of finished runs,\n" +
+			"each row naming its repositories. It reads the project's Firebase Realtime\n" +
+			"Database as you (the Viewer role), like fugaro budget show.\n\n" +
+			"--state, --launched-by and --recipe narrow both lists to the rows that match,\n" +
+			"each repeatable (a row matches any value of a flag) and ANDed with each other\n" +
+			"and with --repo, in every output mode.\n\n" +
 			"At a terminal watch opens the interactive screen. With --plain, --json or\n" +
 			"--once, or when stdin or stdout is not a terminal, it prints text frames (at\n" +
 			"most one per --interval, 10s) or, with --json, one JSON document per change\n" +
@@ -226,6 +236,9 @@ func newWatchCmd() *cobra.Command {
 	}
 	f := cmd.Flags()
 	f.StringVar(&o.repo, "repo", "", "only this repository (owner/name, or a path inside its checkout)")
+	f.StringArrayVar(&o.state, "state", nil, "only runs in these states (repeatable; one of "+strings.Join(watch.RunStates, ", ")+")")
+	f.StringArrayVar(&o.launchedBy, "launched-by", nil, "only runs launched by these identities (repeatable)")
+	f.StringArrayVar(&o.recipe, "recipe", nil, "only runs of these recipes (repeatable)")
 	f.BoolVar(&o.json, "json", false, "print one JSON document per change instead of a screen")
 	f.BoolVar(&o.once, "once", false, "print one snapshot and exit (with --json or plain text)")
 	f.BoolVar(&o.plain, "plain", false, "print text frames instead of the interactive screen")
@@ -265,6 +278,11 @@ func runWatch(cmd *cobra.Command, o *watchOptions) error {
 	if o.keepCount < 1 {
 		return userErr("--keep-count must be at least 1")
 	}
+	for _, s := range o.state {
+		if !slices.Contains(watch.RunStates, s) {
+			return userErr("--state %q: use one of %s", s, strings.Join(watch.RunStates, ", "))
+		}
+	}
 	if err := refuseHTTP2Debug(os.Getenv); err != nil {
 		return err
 	}
@@ -292,8 +310,9 @@ func runWatch(cmd *cobra.Command, o *watchOptions) error {
 	}
 	d := &WatchDeps{In: cmd.InOrStdin(), Out: cmd.OutOrStdout(), Err: cmd.ErrOrStderr(), LC: lc, DB: db,
 		Config: watch.Config{BurnAlertPerHour: lc.BurnAlert(), RepoNames: repoNames(lc)}, RepoKey: repoKey, Repo: o.repo, ASCII: o.ascii, NoColor: o.noClr,
-		Filter: watch.Filter{All: o.all, Keep: o.keep, KeepCount: o.keepCount, FailedKeep: watch.FinishedKeep},
-		Acks:   watch.LoadAcks(watch.AckPath(os.Getenv)),
+		Filter:    watch.Filter{All: o.all, Keep: o.keep, KeepCount: o.keepCount, FailedKeep: watch.FinishedKeep},
+		RunFilter: watch.RunFilter{States: o.state, LaunchedBy: o.launchedBy, Recipes: o.recipe},
+		Acks:      watch.LoadAcks(watch.AckPath(os.Getenv)),
 		// The ready list's PR states come from the operator's own gh, when
 		// there is one; nothing here ever holds a credential of its own.
 		PRState: watch.NewPRState(watch.PRStateOptions{Disabled: o.noPRState, Timeout: prStateTimeout})}
@@ -354,15 +373,22 @@ func repoNames(lc *localcfg.Config) map[string]string {
 	return names
 }
 
-// emit writes one frame or document of v. --json stays unfiltered (design
-// generic-tool §10.3: it is the machine view, and its ready[] is the runs
-// bucket's own record, not a live claim about the pull request); the plain
-// text frame gets the same finished-run filter the interactive screen uses,
-// and the same PR-state filter on the ready list.
+// emit writes one frame or document of v. The run filters --state,
+// --launched-by and --recipe narrow every mode's rows, --json included, because
+// they are flags a person typed. The finished-run recency window (--keep,
+// --all) is the plain and interactive views' alone: --json stays unfiltered by
+// it (design generic-tool §10.3: it is the machine view, and its ready[] is the
+// runs bucket's own record, not a live claim about the pull request). The plain
+// text frame gets the same finished-run filter the interactive screen uses, and
+// the same PR-state filter on the ready list.
 func (d *WatchDeps) emit(o *watchOptions, v watch.View, header bool) error {
 	if d.RepoKey != "" {
 		v = watch.FilterRepo(v, d.RepoKey)
 	}
+	// The state, launcher and recipe filters narrow both the running runs and
+	// the finished rows in every mode, --json included: a flag a person typed
+	// is not the recency window --json ignores (D3706).
+	v = watch.FilterRuns(v, d.RunFilter)
 	if o.json {
 		doc := watch.BuildJSON(d.LC.Name, v)
 		doc.Total.MaxParallel = maxParallelOf(d.LC)

@@ -11853,10 +11853,14 @@ This command has no subcommands.
 Watch the project's spend, repositories and running agents live
 
 Watch the project's budget backend live: the project's total against its caps,
-one block per repository (spend against its cap, burn rate, kill state) and one
-row per running agent (stage, round, age, spend, silent, lost and
-near-deadline flags). It reads the project's Firebase Realtime Database as you
-(the Viewer role), like fugaro budget show.
+one flat list of running agents (repository, title, stage, round, age, spend,
+launched by, silent, lost and near-deadline flags) and one of finished runs,
+each row naming its repositories. It reads the project's Firebase Realtime
+Database as you (the Viewer role), like fugaro budget show.
+
+--state, --launched-by and --recipe narrow both lists to the rows that match,
+each repeatable (a row matches any value of a flag) and ANDed with each other
+and with --repo, in every output mode.
 
 At a terminal watch opens the interactive screen. With --plain, --json or
 --once, or when stdin or stdout is not a terminal, it prints text frames (at
@@ -11903,14 +11907,17 @@ Flags:
 | `--json` | bool | `false` | no | print one JSON document per change instead of a screen |
 | `--keep` | duration | `3m0s` | no | how long a finished run stays shown after it finishes, failed runs included and never for less (with --keep-count, whichever is stricter) |
 | `--keep-count` | int | `15` | no | how many finished runs stay shown, failed runs included (with --keep, whichever is stricter) |
+| `--launched-by` | stringArray | `[]` | no | only runs launched by these identities (repeatable) |
 | `--no-color` | bool | `false` | no | no colour (NO_COLOR and TERM=dumb do the same) |
 | `--no-pr-state` | bool | `false` | no | do not ask gh about the ready PRs: list every one of them, run nothing |
 | `--once` | bool | `false` | no | print one snapshot and exit (with --json or plain text) |
 | `--plain` | bool | `false` | no | print text frames instead of the interactive screen |
 | `--poll` | bool | `false` | no | read by polling instead of streaming (for proxies that buffer) |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
+| `--recipe` | stringArray | `[]` | no | only runs of these recipes (repeatable) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
 | `--repo` | string | "" | no | only this repository (owner/name, or a path inside its checkout) |
+| `--state` | stringArray | `[]` | no | only runs in these states (repeatable; one of cancelled, failed, halted, infra_error, paused, queued, running, succeeded, unreviewed) |
 
 Subcommands:
 

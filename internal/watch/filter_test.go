@@ -7,6 +7,123 @@ import (
 	"time"
 )
 
+// TestFilterState: --state narrows running rows and finished rows alike, in
+// both a live run and a queued one's own word, and is repeatable (a row
+// matching any named state stays). A live registry row has no status, so its
+// state is "running" rather than its stage.
+func TestFilterState(t *testing.T) {
+	v := View{Repos: []RepoBlock{
+		{Slug: "a", Runs: []RunRow{
+			{Run: "live", Stage: "coding"},
+			{Run: "queued", Stage: "queued", Queued: true},
+		}},
+		{Slug: "b", Finished: []RunRow{
+			{Run: "ok", Stage: "succeeded", Finished: true},
+			{Run: "bad", Stage: "failed", Finished: true},
+			{Run: "gone", Stage: "cancelled", Finished: true},
+		}},
+	}}
+
+	got := FilterRuns(v, RunFilter{States: []string{"failed"}})
+	if len(got.Repos[0].Runs) != 0 {
+		t.Fatalf("a live and a queued run survived --state failed: %+v", got.Repos[0].Runs)
+	}
+	if len(got.Repos[1].Finished) != 1 || got.Repos[1].Finished[0].Run != "bad" {
+		t.Fatalf("finished = %+v, want only bad", got.Repos[1].Finished)
+	}
+
+	got = FilterRuns(v, RunFilter{States: []string{"running", "queued"}})
+	if len(got.Repos[0].Runs) != 2 {
+		t.Fatalf("repeatable --state dropped a live or a queued row: %+v", got.Repos[0].Runs)
+	}
+	if len(got.Repos[1].Finished) != 0 {
+		t.Fatalf("a finished row matched a live state: %+v", got.Repos[1].Finished)
+	}
+
+	// The zero filter keeps every row, and a filter nobody typed changes
+	// nothing.
+	if got := FilterRuns(v, RunFilter{}); len(got.Runs()) != 2 || len(got.Repos[1].Finished) != 3 {
+		t.Fatalf("an empty RunFilter narrowed the view: %+v", got)
+	}
+}
+
+// TestFilterLaunchedBy: --launched-by matches the whole recorded identity
+// case-insensitively and the short form a BY cell shows, over running and
+// finished rows alike.
+func TestFilterLaunchedBy(t *testing.T) {
+	v := View{Repos: []RepoBlock{
+		{Slug: "a", Runs: []RunRow{
+			{Run: "alice", LaunchedBy: "Alice@example.com"},
+			{Run: "bot", LaunchedBy: "ci-runner"},
+		}},
+		{Slug: "b", Finished: []RunRow{
+			{Run: "fin-alice", LaunchedBy: "alice@example.com", Finished: true},
+			{Run: "fin-bob", LaunchedBy: "bob@example.com", Finished: true},
+		}},
+	}}
+
+	got := FilterRuns(v, RunFilter{LaunchedBy: []string{"alice"}})
+	if len(got.Repos[0].Runs) != 1 || got.Repos[0].Runs[0].Run != "alice" {
+		t.Fatalf("running = %+v, want the short form to match the address", got.Repos[0].Runs)
+	}
+	if len(got.Repos[1].Finished) != 1 || got.Repos[1].Finished[0].Run != "fin-alice" {
+		t.Fatalf("finished = %+v, want fin-alice", got.Repos[1].Finished)
+	}
+
+	got = FilterRuns(v, RunFilter{LaunchedBy: []string{"ALICE@EXAMPLE.COM", "ci-runner"}})
+	if len(got.Repos[0].Runs) != 2 {
+		t.Fatalf("repeatable --launched-by dropped a match: %+v", got.Repos[0].Runs)
+	}
+	if len(got.Repos[1].Finished) != 1 || got.Repos[1].Finished[0].Run != "fin-alice" {
+		t.Fatalf("finished = %+v, want fin-alice", got.Repos[1].Finished)
+	}
+
+	// A row with no recorded launcher matches no --launched-by.
+	got = FilterRuns(View{Repos: []RepoBlock{{Slug: "a", Runs: []RunRow{{Run: "none"}}}}},
+		RunFilter{LaunchedBy: []string{"alice"}})
+	if len(got.Runs()) != 0 {
+		t.Fatalf("a run with no launcher matched: %+v", got.Runs())
+	}
+}
+
+// TestFilterRecipe: --recipe narrows running and finished rows (the finished
+// row carries its recipe from its own record, F14), is repeatable, and ANDs
+// with --state. The red step keeps the codex-solo rows it must drop.
+func TestFilterRecipe(t *testing.T) {
+	v := View{Repos: []RepoBlock{
+		{Slug: "a", Runs: []RunRow{
+			{Run: "mine", Recipe: "claude-solo", Stage: "coding"},
+			{Run: "other", Recipe: "codex-solo", Stage: "coding"},
+		}},
+		{Slug: "b", Finished: []RunRow{
+			{Run: "fin-mine", Recipe: "claude-solo", Stage: "succeeded", Finished: true},
+			{Run: "fin-other", Recipe: "codex-solo", Stage: "failed", Finished: true},
+		}},
+	}}
+
+	got := FilterRuns(v, RunFilter{Recipes: []string{"claude-solo"}})
+	if len(got.Repos[0].Runs) != 1 || got.Repos[0].Runs[0].Run != "mine" {
+		t.Fatalf("running = %+v, want only mine", got.Repos[0].Runs)
+	}
+	if len(got.Repos[1].Finished) != 1 || got.Repos[1].Finished[0].Run != "fin-mine" {
+		t.Fatalf("finished = %+v, want only fin-mine (finished rows included)", got.Repos[1].Finished)
+	}
+
+	got = FilterRuns(v, RunFilter{Recipes: []string{"claude-solo", "codex-solo"}})
+	if len(got.Runs()) != 2 || len(got.Repos[1].Finished) != 2 {
+		t.Fatalf("repeatable --recipe narrowed: %+v", got)
+	}
+
+	// The lists are ANDed: a recipe keeps only the row whose state matches too.
+	got = FilterRuns(v, RunFilter{Recipes: []string{"codex-solo"}, States: []string{"failed"}})
+	if len(got.Runs()) != 0 {
+		t.Fatalf("a running codex-solo row survived --state failed: %+v", got.Runs())
+	}
+	if len(got.Repos[1].Finished) != 1 || got.Repos[1].Finished[0].Run != "fin-other" {
+		t.Fatalf("finished = %+v, want only fin-other", got.Repos[1].Finished)
+	}
+}
+
 func TestFilterStricterOfAgeAndCount(t *testing.T) {
 	now := time.Date(2026, 10, 8, 12, 0, 0, 0, time.UTC)
 	_ = now // Apply takes no explicit "now": Age is already computed on the rows.
