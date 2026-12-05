@@ -4,7 +4,7 @@
 // contract is `docs/console-fixes-late-nov/contract-halt.md`, the decisions are
 // D3530, D3531 and D3532).
 //
-// **What this file holds.** Four properties, each one a way a kill path can be
+// **What this file holds.** Five properties, each one a way a kill path can be
 // wrong:
 //
 //   1. **Cancel halts nothing.** The count read is the only child a declined
@@ -17,7 +17,11 @@
 //      the question goes to the window with `count: null` and the kill still
 //      happens on a yes;
 //   4. **a second call while the dialog is open is `busy`**, with no second
-//      window and no second count read.
+//      window and no second count read;
+//   5. **a finished halt is stated** (D3701). The two outcomes a person must be
+//      told about -- a halt that happened and a kill the CLI refused -- reach
+//      the window's outcome phase, and the two that have nothing to say (a
+//      Cancel the operator just made, a `busy` that opened no window) do not.
 //
 // The last describe drives the **real** confirmation window
 // (`createConfirmWindow`) rather than a fake confirmer, because the property it
@@ -49,7 +53,7 @@ import { SENDER_REFUSAL } from '../../src/main/ipc'
 import type { ConsoleEventLike, IpcMainLike } from '../../src/main/ipc'
 import type { HaltView } from '../../src/main/launch'
 import { HALT_COUNT_ARGV, HALT_KILL_ARGV, HALT_REASON } from '../../src/shared/halt'
-import type { HaltQuestion, HaltRun, HaltSpawner } from '../../src/shared/halt'
+import type { HaltOutcome, HaltQuestion, HaltRun, HaltSpawner } from '../../src/shared/halt'
 
 const PROJECT = 'sandbox'
 const APP_PATH = '/opt/fugaro-console'
@@ -84,11 +88,13 @@ function over(
 ): {
   readonly spawned: readonly string[][]
   readonly questions: readonly HaltQuestion[]
+  readonly outcomes: readonly HaltOutcome[]
   readonly halt: () => Promise<unknown>
   readonly answer: (yes: boolean) => void
 } {
   const spawned: string[][] = []
   const questions: HaltQuestion[] = []
+  const outcomes: HaltOutcome[] = []
   let resolveQuestion: ((yes: boolean) => void) | null = null
   const spawn: HaltSpawner = async (argv: readonly string[]): Promise<HaltRun> => {
     spawned.push([...argv])
@@ -108,7 +114,15 @@ function over(
   return {
     spawned,
     questions,
-    halt: createHaltFleet({ spawn, openConfirm, project: PROJECT }),
+    outcomes,
+    halt: createHaltFleet({
+      spawn,
+      openConfirm,
+      showOutcome: (outcome) => {
+        outcomes.push(outcome)
+      },
+      project: PROJECT,
+    }),
     answer: (yes: boolean): void => {
       resolveQuestion?.(yes)
     },
@@ -365,6 +379,37 @@ describe('the fleet halt', () => {
     await expect(unstartable.halt()).resolves.toEqual({ kind: 'refused', count: 3, error: HALT_UNREACHABLE })
   })
 
+  it('shows the outcome after a halt', async () => {
+    // A halt that happened is reported to the window's outcome phase (D3701),
+    // which is what states it when the halt came from the native menu and no
+    // line of the menu's own was drawn.
+    const done = over({ yes: true })
+    await done.halt()
+    expect(done.outcomes).toEqual([{ kind: 'halted', count: 3, error: null }])
+
+    // A kill the CLI refused is reported too, carrying the CLI's own sentence.
+    const refused = over({ yes: true, kill: { code: 1, stdout: '', stderr: 'fugaro: nope\n' } })
+    await refused.halt()
+    expect(refused.outcomes).toEqual([{ kind: 'refused', count: 3, error: 'nope' }])
+
+    // A Cancel is not reported: the operator made that choice in the window that
+    // is already closing, so there is nothing left to tell them.
+    const cancelled = over({ yes: false })
+    await cancelled.halt()
+    expect(cancelled.outcomes).toEqual([])
+
+    // Neither is the second of two calls: it opened no window at all. The first
+    // one, answered after, is reported.
+    const held = over({ hold: true })
+    const first = held.halt()
+    await flushed()
+    await expect(held.halt()).resolves.toEqual({ kind: 'busy', count: null, error: null })
+    expect(held.outcomes).toEqual([])
+    held.answer(true)
+    await first
+    expect(held.outcomes).toEqual([{ kind: 'halted', count: 3, error: null }])
+  })
+
   it('a second call while open is busy', async () => {
     const seen = over({ hold: true })
     const first = seen.halt()
@@ -406,6 +451,7 @@ describe('the halt’s answer is the confirmation window’s own', () => {
         return argv[1] === 'show' ? { code: 0, stdout: RUNNING, stderr: '' } : OK
       },
       openConfirm: haltConfirmer(confirmer),
+      showOutcome: () => undefined,
     })
 
     const asking = halt()
@@ -440,6 +486,7 @@ describe('the halt’s answer is the confirmation window’s own', () => {
       spawn: async (argv: readonly string[]): Promise<HaltRun> =>
         argv[1] === 'show' ? { code: 0, stdout: RUNNING, stderr: '' } : OK,
       openConfirm: haltConfirmer(confirmer),
+      showOutcome: () => undefined,
     })
 
     const asking = halt()
