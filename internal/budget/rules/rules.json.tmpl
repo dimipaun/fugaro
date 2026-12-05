@@ -254,7 +254,7 @@
           "reviewer": { ".validate": "STR && RBOK" },
           "recipe": { ".validate": "STR && RBOK" },
           "contextRepos": {
-            ".validate": "newData.hasChildren()",
+            ".validate": "newData.hasChildren() && RBOK",
             "$i": { ".validate": "CONTEXTREPOIDX && STR" }
           },
           "auth": { ".validate": "STR && RBOK" },

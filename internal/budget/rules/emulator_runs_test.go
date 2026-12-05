@@ -160,4 +160,7 @@ func TestEmulatorRunsContextRepos(t *testing.T) {
 	// The list is the run's own entry's, so the run token is what writes and
 	// reads it and no other run's token reaches it.
 	h.mustDeny(h.run(slug, "20261205-110000-cd34"), "another run's context list", map[string]any{agent + "/contextRepos/0": "aurora/db"})
+	// RBOK, like every other child of the entry (`recipe` beside it): a token
+	// for this run whose rb names a different launcher writes none of it.
+	h.mustDeny(h.as(claims{slug: slug, run: run, rb: "mallory@example.invalid"}), "another launcher's context list", map[string]any{agent + "/contextRepos/0": "aurora/db"})
 }

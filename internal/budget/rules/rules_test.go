@@ -1918,6 +1918,11 @@ func TestContextReposListIsBounded(t *testing.T) {
 	paths := generatedPaths(t)
 	base := "agents/" + slugForPath + "/$run/contextRepos"
 	wantFrag(t, paths, base, "newData.hasChildren()")
+	// RBOK, like every other child of the entry (`recipe` beside it): the
+	// launcher's `rb` claim ties the list to the run's own launcher, and it
+	// holds at this depth because a leaf write is validated against the entry
+	// its parent resolves to.
+	wantFrag(t, paths, base, "newData.parent().child('requestedBy').val() == auth.token.rb")
 	wantFrag(t, paths, base+"/$i", "$i.matches("+indexPattern(MaxContextRepos)+")")
 	wantFrag(t, paths, base+"/$i", "newData.isString()")
 }
