@@ -1,6 +1,6 @@
 # Console fixes (December 2026): native menu, flat Live and watch, one scroll, fast graph, live Coordinator
 
-**Status (2026-12-04): plan only; nothing is implemented; no task approved.** Every decision is answered by the owner (D3700–D3715) or stated as a resolution (D3716–D3719). D3704, D3705, D3710 and D3714 were amended after review and wait on the owner's confirmation (O3). Each task still needs the owner's explicit go.
+**Status (2026-12-04): plan only; nothing is implemented; no task approved.** Every decision is answered by the owner (D3700–D3715) or stated as a resolution (D3716–D3719). D3704, D3705, D3710 and D3714 were amended after review and confirmed by the owner (O3). Each task still needs the owner's explicit go.
 
 **Spec owner: the owner (Dimi Paun). Date: 2026-12-04.** Checked against `origin/main` at `14e17d797`, with live reads on project `fugaro`.
 

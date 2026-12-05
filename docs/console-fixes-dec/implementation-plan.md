@@ -1,6 +1,6 @@
 # Console fixes (December 2026): implementation plan
 
-**Status: plan only. Nothing is implemented, and no task is approved.** Each task needs the owner's explicit go before a run starts. The plan builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md), which wins where the two differ. It rests on the owner's answers D3700–D3715 and the resolutions D3716–D3719 (2026-12-04). D3704, D3705, D3710 and D3714 were amended after review and wait on the owner's confirmation (O3). The graph is [implementation-plan.graph.json](implementation-plan.graph.json), beside this file.
+**Status: plan only. Nothing is implemented, and no task is approved.** Each task needs the owner's explicit go before a run starts. The plan builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md), which wins where the two differ. It rests on the owner's answers D3700–D3715 and the resolutions D3716–D3719 (2026-12-04). D3704, D3705, D3710 and D3714 were amended after review and confirmed by the owner (O3). The graph is [implementation-plan.graph.json](implementation-plan.graph.json), beside this file.
 
 The answers that shape the plan most:
 
