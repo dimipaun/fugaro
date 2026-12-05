@@ -106,11 +106,15 @@ const QUIET_PLANS: readonly string[] = (() => {
 /** quietPageOf is the answer a folded plan's card reads: one plan's page
  * document, which is the `--expand <plan>` shape a plan's own card is read
  * with. The plan closes four tasks, so the column it is drawn as opens with the
- * count a plan's column always opens with (`windowPlan`). */
+ * count a plan's column always opens with (`windowPlan`); it has a page after
+ * this one, and one cut point, because the two controls that column draws are
+ * the two the fold's own path has to keep working. */
 function quietPageOf(plan: string): PlanWindowDocument {
   return pageOf(plan, {
     nodes: [{ id: 'Q1a', state: 'done', title: 'A task the fold hid' }],
     doneCount: 4,
+    more: [{ after: 'Q1a', count: 2 }],
+    nextPage: 'cGFnZS0y',
   })
 }
 
@@ -142,7 +146,9 @@ function admitted(raw: unknown): PlanWindowDocument {
  * `more` is empty and `next_page` is the page's own, which is what a page of this
  * contract admits here: the plan's `done_count` and `more` are its own facts and
  * are read from the window this drawing was made from (`buildWindowModel` says
- * why), so a page's copy of them says nothing this model reads. */
+ * why), so a page's copy of them says nothing this model reads -- except for a
+ * folded plan, whose answer *is* the plan's block and whose cut points are
+ * therefore its own. */
 function pageOf(
   plan: string,
   body: {
@@ -150,6 +156,7 @@ function pageOf(
     readonly edges?: readonly Record<string, unknown>[]
     readonly nextPage?: string | null
     readonly doneCount?: number
+    readonly more?: readonly Record<string, unknown>[]
   },
 ): PlanWindowDocument {
   return admitted({
@@ -159,7 +166,7 @@ function pageOf(
         nodes: body.nodes,
         edges: body.edges ?? [],
         done_count: body.doneCount ?? 7,
-        more: [],
+        more: body.more ?? [],
         next_page: body.nextPage ?? null,
       },
     ],
@@ -622,7 +629,9 @@ describe('the graph draws the window', () => {
     if (after === null) return
     // The folded plan has the column it would have had, drawn from the answer,
     // and the card states what is still folded and names the next one to read.
-    expect(nodeKeys(after, QUIET_PLANS[0])).toEqual([WINDOW_DONE_ID, 'Q1a'])
+    // Its own window's cards come with it: the closed-work card, and the cut
+    // card the answer's own `more` asked for.
+    expect(nodeKeys(after, QUIET_PLANS[0])).toEqual([WINDOW_DONE_ID, 'Q1a', `${WINDOW_MORE_PREFIX}Q1a`])
     expect(nodeOf(after, WINDOW_QUIET_ID, WINDOW_QUIET_ID)?.title).toEqual({ ok: true, text: '2 quiet plans', flags: [] })
     expect(screen.expandRequest(key)).toEqual({ expand: QUIET_PLANS[1] })
     // One run, for the plan just read: the window's own columns keep their
@@ -634,6 +643,33 @@ describe('the graph draws the window', () => {
       QUIET_PLANS[0],
       WINDOW_QUIET_ID,
     ])
+
+    // **The folded plan's own cards are live** (D3709): the column the fold
+    // drew is a plan's column like any other, so its closed-work card carries
+    // the token the answer's `next_page` gave it and its cut card asks for the
+    // cut's own page -- and a page read for one of them is drawn into this
+    // column. Handing that column an empty page list is what would leave the
+    // two controls pressing for a read nothing ever draws.
+    const doneKey = nodeKey(QUIET_PLANS[0], WINDOW_DONE_ID)
+    const cutKey = nodeKey(QUIET_PLANS[0], `${WINDOW_MORE_PREFIX}Q1a`)
+    expect(screen.expandRequest(doneKey)).toEqual({ expand: QUIET_PLANS[0], page: 'cGFnZS0y' })
+    expect(screen.expandRequest(cutKey)).toEqual({ expand: QUIET_PLANS[0], node: 'Q1a' })
+
+    await screen.loadPage(
+      { expand: QUIET_PLANS[0], node: 'Q1a' },
+      pageOf(QUIET_PLANS[0], {
+        nodes: [{ id: 'Q1b', state: 'blocked', title: 'The cut page’s own task' }],
+        doneCount: 4,
+      }),
+    )
+    const cut = screen.lastModel
+    expect(cut).not.toBeNull()
+    if (cut === null) return
+    expect(nodeKeys(cut, QUIET_PLANS[0])).toEqual([WINDOW_DONE_ID, 'Q1a', `${WINDOW_MORE_PREFIX}Q1a`, 'Q1b'])
+    // The cut page was the last one behind the card, so the card stops being a
+    // control -- the state `next_page: null` is.
+    expect(screen.expandRequest(cutKey)).toBeNull()
+    expect(worker.placements).toBe(placements + 2)
   })
 })
 

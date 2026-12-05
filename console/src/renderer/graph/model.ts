@@ -795,7 +795,12 @@ export function buildWindowModel(inputs: WindowInputs): GraphModel {
         notShown += 1
         continue
       }
-      const built = windowPlan(page, columns.length, [], room)
+      // The plan's own pages go with it, and never an empty list: the folded
+      // plan's window draws its own closed-work card and its own cut cards, and
+      // both are controls -- a cut page read for this plan adds its nodes to
+      // this column and advances the card's token, which an empty list would
+      // throw away, leaving a press that reads a page nothing ever draws.
+      const built = windowPlan(page, columns.length, pages.filter((each) => each.plan === plan), room)
       room -= built.nodes.length
       notShown += built.notShown
       columns.push({ stream: plan, label: built.title, plans: [built] })
