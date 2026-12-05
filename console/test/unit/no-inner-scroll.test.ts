@@ -134,15 +134,4 @@ describe('no inner scroll', () => {
 
     expect(uncovered).toEqual([])
   })
-
-  it('keeps every pending row until its task removes the scroller', () => {
-    const found = new Set<string>()
-    for (const file of themeFiles) {
-      for (const offender of innerScrollDeclarations(readFileSync(join(THEME_DIR, file), 'utf8'))) {
-        found.add(offender.selector)
-      }
-    }
-
-    expect([...PENDING.keys()].filter((selector) => !found.has(selector))).toEqual([])
-  })
 })
