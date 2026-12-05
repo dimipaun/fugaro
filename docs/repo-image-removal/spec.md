@@ -96,8 +96,9 @@ removal and not a separate one.
 
 - **The setup skill** (`plugin/skills/setup/SKILL.md:82`–`:89`) teaches the agent to write `image:` and
   `dockerfile:` into `fugaro.yaml`; it is rewritten to write a **catalog entry** instead (§8, D1205).
-- **The plugin's reference documents** (`plugin/skills/setup/reference/services-and-images.md:110` and
-  its neighbours) carry the same instructions and the same YAML examples, and
+- **The plugin's reference documents** (`plugin/skills/setup/reference/services-and-images.md:6` and
+  its neighbours) carried the same instructions and the same YAML examples; they now name the catalog
+  entry and the retired keys, and
   `plugin/setup_skill_test.go:154` validates every example against the tree — so the examples are a
   test-visible surface, not prose.
 - **`fugaro config init` writes none of these keys** (`internal/cli/config_init.go:21`): the minimal
