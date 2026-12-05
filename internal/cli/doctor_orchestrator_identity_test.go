@@ -23,9 +23,10 @@ const (
 	oiFP      = "aurora-fp"
 	oiSigner  = "fugaro-token-signer@" + oiFP + ".iam.gserviceaccount.com"
 
-	oiLauncherRole = "projects/proj-1234/roles/fugaroLauncher"
-	oiRunnerRole   = "projects/proj-1234/roles/fugaroJobRunner"
-	oiMinterRole   = "projects/" + oiFP + "/roles/fugaroTokenMinter"
+	oiLauncherRole  = "projects/proj-1234/roles/fugaroLauncher"
+	oiRunnerRole    = "projects/proj-1234/roles/fugaroJobRunner"
+	oiMinterRole    = "projects/" + oiFP + "/roles/fugaroTokenMinter"
+	oiStateReadRole = "projects/" + oiFP + "/roles/fugaroStateRead"
 
 	oiBucket = "fugaro-runs-proj-1234"
 	oiJob    = "fugaroweb"
@@ -94,14 +95,16 @@ func (r *orchestratorIdentityRig) grantOn(t *testing.T, project, role string) {
 
 // asDesigned gives the account exactly section 4.3's table, one row per place
 // the rows live: the launcher's project role, the runner's role on the
-// installation's Cloud Run job, and the runs bucket's conditioned write and its
-// unconditioned read. The token-minter row is not among them: section 4.3
-// strikes it (LM16, D3121), so an account that held it would be the drift case
-// below rather than the design.
+// installation's Cloud Run job, the runs bucket's conditioned write and its
+// unconditioned read, and the tick's read of the installation's database, which
+// is the one row the module writes into the Firebase project. The token-minter
+// row is not among them: section 4.3 strikes it (LM16, D3121), so an account
+// that held it would be the drift case below rather than the design.
 func (r *orchestratorIdentityRig) asDesigned(t *testing.T) {
 	t.Helper()
 	r.iam.AddServiceAccount("proj-1234", oiAccount, "orchestrator")
 	r.grantOn(t, "proj-1234", oiLauncherRole)
+	r.grantOn(t, oiFP, oiStateReadRole)
 	r.gcs.SetBucketPolicy(oiBucket, []gcpfake.Binding{
 		{Role: "roles/storage.objectUser", Members: []string{oiMember},
 			Condition: &gcpfake.IAMCondition{Title: gcp.LauncherBucketConditionTitle, Expression: gcp.LauncherBucketCondition(oiBucket)}},
@@ -212,6 +215,25 @@ func TestDoctorOrchestratorIdentityTable(t *testing.T) {
 			drift: dropBucketRead,
 			sev:   "warning",
 			need:  []string{"missing", "roles/storage.objectViewer"},
+		},
+		{
+			// Section 4.3's database row: without it the tick's read of
+			// orchestrator/<id>/{state,lease} is a 401 and no pull request
+			// carries fugaro:running (P5.1c's finding A).
+			name: "the tick's own database read is gone",
+			drift: func(t *testing.T, r *orchestratorIdentityRig) {
+				t.Helper()
+				var kept []gcpfake.Binding
+				for _, b := range r.fpBindings {
+					if b.Role != oiStateReadRole {
+						kept = append(kept, b)
+					}
+				}
+				r.fpBindings = kept
+				r.crm.SetPolicy(oiFP, r.fpBindings...)
+			},
+			sev:  "warning",
+			need: []string{"missing", oiStateReadRole},
 		},
 		{
 			name:  "the bucket's write is fenced by another condition",

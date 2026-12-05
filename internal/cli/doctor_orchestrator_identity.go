@@ -201,6 +201,20 @@ func doctorOrchestratorIdentity(ctx context.Context, lc *localcfg.Config, c *crm
 	want := []orchestratorGrant{
 		{scope: "the installation project", role: "projects/" + lc.GCPProject + "/roles/" + infra.RoleLauncher},
 	}
+	if fp != "" {
+		// The tick's read of the installation's database, the design's section
+		// 4.3 row: state_read.tf's one-permission role, bound to this account by
+		// orchestrator.tf's orchestrator_state_read. It is the one row of the
+		// table that lives in the Firebase project rather than the
+		// installation's, so its scope is the policy it is read from — and the
+		// two are one project wherever the installation's Firebase backend is
+		// its own.
+		scope := "the Firebase project"
+		if fp == lc.GCPProject {
+			scope = "the installation project"
+		}
+		want = append(want, orchestratorGrant{scope: scope, role: "projects/" + fp + "/roles/fugaroStateRead"})
+	}
 	if bucket != "" {
 		want = append(want,
 			orchestratorGrant{scope: "the runs bucket", role: "roles/storage.objectViewer"},
@@ -301,7 +315,7 @@ func doctorOrchestratorIdentity(ctx context.Context, lc *localcfg.Config, c *crm
 		}
 		return out
 	}
-	table := "the launcher's project role, run.jobs.run/runWithOverrides on the jobs, and the runs bucket's conditioned write and unconditioned read"
+	table := "the launcher's project role, run.jobs.run/runWithOverrides on the jobs, the runs bucket's write and read, and the database read"
 	if len(findings) == 0 {
 		reach := " — the jobs' own policies were not read, so the launch reach is unknown rather than absent"
 		if jread > 0 {
