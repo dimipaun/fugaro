@@ -1,0 +1,84 @@
+{
+  "version": 1,
+  "project": "acme",
+  "generated_at": "2026-11-22T12:00:00Z",
+  "nodes": [
+    {
+      "id": "acme",
+      "name": "",
+      "driver": "user:operator@example.com",
+      "active_tasks": 2,
+      "running_jobs": 1,
+      "lease_age_seconds": 12.5,
+      "blocked_tasks": 1,
+      "review_tasks": 0,
+      "daemon": true,
+      "unreadable": false
+    },
+    {
+      "id": "acme~blue",
+      "name": "blue",
+      "driver": "",
+      "active_tasks": 0,
+      "running_jobs": 0,
+      "lease_age_seconds": null,
+      "blocked_tasks": 0,
+      "review_tasks": 0,
+      "daemon": true,
+      "unreadable": false
+    }
+  ],
+  "edges": [
+    { "from": "acme", "to": "acme~blue", "kind": "dependency", "reason": "" },
+    { "from": "acme~blue", "to": "acme", "kind": "overlap", "reason": "the collision the coordinator stored" }
+  ],
+  "orchestrators": [
+    {
+      "id": "acme",
+      "name": "",
+      "driver": "user:operator@example.com",
+      "active_tasks": 2,
+      "running_jobs": 1,
+      "lease_age_seconds": 12.5,
+      "blocked_tasks": 1,
+      "review_tasks": 0,
+      "daemon": true,
+      "unreadable": false
+    },
+    {
+      "id": "acme~blue",
+      "name": "blue",
+      "driver": "user:reviewer@example.com",
+      "active_tasks": 0,
+      "running_jobs": 0,
+      "lease_age_seconds": null,
+      "blocked_tasks": 0,
+      "review_tasks": 3,
+      "daemon": false,
+      "unreadable": false
+    },
+    {
+      "id": "acme~green",
+      "name": "green",
+      "driver": "",
+      "active_tasks": 0,
+      "running_jobs": 0,
+      "lease_age_seconds": null,
+      "blocked_tasks": 0,
+      "review_tasks": 0,
+      "daemon": false,
+      "unreadable": true
+    }
+  ],
+  "orchestrator_edges": [
+    { "from": "acme~green", "to": "acme", "kind": "dependency", "reason": "" },
+    { "from": "acme~blue", "to": "acme", "kind": "overlap", "reason": "both are on pull request #42 of acme/web" }
+  ],
+  "health": {
+    "sweep": true,
+    "started_at": "2026-11-22T11:59:30Z",
+    "ok_at": null,
+    "at": "2026-11-22T12:00:00Z",
+    "note": ""
+  }
+}

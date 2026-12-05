@@ -1339,18 +1339,15 @@ func Run(ctx context.Context, d Deps) (rec *runstore.Record, err error) {
 	// verify on the commit that ships (latestVerifiedTest, outcome.go). It
 	// runs here, before finalize and on the run's own budget, because
 	// finalize's context is the reserve alone and a repository's test command
-	// is longer than that; the deadline below is timeouts.verify, or the
-	// reserve's own moment when that comes first. A report run makes its own
-	// last verify, on the step's commit finalize puts the branch back to
-	// (verifyOnce, digest.go); a reviewer replay runs no test of its own
+	// is longer than that; finalVerify bounds each of its attempts by
+	// timeouts.verify and the reserve (verifyAttempt, gate.go). A report run
+	// makes its own last verify, on the step's commit finalize puts the branch
+	// back to (verifyOnce, digest.go); a reviewer replay runs no test of its own
 	// (abreplay.go, D728), so it gets none here either; a run that halted,
 	// opens no pull request, or has only the reserve left, spends nothing on it.
 	_, reportRun := r.deterministicStepOf()
 	if !reportRun && r.replay == "" && !r.skipPR && r.haltValue() == nil && !r.budget.Exhausted() {
-		deadline, _ := r.budget.StepDeadline(r.wf.Timeouts.Verify.Duration)
-		vctx, cancelVerify := context.WithDeadline(runCtx, deadline)
-		r.finalVerify(vctx)
-		cancelVerify()
+		r.finalVerify(runCtx)
 	}
 	// The stop's own last call, before anything that cannot make one: a
 	// governance halt asks the stopping agent for the three fields of its
@@ -7428,6 +7425,14 @@ func (r *run) keepTail(stage string, stderr, transcript *logtail.Writer) {
 // logTail picks the log tail a draft PR carries: the failing stage's
 // output if a stage failed, otherwise the output of the last verify run if
 // that run failed. A ready PR carries none.
+//
+// The last run is the newest failed record that left output, which is usually
+// the newest record but not after a rerun of the tests that failed in the one
+// before it: a rerun is a handful of tests, and a repository whose rerun
+// command prints nothing (the fixture's is the case in point) would leave the
+// report with no tail at all where the whole selection's log is what a reader
+// diagnosing the failure needs. The walk stops at the newest record that
+// passed: everything older than it is stale.
 func (r *run) logTail(ready bool, records []verify.Record) *LogTail {
 	if ready {
 		return nil
@@ -7435,28 +7440,28 @@ func (r *run) logTail(ready bool, records []verify.Record) *LogTail {
 	if r.tail != nil {
 		return r.tail
 	}
-	if len(records) == 0 {
-		return nil
+	for i := len(records) - 1; i >= 0; i-- {
+		last := records[i]
+		if last.Passed {
+			return nil
+		}
+		text, err := verify.LogTail(r.d.StateDir, last.N)
+		if err != nil {
+			r.d.Log.Warn("reading the verify log tail failed", "n", last.N, "err", err)
+			return nil
+		}
+		if strings.TrimSpace(text) == "" {
+			continue
+		}
+		// Redact whole lines first, then clip them to the published width, so
+		// a secret straddling the cut is never partly published.
+		lines := strings.Split(r.redact(text), "\n")
+		for j, l := range lines {
+			lines[j] = logtail.Clip(l, logtail.DefaultLineBytes)
+		}
+		return &LogTail{Source: fmt.Sprintf("fugaro verify %s #%d", last.Kind, last.N), Lines: lines}
 	}
-	last := records[len(records)-1]
-	if last.Passed {
-		return nil
-	}
-	text, err := verify.LogTail(r.d.StateDir, last.N)
-	if err != nil {
-		r.d.Log.Warn("reading the verify log tail failed", "n", last.N, "err", err)
-		return nil
-	}
-	if strings.TrimSpace(text) == "" {
-		return nil
-	}
-	// Redact whole lines first, then clip them to the published width, so
-	// a secret straddling the cut is never partly published.
-	lines := strings.Split(r.redact(text), "\n")
-	for i, l := range lines {
-		lines[i] = logtail.Clip(l, logtail.DefaultLineBytes)
-	}
-	return &LogTail{Source: fmt.Sprintf("fugaro verify %s #%d", last.Kind, last.N), Lines: lines}
+	return nil
 }
 
 func (r *run) finalize(ctx context.Context) error {
