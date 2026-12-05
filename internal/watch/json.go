@@ -69,16 +69,25 @@ type JSONRepo struct {
 }
 
 type JSONRun struct {
-	Run    string `json:"run"`
-	Slug   string `json:"slug"`
-	Repo   string `json:"repo"`
-	Title  string `json:"title"`
-	Stage  string `json:"stage"`
-	Round  string `json:"round"`
-	Verify string `json:"verify"`
-	Models string `json:"models"`
-	Recipe string `json:"recipe,omitempty"`
-	Auth   string `json:"auth"`
+	Run  string `json:"run"`
+	Slug string `json:"slug"`
+	Repo string `json:"repo"`
+	// AllRepos is every repository the run touches (`all_repos`, D3705,
+	// C-REPOS): the one it writes (Repo) first, then its read-only context
+	// repositories, in the task's own order, exactly the list RunRow.AllRepos
+	// holds. It is the row's field, not a repository block's: the flat tables
+	// shorten it (ShortRepos) and a screen puts the full list on hover, and a
+	// reader that has only an older document reads Repo's one name instead.
+	// JSONFinished carries it too, so a reader that follows a run out of runs[]
+	// into finished[] keeps the row's repositories.
+	AllRepos []string `json:"all_repos,omitempty"`
+	Title    string   `json:"title"`
+	Stage    string   `json:"stage"`
+	Round    string   `json:"round"`
+	Verify   string   `json:"verify"`
+	Models   string   `json:"models"`
+	Recipe   string   `json:"recipe,omitempty"`
+	Auth     string   `json:"auth"`
 	// Mode is the rigor mode the run resolved and From is the layer that won
 	// it (runstore.RigorRecord's Mode and From, which the run writes into its
 	// registry entry and this document reads back from there; rigor-modes plan
@@ -144,8 +153,9 @@ type JSONRun struct {
 	// default account's token when the profile lists "default" and no token
 	// otherwise (config.ProjectJobTokenAccount) — never "this job mounts no
 	// credential". Job is launch.json's, which launchers and shared-job runs
-	// can write: display text, never an authority. The grouping stays by
-	// repository, from the row's own slug.
+	// can write: display text, never an authority. Runs are one flat list
+	// (D3704): a row's repository is its own Repo and AllRepos, never its
+	// position here.
 	Job      string `json:"job,omitempty"`
 	Profile  string `json:"profile,omitempty"`
 	Provider string `json:"provider,omitempty"`
@@ -223,12 +233,23 @@ type JSONDrift struct {
 // JSONFinished is a finished run (design generic-tool §10.1 and §10.3): a
 // result.json already exists, so it is read from the runs bucket, not RTDB.
 type JSONFinished struct {
-	Run      string  `json:"run"`
-	Slug     string  `json:"slug"`
-	Repo     string  `json:"repo"`
-	Title    string  `json:"title"`
-	Status   string  `json:"status"` // the runstore status: succeeded, failed, halted, cancelled, infra_error
-	Outcome  string  `json:"outcome"`
+	Run  string `json:"run"`
+	Slug string `json:"slug"`
+	Repo string `json:"repo"`
+	// AllRepos is the run's repositories as JSONRun.AllRepos holds them (F14,
+	// D3705): the written Repo first, then the read-only context repositories.
+	// A finished row is a run's row, so a reader that follows a run out of
+	// runs[] into finished[]/ready[] keeps the row's repositories.
+	AllRepos []string `json:"all_repos,omitempty"`
+	Title    string   `json:"title"`
+	Status   string   `json:"status"` // the runstore status: succeeded, failed, halted, cancelled, infra_error
+	Outcome  string   `json:"outcome"`
+	// Recipe is the recipe the run launched under (F14): the record's own, else
+	// the task's, the same value JSONRun.Recipe holds and absent when the launch
+	// recorded none. It is here so a recipe filter covers finished rows too
+	// (D3706), and it is the mirror of the live-only keys credential and
+	// waiting_until being absent here.
+	Recipe   string  `json:"recipe,omitempty"`
 	Failed   bool    `json:"failed"`
 	PRURL    string  `json:"pr_url,omitempty"`
 	PRNumber int     `json:"pr_number,omitempty"`
@@ -298,7 +319,8 @@ type JSONDoc struct {
 }
 
 func jsonFinished(slug, repo string, r RunRow) JSONFinished {
-	j := JSONFinished{Run: r.Run, Slug: slug, Repo: repo, Title: r.Title, Status: r.Stage, Outcome: r.Outcome,
+	j := JSONFinished{Run: r.Run, Slug: slug, Repo: repo, AllRepos: rowRepos(r, repo), Title: r.Title, Status: r.Stage, Outcome: r.Outcome,
+		Recipe: r.Recipe,
 		Failed: r.Failed, PRURL: r.PRURL, PRNumber: r.PRNumber, AgeSecs: r.Age.Seconds(),
 		Job: r.Job, Profile: r.Profile, Provider: r.Provider, Account: r.Account,
 		LaunchedBy: r.LaunchedBy, PlanTask: r.PlanTask, ResumedBy: r.ResumedBy}
@@ -364,42 +386,50 @@ func BuildJSON(project string, v View) JSONDoc {
 			Burn: jsonBurn(r.Burn), Kill: jsonKill(r.Kill)}
 		jr.DailyCapUSD, jr.Percent = usdPtr(r.Bar)
 		d.Repos = append(d.Repos, jr)
-		for _, run := range r.Runs {
-			j := JSONRun{Run: run.Run, Slug: jr.Slug, Repo: r.Name, Title: run.Title, Stage: run.Stage, Round: run.Round,
-				Verify: run.Verify, Models: run.Models, Recipe: run.Recipe, Auth: run.Auth, Notional: run.Notional, Halted: run.Halted,
-				Mode: run.Mode, From: run.From, Source: run.Source,
-				Health:      [...]string{HealthOK: "ok", HealthSilent: "silent", HealthLost: "lost"}[run.Health],
-				Deadline:    [...]string{DeadlineOK: "ok", DeadlineNear: "near", DeadlineOver: "over"}[run.Deadline],
-				Queued:      run.Queued,
-				Stuck:       run.Stuck,
-				Workflow:    run.Workflow,
-				RequestedBy: run.RequestedBy,
-				Failed:      run.Failed,
-				Reason:      run.Reason,
-				Job:         run.Job,
-				Profile:     run.Profile,
-				Provider:    run.Provider,
-				Account:     run.Account,
-				LaunchedBy:  run.LaunchedBy,
-				PlanTask:    run.PlanTask,
-				PRNumber:    run.PRNumber,
-				Credential:  run.Credential}
-			if run.Waiting {
-				j.WaitingUntil = time.UnixMilli(run.WaitingUntil).UTC().Format(time.RFC3339)
-			}
-			if run.HasSpent {
-				s := run.Spent.USD()
-				j.SpentUSD = &s
-			}
-			if run.HasAge {
-				a := run.Age.Seconds()
-				j.AgeSecs = &a
-			}
-			d.Runs = append(d.Runs, j)
-		}
 		for _, f := range r.Finished {
 			d.Finished = append(d.Finished, jsonFinished(jr.Slug, r.Name, f))
 		}
+	}
+	// One flat list for every running run, whatever repository it is in
+	// (D3704): runs[] is View.Runs's own order, so `watch --json` lists runs
+	// exactly as the plain and interactive views do and the console's Live tab
+	// can draw the same order. A row's repository is its Repo and AllRepos,
+	// never its block.
+	names := repoNames(v)
+	for _, run := range v.Runs() {
+		repo := names[run.Slug]
+		j := JSONRun{Run: run.Run, Slug: safetext.Strip(run.Slug), Repo: repo, AllRepos: rowRepos(run, repo),
+			Title: run.Title, Stage: run.Stage, Round: run.Round,
+			Verify: run.Verify, Models: run.Models, Recipe: run.Recipe, Auth: run.Auth, Notional: run.Notional, Halted: run.Halted,
+			Mode: run.Mode, From: run.From, Source: run.Source,
+			Health:      [...]string{HealthOK: "ok", HealthSilent: "silent", HealthLost: "lost"}[run.Health],
+			Deadline:    [...]string{DeadlineOK: "ok", DeadlineNear: "near", DeadlineOver: "over"}[run.Deadline],
+			Queued:      run.Queued,
+			Stuck:       run.Stuck,
+			Workflow:    run.Workflow,
+			RequestedBy: run.RequestedBy,
+			Failed:      run.Failed,
+			Reason:      run.Reason,
+			Job:         run.Job,
+			Profile:     run.Profile,
+			Provider:    run.Provider,
+			Account:     run.Account,
+			LaunchedBy:  run.LaunchedBy,
+			PlanTask:    run.PlanTask,
+			PRNumber:    run.PRNumber,
+			Credential:  run.Credential}
+		if run.Waiting {
+			j.WaitingUntil = time.UnixMilli(run.WaitingUntil).UTC().Format(time.RFC3339)
+		}
+		if run.HasSpent {
+			s := run.Spent.USD()
+			j.SpentUSD = &s
+		}
+		if run.HasAge {
+			a := run.Age.Seconds()
+			j.AgeSecs = &a
+		}
+		d.Runs = append(d.Runs, j)
 	}
 	for _, dr := range v.Drift {
 		d.Drift = append(d.Drift, JSONDrift{Model: dr.Model, ReportedUSD: dr.Rep.USD(),

@@ -101,10 +101,10 @@ type TaskLatest struct {
 //
 // It is a reader of its own rather than a method on Reader because the window
 // reads summaries and pages and nothing else of the index does: a caller that
-// wants summaries asks for them, and a reader that cannot answer -- the stub
-// between C-PLANSUM and GF2, or an installation with no index -- leaves a plan
-// out of the answer rather than failing the read. A plan absent from the map is
-// a plan with no summary, and the window reads it the old way (D3710).
+// wants summaries asks for them, and a reader that cannot answer -- an
+// installation with no index -- leaves a plan out of the answer rather than
+// failing the read. A plan absent from the map is a plan with no summary, and
+// the window reads it the old way (D3710).
 type PlanSummaryReader interface {
 	// Summaries reads the summary of each plan in plans. A plan with no summary
 	// is absent from the map and is not an error: only a read that could not be

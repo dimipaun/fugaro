@@ -255,8 +255,13 @@ func finishedResult(in runview.Input, finishedSince, now time.Time) scanResult {
 		return scanResult{}
 	}
 	row := runview.Join(in, noComputePrices, now)
+	var contextRepos []string
+	if in.Task != nil {
+		contextRepos = in.Task.ContextRepos
+	}
 	return scanResult{IsFinished: true, Finished: watch.FinishedRun{
 		Run: in.RunID, Slug: in.Slug, Title: runTitle(in.Task), Workflow: row.Workflow,
+		Recipe: row.Recipe, ContextRepos: contextRepos,
 		Status: row.Status, Outcome: row.Outcome, PRNumber: row.PR, PRURL: row.PRURL,
 		LaunchedBy: row.LaunchedBy,
 		FinishedAt: finishedAt,

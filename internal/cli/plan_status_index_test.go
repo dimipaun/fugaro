@@ -157,6 +157,16 @@ func (f *planIndexFake) Summary(context.Context) (runindex.Summary, error) {
 	return sum, nil
 }
 
+// Summaries answers no summary for every plan: a bare planIndexFake is the
+// shape of an index the fold has not reached, so a window read over it takes
+// the per-plan query path. A test that wants the summary path installs
+// planSummaryFake instead, which overrides this. It is where C-PLANSUM's stub
+// lands after I-PLANSUM deletes it: the "no summary" answer is the fake's own
+// now, not a type the tree ships.
+func (f *planIndexFake) Summaries(context.Context, []string) (map[string]runindex.PlanSummary, error) {
+	return map[string]runindex.PlanSummary{}, nil
+}
+
 // seedEntry indexes one run, the way the history job's fold would have.
 func (f *planIndexFake) seedEntry(e runindex.Entry) {
 	f.mu.Lock()
