@@ -66,31 +66,32 @@ package cli
 // the module including this one, so this file's own imports and its own embed
 // directives are checked like any other file's.
 //
-// The walk reads every .go file of the module except three kinds of directory,
+// The walk reads every .go file of the module except two kinds of directory,
 // and it is worth being exact about which is which. A name beginning with "."
 // or "_" is ignored by the go tool in every version, so those are stepped out
 // of -- that is what keeps a nested checkout under .worktrees/ or
 // .claude/worktrees/, a second copy of this module and of the console work in
 // flight, from failing THIS module's boundary. A directory go.mod's `ignore`
 // directive names is stepped out of as well, because the module itself says so.
-// node_modules is stepped over by name at any depth, whether it is a directory
-// or a symlink to one: it is a package manager's install tree, gitignored in
-// every npm project of this repository (console/.gitignore and the ones beside
-// it), so it is never part of the module as committed, and its size -- and what
-// it holds -- are whatever a developer installed rather than anything the
-// repository has. Walking it made this scan's cost whatever that install was and
-// had it read every .go file a dependency tree happened to ship; a FIFO named
-// *.go in there made the read below block forever. Two directories are
-// deliberately walked in every case: console/ itself (a Go file there is
-// exactly what (a3) forbids) and testdata/ (a reference in a file the build
-// ignores is still a reference this contract forbids).
+//
+// node_modules is neither, unless go.mod says so: it is not magic to the go
+// tool, and in this repository `go list ./...` prints its packages as this
+// module's. Skipping it anyway was a real hole -- a planted
+// console/node_modules/y/y.go failed no test at all, while console/README.md
+// promised it would -- so it is read like any other directory, through the walk
+// and through the console-subtree check. Two directories are deliberately
+// walked in every case: console/ itself (a Go file there is exactly what (a3)
+// forbids) and testdata/ (a reference in a file the build ignores is still a
+// reference this contract forbids).
 //
 // The walk reads a file only where the entry is a regular one, and a .go entry
 // that is not is a refusal rather than a silent skip. The go tool builds a
 // symlinked .go file like any other, so stepping over a link would quietly
 // shorten the scan and leave the boundary a way around; a FIFO, a device or a
 // socket is not a file a checkout holds, and opening one is a read that may
-// never return. A read error is returned rather than skipped, so a file that
+// never return -- which is what a FIFO named *.go under a console/node_modules
+// did to this scan, hanging it past the package timeout with only a goroutine
+// dump to say why. A read error is returned rather than skipped, so a file that
 // disappears mid-scan fails the test instead of quietly shortening it.
 
 import (
@@ -106,19 +107,12 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 )
 
 // consoleDirName is the directory at the module root the whole boundary is
 // about. It is also the token the scans below look for, so it is spelled once.
 const consoleDirName = "console"
-
-// consoleNodeModulesDirName is the name of a package manager's install tree.
-// The walk steps over it at any depth (see consoleBoundarySkipDir): it is
-// gitignored in every npm project of this repository, so it is never part of
-// the module, and reading it is reading a developer's install.
-const consoleNodeModulesDirName = "node_modules"
 
 // consoleBoundarySelf is this file, relative to the module root. The mention
 // half of (a3) exempts it, and only it, and only from that half. The path is
@@ -423,12 +417,15 @@ func consoleBoundaryRoot(t *testing.T) string {
 // go.mod's `ignore` directives exclude from the module (a Go 1.24 directive),
 // slash-separated and with any "./" prefix removed.
 //
-// It is read from the module rather than assumed: a directory the module
-// declares out of its build is stepped over because the module says so, which
-// is a statement about this module and not a name the walk happens to know.
-// node_modules needs no directive of its own -- the walk steps over it by name
-// (consoleBoundarySkipDir) -- and a name beginning with "." or "_" is ignored
-// by the go tool in every version and needs none either.
+// It is read from the module rather than assumed, because node_modules is NOT
+// ignored by the go command on its own: it is an ordinary directory unless
+// go.mod says otherwise, and in this repository it says nothing of the kind --
+// `go list ./...` prints github.com/dimipaun/fugaro/console/node_modules/... as
+// a package of this module. Treating node_modules as invisible "because the go
+// command ignores it" would leave a real hole in the walk, and did: a planted
+// console/node_modules/y/y.go failed no test at all, while console/README.md
+// promised it would. Only a name beginning with "." or "_" is ignored by the go
+// tool in every version and needs no directive.
 func consoleBoundaryIgnoredDirs(t *testing.T) []string {
 	t.Helper()
 	var out []string
@@ -447,34 +444,15 @@ func consoleBoundaryIgnoredDirs(t *testing.T) []string {
 // consoleBoundarySkipDir reports whether the walk steps out of a directory
 // rather than into it: a name beginning with "." or "_" (ignored by the go tool
 // everywhere -- .git/ and a nested checkout under .worktrees/ or
-// .claude/worktrees/ are both that), a root-relative path go.mod's `ignore`
-// directive excludes from the module, or node_modules.
-//
-// node_modules is stepped over by NAME and at any depth, because it is a package
-// manager's install tree: npm writes it as a directory, a worktree that links
-// the main checkout's install (or a pnpm-style store) makes it a symlink to one,
-// and the walk steps over either spelling (the file half of that rule is in
-// consoleBoundaryWalk). What is stepped over is a package manager's tree, never
-// a directory of the module's own source. The dot/underscore rule is about
-// directories: a FILE the go tool ignores -- a "_"-prefixed one, or any file
-// under testdata/ -- is still read, because a reference in a file the build
-// ignores is still a reference this contract forbids.
+// .claude/worktrees/ are both that), or a root-relative path go.mod's `ignore`
+// directive excludes from the module. node_modules is in neither list unless
+// this module's go.mod declares it, so today its .go files are read like any
+// other directory's. testdata/ is read on purpose: a reference in a file the
+// build ignores is still a reference this contract forbids.
 func consoleBoundarySkipDir(name, rel string, ignored []string) bool {
-	return name == consoleNodeModulesDirName ||
-		strings.HasPrefix(name, ".") ||
+	return strings.HasPrefix(name, ".") ||
 		strings.HasPrefix(name, "_") ||
 		slices.Contains(ignored, rel)
-}
-
-// consoleBoundaryNotRegular is the refusal the walk returns for a .go entry that
-// is not a regular file. It is a failure and not a skip on purpose: the go tool
-// builds a symlinked .go file like any other, so stepping over one would quietly
-// shorten the scan, and a FIFO, a device or a socket is a read that may never
-// return -- a console/node_modules that holds one hangs this scan instead of
-// failing it. The message names the fix, since the file it points at is the
-// whole of what a reader has to change.
-func consoleBoundaryNotRegular(rel string) error {
-	return fmt.Errorf("%s is not a regular file (a symlink, FIFO, device or socket): the scan reads the module's own .go files, and the go tool builds a symlinked one, so this is a failure rather than a skip -- make it a regular file", rel)
 }
 
 // consoleBoundaryGoFiles is every .go file in the module, relative to the root,
@@ -495,6 +473,17 @@ func consoleBoundaryGoFiles(t *testing.T, root string) []string {
 	return files
 }
 
+// consoleBoundaryNotRegular is the refusal the walk returns for a .go entry that
+// is not a regular file. It is a failure and not a skip on purpose: the go tool
+// builds a symlinked .go file like any other, so stepping over one would quietly
+// shorten the scan, and a FIFO, a device or a socket is a read that may never
+// return -- a console/node_modules that holds a FIFO named *.go hangs this scan
+// instead of failing it. The message names the fix, since the file it points at
+// is the whole of what a reader has to change.
+func consoleBoundaryNotRegular(rel string) error {
+	return fmt.Errorf("%s is not a regular file (a symlink, FIFO, device or socket): the scan reads the module's own .go files, and the go tool builds a symlinked one, so this is a failure rather than a skip -- make it a regular file", rel)
+}
+
 // consoleBoundaryWalk is consoleBoundaryGoFiles without the "did it find the
 // module" guard, so a test can point it at a small tree it built itself, and
 // with the directories to step out of passed in rather than read from go.mod.
@@ -507,7 +496,20 @@ func consoleBoundaryWalk(root string, ignored []string) ([]string, error) {
 		if err != nil {
 			return err
 		}
-		if p == root {
+		if d.IsDir() {
+			if p == root {
+				return nil
+			}
+			rel, err := filepath.Rel(root, p)
+			if err != nil {
+				return err
+			}
+			if consoleBoundarySkipDir(d.Name(), filepath.ToSlash(rel), ignored) {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(d.Name(), ".go") {
 			return nil
 		}
 		rel, err := filepath.Rel(root, p)
@@ -515,21 +517,6 @@ func consoleBoundaryWalk(root string, ignored []string) ([]string, error) {
 			return err
 		}
 		rel = filepath.ToSlash(rel)
-		if d.IsDir() {
-			if consoleBoundarySkipDir(d.Name(), rel, ignored) {
-				return fs.SkipDir
-			}
-			return nil
-		}
-		// A link to the install tree -- a worktree that points node_modules at
-		// the main checkout's -- is stepped over by the same name, so neither
-		// spelling of the tree is walked.
-		if d.Name() == consoleNodeModulesDirName {
-			return nil
-		}
-		if !strings.HasSuffix(d.Name(), ".go") {
-			return nil
-		}
 		if !d.Type().IsRegular() {
 			return consoleBoundaryNotRegular(rel)
 		}
@@ -897,20 +884,18 @@ func TestConsoleIsOutsideTheGoModule(t *testing.T) {
 		if _, err := os.Stat(dir); err != nil {
 			t.Fatalf("no %s/ at %s: the console lives there (design D3) and Task 0.3 creates it: %v", consoleDirName, root, err)
 		}
-		// Every file the repository holds below console/ is read. node_modules
-		// is stepped over here too, and for the same reason the walk steps over
-		// it: it is a package manager's install tree, gitignored in this
-		// repository and never part of it, so a .go file a dependency ships is
-		// not console/ holding Go code. What is checked is what console/ holds.
+		// Every file below console/ is read, node_modules included. Nothing is
+		// stepped over here: this check is about what console/ HOLDS, and a
+		// .go file dropped into console/node_modules/ is a .go file in the
+		// console directory. (The module-wide walk follows go.mod's `ignore`
+		// directives instead, because that one is about what the go command
+		// builds; the two questions have different answers and both are asked.)
 		var offenders []string
 		err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return err
 			}
 			if d.IsDir() {
-				if d.Name() == consoleNodeModulesDirName {
-					return fs.SkipDir
-				}
 				return nil
 			}
 			switch name := d.Name(); {
@@ -1091,20 +1076,19 @@ func TestNoGoFileEmbedsFromConsole(t *testing.T) {
 	}
 }
 
-// TestConsoleBoundaryWalkStepsOverNodeModules holds the walk's skips.
+// TestConsoleBoundaryWalkSkipsWhatTheGoToolSkips holds the walk's rule, both
+// halves of it.
 //
-// First: node_modules is stepped over by name, at any depth and however it is
-// spelled -- the directory `npm ci` writes, and the symlink a worktree makes of
-// the main checkout's install. It is a package manager's tree, gitignored in
-// every npm project of this repository, so nothing under it is part of the
-// module; and walking it made this scan read whatever a dependency happened to
-// ship, which is what the walk test beside this one pins the other half of.
+// First: a name beginning with "." or "_" is stepped out of. A nested checkout
+// under .worktrees/ or .claude/worktrees/ is a whole second copy of this
+// module, and it must not fail this one's boundary for reasons that have
+// nothing to do with this repository's own files.
 //
-// Second: a name beginning with "." or "_" is stepped out of, because a nested
-// checkout under .worktrees/ or .claude/worktrees/ is a whole second copy of
-// this module and must not fail this one's boundary for reasons that have
-// nothing to do with this repository's own files. Third: a directory go.mod's
-// `ignore` directive names is stepped out of, because the module says so.
+// Second: node_modules is NOT stepped out of, unless go.mod's `ignore`
+// directive names it, because the go tool descends into it otherwise -- in this
+// repository `go list ./...` prints its packages as this module's. That half
+// was learned the hard way: a planted console/node_modules/y/y.go failed no
+// test at all, while console/README.md promised it would.
 //
 // A visible copy of the very same file still counts, which is what keeps the
 // skips from turning into a hole: the file below says
@@ -1114,7 +1098,7 @@ func TestNoGoFileEmbedsFromConsole(t *testing.T) {
 // The tree is built under t.TempDir() and passed to consoleBoundaryWalk
 // directly, so the module's own walk is the only thing exercised and the
 // repository is never written to.
-func TestConsoleBoundaryWalkStepsOverNodeModules(t *testing.T) {
+func TestConsoleBoundaryWalkSkipsWhatTheGoToolSkips(t *testing.T) {
 	root := t.TempDir()
 	const body = "package probe\n\nvar zzzConsoleDoc = \"console/docs/json-contract.md\"\n"
 	if !consoleBoundaryMention("probe.go", body) {
@@ -1130,11 +1114,11 @@ func TestConsoleBoundaryWalkStepsOverNodeModules(t *testing.T) {
 		}
 	}
 	const visible = "internal/visible/probe.go"
-	const modules = "internal/cli/node_modules/dep/probe.go"
-	const ignoredByModule = "internal/module-ignored/probe.go"
+	const modules = "internal/node_modules/dep/probe.go"
+	const consoleModules = "console/node_modules/y/y.go"
 	plant(visible)
 	plant(modules)
-	plant(ignoredByModule)
+	plant(consoleModules)
 	ignored := []string{
 		".worktrees/wt/internal/cli/probe.go",
 		".claude/worktrees/wt/internal/cli/probe.go",
@@ -1144,24 +1128,8 @@ func TestConsoleBoundaryWalkStepsOverNodeModules(t *testing.T) {
 		plant(rel)
 	}
 
-	// The install tree a worktree links instead of installing: the same name,
-	// a symlink rather than a directory. It is built outside the tree the walk
-	// is given, so a walk that followed it would be reading a path that is not
-	// under root at all -- which is the point.
-	elsewhere := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(elsewhere, consoleNodeModulesDirName, "dep"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(elsewhere, consoleNodeModulesDirName, "dep", "probe.go"), []byte(body), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(root, consoleDirName), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(filepath.Join(elsewhere, consoleNodeModulesDirName), filepath.Join(root, consoleDirName, consoleNodeModulesDirName)); err != nil {
-		t.Fatal(err)
-	}
-
+	// With no `ignore` directive, node_modules is read like any other
+	// directory: the go tool treats its packages as this module's.
 	files, err := consoleBoundaryWalk(root, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -1169,13 +1137,11 @@ func TestConsoleBoundaryWalkStepsOverNodeModules(t *testing.T) {
 	if !slices.Contains(files, visible) {
 		t.Errorf("the walk did not read %s, a visible .go file mentioning a %s/ path: the skip is too wide and the boundary would have a hole in it (%v)", visible, consoleDirName, files)
 	}
-	if !slices.Contains(files, ignoredByModule) {
-		t.Errorf("the walk did not read %s although it was told to ignore nothing: only a name it is told about or a directory go.mod declares is stepped over (%v)", ignoredByModule, files)
+	if !slices.Contains(files, modules) {
+		t.Errorf("the walk did not read %s: node_modules is only ignored when go.mod says `ignore ./node_modules`, and this walk was told nothing was ignored (%v)", modules, files)
 	}
-	for _, rel := range files {
-		if strings.Contains(rel, consoleNodeModulesDirName+"/") {
-			t.Errorf("the walk read %s: %s is stepped over by name at any depth, directory or symlink to one, so nothing under an install tree is part of this scan (%v)", rel, consoleNodeModulesDirName, files)
-		}
+	if !slices.Contains(files, consoleModules) {
+		t.Errorf("the walk did not read %s: the go tool builds a .go file under console/node_modules like any other (go list ./... prints github.com/dimipaun/fugaro/console/node_modules/y), so stepping over that tree reopens the hole this test exists to keep shut (%v)", consoleModules, files)
 	}
 	for _, rel := range ignored {
 		if slices.Contains(files, rel) {
@@ -1183,14 +1149,15 @@ func TestConsoleBoundaryWalkStepsOverNodeModules(t *testing.T) {
 		}
 	}
 
-	// The module's own `ignore` directive still steps a directory out, and it
-	// is the module that says so rather than a name the walk knows.
-	files, err = consoleBoundaryWalk(root, []string{"internal/module-ignored"})
+	// With `ignore ./internal/node_modules` declared, the walk follows the
+	// module and steps out of it -- the same file, the opposite answer, which
+	// is the whole of the difference between the two halves.
+	files, err = consoleBoundaryWalk(root, []string{"internal/node_modules"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if slices.Contains(files, ignoredByModule) {
-		t.Errorf("the walk read %s although it was told go.mod ignores that directory (%v)", ignoredByModule, files)
+	if slices.Contains(files, modules) {
+		t.Errorf("the walk read %s although it was told go.mod ignores that directory (%v)", modules, files)
 	}
 	if !slices.Contains(files, visible) {
 		t.Errorf("an `ignore` directive took the walk past %s as well: ignoring one directory must not stop the scan (%v)", visible, files)
@@ -1203,19 +1170,17 @@ func TestConsoleBoundaryWalkStepsOverNodeModules(t *testing.T) {
 	}
 }
 
-// TestConsoleBoundaryWalkRefusesWhatIsNotARegularFile holds the other half of
-// the walk's rule, and it is the half that keeps the scan from hanging: a .go
-// entry that is not a regular file is a refusal, not a silent skip and not a
-// read.
+// TestConsoleBoundaryWalkRefusesWhatIsNotARegularFile holds the walk's other
+// rule: a .go entry that is not a regular file is a refusal, not a silent skip
+// and not a read.
 //
-// The read is what the test would otherwise do: os.ReadFile on a FIFO blocks
-// until a writer opens it, and none ever does, so a console/node_modules that
-// held a FIFO named *.go hung this scan instead of failing it -- past the
-// package's timeout, with nothing but a goroutine dump to say why. The go tool
-// builds a symlinked .go file like any other, so a link cannot be stepped over
-// either: that would quietly shorten the scan and leave the boundary a way
-// around. Both are refused by name, and this test is hermetic -- a temp tree
-// and no repository write.
+// The go tool builds a symlinked .go file like any other, so a link cannot be
+// stepped over -- that would quietly shorten the scan and leave the boundary a
+// way around. Anything else that is not a regular file (a FIFO, a device, a
+// socket) is a read that may never return, which is what hung this scan in the
+// first place; the FIFO half is in docs_console_boundary_unix_test.go, since
+// making one is a unix call. This test is hermetic: a temp tree, no repository
+// write.
 func TestConsoleBoundaryWalkRefusesWhatIsNotARegularFile(t *testing.T) {
 	root := t.TempDir()
 	const body = "package probe\n\nvar zzzConsoleDoc = \"console/docs/json-contract.md\"\n"
@@ -1248,26 +1213,6 @@ func TestConsoleBoundaryWalkRefusesWhatIsNotARegularFile(t *testing.T) {
 		t.Error("the walk read a symlinked .go file: the go tool builds one like any other, so stepping over it would leave the boundary a way around")
 	} else if !strings.Contains(err.Error(), "internal/linked/probe.go") {
 		t.Errorf("the walk refused a symlinked .go file without naming it: %v", err)
-	}
-	if err := os.Remove(link); err != nil {
-		t.Fatal(err)
-	}
-
-	// A FIFO named *.go: opening it is a read that never returns, so the walk
-	// refuses it -- and this call returning at all is the assertion that it did
-	// not block.
-	fifo := filepath.Join(root, "internal", "fifo", "probe.go")
-	if err := os.MkdirAll(filepath.Dir(fifo), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	_, err = consoleBoundaryWalk(root, nil)
-	if err == nil {
-		t.Error("the walk read a FIFO named *.go: opening one is a read that may never return, so it must be refused rather than opened")
-	} else if !strings.Contains(err.Error(), "internal/fifo/probe.go") {
-		t.Errorf("the walk refused a FIFO named *.go without naming it: %v", err)
 	}
 }
 
