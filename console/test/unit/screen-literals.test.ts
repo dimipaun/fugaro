@@ -1902,6 +1902,7 @@ describe('no module under src/renderer writes an inline style', () => {
       'manage/shell.ts',
       'manage/types.ts',
       'new-bridge.ts',
+      'perf.ts',
       'prewarm.ts',
       'screens/accountkeys.ts',
       'screens/coordinator.ts',

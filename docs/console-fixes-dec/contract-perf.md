@@ -82,7 +82,7 @@ load never fails because a timing could not be reported.
 
 ## The one edit outside C-PERF's own files
 
-`console/test/unit/screen-literals.test.ts` pins the list of shared modules it scans as an exact set,
-on purpose: "a module added to the renderer is a deliberate edit here". `../../shared/perf.ts` is
-added to that list, and that is the whole of the change to that file. C-PERF adds no dependency, no
-build step and no fixture.
+`console/test/unit/screen-literals.test.ts` pins, as exact sets, the shared modules and the whole
+renderer tree it scans, on purpose: "a module added to the renderer is a deliberate edit here".
+`../../shared/perf.ts` joins the shared list and `perf.ts` joins the renderer list; those two entries
+are the whole of the change to that file. C-PERF adds no dependency, no build step and no fixture.
