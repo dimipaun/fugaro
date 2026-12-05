@@ -6226,6 +6226,7 @@ Flags:
 
 Subcommands:
 
+- `fugaro orchestrator compact` -- Drop the state's aged-out history until it is back under its size target
 - `fugaro orchestrator events` -- Read the orchestrator's audit log
 - `fugaro orchestrator import` -- Load a plan's graph, or the one-time session dump, into the orchestrator
 - `fugaro orchestrator install` -- Install or re-render the login unit that runs the daemon
@@ -6236,6 +6237,45 @@ Subcommands:
 - `fugaro orchestrator state` -- Print the orchestrator's state: the generated summary of its live node
 - `fugaro orchestrator status` -- Report the login unit that runs the daemon
 - `fugaro orchestrator uninstall` -- Remove the login unit that runs the daemon
+
+## `fugaro orchestrator compact`
+
+Drop the state's aged-out history until it is back under its size target
+
+Compact the project's orchestrator state: drop the history the loop no longer
+needs — the lapsed pause questions, the finished items, the resolved decisions
+and the old intents and facts its own retention would drop — until the node is
+back under its compact target. It is the way out of a node over its size
+target, where every other write is refused: it only ever shrinks, so it lands
+where nothing else can, and it drops nothing a live reader needs.
+
+The daemon runs it by itself, before each tick's fold, so a node corrects
+itself with no person. This command is the same compaction by hand. --dry-run
+prints what it would drop and writes nothing; a node already under the target
+is left alone and no revision is spent. There is no confirmation and nothing
+waits on stdin.
+
+--name compacts one of the project's named orchestrators instead of the
+project's own: `--name night` compacts `<project>~night`.
+
+Usage: `fugaro orchestrator compact`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--dry-run` | bool | `false` | no | print what a compaction would drop and write nothing |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `-h`, `--help` | bool | `false` | no | help for compact |
+| `--json` | bool | `false` | no | print machine-readable output |
+| `--name` | string | "" | no | which of the project's orchestrators to act on: `--name night` is the named orchestrator <project>~night, and no --name is the project's own |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
+
+Subcommands:
+
+This command has no subcommands.
 
 ## `fugaro orchestrator events`
 
@@ -6574,6 +6614,7 @@ Flags:
 | `--offline` | bool | `false` | no | print the brief the daemon cached at session start, reaching no network (goes with --brief) |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
+| `--sizes` | bool | `false` | no | print the node's bytes per section and its biggest entries, over its size target or under it |
 
 Subcommands:
 

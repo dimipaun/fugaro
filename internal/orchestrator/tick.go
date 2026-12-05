@@ -1179,6 +1179,15 @@ func (c *cycle) run(ctx context.Context) error {
 	}
 	c.now = stamp(now)
 
+	// A node over its size target refuses every write, this cycle's fold and
+	// launch included. The compaction is the one write the fence lets through
+	// over target (OpCompact, patch.go), and it comes first so that everything
+	// this cycle derives — the fold, the counts, the plan — is derived from the
+	// node back under its target rather than from one that can take no write.
+	if err := c.compactNode(ctx); err != nil {
+		return c.settled(err)
+	}
+
 	reports, err := c.tick.Runs.Runs(ctx, c.openRunIDs())
 	if err != nil {
 		return err
@@ -1357,6 +1366,49 @@ func (c *cycle) releaseClaims(ctx context.Context) error {
 	return c.tick.Claims.Refresh(ctx, held)
 }
 
+// compactNode brings the state node back under its size target before anything
+// this cycle derives is derived from it (compact.go, OpCompact). It is only
+// ever a compaction: the node is over MaxStateBytes, so the one write that may
+// land over target is exactly the one this method makes, and it lands first, so
+// that the fold's own patch and every later write of the cycle meet a node back
+// under its target.
+//
+// A cycle that cannot read the node, or that no longer holds it, compacts
+// nothing: the state is not this cycle's to write. A node with nothing
+// droppable left stays over target and the cycle goes on to fail closed as it
+// did before — the compaction is a repair, and one that cannot be made is not a
+// new refusal.
+//
+// The line in the audit log is evidence of the write and not the write itself:
+// a log this package cannot append fails the cycle with its error, as the
+// refusal's own line does, and the compaction has already landed.
+func (c *cycle) compactNode(ctx context.Context) error {
+	c.bind(0)
+	if !c.fresh || !OverCap(c.state) {
+		return nil
+	}
+	_, rep := Compact(c.state, c.now)
+	if len(rep.Dropped) == 0 {
+		return nil
+	}
+	next, err := Apply(c.state, Patch{BaseRev: c.state.Rev, Ops: []Op{{Op: OpCompact}}}, Actor{Class: Daemon, Now: c.now})
+	if err != nil {
+		return err
+	}
+	if err := c.commit(ctx, next); err != nil {
+		return err
+	}
+	if c.tick.Audit == nil {
+		return nil
+	}
+	_, err = c.tick.Audit.Append(ctx, Entry{
+		Subject:    StateNode,
+		Transition: CompactTransition(next.Rev),
+		Text:       rep.Text(),
+	})
+	return err
+}
+
 // fold writes what the finished runs mean into the items, and says so once the
 // write has landed. It is also where a run the workspace's credentials service
 // refused is noticed: the marker is the run's own record's, and the seam that
@@ -1433,14 +1485,14 @@ func (c *cycle) fold(ctx context.Context, reports []RunReport) error {
 // intents — and it is the state node whose question a person answers.
 //
 // A sibling over its size cap is skipped, and this is that node's own affair as
-// much as the plan it is not given is: Apply validates the state a patch is made
-// from as well as the one it makes, so the fold of an over-cap node is a patch
-// the database refuses — and that refusal is this step's error, which ends the
-// whole cycle before the state node's merge and its launches (X4: a node over
-// its cap stops that node alone). The runs the skipped node holds are left
-// unfolded and unreported, which is the same place the node is in for the plan:
-// nothing this release writes can land on a document ValidateState refuses both
-// ways, so there is no fold to make and no launch to hold back.
+// much as the plan it is not given is: Apply refuses a patch whose result is
+// over the cap, so the fold of an over-cap node is a patch the database refuses
+// — and that refusal is this step's error, which ends the whole cycle before the
+// state node's merge and its launches (X4: a node over its cap stops that node
+// alone). The runs the skipped node holds are left unfolded and unreported,
+// which is the same place the node is in for the plan: nothing this release
+// writes can land on a document over its cap, so there is no fold to make and no
+// launch to hold back.
 func (c *cycle) foldNode(ctx context.Context, reports []RunReport) error {
 	if OverCap(c.state) {
 		return nil

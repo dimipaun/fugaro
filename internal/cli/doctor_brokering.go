@@ -124,43 +124,6 @@ func credentialsServiceDeploys(lc *localcfg.Config, repo string) map[string]bool
 	return out
 }
 
-// doctorPerAccountJobs is doctor's report of every per-account job the
-// installation still names: a named Claude account derives no job, account or
-// secret of its own any more (JX6, F48), so a variant the credentials service's
-// table still carries is a job nothing launches on, and `fugaro update` is what
-// retires it.
-//
-// It reads the table the service was deployed with (infra.CredentialsJobAccounts,
-// which still counts a named account's variant until JX7 plans none) and never
-// derives a variant itself: the account is a run's credential and no job axis,
-// and a command that computed the name would be the very derivation JX6
-// removes.
-func doctorPerAccountJobs(lc *localcfg.Config) []doctorCheck {
-	jobs, err := infra.CredentialsJobAccounts(lc)
-	if err != nil {
-		return nil
-	}
-	deploys := map[string]map[string]bool{}
-	var retired []string
-	for _, j := range jobs {
-		set, seen := deploys[j.Repo]
-		if !seen {
-			set = credentialsServiceDeploys(lc, j.Repo)
-			deploys[j.Repo] = set
-		}
-		if set[j.Workflow] {
-			continue
-		}
-		retired = append(retired, pluginwire.Printable(j.Repo)+" ("+pluginwire.Printable(j.Workflow)+")")
-	}
-	if len(retired) == 0 {
-		return nil
-	}
-	return []doctorCheck{{ID: "per-account-jobs", Severity: "info",
-		Problem: fmt.Sprintf("named Claude account(s) still name per-account job(s) %s: a named account is a run's credential and no job axis, so these are jobs nothing launches on and %s retires them", strings.Join(retired, ", "), selfCommand()+" update"),
-		Fix:     selfCommand() + " update: it retires every per-account job and moves the repository's launches to the job its profile and catalog entry name"}}
-}
-
 // doctorCredentialsServiceDeployed is doctor's "credentials-service-deployed"
 // check: what the installation's credentials service is, said in one line —
 // converged on or not, deployed or not, and, when it is deployed and every job
@@ -1434,8 +1397,8 @@ func doctorBitbucketDirect(ctx context.Context, lc *localcfg.Config, repo, provi
 	// Every job the repository was deployed as: one per workflow, the job
 	// carrying no account segment (JX6). A named Claude account no longer runs
 	// a workflow as a job of its own, so a per-account variant still deployed is
-	// nothing this check derives or reads — it is what `fugaro update` retires,
-	// and doctorPerAccountJobs names it as being retired. The workflows are the
+	// nothing this check derives or reads — it is what `fugaro update` retires.
+	// The workflows are the
 	// local config's own record of what was deployed, unioned with the
 	// checkout's, since a job outlives the fugaro.yaml entry that made it.
 	workflows := slices.Clone(lc.Repos[repo].Workflows)

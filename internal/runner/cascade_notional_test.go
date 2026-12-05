@@ -119,7 +119,7 @@ func newCascade(t *testing.T, cfg string, svc *cascadeService) *bk {
 	// the job a run is in is the platform's own report of its execution.
 	h.deps.Local = false
 	h.deps.Project = "aurora"
-	h.deps.Execution = cloudRunExecution(gcp.JobName(repoSlug, gcp.WorkflowVariant("app", "")))
+	h.deps.Execution = cloudRunExecution(gcp.JobName(repoSlug, "app"))
 	g := &gw{harness: h, fake: fake, up: up.URL, logs: logs}
 	// The switch is what makes the calls go through the service at all (O2):
 	// without it the run does not start.
