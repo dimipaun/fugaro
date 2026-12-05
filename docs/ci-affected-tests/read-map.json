@@ -10108,6 +10108,7 @@
     {
       "package": "./internal/credsvc",
       "reads": [
+        "*",
         "cmd/fugaro/**",
         "deploy/terraform/**",
         "deploy/terraform/gcp/modules/installation/build_identity.tf",
@@ -10170,6 +10171,7 @@
         "internal/coordpath/**",
         "internal/craft/**",
         "internal/creds/**",
+        "internal/credsvc/*",
         "internal/credsvc/**",
         "internal/credsvc/*.go",
         "internal/credsvc/auth.go",
