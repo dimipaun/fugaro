@@ -1,0 +1,61 @@
+{
+ "schema_version": 3,
+ "plan": "docs/shared-table-removal/implementation-plan.md",
+ "stream": "cli",
+ "nodes": [
+  {
+   "id": "T1",
+   "title": "the refresh holds the shared and review tables to the declared jobs, switch or not",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/infra/tfvars.go",
+     "internal/infra/credentials_tables_test.go",
+     "internal/infra/credentialsvars_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T2",
+   "title": "update drops the retired jobs' rows in the same run, and says so",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/update_retire_jobs.go",
+     "internal/cli/init_stages.go",
+     "internal/cli/update_retire_jobs_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T3",
+   "title": "D3472's amendment",
+   "run": null,
+   "version": null,
+   "tier": "trivial",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "docs/update-overhaul/reconciliation.md"
+    ]
+   }
+  }
+ ],
+ "edges": [
+  {
+   "task": "T2",
+   "needs": "T1",
+   "reason": "T2's tests assert the rows T1's refresh drops: behaviour, not an interface"
+  }
+ ],
+ "decoupling": []
+}
