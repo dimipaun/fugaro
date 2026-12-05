@@ -15,10 +15,14 @@ The spec is one capability (an agent that audits and reports), so there is no ca
   the report keeps at most 25.
 - **A4.** "No cloud calls" covers `fugaro` commands that read the cloud (`settings`, `runs ls`,
   `doctor`). The agent reads the checkout and `git` only.
-- **A5.** "Launcher" is the launch path of `fugaro run` (`internal/cli/run.go`) and the credentials
-  service's launcher class (`FUGARO_LAUNCHER_ACCOUNTS` in `internal/cli/credentials_serve.go`).
-  "Deployer" is `internal/infra` (the tfvars derivation, `projectjobs.go`) and the `setup` and
-  `update` stages that drive it (`internal/cli/init_stages.go`, `internal/cli/update_*.go`).
+- **A5.** "Launcher" is the launch path of `fugaro run` (`internal/cli/run.go`) and the launcher
+  class the credentials service and intake admit (`FUGARO_LAUNCHER_ACCOUNTS`, read in
+  `internal/cli/credentials_serve.go` and `internal/cli/intake_serve.go`). "Deployer" has two readings:
+  the managed-deployer identity (`deploy/terraform/gcp/modules/installation/deployer.tf`, D75), and the
+  code that derives and applies the installation (`internal/infra`: `tfvars.go`, `projectjobs.go`;
+  the `setup` and `update` stages in `internal/cli/init_stages.go` and `internal/cli/update*.go`). The
+  spec's "deployer refusal" is the second; the first pass covers both, the identity as a likely
+  deliberate boundary.
 
 ## 2. Spec concept against what the repository already has
 
@@ -47,9 +51,17 @@ The spec is one capability (an agent that audits and reports), so there is no ca
     (`deploy/terraform/gcp/modules/installation/variables.tf`) requires "at least one job";
   - `credentials.tf` in the same module renders it into `FUGARO_JOB_ACCOUNTS`, and `mobile_service.tf`
     renders the same value into the mobile service;
-  - `serveCredentials` (`internal/cli/credentials_serve.go`) reads it once at start;
+  - `serveCredentials` (`internal/cli/credentials_serve.go`) reads it once at start, and
+    `credentialsServiceJobAccounts` in the same file refuses an empty one ("names no job");
+  - `credsvc.NewServer` (`internal/credsvc/server.go`) refuses a service with "no repository table";
   - `credsvc.NewAuthenticator` (`internal/credsvc/auth.go`) refuses a configuration with no job
-    account of any class.
+    account of any class;
+  - the deployer skips the service: `deployCredentialsService` (`internal/cli/init_stages.go`) prints
+    "the credentials service is not deployed" when `infra.CredentialsInstallationFacts` refuses;
+  - the ordering message: `bundleNextStep` (`internal/cli/creds.go`) reads
+    `infra.CredentialsNamesRepositoryJob` and answers "merge fugaro.yaml, run `fugaro setup`, then set
+    the key", the spec's ordering signal word for word;
+  - `doctor` reads the same facts (`internal/cli/doctor_brokering.go`).
 
   Consequence: the first pass must report this coupling with every guard above, or the agent's brief
   is defective (D3743). This is the report's acceptance test.
@@ -58,8 +70,9 @@ The spec is one capability (an agent that audits and reports), so there is no ca
   Consequence: the signals are patterns to search for, not literal strings.
 - **F5. Gap.** The spec's Rules call a deliberate boundary "class B"; its classes are C and S, and its
   Output calls it a verdict. B1–B19 are also taken by the repo-coupling audit. Resolution R1.
-- **F6. Gap.** `SECURITY.md` ("The credentials service") and the code comments cite D143 (fail closed)
-  for the empty-table refusal. A seed of documented boundaries (D3744) would exempt the calibration
+- **F6. Gap.** The code comments on the empty-table refusals (`NewAuthenticator`,
+  `credentialsServiceJobAccounts`) justify them as fail closed (D143), and `SECURITY.md` ("The
+  credentials service") cites D143 for refusing callers on an empty shared table. A seed of documented boundaries (D3744) would exempt the calibration
   case if a document's say-so were enough. Resolution R2.
 - **F7. Exists, elsewhere.** The table already has owners: `docs/job-model/spec.md` ("What goes": the
   repository comes from the run identity), `docs/provider-routes-onboarding` open item O2, and the
@@ -83,7 +96,15 @@ The spec is one capability (an agent that audits and reports), so there is no ca
   frontmatter check, and the agent's real test is the calibration case (F3) in the report.
 - **F14. Gap.** "Ranked by cost to a user" has no measure. Resolution R3.
 - **F15. Rule.** `.claude/**` and an agent's prompt are security paths (CLAUDE.md's reviewer routing).
-  Consequence: the agent file and its format contract are reviewed at opus.
+  Consequence: the agent file is reviewed at opus. Once merged, every non-review run on this
+  repository loads it, so its description says to use it only when an audit is asked for.
+- **F16. Exists (a class S candidate).** `mobile_service.tf` renders `FUGARO_JOB_ACCOUNTS` into the
+  mobile service, and `mobileServiceConfig` (`internal/cli/credentials_mobile.go`) never reads it.
+  Consequence: a rendered and unread input; the first pass classifies it.
+- **F17. Rule.** The repository is public, and `SECURITY.md` says to report a vulnerability through
+  GitHub's private vulnerability reporting, never in public. Resolution R4.
+- **F18. Gap.** The owner's checkout holds untracked files, and a Terraform plan file can hold secret
+  values. Resolution R5.
 
 ## 4. Resolutions
 
@@ -94,7 +115,15 @@ The spec is one capability (an agent that audits and reports), so there is no ca
   finding says which part of the reason lapsed. This is the spec's method step 3 applied to the seed.
 - **R3.** The ranking: first who hits it (every new project, then every repository change, then
   operators only), then how often, then how the user learns of it (a refusal that names the cause
-  ranks below one that does not). The format contract (C1) states it.
+  ranks below one that does not). The plan's Formats state it.
+- **R4.** A real defect that weakens a trust boundary goes to private vulnerability reporting
+  (`SECURITY.md`). The report keeps one line saying a finding was reported privately, with its class
+  and area only. Each pass's reviewer checks this before merge.
+- **R5.** The auditor works in a clean worktree at a stated commit and reads tracked files only
+  (`git ls-files`). Its tools are Read, Grep and Glob, plus Bash only if the frontmatter can hold Bash
+  to `git log`, `git show` and `git grep`; otherwise no Bash, and the executor runs the `git log`
+  checks the spec asks for (U2). After each pass `git status --porcelain` is empty. This enforces
+  D3740's read-only, so it needs no new decision.
 
 ## 5. Decisions
 
@@ -125,5 +154,4 @@ None.
 - **U2.** Whether a `tools` list in an agent's frontmatter can hold Bash to read-only commands. Assumed
   not: read-only rests on the brief and on the absence of Edit and Write. The first local run settles
   what the tool allows.
-- **U3.** Whether the mobile service reads `FUGARO_JOB_ACCOUNTS` at runtime. Only its Terraform
-  rendering was read. The first pass settles it (F3).
+- **U3.** Settled by review round 1: it does not (F16).

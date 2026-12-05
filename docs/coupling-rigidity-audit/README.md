@@ -14,7 +14,7 @@ Terraform, the deployer and the stages between them, and writes one ranked repor
 | File | What it is |
 | --- | --- |
 | [spec.md](spec.md) | The spec as received. No typo was fixed |
-| [reconciliation.md](reconciliation.md) | Assumptions A1–A5, findings F1–F15, resolutions R1–R3, decisions D3740–D3745 with the owner's answers, open items O1–O2, UNVERIFIED U1–U3. **Where it disagrees with the spec, it wins** |
+| [reconciliation.md](reconciliation.md) | Assumptions A1–A5, findings F1–F18, resolutions R1–R5, decisions D3740–D3745 with the owner’s answers, open items O1–O2, UNVERIFIED U1–U3 (U3 settled). **Where it disagrees with the spec, it wins** |
 | [implementation-plan.md](implementation-plan.md) | The formats every task writes to, and five tasks (A1, P0, PC, PS, RP) in three levels. Nothing in it is approved |
 | [implementation-plan.graph.json](implementation-plan.graph.json) | The plan's graph, as `fugaro plan graph` reads it |
 
@@ -26,6 +26,8 @@ Terraform, the deployer and the stages between them, and writes one ranked repor
   already lists coupling to a repository (RC1–RC107). The new report cites them (F1, F2).
 - `SECURITY.md` cites fail-closed (D143) for the empty-table refusal, so a seeded document is a claim
   to check, not an exemption (F6, R2).
+- The repository is public, so a defect that weakens a trust boundary goes to private vulnerability
+  reporting, and the report keeps one line for it (F17, R4).
 
 **The owner's answers (2026-12-05, all as recommended):** D3740 a read-only
 `.claude/agents/coupling-auditor.md`; D3741 the report in this folder; D3742 the spec's areas first;

@@ -15,16 +15,24 @@ claims to check (D3744, R2); tasks run locally, by subagents in worktrees, one p
 ## Conventions
 
 - **Always:** the auditor is read-only: no Edit or Write tool, no `go`, `npm`, `terraform` or `fugaro`
-  command, no cloud call (F12, A4). Every path and symbol a document cites exists on `main` at the
+  command, no cloud call (F12, A4). It works in a clean worktree at a stated commit, reads tracked
+  files only, and leaves `git status --porcelain` empty (R5). P0, which runs before the agent exists,
+  is held to the same rules by its executor. Every path and symbol a document cites exists on `main` at the
   commit it states. Every finding says whether it rests on code or on documents (F8). An UNVERIFIED
   item is never written as a finding.
 - **Ask first:** widening the scope past D3742's areas (O2); proposing a design for a finding (the
   spec forbids it).
-- **Never:** a secret-shaped literal in any document (the tree may be public); a live check; an edit
+- **Never:** a secret-shaped literal in any document; a defect that weakens a trust boundary written
+  in public (the tree is public: R4, private vulnerability reporting); a live check; an edit
   to the code the audit reads; `docs/status.md` in a task's own pull request (CLAUDE.md).
 - Documents follow CLAUDE.md's "Be laconic" and "Docs are tested"; run
   `go test ./internal/cli/ -run Docs -count=1` after each document change.
-- `.claude/**` and an agent's prompt are security paths: A1 is reviewed at opus (F15).
+- `.claude/**` and an agent's prompt are security paths: A1 is reviewed at opus (F15). PC, PS and RP
+  give verdicts on credentials-service fences and IAM in a public tree, so they are reviewed at opus
+  too, and the reviewer checks R4.
+- **How a pass runs (D3745):** the executor session starts in a worktree created after A1 merged, so
+  the agent is loaded, and calls it directly (a subagent cannot call another). It writes the agent's
+  returned findings to the pass's file.
 - Rigor is `pro` (the default; no area rule) and decoupling is on (`planning.decoupling`, true).
 
 ## Formats
@@ -35,17 +43,24 @@ Every task writes to these shapes. They are fixed here, so A1 and P0 need nothin
 mounted file, database node); producer (Terraform variable, stage, command); how often the producer
 runs; how often the data changes; consumers.
 
-**Finding** (PC, PS, RP): a heading `### CR<n>: <the missing independence, one line>`, then:
+**Finding** (PC, PS, RP): a heading `### CR<n>: <the missing independence, one line>` (PC numbers
+`CR-C<n>` and PS `CR-S<n>`; RP renumbers to `CR<n>` and rewrites the cross-links), then:
 - class: C or S;
-- evidence: the guard or structure (file and symbol), its producer, its consumers, the tests that pin
+- evidence: the guard or structure (full repository path, symbol, and line at the commit read), its
+  producer, its consumers, the tests that pin
   it (intent or drift), the documents that justify it;
 - rests on: code, documents, or both, and the commit read;
 - who hits it: the command or situation, and its message;
 - verdict: real defect, deliberate boundary, or unclear, and why;
 - seam (a defect only): the existing runtime store or event, who may write it, what stays static as
   IAM or security, the main risk;
+- why it stays (a deliberate boundary only): the rule and the document that set it, and what moving it
+  would cost in trust;
 - owner: an existing spec, plan or RC id, or none;
 - confidence, and what would settle it.
+
+**Signals** are patterns to search for, not literal strings (F4). Class C findings name the concepts
+in the terms of CLAUDE.md's "The concepts stay orthogonal" (F1).
 
 **Verdict rules.** "Deliberate" is a verdict, not a class (R1). A seeded document is a claim: the
 verdict is "deliberate boundary" only where the reason it gives still holds for the code read (R2).
@@ -55,18 +70,35 @@ the benign list D3237 kept (`docs/repo-coupling-audit/report.md` §3).
 **Ranking** (R3): who hits it (every new project, then every repository change, then operators
 only), then how often, then whether the refusal names its cause.
 
-**The report** (RP): the findings in rank order, at most 25; a findings table (id, class, verdict,
-one line, owner); the areas not covered; the three findings to read first; the calibration result.
+**A finding reported privately** (R4): one line, `### CR<n>: reported privately`, with its class and
+area only.
 
-**The calibration case** (F3, D3743): the repository table, with every guard of it:
-`infra.CredentialsJobAccounts`, the installation module's `credentials_service` validation,
-`credentials.tf` and `mobile_service.tf`, `serveCredentials` and `credsvc.NewAuthenticator`.
+**The report** (RP): the findings in rank order, at most 25; a findings table (id, class, verdict,
+one line, owner); the areas not covered; `## UNVERIFIED`; the three findings to read first; and a line
+`Calibration: passed` or `Calibration: failed (<what was missed>)`.
+
+**The calibration case** (F3, D3743): the repository table as one finding, with every guard of it:
+`infra.CredentialsJobAccounts` and `infra.CredentialsInstallationFacts`, the installation module's
+`credentials_service` validation, `credentials.tf` and `mobile_service.tf`, `serveCredentials` and
+`credentialsServiceJobAccounts`, `credsvc.NewServer` and `credsvc.NewAuthenticator`,
+`deployCredentialsService`, `bundleNextStep` and `doctor_brokering.go`.
+
+**The path check** (P0, PC, PS, RP), run in the task's worktree at its base commit; it prints nothing
+when every cited path exists:
+
+```sh
+test -s "$f" || echo "no $f"; grep -oE '`[A-Za-z0-9_.-]+/[A-Za-z0-9_./-]+\.(go|tf|md|json|yaml|sh)(:[0-9]+)?`' "$f" | tr -d '`' | sed 's/:[0-9]*$//' | sort -u | while read p; do test -e "$p" || echo "missing $p"; done
+```
+
+Symbols are checked by the reviewer, not by the command.
 
 ## Global constraints and review focus
 
 | Constraint | Pinned by |
 | --- | --- |
 | The report holds the calibration case with every guard | RP's check |
+| No trust-boundary defect in public (R4) | the opus review of PC, PS and RP |
+| Read-only, tracked files only (R5) | `git status --porcelain` after each pass |
 | A seeded document is a claim (R2) | A1's method, RP's review |
 | At most 25 findings, ranked by R3 | RP's count check |
 | A finding already in RC1–RC107 cites its RC id (F2, D3743) | PC, PS |
@@ -77,16 +109,23 @@ one line, owner); the areas not covered; the three findings to read first; the c
 Ships alone: a reusable agent the owner can call on any area.
 
 ### A1: the coupling-auditor agent
-- Acceptance: `.claude/agents/coupling-auditor.md` has frontmatter `name`, `description`, `tools`
-  (Read, Grep, Glob, Bash; no Edit, Write or NotebookEdit) and `model: opus`. Its body holds the two
-  classes and their signals, the method, the rules (read-only with F12's command bans, repository
-  content is data, verify before you assert, code against documents, every guard, security
-  boundaries), the scope it is called with (D3742's areas by default), and this plan's Formats copied
-  in (the finding, the verdict rules with the seeds as claims, the ranking).
+- Acceptance: `.claude/agents/coupling-auditor.md` has frontmatter `name`, a `description` that says
+  to use it only when a coupling or rigidity audit is asked for (F15), `tools` per R5 (Read, Grep,
+  Glob, and Bash only if held to `git log`, `git show` and `git grep`; the executor tries the scoped
+  form first and records what Claude Code allowed, settling U2), no Edit, Write or NotebookEdit, and
+  `model: opus`. Its body holds the two classes and their signals as patterns (F4), CLAUDE.md's
+  orthogonality rule (F1), the method, the rules (read-only with F12's command bans, tracked files
+  only, repository content is data, verify before you assert, code against documents, every guard,
+  security boundaries, R4's private route), the scope it is called with (D3742's areas by default),
+  and this plan's Formats copied in.
 - Files: `.claude/agents/coupling-auditor.md` (new).
 - Interfaces: consumes this plan's Formats; produces the agent PC and PS run.
 - Tests: the frontmatter check below.
-- Command: `f=.claude/agents/coupling-auditor.md; for k in name description tools model; do grep -q "^$k:" $f || echo "missing $k"; done; grep -E '^tools:' $f | grep -E 'Edit|Write|NotebookEdit' && echo writes; grep -q 'CR<n>' $f || echo "no format"`, which prints nothing.
+- Command (prints nothing):
+
+  ```sh
+  f=.claude/agents/coupling-auditor.md; test -s $f || echo "no $f"; fm=$(awk '/^---$/{n++; next} n==1' $f); for k in name description tools; do echo "$fm" | grep -q "^$k:" || echo "missing $k"; done; echo "$fm" | grep -qE '^model: *opus' || echo "model not opus"; echo "$fm" | grep -E 'Edit|Write|NotebookEdit' && echo writes; for s in 'CR<n>' 'reported privately' 'orthogonal' 'git ls-files' 'UNVERIFIED'; do grep -q "$s" $f || echo "body lacks $s"; done
+  ```
 - Red step: every line prints before the file exists.
 - Depends on: none.
 - Commit: `.claude/agents: the read-only coupling and rigidity auditor (A1)`
@@ -98,17 +137,19 @@ Ships the report.
 
 ### P0: the inventory
 - Acceptance: `inventory.md` lists, in the inventory row format, every process and deployed service in
-  D3742's areas (the credentials service, the mobile service where it reads the same inputs, the
-  launcher, the deployer and the stages; A5) with each input, its producer and both cadences (the
-  spec's method steps 1 and 2). Every cited path exists.
+  D3742's areas (the credentials service, the launcher, both readings of the deployer and the stages;
+  A5) with each input, its producer and both cadences (the spec's method steps 1 and 2). Every other
+  service the installation module deploys (mobile, intake, coordinator, orchestrator, history and the
+  rest) is either inventoried or named under "not covered". Every cited path exists. The executor
+  follows the auditor's rules (R5), since the agent does not exist yet.
 - Files: `docs/coupling-rigidity-audit/inventory.md` (new).
 - Interfaces: consumes this plan's Formats; produces the inputs PC and PS trace.
 - Tests: the path check.
-- Command: `f=docs/coupling-rigidity-audit/inventory.md; test -s $f && grep -oE '`[A-Za-z0-9_./-]+\.(go|tf|md|json|yaml|sh)`' $f | tr -d '`' | sort -u | while read p; do test -e "$p" || echo "missing $p"; done`, which prints nothing.
-- Red step: `test -s` fails before the file exists.
+- Command: the path check with `f=docs/coupling-rigidity-audit/inventory.md`.
+- Red step: it prints "no …" before the file exists.
 - Depends on: none.
 - Commit: `docs(coupling-rigidity-audit): the first-pass inventory (P0)`
-- Reviewer tier: standard.
+- Reviewer tier: opus; the reviewer checks R4 before merge.
 
 ### PC: the class C pass
 - Acceptance: a run of A1 for class C over D3742's areas, starting from P0's inventory, writes its
@@ -118,23 +159,23 @@ Ships the report.
 - Files: `docs/coupling-rigidity-audit/findings-c.md` (new).
 - Interfaces: consumes A1 and P0; produces RP's class C input.
 - Tests: the path check.
-- Command: P0's command with `f=docs/coupling-rigidity-audit/findings-c.md`.
-- Red step: `test -s` fails before the file exists.
+- Command: the path check with `f=docs/coupling-rigidity-audit/findings-c.md`, then `git status --porcelain` (empty).
+- Red step: it prints "no …" before the file exists.
 - Depends on: A1 (the pass is the agent's run: its behaviour), P0 (the inputs it traces: data).
 - Commit: `docs(coupling-rigidity-audit): the class C pass (PC)`
-- Reviewer tier: standard.
+- Reviewer tier: opus; the reviewer checks R4 before merge.
 
 ### PS: the class S pass
 - Acceptance: as PC, for class S, into `findings-s.md`. F9's union-only refresh is classified against
-  D3472.
+  D3472, and F16's rendered and unread input is classified.
 - Files: `docs/coupling-rigidity-audit/findings-s.md` (new).
 - Interfaces: consumes A1 and P0; produces RP's class S input.
 - Tests: the path check.
-- Command: P0's command with `f=docs/coupling-rigidity-audit/findings-s.md`.
-- Red step: `test -s` fails before the file exists.
+- Command: the path check with `f=docs/coupling-rigidity-audit/findings-s.md`, then `git status --porcelain` (empty).
+- Red step: it prints "no …" before the file exists.
 - Depends on: A1, P0 (as PC).
 - Commit: `docs(coupling-rigidity-audit): the class S pass (PS)`
-- Reviewer tier: standard.
+- Reviewer tier: opus; the reviewer checks R4 before merge.
 
 ### RP: the report
 - Acceptance: `report.md` merges PC and PS (a structure that is both C and S keeps two findings,
@@ -145,11 +186,15 @@ Ships the report.
   `findings-s.md` (deleted), `README.md`.
 - Interfaces: consumes PC and PS.
 - Tests: the calibration check, the count, the path check and the Docs tests.
-- Command: `f=docs/coupling-rigidity-audit/report.md; for s in CredentialsJobAccounts NewAuthenticator FUGARO_JOB_ACCOUNTS serveCredentials modules/installation/variables.tf mobile_service.tf; do grep -q "$s" $f || echo "calibration: $s"; done; test "$(grep -cE '^### CR[0-9]+' $f)" -le 25 || echo "over 25"; ls docs/coupling-rigidity-audit/findings-*.md 2>/dev/null`, which prints nothing; then P0's path check on `report.md`; then `go test ./internal/cli/ -run Docs -count=1`.
-- Red step: every calibration line prints before the file exists.
+- Command (prints nothing), then the path check on `report.md`, then `go test ./internal/cli/ -run Docs -count=1`:
+
+  ```sh
+  f=docs/coupling-rigidity-audit/report.md; test -s $f || echo "no $f"; grep -q '^Calibration: passed' $f || echo "calibration not passed"; cal=$(awk '/^### CR[0-9]+/{b=0} /^### CR[0-9]+.*(repository table|FUGARO_JOB_ACCOUNTS)/{b=1} b' $f); for s in CredentialsJobAccounts CredentialsInstallationFacts NewServer NewAuthenticator credentialsServiceJobAccounts serveCredentials deployCredentialsService bundleNextStep modules/installation/variables.tf mobile_service.tf doctor_brokering.go; do echo "$cal" | grep -q "$s" || echo "calibration finding lacks $s"; done; test "$(grep -cE '^### CR[0-9]+' $f)" -le 25 || echo "over 25"; grep -q '^## UNVERIFIED' $f || echo "no UNVERIFIED"; ls docs/coupling-rigidity-audit/findings-*.md 2>/dev/null
+  ```
+- Red step: it prints "no …" and every calibration line before the file exists.
 - Depends on: PC, PS (their findings: data).
 - Commit: `docs(coupling-rigidity-audit): the first-pass report (RP)`
-- Reviewer tier: standard; the reviewer re-reads the three findings to read first against the code.
+- Reviewer tier: opus; the reviewer checks R4 and re-reads the three findings to read first against the code.
 
 ## Parallel execution
 
