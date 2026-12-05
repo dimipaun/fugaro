@@ -1,7 +1,7 @@
 # Provider routes onboarding
 
-**Status: plan only; nothing is implemented; no task approved.** Every decision is answered except
-one added by review (D3738, open item O4).
+**Status: plan only; nothing is implemented; no task approved.** Every decision is answered; D3738
+(added by review) was confirmed on 2026-12-04.
 
 **Owner:** Dimi Paun (the spec's header names none). Reconciled and planned 2026-12-04 against
 `origin/main` at `2b8b73234`, amended after review round 1 the same day.
@@ -28,7 +28,7 @@ a wrong or missing command, a stale help paragraph, and the setup guidance.
 - **D3735:** name the credentials-service ordering in messages and docs only.
 - **D3736:** drop `provider add` and keep three small modules.
 - **D3737:** the `allow_data_to: *` default of `models add` is an open item, not a task.
-- **D3738 (amended after review, to confirm):** add the hint on a failing `-key` name (T4), fix the
+- **D3738 (added by review, confirmed 2026-12-04):** add the hint on a failing `-key` name (T4), fix the
   stale `provider set` refusal and help (T5) and the wrong command in `providerKeyFacts` (T1), as
   text-only tasks; the `claude_models` sentence (F4) is declined.
 
@@ -39,7 +39,8 @@ a wrong or missing command, a stale help paragraph, and the setup guidance.
 **Also in this pull request:** a `docs/status.md` row for the spec, as CLAUDE.md requires; see [status](../status.md).
 
 **What waits on something external:**
-- the owner's go for each task, and the owner's confirmation of D3738;
+- the owner's go for each task;
 - O1 (the route's default breadth), O2 (the rule document says `update` deploys the credentials
-  service for every installation; the code does not for one with no repository job) and O3 (an
-  undiagnosed Cloud Build `credential` step failure) are the owner's and need no task here.
+  service for every installation; the code needs an enrolled repository, which the owner questioned
+  under always-shared) and O3 (an undiagnosed Cloud Build `credential` step failure) are the
+  owner's and need no task here.

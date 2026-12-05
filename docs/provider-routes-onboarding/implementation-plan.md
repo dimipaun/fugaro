@@ -8,7 +8,7 @@ where they differ. The answers that shaped it: the `provider add` verb and its p
 dropped because `models add` already creates the OpenRouter route (F1, D3736); the `allow_data_to: *`
 default is an open item, not a task (D3737, O1); the first-key ordering is named in messages and
 docs only (D3735); the `accounts add` help is made to agree with its closing line (D3734); review
-review round 1 added T4 and T5 (D3738, awaiting the owner's confirmation, O4), and rounds 1 to 3 widened T1, T2 and T3.
+review round 1 added T4 and T5 (D3738, confirmed by the owner 2026-12-04), and rounds 1 to 3 widened T1, T2 and T3.
 
 ## Conventions every task follows
 
@@ -22,6 +22,9 @@ review round 1 added T4 and T5 (D3738, awaiting the owner's confirmation, O4), a
 - **Never:** a secret-shaped literal in a test or in guidance text; a live cloud action by an agent;
   a change to which commands an agent session may run (D2617); editing outside the task's Files.
 - Messages and help are text only: no task changes what any command does, writes or refuses.
+- A message or paragraph about the credentials-service ordering says "no repository is enrolled",
+  never "repository job" (always-shared removed per-repository jobs), and describes today's behaviour
+  (O2): it goes if the owner changes the requirement.
 - Every command a message or guidance text names must exist on `main` and work as written; the task's
   test or its review checks each against `fugaro <command> --help`.
 

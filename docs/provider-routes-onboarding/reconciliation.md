@@ -56,9 +56,11 @@ proposal (D3736). What is left is smaller, and the plan is sized to it.
   which `models add` refuses (D785). *Consequence:* declined as a task: only a `claude_models` pin
   that names an undefined route reaches the sentence, so the impact is low (recorded in the plan's
   declined note, not tasked).
-- **F5 Gap.** A first-time project cannot store a provider key until it has a repository job:
-  `infra.CredentialsJobAccounts` (`internal/infra/tfvars.go`) refuses a credentials-service table
-  that binds no run to a repository, so the bundle container is never created. The refusal in
+- **F5 Gap.** A first-time project cannot store a provider key until a repository is enrolled:
+  `infra.CredentialsJobAccounts` (`internal/infra/tfvars.go`) builds the credentials-service table
+  from the local config's `Repos` that have a workflow and refuses an empty one, so the bundle
+  container is never created. Per-repository jobs are gone under always-shared (AS4 merged); the
+  table is still keyed by repository, and the refusal's word "job" is stale. The refusal in
   `bundleStore.apiErr` (`internal/cli/creds.go`) says "apply the installation with the credentials
   service on, then set the first credential" and names neither `fugaro setup` nor the merge that
   must come first. It assumes one cause where there are several: a workspace project's bundle has
@@ -67,7 +69,8 @@ proposal (D3736). What is left is smaller, and the plan is sized to it.
   `openBundleStore(ctx, lc)`, which has it. Observed on project `sandbox` on 2026-12-04:
   `fugaro setup`, run after the merge, created the credentials service in its first apply.
   *Consequence:* T1 names the setup ordering only where the config names no repository with a
-  workflow, says `fugaro update` otherwise, and gives no setup advice for a workspace.
+  workflow, says `fugaro update` otherwise, gives no setup advice for a workspace, and says "no
+  repository is enrolled", never "job".
 - **F6 Gap.** `fugaro secrets set <name>` for a name that is not a stored provider's falls through
   to repository scope; with no `fugaro.yaml` in the checkout it fails in `cloudEnv.repoSlug`
   (`internal/cli/cloud.go`) with "cannot tell the git provider of <repo>". The path is
@@ -93,8 +96,10 @@ proposal (D3736). What is left is smaller, and the plan is sized to it.
   *Consequence:* declined (D3730).
 - **F11 Rule.** `.claude/rules/credentials-service.md` says the service "is deployed for every
   installation: `fugaro update` deploys it", while `infra.CredentialsJobAccounts` refuses to deploy
-  it for an installation with no repository job. The rule and the code disagree for a first-time
-  project. *Consequence:* open item O2; T1's message states the code's behaviour.
+  it for an installation whose local config names no repository with a workflow. The rule and the
+  code disagree for a first-time project, and the owner (2026-12-04) questioned the requirement
+  itself under always-shared. *Consequence:* open item O2; T1 and T3 state the code's behaviour as
+  it is today and say so.
 - **F12 Gap.** The refusal in `providerKeyFacts` tells the user to run `fugaro models add <provider>`;
   `models add` takes a model ID, so `models add openrouter` creates nothing. `providerKeyFacts` is
   called with the credential's name as the provider name, and `models add` only ever creates
@@ -133,7 +138,7 @@ proposal (D3736). What is left is smaller, and the plan is sized to it.
 | **D3735** | The credentials-service ordering | Name it in messages and docs only | 2026-12-04: as recommended. Whether `setup` should deploy the service is not asked: it already did on `sandbox` (F5) |
 | **D3736** | Drop `provider add`, the preset registry and D3731–D3733 | Drop, keep three small modules | 2026-12-04: **as recommended** |
 | **D3737** | The `allow_data_to: *` default of `models add` | Record as an open item, no change | 2026-12-04: **as recommended** (O1) |
-| **D3738** | Add the hint on a failing `-key` name (F6, T4), fix the stale `provider set` refusal and help (F13, T5) and the wrong command in `providerKeyFacts` (F12, T1), all as text-only tasks; decline F4 | Yes | **Amended after review**: added by review round 1, not asked of the owner. **Open item: confirm** |
+| **D3738** | Add the hint on a failing `-key` name (F6, T4), fix the stale `provider set` refusal and help (F13, T5) and the wrong command in `providerKeyFacts` (F12, T1), all as text-only tasks; decline F4 | Yes | 2026-12-04: **confirmed as recommended** | **Amended after review**: added by review round 1, not asked of the owner. **Open item: confirm** |
 
 ## 6. Open tensions
 
@@ -144,13 +149,21 @@ None. D3731–D3733 are moot, not in conflict with D3736.
 - **O1.** Should `models add` default a new OpenRouter route to the current repository instead of
   every repository? Owner's, a change to a typed write; not in this plan.
 - **O2.** `.claude/rules/credentials-service.md` says `update` deploys the credentials service for
-  every installation; the code does not for one with no repository job (F11). Which is the contract?
-  Owner's; this plan only makes the message truthful.
+  every installation; the code does not for one whose config names no repository with a workflow
+  (F11). Asked 2026-12-04; the owner answered with a question, not an option: repository jobs are
+  gone under always-shared, so why does the service still need one? Not settled. The facts: the
+  service refuses a table that binds no run to a repository (`CredentialsJobAccounts`), and the
+  message calls that a "job", which is stale. The code comment on `CredentialsJobAccounts` says
+  what the repository row is for: resolving a run's slug and admitting the repository's own build.
+  Nothing found says a provider key, which is project-wide, needs one, so the dependency looks
+  invented (owner, 2026-12-04: "why do we invent these fake dependencies?"). UNVERIFIED that the
+  service has no other reason for it. Recommendation: file it as a defect (deploy the service, with
+  its bundle, on an empty table) in its own spec; until then T1 and T3 describe today's behaviour
+  and both ordering sentences go when it lands.
 - **O3.** Cloud Build step `credential` failed twice on `sandbox` with "the metadata server answered
   404" while the runner image was `fugaro-base:0.32.3` and the CLI 0.33.1. Not diagnosed; report
   separately.
-- **O4.** D3738 (T4, T5 and the `providerKeyFacts` part of T1) was added by review, not asked:
-  confirm it.
+- **O4.** D3738 was added by review, not asked. **Closed 2026-12-04: confirmed.**
 - **O5.** Review round 3 was the last allowed. Not checked by any round: whether an existing marker
   tells a workspace owner's config from an installation's (T1 names it first or stops), whether the
   plugin lint skips backticked spans, and the v0.33.0 release-notes claim in section 1 beyond one
