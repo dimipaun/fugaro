@@ -156,7 +156,7 @@ class ElkWorker implements WorkerLike {
 
   postMessage(message: unknown): void {
     const request = message as Record<string, unknown>
-    this.sent.push(request)
+    this.sent.push(structuredClone(request))
     if (request['cmd'] !== 'layout') return
     const layoutOptions = (request['layoutOptions'] ?? {}) as Readonly<Record<string, string>>
     void this.elk.layout(request['graph'] as Record<string, unknown>, { layoutOptions }).then(
