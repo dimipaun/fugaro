@@ -206,6 +206,11 @@ func bitbucketSvcWith(t *testing.T, mutate func(*svc, *Config), people ...string
 		}
 		cfg.Auth = a
 		cfg.Repos = map[string]string{bitbucketSlug(t, testBitbucketRepo): testCanonical(t, testBitbucketRepo)}
+		// The project's published policy is the fixture's admission from phase 1
+		// on (D3741): the read mint is asked about repositories of one workspace,
+		// and the table below is what a project with NO published policy falls
+		// back to.
+		s.policy.shared = decodeTestPolicy(t, bitbucketBodyPolicyDoc(testCanonical(t, testBitbucketRepo)))
 		cfg.Client = f.exchange()
 		s.src.docs = [][]byte{doc}
 		if mutate != nil {
@@ -237,6 +242,22 @@ func testCanonical(t *testing.T, repo string) string {
 		t.Fatalf("canonical name of %s: %v", repo, err)
 	}
 	return canonical
+}
+
+// bitbucketBodyPolicyDoc is the published policy the body-route fixtures admit
+// their repositories with: the top-level allow_repos the routes read per call
+// (D3741), with the shared node's accounts mirroring it so the document is one
+// an operator could publish. The names are canonical — "provider/owner/name" —
+// because that is the spelling allow_repos is matched in.
+func bitbucketBodyPolicyDoc(allow ...string) string {
+	quoted := make([]string, len(allow))
+	for i, a := range allow {
+		quoted[i] = `"` + a + `"`
+	}
+	list := "[" + strings.Join(quoted, ", ") + "]"
+	return testPolicyDocAllowRepos(list,
+		`"default": {"allow_repos": `+list+`},
+			"`+testAccount+`": {"allow_repos": `+list+`}`)
 }
 
 // readMint sends one read mint for repo as person and returns the answer. It
@@ -540,8 +561,12 @@ func TestReadMintRefusesWriteScopes(t *testing.T) {
 // consumer is scoped to, and nothing is exchanged.
 func TestReadMintRefusesAnotherWorkspace(t *testing.T) {
 	other := testElsewhereRepo
-	s, f := bitbucketSvcWith(t, func(_ *svc, cfg *Config) {
+	s, f := bitbucketSvcWith(t, func(s *svc, cfg *Config) {
 		cfg.Repos[bitbucketSlug(t, other)] = testCanonical(t, other)
+		// The other workspace's repository is admitted too, so what refuses it is
+		// the consumer's workspace (G11) and not admission (D3741).
+		s.policy.shared = decodeTestPolicy(t, bitbucketBodyPolicyDoc(
+			testCanonical(t, testBitbucketRepo), testCanonical(t, other)))
 	}, testPersonAccount)
 
 	resp, body := s.readMint(t, testElsewhereRepo, testPersonAccount)

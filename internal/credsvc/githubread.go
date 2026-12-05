@@ -67,11 +67,13 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/gitprov/github"
 	"github.com/dimipaun/fugaro/internal/gitprov/httpjson"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/task"
 )
 
@@ -157,30 +159,112 @@ var (
 	ErrGitHubReadUnaudited = errors.New("credsvc: the GitHub read mint could not be audited, so no installation token was issued")
 )
 
-// githubRepository resolves the owner and repository of one repository from the
-// installation's inventory: the slug the repository's runs are keyed by
-// (task.Slug, the one derivation the launcher, the runner and this service
-// share), the canonical name the inventory holds for it, and the two path
-// segments GitHub's API takes.
+// bodyRepo is one repository a route took from a request body: the canonical
+// name the project's policy speaks ("github/owner/name"), the slug its runs are
+// keyed by (task.Slug, the one derivation the launcher, the runner and this
+// service share), and the two path segments the host's API addresses it by.
 //
-// It answers ErrGitHubReadUnknownRepository for a repository no row holds, and
-// it refuses a row whose value is not a GitHub canonical name: a table entry
-// this code cannot read is one it must not guess a repository out of, because
-// the token is then scoped by what these two strings say.
-func githubRepository(repos map[string]string, repo string) (slug, owner, name string, err error) {
-	slug, err = task.Slug(gitprov.KindGitHub, repo)
+// It is derived from the request's own "owner/name" text and not from any
+// table, which is what lets a repository covered only by an allow_repos glob be
+// served at all (D3741).
+type bodyRepo struct {
+	canonical string
+	slug      string
+	owner     string
+	name      string
+}
+
+// bodyRepoOf resolves one repository a request body named for the provider kind
+// the route serves. It reports false for a name that is not an "owner/name"
+// this program reads, in which case the route answers with its own
+// unknown-repository refusal rather than guessing a repository out of it.
+func bodyRepoOf(kind, repo string) (bodyRepo, bool) {
+	canonical, err := projectpolicy.Canonical(kind, repo)
 	if err != nil {
-		return "", "", "", ErrGitHubReadUnknownRepository
+		return bodyRepo{}, false
 	}
-	canonical, ok := repos[slug]
+	slug, err := task.Slug(kind, repo)
+	if err != nil {
+		return bodyRepo{}, false
+	}
+	_, rest, ok := strings.Cut(canonical, "/")
 	if !ok {
-		return "", "", "", ErrGitHubReadUnknownRepository
+		return bodyRepo{}, false
 	}
-	owner, name, err = mintRepository(canonical)
+	owner, name, ok := strings.Cut(rest, "/")
+	if !ok || owner == "" || name == "" || strings.Contains(name, "/") {
+		return bodyRepo{}, false
+	}
+	return bodyRepo{canonical: canonical, slug: slug, owner: owner, name: name}, true
+}
+
+// bodyRepoPolicy reads the project's published allow_repos for one body call,
+// and whether a policy is published at all.
+//
+// It is R3's reading and not identity_scope.go's policyAllow: an unreadable
+// policy is a *ScopeFault, the service's own failure, and is answered as
+// unavailable; no policy at all is (nil, false) and leaves the route on the
+// installation's table (R5, phase 1). The two are deliberately not one answer,
+// for the reason the launch scope gives: a policy that cannot be read is the
+// service's failure and never a verdict about the call.
+func bodyRepoPolicy(ctx context.Context, policy PolicyReader) (allow []string, published bool, err error) {
+	if policy == nil {
+		return nil, false, nil
+	}
+	p, found, err := policy.Shared(ctx)
+	switch {
+	case err != nil:
+		return nil, false, &ScopeFault{What: "the project's published policy (" + projectpolicy.PathShared() + ")", Err: err}
+	case !found:
+		return nil, false, nil
+	}
+	return p.AllowRepos, true, nil
+}
+
+// bodyRepoAdmitted reports whether the project serves one repository a body
+// route named (D3741). A published allow_repos is the whole gate and is
+// re-read per call, so a repository removed from it stops being served within
+// the policy read's freshness (R3). Where no policy is published the
+// installation's table is the phase-1 fallback (R5): the repository is served
+// exactly when a row holds its slug under the same canonical name.
+func bodyRepoAdmitted(allow []string, published bool, repos map[string]string, r bodyRepo) bool {
+	if published {
+		return projectpolicy.AdmitRepo(allow, r.canonical)
+	}
+	return repos[r.slug] == r.canonical
+}
+
+// admittedBodyRepo resolves and judges one repository a body route named, in
+// one call: bodyRepoOf's resolution, bodyRepoPolicy's read and
+// bodyRepoAdmitted's verdict.
+//
+// It answers (r, admitted, fault): fault is a *ScopeFault the route answers as
+// the service's own failure, admitted false is the route's own
+// unknown-repository refusal, and neither is read for a name this code cannot
+// resolve at all (bodyRepoOf false), which needs no policy read.
+func admittedBodyRepo(ctx context.Context, policy PolicyReader, repos map[string]string, kind, repo string) (bodyRepo, bool, error) {
+	r, ok := bodyRepoOf(kind, repo)
+	if !ok {
+		return bodyRepo{}, false, nil
+	}
+	allow, published, err := bodyRepoPolicy(ctx, policy)
 	if err != nil {
-		return "", "", "", ErrGitHubReadUnknownRepository
+		return bodyRepo{}, false, err
 	}
-	return slug, owner, name, nil
+	return r, bodyRepoAdmitted(allow, published, repos, r), nil
+}
+
+// bodyRepoFault is err as the *ScopeFault a body route answers as the
+// service's own failure, and nil where it is a refusal of the call. The one
+// branch every body route takes on a repository that could not be resolved
+// reads it, so "a policy that could not be read is unavailable" is one rule
+// and not five.
+func bodyRepoFault(err error) *ScopeFault {
+	var fault *ScopeFault
+	if errors.As(err, &fault) {
+		return fault
+	}
+	return nil
 }
 
 // readGitHubReadRequest reads a read mint's body out of the call the handler
@@ -305,18 +389,24 @@ func (s *Server) githubRead(ctx context.Context, w http.ResponseWriter, r *http.
 		s.refuseGitHubRead(ctx, w, caller, "", StatusUnavailable, ErrorStateUnavailable, err.Error())
 		return
 	}
-	slug, owner, name, err := githubRepository(s.cfg.Repos, req.Repository)
+	br, admitted, err := admittedBodyRepo(ctx, s.cfg.Policy, s.cfg.Repos, gitprov.KindGitHub, req.Repository)
 	if err != nil {
+		// A policy that could not be read is the service's own failure and is
+		// answered as unavailable, never as a verdict about the call (R3).
+		s.refuseGitHubRead(ctx, w, caller, "", StatusUnavailable, ErrorStateUnavailable, err.Error())
+		return
+	}
+	if !admitted {
 		// The refusal names the repository, which is the caller's own text and
 		// not a credential: an operator reading it has to know which repository
 		// was asked about — and only while that text is a repository NAME, so
 		// nothing a caller sent that is not one is repeated (readRefusalMessage).
 		s.refuseGitHubRead(ctx, w, caller, "", StatusRequestRefused, ErrorRequestRefused,
-			readRefusalMessage(err, req.Repository))
+			readRefusalMessage(ErrGitHubReadUnknownRepository, req.Repository))
 		return
 	}
 	token, expires, err := github.MintInstallationToken(ctx, github.Options{
-		Owner: owner, Repo: name, AppID: req.AppID, PrivateKey: key,
+		Owner: br.owner, Repo: br.name, AppID: req.AppID, PrivateKey: key,
 		HTTP: s.cfg.Client, Now: s.now,
 	}, github.PersonReadTokenPermissions())
 	if err != nil {
@@ -324,16 +414,16 @@ func (s *Server) githubRead(ctx context.Context, w http.ResponseWriter, r *http.
 		// its status -- and never a byte of GitHub's own text: the request that
 		// failed carried the App's JWT, so an upstream that echoed the request
 		// would be putting a bearer credential in this service's log.
-		attrs := []any{"purpose", purpose, "credential", credential, "repository", slug}
+		attrs := []any{"purpose", purpose, "credential", credential, "repository", br.slug}
 		var se *httpjson.StatusError
 		if errors.As(err, &se) {
 			attrs = append(attrs, "status", se.Status)
 		}
 		s.log.Warn("credsvc: the GitHub read token could not be minted", attrs...)
-		s.refuseGitHubRead(ctx, w, caller, slug, StatusUnavailable, ErrorStateUnavailable, ErrGitHubReadGitHub.Error())
+		s.refuseGitHubRead(ctx, w, caller, br.slug, StatusUnavailable, ErrorStateUnavailable, ErrGitHubReadGitHub.Error())
 		return
 	}
-	s.answerGitHubRead(ctx, w, caller, slug, GitHubReadResponse{Token: token, ExpiresAt: expires, Repository: req.Repository})
+	s.answerGitHubRead(ctx, w, caller, br.slug, GitHubReadResponse{Token: token, ExpiresAt: expires, Repository: req.Repository})
 }
 
 // answerGitHubRead builds the read mint's answer, audits the issuance and

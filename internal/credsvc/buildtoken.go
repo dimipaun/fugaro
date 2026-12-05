@@ -240,8 +240,8 @@ type buildRepo struct {
 //     have.
 //
 // The set is then held to the INSTALLATION's own table, one repository at a
-// time, which is githubRepository's reading of a repository and not a second
-// one: the slug is task.Slug(provider, name), the canonical name is
+// time, which is bodyRepoOf's reading of a repository and not a second one: the
+// slug is task.Slug(provider, name), the canonical name is
 // projectpolicy.Canonical(provider, name), and the table must map one to the
 // other. What a table that does not is answered with depends on whether the
 // other provider holds it: a repository the project has at the OTHER provider is
@@ -362,7 +362,7 @@ func (s *Server) reposElsewhere(name, provider string) bool {
 
 // servesRepo reports whether this installation's own table holds repo at
 // provider: the enrolled set a build's credential may reach (R9), read the way
-// githubRepository reads a repository and not a second way.
+// bodyRepoOf reads a repository and not a second way.
 func (s *Server) servesRepo(provider, repo string) bool {
 	slug, err := task.Slug(provider, repo)
 	if err != nil {

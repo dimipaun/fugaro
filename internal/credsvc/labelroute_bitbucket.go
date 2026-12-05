@@ -50,6 +50,7 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/creds"
+	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/gitprov/bitbucket"
 	"github.com/dimipaun/fugaro/internal/gitprov/httpjson"
 )
@@ -99,42 +100,38 @@ type labelHost struct {
 // labelHostOf resolves the host of the repository one call names, and it is the
 // only place the route decides which host an act is for.
 //
-// The GitHub inventory is read first and the Bitbucket one after it, and BOTH
-// are read every time: the two slug derivations are different hashes of the same
-// "owner/name" text, so a name the installation holds on both hosts is held
-// under two keys and resolves twice. That is the ambiguous case and it is
-// refused by name (ErrLabelAmbiguousRepository) rather than resolved by
-// precedence: a rule that preferred one host would be a rule a caller could not
-// see, and the wrong answer to it is a read of another repository's pull request.
+// The repository is spelled "owner/name", and the same text is a candidate on
+// both hosts: the two canonical spellings differ only by the provider's kind, so
+// each is put to the project's published policy with AdmitRepo and the answer is
+// which host this repository is. Both spellings are put to it every time: a name
+// the policy admits under both is the ambiguous case and it is refused by name
+// (ErrLabelAmbiguousRepository) rather than resolved by precedence, because a
+// rule that preferred one host would be a rule a caller could not see and the
+// wrong answer to it is a read of another repository's pull request. A name the
+// policy admits under neither is refused as unknown (ErrLabelUnknownRepository,
+// the reading the GitHub read mint gives the same name).
 //
-// A name neither inventory holds is refused as unknown (ErrLabelUnknownRepository,
-// the reading the GitHub read mint gives the same name), and the two errors each
-// resolution answers with are dropped in its favour: which of the two inventories
-// a repository is missing from is not a fact a caller may have, because "not in
-// the GitHub one" is already half of what a Bitbucket-only installation's caller
-// learns for free.
-func labelHostOf(repos map[string]string, repo string) (labelHost, error) {
-	ghSlug, ghOwner, ghName, ghErr := githubRepository(repos, repo)
-	bbSlug, workspace, bbErr := workspaceOf(repos, repo)
+// A project with no published policy keeps the table's answer, phase 1's
+// fallback (R5): the table row's canonical value is then what decides the host,
+// as it did before the policy existed. The policy is read once, so an unreadable
+// policy is answered as unavailable (R3, ScopeFault) rather than as a refusal of
+// the caller's name.
+func labelHostOf(ctx context.Context, policy PolicyReader, repos map[string]string, repo string) (labelHost, error) {
+	allow, published, err := bodyRepoPolicy(ctx, policy)
+	if err != nil {
+		return labelHost{}, err
+	}
+	gh, ghOK := bodyRepoOf(gitprov.KindGitHub, repo)
+	bb, bbOK := bodyRepoOf(gitprov.KindBitbucket, repo)
+	ghAdmitted := ghOK && bodyRepoAdmitted(allow, published, repos, gh)
+	bbAdmitted := bbOK && bodyRepoAdmitted(allow, published, repos, bb)
 	switch {
-	case ghErr == nil && bbErr == nil:
+	case ghAdmitted && bbAdmitted:
 		return labelHost{}, ErrLabelAmbiguousRepository
-	case ghErr == nil:
-		return labelHost{slug: ghSlug, owner: ghOwner, name: ghName}, nil
-	case bbErr == nil:
-		// The repository segment comes from the inventory's own canonical value
-		// and not from the caller's text: the row is what this service resolved,
-		// and the text is only what it was asked about. It is a second read of
-		// the same row rather than a parser of this file's own, and it cannot
-		// fail where workspaceOf above has succeeded — the two refuse the same
-		// shapes — so the branch below is unreachable by construction. It is
-		// answered rather than ignored because the alternative to refusing is a
-		// host carrying an empty repository name.
-		_, name, err := splitCanonicalRepo(repos[bbSlug])
-		if err != nil {
-			return labelHost{}, ErrLabelUnknownRepository
-		}
-		return labelHost{slug: bbSlug, bitbucket: true, owner: workspace, name: name}, nil
+	case ghAdmitted:
+		return labelHost{slug: gh.slug, owner: gh.owner, name: gh.name}, nil
+	case bbAdmitted:
+		return labelHost{slug: bb.slug, bitbucket: true, owner: bb.owner, name: bb.name}, nil
 	}
 	return labelHost{}, ErrLabelUnknownRepository
 }

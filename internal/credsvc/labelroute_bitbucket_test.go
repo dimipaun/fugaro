@@ -308,6 +308,11 @@ func bitbucketLabelSvcWithFake(t *testing.T, mutate func(*svc, *Config, *bitbuck
 			githubSlug(t, testRepoPath):         testRepo,
 			bitbucketSlug(t, testBitbucketRepo): testCanonical(t, testBitbucketRepo),
 		}
+		// The published policy is what resolves the host (D3741): both spellings
+		// of each name are admitted, so the fixture's GitHub repository resolves
+		// to GitHub and its Bitbucket one to Bitbucket.
+		s.policy.shared = decodeTestPolicy(t, bitbucketBodyPolicyDoc(
+			testRepo, testCanonical(t, testBitbucketRepo)))
 		cfg.Client = f.client()
 		s.src.docs = [][]byte{doc}
 		if mutate != nil {
@@ -374,26 +379,24 @@ func (s *svc) bitbucketGet(t *testing.T, number int, mutate ...func(*http.Reques
 // The host
 // ---------------------------------------------------------------------------
 
-// TestAmbiguousRepositoryRefused: a name the installation holds on BOTH hosts is
+// TestAmbiguousRepositoryRefused: a name the project admits on BOTH hosts is
 // refused rather than resolved by precedence.
 //
-// The inventory is one table keyed by slug and the two slug derivations are
-// different hashes of the same "owner/name" text, so nothing about the name says
-// which host a caller meant. A route that preferred one would answer a read of
-// the OTHER host's pull request — another repository's state, silently — and the
-// refusal is the only answer that cannot be wrong.
+// The host is what the name cannot say: "acme/shared" is two canonical
+// repositories — github/acme/shared and bitbucket/acme/shared — and the project's
+// allow_repos may admit either, both or neither (D3741). A route that preferred
+// one would answer a read of the OTHER host's pull request — another
+// repository's state, silently — and the refusal is the only answer that cannot
+// be wrong.
 //
 // It is taken before the rate, the bundle and the mint: an ambiguous name is a
 // call this service cannot address, so no credential is read for it and neither
 // host is reached.
 func TestAmbiguousRepositoryRefused(t *testing.T) {
 	const shared = "acme/shared"
-	s, f := bitbucketLabelSvcWith(t, func(s *svc, cfg *Config) {
-		cfg.Repos = map[string]string{
-			githubSlug(t, shared):               "github/" + shared,
-			bitbucketSlug(t, shared):            testCanonical(t, shared),
-			bitbucketSlug(t, testBitbucketRepo): testCanonical(t, testBitbucketRepo),
-		}
+	s, f := bitbucketLabelSvcWith(t, func(s *svc, _ *Config) {
+		s.policy.shared = decodeTestPolicy(t, bitbucketBodyPolicyDoc(
+			"github/"+shared, "bitbucket/"+shared, testCanonical(t, testBitbucketRepo)))
 	})
 	resp, body := s.bitbucketCall(t, bitbucketLabelBody(shared, creds.LabelActionGet, 7, "", ""))
 	if resp.StatusCode != StatusRequestRefused {
