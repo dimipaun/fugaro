@@ -284,6 +284,100 @@ func TestTheBuildCallRefusesAnAnswerTheContractDoesNotHave(t *testing.T) {
 	}
 }
 
+// TestTheBuildCallNamesWhyTheMetadataServerServedNoToken: the identity
+// endpoint is where the build's own ID token is minted, and a build log that
+// says only "the metadata server answered 404" leaves the operator with
+// nothing to act on. The refusal names what was asked (the endpoint's path and
+// the audience, which is the service's own URL and never a token), the account
+// the metadata server reports for the worker, and the cause — and a 404 whose
+// worker reports no account at all is the other cause, said as itself. Nothing
+// here reads the identity endpoint's body, which is the token.
+//
+// Mutation (verified, run and restored): put back
+// `fmt.Errorf("the metadata server answered %d", resp.StatusCode)` as the
+// non-200 branch of buildIdentityToken and this fails on every row: the path,
+// the audience, the account and the cause are all gone.
+func TestTheBuildCallNamesWhyTheMetadataServerServedNoToken(t *testing.T) {
+	const (
+		audience = "https://credentials.example.com"
+		account  = "fugaro-build@proj-1234.iam.gserviceaccount.com"
+	)
+	for _, c := range []struct {
+		name             string
+		identity, acct   int
+		email            string
+		want, wantAbsent []string
+	}{
+		{
+			name: "404 with an account the server reports", identity: http.StatusNotFound, acct: http.StatusOK, email: account,
+			want: []string{"404", buildMetadataIdentityPath, audience, account, "roles/iam.serviceAccountOpenIdTokenCreator"},
+		},
+		{
+			name: "404 with no account at all", identity: http.StatusNotFound, acct: http.StatusNotFound,
+			want: []string{"404", buildMetadataIdentityPath, audience, "no default service account"}, wantAbsent: []string{"serviceAccountOpenIdTokenCreator"},
+		},
+		{
+			name: "another status, with an account", identity: http.StatusServiceUnavailable, acct: http.StatusOK, email: account,
+			want: []string{"503", buildMetadataIdentityPath, audience, account},
+		},
+		{
+			name: "another status, with no account", identity: http.StatusInternalServerError, acct: http.StatusNotFound,
+			want: []string{"500", buildMetadataIdentityPath, audience, "named no default service account"},
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			metadataServer(t, c.identity, c.acct, c.email)
+			_, err := buildIdentityToken(t.Context(), audience)
+			if err == nil {
+				t.Fatal("a metadata server that served no token was read as serving one")
+			}
+			msg := err.Error()
+			if strings.Contains(msg, "\n") {
+				t.Errorf("the refusal is more than one line: %q", msg)
+			}
+			for _, want := range c.want {
+				if !strings.Contains(msg, want) {
+					t.Errorf("the refusal does not name %q: %s", want, msg)
+				}
+			}
+			for _, absent := range c.wantAbsent {
+				if strings.Contains(msg, absent) {
+					t.Errorf("the refusal names %q, which is not this cause: %s", absent, msg)
+				}
+			}
+		})
+	}
+}
+
+// metadataServer stands in for the platform's metadata server for the refusal
+// above: the identity endpoint answers identity, and the account endpoint
+// answers acct, with email as its body when that is 200. Both require the
+// header the server requires of a caller to be read, so a refusal that named
+// the account without asking would read the same as one that asked.
+func metadataServer(t *testing.T, identity, acct int, email string) {
+	t.Helper()
+	meta := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Metadata-Flavor") != "Google" {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		switch r.URL.Path {
+		case buildMetadataIdentityPath:
+			w.WriteHeader(identity)
+		case buildMetadataAccountPath:
+			if acct != http.StatusOK {
+				w.WriteHeader(acct)
+				return
+			}
+			_, _ = io.WriteString(w, email)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(meta.Close)
+	t.Setenv(buildMetadataHostEnv, strings.TrimPrefix(meta.URL, "http://"))
+}
+
 // buildCallMetadata stands in for the platform's metadata server: the only place
 // the build's identity token is minted, the endpoint GCE_METADATA_HOST points
 // the step at, and what the step has to present the header the server requires

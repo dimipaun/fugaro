@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/dimipaun/fugaro/internal/backend/gcp"
 )
 
 // BuildVersion is the build-record schema version this package writes.
@@ -64,10 +66,10 @@ func ParseBuild(data []byte) (*Build, error) {
 }
 
 // Failed reports whether the build is known to have ended other than SUCCESS.
-// A build whose end nobody saw (Status empty) is not a failure: it may still
-// be running.
+// A build whose end nobody saw is not a failure: it may still be running, and
+// a status that is not a terminal one is exactly that (gcp.TerminalStatus).
 func (b *Build) Failed() bool {
-	return b != nil && b.Status != "" && b.Status != "SUCCESS"
+	return b != nil && b.Status != "SUCCESS" && gcp.TerminalStatus(b.Status)
 }
 
 // LogCommand is the gcloud command that reads the build's log, or "" when the

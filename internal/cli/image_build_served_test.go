@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 )
 
@@ -107,5 +108,33 @@ func TestBuildServiceURLReadsThePlanAndTheAppliedRoot(t *testing.T) {
 				t.Fatalf("url %q, err %v, want %q", url, err, tc.wantURL)
 			}
 		})
+	}
+}
+
+// TestImageBuildRefusesAServedBuildOnAnOldBase: the wiring of the gate, not
+// the predicate (TestTheBuildRefusesAServedBuildOnABaseThatPredatesTheFetch).
+// A served build on a base older than the release that learned to read the
+// service's address fails at its credential step, so it is refused before
+// anything is submitted: a build-minute and a wait are what the refusal saves,
+// and the fix it names is the one command that rebuilds the base.
+//
+// Mutation (verified, run and restored): drop the refuseServedOnOldBase call
+// from runImageBuildCloud and the build is submitted.
+func TestImageBuildRefusesAServedBuildOnAnOldBase(t *testing.T) {
+	fb, _ := cloudBuildCheckout(t, false)
+	_, _, err := executeBuild(t, "image", "build", "--base", "ghcr.io/dimipaun/fugaro-base:0.26.0")
+	if err == nil {
+		t.Fatal("a served build on a base that predates the fetch was submitted")
+	}
+	if ExitCode(err) != ExitUserError {
+		t.Errorf("exit %d, want a user error: %v", ExitCode(err), err)
+	}
+	for _, want := range []string{"0.26.0", buildServedSince, "fugaro update --base " + config.BaseKind} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal does not name %q: %v", want, err)
+		}
+	}
+	if n := buildPosts(fb); n != 0 {
+		t.Errorf("%d build(s) were submitted, want none: the refusal comes before the submission", n)
 	}
 }

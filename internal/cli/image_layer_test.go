@@ -190,3 +190,73 @@ func TestResolveForBuildRefusesWhenTheLayerBucketIsUnreadable(t *testing.T) {
 		t.Fatal("resolved despite an unreadable project layer bucket with nothing cached")
 	}
 }
+
+// TestTheBuildRefusesAServedBuildOnABaseThatPredatesTheFetch: a served build
+// mounts no secret for its credential step — the step asks the installation's
+// service instead, presenting the build account's own identity token — and the
+// binary that runs that step is the BASE image's fugaro. A base older than the
+// release that learned to read FUGARO_CREDENTIALS_SERVICE_URL therefore fails
+// at that step, minutes and a build-minute after the submission, which is what
+// this refusal is for: the operator is told before anything is submitted, with
+// both versions and the one command that rebuilds the base.
+//
+// A build the service does not serve (no address, or a class it does not
+// serve), a base whose release cannot be read, and an empty base are not
+// judged: an unreadable version means carry on (CLAUDE.md, "Unknown is not
+// older"), and a dev base is assumed current, as baseImagePredatesLayer
+// already does.
+//
+// Mutation (verified, run and restored): drop the
+// `!gcp.ServedByCredentialsService(serviceURL)` line and the two unserved rows
+// refuse; drop `if !predates { return nil }` and every current row refuses.
+func TestTheBuildRefusesAServedBuildOnABaseThatPredatesTheFetch(t *testing.T) {
+	const service = "https://credentials.example.com"
+	for _, c := range []struct {
+		name, base, service string
+		want                bool
+	}{
+		{name: "a base older than the fetch", base: "ghcr.io/dimipaun/fugaro-base:0.26.0", service: service, want: true},
+		{name: "the same release written with a v", base: "ghcr.io/dimipaun/fugaro-base:v0.26.0", service: service, want: true},
+		{name: "the release that carries the fetch", base: "ghcr.io/dimipaun/fugaro-base:0.27.0", service: service},
+		{name: "a newer release", base: "ghcr.io/dimipaun/fugaro-base:0.33.1", service: service},
+		{name: "a dev base", base: "fugaro-base:dev", service: service},
+		{name: "no base at all", base: "", service: service},
+		{name: "a build the service does not serve", base: "ghcr.io/dimipaun/fugaro-base:0.26.0", service: ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			err := refuseServedOnOldBase(c.base, c.service)
+			if (err != nil) != c.want {
+				t.Fatalf("refuseServedOnOldBase(%q, %q) = %v, want refused = %v", c.base, c.service, err, c.want)
+			}
+			if err == nil {
+				return
+			}
+			if ExitCode(err) != ExitUserError {
+				t.Errorf("the refusal is not a user error: %v", err)
+			}
+			msg := err.Error()
+			if strings.Contains(msg, "\n") {
+				t.Errorf("the refusal is more than one line: %q", msg)
+			}
+			for _, want := range []string{"0.26.0", buildServedSince, "fugaro update --base " + config.BaseKind, c.base} {
+				if !strings.Contains(msg, want) {
+					t.Errorf("the refusal does not name %q: %s", want, msg)
+				}
+			}
+		})
+	}
+}
+
+// TestAServedBuildIsNotJudgedWhenTheClassIsNotServed: what makes a served
+// build's credential step ask the service is that the class it serves includes
+// the build's own secrets. A project that serves only the git class still
+// mounts the workflow's build secrets, so an old base's step finds them the way
+// it always did and this gate must not refuse it.
+func TestAServedBuildIsNotJudgedWhenTheClassIsNotServed(t *testing.T) {
+	served := config.BuildServedSecretClasses
+	t.Cleanup(func() { config.BuildServedSecretClasses = served })
+	config.BuildServedSecretClasses = []string{config.BuildSecretClassGit}
+	if err := refuseServedOnOldBase("ghcr.io/dimipaun/fugaro-base:0.26.0", "https://credentials.example.com"); err != nil {
+		t.Errorf("a build whose class the service does not serve was refused: %v", err)
+	}
+}
