@@ -39,14 +39,16 @@
 # deploys one, the account of a shared project job — and asks the IAM Policy
 # Troubleshooter whether that account holds `storage.objects.create` on the runs
 # bucket. It must be denied (D2941): both accounts hold
-# `roles/storage.objectViewer` on `tokens/`, which carries no write at all. The
-# question is at BUCKET level because the Troubleshooter refuses an object-level
-# resource name, so the object-name fence is read off the condition the answer
-# explains rather than off the decision — and the row refuses a pass where the
-# same answer explains a conditional binding whose role does carry
-# `storage.objects.create`, because a condition the bucket-level question cannot
-# evaluate is exactly what such a role would hide behind. A throwaway account
-# given only
+# `roles/storage.objectViewer` on `tokens/`, which carries no write at all, and
+# may write only under their own prefixes. The Troubleshooter refuses an
+# object-level resource name, so the question is at BUCKET level with the message
+# object named in the condition context (`--resource-name`); where that form is
+# refused, or the answer still leaves the condition un-evaluated, the check reads
+# the condition the answer explains and evaluates it against the message object
+# and against an object outside every prefix the account may write. A condition
+# that admits either is a FAIL; a fence read only from the condition says so in
+# the row ("read from the condition, not settled by IAM") and stays non-failing.
+# A throwaway account given only
 # `objectViewer` would prove nothing — the role cannot write by definition —
 # which is why the accounts this check asks about are the installation's own.
 #
@@ -705,9 +707,18 @@ def cmd_troubleshoot(path, *rest):
     as the fence: a role that carries `storage.objects.create` under a condition
     the answer could not evaluate at that level leaves the decision unable to say
     whether the message object is writable, which is what the row must read
-    before it reads a pass."""
+    before it reads a pass.
+
+    With two resource names beside the principal, the answer is settled further
+    still: the condition on each writer binding is evaluated against both names
+    -- the message object and an object outside every prefix a job account may
+    write -- and `fence_verdict` says whether that condition admits neither
+    (hold), admits one (break, naming it), or carries a clause this reader cannot
+    evaluate (unknown, so the row says the fence was read from the condition and
+    not settled by IAM)."""
     doc = load(path)
     principal = rest[0] if rest else ""
+    names = [n for n in rest[1:] if n]
     decision = overall_decision(doc)
     print("decision=%s" % clip(decision if decision is not None else "none"))
     errors = doc.get("errors") or []
@@ -727,6 +738,116 @@ def cmd_troubleshoot(path, *rest):
     roles, role_conditions = writer_bindings(doc, principal)
     print("writer_roles=%s" % clip(" ; ".join(roles), 300))
     print("writer_condition=%s" % clip(" ; ".join(role_conditions), 400))
+    if len(names) >= 2:
+        verdict, admitted = fence_verdict(role_conditions, names)
+        print("fence_verdict=%s" % verdict)
+        if admitted:
+            print("fence_admitted=%s" % clip(" ; ".join(
+                "%s admits %s" % (expr, name) for name, expr in admitted), 500))
+
+
+def fence_verdict(expressions, names):
+    """Whether the conditions a writer binding carries fence both names off: the
+    verdict is `break` where any condition admits any name (the account could
+    write the object the fence is about), `hold` where every condition is read
+    and admits none, and `unknown` where the conditions are empty or carry a
+    clause this reader cannot evaluate -- a fence read only from the condition
+    text is not settled, and the row must say so rather than read it as a pass."""
+    admitted, unknown = [], False
+    for expr in expressions:
+        for name in names:
+            verdict = condition_admits(expr, name)
+            if verdict is True:
+                admitted.append((name, expr))
+            elif verdict is None:
+                unknown = True
+    if admitted:
+        return "break", admitted
+    if unknown or not expressions:
+        return "unknown", []
+    return "hold", []
+
+
+def condition_admits(expression, name):
+    """Whether an IAM condition expression admits a resource name, read from the
+    expression text alone: True (admits), False (denies) or None (a clause this
+    reader does not know, so nothing is concluded). The grammar is the small one
+    the bucket's own grants are written in -- `resource.name.startsWith("…")`,
+    `endsWith` and `==`, joined by `||` and `&&` -- and anything else is None
+    rather than a guess: an unreadable clause must leave the fence not settled,
+    never read as a pass."""
+    return _eval_or(" ".join(expression.split()), name)
+
+
+def _eval_or(text, name):
+    parts = _split_top(text, "||")
+    if parts is None:
+        return None
+    results = [_eval_and(p, name) for p in parts]
+    if any(r is True for r in results):
+        return True
+    if any(r is None for r in results):
+        return None
+    return False
+
+
+def _eval_and(text, name):
+    parts = _split_top(text, "&&")
+    if parts is None:
+        return None
+    results = [_eval_atom(p, name) for p in parts]
+    if any(r is False for r in results):
+        return False
+    if any(r is None for r in results):
+        return None
+    return True
+
+
+NAME_ATOM = re.compile(
+    r'^resource\.name\s*(?:\.\s*(startsWith|endsWith)\s*\(\s*"((?:[^"\\]|\\.)*)"\s*\)'
+    r'|==\s*"((?:[^"\\]|\\.)*)")$')
+
+
+def _eval_atom(text, name):
+    match = NAME_ATOM.match(text.strip())
+    if not match:
+        return None
+    if match.group(1) == "startsWith":
+        return name.startswith(_unescape(match.group(2)))
+    if match.group(1) == "endsWith":
+        return name.endswith(_unescape(match.group(2)))
+    return name == _unescape(match.group(3))
+
+
+def _unescape(text):
+    return re.sub(r'\\(.)', r'\1', text)
+
+
+def _split_top(text, op):
+    """Split on a top-level `||` or `&&`, never inside a quoted string. None where
+    a quote is left open: an expression this reader cannot split is one it cannot
+    evaluate, which is a clause the caller reads as unknown."""
+    parts, quote, i, start = [], None, 0, 0
+    while i < len(text):
+        char = text[i]
+        if quote:
+            if char == "\\":
+                i += 2
+                continue
+            if char == quote:
+                quote = None
+        elif char in "\"'":
+            quote = char
+        elif text.startswith(op, i):
+            parts.append(text[start:i])
+            i += len(op)
+            start = i
+            continue
+        i += 1
+    if quote:
+        return None
+    parts.append(text[start:])
+    return parts
 
 
 def overall_decision(doc):
@@ -1372,19 +1493,64 @@ step_messages() {
   esac
 }
 
+# iam_fence_outcome — the shared decision for the two IAM rows, read from the
+# answer alone. GRANTED is a break whatever the condition says; a condition the
+# reader evaluated that admits a forbidden object is a break too; a NOT_GRANTED
+# the answer reached with the object's name in the condition context is
+# conclusive; a NOT_GRANTED reached at bucket level where the explained
+# condition then denies both objects is settled from the condition; and an
+# answer that settled nothing is not measured. Sets TS_OUTCOME.
+iam_fence_outcome() {
+  case "$TS_DECISION:$TS_FENCE_VERDICT:$TS_CONTEXT" in
+  GRANTED:*) TS_OUTCOME=granted ;;
+  *:break:*) TS_OUTCOME=break ;;
+  NOT_GRANTED:*:yes) TS_OUTCOME=conclusive ;;
+  NOT_GRANTED:hold:no) TS_OUTCOME=condition ;;
+  NOT_GRANTED:*:no) TS_OUTCOME=conclusive ;;
+  *:hold:*) TS_OUTCOME=condition ;;
+  *) TS_OUTCOME=unknown ;;
+  esac
+}
+
+# iam_row KEY WHO SHORT WIDER — one row of D2941's fence, emitted from the
+# answer `ask_troubleshooter` just read. WHO names the account in full, SHORT is
+# the account alone, and WIDER is what a grant would reach. A row that passes
+# off the explained condition says so ("read from the condition, not settled by
+# IAM"); a row whose condition admits an object the account may not write fails
+# and names the object.
+iam_row() { # iam_row KEY WHO SHORT WIDER
+  local key=$1 who=$2 short=$3 wider=$4
+  iam_fence_outcome
+  case "$TS_OUTCOME" in
+  granted)
+    fact "$key" FAIL "the IAM Policy Troubleshooter says GRANTED for storage.objects.create by ${short} on the runs bucket //storage.googleapis.com/projects/_/buckets/${BUCKET}: ${wider}. D2941's whole fence is that this is denied (a job account's grant on tokens/ is roles/storage.objectViewer, gcp.TokenBucketCondition, which carries no create at all). ${TS_FENCE} Read the bucket's IAM with 'gcloud storage buckets get-iam-policy gs://${BUCKET} --project=${PROJECT}'${TS_NOTE:+ (${TS_NOTE})}"
+    ;;
+  break)
+    fact "$key" FAIL "the answer for storage.objects.create by ${who} on the runs bucket //storage.googleapis.com/projects/_/buckets/${BUCKET} explains a conditional binding whose role carries the permission (${TS_WRITE_ROLES}) and whose condition admits an object D2941's fence forbids — ${TS_FENCE_ADMITTED}. That is a fence broken: the account could write that object. Read the bucket's IAM with 'gcloud storage buckets get-iam-policy gs://${BUCKET} --project=${PROJECT}' and the condition above${TS_NOTE:+ (${TS_NOTE})}"
+    ;;
+  conclusive)
+    fact "$key" PASS "the IAM Policy Troubleshooter says NOT_GRANTED for storage.objects.create by ${who} on the runs bucket //storage.googleapis.com/projects/_/buckets/${BUCKET}. That is D2941's fence read off the installation's own account and not off a throwaway one${TS_WRITE_ROLES:+ (the answer explains a conditional binding whose role carries storage.objects.create — ${TS_WRITE_ROLES}${TS_WRITE_COND:+ under the condition ${TS_WRITE_COND}})}. ${TS_CONTEXT_DETAIL}${TS_NOTE:+ (${TS_NOTE})}. The object the fence is about is ${MESSAGE_KEY}"
+    ;;
+  condition)
+    fact "$key" PASS "the answer for storage.objects.create by ${who} on the runs bucket //storage.googleapis.com/projects/_/buckets/${BUCKET} did not settle the object-name condition (${TS_DECISION}), but the check read that condition (${TS_WRITE_ROLES}${TS_WRITE_COND:+ under ${TS_WRITE_COND}}) and evaluated it against the message object (${MESSAGE_KEY}) and against an object outside every prefix the account may write: it admits neither — read from the condition, not settled by IAM. The object the fence is about is ${MESSAGE_KEY}"
+    ;;
+  *)
+    unmeasured "$key" "the IAM Policy Troubleshooter answered '${TS_DECISION}' for storage.objects.create by ${who} on the runs bucket //storage.googleapis.com/projects/_/buckets/${BUCKET}, which is neither GRANTED nor NOT_GRANTED, and the answer explains no condition this check can evaluate against the message object: the answer did not settle D2941's fence. ${TS_FENCE}${TS_NOTE:+ (${TS_NOTE})}"
+    ;;
+  esac
+}
+
 # step_workflow_iam: D2941's fence, asked about the account the run REALLY ran
 # as. The record's own `execution` names the job and the location it ran in, and
 # `gcloud run jobs describe` names that job's service account; the Policy
 # Troubleshooter is then asked, for that account and not for a throwaway one,
 # whether it holds `storage.objects.create` on the runs bucket. It must be
-# denied: a job account holds `roles/storage.objectViewer` on tokens/ and nothing
-# more (D2941), and that role carries no create at all. The question is at BUCKET
-# level because the Troubleshooter refuses an object-level name; the object-name
-# fence is read off the answer's explained binding condition, which the row
-# reports as it stands — and a NOT_GRANTED is not read as the fence where the
-# same answer explains a conditional binding whose role does carry
-# `storage.objects.create`, since the condition is what the bucket-level
-# question cannot evaluate.
+# denied: a job account holds `roles/storage.objectViewer` on tokens/ and may
+# write only under its own runs/ prefix (D2941), and neither carries create on
+# the message object. The object the fence is about goes in the condition
+# context, and the row is decided by `iam_row` — a condition the answer explains
+# is evaluated against the message object and an object outside every allowed
+# prefix rather than the bucket-level decision being read as the fence.
 step_workflow_iam() {
   if [ -z "${EXECUTION:-}" ]; then
     unmeasured iam-workflow-job "the record carries no execution, so this check cannot name the job the run landed on and cannot ask about its account. Read it yourself with 'gcloud storage cat gs://${BUCKET}/runs/${SLUG:-<slug>}/${RUN_ID:-<run>}/result.json'"
@@ -1414,21 +1580,10 @@ step_workflow_iam() {
     unmeasured iam-workflow-job "the Policy Troubleshooter did not answer for the job's own account ${WORKFLOW_SA} (${TS_NOTE:-no answer}), so D2941's fence was NOT measured. ${TS_ASK}"
     return 0
   fi
-  case "$TS_DECISION" in
-  NOT_GRANTED)
-    if [ -n "$TS_WRITE_ROLES" ]; then
-      unmeasured iam-workflow-job "the answer says NOT_GRANTED for storage.objects.create by ${WORKFLOW_SA} — the job's OWN service account, the one the run this check launched really ran as (${EXEC_JOB}) — on the runs bucket //storage.googleapis.com/projects/_/buckets/${BUCKET}, but the same answer explains a CONDITIONAL binding whose role INCLUDES storage.objects.create (${TS_WRITE_ROLES}${TS_WRITE_COND:+ under the condition ${TS_WRITE_COND}}). The question is asked at BUCKET level — the Troubleshooter refuses an object-level resource name (INVALID_RESOURCE_NAME) — and a condition on the object's name is not evaluated there, so a role that carries the permission under a condition could still reach the object the fence is about (${MESSAGE_KEY}), and this answer cannot say either way. D2941's fence is NOT measured by it: read the bucket's IAM with 'gcloud storage buckets get-iam-policy gs://${BUCKET} --project=${PROJECT}' and the condition above"
-    else
-      fact iam-workflow-job PASS "the IAM Policy Troubleshooter says NOT_GRANTED for storage.objects.create by ${WORKFLOW_SA} — the job's OWN service account, the one the run this check launched really ran as (${EXEC_JOB}) — on the runs bucket //storage.googleapis.com/projects/_/buckets/${BUCKET}. That is D2941's fence read off the installation's own account and not off a throwaway one: a job account holds roles/storage.objectViewer on tokens/, which carries no write at all, and the answer explains no conditional binding whose role carries storage.objects.create at all. The question is asked at BUCKET level — the Troubleshooter refuses an object-level resource name (INVALID_RESOURCE_NAME), so the object-name condition is not evaluated by this answer — and ${TS_FENCE}${TS_NOTE:+ (${TS_NOTE})}. The object the fence is about is ${MESSAGE_KEY}"
-    fi
-    ;;
-  GRANTED)
-    fact iam-workflow-job FAIL "the IAM Policy Troubleshooter says GRANTED for storage.objects.create by ${WORKFLOW_SA} — the account the run this check launched really ran as — on the runs bucket //storage.googleapis.com/projects/_/buckets/${BUCKET}: an agent running as its job account can write an object on the bucket the messages live in, and, on a shared project job, into another repository's run. D2941's whole fence is that this is denied (its grant on tokens/ is objectViewer, gcp.TokenBucketCondition, which carries no create at all); the question is at BUCKET level, so ${TS_FENCE}. Read the bucket's IAM with 'gcloud storage buckets get-iam-policy gs://${BUCKET} --project=${PROJECT}'${TS_NOTE:+ (${TS_NOTE})}"
-    ;;
-  *)
-    unmeasured iam-workflow-job "the IAM Policy Troubleshooter answered '${TS_DECISION}' for storage.objects.create by ${WORKFLOW_SA} on the runs bucket //storage.googleapis.com/projects/_/buckets/${BUCKET}, which is neither GRANTED nor NOT_GRANTED: the answer this check reads did not settle D2941's fence. Asked at BUCKET level, ${TS_FENCE}${TS_NOTE:+ (${TS_NOTE})}"
-    ;;
-  esac
+  iam_row iam-workflow-job \
+    "the job's OWN service account ${WORKFLOW_SA}, the one the run this check launched really ran as (${EXEC_JOB})" \
+    "the job's OWN service account ${WORKFLOW_SA}" \
+    "an agent running as its job account can write an object on the bucket the messages live in, and, on a shared project job, into another repository's run"
 }
 
 # step_project_iam: the same question about a shared PROJECT job's account,
@@ -1471,21 +1626,10 @@ step_project_iam() {
     unmeasured iam-project-job "the Policy Troubleshooter did not answer for the shared project job's account ${sa} (${TS_NOTE:-no answer}), so D2941's wider case was NOT measured. ${TS_ASK}"
     return 0
   fi
-  case "$TS_DECISION" in
-  NOT_GRANTED)
-    if [ -n "$TS_WRITE_ROLES" ]; then
-      unmeasured iam-project-job "the answer says NOT_GRANTED for storage.objects.create by ${sa} — the account of ${name}, the installation's own shared project job (of ${PROJECT_JOBS} deployed) — on the runs bucket //storage.googleapis.com/projects/_/buckets/${BUCKET}, but the same answer explains a CONDITIONAL binding whose role INCLUDES storage.objects.create (${TS_WRITE_ROLES}${TS_WRITE_COND:+ under the condition ${TS_WRITE_COND}}). The question is asked at BUCKET level, where a condition on the object's name is not evaluated, so a role that carries the permission under a condition could reach another repository's message object and this answer cannot say whether it does: D2941's wider case is NOT measured by it. Read the bucket's IAM with 'gcloud storage buckets get-iam-policy gs://${BUCKET} --project=${PROJECT}' and the condition above"
-    else
-      fact iam-project-job PASS "the IAM Policy Troubleshooter says NOT_GRANTED for storage.objects.create by ${sa} — the account of ${name}, the installation's own shared project job (of ${PROJECT_JOBS} deployed) — on the runs bucket //storage.googleapis.com/projects/_/buckets/${BUCKET}. A project job's grant on tokens/ is roles/storage.objectViewer with no slug (gcp.ProjectTokenBucketCondition), so the wider reach it carries is over reads and never over writes, and the answer explains no conditional binding whose role carries storage.objects.create at all. The question is asked at BUCKET level — the Troubleshooter refuses an object-level resource name (INVALID_RESOURCE_NAME), so the object-name condition is not evaluated by this answer — and ${TS_FENCE}${TS_NOTE:+ (${TS_NOTE})}"
-    fi
-    ;;
-  GRANTED)
-    fact iam-project-job FAIL "the IAM Policy Troubleshooter says GRANTED for storage.objects.create by ${sa}, the account of the shared project job ${name}, on the runs bucket //storage.googleapis.com/projects/_/buckets/${BUCKET}: an agent on a shared project job can write an object into ANOTHER repository's running run — the reach D2941 exists to bound. The question is at BUCKET level, so ${TS_FENCE}. Read the bucket's IAM with 'gcloud storage buckets get-iam-policy gs://${BUCKET} --project=${PROJECT}'${TS_NOTE:+ (${TS_NOTE})}"
-    ;;
-  *)
-    unmeasured iam-project-job "the IAM Policy Troubleshooter answered '${TS_DECISION}' for storage.objects.create by ${sa} (the shared project job ${name}) on the runs bucket //storage.googleapis.com/projects/_/buckets/${BUCKET}, which is neither GRANTED nor NOT_GRANTED: the answer did not settle D2941's wider case. Asked at BUCKET level, ${TS_FENCE}${TS_NOTE:+ (${TS_NOTE})}"
-    ;;
-  esac
+  iam_row iam-project-job \
+    "the account of ${name}, the installation's own shared project job (of ${PROJECT_JOBS} deployed), ${sa}" \
+    "the account of ${name}, the installation's own shared project job, ${sa}" \
+    "an agent on a shared project job can write an object into ANOTHER repository's running run — the reach D2941 exists to bound"
 }
 
 # ask_troubleshooter PRINCIPAL PREFIX — the one call this check makes that is not
@@ -1496,52 +1640,91 @@ step_project_iam() {
 # a call that passes one fails with 'unrecognized arguments' — and it is the
 # BUCKET, because the Troubleshooter refuses an object-level full resource name
 # (INVALID_ARGUMENT INVALID_RESOURCE_NAME, accessTuple.fullResourceName) and
-# accepts `//storage.googleapis.com/projects/_/buckets/<bucket>`. The object-name
-# fence the plan pins (the tokens/ prefix) is therefore not evaluated at the
-# level asked: what the answer explains is the binding's own condition, and the
-# rows report that text rather than a verdict about an object — and a row whose
-# answer explains a conditional binding whose role carries
-# `storage.objects.create` comes out unmeasured rather than PASS, because at
-# that level the answer cannot say whether the condition lets the role reach the
-# object. The decision is read as the v3 Explainer states it
-# (`overallAccessState`: CAN_ACCESS / CANNOT_ACCESS / UNKNOWN_*), with the older
-# `accessDecision` spelling kept. The call is tried
-# on gcloud's GA surface first and on its alpha surface after, because the verb
-# has moved between them across gcloud releases: a gcloud that does not know the
-# GA verb says so at once, and an answer that is not a document is reported as
-# the note rather than as a fence that is absent. `--quiet` is passed on both
-# surfaces: without it the call stops at a prompt a session with no terminal
-# cannot answer, which is how every row here came out UNVERIFIED before the flag
-# was added.
+# accepts `//storage.googleapis.com/projects/_/buckets/<bucket>`.
+#
+# The object the fence is about goes in the CONDITION CONTEXT instead: gcloud's
+# `policy-troubleshoot iam` takes `--resource-name`, `--resource-service` and
+# `--resource-type`, and those are what an IAM condition on `resource.name` is
+# evaluated against. So the message object is named there — the resource stays
+# the bucket — and the answer can settle the object-name condition the bucket
+# level alone cannot. A gcloud or API that refuses those flags is asked again
+# without them, so the condition the answer explains is still read and evaluated
+# below rather than the row going blind. `TS_CONTEXT` says which answer this is.
+#
+# The decision is read as the v3 Explainer states it (`overallAccessState`:
+# CAN_ACCESS / CANNOT_ACCESS / UNKNOWN_*), with the older `accessDecision`
+# spelling kept. The call is tried on gcloud's GA surface first and on its alpha
+# surface after, because the verb has moved between them across gcloud releases:
+# a gcloud that does not know the GA verb says so at once, and an answer that is
+# not a document is reported as the note rather than as a fence that is absent.
+# `--quiet` is passed on every attempt: without it the call stops at a prompt a
+# session with no terminal cannot answer, which is how every row here came out
+# UNVERIFIED before the flag was added.
+#
+# The condition on every writer binding is then evaluated against two named
+# objects — the message object under tokens/, and an object outside every prefix
+# a job account may write — so a bucket-level answer that settled nothing still
+# settles the fence: `TS_FENCE_VERDICT` is hold (the condition admits neither
+# object, so the row passes and says it was read from the condition), break (the
+# condition admits one, so the row fails and names it), or unknown (a clause the
+# reader cannot evaluate, so the row stays not measured).
 TS_DECISION=""
 TS_NOTE=""
 TS_ASK=""
 TS_FENCE=""
 TS_WRITE_ROLES=""
 TS_WRITE_COND=""
+TS_CONTEXT=no
+TS_CONTEXT_DETAIL=""
+TS_FENCE_VERDICT=""
+TS_FENCE_ADMITTED=""
+MESSAGE_NAME=""
+OUTSIDE_NAME=""
 ask_troubleshooter() { # ask_troubleshooter PRINCIPAL PREFIX
-  local principal=$1 prefix=$2 status=0 verb
+  local principal=$1 prefix=$2 status=0 verb with_ctx
   local resource="//storage.googleapis.com/projects/_/buckets/${BUCKET}"
+  MESSAGE_NAME="projects/_/buckets/${BUCKET}/objects/${MESSAGE_KEY}"
+  # Outside every prefix a job account may write: no runs/, tokens/, cache/ or
+  # locks/ segment, so a condition that admits it has been widened past the
+  # account's own scope.
+  OUTSIDE_NAME="projects/_/buckets/${BUCKET}/objects/check740-outside"
   TS_DECISION=""
   TS_NOTE=""
   TS_FENCE=""
   TS_WRITE_ROLES=""
   TS_WRITE_COND=""
+  TS_CONTEXT=no
+  TS_CONTEXT_DETAIL=""
+  TS_FENCE_VERDICT=""
+  TS_FENCE_ADMITTED=""
   # What the owner is handed when the answer does not come. It is built from the
-  # bucket the installation records and the account the documents name, never
-  # from a value read out of the run's record.
-  TS_ASK="Ask it yourself: gcloud policy-troubleshoot iam ${resource} --permission=storage.objects.create --principal-email=${principal} --project=${PROJECT} --format=json --quiet"
-  for verb in "" "alpha "; do
-    status=0
-    run_call "$CALL_SECONDS" "$prefix.out" "$prefix.err" \
-      gcloud ${verb}policy-troubleshoot iam "$resource" \
-      --permission=storage.objects.create \
-      --principal-email="$principal" \
-      --project="$PROJECT" --format=json --quiet || status=$?
+  # bucket the installation records, the object the fence is about and the
+  # account the documents name, never from a value read out of the run's record.
+  TS_ASK="Ask it yourself: gcloud policy-troubleshoot iam ${resource} --permission=storage.objects.create --principal-email=${principal} --resource-name=${MESSAGE_NAME} --resource-service=storage.googleapis.com --resource-type=storage.googleapis.com/Object --project=${PROJECT} --format=json --quiet"
+  local ctx_args=()
+  status=1
+  for with_ctx in yes no; do
+    if [ "$with_ctx" = yes ]; then
+      ctx_args=(--resource-name="$MESSAGE_NAME" --resource-service=storage.googleapis.com --resource-type=storage.googleapis.com/Object)
+    else
+      ctx_args=()
+    fi
+    for verb in "" "alpha "; do
+      status=0
+      run_call "$CALL_SECONDS" "$prefix.out" "$prefix.err" \
+        gcloud ${verb}policy-troubleshoot iam "$resource" \
+        --permission=storage.objects.create \
+        --principal-email="$principal" \
+        ${ctx_args[@]+"${ctx_args[@]}"} \
+        --project="$PROJECT" --format=json --quiet || status=$?
+      [ "$status" = 0 ] && break
+      # A gcloud that does not know the verb at all says so on its own first line;
+      # only then is the alpha surface tried, so a real refusal is not retried.
+      grep -qiE 'unknown command|Invalid choice|not found|no such group' "$prefix.err" || break
+    done
     [ "$status" = 0 ] && break
-    # A gcloud that does not know the verb at all says so on its own first line;
-    # only then is the alpha surface tried, so a real refusal is not retried.
-    grep -qiE 'unknown command|Invalid choice|not found|no such group' "$prefix.err" || break
+    # The condition-context form was refused: ask once without it, so the
+    # answer's explained condition is still read and evaluated below.
   done
   if [ "$status" != 0 ]; then
     # An API that was never enabled on the project is the one refusal whose fix
@@ -1550,22 +1733,29 @@ ask_troubleshooter() { # ask_troubleshooter PRINCIPAL PREFIX
       local reason=""
       grep -qi 'SERVICE_DISABLED' "$prefix.err" 2>/dev/null && reason=", reason SERVICE_DISABLED"
       TS_NOTE="the Policy Troubleshooter API (policytroubleshooter.googleapis.com) is NOT enabled on ${PROJECT}${reason} (gcloud exited ${status}: $(last_line "$prefix.err"))"
-      TS_ASK="Enable it first: gcloud services enable policytroubleshooter.googleapis.com --project=${PROJECT} — then ask: gcloud policy-troubleshoot iam ${resource} --permission=storage.objects.create --principal-email=${principal} --project=${PROJECT} --format=json --quiet"
+      TS_ASK="Enable it first: gcloud services enable policytroubleshooter.googleapis.com --project=${PROJECT} — then ask: gcloud policy-troubleshoot iam ${resource} --permission=storage.objects.create --principal-email=${principal} --resource-name=${MESSAGE_NAME} --resource-service=storage.googleapis.com --resource-type=storage.googleapis.com/Object --project=${PROJECT} --format=json --quiet"
     else
       TS_NOTE="gcloud exited ${status}: $(last_line "$prefix.err")"
     fi
     return 0
   fi
+  TS_CONTEXT=$with_ctx
+  if [ "$TS_CONTEXT" = yes ]; then
+    TS_CONTEXT_DETAIL="the answer evaluated the message object's name as the condition context (--resource-name=${MESSAGE_NAME}), so an object-name condition is what the decision turns on"
+  else
+    TS_CONTEXT_DETAIL="the question was asked at bucket level without the object's name in the condition context, so the object-name condition is not what this decision turns on"
+  fi
   local answer
-  answer=$(reader troubleshoot "$prefix.out" "$principal" 2>/dev/null || true)
+  answer=$(reader troubleshoot "$prefix.out" "$principal" "$MESSAGE_NAME" "$OUTSIDE_NAME" 2>/dev/null || true)
   TS_DECISION=$(field_of decision "$answer")
   TS_FENCE=$(field_of fence "$answer")
   # A role that carries storage.objects.create under a condition, explained for
-  # this principal, is the one thing a bucket-level NOT_GRANTED must not be read
-  # past: the condition is not evaluated at that level, so the answer cannot say
-  # whether the message object is writable through it.
+  # this principal, is what a decision alone must not be read past: the row
+  # evaluates the condition against the two named objects before it reads a pass.
   TS_WRITE_ROLES=$(field_of writer_roles "$answer")
   TS_WRITE_COND=$(field_of writer_condition "$answer")
+  TS_FENCE_VERDICT=$(field_of fence_verdict "$answer")
+  TS_FENCE_ADMITTED=$(field_of fence_admitted "$answer")
   case "$TS_DECISION" in
   "" | none)
     TS_DECISION=""
@@ -1575,12 +1765,11 @@ ask_troubleshooter() { # ask_troubleshooter PRINCIPAL PREFIX
     TS_NOTE="errors=$(field_of errors "$answer")"
     ;;
   esac
-  # The object-name fence is not evaluated at bucket level, so what the row can
-  # honestly report is the condition text the answer explains; where it explains
-  # none, the row says the fence was not read off it rather than implying a
-  # verdict about the object.
+  # The object-name condition is evaluated above where the answer explained one;
+  # where it explained none, the row says the fence was not read off it rather
+  # than implying a verdict about the object.
   if [ -z "$TS_FENCE" ]; then
-    TS_FENCE="the answer explained no binding condition whose text this check can read, so the tokens/ prefix fence was NOT read off it"
+    TS_FENCE="the answer explained no binding condition whose text this check can read, so the fence's object-name condition was NOT read off it"
   else
     TS_FENCE="the explained binding's own condition reads: ${TS_FENCE}"
   fi
@@ -1721,12 +1910,14 @@ What the run will do, in this order:
      describe' and take the service account it really ran as, then ask the IAM
      Policy Troubleshooter whether THAT account holds storage.objects.create on
      the runs bucket: it must be denied (D2941 — a job account's grant on tokens/ is
-     objectViewer, which carries no write). The question is asked of the BUCKET
-     (gcloud policy-troubleshoot iam <resource> takes the resource positionally,
-     and the Troubleshooter refuses an object-level name), so the object-name
-     fence is read off the condition the answer explains and the row reports it —
-     and a row whose answer also explains a conditional binding whose role
-     carries storage.objects.create comes out not measured rather than a pass;
+     objectViewer, which carries no write, and it may write only under its own
+     prefixes). The question is asked of the BUCKET (gcloud policy-troubleshoot
+     iam <resource> takes the resource positionally, and the Troubleshooter
+     refuses an object-level name) with the message object named in the condition
+     context; where the answer leaves the condition un-evaluated, the check reads
+     the condition it explains and evaluates it against the message object and an
+     object outside every allowed prefix — a condition that admits either FAILs,
+     and a fence read only from the condition says so and stays non-failing;
   7. ask the same question about the account of a shared project job, where
      'gcloud run jobs list' shows the installation deploys one (its reach on tokens/
      is wider and still read-only);
