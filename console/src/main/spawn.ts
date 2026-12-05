@@ -1651,12 +1651,12 @@ export const SPAWN_COMMANDS: readonly SpawnCommand[] = Object.freeze([
     // is empty, and that is the security answer here: there is no field a
     // renderer could fill, so no word of the argv is caller-influenced at all.
     //
-    // **The command is registered from `ee/`** (`ee/orchestrator/cli/map.go`) and
-    // no released CLI carries it, so the row is unreachable today: the read is
-    // behind `ORCHESTRATOR_MAP_CLI_FLOOR` (`src/shared/version.ts`), and below
-    // it the tab names the CLI version it needs instead of spawning this row.
-    // The row is declared now because it is the allow-list's entry, and the one
-    // independent review it needs is this task's.
+    // **The command is registered from `ee/`** (`ee/orchestrator/cli/map.go`),
+    // so a core build of a released version has the family and not the command.
+    // `ORCHESTRATOR_MAP_CLI_FLOOR` (`src/shared/version.ts`) names `0.29.0`,
+    // the release that wires it in: below the floor the tab names the CLI
+    // version it needs instead of spawning this row, and at or above it the
+    // read proceeds.
     //
     // It takes `--project`/`--config` like every other read of a project (rule
     // 3) -- the command resolves the project's own database the way the stored
