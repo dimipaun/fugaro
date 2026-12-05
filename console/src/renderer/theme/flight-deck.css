@@ -3764,6 +3764,15 @@ section.coordinator svg .coordinator-node-fact {
   font-family: var(--font-mono);
 }
 
+/* The state line under the counts: `no daemon` for a node nothing is driving and
+ * `unreadable` for one whose read failed. It is a footnote of the box like the
+ * driver and the counts, so it takes the same tone -- a fact about the node and
+ * not a warning about the orchestrator. */
+section.coordinator svg .coordinator-node-mark {
+  fill: var(--text-3);
+  font-size: var(--text-xs);
+}
+
 /* An edge. A dependency is solid `--decor`: it is a fact about the order two
  * orchestrators run in, and there is nothing to look at. An overlap is dashed
  * **and** amber, because "these two are on the same files" is the one reading

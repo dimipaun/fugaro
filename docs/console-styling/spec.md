@@ -1644,8 +1644,10 @@ policy is `style-src 'self'`, which admits none). A box is `g.coordinator-node` 
 answer is written into, holding `rect.coordinator-node-box` (the boundary),
 `coordinator-node-name` (the name, and the **project's** own name for the default
 orchestrator, whose `name` is `""`), `coordinator-node-driver` (the principal holding the
-lease, or the console's own word for a driver no read could answer) and two
-`coordinator-node-fact` runs, the active tasks and the running jobs. An edge is
+lease, or the console's own word for a driver no read could answer), four
+`coordinator-node-fact` runs — the active, blocked and review tasks and the running jobs —
+and `coordinator-node-mark` (the console's own `no daemon` for a node nothing is driving,
+and `unreadable` for one whose read failed). An edge is
 `path.coordinator-edge`, solid `--decor` for a dependency (`coordinator-edge-depends`) and
 dashed `--warn` for an overlap (`coordinator-edge-overlap`), with `data-warning="true"` on
 the overlap and the document's own reason as the path's `<title>`, which is a tooltip and not
