@@ -34,7 +34,6 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/agent"
 	"github.com/dimipaun/fugaro/internal/assertion"
-	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/runner"
@@ -134,11 +133,10 @@ func mobileServiceConfig(ctx context.Context, getenv func(string) string, errw i
 		return credsvc.Config{}, userErr("the mobile service cannot record an act, so it will not start: %v", err)
 	}
 
-	signer, err := token.NewIAMSigner(deployment.SignerAccount, ts)
+	minter, err := credsvc.NewDeviceMinter(deployment.SignerAccount, ts)
 	if err != nil {
 		return credsvc.Config{}, userErr("the mobile service cannot mint a device session, so it will not start: %v", err)
 	}
-	minter := credsvc.DeviceMinter{Signer: signer}
 
 	implicit, err := credentialsServiceImplicitAdmins(getenv(envImplicitAdmins))
 	if err != nil {
@@ -237,7 +235,7 @@ func mobileDeploymentRead(ctx context.Context, db *rtdb.Client) (mobileDeploymen
 		return mobileDeployment{}, remote(fmt.Errorf("the mobile service could not read its deployment node %s: %w", mobileDeploymentPath, err))
 	}
 	if !found {
-		return mobileDeployment{}, userErr("the mobile service has no deployment node at %s, so it does not know its own URL, its API key, its challenge key or its signer account: whatever provisions the public service publishes that node before this service starts. Nothing was started and no session was issued", mobileDeploymentPath)
+		return mobileDeployment{}, userErr("the mobile service has no deployment node at %s: publish it before this service starts (nothing was started)", mobileDeploymentPath)
 	}
 	var d mobileDeployment
 	if err := json.Unmarshal(raw, &d); err != nil {
