@@ -2,8 +2,6 @@
 
 Base commit `8b83d2ae9`. Produced by `claude -p --agent coupling-auditor` (Read, Grep and Glob only) in a clean worktree; the worktree's `git status --porcelain --ignored` was unchanged across the run. The executor ran the `git log` checks below and screened for R4 and R7 before committing. Temporary: RP merges this into `report.md` and deletes it.
 
-
-Base commit: `8b83d2ae9` (this worktree). I read only tracked files and ran no commands.
 Calibration: applicable. The repository table is present at `8b83d2ae9`, and it is CR-C1 below, with every guard the brief names.
 
 ## Inventory rows
@@ -77,7 +75,7 @@ Calibration: applicable. The repository table is present at `8b83d2ae9`, and it 
   - The `launch_identity.go:717` wording.
   - The mobile service's unused requirement. F13 says "needs no change", which is true only because `[]` is a non-empty string.
 - **confidence:** high on the code. Running `git log` on the documents (below) would settle whether "every installation" was ever true.
-- **class S side:** for the PS pass to file as `CR-S<n>: the repository table …`. The table is rendered at `update` and read once at start, and the refresh unions without ever removing (`tfvars.go:1167-1179`). Cross-link both ways.
+- **class S side:** CR-S1 (the PS pass). The table is rendered at `update` and read once at start, and the refresh unions without ever removing (`tfvars.go:1167-1179`).
 
 ### CR-C2: the secrets intake is deployed only beside the credentials service, so it inherits the repository table and the Firebase backend
 
@@ -106,11 +104,11 @@ Calibration: applicable. The repository table is present at `8b83d2ae9`, and it 
   - The comment at 685-689 justifies not using `AuthConfig.Project` because that is the Fugaro project. But the process already holds `FUGARO_GCP_PROJECT` (`credentials_serve.go:721, 829`).
   - Tests: not checked.
 - **rests on:** code, read at `8b83d2ae9`.
-- **who hits it:** nobody today, because CR-C1's guards keep the table non-empty. It becomes live when the owner's T8/T9 let the service start with an empty table. Profile-job runs on an installation with no repository row would then be refused at the ticket route as "not admitted", with no cause named.
-- **verdict:** real defect, latent. The reason given ("no project to hold an ask's account to") lapsed once `FUGARO_GCP_PROJECT` became a required input. This tightens admission rather than widening it, so it is not a trust weakening.
+- **who hits it:** nobody today, because CR-C1's guards keep the table non-empty. `configuredJobAccountEmails` (`internal/credsvc/identity_ticket.go:757-770`) folds the job, shared, review and repository-build rows, so the account is empty only when every class is; whether that can happen once T8/T9 let the service start with an empty table is not settled.
+- **verdict:** unclear (review: the account derives from every class, not the repository rows alone). The reason given ("no project to hold an ask's account to") lapsed once `FUGARO_GCP_PROJECT` became a required input. This tightens admission rather than widening it, so it is not a trust weakening.
 - **seam:** `FUGARO_GCP_PROJECT`, written by Terraform `var.project`, which never changes (inventory row 2). It is already required and already read. Main risk: mixing the Fugaro project and the GCP project, which the existing comment warns about.
 - **owner:** `docs/credentials-identity-repo` T8 removes the `NewAuthenticator` check (`implementation-plan.md:90`). No task's acceptance names `accountDomain` or `profileJobAccountAdmitted`.
-- **confidence:** medium. A hermetic test with an empty table and a profile-job ask would settle it; the plan's T12 is the natural place.
+- **confidence:** low. A hermetic test with an empty table and a profile-job ask would settle it; the plan's T12 is the natural place.
 
 ### CR-C4: the launcher class is rendered from the roster into both the credentials service and the intake
 
@@ -120,7 +118,7 @@ Calibration: applicable. The repository table is present at `8b83d2ae9`, and it 
   - The module writes the IAM invoker set and the process class from one expression: `intake.tf:80, 101, 106` and inventory rows 14, 15, 35.
   - The empty-class rule is at `credentials_serve.go:697-704`.
 - **rests on:** both, read at `8b83d2ae9`.
-- **who hits it:** operators, on each roster change. The class lags until `update`, which is the class S side and belongs to the PS pass.
+- **who hits it:** operators, on each roster change. A change waits for `update`; that is the class S side (CR-S3).
 - **verdict:** deliberate boundary.
 - **why it stays:** `SECURITY.md:254` defines the people classes as admission lists, where an empty list "is a statement rather than a missing gate". The code keeps the IAM grant and the process class as one list, so they "can never drift" (`intake.tf:96-100`). Making it dynamic would move admission from an owner-applied IAM-paired list to a database node that more principals can write. That widens who decides who reaches every model credential.
 - **owner:** none needed. The workspace-roster half (`intake_people`) belongs to the workspace pass.
@@ -136,10 +134,10 @@ Calibration: applicable. The repository table is present at `8b83d2ae9`, and it 
   - `SECURITY.md:192, 467` refer to the managed deployer.
 - **rests on:** both, read at `8b83d2ae9`.
 - **who hits it:** operators only.
-- **verdict:** deliberate boundary.
+- **verdict:** unclear. The seed `SECURITY.md` says its fence "has not been measured", and D75 and `deployer.tf` are not seeds; the class C label is doubtful (access and managed projects are not concepts of the orthogonality rule).
 - **why it stays:** D75 (`deployer.tf:1-4`, `docs/managed-projects`), the managed-deployer fence spec and `SECURITY.md`. The one switch gates one identity's own roles, so there is no second concept. Impersonation scoped to operators is the fence itself. Moving it to runtime data would let a database writer grant `serviceAccountTokenCreator` on an account with project-wide create.
 - **owner:** none needed.
-- **confidence:** high.
+- **confidence:** medium.
 
 ## Table
 
@@ -147,9 +145,9 @@ Calibration: applicable. The repository table is present at `8b83d2ae9`, and it 
 | --- | --- | --- | --- | --- |
 | CR-C1 | C | real defect | the repository table: the credentials service, bundle, intake and launches wait on a repository with a workflow | `docs/credentials-identity-repo` T8–T10; RC77 (M2); plan omits `creds.go`, launch message, mobile |
 | CR-C2 | C | real defect | the secrets intake is deployed only beside the credentials service | none by name (T9 helps indirectly) |
-| CR-C3 | C | real defect (latent) | the profile job's account is derived from repository rows' domain | `docs/credentials-identity-repo` T8 (not named) |
+| CR-C3 | C | unclear | the profile job's account is derived from repository rows' domain | `docs/credentials-identity-repo` T8 (not named) |
 | CR-C4 | C | deliberate boundary | the launcher class rendered from the roster into CS and intake | `SECURITY.md` |
-| CR-C5 | C | deliberate boundary | managed-deployer identity: one switch, operator-scoped impersonation | D75, `SECURITY.md` |
+| CR-C5 | C | unclear | managed-deployer identity: one switch, operator-scoped impersonation | D75, `SECURITY.md` |
 
 ## Areas not covered
 
@@ -196,11 +194,6 @@ Calibration: applicable. The repository table is present at `8b83d2ae9`, and it 
 - The repository build class derived from `FUGARO_JOB_ACCOUNTS` (`internal/cli/credentials_serve.go:1971`).
 - `var.coordinator.repos` non-empty validation (`deploy/terraform/gcp/modules/installation/variables.tf:581-582`).
 
-PRIVATE: none
-
----
-
-Not checked: tests for CR-C2 and CR-C3, the `AuthConfig` fields, and the coordinator guard; all are listed under UNVERIFIED. Risk to know: CR-C3 would make the owner plan's phase 2 refuse profile-job runs on a project with no repository row, unless T8 or T12 catches it.
 
 ## git log checked
 
