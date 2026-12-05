@@ -55,15 +55,16 @@ const (
 	OpFactSet         OpKind = "fact_set"
 	OpFactDelete      OpKind = "fact_delete"
 	OpGoalSet         OpKind = "goal_set"
+	OpCompact         OpKind = "compact"
 )
 
 // OpKinds is the whole vocabulary.
 var OpKinds = []OpKind{
 	OpWorkItemUpsert, OpWorkItemApprove, OpPlanApprove, OpWorkItemArchive,
-	OpDecisionAdd, OpDecisionResolve, OpFactSet, OpFactDelete, OpGoalSet,
+	OpDecisionAdd, OpDecisionResolve, OpFactSet, OpFactDelete, OpGoalSet, OpCompact,
 }
 
-// Known reports whether k is one of the nine ops.
+// Known reports whether k is one of the ten ops.
 func (k OpKind) Known() bool {
 	for _, o := range OpKinds {
 		if o == k {
@@ -211,7 +212,12 @@ func Apply(s State, p Patch, a Actor) (State, error) {
 	if a.Now.IsZero() {
 		return State{}, fmt.Errorf("%w: the actor carries no server time, and every stamp in the document comes from one", ErrActorNotAllowed)
 	}
-	if err := ValidateState(s); err != nil {
+	// The state it starts from gets every check but the size target: a node
+	// over that target is exactly the corner the compaction op exists to leave,
+	// and a fence that refused to read it would refuse the write that fixes it.
+	// The state it makes is held to the size below, on this function's own
+	// terms rather than the validator's.
+	if err := validateState(s, false); err != nil {
 		return State{}, err
 	}
 	if p.BaseRev != s.Rev {
@@ -220,6 +226,7 @@ func Apply(s State, p Patch, a Actor) (State, error) {
 	if err := ValidatePatch(p); err != nil {
 		return State{}, err
 	}
+	compact := isCompactPatch(p)
 	next := s.Clone()
 	for i, op := range p.Ops {
 		if err := applyOp(&next, op, a); err != nil {
@@ -229,10 +236,26 @@ func Apply(s State, p Patch, a Actor) (State, error) {
 	next.Rev = s.Rev + 1
 	next.SchemaVersion = SchemaVersion
 	next.Counters = DecisionCalls(next, a.Now)
-	if err := ValidateState(next); err != nil {
+	if err := validateState(next, false); err != nil {
 		return State{}, err
 	}
+	// The size target is every write's, and a compaction is the one write
+	// exempt from it — but only when it really compacted: a result over the
+	// target is accepted for a compact patch alone, and only when it is
+	// strictly smaller than the state it came from. A compaction that grows the
+	// node, or leaves it the same size, is refused like any other write.
+	if OverCap(next) && !(compact && stateBytes(next) < stateBytes(s)) {
+		return State{}, fmt.Errorf("%w: %d bytes, the target is %d", ErrTooLarge, stateBytes(next), MaxStateBytes)
+	}
 	return next, nil
+}
+
+// isCompactPatch reports whether p is the compaction patch: one op, and that op
+// a compact. A compact travels alone — it replaces the whole document, so any
+// op beside it would be applied and then thrown away by the compaction, and one
+// document that means one change is the rule every op here already keeps.
+func isCompactPatch(p Patch) bool {
+	return len(p.Ops) == 1 && p.Ops[0].Op == OpCompact
 }
 
 func applyOp(s *State, op Op, a Actor) error {
@@ -255,8 +278,29 @@ func applyOp(s *State, op Op, a Actor) error {
 		return applyFactDelete(s, *op.Fact)
 	case OpGoalSet:
 		return applyGoalSet(s, *op.Goal, a)
+	case OpCompact:
+		return applyCompact(s, a)
 	}
 	return fmt.Errorf("%w: %q", ErrUnknownOp, safetext.OneLine(string(op.Op)))
+}
+
+// applyCompact replaces the state with its compaction: the deterministic drop
+// of the history the node is over its target with, computed here rather than
+// carried by the op so that two callers who ask for one get the same node.
+// Apply's size fence accepts the result over target only when it strictly
+// shrank, which is what makes the op a repair rather than a way around the
+// target.
+//
+// The daemon and the person may send it — a session acting for the person
+// included, because it only ever shrinks — and the decision agent may not, for
+// the same reason it decides nothing: it proposes.
+func applyCompact(s *State, a Actor) error {
+	if !mayCompact(a.Class) {
+		return fmt.Errorf("%w: a %s may not compact the state", ErrActorNotAllowed, a.Class)
+	}
+	next, _ := Compact(*s, a.Now)
+	*s = next
+	return nil
 }
 
 // applyUpsert changes what the op carries and leaves the rest of the item
@@ -693,6 +737,13 @@ func applyGoalSet(s *State, op GoalOp, a Actor) error {
 // question a person has to answer — the daemon's own cycle never approves what
 // it filed (D1226), and the decision agent proposes rather than decides.
 func mayActForAPerson(c Class) bool { return c == Person || c == Session }
+
+// mayCompact reports whether a class may send a compact op: the daemon's own
+// tick, and a person or a session acting for one. A compaction only shrinks —
+// Apply refuses one that does not — so there is nothing a session could use it
+// to change that it could not write directly; the decision agent may not, and
+// the reason is the one it decides nothing by.
+func mayCompact(c Class) bool { return c == Daemon || mayActForAPerson(c) }
 
 // indexOf finds a work item's place in the state.
 func (s State) indexOf(id string) (int, bool) {
