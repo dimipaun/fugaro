@@ -47,6 +47,7 @@ function row(over: Partial<LiveRunRow> & { readonly run: string }): LiveRunRow {
   const base: LiveRunRow = {
     run: over.run,
     slug: 'o/api',
+    allRepos: ['o/api'],
     title: 'a task',
     stage: 'implement',
     round: '',

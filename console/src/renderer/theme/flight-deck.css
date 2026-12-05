@@ -696,70 +696,14 @@ rect.live-gauge-needle {
   fill: var(--live);
 }
 
-/* The two histories, side by side in a repository's meters row: the five
- * minutes `watch` measures its own burn rate over, and the console's hour
- * (`HourHistory`). Each carries its window as a word, because two shapes told
- * apart by colour alone are what the design forbids (section 6.1 rule 3). The
- * bars themselves are `screens.css`'s `li.live-burn-bar`, which both lines
- * draw: the two are one instrument at two scales, so they are one tick. */
-div.live-meter {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2xs);
-}
-
-span.live-meter-word {
-  font-size: var(--text-label);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--text-3);
-}
-
-/* The hour line is drawn where `screens.css` draws the burn line's own `ol`,
- * because the redesign's tokens are this file's: the height, the box's width, the
- * tick's cap and floor, the gap's mark **and the box** are the same facts, in the
- * palette the rest of the panel is painted on. The hour line's window is the
- * wider of the two and so the one that reaches a cap first
- * (`LIVE_HOUR_MAX_SAMPLES`), which is why the fixed box and the clip are stated
- * here rather than left to the burn line's own rule: a tick a person cannot see
- * costs nothing, and a tick that widens the panel costs a figure (D2901). */
-ol.live-hour {
-  display: flex;
-  align-items: flex-end;
-  justify-content: flex-end;
-  gap: 1px;
-  width: calc(8 * var(--row-height));
-  height: var(--row-height);
-  overflow: hidden;
-}
-
-li.live-hour-bar {
-  flex: 1 1 0;
-  min-width: 1px;
-  max-width: 12px;
-  height: 100%;
-  overflow: hidden;
-  background: var(--live-fill);
-}
-
-li.live-hour-bar[data-state='gap'] {
-  background: none;
-  border-top: var(--rule-width) solid var(--line);
-}
-
 /* **The gauge needs an arm and the bars do not.** Forced colors paints an
  * author's background and fill in a system colour for the reader, which is
- * enough for a shape whose whole message is "there is a mark here" -- the burn
- * lines, the cap bar's segments, the percentage underlines. The gauge's message
- * is *where two marks are*: a track, a zone and a needle all painted the same
- * system colour are one solid bar, so the zone is painted in the reader's own
- * "not the primary reading" and the needle in the primary one, which is the
- * same two-tone the burn and hour lines are told apart by. */
+ * enough for a shape whose whole message is "there is a mark here" -- the cap
+ * bar's segments, the percentage underlines. The gauge's message is *where two
+ * marks are*: a track, a zone and a needle all painted the same system colour
+ * are one solid bar, so the zone is painted in the reader's own "not the primary
+ * reading" and the needle in the primary one. */
 @media (forced-colors: active) {
-  li.live-hour-bar {
-    background: GrayText;
-  }
-
   rect.live-gauge-track,
   rect.live-gauge-zone {
     fill: GrayText;
@@ -771,22 +715,16 @@ li.live-hour-bar[data-state='gap'] {
 }
 
 /* ---------------------------------------------------------------------------
- * The project runs panel -- the Live view's repositories, their runs table and
- * the pipeline segments (console redesign, step 2b, `console/src/renderer/
- * screens/live.ts`'s `repoBlock()`, `runTable()` and `pipelineCell()`).
+ * The runs table and the pipeline segments -- the Live view's one flat list
+ * (console fixes, December 2026, `console/src/renderer/screens/live.ts`'s
+ * `runTable()`, `runRow()` and `pipelineCell()`).
  *
- * **One panel per repository, and one table inside each.** The panel is the
- * raised surface the design's step 2 asks for -- `--surface` under a `--line`
- * hairline at `--radius-xl` -- and everything below the header is the project's
- * own: its meters, its kill banner, its runs.
- *
- * **The table scrolls in its own box, and the box is what has a width.** The
- * seven columns need about 1080 px to be read, and a narrower window scrolls the
- * box rather than dropping a column: a figure is never hidden to make a layout
- * fit (styling design section 4.2), and the values these columns carry have no
- * `title` behind them. The width is a raw length rather than a token, like the
- * rail's two, because it is a fact about the drawing and section 3.1's token
- * vocabulary is closed.
+ * **One table, every run, and no repository panel around it** (D3704): the
+ * per-repository meters, bars, sparklines and kill banners are gone from this
+ * screen -- the per-repository figures live in Spend and `budget show`, and a
+ * killed repository is a flag on its runs' rows. The table is the whole of the
+ * run list, and it scrolls nowhere: the page's one scroller carries it and a
+ * long cell is cut by `clip` (D3707).
  *
  * The ground here is `--surface`, `--text` and `--font-mono`, the three names
  * this stylesheet scopes to the shell's header (see the file's header comment):
@@ -794,104 +732,6 @@ li.live-hour-bar[data-state='gap'] {
  * is the ground the whole console is painted on until the last screen is
  * rebuilt. Every other value is the redesign's own token.
  * ------------------------------------------------------------------------- */
-
-div.live-repos,
-div.live-orphans {
-  display: grid;
-  gap: var(--section-gap);
-}
-
-/* The orphan table has no panel around it, so its own box is the box that
- * scrolls: `runTable` draws the table and no box, and a table with a floor and
- * no scrolling ancestor leaves its last columns off a narrow window. */
-div.live-orphans {
-  overflow-x: auto;
-}
-
-section.live-repo {
-  display: grid;
-  align-content: start;
-  gap: var(--space-sm);
-  padding: var(--panel-pad);
-  background: var(--surface);
-  border: var(--rule-width) solid var(--line);
-  border-radius: var(--radius-xl);
-}
-
-/* The header: the caption and the repository on the left, the figures and the
- * project's control on the right, and the gap between them is what carries the
- * two apart -- `space-between` with a wrapping row, so a narrow window stacks
- * the figures under the name rather than squeezing the name. */
-header.live-repo-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-2xs) var(--space-lg);
-}
-
-header.live-repo-head span.live-repo-label {
-  font-size: var(--text-label);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--text-3);
-}
-
-header.live-repo-head span.live-repo-name {
-  font-family: var(--font-mono);
-  font-size: var(--text-h2);
-  color: var(--text);
-}
-
-div.live-repo-figures {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-2xs) var(--space-md);
-}
-
-span.live-repo-figure {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-2xs);
-}
-
-span.live-repo-figure-label {
-  font-size: var(--text-label);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--text-3);
-}
-
-/* The three figures are readings drawn through `numberCell`, so each already
- * carries `live-num`'s tabular figures and right alignment. Notional spend is
- * the one figure on the panel that is outside the cap, so it is the one painted
- * with the notional tone (styling design section 6.1 rule 1). */
-header.live-repo-head span.live-repo-notional {
-  font-size: var(--text-lg);
-  color: var(--notional);
-}
-
-header.live-repo-head span.live-repo-counted,
-header.live-repo-head span.live-repo-cap,
-header.live-repo-head span.live-burn-rate {
-  font-size: var(--text-sm);
-  color: var(--text-2);
-}
-
-header.live-repo-head span.live-repo-sep {
-  color: var(--text-3);
-}
-
-/* The bar and the burn window share a row, and the row wraps rather than
- * shrinking either: the sparkline is a shape, and a squeezed shape is a wrong
- * one. */
-div.live-repo-meters {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2xs) var(--space-md);
-}
 
 /* Reap is drawn and refused (`writes.ts`): a real button that stays in the tab
  * order, so a reader meets it and hears why it does nothing. The cursor says the
@@ -910,23 +750,22 @@ button.live-reap {
 
 /* ---- The runs table ------------------------------------------------------ */
 
-/* The rows are bounded and scroll (F3, D2901): a repository with a busy day has
- * more runs than the panel can show, and before this box the list ran down the
- * page and pushed the repositories under it away. The bound is the box's rather
- * than a limit on the rows drawn, so a taller window shows more of them instead
- * of the console deciding which runs a person may see -- and it is the same
- * `max-height` the logs windows already use (the two `ol.run-log-*` rules). */
+/* **The one run list, and it does not scroll** (D3704, D3707): the flat table
+ * of every run is carried by the page's one scroller, and a long cell is cut by
+ * `clip` (`.clip` in `base.css`) rather than by a box of its own. The border
+ * and the radius are the table's own surface; there is no `max-height` and no
+ * `overflow`, because a second scrollbar inside the window is the whole defect
+ * D3707 closes. */
 div.live-runs {
-  max-height: 320px;
-  overflow-x: auto;
-  overflow-y: auto;
   border: var(--rule-width) solid var(--line-subtle);
   border-radius: var(--radius-lg);
 }
 
+/* The table takes the width it is given and no floor of its own: a column that
+ * does not fit is cut by `clip`, never reached by a sideways scroll. */
 table.live-table {
   width: 100%;
-  min-width: 1080px;
+  table-layout: fixed;
   border-collapse: collapse;
   font-size: var(--text-sm);
 }
@@ -970,9 +809,19 @@ td.live-run-title {
  * decoration** -- `aria-hidden`, and every one of them is said in words under
  * them -- so the marks are a shape's tones and nothing more: what is behind the
  * run, what it is doing, what is left, and the danger tone when the heartbeat is
- * gone. */
+ * gone. It carries no `min-width` of its own: the table is fixed-layout and a
+ * narrow window cuts a cell rather than scrolling the page (D3707). */
 td.live-pipeline {
-  min-width: 220px;
+  vertical-align: top;
+}
+
+/* The REPOS cell is cut by `clip` (`.clip` in `base.css`), so it needs no width
+ * of its own: the whole list is on the cell's `title`, and a window too narrow
+ * to show the shortened names shows an ellipsis rather than a scrollbar. It is
+ * mono, the way a repository name is compared. */
+table.live-table td.live-run-repos {
+  font-family: var(--font-mono);
+  color: var(--text-2);
 }
 
 ol.live-pipeline-segments {

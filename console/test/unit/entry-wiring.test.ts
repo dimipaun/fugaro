@@ -652,8 +652,8 @@ describe('the dashboard the entry mounts', () => {
     expect(drawn.attributes.get('data-kind')).toBe('refused')
     expect(textOf(drawn)).toContain(because)
     // No figure at all: nothing of the Live screen was drawn, so there is no
-    // repository row, no run and no reading to mistake for a measurement.
-    expect(classed(panel, 'live-repo-name')).toEqual([])
+    // repository cell, no run and no reading to mistake for a measurement.
+    expect(classed(panel, 'live-run-repos')).toEqual([])
     expect(classed(panel, 'live-run')).toEqual([])
   })
 
@@ -702,10 +702,12 @@ describe('the dashboard the entry mounts', () => {
     })
     const document = await boot(bridge, new FakeDocument())
     const panel = panelOf(document)
-    // The frame's own repository and both of its runs, drawn from the
-    // committed recording (the last frame carries `20261015-120400-aa03`
-    // alongside `20261015-120000-aa01`).
-    expect(classed(panel, 'live-repo-name').map((node) => node.textContent)).toEqual([
+    // Both of the frame's runs, drawn flat from the committed recording (the
+    // last frame carries `20261015-120400-aa03` alongside
+    // `20261015-120000-aa01`), each with the repository it writes in its repos
+    // cell -- the whole list is on the cell's `title`.
+    expect(classed(panel, 'live-run-repos').map((node) => node.attributes.get('title'))).toEqual([
+      'r-4c25cf20/r-f1aa9214',
       'r-4c25cf20/r-f1aa9214',
     ])
     const rows = classed(panel, 'live-run')
@@ -723,7 +725,7 @@ describe('the dashboard the entry mounts', () => {
     ])
     // And the Run screen is what the panel holds now, in place of the Live one.
     expect((panel.children[0] as FakeNode).attributes.get('class')).toBe('run')
-    expect(classed(panel, 'live-repo-name')).toEqual([])
+    expect(classed(panel, 'live-run-repos')).toEqual([])
   })
 
   it('goes back to Live from the Run screen’s own breadcrumb crumb', async () => {
@@ -931,10 +933,12 @@ describe('the dashboard the entry mounts', () => {
     ])
   })
 
-  it('draws a repository’s kill banner, and withholds it in the reduced mode', async () => {
-    // The `kill` view is one panel of the Live screen rather than a screen of its
-    // own, so the gate decides whether the model the screen is handed carries the
-    // kill state at all (C10). The same killed frame, in the two modes.
+  it('flags a run whose repository is killed, and withholds it in the reduced mode', async () => {
+    // The `kill` view is a flag on a run's row rather than a panel of its own
+    // (D3704), so the gate decides whether the model the screen is handed
+    // carries the kill state at all (C10). The same killed frame, in the two
+    // modes: in the ok mode every run of a killed repository carries the flag,
+    // and in the reduced mode the state is nulled before the screen sees it.
     const last = syntheticDocuments()[syntheticDocuments().length - 1] as Readonly<Record<string, unknown>>
     const killed = {
       ...last,
@@ -943,16 +947,18 @@ describe('the dashboard the entry mounts', () => {
         kill: { by: 'operator', at: '2026-10-15T12:04:00Z', reason: 'runaway spend' },
       })),
     }
-    const banners = async (compatibility: Record<string, unknown>): Promise<readonly FakeNode[]> => {
+    const killedFlags = async (compatibility: Record<string, unknown>): Promise<readonly FakeNode[]> => {
       const { bridge } = fakeBridge({ compatibility, replies: { subscribeLive: () => snapshotReply(killed) } })
       const document = await boot(bridge, new FakeDocument())
       const panel = panelOf(document)
-      expect(classed(panel, 'live-repo-name'), 'the Live screen was not drawn').toHaveLength(1)
-      return classed(panel, 'live-kill')
+      expect(classed(panel, 'live-run'), 'the Live screen was not drawn').not.toEqual([])
+      return classed(panel, 'live-run-flag').filter(
+        (flag) => flag.attributes.get('data-flag') === 'killed',
+      )
     }
-    const drawn = await banners(anOkCompatibility())
-    expect(drawn.map((banner) => banner.attributes.get('data-killed')), 'the ok mode drew no kill banner').toContain('true')
-    expect(await banners(aReducedCompatibility()), 'the reduced mode drew the kill state').toEqual([])
+    const drawn = await killedFlags(anOkCompatibility())
+    expect(drawn.length, 'the ok mode drew no killed flag').toBeGreaterThan(0)
+    expect(await killedFlags(aReducedCompatibility()), 'the reduced mode drew the kill state').toEqual([])
   })
 
   it('draws the spend-rate gauge and the runs cap bar, and withholds them in the reduced mode', async () => {
@@ -971,7 +977,7 @@ describe('the dashboard the entry mounts', () => {
       const { bridge } = fakeBridge({ compatibility, replies: { subscribeLive: () => snapshotReply(capped) } })
       const document = await boot(bridge, new FakeDocument())
       const panel = panelOf(document)
-      expect(classed(panel, 'live-repo-name'), 'the Live screen was not drawn').toHaveLength(1)
+      expect(classed(panel, 'live-table'), 'the Live screen was not drawn').toHaveLength(1)
       return panel
     }
     // The recording's day is at its cap, so its red zone is zero and the needle
