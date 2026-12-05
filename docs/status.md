@@ -101,7 +101,7 @@ As of 2026-12-05 (US Eastern), read from `main` at `c191c0b92`, the pull request
 | --- | --- | --- |
 | console-fixes-dec | 21/40 | all tasks approved by the owner 2026-12-04 (docs/console-fixes-dec); drafts: GF3 (#4848), GF4 (#4854), GF7 (#4847), CL2 (#4853), FL3a (#4852) and FL6 (#4856); the rest wait on edges: I-PLANSUM, I-PERF, I-MAP, AM4, AM5, FL3b, FL4a, FL4b, FL5, FL2b, I-REPOS, FL8 and OS4; owner-run Checks 1010 to 1012 |
 | provider-routes-onboarding | 3/5 | T1 is a draft (#4842); T5 waits on T1 (T2 merged); text-only tasks |
-| credentials-identity-repo | 0/12 merged; plan only, nothing approved: reconciled and planned 2026-12-05 (spec, reconciliation, plan and graph in one documents pull request); the run identity carries the repository and the credentials service's table goes, phased behind a fallback and one identity lifetime; every task is a security path |
+| credentials-identity-repo | 0/13 | plan only, nothing approved: reconciled and planned 2026-12-05 (spec, reconciliation, plan and graph in one documents pull request); the run identity carries the repository and the credentials service's table goes, phased behind a fallback and one identity lifetime; every task is a security path |
 
 ## To do or parked
 

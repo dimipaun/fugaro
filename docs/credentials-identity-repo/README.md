@@ -9,8 +9,8 @@ The credentials service learns a run's repository through a table that Terraform
 | File | What it is |
 | --- | --- |
 | [spec.md](spec.md) | The spec as received. No typo was fixed |
-| [reconciliation.md](reconciliation.md) | Assumptions A1–A2, findings F1–F15, resolutions R1–R6, decisions D3740–D3741, open items O1–O2, UNVERIFIED U1–U7. **Where it disagrees with the spec, it wins** |
-| [implementation-plan.md](implementation-plan.md) | Twelve tasks (T1–T12) in six levels, in two phases. Nothing in it is approved |
+| [reconciliation.md](reconciliation.md) | Assumptions A1–A2, findings F1–F15, resolutions R1–R8, decisions D3740–D3741, open items O1–O2, UNVERIFIED U1–U7. **Where it disagrees with the spec, it wins** |
+| [implementation-plan.md](implementation-plan.md) | Thirteen tasks (T1–T13) in six levels, in two phases. Nothing in it is approved |
 | [implementation-plan.graph.json](implementation-plan.graph.json) | The plan's graph, as `fugaro plan graph` reads it |
 
 **The owner's answers:**

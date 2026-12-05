@@ -127,7 +127,8 @@
           "internal/cli/launch_identity.go",
           "internal/cli/launch_identity_test.go",
           "internal/credsvc/identity_ticket.go",
-          "internal/credsvc/identity_scope.go"
+          "internal/credsvc/identity_scope.go",
+          "SECURITY.md"
         ]
       }
     },
@@ -222,6 +223,22 @@
           "docs/provider-routes-onboarding/implementation-plan.md"
         ]
       }
+    },
+    {
+      "id": "T13",
+      "title": "record-the-phase-1-deploy: update records when phase 1 was deployed",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/init_credentials.go",
+          "internal/cli/init_credentials_test.go",
+          "internal/localcfg/localcfg.go"
+        ]
+      }
     }
   ],
   "edges": [
@@ -299,6 +316,11 @@
       "task": "T12",
       "needs": "T7",
       "reason": "kept: the end-to-end test drives the ticket route with the launcher's name"
+    },
+    {
+      "task": "T8",
+      "needs": "T13",
+      "reason": "kept: the gate reads the time T13 records"
     }
   ],
   "decoupling": [],
