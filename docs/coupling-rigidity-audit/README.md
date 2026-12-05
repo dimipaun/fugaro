@@ -14,7 +14,7 @@ Terraform, the deployer and the stages between them, and writes one ranked repor
 | File | What it is |
 | --- | --- |
 | [spec.md](spec.md) | The spec as received. No typo was fixed |
-| [reconciliation.md](reconciliation.md) | Assumptions A1–A5, findings F1–F18, resolutions R1–R5, decisions D3740–D3745 with the owner’s answers, open items O1–O2, UNVERIFIED U1–U3 (U3 settled). **Where it disagrees with the spec, it wins** |
+| [reconciliation.md](reconciliation.md) | Assumptions A1–A5, findings F1–F18, resolutions R1–R5, decisions D3740–D3745 with the owner’s answers, open items O1–O3, UNVERIFIED U1–U3 (U2 and U3 settled). **Where it disagrees with the spec, it wins** |
 | [implementation-plan.md](implementation-plan.md) | The formats every task writes to, and five tasks (A1, P0, PC, PS, RP) in three levels. Nothing in it is approved |
 | [implementation-plan.graph.json](implementation-plan.graph.json) | The plan's graph, as `fugaro plan graph` reads it |
 
@@ -32,7 +32,8 @@ Terraform, the deployer and the stages between them, and writes one ranked repor
 **The owner's answers (2026-12-05, all as recommended):** D3740 a read-only
 `.claude/agents/coupling-auditor.md`; D3741 the report in this folder; D3742 the spec's areas first;
 D3743 known couplings reported with their owner, the repository table as calibration; D3744 seeds from
-documents only; D3745 tasks run locally, one pull request each.
+documents only; D3745 tasks run locally, one pull request each (amended after review round 2: PC and PS
+run from a top-level session; O3 asks the owner to confirm).
 
 **Numbers reserved:** decisions **D3740–D3749** (D3740–D3745 used). `main`'s highest was D3739
 (provider-routes-onboarding), and the open pull requests carry none higher than D3715. No check number

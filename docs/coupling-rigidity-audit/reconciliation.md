@@ -70,8 +70,8 @@ The spec is one capability (an agent that audits and reports), so there is no ca
   Consequence: the signals are patterns to search for, not literal strings.
 - **F5. Gap.** The spec's Rules call a deliberate boundary "class B"; its classes are C and S, and its
   Output calls it a verdict. B1–B19 are also taken by the repo-coupling audit. Resolution R1.
-- **F6. Gap.** The code comments on the empty-table refusals (`NewAuthenticator`,
-  `credentialsServiceJobAccounts`) justify them as fail closed (D143), and `SECURITY.md` ("The
+- **F6. Gap.** The code justifies the empty-table refusals as fail closed (D143): the guard comment in
+  `NewAuthenticator` and the environment notes in `internal/cli/credentials_serve.go`, and `SECURITY.md` ("The
   credentials service") cites D143 for refusing callers on an empty shared table. A seed of documented boundaries (D3744) would exempt the calibration
   case if a document's say-so were enough. Resolution R2.
 - **F7. Exists, elsewhere.** The table already has owners: `docs/job-model/spec.md` ("What goes": the
@@ -87,20 +87,26 @@ The spec is one capability (an agent that audits and reports), so there is no ca
   between machines", D3472) is a refresh that unions and never removes, the spec's own S signal.
   Consequence: a candidate the S pass must classify against D3472; this document gives no verdict.
 - **F10. Gap.** The spec names the launcher and the deployer, not code. Resolution A5.
-- **F11. Gap.** In workspace mode `serveCredentials` reads the same names from the workspace root.
-  It is outside the first pass (D3742), so the report lists it under "areas not covered".
+- **F11. Gap.** In workspace mode `serveCredentials` reads six of the seven names and deliberately
+  skips `FUGARO_JOB_ACCOUNTS` (the note "FUGARO_JOB_ACCOUNTS is deliberately not here" in
+  `internal/cli/credentials_serve.go`): the decoupled counterpart of the calibration case. The
+  workspace service is outside the first pass (D3742), so the report lists it under "areas not
+  covered" and cites it as the existing seam.
 - **F12. Gap.** "No builds that write": `go build` and `go test` write caches. Consequence: the agent
   has no Edit or Write tool, runs no `go`, `npm` or `terraform` command, and checks tests by reading
   them (method step 4), never by running them.
 - **F13. Gap.** Nothing tests an agent definition. Consequence: the agent file's acceptance is a
   frontmatter check, and the agent's real test is the calibration case (F3) in the report.
 - **F14. Gap.** "Ranked by cost to a user" has no measure. Resolution R3.
-- **F15. Rule.** `.claude/**` and an agent's prompt are security paths (CLAUDE.md's reviewer routing).
+- **F15. Rule.** `.claude/**` and an agent's prompt are security paths in the owner's reviewer routing
+  (the `security-reviewer` agent, outside the tree).
   Consequence: the agent file is reviewed at opus. Once merged, every non-review run on this
   repository loads it, so its description says to use it only when an audit is asked for.
-- **F16. Exists (a class S candidate).** `mobile_service.tf` renders `FUGARO_JOB_ACCOUNTS` into the
-  mobile service, and `mobileServiceConfig` (`internal/cli/credentials_mobile.go`) never reads it.
-  Consequence: a rendered and unread input; the first pass classifies it.
+- **F16. Exists (a class C candidate).** `mobile_service.tf` renders `FUGARO_JOB_ACCOUNTS` into the
+  mobile service, and `mobileServiceConfig` (`internal/cli/credentials_mobile.go`) refuses to start
+  without it (it requires every name in `credentialsServiceEnvNames`) but never uses the value.
+  Consequence: the mobile service is coupled to the repository table for nothing; PC classifies it,
+  and it is part of the calibration case.
 - **F17. Rule.** The repository is public, and `SECURITY.md` says to report a vulnerability through
   GitHub's private vulnerability reporting, never in public. Resolution R4.
 - **F18. Gap.** The owner's checkout holds untracked files, and a Terraform plan file can hold secret
@@ -117,13 +123,17 @@ The spec is one capability (an agent that audits and reports), so there is no ca
   operators only), then how often, then how the user learns of it (a refusal that names the cause
   ranks below one that does not). The plan's Formats state it.
 - **R4.** A real defect that weakens a trust boundary goes to private vulnerability reporting
-  (`SECURITY.md`). The report keeps one line saying a finding was reported privately, with its class
-  and area only. Each pass's reviewer checks this before merge.
-- **R5.** The auditor works in a clean worktree at a stated commit and reads tracked files only
-  (`git ls-files`). Its tools are Read, Grep and Glob, plus Bash only if the frontmatter can hold Bash
-  to `git log`, `git show` and `git grep`; otherwise no Bash, and the executor runs the `git log`
-  checks the spec asks for (U2). After each pass `git status --porcelain` is empty. This enforces
-  D3740's read-only, so it needs no new decision.
+  (`SECURITY.md`). The executor screens the agent's findings before any commit or push: such a finding
+  stays in the session's scratch space, never in a branch, and the executor hands it to the owner, who
+  files the private report. The report keeps one line for it, with its class and area only. Each
+  pass's reviewer re-checks before merge.
+- **R5.** The auditor has Read, Grep and Glob, and no Bash: even scoped `git` can write or run
+  (`git log --output`, `git grep -O`). It marks each finding whose documents may lag the code, and the
+  executor runs those `git log` checks itself. It works in a clean worktree at a stated commit and is
+  told to read tracked files only; Read and Glob can still reach absolute paths outside it, so that
+  rests on the brief. After the agent returns and before the executor writes,
+  `git status --porcelain --ignored` is empty. This enforces D3740's read-only, so it needs no new
+  decision.
 
 ## 5. Decisions
 
@@ -134,7 +144,7 @@ The spec is one capability (an agent that audits and reports), so there is no ca
 | D3742 | Which areas first? (spec open question 1) | The spec's own: the credentials service, the launcher, installation Terraform, the deployer and the stages between (A5) | 2026-12-05: as recommended. The workspace service waits for a second pass (F11) |
 | D3743 | How are known couplings treated? | Report them, each marked with its owner, and use the repository table as the calibration case | 2026-12-05: as recommended. The calibration case is the report's acceptance (F3) |
 | D3744 | Deliberate statics not written down? (spec open question 2) | Seed from documents only: `.claude/rules/credentials-service.md`, `SECURITY.md`, `docs/ground-rules`, D3237's kept list; anything else is "unclear" | 2026-12-05: as recommended. Seeds are claims to check (R2) |
-| D3745 | How are approved tasks executed? | Locally, by subagents in worktrees, one pull request per task, no cloud runs | 2026-12-05: as recommended. The auditor makes no cloud call anyway |
+| D3745 | How are approved tasks executed? | Locally, by subagents in worktrees, one pull request per task, no cloud runs | 2026-12-05: as recommended. The auditor makes no cloud call anyway. Amended after review round 2: PC and PS run from a top-level session, since a subagent cannot call the auditor (O3) |
 
 ## 6. Open tensions
 
@@ -144,6 +154,7 @@ None.
 
 - **O1.** The repository table's fix is the owner's own drafts' (F7), not this plan's. The report
   points at them.
+- **O3.** Confirm D3745's amendment: PC and PS run from a top-level session, not a subagent.
 - **O2.** The second pass (the rest of the repository, the workspace service included) runs only when
   the owner asks (spec, Scope and limits).
 
@@ -151,7 +162,6 @@ None.
 
 - **U1.** Whether the owner's three drafts on the repository table are the live plan for it. They are
   in another session's scratch space, not on any branch. The owner settles it.
-- **U2.** Whether a `tools` list in an agent's frontmatter can hold Bash to read-only commands. Assumed
-  not: read-only rests on the brief and on the absence of Edit and Write. The first local run settles
-  what the tool allows.
-- **U3.** Settled by review round 1: it does not (F16).
+- **U2.** Settled by review round 2: scoped `git` is not read-only either, so the auditor has no Bash
+  (R5).
+- **U3.** Settled by review rounds 1 and 2: it requires the name and never uses the value (F16).
