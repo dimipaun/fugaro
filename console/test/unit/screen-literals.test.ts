@@ -690,6 +690,18 @@ const ATTRIBUTE_VOCABULARY: Readonly<Record<string, Readonly<Record<string, Entr
         'the whole run id as `sanitizeText` drew it in the `runId` class -- the class `schema.ts` declares for `runs[].run` and `ready[].run`, and the one whose grammar is the CLI\'s own run-ID shape. It is the door `entry.ts`\'s `wireRuns` opens Run detail from, so the id a command receives is the whole one; the cell\'s drawn text is the short ending, and a refusal takes the `putText` branch above and writes no attribute at all',
     },
     theme: { within: 'renderLive', reason: 'a `LiveTheme`, the closed theme tuple' },
+    column: {
+      within: 'headCell',
+      reason:
+        'a `LiveSortColumn` (`./live-filter`), the closed union of the table\'s own column names: it is the `data-sort` hook a header\'s press reads back, and it is written by an if-chain over the same union that chooses the heading\'s word, so the attribute carries the console\'s own column name and never a string a document chose',
+    },
+  },
+  'live-filter.ts': {
+    'choice.value': {
+      within: 'filterChip',
+      reason:
+        'the chip\'s value as the model holds it: for a status a `RunState` (a closed union `runStateOf` assigns), and for a launcher, a recipe and a repository the untrusted string the filter compares against the model\'s own values -- `data-filter-value` is an identity a press reads back to toggle, and it is never written to a text slot; the word beside it is the sanitized one (`putText`, or `stateWordInto` for a status), so a value the sanitizer refuses still draws as the console\'s mark while the filter keeps matching what it counted',
+    },
   },
   'projects.ts': {
     "classes.join(' ')": { within: 'make', reason: 'the class list of the `make` helper; every call site passes string-literal class names' },
@@ -1524,6 +1536,7 @@ describe('a screen writes only its own vocabulary through literal', () => {
       'graph.ts',
       'launch.ts',
       'licence.ts',
+      'live-filter.ts',
       'live.ts',
       'managed.ts',
       'nocheckout.ts',

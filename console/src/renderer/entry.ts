@@ -121,6 +121,7 @@ import type {
 import { sanitizeRefusal } from '../shared/sanitize'
 import { LIVE_STALE_AFTER_SECONDS, BurnHistory, HourHistory, buildLiveModel, renderLive } from './screens/live'
 import type { FeedHealth, LiveModel } from './screens/live'
+import { isLiveFilterField, isLiveSortColumn, sortLiveTableInSession, toggleLiveFilterInSession } from './screens/live-filter'
 import {
   SPEND_DEFAULT_CONTROLS,
   capsOf,
@@ -4025,6 +4026,7 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
       live.drawn = drawn
       replace(drawn)
       wireRuns(drawn, model)
+      wireLiveView(drawn)
       placeLaunch()
     }
     paintLive()
@@ -4113,6 +4115,43 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
       surface.nodeOf(cell).addEventListener('click', (event: Event) => {
         event.stopPropagation()
         showRun(id)
+      })
+    }
+  }
+
+  /**
+   * wireLiveView makes the Live screen's own controls work (FL7): a filter
+   * chip's press narrows the table and a column heading's press orders it, and
+   * a second press reverses.
+   *
+   * **The choice lives in the session, and the redraw reads it back.** The two
+   * presses change nothing here but the session (`live-filter.ts`), and then
+   * re-render the frame the screen already holds -- the same redraw the rigor
+   * join takes (`drawLive(live.reply)`), never a fresh `live.watch`, because a
+   * filter is a view of the frame on screen and not a reason to ask the CLI for
+   * it again. The value travels in `data-filter-value` and the column in
+   * `data-sort`; both are checked against the module's own closed sets first, so
+   * a chip or heading this wiring did not draw cannot name a field or column.
+   */
+  const wireLiveView = (drawn: Drawn): void => {
+    const redraw = (): void => {
+      if (live.reply !== null) drawLive(live.reply)
+    }
+    for (const chip of classed(drawn, 'live-filter-chip')) {
+      const field = chip.getAttribute('data-filter-field') ?? ''
+      if (!isLiveFilterField(field)) continue
+      const value = chip.getAttribute('data-filter-value') ?? ''
+      surface.nodeOf(chip).addEventListener('click', () => {
+        toggleLiveFilterInSession(field, value)
+        redraw()
+      })
+    }
+    for (const head of classed(drawn, 'live-table-head')) {
+      const column = head.getAttribute('data-sort') ?? ''
+      if (!isLiveSortColumn(column)) continue
+      surface.nodeOf(head).addEventListener('click', () => {
+        sortLiveTableInSession(column)
+        redraw()
       })
     }
   }

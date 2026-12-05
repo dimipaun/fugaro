@@ -2146,7 +2146,18 @@ describe('the rendered screen', () => {
     // attribute describes the element to assistive technology, it schedules no
     // handler of its own, and a control that carried no text of its own would
     // still be caught by the tests that click it and watch nothing happen.
-    const ACCESSIBILITY = new Set(['role', 'aria-label', 'aria-hidden', 'aria-disabled'])
+    // `aria-pressed` and `aria-sort` join it with the Live screen's own filters
+    // and sorting (FL7): a chip says whether it is on and a column heading says
+    // which way the table is ordered, and neither schedules a handler -- the
+    // press is `entry.ts`'s, the same as every other control here.
+    const ACCESSIBILITY = new Set([
+      'role',
+      'aria-label',
+      'aria-hidden',
+      'aria-disabled',
+      'aria-pressed',
+      'aria-sort',
+    ])
     const tree = renderLive(factory, modelOf(theLastFrame()), 'light')
     // The panel draws at least one of each, or the widening above would be a
     // licence for attributes nothing sets.
