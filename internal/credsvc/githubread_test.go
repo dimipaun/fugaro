@@ -555,3 +555,73 @@ func TestGitHubReadServesATokenTheFrontEndChangedInAuthorization(t *testing.T) {
 		t.Errorf("a call with no usable token answered HTTP %d, want %d", resp.StatusCode, StatusUnverified)
 	}
 }
+
+// TestGitHubReadAdmitsByThePublishedPolicy: the repository this route may be
+// asked about is checked with AdmitRepo against the project's published
+// allow_repos per call (D3741, R3), and not read off the installation's table.
+//
+// The three cases are the three the rollout turns on: a repository the policy
+// admits and the table does not hold is SERVED (a glob or an added name is what
+// reaches a repository the table never had), one the policy has stopped
+// admitting is REFUSED, and a policy that cannot be read is the service's own
+// failure and answered as unavailable. A project that has published no policy
+// keeps the table's answer (R5, phase 1), which the last case pins.
+func TestGitHubReadAdmitsByThePublishedPolicy(t *testing.T) {
+	t.Run("a repository only the policy admits is served", func(t *testing.T) {
+		s, gh := githubReadSvcWith(t, func(s *svc, _ *Config) {
+			s.policy.shared = decodeTestPolicy(t, bodyPolicyDoc("github/acme/newly"))
+		}, testPersonAccount)
+		resp, body := s.readGitHub(t, "acme/newly", testAppID, testPersonAccount)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("the policy admits acme/newly and the table does not hold it: HTTP %d %s", resp.StatusCode, body)
+		}
+		lookup, _ := gh.both(t)
+		if lookup.path != "/repos/acme/newly/installation" {
+			t.Errorf("the installation lookup was %s, want /repos/acme/newly/installation: a token scoped to another repository is one this read must not have", lookup.path)
+		}
+	})
+
+	t.Run("a repository the policy no longer admits is refused", func(t *testing.T) {
+		s, gh := githubReadSvcWith(t, func(s *svc, _ *Config) {
+			s.policy.shared = decodeTestPolicy(t, bodyPolicyDoc("github/acme/elsewhere"))
+		}, testPersonAccount)
+		resp, body := s.readGitHub(t, testRepoPath, testAppID, testPersonAccount)
+		if resp.StatusCode != StatusRequestRefused {
+			t.Fatalf("the table holds acme/aurora and the policy does not admit it, and the read was answered: HTTP %d %s", resp.StatusCode, body)
+		}
+		if e := refusal(t, resp.StatusCode, body); !strings.Contains(e.Message, ErrGitHubReadUnknownRepository.Error()) {
+			t.Errorf("the refusal is %q, want it to name the class it refused (%s)", e.Message, ErrGitHubReadUnknownRepository.Error())
+		}
+		if n := gh.count(); n != 0 {
+			t.Errorf("the service reached GitHub %d times for a repository the policy stopped admitting, want none", n)
+		}
+	})
+
+	t.Run("an unreadable policy is answered as unavailable", func(t *testing.T) {
+		s, gh := githubReadSvcWith(t, func(s *svc, _ *Config) {
+			s.policy.sharedErr = errors.New("the policy node could not be read")
+		}, testPersonAccount)
+		resp, body := s.readGitHub(t, testRepoPath, testAppID, testPersonAccount)
+		if resp.StatusCode != StatusUnavailable {
+			t.Fatalf("a policy that could not be read was answered %d, want %d: %s", resp.StatusCode, StatusUnavailable, body)
+		}
+		if e := refusal(t, resp.StatusCode, body); e.Error != ErrorStateUnavailable {
+			t.Errorf("the refusal is %q, want %q: %s", e.Error, ErrorStateUnavailable, e.Message)
+		}
+		if n := gh.count(); n != 0 {
+			t.Errorf("the service reached GitHub %d times with no policy, want none", n)
+		}
+	})
+
+	t.Run("with no published policy the table answers", func(t *testing.T) {
+		s, _ := githubReadSvcWith(t, func(s *svc, _ *Config) {
+			s.policy.sharedFound = false
+		}, testPersonAccount)
+		if resp, body := s.readGitHub(t, testRepoPath, testAppID, testPersonAccount); resp.StatusCode != http.StatusOK {
+			t.Fatalf("with no published policy the table holds acme/aurora and the read was refused: HTTP %d %s", resp.StatusCode, body)
+		}
+		if resp, body := s.readGitHub(t, "acme/elsewhere", testAppID, testPersonAccount); resp.StatusCode != StatusRequestRefused {
+			t.Fatalf("with no published policy a repository the table does not hold was answered: HTTP %d %s", resp.StatusCode, body)
+		}
+	})
+}

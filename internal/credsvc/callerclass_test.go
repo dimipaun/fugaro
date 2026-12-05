@@ -163,6 +163,10 @@ func classMatrixSvc(t *testing.T) (*svc, *bitbucketFake) {
 			s.slug:                              testRepo,
 			bitbucketSlug(t, testBitbucketRepo): testCanonical(t, testBitbucketRepo),
 		}
+		// The body routes check the repository with the published allow_repos
+		// (D3741), so the matrix publishes one admitting the two repositories it
+		// aims a call at.
+		s.policy.shared = decodeTestPolicy(t, bodyPolicyDoc(testRepo, testCanonical(t, testBitbucketRepo)))
 		cfg.Signs = s.probes
 		cfg.Client = &http.Client{Transport: classMatrixTransport{
 			github:    gh,

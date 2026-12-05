@@ -401,12 +401,17 @@ func (s *Server) mergeMint(ctx context.Context, w http.ResponseWriter, r *http.R
 			"the credentials service is stopped by the "+which+" kill switch")
 		return
 	}
-	slug, owner, name, err := githubRepository(s.cfg.Repos, req.Repository)
+	br, admitted, err := admittedBodyRepo(ctx, s.cfg.Policy, s.cfg.Repos, gitprov.KindGitHub, req.Repository)
 	if err != nil {
-		s.refuseMergeMint(ctx, w, caller, "", StatusRequestRefused, ErrorRequestRefused,
-			readRefusalMessage(err, req.Repository))
+		s.refuseMergeMint(ctx, w, caller, "", StatusUnavailable, ErrorStateUnavailable, err.Error())
 		return
 	}
+	if !admitted {
+		s.refuseMergeMint(ctx, w, caller, "", StatusRequestRefused, ErrorRequestRefused,
+			readRefusalMessage(ErrGitHubReadUnknownRepository, req.Repository))
+		return
+	}
+	slug, owner, name := br.slug, br.owner, br.name
 	if !s.mergeMints.allow(slug) {
 		s.refuseMergeMint(ctx, w, caller, slug, StatusUnavailable, ErrorStateUnavailable,
 			ErrMergeMintRateLimited.Error()+": this service mints for one repository "+fmt.Sprint(mergeMintPerRepo)+" times an hour, and this repository has been minted for as often as that")

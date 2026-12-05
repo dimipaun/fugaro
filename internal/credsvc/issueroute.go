@@ -401,8 +401,12 @@ func (s *Server) issueRoute(ctx context.Context, w http.ResponseWriter, r *http.
 			"the credentials service is stopped by the "+which+" kill switch")
 		return
 	}
-	slug, owner, name, err := githubRepository(s.cfg.Repos, req.Repository)
+	br, admitted, err := admittedBodyRepo(ctx, s.cfg.Policy, s.cfg.Repos, gitprov.KindGitHub, req.Repository)
 	if err != nil {
+		s.refuseIssue(ctx, w, caller, "", credential, StatusUnavailable, ErrorStateUnavailable, err.Error())
+		return
+	}
+	if !admitted {
 		// The GitHub inventory alone, and not the two the label route resolves
 		// between (labelHostOf): this route has no act a Bitbucket repository
 		// could answer, so a name only that host holds is a name this route does
@@ -411,6 +415,7 @@ func (s *Server) issueRoute(ctx context.Context, w http.ResponseWriter, r *http.
 			readRefusalMessage(ErrIssueUnknownRepository, req.Repository))
 		return
 	}
+	slug, owner, name := br.slug, br.owner, br.name
 	write := req.Action == creds.IssueActionOpen
 	if !s.issues.allow(slug, write) {
 		s.refuseIssue(ctx, w, caller, slug, credential, StatusUnavailable, ErrorStateUnavailable, issueRateRefusal(write))

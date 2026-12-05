@@ -243,7 +243,7 @@ type buildRepo struct {
 // time, and not to the installation's own table (D3741, R3): a build's
 // credential may reach the repositories the published allow_repos admits, which
 // is the ceiling every run route re-checks per call. The name is read the way
-// githubRepository reads a repository and not a second way: the canonical name
+// bodyRepoOf reads a repository and not a second way: the canonical name
 // is projectpolicy.Canonical(provider, name) and AdmitRepo decides. What a
 // repository the policy does not admit is answered with depends on whether the
 // other provider admits it: a repository the policy holds at the OTHER provider
@@ -365,7 +365,7 @@ func (s *Server) reposElsewhere(shared *projectpolicy.Policy, name, provider str
 
 // servesRepo reports whether the project's published policy admits repo at
 // provider: the set a build's credential may reach (R9, D3741), read the way
-// githubRepository reads a repository and not a second way. It is a membership
+// bodyRepoOf reads a repository and not a second way. It is a membership
 // question about the allow-list and never the installation's own table, which
 // the run routes beside it stopped reading for the same reason: the ceiling
 // moves to the database with the release that lets a name be launched
