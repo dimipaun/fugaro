@@ -90,8 +90,9 @@ func TestOrchestratorMapEndToEnd(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("storing the coordinator's view: %v", err)
 	}
-	// A heartbeat, so the sweep is on and the overlap half of the read runs
-	// (CG5, D3212): with the sweep off the map carries no overlap edge at all.
+	// A heartbeat, so the sweep is on and the collision half of the overlap read
+	// runs (CG5, D3212): a shared pull request is read either way, and only a
+	// stored collision waits for the sweep.
 	f.Set(coordpath.PathHeartbeat, map[string]any{"started_at": mapNow.Add(-time.Minute).Format(time.RFC3339)})
 
 	doc, err := BuildMap(ctx, mapInput(db, store, mapNow, "acme/app"))
