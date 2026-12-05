@@ -48,23 +48,6 @@
      "docs/update-overhaul/reconciliation.md"
     ]
    }
-  },
-  {
-   "id": "T4",
-   "title": "the ticket route's shared arm checks the live policy",
-   "run": null,
-   "version": null,
-   "tier": "medium",
-   "size": 2,
-   "footprint": {
-    "prediction": true,
-    "paths": [
-     "internal/credsvc/identity_ticket.go",
-     "internal/credsvc/identity_ticket_test.go",
-     "SECURITY.md",
-     "website/content/security.md"
-    ]
-   }
   }
  ],
  "edges": [
