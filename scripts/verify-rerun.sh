@@ -11,13 +11,18 @@
 # pressure (owner ruling 2026-12-04: flakes are a reality). An ID that names a
 # package's whole result -- "[build failed]" or "[no test results]", what a
 # package that never compiled writes -- names no test to filter. That package's
-# test binary is built again, after `go clean -cache`: the cache entry is what
-# would otherwise replay the compile that died. A build that still fails writes
-# its own "[build failed]" case; a build that succeeds writes nothing at all
+# test binary is built again. A build that still fails writes its own
+# "[build failed]" case; a build that succeeds writes nothing at all
 # (gotestjunit drops a package that ran no test), and only a case of that
 # package clears the id (verify.packageRan), so the passing case is written here.
-# Running the package's whole test suite instead does not fit the step's wall
-# for the largest ones: this repository's internal/cli alone is sharded three
+#
+# The build cache is not wiped: emptying it makes the compile that died heavier,
+# not lighter, because the whole dependency graph is then compiled afresh and
+# the container's page cache with it. Measured in this job's 8 GiB container,
+# internal/cli alone: `go clean -cache` then `go test -run '^$'` is killed
+# (`compile: signal: killed`, 5m27s), while the same compile on the cache the
+# first run left builds in 1m38s. Running the package's whole suite instead does
+# not fit the step's wall for the largest ones: internal/cli is sharded three
 # ways in commands.test, and unsharded at -p 1 it is about ten times the wall.
 #
 # Neither path gives `go test` a clock of its own: the step's own
@@ -83,7 +88,6 @@ for id in "$@"; do
 done
 rc=0
 if [ -n "$whole" ]; then
-  go clean -cache
   # -run '^$' builds the test binary and runs no test: that binary is what
   # "[build failed]" says did not build (see the header).
   if w --junitfile reports/rerun-tree.xml go test $json -timeout 0 -p 1 -run '^$' $whole; then
