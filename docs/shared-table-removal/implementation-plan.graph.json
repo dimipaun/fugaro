@@ -5,7 +5,7 @@
  "nodes": [
   {
    "id": "T1",
-   "title": "the refresh holds the shared and review tables to the declared jobs, switch or not",
+   "title": "a filter that holds the shared and review tables to a document's declared jobs",
    "run": null,
    "version": null,
    "tier": "medium",
@@ -21,7 +21,7 @@
   },
   {
    "id": "T2",
-   "title": "update drops the retired jobs' rows in the same run, and says so",
+   "title": "update drops a retired job's rows with the switch off, and says so",
    "run": null,
    "version": null,
    "tier": "medium",
@@ -30,8 +30,8 @@
     "prediction": true,
     "paths": [
      "internal/cli/update_retire_jobs.go",
-     "internal/cli/init_stages.go",
-     "internal/cli/update_retire_jobs_test.go"
+     "internal/cli/update_retire_jobs_test.go",
+     "internal/cli/init_credentials_test.go"
     ]
    }
   },
@@ -48,13 +48,30 @@
      "docs/update-overhaul/reconciliation.md"
     ]
    }
+  },
+  {
+   "id": "T4",
+   "title": "the ticket route's shared arm checks the live policy",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/credsvc/identity_ticket.go",
+     "internal/credsvc/identity_ticket_test.go",
+     "SECURITY.md",
+     "website/content/security.md"
+    ]
+   }
   }
  ],
  "edges": [
   {
    "task": "T2",
    "needs": "T1",
-   "reason": "T2's tests assert the rows T1's refresh drops: behaviour, not an interface"
+   "reason": "T2's tests assert the rows T1's filter drops: behaviour, not an interface"
   }
  ],
  "decoupling": []
