@@ -51,17 +51,29 @@ type MapDoc struct {
 	// is a clock and not an as-of — how old one node is, is LeaseAgeSeconds.
 	GeneratedAt time.Time `json:"generated_at"`
 	// Nodes are the active orchestrators. Empty is a fact — no orchestrator of
-	// this project is being driven — and never a null.
+	// this project is being driven — and never a null, and the set is the
+	// lease-active one and keeps that meaning.
 	Nodes []MapNode `json:"nodes"`
 	// Edges are the connections between nodes. Every edge joins two nodes of
 	// this document: an orchestrator nobody drives is not drawn, and neither is
 	// an edge to it.
 	Edges []MapEdge `json:"edges"`
+	// Orchestrators is the wider set beside Nodes: every orchestrator of the
+	// project with open work — queued, running, review or blocked — whether or
+	// not a credential drives it (D3712, D3718). An orchestrator with no open
+	// items is in neither list. It is a second list rather than a reuse of Nodes
+	// so that a console which knows no newer key reads Nodes and stays right.
+	Orchestrators []MapNode `json:"orchestrators"`
+	// OrchestratorEdges are the connections among Orchestrators, one per pair:
+	// dependencies and shared pull requests, where Edges is the same relation
+	// over the lease-active set. Empty is the ordinary case and never a null.
+	OrchestratorEdges []MapEdge `json:"orchestrator_edges"`
 	// Health is the coordinator's own state.
 	Health MapHealth `json:"health"`
 }
 
-// MapNode is one active orchestrator: who drives it and what it is carrying.
+// MapNode is one orchestrator — active on the Nodes list, or carried with open
+// work on the Orchestrators list: who drives it and what it is carrying.
 type MapNode struct {
 	// ID is the orchestrator id and Name its name half, "" for the project's
 	// default orchestrator — a screen draws the project's name for that one.
@@ -79,6 +91,20 @@ type MapNode struct {
 	// null when the lease node carries no readable stamp. It is the console's
 	// own reading of an age, and the figure a screen shows beside the driver.
 	LeaseAgeSeconds *float64 `json:"lease_age_seconds"`
+	// BlockedTasks and ReviewTasks are how many of the orchestrator's items are
+	// in PhaseBlocked and PhaseReview, counted as ActiveTasks is. A release
+	// that predates them writes neither, and a reader then reads no count.
+	BlockedTasks int `json:"blocked_tasks"`
+	ReviewTasks  int `json:"review_tasks"`
+	// Daemon is whether the orchestrator's lease is fresh: a reader draws "no
+	// daemon" where it is false. It is always true on a Nodes entry, the list
+	// being the lease-active set, and it is what tells a driven orchestrator
+	// from one only carried with open work on the Orchestrators list.
+	Daemon bool `json:"daemon"`
+	// Unreadable is whether the lease, driver or summary read for this node
+	// failed, which the read marks here rather than failing the whole map
+	// (D3718). False is a read that answered.
+	Unreadable bool `json:"unreadable"`
 }
 
 // MapEdge is one connection between two active orchestrators.
@@ -112,7 +138,7 @@ type MapHealth struct {
 }
 
 // EncodeMapDoc writes the document, refusing one this release would not read
-// back. The two lists are filled in when they are empty, so the published shape
+// back. The four lists are filled in when they are empty, so the published shape
 // is honest: a nil slice marshals as null, which the console's schema refuses.
 func EncodeMapDoc(d MapDoc) ([]byte, error) {
 	d = d.withLists()
@@ -256,7 +282,7 @@ func (d *MapDoc) Sanitise() {
 	d.Health.Note = safetext.Field(d.Health.Note)
 }
 
-// withLists is the document with its two lists present: an absent list is a
+// withLists is the document with its four lists present: an absent list is a
 // list with nothing in it, and the JSON says so.
 func (d MapDoc) withLists() MapDoc {
 	if d.Nodes == nil {
@@ -264,6 +290,12 @@ func (d MapDoc) withLists() MapDoc {
 	}
 	if d.Edges == nil {
 		d.Edges = []MapEdge{}
+	}
+	if d.Orchestrators == nil {
+		d.Orchestrators = []MapNode{}
+	}
+	if d.OrchestratorEdges == nil {
+		d.OrchestratorEdges = []MapEdge{}
 	}
 	return d
 }

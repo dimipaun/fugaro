@@ -42,7 +42,7 @@ import { PLAN_STATUS_MIN_INTERVAL_MS } from '../../src/source/cli'
 import { CONSOLE_WINDOW_SIZE } from '../../src/main/window'
 import { GRAPH_DOCUMENT_VERSION, decodeGraphDocument } from '../../src/shared/schema'
 import type { GraphView, PlanStatusView, RunView } from '../../src/shared/schema'
-import { GRAPH_ROW_CARDS, GRAPH_ROW_GAP, nodeKey } from '../../src/renderer/graph/layout'
+import { GRAPH_ROW_GAP, nodeKey } from '../../src/renderer/graph/layout'
 import type { WorkerLike } from '../../src/renderer/graph/layout-client'
 import { GRAPH_MAX_TITLE_CODE_POINTS, GRAPH_NODE_WIDTH, GRAPH_SCOPE_NO_RELEASE, STATE_WORDS, buildGraphModel } from '../../src/renderer/graph/model'
 import { STAMP_LEAD, stampOf } from '../../src/renderer/section'
@@ -2489,39 +2489,27 @@ describe('the graph screen and the scale it is drawn at', () => {
     }
   })
 
-  it('graph: stacks a level wider than a row, so the picture fits the pane at the floor', async () => {
-    // **The pane is the design target and the row is what fits it** (D2900's
-    // second half). A row of `GRAPH_ROW_CARDS` cards and the gaps between them
-    // has to fit the pane the console opens with once the picture is drawn at its
-    // floor -- the pane is the console's own window less the page's own padding,
-    // and a card at the floor is 195 px -- and one card more has to *not* fit, or
-    // the row bound would be a number nothing was measured against. The document
-    // is a task, seven tasks that wait on it, and one that waits on the first of
-    // those: a level nothing could draw in one row of a 1116 px pane.
-    const pane = CONSOLE_WINDOW_SIZE.width - 2 * pagePadIn()
-    const card = GRAPH_NODE_WIDTH * GRAPH_MIN_SCALE
-    const gap = GRAPH_LAYER_GAP * GRAPH_MIN_SCALE
-    expect(GRAPH_ROW_CARDS * card + (GRAPH_ROW_CARDS - 1) * gap, 'a full row does not fit the pane').toBeLessThanOrEqual(pane)
-    expect((GRAPH_ROW_CARDS + 1) * card + GRAPH_ROW_CARDS * gap, 'one card more would still fit the pane').toBeGreaterThan(pane)
-
+  it('graph: draws a level wider than a row in one layer, for pan to reach', async () => {
+    // **A wide level is drawn wide** (D3711). The row wrap that cut a level into
+    // rows of `GRAPH_ROW_CARDS` and chained them is gone: the layout is the
+    // dependency graph, so seven cards that wait on one root are one layer. The
+    // picture is wider than the pane at the floor -- which is what the pan
+    // surface is for (`graph-move.test.ts`).
     const screen = elkScreen()
     await screen.load(wideLevel(7), [])
     const root = drawingOf(screen)
     const cards = cardsIn(root)
     expect(cards, 'the wide document was drawn with no cards').toHaveLength(9)
 
-    // Every card of one row is drawn at that row's own y, so the rows are the
-    // distinct y values -- and **the widest of them is the row bound itself**,
-    // which is the fact that tells a stacked level from a level drawn in one
-    // line: a card per row would be a level six cards wide.
+    // Three layers -- the root, the seven that wait on it, and the tail -- and
+    // the seven of the middle layer share that layer's own y.
     const rows = new Map<number, number>()
     for (const drawn of cards) rows.set(drawn.rect.y, (rows.get(drawn.rect.y) ?? 0) + 1)
-    expect(Math.max(...rows.values()), 'no row carries the cards the pane fits').toBe(GRAPH_ROW_CARDS)
+    expect(rows.size, 'the wide level was folded into more than one layer').toBe(3)
+    expect(Math.max(...rows.values()), 'the wide level was not drawn as one layer').toBe(7)
 
-    // And the whole picture, bands included, is inside the pane at the floor:
-    // this is the acceptance -- no layout wider than the pane -- measured on the
-    // picture the screen itself computed rather than on the arithmetic above.
+    const pane = CONSOLE_WINDOW_SIZE.width - 2 * pagePadIn()
     const frame = viewBoxIn(root)
-    expect(frame.width * GRAPH_MIN_SCALE, 'the picture is wider than the pane at its floor').toBeLessThanOrEqual(pane)
+    expect(frame.width * GRAPH_MIN_SCALE, 'a wide level is drawn wide, for pan to reach').toBeGreaterThan(pane)
   })
 })
