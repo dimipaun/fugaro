@@ -120,7 +120,15 @@ type MobileSessionDevice struct {
 	// DevicePublicKey is the device's Ed25519 public key, unpadded base64url
 	// (C1's DevicePublicKeySize). A node without one is a pairing from before
 	// O6, and no session of this release was ever minted for it.
-	DevicePublicKey string `json:"device_public_key"`
+	//
+	// The node's member is `public_key` and not the pair request's
+	// `device_public_key`: the node is one node read by the database rules, the
+	// mailbox's gate, `fugaro pair` and this route, and the pairing route writes
+	// it through MobileDeviceNode — whose spelling is the mailbox's own
+	// (`public_key`, internal/cli/mailbox.go, internal/mailbox/verify.go). A
+	// reader that spelled it otherwise would find every fresh pairing's node
+	// without a key and refuse every refresh (I1's e2e pins it).
+	DevicePublicKey string `json:"public_key"`
 }
 
 // MobileDeviceStore reads and writes the device nodes.

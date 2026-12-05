@@ -1,0 +1,339 @@
+{
+  "schema_version": 3,
+  "plan": "docs/credentials-identity-repo/implementation-plan.md",
+  "stream": "cli",
+  "nodes": [
+    {
+      "id": "T1",
+      "title": "repo-claim: what the repository claim is and how it resolves",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "SECURITY.md",
+          "internal/budget/token/token.go",
+          "internal/budget/token/token_test.go",
+          "internal/credsvc/identityrepo.go",
+          "internal/credsvc/identityrepo_test.go",
+          "docs/credentials-identity-repo/repo-claim.md"
+        ]
+      }
+    },
+    {
+      "id": "T2",
+      "title": "ticket-signs-the-name: the issuer signs the validated, admitted name",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/identitywire/wire.go",
+          "internal/identitywire/wire_test.go",
+          "internal/credsvc/identity_ticket.go",
+          "internal/credsvc/identity_ticket_test.go",
+          "internal/credsvc/identity_record.go",
+          "internal/credsvc/identity_record_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T3",
+      "title": "verifier-reads-the-name: verifyRun, the gate and pairing resolve through ResolveRepo",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/credsvc/auth.go",
+          "internal/credsvc/server.go",
+          "internal/credsvc/scope.go",
+          "internal/credsvc/review.go",
+          "internal/credsvc/scope_installation.go",
+          "internal/credsvc/auth_test.go",
+          "internal/credsvc/server_test.go",
+          "internal/credsvc/review_test.go",
+          "internal/credsvc/scope_installation_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T4",
+      "title": "run-routes-read-the-name: vertex, provider, git mint and proxy use the claim and AdmitRepo",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/credsvc/vertex.go",
+          "internal/credsvc/forward.go",
+          "internal/credsvc/github.go",
+          "internal/credsvc/bitbucketproxy.go",
+          "internal/credsvc/storagetoken.go"
+        ]
+      }
+    },
+    {
+      "id": "T5",
+      "title": "body-routes-use-allow-repos: request-named repositories check AdmitRepo",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/credsvc/githubread.go",
+          "internal/credsvc/mergemint.go",
+          "internal/credsvc/issueroute.go",
+          "internal/credsvc/bitbucket.go",
+          "internal/credsvc/labelroute.go",
+          "internal/credsvc/labelroute_bitbucket.go"
+        ]
+      }
+    },
+    {
+      "id": "T6",
+      "title": "build-and-workspace-fence: the build class and the workspace fence check the name",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/credsvc/buildtoken.go",
+          "internal/credsvc/scope_workspace.go",
+          "internal/credsvc/workspace.go",
+          "internal/credsvc/github_workspace_test.go",
+          "internal/credsvc/bitbucket_workspace_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T7",
+      "title": "launcher-sends-the-name: the ticket request carries an optional repo",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/identitywire/wire.go",
+          "internal/identitywire/wire_test.go",
+          "internal/cli/launch_identity.go",
+          "internal/cli/launch_identity_test.go",
+          "internal/credsvc/identity_ticket.go",
+          "internal/credsvc/identity_scope.go"
+        ]
+      }
+    },
+    {
+      "id": "T12",
+      "title": "identity-repo-end-to-end: glob-covered repository, fallback, revocation and refusal",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/credsvc/identity_repo_e2e_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T8",
+      "title": "service-drops-the-table: the table, its fallback and the seven guards go",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 3,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/credsvc/server.go",
+          "internal/credsvc/auth.go",
+          "internal/credsvc/review.go",
+          "internal/credsvc/identity_ticket.go",
+          "internal/credsvc/identity_scope.go",
+          "internal/cli/credentials_serve.go",
+          "internal/credsvc/scope_installation.go",
+          "internal/credsvc/github.go",
+          "internal/credsvc/identityrepo.go"
+        ]
+      }
+    },
+    {
+      "id": "T9",
+      "title": "terraform-and-deployer-drop-the-table: the service and bundle deploy with no repository",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 3,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "deploy/terraform/gcp/modules/installation/credentials.tf",
+          "deploy/terraform/gcp/modules/installation/variables.tf",
+          "deploy/terraform/gcp/roots/installation/tests/installation.tftest.hcl",
+          "internal/infra/tfvars.go",
+          "internal/infra/installation_test.go",
+          "internal/cli/init_stages.go"
+        ]
+      }
+    },
+    {
+      "id": "T10",
+      "title": "doctor-and-messages: no message says a repository job is needed",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/doctor_brokering.go",
+          "internal/cli/doctor_brokering_test.go",
+          "internal/cli/review.go",
+          "internal/cli/validate.go",
+          "ee/coordinator/cli/coordinator.go",
+          "scripts/live-checks/check191_test.sh"
+        ]
+      }
+    },
+    {
+      "id": "T11",
+      "title": "docs: SECURITY.md, the contract, the rule and the runbook state the claim",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "SECURITY.md",
+          "docs/job-model/contract-run-scope.md",
+          ".claude/rules/credentials-service.md",
+          "docs/credentials-service/runbook.md",
+          "docs/provider-routes-onboarding/implementation-plan.md"
+        ]
+      }
+    },
+    {
+      "id": "T13",
+      "title": "record-the-phase-1-deploy: update records when phase 1 was deployed",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/init_stages.go",
+          "internal/cli/init_credentials.go",
+          "internal/cli/init_credentials_test.go",
+          "internal/localcfg/localcfg.go"
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "task": "T3",
+      "needs": "T1",
+      "reason": "kept: T3 needs the claim and ResolveRepo it reads"
+    },
+    {
+      "task": "T4",
+      "needs": "T3",
+      "reason": "kept: the Identity type T4 reads is T3's file, not only its interface"
+    },
+    {
+      "task": "T7",
+      "needs": "T2",
+      "reason": "kept: T7 extends the ticket route T2 changes, a shared file and its behaviour"
+    },
+    {
+      "task": "T12",
+      "needs": "T2",
+      "reason": "a side of an edge the contract broke, or an end-to-end need"
+    },
+    {
+      "task": "T12",
+      "needs": "T3",
+      "reason": "a side of an edge the contract broke, or an end-to-end need"
+    },
+    {
+      "task": "T12",
+      "needs": "T4",
+      "reason": "a side of an edge the contract broke, or an end-to-end need"
+    },
+    {
+      "task": "T12",
+      "needs": "T5",
+      "reason": "a side of an edge the contract broke, or an end-to-end need"
+    },
+    {
+      "task": "T12",
+      "needs": "T6",
+      "reason": "a side of an edge the contract broke, or an end-to-end need"
+    },
+    {
+      "task": "T8",
+      "needs": "T12",
+      "reason": "kept: the table goes only once the end-to-end test passes"
+    },
+    {
+      "task": "T8",
+      "needs": "T7",
+      "reason": "kept: the ticket route needs the name from the launcher once the table is gone"
+    },
+    {
+      "task": "T9",
+      "needs": "T8",
+      "reason": "kept: T9 needs the behaviour of T8, not only its interface, so no contract applies"
+    },
+    {
+      "task": "T10",
+      "needs": "T8",
+      "reason": "kept: T10 needs the behaviour of T8, not only its interface, so no contract applies"
+    },
+    {
+      "task": "T11",
+      "needs": "T8",
+      "reason": "kept: T11 needs the behaviour of T8, not only its interface, so no contract applies"
+    },
+    {
+      "task": "T2",
+      "needs": "T1",
+      "reason": "kept: T2 needs the claim and ValidateRepoClaim it writes"
+    },
+    {
+      "task": "T12",
+      "needs": "T7",
+      "reason": "kept: the end-to-end test drives the ticket route with the launcher's name"
+    },
+    {
+      "task": "T9",
+      "needs": "T13",
+      "reason": "kept: the gate reads the time T13 records"
+    },
+    {
+      "task": "T13",
+      "needs": "T2",
+      "reason": "kept: the recorded time must come from a service that signs the name"
+    }
+  ],
+  "decoupling": [],
+  "contract_changes": []
+}

@@ -833,6 +833,18 @@ type Config struct {
 	// and no policy can set any of it.
 	Identity IdentityConfig
 	Resolver ScopeResolver
+	// Mobile is the mobile service's mount (I1, F31): the three handlers C1's
+	// two sides are, and the auditor the mobile acts are written through.
+	//
+	// A nil one is the DEFAULT mode — the private service this build has always
+	// served — and mounts no mobile route at all: ServeHTTP's dispatch reads
+	// this field once and never falls through between the two sets. A
+	// deployment that starts `credentials serve --mobile` hands one in
+	// (internal/cli's mobileServiceConfig), and NewServer then requires none of
+	// the private service's configuration — the bundle, the job tables, the
+	// cascade's state, the kill switches — because the public container holds
+	// none of it and reads none of it.
+	Mobile *MobileConfig
 }
 
 // Verifier is the part of C1.10's authenticator the service calls.
@@ -1060,10 +1072,24 @@ type Server struct {
 	// it with a refusal, which is the direction that ends a run rather than
 	// suspending a chain nothing resumes.
 	pauses pauseBook
+	// mobile is the mount of the public service (I1, F31): non-nil exactly when
+	// this Server is the mobile one, in which case it serves the mobile route
+	// set and no other. It is read once per call by ServeHTTP and is never
+	// consulted by a private route.
+	mobile *mobileMount
 }
 
 // NewServer validates cfg and returns the service.
 func NewServer(cfg Config) (*Server, error) {
+	if cfg.Mobile != nil {
+		// The public service (I1, F31): a SECOND mode of this one binary, whose
+		// whole configuration is C1's mobile mount and none of the private
+		// service's. The two are disjoint by construction and this branch is
+		// what keeps them so: a mobile deployment configures no bundle, no job
+		// table and no cascade, so validating them here would refuse the
+		// container P5 deploys.
+		return newMobileServer(cfg)
+	}
 	if cfg.Auth == nil {
 		return nil, errors.New("credsvc: the service has no verifier")
 	}
@@ -1349,6 +1375,13 @@ func NewServer(cfg Config) (*Server, error) {
 // credential is the App key, the only one that endpoint has.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	if s.mobile != nil {
+		// The public service (I1, F31): its whole route set is C1's mobile one
+		// and every other path is a 404. There is no fall-through, so a route
+		// this mode does not mount is reached by no caller of either class.
+		s.serveMobile(w, r)
+		return
+	}
 	if !servedRoute(r) {
 		// There is no other route, and in particular no admin route: D143's
 		// "no admin endpoint" is kept by there being nothing to reach rather

@@ -143,6 +143,9 @@ func findLayer(ctx context.Context, getenv func(string) string, data []byte, lc 
 	anchor := config.LayerAnchor{Project: project, GCPProject: gcp}
 	parse := func(text []byte, where string) (*config.ProjectLayer, error) {
 		l, ps := config.ParseProjectLayer(text, anchor)
+		if paths, ok := onlyRetiredPaths(ps); ok {
+			return nil, userErr("%s still writes %s, which this release retired: run %s update to migrate it", where, pluginwire.Printable(paths), selfCommand())
+		}
 		if len(ps) > 0 {
 			return nil, userErr("%s is invalid, so nothing resolves against it: %s; ask an operator to publish a valid one (fugaro config publish)", where, pluginwire.Printable(layerProblemsText(ps)))
 		}
@@ -451,6 +454,19 @@ func readLayerFile(path string) ([]byte, error) {
 }
 
 // layerProblemsText is ps as one line.
+// onlyRetiredPaths is the paths of ps when every one of them is a retired key,
+// which `fugaro update` takes out of the layer itself; false otherwise.
+func onlyRetiredPaths(ps []config.Problem) (string, bool) {
+	paths := make([]string, 0, len(ps))
+	for _, p := range ps {
+		if p.Code != config.CodeRetiredRefused {
+			return "", false
+		}
+		paths = append(paths, p.Path)
+	}
+	return strings.Join(paths, ", "), len(paths) > 0
+}
+
 func layerProblemsText(ps []config.Problem) string {
 	msgs := make([]string, len(ps))
 	for i, p := range ps {
