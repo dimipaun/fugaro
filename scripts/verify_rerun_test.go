@@ -59,7 +59,12 @@ func main() {
 			os.Exit(1)
 		}
 	}
-	const doc = ` + "`" + `<testsuites><testsuite name="example.com/m/pkg/ok" tests="1"><testcase classname="example.com/m/pkg/ok" name="TestOK"/></testsuite></testsuites>` + "`" + `
+	doc := ` + "`" + `<testsuites><testsuite name="example.com/m/pkg/ok" tests="1"><testcase classname="example.com/m/pkg/ok" name="TestOK"/></testsuite></testsuites>` + "`" + `
+	// A package that ran no test carries no case, the real wrapper's own rule
+	// (results, main.go): the script's build-only path has to write its own.
+	if strings.Contains(strings.Join(args, " "), "-run ^$") {
+		doc = ` + "`" + `<testsuites></testsuites>` + "`" + `
+	}
 	if err := os.WriteFile(*file, []byte(doc), 0o644); err != nil {
 		fmt.Fprintf(os.Stderr, "gotestjunit: %v\n", err)
 		os.Exit(1)
@@ -152,9 +157,10 @@ func TestVerifyRerunWritesBothKindsOfReport(t *testing.T) {
 // TestVerifyRerunAsksForLessParallelism: the retry runs at -p 1, below
 // commands.test's -p 2, because a test that failed under the first run's memory
 // pressure is not re-run under the same pressure (owner ruling 2026-12-04). The
-// package whose whole result failed is re-run whole -- a -run name matches no
-// test in it -- and neither path caps `go test`'s own clock, so the step's
-// `timeouts.verify` is the one that can stop a retry.
+// package whose whole result failed is built and not run -- a -run name matches
+// no test in it that never compiled, and the whole suite does not fit the wall
+// for the largest packages -- and neither path caps `go test`'s own clock, so
+// the step's `timeouts.verify` is the one that can stop a retry.
 func TestVerifyRerunAsksForLessParallelism(t *testing.T) {
 	_, out, err := runRerun(t)
 	if err != nil {
@@ -178,8 +184,8 @@ func TestVerifyRerunAsksForLessParallelism(t *testing.T) {
 		}
 	}
 	whole, named := runs[0], runs[1]
-	if !strings.HasSuffix(whole, " -timeout 0 -p 1 example.com/m/pkg/ok") {
-		t.Errorf("the package path ran `go test %s`, want the whole package", whole)
+	if !strings.HasSuffix(whole, " -run ^$ example.com/m/pkg/ok") {
+		t.Errorf("the package path ran `go test %s`, want the package built with no test selected", whole)
 	}
 	if !strings.Contains(named, "-run ^(TestOK)$ example.com/m/pkg/ok") {
 		t.Errorf("the test path ran `go test %s`, want the one test selected", named)

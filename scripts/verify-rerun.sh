@@ -10,10 +10,15 @@
 # that failed under the first run's memory pressure is not re-run under the same
 # pressure (owner ruling 2026-12-04: flakes are a reality). An ID that names a
 # package's whole result -- "[build failed]" or "[no test results]", what a
-# package that never compiled writes -- names no test to filter, so that package
-# is re-run whole, after `go clean -cache`: the cache entry is what would
-# otherwise replay the compile that died, and only a case of that package clears
-# the id (verify.packageRan), which its build alone never writes.
+# package that never compiled writes -- names no test to filter. That package's
+# test binary is built again, after `go clean -cache`: the cache entry is what
+# would otherwise replay the compile that died. A build that still fails writes
+# its own "[build failed]" case; a build that succeeds writes nothing at all
+# (gotestjunit drops a package that ran no test), and only a case of that
+# package clears the id (verify.packageRan), so the passing case is written here.
+# Running the package's whole test suite instead does not fit the step's wall
+# for the largest ones: this repository's internal/cli alone is sharded three
+# ways in commands.test, and unsharded at -p 1 it is about ten times the wall.
 #
 # Neither path gives `go test` a clock of its own: the step's own
 # `timeouts.verify` is the cap, so a suite that hits it leaves the record the
@@ -39,6 +44,20 @@ else
   w() { shift 2; "$@"; }
   json=
 fi
+# passed writes a report naming each package that built again: a package that
+# ran no test carries nothing, and a package-level id stands until a case of
+# that package appears.
+passed() {
+  file=$1
+  shift
+  {
+    printf '<?xml version="1.0" encoding="UTF-8"?>\n<testsuites>\n'
+    for pkg in "$@"; do
+      printf '<testsuite name="%s" tests="1"><testcase classname="%s" name="[build passed]"/></testsuite>\n' "$pkg" "$pkg"
+    done
+    printf '</testsuites>\n'
+  } > "$file"
+}
 named=
 re=
 whole=
@@ -65,10 +84,13 @@ done
 rc=0
 if [ -n "$whole" ]; then
   go clean -cache
-  # The whole package, with no -run filter: a -run name matches no test in a
-  # package that never compiled, and the tests are what the report has to carry
-  # (see the header).
-  w --junitfile reports/rerun-tree.xml go test $json -timeout 0 -p 1 $whole || rc=$?
+  # -run '^$' builds the test binary and runs no test: that binary is what
+  # "[build failed]" says did not build (see the header).
+  if w --junitfile reports/rerun-tree.xml go test $json -timeout 0 -p 1 -run '^$' $whole; then
+    passed reports/rerun-tree.xml $whole
+  else
+    rc=$?
+  fi
 fi
 if [ -n "$re" ]; then
   w --junitfile reports/rerun.xml go test $json -timeout 0 -p 1 -run "^($re)$" $named || rc=$?
