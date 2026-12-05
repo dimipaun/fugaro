@@ -26,12 +26,9 @@ const ALLOWED = new Set([
 ])
 
 /** PENDING names each offender still to be removed, with the task that removes
- * it. OS2 removed the two log windows. OS4 empties this map once every one is
- * gone, and the guard then fails on any new offender. */
-const PENDING = new Map<string, string>([
-  ['pre.installation-issue-lines', 'OS3'],
-  ['.console-confirm-task', 'OS3'],
-])
+ * it. It is empty: OS2, OS3, FL6 and GF6 removed every historical offender, so
+ * the guard now fails on any new one. */
+const PENDING = new Map<string, string>([])
 
 interface Offender {
   readonly selector: string
