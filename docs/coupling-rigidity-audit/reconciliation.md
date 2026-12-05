@@ -1,6 +1,7 @@
 # Reconciliation: the coupling and rigidity audit agent
 
-Checked against `origin/main` at `cf262c1a3` on 2026-12-05. **Where this document disagrees with
+Checked against `origin/main` at `cf262c1a3` on 2026-12-05; re-checked at `f47ea63e8` after review
+round 3 (`docs/credentials-identity-repo` landed, #4883). **Where this document disagrees with
 [spec.md](spec.md), it wins.**
 
 The spec is one capability (an agent that audits and reports), so there is no capability map.
@@ -8,7 +9,7 @@ The spec is one capability (an agent that audits and reports), so there is no ca
 ## 1. Assumptions
 
 - **A1.** The agent audits this repository, Fugaro. It is a contributor's tool, not a feature shipped
-  to Fugaro users (D3740 confirms).
+  to Fugaro users (D3750 confirms).
 - **A2.** The agent writes nothing. The session that invokes it writes the report from what it
   returns.
 - **A3.** The 25-finding cap is the report's. A partial pass (one class) may hold more candidates;
@@ -32,7 +33,7 @@ The spec is one capability (an agent that audits and reports), so there is no ca
 | An audit of coupling | `docs/repo-coupling-audit/report.md`: RC1–RC107, coupling to one repository's identity, and B1–B19 with the owner's rulings (D3237) (F2) |
 | The example: a table rendered into the environment, read once | `FUGARO_JOB_ACCOUNTS`, live on `main` (F3) |
 | A read-only agent definition | None in the repository: `.claude/` holds `rules/`, `skills/` and `settings.json`. The two reviewer agents are the owner's own, outside the tree |
-| A report in `docs/` | The repo-coupling audit's `report.md` is the precedent (D3741) |
+| A report in `docs/` | The repo-coupling audit's `report.md` is the precedent (D3751) |
 
 ## 3. Findings
 
@@ -41,7 +42,7 @@ The spec is one capability (an agent that audits and reports), so there is no ca
   class C finding names the two concepts in its terms.
 - **F2. Exists.** `docs/repo-coupling-audit/report.md` inventories coupling to a repository (RC1–RC107).
   Class C is wider (any pair of concepts) and class S is new. Consequence: a finding the old report
-  already holds cites its RC id instead of re-deriving it (D3743). RC77 is the spec's example, filed
+  already holds cites its RC id instead of re-deriving it (D3753). RC77 is the spec's example, filed
   there as "Owned: M2", and it is still on `main`; an "owned elsewhere" row is not a resolution, so
   the new report says who owns each finding and whether that owner has a plan.
 - **F3. Exists (the calibration case).** The spec's example is live on `main`:
@@ -64,7 +65,7 @@ The spec is one capability (an agent that audits and reports), so there is no ca
   - `doctor` reads the same facts (`internal/cli/doctor_brokering.go`).
 
   Consequence: the first pass must report this coupling with every guard above, or the agent's brief
-  is defective (D3743). This is the report's acceptance test.
+  is defective (D3753). This is the report's acceptance test.
 - **F4. Wrong (minor).** The spec quotes the refusal as `no repository job to bind the service to`. The
   text is "the installation has no repository job to bind the credentials service to (…)".
   Consequence: the signals are patterns to search for, not literal strings.
@@ -72,13 +73,15 @@ The spec is one capability (an agent that audits and reports), so there is no ca
   Output calls it a verdict. B1–B19 are also taken by the repo-coupling audit. Resolution R1.
 - **F6. Gap.** The code justifies the empty-table refusals as fail closed (D143): the guard comment in
   `NewAuthenticator` and the environment notes in `internal/cli/credentials_serve.go`, and `SECURITY.md` ("The
-  credentials service") cites D143 for refusing callers on an empty shared table. A seed of documented boundaries (D3744) would exempt the calibration
+  credentials service") cites D143 for refusing callers on an empty shared table. A seed of documented boundaries (D3754) would exempt the calibration
   case if a document's say-so were enough. Resolution R2.
 - **F7. Exists, elsewhere.** The table already has owners: `docs/job-model/spec.md` ("What goes": the
-  repository comes from the run identity), `docs/provider-routes-onboarding` open item O2, and the
-  owner's three drafts (credentials without a repository, a runtime repository table, the identity
-  carrying the repository), which are on no branch of the repository (U1). Consequence: the report names
-  them as the finding's owners and does not propose a design (spec, Scope and limits).
+  repository comes from the run identity), `docs/provider-routes-onboarding` open item O2, and
+  `docs/credentials-identity-repo` (#4883, on `main` since 2026-12-05), whose plan signs the repository
+  into the run identity and removes the table; it replaces the owner's other drafts. Consequence: the
+  report names it as the calibration finding's owner and proposes no design (spec, Scope and limits).
+- **O3.** Confirm D3755's amendment: PC and PS run from a top-level session, not a subagent.
+  Its tasks may remove the table before the first pass runs (R6).
 - **F8. Rule.** `.claude/rules/credentials-service.md` says `update` deploys the service for every
   installation; the code refuses one whose config names no repository with a workflow (F3). This is
   the documents-against-code split the spec warns about. Consequence: the format gives every finding a
@@ -90,7 +93,7 @@ The spec is one capability (an agent that audits and reports), so there is no ca
 - **F11. Gap.** In workspace mode `serveCredentials` reads six of the seven names and deliberately
   skips `FUGARO_JOB_ACCOUNTS` (the note "FUGARO_JOB_ACCOUNTS is deliberately not here" in
   `internal/cli/credentials_serve.go`): the decoupled counterpart of the calibration case. The
-  workspace service is outside the first pass (D3742), so the report lists it under "areas not
+  workspace service is outside the first pass (D3752), so the report lists it under "areas not
   covered" and cites it as the existing seam.
 - **F12. Gap.** "No builds that write": `go build` and `go test` write caches. Consequence: the agent
   has no Edit or Write tool, runs no `go`, `npm` or `terraform` command, and checks tests by reading
@@ -123,7 +126,8 @@ The spec is one capability (an agent that audits and reports), so there is no ca
   operators only), then how often, then how the user learns of it (a refusal that names the cause
   ranks below one that does not). The plan's Formats state it.
 - **R4.** A real defect that weakens a trust boundary goes to private vulnerability reporting
-  (`SECURITY.md`). The executor screens the agent's findings before any commit or push: such a finding
+  (`SECURITY.md`), and so does an "unclear" verdict on a credentials or IAM fence whose detail would show
+  how to cross it. The executor screens the agent's findings before any commit or push: such a finding
   stays in the session's scratch space, never in a branch, and the executor hands it to the owner, who
   files the private report. The report keeps one line for it, with its class and area only. Each
   pass's reviewer re-checks before merge.
@@ -132,36 +136,41 @@ The spec is one capability (an agent that audits and reports), so there is no ca
   executor runs those `git log` checks itself. It works in a clean worktree at a stated commit and is
   told to read tracked files only; Read and Glob can still reach absolute paths outside it, so that
   rests on the brief. After the agent returns and before the executor writes,
-  `git status --porcelain --ignored` is empty. This enforces D3740's read-only, so it needs no new
+  `git status --porcelain --ignored` is empty. This enforces D3750's read-only, so it needs no new
   decision.
+- **R6.** Each pass names its base commit. If the repository table is gone at that commit, RP records
+  `Calibration: not applicable (removed at <commit>)` and the executor asks the owner for another known
+  case before RP merges.
+- **R7.** The executor's screen before any commit (P0 included): no absolute path, no `..` path, no
+  secret-shaped string and no content from an untracked file in what it writes. A leak found after a
+  push is disclosed: the owner files it privately, and a force-push does not undo it.
 
 ## 5. Decisions
 
 | # | Question | Recommendation | Answer |
 | --- | --- | --- | --- |
-| D3740 | What is the agent? | A read-only `.claude/agents/coupling-auditor.md` in the repository, reviewed in a pull request and reused for the second pass. Alternatives: the owner's own agent outside the tree, a plugin skill for every user, or a one-off audit | 2026-12-05: as recommended. A reviewed file in the tree that a second pass reuses |
-| D3741 | Where does the report live? (spec open question 3) | `docs/coupling-rigidity-audit/report.md`, as the repo-coupling audit did. Cost: the tree may be public | 2026-12-05: as recommended. Later specs cite finding ids by path |
-| D3742 | Which areas first? (spec open question 1) | The spec's own: the credentials service, the launcher, installation Terraform, the deployer and the stages between (A5) | 2026-12-05: as recommended. The workspace service waits for a second pass (F11) |
-| D3743 | How are known couplings treated? | Report them, each marked with its owner, and use the repository table as the calibration case | 2026-12-05: as recommended. The calibration case is the report's acceptance (F3) |
-| D3744 | Deliberate statics not written down? (spec open question 2) | Seed from documents only: `.claude/rules/credentials-service.md`, `SECURITY.md`, `docs/ground-rules`, D3237's kept list; anything else is "unclear" | 2026-12-05: as recommended. Seeds are claims to check (R2) |
-| D3745 | How are approved tasks executed? | Locally, by subagents in worktrees, one pull request per task, no cloud runs | 2026-12-05: as recommended. The auditor makes no cloud call anyway. Amended after review round 2: PC and PS run from a top-level session, since a subagent cannot call the auditor (O3) |
+| D3750 | What is the agent? | A read-only `.claude/agents/coupling-auditor.md` in the repository, reviewed in a pull request and reused for the second pass. Alternatives: the owner's own agent outside the tree, a plugin skill for every user, or a one-off audit | 2026-12-05: as recommended. A reviewed file in the tree that a second pass reuses |
+| D3751 | Where does the report live? (spec open question 3) | `docs/coupling-rigidity-audit/report.md`, as the repo-coupling audit did. Cost: the tree may be public | 2026-12-05: as recommended. Later specs cite finding ids by path |
+| D3752 | Which areas first? (spec open question 1) | The spec's own: the credentials service, the launcher, installation Terraform, the deployer and the stages between (A5) | 2026-12-05: as recommended. The workspace service waits for a second pass (F11) |
+| D3753 | How are known couplings treated? | Report them, each marked with its owner, and use the repository table as the calibration case | 2026-12-05: as recommended. The calibration case is the report's acceptance (F3) |
+| D3754 | Deliberate statics not written down? (spec open question 2) | Seed from documents only: `.claude/rules/credentials-service.md`, `SECURITY.md`, `docs/ground-rules`, D3237's kept list; anything else is "unclear" | 2026-12-05: as recommended. Seeds are claims to check (R2) |
+| D3755 | How are approved tasks executed? | Locally, by subagents in worktrees, one pull request per task, no cloud runs | 2026-12-05: as recommended. The auditor makes no cloud call anyway. Amended after review round 2: PC and PS run from a top-level session, since a subagent cannot call the auditor (O3) |
 
 ## 6. Open tensions
 
-None.
+None. D3755's amendment is an open item (O3), not a tension.
 
 ## 7. Open items
 
-- **O1.** The repository table's fix is the owner's own drafts' (F7), not this plan's. The report
-  points at them.
-- **O3.** Confirm D3745's amendment: PC and PS run from a top-level session, not a subagent.
+- **O1.** The repository table's fix is `docs/credentials-identity-repo`'s (F7), not this plan's. The
+  report points at it.
 - **O2.** The second pass (the rest of the repository, the workspace service included) runs only when
   the owner asks (spec, Scope and limits).
+- **O3.** Confirm D3755's amendment: PC and PS run from a top-level session, not a subagent.
 
 ## 8. UNVERIFIED
 
-- **U1.** Whether the owner's three drafts on the repository table are the live plan for it. They are
-  in another session's scratch space, not on any branch. The owner settles it.
+- **U1.** Settled after review round 3: `docs/credentials-identity-repo` is the live plan (F7).
 - **U2.** Settled by review round 2: scoped `git` is not read-only either, so the auditor has no Bash
   (R5).
 - **U3.** Settled by review rounds 1 and 2: it requires the name and never uses the value (F16).

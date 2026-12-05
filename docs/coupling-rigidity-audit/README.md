@@ -1,6 +1,6 @@
 # Coupling and rigidity audit
 
-**Status: plan only; nothing is implemented; no task approved.** Every decision is answered. See
+**Status: plan only; nothing is implemented; no task approved.** Every decision is answered; O3 asks the owner to confirm D3755's amendment. See
 [docs/status.md](../status.md) for the current table.
 
 **Owner:** Dimi Paun. Received, reconciled and planned on 2026-12-05, against `origin/main` at
@@ -14,7 +14,7 @@ Terraform, the deployer and the stages between them, and writes one ranked repor
 | File | What it is |
 | --- | --- |
 | [spec.md](spec.md) | The spec as received. No typo was fixed |
-| [reconciliation.md](reconciliation.md) | Assumptions A1–A5, findings F1–F18, resolutions R1–R5, decisions D3740–D3745 with the owner’s answers, open items O1–O3, UNVERIFIED U1–U3 (U2 and U3 settled). **Where it disagrees with the spec, it wins** |
+| [reconciliation.md](reconciliation.md) | Assumptions A1–A5, findings F1–F18, decisions D3750–D3755 with the owner’s answers, resolutions R1–R7, open items O1–O3, UNVERIFIED U1–U3 (all settled). **Where it disagrees with the spec, it wins** |
 | [implementation-plan.md](implementation-plan.md) | The formats every task writes to, and five tasks (A1, P0, PC, PS, RP) in three levels. Nothing in it is approved |
 | [implementation-plan.graph.json](implementation-plan.graph.json) | The plan's graph, as `fugaro plan graph` reads it |
 
@@ -24,20 +24,22 @@ Terraform, the deployer and the stages between them, and writes one ranked repor
   is the first pass's calibration case (F3).
 - Class C is already a CLAUDE.md rule ("The concepts stay orthogonal"), and the repo-coupling audit
   already lists coupling to a repository (RC1–RC107). The new report cites them (F1, F2).
-- `SECURITY.md` cites fail-closed (D143) for the empty-table refusal, so a seeded document is a claim
-  to check, not an exemption (F6, R2).
+- The code justifies the empty-table refusals as fail closed (D143), so a seeded rule is a claim to
+  check, not an exemption (F6, R2).
 - The repository is public, so a defect that weakens a trust boundary goes to private vulnerability
   reporting, and the report keeps one line for it (F17, R4).
 
-**The owner's answers (2026-12-05, all as recommended):** D3740 a read-only
-`.claude/agents/coupling-auditor.md`; D3741 the report in this folder; D3742 the spec's areas first;
-D3743 known couplings reported with their owner, the repository table as calibration; D3744 seeds from
-documents only; D3745 tasks run locally, one pull request each (amended after review round 2: PC and PS
+**The owner's answers (2026-12-05, all as recommended):** D3750 a read-only
+`.claude/agents/coupling-auditor.md`; D3751 the report in this folder; D3752 the spec's areas first;
+D3753 known couplings reported with their owner, the repository table as calibration; D3754 seeds from
+documents only; D3755 tasks run locally, one pull request each (amended after review round 2: PC and PS
 run from a top-level session; O3 asks the owner to confirm).
 
-**Numbers reserved:** decisions **D3740–D3749** (D3740–D3745 used). `main`'s highest was D3739
-(provider-routes-onboarding), and the open pull requests carry none higher than D3715. No check number
-is reserved.
+**Numbers reserved:** decisions **D3750–D3759** (D3750–D3755 used). They were first taken as
+D3740–D3745 and renumbered after review round 3: `docs/credentials-identity-repo` (#4883) reserved
+D3740–D3749 while this plan was under review. No open pull request carries a higher number. No check
+number is reserved.
 
-**What waits on something external:** nothing. The repository table's fix belongs to the owner's own
-drafts (O1, U1).
+**What waits on something external:** the owner's confirmation of D3755's amendment (O3). The
+repository table's fix is `docs/credentials-identity-repo`, which may remove the calibration case
+before the first pass (R6).
