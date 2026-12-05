@@ -638,6 +638,13 @@ type Pause struct {
 	// and stays readable as the pause it was; the mark is written by the cancel
 	// route and never by the run itself.
 	Cancelled bool `json:"cancelled,omitempty"`
+	// Why is the cause the run was suspended for (PauseMemberWhy): the
+	// credential's name, the upstream status and error type and the reset
+	// source, carried from the exhausted answer into the service's own record
+	// of the pause. It is display text and never a value. It is written here
+	// and on the node so a reader of the record can say why without the
+	// service's logs; the records below the run's own bucket never carry it.
+	Why string `json:"why,omitempty"`
 }
 
 // The pause record's refusals, as sentinels so a caller can answer without

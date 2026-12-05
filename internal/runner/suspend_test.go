@@ -67,13 +67,22 @@ func answeredStage(t *testing.T, handle func() *runner.RunHandle, reset time.Tim
 // apart. inner is the stage's own work: what it commits, what it leaves in the
 // tree, what it keeps out of the index.
 func suspendingStage(handle func() *runner.RunHandle, reset, resumeAt time.Time, inner step) step {
+	return suspendingStageWhy(handle, reset, resumeAt, "", inner)
+}
+
+// suspendingStageWhy is suspendingStage with the cause the credentials service
+// named for the suspension (C3): the same pause, with the answer's own `why`
+// member set, so a case can assert what the run records and says about the
+// suspension. A service of a release behind this one sends none, which is
+// suspendingStage's own case.
+func suspendingStageWhy(handle func() *runner.RunHandle, reset, resumeAt time.Time, why string, inner step) step {
 	return withSession(func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
 		res, err := inner(t, ctx, req)
 		if err != nil {
 			t.Errorf("the stage failed before the service's answer arrived: %v", err)
 		}
 		handle().ServiceAnswer(gateway.ServiceAnswer{Exhausted: &gateway.Exhausted{
-			ResetAt: reset, Action: gateway.ActionPause, ResumeAt: resumeAt}})
+			ResetAt: reset, Action: gateway.ActionPause, ResumeAt: resumeAt, Why: why}})
 		<-ctx.Done() // the answer ends the stage
 		return res, ctx.Err()
 	}, "", pauseSessionBody)
@@ -686,6 +695,75 @@ func TestSuspendKeepsWhatTheAgentLeftUncommitted(t *testing.T) {
 	if msg := strings.TrimSpace(testutil.Git(t, b.harness.remote, "log", "-1", "--format=%s", p.Checkpoint)); msg != leftover {
 		t.Errorf("the checkpoint's commit says %q, want %q", msg, leftover)
 	}
+}
+
+// TestPauseRecordWhy: the cause the credentials service named rides with the
+// suspension (C3, contract-pause "why"). The run keeps it in pause.json's own
+// `why` — the record a resume reads — and in the reason it ends with, keeping
+// the reason's own words and appending the cause, so a person reading either
+// reads the same short line the service decided by. A pause whose answer
+// carried no cause records none and says no more than it always did, which is
+// every service of a release behind this one.
+func TestPauseRecordWhy(t *testing.T) {
+	const why = "usage limit on bmb (http 503; unified-header reset)"
+
+	t.Run("the run records and says the cause it was told", func(t *testing.T) {
+		svc := &pauseService{}
+		b := pauseRun(t, svc)
+		handle := watchRun(t)
+		runner.SetCredsWait(t, noWait(t))
+		reset := time.Now().Add(3 * time.Minute)
+		resumeAt := reset.Add(30 * time.Minute)
+		var st []int
+		rec, err := b.run(t, suspendingStageWhy(handle, reset, resumeAt, why,
+			calling(&st, implement("feature"), call{sonnet, 4000})))
+		if err != nil || rec.Status != runstore.StatusPaused {
+			t.Fatalf("rec = %+v, err = %v; want a suspended run", rec, err)
+		}
+		p, err := b.store.ReadPause(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p.Why != why {
+			t.Errorf("the pause records cause %q, want %q", p.Why, why)
+		}
+		if !strings.Contains(rec.Reason, why) {
+			t.Errorf("the record's reason does not carry the cause: %q", rec.Reason)
+		}
+		// The reason keeps its own words and appends the cause: the words are
+		// what a reader of a release-behind run already reads.
+		if !strings.Contains(rec.Reason, "should be suspended until") {
+			t.Errorf("the record's reason lost its own words: %q", rec.Reason)
+		}
+		if n := len(svc.asked()); n != 1 {
+			t.Errorf("%d /pause calls; want exactly one", n)
+		}
+	})
+
+	t.Run("a pause with no cause records none", func(t *testing.T) {
+		svc := &pauseService{}
+		b := pauseRun(t, svc)
+		handle := watchRun(t)
+		runner.SetCredsWait(t, noWait(t))
+		reset := time.Now().Add(3 * time.Minute)
+		resumeAt := reset.Add(30 * time.Minute)
+		var st []int
+		rec, err := b.run(t, suspendingStage(handle, reset, resumeAt,
+			calling(&st, implement("feature"), call{sonnet, 4000})))
+		if err != nil || rec.Status != runstore.StatusPaused {
+			t.Fatalf("rec = %+v, err = %v; want a suspended run", rec, err)
+		}
+		p, err := b.store.ReadPause(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p.Why != "" {
+			t.Errorf("the pause records cause %q, want none", p.Why)
+		}
+		if strings.Contains(rec.Reason, "; usage limit") {
+			t.Errorf("the record's reason carries a cause the answer never named: %q", rec.Reason)
+		}
+	})
 }
 
 // TestSuspendRefusesACommitHoldingASecret: the pause's push carries work the

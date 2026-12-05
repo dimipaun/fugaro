@@ -474,6 +474,21 @@ func runRunsShow(cmd *cobra.Command, o *runsShowOptions, ref string) error {
 	doc := runsShowDoc{Version: runsShowDocVersion, Repo: repo, Run: s.Slug() + "/" + s.RunID(),
 		Status: row.Status, Outcome: shownOutcome(row), PR: row.PR, ChainLimits: *lim,
 		Messages: messagesOf(rec, red)}
+	// A paused run's cause is on the credentials service's own node and nowhere
+	// the runs bucket holds (contract-pause, C3), so the node is read here, once,
+	// for the run that ended paused and no other. The cause is the service's
+	// text, redacted like every other string this command prints.
+	if row.Status == string(runstore.StatusPaused) {
+		pauses := pauseFactsFor(ctx, env, func(format string, a ...any) { fmt.Fprintf(warn, format, a...) })
+		if fact, ok := pauses(s.Slug(), s.RunID()); ok && (fact.why != "" || !fact.resumeAt.IsZero()) {
+			p := &PausedRun{Why: red(fact.why)}
+			if !fact.resumeAt.IsZero() {
+				at := fact.resumeAt
+				p.ResumeAt = &at
+			}
+			doc.Pause = p
+		}
+	}
 	if rec != nil && rec.Halt != nil {
 		// The halt's own sentence is the run's text, redacted the way diagnose
 		// redacts every string it prints.
@@ -519,6 +534,13 @@ type runsShowDoc struct {
 	ChainLimits
 	// Halt is the halt of a halted run, absent for a run that was not halted.
 	Halt *runstore.Halt `json:"halt,omitempty"`
+	// Pause is what the credentials service recorded when it suspended this run
+	// (contract-pause, C3): the instant it resumes the chain at and the cause it
+	// named, one short closed line. Absent for a run that is not paused, for one
+	// whose pause could not be read, and for a pause that carries neither an
+	// instant nor a cause. A halted-for-credential run's cause rides its Halt
+	// Detail instead (runstore.HaltNoCredential).
+	Pause *PausedRun `json:"pause,omitempty"`
 	// Messages is the run's message channel as its own record states it
 	// (F13): whether the run reads messages, the format and flags its runner
 	// knows, and one entry per message. Absent for a record that carries no
@@ -527,6 +549,16 @@ type runsShowDoc struct {
 	// the record, and `fugaro diagnose` is the one that cross-checks the two
 	// (F18, F20).
 	Messages *MessagesDoc `json:"messages,omitempty"`
+}
+
+// PausedRun is what `runs show` prints about a run the credentials service
+// suspended (contract-pause, C3): the instant the service resumes the chain at,
+// and the cause it named — the credential's name, the upstream status and the
+// reset source, one short closed line and never a value. Each is absent when the
+// pause's own node does not carry it.
+type PausedRun struct {
+	ResumeAt *time.Time `json:"resume_at,omitempty"`
+	Why      string     `json:"why,omitempty"`
 }
 
 // showRunRepo is the repository the run being shown belongs to, as a person
@@ -651,6 +683,17 @@ func printRunsShow(w io.Writer, doc *runsShowDoc) error {
 	fmt.Fprintf(w, "Run:      %s\n", oneLine(doc.Run))
 	fmt.Fprintf(w, "Repo:     %s\n", oneLine(doc.Repo))
 	fmt.Fprintf(w, "Status:   %s\n", oneLine(showStatusLine(doc.Status, doc.Outcome, doc.PR)))
+	// A paused run says when it comes back and, when the credentials service
+	// named one, why it went (C3): the same sentence `fugaro diagnose` prints.
+	if p := doc.Pause; p != nil {
+		fact := pauseFact{why: p.Why}
+		if p.ResumeAt != nil {
+			fact.resumeAt = *p.ResumeAt
+		}
+		if line := pauseLine(fact); line != "" {
+			fmt.Fprintf(w, "Paused:   %s\n", oneLine(line))
+		}
+	}
 	if err := writeChainLimits(w, &doc.ChainLimits); err != nil {
 		return err
 	}

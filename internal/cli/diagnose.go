@@ -92,6 +92,14 @@ type Diagnosis struct {
 	// (runview.Row.FailureClass).
 	FailureClass failure.Class  `json:"failure_class,omitempty"`
 	Halt         *runstore.Halt `json:"halt,omitempty"` // why a halted run was halted
+	// PauseWhy is the cause the credentials service named when it suspended
+	// this run (C3, contract-pause): one short closed line naming the
+	// credential, the upstream status and the reset source, never a value.
+	// Absent for a run that is not paused, for one whose pause could not be
+	// read, and for an answer that carried no cause -- every service of a
+	// release behind. It is beside the row and not on it because the row's own
+	// contract is pinned (runview.Row, console's json-contract).
+	PauseWhy string `json:"pause_why,omitempty"`
 	// ChainLimits is the chain the run belongs to and what is left of its
 	// limits (D1055), filled in for a halted run: a halt's first question is
 	// how much is left, which is what this block answers. Embedded, so the
@@ -438,10 +446,12 @@ func diagnose(ctx context.Context, env *cloudEnv, s *runstore.Store, l *runstore
 	// console's Run screen draws them on the row this document carries
 	// (contract-pause R15). This read holds no listing to take them from, so it
 	// stamps them the way a listing does, over the repository's own window
-	// (stampPause).
-	d.Row = stampPause(ctx, env, d.Row, func(format string, args ...any) {
+	// (stampPause). The node's cause (C3) comes back with them.
+	var paused pauseFact
+	d.Row, paused = stampPause(ctx, env, d.Row, func(format string, args ...any) {
 		fmt.Fprint(warn, multiLine(fmt.Sprintf(format, args...)))
 	})
+	d.PauseWhy = red(paused.why)
 	d.DraftNote = draftNote(d.Row, time.Now())
 	d.Row.Reason, d.FailureClass = red(d.Row.Reason), d.Row.FailureClass
 	if h := d.Row.Halt; h != nil {
@@ -1591,6 +1601,19 @@ func printDiagnosis(w io.Writer, d *Diagnosis, asJSON bool) error {
 	}
 	if r.Reason != "" {
 		fmt.Fprintf(&b, "Reason:   %s\n", oneLine(r.Reason))
+	}
+	// A paused run says when it comes back and, when the credentials service
+	// named one, why it went (C3, contract-pause R15): one line under the
+	// status it describes, the same sentence `runs show` prints. Absent when
+	// the answer carried no cause and when the pause could not be read.
+	if r.Status == string(runstore.StatusPaused) {
+		fact := pauseFact{why: d.PauseWhy}
+		if r.ResumeAt != nil {
+			fact.resumeAt = *r.ResumeAt
+		}
+		if line := pauseLine(fact); line != "" {
+			fmt.Fprintf(&b, "Paused:   %s\n", oneLine(line))
+		}
 	}
 	// A triage round whose call failed is said here, at the top, and not only
 	// in the block below: it changes what the run's own numbers mean. A fix

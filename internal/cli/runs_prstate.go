@@ -224,11 +224,15 @@ func markPRStates(rows []runview.Row, reviewing map[string]int, pauses pauseLook
 }
 
 // pauseFact is what one read of a paused node says about the pause it records:
-// whether the service marked it cancelled, and the instant its resume is due at
-// when the node could be read.
+// whether the service marked it cancelled, the instant its resume is due at and
+// the cause the service named, each when the node could be read.
 type pauseFact struct {
 	cancelled bool
 	resumeAt  time.Time
+	// why is the cause the credentials service named for the suspension (C3),
+	// one short closed line, and is empty for a service of a release behind and
+	// for a node that carries none.
+	why string
 }
 
 // pauseLookup answers what a run's paused node says, by the repository's slug
@@ -349,15 +353,21 @@ func pauseRowKey(slug, run string) string { return slug + "\x00" + run }
 // a node this read could not see, and a chain nothing in the scan resumed,
 // leave the row with the word its own record carries and nothing invented
 // beside it.
-func stampPause(ctx context.Context, env *cloudEnv, row runview.Row, warn func(string, ...any)) runview.Row {
+//
+// It hands the node's own reading back with the row, because the cause it
+// carries (C3) is not a member of the row: the document `diagnose --json`
+// prints is the runview.Row and this reader keeps the cause beside it, so the
+// pinned row contract is unchanged (runview.Row, console's json-contract).
+func stampPause(ctx context.Context, env *cloudEnv, row runview.Row, warn func(string, ...any)) (runview.Row, pauseFact) {
 	if row.Status != string(runstore.StatusPaused) {
-		return row
+		return row, pauseFact{}
 	}
 	ref := rowRef(row)
 	pauses := pauseFactsFor(ctx, env, warn)
 	rows := []runview.Row{row}
 	markPauses(rows, resumersOf(ctx, env, ref, pauses, warn), pauses)
-	return rows[0]
+	fact, _ := pauses(ref.Slug, ref.RunID)
+	return rows[0], fact
 }
 
 // pauseResumerScan bounds the runs one single-run read asks about: the number of
@@ -527,7 +537,32 @@ func pauseNode(ctx context.Context, db *rtdb.Client, slug, run string, warn func
 			safetext.Field(slug), task.ShortRun(oneLine(run)), safetext.OneLine(err.Error()))
 		return pauseFact{}, false
 	}
-	return pauseFact{cancelled: node.Cancelled, resumeAt: time.UnixMilli(node.ResumeAt).UTC()}, true
+	return pauseFact{cancelled: node.Cancelled, resumeAt: time.UnixMilli(node.ResumeAt).UTC(), why: node.Why}, true
+}
+
+// pauseStamp is how a pause's resume instant is written wherever a person reads
+// it (pauseLine, runs show): the minute and the zone, the shape the CLI's own
+// stamps use (accounts' "exhausted until", watch's stampText).
+const pauseStamp = "2006-01-02 15:04Z"
+
+// pauseLine is the one line a paused run prints for what its pause records: the
+// instant the service resumes the chain at, and -- when the service named one --
+// the cause of the suspension. It stays under 140 characters because the cause
+// is bounded at runstore.PauseWhyMaxBytes.
+//
+// Empty for a pause this reader could not read at all (no instant and no
+// cause), so a run whose node is unreadable prints no line here and leaves the
+// word its record carries to stand alone (pauseNode's warning says the rest).
+func pauseLine(f pauseFact) string {
+	switch {
+	case f.resumeAt.IsZero() && f.why == "":
+		return ""
+	case f.why == "":
+		return "paused until " + f.resumeAt.Format(pauseStamp)
+	case f.resumeAt.IsZero():
+		return "paused: " + f.why
+	}
+	return "paused until " + f.resumeAt.Format(pauseStamp) + ": " + f.why
 }
 
 // warnOnce wraps a warning function so a reader that meets the same trouble on

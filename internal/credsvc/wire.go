@@ -862,6 +862,11 @@ type WireError struct {
 	// a release behind never meets a member it would refuse.
 	Action   string `json:"action,omitempty"`
 	ResumeAt int64  `json:"resume_at,omitempty"`
+	// Why is C3's own cause member (PauseMemberWhy): why the service suspended
+	// the run, in one short line a person reads (usageLimitWhy). It rides with
+	// the action and under the same rule — written only for a caller that sent
+	// the stage header — so a gateway of a release behind never meets it either.
+	Why string `json:"why,omitempty"`
 }
 
 // WriteWireError writes the refusal: its type in the body, its status on the
@@ -985,6 +990,14 @@ type ExhaustedUntil struct {
 	// service and never named by the run (R8).
 	Action   runstore.PauseAction
 	ResumeAt time.Time
+	// Why is the cause the service suspended the run for (C3's PauseMemberWhy),
+	// one short closed line built where the credential was marked
+	// (usageLimitWhy): the credential's name, the upstream status and error
+	// type, and the reset source. It is empty for an answer that carries none —
+	// a release behind, or a call that met an exhaustion it did not itself mark
+	// — and a reader that finds it empty prints nothing rather than inventing a
+	// cause.
+	Why string
 }
 
 // Error is the sentence a run's halt message is built from. It names the
@@ -1039,6 +1052,9 @@ func (e ExhaustedUntil) Wire(now time.Time) (status int, hdr http.Header, body [
 	if err := e.checkAction(); err != nil {
 		return 0, nil, nil, err
 	}
+	if err := e.checkWhy(); err != nil {
+		return 0, nil, nil, err
+	}
 	if err := validateTriedList(e.Tried); err != nil {
 		return 0, nil, nil, err
 	}
@@ -1066,6 +1082,7 @@ func (e ExhaustedUntil) Wire(now time.Time) (status int, hdr http.Header, body [
 		Tried:    e.Tried,
 		Action:   string(e.Action),
 		ResumeAt: resumeAt,
+		Why:      e.Why,
 	})
 	if err != nil {
 		return 0, nil, nil, fmt.Errorf("credsvc: encoding the exhausted answer: %w", err)
@@ -1140,11 +1157,14 @@ func ReadExhaustedUntil(status int, body []byte) (ExhaustedUntil, bool, error) {
 		return ExhaustedUntil{}, false, err
 	}
 	got := ExhaustedUntil{ResetAt: time.UnixMilli(e.ResetAt).UTC(), Tried: e.Tried,
-		Action: runstore.PauseAction(e.Action)}
+		Action: runstore.PauseAction(e.Action), Why: e.Why}
 	if e.ResumeAt > 0 {
 		got.ResumeAt = time.UnixMilli(e.ResumeAt).UTC()
 	}
 	if err := got.checkAction(); err != nil {
+		return ExhaustedUntil{}, false, err
+	}
+	if err := got.checkWhy(); err != nil {
 		return ExhaustedUntil{}, false, err
 	}
 	return got, true, nil
@@ -1175,6 +1195,26 @@ func (e ExhaustedUntil) checkAction() error {
 	}
 	if e.ResumeAt.UnixMilli() > 0 {
 		return errors.New("credsvc: only a pause carries a resume instant")
+	}
+	return nil
+}
+
+// checkWhy holds the answer's cause member to its rule. Why rides with the
+// action — it is the cause the action was decided from — so an answer carrying
+// one without an action is the release-behind shape it must not take, and a why
+// the writer would not render (empty of the closed fields, over its bound, more
+// than one line) is refused rather than carried into a run's record. It is asked
+// by the writer before it renders the body and by the reader after it decodes
+// one, the way checkAction is.
+func (e ExhaustedUntil) checkWhy() error {
+	if e.Why == "" {
+		return nil
+	}
+	if e.Action == "" {
+		return errors.New("credsvc: the exhausted answer carries a cause and no action")
+	}
+	if !ValidWhy(e.Why) {
+		return errors.New("credsvc: the exhausted answer's cause is not one this contract carries")
 	}
 	return nil
 }

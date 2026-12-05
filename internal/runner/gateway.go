@@ -1166,12 +1166,12 @@ func (r *run) serviceAnswer(a gateway.ServiceAnswer) {
 		for _, tr := range a.Exhausted.Tried {
 			tried = append(tried, credsvc.Tried{Name: tr.Name, Tier: tr.Tier, Reason: tr.Reason})
 		}
-		// The action and the resume instant come over with it (C3): they are
-		// the service's decision about what the run does next (R19), and the
-		// runner only carries them out. The gateway's spellings are the pause
-		// contract's own, mapped here to the record's the way the halt's
+		// The action, the resume instant and the cause come over with it (C3):
+		// they are the service's decision and its own account of it (R19), and
+		// the runner only carries them out. The gateway's spellings are the
+		// pause contract's own, mapped here to the record's the way the halt's
 		// reason is (gatewayHalt).
-		r.noteExhausted(credsvc.ExhaustedUntil{ResetAt: a.Exhausted.ResetAt, Tried: tried},
+		r.noteExhausted(credsvc.ExhaustedUntil{ResetAt: a.Exhausted.ResetAt, Tried: tried, Why: a.Exhausted.Why},
 			runstore.PauseAction(a.Exhausted.Action), a.Exhausted.ResumeAt)
 	}
 	if a.Unreachable != nil {
