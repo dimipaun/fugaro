@@ -621,29 +621,42 @@ describe('the confirmation document and its view', () => {
     expect(fieldValue(document, 'Ref')).toBe(ref)
   })
 
-  it('gives the task box a rule that scrolls it, and a bound', () => {
-    // "displayed in full and scrollable": the text is never cut in the DOM, so
-    // the scrolling is the stylesheet's, and the box is bounded so a 16 KiB
-    // task does not push the buttons off the window.
+  it('the task box flows', () => {
+    // D3707: the box has no bound and no scroller of its own; the whole task
+    // text flows in the window and the window's own page scrolls if it must.
     const screens = readFileSync(
       fileURLToPath(new URL('../../src/renderer/theme/screens.css', import.meta.url)),
       'utf8',
     )
     const rule = /\.console-confirm-task\s*\{([^}]*)\}/.exec(screens)
     expect(rule, 'screens.css carries no rule for the task box').not.toBeNull()
-    expect(rule?.[1]).toMatch(/overflow:\s*auto/)
-    expect(rule?.[1]).toMatch(/max-height:\s*\S+/)
-    // `pre-wrap` with `anywhere` is the other half of "bounded": this document's
-    // `main` sits in the body grid's `auto` column, whose base size is the item's
-    // min-content contribution, and a `<pre>` at its default `white-space: pre`
-    // makes that contribution the longest line -- so one unbroken line would widen
-    // the column and scroll the page sideways. `pre-wrap` allows a wrap and
-    // `anywhere` lets an unbroken value break.
+    expect(rule?.[1], 'the task box scrolls itself').not.toMatch(/\boverflow(-[xy])?\s*:/)
+    expect(rule?.[1], 'the task box is bounded').not.toMatch(/max-height\s*:/)
+    // `pre-wrap` with `anywhere` keeps the box from widening the window: this
+    // document's `main` is the body's only child -- a column -- and a `<pre>` at
+    // its default `white-space: pre` would make one unbroken line the column's
+    // min-content contribution and scroll the page sideways. The wrap is the
+    // stylesheet's; the view writes the text whole and never cuts it.
     expect(rule?.[1]).toMatch(/white-space:\s*pre-wrap/)
     expect(rule?.[1]).toMatch(/overflow-wrap:\s*anywhere/)
     // The class is on the box the document declares, so the rule is not styling
     // nothing.
     expect(html).toContain('class="console-confirm-task"')
+  })
+
+  it('the installation issue lines flow', () => {
+    // D3707: the rail's issue lines have no scroller either; they wrap and flow
+    // in the switcher's popover.
+    const base = readFileSync(
+      fileURLToPath(new URL('../../src/renderer/theme/base.css', import.meta.url)),
+      'utf8',
+    )
+    const rule = /pre\.installation-issue-lines\s*\{([^}]*)\}/.exec(base)
+    expect(rule, 'base.css carries no rule for the issue lines').not.toBeNull()
+    expect(rule?.[1], 'the issue lines scroll themselves').not.toMatch(/\boverflow(-[xy])?\s*:/)
+    expect(rule?.[1], 'the issue lines are bounded').not.toMatch(/max-height\s*:/)
+    expect(rule?.[1]).toMatch(/white-space:\s*pre-wrap/)
+    expect(rule?.[1]).toMatch(/overflow-wrap:\s*anywhere/)
   })
 })
 

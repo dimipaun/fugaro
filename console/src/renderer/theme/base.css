@@ -809,7 +809,6 @@ pre.installation-issue-lines {
   margin: var(--space-xs) 0 0;
   padding: var(--space-xs);
   max-width: 100%;
-  overflow-x: auto;
   background: var(--surface-alt);
   border: var(--rule-width) solid var(--border);
   border-radius: var(--radius-sm);
