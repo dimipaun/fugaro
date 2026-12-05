@@ -62,7 +62,7 @@ import { createSpawnLog } from './spawnlog'
 import type { SpawnLogWriter } from './spawnlog'
 import { parseInstallationsDocument } from './installlist'
 import { createHaltFleet } from './halt-entry'
-import { haltConfirmer } from './halt'
+import { haltConfirmer, haltOutcomeView } from './halt'
 import { HALT_COUNT_ARGV, HALT_KILL_ARGV } from '../shared/halt'
 import type { HaltFleet, HaltOutcome, HaltRun } from '../shared/halt'
 import { createLaunchRunner, DECLINING_CONFIRMER } from './launch'
@@ -73,8 +73,13 @@ import { createCrashSettings, readCrashSwitch } from './crashstore'
 import { startUpdates } from './updater-electron'
 import { createUpdateSettings } from './updatestore'
 import type { UpdateController } from './updates'
-import { CONFIRM_ENTRY_URL, DECLINING_MANAGE_ADD_CONFIRMER, createConfirmWindow } from './confirm'
-import type { ManageAddConfirmer } from './confirm'
+import {
+  CONFIRM_ENTRY_URL,
+  DECLINING_HALT_OUTCOME_CONFIRMER,
+  DECLINING_MANAGE_ADD_CONFIRMER,
+  createConfirmWindow,
+} from './confirm'
+import type { HaltOutcomeConfirmer, ManageAddConfirmer } from './confirm'
 import {
   createSettingsEdit,
   createSettingsEditor,
@@ -953,10 +958,16 @@ let licenceEditorRunner: LicenceEditorRunner = DECLINING_LICENCE_EDITOR
  * **It carries the Manage writes' two-phase half too** (ED3, D3536): a models or
  * image add opens the same one window, so this name is the whole seam set and
  * its default declines the adds as well (`DECLINING_MANAGE_ADD_CONFIRMER`).
+ *
+ * **And the halt's outcome phase** (D3701): a finished halt is reported through
+ * the same window (`showOutcome`), so a halt asked for from the native menu --
+ * which draws no line of its own -- still states what became of it. The default
+ * declines it too (`DECLINING_HALT_OUTCOME_CONFIRMER`).
  */
-let confirmWindow: LaunchConfirmer & ManageAddConfirmer = {
+let confirmWindow: LaunchConfirmer & ManageAddConfirmer & HaltOutcomeConfirmer = {
   ...DECLINING_CONFIRMER,
   ...DECLINING_MANAGE_ADD_CONFIRMER,
+  ...DECLINING_HALT_OUTCOME_CONFIRMER,
 }
 
 /** HaltSpawnRow is one of the halt's two argv as the allow-list spells it: the
@@ -1069,6 +1080,12 @@ function haltFleetFor(): Promise<HaltOutcome> {
         // `DECLINING_CONFIRMER` with the window's own confirmer, and a halt
         // asked for before that must reach whichever of the two is current.
         openConfirm: (question) => haltConfirmer(confirmWindow)(question),
+        // The outcome phase, through the same name for the same reason: the
+        // window that asked the question states the answer (D3701), and a
+        // finished halt the menu started -- which draws no line of its own --
+        // is reported here. The project is this fleet's own, so the line lands
+        // in the installation the halt was asked for.
+        showOutcome: (outcome) => confirmWindow.showOutcome(haltOutcomeView(project, outcome)),
         project,
       }),
     }

@@ -49,6 +49,7 @@ import {
   ENTRY_RESET_LABEL,
   ENTRY_RUNNING,
   ENTRY_SETTLED_UNEXPECTED,
+  HALT_CLOSE_LABEL,
   HALT_COUNT_UNKNOWN,
   HALT_LABEL,
   NONE,
@@ -57,6 +58,7 @@ import {
   TICK_ID,
   TITLE_ENTRY,
   TITLE_HALT,
+  TITLE_HALT_OUTCOME,
   TITLE_IMAGE_ADD,
   TITLE_LAUNCH,
   TITLE_MODELS_ADD,
@@ -74,6 +76,7 @@ import type {
   ConfirmEvent,
   ConfirmFields,
   HaltFields,
+  HaltOutcomeFields,
   ImageAddFields,
   ManageAddEntryFields,
   ModelsAddFields,
@@ -95,6 +98,7 @@ import {
   SETTINGS_ENTRY_READONLY,
 } from '../../src/shared/settingsentry'
 import { SETTINGS_SHADOWED_SENTENCE, SETTINGS_TICK_LABEL } from '../../src/main/settingsview'
+import { HALTED_LINE, HALT_NOTHING_LINE } from '../../src/shared/halt'
 import type { ConfirmAnswer, ConfirmBridge, ConfirmReply } from '../../src/preload/confirm'
 
 // ---------------------------------------------------------------------------
@@ -298,6 +302,18 @@ function aSettingsView(overrides: Partial<SettingsFields> = {}): SettingsFields 
  * lands in and the count main read, shaped like `HaltView` in the main process. */
 function aHaltView(overrides: Partial<HaltFields> = {}): HaltFields {
   return { kind: 'halt', project: 'sandbox', count: 3, ...overrides }
+}
+
+/** aHaltOutcomeView is the halt's outcome phase's subject (D3701): the line the
+ * window reports, and the outcome that carries it. It is not a question, so the
+ * window draws one Close button and no field. */
+function aHaltOutcomeView(overrides: Partial<HaltOutcomeFields> = {}): HaltOutcomeFields {
+  return {
+    kind: 'halt-outcome',
+    project: 'sandbox',
+    outcome: { kind: 'halted', count: 3, error: null },
+    ...overrides,
+  }
 }
 
 /** fakeBridge is the confirmation window's whole surface, recording what it was
@@ -1628,5 +1644,59 @@ describe('the halt question the same document draws', () => {
     // reading of it rather than a second spelling of the sentence.
     expect(haltQuestion(aHaltView())).toBe(`Halt 3 running runs in ${drawn('sandbox', 'project', 'halt')}?`)
     expect(haltQuestion(aHaltView({ count: 1 }))).toBe('Halt 1 running runs in sandbox?')
+  })
+})
+
+describe('the halt’s outcome the same document draws', () => {
+  it('outcome phase: states the line with one Close button and asks nothing', async () => {
+    // D3701: after a halt the window reports what became of it, so a halt asked
+    // for from the native menu -- which draws no line of its own -- is stated
+    // here. It is the same window, but it is not a question: one line and one
+    // Close button, and no field at all.
+    const { document, answers, element } = await mount({ fields: { ok: true, data: aHaltOutcomeView() } })
+    expect(element('confirm-title').textContent).toBe(TITLE_HALT_OUTCOME)
+    expect(element('confirm-status').textContent).toBe(HALTED_LINE)
+    const actions = element('confirm-actions')
+    expect(actions.children.map((child) => child.textContent)).toEqual([HALT_CLOSE_LABEL])
+    expect(actions.button(HALT_CLOSE_LABEL).focused).toBe(true)
+    // Close is the `no` that takes the window away: it changes nothing else.
+    await actions.button(HALT_CLOSE_LABEL).fire('click', 1)
+    expect(answers).toEqual([{ answer: 'no' }])
+
+    // No field and no row: the window reports, it asks nothing (D3531).
+    expect(document.created.filter((tag) => tag === 'input' || tag === 'textarea' || tag === 'select')).toEqual([])
+    expect(element('confirm-fields').children).toEqual([])
+
+    // A kill the CLI refused is the CLI's own sentence, drawn as itself...
+    const refused = await mount({
+      fields: {
+        ok: true,
+        data: aHaltOutcomeView({
+          outcome: { kind: 'refused', count: 3, error: 'budget kill: the database refused the write' },
+        }),
+      },
+    })
+    expect(refused.element('confirm-status').textContent).toBe('budget kill: the database refused the write')
+
+    // ...and a markup-shaped one is refused by the same door every string from a
+    // document goes through, reaching no element as itself.
+    const hostile = await mount({
+      fields: {
+        ok: true,
+        data: aHaltOutcomeView({ outcome: { kind: 'refused', count: 3, error: '<b>nope</b>' } }),
+      },
+    })
+    expect(hostile.element('confirm-status').textContent).toBe(CONFIRM_UNDRAWABLE)
+    expect(hostile.document.created.filter((tag) => tag === 'b').length).toBe(0)
+  })
+
+  it('draws the console’s own line for the two outcomes that have one', async () => {
+    // The line is the contract's (`haltLineOf`), so the window computes none of
+    // it: a Cancel and a `busy` answer -- the two that never reach this phase in
+    // the real flow -- are drawn the same way for the same reason.
+    const nothing = await mount({
+      fields: { ok: true, data: aHaltOutcomeView({ outcome: { kind: 'cancelled', count: 3, error: null } }) },
+    })
+    expect(nothing.element('confirm-status').textContent).toBe(HALT_NOTHING_LINE)
   })
 })

@@ -126,6 +126,8 @@ import { SETTINGS_ENTRY_READONLY, settingsEntryError } from '../shared/settingse
 import type { SettingsEntryView } from '../shared/settingsentry'
 import { manageAddEntryError } from '../shared/manageadd'
 import type { ManageAddEntryView } from '../shared/manageadd'
+import { haltLineOf } from '../shared/halt'
+import type { HaltOutcome } from '../shared/halt'
 
 /** ConfirmFields is the display-only view this window is shown, mirrored from
  * `ConfirmView` in `src/main/launch.ts` the way the picker's answer types are
@@ -228,8 +230,8 @@ export interface SetupFields {
 /** ConfirmSubjectFields is what the window is shown: one of the ten subjects
  * (D1115, D2902, SW3a; MW1's and MW2's writes, HM2's halt and ED2a's licence
  * editor are four of the later ones, and ED3's two Manage entry forms the last
- * two). One window, one question at a time, and one document that draws all of
- * them. */
+ * two) or the fleet halt's outcome phase (D3701). One window, one question at a
+ * time, and one document that draws all of them. */
 export type ConfirmSubjectFields =
   | ConfirmFields
   | SettingsFields
@@ -238,6 +240,7 @@ export type ConfirmSubjectFields =
   | ModelsAddFields
   | ImageAddFields
   | HaltFields
+  | HaltOutcomeFields
   | LicenceFields
   | ManageAddEntryFields
 
@@ -273,6 +276,23 @@ export interface HaltFields {
   readonly kind: 'halt'
   readonly project: string
   readonly count: number | null
+}
+
+/**
+ * HaltOutcomeFields is what the window is shown for the fleet halt's **outcome
+ * phase** (D3701), mirrored from `HaltOutcomeView` in `src/shared/halt.ts` the
+ * way the other subjects are mirrored: the installation the halt landed in and
+ * the outcome itself.
+ *
+ * There is nothing to answer and that is the point: the window states one line --
+ * `haltLineOf`'s, drawn through the class the CLI's own refusal sentence is drawn
+ * with -- and offers one Close button, so a halt asked for from the native menu
+ * (which draws no line of its own) is still reported.
+ */
+export interface HaltOutcomeFields {
+  readonly kind: 'halt-outcome'
+  readonly project: string
+  readonly outcome: HaltOutcome
 }
 
 /**
@@ -413,6 +433,12 @@ export const ADD_ENTRY_LABEL = 'Add the entry'
  * kill switch, and a button saying "Run it" over a question about stopping every
  * running run would be a window an operator could answer without reading it. */
 export const HALT_LABEL = 'Halt'
+
+/** HALT_CLOSE_LABEL is the halt's **outcome phase**'s one button (D3701): the
+ * window states what became of the halt and offers the way out, and it is the
+ * same `Close` the licence editor's kept answer wears for the same reason -- there
+ * is nothing left to answer. */
+export const HALT_CLOSE_LABEL = 'Close'
 
 /** LICENCE_OK_LABEL and LICENCE_CLOSE_LABEL are the licence editor's two words
  * for the one button (ED2a). The first verifies the pasted key and keeps it, and
@@ -559,10 +585,12 @@ export const MODELS_PRICE_GIVEN = 'given'
 
 /** TITLE_LAUNCH, TITLE_SETTINGS, TITLE_ENTRY, TITLE_SETUP, TITLE_MODELS_ADD,
  * TITLE_IMAGE_ADD and TITLE_HALT are the seven questions' headings, and
- * TASK_HEADING is the launch's own subtitle. The settings, setup, Manage and
- * halt windows have none: the `<pre>` below holds the command line for a launch
- * and nothing for an edit, a setup, a write or a halt, and a heading over an
- * empty box is a field an operator would look for a value in. */
+ * TASK_HEADING is the launch's own subtitle. TITLE_HALT_OUTCOME heads the halt's
+ * outcome phase (D3701), which is the same window but not a question. The
+ * settings, setup, Manage and halt windows have none: the `<pre>` below holds the
+ * command line for a launch and nothing for an edit, a setup, a write or a halt,
+ * and a heading over an empty box is a field an operator would look for a value
+ * in. */
 export const TITLE_LAUNCH = 'Confirm this run'
 export const TITLE_SETTINGS = 'Confirm this settings change'
 export const TITLE_ENTRY = 'Edit this setting'
@@ -570,6 +598,7 @@ export const TITLE_SETUP = 'Confirm this setup'
 export const TITLE_MODELS_ADD = 'Confirm this models write'
 export const TITLE_IMAGE_ADD = 'Confirm this image write'
 export const TITLE_HALT = 'Halt the fleet'
+export const TITLE_HALT_OUTCOME = 'The halt’s outcome'
 export const TITLE_LICENCE = 'Enter this installation’s licence key'
 export const TASK_HEADING = 'The task, as submitted'
 
@@ -1528,6 +1557,29 @@ export async function mountConfirm(document: ConfirmDocument, bridge: ConfirmBri
     drawWrite(halt)
   }
 
+  /** drawHaltOutcome is the halt's **outcome phase** (D3701): the title says which
+   * window this is, the status line is the line the halt ended with -- the
+   * console's own words for a halt that happened, or the CLI's own refusal, both
+   * through the class a sentence is drawn with -- and the only control is Close,
+   * which is the `no` that takes the window away. There are no rows and no field:
+   * the window reports, it asks nothing (D3531). */
+  const drawHaltOutcome = (outcome: HaltOutcomeFields): void => {
+    if (title !== null) title.textContent = TITLE_HALT_OUTCOME
+    if (status !== null) status.textContent = drawn(haltLineOf(outcome.outcome), 'sentence', 'halt.line')
+    const close = document.createElement('button')
+    close.setAttribute('type', 'button')
+    // The attribute is set as well as the `focus()` below, for the cancel's
+    // reason: the attribute is what a browser focuses on insertion, and the call
+    // is what makes it true of a document that was already live when this ran.
+    close.setAttribute('autofocus', '')
+    close.textContent = HALT_CLOSE_LABEL
+    close.addEventListener('click', async () => {
+      await bridge.answer({ answer: 'no' })
+    })
+    if (actions !== null) actions.replaceChildren(close)
+    close.focus()
+  }
+
   /** drawLicencePhase is the licence editor (ED2a): the installation the key
    * would be kept for, the one **secret** field it is pasted into, and the
    * verdict under that field. There is no `drawWrite`: the button here verifies
@@ -1611,6 +1663,11 @@ export async function mountConfirm(document: ConfirmDocument, bridge: ConfirmBri
   if (subject.kind === 'halt') {
     if (heading !== null) heading.textContent = ''
     drawHalt(subject)
+    return
+  }
+  if (subject.kind === 'halt-outcome') {
+    if (heading !== null) heading.textContent = ''
+    drawHaltOutcome(subject)
     return
   }
   if (subject.kind === 'models-add-entry') {
