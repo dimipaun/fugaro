@@ -9,7 +9,7 @@ With the job model switch off, `fugaro update` already retires a shared job the 
 | File | What it is |
 | --- | --- |
 | [spec.md](spec.md) | The spec as received. No typo was fixed |
-| [reconciliation.md](reconciliation.md) | A1–A2, findings F1–F9, resolutions R1–R7, decisions D3760–D3762, open item O1, UNVERIFIED U1–U2. **Where it disagrees with the spec, it wins** |
+| [reconciliation.md](reconciliation.md) | A1–A2, findings F1–F9, resolutions R1–R8, decisions D3760–D3762, open item O1, UNVERIFIED U1–U2. **Where it disagrees with the spec, it wins** |
 | [implementation-plan.md](implementation-plan.md) | Three tasks (T1–T3) in two levels. Nothing in it is approved |
 | [implementation-plan.graph.json](implementation-plan.graph.json) | The plan's graph, as `fugaro plan graph` reads it |
 

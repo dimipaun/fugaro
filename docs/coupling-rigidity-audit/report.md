@@ -250,11 +250,11 @@ that neither needs it. Among operator findings, frequency decides first: a roste
 | CR4 | S | deliberate boundary | launcher and person classes copied into env; a grant waits for update | none (`SECURITY.md:192`, `:198`) |
 | CR5 | C | deliberate boundary | the launcher class rendered from the roster into CS and intake | `SECURITY.md` |
 | CR6 | S | unclear | implicit admins follow the last updating machine's `budget_admins` | none |
-| CR7 | S | real defect (the removal half of D3472 lapsed) | the shared table only grows; no removal with the switch off (F9) | NU4/D3472 landed; no removal plan |
+| CR7 | S | real defect (the removal half of D3472 lapsed) | the shared table only grows; no removal with the switch off (F9) | `docs/shared-table-removal` |
 | CR8 | C | unclear | managed-deployer identity: one switch, operator-scoped impersonation | D75, `SECURITY.md` |
 | CR9 | C | unclear | the profile job's account is derived from the job-account rows' domain | `docs/credentials-identity-repo` T8 (not named) |
 | CR10 | S | known, accepted | a revoked launcher keeps the slip route and the intake until the next `fugaro update` | none |
-| CR11 | S | cleanup | review-job rows outlive their profile while the job model switch is off | none (the job model switch) |
+| CR11 | S | cleanup | review-job rows outlive their profile while the job model switch is off | `docs/shared-table-removal` |
 
 ## Areas not covered
 

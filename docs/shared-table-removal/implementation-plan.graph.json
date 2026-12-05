@@ -31,7 +31,7 @@
     "paths": [
      "internal/cli/update_retire_jobs.go",
      "internal/cli/update_retire_jobs_test.go",
-     "internal/cli/init_credentials_test.go"
+     "internal/cli/accounts_add_converge_test.go"
     ]
    }
   },

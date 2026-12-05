@@ -1,10 +1,10 @@
 # The shared job table forgets what the project dropped: reconciliation
 
-Checked against `origin/main` at `31146c3ab` on 2026-12-05, amended after review rounds 1 and 2. **Where this disagrees with [spec.md](spec.md), this wins.**
+Checked against `origin/main` at `31146c3ab` on 2026-12-05, amended after review rounds 1 to 3. **Where this disagrees with [spec.md](spec.md), this wins.**
 
 ## Assumptions
 
-- **A1 (amended after review).** "The installation's record" (requirement 1) cannot be the published policy (F3). The nearest record is the document the update's retirement already decides from: this machine's tfvars as `update` composes them (`PrepareWorkdir`), from its own `lc.Profiles` plus every carry. A row follows that document because the job does.
+- **A1 (amended after review).** "The installation's record" (requirement 1) cannot be the published policy (F3). The nearest record is the document the update's retirement already decides from: this machine's tfvars as `update` composes them (`prepare`, `internal/cli/init.go`), from its own `lc.Profiles` plus every carry. A row follows that document because the job does.
 - **A2.** One capability: the scope check found nothing to split.
 
 ## What the repository already has
@@ -32,12 +32,12 @@ Checked against `origin/main` at `31146c3ab` on 2026-12-05, amended after review
 
 - **R1 (F1, F2, F7).** `forgetRetiredJobAccounts` holds the shared and review tables to the composed document's declared jobs with the switch off too. The prepare-time refresh stays a union, so a newly declared job's row is never dropped. The per-repository `job_accounts` rule is unchanged.
 - **R2 (F7, requirement 5).** The notice is printed by `forgetRetiredJobAccounts`: one line, how many rows dropped and their profiles. No prompt, no flag.
-- **R3 (requirement 4).** A job a run is on is carried back before `forgetRetiredJobAccounts` runs, so it stays declared and keeps its row. A door test pins it.
+- **R3 (requirement 4).** A job a run is on is carried back before `forgetRetiredJobAccounts` runs, so it stays declared and keeps its row. A door test pins it. When the carry fails ("this machine's record does not name it"), the row drops but the plan refuses the job's delete (`RefuseProjectJobDeletes`), so nothing is applied until the job retires; the switch-on path behaves the same way.
 - **R4 (F5).** CR11 is in scope.
 - **R5 (spec open question 1).** Moot: the rule reads the composed document, not the published policy.
 - **R6 (spec open question 2).** `repos` is read by `pairShared` and by `ticketAccountAdmitted` (F9); see D3760 and D3761.
-- **R8 (requirement 6).** Like the job retirement, the drop happens only on an update or account switch in the owner's terminal: not under `--plan-only`, and not in a gated agent session. Stale rows stay until such an update.
 - **R7 (spec §5).** Hermetic tests assert the tfvars document; the service's environment is rendered from it by the module and is not asserted separately.
+- **R8 (requirement 6).** Like the job retirement, the drop happens only on an update or account switch in the owner's terminal: not under `--plan-only`, and not in a gated agent session. Stale rows stay until such an update.
 
 ## Decisions
 
