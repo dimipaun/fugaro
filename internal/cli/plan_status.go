@@ -502,6 +502,7 @@ func openPlanStatusCloud(ctx context.Context, o *planStatusOptions) (planStatusC
 // one question.
 func runPlanStatusWindow(cmd *cobra.Command, o *planStatusOptions, plans []plan.PlanRef, paths map[string]string, cat streams.Catalogue, doc planStatusDoc, warn func(string)) error {
 	ctx := cmd.Context()
+	now := time.Now().UTC()
 	expandSet := cmd.Flags().Changed("expand")
 	switch {
 	case o.window && expandSet:
@@ -533,6 +534,7 @@ func runPlanStatusWindow(cmd *cobra.Command, o *planStatusOptions, plans []plan.
 		merged = planMergedTasks(ctx, plans, warn)
 	}
 	entries := []runindex.Entry{}
+	last := map[string]time.Time{}
 	cloud, ok, err := openPlanStatusCloud(ctx, o)
 	if err != nil {
 		return err
@@ -546,7 +548,7 @@ func runPlanStatusWindow(cmd *cobra.Command, o *planStatusOptions, plans []plan.
 		// The merge lookups are read before the follow-up pass because they are
 		// what says which tasks the window draws, and the pass is scoped to
 		// those. They are the plain read's own over the same runs.
-		entries, err = planIndexByPlan(ctx, cloud.reader, plans, cloud.slug, warn)
+		entries, last, err = planWindowRuns(ctx, cloud.reader, plans, cloud.repo, cloud.slug, warn)
 		if err != nil {
 			return err
 		}
@@ -611,25 +613,184 @@ func runPlanStatusWindow(cmd *cobra.Command, o *planStatusOptions, plans []plan.
 		page.Warnings = doc.Warnings
 		return printPlanWindow(cmd.OutOrStdout(), page, o.asJSON)
 	}
+	// A plan with no running or ready task and no run in fourteen days is folded
+	// out of the window and into its one quiet node (D3709). An --expand is never
+	// folded: the caller named that plan, so it is drawn.
+	states, quiet := plan.FoldQuiet(states, last, now)
 	window := plan.Window(states)
+	window.Quiet = quiet
 	window.Warnings = doc.Warnings
 	return printPlanWindow(cmd.OutOrStdout(), window, o.asJSON)
 }
 
-// planEntriesOnce is the entries of one read, each run once and in the order the
-// queries answered: the per-plan pass and the follow-up pass answer the same run
-// where a run's pull request is one the plans' own runs carry, and joining it
-// twice would count it twice.
+// planEntriesOnce is the entries of one read, each run once, keeping the newest
+// account of it. The summary pass and the recent pass answer the same run where
+// a summary folded it and the index has updated it since — a run folded as
+// running that has finished — and the newer entry is the one laid over the
+// summary, so the older is dropped rather than the first seen kept. The order
+// is the queries' own otherwise: the per-plan pass and the follow-up pass answer
+// the same run where a run's pull request is one the plans' own runs carry, and
+// joining it twice would count it twice.
 func planEntriesOnce(entries []runindex.Entry) []runindex.Entry {
 	out := make([]runindex.Entry, 0, len(entries))
-	seen := map[string]bool{}
+	at := map[string]int{}
 	for _, e := range entries {
-		if !seen[e.RunID] {
-			seen[e.RunID] = true
+		i, ok := at[e.RunID]
+		if !ok {
+			at[e.RunID] = len(out)
+			out = append(out, e)
+			continue
+		}
+		if e.UpdatedAt.After(out[i].UpdatedAt) {
+			out[i] = e
+		}
+	}
+	return out
+}
+
+// planWindowRuns reads the runs a window joins, in the shape D3710 fixes: one
+// summary per plan where the index keeps one, the per-plan query for a plan it
+// does not, and one recent-entries range query over everything the summaries
+// have not seen. last is each plan's latest run moment, which is what the quiet
+// rule (D3709) is measured against.
+//
+// The summaries make the read cost what a project's open work holds rather than
+// what its history holds: a plan's runs come from one small document instead of
+// one query carrying every run of the plan. The per-plan query remains for the
+// plan the fold has not reached, which is the read this command always made, and
+// nothing here writes a summary (only the fold does, D3710).
+func planWindowRuns(ctx context.Context, reader runindex.Reader, plans []plan.PlanRef, repo, slug string, warn func(string)) ([]runindex.Entry, map[string]time.Time, error) {
+	summaries, err := planSummaries(ctx, reader, plans)
+	if err != nil {
+		return nil, nil, err
+	}
+	entries := []runindex.Entry{}
+	last := map[string]time.Time{}
+	for _, e := range summaryEntries(summaries, repo) {
+		entries = append(entries, e)
+		if p := planPartOf(e.PlanTask); p != "" {
+			last[p] = laterOf(last[p], e.UpdatedAt)
+		}
+	}
+	// A plan with no summary is read the old way and nothing is written: the
+	// index the fold has not reached is not a reason to print a plan with no
+	// runs.
+	plain, err := planIndexByPlan(ctx, reader, plansNoSummary(plans, summaries), slug, warn)
+	if err != nil {
+		return nil, nil, err
+	}
+	recent, err := planRecentEntries(ctx, reader, summaries, slug)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, e := range append(plain, recent...) {
+		entries = append(entries, e)
+		if p := planPartOf(e.PlanTask); p != "" {
+			last[p] = laterOf(last[p], e.UpdatedAt)
+		}
+	}
+	return planEntriesOnce(entries), last, nil
+}
+
+// planSummaries reads one summary per plan, when the index's reader answers
+// them. A reader that cannot — the stub between C-PLANSUM and the fold's real
+// one, or an installation with no index — answers none for every plan, which is
+// an index the fold has not reached: every plan is then read the old way.
+func planSummaries(ctx context.Context, reader runindex.Reader, plans []plan.PlanRef) (map[string]runindex.PlanSummary, error) {
+	r, ok := reader.(runindex.PlanSummaryReader)
+	if !ok {
+		r = runindex.NoPlanSummaries{}
+	}
+	ids := make([]string, 0, len(plans))
+	for _, p := range plans {
+		ids = append(ids, p.ID)
+	}
+	return r.Summaries(ctx, ids)
+}
+
+// plansNoSummary is the plans the index keeps no summary for: the ones read with
+// the per-plan query (D3710).
+func plansNoSummary(plans []plan.PlanRef, summaries map[string]runindex.PlanSummary) []plan.PlanRef {
+	out := make([]plan.PlanRef, 0, len(plans))
+	for _, p := range plans {
+		if _, ok := summaries[p.ID]; !ok {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// summaryEntries turns the summaries' task entries into the index entries the
+// join reads: one per plan task a run worked on, carrying the run's own facts.
+//
+// A summary keeps no pull request URL, so a task whose run recorded a ready pull
+// request cannot be looked up here and reads done with the merge-unknown mark —
+// which the window counts closed (D3708). repo is the checkout's own repository,
+// without which no summary entry would join, and the task is the entry's own
+// plan task, which the summary keyed it by.
+func summaryEntries(summaries map[string]runindex.PlanSummary, repo string) []runindex.Entry {
+	var out []runindex.Entry
+	for _, s := range summaries {
+		for key, t := range s.Tasks {
+			e := runindex.Entry{
+				RunID: t.RunID, Repo: repo, PlanTask: key,
+				Status: t.State, PR: t.PR, UpdatedAt: t.At,
+			}
+			if t.Outcome != "" || t.PR != 0 {
+				rec := &runstore.Record{Outcome: t.Outcome}
+				if t.PR != 0 {
+					rec.PR = &runstore.PRRef{Number: t.PR}
+				}
+				e.Record = rec
+			}
 			out = append(out, e)
 		}
 	}
 	return out
+}
+
+// planRecentEntries is the one range query that covers the gap between the
+// summaries and now: every index entry updated after the oldest summary, laid
+// over it so a run the fold has not reached shows and a plan with one is never
+// quiet (D3710). It is made once for the whole read, and only when the index
+// keeps a summary at all — an index with none is read entirely the old way,
+// with no gap to cover.
+//
+// The bound is the entry's own UpdatedAt (Filter.UpdatedAfter), which is the
+// index's sort key: a run launched before the oldest summary and finished after
+// it is one this read must find, and the run's start (Filter.Since) would miss
+// it. It is bounded by time and not by plan, so the entries carrying no plan
+// task — which no summary can place on a plan — are dropped here.
+func planRecentEntries(ctx context.Context, reader runindex.Reader, summaries map[string]runindex.PlanSummary, slug string) ([]runindex.Entry, error) {
+	if len(summaries) == 0 {
+		return nil, nil
+	}
+	oldest := time.Time{}
+	for _, s := range summaries {
+		if oldest.IsZero() || s.UpdatedAt.Before(oldest) {
+			oldest = s.UpdatedAt
+		}
+	}
+	page, err := reader.List(ctx, runindex.Filter{Slugs: []string{slug}, UpdatedAfter: oldest})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]runindex.Entry, 0, len(page.Entries))
+	for _, e := range page.Entries {
+		if e.PlanTask != "" {
+			out = append(out, e)
+		}
+	}
+	return out, nil
+}
+
+// laterOf is the later of two run moments, and b when a is zero: a plan's latest
+// run moment, gathered from the summaries and the recent entries alike.
+func laterOf(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+	return a
 }
 
 // windowOpenTasks is the plan tasks the window draws, as `<plan>/<task>`: every
@@ -650,7 +811,9 @@ func windowOpenTasks(plans []plan.PlanRef, paths map[string]string, joined []pla
 			continue
 		}
 		for _, n := range st.Nodes {
-			if !n.Closed {
+			// The window's own closed rule (D3708): a task whose run ended done
+			// is not drawn, so its pull request is not asked about again.
+			if !plan.WindowClosed(n) {
 				open[p.ID+"/"+n.ID] = true
 			}
 		}
@@ -682,7 +845,7 @@ func printPlanWindow(w io.Writer, doc plan.WindowDoc, asJSON bool) error {
 	for _, line := range doc.Warnings {
 		fmt.Fprintf(w, "warning: %s\n", line)
 	}
-	if len(doc.Plans) == 0 {
+	if len(doc.Plans) == 0 && doc.Quiet == nil {
 		fmt.Fprintf(w, "no plan found under %s\n", planDocsDir)
 		return nil
 	}
@@ -700,6 +863,13 @@ func printPlanWindow(w io.Writer, doc plan.WindowDoc, asJSON bool) error {
 			fmt.Fprintf(w, "  +%d more after %s\n", m.Count, planCell(m.After))
 		}
 		fmt.Fprintf(w, "  %d done\n", p.DoneCount)
+	}
+	if doc.Quiet != nil {
+		if len(doc.Plans) > 0 {
+			fmt.Fprintln(w)
+		}
+		fmt.Fprintf(w, "%d quiet %s: %s\n", doc.Quiet.Count,
+			planWord(doc.Quiet.Count, "plan", "plans"), planCell(strings.Join(doc.Quiet.Plans, " ")))
 	}
 	if doc.NextPage != "" {
 		fmt.Fprintf(w, "next page: %s\n", planCell(doc.NextPage))
@@ -1386,6 +1556,18 @@ func (in planEstimateInputs) progress(planID string, doc plan.Document, nodes []
 		out[n.ID] = p
 	}
 	return out
+}
+
+// planPartOf is the plan a plan task belongs to: everything before its last
+// slash, which is the plan id a launcher writes as `<plan>/<task>` (the join's
+// own split, plan/splitPlanTask). It is read here only to attribute an entry's
+// run moment to a plan for the quiet rule.
+func planPartOf(planTask string) string {
+	i := strings.LastIndexByte(planTask, '/')
+	if i <= 0 {
+		return ""
+	}
+	return planTask[:i]
 }
 
 // planClaim is the task of this plan a run's plan_task claims, and "" for a

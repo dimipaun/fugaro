@@ -408,6 +408,10 @@ func TestFirestoreReaderPages(t *testing.T) {
 			{PlanPrefix: "RI", PlanTask: "RI3"},
 			{PlanPrefix: "RI", Limit: 10},
 			{PlanPrefix: "RI", After: runMid},
+			{UpdatedAfter: indexAt(9, 0), PR: 12},
+			{UpdatedAfter: indexAt(9, 0), Limit: 10},
+			{UpdatedAfter: indexAt(9, 0), After: runMid},
+			{UpdatedAfter: indexAt(9, 0), Since: indexAt(9, 0)},
 			{Active: true, States: []runstore.Status{runstore.StatusSucceeded}},
 			{Limit: -1},
 		} {
@@ -439,6 +443,43 @@ func TestListByPlanPrefix(t *testing.T) {
 	}
 	if got, want := ids(f.list(Filter{PlanPrefix: "console-fixes"})), []string{runTieLow, runMid, runOldest}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("every repository's plan = %v, want %v", got, want)
+	}
+}
+
+// TestListByUpdatedAfter: the window's recent-entries read is one query over
+// the sort key's window (D3710). What it is bounded by is the entry's own
+// UpdatedAt, so a long history of entries older than the bound is not read at
+// all -- one request however much history stands behind it -- and every entry
+// inside the window is returned whatever it carries; the window read drops the
+// ones with no plan task, which is not this query's business.
+func TestListByUpdatedAfter(t *testing.T) {
+	f := newIndexFixture(t)
+	f.fs.BuildIndexes()
+	// A long history older than the window: four hundred runs no read of the
+	// window may touch.
+	for i := 0; i < 400; i++ {
+		at := indexAt(0, 0).Add(-time.Duration(i+1) * time.Minute)
+		f.seed(Entry{
+			RunID: at.Format("20060102-150405") + "-aaaa", Slug: pageSlug,
+			UpdatedAt: at, Status: runstore.StatusSucceeded, PlanTask: "console-fixes/GW1a",
+		})
+	}
+	f.seed(Entry{RunID: runMid, Slug: pageSlug, UpdatedAt: indexAt(9, 0), Status: runstore.StatusSucceeded, PlanTask: "RI3"})
+	f.seed(Entry{RunID: runTieLow, Slug: pageSlug, UpdatedAt: indexAt(10, 0), Status: runstore.StatusFailed, PlanTask: "console-fixes/GW1b"})
+	f.seed(Entry{RunID: runNewest, Slug: pageSlug, UpdatedAt: indexAt(11, 0), Status: runstore.StatusSucceeded})
+	f.seed(Entry{RunID: runOldest, Slug: otherSlug, UpdatedAt: indexAt(8, 0), Status: runstore.StatusCancelled, PlanTask: "console-fixes/GW1a"})
+
+	bound := indexAt(8, 0)
+	before := planIndexCount(f)
+	page := f.list(Filter{Slugs: []string{pageSlug}, UpdatedAfter: bound})
+	if got, want := ids(page), []string{runNewest, runTieLow, runMid}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("one repository's window = %v, want %v", got, want)
+	}
+	if n := planIndexCount(f) - before; n != 1 {
+		t.Fatalf("the window cost %d queries over 400 older runs, want 1", n)
+	}
+	if got, want := ids(f.list(Filter{UpdatedAfter: bound})), []string{runNewest, runTieLow, runMid, runOldest}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("every repository's window = %v, want %v", got, want)
 	}
 }
 

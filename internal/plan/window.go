@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sort"
 	"strconv"
+	"time"
 )
 
 // This file is the graph window (console-fixes-late-nov, GW2a): the read that
@@ -19,11 +20,12 @@ import (
 // Three rules decide the picture, and each refuses a tempting shortcut:
 //
 //   - **The window is over the open work.** A node is in the window when it is
-//     open — running, blocked, ready or not-started, or done with a merge no
-//     reader could confirm, which is open because a screen still has to ask
-//     about it — and it lies within WindowDepth hops downstream of the head of
-//     its chain. Finished work is never a window node: it is counted, once per
-//     plan, in DoneCount.
+//     open — running, blocked, ready or not-started — and it lies within
+//     WindowDepth hops downstream of the head of its chain. Finished work is
+//     never a window node: it is counted, once per plan, in DoneCount. The
+//     window's own closed rule is WindowClosed (D3708): a task whose latest run
+//     ended done counts closed whatever its merge mark, which is what keeps a
+//     task nobody could confirm merged out of the picture and in the count.
 //   - **A chain is cut at WindowDepth hops from its head, and it is measured on
 //     the open graph.** A chain is the open tasks a task unblocks; a closed task
 //     ends a chain rather than extending it, because its own successors are
@@ -44,6 +46,12 @@ import (
 // own, cuts at the same place Window does.
 const WindowDepth = 3
 
+// QuietWindow is how long a plan may hold no run before the window calls it
+// dormant: D3709's fourteen days. A plan with no running or ready task and no
+// run inside this window folds into the document's one quiet node instead of
+// being drawn.
+const QuietWindow = 14 * 24 * time.Hour
+
 // WindowPageSize is how many nodes one `--expand` page carries when the caller
 // names no size (C-WINDOW's 100). A page is bounded so that expanding a cut on
 // a plan with hundreds of hidden nodes is a page and not the whole graph.
@@ -60,6 +68,20 @@ type WindowDoc struct {
 	Plans    []WindowPlan `json:"plans"`
 	Warnings []string     `json:"warnings"`
 	NextPage string       `json:"next_page,omitempty"`
+	// Quiet is the one "N quiet plans" node (D3709): the plans dormant by the
+	// window's rule, folded out of Plans and drawn as one node. It is absent
+	// when the read folded none, so a document without the node reads as one
+	// that found no quiet plan.
+	Quiet *WindowQuiet `json:"quiet,omitempty"`
+}
+
+// WindowQuiet is the window's one quiet node: how many plans were folded into
+// it, and their ids in the walk's own path order. A plan is quiet when it has
+// no running or ready task and no run inside QuietWindow (D3709); the node
+// expands on demand, reading the folded plans by id.
+type WindowQuiet struct {
+	Count int      `json:"count"`
+	Plans []string `json:"plans"`
 }
 
 // WindowPlan is one plan's window: the open nodes drawn, the edges between
@@ -77,9 +99,10 @@ type WindowPlan struct {
 	// window nodes: an edge to a finished or a cut node is drawn as a done count
 	// or a cut, not as a line to nowhere.
 	Edges []WindowEdge `json:"edges"`
-	// DoneCount is how many of the plan's tasks are closed — done with a
-	// confirmed merge, or cancelled, which counts as done (A3). It is the figure
-	// the plan's one "N done" node carries.
+	// DoneCount is how many of the plan's tasks are closed by the window's own
+	// rule (WindowClosed): done, whatever the merge mark, or cancelled, which
+	// counts as done (A3, D3708). It is the figure the plan's one "N done" node
+	// carries.
 	DoneCount int `json:"done_count"`
 	// More is one cut per chain that leaves the window: the node the cut sits
 	// after, and how many nodes are hidden beyond it. Expanding the cut reads
@@ -177,13 +200,73 @@ func Expand(plans []StatePlan, planID, node, page string, size int) (WindowDoc, 
 	return WindowDoc{}, fmt.Errorf("no plan %q in this read", planID)
 }
 
+// WindowClosed is the window's own done rule (D3708): a task is closed when its
+// latest run ended done or cancelled, whatever its merge mark. It is not
+// StateNode.Closed, which keeps a merge-unknown task open so the plain read
+// still asks about it; the window counts by the run's outcome, so a task whose
+// pull request nobody could confirm is a figure in done_count rather than a node
+// a screen has to ask about. Plain `plan status` is unchanged.
+func WindowClosed(n StateNode) bool {
+	return n.State == StateDone || n.State == StateCancelled
+}
+
+// windowDoneCount is how many of a plan's tasks the window counts closed: the
+// nodes WindowClosed keeps, over every task the read carries (a window read is
+// read with All, so closed tasks are in Nodes too).
+func windowDoneCount(p StatePlan) int {
+	n := 0
+	for _, node := range p.Nodes {
+		if WindowClosed(node) {
+			n++
+		}
+	}
+	return n
+}
+
 // windowOf computes one plan's window block.
 func windowOf(p StatePlan, depth int) WindowPlan {
 	v := newWindowView(p, depth)
 	return WindowPlan{
 		Plan: p.ID, Nodes: v.nodes(), Edges: v.edges(),
-		DoneCount: p.Closed, More: v.more(),
+		DoneCount: windowDoneCount(p), More: v.more(),
 	}
+}
+
+// FoldQuiet moves the plans dormant by D3709's rule out of plans and into the
+// window's one quiet node. last is each plan's latest run time — zero for a plan
+// with none — from the summaries and the recent entries the read laid over them.
+//
+// A plan is quiet when it has no running or ready task and its latest run is
+// older than QuietWindow (or it has none). A quiet plan is not drawn; the node
+// carries its id so a renderer can ask for it by id, and the returned slice is
+// the read's own order. The node is nil — and so absent from the document —
+// when the read folded no plan.
+func FoldQuiet(plans []StatePlan, last map[string]time.Time, now time.Time) ([]StatePlan, *WindowQuiet) {
+	kept := make([]StatePlan, 0, len(plans))
+	var ids []string
+	for _, p := range plans {
+		if quietPlan(p, last[p.ID], now) {
+			ids = append(ids, p.ID)
+			continue
+		}
+		kept = append(kept, p)
+	}
+	if len(ids) == 0 {
+		return plans, nil
+	}
+	return kept, &WindowQuiet{Count: len(ids), Plans: ids}
+}
+
+// quietPlan is D3709's rule for one plan: no running or ready task, and no run
+// inside QuietWindow. A plan that has never run a task is dormant too — it holds
+// no active work — so a zero last counts as older than the window.
+func quietPlan(p StatePlan, last, now time.Time) bool {
+	for _, n := range p.Nodes {
+		if n.State == StateRunning || n.State == StateReady {
+			return false
+		}
+	}
+	return last.IsZero() || now.Sub(last) > QuietWindow
 }
 
 // nodes is the window's nodes, in the artifact's own order.
@@ -309,7 +392,7 @@ func openGraphOf(p StatePlan) openGraph {
 		indeg: map[string]int{},
 	}
 	for _, n := range p.Nodes {
-		if n.Closed {
+		if WindowClosed(n) {
 			continue
 		}
 		g.order = append(g.order, n.ID)
@@ -356,11 +439,12 @@ func headDistances(g openGraph) map[string]int {
 }
 
 // doneIDs is a plan's closed tasks, in the artifact's own order: the nodes the
-// "N done" count stands for.
+// "N done" count stands for, by the window's own rule (WindowClosed, D3708), so
+// the node a done page expands holds exactly what done_count counted.
 func doneIDs(p StatePlan) []string {
 	var out []string
 	for _, n := range p.Nodes {
-		if n.Closed {
+		if WindowClosed(n) {
 			out = append(out, n.ID)
 		}
 	}
@@ -378,7 +462,7 @@ func windowPage(p StatePlan, ids []string, offset, size int) WindowDoc {
 	}
 	doc := WindowDoc{Warnings: []string{}, Plans: []WindowPlan{{
 		Plan: p.ID, Nodes: []WindowNode{}, Edges: []WindowEdge{},
-		More: newWindowView(p, WindowDepth).more(), DoneCount: p.Closed,
+		More: newWindowView(p, WindowDepth).more(), DoneCount: windowDoneCount(p),
 	}}}
 	if offset < 0 || offset >= len(ids) {
 		return doc
