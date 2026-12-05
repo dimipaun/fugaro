@@ -265,7 +265,7 @@ type Policy struct {
 	// config.ValidClaudeAccountRef here. What the account may *serve* is the
 	// auth's business and this node carries no agent.auth: an api-key run may
 	// name an account for the senior review and the adversarial review and no
-	// other stage, and config.CheckStageAccountMix is that rule, applied at the
+	// other stage, and the retired stage-account mix rule is that rule, applied at the
 	// launch and in `fugaro validate`, where the run's auth is known. An absent
 	// member and a written empty one are the same: the publisher writes nothing
 	// for a project that names no stage account.
@@ -2085,7 +2085,7 @@ func decodePolicy(raw []byte, keys map[string]bool, strict bool) (*Policy, bool,
 	// The account-choice members are read here, beside the accounts block they
 	// name entries of, and they are held to the shape rules only: the node
 	// carries no agent.auth, so which stage may take an account is the run's
-	// own rule (config.CheckStageAccountMix) and fires where the auth is known.
+	// own rule (the retired stage-account mix rule) and fires where the auth is known.
 	if draw, ok := doc["default_claude_account"]; ok && !IsNull(draw) {
 		if err := json.Unmarshal(draw, &p.DefaultClaudeAccount); err != nil {
 			return nil, true, fmt.Errorf("projectpolicy: default_claude_account: %w", err)

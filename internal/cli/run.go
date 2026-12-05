@@ -3376,7 +3376,7 @@ func reviewSpec(ctx context.Context, env *cloudEnv, o *runOptions, rr *resolvedR
 // (D2090) — so rung 3 has nothing to resolve.
 //
 // The mix rule is judged first, for every call and whatever stage was asked
-// for (config.CheckStageAccountMix): an api-key run may name one Claude
+// for (the retired stage-account mix rule): an api-key run may name one Claude
 // account, for the senior review and the adversarial review and no other stage
 // (docs/mixed-credentials/spec.md §11, the owner's B0 ruling), and a run
 // under vertex or cascade may name none at all. That refusal belongs to the
@@ -3497,19 +3497,12 @@ func claudeAccountChoice(ctx context.Context, env *cloudEnv, repo, flag, stage, 
 	if refAgent {
 		auth = refAuth
 	}
-	// The stage accounts this run applies, and the one note that says which of
-	// the operator's project-wide keys a cascade run skips
-	// (config.CascadeSkippedStageAccounts is the rule and the sentence): the
-	// keys name accounts no rung of this launch reads, and refusing them would
-	// let one repository's auth decide the whole project's config. The note is
-	// printed once per launch, whatever stage asked for it.
-	declared, note := config.CascadeSkippedStageAccounts(auth, stageAccountsOf(env.lc))
+	// The stage accounts are retired (config.RetiredStageAccounts): a key
+	// `fugaro update` has not stripped yet is skipped with one note per launch.
+	declared, note := config.RetiredStageAccounts(stageAccountsOf(env.lc))
 	if note != "" && !env.stageAccountNote {
 		env.stageAccountNote = true
 		fmt.Fprint(launchWarn, noteLine(note))
-	}
-	if ps := config.CheckStageAccountMix(auth, declared, "stages"); len(ps) > 0 {
-		return "", "", userErr("%s: %s", ps[0].Path, ps[0].Message)
 	}
 	// Every *declared* stage account is checked before any launch, whatever rung
 	// ends up using it: this call may not use one as the run's own credential,
@@ -3752,13 +3745,8 @@ func stageAliasOf(lc *localcfg.Config, stage string) string {
 // the stage name to the account it names, empty values dropped, each name
 // resolved through the file's aliases (D2091, D2092).
 //
-// Resolution belongs here rather than at each caller because every one of them
-// is asking the same question — which account does this stage run on — and the
-// answers are the mix rules (CheckStageAccountMix), the launch's own allow-list
-// check and `fugaro validate`'s report (stageAccountProblems). A key left as
-// written would make an alias a stage account no account answers to: the mix
-// rules would judge a stage that names one as a stage that names nothing, and
-// validate would refuse a file the run accepts.
+// Resolution belongs here so that the note the launch and `fugaro validate`
+// print (config.RetiredStageAccounts) names a stage whose key holds an alias.
 func stageAccountsOf(lc *localcfg.Config) map[string]string {
 	if lc == nil || len(lc.ClaudeAccountStages) == 0 {
 		return nil
@@ -3776,10 +3764,7 @@ func stageAccountsOf(lc *localcfg.Config) map[string]string {
 // may have one: oauth, where the accounts design's rung 2 gives a stage an
 // account of its own, and api-key, where the B0 ruling's one account serves the
 // mix's stages: the senior review, the adversarial review and the triage that
-// weighs their findings. Every other auth is "" — vertex is refused outright by
-// CheckStageAccountMix, cascade's project-wide accounts are skipped before that
-// rule is asked (config.CascadeSkippedStageAccounts), and an auth the launch
-// cannot resolve yet is not judged on a guess.
+// weighs their findings. Every other auth is "".
 //
 // The key resolves here (D2091, D2092): rung 2's answer is the account the
 // stage runs on, whatever name the key holds, and both callers compare it with
@@ -3841,10 +3826,8 @@ func mixMode(ctx context.Context, env *cloudEnv, repo string, co *config.Config)
 //
 // The mix is admitted for the stage when every one of these holds, and they are
 // read off what a launch has: the checkout's own, layer-applied document and
-// the project's local config. `fugaro validate` judges the other half of the
-// rule and not this one — stageAccountProblems asks
-// config.CheckStageAccountMix of the file's auth and the local stage keys, and
-// the offline report never calls config.CheckMixBudget, so the mode and the
+// the project's local config. The offline report never calls
+// config.CheckMixBudget, so the mode and the
 // provider routes below are the launch's own judgement (the runner makes it
 // again, with the recipe's roles applied, in the job):
 //

@@ -13,7 +13,7 @@ import (
 // additive — a reader that predates them lists them in UnknownKeys and reads
 // the rest of the node — and the node carries no agent.auth, so the shape rules
 // are all this reader can hold them to. Which stage may take an account is
-// config.CheckStageAccountMix, applied where the run's auth is known.
+// the retired stage-account mix rule, applied where the run's auth is known.
 
 // TestDecodeReadsTheAccountChoiceMembers is the members' own shape, and the
 // absent state beside it: a project that names neither publishes neither, and
