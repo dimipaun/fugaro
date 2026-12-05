@@ -143,9 +143,11 @@ func (r *run) noteExhausted(e credsvc.ExhaustedUntil, action runstore.PauseActio
 // `paused` and releases its lease, and the service resumes the chain later as
 // a new run (D3185). stage and session are what the pause records: the stage a
 // resumed run enters, and the session it restores. A pause this image could not
-// pick up — one in a stage resumeStage refuses, like a triage — is not taken at
+// pick up — one in a stage resumeStage refuses, like a finalize — is not taken at
 // all: the run waits the answer's reset out in the job instead (R18), which is
-// the wait it would have taken had the service decided one.
+// the wait it would have taken had the service decided one. Triage is not such a
+// stage: its pause is taken and the resume re-enters the review loop the round
+// was judged in (config.IsResumableStage).
 //
 // An empty action is a service of a release behind, which decides no action
 // and is waited out as it always was, and an action outside the three cannot

@@ -947,16 +947,21 @@ func IsReviewStage(stage string) bool {
 }
 
 // IsResumableStage reports whether stage is one a resumed run can enter: the
-// runner's two work stages and the review stages. Those are the stages whose
-// whole state is what a pause record names — the session the branch was worked
-// in, the checkout at the commit it pushed and the pull request's own diff — so
-// entering one again carries the paused stage on rather than starting it afresh
-// (R18). It is here and not in the runner so that the runner's own resumeStage
-// and the credentials service's pause line cannot disagree about which stages a
-// pause may return to: a stage that is not one of these is a pause this image
-// could not pick up, whichever side reads the record.
+// runner's two work stages, the review stages and the triage that follows one.
+// The work and review stages are those whose whole state is what a pause record
+// names — the session the branch was worked in, the checkout at the commit it
+// pushed and the pull request's own diff — so entering one again carries the
+// paused stage on rather than starting it afresh (R18). Triage is here for the
+// same reason read one step out: its input is the review round's verdict and not
+// a record, so the resumed run re-enters the review loop the pause was taken in,
+// re-reads the branch and re-runs the triage on the round it buys — the paused
+// work is carried on rather than started afresh, which is what a pause in it
+// would otherwise cost. It is here and not in the runner so that the runner's own
+// resumeStage and the credentials service's pause line cannot disagree about
+// which stages a pause may return to: a stage that is not one of these is a pause
+// this image could not pick up, whichever side reads the record.
 func IsResumableStage(stage string) bool {
-	return stage == "implement" || stage == "fix" || IsReviewStage(stage)
+	return stage == "implement" || stage == "fix" || IsReviewStage(stage) || stage == "triage"
 }
 
 // ModelFor is the model of role r: models.<role>, else agent.model (a task's
