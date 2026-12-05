@@ -48,7 +48,7 @@ Look at `.github/workflows/*.yml`, `bitbucket-pipelines.yml`, `.gitlab-ci.yml`, 
 
 ## Package managers (Node)
 
-Fugaro detects the package manager itself, from `packageManager` in `package.json` or else the lockfile, and installs dependencies: `yarn install --immutable` (Yarn 2 and later), `yarn install --frozen-lockfile` (Yarn 1), `pnpm fetch` then an offline `pnpm install --frozen-lockfile`, or `npm ci`. You don't configure that. Where install scripts oversubscribe the build, the catalog entry's build skips package lifecycle and build scripts (`--mode=skip-build` for Yarn 2 and later, `--ignore-scripts` for the others), and `commands.build` must build whatever the tests need: say so to the `images` skill. If `fugaro validate` says `packageManager` and the lockfile disagree, tell the user; don't delete either.
+Fugaro detects the package manager itself, from `packageManager` in `package.json` or else the lockfile, and installs dependencies: `yarn install --immutable` (Yarn 2 and later), `yarn install --frozen-lockfile` (Yarn 1), `pnpm fetch` then an offline `pnpm install --frozen-lockfile`, or `npm ci`. You don't configure that. Where install scripts oversubscribe the build, the catalog entry's build skips package lifecycle and build scripts (`--mode=skip-build` for Yarn 2 and later, `--ignore-scripts` for the others), and the workflow's build command must build whatever the tests need: say so to the `images` skill. If `fugaro validate` says `packageManager` and the lockfile disagree, tell the user; don't delete either.
 
 ## The project layer
 
