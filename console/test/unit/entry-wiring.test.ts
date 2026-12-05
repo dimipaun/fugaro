@@ -2200,9 +2200,9 @@ describe('the installation rail', () => {
   it('the header has no halt and no More', async () => {
     const { bridge } = fakeBridge({})
     const document = await boot(bridge, new FakeDocument())
-    // D3701/D3719: the one kill and the two add doors moved to the native
-    // application menu (AM1), so the header carries no More disclosure, its
-    // menu and its outcome line. Nothing on the shell reaches the fleet.
+    // D3701/D3719: Halt Fleet… moved to the native Fleet menu (AM1), so the
+    // header carries no More disclosure, its menu and its outcome line.
+    // Nothing on the shell reaches the fleet.
     expect(classed(document.body, 'console-more')).toHaveLength(0)
     expect(classed(document.body, 'console-more-button')).toHaveLength(0)
     const header = classed(document.body, SHELL_HEADER_CLASS)[0] as FakeNode
