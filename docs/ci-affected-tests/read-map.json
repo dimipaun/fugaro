@@ -225,6 +225,7 @@
         "deploy/terraform/gcp/modules/repo/**",
         "deploy/terraform/gcp/modules/repo/*.tf",
         "deploy/terraform/gcp/modules/repo/build.tf",
+        "deploy/terraform/gcp/modules/repo/catalogcheck.tf",
         "deploy/terraform/gcp/modules/repo/check.tf",
         "deploy/terraform/gcp/modules/repo/outputs.tf",
         "deploy/terraform/gcp/modules/repo/registry.tf",
