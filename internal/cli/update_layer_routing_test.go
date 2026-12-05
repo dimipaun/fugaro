@@ -1,12 +1,17 @@
 package cli
 
 import (
+	"context"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/initflow"
+	"github.com/spf13/cobra"
 )
 
 // TestUpdateRewritesThePublishedLayer: one `fugaro update` takes the retired
@@ -98,5 +103,68 @@ func TestTheOfferedRemovalDiffIsBounded(t *testing.T) {
 	}
 	if strings.Contains(seen, "  - agent: { auth: oauth }") {
 		t.Errorf("the offer printed the diff it meant to skip:\n%s", seen)
+	}
+}
+
+// TestUpdateStripsTheRetiredLayerKeyBeforeTheImagesRebuild: an installation
+// at 0.33.1 whose published layer still writes defaults.agent.auth reaches the
+// end of `fugaro update` alone. The images stage's catalog rebuild resolves
+// against the published layer, which this release refuses while it writes a
+// retired key, so the key must be out of the object before that stage runs
+// (the owner's 0.34.0 update stopped at "Pinning the release images").
+func TestUpdateStripsTheRetiredLayerKeyBeforeTheImagesRebuild(t *testing.T) {
+	_, built, _ := catalogStaleRig(t, releaseBehindBuild(), thisReleaseBuild())
+	bucket := t.TempDir()
+	for k, v := range records {
+		layerRigFile(t, filepath.Join(bucket, filepath.FromSlash(k)), v)
+	}
+	layerKey := filepath.Join(bucket, filepath.FromSlash(config.LayerKey))
+	layerRigFile(t, layerKey, layerWithRoles("auth: oauth"))
+	prevOpen := openRecordBucket
+	openRecordBucket = func(ctx context.Context, _ string) (*blobx.Bucket, error) {
+		return blobx.Open(ctx, "file://"+bucket)
+	}
+	t.Cleanup(func() { openRecordBucket = prevOpen })
+	// The rebuild resolves against the published layer, as `fugaro image
+	// build` does, and refuses the whole document when it is invalid.
+	stub := catalogRebuild
+	catalogRebuild = func(cmd *cobra.Command, entry string, o imageBuildOptions) error {
+		_, ps := config.ParseProjectLayer([]byte(readFileString(t, layerKey)), config.LayerAnchor{Project: initProjectName, GCPProject: initProject})
+		if len(ps) > 0 {
+			return errors.New(layerProblemsText(ps))
+		}
+		return stub(cmd, entry, o)
+	}
+
+	fakeTerminal(t)
+	out, errOut, err := executeStdin(t, "", "update")
+	if err != nil {
+		t.Fatalf("an installation whose layer writes defaults.agent.auth does not converge with `fugaro update` alone (exit %d):\n%s\n%s", ExitCode(err), out, errOut)
+	}
+	if got := strings.Join(*built, ","); got != "server" {
+		t.Errorf("the run rebuilt %q, want server", got)
+	}
+	if layer := readFileString(t, layerKey); strings.Contains(layer, "auth:") {
+		t.Errorf("the update left the retired key in the published layer:\n%s", layer)
+	}
+}
+
+// TestARetiredLayerKeyNamesUpdateNotAPublish: a layer refused only for a
+// retired key names `fugaro update`, which takes the key out itself, and never
+// a hand publish; the line stays short.
+func TestARetiredLayerKeyNamesUpdateNotAPublish(t *testing.T) {
+	useSelf(t)
+	_, err := findLayer(t.Context(), func(string) string { return "" }, []byte(minimalAnchored), nil,
+		layerOptions{Data: []byte(layerWithRoles("auth: oauth")), Where: "gs://b/fugaro/project-layer.yaml"}, time.Now())
+	if err == nil {
+		t.Fatal("a layer writing defaults.agent.auth resolved")
+	}
+	msg := err.Error()
+	want := "gs://b/fugaro/project-layer.yaml still writes defaults.agent.auth, which this release retired: run fugaro update to migrate it"
+	if msg != want {
+		t.Errorf("got %q\nwant %q", msg, want)
+	}
+	if len(msg) > 140 || strings.Contains(msg, "config publish") {
+		t.Errorf("the refusal is long or names a hand publish: %q", msg)
 	}
 }

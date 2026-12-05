@@ -592,7 +592,7 @@ func buildTargetOpts(t *testing.T, r *anchorModeRig, o *initOptions) (*initEngin
 		t.Fatal(problems)
 	}
 	slug := mustSlug("github", "acme/app")
-	tg := &refreshTarget{lc: lc, cfg: cfg, spec: infra.RepoSpec{Name: "acme/app", Slug: slug, RegistryPath: "r", BuildServiceAccountEmail: "b@x.iam",
+	tg := &refreshTarget{lc: lc, cfg: cfg, spec: infra.RepoSpec{Name: "acme/app", Slug: slug, DerivedImage: true, RegistryPath: "r", BuildServiceAccountEmail: "b@x.iam",
 		Workflows: map[string]infra.WorkflowSpec{"app": {}, "api": {}}}}
 	return e, tg
 }
@@ -694,6 +694,98 @@ func TestRefreshBuildsSaysNoChangesWhenEveryImageIsAtTheNewerPin(t *testing.T) {
 	}
 }
 
+// A repository the catalog covers — every workflow of it resolves to a
+// catalog entry (or to the installation's base image), which is what
+// infra.RepoSpec.DerivedImage answers (IM3) — runs no image of its own, so
+// step 4 has nothing to rebuild and submits nothing. The entries its jobs run
+// are the project's, rebuilt per project.
+//
+// This is the state `fugaro project repos add` and the repo_images migration
+// leave a repository in, and it is the one state this step cannot build from:
+// the spec names no registry and no build account for such a repository
+// (spec.go blanks both), so a request submitted from here would name no
+// account at all — and the account a build runs as is the whole point of this
+// step's own rule.
+//
+// Mutation (run, restore, both verified): drop BOTH skips and this test fails
+// on the first assertion — the step submits a request per workflow with no
+// service account at all and a hostless image name (`/acme-app-app-…`), which
+// gcp.BuildRequest refuses, so the update stops at this stage instead of
+// converging. Drop the repository-wide guard alone and the builds stay
+// unsubmitted (the per-workflow skip catches both) but the run reports a
+// repository with no image of its own as "No changes: every selected image is
+// built from its current base".
+func TestRefreshBuildsSubmitsNoBuildForARepositoryTheCatalogCovers(t *testing.T) {
+	useVersion(t, "0.5.1")
+	r := newAnchorModeRig(t, refreshYAML, true)
+	fb := useFakeBuilder(t)
+	e, tg := buildTarget(t, r)
+	tg.spec.DerivedImage = false
+	tg.spec.RegistryPath = ""
+	tg.spec.BuildServiceAccountEmail = ""
+	tg.spec.Workflows = map[string]infra.WorkflowSpec{
+		"app": {CatalogEntry: "aurora-app"},
+		"api": {CatalogEntry: "aurora-api"},
+	}
+	p := &refreshPlan{workflows: []string{"app", "api"}}
+	out := atTerminal(t, e, "")
+	if err := e.r.refreshBuilds(t.Context(), p, tg); err != nil {
+		t.Fatalf("%v\n%s", err, out.String())
+	}
+	if len(fb.specs) != 0 {
+		t.Fatalf("a build was submitted for a repository the catalog covers: %+v", fb.specs)
+	}
+	if !strings.Contains(out.String(), "acme/app runs no image of its own") {
+		t.Errorf("the run does not say why it rebuilt nothing:\n%s", out.String())
+	}
+	if strings.Contains(out.String(), "No changes: every selected image is built from its current base") {
+		t.Errorf("a repository with no image of its own was reported as built from its current base:\n%s", out.String())
+	}
+}
+
+// The same skip, one workflow at a time: a repository still in the middle of
+// the move has a derived image (DerivedImage is true, so the registry and the
+// build account are planned and the tags it already builds are rebuilt), and
+// one of its workflows has already been pointed at a catalog entry. That
+// workflow's job runs the entry, so the record this step looks for is one no
+// build of this repository would ever write — infra.NeedsBuild's own skip, on
+// the same fact — while its neighbour is rebuilt exactly as before.
+//
+// Mutation (run, restore, verified): drop the per-workflow skip and this test
+// fails: two builds are submitted, the second for an image nothing runs.
+func TestRefreshBuildsSkipsACatalogEntryWorkflow(t *testing.T) {
+	useVersion(t, "0.5.1")
+	r := newAnchorModeRig(t, refreshYAML, true)
+	fb := useFakeBuilder(t)
+	e, tg := buildTarget(t, r)
+	tg.spec.Workflows = map[string]infra.WorkflowSpec{
+		"app": {CatalogEntry: "aurora-app"},
+		"api": {},
+	}
+	p := &refreshPlan{workflows: []string{"app", "api"}}
+	putWorkflowRecordFrom("api", "0.4.0", managedRef("base", "0.4.0"))
+	out := atTerminal(t, e, "")
+	if err := e.r.refreshBuilds(t.Context(), p, tg); err != nil {
+		t.Fatalf("%v\n%s", err, out.String())
+	}
+	if len(fb.specs) != 1 || fb.specs[0].Workflow != "api" {
+		t.Fatalf("built %+v, want the api workflow alone", fb.specs)
+	}
+	// The account is named here on purpose: this is the path that still runs as
+	// the repository's build account (deploy/terraform/gcp/modules/repo/
+	// build.tf), the one account of the installation that holds no
+	// roles/iam.serviceAccountOpenIdTokenCreator on itself, while the catalog
+	// builds above run as the project's build identity, which is the account
+	// build_identity.tf grants it to (B4.9's open half — see the pull request's
+	// Deferred section; nothing here changes it).
+	if got := fb.specs[0].ServiceAccount; got != "b@x.iam" {
+		t.Errorf("the derived build ran as %q, want the repository's own build account", got)
+	}
+	if !strings.Contains(out.String(), "app: runs the catalog entry aurora-app") {
+		t.Errorf("the run does not say why app was left alone:\n%s", out.String())
+	}
+}
+
 // A workflow with no base: (the implicit Fugaro base) is rebuilt from
 // base_images.base, not from a malformed ref for kind "".
 //
@@ -723,7 +815,7 @@ func TestRefreshBuildsOnTheBaseKind(t *testing.T) {
 		t.Fatal(problems)
 	}
 	slug := mustSlug("github", "acme/app")
-	tg := &refreshTarget{lc: lc, cfg: cfg, spec: infra.RepoSpec{Name: "acme/app", Slug: slug, RegistryPath: "r", BuildServiceAccountEmail: "b@x.iam",
+	tg := &refreshTarget{lc: lc, cfg: cfg, spec: infra.RepoSpec{Name: "acme/app", Slug: slug, DerivedImage: true, RegistryPath: "r", BuildServiceAccountEmail: "b@x.iam",
 		Workflows: map[string]infra.WorkflowSpec{"app": {}}}}
 	p := &refreshPlan{workflows: []string{"app"}}
 	atTerminal(t, e, initProjectName+"\n")
