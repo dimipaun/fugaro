@@ -98,13 +98,14 @@ const (
 	MaxClaimsBytes = 1000
 )
 
-// ClaimBranch, ClaimPRs, ClaimContextRepos, ClaimWorkflow, ClaimPurpose and
-// ClaimProfileJob are the wire names of the branch, pull-request,
-// context-repository, workflow, purpose and profile-job claims (fb, fpr, fcr,
-// fw, fpu and fpj). They are exported because the credentials service reads
-// this same wire (internal/credsvc): one literal on both sides, so a rename on
-// one side cannot pass both suites. The profile job is fpj and not fp: fp is
-// the Fugaro project's claim, and the two are different facts.
+// ClaimBranch, ClaimPRs, ClaimContextRepos, ClaimWorkflow, ClaimPurpose,
+// ClaimProfileJob and ClaimRepo are the wire names of the branch,
+// pull-request, context-repository, workflow, purpose, profile-job and
+// repository claims (fb, fpr, fcr, fw, fpu, fpj and frp). They are exported
+// because the credentials service reads this same wire (internal/credsvc): one
+// literal on both sides, so a rename on one side cannot pass both suites. The
+// profile job is fpj and not fp: fp is the Fugaro project's claim, and the two
+// are different facts.
 const (
 	ClaimBranch       = "fb"
 	ClaimPRs          = "fpr"
@@ -112,6 +113,13 @@ const (
 	ClaimWorkflow     = "fw"
 	ClaimPurpose      = "fpu"
 	ClaimProfileJob   = "fpj"
+	// ClaimRepo is the canonical repository the run belongs to (frp), the
+	// "<provider>/<owner>/<name>" its slug hashes to (projectpolicy.Canonical,
+	// task.Slug). The issuer signs it once it has validated the name (D3740),
+	// and the credentials service reads it back to resolve a run's repository
+	// without its table. It sits beside fs, the slug, which stays the
+	// data-isolation key.
+	ClaimRepo = "frp"
 )
 
 // PurposeCode and PurposeReview are the two things a run can be for, and they
@@ -176,6 +184,20 @@ type Claims struct {
 	// word and not the service's observation (one service account serves every
 	// profile job), and a name is written and never parsed back.
 	ProfileJob string
+	// Repo is the canonical repository the run belongs to (frp, D3740):
+	// "<provider>/<owner>/<name>", projectpolicy.Canonical's form, as the
+	// issuer validated and signed it (internal/credsvc's ValidateRepoClaim).
+	// It is the name the credentials service resolves a run's repository from
+	// once its table is gone, next to fs, the slug it hashes to.
+	//
+	// It is omitempty so an identity that carries no name is the record every
+	// earlier release wrote, which a reader of that release still decodes (an
+	// old service instance refuses a record that carries one, which is the skew
+	// the issuer's release notes). It is empty on every identity a launcher
+	// minted before this claim existed and on one whose issuer had no validated
+	// name to sign — such a token stays valid and reads back empty, exactly as
+	// Branch's own note says, and the service falls back to its table for it.
+	Repo string `json:"Repo,omitempty"`
 }
 
 // UID is the Firebase uid of the run: r~<slug>~<run>.
@@ -233,6 +255,9 @@ func (c Claims) claimSet() map[string]any {
 	}
 	if c.ProfileJob != "" {
 		extra[ClaimProfileJob] = c.ProfileJob
+	}
+	if c.Repo != "" {
+		extra[ClaimRepo] = c.Repo
 	}
 	return extra
 }

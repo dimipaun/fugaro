@@ -706,3 +706,38 @@ func contains(xs []string, v string) bool {
 	}
 	return false
 }
+
+// TestMintCarriesRepoClaim: an issuer that validated a canonical repository
+// signs it into the run's identity as frp (D3740), under the wire name the
+// credentials service reads back, and it is the claim key and no other.
+func TestMintCarriesRepoClaim(t *testing.T) {
+	e := newEnv(t)
+	c := claims()
+	c.Repo = "github/acme/app"
+	cl := payload(t, e.mint(t, c, t0))["claims"].(map[string]any)
+	if cl[token.ClaimRepo] != c.Repo {
+		t.Errorf("claim %s = %v, want %q", token.ClaimRepo, cl[token.ClaimRepo], c.Repo)
+	}
+	if token.ClaimRepo != "frp" {
+		t.Errorf("ClaimRepo = %q, want frp", token.ClaimRepo)
+	}
+}
+
+// TestClaimsSizeCountsTheRepoClaim: the signed name is measured with the rest
+// of the set (F6), so a launch whose claim set would exceed Firebase's bound is
+// refused where a person can still drop something. A claim set with no name is
+// the one every earlier release measured.
+func TestClaimsSizeCountsTheRepoClaim(t *testing.T) {
+	c := claims()
+	base := token.ClaimsSize(c)
+	c.Repo = "github/acme/app"
+	with := token.ClaimsSize(c)
+	if with <= base {
+		t.Fatalf("ClaimsSize = %d with the repo claim and %d without", with, base)
+	}
+	// The added key is the only difference, and json.Marshal sorts a map's keys:
+	// frp sits between fr and fs, so the growth is exactly the key and its value.
+	if want := base + len(`,"frp":"github/acme/app"`); with != want {
+		t.Fatalf("ClaimsSize = %d, want %d (base %d plus the repo claim)", with, want, base)
+	}
+}
