@@ -127,8 +127,13 @@ export function isLiveFilterEmpty(filter: LiveFilter): boolean {
  */
 export function toggleLiveFilter(filter: LiveFilter, field: LiveFilterField, value: string): LiveFilter {
   const held = filter[field] as readonly string[]
-  const next = held.includes(value) ? held.filter((one) => one !== value) : [...held, value]
-  return { ...filter, [field]: Object.freeze(next) } as LiveFilter
+  const next = Object.freeze(held.includes(value) ? held.filter((one) => one !== value) : [...held, value])
+  // One branch per field rather than a computed key: each keeps the field's own
+  // element type, so a status can never be handed a launcher's string.
+  if (field === 'status') return { ...filter, status: next as readonly RunState[] }
+  if (field === 'launcher') return { ...filter, launcher: next }
+  if (field === 'recipe') return { ...filter, recipe: next }
+  return { ...filter, repo: next }
 }
 
 /** clearLiveFilter drops one field's selection, or -- with no field -- the whole
@@ -136,7 +141,10 @@ export function toggleLiveFilter(filter: LiveFilter, field: LiveFilterField, val
  * the session back to its default. */
 export function clearLiveFilter(filter: LiveFilter, field?: LiveFilterField): LiveFilter {
   if (field === undefined) return LIVE_FILTER_NONE
-  return { ...filter, [field]: Object.freeze([] as string[]) } as LiveFilter
+  if (field === 'status') return { ...filter, status: LIVE_FILTER_NONE.status }
+  if (field === 'launcher') return { ...filter, launcher: LIVE_FILTER_NONE.launcher }
+  if (field === 'recipe') return { ...filter, recipe: LIVE_FILTER_NONE.recipe }
+  return { ...filter, repo: LIVE_FILTER_NONE.repo }
 }
 
 /**
