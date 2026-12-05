@@ -15,7 +15,7 @@
     "paths": [
      "internal/cli/init_stages.go",
      "internal/cli/init_intake_test.go",
-     "internal/cli/testdata/laconic_allowlist.txt"
+     "internal/cli/init_credentials_test.go"
     ]
    }
   },
@@ -42,14 +42,16 @@
    "title": "the client reads the recorded address",
    "run": null,
    "version": null,
-   "tier": "medium",
-   "size": 2,
+   "tier": "large",
+   "size": 3,
    "footprint": {
     "prediction": true,
     "paths": [
      "internal/cli/secrets_intake.go",
      "internal/cli/secrets_intake_test.go",
      "internal/cli/offboard.go",
+     "internal/cli/offboard_test.go",
+     "internal/cli/accounts_pool_personal.go",
      "website/content/cli-reference.md",
      "internal/cli/testdata/laconic_allowlist.txt"
     ]
@@ -68,7 +70,7 @@
      "internal/localcfg/shared.go",
      "internal/localcfg/shared_test.go",
      "internal/cli/sharedcfg.go",
-     "internal/cli/sharedcfg_test.go"
+     "internal/cli/sharedcfg_validate_test.go"
     ]
    }
   },
@@ -84,7 +86,6 @@
     "paths": [
      "internal/cli/secrets_intake.go",
      "internal/cli/secrets.go",
-     "internal/cli/accounts_pool_personal.go",
      "internal/cli/secrets_intake_test.go"
     ]
    }
@@ -105,11 +106,6 @@
    "task": "T5",
    "needs": "T3",
    "reason": "one file: both edit secrets_intake.go and its test"
-  },
-  {
-   "task": "T3",
-   "needs": "T1",
-   "reason": "one file: both edit laconic_allowlist.txt"
   }
  ],
  "decoupling": []
