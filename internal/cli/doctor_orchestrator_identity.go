@@ -281,7 +281,7 @@ func doctorOrchestratorIdentity(ctx context.Context, lc *localcfg.Config, c *crm
 		// itself (var.people_minter), so it is named with that fix rather than
 		// with the hand removal every other extra carries.
 		if fp != "" && e.scope == "the signer account" && e.role == "projects/"+fp+"/roles/"+infra.MinterRoleID {
-			findings = append(findings, e.show()+" — the row the design moves to the credentials service, which alone mints a run's identity (D3121), and one `fugaro update` removes")
+			findings = append(findings, e.show()+" — the row the design moves to the credentials service, the only signer (D3121); one `fugaro update` removes it")
 			continue
 		}
 		if neverRole(e.role) {
