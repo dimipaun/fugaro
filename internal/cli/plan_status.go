@@ -692,14 +692,23 @@ func planWindowRuns(ctx context.Context, reader runindex.Reader, plans []plan.Pl
 	return planEntriesOnce(entries), last, nil
 }
 
-// planSummaries reads one summary per plan, when the index's reader answers
-// them. A reader that cannot — the stub between C-PLANSUM and the fold's real
-// one, or an installation with no index — answers none for every plan, which is
-// an index the fold has not reached: every plan is then read the old way.
+// planSummaries reads one summary per plan through the index's own reader
+// (firestoreReader.Summaries): the read the window joins a plan's runs from
+// instead of one query per plan (I-PLANSUM, D3710). Only the fold writes a
+// summary, so this asks for what exists and writes nothing; a plan the index
+// keeps none for is left out and read the old way.
+//
+// The Reader the read is handed carries no Summaries -- the summary reader is a
+// reader of its own rather than a method on Reader (C-PLANSUM), because the
+// window reads summaries and pages and nothing else of the index does -- so the
+// real reader is reached by assertion. Every reader a project's index hands
+// this command answers summaries; one that did not would silently read every
+// plan the old way, which is the F26 cost this read exists to remove, so it is
+// refused rather than degraded.
 func planSummaries(ctx context.Context, reader runindex.Reader, plans []plan.PlanRef) (map[string]runindex.PlanSummary, error) {
 	r, ok := reader.(runindex.PlanSummaryReader)
 	if !ok {
-		r = runindex.NoPlanSummaries{}
+		return nil, errors.New("the run index reader cannot answer plan summaries")
 	}
 	ids := make([]string, 0, len(plans))
 	for _, p := range plans {
