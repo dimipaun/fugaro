@@ -29065,7 +29065,7 @@ echo "Check 1010 ready: installation=$INST (never belong)"
 
 **One FACT line per step, and what makes each pass.**
 
-1. **The windowed read is warm and small.** With the guard in force, in the checkout, run `time fugaro plan status --window --json` five times, warm (a first run may be cold). **FACT:** each of the five is **under 1 s**, and `fugaro plan status --window --json | jq '.nodes | length'` is **under 100**. **The failure this step catches** is a read that still walks the runs bucket (over 1 s) — I-PLANSUM's per-plan summary is not being read — or a window that returns every node (F28's about-1000).
+1. **The windowed read is warm and small.** With the guard in force, in the checkout, run `time fugaro plan status --window --json` five times, warm (a first run may be cold). **FACT:** each of the five is **under 1 s**, and `fugaro plan status --window --json | jq '[.plans[].nodes[]] | length'` is **under 100**. **The failure this step catches** is a read that still walks the runs bucket (over 1 s) — I-PLANSUM's per-plan summary is not being read — or a window that returns every node (F28's about-1000).
 2. **A cold click paints at once.** Build the console from the release, open it against `fugaro`, go to another tab, and click **Graph** cold. **FACT:** the graph paints within about 1 s, with the skeleton drawn before any await. **The failure is the freeze F27 records** — the previous tab stays on screen while the layout runs.
 3. **The perf log names the four stages.** Read the newest `graph` line in the console's perf log (I-PERF). **FACT:** it carries the four stages `fetch`, `transform`, `layout` and `render`, each a millisecond figure. **The failure is a line missing a stage** (F31).
 
@@ -29102,7 +29102,7 @@ echo "Check 1011 ready: installation=$INST (a sandbox, never belong)"
 
 **One FACT line per step, and what makes each pass.**
 
-1. **The dialog opens with the count.** Fleet → **Halt Fleet…**. **FACT:** the confirm dialog opens and states the number of runs it would halt, and the number equals `fugaro runs ls --json`'s in-flight count. **The failure is a dialog with no count** — the menu item reaching nothing, or a count read from the wrong source.
+1. **The dialog opens with the count.** Fleet → **Halt Fleet…**. **FACT:** the confirm dialog opens and states the number of runs it would halt, and the number equals `fugaro budget show --all --json | jq '.running | length'`. **The failure is a dialog with no count** — the menu item reaching nothing, or a count read from the wrong source.
 2. **Cancel spawns nothing.** Click **Cancel**. **FACT:** no run is halted and no spawn is recorded; the count is unchanged. **The failure is a Cancel that halts or spawns.**
 3. **The accelerator opens the same dialog.** Press **`CmdOrCtrl+Alt+Shift+H`**. **FACT:** the same confirm dialog opens, and nothing is halted until **Halt** is clicked. **The failure is an accelerator that halts on the keypress** (D3702).
 4. **Halt halves through the one gate and states its outcome.** Click **Halt**. **FACT:** the runs are halted, and the confirm window states the outcome (D3701); a refusal in reduced mode, or during a lapse, comes from the CLI's own line, never an uncaught error. **The failure is a halt that bypasses the reduced-mode gate.**
