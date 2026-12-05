@@ -29,8 +29,13 @@ const ROTATED = (generation: number): string => `${LIVE}.${String(generation)}`
  * same seam `spawnlog.test.ts`'s fake gives the spawn writer. */
 class FakeFs implements PerfLogFs {
   readonly files = new Map<string, string>()
+  readonly directories: string[] = []
   readonly renames: (readonly [string, string])[] = []
   readonly unlinks: string[] = []
+
+  mkdir(path: string): void {
+    this.directories.push(path)
+  }
 
   size(path: string): number {
     return (this.files.get(path) ?? '').length
@@ -97,6 +102,12 @@ describe('the operation takes one record and nothing else', () => {
 })
 
 describe('the writer appends one line per record', () => {
+  it('creates the log folder before writing, so a first run does not lose every record', () => {
+    const fs = new FakeFs()
+    createPerfLog(LOG_DIRECTORY, fs, () => 0)
+    expect(fs.directories).toEqual([LOG_DIRECTORY])
+  })
+
   it('writes exactly the record, as one JSON line', () => {
     const fs = new FakeFs()
     const log = createPerfLog(LOG_DIRECTORY, fs, () => 0)

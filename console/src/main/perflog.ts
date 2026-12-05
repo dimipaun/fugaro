@@ -34,7 +34,7 @@
 // from drawing -- a timing is worth less than the read on screen -- so a failure
 // is remembered in `error` and the writer keeps trying the next record.
 
-import { appendFileSync, renameSync, statSync, unlinkSync } from 'node:fs'
+import { appendFileSync, mkdirSync, renameSync, statSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 
 import type { PerfRecord } from '../shared/perf'
@@ -74,6 +74,7 @@ export interface PerfLog {
  * the rotations back. `size` answers 0 for a file that is not there.
  */
 export interface PerfLogFs {
+  mkdir(path: string): void
   size(path: string): number
   append(path: string, data: string): void
   rename(from: string, to: string): void
@@ -81,6 +82,9 @@ export interface PerfLogFs {
 }
 
 const NODE_FS: PerfLogFs = {
+  mkdir: (path) => {
+    mkdirSync(path, { recursive: true })
+  },
   size: (path) => {
     try {
       return statSync(path).size
@@ -122,6 +126,16 @@ export function createPerfLog(
   let stopped = false
   let second = -1
   let inSecond = 0
+
+  // The folder may not be there on a first run or a fresh profile, and
+  // `appendFileSync` does not create it -- without this every record would be
+  // dropped with ENOENT and nothing recorded, so the writer makes the folder
+  // before it writes the first line.
+  try {
+    fs.mkdir(directory)
+  } catch (error) {
+    failure = `the perf log folder at ${directory} could not be created: ${describe(error)}`
+  }
 
   const rotatedPath = (generation: number): string => `${path}.${String(generation)}`
 
