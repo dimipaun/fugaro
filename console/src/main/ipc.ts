@@ -660,9 +660,10 @@ export type ArgumentKind =
   | 'planWindowPage'
   // The perf log's one (the console-fixes plan's GF7, D3715): a whole stage
   // timing record, admitted only when `isPerfRecord` admits it. It is a kind of
-  // its own because the value is an object -- the one payload this surface takes
-  // that is not a scalar -- and its closed shape is the contract's, not a
-  // pattern: `validateArguments` runs `isPerfRecord` over it whole.
+  // its own because the value is an object -- the second payload this surface
+  // takes that is not a scalar, after the wizard's answers -- and its closed
+  // shape is the contract's, not a pattern: `validateArguments` runs
+  // `isPerfRecord` over it whole.
   | 'perfRecord'
 
 /** ArgumentSpec is one field of an operation's closed argument schema. */
@@ -2762,8 +2763,9 @@ export const CONSOLE_OPERATIONS = [
     // folder. It spawns nothing -- the write is main's own -- so its `command`
     // is null and it is no row of the exact-argv allow-list below.
     //
-    // **The argument is the record itself**, the one payload of this surface
-    // that is an object rather than a scalar: `perfRecord` is its kind and
+    // **The argument is the record itself**, the second payload of this surface
+    // that is an object rather than a scalar (the wizard's answers are the
+    // first): `perfRecord` is its kind and
     // `isPerfRecord` is the whole of its reading, so a record this row admits
     // is exactly a record the log accepts. `validateArguments` serialises it to
     // the JSON line the handler writes, keeping `ValidatedArguments` scalar.
@@ -4225,8 +4227,9 @@ function setupAnswersValue(
 
 /**
  * perfRecordValue validates the perf log's one argument and answers with the
- * JSON line the handler writes. The record is the one payload of this surface
- * that is an object rather than a scalar, so `isPerfRecord` -- the contract's
+ * JSON line the handler writes. The record is the second payload of this surface
+ * that is an object rather than a scalar (the wizard's answers are the first),
+ * so `isPerfRecord` -- the contract's
  * own reading of a record (`src/shared/perf.ts`) -- is the whole of it: a record
  * it admits is a record the log accepts, and nothing else is. The value is
  * serialised here so `ValidatedArguments` stays scalar (the reading

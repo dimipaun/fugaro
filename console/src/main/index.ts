@@ -1110,8 +1110,9 @@ let perfLog: PerfLog | null = null
  * perfLogFor is the surface's `perf.log` handler (the console-fixes plan's
  * GF7, D3715). The record arrives as the JSON line `validateArguments` wrote
  * (`perfRecordValue` in `src/main/ipc.ts`), so it is parsed back into the
- * record `isPerfRecord` already admitted -- the one payload of this surface
- * that is an object, which is why the operation's kind serialises it.
+ * record `isPerfRecord` already admitted -- the second payload of this surface
+ * that is an object (the wizard's answers were the first), which is why the
+ * operation's kind serialises it.
  *
  * The handler never throws and answers nothing: a timing that cannot be written
  * must not fail a screen's load, which is the writer's own rule one layer up.
