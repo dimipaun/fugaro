@@ -28,7 +28,7 @@ import (
 // nameOrigin): the publish (the two members it copies into the node), the
 // launch (a written --token, the stage keys and the project default, before
 // the allow-list is asked — claudeAccountFor and the three helpers beside it),
-// `fugaro validate` (the same stage accounts, stageAccountProblems), the job
+// `fugaro validate` (the same stage accounts, stageAccountNotes), the job
 // set (the variant it
 // builds and the token that variant mounts, internal/infra's
 // mixedStageAccounts and mixedDefaultAccount), the craft migration

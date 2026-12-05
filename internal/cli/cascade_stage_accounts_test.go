@@ -7,12 +7,9 @@ import (
 
 // The account-choice keys are the *operator's*: `default_claude_account` and
 // `stages.<stage>.claude_account` are written in the operator's own project
-// config and nowhere else, so a repository on the cascade — the one auth whose
-// credential the project's credentials service picks from its own tiers — must
-// not be refused for them. That is what Check 191 met, and
-// config.CascadeSkippedStageAccounts is the rule it asked for. The launch half
-// of that exemption went with the per-stage account keys release 2 retires (X2);
-// what is left is `fugaro validate`'s own reading.
+// config and nowhere else. Release 2 retired the stage keys
+// (config.RetiredStageAccounts); what is left here is that a repository has no
+// such key to write.
 
 // cascadeStageAccountProject is the operator's state Check 191 was run
 // against: a project config that names accounts for the senior review and the

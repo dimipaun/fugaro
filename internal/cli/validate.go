@@ -1168,36 +1168,13 @@ func reviewPreconditionNote(lc *localcfg.Config) string {
 	}
 }
 
-// stageAccountProblems is the B0 ruling judged over the file in hand
-// (docs/mixed-credentials/spec.md §11, decision 1: "the rule is the rule at
-// every layer that judges it, and fugaro validate says the same as the run").
-// The rule needs both halves — the auth, which is the file's, and the stage
-// accounts, which are the machine's local config — so this is the one place
-// offline that holds them together; the launch makes the same call
-// (claudeAccountFor) and the runner will make it again with the auth its task
-// resolves.
-//
-// The file's auth is the *effective* one (ecfg, the file over the project
-// layer, as the run resolves it), for claudeAccountFor's reason: a layer whose
-// defaults say agent.auth: api-key over a file that names none is a mixed run,
-// and reading the raw file would report a valid file as invalid or the
-// reverse. What the check does not do is hold the stage accounts to the
-// repository's allow-list: that needs the repository, which a file in hand
-// does not name, and the launch is where it is enforced.
-//
-// The accounts a cascade file would have refused are skipped, with the one
-// note that says so (config.CascadeSkippedStageAccounts): they are the
-// operator's project-wide keys, and a repository that runs on the cascade's own
-// tiers is not the file they are wrong for.
-func stageAccountProblems(lc *localcfg.Config, ecfg *config.Config) (problems, notes []config.Problem) {
-	if lc == nil || ecfg == nil {
-		return nil, nil
+// stageAccountNotes is the one note naming the retired stage accounts the
+// local config still writes (config.RetiredStageAccounts); they never refuse.
+func stageAccountNotes(lc *localcfg.Config) []config.Problem {
+	if _, note := config.RetiredStageAccounts(stageAccountsOf(lc)); note != "" {
+		return []config.Problem{{Message: note}}
 	}
-	stages, note := config.CascadeSkippedStageAccounts(ecfg.Agent.Auth, stageAccountsOf(lc))
-	if note != "" {
-		notes = append(notes, config.Problem{Message: note})
-	}
-	return config.CheckStageAccountMix(ecfg.Agent.Auth, stages, "stages"), notes
+	return nil
 }
 
 // catalogSourceProblems are the project's own catalog entries whose
@@ -2551,8 +2528,7 @@ func newValidateCmd() *cobra.Command {
 				problems = append(problems, dedupeLines(rlc)...)
 				warnings = append(warnings, reviewFloorUnpublishable(lc)...)
 				notes = append(notes, reviewJobNotes(cfg, lc)...)
-				sp, sn := stageAccountProblems(lc, ecfg)
-				problems, notes = append(problems, sp...), append(notes, sn...)
+				notes = append(notes, stageAccountNotes(lc)...)
 				problems = append(problems, catalogSourceProblems(lc)...)
 				// The owner's own model_prices against the routes that would
 				// have priced those models without them: a price below the
