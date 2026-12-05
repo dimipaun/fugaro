@@ -76,14 +76,22 @@ func TestPlanSummaryShape(t *testing.T) {
 		}
 	})
 
-	t.Run("the stub answers no summary", func(t *testing.T) {
-		var reader PlanSummaryReader = NoPlanSummaries{}
-		got, err := reader.Summaries(context.Background(), []string{"a", "plans/b"})
+	t.Run("a plan with no summary is absent, not an error", func(t *testing.T) {
+		// The real reader (GF2) answers a plan the index keeps no summary for by
+		// leaving it out of the map, and the window then reads that plan the old
+		// way (D3710). I-PLANSUM wires this reader in; C-PLANSUM's stub, which
+		// answered none for every plan, is gone.
+		f := newIndexFixture(t)
+		reader, ok := f.read.(PlanSummaryReader)
+		if !ok {
+			t.Fatal("firestoreReader does not answer summaries")
+		}
+		got, err := reader.Summaries(context.Background(), []string{"plans/a", "plans/b"})
 		if err != nil {
-			t.Fatalf("the stub's read: %v", err)
+			t.Fatalf("reading summaries from an index that folded none: %v", err)
 		}
 		if len(got) != 0 {
-			t.Errorf("the stub answered %d summaries, want none: a plan it does not know is absent", len(got))
+			t.Errorf("the reader answered %d summaries, want none: a plan it knows none for is absent", len(got))
 		}
 	})
 }
