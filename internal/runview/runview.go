@@ -648,6 +648,10 @@ var legacyReasons = []legacyReason{
 	{failure.UnverifiedFinalCommit, "no verified test run on the final commit"},
 	{failure.UnverifiedFinalCommit, "uncommitted changes were committed at finalize, after the last verified test run"},
 	{failure.TestsFailed, "tests failing on the final commit"},
+	// Decide's own sentence for a suite its clock stopped (ReasonVerifyTimeout,
+	// internal/runner/outcome.go): the same fact tests_failed used to cover, and
+	// its class is the one ClassForVerify chooses for it.
+	{failure.VerifyTimeout, "the final commit's test verify ran out of time"},
 	{failure.NoCommits, "the agent made no commits"},
 	// config_invalid's own two examples (design §3): a configured maximum
 	// above the model's own, and a file the runner cannot read — which is the
