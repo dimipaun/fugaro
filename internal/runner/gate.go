@@ -524,13 +524,17 @@ func (r *run) verifyAttempt(ctx context.Context, o verify.Options, what string) 
 // the finalize reserve from when it starts (verifyAttempt), so an attempt that
 // ends at its own wall leaves the retry its share of the run's budget:
 //
+//   - a run whose suite was still going when its clock ran out is a
+//     verify_timeout, not tests failing (failure.ClassForVerify), and gets one
+//     more attempt of the selection with the time that is left. It is looked at
+//     first, whatever else the record holds: the tests it did name ran in an
+//     invocation that was cut, so the packages that never ran are not in its
+//     Failed list at all, and re-running the named tests alone would decide
+//     readiness on a suite nothing measured.
 //   - a run that failed on tests re-runs those tests through the repository's
 //     commands.rerun_failed. A test that passes the second time is recorded
 //     flaky and counts as passed for readiness (verify.compareRerun), and a
 //     test that fails both times stays failed (item 4 of the ruling).
-//   - a run whose suite was still going when its clock ran out (0 failures)
-//     is a verify_timeout, not tests failing (failure.ClassForVerify), and gets
-//     one more attempt of the selection with the time that is left.
 //
 // A repository without commands.rerun_failed cannot re-run a failed set, so it
 // keeps the old behavior: one attempt, the record it leaves. No retry is made
@@ -543,17 +547,17 @@ func (r *run) finalVerify(ctx context.Context) {
 		return
 	}
 	switch {
-	case len(rec.Failed) > 0:
-		if r.wf.Commands.RerunFailed == nil || ctx.Err() != nil {
-			return
-		}
-		r.d.Log.Info("the final verify failed; rerunning the failed tests once", "failed", len(rec.Failed))
-		r.verifyAttempt(ctx, verify.Options{Kind: verify.KindTest, Rerun: true}, what+" (rerun of the failed tests)")
 	case rec.TimedOut:
 		if ctx.Err() != nil {
 			return
 		}
 		r.d.Log.Info("the final verify timed out; running it once more")
 		r.verifyAttempt(ctx, verify.Options{Kind: verify.KindTest, Final: true}, what+" (rerun after the timeout)")
+	case len(rec.Failed) > 0:
+		if r.wf.Commands.RerunFailed == nil || ctx.Err() != nil {
+			return
+		}
+		r.d.Log.Info("the final verify failed; rerunning the failed tests once", "failed", len(rec.Failed))
+		r.verifyAttempt(ctx, verify.Options{Kind: verify.KindTest, Rerun: true}, what+" (rerun of the failed tests)")
 	}
 }

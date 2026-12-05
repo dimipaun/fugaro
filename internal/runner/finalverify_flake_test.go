@@ -58,6 +58,24 @@ case "$FUGARO_VERIFY_SCOPE" in ` + scopes + `) fails="beta" ;; esac
 ` + flakeSuite
 }
 
+// flakeBuildFailedScript reports the package's whole result as failing to build
+// on the run's last verify, and its real tests passing on the retry: the case
+// the owner measured, a package that fails to build under the first run and
+// passes once the retry's cache is clean. Only a case of the package clears the
+// id (verify.packageRan), which is why the retry's branch emits the suite.
+func flakeBuildFailedScript() string {
+	return `#!/bin/sh
+# pkg.Suite fails to build on the run's last verify; the retry runs it again.
+mkdir -p build/test-results
+if [ "$FUGARO_VERIFY_SCOPE" = run ]; then
+  echo '<testsuite name="suite"><testcase classname="pkg.Suite" name="[build failed]"><failure message="boom"/></testcase></testsuite>' > build/test-results/TEST-suite.xml
+  exit 1
+fi
+set --
+fails=""
+` + flakeSuite
+}
+
 // flakeHangScript is the passing suite with the run's last verify hanging
 // instead of failing: it sleeps past timeouts.verify, so the record that
 // attempt leaves is a timeout with no failure to name. The failing line is the
@@ -172,6 +190,42 @@ func TestVerifyFlakeRerunsAndCountsAsPassed(t *testing.T) {
 	}
 	if !strings.Contains(pr.Body, "flaky: `pkg.Suite.beta`") {
 		t.Fatalf("the pull request does not name the flake it tolerated:\n%s", pr.Body)
+	}
+}
+
+// TestVerifyRerunClearsABuildFailedPackage is the [build failed] half of item
+// 1: a package whose whole result failed to build is named by a package-level
+// id that can never reappear in a report, so only a case of that package
+// clears it (verify.packageRan) -- a retry that rebuilds but writes no case
+// leaves it failed and the run a draft. The retry's report here carries the
+// package's tests, so the id clears and counts as flaky, which is the owner's
+// measured case: internal/cli's [build failed] that passes on a rerun once the
+// cache is cleaned.
+func TestVerifyRerunClearsABuildFailedPackage(t *testing.T) {
+	h := flakeHarness(t, flakeCfg(t, "", true), flakeBuildFailedScript())
+	rec, err := h.run(t, implement("feature"), review("ship", 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.Status != runstore.StatusSucceeded || rec.Outcome != runstore.OutcomeReady {
+		t.Fatalf("rec = %+v (reason %q, class %q), want the run ready: the rebuilt package passed", rec, rec.Reason, rec.FailureClass)
+	}
+	last := flakeTestRecords(t, h)
+	final := last[len(last)-1]
+	if !final.Rerun || final.Scope != verify.ScopeRetry {
+		t.Fatalf("the run's last test record = %+v, want the rerun of the failed set", final)
+	}
+	if !final.Passed || len(final.Failed) != 0 || len(final.Flaky) != 1 || final.Flaky[0] != "pkg.Suite.[build failed]" {
+		t.Fatalf("the rerun record = %+v, want the build-failed package cleared and flaky", final)
+	}
+	pr := onlyPR(t, h.provider)
+	if pr.Draft {
+		t.Fatalf("PR = %+v, want it ready", pr)
+	}
+	// inlineText drops the brackets Markdown would read as structure, so the
+	// section renders the id without them; the record keeps the exact one.
+	if !strings.Contains(pr.Body, "flaky: `pkg.Suite.build failed`") {
+		t.Fatalf("the pull request does not name the build-failed package it tolerated:\n%s", pr.Body)
 	}
 }
 

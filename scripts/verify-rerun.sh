@@ -11,8 +11,13 @@
 # pressure (owner ruling 2026-12-04: flakes are a reality). An ID that names a
 # package's whole result -- "[build failed]" or "[no test results]", what a
 # package that never compiled writes -- names no test to filter, so that package
-# is built again instead, after `go clean -cache`: the cache entry is what would
-# otherwise replay the compile that died.
+# is re-run whole, after `go clean -cache`: the cache entry is what would
+# otherwise replay the compile that died, and only a case of that package clears
+# the id (verify.packageRan), which its build alone never writes.
+#
+# Neither path gives `go test` a clock of its own: the step's own
+# `timeouts.verify` is the cap, so a suite that hits it leaves the record the
+# timeout it is rather than the tests-failing a cut invocation would read as.
 #
 # A run against a tree too old to carry the wrapper runs a plain `go test`, the
 # way commands.test does, and reports nothing: the retry then counts only what
@@ -59,17 +64,13 @@ for id in "$@"; do
 done
 rc=0
 if [ -n "$whole" ]; then
-  # A package's whole result fails when it never compiled, so the build is what
-  # this path retries: -run '^$' builds and links the test binary without
-  # running a test, and the cache entry it leaves is what stops the second phase
-  # compiling that package again. Running the package's tests here would be the
-  # wrong shape -- the retry runs the repository's own test command after this,
-  # and a package whose tests still fail fails there -- and for the packages
-  # commands.test shards it does not fit: internal/cli alone does not finish
-  # inside any cap that leaves that second phase time.
-  w --junitfile reports/rerun-tree.xml go test $json -timeout 30m -p 1 -run '^$' $whole || rc=$?
+  go clean -cache
+  # The whole package, with no -run filter: a -run name matches no test in a
+  # package that never compiled, and the tests are what the report has to carry
+  # (see the header).
+  w --junitfile reports/rerun-tree.xml go test $json -timeout 0 -p 1 $whole || rc=$?
 fi
 if [ -n "$re" ]; then
-  w --junitfile reports/rerun.xml go test $json -timeout 15m -p 1 -run "^($re)$" $named || rc=$?
+  w --junitfile reports/rerun.xml go test $json -timeout 0 -p 1 -run "^($re)$" $named || rc=$?
 fi
 exit $rc

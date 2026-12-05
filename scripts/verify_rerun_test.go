@@ -59,14 +59,7 @@ func main() {
 			os.Exit(1)
 		}
 	}
-	const empty = ` + "`" + `<testsuites></testsuites>` + "`" + `
-	const one = ` + "`" + `<testsuites><testsuite name="example.com/m/pkg/ok" tests="1"><testcase classname="example.com/m/pkg/ok" name="TestOK"/></testsuite></testsuites>` + "`" + `
-	// The real wrapper writes no case for a run that selected no test, which is
-	// what the package path asks for.
-	doc := one
-	if strings.Contains(strings.Join(args, " "), "-run ^$") {
-		doc = empty
-	}
+	const doc = ` + "`" + `<testsuites><testsuite name="example.com/m/pkg/ok" tests="1"><testcase classname="example.com/m/pkg/ok" name="TestOK"/></testsuite></testsuites>` + "`" + `
 	if err := os.WriteFile(*file, []byte(doc), 0o644); err != nil {
 		fmt.Fprintf(os.Stderr, "gotestjunit: %v\n", err)
 		os.Exit(1)
@@ -137,31 +130,31 @@ func runRerun(t *testing.T) (string, string, error) {
 
 // TestVerifyRerunWritesBothKindsOfReport: a retry that writes no report is what
 // leaves the old failures looking like they still fail, and the two kinds of ID
-// cover a package that never built and a test to re-run.
+// cover a package that never built and a test to re-run. A package's id is
+// cleared by a case of that package appearing (verify.packageRan), so the
+// package path's report is what has to carry one.
 func TestVerifyRerunWritesBothKindsOfReport(t *testing.T) {
 	dir, out, err := runRerun(t)
 	if err != nil {
 		t.Fatalf("the retry failed with %v, and a retry that exits non-zero stops the whole test command after it:\n%s", err, out)
 	}
 	for _, report := range []string{"rerun-tree.xml", "rerun.xml"} {
-		if _, err := os.Stat(filepath.Join(dir, "reports", report)); err != nil {
+		body, err := os.ReadFile(filepath.Join(dir, "reports", report))
+		if err != nil {
 			t.Fatalf("the retry wrote no %s, so `fugaro verify` counts the old failures as still failing: %v\n%s", report, err, out)
 		}
-	}
-	body, err := os.ReadFile(filepath.Join(dir, "reports", "rerun.xml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(body), `classname="example.com/m/pkg/ok"`) {
-		t.Errorf("rerun.xml does not hold the test the retry ran:\n%s", body)
+		if !strings.Contains(string(body), `classname="example.com/m/pkg/ok"`) {
+			t.Errorf("%s holds no case of the package, so a package-level id could not clear:\n%s", report, body)
+		}
 	}
 }
 
 // TestVerifyRerunAsksForLessParallelism: the retry runs at -p 1, below
 // commands.test's -p 2, because a test that failed under the first run's memory
 // pressure is not re-run under the same pressure (owner ruling 2026-12-04). The
-// package whose whole result failed is built and not run -- its tests are the
-// second phase's, and running them here is the wall this step cannot spend.
+// package whose whole result failed is re-run whole -- a -run name matches no
+// test in it -- and neither path caps `go test`'s own clock, so the step's
+// `timeouts.verify` is the one that can stop a retry.
 func TestVerifyRerunAsksForLessParallelism(t *testing.T) {
 	_, out, err := runRerun(t)
 	if err != nil {
@@ -180,10 +173,13 @@ func TestVerifyRerunAsksForLessParallelism(t *testing.T) {
 		if !strings.Contains(" "+args+" ", " -p 1 ") {
 			t.Errorf("the retry ran `go test %s`, want -p 1 there", args)
 		}
+		if !strings.Contains(" "+args+" ", " -timeout 0 ") {
+			t.Errorf("the retry ran `go test %s`, want no clock of go test's own", args)
+		}
 	}
 	whole, named := runs[0], runs[1]
-	if !strings.Contains(whole, "-run ^$ example.com/m/pkg/ok") {
-		t.Errorf("the package path ran `go test %s`, want the package built with no test selected", whole)
+	if !strings.HasSuffix(whole, " -timeout 0 -p 1 example.com/m/pkg/ok") {
+		t.Errorf("the package path ran `go test %s`, want the whole package", whole)
 	}
 	if !strings.Contains(named, "-run ^(TestOK)$ example.com/m/pkg/ok") {
 		t.Errorf("the test path ran `go test %s`, want the one test selected", named)
