@@ -1080,10 +1080,14 @@ function haltFleetFor(): Promise<HaltOutcome> {
  * showMenuRefusal is where the native menu's own refusals go (AM1): a gate
  * refusal the halt menu item's handler threw, or the sentence main's Add project
  * door answered with. The menu click is the one path with no renderer and no IPC
- * reply behind it, so the sentence is recorded as a log line -- and, since the
- * halt's own outcome reaches the confirm window (`fleet.halt`'s returned
- * outcome), AM2's outcome phase is where a person reads the refusal a gate
- * raised before any window could open.
+ * reply behind it.
+ *
+ * **There is no window to draw in yet.** A gate refusal comes from
+ * `reducedModeHandlers` -- a withheld view, or `storedCompatibility` before the
+ * handshake landed -- and rejects before `fleet.halt` reaches `createHaltFleet`,
+ * so no confirm window was opened and this sentence has nowhere to be read but
+ * this log line. Opening the confirm window's own one-line-and-Close surface
+ * from this path is AM2's, whose row covers it.
  *
  * It never throws and never re-raises: a refusal out of a menu click that
  * escaped would be Electron's uncaught-error dialog over a running app, which is

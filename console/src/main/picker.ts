@@ -354,9 +354,9 @@ export interface FleetMenuOptions {
   /** active is whether the console has an installation chosen to halt. */
   readonly active: boolean
   /** refused shows a refusal the handler threw -- the one thing a menu click
-   * must never leave as an uncaught error. index.ts routes it to a sink that
-   * never throws; a person reads it in the confirm window's outcome phase, which
-   * reaches this path in AM2. */
+   * must never leave as an uncaught error. index.ts catches it here; a person
+   * reads it in the confirm window's line, which the plan's AM2 opens from this
+   * same path, because a gate rejects before any window is open to draw in. */
   readonly refused: (message: string) => void
 }
 
