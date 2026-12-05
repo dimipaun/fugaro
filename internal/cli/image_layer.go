@@ -97,8 +97,8 @@ func refuseServedOnOldBase(base, serviceURL string) error {
 	if !predates {
 		return nil
 	}
-	return userErr("this fugaro %s serves the build's credentials from the installation's service, and the base image %s (release %s) predates that fetch (fugaro %s or later): the build would fail at its credential step. Rebuild the base image with fugaro update --base %s",
-		Version, pluginwire.Printable(base), release, buildServedSince, config.BaseKind)
+	return userErr("base release %s predates the credential fetch this fugaro %s serves: rebuild the base image with fugaro update --base %s",
+		release, Version, config.BaseKind)
 }
 
 // prepareLayerCopy makes the repository's copy hold the layer a build is

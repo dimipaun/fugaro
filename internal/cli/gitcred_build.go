@@ -304,7 +304,7 @@ func buildIdentityToken(ctx context.Context, audience string) (string, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return "", buildIdentityRefusal(ctx, host, audience, resp.StatusCode)
+		return "", buildIdentityRefusal(ctx, host, resp.StatusCode)
 	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, maxBuildIDTokenBytes+1))
 	if err != nil {
@@ -318,11 +318,9 @@ func buildIdentityToken(ctx context.Context, audience string) (string, error) {
 }
 
 // buildIdentityRefusal is why the metadata server served no identity token, in
-// one line: the path that was asked, the audience it was asked for, the account
-// the server reported and, for a 404, the cause. The audience is the service's
-// own URL and never a token — the identity endpoint's body, which is the token,
-// is not read here — and the account is read from the server's own endpoint for
-// it, so a build log names the principal a grant is missing on.
+// one line: the account the server reports for this build's worker and, for a
+// 404, the cause. The account is read from the server's own endpoint for it, so
+// a build log names the principal a grant is missing on.
 //
 // Cloud Build serves a build an ID token only when the account the build runs
 // as holds roles/iam.serviceAccountOpenIdTokenCreator on its own account
@@ -330,18 +328,23 @@ func buildIdentityToken(ctx context.Context, audience string) (string, error) {
 // worker with no default service account at all, and the account endpoint tells
 // the two apart — it answers for an account that exists and needs no such
 // grant to be read.
-func buildIdentityRefusal(ctx context.Context, host, audience string, status int) error {
-	at := buildMetadataIdentityPath + "?audience=" + audience
+//
+// The audience is not named: it is the installation's own service address, and
+// no refusal in this file repeats it (checkBuildServiceURL). Neither is the
+// endpoint's path, which with an address and an account is what a one-line
+// message of 140 characters cannot hold; the ID token it was asked for says
+// which call failed.
+func buildIdentityRefusal(ctx context.Context, host string, status int) error {
 	account := buildMetadataAccount(ctx, host)
 	switch {
 	case account == "" && status == http.StatusNotFound:
-		return fmt.Errorf("the metadata server answered 404 at %s: this build's worker has no default service account to mint an ID token for", at)
+		return errors.New("the metadata server answered 404 and named no default service account for this build's worker")
 	case account == "":
-		return fmt.Errorf("the metadata server answered %d at %s and named no default service account", status, at)
+		return fmt.Errorf("the metadata server answered %d and named no default service account for this build's worker", status)
 	case status == http.StatusNotFound:
-		return fmt.Errorf("the metadata server answered 404 at %s: %s cannot mint an ID token for itself (it needs roles/iam.serviceAccountOpenIdTokenCreator on its own account)", at, account)
+		return fmt.Errorf("the metadata server answered 404 for the ID token of %s: the account needs roles/iam.serviceAccountOpenIdTokenCreator on its own account", account)
 	default:
-		return fmt.Errorf("the metadata server answered %d at %s for the account %s", status, at, account)
+		return fmt.Errorf("the metadata server answered %d for the ID token of %s", status, account)
 	}
 }
 

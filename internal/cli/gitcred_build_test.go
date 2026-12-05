@@ -287,16 +287,24 @@ func TestTheBuildCallRefusesAnAnswerTheContractDoesNotHave(t *testing.T) {
 // TestTheBuildCallNamesWhyTheMetadataServerServedNoToken: the identity
 // endpoint is where the build's own ID token is minted, and a build log that
 // says only "the metadata server answered 404" leaves the operator with
-// nothing to act on. The refusal names what was asked (the endpoint's path and
-// the audience, which is the service's own URL and never a token), the account
-// the metadata server reports for the worker, and the cause — and a 404 whose
-// worker reports no account at all is the other cause, said as itself. Nothing
-// here reads the identity endpoint's body, which is the token.
+// nothing to act on. The refusal names the account the metadata server reports
+// for this build's worker and the cause — and a 404 whose worker reports no
+// account at all is the other cause, said as itself. Nothing here reads the
+// identity endpoint's body, which is the token.
+//
+// The audience and the endpoint's path are not in the message, and this test
+// holds them out: the audience is the installation's own service address, and
+// no refusal in this file repeats it (checkBuildServiceURL's rule for the same
+// value); the path, an address and an account do not fit the 140 characters
+// CLAUDE.md gives a message — they are 150 before a word of prose — so what a
+// one-line message keeps is the account and the grant it is missing, which is
+// what an operator acts on. The bound below says the same thing as a figure:
+// the message without the account it must name is within the 140.
 //
 // Mutation (verified, run and restored): put back
 // `fmt.Errorf("the metadata server answered %d", resp.StatusCode)` as the
-// non-200 branch of buildIdentityToken and this fails on every row: the path,
-// the audience, the account and the cause are all gone.
+// non-200 branch of buildIdentityToken and this fails on every row: the account
+// and the cause are both gone.
 func TestTheBuildCallNamesWhyTheMetadataServerServedNoToken(t *testing.T) {
 	const (
 		audience = "https://credentials.example.com"
@@ -310,19 +318,19 @@ func TestTheBuildCallNamesWhyTheMetadataServerServedNoToken(t *testing.T) {
 	}{
 		{
 			name: "404 with an account the server reports", identity: http.StatusNotFound, acct: http.StatusOK, email: account,
-			want: []string{"404", buildMetadataIdentityPath, audience, account, "roles/iam.serviceAccountOpenIdTokenCreator"},
+			want: []string{"404", account, "roles/iam.serviceAccountOpenIdTokenCreator"},
 		},
 		{
 			name: "404 with no account at all", identity: http.StatusNotFound, acct: http.StatusNotFound,
-			want: []string{"404", buildMetadataIdentityPath, audience, "no default service account"}, wantAbsent: []string{"serviceAccountOpenIdTokenCreator"},
+			want: []string{"404", "no default service account"}, wantAbsent: []string{"serviceAccountOpenIdTokenCreator"},
 		},
 		{
 			name: "another status, with an account", identity: http.StatusServiceUnavailable, acct: http.StatusOK, email: account,
-			want: []string{"503", buildMetadataIdentityPath, audience, account},
+			want: []string{"503", account, "ID token"},
 		},
 		{
 			name: "another status, with no account", identity: http.StatusInternalServerError, acct: http.StatusNotFound,
-			want: []string{"500", buildMetadataIdentityPath, audience, "named no default service account"},
+			want: []string{"500", "named no default service account"},
 		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -335,14 +343,17 @@ func TestTheBuildCallNamesWhyTheMetadataServerServedNoToken(t *testing.T) {
 			if strings.Contains(msg, "\n") {
 				t.Errorf("the refusal is more than one line: %q", msg)
 			}
+			if n := len([]rune(msg)); n > maxMessageChars+len(account) {
+				t.Errorf("the refusal is %d characters, over the %d a message gets plus the account it must name: %q", n, maxMessageChars+len(account), msg)
+			}
 			for _, want := range c.want {
 				if !strings.Contains(msg, want) {
 					t.Errorf("the refusal does not name %q: %s", want, msg)
 				}
 			}
-			for _, absent := range c.wantAbsent {
+			for _, absent := range append(c.wantAbsent, buildMetadataIdentityPath, audience) {
 				if strings.Contains(msg, absent) {
-					t.Errorf("the refusal names %q, which is not this cause: %s", absent, msg)
+					t.Errorf("the refusal names %q, which a build log does not keep: %s", absent, msg)
 				}
 			}
 		})

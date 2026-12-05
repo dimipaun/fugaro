@@ -238,7 +238,7 @@ func TestTheBuildRefusesAServedBuildOnABaseThatPredatesTheFetch(t *testing.T) {
 			if strings.Contains(msg, "\n") {
 				t.Errorf("the refusal is more than one line: %q", msg)
 			}
-			for _, want := range []string{"0.26.0", buildServedSince, "fugaro update --base " + config.BaseKind, c.base} {
+			for _, want := range []string{"0.26.0", Version, "fugaro update --base " + config.BaseKind} {
 				if !strings.Contains(msg, want) {
 					t.Errorf("the refusal does not name %q: %s", want, msg)
 				}
