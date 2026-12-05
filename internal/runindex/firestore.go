@@ -552,7 +552,7 @@ func mergeEntry(e Entry, o overlayRow) Entry {
 // alternative is a row shown under a filter it may not match at all, and a run
 // the fold has not read yet is in the index within one fold either way.
 func overlayMatches(o overlayRow, f Filter) bool {
-	if f.PlanTask != "" || f.PlanPrefix != "" || f.PR != 0 || f.Mine != "" || f.Batch != "" {
+	if f.PlanTask != "" || f.PlanPrefix != "" || f.PlanTasks || f.PR != 0 || f.Mine != "" || f.Batch != "" {
 		return false
 	}
 	if len(f.Slugs) > 0 && !slices.Contains(f.Slugs, o.Slug) {
@@ -601,6 +601,7 @@ func checkFilter(f Filter) error {
 	}{
 		{"plan", f.PlanPrefix != ""},
 		{"plan_task", f.PlanTask != ""},
+		{"plan_tasks", f.PlanTasks},
 		{"pr", f.PR != 0},
 		{"requested_by", f.Mine != ""},
 		{"batch", f.Batch != ""},
@@ -610,13 +611,15 @@ func checkFilter(f Filter) error {
 		}
 	}
 	if keys > 1 {
-		return errors.New("runindex: the index carries one key filter at a time: a page is one plan, one plan task, one pull request, one identity or one batch, never two")
+		return errors.New("runindex: the index carries one key filter at a time: a page is one plan, one plan task, every plan task, one pull request, one identity or one batch, never two")
 	}
-	// A per-plan read is one range query over the plan's whole prefix, and a
-	// page of it would need a cursor over the range's own order. No caller
-	// pages one: `plan status` reads a plan's runs whole (D3535).
-	if f.PlanPrefix != "" && (f.After != "" || f.Limit > 0) {
-		return errors.New("runindex: a per-plan read is one range query over the whole plan: it takes no limit and no cursor")
+	// A per-plan read is one range query over the plan's whole prefix, and the
+	// recent-entries read is one over every plan task; a page of either would
+	// need a cursor over the range's own order. No caller pages one: `plan
+	// status` reads a plan's runs, or the runs no summary holds, whole
+	// (D3535, D3710).
+	if (f.PlanPrefix != "" || f.PlanTasks) && (f.After != "" || f.Limit > 0) {
+		return errors.New("runindex: a whole-plan read is one range query over the plan task: it takes no limit and no cursor")
 	}
 	if f.Active && len(f.States) > 0 {
 		return errors.New("runindex: the active set and an explicit state are two answers to one question")
@@ -633,9 +636,11 @@ func checkFilter(f Filter) error {
 // values -- several repositories, several states -- is one query per pair the
 // closed list of composite indexes carries, and never a scan: the number of
 // requests is the values the caller named, not the history behind them (F10).
-// The one range is the per-plan read (Filter.PlanPrefix): a single query over
-// the plan task's prefix, which is what turns a plan's runs from one query per
-// node into one query per plan (D3535).
+// The ranges are the per-plan read (Filter.PlanPrefix), one query over the plan
+// task's prefix, which is what turns a plan's runs from one query per node into
+// one query per plan (D3535), and the recent-entries read (Filter.PlanTasks),
+// one query over the whole field, which is what keeps the window from running
+// one query per plan (D3710).
 //
 // The active set is the runs whose own status is running. It is what the
 // overlay's live entries are merged with, and it is why a run that ended after
@@ -654,6 +659,11 @@ func queriesOf(f Filter) []firestore.Query {
 		// the range and is dropped by the exact-plan check in page; a sibling
 		// ("<plan>-x/<task>") falls outside it.
 		rng = &firestore.Range{Field: "plan_task", From: f.PlanPrefix + "/", To: f.PlanPrefix + "0"}
+	case f.PlanTasks:
+		// Every value the plan task field carries, and nothing else: a range
+		// at least "" is how a query asks for the field's own presence, so an
+		// entry the launch recorded no plan task for is not a row this returns.
+		rng = &firestore.Range{Field: "plan_task", From: ""}
 	case f.PlanTask != "":
 		key["plan_task"] = f.PlanTask
 	case f.PR != 0:

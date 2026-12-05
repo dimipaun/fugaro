@@ -333,6 +333,19 @@ type Filter struct {
 	// has not been built comes back as ErrIndexMissing, which a caller answers
 	// by falling back to the per-task queries (GW1b).
 	PlanPrefix string
+	// PlanTasks keeps every entry that carries a plan task, whatever plan and
+	// whatever task of it: it is the window's recent-entries query (D3710),
+	// which lays the runs a plan's summary has not folded over it so a run
+	// launched since the last fold shows. It is one range over the plan task
+	// field, opened to every value ("plan_task" >= ""), and an entry the
+	// launch recorded no plan task for is one no summary can place on a plan,
+	// so the range leaves it out on its own.
+	//
+	// It answers whole, like the per-plan read: no cursor and no limit. The
+	// bound on the entries it returns -- a summary's own UpdatedAt -- is
+	// applied by the caller, because one query carries one range and the plan
+	// task has it.
+	PlanTasks bool
 	// PR keeps the runs of one pull request number, as the run's record or its
 	// task names it. It is `runs ls --pr`, which reads the index rather than
 	// the bucket (D3204).

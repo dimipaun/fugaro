@@ -219,10 +219,12 @@ id.
 Each row below is one composite index, and Firestore appends the document name
 to each as its final sort key **in the direction of the index's last field** —
 the tiebreak a page with no window ties on. The list is exactly these rows: none
-is made a second time under the name's own order. The index's one range is the
-per-plan read (D3535), and the row that names the plan task serves it — the range
-is ordered first, as the service requires, and the repository equality is that
-row's first field — so U1 needs no new index and no new field.
+is made a second time under the name's own order. The index's ranges are the
+per-plan read (D3535) and, on the same rows, the window's recent-entries read
+(D3710): one query over the plan task's prefix, and one over the whole plan task
+field — both ordered first by the plan task, as the service requires, with the
+repository equality the row's first field when the caller names one — so U1
+needs no new index and no new field.
 
 | Fields (in order) | The query it serves |
 | --- | --- |
@@ -230,7 +232,7 @@ row's first field — so U1 needs no new index and no new field.
 | `status` ASC, `updated_at` DESC | the active set across the installation (D3203) |
 | `slug` ASC, `status` ASC, `updated_at` DESC | a repository's runs in one state: `--state` |
 | `plan_task` ASC, `updated_at` DESC | one plan task's runs: `plan status`, `graph` |
-| `slug` ASC, `plan_task` ASC, `updated_at` DESC | a plan's runs in one repository: `plan status` |
+| `slug` ASC, `plan_task` ASC, `updated_at` DESC | a plan's runs in one repository (`plan status`), and every plan task's runs in one repository: the window's recent-entries read (D3710) |
 | `pr` ASC, `updated_at` DESC | one pull request's runs, unbounded by repository (D3204) |
 | `requested_by` ASC, `updated_at` DESC | one identity's runs, unbounded by repository |
 | `batch` ASC, `updated_at` DESC | one batch's runs, unbounded by repository |

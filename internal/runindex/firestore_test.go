@@ -408,6 +408,9 @@ func TestFirestoreReaderPages(t *testing.T) {
 			{PlanPrefix: "RI", PlanTask: "RI3"},
 			{PlanPrefix: "RI", Limit: 10},
 			{PlanPrefix: "RI", After: runMid},
+			{PlanTasks: true, PR: 12},
+			{PlanTasks: true, Limit: 10},
+			{PlanTasks: true, After: runMid},
 			{Active: true, States: []runstore.Status{runstore.StatusSucceeded}},
 			{Limit: -1},
 		} {
@@ -439,6 +442,33 @@ func TestListByPlanPrefix(t *testing.T) {
 	}
 	if got, want := ids(f.list(Filter{PlanPrefix: "console-fixes"})), []string{runTieLow, runMid, runOldest}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("every repository's plan = %v, want %v", got, want)
+	}
+}
+
+// TestListByPlanTasks reads every entry that carries a plan task with one
+// query: the whole plan task field -- whatever plan, whatever repository the
+// caller names -- and no entry a launch recorded no plan task for, since a
+// range on a field keeps only the documents that carry it. It is the window's
+// recent-entries read (D3710): the field is the range and the moment is not, so
+// it costs one query whatever history stands behind it.
+func TestListByPlanTasks(t *testing.T) {
+	f := newIndexFixture(t)
+	f.fs.BuildIndexes()
+	f.seed(Entry{RunID: runMid, Slug: pageSlug, UpdatedAt: indexAt(9, 0), Status: runstore.StatusSucceeded, PlanTask: "console-fixes/GW1a"})
+	f.seed(Entry{RunID: runTieLow, Slug: pageSlug, UpdatedAt: indexAt(10, 0), Status: runstore.StatusFailed, PlanTask: "other-plan/GW1a"})
+	f.seed(Entry{RunID: runNewest, Slug: pageSlug, UpdatedAt: indexAt(11, 0), Status: runstore.StatusSucceeded})
+	f.seed(Entry{RunID: runOldest, Slug: otherSlug, UpdatedAt: indexAt(8, 0), Status: runstore.StatusCancelled, PlanTask: "console-fixes/GW1a"})
+
+	before := planIndexCount(f)
+	page := f.list(Filter{Slugs: []string{pageSlug}, PlanTasks: true})
+	if got, want := ids(page), []string{runTieLow, runMid}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("one repository's plan tasks = %v, want %v", got, want)
+	}
+	if n := planIndexCount(f) - before; n != 1 {
+		t.Fatalf("every plan task cost %d queries, want 1", n)
+	}
+	if got, want := ids(f.list(Filter{PlanTasks: true})), []string{runTieLow, runMid, runOldest}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("every repository's plan tasks = %v, want %v", got, want)
 	}
 }
 

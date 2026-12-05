@@ -717,11 +717,18 @@ func summaryEntries(summaries map[string]runindex.PlanSummary, repo string) []ru
 }
 
 // planRecentEntries is the one range query that covers the gap between the
-// summaries and now: every index entry whose run is newer than the oldest
-// summary, laid over it so a run launched since the last fold shows and a plan
-// with one is never quiet (D3710). It is made once for the whole read, and only
-// when the index keeps a summary at all — an index with none is read entirely
-// the old way, with no gap to cover.
+// summaries and now: every index entry carrying a plan task, of which the ones
+// updated after the oldest summary are laid over it, so a run launched since
+// the last fold shows and a plan with one is never quiet (D3710). It is made
+// once for the whole read, and only when the index keeps a summary at all — an
+// index with none is read entirely the old way, with no gap to cover.
+//
+// The query bounds the plan task and not the moment (Filter.PlanTasks): the
+// field is the one range a query carries, and the run's own start is not the
+// moment a summary is measured against. A run launched before the oldest
+// summary but updated after it is exactly the run this query has to find, so
+// the moment bounds the entries it answers — after the oldest summary — and
+// never the query itself.
 func planRecentEntries(ctx context.Context, reader runindex.Reader, summaries map[string]runindex.PlanSummary, slug string) ([]runindex.Entry, error) {
 	if len(summaries) == 0 {
 		return nil, nil
@@ -732,11 +739,17 @@ func planRecentEntries(ctx context.Context, reader runindex.Reader, summaries ma
 			oldest = s.UpdatedAt
 		}
 	}
-	page, err := reader.List(ctx, runindex.Filter{Slugs: []string{slug}, Since: oldest})
+	page, err := reader.List(ctx, runindex.Filter{Slugs: []string{slug}, PlanTasks: true})
 	if err != nil {
 		return nil, err
 	}
-	return page.Entries, nil
+	out := make([]runindex.Entry, 0, len(page.Entries))
+	for _, e := range page.Entries {
+		if e.UpdatedAt.After(oldest) {
+			out = append(out, e)
+		}
+	}
+	return out, nil
 }
 
 // laterOf is the later of two run moments, and b when a is zero: a plan's latest
