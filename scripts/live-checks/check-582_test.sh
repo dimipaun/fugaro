@@ -135,6 +135,22 @@ YAML
 fakebin=$work/bin
 mkdir -p "$fakebin"
 
+# mktemp is shimmed so one case can hand the check a scratch directory it cannot
+# write to. The real mktemp is resolved here, before the shim shadows it on PATH.
+real_mktemp=$(command -v mktemp)
+cat >"$fakebin/mktemp" <<MKTEMP
+#!/usr/bin/env bash
+# A stand-in for mktemp, for scripts/live-checks/check-582.sh's test only: it
+# hands the check the directory the case names in FAKE582_DIR/scratch-dir when
+# that file exists, and is the real mktemp otherwise.
+if [ -f "\${FAKE582_DIR:?}/scratch-dir" ]; then
+  cat "\${FAKE582_DIR:?}/scratch-dir"
+  exit 0
+fi
+exec "$real_mktemp" "\$@"
+MKTEMP
+chmod +x "$fakebin/mktemp"
+
 cat >"$fakebin/gcloud" <<'GCLOUD'
 #!/usr/bin/env bash
 # A stand-in for `gcloud`, for scripts/live-checks/check-582.sh's test only. It
@@ -731,6 +747,21 @@ test_an_unknown_argument_is_refused() {
   expect_contains "$err" "unknown argument: --nonsense" "an unknown argument"
 }
 
+test_a_scratch_that_cannot_be_written_still_reports() {
+  case_dir scratch_unwritable
+  # The fake mktemp hands the check a scratch directory whose own facts file is a
+  # directory, so the first row it tries to record cannot be written and every write
+  # after it — including the ones the block is built from on the exit path — fails
+  # the same way.
+  mkdir -p "$work/scratch_unwritable/scratch/facts"
+  chmod 700 "$work/scratch_unwritable/scratch"
+  printf '%s\n' "$work/scratch_unwritable/scratch" >"$answers/scratch-dir"
+  run_check
+  expect_status "$status" 2 "a scratch that cannot be written"
+  expect_contains "$out" "CHECK 582 RESULT END (exit 2)" "a scratch that cannot be written"
+  expect_fact "$out" sandbox FAIL "a scratch that cannot be written"
+}
+
 # ------------------------------------------------------------------- the footer
 
 test_index=0
@@ -778,6 +809,7 @@ t test_a_run_that_never_appears_leaves_the_row_unmeasured
 t test_a_launch_that_is_refused_leaves_the_row_unmeasured
 t test_a_launch_that_does_not_answer_leaves_the_row_unmeasured
 t test_an_unknown_argument_is_refused
+t test_a_scratch_that_cannot_be_written_still_reports
 
 if [ "$failures" -ne 0 ]; then
   echo "check-582_test.sh: $failures failure(s)" >&2

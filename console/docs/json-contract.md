@@ -129,8 +129,8 @@ one further line-delimited document this file describes outside that set.
 | `repos` | `[]JSONRepo` | — | no | `[]` when none (BuildJSON seeds `[]JSONRepo{}`) — **empty, not unavailable** |
 | `runs` | `[]JSONRun` | — | no | `[]` when none |
 | `drift` | `[]JSONDrift` | — | **yes** | **absent when nothing drifted** — R6's alarm (`View.Drift`), one entry per model whose reported cost has left the price table's band over today and yesterday, ordered by model name (spend-accuracy SA5.7; see below) |
-| `finished` | `[]JSONFinished` | — | no | `[]` when none; **always unfiltered** (`--all`/`--keep`/`--keep-count` bound only the plain and interactive views) |
-| `ready` | `[]JSONFinished` | — | no | `[]` when none; the finished runs whose `outcome` is `ready` (`ReadyRowsOf`), unfiltered |
+| `finished` | `[]JSONFinished` | — | no | `[]` when none; narrowed by the run filters (`--repo`/`--state`/`--launched-by`/`--recipe`), never by the finished-run window (`--all`/`--keep`/`--keep-count` bound only the plain and interactive views) |
+| `ready` | `[]JSONFinished` | — | no | `[]` when none; the finished runs whose `outcome` is `ready` (`ReadyRowsOf`), narrowed by the run filters, never by the window |
 | `queued_note` | string | — | **yes** | absent when the runs bucket was read; present = the bucket could not be read for queued rows, already sanitized (`JSONDoc.QueuedNote`) |
 
 **`mode` per command**, because the two documents that carry it differ on
@@ -369,14 +369,15 @@ before the stream starts (§10.5). The encoder is `json.NewEncoder(d.Out)` with 
 one of the two compact, one-line-per-document commands in the console's set
 (`logs RUN --json` is the other, §6.2).
 
-**(ii) `--repo` narrows the JSON too.** `WatchDeps.emit` calls
-`watch.FilterRepo(v, d.RepoKey)` **before** encoding,
-so `watch --json --repo R` carries only `R`'s repository block and runs;
-`FilterRepo` is `internal/watch/json.go`. What *is* unfiltered is the other
-axis: `finished[]` and `ready[]` ignore `--all`/`--keep`/`--keep-count`. The
-cobra help text still says "--json is always unfiltered" (it means the
-finished-run axis), so **the code is the authority here, not the help string**,
-and the console remembers that a `--repo` feed is narrowed.
+**(ii) `--repo` narrows the JSON too, and so do `--state`, `--launched-by` and
+`--recipe`.** `WatchDeps.emit` calls `watch.FilterRepo(v, d.RepoKey)` and
+`watch.FilterRuns(v, d.RunFilter)` **before** encoding, so `watch --json --repo R`
+carries only `R`'s repository block and runs and the three run filters narrow
+`runs[]`, `finished[]` and `ready[]` alike; `FilterRepo` is
+`internal/watch/json.go`, `FilterRuns` is `internal/watch/filter.go`. What *is*
+unfiltered is the window axis: `finished[]` and `ready[]` ignore
+`--all`/`--keep`/`--keep-count`. The console remembers that a `--repo` or
+filtered feed is narrowed.
 
 **(iii) The synthetic and degraded modes emit different things.**
 `watchDegradedDoc` (`internal/cli/watch.go`) is `lsDoc` **embedded** plus

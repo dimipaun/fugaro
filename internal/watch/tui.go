@@ -45,6 +45,10 @@ type TUIOptions struct {
 	Config  Config
 	RepoKey string // --repo's wire key, "" for all
 	Repo    string // --repo as given
+	// RunFilter narrows the running and finished rows the screen draws, by
+	// state, launcher and recipe (D3706); the zero value keeps every row. It is
+	// applied beside RepoKey's own narrowing.
+	RunFilter RunFilter
 	// Queued is the latest queued-run and finished-run rows and degrade
 	// note, read fresh on every rebuild; nil when the project has no
 	// queued-run source.
@@ -334,6 +338,7 @@ func (m *model) rebuild() {
 	if m.o.RepoKey != "" {
 		v = FilterRepo(v, m.o.RepoKey)
 	}
+	v = FilterRuns(v, m.o.RunFilter)
 	ready := ReadyRowsOf(v) // before the filter: a ready PR outlives --keep (design generic-tool §10.1)
 	// A pull request the operator's own gh reports merged or closed is not
 	// ready for review any more, whatever result.json said. The list is drawn

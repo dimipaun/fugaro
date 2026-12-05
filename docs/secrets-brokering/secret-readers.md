@@ -100,8 +100,8 @@ account keeps its own copy until S4**, so a build's Dockerfile can still reach t
 rotation writes both; where a build's step is handed the service's address the read is the
 service's (B4.5) — the credential step fetches from the build route and the fetched git credential
 wins over the mounted one, while a workflow build secret's mount is what reaches the Dockerfile
-until B4.9 — and no repository's build or check job is handed that address on this tree, so what a
-build reads today is its mount; what the wiring changes is where the build reads the value and what
+until B4.9 — and no repository's build is handed that address on this tree (a switched repository's
+check job is, for its clone), so what a build reads today is its mount; what the wiring changes is where the build reads the value and what
 S4's flip ends is the copy and the accessor, never the reach (D2076 (a)). The flip is per installation and per secret class (D500), and it ships in the
 release after the proxy chain's — 0.26.0, where the chain's own is 0.22.0; the owner released the
 hold on 2026-11-16 — and `fugaro update` refuses the drop until the bundle holds the token (O8).

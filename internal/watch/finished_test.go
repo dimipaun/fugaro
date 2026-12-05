@@ -149,6 +149,27 @@ func TestCleanURLRefusesNonHTTPSAndOverlongURL(t *testing.T) {
 	}
 }
 
+// A finished row carries its recipe from the run's own record (finishedResult
+// stamps it from runview.Join, the same read that gives a queued row its own),
+// so --recipe narrows finished rows in production and not only over a
+// hand-built RunRow. Mutation caught: finishedRow dropping the recipe, which
+// would leave RunRow.Recipe "" for every finished row and --recipe matching
+// none of them.
+func TestFinishedRowCarriesTheRecipe(t *testing.T) {
+	now := time.Now()
+	row := finishedRow(FinishedRun{Run: "r1", Slug: "o-r", Status: "succeeded", Recipe: "claude-solo", FinishedAt: now}, now)
+	if row.Recipe != "claude-solo" {
+		t.Fatalf("row.Recipe = %q, want the record's recipe", row.Recipe)
+	}
+	v := View{Repos: []RepoBlock{{Slug: "o-r", Finished: []RunRow{row}}}}
+	if got := FilterRuns(v, RunFilter{Recipes: []string{"claude-solo"}}); len(got.Repos[0].Finished) != 1 {
+		t.Fatalf("--recipe dropped a finished row carrying its recipe: %+v", got.Repos[0].Finished)
+	}
+	if got := FilterRuns(v, RunFilter{Recipes: []string{"codex-solo"}}); len(got.Repos[0].Finished) != 0 {
+		t.Fatalf("--recipe kept a finished row of another recipe: %+v", got.Repos[0].Finished)
+	}
+}
+
 // A finished run's whole id is on neither human surface: its row names the
 // run in the short form every other row shows (owner request 2026-10-24), a
 // finished row is a one-liner that cannot be expanded, and the plain frame

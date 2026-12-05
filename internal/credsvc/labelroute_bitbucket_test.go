@@ -45,6 +45,7 @@ package credsvc
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -308,6 +309,11 @@ func bitbucketLabelSvcWithFake(t *testing.T, mutate func(*svc, *Config, *bitbuck
 			githubSlug(t, testRepoPath):         testRepo,
 			bitbucketSlug(t, testBitbucketRepo): testCanonical(t, testBitbucketRepo),
 		}
+		// The published policy is what resolves the host (D3741): both spellings
+		// of each name are admitted, so the fixture's GitHub repository resolves
+		// to GitHub and its Bitbucket one to Bitbucket.
+		s.policy.shared = decodeTestPolicy(t, bodyPolicyDoc(
+			testRepo, testCanonical(t, testBitbucketRepo)))
 		cfg.Client = f.client()
 		s.src.docs = [][]byte{doc}
 		if mutate != nil {
@@ -374,26 +380,24 @@ func (s *svc) bitbucketGet(t *testing.T, number int, mutate ...func(*http.Reques
 // The host
 // ---------------------------------------------------------------------------
 
-// TestAmbiguousRepositoryRefused: a name the installation holds on BOTH hosts is
+// TestAmbiguousRepositoryRefused: a name the project admits on BOTH hosts is
 // refused rather than resolved by precedence.
 //
-// The inventory is one table keyed by slug and the two slug derivations are
-// different hashes of the same "owner/name" text, so nothing about the name says
-// which host a caller meant. A route that preferred one would answer a read of
-// the OTHER host's pull request — another repository's state, silently — and the
-// refusal is the only answer that cannot be wrong.
+// The host is what the name cannot say: "acme/shared" is two canonical
+// repositories — github/acme/shared and bitbucket/acme/shared — and the project's
+// allow_repos may admit either, both or neither (D3741). A route that preferred
+// one would answer a read of the OTHER host's pull request — another
+// repository's state, silently — and the refusal is the only answer that cannot
+// be wrong.
 //
 // It is taken before the rate, the bundle and the mint: an ambiguous name is a
 // call this service cannot address, so no credential is read for it and neither
 // host is reached.
 func TestAmbiguousRepositoryRefused(t *testing.T) {
 	const shared = "acme/shared"
-	s, f := bitbucketLabelSvcWith(t, func(s *svc, cfg *Config) {
-		cfg.Repos = map[string]string{
-			githubSlug(t, shared):               "github/" + shared,
-			bitbucketSlug(t, shared):            testCanonical(t, shared),
-			bitbucketSlug(t, testBitbucketRepo): testCanonical(t, testBitbucketRepo),
-		}
+	s, f := bitbucketLabelSvcWith(t, func(s *svc, _ *Config) {
+		s.policy.shared = decodeTestPolicy(t, bodyPolicyDoc(
+			"github/"+shared, "bitbucket/"+shared, testCanonical(t, testBitbucketRepo)))
 	})
 	resp, body := s.bitbucketCall(t, bitbucketLabelBody(shared, creds.LabelActionGet, 7, "", ""))
 	if resp.StatusCode != StatusRequestRefused {
@@ -419,6 +423,42 @@ func TestAmbiguousRepositoryRefused(t *testing.T) {
 	resp, body = s.bitbucketGet(t, 7)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("the fixture's own Bitbucket repository was refused: HTTP %d %s", resp.StatusCode, body)
+	}
+}
+
+// TestWildcardPolicyBreaksTheTieWithTheTable: an allow_repos wildcard admits
+// both spellings of every name, and that alone does not make a label call
+// ambiguous.
+//
+// "*" is ValidPattern's "allow every repository", so every call now reaches
+// labelHostOf with both spellings admitted. The host is still what the name
+// cannot say, but the installation's table is what says it: a repository the
+// table holds on one host alone is served there, and the ambiguity is left for a
+// name the table also cannot pick between — the behaviour before the policy
+// existed, on a policy that admits everything.
+func TestWildcardPolicyBreaksTheTieWithTheTable(t *testing.T) {
+	s, _ := bitbucketLabelSvcWith(t, func(s *svc, _ *Config) {
+		// The project's own allow-list carries the wildcard; an ACCOUNT's list
+		// cannot (Decode refuses one there, D3), so the accounts name the
+		// fixture's repositories exactly, as every other fixture does.
+		s.policy.shared = decodeTestPolicy(t, testPolicyDocAllowRepos(
+			`["*"]`,
+			`"default": {"allow_repos": ["`+testRepo+`"]},
+				"`+testAccount+`": {"allow_repos": ["`+testRepo+`"]}`))
+	})
+
+	resp, body := s.bitbucketGet(t, 7)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("a repository the table holds on one host was refused under a wildcard policy: HTTP %d %s", resp.StatusCode, body)
+	}
+
+	const shared = "acme/shared"
+	resp, body = s.bitbucketCall(t, bitbucketLabelBody(shared, creds.LabelActionGet, 7, "", ""))
+	if resp.StatusCode != StatusRequestRefused {
+		t.Fatalf("a name absent from the table was answered %d under a wildcard policy, want %d: %s", resp.StatusCode, StatusRequestRefused, body)
+	}
+	if e := refusal(t, resp.StatusCode, body); !strings.Contains(e.Message, ErrLabelAmbiguousRepository.Error()) {
+		t.Errorf("the refusal is %q, want it to name the ambiguity (%q)", e.Message, ErrLabelAmbiguousRepository.Error())
 	}
 }
 
@@ -977,4 +1017,72 @@ func TestRouteActLabelPathUnchanged(t *testing.T) {
 	if purpose == PurposeBitbucketRead {
 		t.Error("the label route and the read mint share a purpose, so a line cannot tell the two acts apart")
 	}
+}
+
+// TestBitbucketLabelAdmitsByThePublishedPolicy: the label route's Bitbucket
+// half resolves its repository with AdmitRepo against the project's published
+// allow_repos per call (D3741, R3) and not off the installation's table.
+//
+// A repository only the policy admits is served — the table holds an unrelated
+// row — one the policy has stopped admitting is refused before bitbucket.org is
+// reached, and an unreadable policy is the service's own failure. A project with
+// no published policy keeps the table's answer (R5, phase 1).
+func TestBitbucketLabelAdmitsByThePublishedPolicy(t *testing.T) {
+	t.Run("a repository only the policy admits is served", func(t *testing.T) {
+		s, f := bitbucketLabelSvcWith(t, func(s *svc, cfg *Config) {
+			cfg.Repos = map[string]string{bitbucketSlug(t, testElsewhereRepo): testCanonical(t, testElsewhereRepo)}
+			s.policy.shared = decodeTestPolicy(t, bodyPolicyDoc(testCanonical(t, testBitbucketRepo)))
+		})
+		resp, body := s.bitbucketGet(t, 7)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("the policy admits %s and the table does not hold it: HTTP %d %s", testBitbucketRepo, resp.StatusCode, body)
+		}
+		if n := len(f.reads()); n != 1 {
+			t.Errorf("the service read %d pull requests, want exactly one", n)
+		}
+	})
+
+	t.Run("a repository the policy no longer admits is refused", func(t *testing.T) {
+		s, f := bitbucketLabelSvcWith(t, func(s *svc, _ *Config) {
+			s.policy.shared = decodeTestPolicy(t, bodyPolicyDoc(testCanonical(t, testElsewhereRepo)))
+		})
+		resp, body := s.bitbucketGet(t, 7)
+		if resp.StatusCode != StatusRequestRefused {
+			t.Fatalf("the table holds %s and the policy does not admit it, and the read was answered: HTTP %d %s", testBitbucketRepo, resp.StatusCode, body)
+		}
+		if e := refusal(t, resp.StatusCode, body); !strings.Contains(e.Message, ErrLabelUnknownRepository.Error()) {
+			t.Errorf("the refusal is %q, want it to name the class it refused (%s)", e.Message, ErrLabelUnknownRepository.Error())
+		}
+		if n := f.count(); n != 0 {
+			t.Errorf("the service reached Bitbucket %d times for a repository the policy stopped admitting, want none", n)
+		}
+	})
+
+	t.Run("an unreadable policy is answered as unavailable", func(t *testing.T) {
+		s, f := bitbucketLabelSvcWith(t, func(s *svc, _ *Config) {
+			s.policy.sharedErr = errors.New("the policy node could not be read")
+		})
+		resp, body := s.bitbucketGet(t, 7)
+		if resp.StatusCode != StatusUnavailable {
+			t.Fatalf("a policy that could not be read was answered %d, want %d: %s", resp.StatusCode, StatusUnavailable, body)
+		}
+		if e := refusal(t, resp.StatusCode, body); e.Error != ErrorStateUnavailable {
+			t.Errorf("the refusal is %q, want %q: %s", e.Error, ErrorStateUnavailable, e.Message)
+		}
+		if n := f.count(); n != 0 {
+			t.Errorf("the service reached Bitbucket %d times with no policy, want none", n)
+		}
+	})
+
+	t.Run("with no published policy the table answers", func(t *testing.T) {
+		s, _ := bitbucketLabelSvcWith(t, func(s *svc, _ *Config) {
+			s.policy.sharedFound = false
+		})
+		if resp, body := s.bitbucketGet(t, 7); resp.StatusCode != http.StatusOK {
+			t.Fatalf("with no published policy the table holds %s and the read was refused: HTTP %d %s", testBitbucketRepo, resp.StatusCode, body)
+		}
+		if resp, body := s.bitbucketCall(t, bitbucketLabelBody(testElsewhereRepo, creds.LabelActionGet, 7, "", "")); resp.StatusCode != StatusRequestRefused {
+			t.Fatalf("with no published policy a repository the table does not hold was answered: HTTP %d %s", resp.StatusCode, body)
+		}
+	})
 }

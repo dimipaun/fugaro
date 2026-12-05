@@ -10110,6 +10110,7 @@
     {
       "package": "./internal/credsvc",
       "reads": [
+        "*",
         "cmd/fugaro/**",
         "deploy/terraform/**",
         "deploy/terraform/gcp/modules/installation/build_identity.tf",
@@ -10172,6 +10173,7 @@
         "internal/coordpath/**",
         "internal/craft/**",
         "internal/creds/**",
+        "internal/credsvc/*",
         "internal/credsvc/**",
         "internal/credsvc/*.go",
         "internal/credsvc/auth.go",
@@ -12140,6 +12142,9 @@
         "internal/credsvc/bundle_workspace.go",
         "internal/credsvc/github.go",
         "internal/credsvc/githubread.go",
+        "internal/credsvc/issueroute.go",
+        "internal/credsvc/labelroute_bitbucket.go",
+        "internal/credsvc/mergemint.go",
         "internal/credsvc/scope_workspace.go",
         "internal/credsvc/server.go",
         "internal/credsvc/workflowsecrets.go",
@@ -20818,6 +20823,7 @@
         "internal/watch/**",
         "internal/watch/build.go",
         "internal/watch/facts.go",
+        "internal/watch/filter.go",
         "internal/watch/finished.go",
         "internal/watch/json.go",
         "internal/watch/plain.go",
