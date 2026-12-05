@@ -2388,8 +2388,9 @@ const WELL_FORMED: Record<OperationName, Record<string, unknown>> = {
   // payload that named a scope, a repository or a reason would be refused as an
   // undeclared key (the pins below read that back).
   'fleet.halt': {},
-  // The whole stage-timing record (the console-fixes plan's GF7, D3715): the one
-  // payload of this surface that is an object rather than a scalar, and the one
+  // The whole stage-timing record (the console-fixes plan's GF7, D3715): the
+  // second payload of this surface that is an object rather than a scalar (the
+  // wizard's answers are the first), and the one
   // whose member sends it positionally -- so the payload **is** the record, and
   // `validateArguments` wraps it under the row's one key rather than reading it
   // off a field. It is validated by `isPerfRecord` and nothing else. `screen`
@@ -4388,8 +4389,9 @@ const SHIPPED_SURFACE: readonly (readonly [string, string])[] = [
   // every row above was: what the task added must be visible as a diff. It is
   // the surface's fifteenth no-command operation -- the write is main's own, so
   // it spawns no child and is no row of the exact-argv allow-list -- and its one
-  // argument is the whole stage-timing record the screens time, the one payload
-  // of this surface that is an object rather than a scalar.
+  // argument is the whole stage-timing record the screens time, the second payload
+  // of this surface that is an object rather than a scalar (after the wizard's
+  // answers).
   ['perf.log', 'logPerf'],
 ]
 
