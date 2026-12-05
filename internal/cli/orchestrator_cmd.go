@@ -225,7 +225,7 @@ func newOrchestratorCmd() *cobra.Command {
 			"root — the unit is one file under your own home and the service manager\n" +
 			"is asked at your own login level.",
 	}
-	cmd.AddCommand(newOrchestratorLsCmd(), newOrchestratorStateCmd(), newOrchestratorEventsCmd(), newOrchestratorPatchCmd(),
+	cmd.AddCommand(newOrchestratorLsCmd(), newOrchestratorStateCmd(), newOrchestratorEventsCmd(), newOrchestratorPatchCmd(), newOrchestratorCompactCmd(),
 		newOrchestratorImportCmd(), newOrchestratorRunCmd(), newOrchestratorInstallCmd(), newOrchestratorUninstallCmd(), newOrchestratorStatusCmd(),
 		newOrchestratorServeCmd())
 	return cmd

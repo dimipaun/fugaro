@@ -173,7 +173,7 @@ func psGrammarID() string {
 const psCanonical = "bitbucket/" + psRepoName
 
 // psJob is the Cloud Run job this repository's web workflow runs in.
-func psJob() string { return gcp.JobName(psSlug, gcp.WorkflowVariant(psWorkflow, "")) }
+func psJob() string { return gcp.JobName(psSlug, psWorkflow) }
 
 // psExecution is the platform's own report of the execution, which is the only
 // thing a run reads its job name from.
