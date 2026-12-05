@@ -1,0 +1,106 @@
+{
+  "schema_version": 3,
+  "plan": "docs/provider-routes-onboarding/implementation-plan.md",
+  "stream": "cli",
+  "nodes": [
+    {
+      "id": "T1",
+      "title": "creds-messages: the bundle refusal says its next step; providerKeyFacts names a working command",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/creds.go",
+          "internal/cli/creds_test.go",
+          "internal/cli/testdata/laconic_allowlist.txt",
+          "internal/cli/laconic_census_test.go",
+          "internal/infra/tfvars.go",
+          "internal/infra/tfvars_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T2",
+      "title": "key-credential-help: accounts add help agrees with its closing line; CLI reference regenerated",
+      "run": null,
+      "version": null,
+      "tier": "trivial",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/accounts_add.go",
+          "internal/cli/accounts_add_key_test.go",
+          "website/content/cli-reference.md"
+        ]
+      }
+    },
+    {
+      "id": "T3",
+      "title": "setup-guidance: the setup skill, multi-model and the runbook state enforce, the key ordering and the route breadth",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "plugin/skills/setup/reference/decisions.md",
+          "docs/multi-model.md",
+          "docs/credentials-service/runbook.md",
+          "plugin/setup_skill_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T4",
+      "title": "secrets-hint: secrets set hints the <entry>-api-key convention for a -key name no provider owns",
+      "run": null,
+      "version": null,
+      "tier": "trivial",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/secrets.go",
+          "internal/cli/secrets_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T5",
+      "title": "route-messages: the provider-set refusal and help say models add creates the openrouter route",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/models_provider.go",
+          "internal/cli/models_provider_test.go",
+          "internal/cli/testdata/laconic_allowlist.txt",
+          "internal/cli/laconic_census_test.go",
+          "website/content/cli-reference.md"
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "task": "T5",
+      "needs": "T1",
+      "reason": "kept: both rewrite lines of testdata/laconic_allowlist.txt and laconicAllowlistMax, and two writers of one file cannot share a level; no interface is involved, so no contract applies"
+    },
+    {
+      "task": "T5",
+      "needs": "T2",
+      "reason": "kept: both regenerate website/content/cli-reference.md, and two writers of one file cannot share a level; no interface is involved, so no contract applies"
+    }
+  ],
+  "decoupling": [],
+  "contract_changes": []
+}

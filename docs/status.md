@@ -116,6 +116,7 @@ Merged since the last read (pull requests on `main` after `299aea12c`): job-mode
 | Spec | State |
 | --- | --- |
 | gitlab-support | parked by the owner: 0 merged; not built until a named need (a GitLab customer or repository), and then only after its own reconciliation of tokens and `Draft:` semantics (D610); no plan, no reconciliation written, nothing approved |
+| provider-routes-onboarding | 0/5 merged; plan only, nothing approved: reconciled and planned 2026-12-04 (spec, reconciliation, plan and graph in one documents pull request); five text-only tasks, T5 waits on T1 and T2 |
 | voice-module, collateral, backlog, plans, design | no plan or not a spec (plans holds v1's milestone plans M0 to M6, design holds v1 and update-in-flight) |
 
 ## Done
