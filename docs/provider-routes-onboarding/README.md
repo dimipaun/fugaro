@@ -1,40 +1,44 @@
 # Provider routes onboarding
 
-**Status: plan only; nothing is implemented; no task approved.** Every decision is answered.
+**Status: plan only; nothing is implemented; no task approved.** Every decision is answered except
+one added by review (D3738, open item O4).
 
 **Owner:** Dimi Paun (the spec's header names none). Reconciled and planned 2026-12-04 against
-`origin/main` at `2b8b73234`.
+`origin/main` at `2b8b73234`, amended after review round 1 the same day.
 
 A user who wants a model served through OpenRouter, in a project set up with `fugaro setup`, should
 not have to learn a config block or discover an ordering by failing. The spec came from one such
-session. By the time it was reconciled, `models add` (#4658) already creates the OpenRouter route, so
-the plan covers what is left: the first-key ordering, a stale help paragraph, and the setup guidance.
+session. By the time it was reconciled, `models add` (#4658, in v0.33.0) already creates the
+OpenRouter route, so the plan covers what is left: the first-key ordering, three refusals that name
+a wrong or missing command, a stale help paragraph, and the setup guidance.
 
 | File | What it is |
 | --- | --- |
 | [spec.md](spec.md) | The spec as received. No typo was fixed |
-| [reconciliation.md](reconciliation.md) | Assumptions A1–A4, findings F1–F10, decisions D3730–D3737 with the owner's answers (D3730–D3733 amended after review), open items O1–O3, UNVERIFIED U1–U3. **Where it disagrees with the spec, it wins** |
-| [implementation-plan.md](implementation-plan.md) | Three independent tasks (T1, T2, T3), one level, no edges. Nothing in it is approved |
+| [reconciliation.md](reconciliation.md) | Assumptions A1–A4, findings F1–F16, decisions D3730–D3738 with the owner's answers (D3730–D3733 amended after review, D3738 added by review), open items O1–O4, UNVERIFIED U1. **Where it disagrees with the spec, it wins** |
+| [implementation-plan.md](implementation-plan.md) | Five text-only tasks (T1–T5) in two levels; T5 waits on T1 for one shared file pair. Nothing in it is approved |
 | [implementation-plan.graph.json](implementation-plan.graph.json) | The plan's graph, as `fugaro plan graph` reads it |
 
 **The owner's answers:**
-- **D3730:** four modules and drop spec item 5, as recommended; the map later reduced to three (D3736).
+- **D3730:** drop spec item 5, as recommended; the four-module map reduced to three (D3736) and a
+  fifth task added by review (D3738).
 - **D3731–D3733 (amended after review: moot):** the `provider add` verb, a built-in preset, refused
   in an agent session. Answered as recommended before F1 was found; superseded by D3736.
-- **D3734:** reword the `accounts add` help and closing line.
+- **D3734:** make the `accounts add` help agree with its closing line.
 - **D3735:** name the credentials-service ordering in messages and docs only.
 - **D3736:** drop `provider add` and keep three small modules.
 - **D3737:** the `allow_data_to: *` default of `models add` is an open item, not a task.
+- **D3738 (amended after review, to confirm):** fix the two stale route messages and the wrong
+  command in `providerKeyFacts`, as text-only tasks.
 
 **Numbers reserved:**
-- Decisions **D3730–D3739**: D3730–D3737 used, D3738–D3739 unused.
-- Checks **1000–1009**: none used.
+- Decisions **D3730–D3739**: D3730–D3738 used, D3739 unused.
+- Checks: none. A first draft reserved 1000–1009; Check 1000 already exists.
 
-Both blocks were checked free on `main` and in every open pull request's documents (highest seen:
-D3719 and Check 991).
+**Also in this pull request:** a `docs/status.md` row for the spec, as CLAUDE.md requires.
 
 **What waits on something external:**
-- the owner's go for each task;
-- U1, an owner-run `fugaro run`, before T2 writes its paragraph;
-- O1 (the route's default breadth) and O3 (an undiagnosed Cloud Build `credential` step failure) are
-  the owner's and need no task here.
+- the owner's go for each task, and the owner's confirmation of D3738;
+- O1 (the route's default breadth), O2 (the rule document says `update` deploys the credentials
+  service for every installation; the code does not for one with no repository job) and O3 (an
+  undiagnosed Cloud Build `credential` step failure) are the owner's and need no task here.

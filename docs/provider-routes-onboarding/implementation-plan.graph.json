@@ -5,7 +5,7 @@
   "nodes": [
     {
       "id": "T1",
-      "title": "secret-ordering: the first-key refusals name the order merge, fugaro setup, then the key",
+      "title": "creds-messages: the bundle refusal states its real cause; providerKeyFacts names a working command",
       "run": null,
       "version": null,
       "tier": "small",
@@ -15,14 +15,14 @@
         "paths": [
           "internal/cli/creds.go",
           "internal/cli/creds_test.go",
-          "internal/cli/secrets.go",
-          "internal/cli/secrets_test.go"
+          "internal/cli/testdata/laconic_allowlist.txt",
+          "internal/cli/laconic_census_test.go"
         ]
       }
     },
     {
       "id": "T2",
-      "title": "key-credential-help: accounts add help agrees with its closing line",
+      "title": "key-credential-help: accounts add help agrees with its closing line; CLI reference regenerated",
       "run": null,
       "version": null,
       "tier": "trivial",
@@ -31,13 +31,14 @@
         "prediction": true,
         "paths": [
           "internal/cli/accounts_add.go",
-          "internal/cli/accounts_add_key_test.go"
+          "internal/cli/accounts_add_key_test.go",
+          "website/content/cli-reference.md"
         ]
       }
     },
     {
       "id": "T3",
-      "title": "setup-guidance: the setup skill links multi-model, states enforce and the key ordering",
+      "title": "setup-guidance: the setup skill links multi-model, states enforce, the key ordering and the route breadth",
       "run": null,
       "version": null,
       "tier": "small",
@@ -50,9 +51,49 @@
           "internal/cli/docs_providers_test.go"
         ]
       }
+    },
+    {
+      "id": "T4",
+      "title": "secrets-hint: secrets set hints the <entry>-api-key convention for a -key name no provider owns",
+      "run": null,
+      "version": null,
+      "tier": "trivial",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/secrets.go",
+          "internal/cli/secrets_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T5",
+      "title": "route-messages: provider-set refusal and the claim-check sentence say models add creates the openrouter route",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/models_provider.go",
+          "internal/cli/models_provider_test.go",
+          "internal/cli/models_use.go",
+          "internal/cli/models_use_test.go",
+          "internal/cli/testdata/laconic_allowlist.txt",
+          "internal/cli/laconic_census_test.go"
+        ]
+      }
     }
   ],
-  "edges": [],
+  "edges": [
+    {
+      "task": "T5",
+      "needs": "T1",
+      "reason": "kept: both rewrite lines of testdata/laconic_allowlist.txt and laconicAllowlistMax, and two writers of one file cannot share a level; no interface is involved, so no contract applies"
+    }
+  ],
   "decoupling": [],
   "contract_changes": []
 }

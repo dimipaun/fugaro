@@ -1,27 +1,29 @@
 # Reconciliation: provider routes onboarding
 
-Checked against `origin/main` at `2b8b73234` on 2026-12-04. **Where this document disagrees with
-[spec.md](spec.md), this document wins.**
+Checked against `origin/main` at `2b8b73234` on 2026-12-04, amended after review round 1 the same
+day. **Where this document disagrees with [spec.md](spec.md), this document wins.**
 
 Owner: Dimi Paun (the spec's header names none; the person who asked for it). Numbers taken:
-decisions **D3730–D3739** (D3730–D3737 used), checks **1000–1009** (none used). Both blocks were
-free on `main` and in the documents of every open pull request (highest seen: D3719, Check 991).
+decisions **D3730–D3739** (D3730–D3738 used). **No check number is reserved.** A first draft
+reserved Checks 1000–1009; review found Check 1000 already in use (`docs/gcp-live-checklist.md`, the
+front agent), and this plan has no live check, so the reservation is dropped. The highest decision
+seen on `main` and in open pull requests is D3719.
 
 ## 1. What the spec got wrong about its own premise
 
-The spec was written from a session on the 0.32.x CLI. Release 0.33.1 and `main` already carry a
+The spec was written from a session on the 0.32.x CLI. Release 0.33.0 and `main` already carry a
 change that removes its headline problem: `fugaro models add <catalog id>` writes the OpenRouter
-route (#4658, `2b68939ea`). The owner saw this during the review of the first draft of this
-document and dropped the spec's first proposal (D3736). What is left is smaller, and the plan is
-sized to it.
+route (#4658, `2b68939ea`; contained in tags v0.33.0 and v0.33.1; the v0.33.0 release notes do not
+list it). The owner saw this during the first draft of this document and dropped the spec's first
+proposal (D3736). What is left is smaller, and the plan is sized to it.
 
 ## 2. Assumptions
 
 - **A1.** "The setup skill" is `plugin/skills/setup/` (the spec writes `skills/setup/`).
-- **A2.** "A well-known provider" means: a user reaches an OpenRouter-served model without learning
+- **A2.** "A well-known provider" means a user reaches an OpenRouter-served model without learning
   the `providers:` block by hand. That is already true for a catalog model (F1).
-- **A3.** The three owner-run commands the spec's session needed (`secrets set`, `models add`,
-  `models use`) keep their current names; nothing here renames a command.
+- **A3.** The owner-run commands the spec's session needed (`secrets set`, `models add`,
+  `models use`) keep their names; nothing here renames a command.
 - **A4.** The Cloud Build `credential` step failure seen in the same session (a 404 from the
   metadata server) is a separate defect, not part of this spec (O3).
 
@@ -48,28 +50,32 @@ sized to it.
 - **F3 Rule.** D2613 (`docs/config-ownership`) fixed the model-provider commands as
   `models provider set|rm`. A new verb would amend it. *Consequence:* moot with F1, noted so the
   amendment is not reopened by accident.
-- **F4 Exists (withdrawn finding).** An earlier draft called the hints "circular" (`models use`
-  names `models add`, which needed a route). On `main` that is correct for a catalog model, because
-  `models add` creates the route; the "No command creates a route" refusal in `modelsUseClaimCheck`
-  is about `claude_models` routes only (D785) and is accurate. *Consequence:* no change.
+- **F4 Wrong (amended after review).** The first draft called `modelsUseClaimCheck`'s sentence "No
+  command creates a route: providers.<n> is a hand edit" accurate. It is stale for the route
+  `openrouter`: since #4658 `models add <catalog id>` creates it. It stays true for a Claude ID,
+  which `models add` refuses (D785). *Consequence:* T5 corrects the sentence.
 - **F5 Gap.** A first-time project cannot store a provider key until it has a repository job:
   `infra.CredentialsJobAccounts` (`internal/infra/tfvars.go`) refuses a credentials-service table
   that binds no run to a repository, so the bundle container is never created. The refusal in
   `bundleStore.apiErr` (`internal/cli/creds.go`) says "apply the installation with the credentials
   service on, then set the first credential" and names neither `fugaro setup` nor the merge that
-  must come first. Observed on project `sandbox` on 2026-12-04: `fugaro setup`, run after the merge,
-  created the credentials service in its first apply. *Consequence:* T1 and T3.
+  must come first. It assumes one cause where there are several (a project not on the Firebase
+  backend is another), and `infra.CredentialsInstallationFacts(lc)` already reads the real one.
+  Observed on project `sandbox` on 2026-12-04: `fugaro setup`, run after the merge, created the
+  credentials service in its first apply. *Consequence:* T1 builds the sentence from the facts.
 - **F6 Gap.** `fugaro secrets set <name>` for a name that is not a stored provider's falls through
-  to repository scope, and with no `fugaro.yaml` in the checkout it fails in `cloudEnv.repoSlug`
-  (`internal/cli/cloud.go`) with "cannot tell the git provider of <repo>". The conventional
-  `<entry>-api-key` name (`config.ProviderSecretConvention`) is never stated at that failure.
-  *Consequence:* T1 adds a hint where a `-key` name misses the convention. The exact call site is
-  U2.
+  to repository scope; with no `fugaro.yaml` in the checkout it fails in `cloudEnv.repoSlug`
+  (`internal/cli/cloud.go`) with "cannot tell the git provider of <repo>". The path is
+  `resolveSecretRepo` in `internal/cli/secrets.go`, which reaches `repoSlug`; the same case fails
+  elsewhere in `secrets.go` when `repoSlug` succeeds. The `<entry>-api-key` convention is never
+  stated at that failure. *Consequence:* T4 adds a hint ahead of that path.
 - **F7 Stale.** The `accounts add` help (`internal/cli/accounts_add.go`) says what carries a key
   credential's key to a model call "is not installed by this command yet", while
   `accountsAddKeyServingLine` (`internal/cli/accounts_add_converge.go`) says a provider key's home
-  is the credentials service's bundle and the service serves a routed call from it. Which is true at
-  run time is U1. *Consequence:* T2 makes the two agree.
+  is the credentials service's bundle and the service serves a routed call from it, using
+  `providers.<n>`'s address and auth. `providerKeyFacts` (`internal/cli/creds.go`) refuses a key
+  credential unless `providers.<n>` is declared. So the help is stale, and `providers:` is a
+  prerequisite of a key credential, not something it replaces. *Consequence:* T2.
 - **F8 Gap.** `plugin/skills/setup/reference/decisions.md` topic 3 (a) does not link
   `docs/multi-model.md`, (b) does not say before a provider coder is chosen that
   `config.CheckProviderGateway` requires `budget.mode: enforce` with a per-run cap, and (c) does not
@@ -80,19 +86,38 @@ sized to it.
   `models provider set --allow-data-to`.
 - **F10 Exists.** Spec item 5 (`models ls` / `craft ls` route gap) is covered (section 3).
   *Consequence:* declined (D3730).
+- **F11 Rule.** `.claude/rules/credentials-service.md` says the service "is deployed for every
+  installation: `fugaro update` deploys it", while `infra.CredentialsJobAccounts` refuses to deploy
+  it for an installation with no repository job. The rule and the code disagree for a first-time
+  project. *Consequence:* open item O2; T1's message states the code's behaviour.
+- **F12 Gap.** The refusal in `providerKeyFacts` tells the user to run `fugaro models add <provider>`;
+  `models add` takes a model ID, so `models add openrouter` creates nothing. *Consequence:* T1.
+- **F13 Gap.** `modelsProviderRefuseNew` (`internal/cli/models_provider.go`) still says only to
+  write the entry in the file and never says that `models add <catalog id>` creates the `openrouter`
+  route. This is spec problem 1's refusal. *Consequence:* T5.
+- **F14 Convention.** CLAUDE.md bounds an `internal/cli` message at 140 characters
+  (`maxMessageChars`, `laconic_census_test.go`). The bundle refusal is longer, embeds a task id
+  ("Task C1.18") and is pinned in `internal/cli/testdata/laconic_allowlist.txt`, which only shrinks
+  (`TestLaconicAllowlistOnlyShrinks`, `laconicAllowlistMax`). A task that rewrites an allowlisted
+  message edits that file and the constant. *Consequence:* T1 and T5 own them, in order.
+- **F15 Convention.** CLAUDE.md requires a row in `docs/status.md` for a new spec. *Consequence:*
+  this pull request adds it.
+- **F16 Convention.** `internal/cli`'s help is copied into `website/content/cli-reference.md`, and
+  `ee/clidoc`'s `TestCliReferenceIsCurrent` fails on drift. *Consequence:* T2 regenerates it.
 
 ## 5. Decisions
 
 | # | Question | Recommendation | Answer |
 | --- | --- | --- | --- |
-| **D3730** | Capability map and spec item 5 | Four modules (as first drawn), drop item 5 | 2026-12-04: **as recommended** for item 5 (dropped). The map **amended after review** to three modules (D3736): `secret-ordering`, `key-credential-help`, `setup-guidance` |
+| **D3730** | Capability map and spec item 5 | Four modules (as first drawn), drop item 5 | 2026-12-04: **as recommended** for item 5 (dropped). The map **amended after review** to three modules (D3736), then a fifth task added (D3738) |
 | **D3731** | How is the first provider entry created: a new `provider add` verb or `provider set --preset` | New verb | 2026-12-04: as recommended. **Amended after review: moot** (F1); superseded by D3736 |
 | **D3732** | Where presets come from | Built into the binary | 2026-12-04: as recommended. **Amended after review: moot** (F1) |
 | **D3733** | May `provider add` run in an agent session | Refused always | 2026-12-04: as recommended. **Amended after review: moot** (F1); `models add` already refuses it in an agent session |
-| **D3734** | What to do about `accounts add --type openrouter` | Reword help and closing line | 2026-12-04: as recommended. Scope stays: make the help agree with the closing line (F7), subject to U1 |
+| **D3734** | What to do about `accounts add --type openrouter` | Make the help agree with the closing line | 2026-12-04: as recommended (asked as "reword help and closing line"; the closing line is already right, F7). Scope: the help only |
 | **D3735** | The credentials-service ordering | Name it in messages and docs only | 2026-12-04: as recommended. Whether `setup` should deploy the service is not asked: it already did on `sandbox` (F5) |
 | **D3736** | Drop `provider add`, the preset registry and D3731–D3733 | Drop, keep three small modules | 2026-12-04: **as recommended** |
 | **D3737** | The `allow_data_to: *` default of `models add` | Record as an open item, no change | 2026-12-04: **as recommended** (O1) |
+| **D3738** | Fix the two stale route messages (F4, F13) and the wrong command in `providerKeyFacts` (F12) | Yes, as text-only tasks | **Amended after review**: added by review round 1, not asked of the owner. **Open item: confirm** |
 
 ## 6. Open tensions
 
@@ -102,18 +127,15 @@ None. D3731–D3733 are moot, not in conflict with D3736.
 
 - **O1.** Should `models add` default a new OpenRouter route to the current repository instead of
   every repository? Owner's, a change to a typed write; not in this plan.
-- **O2.** Is `accounts add --type openrouter` the future home of provider keys, making the
-  `providers:` block redundant? Owner's and the model-crafts design's (`docs/model-crafts`); this plan
-  only fixes its help text.
+- **O2.** `.claude/rules/credentials-service.md` says `update` deploys the credentials service for
+  every installation; the code does not for one with no repository job (F11). Which is the contract?
+  Owner's; this plan only makes the message truthful.
 - **O3.** Cloud Build step `credential` failed twice on `sandbox` with "the metadata server answered
   404" while the runner image was `fugaro-base:0.32.3` and the CLI 0.33.1. Not diagnosed; report
   separately.
+- **O4.** D3738 was added by review, not asked: confirm it.
 
 ## 8. UNVERIFIED
 
-- **U1.** Whether a run serves an `accounts add --type openrouter` credential today. Settled by a
-  `fugaro run` on a project with that credential and no `providers:` entry, run by the owner.
-- **U2.** The exact call site that produces the `cloudEnv.repoSlug` failure for `secrets set` with a
-  name no provider owns. T1 finds it first.
-- **U3.** Whether the 0.33.1 release notes list #4658; checked in the code and the installed help,
-  not in a release document.
+- **U1.** Whether a `fugaro run` serves an OpenRouter model for a project whose route came from
+  `models add`. Not run here; the owner's first run settles it.
