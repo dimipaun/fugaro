@@ -573,7 +573,8 @@ const GRAPH_GLOW_RADIUS = String(GRAPH_NODE_RX + GRAPH_GLOW_OFFSET)
 /**
  * GraphState is everything about the screen that is not the document: which tab
  * is chosen, which of the two drawings is up, which node is selected, which
- * finished-release chips are open, and how far the canvas is zoomed.
+ * finished-release chips are open, and where the canvas is looking (its pan and
+ * its zoom).
  *
  * It is the screen's own and it is **not** part of the layout's key: a selection,
  * an open chip or a zoom must not re-lay anything out, and GV2.3a's
@@ -591,6 +592,11 @@ export interface GraphState {
   readonly selected: string | null
   readonly expanded: readonly string[]
   readonly zoom: number
+  /** `pan` is how far the view is moved across the picture, kept beside the
+   * zoom so a redraw paints the view a gesture left rather than recentring the
+   * picture: neither is in the layout's key, so a pan or a zoom re-lays nothing
+   * out. */
+  readonly pan: GraphPan
   /** `move` is the confirmation a drag, a drop or the row's own button put up
    * (GV3.2), or `null` while no move is in hand. It is the screen's own state
    * like the other five -- the sheet is part of the drawing and not a window of
@@ -615,6 +621,7 @@ export const GRAPH_INITIAL_STATE: GraphState = Object.freeze({
   selected: null,
   expanded: Object.freeze([]),
   zoom: 1,
+  pan: GRAPH_NO_PAN,
   move: null,
   scope: GRAPH_SCOPE_PLAN,
 })
@@ -1173,22 +1180,34 @@ function band(factory: GraphFactory, one: StreamBand): ScreenElement {
   return group
 }
 
+/** GraphPan is how far the view is moved from the picture's own centre, in the
+ * picture's own units. It is the half of the view a zoom does not name: zoom is
+ * a scale, and a pan is a place, and a redraw paints the view from both. */
+export interface GraphPan {
+  readonly x: number
+  readonly y: number
+}
+
+/** GRAPH_NO_PAN is the view with the picture in the frame. */
+export const GRAPH_NO_PAN: GraphPan = Object.freeze({ x: 0, y: 0 })
+
 /**
  * viewBoxOf is what the canvas is looking at: the whole picture scaled by the
- * zoom, around the picture's own centre, so a zoom step keeps what a person is
- * looking at in the middle of the frame.
+ * zoom around the picture's own centre, then moved by the pan, so a zoom step
+ * keeps what a person is looking at in the middle of the frame and a pan carries
+ * the view across the picture.
  *
  * `viewBox` is an attribute of the `<svg>` element, which is why zoom, pinch and
  * fit are three ways of writing one string and not three transforms: nothing
  * here needs a style. `clampZoom` bounds it, because a graph zoomed past either
  * end is a graph a person cannot find their way back from with one gesture.
  */
-export function viewBoxOf(bounds: Rect, zoom: number): string {
+export function viewBoxOf(bounds: Rect, zoom: number, pan: GraphPan = GRAPH_NO_PAN): string {
   const scale = clampZoom(zoom)
   const width = bounds.width / scale
   const height = bounds.height / scale
-  const x = bounds.x + (bounds.width - width) / 2
-  const y = bounds.y + (bounds.height - height) / 2
+  const x = bounds.x + (bounds.width - width) / 2 + pan.x
+  const y = bounds.y + (bounds.height - height) / 2 + pan.y
   return `${coord(x)} ${coord(y)} ${coord(width)} ${coord(height)}`
 }
 
@@ -1197,7 +1216,8 @@ export function viewBoxOf(bounds: Rect, zoom: number): string {
  * stored** and not only where it is drawn.
  *
  * `viewBoxOf` clamps the number it is handed, which keeps the picture drawable;
- * the entry takes every wheel step from `current.zoom` (`zoom * step`), so a
+ * `moveView` computes each zoom step from the frame and the view on the element
+ * (`zoom * step`), and the entry stores the clamped number it hands back, so a
  * screen that *kept* an unbounded number would need a hundred scrolls to come
  * back from one pinch, and each of them would draw the same clamped viewBox --
  * a control that looks stuck. Storing the bound is what makes the next step a
@@ -1209,10 +1229,10 @@ export function clampZoom(zoom: number): number {
 
 /** GRAPH_FRAME_ATTRIBUTE is where the canvas keeps the picture's own frame: the
  * `viewBox` at zoom 1. A pan or a zoom is written **onto the element it is drawn
- * on** rather than into the screen's state, so the gesture has to know the frame
- * the viewBox was scaled from -- the `<svg>` attribute is the one place that
- * survives without a redraw, and reading it back is what lets the next gesture
- * land on the same picture. */
+ * on** without a redraw, so the gesture has to know the frame the viewBox was
+ * scaled from -- the `<svg>` attribute is where that frame survives the gesture,
+ * and reading it back is what lets the next gesture land on the same picture and
+ * lets `moveView` hand the entry the pan and zoom to store. */
 export const GRAPH_FRAME_ATTRIBUTE = 'data-frame'
 
 /** ViewBoxNumbers is one `viewBox` as four numbers. */
@@ -1286,14 +1306,40 @@ export function wheelViewGesture(event: WheelViewEvent): ViewGesture | null {
  * surface is the whole picture and a person may look past its edge.
  *
  * A canvas with no frame to read -- one drawn before this attribute, or a
- * gesture on an element a redraw replaced -- is left alone.
+ * gesture on an element a redraw replaced -- is left alone. The pan and zoom the
+ * gesture ended on come back (`StoredView`), so the caller can keep them and the
+ * next redraw paints the same view.
  */
-export function moveView(canvas: ElementLike, gesture: ViewGesture): void {
+export function moveView(canvas: ElementLike, gesture: ViewGesture): StoredView | null {
   const frame = viewBoxNumbers(canvas.getAttribute(GRAPH_FRAME_ATTRIBUTE) ?? '')
   const view = viewBoxNumbers(canvas.getAttribute('viewBox') ?? '')
-  if (frame === null || view === null) return
+  if (frame === null || view === null) return null
   const next = gesture.kind === 'pan' ? panView(view, gesture.dx, gesture.dy) : zoomView(frame, view, gesture.step)
   canvas.setAttribute('viewBox', `${coord(next.x)} ${coord(next.y)} ${coord(next.width)} ${coord(next.height)}`)
+  return panZoomOf(frame, next)
+}
+
+/** StoredView is the view a gesture left, as the screen keeps it: the pan and the
+ * zoom a redraw paints the canvas from (`viewBoxOf`). The entry stores what
+ * `moveView` hands back, so a redraw that something else caused -- a selection,
+ * a poll, a tab -- draws the picture where the gesture put it. */
+export interface StoredView {
+  readonly pan: GraphPan
+  readonly zoom: number
+}
+
+/** panZoomOf reads a `viewBox` back into the pan and zoom it represents about a
+ * frame: the zoom is the frame's width over the view's, and the pan is how far
+ * the view's centre sits from the frame's. A zoom keeps the pan (it scales about
+ * the view's own centre), which is what lets the two be stored apart. */
+export function panZoomOf(frame: ViewBoxNumbers, view: ViewBoxNumbers): StoredView {
+  return {
+    zoom: frame.width / view.width,
+    pan: {
+      x: view.x + view.width / 2 - (frame.x + frame.width / 2),
+      y: view.y + view.height / 2 - (frame.y + frame.height / 2),
+    },
+  }
 }
 
 /** panView is a view moved by a delta in the picture's own units. */
@@ -1846,7 +1892,7 @@ function canvas(factory: GraphFactory, picture: GraphPicture): ScreenElement | n
   const svg = makeNS(factory, 'svg', 'graph-canvas')
   svg.setAttribute('role', 'group')
   svg.setAttribute('aria-label', GRAPH_CANVAS_LABEL)
-  svg.setAttribute('viewBox', viewBoxOf(bounds, picture.state.zoom))
+  svg.setAttribute('viewBox', viewBoxOf(bounds, picture.state.zoom, picture.state.pan))
   // The frame a gesture scales from: the whole picture at zoom 1, kept beside
   // the viewBox so a pan or a zoom can be written onto this element without a
   // redraw (`moveView`).
@@ -3212,6 +3258,15 @@ export class GraphScreen {
   change(part: Omit<Partial<GraphState>, 'tab' | 'scope'>): ScreenElement | null {
     this.state = { ...this.state, ...part, zoom: clampZoom(part.zoom ?? this.state.zoom) }
     return this.redraw()
+  }
+
+  /** view keeps the pan and zoom a gesture left, and draws nothing. The gesture
+   * already wrote the canvas's `viewBox` in place (`moveView`), so a redraw here
+   * would rebuild the very tree the gesture kept; what this stores is what the
+   * **next** redraw -- a selection, a poll, a tab -- paints the view from, so a
+   * gesture is not recentred away by something else's redraw. */
+  view(pan: GraphPan, zoom: number): void {
+    this.state = { ...this.state, pan, zoom: clampZoom(zoom) }
   }
 
   /** noticed is the entry's own sentence about the scope in hand -- a scope read

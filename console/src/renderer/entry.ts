@@ -230,6 +230,7 @@ import {
 } from './screens/launch'
 import type { LaunchControl, LaunchFields, LaunchTyped, LaunchView } from './screens/launch'
 import {
+  GRAPH_NO_PAN,
   GRAPH_REFRESH_MS,
   GRAPH_SCOPE_ALL,
   GRAPH_SCOPE_CONTROL_CLASS,
@@ -244,7 +245,7 @@ import {
   viewBoxNumbers,
   wheelViewGesture,
 } from './screens/graph'
-import type { GraphScreen, GraphScope } from './screens/graph'
+import type { GraphScreen, GraphScope, ViewGesture } from './screens/graph'
 import type { GraphTab, WindowExpand } from './graph/model'
 import {
   MOVE_CANCEL_CLASS,
@@ -1077,8 +1078,9 @@ export interface WheelEventLike {
 /**
  * PointerEventLike is the two fields a drag-pan reads off a pointer event: where
  * the pointer is. It carries no button test: the pane is a surface, and a press
- * anywhere on it starts a pan -- a card's own click survives because a pan that
- * moved nothing is not a pan (the click guard in `wireGraph`).
+ * anywhere on it starts a pan -- a card's own click survives because a press that
+ * never moved past `GRAPH_DRAG_THRESHOLD` is a click and not a pan (the click
+ * guard in `wireGraph`).
  *
  * Structural, for the reason `KeyEventLike` is: a case drives this under
  * `vitest` with an object it built, and a real `PointerEvent` satisfies it.
@@ -1089,6 +1091,15 @@ export interface PointerEventLike {
   preventDefault(): void
   stopPropagation(): void
 }
+
+/**
+ * GRAPH_DRAG_THRESHOLD is how far a pointer must move, in screen pixels, before
+ * a press on the canvas is a pan rather than a click. A trackpad or a mouse
+ * drifts a pixel or two under a press, so a guard that panned on any movement
+ * would pan by that pixel and swallow the card's click: a drag shorter than this
+ * moves nothing and leaves the click for the card.
+ */
+const GRAPH_DRAG_THRESHOLD = 4
 
 /**
  * DragEventLike is the one field of a drag this file reads: the transfer a
@@ -5838,7 +5849,7 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
     const fit = classed(drawn, 'graph-fit')[0]
     if (fit !== undefined) {
       surface.nodeOf(fit).addEventListener('click', () => {
-        redraw(screen.change({ zoom: 1 }), FIT_BUTTON)
+        redraw(screen.change({ zoom: 1, pan: GRAPH_NO_PAN }), FIT_BUTTON)
       })
     }
 
@@ -6062,15 +6073,29 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
     // `viewBox` **in place** -- `moveView` -- so no node, edge or band is
     // rebuilt and the keyboard, which none of these gestures names, stays where
     // it was. A redraw would replace the whole tree on every tick; that is the
-    // shape this replaced.
+    // shape this replaced. The pan and zoom are also kept in the screen
+    // (`storeView`), so a redraw something *else* causes paints the same view
+    // rather than recentring the picture under the gesture.
     const canvas = classed(drawn, 'graph-canvas')[0]
     if (canvas !== undefined) {
       const node = surface.nodeOf(canvas)
+
+      /** storeView writes one gesture onto the canvas element and keeps the
+       * view it left in the screen: `moveView` rewrites the `viewBox` in place
+       * (so no node is rebuilt) and hands back the pan and zoom, and
+       * `screen.view` stores them without a redraw, so the next redraw that
+       * something else causes paints the picture where the gesture put it. */
+      const storeView = (gesture: ViewGesture): void => {
+        const stored = moveView(canvas, gesture)
+        if (stored === null) return
+        screen.view(stored.pan, stored.zoom)
+      }
+
       wheelOn(node, (event: WheelEventLike) => {
         const gesture = wheelViewGesture(event)
         if (gesture === null) return
         event.preventDefault()
-        moveView(canvas, gesture)
+        storeView(gesture)
       })
 
       /** panUnit is how many of the picture's own units one screen pixel is, for
@@ -6094,8 +6119,13 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
       })
       pointerOn(node, 'pointermove', (event: PointerEventLike) => {
         if (drag === null) return
+        const dx = drag.x - event.clientX
+        const dy = drag.y - event.clientY
+        // A press that has not moved past the threshold is still a click: it
+        // pans nothing, so the card's own click is left for the card.
+        if (!panned && Math.hypot(dx, dy) < GRAPH_DRAG_THRESHOLD) return
         const unit = panUnit()
-        moveView(canvas, { kind: 'pan', dx: (drag.x - event.clientX) * unit, dy: (drag.y - event.clientY) * unit })
+        storeView({ kind: 'pan', dx: dx * unit, dy: dy * unit })
         drag = { x: event.clientX, y: event.clientY }
         panned = true
       })

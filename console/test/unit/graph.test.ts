@@ -1496,9 +1496,10 @@ describe('the graph screen and its navigation', () => {
 
   it('clamps a zoom where it is stored, so the next step is taken from a bound', () => {
     // The bound is applied where the zoom is *kept* and not only where it is
-    // drawn: the entry takes each wheel step from `current.zoom`, so a screen
-    // that stored an unbounded one would need a hundred scrolls to come back
-    // from a pinch -- and a `viewBox` written from the stored number is a
+    // drawn: `moveView` computes each step from the frame and the view on the
+    // element, and the entry stores the clamped number it hands back, so a
+    // screen that stored an unbounded one would need a hundred scrolls to come
+    // back from a pinch -- and a `viewBox` written from the stored number is a
     // picture a person cannot find their way out of.
     const { screen } = screenWith()
     screen.change({ zoom: 1000 })
@@ -1533,6 +1534,7 @@ describe('the graph screen and its navigation', () => {
       selected: null,
       expanded: [],
       zoom: 1,
+      pan: { x: 0, y: 0 },
       move: null,
       scope: GRAPH_SCOPE_PLAN,
     })

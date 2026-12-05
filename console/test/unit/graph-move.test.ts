@@ -167,6 +167,25 @@ describe('the graph moves on the viewBox and rebuilds nothing', () => {
     expect(bare.getAttribute('viewBox')).toBe(before)
   })
 
+  it('keeps the view a gesture left when something else redraws', async () => {
+    const screen = screenWith()
+    await screen.load(DOCUMENT, RUNS)
+    const canvas = classedIn(drawingOf(screen), 'graph-canvas')[0]
+    if (canvas === undefined) throw new Error('the drawing put no canvas up')
+
+    const stored = moveView(canvas, { kind: 'pan', dx: 12, dy: -8 })
+    if (stored === null) throw new Error('the pan was not a gesture on a framed canvas')
+    // What the entry does after `moveView`: keep the view, draw nothing.
+    screen.view(stored.pan, stored.zoom)
+    const moved = canvas.getAttribute('viewBox')
+
+    // A redraw something else caused -- a selection, a poll, a tab -- paints the
+    // view the gesture left, not the picture's own centre.
+    const again = classedIn(drawingOf(screen), 'graph-canvas')[0]
+    if (again === undefined) throw new Error('the redraw put no canvas up')
+    expect(again.getAttribute('viewBox')).toBe(moved)
+  })
+
   it('reads the wheel the way the pane does: Ctrl-scroll and pinch zoom, a two-finger scroll pans', () => {
     // A wheel that moved nothing is no gesture.
     expect(wheelViewGesture({ deltaX: 0, deltaY: 0, ctrlKey: false })).toBeNull()
