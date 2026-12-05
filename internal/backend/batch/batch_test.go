@@ -28,7 +28,7 @@ const (
 	// a job's VMs run as the account of the deployed job the run stands in for.
 	testSA = "fugaro-job-acme-app@fake-project.iam.gserviceaccount.com"
 	// testJobSA is the account of the per-repository deployed job these tests'
-	// launches stand in for: gcp.ServiceAccountID(slug, workflow) in this
+	// launches stand in for: repoJobAccountID(slug, workflow) in this
 	// installation's project, which is the account the repository root creates
 	// for that job and the one its Cloud Run job runs as (BR10, D3103).
 	testJobSA = "fugaro-acme-app-web-2dc53d2b@fake-project.iam.gserviceaccount.com"

@@ -107,7 +107,7 @@ type Sweeper struct {
 	DB    *rtdb.Client
 	Execs Executions
 	Auth  Users
-	// JobOf names the Cloud Run job of a repository's workflow (gcp.JobName).
+	// JobOf names the Cloud Run job of a repository's workflow.
 	JobOf func(slug, workflow string) string
 	Now   func() time.Time
 	// Since bounds the execution listing: executions minted before it are not

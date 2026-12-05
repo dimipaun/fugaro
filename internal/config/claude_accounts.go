@@ -244,7 +244,7 @@ func ClaudeAccountSecret(name string) string {
 // nothing serves no token on that same job. That is also why the no-account
 // job's name never moves when a profile gains an account (D9): a job's name is
 // a function of its (profile, provider, account) triple
-// (gcp.ProjectJobName) and of no mount.
+// and of no mount.
 //
 // It is the ONE function the three sides of a project job compute a profile's
 // job set with (the plan's review focus 2): internal/infra deploys one job per

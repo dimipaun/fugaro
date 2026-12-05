@@ -4,7 +4,6 @@ import (
 	"fmt"
 
 	"github.com/dimipaun/fugaro/internal/backend"
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 )
 
 // jobAccount is the service account the run's VMs run as: the account of the
@@ -27,13 +26,13 @@ import (
 //
 //   - a shared project job's account is not derivable from its name -- that
 //     name is written, never parsed, so no reader can recover the
-//     (profile, provider, account) triple it hashes (gcp.ProjectJobName,
-//     R2-5) -- so it is recorded, keyed by the job's own name
+//     (profile, provider, account) triple it hashes (R2-5) -- so it is
+//     recorded, keyed by the job's own name
 //     (Options.JobAccounts). A project job this installation records no
 //     account for is refused, because running it under the block's account
 //     would be exactly the identity the policy did not choose.
 //   - a per-repository job's account is a derivation of its own two facts: it
-//     is gcp.ServiceAccountID(slug, workflow), the account the repository
+//     is repoJobAccountID(slug, workflow), the account the repository
 //     root creates for that job and the Cloud Run job of the same workflow
 //     runs as (internal/infra's spec.go), and the address is that id in this
 //     installation's project. A recorded entry for that job wins, so an
@@ -104,7 +103,7 @@ func (b *Backend) jobAccount(spec backend.LaunchSpec) (string, error) {
 }
 
 // perRepositoryJobAccount is the address of the account a per-repository
-// deployed job runs as: gcp.ServiceAccountID(slug, workflow) in this
+// deployed job runs as: repoJobAccountID(slug, workflow) in this
 // installation's project. It is the account the repository root creates for
 // that job and the one the Cloud Run job of the same workflow carries
 // (internal/infra's spec.go), so a Batch run of that workflow runs as the
@@ -112,5 +111,5 @@ func (b *Backend) jobAccount(spec backend.LaunchSpec) (string, error) {
 // facts, which is why a per-repository workflow needs no account recorded
 // anywhere while a shared project job's does.
 func perRepositoryJobAccount(project, slug, workflow string) string {
-	return gcp.ServiceAccountID(slug, workflow) + "@" + project + ".iam.gserviceaccount.com"
+	return repoJobAccountID(slug, workflow) + "@" + project + ".iam.gserviceaccount.com"
 }

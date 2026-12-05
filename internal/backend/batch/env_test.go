@@ -9,7 +9,6 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/backend/backendtest"
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 )
 
 // deployedJobEnv is the installation's values as a launcher hands them to this
@@ -82,7 +81,7 @@ func TestABatchJobNamesItsDeployedJob(t *testing.T) {
 		t.Fatalf("Launch: %v", err)
 	}
 	vars := object(t, bf.Creates()[0].Job, "taskGroups", "0", "taskSpec", "environment", "variables")
-	want := gcp.JobName(backendtest.Slug, backendtest.Workflow)
+	want := repoJobName(backendtest.Slug, backendtest.Workflow)
 	if got := vars[backend.DeployedJobEnv]; got != want {
 		t.Errorf("the task's %s = %v, want %q: the per-repository workflow job the run stands in for", backend.DeployedJobEnv, got, want)
 	}

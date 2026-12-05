@@ -17,7 +17,7 @@ package backend
 // can create the job writes it, so what it is read back into is a claim to
 // record and to compare, never evidence to act on.
 //
-// The value is the deployed job's own name -- gcp.JobName(slug, workflow) for
-// a per-repository job, gcp.ProjectJobName(profile, provider, account) for a
-// shared project job -- and never a resource path or a run's own name.
+// The value is the deployed job's own name -- the profile job the launcher
+// resolved for the workflow -- and never a resource path or a run's own
+// name.
 const DeployedJobEnv = "FUGARO_DEPLOYED_JOB"

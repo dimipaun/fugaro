@@ -4,7 +4,6 @@ import (
 	"fmt"
 
 	"github.com/dimipaun/fugaro/internal/backend"
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 )
 
 // credentialsServiceEnv is where a run learns the address of its
@@ -140,10 +139,10 @@ func (b *Backend) jobVariables(spec backend.LaunchSpec, full, socket string) (ma
 
 // deployedJobName is the deployed job a Batch run stands in for: the shared
 // project job the launch names (LaunchSpec.Job) when the workflow belongs to
-// one, and the per-repository workflow job otherwise -- gcp.JobName(slug,
-// workflow), the name the launcher computes for a job it deploys
-// (internal/infra) and the runner matches against (internal/runner's
-// matchJobName). It is the value of backend.DeployedJobEnv (R6).
+// one, and the per-repository workflow job otherwise -- repoJobName, the name
+// the launcher computes for a job it deploys (internal/infra) and the runner
+// matches against (internal/runner's matchJobName). It is the value of
+// backend.DeployedJobEnv (R6).
 //
 // The launcher computes it and not the backend, exactly as it computes
 // LaunchSpec.Job: which job a workflow belongs to is a fact about the
@@ -152,5 +151,5 @@ func deployedJobName(spec backend.LaunchSpec) string {
 	if spec.Job != "" {
 		return spec.Job
 	}
-	return gcp.JobName(spec.Repo.Slug, spec.Workflow)
+	return repoJobName(spec.Repo.Slug, spec.Workflow)
 }

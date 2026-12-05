@@ -551,9 +551,8 @@ func credentialsDatabase(ctx context.Context, url string, ts oauth2.TokenSource)
 //   - FUGARO_JOB_ACCOUNTS is the installation's per-repository jobs as
 //     {"provider","repo","workflow"} triples. It is the only table here that
 //     is a list rather than a name, and it cannot be recovered from anything
-//     else: an account's ID is a hash of the slug and the workflow
-//     (gcp.ServiceAccountID) and the slug is a hash of the provider and the
-//     repository (task.Slug). A triple whose workflow is empty is the job
+//     else: an account's ID is a hash of the slug and the workflow, and the
+//     slug is a hash of the provider and the repository (task.Slug). A triple whose workflow is empty is the job
 //     model's repository row (J5c): it binds no caller, and it is where the
 //     service reads the repository a run's slug resolves to and the row its
 //     build is admitted by. An empty table is refused rather than defaulted
@@ -1848,8 +1847,8 @@ func credentialsServiceCoordinator(raw string) (string, error) {
 // credentialsServiceJobAccounts turns FUGARO_JOB_ACCOUNTS into the three things
 // NewServer is given that this variable holds: the binding table, one account
 // per (repository, workflow), derived from the triple by the one derivation
-// the deployer used (credsvc.JobAccountsFor over task.Slug and
-// gcp.ServiceAccountID); the repository table, which is those same rows
+// the deployer used (credsvc.JobAccountsFor over task.Slug and the account ID
+// rule); the repository table, which is those same rows
 // read the other way round (credsvc.RepositoryTableFor: the slug a run
 // identity carries to the canonical repository name the published policy
 // speaks); and the repositories' build class, one row per repository, derived

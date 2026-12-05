@@ -158,7 +158,7 @@ func (cloudRunCodec) ParseInRegion(name, region string) (ExecID, error) {
 }
 
 // ValidateRun is ParseInRegion plus the binding to the run's own job. An
-// empty job is refused: gcp.JobName never returns one, so it means the
+// empty job is refused: a job name is never empty, so an empty one means the
 // caller lost the run's job, and a name that is not bound to a job is
 // exactly the name this check exists to refuse.
 //

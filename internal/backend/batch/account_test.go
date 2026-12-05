@@ -9,18 +9,17 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/backend/backendtest"
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 )
 
 // projectJob is the shared project job these tests launch a workflow on, and
-// projectJobAccount the account the deployer creates for that job (gcp's
-// derivations, internal/infra's ProjectJobs): the (profile, provider, account)
-// triple is what the name hashes and cannot be read back out of it (R2-5), so
-// the account is the pair a launcher records for the job.
-func projectJob() string { return gcp.ProjectJobName("standard", "github", "team-a") }
+// projectJobAccount the account the deployer creates for that job: the job
+// model's one profile job account (identitywire.ProfileJobAccountID). The name
+// is a literal of the shape a profile job carries, because a job name is
+// written and never parsed (R2-5).
+func projectJob() string { return "fugaro-p-standard-github-team-a-0123456789ab" }
 
 func projectJobAccount() string {
-	return gcp.ProjectServiceAccountID("standard", "github", "team-a") + "@" + testProject + ".iam.gserviceaccount.com"
+	return "fugaro-profile-job@" + testProject + ".iam.gserviceaccount.com"
 }
 
 // accountOf is the account the job Batch was sent runs its VMs as.
@@ -71,7 +70,7 @@ func TestAProjectJobWorkflowRunsUnderThatJobsAccount(t *testing.T) {
 // TestAPerRepositoryWorkflowRunsUnderItsOwnAccount: a per-repository workflow
 // runs under the account of its own deployed job, and never under the block's
 // single one. That account is a derivation of the job's own two facts
-// (gcp.ServiceAccountID) -- the account the repository root creates for it, and
+// -- the account the repository root creates for it, and
 // the one the Cloud Run job of the same workflow runs as -- so nothing has to
 // be recorded for it.
 //
@@ -92,7 +91,7 @@ func TestAPerRepositoryWorkflowRunsUnderItsOwnAccount(t *testing.T) {
 	}
 	recorded := "fugaro-recorded-pair@" + testProject + ".iam.gserviceaccount.com"
 	b, bf, _, _ := newTestBackend(t, func(o *Options) {
-		o.JobAccounts = map[string]string{gcp.JobName(backendtest.Slug, backendtest.Workflow): recorded}
+		o.JobAccounts = map[string]string{repoJobName(backendtest.Slug, backendtest.Workflow): recorded}
 	})
 	if _, err := b.Launch(ctx, spec()); err != nil {
 		t.Fatalf("Launch: %v", err)
@@ -170,7 +169,7 @@ func TestADefaultComputeAccountRecordedForAJobIsRefused(t *testing.T) {
 		job    string
 		launch func() backend.LaunchSpec
 	}{
-		{"a per-repository workflow", gcp.JobName(backendtest.Slug, backendtest.Workflow), spec},
+		{"a per-repository workflow", repoJobName(backendtest.Slug, backendtest.Workflow), spec},
 		{"a workflow on a shared project job", projectJob(), func() backend.LaunchSpec {
 			s := spec()
 			s.Job = projectJob()

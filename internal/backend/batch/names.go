@@ -75,6 +75,53 @@ func JobID(slug, workflow, runID string) string {
 	return readable + suffix
 }
 
+// The limits of a per-repository deployed job's name and its account id, and
+// the derivation below, are gcp's own (its maxJobName, maxSAID, jobHashHex and
+// saHashHex) restated here on purpose: the job model retires them from package
+// gcp (job-model J5d), and the Cloud Batch backend keeps one job per run and
+// one repository per job, which the job model does not cover (reconciliation
+// A1). They must not drift from gcp's, or a Batch run's identity would stop
+// being the Cloud Run job's of the same workflow.
+const (
+	maxJobName = 49
+	maxSAID    = 30
+	saHashHex  = 8
+)
+
+// repoJobName is the deployed job of (slug, workflow) a Batch run stands in
+// for -- gcp's retired JobName, restated. The launcher computes the name of a
+// shared project job (LaunchSpec.Job) and the backend only runs what it is
+// given, so this is the fallback for the workflow that belongs to none.
+func repoJobName(slug, workflow string) string {
+	return deriveName(repoJobReadable(slug, workflow), slug, workflow, maxJobName, jobHashHex)
+}
+
+// repoJobAccountID is the account id the repository root deploys for that job
+// (gcp's retired ServiceAccountID, restated), within 30 characters.
+func repoJobAccountID(slug, workflow string) string {
+	return deriveName(repoJobReadable(slug, workflow), slug, workflow, maxSAID, saHashHex)
+}
+
+func repoJobReadable(slug, workflow string) string {
+	return sanitizeName("fugaro-" + readableSlug(slug) + "-" + workflow)
+}
+
+// deriveName is gcp's retired derive: readable, truncated to fit limit, then
+// "-" and hexLen hex of sha256(slug NUL second). The readable part is lossy;
+// the hash over the raw pair is what keeps two pairs apart.
+func deriveName(readable, slug, second string, limit, hexLen int) string {
+	sum := sha256.Sum256([]byte(slug + "\x00" + second))
+	suffix := "-" + hex.EncodeToString(sum[:])[:hexLen]
+	if len(readable) > limit-len(suffix) {
+		readable = readable[:limit-len(suffix)]
+	}
+	readable = strings.TrimRight(readable, "-")
+	if readable == "" {
+		return suffix[1:]
+	}
+	return readable + suffix
+}
+
 // unsafeNameRE matches every byte outside the job id charset.
 var unsafeNameRE = regexp.MustCompile(`[^a-z0-9-]+`)
 
