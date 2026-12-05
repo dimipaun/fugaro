@@ -1,0 +1,62 @@
+{
+ "schema_version": 3,
+ "plan": "docs/intake-standalone/implementation-plan.md",
+ "stream": "cli",
+ "nodes": [
+  {
+   "id": "T1",
+   "title": "update deploys the intake whatever the credentials service's state",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/init_stages.go",
+     "internal/cli/init_intake_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T2",
+   "title": "the local config records the intake's URL",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/localcfg/localcfg.go",
+     "internal/cli/init.go",
+     "internal/settings/registry.go",
+     "internal/cli/init_intake_config_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T3",
+   "title": "fugaro secrets reads the recorded address, and says when nothing serves yet",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/secrets_intake.go",
+     "internal/cli/secrets_intake_test.go"
+    ]
+   }
+  }
+ ],
+ "edges": [
+  {
+   "task": "T3",
+   "needs": "T2",
+   "reason": "T3 reads the localcfg field T2 adds; a contract holding the field would be nearly all of T2, and the read shows no gain"
+  }
+ ],
+ "decoupling": []
+}
