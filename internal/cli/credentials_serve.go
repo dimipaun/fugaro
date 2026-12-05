@@ -120,11 +120,13 @@ func newCredentialsCmd() *cobra.Command {
 }
 
 // newCredentialsServeCmd is `fugaro credentials serve`: the service's process,
-// and nothing else. It has no flags at all -- not even a --port: Cloud Run
+// and nothing else. It has one flag and no more -- not even a --port: Cloud Run
 // gives the container the port it must listen on, and a flag would be a second
-// way to start a process whose whole configuration is the platform's.
+// way to start a process whose whole configuration is the platform's. The one
+// flag is the mode (--mobile): the same image in its second, public service
+// (P5), which mounts the mobile routes and none of the credentials routes (I1).
 func newCredentialsServeCmd() *cobra.Command {
-	return &cobra.Command{
+	cmd := &cobra.Command{
 		Use:    "serve",
 		Short:  "Run the credentials service in its image (internal)",
 		Hidden: true,
@@ -143,6 +145,8 @@ func newCredentialsServeCmd() *cobra.Command {
 			return serveCredentials(ctx, cmd, os.Getenv)
 		},
 	}
+	mobileFlag(cmd)
+	return cmd
 }
 
 // serveCredentials starts the service.
@@ -162,7 +166,21 @@ func serveCredentials(ctx context.Context, cmd *cobra.Command, getenv func(strin
 	if err := refuseHTTP2Debug(getenv); err != nil {
 		return err
 	}
-	cfg, err := credentialsServiceConfig(ctx, getenv, cmd.ErrOrStderr())
+	// The mode decides which configuration is built and which routes are
+	// mounted (I1): the default is the private service, and --mobile is the
+	// public one (P5). The two never mix — mobileServiceConfig builds a Server
+	// whose ServeHTTP mounts the mobile routes and nothing else, and
+	// credentialsServiceConfig builds the one that mounts no mobile route at
+	// all.
+	mobile, err := cmd.Flags().GetBool(mobileFlagName)
+	if err != nil {
+		return userErr("the mobile mode could not be read from the command line: %v", err)
+	}
+	build := credentialsServiceConfig
+	if mobile {
+		build = mobileServiceConfig
+	}
+	cfg, err := build(ctx, getenv, cmd.ErrOrStderr())
 	if err != nil {
 		return err
 	}

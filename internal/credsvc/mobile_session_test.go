@@ -1005,10 +1005,10 @@ func TestMobileSessionRTDBDevicesReadsAndWritesTheNode(t *testing.T) {
 	}
 	uid := mobileTestUID(t)
 	db.Set("config/admin/devices/"+uid, map[string]any{
-		"email":             testPersonAccount,
-		"role":              string(access.RoleAdmin),
-		"device_public_key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
-		"name":              "the phone",
+		"email":      testPersonAccount,
+		"role":       string(access.RoleAdmin),
+		"public_key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+		"name":       "the phone",
 	})
 	devices := RTDBDevices{DB: client}
 	ctx := context.Background()
