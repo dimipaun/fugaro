@@ -86,6 +86,14 @@ func resumedSessionFile(t *testing.T, h *harness, session string) string {
 func TestAResumedRunRestoresTheSession(t *testing.T) {
 	cases := []struct {
 		stage string
+		// cfg is the repository's own configuration, when the stage the pause
+		// names needs one the fixture does not carry (triage runs only where a
+		// mode that triages and the switch are both on).
+		cfg string
+		// first is what the first run's stages do, when the case's own config
+		// buys it a stage the harness's default script does not answer (a
+		// triage round follows every review round of a triaging run).
+		first []step
 		// steps builds what the resumed run's stages do, and it is built from
 		// the harness because the case that proves WHICH stage the run entered
 		// reads the run's record on the way in (atStage). A pause taken in the
@@ -113,10 +121,26 @@ func TestAResumedRunRestoresTheSession(t *testing.T) {
 				reviewScored("changes", map[string]any{"summary": "fix it", "likelihood": 2, "impact": 2, "fix_cost": 1, "class": "correctness"}),
 				implement("fixed"), review("ship", 0)}
 		}},
+		{stage: "triage", cfg: triageOn(t, strings.Replace(followUpYAML(t, ""), "agent:\n", "rigor:\n  default: startup\nagent:\n", 1)),
+			first:      []step{commitOnly("feature"), review("ship", 0), triageStep("defer")},
+			wantReview: true, steps: func(*fuHarness) []step {
+				// A pause taken in triage re-enters the review loop: triage's
+				// input is the round's verdict and no record, so the round is
+				// re-read on the branch the pause pushed and the triage re-runs
+				// on the verdict it buys (config.IsResumableStage). The loop is
+				// the one TestTriageRunsAfterEachReviewRound drives.
+				return []step{
+					reviewScored("changes", blockingFinding()),
+					triageStep("block"),
+					fixStep,
+					review("ship", 0),
+					triageStep("defer"),
+				}
+			}},
 	}
 	for _, c := range cases {
 		t.Run("a pause in "+c.stage, func(t *testing.T) {
-			h := followUpHarness(t, "", nil)
+			h := followUpHarness(t, c.cfg, nil, c.first...)
 			session := paused(t, h, c.stage)
 			spec := resumeTask(h, "Carry the change on")
 			// The task the launcher writes is one this release parses, and one

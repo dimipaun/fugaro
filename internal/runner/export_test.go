@@ -160,6 +160,28 @@ func SetCredsWait(t *testing.T, f func(ctx context.Context, d time.Duration) err
 	t.Cleanup(func() { credsWait = prev })
 }
 
+// FollowExhaustedAnswer drives the runner's own reaction to an exhausted answer
+// for a named stage (creds_wait.go, R18/R19), which the R18 fallback needs: the
+// only stage an agent runs that a resumed run cannot enter is the artifact plan
+// stage, and no fixture in this package drives one, so a case reaches the arm
+// here rather than through a run. The caller supplies the answer's action and
+// instants as the gateway would have read them from the service's own body.
+func (h *RunHandle) FollowExhaustedAnswer(ctx context.Context, stage, session string, until, resumeAt time.Time, action runstore.PauseAction) error {
+	return h.r.followExhaustedAnswer(ctx, stage, session, exhaustedError{Until: until, Action: action, ResumeAt: resumeAt})
+}
+
+// SetSuspend replaces the pause seam (suspend.go's Suspend) for the rest of t,
+// so a case that drives followExhaustedAnswer without a run that can really
+// pause reads which stage the pause was taken in and asserts nothing about the
+// pause's own writes.
+func SetSuspend(t *testing.T, f func(ctx context.Context, stage, session string, until, resumeAt time.Time) error) {
+	prev := Suspend
+	Suspend = func(ctx context.Context, _ *run, stage, session string, ex exhaustedError) error {
+		return f(ctx, stage, session, ex.Until, ex.ResumeAt)
+	}
+	t.Cleanup(func() { Suspend = prev })
+}
+
 // NoteExhausted is the credential service's typed `exhausted_until` answer
 // (C1.10) as C1.15's upstream delivers it, with no action on it: it ends the
 // stage in flight, and stage then waits for the reset and resumes the stage's
