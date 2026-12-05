@@ -398,10 +398,14 @@ bounded() {
   shift 3
   BOUNDED_TIMED_OUT=no
   (trap - ERR; cd "$dir" || exit 1; exec "$@") >"$SCRATCH/$key.out" 2>"$SCRATCH/$key.err" &
-  local pid=$! ticks=0 max=$((secs * 10))
+  # A fiftieth of a second per tick: the shell reaps a finished child within one,
+  # so a fast command costs a tick rather than a tenth of a second, and a loaded
+  # machine is what the tenth was most fragile under. The ceiling is unchanged:
+  # TICKS ticks of TICK_SECONDS is still SECONDS.
+  local pid=$! ticks=0 max=$((secs * 50))
   while kill -0 "$pid" 2>/dev/null; do
     [ "$ticks" -lt "$max" ] || break
-    sleep 0.1
+    sleep 0.02
     ticks=$((ticks + 1))
   done
   if kill -0 "$pid" 2>/dev/null; then

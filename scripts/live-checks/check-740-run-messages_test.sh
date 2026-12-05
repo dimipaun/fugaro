@@ -464,15 +464,17 @@ setup_case() { # name
 }
 
 # run740 [ARGS...] — runs the check on the case at hand. The knobs are the
-# test's: every wait is a second or two, so a case that never reaches implement
-# still ends, and the gap between the two messages is nothing.
+# test's: a generous ceiling by default, so a case whose run does reach its
+# terminal stage is never read as one that did not on a loaded machine, and the
+# two cases that read the bound (no-implement, never-ended) narrow it themselves.
+# The gap between the two messages is nothing.
 run740() {
   status=0
   out=$(env -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT -u CLAUDE_CODE_REMOTE \
     -u CURSOR_AGENT -u AI_AGENT -u CLAUDE_CODE_SSE_PORT \
     TMPDIR="$dir/tmp" FAKE740_DIR="$dir/state" FAKE740_PROJECT="$GCP_PROJECT" \
-    CHECK740_CALL_SECONDS=10 CHECK740_LAUNCH_SECONDS=10 CHECK740_RUN_SECONDS=3 \
-    CHECK740_POLL_SECONDS=1 CHECK740_IMPLEMENT_SECONDS=3 CHECK740_SEND_GAP_SECONDS=0 \
+    CHECK740_CALL_SECONDS=30 CHECK740_LAUNCH_SECONDS=30 CHECK740_RUN_SECONDS=30 \
+    CHECK740_POLL_SECONDS=1 CHECK740_IMPLEMENT_SECONDS=30 CHECK740_SEND_GAP_SECONDS=0 \
     PATH="${RUN740_PATH:-$dir/bin:$PATH}" \
     ${RUN740_ENV[@]+"${RUN740_ENV[@]}"} \
     "$BASH_BIN" ${RUN740_BASH[@]+"${RUN740_BASH[@]}"} "$script" ${RUN740_ARGS[@]+"${RUN740_ARGS[@]}"} "$@" 2>"$dir/err") || status=$?

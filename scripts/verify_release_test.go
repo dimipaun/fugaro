@@ -190,11 +190,14 @@ func TestVerifyReleaseRefusesARedImagesRun(t *testing.T) {
 
 // TestVerifyReleaseWaitsForARunThatHasNotRegistered: a run registers a few
 // seconds after the push, so a missing one is waited for, bounded by the
-// timeout, and never read as "nothing failed".
+// timeout, and never read as "nothing failed". The ceiling is generous so a
+// loaded machine cannot make the first poll outlast it and swallow the "still
+// waiting" line this asserts; the fake gh answers at once, so nothing here
+// waits on real seconds beyond the poll it means to observe.
 func TestVerifyReleaseWaitsForARunThatHasNotRegistered(t *testing.T) {
 	r := newVerifyFixture(t)
 	g := newGHState(t, r.releaseRepo, greenChecks()).with("FAKE_GH_RUN_IMAGES=missing")
-	res := r.verify(t, g, 4, "v0.12.1")
+	res := r.verify(t, g, 15, "v0.12.1")
 	res.requireVerifyFailureContaining(t, "is not released: images has no run on v0.12.1 yet")
 	if !strings.Contains(res.out, "still waiting: images has no run") {
 		t.Errorf("the missing run was not waited for:\n%s", res.out)
@@ -210,7 +213,7 @@ func TestVerifyReleaseWaitsForARunThatHasNotRegistered(t *testing.T) {
 func TestVerifyReleaseWaitsForTheWindowsRunToo(t *testing.T) {
 	r := newVerifyFixture(t)
 	g := newGHState(t, r.releaseRepo, greenChecks()).with("FAKE_GH_RUN_WINDOWS=missing")
-	res := r.verify(t, g, 4, "v0.12.1")
+	res := r.verify(t, g, 15, "v0.12.1")
 	res.requireVerifyFailureContaining(t, "is not released: console-windows has no run on v0.12.1 yet")
 	if !strings.Contains(res.out, "still waiting: console-windows has no run") {
 		t.Errorf("the missing Windows run was not waited for:\n%s", res.out)
