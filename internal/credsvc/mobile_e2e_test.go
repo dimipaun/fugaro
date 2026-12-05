@@ -612,6 +612,59 @@ func TestMobileE2ETheMountIsCrossClass(t *testing.T) {
 	}
 }
 
+// TestMobileE2ETheClaimStoreSpendsOnce pins the store's own contract, which the
+// routes only ever spend a value through once: the second claim of a value must
+// be refused, so a jti or a challenge replayed against another instance is not
+// admitted (F39). The route tests reach this store for the first use alone and
+// read the spent branch against a fake, so a Claim that always answered true
+// passes every one of them; this is what makes that break fail.
+func TestMobileE2ETheClaimStoreSpendsOnce(t *testing.T) {
+	db := gcpfake.NewRTDB(t)
+	client, err := rtdb.New(db.URL, rtdb.Auth{IDToken: func() string { return "" }})
+	if err != nil {
+		t.Fatalf("the fake database's client: %v", err)
+	}
+	now := time.Now()
+	store := RTDBClaimStore{DB: client, Now: func() time.Time { return now }}
+
+	const key = "a-value-one-call-claims"
+	spent, err := store.Claim(context.Background(), mobilesession.NamespaceChallenge, key, time.Minute)
+	if err != nil {
+		t.Fatalf("the first claim: %v", err)
+	}
+	if !spent {
+		t.Fatal("the first claim of a value answered false, want true")
+	}
+	again, err := store.Claim(context.Background(), mobilesession.NamespaceChallenge, key, time.Minute)
+	if err != nil {
+		t.Fatalf("the replayed claim: %v", err)
+	}
+	if again {
+		t.Fatal("replaying a spent value answered true, want false: a single-use value is single-use across instances")
+	}
+
+	// The two namespaces are two stores: the same key spent under the jti one
+	// does not spend it under the challenge one.
+	if spent, err := store.Claim(context.Background(), mobilesession.NamespaceJTI, key, time.Minute); err != nil || !spent {
+		t.Fatalf("the same key under the other namespace answered (%v, %v), want a fresh claim", spent, err)
+	}
+
+	// A record is forgotten once it expires, so the store does not grow forever
+	// and a stale record cannot refuse an honest reuse.
+	now = now.Add(2 * time.Minute)
+	if spent, err := store.Claim(context.Background(), mobilesession.NamespaceChallenge, key, time.Minute); err != nil || !spent {
+		t.Fatalf("a value after its record expired answered (%v, %v), want a fresh claim", spent, err)
+	}
+
+	// A namespace no constant names is refused rather than inventing a store.
+	if _, err := store.Claim(context.Background(), "some-other-store", key, time.Minute); err == nil {
+		t.Fatal("an unknown namespace was accepted, want a refusal")
+	}
+	if _, err := store.Claim(context.Background(), mobilesession.NamespaceJTI, "", time.Minute); err == nil {
+		t.Fatal("an empty key was accepted, want a refusal")
+	}
+}
+
 // e2eErrorCode reads the mobile contract's code out of a refusal.
 func e2eErrorCode(t *testing.T, w *httptest.ResponseRecorder) mobilesession.Code {
 	t.Helper()
