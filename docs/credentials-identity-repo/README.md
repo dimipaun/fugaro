@@ -4,7 +4,7 @@
 
 **Owner:** Dimi Paun. Reconciled and planned 2026-12-05 against `origin/main` at `cf262c1a3`.
 
-The credentials service learns a run's repository through a table that Terraform renders and the service reads once at start. The plan has the issuer sign the canonical repository into the run identity, after checking that it is canonical, hashes to the slug and is admitted by `allow_repos`, and has the service read it from the verified identity. That removes the table, so there is no apply per repository, a repository covered only by a glob works, and the service and its key bundle deploy with no repository enrolled. It is phased: the table stays as the fallback until one release carrying the claim and one identity lifetime (about seven days) have passed.
+The credentials service learns a run's repository through a table that Terraform renders and the service reads once at start. The plan has the issuer sign the canonical repository into the run identity, after checking that it is canonical, hashes to the slug and is admitted by `allow_repos`, and has the service read it from the verified identity. That removes the table, so there is no apply per repository, a repository covered only by a glob works, and the service and its key bundle deploy with no repository enrolled. It is phased: the table stays as the fallback until one release carrying the claim and one identity lifetime (169 h 5 min) have passed.
 
 | File | What it is |
 | --- | --- |
