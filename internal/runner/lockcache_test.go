@@ -247,7 +247,7 @@ func TestLockMarkerFailureDoesNotFailTheRun(t *testing.T) {
 // computes nor this run's own is a halt, so a fixture that spelled one by hand
 // would stop every test that boots a run through it.
 var (
-	execJob1 = gcp.JobName(repoSlug, gcp.WorkflowVariant("app", ""))
+	execJob1 = gcp.JobName(repoSlug, "app")
 	exec1    = "projects/proj-1234/locations/us-east5/jobs/" + execJob1 + "/executions/" + execJob1 + "-aaaaa"
 	exec2    = "projects/proj-1234/locations/us-east5/jobs/" + execJob1 + "/executions/" + execJob1 + "-bbbbb"
 	// exec1 as the API may spell it, with the project number.

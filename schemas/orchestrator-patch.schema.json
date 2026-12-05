@@ -110,6 +110,17 @@
             "op": { "const": "goal_set" },
             "goal": { "$ref": "#/$defs/goal_op" }
           }
+        },
+        {
+          "type": "object",
+          "required": ["op"],
+          "additionalProperties": false,
+          "properties": {
+            "op": {
+              "const": "compact",
+              "description": "Drop the state's aged-out history until the node is back under its compact target (compact.go). The op carries nothing — the drops are deterministic from the state and the server time — and it travels alone, one op in a patch, because it replaces the whole document. It is the one patch admitted over the size target, and only when it strictly shrinks the node."
+            }
+          }
         }
       ]
     },

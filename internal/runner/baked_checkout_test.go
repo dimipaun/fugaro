@@ -322,7 +322,7 @@ func TestBakedMissingFallsBackToClone(t *testing.T) {
 	h := newHarness(t, "", nil)
 	h.deps.Local = false
 	h.deps.Project = "aurora"
-	h.deps.Execution = cloudRunExecution(gcp.JobName(repoSlug, gcp.WorkflowVariant("app", "")))
+	h.deps.Execution = cloudRunExecution(gcp.JobName(repoSlug, "app"))
 	h.deps.Env = append(h.deps.Env, "CLOUD_RUN_EXECUTION=exec-1")
 	other := bakedDir(t, h, mustSlug("github", "evil/other"))
 	testutil.Git(t, filepath.Dir(other), "clone", "--quiet", h.remote, other)
@@ -359,7 +359,7 @@ func TestBakedCheckoutPerSlugPathRemovesTheOtherBakedRepos(t *testing.T) {
 	h := newHarness(t, "", nil)
 	h.deps.Local = false
 	h.deps.Project = "aurora"
-	h.deps.Execution = cloudRunExecution(gcp.JobName(repoSlug, gcp.WorkflowVariant("app", "")))
+	h.deps.Execution = cloudRunExecution(gcp.JobName(repoSlug, "app"))
 	h.deps.Env = append(h.deps.Env, "CLOUD_RUN_EXECUTION=exec-1")
 	own := bakedDir(t, h, repoSlug)
 	testutil.Git(t, filepath.Dir(own), "clone", "--quiet", h.remote, own)

@@ -993,7 +993,7 @@ func Retain(s State, now time.Time) State {
 	// caller that kept the state it passed in would go on reading one that no
 	// longer matches what is stored, down to a digest it hands a launcher.
 	s = s.Clone()
-	s.WorkItems, s.Archived = retainItems(s, now)
+	s.WorkItems, s.Archived, _ = retainItems(s, now)
 	s.Decisions = retainDecisions(s.Decisions, now)
 	s.Facts = retainFacts(s.Facts)
 	s.Intents = retainIntents(s, now)
@@ -1003,11 +1003,15 @@ func Retain(s State, now time.Time) State {
 }
 
 // retainItems archives the finished items past keptTerminal and drops the
-// oldest archived entries past keptArchived. An item another item still in the
-// list depends on is never archived, and neither is one an approval still
-// stands on: the first would leave the dependent naming an item the document
-// no longer carries, the second would take the approval away with it.
-func retainItems(s State, now time.Time) ([]WorkItem, []Archived) {
+// oldest archived entries past keptArchived, reporting how many archived entries
+// the trim took so a compaction can record the drop (Compact): an archive trim
+// is the only drop of a node whose finished work is already archived, and a
+// report that left it uncounted would call such a compaction a no-op and throw
+// the shrink away. An item another item still in the list depends on is never
+// archived, and neither is one an approval still stands on: the first would
+// leave the dependent naming an item the document no longer carries, the second
+// would take the approval away with it.
+func retainItems(s State, now time.Time) ([]WorkItem, []Archived, int) {
 	work, archived := s.WorkItems, s.Archived
 	finished := 0
 	for _, w := range work {
@@ -1037,10 +1041,12 @@ func retainItems(s State, now time.Time) ([]WorkItem, []Archived) {
 			break
 		}
 	}
+	trimmed := 0
 	if len(archived) > keptArchived {
+		trimmed = len(archived) - keptArchived
 		archived = archived[len(archived)-keptArchived:]
 	}
-	return work, archived
+	return work, archived, trimmed
 }
 
 // retainDecisions drops the oldest resolved decisions past keptResolved, but
@@ -1169,34 +1175,42 @@ func protectedIntent(s State, it Intent, now time.Time) bool {
 // empty brief is not a document this release reads back, and the entry it
 // would leave in the archived list is room the node is short of.
 func shrink(s *State, now time.Time) bool {
+	_, ok := shrinkOne(s, now)
+	return ok
+}
+
+// shrinkOne is one step of shrink, and it names the section it dropped from so
+// that a compaction can report what each step cost (Compact). The kinds are the
+// section names the state's own document uses.
+func shrinkOne(s *State, now time.Time) (string, bool) {
 	if len(s.Archived) > 0 {
 		s.Archived = s.Archived[1:]
-		return true
+		return "archived", true
 	}
 	for i, d := range s.Decisions {
 		if d.Resolved() && !countedDecision(d, now) {
 			s.Decisions = append(s.Decisions[:i], s.Decisions[i+1:]...)
-			return true
+			return "decisions", true
 		}
 	}
 	for i, w := range s.WorkItems {
 		if archivable(s.WorkItems, s.Intents, w) == nil {
 			s.WorkItems = append(s.WorkItems[:i], s.WorkItems[i+1:]...)
-			return true
+			return "items", true
 		}
 	}
 	for i, it := range s.Intents {
 		if !protectedIntent(*s, it, now) {
 			s.Intents = append(s.Intents[:i], s.Intents[i+1:]...)
-			return true
+			return "intents", true
 		}
 	}
 	if len(s.Facts) > 0 {
 		keys := sortedKeys(s.Facts)
 		delete(s.Facts, keys[len(keys)-1])
-		return true
+		return "facts", true
 	}
-	return false
+	return "", false
 }
 
 // archivable reports whether an item may leave the list it is in, and the

@@ -244,12 +244,12 @@ func TestCapsCountedAcrossNodes(t *testing.T) {
 // outside, so a backlog at its bound is a state the daemon must survive rather
 // than one it writes).
 //
-// The backlog under test is over MaxStateBytes, which no write of this release
-// can leave on a node (validate.go refuses the document on both sides), so the
-// tick meets it as the reading OverCap exists for: a frozenStore hands it back
-// as it stands. What the cycle does with it is the whole assertion — the item
-// beside it starts, the blocked node is planned from for nothing and is not
-// written to at all.
+// The backlog under test is over MaxStateBytes, and the cycle meets it through
+// the reading OverCap exists for: a frozenStore hands it back as it stands, and
+// the compaction (compact.go) is the state node's alone, so a node beside it is
+// never rewritten to fit. What the cycle does with it is the whole assertion —
+// the item beside it starts, the blocked node is planned from for nothing and
+// is not written to at all.
 //
 // Mutation: read OverCap over the project rather than over the node being
 // planned (or drop it from planNode) and the state node starts nothing because

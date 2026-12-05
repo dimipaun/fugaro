@@ -102,7 +102,7 @@ func TestABatchRunIsPlacedByItsDeployedJob(t *testing.T) {
 	slug := identitySlug(t, "github", "acme/app")
 	p := policyOf(map[string]config.JobProfile{projectpolicy.DefaultProfileName: profileOf("github")})
 	shared := gcp.ProjectJobName(projectpolicy.DefaultProfileName, "github", "")
-	perRepo := gcp.JobName(slug, gcp.WorkflowVariant(identityWorkflow, ""))
+	perRepo := gcp.JobName(slug, identityWorkflow)
 	for _, tc := range []struct {
 		name        string
 		deployed    string
@@ -248,7 +248,7 @@ func TestACloudRunIsPlacedByItsOwnExecution(t *testing.T) {
 	slug := identitySlug(t, "github", "acme/app")
 	p := policyOf(map[string]config.JobProfile{projectpolicy.DefaultProfileName: profileOf("github")})
 	shared := gcp.ProjectJobName(projectpolicy.DefaultProfileName, "github", "")
-	perRepo := gcp.JobName(slug, gcp.WorkflowVariant(identityWorkflow, ""))
+	perRepo := gcp.JobName(slug, identityWorkflow)
 
 	t.Run("the run stays in the job the platform reported", func(t *testing.T) {
 		r := identityRun(t, perRepo, slug, nil, p, true)
