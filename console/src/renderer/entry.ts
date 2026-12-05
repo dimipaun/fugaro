@@ -95,10 +95,7 @@ import { readStream } from './stream'
 import type { StreamPaint, StreamWhole } from './stream'
 import { drawWizard } from './wizard/wizard'
 import type { NewOps, NewOpsReply, SettingsEditorOutcome } from '../shared/new-ops'
-import { readGate } from './gating'
-import { disabledWrite } from './writes'
 import type { CompatibilityBridge, MountLike, ScreenGate } from './app'
-import type { Gate } from './gating'
 import { formatReading, measured, notional, readNumber, unavailable } from '../shared/availability'
 import type { Reading } from '../shared/availability'
 import { rigorIndex } from '../shared/rigor'
@@ -119,7 +116,7 @@ import type {
   RunsSummaryView,
 } from '../shared/schema'
 import { sanitizeRefusal } from '../shared/sanitize'
-import { LIVE_STALE_AFTER_SECONDS, BurnHistory, HourHistory, buildLiveModel, renderLive } from './screens/live'
+import { KILLED_FLAG, LIVE_STALE_AFTER_SECONDS, BurnHistory, HourHistory, buildLiveModel, renderLive } from './screens/live'
 import type { FeedHealth, LiveModel } from './screens/live'
 import { isLiveFilterField, isLiveSortColumn, sortLiveTableInSession, toggleLiveFilterInSession } from './screens/live-filter'
 import {
@@ -231,20 +228,22 @@ import {
 } from './screens/launch'
 import type { LaunchControl, LaunchFields, LaunchTyped, LaunchView } from './screens/launch'
 import {
-  GRAPH_PINCH_STEP,
+  GRAPH_NO_PAN,
   GRAPH_REFRESH_MS,
   GRAPH_SCOPE_ALL,
   GRAPH_SCOPE_CONTROL_CLASS,
   GRAPH_SCOPE_PLAN,
-  GRAPH_ZOOM_STEP,
   SVG_NAMESPACE_URI,
   graphScreen,
+  moveView,
   runIdsIn,
   scopeOf,
   tabKey,
   tabOf,
+  viewBoxNumbers,
+  wheelViewGesture,
 } from './screens/graph'
-import type { GraphScreen, GraphScope } from './screens/graph'
+import type { GraphScreen, GraphScope, ViewGesture } from './screens/graph'
 import type { GraphTab, WindowExpand } from './graph/model'
 import {
   MOVE_CANCEL_CLASS,
@@ -275,8 +274,6 @@ import { NOTICE_HIDE_DETAILS, NOTICE_SHOW_DETAILS } from '../shared/notice'
 import type { DrawnNotice } from '../shared/notice'
 import { decodePlanWindow } from '../shared/planwindow'
 import type { PlanWindowDocument } from '../shared/planwindow'
-import { FLEET_HALT_METHOD, HALT_OUTCOME_KINDS } from '../shared/halt'
-import type { HaltOutcome, HaltOutcomeKind } from '../shared/halt'
 
 /**
  * CONSOLE_THEME is the theme every drawing is made for. It is one word rather
@@ -655,35 +652,6 @@ export function launchBridgeFrom(fugaro: unknown): LaunchBridge {
 }
 
 /**
- * HaltBridge is the header's More menu's one write: `fleet.halt`, the fleet halt
- * the console gained in the late-november plan (HM1; C-HALT's contract,
- * `src/shared/halt.ts`). It is a bridge of its own for `LaunchBridge`'s reason:
- * `ReadBridge` is the reads a screen is drawn from, and this one is **a kill** --
- * `budget kill --all`, driven from the main process's confirm window, which is
- * the only door to it (D3530, D3531).
- *
- * **It takes no argument.** The project the halt lands in is the main process's
- * own read of the active installation (`HaltDeps.project`), never a renderer's:
- * a renderer cannot name a scope, a reason or a repository, so the object passed
- * here is empty and there is no payload to get wrong. The member is named by the
- * contract's own constant, one spelling for the operation, the preload property
- * and this call.
- *
- * It is answered the way the other bridges' members are: a member the window
- * does not carry -- a console older than this one, a bridge with no such method
- * -- and a call that fails to answer are both `null`, which `haltLineOf` reads
- * as a halt this console could not read rather than as one that happened.
- */
-export interface HaltBridge {
-  haltFleet(): Promise<unknown>
-}
-
-export function haltBridgeFrom(fugaro: unknown): HaltBridge {
-  const ask = (name: string, args: Readonly<Record<string, unknown>>): Promise<unknown> => askMember(fugaro, name, args)
-  return { haltFleet: () => ask(FLEET_HALT_METHOD, {}) }
-}
-
-/**
  * LicenceBridge is the Project tab's second write: `licence.editor.open`, the
  * window a renewed licence key is pasted into (the subscriptions plan's S2.7,
  * D3549). It is a bridge of its own rather than a member of `ReadBridge` for
@@ -1054,23 +1022,51 @@ function keydownOn(node: Element, listener: (event: KeyEventLike) => void): void
 }
 
 /**
- * WheelEventLike is the three fields the graph's zoom reads off a wheel event:
- * the direction of the scroll (`deltaY`, whose sign is what says in or out) and
- * `ctrlKey`, which a browser sets when the gesture that produced the event was a
- * **pinch** rather than a wheel -- one listener covers both for that reason, and
- * the two differ only in the step they take. `deltaY`'s magnitude is deliberately
- * not read: a trackpad reports a stream of small deltas and a wheel reports one
- * big one, and a zoom that scaled with either would be a different zoom on every
- * machine.
+ * WheelEventLike is the four fields the graph's pan and zoom read off a wheel
+ * event: the two deltas (`deltaX` and `deltaY`, the sign of each saying which
+ * way a two-finger scroll moved), and `ctrlKey`, which a browser sets when the
+ * gesture that produced the event was a **pinch** or a Ctrl-scroll rather than a
+ * plain scroll -- one listener covers all of them (`wheelViewGesture`), and the
+ * modifier is the only thing that tells a zoom from a pan. A delta's magnitude
+ * is deliberately not read: a trackpad reports a stream of small deltas and a
+ * wheel reports one big one, and a zoom that scaled with either would be a
+ * different zoom on every machine.
  *
  * Structural, for the reason `KeyEventLike` is: a case drives this under
  * `vitest` with an object it built.
  */
 export interface WheelEventLike {
+  readonly deltaX: number
   readonly deltaY: number
   readonly ctrlKey: boolean
   preventDefault(): void
 }
+
+/**
+ * PointerEventLike is the two fields a drag-pan reads off a pointer event: where
+ * the pointer is. It carries no button test: the pane is a surface, and a press
+ * anywhere on it starts a pan -- a card's own click survives because a press that
+ * never moved past `GRAPH_DRAG_THRESHOLD` is a click and not a pan (the click
+ * guard in `wireGraph`).
+ *
+ * Structural, for the reason `KeyEventLike` is: a case drives this under
+ * `vitest` with an object it built, and a real `PointerEvent` satisfies it.
+ */
+export interface PointerEventLike {
+  readonly clientX: number
+  readonly clientY: number
+  preventDefault(): void
+  stopPropagation(): void
+}
+
+/**
+ * GRAPH_DRAG_THRESHOLD is how far a pointer must move, in screen pixels, before
+ * a press on the canvas is a pan rather than a click. A trackpad or a mouse
+ * drifts a pixel or two under a press, so a guard that panned on any movement
+ * would pan by that pixel and swallow the card's click: a drag shorter than this
+ * moves nothing and leaves the click for the card.
+ */
+const GRAPH_DRAG_THRESHOLD = 4
 
 /**
  * DragEventLike is the one field of a drag this file reads: the transfer a
@@ -1099,6 +1095,13 @@ function dragOn(node: Element, name: string, listener: (event: DragEventLike) =>
  * argument as `Event`, which declares none of the fields this handler reads. */
 function wheelOn(node: Element, listener: (event: WheelEventLike) => void): void {
   node.addEventListener('wheel', listener as unknown as EventListener, { passive: false })
+}
+
+/** pointerOn attaches a pointer listener to a real node, with the same cast and
+ * for the same reason `keydownOn` documents: `Element`'s signature types the
+ * argument as `Event`, which declares none of the fields this handler reads. */
+function pointerOn(node: Element, name: string, listener: (event: PointerEventLike) => void): void {
+  node.addEventListener(name, listener as unknown as EventListener)
 }
 
 /**
@@ -2318,43 +2321,11 @@ export const GAUGE_BAR_CLASS = 'console-gauge-bar'
 export const GAUGE_TRACK_CLASS = 'console-gauge-track'
 export const GAUGE_FILL_CLASS = 'console-gauge-fill'
 export const GAUGE_CAP_CLASS = 'console-gauge-cap'
-export const MORE_CLASS = 'console-more'
-export const MORE_BUTTON_CLASS = 'console-more-button'
-export const MORE_MENU_CLASS = 'console-more-menu'
-export const MORE_MENU_ID = 'console-more-menu'
-export const MORE_ITEM_CLASS = 'console-more-item'
-export const MORE_OUTCOME_CLASS = 'console-more-outcome'
 
 export const WORDMARK_TEXT = 'fugaro'
 export const SWITCHER_TITLE = 'Switch installation'
 export const GAUGE_LABEL = 'GLOBAL'
 export const GAUGE_NAME = 'Global budget today'
-export const MORE_LABEL = 'More'
-export const MORE_TITLE = 'More actions'
-export const HALT_LABEL = 'Halt fleet'
-
-/** HALT_RESUME_COMMAND is the one command that clears the switch the halt sets,
- * and it is named because the console cannot run it: `budget resume` stays on
- * `NEVER_REACHABLE` (D3530), so the outcome line is the whole of how an operator
- * learns what to do next. */
-export const HALT_RESUME_COMMAND = 'fugaro budget resume --all'
-
-/** HALTED_LINE is what the menu's one line says after a halt (D3544). */
-export const HALTED_LINE = `Halted. Resume with ${HALT_RESUME_COMMAND}`
-
-/** The other two lines a halt answers with: nothing was halted (Cancel, the
- * window closed), and a second call while a dialog was already open (C-HALT's
- * `busy`, which opens no second window). */
-export const HALT_NOTHING_LINE = 'Nothing was halted.'
-export const HALT_BUSY_LINE = 'A halt is already being asked about.'
-
-/** HALT_UNREADABLE is the console's sentence for an answer that is this
- * console's envelope but not an outcome: an outcome kind outside
- * `HALT_OUTCOME_KINDS`, a missing `kind`, or a `count`/`error` of the wrong
- * shape. A reply that is no envelope at all is `READ_UNREADABLE`'s, one layer
- * out. A line is never drawn from a halt this console did not read -- claiming
- * one that did not happen is the one thing this control must not do. */
-export const HALT_UNREADABLE = 'the console could not read the answer to this halt'
 
 /** GAUGE_WIDTH and GAUGE_HEIGHT are the gauge's drawn size in CSS pixels, and
  * its SVG's user units: the fill's width is an attribute in those units, because
@@ -2630,193 +2601,6 @@ export function drawWordmark(surface: DomSurface, home: () => void): DomElement 
   return link
 }
 
-/** isHaltKind is the closed read of the contract's four kinds
- * (`HALT_OUTCOME_KINDS`): a kind outside them is not an outcome this build
- * draws, and the read that meets one draws the console's own sentence. */
-function isHaltKind(value: unknown): value is HaltOutcomeKind {
-  return typeof value === 'string' && (HALT_OUTCOME_KINDS as readonly string[]).includes(value)
-}
-
-/** numberOrNull is one `HaltOutcome` field that is a number or `null`, and
- * `undefined` for anything else -- which the reader below turns into the
- * unreadable sentence rather than into a zero. */
-function numberOrNull(value: unknown): number | null | undefined {
-  if (value === null) return null
-  return typeof value === 'number' ? value : undefined
-}
-
-/** stringOrNull is the same for the outcome's one sentence. */
-function stringOrNull(value: unknown): string | null | undefined {
-  if (value === null) return null
-  return typeof value === 'string' ? value : undefined
-}
-
-/**
- * haltOutcome reads C-HALT's `HaltOutcome` out of one reply's data, or `null`
- * when what arrived is not one: a missing `kind`, a kind outside the closed
- * four, or a `count`/`error` of some other shape. The read is deliberately
- * **closed on the kind and open on the rest** -- a field this build does not
- * know is ignored (CLAUDE.md), while the one field that decides whether a line
- * claims a halt is checked against the contract's own list.
- */
-function haltOutcome(data: unknown): HaltOutcome | null {
-  const value =
-    typeof data === 'object' && data !== null && !Array.isArray(data)
-      ? (data as Record<string, unknown>)
-      : null
-  if (value === null || !isHaltKind(value['kind'])) return null
-  const count = numberOrNull(value['count'])
-  if (count === undefined) return null
-  const error = stringOrNull(value['error'])
-  if (error === undefined) return null
-  return { kind: value['kind'], count, error }
-}
-
-/**
- * haltLineOf is the one line the More menu draws for a halt: the outcome read
- * out of `fleet.halt`'s reply. Every door out of it is a sentence, so a click
- * always answers something an operator can read.
- *
- * **A `halted` line names the resume command** (D3544): clearing the switch is
- * not the console's to do (`budget resume` stays on `NEVER_REACHABLE`), so the
- * line is where the operator learns the one command that undoes it. A `refused`
- * halt draws the CLI's own sentence -- one line, the contract's `error` -- and a
- * `cancelled` one says plainly that nothing was halted, which is what the
- * operator chose.
- */
-export function haltLineOf(reply: unknown): string {
-  const answer = replyData(reply)
-  if (!answer.ok) return textOf(answer.sentence, 'the halt’s refusal')
-  const outcome = haltOutcome(answer.data)
-  if (outcome === null) return HALT_UNREADABLE
-  if (outcome.kind === 'halted') return HALTED_LINE
-  if (outcome.kind === 'cancelled') return HALT_NOTHING_LINE
-  if (outcome.kind === 'busy') return HALT_BUSY_LINE
-  const refusal = outcome.error === null ? '' : textOf(outcome.error, 'the halt’s refusal')
-  return refusal === '' ? HALT_UNREADABLE : refusal
-}
-
-/**
- * drawMore draws the header's More menu (the late-november plan's HM1, D3544): a
- * button at the row's right end whose menu holds the console's rare
- * project-level actions -- today one, Halt fleet.
- *
- * **The halt is a write the console performs**, and it is why this control looks
- * the way it does: it is a real button the moment the caller's own role allows
- * it (`roles.can('manage-project')` -- `budget kill --all` is a project-level
- * change, RB4), and it goes through `disabledWrite` with the gate's own clause
- * when the role does not (the same sentence every other gated control draws).
- * Choosing it asks the main process for the halt (`HaltBridge`), which opens its
- * own confirm window (HM2) and answers the outcome this menu draws.
- *
- * **The menu is the switcher's disclosure.** `aria-expanded` on the button,
- * `hidden` on the menu, Escape and a click outside fold it -- the same three
- * behaviours `drawSwitcher` implements, deliberately, so a reader of one has
- * read the other. The one difference is the outcome line: it is **in the
- * header**, not in the menu, because choosing the item folds the menu (the
- * confirm window is what the operator reads next) and a line drawn inside it
- * would be drawn nowhere. It is `aria-live`, like every other outcome this
- * console draws, so an answer that lands while the operator is looking at the
- * window in front of them is still announced.
- */
-export function drawMore(
-  surface: DomSurface,
-  document: Document,
-  roles: Gate,
-  bridge: HaltBridge,
-): DomElement {
-  const factory = surface.factory
-  const root = factory.create('div')
-  root.setAttribute('class', MORE_CLASS)
-
-  const trigger = factory.create('button')
-  trigger.setAttribute('class', MORE_BUTTON_CLASS)
-  trigger.setAttribute('type', 'button')
-  trigger.setAttribute('title', MORE_TITLE)
-  trigger.setAttribute('aria-haspopup', 'menu')
-  trigger.setAttribute('aria-expanded', 'false')
-  trigger.setAttribute('aria-controls', MORE_MENU_ID)
-  // The burger is decoration: a glyph in the button's text would be read out as
-  // part of its name, so it is drawn `aria-hidden` and the word "More" is the
-  // name.
-  const glyph = factory.createNS('svg')
-  glyph.setAttribute('width', '16')
-  glyph.setAttribute('height', '16')
-  glyph.setAttribute('viewBox', '0 0 16 16')
-  glyph.setAttribute('aria-hidden', 'true')
-  for (const d of ['M2 4 H14', 'M2 8 H14', 'M2 12 H14']) {
-    const stroke = factory.createNS('path')
-    stroke.setAttribute('d', d)
-    glyph.append(stroke)
-  }
-  const name = factory.create('span')
-  name.textContent = MORE_LABEL
-  trigger.append(glyph)
-  trigger.append(name)
-
-  const menu = factory.create('div')
-  menu.setAttribute('class', MORE_MENU_CLASS)
-  menu.setAttribute('id', MORE_MENU_ID)
-  menu.setAttribute('hidden', '')
-
-  const outcome = factory.create('span')
-  outcome.setAttribute('class', MORE_OUTCOME_CLASS)
-  outcome.setAttribute('aria-live', 'polite')
-  outcome.textContent = ''
-
-  const close = (focusButton: boolean): void => {
-    menu.setAttribute('hidden', '')
-    trigger.setAttribute('aria-expanded', 'false')
-    if (focusButton) trigger.focus()
-  }
-
-  const choose = async (): Promise<void> => {
-    close(false)
-    outcome.textContent = haltLineOf(await bridge.haltFleet())
-  }
-
-  const decision = roles.can('manage-project')
-  if (decision.allowed) {
-    const item = factory.create('button')
-    item.setAttribute('class', MORE_ITEM_CLASS)
-    item.setAttribute('type', 'button')
-    item.textContent = HALT_LABEL
-    surface.nodeOf(item).addEventListener('click', () => {
-      void choose()
-    })
-    menu.append(item)
-  } else {
-    menu.append(disabledWrite(factory, MORE_ITEM_CLASS, HALT_LABEL, null, decision))
-  }
-
-  root.append(trigger)
-  root.append(menu)
-  root.append(outcome)
-
-  surface.nodeOf(trigger).addEventListener('click', () => {
-    if (trigger.getAttribute('aria-expanded') === 'true') {
-      close(false)
-      return
-    }
-    menu.removeAttribute('hidden')
-    trigger.setAttribute('aria-expanded', 'true')
-  })
-  keydownOn(surface.nodeOf(root), (event: KeyEventLike) => {
-    if (event.key !== 'Escape' || trigger.getAttribute('aria-expanded') !== 'true') return
-    event.preventDefault()
-    close(true)
-  })
-  const node = surface.nodeOf(root)
-  document.addEventListener('click', (event: Event) => {
-    if (trigger.getAttribute('aria-expanded') !== 'true') return
-    const target = event.target as Node | null
-    if (target !== null && typeof node.contains === 'function' && node.contains(target)) return
-    close(false)
-  })
-
-  return root
-}
-
 // ---------------------------------------------------------------------------
 // The dashboard (desktop-console plan Task 3.4c).
 // ---------------------------------------------------------------------------
@@ -3034,15 +2818,17 @@ export function feedHealthOf(receivedAt: unknown, at: string): FeedHealth {
  * drawing: `renderLive` draws a kill banner exactly when the model carries one,
  * so a model with none cannot draw one however the screen is written later.
  *
- * Both places the banner lives are cleared -- the project's own bar
- * (`LiveModel.total.kill`) and each repository's (`LiveRepoRow.kill`) -- because
- * a screen that cleared one of the two would still be showing the kill switch.
+ * Every place the kill state reaches the screen is cleared -- the project's own
+ * bar (`LiveModel.total.kill`), each repository's (`LiveRepoRow.kill`), and the
+ * `KILLED_FLAG` a killed repository's runs carry (`LiveRunRow.flags`) -- because
+ * a screen that cleared one of the three would still be showing the kill switch.
  */
 export function killWithheld(model: LiveModel): LiveModel {
   return {
     ...model,
     total: { ...model.total, kill: null },
     repos: model.repos.map((repo) => ({ ...repo, kill: null })),
+    runs: model.runs.map((run) => ({ ...run, flags: run.flags.filter((flag) => flag !== KILLED_FLAG) })),
   }
 }
 
@@ -3157,18 +2943,11 @@ export async function bootDashboard(scope: DashboardScope): Promise<void> {
     theme: CONSOLE_THEME,
   })
   if (gate.compatibility.mode === 'refused') return
-  // The caller's own role (RB4, D2907; the read is WH1's `user ls --me --json`):
-  // read once, here, off the version line the handshake already has, so the
-  // header's write control is drawn with the role the CLI published rather than
-  // with a guess. With no answer -- a CLI below `WHOAMI_CLI_FLOOR`, which is
-  // unset until a release carries `--me`, a refusal, a bridge that cannot ask --
-  // the gate allows every action and every control is drawn as it always was.
-  // One door is built and both callers share it: the gate's own read here, and
-  // the screens that ask a new operation when a control is pressed (`entry
-  // .ts`'s `DashboardDeps.ops`). Building it twice would be two objects with one
-  // behaviour, and the door holds nothing.
+  // One door is built and every caller shares it: the screens that ask a new
+  // operation when a control is pressed (`entry.ts`'s `DashboardDeps.ops`).
+  // Building it twice would be two objects with one behaviour, and the door
+  // holds nothing.
   const ops = newOpsFrom(scope.fugaro)
-  const roles = await readGate(ops, gate.compatibility.cliVersion)
   const bridge = readBridgeFrom(scope.fugaro)
   let installation: unknown
   try {
@@ -3236,13 +3015,11 @@ export async function bootDashboard(scope: DashboardScope): Promise<void> {
     document: scope.document,
     surface,
     gate,
-    roles,
     bridge,
     ops,
     rail,
     railBridge,
     launchBridge: launchBridgeFrom(scope.fugaro),
-    haltBridge: haltBridgeFrom(scope.fugaro),
     moveBridge: moveBridgeFrom(scope.fugaro),
     licenceBridge: licenceBridgeFrom(scope.fugaro),
     rows,
@@ -3347,14 +3124,11 @@ interface LaunchNow {
  * that the wiring can be read -- and driven -- apart from the startup. */
 interface DashboardDeps {
   /** header is the shell's header row: the wordmark and the switcher are in
-   * it, and the dashboard appends the navigation, the gauge and Halt fleet. */
+   * it, and the dashboard appends the navigation and the gauge. */
   readonly header: DomElement
   readonly document: Document
   readonly surface: DomSurface
   readonly gate: ScreenGate
-  /** roles is the caller's own role, read at startup (RB4, D2907): the reason a
-   * write control this console draws is disabled for is `roles.can(action)`. */
-  readonly roles: Gate
   readonly bridge: ReadBridge
   /** ops is the C-OPS door to the nine new operations (`newOpsFrom`), built once
    * at startup and handed down rather than rebuilt by each screen: the read is
@@ -3372,10 +3146,6 @@ interface DashboardDeps {
   /** launchBridge is the Live view's one write (`run.launch`, V2.5.1b), the
    * only operation of this console that spends money. */
   readonly launchBridge: LaunchBridge
-  /** haltBridge is the header More menu's one write (`fleet.halt`, HM1): the
-   * fleet halt, whose only reachable form is `budget kill --all` behind the main
-   * process's confirm window (D3530). */
-  readonly haltBridge: HaltBridge
   /** moveBridge is the Graph screen's own write (`roadmap.move`, GV3.2): the
    * console's third write, and the one that changes what every other console of
    * the project is drawn from. */
@@ -3413,7 +3183,7 @@ interface DashboardDeps {
  * figures in it rather than at an empty panel that fills in later.
  */
 async function mountDashboard(deps: DashboardDeps): Promise<void> {
-  const { document, surface, gate, roles, bridge, ops, rail, railBridge, launchBridge, haltBridge, moveBridge, licenceBridge, wiring, navigator, header } =
+  const { document, surface, gate, bridge, ops, rail, railBridge, launchBridge, moveBridge, licenceBridge, wiring, navigator, header } =
     deps
   const factory = surface.factory
   const theme = CONSOLE_THEME
@@ -3847,18 +3617,12 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
     showAddProject()
   }
 
-  // The gauge and the More menu close the header row. The gauge's figures are
-  // the global budget the console already reads: the Live frame's total on every
-  // poll, and `budget show`'s global block when Spend or Projects reads it.
+  // The gauge closes the header row. The gauge's figures are the global budget
+  // the console already reads: the Live frame's total on every poll, and
+  // `budget show`'s global block when Spend or Projects reads it.
   const gauge = drawGauge(surface, hidesView(gate.compatibility, 'caps'))
   setGauge = gauge.set
   header.append(gauge.root)
-  // The More menu is the header's only halt (HM1, D3544, D3548), and a mode that
-  // withholds the kill controls draws none of it: its one item is the halt, so a
-  // More button with an empty menu would be a control that does nothing.
-  if (!hidesView(gate.compatibility, 'kill')) {
-    header.append(drawMore(surface, document, roles, haltBridge))
-  }
 
   // The view on screen is marked from the first paint, not only after the first
   // click: `markButtons` writes these attributes on every switch, and a
@@ -5851,7 +5615,7 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
     const fit = classed(drawn, 'graph-fit')[0]
     if (fit !== undefined) {
       surface.nodeOf(fit).addEventListener('click', () => {
-        redraw(screen.change({ zoom: 1 }), FIT_BUTTON)
+        redraw(screen.change({ zoom: 1, pan: GRAPH_NO_PAN }), FIT_BUTTON)
       })
     }
 
@@ -6070,20 +5834,87 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
       })
     }
 
-    // Zoom and pinch are one gesture in a browser: a wheel event, with
-    // `ctrlKey` set when what produced it was a pinch. The two differ only in
-    // the step, which is why they are one listener.
+    // Pan and zoom are one wheel event in a browser, and a drag is the same pan
+    // with a pointer under it (GF6). Every one of them writes the canvas's
+    // `viewBox` **in place** -- `moveView` -- so no node, edge or band is
+    // rebuilt and the keyboard, which none of these gestures names, stays where
+    // it was. A redraw would replace the whole tree on every tick; that is the
+    // shape this replaced. The pan and zoom are also kept in the screen
+    // (`storeView`), so a redraw something *else* causes paints the same view
+    // rather than recentring the picture under the gesture.
     const canvas = classed(drawn, 'graph-canvas')[0]
     if (canvas !== undefined) {
-      wheelOn(surface.nodeOf(canvas), (event: WheelEventLike) => {
-        if (event.deltaY === 0) return
+      const node = surface.nodeOf(canvas)
+
+      /** storeView writes one gesture onto the canvas element and keeps the
+       * view it left in the screen: `moveView` rewrites the `viewBox` in place
+       * (so no node is rebuilt) and hands back the pan and zoom, and
+       * `screen.view` stores them without a redraw, so the next redraw that
+       * something else causes paints the picture where the gesture put it. */
+      const storeView = (gesture: ViewGesture): void => {
+        const stored = moveView(canvas, gesture)
+        if (stored === null) return
+        screen.view(stored.pan, stored.zoom)
+      }
+
+      wheelOn(node, (event: WheelEventLike) => {
+        const gesture = wheelViewGesture(event)
+        if (gesture === null) return
         event.preventDefault()
-        const step = event.ctrlKey ? GRAPH_PINCH_STEP : GRAPH_ZOOM_STEP
-        const zoom = screen.current.zoom * (event.deltaY < 0 ? step : 1 / step)
-        // A wheel is a pointer gesture and names no element of its own: the
-        // keyboard goes back to whatever it was on.
-        redraw(screen.change({ zoom }), stopNow())
+        storeView(gesture)
       })
+
+      /** panUnit is how many of the picture's own units one screen pixel is, for
+       * the drag: a drag moves the picture under the pointer, so a 100 px drag
+       * of a picture drawn 1000 units wide moves the view 100 * unit. It is read
+       * off the element when the window can measure it, and off the intrinsic
+       * `width` attribute otherwise -- a test's fake element has no box. */
+      const panUnit = (): number => {
+        const view = viewBoxNumbers(canvas.getAttribute('viewBox') ?? '')
+        if (view === null) return 1
+        const box = (node as unknown as { getBoundingClientRect?: () => { width: number } }).getBoundingClientRect?.()
+        const width = box?.width ?? Number(canvas.getAttribute('width'))
+        return Number.isFinite(width) && width > 0 ? view.width / width : 1
+      }
+
+      let drag: { readonly x: number; readonly y: number } | null = null
+      let panned = false
+      pointerOn(node, 'pointerdown', (event: PointerEventLike) => {
+        drag = { x: event.clientX, y: event.clientY }
+        panned = false
+      })
+      pointerOn(node, 'pointermove', (event: PointerEventLike) => {
+        if (drag === null) return
+        const dx = drag.x - event.clientX
+        const dy = drag.y - event.clientY
+        // A press that has not moved past the threshold is still a click: it
+        // pans nothing, so the card's own click is left for the card.
+        if (!panned && Math.hypot(dx, dy) < GRAPH_DRAG_THRESHOLD) return
+        const unit = panUnit()
+        storeView({ kind: 'pan', dx: dx * unit, dy: dy * unit })
+        drag = { x: event.clientX, y: event.clientY }
+        panned = true
+      })
+      const endDrag = (): void => {
+        drag = null
+      }
+      pointerOn(node, 'pointerup', endDrag)
+      pointerOn(node, 'pointerleave', endDrag)
+      // A drag that moved the picture is not a click on a card: the press that
+      // started it is the same pointer, so the card's own click would select the
+      // task the pan just moved away from. The capture listener sees the click
+      // before the card's and swallows it once.
+      pointerOn(node, 'pointercancel', endDrag)
+      node.addEventListener(
+        'click',
+        ((event: Event) => {
+          if (!panned) return
+          panned = false
+          event.preventDefault()
+          event.stopPropagation()
+        }) as unknown as EventListener,
+        true,
+      )
     }
   }
 

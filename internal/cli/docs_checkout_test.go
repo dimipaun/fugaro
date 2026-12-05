@@ -123,26 +123,21 @@ func TestDocsCheckoutSaysWhatOldRevisionsCost(t *testing.T) {
 	}
 }
 
-// TestDocsCheckoutSaysWhetherCloneIsShipped (review M6/H2): the doc's claim
-// about the clone gate has to match the gate. cloneShipped
-// (`internal/cli/recipes_skew.go`) has been true since 0.9.0 — a clone job
-// can be deployed and a clone run launches — so a doc that still tells the
-// reader the option is not shipped sends them away from something that
-// works, which is the mirror image of the failure this test was written
-// for (a doc promising a switch the gate refuses). Flipping the gate back
-// fails it until the doc says so too.
-//
-// Mutation (run, restore): set cloneShipped back to false in
-// recipes_skew.go, or drop the "is shipped" sentence from docs/checkout.md
-// — the test fails on either, which is the point: the two have to move
-// together.
-func TestDocsCheckoutSaysWhetherCloneIsShipped(t *testing.T) {
+// TestDocsCheckoutSaysCheckoutIsRetired: `checkout:` decides nothing since
+// IM1 retired it (F9, D3440) — every kind is dropped by the resolution and
+// named in the one warning — so the doc must say so rather than present
+// baked/clone/shared as a key a workflow picks its code's route with. The
+// clone-shipped gate this file used to read (cloneShipped) went with the key.
+func TestDocsCheckoutSaysCheckoutIsRetired(t *testing.T) {
 	doc := docsCheckoutDoc(t)
-	saysShipped := strings.Contains(doc, "**`checkout: clone` is shipped**")
-	if saysShipped != cloneShipped {
-		t.Fatalf("docs/checkout.md says clone is shipped = %v, but cloneShipped = %v", saysShipped, cloneShipped)
+	for _, want := range []string{"`workflows.<name>.checkout`", "retired key"} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("docs/checkout.md does not say %q: the key it is named for is retired, and the doc has to say so", want)
+		}
 	}
-	if strings.Contains(doc, "is not shipped yet") {
-		t.Error("docs/checkout.md still says checkout: clone is not shipped yet")
+	for _, stale := range []string{"**`checkout: clone` is shipped**", "repo-level images are disabled"} {
+		if strings.Contains(doc, stale) {
+			t.Errorf("docs/checkout.md still carries %q, from the per-repository image the catalog replaced", stale)
+		}
 	}
 }
