@@ -2588,8 +2588,10 @@ func TestRepoAddressesMatchTheVertexServedGolden(t *testing.T) {
 	if slices.Contains(got, `module.repo.module.workflow["web"].google_secret_manager_secret_iam_member.job["npm-token"]`) {
 		t.Error("the vertex repository's job account holds an accessor on npm-token, which a real plan of its root does not: the flip is the ADDRESS's and not the service's, so the job gives up the workflow secret the run fetches even where the service serves it nothing (IS6, D3326)")
 	}
-	if slices.Contains(got, `module.repo.google_secret_manager_secret_iam_member.build["npm-token"]`) {
-		t.Error("the vertex repository's build account holds an accessor on npm-token, which a real plan of its root does not: its build request names no secret at all, because the container it would name is the retired project copy (IS6, D3324, D2077)")
+	// The build is not served (the build class is withdrawn: its account
+	// cannot mint the ID token the service asks for), so it keeps its mounts.
+	if !slices.Contains(got, `module.repo.google_secret_manager_secret_iam_member.build["github-app-key"]`) {
+		t.Error("the vertex repository's build account holds no accessor on its git credential, which its mounted build reads")
 	}
 	for _, unwanted := range []string{
 		"google_secret_manager_secret_iam_member.service[",
@@ -2749,6 +2751,7 @@ func repoRootDeployed(t *testing.T, agent, lc, mode string) RepoSpec {
 // and a vertex repository's root named no
 // google_cloud_run_v2_service_iam_member.credentials address at all.
 func TestWorkflowSecretsServedForVertex(t *testing.T) {
+	serveBuildClass(t)
 	in := repoRootInputs(t, repoRootVertexAgent)
 	in.LC = parseLC(t, repoRootLC)
 	in.Installation.CredentialsService = credentialsService()
@@ -3326,6 +3329,16 @@ func buildAccessors(rs RepoSpec) []string {
 	return out
 }
 
+// serveBuildClass fills the class list with the build's own class for one
+// test: the shipped list withdrew it (no build account may mint the ID token
+// the service asks for), and the mechanism stays tested for its return.
+func serveBuildClass(t *testing.T) {
+	t.Helper()
+	saved := config.BuildServedSecretClasses
+	config.BuildServedSecretClasses = []string{config.BuildSecretClassGit, config.BuildSecretClassBuild}
+	t.Cleanup(func() { config.BuildServedSecretClasses = saved })
+}
+
 // TestEmptyBuildListChangesNothing is the build flip's inert state pinned
 // (B4.9, D2076, D2077): while config.BuildServedSecretClasses is empty no
 // build takes anything from the credentials service, so a switched repository
@@ -3377,9 +3390,7 @@ func TestEmptyBuildListChangesNothing(t *testing.T) {
 // holds the request half) and the check job's mount goes with it (check.tf) —
 // while a repository the switch holds off keeps every one of them.
 func TestFilledBuildListDropsTheBuildAccessor(t *testing.T) {
-	if !config.BuildServesClass(config.BuildSecretClassBuild) {
-		t.Fatalf("config.BuildServedSecretClasses = %v and does not carry %q: B4.9's flip is what empties a switched repository's build account accessor list and makes its build fetch the credential from the service instead (D2076, D2077)", config.BuildServedSecretClasses, config.BuildSecretClassBuild)
-	}
+	serveBuildClass(t)
 	off := vaultSpecUnswitched(t)
 	on := repoRootServed(t, repoRootCascadeAgent, repoRootVaultLC, config.BudgetEnforce)
 	if on.Installation.CredentialsService == nil {
@@ -3406,9 +3417,7 @@ func TestFilledBuildListDropsTheBuildAccessor(t *testing.T) {
 // fetches the credential from the service instead, which is what the address
 // its environment now carries is for (B4.5's checkGitCredential).
 func TestFilledBuildListDropsTheCheckMounts(t *testing.T) {
-	if !config.BuildServesClass(config.BuildSecretClassGit) || !config.BuildServesClass(config.BuildSecretClassBuild) {
-		t.Fatalf("config.BuildServedSecretClasses = %v and does not carry %q and %q: the check job's mount goes with the git credential's own class, and its accessor is the build account's, which the build's class takes away (C2.3)", config.BuildServedSecretClasses, config.BuildSecretClassGit, config.BuildSecretClassBuild)
-	}
+	serveBuildClass(t)
 	off := vaultSpecUnswitched(t)
 	on := repoRootServed(t, repoRootCascadeAgent, repoRootServedLC, config.BudgetEnforce)
 	if off.Check == nil || on.Check == nil {
@@ -4210,9 +4219,7 @@ func TestOwnRemovalsAllowDeleteAdmitsTheVaultDrop(t *testing.T) {
 // guard's own inputs (an unswitched repository admits nothing, the class list
 // emptied admits nothing, and so does a plan the run could not read).
 func TestOwnRemovalsAllowDeleteAdmitsTheBuildDrop(t *testing.T) {
-	if !config.BuildServesClass(config.BuildSecretClassBuild) {
-		t.Fatalf("config.BuildServedSecretClasses = %v and does not carry %q: every row below is about the flip being filled (D2076, D2077)", config.BuildServedSecretClasses, config.BuildSecretClassBuild)
-	}
+	serveBuildClass(t)
 	switched, err := Repo(proxiedSandboxInputs(t, "", publishedNode(t, false, "workspace-b/other")))
 	if err != nil {
 		t.Fatal(err)

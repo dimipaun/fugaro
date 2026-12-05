@@ -210,6 +210,7 @@ func TestResolveForBuildRefusesWhenTheLayerBucketIsUnreadable(t *testing.T) {
 // `!gcp.ServedByCredentialsService(serviceURL)` line and the two unserved rows
 // refuse; drop `if !predates { return nil }` and every current row refuses.
 func TestTheBuildRefusesAServedBuildOnABaseThatPredatesTheFetch(t *testing.T) {
+	serveBuildClassCLI(t)
 	const service = "https://credentials.example.com"
 	for _, c := range []struct {
 		name, base, service string

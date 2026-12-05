@@ -101,6 +101,61 @@ was against the base branch's own `commands.test`, whose rest half still carried
 bound. The peak row above is still owed, and it is a measurement against whatever limit the
 profile sets.
 
+### 2026-12-05: the cli compile gets an absolute ceiling, not just a GC ratio
+
+`GOGC=50`, `GOMAXPROCS=2` and `-p 2` (2026-11-29, 2026-12-02) trade wall for headroom, but
+all three are relative knobs. `GOGC=50` still lets one compile of `internal/cli`'s test
+binary reach about 3.9 GiB, and a bigger live set grows past the 8 GiB job whatever the
+ratio; `-p` caps how many *packages* build at once and one package's own compile is a single
+`compile` process, so `-p 1` barely moves it. That compile — the one the rerun of a
+package-level `[build failed]` id makes — is what still ended runs as drafts.
+
+A probe of 2026-12-05, on a local Linux worker without a container (Go 1.27.1, 5 cores,
+7.9 GiB, about 3 GiB free under the probe, the package's dependency cache warm so only the
+test variant was rebuilt), measured one `go test -c ./internal/cli/`. `peak` is the whole
+process tree's high-water resident set (`ru_maxrss`), `wall` the command's.
+
+| env on the compile | peak | wall |
+| --- | --- | --- |
+| defaults (`GOGC=100`, `GOMAXPROCS` from the cgroup) | 5068 MiB | 64.5 s |
+| `GOGC=50` | 3968 MiB | 71.3 s |
+| `GOMEMLIMIT=6GiB` | 5267 MiB | 65.7 s |
+| `GOGC=50 GOMEMLIMIT=6GiB` | 3872 MiB | 70.9 s |
+| `-p 1` | 4890 MiB | 74.9 s |
+| `GOGC=50 -p 1` | 3891 MiB | 76.6 s |
+| `-gcflags='-N -l'` | 3633 MiB | 53.0 s |
+| `GOMEMLIMIT=3GiB` | 3255 MiB | 76.6 s |
+| `GOGC=50 GOMEMLIMIT=3GiB` | 3171 MiB | 80.5 s |
+| `GOGC=50 GOMAXPROCS=2 -p 2` (before this change) | killed (3235 MiB, `compile: signal: killed`) | 77.7 s |
+| `GOGC=50 GOMAXPROCS=2 GOMEMLIMIT=3GiB -p 2` (after) | 3208 MiB | 125.2 s |
+
+- `GOMEMLIMIT=6GiB` — 80% of the container, the usual advice for one long-lived service — is
+  above the compile's peak, so the runtime's target stays `GOGC`'s and the figure does not
+  move (5267 MiB, the default `GOGC`). It buys nothing here.
+- `GOMEMLIMIT=3GiB` binds: at the default `GOMAXPROCS` it takes the compile from 3968 MiB to
+  about 3.2 GiB. The step's own `GOMAXPROCS=2` already keeps the peak near 3.2 GiB, so the
+  before/after pair moves little (3235 → 3208 MiB) — but the before-run was *killed*, its
+  peak truncated at 3235 MiB, and the capped run finished. That is what the line adds:
+  `GOGC` is a ratio, so a bigger live set grows past the job whatever the ratio, and only
+  the absolute ceiling keeps the compile under it. It costs wall — 78 s → 125 s beside
+  `GOGC=50` and `-p 2` — which the 60m `timeouts.verify` has.
+- `-p 1` and `-gcflags='-N -l'` are not the fix. `-p 1` barely moves the peak (the compile is
+  one process); `-N -l` is the lightest compile but drops optimization and inlining from the
+  *tests'* binary too, and the rest half already runs 1465 s in the container.
+
+The empty run and `go vet` show the same shape. `go test -run XXX -count=1 ./internal/cli/`
+at the defaults was killed in the compiler (`compile: signal: killed`, the
+`[build failed]` the runs saw), and completed at `GOGC=50 GOMEMLIMIT=3GiB` (3183 MiB, 83.8 s).
+`go vet ./internal/cli/` is small either way (1891 MiB default, 1899 MiB capped): it analyzes
+the package without the test variant.
+
+`fugaro.yaml`'s `commands.test` therefore exports `GOMEMLIMIT=3GiB` beside `GOGC=50` and
+`GOMAXPROCS=2`, and so does `scripts/verify-rerun.sh`, which builds its own environment for
+the retry and is the path that rebuilds a `[build failed]` package. The peak row above is
+still owed — now a documents-only change's peak under this line, an owner-run measurement —
+and it is still a measurement against whatever limit the profile sets, not a line in
+`fugaro.yaml`.
+
 ## The two packages that are the step
 
 | package | tests | test seconds | share of the step's test time |

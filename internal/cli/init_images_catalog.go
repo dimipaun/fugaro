@@ -920,7 +920,17 @@ func (s *imagesStage) catalogOutcome(ctx context.Context, set catalogStaleSet, o
 		fmt.Fprintf(w, "  the shared image registry is not rebuilt: a run in flight uses its images, and a later update rebuilds it once that run has finished\n")
 		parts = append(parts, "the shared image registry is not rebuilt while a run in flight uses its images; a later update rebuilds it")
 	}
+	var otherRepo []string
 	for i, res := range s.rebuildCatalog(ctx, eager) {
+		// An entry whose Dockerfile is another repository's is refused by the
+		// nested build before anything is submitted: this checkout cannot build
+		// it, and that must not stop the stages after this one (the HARD RULE).
+		if errors.As(res.err, new(catalogOtherRepoError)) {
+			name := pluginwire.Printable(eager[i].entry.Name)
+			s.e.r.warn(catalogOtherRepoSkip(name, pluginwire.Printable(eager[i].entry.Source.Repo)))
+			otherRepo = append(otherRepo, name)
+			continue
+		}
 		if res.err != nil {
 			// The nested run's own account is what says why, in as much detail
 			// as the build had; the step's line is the one sentence.
@@ -934,6 +944,9 @@ func (s *imagesStage) catalogOutcome(ctx context.Context, set catalogStaleSet, o
 		built = append(built, pluginwire.Printable(eager[i].entry.Name))
 	}
 	parts = append(parts, reportCatalogBuilds(w, built, byOther, missed)...)
+	if len(otherRepo) > 0 {
+		parts = append(parts, fmt.Sprintf("%d catalog image(s) built from another repository's Dockerfile not rebuilt here (%s)", len(otherRepo), strings.Join(otherRepo, ", ")))
+	}
 	if len(set.notJudged) > 0 {
 		reportNotJudged(w, set.notJudged)
 		parts = append(parts, catalogNotJudged(set.notJudged))
@@ -947,6 +960,12 @@ func (s *imagesStage) catalogOutcome(ctx context.Context, set catalogStaleSet, o
 	}
 	changed := out.Changed || len(built) > 0 || len(byOther) > 0
 	return initflow.Outcome{Changed: changed, Detail: detail, Left: catalogLeftFor(missed)}, nil
+}
+
+// catalogOtherRepoSkip is the one line for a stale entry this checkout cannot
+// rebuild, and the command that rebuilds it from the checkout that can.
+func catalogOtherRepoSkip(entry, repo string) string {
+	return fmt.Sprintf("%s: not rebuilt, its Dockerfile is %s's: run %s in that checkout", entry, repo, catalogBuildCommand(entry))
 }
 
 // reportCatalogBuilds prints what a run's catalog rebuilds came to — the ones
