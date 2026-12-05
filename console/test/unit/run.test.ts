@@ -984,6 +984,83 @@ describe('renderRunFrame: the frame a run is opened in', () => {
 })
 
 // ---------------------------------------------------------------------------
+// The logs, which flow in the page.
+// ---------------------------------------------------------------------------
+
+describe('renderRun: the logs', () => {
+  const logLines = (count: number) =>
+    Array.from({ length: count }, (_, i) => ({
+      time: null,
+      severity: 'INFO',
+      stage: 'verify',
+      message: `line ${i}`,
+    }))
+
+  const withLogs = (count: number) =>
+    model({
+      logs: {
+        lines: logLines(count),
+        total: measured(count),
+        dropped: measured(0),
+        refused: measured(0),
+        link: null,
+        linkBecause: null,
+      },
+    })
+
+  it('shows the last 50 lines and hides the rest behind a show-more disclosure', () => {
+    const tree = renderRun(factory, withLogs(120), 'light')
+
+    // The window flows in the page: all the last `RUN_LOG_SHOWN` lines are on
+    // the page itself and none of them is the oldest.
+    const list = one(tree, 'run-log-list')
+    expect(texts(list, 'run-log-message')).toEqual(
+      Array.from({ length: 50 }, (_, i) => `line ${70 + i}`),
+    )
+
+    // The older lines are not lost: they are the rest the disclosure adds, and
+    // the summary is the control. A `<details>` opens with no script, so the
+    // screen still binds no listener (the retry case holds that rule).
+    const more = one(tree, 'run-log-more')
+    expect(more.tag).toBe('details')
+    const toggle = one(tree, 'run-log-more-toggle')
+    expect(toggle.tag).toBe('summary')
+    expect(toggle.textContent).toBe('show 70 more')
+    const hidden = texts(one(tree, 'run-log-older'), 'run-log-message')
+    expect(hidden).toHaveLength(70)
+    expect(hidden[0]).toBe('line 0')
+    expect(hidden[69]).toBe('line 69')
+  })
+
+  it('draws no show-more when the whole log is already the shown length', () => {
+    const tree = renderRun(factory, withLogs(50), 'light')
+    expect(all(tree, 'run-log-more')).toHaveLength(0)
+    expect(all(tree, 'run-log-line')).toHaveLength(50)
+  })
+
+  it('gives the log windows no height bound and a wrap, so they flow in the page', () => {
+    const css = readFileSync(join(__dirname, '..', '..', 'src', 'renderer', 'theme', 'flight-deck.css'), 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+    const blocksOf = (selector: string): string => {
+      const out: string[] = []
+      for (const match of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+        const selectors = (match[1] ?? '').split(',').map((one) => one.trim())
+        if (selectors.includes(selector)) out.push(match[2] ?? '')
+      }
+      return out.join('\n')
+    }
+    for (const selector of ['ol.run-log-list', 'ol.run-log-tail']) {
+      const block = blocksOf(selector)
+      expect(block, `${selector} has no rule`).not.toBe('')
+      expect(block, `${selector} still bounds its height`).not.toContain('max-height')
+      expect(block, `${selector} still scrolls`).not.toContain('overflow')
+    }
+    expect(blocksOf('li.run-log-tail-line')).toContain('pre-wrap')
+    expect(blocksOf('span.run-log-message')).toContain('pre-wrap')
+  })
+})
+
+// ---------------------------------------------------------------------------
 // The attribute rule.
 // ---------------------------------------------------------------------------
 

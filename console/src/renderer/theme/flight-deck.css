@@ -1397,7 +1397,8 @@ h2.run-panel-title {
 ol.run-stage-list,
 ol.run-spend-stage-list,
 ol.run-tolerated-list,
-ol.run-log-list {
+ol.run-log-list,
+ol.run-log-older {
   list-style: none;
 }
 
@@ -1574,18 +1575,17 @@ p.run-agent-text {
 }
 
 ol.run-log-tail {
-  max-height: 220px;
   padding: var(--space-sm);
   background: var(--code-bg);
   border: var(--rule-width) solid var(--line);
   border-radius: 8px;
-  overflow-x: auto;
   font-family: var(--font-mono);
   font-size: var(--text-xs);
 }
 
 li.run-log-tail-line {
-  white-space: pre;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 span.run-report-value {
@@ -1598,18 +1598,20 @@ span.run-report-value {
 
 /* ---- The logs window ------------------------------------------------------ */
 
-ol.run-log-list {
-  max-height: 320px;
-  overflow-x: auto;
+ol.run-log-list,
+ol.run-log-older {
   font-family: var(--font-mono);
   font-size: var(--text-xs);
 }
 
+/* The logs flow in the page (D3707), so a long line wraps inside its row
+ * instead of scrolling the list sideways: `min-width: 0` lets the message
+ * shrink under its content and `anywhere` breaks a value with no spaces. */
 li.run-log-line {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   gap: var(--space-sm);
-  white-space: nowrap;
+  white-space: pre-wrap;
   border-bottom: var(--rule-width) solid var(--line);
 }
 
@@ -1622,7 +1624,22 @@ span.run-log-severity {
 }
 
 span.run-log-message {
+  min-width: 0;
   color: var(--text-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* The older lines are a native disclosure: the summary is the "show N more"
+ * control, so the browser opens it and the screen binds no listener. */
+details.run-log-more {
+  margin-block: var(--space-sm);
+}
+
+summary.run-log-more-toggle {
+  cursor: pointer;
+  color: var(--text-3);
+  font-size: var(--text-xs);
 }
 
 /* ---- The ledger, the pull request and the scrubber ------------------------
