@@ -3855,6 +3855,7 @@
       "package": "./ee/orchestrator/cli",
       "reads": [
         "cmd/fugaro/**",
+        "console/test/fixtures/orchestrator-map-built.json",
         "deploy/terraform/**",
         "docs/ci-affected-tests/read-map.json",
         "docs/plans/*",
@@ -8148,6 +8149,7 @@
         "ee/licence/project/**",
         "ee/orchestrator/**",
         "ee/orchestrator/cli/**",
+        "ee/orchestrator/cli/map_test.go",
         "ee/portal/.gitignore",
         "ee/portal/src/screens/**",
         "ee/register/**",
