@@ -7,8 +7,11 @@
 // **What this module is.** The real `createHaltFleet`: it reads the count with
 // `budget show --all --json`, opens the confirmation window's halt phase on that
 // count, and -- only if the operator chose Halt -- spawns the one kill argv the
-// allow-list grants. It is what `halt-entry.ts` re-exports, so the handler
-// `index.ts` builds is this factory whatever stands behind the seam.
+// allow-list grants. A halt that ran then hands its outcome to the window's
+// **outcome phase** (`showOutcome`), so a halt asked for from the native menu --
+// which draws no line of its own (D3701) -- still states what became of it. It is
+// what `halt-entry.ts` re-exports, so the handler `index.ts` builds is this
+// factory whatever stands behind the seam.
 //
 // **The count is read before the question, and it may fail.** The number the
 // dialog states is the length of the read's **top-level `running` array** (F2:
@@ -49,6 +52,7 @@ import type {
   HaltDeps,
   HaltFleet,
   HaltOutcome,
+  HaltOutcomeView,
   HaltRun,
   HaltSpawner,
 } from '../shared/halt'
@@ -139,6 +143,18 @@ export function haltConfirmer(confirmer: LaunchConfirmer): HaltConfirmer {
     })
 }
 
+/** haltOutcomeView is the outcome phase's frozen subject: the installation the
+ * halt landed in and the outcome itself. It is built here, beside the halt's own
+ * question, for `haltConfirmer`'s reason -- the two facts are the halt's, and the
+ * window draws what it is handed rather than computing a line of its own. */
+export function haltOutcomeView(project: string, outcome: HaltOutcome): HaltOutcomeView {
+  return Object.freeze({
+    kind: 'halt-outcome',
+    project,
+    outcome: Object.freeze({ ...outcome }),
+  })
+}
+
 /**
  * createHaltFleet builds the halt.
  *
@@ -151,6 +167,15 @@ export function haltConfirmer(confirmer: LaunchConfirmer): HaltConfirmer {
  */
 export function createHaltFleet(deps: HaltDeps): HaltFleet {
   let asking = false
+  /** reported hands a terminal outcome to the operator's window and answers it:
+   * the outcome phase is opened for the two a person must be told about -- a halt
+   * that happened and a kill the CLI refused -- and a cancel or a `busy` answer
+   * never reaches here, because the operator made the first and the second opened
+   * no window at all. */
+  const reported = (outcome: HaltOutcome): HaltOutcome => {
+    deps.showOutcome(outcome)
+    return outcome
+  }
   return async (): Promise<HaltOutcome> => {
     if (asking) return { kind: 'busy', count: null, error: null }
     asking = true
@@ -163,10 +188,10 @@ export function createHaltFleet(deps: HaltDeps): HaltFleet {
       try {
         run = await deps.spawn(HALT_KILL_ARGV)
       } catch {
-        return { kind: 'refused', count, error: HALT_UNREACHABLE }
+        return reported({ kind: 'refused', count, error: HALT_UNREACHABLE })
       }
-      if (run.code === 0) return { kind: 'halted', count, error: null }
-      return { kind: 'refused', count, error: refusalLine(run.stderr, HALT_NO_STATUS) }
+      if (run.code === 0) return reported({ kind: 'halted', count, error: null })
+      return reported({ kind: 'refused', count, error: refusalLine(run.stderr, HALT_NO_STATUS) })
     } finally {
       asking = false
     }
