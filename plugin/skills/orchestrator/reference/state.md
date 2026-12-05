@@ -39,10 +39,11 @@ One patch is `{"base_rev": N, "ops": [...]}`, at most 64 ops, and the ops apply 
 | `fact_set` | `fact`: `key`, `value` | a person, a session, the daemon |
 | `fact_delete` | `fact`: `key` | a person, a session, the daemon |
 | `goal_set` | `goal`: `goal` | a person, a session |
+| `compact` | none — the drop is the state model's own, computed from the node and the server's clock | a person, a session, the daemon |
 
 A `work_item_upsert` from anyone but the daemon may not carry `phase`, `run_id`, `spent_approval_at`, `attempts`, `intent`, `escalation`, `external` or `adopted`: those are the loop's record of what it started, where the ladder has taken the item, and the ticket it ingested, and a session that could write them could requeue an approved item, mark work done that never ran, or claim a rung nobody climbed. Editing an item's declarative fields after it was approved drops the approval, because the approval binds the spec that was read.
 
-`plan_approve` is the only op that names a node, and it travels on its own: an approval lands on the node whose items it approves, every other op of the vocabulary lands on the state node, and one document lands on one node — a session declaring work writes the state node, and a document naming two nodes is refused whole rather than guessed at (D2706). A plan's node and the backlog node are filled by the commands that own them, `fugaro orchestrator import --plan` and the backlog's own add, and both land as a session: they approve nothing they write.
+`plan_approve` is the only op that names a node, and it travels on its own: an approval lands on the node whose items it approves, every other op of the vocabulary lands on the state node, and one document lands on one node — a session declaring work writes the state node, and a document naming two nodes is refused whole rather than guessed at (D2706). A plan's node and the backlog node are filled by the commands that own them, `fugaro orchestrator import --plan` and the backlog's own add, and both land as a session: they approve nothing they write. `compact` travels on its own too, and is the one op a document may carry over the node's size target: it only ever shrinks, so it cannot be the way past a fence that stops every other write.
 
 ## Phases
 

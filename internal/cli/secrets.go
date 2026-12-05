@@ -719,10 +719,11 @@ func platformSecretName(lc *localcfg.Config, name string) bool {
 
 // repoSecretsDisabled is D2313's answer to a secrets command whose subject is
 // a repository-level secret (config.RepoLevelSecret): the notice, printed, so
-// the command changes nothing and exits 0. It is the shape
-// repoImagesDisabled answers a repository's own image with (image.go) — the
-// ruling the owner modelled this one on — and the sentence itself is
-// config.RepoSecretsDisabledNotice, where the ruling lives.
+// the command changes nothing and exits 0. It is the shape D1900's door gave a
+// repository's own image (image.go) — the ruling the owner modelled this one
+// on, though that door is a refusal since the per-repository image commands
+// went (job-model IM5) and this one stays a notice — and the sentence itself
+// is config.RepoSecretsDisabledNotice, where the ruling lives.
 func repoSecretsDisabled(w io.Writer) error {
 	fmt.Fprintln(w, config.RepoSecretsDisabledNotice)
 	return nil

@@ -178,11 +178,24 @@ export interface PlanWindowPlan {
   readonly nextPage: string | null
 }
 
+/** PlanWindowQuiet is the one "N quiet plans" node (D3709): the dormant plans —
+ * a plan with no running or ready task and no run in 14 days — folded out of
+ * `plans` and into a count a screen expands on demand. `plans` is what the
+ * expander reads one at a time, and its length is `count`. */
+export interface PlanWindowQuiet {
+  readonly count: number
+  readonly plans: readonly string[]
+}
+
 /** PlanWindowDocument is the whole read: every plan a `--window` asked for, or
- * the one plan an `--expand` asked for, and the read's own warning lines. */
+ * the one plan an `--expand` asked for, the read's own warning lines, and — on
+ * a `--window` read that folded dormant plans — the one quiet node. `quiet` is
+ * **absent** when the read folded none, so a document from a CLI without it (or
+ * one that found no quiet plan) draws exactly as it always has. */
 export interface PlanWindowDocument {
   readonly plans: readonly PlanWindowPlan[]
   readonly warnings: readonly string[]
+  readonly quiet?: PlanWindowQuiet
 }
 
 // ---------------------------------------------------------------------------
@@ -371,7 +384,28 @@ function windowPlanAt(raw: unknown, index: number, where: string, document: Reco
   }
 }
 
+/** windowQuietAt is the document's one quiet node, or `undefined` when the read
+ * carried none. Absent and `null` are the same fact — no plan was folded — so a
+ * CLI that found no quiet plan and one that omits the member read alike, and the
+ * screen draws its window without the node. A `quiet` that is present and is not
+ * the shape is refused by name, the way every known member is. */
+function windowQuietAt(document: Record<string, unknown>, where: string): PlanWindowQuiet | undefined {
+  const raw = document['quiet']
+  if (raw === undefined || raw === null) return undefined
+  const quiet = objectAt(raw, 'quiet', where)
+  const count = intAt(memberAt(quiet, 'count', 'quiet', where), 'quiet.count', where)
+  if (count < 1) return refuse('not-a-number', 'quiet.count', where)
+  return {
+    count,
+    plans: arrayAt(memberAt(quiet, 'plans', 'quiet', where), 'quiet.plans', where).map((item, index) => {
+      const plan = stringAt(item, `quiet.plans[${String(index)}]`, where)
+      return plan === '' ? refuse('not-a-string', `quiet.plans[${String(index)}]`, where) : plan
+    }),
+  }
+}
+
 function windowAt(document: Record<string, unknown>, where: string): PlanWindowDocument {
+  const quiet = windowQuietAt(document, where)
   return {
     plans: arrayAt(memberAt(document, 'plans', '', where), 'plans', where).map((item, index) =>
       windowPlanAt(item, index, where, document),
@@ -379,6 +413,7 @@ function windowAt(document: Record<string, unknown>, where: string): PlanWindowD
     warnings: arrayAt(memberAt(document, 'warnings', '', where), 'warnings', where).map((item, index) =>
       stringAt(item, `warnings[${String(index)}]`, where),
     ),
+    ...(quiet === undefined ? {} : { quiet }),
   }
 }
 

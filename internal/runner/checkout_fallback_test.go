@@ -31,7 +31,7 @@ func jobHarness(t *testing.T, extra map[string]string) *harness {
 	h := newHarnessFiles(t, "", nil, extra)
 	h.deps.Local = false
 	h.deps.Project = "aurora"
-	h.deps.Execution = cloudRunExecution(gcp.JobName(repoSlug, gcp.WorkflowVariant("app", "")))
+	h.deps.Execution = cloudRunExecution(gcp.JobName(repoSlug, "app"))
 	h.deps.Env = append(h.deps.Env, "CLOUD_RUN_EXECUTION=exec-1")
 	return h
 }

@@ -584,7 +584,6 @@ func runDoctor(cmd *cobra.Command, cloudOpts cloudOptions, dir string, pluginOnl
 	// one `fugaro update` retires (JX6, F48). It reads the local config and the
 	// credentials service's table and reaches nothing, so it is not one of the
 	// checks --offline skips.
-	o.Checks = append(o.Checks, doctorPerAccountJobs(lc)...)
 	// What a run drops of a job's own environment, per job (docs/image-env,
 	// reconciliation D1377): a measurement, so the default screen is untouched
 	// and --all and --json carry it.

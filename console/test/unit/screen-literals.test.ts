@@ -330,6 +330,8 @@ const CLOSED_VOCABULARY: Readonly<Record<string, Readonly<Record<string, Entry>>
       'the console\'s own `n/a` (`src/shared/availability.ts`): an absent repository, workflow, recipe, branch, account, outcome or stage on the run is drawn as the mark and never as an empty cell, and the mark is written here rather than through `putReading` because each of those is a string and not a reading -- the `unit` `putReading` takes is a claim about how a number is formatted (the same reason `live.ts` names)',
     'stage.deadline': '`deadlineState` keeps a word only when it is on `DEADLINE_STATES`, else null',
     '`#${String(model.number)}`': 'a pull request number the model read as a finite integer (`prNumberOf`)',
+    '`show ${older.length} more`':
+      'the disclosure over the log window, whose two words (`show`, `more`) are this file\'s own and whose number is a **count this screen computed**: `older.length` is a slice of the window the screen was handed (`model.lines.length - RUN_LOG_SHOWN`), drawn as a number and never a document string -- the same shape `live.ts` keeps for its review-inbox heading',
     'model.because': 'one of two console sentences (`PR_NO_LINK_REASON` or the no-pull-request one)',
     'model.linkBecause': '`LOG_NO_LINK`, a console constant',
     known: {
@@ -1545,6 +1547,7 @@ describe('a screen writes only its own vocabulary through literal', () => {
       '../../shared/manageadd.ts',
       '../../shared/new-ops.ts',
       '../../shared/notice.ts',
+      '../../shared/perf.ts',
       '../../shared/planwindow.ts',
       '../../shared/replay.ts',
       '../../shared/rigor.ts',
@@ -1901,6 +1904,7 @@ describe('no module under src/renderer writes an inline style', () => {
       'manage/shell.ts',
       'manage/types.ts',
       'new-bridge.ts',
+      'perf.ts',
       'prewarm.ts',
       'screens/accountkeys.ts',
       'screens/coordinator.ts',

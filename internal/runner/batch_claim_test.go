@@ -87,7 +87,7 @@ func onBatchMeta(t *testing.T, b *bk, meta http.HandlerFunc) {
 	b.deps.Env = append(filterEnv(filterEnv(filterEnv(filterEnv(b.deps.Env, backend.BackendEnv),
 		backend.DeployedJobEnv), "BATCH_TASK_INDEX"), runner.MetadataHostEnv),
 		backend.BackendEnv+"="+backend.CloudBatch,
-		backend.DeployedJobEnv+"="+gcp.JobName(repoSlug, gcp.WorkflowVariant("app", "")),
+		backend.DeployedJobEnv+"="+gcp.JobName(repoSlug, "app"),
 		"BATCH_TASK_INDEX=0", "BATCH_TASK_COUNT=1",
 		runner.MetadataHostEnv+"="+strings.TrimPrefix(srv.URL, "http://"))
 }

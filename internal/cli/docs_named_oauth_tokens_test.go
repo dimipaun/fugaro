@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
 )
 
@@ -112,28 +111,17 @@ func TestDocsNamedOAuthTokensSetupSkill(t *testing.T) {
 	}
 }
 
-// TestDocsNamedOAuthTokensWorkflowVariantJoin pins two of the design doc's
-// own corrections (follow-up review round) against the real code, not just
-// their wording: gcp.WorkflowVariant's separator is "_", not "--" (a "--"
-// join is not injective, since a workflow or account name may already
-// contain "-"), and config.ClaudeAccount has no settable "secret:" field (it
-// is always derived). A regression of either in the code, or a reverted
-// doc correction, fails this test.
-func TestDocsNamedOAuthTokensWorkflowVariantJoin(t *testing.T) {
-	if got, want := gcp.WorkflowVariant("build", "acme"), "build_acme"; got != want {
-		t.Fatalf("gcp.WorkflowVariant(%q, %q) = %q, want %q: this test's own join assumption is stale", "build", "acme", got, want)
-	}
+// TestDocsNamedOAuthTokensSecretField pins one of the design doc's own
+// corrections (follow-up review round) against the real code, not just its
+// wording: config.ClaudeAccount has no settable "secret:" field (it is
+// always derived). A regression in the code, or a reverted doc correction,
+// fails this test.
+func TestDocsNamedOAuthTokensSecretField(t *testing.T) {
 	data, err := os.ReadFile("../../docs/named-oauth-tokens/spec.md")
 	if err != nil {
 		t.Fatal(err)
 	}
 	doc := string(data)
-	if want := `workflow + "_" + token`; !strings.Contains(doc, want) {
-		t.Errorf("docs/named-oauth-tokens/spec.md no longer describes WorkflowVariant's join as %q", want)
-	}
-	if bad := `workflow + "--" + token`; strings.Contains(doc, bad) {
-		t.Errorf("docs/named-oauth-tokens/spec.md still claims WorkflowVariant joins with %q, which gcp.WorkflowVariant does not do", bad)
-	}
 	if _, ok := reflect.TypeOf(config.ClaudeAccount{}).FieldByName("Secret"); ok {
 		t.Fatal("config.ClaudeAccount now has a Secret field: docs/named-oauth-tokens/spec.md's §3 example was corrected on the assumption it does not")
 	}
