@@ -3041,7 +3041,7 @@ func MixedDefaultAccount(cfg *config.Config, lc *localcfg.Config, repo string) s
 //     and the published policy carries no allow-list for a run to check, so
 //     the filter here is the only place it is applied;
 //   - no stage key of the mix names a *different* account: the run holds one
-//     Claude account and no second (config.CheckStageAccountMix, which the
+//     Claude account and no second (the retired stage-account mix rule, which the
 //     launch and `fugaro validate` apply), so where a stage key names another
 //     account the default is not an account of this repository's mix and no
 //     job is built for it;

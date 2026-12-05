@@ -172,7 +172,7 @@ func (r *run) chainServed() bool {
 // The stage list is an allow-list and it is this function's, never the node's:
 // a node that named a stage outside it — the coder's own, the cheap first
 // review, a fix — is not served by the account whatever that node says. Such a
-// node is refused before the launch (config.CheckStageAccountMix, applied by
+// node is refused before the launch (the retired stage-account mix rule, applied by
 // the launcher and by `fugaro validate`); the run itself never puts the
 // account's token anywhere but the two stages the ruling names.
 //

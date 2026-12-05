@@ -706,7 +706,7 @@ func storedRepeat(ctx context.Context, env *cloudEnv, slug string, o *runOptions
 	// same resolver a fresh launch's account does (claudeAccountFor) rather
 	// than through the allow-list check alone, so this path is held to the
 	// whole rule every other launch is: the allow-list, the auth clause, the
-	// mix a config may not declare (config.CheckStageAccountMix) and the
+	// mix a config may not declare (the retired stage-account mix rule) and the
 	// budget mode that mix needs (config.CheckMixBudget).
 	if _, err := claudeAccountFor(ctx, env, have.Repo, cmp.Or(have.OAuthToken, config.DefaultClaudeAccount), "", have.Ref, checkoutOf(ctx, have.Repo)(), nameRecorded); err != nil {
 		return nil, err
