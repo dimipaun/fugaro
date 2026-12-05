@@ -398,14 +398,19 @@ bounded() {
   shift 3
   BOUNDED_TIMED_OUT=no
   (trap - ERR; cd "$dir" || exit 1; exec "$@") >"$SCRATCH/$key.out" 2>"$SCRATCH/$key.err" &
-  # A fiftieth of a second per tick: the shell reaps a finished child within one,
-  # so a fast command costs a tick rather than a tenth of a second, and a loaded
-  # machine is what the tenth was most fragile under. The ceiling is unchanged:
-  # TICKS ticks of TICK_SECONDS is still SECONDS.
-  local pid=$! ticks=0 max=$((secs * 50))
+  # The bound is a tick count, not a wall clock: a tick that overruns under load
+  # stretches the ceiling rather than shortening it, so a loaded machine cannot
+  # turn a slow cloud call into a false failure. CHECK440_TICK_MS is the poll
+  # interval — the suite lowers it, so a fake that answers at once costs a tick
+  # and not a tenth of a second — and the ceiling is SECONDS either way: TICKS of
+  # TICK_SECONDS is SECONDS.
+  local tick_ms=${CHECK440_TICK_MS:-100}
+  local tick
+  tick=$(printf '%d.%03d' $((tick_ms / 1000)) $((tick_ms % 1000)))
+  local pid=$! ticks=0 max=$((secs * 1000 / tick_ms))
   while kill -0 "$pid" 2>/dev/null; do
     [ "$ticks" -lt "$max" ] || break
-    sleep 0.02
+    sleep "$tick"
     ticks=$((ticks + 1))
   done
   if kill -0 "$pid" 2>/dev/null; then
