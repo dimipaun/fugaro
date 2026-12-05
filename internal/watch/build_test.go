@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -32,26 +33,66 @@ func newState(t *testing.T) *State {
 }
 
 func agent(repo, title string, extra string) string {
-	return fmt.Sprintf(`{"repo":%q,"title":%q,"requestedBy":"a@b.c","startedAt":%d,"updatedAt":%d%s}`,
-		repo, title, ms(t0.Add(-10*time.Minute)), ms(t0), extra)
+	return agentAt(repo, title, t0.Add(-10*time.Minute), extra)
 }
 
-func TestBuildGroupsByRepo(t *testing.T) {
+func agentAt(repo, title string, start time.Time, extra string) string {
+	return fmt.Sprintf(`{"repo":%q,"title":%q,"requestedBy":"a@b.c","startedAt":%d,"updatedAt":%d%s}`,
+		repo, title, ms(start), ms(t0), extra)
+}
+
+// TestBuildFlatOrder: Build gives one flat run list across repositories
+// (View.Runs, D3704), in the order sortRuns gives a single block, so two
+// repositories' runs interleave by when they began rather than staying
+// grouped. A run names the repository it writes and its read-only context
+// repositories (AllRepos, C-REPOS), and the kill switch of the repository it
+// is in rides its own row (RepoKilled), since the flat frame draws no
+// per-repository banner.
+func TestBuildFlatOrder(t *testing.T) {
 	s := newState(t)
 	put(t, s, SrcAgents, "/", `{
-	 "acme%2Fapp":{"r2":`+agent("acme/app", "second", `,"auth":"api-key","spent":2000000`)+`,"r1":`+agent("acme/app", "first", `,"coder":"opus","reviewer":"sonnet","round":2,"stage":"coding","verify":"tests"`)+`},
-	 "lib":{"x":`+agent("lib", "t", "")+`}}`, t0)
+	 "acme%2Fapp":{"r2":`+agentAt("acme/app", "second", t0.Add(-8*time.Minute), `,"auth":"api-key","spent":2000000`)+`,"r1":`+agentAt("acme/app", "first", t0.Add(-10*time.Minute), `,"coder":"opus","reviewer":"sonnet","round":2,"stage":"coding","verify":"tests","contextRepos":["acme/web","acme/db"]`)+`},
+	 "lib":{"x":`+agentAt("lib", "t", t0.Add(-9*time.Minute), "")+`}}`, t0)
 	put(t, s, SrcRepos, "/", `{"acme%2Fapp":{"counted":3000000,"spent":2000000},"lib":{"spent":500000}}`, t0)
 	put(t, s, SrcGlobal, "/", `{"counted":4000000,"spent":2500000,"notional":100}`, t0)
-	put(t, s, SrcConfig, "/", `{"mode":"enforce","caps":{"global":{"dailyMicros":10000000},"defaults":{"repoDailyMicros":6000000},"repos":{"lib":{"dailyMicros":1000000}}}}`, t0)
+	put(t, s, SrcConfig, "/", `{"mode":"enforce","caps":{"global":{"dailyMicros":10000000},"defaults":{"repoDailyMicros":6000000},"repos":{"lib":{"dailyMicros":1000000}}},"kill":{"repos":{"lib":{"on":true}}}}`, t0)
 	v := Build(s, t0, Config{})
 	if v.Mode != "enforce" || v.Day != "2026-10-03" {
 		t.Fatalf("mode/day %q %q", v.Mode, v.Day)
 	}
-	if len(v.Repos) != 2 || v.Repos[0].Name != "acme/app" || v.Repos[0].Slug != "acme%2Fapp" {
+	blocks := map[string]RepoBlock{}
+	for _, b := range v.Repos {
+		blocks[b.Slug] = b
+	}
+	if len(v.Repos) != 2 || blocks["acme%2Fapp"].Name != "acme/app" || blocks["lib"].Name != "lib" {
 		t.Fatalf("repos %+v", v.Repos)
 	}
-	a := v.Repos[0]
+
+	// One flat list: app's two runs interleave with lib's, and no repository
+	// groups them.
+	runs := v.Runs()
+	got := make([]string, 0, len(runs))
+	for _, r := range runs {
+		got = append(got, r.Slug+"/"+r.Run)
+	}
+	if want := []string{"acme%2Fapp/r1", "lib/x", "acme%2Fapp/r2"}; !slices.Equal(got, want) {
+		t.Fatalf("flat order = %v, want %v", got, want)
+	}
+
+	// The first run names its repositories: the one it writes, then its
+	// context repositories.
+	if r := runs[0]; r.Repo != "acme/app" || !slices.Equal(r.AllRepos, []string{"acme/app", "acme/web", "acme/db"}) {
+		t.Fatalf("r1 repos = %q %v", r.Repo, r.AllRepos)
+	}
+	if runs[0].RepoKilled {
+		t.Fatalf("an unkilled repository's run carries the kill flag: %+v", runs[0])
+	}
+	// A run of a killed repository says so on its own row.
+	if r := runs[1]; !r.RepoKilled || r.Repo != "lib" {
+		t.Fatalf("lib run = %+v", r)
+	}
+
+	a := blocks["acme%2Fapp"]
 	if len(a.Runs) != 2 || a.Runs[0].Run != "r1" || a.Runs[1].Run != "r2" {
 		t.Fatalf("runs %+v", a.Runs)
 	}
@@ -62,14 +103,14 @@ func TestBuildGroupsByRepo(t *testing.T) {
 	if a.Bar.Cap != 6*usd || !a.Bar.Has || int(a.Bar.Percent) != 50 {
 		t.Fatalf("default cap bar %+v", a.Bar)
 	}
-	if lib := v.Repos[1]; lib.Bar.Cap != usd || int(lib.Bar.Percent) != 0 && lib.Bar.Used != 0 {
+	if lib := blocks["lib"]; lib.Bar.Cap != usd || int(lib.Bar.Percent) != 0 && lib.Bar.Used != 0 {
 		t.Fatalf("lib bar %+v", lib.Bar)
 	}
 	p := v.Project
 	if p.Runs != 3 || p.Counted != 4*usd || p.Bar.Cap != 10*usd {
 		t.Fatalf("project %+v", p)
 	}
-	if p.RunHours < 0.49 || p.RunHours > 0.51 { // 3 runs * 10 min
+	if p.RunHours < 0.44 || p.RunHours > 0.46 { // 10 + 9 + 8 min
 		t.Fatalf("run hours %v", p.RunHours)
 	}
 }
