@@ -8067,21 +8067,30 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
     mine: number,
     token: number,
   ): Promise<void> => {
+    // **The load's one timer** (C-PERF): the child's own `fetch` is measured
+    // here, from just before the ask to the answer, and the record is closed by
+    // the screen's own `finish` once it has folded, laid out and drawn -- or
+    // right here, with `fetch` alone, where this read never reaches a drawing.
+    const timer = stageTimer('coordinator')
+    const began = Date.now()
     const answer = documentOf(await bridge.orchestratorMap({}))
+    timer.stage('fetch', Date.now() - began)
     // The token goes first: the mark this panel wears may belong to a later
     // visit, and `settle` would take that one down with it.
     if (!coordinatorRead.settle(token)) return
     if (stale(mine)) return
     if (!answer.ok) {
+      timer.finish(0)
       drawCoordinatorRefused(screen, mine, answer.sentence)
       return
     }
     const decoded = decodeOrchestratorMap(answer.data)
     if (!decoded.ok) {
+      timer.finish(0)
       drawCoordinatorRefused(screen, mine, decoded.skew.because)
       return
     }
-    drawCoordinator(screen, mine, await screen.load(decoded.value))
+    drawCoordinator(screen, mine, await screen.load(decoded.value, timer))
   }
 
   /**
