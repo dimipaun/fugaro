@@ -129,7 +129,7 @@ func TestImageBuildRefusesAServedBuildOnAnOldBase(t *testing.T) {
 	if ExitCode(err) != ExitUserError {
 		t.Errorf("exit %d, want a user error: %v", ExitCode(err), err)
 	}
-	for _, want := range []string{"0.26.0", buildServedSince, "fugaro update --base " + config.BaseKind} {
+	for _, want := range []string{"0.26.0", Version, "fugaro update --base " + config.BaseKind} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the refusal does not name %q: %v", want, err)
 		}
