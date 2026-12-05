@@ -62,8 +62,8 @@ type PlanSummary struct {
 	// reader's answer is returned under.
 	Plan string `json:"plan"`
 	// UpdatedAt is when the summary was last written. It is the moment a
-	// window's recent-entries query is measured from: every index entry with a
-	// PlanTask changed after it is laid over the summaries, so a run launched
+	// window's recent-entries query is measured from: every index entry whose
+	// plan task changed after it is laid over the summaries, so a run launched
 	// since the last fold shows (D3710).
 	UpdatedAt time.Time `json:"updated_at"`
 	// Tasks is one entry per plan task a run worked on, keyed by the plan task
