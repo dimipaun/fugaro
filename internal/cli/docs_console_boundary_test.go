@@ -201,6 +201,17 @@ const consoleBoundarySelf = "internal/cli/docs_console_boundary_test.go"
 // internal/watch/console_parity_test.go. Bytes, like every entry above: no
 // import under console/, no go:embed, and nothing in that file is built against
 // anything the console holds -- it reads the JSON the console's own suite reads.
+//
+// The ninth is the console-fixes-dec plan's I-MAP, and it is the same kind of
+// fixture read as the eighth, from the map's own builder. The Coordinator tab
+// draws what `fugaro orchestrator map --json` prints, and the fixture it draws
+// (console/test/fixtures/orchestrator-map-built.json) is recorded from CL1's
+// builder (ee/orchestrator.BuildMap) over one fixed fake database by
+// ee/orchestrator/cli/map_test.go's TestMapFixtureMatchesConsole. Recording it
+// fails that test until the builder's output is accepted again, and fails the
+// console's coordinator.test.ts until the tab draws the new document. Bytes
+// again, like the eight above: no import under console/, no go:embed, and
+// nothing in that file is built against anything the console holds.
 var consoleBoundaryAllowList = []string{
 	"internal/cli/docs_desktop_console_test.go",
 	"ee/coordinator/cli/console_contract_test.go",
@@ -210,6 +221,7 @@ var consoleBoundaryAllowList = []string{
 	"internal/orchestrator/sensitivity/floor.go",
 	"internal/cli/security_test.go",
 	"internal/watch/console_parity_test.go",
+	"ee/orchestrator/cli/map_test.go",
 }
 
 // consoleGoModRequireBaseline is go.mod's require block as recorded when Task
@@ -904,10 +916,12 @@ func TestConsoleIsOutsideTheGoModule(t *testing.T) {
 		// (the security paths read's own §6.23 check, which reads the contract
 		// document); the eighth is the short-run-ids plan's SR10 (the live tab's
 		// parity with watch, which reads the console's own fixtures -- the frame
-		// recorded from watch and the copy of SR1's case table); this number is
-		// what makes a ninth one impossible to add quietly.
-		if len(consoleBoundaryAllowList) != 8 {
-			t.Errorf("consoleBoundaryAllowList carries %d entries, %v: it holds the console contract's own docs tests, the moved halves of the coordinator's and the report's commands, the two halves of the settings fixture's check, the sensitivity floor's row naming the console's main process, the security paths read's §6.23 check and the live tab's watch-parity check, and a further entry is a widening of the boundary that must be argued for in the commit that adds it (plan Task 0.3 a3)", len(consoleBoundaryAllowList), consoleBoundaryAllowList)
+		// recorded from watch and the copy of SR1's case table); the ninth is the
+		// console-fixes-dec plan's I-MAP (the Coordinator tab's fixture, recorded
+		// from the map builder's own output); this number is what makes a tenth
+		// one impossible to add quietly.
+		if len(consoleBoundaryAllowList) != 9 {
+			t.Errorf("consoleBoundaryAllowList carries %d entries, %v: it holds the console contract's own docs tests, the moved halves of the coordinator's and the report's commands, the two halves of the settings fixture's check, the sensitivity floor's row naming the console's main process, the security paths read's §6.23 check, the live tab's watch-parity check and the map builder's console fixture, and a further entry is a widening of the boundary that must be argued for in the commit that adds it (plan Task 0.3 a3)", len(consoleBoundaryAllowList), consoleBoundaryAllowList)
 		}
 	})
 
