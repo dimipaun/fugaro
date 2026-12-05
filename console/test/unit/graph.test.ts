@@ -2416,15 +2416,15 @@ describe('the graph screen and the scale it is drawn at', () => {
   })
 
   it('graph: never scrolls across, with the canvas the pane’s width', async () => {
-    // **The pane never scrolls across** (D2900's second half, which reversed the
-    // sideways reading below the floor). Where the pane is narrower than the
-    // picture at its floor -- a window narrower than the console opens in -- the
-    // canvas is drawn at the pane's width and scaled with it rather than held at
-    // the floor and scrolled. The picture is read top to bottom, and it is the
-    // page around the pane that carries it down: nothing bounds the pane's
-    // height, so `overflow-y` is only the value `overflow-x: hidden` computes it
-    // to. The browser's own reading of the width is `graph.spec.ts`'s, in a real
-    // window.
+    // **The pane never scrolls at all** (D2900's "never scrolls across", under
+    // GF6). Where the pane is narrower than the picture at its floor -- a window
+    // narrower than the console opens in -- the canvas is drawn at the pane's
+    // width and scaled with it rather than held at the floor and scrolled. The
+    // picture is moved by the pan surface instead: the pane is a **fixed height**
+    // that clips the picture (`overflow: hidden` on both axes), and drag,
+    // two-finger scroll, pinch and Ctrl-scroll write the canvas's `viewBox` in
+    // place (`graph-move.test.ts`). The browser's own reading of the width is
+    // `graph.spec.ts`'s, in a real window.
     const screen = elkScreen()
     await screen.load(DOCUMENT, RUNS)
     const root = drawingOf(screen)
@@ -2441,10 +2441,10 @@ describe('the graph screen and the scale it is drawn at', () => {
     expect(stage?.children.map((each) => each.getAttribute('class'))).toEqual(['graph-canvas-pane'])
 
     const paneRule = themeRule('flight-deck.css', 'div.graph-canvas-pane')
-    expect(paneRule['overflow-x'], 'the pane still scrolls across').toBe('hidden')
-    // And the other axis is `auto`, which is the value `overflow-x: hidden`
-    // gives it whether or not the stylesheet writes it out.
-    expect(paneRule['overflow-y']).toBe('auto')
+    expect(paneRule['overflow'], 'the pane still scrolls').toBe('hidden')
+    // And the height is bounded, which is what gives the pan somewhere to go
+    // past the picture's own top and bottom edges.
+    expect(paneRule['height'], 'the pane grows with the picture, so there is nothing to pan').toBeDefined()
     expect(themeRule('flight-deck.css', 'section.graph svg.graph-canvas')['width']).toBe('100%')
     // The floor is below the picture's own width, or the attributes above would
     // be the frame itself and the scale they carry would say nothing.

@@ -3047,22 +3047,27 @@ button.graph-fit:hover {
   color: var(--text);
 }
 
-/* The pane **never scrolls across** (D2900, the owner, 2026-11-18). What the
- * width cannot hold, the canvas is **scaled** to (`width: 100%` below) rather
- * than the reader scrolling sideways: a picture read sideways is one the window
- * has to be wide for, which is the shape step 6a had and this ruling reversed.
- * The picture is read top to bottom instead, and it is the **page**
- * (`main.console-page`) that carries it down, not this box: nothing bounds the
- * pane's height, so the pane grows with the picture. `overflow-y` is written out
- * as `auto` rather than left out because that is what `overflow-x: hidden`
- * computes it to anyway -- a `visible` axis beside a non-`visible` one is not
- * `visible` -- and the pair reads better together.
+/* The pane is a **fixed-height pan surface** and it never scrolls at all
+ * (D2900's "never scrolls across", under GF6). What the width cannot hold, the
+ * canvas is **scaled** to (`width: 100%` below) rather than the reader scrolling
+ * sideways: a picture read sideways is one the window has to be wide for, which
+ * is the shape step 6a had and D2900 reversed. The picture is moved instead by
+ * drag, two-finger scroll, pinch and Ctrl-scroll, each writing the canvas's
+ * `viewBox` in place (`graph.ts`'s `moveView`), so the pane only ever clips --
+ * `overflow: hidden` on both axes. The fixed height is what gives the pan
+ * somewhere to go past the picture's top and bottom edges; before GF6 the page
+ * carried the whole picture down the window.
  *
  * **It wraps the canvas and nothing else**, so a screen with no picture -- the
- * list, or the coordinator scope -- grows no scroll area it never uses. */
+ * list, or the coordinator scope -- grows no clip or pan surface it never uses. */
 div.graph-canvas-pane {
-  overflow-x: hidden;
-  overflow-y: auto;
+  height: 70vh;
+  overflow: hidden;
+  cursor: grab;
+}
+
+div.graph-canvas-pane:active {
+  cursor: grabbing;
 }
 
 /* The canvas **is the pane's width**: the picture's ratio decides its height,

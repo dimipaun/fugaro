@@ -421,14 +421,12 @@ export const GRAPH_LEGEND_WORDS: readonly StateWord[] = Object.freeze(
 export const GRAPH_NODE_TITLE_LINE_CODE_POINTS = 30
 export const GRAPH_NODE_TITLE_LINES = 3
 
-/** GRAPH_ZOOM_STEP is what one scroll step multiplies the zoom by, and
- * GRAPH_PINCH_STEP the finer one a trackpad's pinch arrives as -- a pinch is a
- * continuous gesture a browser reports as many small steps, so the step it is
- * read with is small. GRAPH_ZOOM_MIN/GRAPH_ZOOM_MAX bound the result: a graph
- * zoomed past either end is a graph a person cannot find their way back from
- * with one gesture. */
+/** GRAPH_ZOOM_STEP is what one zoom gesture multiplies the zoom by -- a pinch
+ * and a Ctrl-scroll are one event in a browser (`ctrlKey`, `wheelViewGesture`),
+ * so one step serves both. GRAPH_ZOOM_MIN/GRAPH_ZOOM_MAX bound the result: a
+ * graph zoomed past either end is a graph a person cannot find their way back
+ * from with one gesture. */
 export const GRAPH_ZOOM_STEP = 1.25
-export const GRAPH_PINCH_STEP = 1.05
 export const GRAPH_ZOOM_MIN = 0.5
 export const GRAPH_ZOOM_MAX = 8
 
@@ -1209,6 +1207,116 @@ export function clampZoom(zoom: number): number {
   return Math.min(GRAPH_ZOOM_MAX, Math.max(GRAPH_ZOOM_MIN, zoom))
 }
 
+/** GRAPH_FRAME_ATTRIBUTE is where the canvas keeps the picture's own frame: the
+ * `viewBox` at zoom 1. A pan or a zoom is written **onto the element it is drawn
+ * on** rather than into the screen's state, so the gesture has to know the frame
+ * the viewBox was scaled from -- the `<svg>` attribute is the one place that
+ * survives without a redraw, and reading it back is what lets the next gesture
+ * land on the same picture. */
+export const GRAPH_FRAME_ATTRIBUTE = 'data-frame'
+
+/** ViewBoxNumbers is one `viewBox` as four numbers. */
+export interface ViewBoxNumbers {
+  readonly x: number
+  readonly y: number
+  readonly width: number
+  readonly height: number
+}
+
+/** viewBoxNumbers reads a `viewBox` string back as four numbers, and `null` for
+ * one it cannot read: an element drawn without a frame, or one a gesture wrote
+ * over. It is the read side of the notation `coord`/`viewBoxOf` write. */
+export function viewBoxNumbers(text: string): ViewBoxNumbers | null {
+  const parts = text.trim().split(/\s+/).map(Number)
+  if (parts.length !== 4 || parts.some((each) => !Number.isFinite(each))) return null
+  const [x, y, width, height] = parts as [number, number, number, number]
+  if (width <= 0 || height <= 0) return null
+  return { x, y, width, height }
+}
+
+/**
+ * ViewGesture is one pan or zoom a person made on the canvas, in the picture's
+ * own coordinates: a pan names how far the view moved, and a zoom names the
+ * factor the view's width is divided by (so `GRAPH_ZOOM_STEP` is one step in).
+ *
+ * It is a value rather than a callback because the three gestures -- a drag, a
+ * two-finger scroll and a pinch/Ctrl-scroll -- differ only in the numbers they
+ * arrive with, and the drawing they end in must be the same one
+ * (`wheelViewGesture`, `moveView`).
+ */
+export type ViewGesture =
+  | { readonly kind: 'pan'; readonly dx: number; readonly dy: number }
+  | { readonly kind: 'zoom'; readonly step: number }
+
+/** WheelViewEvent is the three fields a wheel event carries that a view gesture
+ * reads. It is `entry.ts`'s `WheelEventLike` minus the `preventDefault` the
+ * caller still needs, declared structurally so a case can drive it with an
+ * object it built. */
+export interface WheelViewEvent {
+  readonly deltaX: number
+  readonly deltaY: number
+  readonly ctrlKey: boolean
+}
+
+/**
+ * wheelViewGesture is what one wheel event means on the canvas: `ctrlKey` is a
+ * pinch or a Ctrl-scroll and zooms, and a plain two-finger scroll **pans** -- a
+ * browser reports both as a wheel event and the modifier is the only thing that
+ * tells them apart. The sign is the window's own: a scroll down moves the
+ * picture down (the content follows the fingers), and the delta's magnitude is
+ * not read for the reason `GRAPH_ZOOM_STEP` is a step and not a rate.
+ *
+ * `null` is a wheel that moved nothing.
+ */
+export function wheelViewGesture(event: WheelViewEvent): ViewGesture | null {
+  if (event.deltaY === 0 && event.deltaX === 0) return null
+  if (event.ctrlKey) return { kind: 'zoom', step: event.deltaY < 0 ? GRAPH_ZOOM_STEP : 1 / GRAPH_ZOOM_STEP }
+  return { kind: 'pan', dx: -event.deltaX, dy: -event.deltaY }
+}
+
+/**
+ * moveView applies one gesture **to the canvas element itself**: the picture's
+ * `viewBox` is rewritten in place, and no node, edge or band is rebuilt. That is
+ * the whole point of pan and zoom here -- a redraw would rebuild every element
+ * and lose the identity a gesture must not disturb (GF6).
+ *
+ * The zoom is clamped to the picture's own frame (`GRAPH_ZOOM_MIN`/
+ * `GRAPH_ZOOM_MAX` around it), and it keeps the view's centre: a step in the
+ * middle of the picture stays in the middle. A pan is bounded by nothing -- the
+ * surface is the whole picture and a person may look past its edge.
+ *
+ * A canvas with no frame to read -- one drawn before this attribute, or a
+ * gesture on an element a redraw replaced -- is left alone.
+ */
+export function moveView(canvas: ElementLike, gesture: ViewGesture): void {
+  const frame = viewBoxNumbers(canvas.getAttribute(GRAPH_FRAME_ATTRIBUTE) ?? '')
+  const view = viewBoxNumbers(canvas.getAttribute('viewBox') ?? '')
+  if (frame === null || view === null) return
+  const next = gesture.kind === 'pan' ? panView(view, gesture.dx, gesture.dy) : zoomView(frame, view, gesture.step)
+  canvas.setAttribute('viewBox', `${coord(next.x)} ${coord(next.y)} ${coord(next.width)} ${coord(next.height)}`)
+}
+
+/** panView is a view moved by a delta in the picture's own units. */
+function panView(view: ViewBoxNumbers, dx: number, dy: number): ViewBoxNumbers {
+  return { x: view.x + dx, y: view.y + dy, width: view.width, height: view.height }
+}
+
+/** zoomView is a view scaled by a factor, centred on the view it replaces, with
+ * its width bounded so the scale stays inside `GRAPH_ZOOM_MIN`/`GRAPH_ZOOM_MAX`
+ * of the picture's frame. The ratio is kept, so a picture drawn to a frame's
+ * aspect stays that aspect at every step. */
+function zoomView(frame: ViewBoxNumbers, view: ViewBoxNumbers, step: number): ViewBoxNumbers {
+  const zoom = frame.width / view.width
+  const width = frame.width / clampZoom(zoom * step)
+  const height = width * (view.height / view.width)
+  return {
+    x: view.x + (view.width - width) / 2,
+    y: view.y + (view.height - height) / 2,
+    width,
+    height,
+  }
+}
+
 /**
  * minimumCanvas is the picture's own extent at `GRAPH_MIN_SCALE`, which is the
  * size the canvas carries as its `width`/`height` **attributes**.
@@ -1487,14 +1595,19 @@ function stage(factory: ScreenFactory, picture: GraphPicture, drawing: ScreenEle
  * canvasPane is the box the canvas is read through, and it **never scrolls
  * across** (D2900): the canvas is drawn at the pane's own width (`width: 100%`)
  * and the picture scales with it, so a window narrower than the console opens in
- * draws the picture smaller rather than sideways. The picture is read top to
- * bottom and grows downward; it is the **page** around the pane that scrolls,
- * carrying this box and the picture with it, because nothing bounds the pane's
- * height.
+ * draws the picture smaller rather than sideways.
+ *
+ * **It is a pan surface with a fixed height, and it never scrolls at all.** The
+ * pane clips the picture (`overflow: hidden`), and the picture is moved by drag,
+ * two-finger scroll, pinch and Ctrl-scroll, each writing the canvas's `viewBox`
+ * in place rather than rebuilding it (`moveView`). A fixed height is what lets a
+ * pan look past the picture's top and bottom edges; before GF6 nothing bounded
+ * the pane and the page carried the whole picture down.
  *
  * **It is drawn around the canvas and around nothing else.** The list is not a
  * picture and has no width of its own to keep, and the coordinator scope draws
- * no canvas at all, so neither of them grows a scroll area it never uses.
+ * no canvas at all, so neither of them grows a clip or a pan surface it never
+ * uses.
  *
  * The overflow is the stylesheet's (`flight-deck.css`): the pane is a box, and
  * what a box does with its overflow is a rule rather than a value this file can
@@ -1734,6 +1847,10 @@ function canvas(factory: GraphFactory, picture: GraphPicture): ScreenElement | n
   svg.setAttribute('role', 'group')
   svg.setAttribute('aria-label', GRAPH_CANVAS_LABEL)
   svg.setAttribute('viewBox', viewBoxOf(bounds, picture.state.zoom))
+  // The frame a gesture scales from: the whole picture at zoom 1, kept beside
+  // the viewBox so a pan or a zoom can be written onto this element without a
+  // redraw (`moveView`).
+  svg.setAttribute(GRAPH_FRAME_ATTRIBUTE, viewBoxOf(bounds, 1))
   // The canvas's own size, as geometry rather than a style (`style-src 'self'`
   // backs none): the whole picture at `GRAPH_MIN_SCALE`. It is the element's
   // **intrinsic size**, which is the ratio the stylesheet's `width: 100%` and
