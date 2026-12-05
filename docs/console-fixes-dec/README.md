@@ -7,8 +7,8 @@
 | File | What it is |
 | --- | --- |
 | [spec.md](spec.md) | The spec as received |
-| [reconciliation.md](reconciliation.md) | Five modules, assumptions A1–A6, findings F1–F41, decisions D3700–D3719 with the answers, open items O1–O3, UNVERIFIED U1–U3. Wins where it disagrees with the spec |
-| [implementation-plan.md](implementation-plan.md) | 39 tasks plus one contract change held in reserve, in five modules and five levels, with three contracts and owner Checks 1010–1012. Nothing in it is approved |
+| [reconciliation.md](reconciliation.md) | Five modules, assumptions A1–A6, findings F1–F41, decisions D3700–D3719 with the answers, open items O1–O5, UNVERIFIED U1–U4. Wins where it disagrees with the spec |
+| [implementation-plan.md](implementation-plan.md) | 40 tasks plus one contract change held in reserve, in five modules and six levels, with three contracts and owner Checks 1010–1012. Nothing in it is approved |
 | [implementation-plan.graph.json](implementation-plan.graph.json) | The plan's graph, as `fugaro plan graph` reads it |
 
 ## In one paragraph

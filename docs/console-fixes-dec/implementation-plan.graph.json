@@ -44,9 +44,7 @@
         "paths": [
           "console/src/shared/version.ts",
           "console/scripts/floors-table.json",
-          "console/test/unit/version.test.ts",
-          "docs/desktop-console/spec.md",
-          "console/docs/json-contract.md"
+          "console/test/unit/version.test.ts"
         ]
       }
     },
@@ -207,7 +205,9 @@
           "console/src/main/ipc.ts",
           "console/src/main/index.ts",
           "console/src/preload/index.ts",
+          "console/src/source/source.ts",
           "console/test/unit/perflog.test.ts",
+          "console/test/unit/ipc.test.ts",
           "docs/desktop-console/spec.md"
         ]
       }
@@ -238,7 +238,7 @@
         "prediction": true,
         "paths": [
           "internal/orchestrator/mapdoc.go",
-          "internal/orchestrator/mapdoc_test.go",
+          "internal/orchestrator/naming_test.go",
           "console/src/shared/schema.ts",
           "console/test/unit/schema.test.ts",
           "console/test/fixtures/orchestrator-map.json"
@@ -342,6 +342,7 @@
           "console/src/main/halt.ts",
           "console/src/main/confirm.ts",
           "console/src/renderer/confirm.ts",
+          "console/src/main/index.ts",
           "console/test/unit/halt.test.ts",
           "console/test/unit/confirm-view.test.ts"
         ]
@@ -349,7 +350,7 @@
     },
     {
       "id": "AM3",
-      "title": "the More button and the switcher doors go",
+      "title": "the More button goes",
       "run": null,
       "version": null,
       "tier": "small",
@@ -361,6 +362,24 @@
           "console/src/renderer/theme/base.css",
           "console/test/unit/entry-wiring.test.ts",
           "docs/console-styling/spec.md"
+        ]
+      }
+    },
+    {
+      "id": "AM5",
+      "title": "the switcher's add doors go",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "console/src/renderer/entry.ts",
+          "console/test/unit/theme-selectors.test.ts",
+          "console/test/e2e/entry.spec.ts",
+          "console/test/e2e/installations.spec.ts",
+          "console/test/e2e/rail.spec.ts"
         ]
       }
     },
@@ -447,6 +466,7 @@
           "internal/watch/plain.go",
           "internal/watch/build_test.go",
           "internal/watch/plain_test.go",
+          "internal/cli/watch_test.go",
           "console/test/fixtures/watch-parity.json"
         ]
       }
@@ -481,6 +501,7 @@
         "paths": [
           "internal/watch/render.go",
           "internal/watch/render_test.go",
+          "internal/watch/tui_test.go",
           "internal/watch/testdata/*.golden"
         ]
       }
@@ -551,7 +572,9 @@
           "console/src/renderer/screens/live.ts",
           "console/src/renderer/theme/flight-deck.css",
           "console/test/unit/live.test.ts",
-          "console/test/e2e/live.spec.ts"
+          "console/test/unit/entry-wiring.test.ts",
+          "console/test/e2e/live.spec.ts",
+          "console/test/e2e/entry.spec.ts"
         ]
       }
     },
@@ -772,11 +795,6 @@
       "reason": "one file: index.ts"
     },
     {
-      "task": "GF1",
-      "needs": "DK",
-      "reason": "two files: the docs that say the floor names no release"
-    },
-    {
       "task": "CL0",
       "needs": "DK",
       "reason": "the Docs pin on the new keys"
@@ -840,6 +858,36 @@
       "task": "AM4",
       "needs": "AM1",
       "reason": "behaviour: the menu item it clicks"
+    },
+    {
+      "task": "AM2",
+      "needs": "AM1",
+      "reason": "one file: index.ts"
+    },
+    {
+      "task": "GF7",
+      "needs": "AM2",
+      "reason": "one file: index.ts"
+    },
+    {
+      "task": "AM5",
+      "needs": "AM1",
+      "reason": "behaviour: the File menu holds the doors first"
+    },
+    {
+      "task": "AM5",
+      "needs": "AM3",
+      "reason": "one file: entry.ts"
+    },
+    {
+      "task": "AM5",
+      "needs": "FL6",
+      "reason": "one file: entry.spec.ts"
+    },
+    {
+      "task": "FL6",
+      "needs": "AM3",
+      "reason": "one file: entry-wiring.test.ts"
     },
     {
       "task": "AM4",

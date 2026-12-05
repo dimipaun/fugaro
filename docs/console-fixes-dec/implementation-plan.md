@@ -43,20 +43,20 @@ The answers that shape the plan most:
 | A row for `o/api` with context repos `o/web`, `o/db` and `o/ui` reads `api, web +2`, and the full list is on hover | C-REPOS (`repos_test.go`, `repos.test.ts`), I-REPOS |
 | An RTDB rules deployment without `contextRepos` still registers the run | FL2a (`TestRegistryDropsContextReposOnOldRules`) |
 | No stylesheet has `overflow*: auto/scroll` outside the page scroller, the popup menus and the graph pan surface | OS1, closed by OS4 (`no-inner-scroll.test.ts`) |
-| `plan status --window` reads at most one summary document per active plan, with no per-run query once summaries exist, at 100 and 10,000 runs | I-PLANSUM (`TestPlanWindowReadsSummariesOnly`) |
+| `plan status --window` reads at most one summary document per active plan plus one recent-entries query, with no per-plan run query once summaries exist, at 100 and 10,000 runs | I-PLANSUM (`TestPlanWindowReadsSummariesOnly`) |
 | `plan status` never writes the run index | GF3 (`TestPlanStatusWindowWritesNothing`) |
 | A task whose latest run left a ready PR is done in the window, with its merge unknown | GF3 (`TestWindowDoneByOutcome`) |
 | The graph tab paints a skeleton or cached graph before any await | GF4 (`graph-window.test.ts`) |
 | A wheel, pinch or drag tick changes the `viewBox` and rebuilds no node | GF6 (`graph-move.test.ts`) |
 | The perf log takes only the contract's closed names and bounded integers, at most 20 records a second | C-PERF (`perf.test.ts`), GF7 (`perflog.test.ts`) |
 | The map's `orchestrators` lists one with open items and no daemon and hides one with none, while `nodes` keeps its meaning | CL1 (`TestMapListsOpenWorkWithoutLease`) |
-| A prerelease or `dev` CLI passes a read-only floor (with one warning for `dev`) and is still refused by every write, spend or licence floor | CL3 (`version.test.ts`) |
+| A prerelease or `dev` CLI passes a read-only floor (with one warning for `dev`); every write, spend and licence floor behaves as today | CL3 (`version.test.ts`) |
 
 ## Slices
 
 1. **graph-fast** (the worst pain first). GF1 turns the window on. DK, C-PLANSUM, GF2, GF3 and I-PLANSUM make the source fast and small. GF5, GF4 and GF6 make the screen instant and navigable. C-PERF, GF7 and I-PERF add the timings.
 2. **coordinator-live**. CL0, CL1, CL2, CL3, I-MAP.
-3. **app-menu**. AM1 and AM2 add the menus, AM3 removes the More button and the doors, and AM4 moves the end-to-end tests.
+3. **app-menu**. AM1 and AM2 add the menus, AM3 removes the More button, AM5 the switcher's doors, and AM4 moves the end-to-end tests.
 4. **flat-live**. C-REPOS, FL1, FL2a, FL3a, FL3b, FL4a, FL4b, FL5, FL2b, FL6, FL7, FL8, I-REPOS.
 5. **one-scroll**. OS1 adds the helper and the guard. OS2 and OS3 clear their screens, FL6 and GF6 clear Live and Graph, and OS4 closes the guard.
 
@@ -95,7 +95,7 @@ Plus two documents tasks: DK (the new keys in the contract docs) and CK (the own
 - Tests: `version.test.ts` (the floor's `toBeNull` and source-line pins flipped; `describe('floors-release')`), `TestDocsDesktopConsoleSpawnWordsAreFlagsTheCLIRegisters`.
 - Command: `cd console && npx vitest run test/unit/version.test.ts && cd .. && go test ./internal/cli/ -run Docs -count=1`
 - Red step: the flipped pin `expect(PLAN_STATUS_WINDOW_CLI_FLOOR).toBe('0.32.0')` fails on `null`.
-- Depends on: DK (DK edits the two docs that say the floor names no release).
+- Depends on: none (DK edits the two docs that say the floor names no release).
 - Commit: `console: the graph window turns on at 0.32.0 (D3716)`
 - Reviewer tier: standard.
 
@@ -122,10 +122,10 @@ Plus two documents tasks: DK (the new keys in the contract docs) and CK (the own
 - Reviewer tier: standard.
 
 #### GF3: the window by outcome, with quiet plans folded
-- Acceptance: under `--window`, a task whose latest run's outcome is ready or done counts closed whatever its merge mark (D3708). A plan with no running or ready task and no run in 14 days becomes one `quiet` entry (D3709). The window reads `PlanSummaryReader` and lays the index's RTDB overlay (`internal/runindex/overlay.go`: the live registry and settled outcomes) over the summaries, so a run launched since the last fold shows, and a plan with one is never quiet. A plan with no summary is read with the per-plan query, and nothing is written. Without `--window`, output is byte-identical.
+- Acceptance: under `--window`, a task whose latest run's outcome is ready or done counts closed whatever its merge mark (D3708). A plan with no running or ready task and no run in 14 days becomes one `quiet` entry (D3709). The window reads `PlanSummaryReader`, then one range query for index entries with a `plan_task` updated after the oldest summary's `UpdatedAt`, and lays those over the summaries. So a run launched since the last fold shows, and a plan with one is never quiet. (The RTDB overlay carries no plan task, so it cannot do this.) A plan with no summary is read with the per-plan query, and nothing is written. Without `--window`, output is byte-identical.
 - Files: `internal/cli/plan_status.go`, `internal/plan/window.go`, `internal/plan/window_test.go`, `internal/cli/plan_status_test.go`.
 - Interfaces: consumes C-PLANSUM (stub reader in tests). Produces the window document with `quiet`.
-- Tests: `TestWindowDoneByOutcome` (inverts `TestWindowKeepsAMergeUnknownTask`), `TestWindowFoldsQuietPlans`, `TestWindowOverlayBeatsSummary`, `TestPlanStatusWindowWritesNothing`, `TestPlanStatusWithoutWindowUnchanged`, plus `go test ./internal/cli/ -run Docs`.
+- Tests: `TestWindowDoneByOutcome` (inverts `TestWindowKeepsAMergeUnknownTask`), `TestWindowFoldsQuietPlans`, `TestWindowRecentEntryBeatsSummary`, `TestPlanStatusWindowWritesNothing`, `TestPlanStatusWithoutWindowUnchanged`, plus `go test ./internal/cli/ -run Docs`.
 - Command: `go test ./internal/plan/ ./internal/cli/ -run 'TestWindow|TestPlanStatusWindowWritesNothing|TestPlanStatusWithoutWindowUnchanged|Docs' -count=1`
 - Red step: `TestWindowDoneByOutcome` finds a `MergeUnknown` task in `nodes`.
 - Depends on: C-PLANSUM (the type and the quiet field); DK (the Docs pin on `quiet`).
@@ -133,7 +133,7 @@ Plus two documents tasks: DK (the new keys in the contract docs) and CK (the own
 - Reviewer tier: standard.
 
 #### I-PLANSUM: the summary wired in
-- Acceptance: `plan status --window` uses `firestoreReader.Summaries`, and `plansum_stub.go` is gone. Against a fake index of 42 plans, it makes at most one summary read per active plan and no run query once summaries exist, at 100 and at 10,000 runs. A run launched after the last fold shows through the overlay. The console's fixture `quiet` node draws.
+- Acceptance: `plan status --window` uses `firestoreReader.Summaries`, and `plansum_stub.go` is gone. Against a fake index of 42 plans, it makes at most one summary read per active plan plus one recent-entries query, and no per-plan run query once summaries exist, at 100 and at 10,000 runs. A run launched after the last fold shows through the one recent-entries query. The console's fixture `quiet` node draws.
 - Files: `internal/runindex/plansum_stub.go` (deleted), `internal/cli/plan_status.go`, `internal/cli/plan_window_e2e_test.go` (new).
 - Interfaces: joins GF2, GF3 and GF4 over C-PLANSUM.
 - Tests: `TestPlanWindowReadsSummariesOnly`.
@@ -189,7 +189,7 @@ Plus two documents tasks: DK (the new keys in the contract docs) and CK (the own
 
 #### GF7: the perf log
 - Acceptance: a new operation `perf.log`, with its own `ArgumentKind` validated in `validateArguments`, takes one record, refuses any record `isPerfRecord` refuses, drops records beyond 20 a second, and appends one line (numbers and the closed names only) to a rotated file in the console's log folder (1 MB, 3 files). It answers in reduced mode and during a lapse. `index.ts` registers the handler, as the mapped `ConsoleHandlers` type requires. The §5.1 table lists it.
-- Files: `console/src/main/perflog.ts` (new), `console/src/main/ipc.ts`, `console/src/main/index.ts`, `console/src/preload/index.ts`, `console/test/unit/perflog.test.ts` (new), `docs/desktop-console/spec.md`.
+- Files: `console/src/main/perflog.ts` (new), `console/src/main/ipc.ts`, `console/src/main/index.ts`, `console/src/preload/index.ts`, `console/src/source/source.ts` (`perf.log` joins the `Omit` behind `satisfies CliBackedHandlers`), `console/test/unit/perflog.test.ts` (new), `console/test/unit/ipc.test.ts` (its per-operation tables), `docs/desktop-console/spec.md`. Eight files, because an allow-list change moves its pins together.
 - Interfaces: provides C-PERF's main side, the factory `createPerfLog`.
 - Tests: `perflog.test.ts` (refusal, rate limit, rotation, line content), `ipc.test.ts` (the operation row), `go test ./internal/cli/ -run Docs`.
 - Command: `cd console && npx vitest run test/unit/perflog.test.ts test/unit/ipc.test.ts && cd .. && go test ./internal/cli/ -run Docs -count=1`
@@ -213,11 +213,11 @@ Plus two documents tasks: DK (the new keys in the contract docs) and CK (the own
 
 #### CL0: the map's new fields
 - Acceptance: `MapNode` declares `blocked_tasks`, `review_tasks`, `daemon` (bool) and `unreadable` (bool). `MapDoc` declares `orchestrators` (the orchestrators with open work) and `orchestrator_edges` (the edges among them). `nodes` and `edges` keep their meaning (lease-active only), so an older console stays right, and `MapDocVersion` is unchanged. `schema.ts` lists the new keys in the same commit, so `schema.test.ts` stays green. A fixture carries a node with no daemon, and the field comments in `mapdoc.go` say what each means.
-- Files: `internal/orchestrator/mapdoc.go`, `internal/orchestrator/mapdoc_test.go` (new), `console/src/shared/schema.ts`, `console/test/unit/schema.test.ts`, `console/test/fixtures/orchestrator-map.json` (new).
+- Files: `internal/orchestrator/mapdoc.go`, `internal/orchestrator/naming_test.go` (extends `TestMapDocRoundTrip`), `console/src/shared/schema.ts`, `console/test/unit/schema.test.ts`, `console/test/fixtures/orchestrator-map.json` (new).
 - Interfaces: produces the fields and their console keys.
-- Tests: `TestMapDocFields`, `schema.test.ts` (map keys), `go test ./internal/cli/ -run Docs`.
-- Command: `go test ./internal/orchestrator/ -run TestMapDocFields -count=1 && go test ./internal/cli/ -run Docs -count=1 && cd console && npx vitest run test/unit/schema.test.ts`
-- Red step: `TestMapDocFields` fails to build before the fields exist.
+- Tests: `TestMapDocRoundTrip`, `schema.test.ts` (map keys), `go test ./internal/cli/ -run Docs`.
+- Command: `go test ./internal/orchestrator/ -run TestMapDocRoundTrip -count=1 && go test ./internal/cli/ -run Docs -count=1 && cd console && npx vitest run test/unit/schema.test.ts`
+- Red step: `TestMapDocRoundTrip` misses the new keys.
 - Depends on: DK (the Docs pin on the new keys).
 - Commit: `orchestrator: the map's blocked, review and daemon fields (D3718)`
 - Reviewer tier: standard.
@@ -245,12 +245,12 @@ Plus two documents tasks: DK (the new keys in the contract docs) and CK (the own
 - Reviewer tier: standard.
 
 #### CL3: dev builds and floors
-- Acceptance (D3714 as amended): at a read-only floor, a prerelease or git-describe version whose core meets the floor passes, and `dev` or an unreadable version passes with one warning line drawn beside the handshake's version (`gate.compatibility.cliVersion`). Every floor that guards a write, a spend or the licence refuses all three, as today: `LAUNCH_CLI_FLOOR`, `NO_APPLY_CLI_FLOOR`, `MODELS_ADD_CLI_FLOOR`, `IMAGE_ADD_CLI_FLOOR`, `SETUP_CLI_FLOOR`, `SETUP_BUDGET_CLI_FLOOR` and `LICENCE_KEY_CLI_FLOOR`, each named in a table in `version.ts`. The stale comments in `spawn.ts`, `cli.ts` and `ipc.ts` (F40) are fixed.
+- Acceptance (D3714 as amended): a new `meetsReadFloor(version, floor)` admits a prerelease or git-describe version whose core meets the floor, and admits `dev` or an unreadable version with one `console.warn` line, once per session. The read-only gates in `version.ts` (`orchestratorMapSupported`, `planStatusWindowSupported` and the other read floors) call it. `meetsCliFloor` and its write and licence callers (`LAUNCH`, `NO_APPLY`, `MODELS_ADD`, `IMAGE_ADD`, `SETUP`, `SETUP_BUDGET`, `LICENCE_KEY`) are unchanged. The stale comments in `spawn.ts`, `cli.ts` and `ipc.ts` (F40) are fixed.
 - Files: `console/src/shared/version.ts`, `console/test/unit/version.test.ts`, `console/src/source/cli.ts`, `console/src/main/spawn.ts`, `console/src/main/ipc.ts`.
-- Interfaces: `meetsCliFloor` gains the floor's kind. `cliFloorWarning(version)` returns the one line or null.
-- Tests: `version.test.ts` (`0.34.0-rc.1`, `v0.33.1-12-gabc` and `dev` against a read floor and each write floor; the floor table names every `meetsCliFloor` caller; `cliFloorWarning`), `spawn.test.ts`, `ipc.test.ts`.
+- Interfaces: adds `meetsReadFloor`. No caller of `meetsCliFloor` changes.
+- Tests: `version.test.ts` (`0.34.0-rc.1`, `v0.33.1-12-gabc` and `dev` through `meetsReadFloor` and through `meetsCliFloor`, the second unchanged; the one warning), `spawn.test.ts`, `ipc.test.ts`.
 - Command: `cd console && npx vitest run test/unit/version.test.ts test/unit/spawn.test.ts test/unit/ipc.test.ts`
-- Red step: `meetsCliFloor('0.34.0-rc.1', '0.29.0')` is false.
+- Red step: `orchestratorMapSupported('0.34.0-rc.1')` is false.
 - Depends on: GF1 (one file: `version.ts`); GF7 (one file: `ipc.ts`).
 - Commit: `console: dev and prerelease CLIs pass the read-only floors (D3714)`
 - Reviewer tier: opus (the write and licence floors).
@@ -281,24 +281,35 @@ Plus two documents tasks: DK (the new keys in the contract docs) and CK (the own
 
 #### AM2: the halt's outcome in the confirm window
 - Acceptance: after Halt, the confirm window shows the outcome line with one Close button: today's text (`Halted. Resume with fugaro budget resume --all`), or the CLI's own refusal. So a menu halt reports without the renderer. The outcome lines move from `entry.ts` to `console/src/shared/halt.ts`.
-- Files: `console/src/shared/halt.ts`, `console/src/main/halt.ts`, `console/src/main/confirm.ts`, `console/src/renderer/confirm.ts`, `console/test/unit/halt.test.ts`, `console/test/unit/confirm-view.test.ts`.
+- Files: `console/src/shared/halt.ts`, `console/src/main/halt.ts`, `console/src/main/confirm.ts`, `console/src/renderer/confirm.ts`, `console/src/main/index.ts` (wires `showOutcome` into the `HaltDeps` it builds), `console/test/unit/halt.test.ts`, `console/test/unit/confirm-view.test.ts`.
 - Interfaces: `HaltDeps` (in `shared/halt.ts`) gains `showOutcome`. The `HaltOutcome` shape is unchanged.
 - Tests: `halt.test.ts` ("shows the outcome after a halt"), `confirm-view.test.ts` ("outcome phase"), `halt-contract.test.ts`.
 - Command: `cd console && npx vitest run test/unit/halt.test.ts test/unit/confirm-view.test.ts test/unit/halt-contract.test.ts`
 - Red step: `halt.test.ts` sees no `showOutcome` call after `halted`.
-- Depends on: none.
+- Depends on: AM1 (one file: `index.ts`).
 - Commit: `console: the confirm window states the halt's outcome (D3701)`
 - Reviewer tier: opus (the halt path).
 
 #### AM3: the More button and the switcher doors go
-- Acceptance: the header has no More button. The switcher's foot has no add doors. `entry.ts` no longer holds the halt lines. `docs/console-styling/spec.md` §2.1 and §4 have no More row.
+- Acceptance: the header has no More button. `entry.ts` no longer holds the halt lines. `docs/console-styling/spec.md` §2.1 and §4 have no More row.
 - Files: `console/src/renderer/entry.ts`, `console/src/renderer/theme/base.css`, `console/test/unit/entry-wiring.test.ts`, `docs/console-styling/spec.md`.
-- Interfaces: removes `drawMore`, `HaltBridge` and the `MORE_*`, `HALT*_LINE` and `RAIL_ADD*` constants.
+- Interfaces: removes `drawMore`, `HaltBridge` and the `MORE_*` and `HALT*_LINE` constants.
 - Tests: `entry-wiring.test.ts` ("the header has no halt and no More"), `go test ./internal/cli/ -run Docs`.
 - Command: `cd console && npx vitest run test/unit/entry-wiring.test.ts && cd .. && go test ./internal/cli/ -run Docs -count=1`
 - Red step: "the header has no halt and no More" finds `.console-more-button`.
 - Depends on: AM1 (behaviour: the menu must hold the halt and the doors before they leave the header); AM2 (the lines it moves); GF6 (one file: `entry.ts`); OS3 (one file: `base.css`).
-- Commit: `console: the header's More button and the switcher's add doors go (D3719)`
+- Commit: `console: the header's More button goes (D3719)`
+- Reviewer tier: standard.
+
+#### AM5: the switcher's add doors go
+- Acceptance: the switcher's foot has no "+ Add installation" or "Add project" row; the File menu holds both (AM1).
+- Files: `console/src/renderer/entry.ts`, `console/test/unit/theme-selectors.test.ts`, `console/test/e2e/entry.spec.ts`, `console/test/e2e/installations.spec.ts`, `console/test/e2e/rail.spec.ts`.
+- Interfaces: removes the `RAIL_ADD*` constants.
+- Tests: `theme-selectors.test.ts`, the three specs.
+- Command: `cd console && npx vitest run test/unit/theme-selectors.test.ts && npx playwright test test/e2e/entry.spec.ts test/e2e/installations.spec.ts test/e2e/rail.spec.ts`
+- Red step: `rail.spec.ts` finds `button.console-rail-add`, then is rewritten to assert its absence.
+- Depends on: AM1 (behaviour: the File menu holds the doors first); AM3 (one file: `entry.ts`); FL6 (one file: `entry.spec.ts`).
+- Commit: `console: the switcher's add doors move to the File menu (D3703)`
 - Reviewer tier: standard.
 
 #### AM4: the halt's end-to-end tests drive the menu
@@ -328,7 +339,7 @@ Plus two documents tasks: DK (the new keys in the contract docs) and CK (the own
 - Acceptance: the RTDB rules validate `agents/<slug>/<run>/contextRepos` as an object whose keys match `/^[0-4]$/` (`token.MaxContextRepos` is 5) and whose values are short strings, readable like `recipe`. The rules golden moves, with no rules-version bump.
 - Files: `internal/budget/rules/rules.json.tmpl`, `internal/budget/rules/testdata/rules.golden.json`, `internal/budget/rules/rules_test.go`, `internal/budget/rules/emulator_runs_test.go`.
 - Tests: `TestRulesGolden`, the emulator case for `contextRepos` (accept, and refuse over the limit).
-- Command: `go test ./internal/budget/rules/ -run 'TestRulesGolden|TestEmulatorRuns' -count=1`
+- Command: `go test ./internal/budget/rules/ -run TestRulesGolden -count=1 && go test -tags firebase ./internal/budget/rules/ -run TestEmulatorRuns -count=1` (the emulator file is `//go:build firebase`)
 - Red step: the emulator refuses a `contextRepos` write.
 - Depends on: none.
 - Commit: `rules: a run's context repos (D3705)`
@@ -347,10 +358,10 @@ Plus two documents tasks: DK (the new keys in the contract docs) and CK (the own
 
 #### FL3a: watch's model and plain output flat
 - Acceptance: `View` gains `Runs`, one ordered list of every run with no repo grouping. `View.Repos` stays, for the budget figures `--json` still prints. `RenderPlain` prints one table with a `REPOS` column and no per-repo meter or kill banner, and keeps the project total line. A run of a killed repo has `killed` in its flags.
-- Files: `internal/watch/build.go`, `internal/watch/plain.go`, `internal/watch/build_test.go`, `internal/watch/plain_test.go`, `console/test/fixtures/watch-parity.json` (regenerated).
+- Files: `internal/watch/build.go`, `internal/watch/plain.go`, `internal/watch/build_test.go`, `internal/watch/plain_test.go`, `internal/cli/watch_test.go` (`TestWatchPlainNoEscapes` pins a per-repo meter), `console/test/fixtures/watch-parity.json` (regenerated).
 - Interfaces: consumes C-REPOS. Produces `View.Runs`.
 - Tests: `TestBuildFlatOrder` (replaces `TestBuildGroupsByRepo`), `TestRenderPlain*`, `TestConsoleParity` (fixture regenerated).
-- Command: `go test ./internal/watch/ -run 'TestBuild|TestRenderPlain|TestPlain|TestConsoleParity' -count=1 && cd console && npx vitest run test/unit/live-parity.test.ts`
+- Command: `go test ./internal/watch/ -run 'TestBuild|TestRenderPlain|TestPlain|TestConsoleParity' -count=1 && go test ./internal/cli/ -run TestWatchPlainNoEscapes -count=1 && cd console && npx vitest run test/unit/live-parity.test.ts`
 - Red step: `TestBuildFlatOrder` interleaves two repos' runs and finds no `View.Runs`.
 - Depends on: C-REPOS (the field and `ShortRepos`).
 - Commit: `watch: one flat run list in the model and the plain output (D3704, D3705)`
@@ -369,10 +380,10 @@ Plus two documents tasks: DK (the new keys in the contract docs) and CK (the own
 
 #### FL4a: watch's frame flat
 - Acceptance: the TUI frame draws `View.Runs` as one list with no repo header, meter or kill banner, and keeps the project total line. The frame goldens follow.
-- Files: `internal/watch/render.go`, `internal/watch/render_test.go`, `internal/watch/testdata/*.golden`.
+- Files: `internal/watch/render.go`, `internal/watch/render_test.go`, `internal/watch/tui_test.go`, `internal/watch/testdata/*.golden`.
 - Interfaces: consumes FL3a's `View.Runs`.
-- Tests: `TestFrame*` (`TestFrameKilledRepo` becomes a killed flag on a row).
-- Command: `go test ./internal/watch/ -run 'TestFrame' -count=1`
+- Tests: `TestFrame*` (`TestFrameKilledRepo` becomes a killed flag on a row), `TestSelectionAndFold` (no repo header on screen).
+- Command: `go test ./internal/watch/ -run 'TestFrame|TestSelectionAndFold' -count=1`
 - Red step: `TestFrameWide` finds a repo header line.
 - Depends on: FL3a (behaviour: the list it draws, one package).
 - Commit: `watch: the screen draws one run list (D3704)`
@@ -382,7 +393,7 @@ Plus two documents tasks: DK (the new keys in the contract docs) and CK (the own
 - Acceptance: the cursor walks runs only, and no row folds. `k` and `r` (repo kill and resume) are gone from `keys.go` and `tui.go`, and `K` stays. The help line follows.
 - Files: `internal/watch/cursor.go`, `internal/watch/keys.go`, `internal/watch/tui.go`, `internal/watch/cursor_test.go`, `internal/watch/keys_test.go`, `internal/watch/tui_test.go`.
 - Interfaces: consumes FL3a's `View.Runs`.
-- Tests: `TestCursor*`, `TestKill*` ("no repo kill"), `TestSelectionAndFold` rewritten.
+- Tests: `TestCursor*`, `TestKill*` ("no repo kill"), `TestSelectionAndFold` (no fold).
 - Command: `go test ./internal/watch/ -run 'TestCursor|TestKill|TestSelection' -count=1`
 - Red step: `keys_test.go` finds `KillRepo` bound to `k`.
 - Depends on: FL4a (behaviour: the frame the cursor walks).
@@ -393,7 +404,7 @@ Plus two documents tasks: DK (the new keys in the contract docs) and CK (the own
 - Acceptance: `watch --state S`, `--launched-by P` and `--recipe R` narrow running and finished rows in every output mode, repeatable, ANDed with `--repo`. The `Long` help no longer says "one block per repository".
 - Files: `internal/cli/watch.go`, `internal/watch/filter.go`, `internal/watch/filter_test.go`, `website/content/cli-reference.md` (regenerated by `ee/clidoc`).
 - Tests: `TestFilterState`, `TestFilterLaunchedBy`, `TestFilterRecipe` (finished rows included), `TestCliReferenceIsCurrent`, `TestCliReferenceNamesEveryCommandAndFlag`.
-- Command: `go test ./internal/watch/ -run 'TestFilter' -count=1 && go test ./ee/clidoc/ -count=1`
+- Command: `go test ./internal/watch/ -run 'TestFilter' -count=1 && go test ./ee/clidoc/ -count=1 && go test ./internal/cli/ -run TestCliReference -count=1`
 - Red step: `TestFilterRecipe` keeps a run of another recipe.
 - Depends on: FL3a (behaviour: the flat list it filters).
 - Commit: `watch: filter by state, launcher and recipe (D3706)`
@@ -410,13 +421,13 @@ Plus two documents tasks: DK (the new keys in the contract docs) and CK (the own
 - Reviewer tier: standard.
 
 #### FL6: Live lists runs flat
-- Acceptance: the Live screen draws one run table with no repo panels, no sparklines and no kill banners. A repos column goes through `shortRepos` and a `TEXT_CLASSES` class, with the full list on hover. The table has no inner scroller and no `min-width`, and long cells are cut by `clip`.
-- Files: `console/src/renderer/screens/live.ts`, `console/src/renderer/theme/flight-deck.css`, `console/test/unit/live.test.ts`, `console/test/e2e/live.spec.ts`.
+- Acceptance: the Live screen draws one run table with no repo panels, no sparklines and no kill banners, keeps the project's total line, and flags a run whose repository is killed (from the document's `repos[]` kill state). A repos column goes through `shortRepos` and a `TEXT_CLASSES` class, with the full list on hover. The table has no inner scroller and no `min-width`, and long cells are cut by `clip`.
+- Files: `console/src/renderer/screens/live.ts`, `console/src/renderer/theme/flight-deck.css`, `console/test/unit/live.test.ts`, `console/test/unit/entry-wiring.test.ts`, `console/test/e2e/live.spec.ts`, `console/test/e2e/entry.spec.ts`.
 - Interfaces: consumes C-REPOS (`all_repos`, `shortRepos`) and OS1 (`clip`).
 - Tests: `live.test.ts` ("one table, no repo panel", "repos column, sanitized"), `live.spec.ts`.
 - Command: `cd console && npx vitest run test/unit/live.test.ts && npx playwright test test/e2e/live.spec.ts`
 - Red step: "one table, no repo panel" finds `section.live-repo`.
-- Depends on: C-REPOS (interface); OS1 (the helper, smaller than a contract for it); GF6 (one file: `flight-deck.css`).
+- Depends on: C-REPOS (interface); OS1 (the helper, smaller than a contract for it); GF6 (one file: `flight-deck.css`); AM3 (one file: `entry-wiring.test.ts`).
 - Commit: `console: Live lists runs flat (D3704, D3705, D3707)`
 - Reviewer tier: standard.
 
@@ -517,11 +528,11 @@ It waits on its contract and on GF2. It is not proposed for launch.
 - FL3b, FL4a, FL5 → FL3a: behaviour. One package reads the `View.Runs` FL3a adds. FL4b → FL4a: behaviour (the frame the cursor walks). FL3b → FL3a is also one file (`watch-parity.json`).
 - FL3b → CL0, FL2b → FL3b: one file (`schema.ts`).
 - CL1, CL2 → CL0: CL1 fills the fields in the same struct, and CL2 needs their console keys, which must land with them (one file, `schema.ts`, held to the Go tags). A contract would own `schema.ts`, which FL3b and FL2b also write.
-- FL7 → FL6: one file. FL6 → OS1: the helper is smaller than a contract for it. FL6 → GF6: one file (`flight-deck.css`).
-- AM3 → AM1, AM2: behaviour. AM3 → GF6, OS3: one file each. AM4 → AM1, AM2, AM3: behaviour and the selectors AM3 removes.
+- FL7 → FL6: one file. FL6 → OS1: the helper is smaller than a contract for it. FL6 → GF6: one file (`flight-deck.css`). FL6 → AM3: one file (`entry-wiring.test.ts`).
+- AM3 → AM1, AM2: behaviour. AM3 → GF6, OS3: one file each. AM2 → AM1: one file (`index.ts`). AM5 → AM1: behaviour; AM5 → AM3, FL6: one file each. AM4 → AM1, AM2, AM3: behaviour and the selectors AM3 removes.
 - CL3 → GF1, GF7: one file each.
 - OS2 → OS1; OS3 → OS1, AM2: one file each. OS4 → OS2, OS3, FL6, GF6: behaviour.
-- GF7 → AM1: one file (`index.ts`). GF1 → DK: two files (the docs that say the floor names no release).
+- GF7 → AM1: one file (`index.ts`).
 - FL8 → FL4b, FL6: behaviour; FL8 → GF7: one file.
 - Integrations depend on their contract and on both sides of every edge it broke.
 - R-plansum → C-PLANSUM, GF2.
@@ -532,33 +543,34 @@ The graph read computes these levels. GF2 and FL2a appear at level 0 because the
 
 | Level | Tasks |
 | --- | --- |
-| 0 | DK, CK, C-PLANSUM, GF5, C-PERF, AM1, AM2, C-REPOS, FL1, OS1 (and GF2, FL2a, launched after their contracts) |
-| 1 | GF1, GF3, GF4, GF7, CL0, FL3a, OS2, OS3 |
-| 2 | I-PLANSUM, GF6, CL1, CL2, CL3, FL3b, FL4a, FL5 |
-| 3 | I-PERF, I-MAP, AM3, FL4b, FL2b, FL6 |
-| 4 | AM4, FL7, I-REPOS, FL8, OS4 |
+| 0 | DK, CK, GF1, C-PLANSUM, GF5, C-PERF, AM1, C-REPOS, FL1, OS1 (and GF2, FL2a, launched after their contracts) |
+| 1 | GF3, GF4, CL0, AM2, FL3a, OS2 |
+| 2 | I-PLANSUM, GF6, GF7, CL1, CL2, FL3b, FL4a, FL5, OS3 |
+| 3 | I-PERF, CL3, I-MAP, AM3, FL4b, FL2b |
+| 4 | AM4, FL6 |
+| 5 | AM5, FL7, I-REPOS, FL8, OS4 |
 
-R-plansum, if raised, sits at level 1. The critical path is set by `entry.ts` (GF4, GF6, AM3) and `flight-deck.css` (OS2, GF6, FL6). The graph module's own work is done by level 2, and the timings by level 3.
+R-plansum, if raised, sits at level 1. The critical path (AM1 → AM2 → OS3 → AM3 → FL6 → AM5) is a chain of shared files: `index.ts`, `confirm-view.test.ts`, `base.css`, `entry-wiring.test.ts` and `entry.spec.ts`. The graph module's own work is done by level 2, its timings and the Coordinator by level 3.
 
 ### Shared files
 
 | File | Writers, in order |
 | --- | --- |
-| `console/src/renderer/entry.ts` | GF4, GF6, AM3 |
+| `console/src/renderer/entry.ts` | GF4, GF6, AM3, AM5 |
+| `console/test/e2e/entry.spec.ts` | FL6, AM5 |
 | `console/src/renderer/screens/graph.ts` | GF4, GF6 |
 | `console/src/renderer/theme/flight-deck.css` | OS2, GF6, FL6 |
 | `console/src/renderer/theme/base.css` | OS1, OS3, AM3 |
 | `console/src/shared/version.ts`, `version.test.ts` | GF1, CL3 |
 | `console/src/shared/schema.ts`, `schema.test.ts` | CL0, FL3b, FL2b |
 | `console/src/main/ipc.ts` | GF7, CL3 |
-| `console/src/main/index.ts` | AM1, GF7 |
+| `console/src/main/index.ts` | AM1, AM2, GF7 |
 | `console/test/unit/confirm-view.test.ts` | AM2, OS3 |
-| `console/test/unit/entry-wiring.test.ts` | GF4, AM3 |
+| `console/test/unit/entry-wiring.test.ts` | GF4, AM3, FL6 |
 | `console/test/unit/no-inner-scroll.test.ts` | OS1, OS2, OS4 |
 | `console/test/unit/coordinator.test.ts` | CL2, I-MAP |
 | `console/src/renderer/screens/live.ts` | FL6, FL7 |
-| `docs/desktop-console/spec.md` | DK, GF1, GF7, FL8 |
-| `console/docs/json-contract.md` | DK, GF1 |
+| `docs/desktop-console/spec.md` | DK, GF7, FL8 |
 | `console/test/fixtures/watch-parity.json` | FL3a, FL3b, I-REPOS |
 | `internal/cli/plan_status.go` | GF3, I-PLANSUM |
 | `internal/watch/testdata/*.golden` | FL4a |
@@ -570,10 +582,10 @@ Every pair of writers of one file is joined by a chain of edges, so no level hol
 `fugaro plan graph --plan docs/console-fixes-dec/implementation-plan.md` reads the graph with no refusal. It was read with a CLI built from `main` at `14e17d797`, because the installed 0.33.1 prints no estimate line. What it printed:
 
 ```
-critical path (5 tasks): C-PERF -> GF4 -> GF6 -> AM3 -> AM4
-bottleneck: C-PERF
-ready in 216–976 min, no history yet for 14 tasks (40 tasks; tiers for 26, seeds for 14; from the cached history of 2026-11-22 07:25 UTC)
-gain: 6 broken, 42 kept, 7 added; before 6 tasks, weight 10.5; after 5 tasks, weight 7.5; improves
+critical path (6 tasks): AM1 -> AM2 -> OS3 -> AM3 -> FL6 -> AM5
+bottleneck: AM1
+ready in 257–1156 min, no history yet for 14 tasks (41 tasks; tiers for 27, seeds for 14; from the cached history of 2026-11-22 07:25 UTC)
+gain: 6 broken, 47 kept, 7 added; before 8 tasks, weight 11.5; after 6 tasks, weight 8.5; improves
 ```
 
 The estimate is what the tiers and this machine's cached history predict, not a figure the plan holds to. It is informational and reserves no budget.
