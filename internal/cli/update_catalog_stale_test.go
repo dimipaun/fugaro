@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -381,5 +382,67 @@ func TestUpdateOffersNoCommandThatWouldRefuse(t *testing.T) {
 		if strings.Contains(all, unwanted) {
 			t.Errorf("the run offers %q for a definition its own rebuild watched refuse:\n%s", unwanted, all)
 		}
+	}
+}
+
+// TestUpdatePassesOverAnEntryBuiltFromAnotherRepository is the owner's
+// 2026-12-05 failure on 0.34.1: once the run reads every enrolled repository
+// (I1), an entry whose Dockerfile is another repository's counts as one this
+// run may rebuild, but the rebuild is `fugaro image build <entry>` from this
+// checkout, which refuses it — and that refusal failed the images stage and
+// every stage after it. The entry is passed over with one warning naming why
+// and the fix, the entry of this checkout is still rebuilt, and the run goes on.
+func TestUpdatePassesOverAnEntryBuiltFromAnotherRepository(t *testing.T) {
+	_, built, _ := catalogStaleRig(t, releaseBehindBuild(), releaseBehindBuild())
+	stubEnrolledRepos(t, func(ctx context.Context, in enrolledIn) ([]repoView, []string) {
+		views, patterns := checkoutView(ctx, in)
+		if len(views) == 1 && views[0].Read() {
+			other := views[0]
+			other.Repo, other.Provider = "acme/sandbox", "bitbucket"
+			cfg := *other.Cfg
+			cfg.Git.Provider = "bitbucket"
+			other.Cfg = &cfg
+			views = append(views, other)
+		}
+		return views, patterns
+	})
+	source := map[string]string{"server": "acme/app", "worker": "acme/sandbox"}
+	catalogRebuild = func(_ *cobra.Command, entry string, _ imageBuildOptions) error {
+		// The nested build's own guard, as `fugaro image build` runs it from
+		// this checkout of acme/app.
+		e := config.Entry{Name: entry, Source: config.Source{Kind: config.SourceDockerfile, Repo: source[entry]}}
+		if err := catalogBuildEntryGuard(e, "acme/app", false); err != nil {
+			return err
+		}
+		*built = append(*built, entry)
+		return nil
+	}
+
+	fakeTerminal(t)
+	out, errOut, _ := executeStdin(t, "", "update")
+	all := out + errOut
+	// The stand-in acme/sandbox leaves the secrets stage a step of its own, so
+	// the exit code is not this test's: the images stage's own outcome is, and
+	// the stages after it running at all.
+	for _, unwanted := range []string{"Error:", "Failed in", "left for you (images"} {
+		if strings.Contains(all, unwanted) {
+			t.Fatalf("an entry built from another repository's Dockerfile stopped the update (%q):\n%s", unwanted, all)
+		}
+	}
+	if !strings.Contains(all, "Rebuilding the run index") {
+		t.Errorf("the stages after the images stage did not run:\n%s", all)
+	}
+	if got := strings.Join(*built, ","); got != "server" {
+		t.Errorf("the run rebuilt %q, want this checkout's entry server", got)
+	}
+	want := catalogOtherRepoSkip("worker", "acme/sandbox")
+	if !strings.Contains(all, want) {
+		t.Errorf("the run does not pass the entry over in one line:\n%s\nwant %q", all, want)
+	}
+	if n := len([]rune(want)); n > 140 {
+		t.Errorf("the skip line is %d characters, want at most 140: %q", n, want)
+	}
+	if strings.Contains(all, "did not finish") {
+		t.Errorf("the run reports the entry it passed over as a failed rebuild:\n%s", all)
 	}
 }

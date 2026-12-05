@@ -920,11 +920,15 @@ func catalogBuildEntryGuard(e config.Entry, repo string, noSmoke bool) error {
 // catalogBuildWrongRepo is the refusal of one entry that this checkout cannot
 // build: its Dockerfile is another repository's, and a build submitted from
 // here clones with the checkout's repository's credential rather than that
-// repository's.
+// repository's. It is typed so the update's images stage can pass the entry
+// over rather than fail on it (catalogOutcome).
 func catalogBuildWrongRepo(e config.Entry, repo string) error {
-	return userErr("the catalog entry %s is built from %s's Dockerfile, and a build submitted from here clones with the credential of the repository it is submitted from: run this from %s's checkout (or from %s, which is already there)",
-		pluginwire.Printable(e.Name), pluginwire.Printable(e.Source.Repo), pluginwire.Printable(e.Source.Repo), pluginwire.Printable(repo))
+	return &ExitError{Code: ExitUserError, Err: catalogOtherRepoError{fmt.Errorf("the catalog entry %s is built from %s's Dockerfile, and a build submitted from here clones with the credential of the repository it is submitted from: run this from %s's checkout (or from %s, which is already there)",
+		pluginwire.Printable(e.Name), pluginwire.Printable(e.Source.Repo), pluginwire.Printable(e.Source.Repo), pluginwire.Printable(repo))}}
 }
+
+// catalogOtherRepoError marks catalogBuildWrongRepo's refusal.
+type catalogOtherRepoError struct{ error }
 
 // catalogEntryNamed is the entry of cat named name, if it has one. The name
 // came from the command line, so it is compared as given: a catalog cannot
