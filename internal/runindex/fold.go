@@ -176,6 +176,10 @@ func (f *Fold) Fold(ctx context.Context) (FoldReport, error) {
 		}
 	}
 
+	// The per-plan summaries move beside the installation summary and are
+	// written before it, so a pass that fails keeps the stamp where it was and
+	// the next sweep reads the same runs again (Fold's failure story).
+	plans := newPlanSummaries(f)
 	for _, k := range changed {
 		entry, err := f.read(ctx, k)
 		if err != nil {
@@ -193,7 +197,13 @@ func (f *Fold) Fold(ctx context.Context) (FoldReport, error) {
 		if err := f.write(ctx, entry); err != nil {
 			return rep, err
 		}
+		if err := plans.add(ctx, *entry); err != nil {
+			return rep, err
+		}
 		rep.Folded++
+	}
+	if err := plans.write(ctx); err != nil {
+		return rep, err
 	}
 
 	fields := map[string]any{
@@ -666,6 +676,179 @@ func drop(sum *Summary, s runstore.Status) {
 	if n := sum.States[string(s)]; n > 0 {
 		sum.States[string(s)] = n - 1
 	}
+}
+
+// taskLatestOf is one entry's contribution to its plan's summary: the run's own
+// facts, taken off the entry the fold just wrote and never invented. State and
+// Outcome are the run's own two, and PR is the pull request the entry recorded;
+// what the window makes of them is the window's rule (contract-plansum.md).
+func taskLatestOf(e Entry) TaskLatest {
+	t := TaskLatest{RunID: e.RunID, State: e.Status, PR: e.PR, At: e.UpdatedAt}
+	if e.Record != nil {
+		t.Outcome = e.Record.Outcome
+	}
+	return t
+}
+
+// latest moves one entry into the plan's tasks: the plan's task takes the
+// entry's run as its latest when it is at or after what is already there, so a
+// stale run re-folded after a newer one does not move it back. It is shared by
+// the fold's incremental path and the reindex's rebuild, so the two agree on
+// what "latest" means.
+func (ps *PlanSummary) latest(e Entry) {
+	if ps.Tasks == nil {
+		ps.Tasks = map[string]TaskLatest{}
+	}
+	latest := taskLatestOf(e)
+	if cur, ok := ps.Tasks[e.PlanTask]; ok && latest.At.Before(cur.At) {
+		return
+	}
+	ps.Tasks[e.PlanTask] = latest
+}
+
+// planTaskLatest moves one entry into the per-plan map a rebuild is building.
+func planTaskLatest(plans map[string]*PlanSummary, e Entry) {
+	plan := planPartOf(e.PlanTask)
+	if plan == "" {
+		return
+	}
+	ps := plans[plan]
+	if ps == nil {
+		ps = &PlanSummary{Plan: plan, Tasks: map[string]TaskLatest{}}
+		plans[plan] = ps
+	}
+	ps.latest(e)
+}
+
+// planSummaries is one fold pass's per-plan summaries: a plan's document is
+// loaded (or rebuilt from its own entries) the first time the pass writes one of
+// its runs, moved by each entry of the plan, and written back before the stamp
+// moves. A plan the pass never touches is not read at all, so the fold's cost
+// stays the runs that changed rather than the plans that exist.
+type planSummaries struct {
+	fold   *Fold
+	byPlan map[string]*PlanSummary
+}
+
+func newPlanSummaries(f *Fold) *planSummaries {
+	return &planSummaries{fold: f, byPlan: map[string]*PlanSummary{}}
+}
+
+// add moves one folded entry into its plan's summary.
+func (p *planSummaries) add(ctx context.Context, e Entry) error {
+	plan := planPartOf(e.PlanTask)
+	if plan == "" {
+		return nil
+	}
+	ps, err := p.plan(ctx, plan)
+	if err != nil {
+		return err
+	}
+	ps.latest(e)
+	return nil
+}
+
+// plan is a plan's summary for this pass: the document the index holds, or --
+// a plan whose entries predate the summary, which is what backfills a plan with
+// no summary -- one rebuilt from the plan's own entries.
+func (p *planSummaries) plan(ctx context.Context, plan string) (*PlanSummary, error) {
+	if ps, ok := p.byPlan[plan]; ok {
+		return ps, nil
+	}
+	ps, err := p.fold.planSummaryFor(ctx, plan)
+	if err != nil {
+		return nil, err
+	}
+	p.byPlan[plan] = ps
+	return ps, nil
+}
+
+// write writes every plan the pass touched, stamped with the pass's own now:
+// the moment a window's recent-entries query is measured from.
+func (p *planSummaries) write(ctx context.Context) error {
+	for plan, ps := range p.byPlan {
+		ps.Plan = plan
+		ps.UpdatedAt = p.fold.now()
+		if err := p.fold.writePlanSummary(ctx, *ps); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// planSummaryFor loads one plan's summary for a fold pass: the document the
+// index holds, or -- a plan with entries and no summary, which the fold
+// backfills on this pass -- one rebuilt from the plan's own entries.
+func (f *Fold) planSummaryFor(ctx context.Context, plan string) (*PlanSummary, error) {
+	doc, err := f.FS.Get(ctx, PlanSummaryCollection, PlanSummaryDocumentID(plan))
+	switch {
+	case err == nil:
+		var ps PlanSummary
+		if derr := fromDoc(doc, &ps); derr != nil {
+			return nil, derr
+		}
+		if ps.Tasks == nil {
+			ps.Tasks = map[string]TaskLatest{}
+		}
+		return &ps, nil
+	case errors.Is(err, firestore.ErrNotFound):
+		return f.buildPlanSummary(ctx, plan)
+	default:
+		return nil, err
+	}
+}
+
+// buildPlanSummary rebuilds one plan's summary from the plan's own entries: the
+// backfill for a plan with entries and no summary, and the same shape a reindex
+// writes for every plan (contract-plansum.md, D3710). It reads the plan's
+// prefix as one range query over `plan_task`, the query the per-plan read uses,
+// and pages it so a plan larger than a page is still whole.
+func (f *Fold) buildPlanSummary(ctx context.Context, plan string) (*PlanSummary, error) {
+	ps := &PlanSummary{Plan: plan, Tasks: map[string]TaskLatest{}}
+	var last *firestore.Doc
+	for {
+		docs, err := f.FS.RunQuery(ctx, firestore.Query{
+			Collection: EntriesCollection,
+			Range:      &firestore.Range{Field: "plan_task", From: plan + "/", To: plan + "0"},
+			OrderBy:    []firestore.Order{{Field: "plan_task", Direction: "ASCENDING"}, {Field: sortField, Direction: "DESCENDING"}},
+			Limit:      pageSize,
+			StartAfter: last,
+		})
+		if err != nil {
+			return nil, err
+		}
+		for i := range docs {
+			e, err := decodeEntry(docs[i])
+			if err != nil {
+				return nil, err
+			}
+			// A nested plan's tasks fall inside the range and are dropped here,
+			// as the per-plan read drops them (page).
+			if planPartOf(e.PlanTask) != plan {
+				continue
+			}
+			ps.latest(e)
+		}
+		if len(docs) < pageSize {
+			break
+		}
+		last = &docs[len(docs)-1]
+	}
+	return ps, nil
+}
+
+// writePlanSummary writes one plan's summary document. It is the summary's only
+// writer, under the fold's lease, and never a reader's: a reader that wrote the
+// index would be a second, unleased writer (D3710).
+func (f *Fold) writePlanSummary(ctx context.Context, ps PlanSummary) error {
+	fields, err := docFields(ps)
+	if err != nil {
+		return fmt.Errorf("runindex: the summary of %s: %w", ps.Plan, err)
+	}
+	if _, err := f.FS.Patch(ctx, PlanSummaryCollection, PlanSummaryDocumentID(ps.Plan), fields); err != nil {
+		return fmt.Errorf("runindex: writing the summary of %s: %w", ps.Plan, err)
+	}
+	return nil
 }
 
 // summaryDoc reads the summary document and whether it is there at all.

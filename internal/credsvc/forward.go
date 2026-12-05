@@ -133,6 +133,14 @@ type call struct {
 	// upstream: it is the agent's own name, and the header it came from is
 	// stripped before the call goes out (readCall).
 	stageName string
+	// why is the cause of the last usage-limit mark THIS call made
+	// (usageLimitWhy): the credential, its upstream status and error type, and
+	// the reset source. It is set in the arms that mark a credential and read
+	// when the call answers exhausted, so a run the service suspends says
+	// which credential and which evidence suspended it. A call that met an
+	// exhaustion it did not itself mark leaves it empty, and the answer then
+	// carries no cause rather than one borrowed from another call.
+	why string
 	// probed is every tier this call made a probe on (C1.12), in the order
 	// the probes were made and once per tier: what the answer carries to the
 	// run (HeaderProbe), which settles each probe by it — notional on tier A,
@@ -1865,7 +1873,7 @@ func (s *Server) providerCall(ctx context.Context, w http.ResponseWriter, r *htt
 		// be served by (the class rule and the provider tie — checkCandidates),
 		// Check 50's gate for a Claude model, a wait on an entry the owner's own
 		// marks hold, and an unreadable state.
-		s.refuseSelection(ctx, w, id, err, nil, cl.stageName)
+		s.refuseSelection(ctx, w, id, err, nil, cl.stageName, cl.why)
 		return
 	}
 	ans, err := s.send(ctx, cl, e)

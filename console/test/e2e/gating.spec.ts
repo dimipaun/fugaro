@@ -7,11 +7,10 @@
 //
 // **What is real here and what is not.** Everything the console owns is real:
 // the window, the CSP, the entry that booted it, `renderer/gating.js` and
-// `renderer/writes.js` out of `dist/`, and the header's own Halt fleet control,
-// which the running app drew -- this spec reads it rather than drawing one. What
-// is stood in for is the **CLI**: no release carries `user ls --me`, so
-// `WHOAMI_CLI_FLOOR` is `null` (`src/shared/version.ts`) and a real console asks
-// nobody for a role; the allow-list row (AL) is not landed either, so the
+// `renderer/writes.js` out of `dist/`. What is stood in for is the **CLI**: no
+// release carries `user ls --me`, so `WHOAMI_CLI_FLOOR` is `null`
+// (`src/shared/version.ts`) and a real console asks nobody for a role; the
+// allow-list row (AL) is not landed either, so the
 // bridge has no `whoAmI` member to answer one. A spec that wanted a role out of a
 // real binary would therefore be asserting a read no installation can perform
 // today. Instead it hands the real `gateFrom`/`readGate` the bridge and the
@@ -20,15 +19,11 @@
 // fill in -- so what is asserted below is the drawing for each role this console
 // will meet, through the code that will draw it.
 //
-// **Two halves of RB4, and both are here.** The first is the header's own
-// control, which nothing answered for: with no role read, `can` allows every
-// action, so the More menu's Halt fleet is drawn as the live button it is
-// (HM1, D3544) and carries none of the refusal's marks. The second
-// is a role that was read: a viewer's controls are disabled with a tooltip
-// naming the role they need and the viewer's own, an operator's two run actions
-// are left to this release's sentence and only the admin's are refused, and a
-// project-level action is refused to an admin whose role is held elsewhere
-// (`EffectiveAtProject`, F19).
+// **The claim here is a role that was read.** A viewer's controls are disabled
+// with a tooltip naming the role they need and the viewer's own, an operator's
+// two run actions are left to this release's sentence and only the admin's are
+// refused, and a project-level action is refused to an admin whose role is held
+// elsewhere (`EffectiveAtProject`, F19).
 //
 // **Drawn, never raw.** As in `skew.spec.ts` and `live.spec.ts`, the drawing goes
 // through `executeJavaScript`: the console's CSP refuses an inline `<script>`, and
@@ -162,8 +157,8 @@ function bundle(body: string): string {
 /**
  * Control is one write control this console draws, named as RB4's table names
  * the thing it does: the control's own class and label as its screen draws them
- * (`entry.ts`'s Halt fleet, and the three in `screens/`), and the action the
- * table is keyed by.
+ * (the three in `screens/`, and the project-level probe below), and the action
+ * the table is keyed by.
  *
  * The labels are placed here as strings rather than imported: this spec draws
  * them through `disabledWrite` itself, because the screens do not pass a
@@ -189,8 +184,9 @@ const CONTROLS: readonly Control[] = Object.freeze([
   Object.freeze({ className: 'live-reap', label: 'Reap', action: 'cancel' }),
   // The Projects screen's kill switch for one repository (`ActionManageRepo`).
   Object.freeze({ className: 'projects-kill-action', label: 'Kill', action: 'manage-repo' }),
-  // The header's Halt fleet, the More menu's one item: a project-level write
-  // (`ActionManageProject`), held only at project scope.
+  // A project-level write (`ActionManageProject`), held only at project scope.
+  // The class and label are this probe's own: the header control they were named
+  // for is gone (AM3), and this draws the action the table is keyed by.
   Object.freeze({ className: 'console-more-item', label: 'Halt fleet', action: 'manage-project' }),
 ])
 
@@ -272,14 +268,6 @@ function anEnvelope(document: Record<string, unknown>): string {
  * as a role (`new-bridge.ts`'s `refused`). */
 const A_REFUSAL = JSON.stringify({ ok: false, reason: 'the fugaro binary refused this read' })
 
-/** HEADER_HALT_SELECTOR is the header's own Halt fleet control as the entry
- * draws it: the More menu's one item, inside the shell's `header`, which is a
- * direct child of `body` -- so the selector cannot reach the probe section this
- * spec mounts, which draws a control with the same class. The menu is `hidden`
- * while folded and the item is inside it, which is why the reader asks for an
- * attached node rather than a visible one. */
-const HEADER_HALT_SELECTOR = 'body > header .console-more-item'
-
 /** Drawn is one control as the document holds it, before the class the case
  * looked it up by is put back on it (`Probe`). */
 interface Drawn {
@@ -305,19 +293,13 @@ interface Mounted {
   readonly gateRole: string | null
   readonly gateScope: string | null
   readonly probes: readonly Probe[]
-  /** headerHalt is the app's own header control -- the More menu's item -- which
-   * this spec looks up in the header rather than drawing, so it carries no
-   * `className` of its own. */
-  readonly headerHalt: Drawn | null
 }
 
-/** mounted reads every probe control back out of the mount, the role the gate
- * answered, and the header's own Halt fleet control out of the app's header --
- * by `HEADER_HALT_SELECTOR` and not a bare class lookup, because the probe
- * section draws a control with the same class inside `#console-mount`. */
+/** mounted reads every probe control back out of the mount and the role the gate
+ * answered. */
 function mounted(page: Page, classes: readonly string[]): Promise<Mounted> {
   return page.evaluate(
-    ([wanted, headerSelector]: readonly [readonly string[], string]) => {
+    (wanted: readonly string[]) => {
       const scope = document.getElementById('console-mount')
       const section = scope?.querySelector('.gating-probe') ?? null
       const one = (element: Element | null): Drawn => ({
@@ -329,7 +311,6 @@ function mounted(page: Page, classes: readonly string[]): Promise<Mounted> {
       })
       const byClass = (className: string): Drawn =>
         one(section?.querySelector(`.${className}`) ?? null)
-      const header = document.querySelector(headerSelector)
       const attribute = (name: string): string | null =>
         section?.getAttribute(name) === '' ? null : (section?.getAttribute(name) ?? null)
       return {
@@ -337,10 +318,9 @@ function mounted(page: Page, classes: readonly string[]): Promise<Mounted> {
         gateRole: attribute('data-gate-role'),
         gateScope: attribute('data-gate-scope'),
         probes: wanted.map((className) => ({ ...byClass(className), className })),
-        headerHalt: header === null ? null : one(header),
       }
     },
-    [classes, HEADER_HALT_SELECTOR] as const,
+    classes,
   )
 }
 
@@ -362,19 +342,18 @@ test.describe('the role-gated write controls', () => {
   let cli: CliStub
 
   test.beforeAll(async () => {
-    // A scratch profile with the stub as the active installation: the app under
-    // test has to boot its real dashboard for the header's own control to exist.
+    // A scratch profile with the stub as the active installation, so the app
+    // under test boots its real shell.
     cli = inRangeCliStub()
     cli.seedActiveInstallation()
     app = await launchConsole({ args: cli.launchArgs(consoleDir), env: cli.env })
     page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
-    // The entry boots the dashboard on its own time -- a handshake, then the
-    // installation's reads -- and the header's control is what the second case
-    // reads, so this waits for the drawing rather than for the document. A
-    // console that never draws it fails here with the selector, which is the
-    // fact a reader wants: there was no header to read.
-    await page.waitForSelector(HEADER_HALT_SELECTOR, { state: 'attached', timeout: 20_000 })
+    // The entry boots the shell on its own time -- a handshake, then the
+    // installation's reads -- so this waits for the drawn header rather than for
+    // the document. A console that never draws it fails here with the selector,
+    // which is the fact a reader wants: there was no shell to read.
+    await page.waitForSelector('body > header.console-header', { state: 'attached', timeout: 20_000 })
   })
 
   test.afterAll(async () => {
@@ -420,20 +399,6 @@ test.describe('the role-gated write controls', () => {
     // reads `gateFrom(null)` without asking anybody and the roles drawn below
     // have to be driven through the floor argument.
     expect(WHOAMI_CLI_FLOOR).toBeNull()
-  })
-
-  test('the header’s own Halt fleet is live, because nothing answered', async () => {
-    // The real app, its real header, its real control: the More menu's one
-    // item, drawn by the entry. No role was read (the floor is unset above), so
-    // `can` allowed the action and the item is the console's one kill (D3544):
-    // nothing about it is refused, and it carries none of the refusal's marks.
-    const { headerHalt, drew } = await mounted(page, [])
-    expect(drew).toBe(0)
-    expect(headerHalt).not.toBeNull()
-    expect(headerHalt?.tag).toBe('button')
-    expect(headerHalt?.ariaDisabled).toBeNull()
-    expect(headerHalt?.title).toBeNull()
-    expect(headerHalt?.text).toBe('Halt fleet')
   })
 
   test('a viewer’s write controls are disabled, each naming the role it needs and the viewer’s own', async () => {
@@ -532,15 +497,5 @@ test.describe('the role-gated write controls', () => {
         expect(probe.ariaDisabled, `${what}: ${probe.className}`).toBe('true')
       }
     }
-  })
-
-  test('and the drawing has teeth: the same reader finds the header’s control the app drew', async () => {
-    // The check on the check, as in `skew.spec.ts`: the assertions above are
-    // readings of a mounted section, and a reader that found nothing would pass
-    // them in silence. The app's own header carries the More menu's item, drawn
-    // by the entry rather than by this spec, and it is found here.
-    const { headerHalt } = await mounted(page, [])
-    expect(headerHalt?.text).toBe('Halt fleet')
-    expect(headerHalt?.title).toBeNull()
   })
 })

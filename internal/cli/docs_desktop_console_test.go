@@ -6392,8 +6392,11 @@ func TestConsoleMVPRequiresTheRendererEntry(t *testing.T) {
 	// D768/D770 answers of 2026-10-30 (auto-update U5): C8's wording stays, as
 	// the earlier amendment, and the newer one sits beside it.
 	design := readDoc(t, "docs/desktop-console/spec.md")
-	if !strings.Contains(design, "10. **The app writes the spawn log, when asked, the installations file, `updates.json`, `crash.json` and the licence store, and nothing else.**") {
-		t.Error("design section 5.1 rule 10 was not amended to name the app's five writes (C8's second, D768's third, the crash switch's fourth, S2.7's licence store) -- and the headline is amended in place each time, so its earlier files stay in it")
+	if !strings.Contains(design, "10. **The app writes the spawn log, when asked, the installations file, `updates.json`, `crash.json`, the licence store and the perf log, and nothing else.**") {
+		t.Error("design section 5.1 rule 10 was not amended to name the app's six writes (C8's second, D768's third, the crash switch's fourth, S2.7's licence store, GF7's perf log) -- and the headline is amended in place each time, so its earlier files stay in it")
+	}
+	if !strings.Contains(design, "Amended 2026-12-05 by the console-fixes December plan's GF7, D3715: there is a sixth file, the perf log") {
+		t.Error("design section 5.1 rule 10 lost the 2026-12-05 GF7 amendment: the perf log is the sixth file, and a later amendment sits beside the earlier ones rather than replacing them")
 	}
 	if !strings.Contains(design, "Amended 2026-11-09 by the subscriptions plan's S2.7: there is a fifth file, and it is the first of the five that holds anything but the operator's own choices") {
 		t.Error("design section 5.1 rule 10 lost the 2026-11-09 S2.7 amendment: the licence store is the fifth file, and a later amendment sits beside the earlier ones rather than replacing them")
@@ -6407,8 +6410,8 @@ func TestConsoleMVPRequiresTheRendererEntry(t *testing.T) {
 	if !strings.Contains(design, "Amended 2026-10-30 by the owner's D768 and D770 answers") {
 		t.Error("design section 5.1 rule 10 lost the 2026-10-30 D768/D770 amendment")
 	}
-	if !strings.Contains(design, "**The app writes five things to disk and nothing else (§5.1 rule 10, amended 2026-10-30 by the owner's D768 and D770 answers, 2026-11-01 by his ruling of 2026-10-31 and 2026-11-09 by the subscriptions plan's S2.7)") {
-		t.Error("design section 7.4 was not amended to D768/D770's wording, the 2026-11-01 crash-switch amendment and S2.7's licence store")
+	if !strings.Contains(design, "**The app writes six things to disk and nothing else (§5.1 rule 10, amended 2026-10-30 by the owner's D768 and D770 answers, 2026-11-01 by his ruling of 2026-10-31, 2026-11-09 by the subscriptions plan's S2.7 and 2026-12-05 by the console-fixes December plan's GF7)") {
+		t.Error("design section 7.4 was not amended to D768/D770's wording, the 2026-11-01 crash-switch amendment, S2.7's licence store and GF7's perf log")
 	}
 	if !strings.Contains(design, "**No telemetry, no analytics, no update check that carries an identifier, and crash reporting only ever by the user's own opt-in.**") {
 		t.Error("design section 7.4's promise sentence was not amended: the console reports crashes to Sentry after the person turns the switch on, so the paragraph states that flow rather than promising no crash reporting")
