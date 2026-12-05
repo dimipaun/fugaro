@@ -453,12 +453,23 @@ func (v *buildRouteVerifier) VerifyRepoBuild(context.Context, string) (credsvc.R
 }
 
 // buildRoutePolicy is the published policy the route narrows a call against: the
-// image map, which is where the entry's repositories come from (rule 8, D1906).
-// The build route reads the shared node and no repository's own.
+// image map, which is where the entry's repositories come from (rule 8, D1906),
+// and the allow_repos that admits them — the set a build's credential may reach
+// (T6, D3741), which a real publish writes beside the map. The build route reads
+// the shared node and no repository's own.
 type buildRoutePolicy struct{ imageMap projectpolicy.ImageMap }
 
 func (p buildRoutePolicy) Shared(context.Context) (*projectpolicy.Policy, bool, error) {
-	return &projectpolicy.Policy{ImageMap: p.imageMap}, true, nil
+	allow := make([]string, 0, len(p.imageMap))
+	for name := range p.imageMap {
+		canonical, err := projectpolicy.Canonical(gitprov.KindGitHub, name)
+		if err != nil {
+			continue
+		}
+		allow = append(allow, canonical)
+	}
+	slices.Sort(allow)
+	return &projectpolicy.Policy{ImageMap: p.imageMap, AllowRepos: allow}, true, nil
 }
 
 func (p buildRoutePolicy) Admissions(context.Context, string) (*projectpolicy.RepoPolicy, bool, error) {

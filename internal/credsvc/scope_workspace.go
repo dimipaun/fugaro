@@ -440,7 +440,7 @@ func (res *workspaceResolver) scopeFor(call MemberCall, node *projectpolicy.Work
 			state:    res.w.State(),
 			outcomes: RTDBOutcomes{DB: db},
 			offering: workspaceOffering{w: res.w, call: call, node: node},
-			forge:    workspaceForge{repos: repos, tokens: workspaceTokensOf(node, call.Member.Project)},
+			forge:    workspaceForge{holds: workspaceFence(repos), tokens: workspaceTokensOf(node, call.Member.Project)},
 			repos:    repos,
 		},
 	}, nil
@@ -754,6 +754,15 @@ func (o workspaceOffering) Offering(ctx context.Context, b *Bundle) ([]creds.Cre
 // repository its table holds, a workspace covers the repositories the owner's
 // declaration names for the calling account).
 //
+// **The fence is keyed by NAME and not by slug (D3741).** A fence is not a
+// lookup: `Repos()` above is the slug table the pairing resolves an identity
+// through, and this is the answer a route gets when it already holds the
+// canonical repository — so a name is held to the account's own list directly,
+// which is the check the identity-carried name meets once the launcher stops
+// sending only a slug (F1 D). It is derived from the same declaration, so the
+// fence and the pairing cannot disagree about which repositories an account is
+// declared on.
+//
 // It is asked BESIDE the member's own policy and never instead of it (R5): a
 // repository the owner declared and the member's administrator did not admit is
 // refused, and so is one the member admitted and the owner did not declare.
@@ -764,19 +773,31 @@ func (o workspaceOffering) Offering(ctx context.Context, b *Bundle) ([]creds.Cre
 // the repository the call is on, and read for a value by the route out of the
 // snapshot it already holds (C1's rule 10, workspaceTokens below).
 type workspaceForge struct {
-	repos  map[string]string
+	holds  map[string]bool
 	tokens workspaceTokens
 }
 
 func (f workspaceForge) Bitbucket() bbtokens.Selector { return f.tokens }
 
+// Covers is the workspace fence, asked by canonical NAME (D3741): the run's
+// repository must be one the workspace owner declared for the calling job
+// account, and a name no row holds is refused. The empty set is a state (an
+// account the owner declared no repository for) and never "every repository".
 func (f workspaceForge) Covers(_ context.Context, canonical string) (bool, error) {
-	for _, held := range f.repos {
-		if held == canonical {
-			return true, nil
-		}
+	return f.holds[canonical], nil
+}
+
+// workspaceFence is the owner's declaration as the fence holds it: the
+// canonical names of the account's table, keyed by name so Covers answers a
+// name and never a slug (D3741). It reads workspaceAccountRepos' one answer,
+// which is what keeps the fence and the slug table the pairing uses from
+// disagreeing.
+func workspaceFence(repos map[string]string) map[string]bool {
+	held := make(map[string]bool, len(repos))
+	for _, canonical := range repos {
+		held[canonical] = true
 	}
-	return false, nil
+	return held
 }
 
 // workspaceTokens is the Bitbucket store a workspace serves a proxied call out
