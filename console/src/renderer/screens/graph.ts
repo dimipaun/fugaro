@@ -611,6 +611,9 @@ export interface GraphState {
   readonly scope: GraphScope
 }
 
+/** GRAPH_NO_PAN is the view with the picture in the frame. */
+export const GRAPH_NO_PAN: GraphPan = Object.freeze({ x: 0, y: 0 })
+
 /** GRAPH_INITIAL_STATE is the screen as it opens: every stream at once (the
  * canvas), nothing selected, no chip open, the whole picture in the frame, and
  * the **plan** scope -- the checkout this console is on is the read it can make
@@ -1187,9 +1190,6 @@ export interface GraphPan {
   readonly x: number
   readonly y: number
 }
-
-/** GRAPH_NO_PAN is the view with the picture in the frame. */
-export const GRAPH_NO_PAN: GraphPan = Object.freeze({ x: 0, y: 0 })
 
 /**
  * viewBoxOf is what the canvas is looking at: the whole picture scaled by the
