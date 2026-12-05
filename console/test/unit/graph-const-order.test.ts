@@ -17,11 +17,13 @@
 // file.
 //
 // The rule is about **evaluation**, and a top-level initializer is the whole of
-// what evaluates at load: a read inside a function body -- a function
-// declaration's default parameter, a method, a callback -- is evaluated when it
-// is called, by which time the module is whole, so only initializer text is
-// scanned. A name inside a comment or a string is not a read either, which is
-// what `blankLiterals` is for.
+// what evaluates at load, so only initializer text is scanned: a read inside a
+// function declaration's default parameter or a method is evaluated when it is
+// called, by which time the module is whole. A name inside a comment or a
+// string is not a read either, which is what `blankLiterals` is for. The scan
+// reads an initializer whole, so a callback an initializer wraps is scanned
+// too; the file's only one (in `GRAPH_LEGEND_WORDS`) reads its own parameter,
+// so a report here is always a real temporal-dead-zone read.
 
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -146,20 +148,20 @@ function initializerEnd(code: string, from: number): number {
   while (at !== -1) {
     const next = at + 1
     const char = code[next]
-    if (char !== undefined && char !== ' ' && char !== '\t' && char !== '\n' && char !== '}' && char !== ')' && char !== ']') {
-      return next
-    }
+    const closes = char === '}' || char === ')' || char === ']'
+    if (char !== undefined && char !== ' ' && char !== '\t' && char !== '\n' && !closes) return next
     at = code.indexOf('\n', next)
   }
   return code.length
 }
 
 /** Declaration is one top-level `const`: its name, the line it is declared on,
- * and the [start, end) offsets of its initializer. */
+ * and the [from, to) offsets of its initializer. */
 interface Declaration {
   readonly name: string
   readonly line: number
-  readonly initializer: readonly [number, number]
+  readonly from: number
+  readonly to: number
 }
 
 /** declarationsOf is every top-level `const` of blanked code, in file order. */
@@ -170,7 +172,8 @@ function declarationsOf(code: string): Declaration[] {
     const name = match[1] as string
     const equals = code.indexOf('=', at + match[0].length)
     if (equals === -1) continue
-    found.push({ name, line: lineOf(code, at), initializer: [equals + 1, initializerEnd(code, equals + 1)] })
+    const from = equals + 1
+    found.push({ name, line: lineOf(code, at), from, to: initializerEnd(code, from) })
   }
   return found
 }
@@ -182,13 +185,12 @@ function tdzOffences(file: string, source: string): string[] {
   const declared = declarationsOf(code)
   const out: string[] = []
   declared.forEach((decl, index) => {
-    const [from, to] = decl.initializer
-    const text = code.slice(from, to)
+    const text = code.slice(decl.from, decl.to)
     for (const later of declared.slice(index + 1)) {
       const pattern = new RegExp(`(?<![\\w$.])${later.name}(?![\\w$])`, 'g')
       const hit = pattern.exec(text)
       if (hit === null) continue
-      const line = lineOf(code, from + hit.index)
+      const line = lineOf(code, decl.from + hit.index)
       out.push(`${file}:${String(line)} ${later.name} is read before it is declared at line ${String(later.line)}`)
     }
   })
