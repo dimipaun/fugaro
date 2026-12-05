@@ -16,31 +16,24 @@
 // **The hash is a stream's, not a model's, and that is the ruling this module
 // implements** (the owner, 2026-10-31). A stream is laid out **on its own** --
 // one engine run per stream, over that stream's nodes and its own edges -- and
-// the runs are then stacked as rows, in the model's order, with `GRAPH_ROW_GAP`
-// between them. The key follows the run: a stream whose plans did not change is
-// the same key whatever its neighbours did, so a read that adds a plan to one
-// stream costs one layout and not one per stream. **Why the rows are not the
-// engine's job** is below (`graphOf`): an engine asked for the whole picture at
-// once packs the streams' components two-dimensionally, and a stream whose plans
-// are deeper than its neighbour's then has its own plans placed in the
-// neighbour's row -- which the band drawn around them, the union of that
-// stream's cards, shows as a rectangle laid over another stream's cards.
+// the runs are then stacked, in the model's order, with `GRAPH_ROW_GAP` between
+// them. The key follows the run: a stream whose plans did not change is the same
+// key whatever its neighbours did, so a read that adds a plan to one stream
+// costs one layout and not one per stream. **Why the streams are not the engine's
+// job** is below (`graphOf`): an engine asked for the whole picture at once packs
+// the streams' components two-dimensionally, and a stream whose plans are deeper
+// than its neighbour's then has its own plans placed in the neighbour's row --
+// which the band drawn around them, the union of that stream's cards, shows as a
+// rectangle laid over another stream's cards.
 //
-// **Why the rows are cut here and not asked of the engine** (D2900, the owner,
-// 2026-11-18). The picture runs top to bottom, so a level of a stream is a row of
-// it -- and a level can be wider than the pane the console draws in (a plan of
-// twelve tasks that need one task is one level of twelve cards). The engine's
-// own width controls do not bound a level in this direction: `elk.layered.
-// wrapping` is ignored for it, and the bounds the layerer offers
-// (`elk.layered.layering.minWidth.upperBoundOnWidth`,
-// `elk.layered.layering.coffmanGraham.layerBound`) are loose -- a bound of four
-// came back as rows of five and six. What the engine does honour exactly is its
-// layering, so the levels are worked out here, cut into rows of
-// `GRAPH_ROW_CARDS`, and each row is **chained** to the one above it with
-// phantom edges (`rowGraph`); the engine's layers are then those rows and
-// nothing in the picture shows the chain. It is a pure function of the stream's
-// nodes and edges, which are exactly what the key below is a serialization of,
-// so a cached run's rows are the rows of the structure that was cached.
+// **The layout is the dependency graph and nothing else** (D3711, the owner,
+// 2026-12-04). The engine's own `LONGEST_PATH_SOURCE` layering makes a card's
+// layer the longest run of needs that ends at it, so the picture is read down
+// its dependencies and a level is drawn as wide as it is -- the row wrap this
+// module used to cut, and the phantom edges that chained the rows, are gone, and
+// a wide level is panned (`screens/graph.ts`). It places the nodes it is handed
+// and adds none of its own: what the worker is asked about is `graphOf`'s graph,
+// a plan's own needs and no more.
 //
 // **What the hash is, and what it is not.** It is a canonical string, not a
 // digest: a collision would draw one stream's coordinates over another's, which
@@ -112,17 +105,17 @@ const CACHE_ENTRIES = GRAPH_MAX_PLANS
 const GRAPH_ID = 'graph'
 
 /**
- * GRAPH_ROW_GAP is the room left between two streams' rows.
+ * GRAPH_ROW_GAP is the room left between two streams' bands.
  *
- * A row is a band (the screen's `bandOf`): the stream's cards, padded by
- * GRAPH_PAD above and below, grown upward by GRAPH_BAND_HEAD for the band's own
- * label. Two rows therefore need GRAPH_PAD * 2 + GRAPH_BAND_HEAD between their
- * card rectangles to keep their bands apart **at all** -- the gap the screen
- * already asks the engine for *within* a stream (`GRAPH_LAYER_GAP`), where the
- * same heading-and-label reasoning applies -- and at exactly that room the two
- * bands touch, edge to edge, which reads as one band with a line across it.
+ * A stream is a band (the screen's `bandOf`): its cards, padded by GRAPH_PAD
+ * above and below, grown upward by GRAPH_BAND_HEAD for the band's own label. Two
+ * bands therefore need GRAPH_PAD * 2 + GRAPH_BAND_HEAD between their card
+ * rectangles to keep them apart **at all** -- the gap the screen already asks the
+ * engine for *within* a stream (`GRAPH_LAYER_GAP`), where the same
+ * heading-and-label reasoning applies -- and at exactly that room the two bands
+ * touch, edge to edge, which reads as one band with a line across it.
  * GRAPH_ROW_GAP is that room plus one more padding: the 36 px of ground a reader
- * sees between two rows.
+ * sees between two streams.
  *
  * The number is written here rather than imported from the screen: the screen
  * imports this module (`graphOf`, `nodeKey`), so the band geometry cannot come
@@ -133,26 +126,9 @@ const GRAPH_ID = 'graph'
 export const GRAPH_ROW_GAP = 124
 
 /**
- * GRAPH_ROW_CARDS is how many cards one row of a stream carries: as many as the
- * pane the console opens with holds at the card's floor, and one fewer than the
- * number that would not fit it.
- *
- * The pane is the console's own window less the page's own padding -- 1180 px
- * minus 32 px at each side, 1116 px -- and a card drawn at `GRAPH_MIN_SCALE` is
- * 195 px of it. Four cards and the three gaps between them are 978 px of that
- * pane and five are 1239 px, which is 123 px past its edge, so four is the
- * widest row that reads as one row. The arithmetic is written here as the
- * ruling and pinned in `graph.test.ts`, which measures the constants and the
- * drawn picture against that same pane: the window is the main process's
- * (`CONSOLE_WINDOW_SIZE`) and the padding the theme's, and neither can be
- * imported into this module without a dependency pointing the wrong way.
- */
-export const GRAPH_ROW_CARDS = 4
-
-/**
  * LAYOUT_OPTIONS is what the engine is asked for: a layered graph whose depth
- * runs **top to bottom**, with its edges routed orthogonally, and the three
- * strategies the row bound is built on.
+ * runs **top to bottom**, with its edges routed orthogonally, and the two
+ * strategies the dependency layering is read with.
  *
  * **The direction is D2900's** (the owner, 2026-11-18), which reversed console
  * redesign step 6a's left-to-right canvas: a task sits **above** the tasks that
@@ -166,19 +142,19 @@ export const GRAPH_ROW_CARDS = 4
  * the default is a spline per edge, and a dependency's arrow is read as a line
  * that leaves one card's edge and arrives at another's.
  *
- * **The three strategy names are load-bearing, and measured rather than
- * assumed** (the picture's width is a function of them). `LONGEST_PATH_SOURCE`
- * is the layering whose layers are the rows below: it gives every card the
- * longest path of needs that ends at it, which is what the row chain's edges
- * then pin exactly, and the default layerer (`NETWORK_SIMPLEX`) balances a wide
- * level back up into one line and undoes them. `SIMPLE` is the placement that
- * lays a row out as one compact line -- the default spreads a layer's cards
- * apart along the row to straighten its edges, and drew a level of seven cards
- * 5393 units wide where a full row of four is 1304. And
- * `elk.separateConnectedComponents: 'false'` keeps the engine from packing the
- * **components** of one stream two-dimensionally: a plan whose tasks need
- * nothing, or a task nothing needs, is a component of its own, and packed that
- * way one row of four such cards came back 2000 units wide.
+ * **The two strategy names are load-bearing** (D3711). `LONGEST_PATH_SOURCE` is
+ * the layering the picture is read as: it gives every card the longest path of
+ * needs that ends at it, so a card's layer is its depth in the dependency graph
+ * and the layer count is the longest chain -- the default layerer
+ * (`NETWORK_SIMPLEX`) balances a wide level back up into one line and would
+ * shorten it. `SIMPLE` is the placement that lays a level out as one compact
+ * line: the default spreads a layer's cards apart along the row to straighten
+ * its edges, and drew a level of seven cards 5393 units wide where the cards
+ * themselves are about 1300. And `elk.separateConnectedComponents: 'false'`
+ * keeps the engine from packing the **components** of one stream
+ * two-dimensionally: a plan whose tasks need nothing, or a task nothing needs,
+ * is a component of its own, and packed that way one row of four such cards came
+ * back 2000 units wide.
  */
 const LAYOUT_OPTIONS: Readonly<Record<string, string>> = Object.freeze({
   'elk.algorithm': 'layered',
@@ -240,9 +216,8 @@ function part(text: string): string {
 
 /**
  * GraphLayout lays a model out: **one engine run per stream**, and the runs
- * stacked as rows. The cache is kept per stream, so a read that changes one
- * stream's plans lays that stream out again and reuses every other stream's
- * positions.
+ * stacked. The cache is kept per stream, so a read that changes one stream's
+ * plans lays that stream out again and reuses every other stream's positions.
  *
  * It takes a `LayoutClient` rather than building one, so a test drives it with
  * the same fake worker the client's own test uses and no browser; the screen
@@ -298,7 +273,7 @@ export class GraphLayout {
 
   /** row is one stream's own layout: the run at `structureHash(column)`, in the
    * stream's own coordinates. The engine starts every stream at 0, 0 and knows
-   * nothing of the rows below it -- placing the stream among the others is
+   * nothing of the streams below it -- placing the stream among the others is
    * `stackStreams`' work, and it is done per call rather than cached. */
   private row(column: GraphColumn): Promise<Positions> {
     const hash = structureHash(column)
@@ -308,7 +283,7 @@ export class GraphLayout {
       this.cache.set(hash, cached)
       return cached
     }
-    const pending = this.client.layout(rowGraph(column), REQUEST)
+    const pending = this.client.layout(graphOf(column), REQUEST)
     this.cache.set(hash, pending)
     // The rejection is handled here as well as by the caller: this `catch` is
     // what removes the entry, and a promise nobody awaits must still not report
@@ -340,10 +315,11 @@ export class GraphLayout {
  * stream whose plans are deeper than its neighbour's has the neighbour's plans
  * placed in its row -- so the band drawn around that stream, which is the union
  * of its cards, covers another stream's cards. One graph per stream is what
- * makes a band a row.
+ * makes a band a stream's own.
  *
- * It is the stream's **own** graph and nothing more; what the engine is actually
- * handed is `rowGraph`, which is this plus the row chain.
+ * It is the stream's **own** graph and nothing more: the engine is handed this
+ * and nothing else, so a level wider than the pane is drawn wide and panned
+ * (D3711).
  */
 export function graphOf(column: GraphColumn): LayoutGraph {
   const children: LayoutNode[] = []
@@ -379,160 +355,23 @@ export function edgeKey(plan: string, from: string, to: string): string {
   return `${String(plan.length)}:${plan}:${String(from.length)}:${from}:${to}`
 }
 
-/** ROW_CHAIN_PREFIX is what a row chain's edge ids begin with. An edge key
- * always begins with the plan's own length -- a digit -- so no edge a plan can
- * mint is ever mistaken for one of the chain's, whatever a plan or a task is
- * called. */
-const ROW_CHAIN_PREFIX = 'row:'
-
 /**
- * rowGraph is **the graph one stream is laid out from**: `graphOf`'s cards and
- * edges, plus the row chain -- the phantom edges that make the engine's layers
- * the rows the picture is drawn in.
- *
- * The chain's shape is the whole of the mechanism, and it is **exact** rather
- * than approximate: every card of a row is given **one** edge from a card of the
- * row above it (its own index, wrapped round the row above's own count). With
- * `LONGEST_PATH_SOURCE` the engine then gives every card the longest path of
- * needs ending at it, and by induction along the chain that is exactly its row:
- * a card of row 0 has no chain edge into it and no plan edge from a shallower
- * level, and a card of row r has its chain edge from a card of row r - 1 (level
- * r - 1, by the same induction) and plan edges only from shallower levels, whose
- * rows are earlier and whose levels are therefore at most r - 1. One edge per
- * card is what makes it exact, and it is also the cheapest: an edge from every
- * card of a row to every card of the next is exact at the same bound and costs
- * the engine a route per pair for nothing.
- *
- * **The chain is scaffolding and never a line.** It is in the graph the worker
- * is asked about -- the engine has to be told -- and in no picture:
- * `stackStreams` drops the route the engine answers with, because a card of one
- * row is not a dependency of a card in the next, and a line drawn between the
- * two would read as one.
- */
-function rowGraph(column: GraphColumn): LayoutGraph {
-  const graph = graphOf(column)
-  const rows = rowsOf(column)
-  const chain: LayoutEdge[] = []
-  rows.forEach((row, at) => {
-    const above = rows[at - 1]
-    if (above === undefined || above.length === 0) return
-    row.forEach((id, index) => {
-      const from = above[index % above.length]
-      if (from === undefined) return
-      chain.push({ id: `${ROW_CHAIN_PREFIX}${String(at)}:${id}`, sources: [from], targets: [id] })
-    })
-  })
-  return { id: graph.id, children: graph.children, edges: [...graph.edges, ...chain] }
-}
-
-/**
- * rowsOf is **one stream's cards as the rows they are drawn in**: the stream's
- * own levels, each cut into runs of at most `GRAPH_ROW_CARDS` cards, in the
- * model's own order -- the order the plans and their tasks are read in, so a row
- * is a run of the list a person was already reading rather than a set the engine
- * chose.
- *
- * A row holds cards of **one level and no other**, which is what keeps the
- * picture a reader can follow: level 0 under nothing, level 1 under it, and a
- * second row of a level below the first. The alternative -- cutting the whole
- * run of cards into fours and letting a row hold the tail of one level and the
- * head of the next -- is one row of cards that do not belong together, and a
- * dependency whose two ends are in it is then drawn as a line between two cards
- * of the same row.
- */
-function rowsOf(column: GraphColumn): readonly (readonly string[])[] {
-  const order: string[] = []
-  const needs = new Map<string, string[]>()
-  for (const plan of column.plans) {
-    for (const node of plan.nodes) {
-      const key = nodeKey(plan.id, node.id)
-      order.push(key)
-      needs.set(key, [])
-    }
-  }
-  // A plan's `needs` name tasks of that plan, and the model drops a need that
-  // names none of them, so both ends of every edge are cards of this stream --
-  // the two guards below are what keeps that a guarantee of this walk rather
-  // than an assumption about the document.
-  const laid = new Set(order)
-  for (const plan of column.plans) {
-    for (const edge of plan.edges) {
-      const to = needs.get(nodeKey(plan.id, edge.to))
-      const from = nodeKey(plan.id, edge.from)
-      if (to === undefined || !laid.has(from)) continue
-      to.push(from)
-    }
-  }
-
-  const levels = levelsIn(order, needs)
-  const sorted = order
-    .map((key, at) => ({ key, at, level: levels.get(key) ?? 0 }))
-    .sort((one, two) => one.level - two.level || one.at - two.at)
-  const rows: string[][] = []
-  let row: string[] = []
-  let level = Number.NaN
-  for (const card of sorted) {
-    if (card.level !== level || row.length === GRAPH_ROW_CARDS) {
-      row = []
-      rows.push(row)
-      level = card.level
-    }
-    row.push(card.key)
-  }
-  return rows
-}
-
-/** levelsIn is each card's **level**: the longest run of needs that ends at it,
- * counted in cards. A card nothing leads to is level 0, and a card every task of
- * a plan waits on is level 0 too, which is what makes a level the rows a reader
- * reads down.
- *
- * It is the walk the engine's `LONGEST_PATH_SOURCE` layerer makes, done here
- * because the rows are cut before the engine is asked anything -- and because
- * the engine's answer is then the rows this call decided, the two have to agree
- * on what a level is (the options above name that layerer for exactly this).
- *
- * **A cycle is broken rather than followed**: a document with one is refused
- * where it is read, and this walk has to answer whatever it is handed, so the
- * edge that would close a cycle in progress is read as no edge at all.
- */
-function levelsIn(
-  order: readonly string[],
-  needs: ReadonlyMap<string, readonly string[]>,
-): ReadonlyMap<string, number> {
-  const level = new Map<string, number>()
-  const walking = new Set<string>()
-  const walk = (key: string): number => {
-    const found = level.get(key)
-    if (found !== undefined) return found
-    if (walking.has(key)) return 0
-    walking.add(key)
-    let deepest = 0
-    for (const from of needs.get(key) ?? []) deepest = Math.max(deepest, walk(from) + 1)
-    walking.delete(key)
-    level.set(key, deepest)
-    return deepest
-  }
-  for (const key of order) walk(key)
-  return level
-}
-
-/**
- * stackStreams is the picture from the streams' own runs: each stream's row of
+ * stackStreams is the picture from the streams' own runs: each stream's band of
  * cards, one below the last in the model's own order, with GRAPH_ROW_GAP between
- * two rows.
+ * two streams.
  *
- * A row is translated twice, and both moves are the stacking's: the stream is
- * **pulled to the left edge** (its own leftmost card, so every row starts at the
- * same x whatever the engine put before it) and **moved down** to the row's top
- * (its own topmost card, so a run whose nodes start at y = 12 -- the engine's own
- * margin -- does not indent the row). Every route of that stream is moved with
- * it: an edge's coordinates come from the same run as the cards it joins.
+ * A stream is translated twice, and both moves are the stacking's: the stream is
+ * **pulled to the left edge** (its own leftmost card, so every stream starts at
+ * the same x whatever the engine put before it) and **moved down** to the
+ * stream's top (its own topmost card, so a run whose nodes start at y = 12 -- the
+ * engine's own margin -- does not indent it). Every route of that stream is
+ * moved with it: an edge's coordinates come from the same run as the cards it
+ * joins.
  *
- * The rows are the model's columns **in order**, and a stream with nothing
- * placed takes no row: a column whose plans hold no card is a column with no
+ * The streams are the model's columns **in order**, and a stream with nothing
+ * placed takes no room: a column whose plans hold no card is a column with no
  * band (`bandOf` answers null), so leaving it a gap would be ground between two
- * rows that belongs to neither.
+ * streams that belongs to neither.
  */
 function stackStreams(columns: readonly GraphColumn[], laid: readonly Positions[]): Positions {
   const nodes: PlacedNode[] = []
@@ -552,16 +391,13 @@ function stackStreams(columns: readonly GraphColumn[], laid: readonly Positions[
       placed.set(node.id, there)
     }
     for (const edge of row.edges) {
-      // The row chain is scaffolding (`rowGraph`): it made the rows and is not a
-      // dependency of the model, so its route is dropped rather than drawn.
-      if (edge.id.startsWith(ROW_CHAIN_PREFIX)) continue
       routed.add(edge.id)
       edges.push({ id: edge.id, sections: edge.sections.map((section) => moved(section, left, above - top)) })
     }
     top += bottom - above + GRAPH_ROW_GAP
   })
-  // An edge the engine never saw: its two ends were laid out in different rows,
-  // and nothing has routed it (see `crossStreamRoute`).
+  // An edge the engine never saw: its two ends were laid out in different
+  // streams, and nothing has routed it (see `crossStreamRoute`).
   for (const edge of modelEdges(columns)) {
     if (routed.has(edge.id)) continue
     const from = placed.get(edge.from)
@@ -572,9 +408,9 @@ function stackStreams(columns: readonly GraphColumn[], laid: readonly Positions[
   return { nodes, edges }
 }
 
-/** moved is one route section as the row's translation moves it: the stream's own
- * coordinates are shifted by `dx` to the left and by `dy` upward -- `left` and
- * `above - top`, the two moves `stackStreams` makes to the cards themselves. */
+/** moved is one route section as the stream's translation moves it: the stream's
+ * own coordinates are shifted by `dx` to the left and by `dy` upward -- `left`
+ * and `above - top`, the two moves `stackStreams` makes to the cards themselves. */
 function moved(section: RouteSection, dx: number, dy: number): RouteSection {
   const point = (at: { readonly x: number; readonly y: number }): { x: number; y: number } => ({
     x: at.x - dx,
@@ -589,41 +425,42 @@ function moved(section: RouteSection, dx: number, dy: number): RouteSection {
 
 /**
  * crossStreamRoute is the line drawn for an edge whose two ends were laid out in
- * **different rows**. No run saw such an edge -- each is handed one stream's
+ * **different streams**. No run saw such an edge -- each is handed one stream's
  * nodes and the edges of that stream's plans -- so the route between the two
  * cards is this module's rather than the engine's.
  *
  * It is a simple orthogonal route: three segments, out of the upper card's
  * bottom and into the lower card's top, meeting halfway between the two cards.
  * It leaves and arrives on the facing edges because that is what the picture
- * already reads as -- the engine's own edges are orthogonal, and the rows are
+ * already reads as -- the engine's own edges are orthogonal, and the streams are
  * stacked.
  *
- * **That midpoint is a gutter only when the two rows are neighbours.** Two cards
- * with one row between them bend on the ground between those rows; two cards
- * three rows apart bend at the midpoint between *them*, which is inside the row
- * in between, so that run is drawn across that row's cards. This function is
- * handed two rectangles and no rows, so it cannot avoid them: routing a long edge
- * through the gutters, gutter by gutter, is GV4.1's work and not this round's,
- * and the day that slice lands this is one of the functions it rewrites.
+ * **That midpoint is a gutter only when the two streams are neighbours.** Two
+ * cards with one stream between them bend on the ground between those streams;
+ * two cards three streams apart bend at the midpoint between *them*, which is
+ * inside the stream in between, so that run is drawn across that stream's cards.
+ * This function is handed two rectangles and no streams, so it cannot avoid
+ * them: routing a long edge through the gutters, gutter by gutter, is GV4.1's
+ * work and not this round's, and the day that slice lands this is one of the
+ * functions it rewrites.
  *
  * **A model this console can build has no such edge today.** A plan's `needs`
  * name tasks of that plan (the decoder's own reading), a plan belongs to one
  * stream, and the layout's columns are the streams, so an edge's two ends are
- * always in one row -- `docs/console-dependency-graph/reconciliation.md`, F4,
+ * always in one stream -- `docs/console-dependency-graph/reconciliation.md`, F4,
  * "no cross-plan edge is possible today", and `implementation-plan.md` GV4.1 is
  * the blocked slice that would add them. The route is here because **the thing
  * that changed is what makes it necessary**: the two ends are no longer placed
  * by one engine run, so the day an edge can cross a plan boundary, no engine
  * would have routed it and the picture would simply lose the arrow.
  *
- * The two cards are always in **different rows**, and that is the caller's
+ * The two cards are always in **different streams**, and that is the caller's
  * guarantee rather than a check here: `stackStreams` marks every edge a run
  * answered as routed and hands this function only what is left, and an edge one
  * run answered has both its ends in that run -- so the pair handed in is a pair
- * from two rows, whose ground (`GRAPH_ROW_GAP`, and the two runs' own margins)
- * is between them. How many rows lie between the two, this route does not ask --
- * see the midpoint above.
+ * from two streams, whose ground (`GRAPH_ROW_GAP`, and the two runs' own
+ * margins) is between them. How many streams lie between the two, this route
+ * does not ask -- see the midpoint above.
  */
 export function crossStreamRoute(from: PlacedNode, to: PlacedNode): readonly RouteSection[] {
   const down = to.y >= from.y + from.height

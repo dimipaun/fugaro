@@ -771,8 +771,8 @@ export function buildWindowModel(inputs: WindowInputs): GraphModel {
  * The bound is the plan's own and the drawing's, as it is for a plan document: a
  * node past it is dropped in document order and counted, never silently.
  *
- * **The one edge the model invents is a cut card's.** `rowsOf` places a card by
- * what it needs, so the "+N more" card is given an edge from the node it was cut
+ * **The one edge the model invents is a cut card's.** The engine places a card
+ * by what it needs, so the "+N more" card is given an edge from the node it was cut
  * after and is drawn under it -- without it every cut of one plan would be laid
  * out beside the plan's chain heads, which says the cut is at no node in
  * particular. The "N done" card needs no edge: it is the plan's own count and

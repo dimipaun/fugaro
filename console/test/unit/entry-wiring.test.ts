@@ -263,6 +263,7 @@ import {
   keyEvent,
   textOf,
 } from '../support/fakeDom'
+import type { FakeEvent } from '../support/fakeDom'
 
 /**
  * floor is the version floor the Coordinator's map cases set, and the mock below
@@ -4089,6 +4090,44 @@ describe('the graph view’s keyboard', () => {
     // And it drew: the panel is the graph rather than the view the console was
     // showing while the read was on its way.
     expect(classed(panelOf(document), 'graph-canvas').length).toBeGreaterThan(0)
+  })
+})
+
+describe('the graph view’s pan and click guard', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('pans past the drag threshold and swallows the click, but leaves a still press to the card', async () => {
+    const { bridge } = graphBridge()
+    const document = await openGraph(bridge)
+    const canvas = classed(panelOf(document), 'graph-canvas')[0] as FakeNode
+
+    const fire = (type: string, x: number, y: number): void => {
+      for (const listener of canvas.listeners.get(type) ?? []) {
+        listener({ clientX: x, clientY: y, preventDefault() {}, stopPropagation() {} } as unknown as FakeEvent)
+      }
+    }
+
+    // A press that drifts a pixel is still a click: nothing pans, and the card's
+    // own click is not swallowed (using a click-for-detail guard would break).
+    fire('pointerdown', 100, 100)
+    fire('pointermove', 101, 100)
+    fire('pointerup', 101, 100)
+    const still = canvas.click()
+    expect(still.propagationStopped, 'a still press swallowed the click').toBe(false)
+    expect(still.defaultPrevented).toBe(false)
+
+    // A press that drags past the threshold pans the picture and then swallows
+    // the click the press would otherwise leave on the card.
+    const before = canvas.getAttribute('viewBox')
+    fire('pointerdown', 100, 100)
+    fire('pointermove', 140, 100)
+    fire('pointerup', 140, 100)
+    expect(canvas.getAttribute('viewBox'), 'the drag panned nothing').not.toBe(before)
+    const dragged = canvas.click()
+    expect(dragged.propagationStopped, 'a drag left its click to the card').toBe(true)
+    expect(dragged.defaultPrevented).toBe(true)
   })
 })
 

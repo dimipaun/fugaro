@@ -100,19 +100,19 @@ func suspendRun(ctx context.Context, r *run, stage, session string, ex exhausted
 		return r.pauseNotTaken(ex, why)
 	}
 	if err := r.d.Store.WritePause(ctx, runstore.PauseRecord{
-		Version: runstore.PauseVersion, Stage: stage, Session: work, Checkpoint: sha,
+		Version: runstore.PauseVersion, Stage: stage, Session: work, Checkpoint: sha, Why: ex.Why,
 	}); err != nil {
 		return r.pauseNotTaken(ex, fmt.Sprintf("the run could not write %s: %s", runstore.PauseFile, r.redact(err.Error())))
 	}
 	if why := r.pauseAsk(ctx); why != "" {
 		return r.pauseNotTaken(ex, why)
 	}
-	r.recordEnd(runstore.StatusPaused, runstore.OutcomeNone, "", fmt.Sprintf(
+	r.recordEnd(runstore.StatusPaused, runstore.OutcomeNone, "", withWhy(fmt.Sprintf(
 		"the credential service answered that this run should be suspended until %s; the run saved its session and pushed its work at %s, and the service resumes it then",
-		ex.ResumeAt.UTC().Format(time.RFC3339), shortSHA(sha)))
+		ex.ResumeAt.UTC().Format(time.RFC3339), shortSHA(sha)), ex.Why))
 	r.skipPR = true
 	r.d.Log.Info("the run suspended itself", "stage", stage, "session", work, "checkpoint", shortSHA(sha),
-		"resume_at", ex.ResumeAt.UTC().Format(time.RFC3339))
+		"resume_at", ex.ResumeAt.UTC().Format(time.RFC3339), "why", whyOrDash(ex.Why))
 	// The ending's own writes, as every ending that does not reach finalize
 	// makes them (gate.go's endWithoutPR). finalize still runs after this and
 	// does nothing more: r.skipPR is what it reads.
@@ -290,7 +290,7 @@ func pauseRefusal(status int, answer []byte) string {
 // the service named is still what would have to pass for the run to go on
 // (HaltNoCredential, halt.go).
 func (r *run) pauseNotTaken(ex exhaustedError, why string) error {
-	return r.haltNoCredential(fmt.Sprintf(
+	return r.haltNoCredential(withWhy(fmt.Sprintf(
 		"the credential service answered that this run should be suspended until %s, and it was not suspended: %s (the earliest reset is %s)",
-		ex.ResumeAt.UTC().Format(time.RFC3339), why, ex.Until.UTC().Format(time.RFC3339)))
+		ex.ResumeAt.UTC().Format(time.RFC3339), why, ex.Until.UTC().Format(time.RFC3339)), ex.Why))
 }

@@ -107,6 +107,16 @@ import type { ElementLike } from '../app'
 export const RUN_LOG_CAP = 200
 
 /**
+ * RUN_LOG_SHOWN is how many log lines the window draws before it hides the
+ * rest behind its disclosure. The cap above bounds what is read; this bounds
+ * what a page that now flows -- no inner scroller (D3707) -- draws at once, so
+ * a busy run does not push the panels under it a thousand lines down. The
+ * shown lines are the *last* ones, the newest, and the disclosure adds the
+ * older ones.
+ */
+export const RUN_LOG_SHOWN = 50
+
+/**
  * RUN_THEMES is the set of themes a screenshot golden is taken for, the same
  * two the Live, Spend and Projects screens name.
  */
@@ -2496,24 +2506,39 @@ function pullRequestPanel(factory: ScreenFactory, model: RunPullRequest): Screen
   return element
 }
 
+/** logLineItem draws one `logLine` into the list it is given. The window and
+ * the disclosure over it draw the same shape, so the shape is written once. */
+function logLineItem(factory: ScreenFactory, list: ScreenElement, line: RunLogLine): void {
+  const row = cell(list, factory, 'li', 'run-log-line')
+  if (line.time !== null) textCell(row, factory, 'span', line.time, 'label', 'logs[].time', 'run-log-time')
+  // `severity` is the cloud logging API's own word (`logLine`), not one of
+  // this console's constants, so it goes through `putText` exactly as the
+  // `message` beside it does -- a provider that wrote a token or an invisible
+  // character into a severity does not get it drawn.
+  textCell(row, factory, 'span', line.severity, 'label', 'logs[].severity', 'run-log-severity')
+  if (line.stage !== null) textCell(row, factory, 'span', line.stage, 'label', 'logs[].stage', 'run-log-stage')
+  // A `message` is text a job wrote (`logs.go`'s own comment), so it is
+  // re-sanitized here like any other free text.
+  textCell(row, factory, 'span', line.message, 'sentence', 'logs[].message', 'run-log-message')
+}
+
 /** fillLogsPanel draws the capped window and the link to the transcript into
- * the section the frame drew. */
+ * the section the frame drew. The window flows in the page (D3707), so all of
+ * it is drawn rather than a scrollable slice: the last `RUN_LOG_SHOWN` lines
+ * are on the page and the older ones sit behind a native disclosure whose
+ * summary is the "show N more" control. The browser opens a `<details>` with
+ * no script, which is what keeps the screen's no-listener rule. */
 function fillLogsPanel(factory: ScreenFactory, model: RunLogs, element: ScreenElement): void {
   literal(cell(element, factory, 'h2', 'run-panel-title'), 'Logs · capped window')
-  const list = cell(element, factory, 'ol', 'run-log-list')
-  for (const line of model.lines) {
-    const row = cell(list, factory, 'li', 'run-log-line')
-    if (line.time !== null) textCell(row, factory, 'span', line.time, 'label', 'logs[].time', 'run-log-time')
-    // `severity` is the cloud logging API's own word (`logLine`), not one of
-    // this console's constants, so it goes through `putText` exactly as the
-    // `message` beside it does -- a provider that wrote a token or an invisible
-    // character into a severity does not get it drawn.
-    textCell(row, factory, 'span', line.severity, 'label', 'logs[].severity', 'run-log-severity')
-    if (line.stage !== null) textCell(row, factory, 'span', line.stage, 'label', 'logs[].stage', 'run-log-stage')
-    // A `message` is text a job wrote (`logs.go`'s own comment), so it is
-    // re-sanitized here like any other free text.
-    textCell(row, factory, 'span', line.message, 'sentence', 'logs[].message', 'run-log-message')
+  const older = model.lines.slice(0, Math.max(0, model.lines.length - RUN_LOG_SHOWN))
+  if (older.length > 0) {
+    const more = cell(element, factory, 'details', 'run-log-more')
+    literal(cell(more, factory, 'summary', 'run-log-more-toggle'), `show ${older.length} more`)
+    const hidden = cell(more, factory, 'ol', 'run-log-older')
+    for (const line of older) logLineItem(factory, hidden, line)
   }
+  const list = cell(element, factory, 'ol', 'run-log-list')
+  for (const line of model.lines.slice(-RUN_LOG_SHOWN)) logLineItem(factory, list, line)
   if (model.dropped.value !== null && model.dropped.value > 0) {
     const note = cell(element, factory, 'p', 'run-log-note')
     literal(note, 'lines not drawn:')
