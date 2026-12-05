@@ -9,29 +9,30 @@
 
 ## Check the image
 
-A repository whose project gives its jobs a catalog image has nothing of its own to build: the check is `fugaro image ls --json` — the entry listed, its tags covering the workflow's `needs:` (step 7 of the skill). Where the project gives the workflow no catalog image, the repository's own image is what its job runs, and it is built by Cloud Build, never on anyone's machine. That build is the one setup submits from the merged checkout (steps 9 and 10 of the skill), because it reads the repository's base branch and pushes to a registry `fugaro update` creates. It is billable, and it asks nothing in any session (its estimated cost is reserved against the project's budget caps before it is submitted, and a build no cap has room for is refused by name, with the cap and the command that raises it). Its log goes to stderr as text, one line per step, and a failed smoke names each check. You read the record back with `fugaro image status --json`: per workflow, the image's build time and age, its source commit and base digest, and the last daily check's time, decision and reasons. The user runs the next build in their own terminal window, not through the agent, with `fugaro image build --workflow <name>`. Before reading failures:
-- **This build runs the repository's code** (install scripts, `image.setup`, the build command) in Cloud Build, as the repository's build account and with the workflow's `secrets:` mounted as file secrets, which is why the lines are shown and approved first (step 6 of the skill). A registry token arrives that way and never as a build argument or a copied file.
-- `--base <image>` overrides the image the build starts from: a development build of `fugaro` has no published base image, so name one the build can pull.
-- It builds the repository's **base branch** as it stands on the provider, not your working tree: an uncommitted `fugaro.yaml`, `.fugaro/<workflow>.Dockerfile` or lockfile is not in the image, which is why the file is merged first.
-- `Dockerfile`, `package.json` and `.yarnrc.yml` must be regular files, not symlinks, of at most 1 MiB: a symlinked one fails `validate` and the image render.
+A workflow runs a **project-level catalog entry**, never a per-repository image: the check is `fugaro image ls --json` — the entry listed, its tags covering the workflow's `needs:` (step 7 of the skill). Where the project's catalog gives the workflow no entry, its job runs nothing until the catalog has one: say so and point at the `images` skill (`/fugaro:images`), whose work the entry's build is. Nothing in this repository builds an image, and no key here names one.
 
-When it fails, read the build log's failing step and the smoke's named check, then fix `fugaro.yaml` or the Dockerfile:
+The catalog entry's build is Cloud Build's, never anyone's machine, and it is billable: the `images` skill proposes it and the user submits it in their own terminal window, not through the agent. Its log goes to stderr as text, one line per step, and a failed smoke names each check. When a build of the entry fails:
+- **That build runs the repository's code** (install scripts, the entry's setup steps, the build command) in Cloud Build, as the build account and with the workflow's `secrets:` mounted as file secrets, which is why the lines are shown and approved first (step 6 of the skill). A registry token arrives that way and never as a build argument or a copied file.
+- It builds the repository's **base branch** as it stands on the provider, not your working tree: an uncommitted `fugaro.yaml` or lockfile is not in the image, which is why the file is merged first.
+- `Dockerfile`, `package.json` and `.yarnrc.yml` must be regular files, not symlinks, of at most 1 MiB: a symlinked one fails `validate` and the entry's render.
+
+When it fails, read the build log's failing step and the smoke's named check, then fix `fugaro.yaml` or tell the `images` skill what the entry's build needs:
 
 | Failure | Likely fix |
 |---|---|
-| apt: "Unable to locate package" | Fix the name in `image.apt`. The base is Debian 13 (trixie). |
-| The dependency install fails with 401 or 403 | A registry token is missing. Declare it in the workflow's `secrets` and have the user store it (step 8 of the skill). The build mounts the workflow's `secrets:` as file secrets, so the Dockerfile reads the value from the mount and no layer keeps it: an `ARG`, an `ENV` or a `COPY` of a registry dotfile would put it in the image. Don't have the token put into your own environment: the value is then visible to the repository's code in the build and to every command your agent runs, and the mount is what the build reads. |
-| The install hangs, runs out of memory or ends in an internal error while many packages build at once | Set `image.skip_build_scripts: true` and have `commands.build` build the packages. |
+| apt: "Unable to locate package" | Fix the package name the entry's build installs. The base is Debian 13 (trixie). |
+| The dependency install fails with 401 or 403 | A registry token is missing. Declare it in the workflow's `secrets` and have the user store it (step 8 of the skill). The build mounts the workflow's `secrets:` as file secrets, so the entry's build reads the value from the mount and no layer keeps it: an `ARG`, an `ENV` or a `COPY` of a registry dotfile would put it in the image. Don't have the token put into your own environment: the value is then visible to the repository's code in the build and to every command your agent runs, and the mount is what the build reads. |
+| The install hangs, runs out of memory or ends in an internal error while many packages build at once | Have the entry's build skip install scripts and let `commands.build` build the packages. |
 | `--immutable` or `--frozen-lockfile` refuses a lockfile change | The lockfile is out of date in the repository. Tell the user. |
-| A `setup` step fails | Fix the step. Its own output is in the build's log, one line per step. |
+| A setup step fails | Fix the step. Its own output is in the build's log, one line per step. |
 | The origin is missing or not https | The clone needs an `origin` remote on the provider host. Tell the user. |
 | Smoke `mise-tools` fails | A declared tool did not install: check its name and version in `mise.toml` (`mise ls-remote <tool>` lists versions), and that nothing removed the `mise install` step. |
-| Smoke `tool:<name>` fails | The image lost a base tool or harness: restore the Dockerfile's contract. |
+| Smoke `tool:<name>` fails | The image lost a base tool or harness: restore the contract. |
 | Smoke `verify-build` fails | `commands.build` is wrong for the image, or needs a tool, variable or secret. |
 | Smoke `origin`, `git-credentials` or `home-credentials` fails | Something wrote credentials into the image or changed the origin. Remove that step. |
-| Smoke `user`, `init` or `no-sudo` fails | The Dockerfile changed `USER`, `ENTRYPOINT` or the sudo rules. Restore the contract. |
-| Smoke `checkout` fails | `/work/repo` is not at the built commit. Remove the setup step or Dockerfile line that checks out, resets or pulls. |
-| Smoke `claude`, `no-setuid`, `no-setgid`, `no-file-caps` or `sudoers` fails | The Dockerfile or a setup step removed Claude Code, added setuid or setgid binaries or file capabilities, or left sudo rules. Restore the contract. |
+| Smoke `user`, `init` or `no-sudo` fails | The build changed `USER`, `ENTRYPOINT` or the sudo rules. Restore the contract. |
+| Smoke `checkout` fails | `/work/repo` is not at the built commit. Remove the setup step that checks out, resets or pulls. |
+| Smoke `claude`, `no-setuid`, `no-setgid`, `no-file-caps` or `sudoers` fails | The build removed Claude Code, added setuid or setgid binaries or file capabilities, or left sudo rules. Restore the contract. |
 | Smoke `root-scan` fails | The filesystem scans must run as root (uid 0). Something changed the image's user or the scan's access. Restore the contract. |
 | Smoke `managed-settings-dir` fails | Something baked files into the directory the runner writes Claude Code's managed settings to at run time. Remove that step. |
 | Smoke `mise-cache-dir` fails | Something removed, replaced or changed the owner of `~/.cache/mise`, the mise download cache the base image creates for the run. Remove that step. |

@@ -231,20 +231,22 @@ import {
 } from './screens/launch'
 import type { LaunchControl, LaunchFields, LaunchTyped, LaunchView } from './screens/launch'
 import {
-  GRAPH_PINCH_STEP,
+  GRAPH_NO_PAN,
   GRAPH_REFRESH_MS,
   GRAPH_SCOPE_ALL,
   GRAPH_SCOPE_CONTROL_CLASS,
   GRAPH_SCOPE_PLAN,
-  GRAPH_ZOOM_STEP,
   SVG_NAMESPACE_URI,
   graphScreen,
+  moveView,
   runIdsIn,
   scopeOf,
   tabKey,
   tabOf,
+  viewBoxNumbers,
+  wheelViewGesture,
 } from './screens/graph'
-import type { GraphScreen, GraphScope } from './screens/graph'
+import type { GraphScreen, GraphScope, ViewGesture } from './screens/graph'
 import type { GraphTab, WindowExpand } from './graph/model'
 import {
   MOVE_CANCEL_CLASS,
@@ -1054,23 +1056,51 @@ function keydownOn(node: Element, listener: (event: KeyEventLike) => void): void
 }
 
 /**
- * WheelEventLike is the three fields the graph's zoom reads off a wheel event:
- * the direction of the scroll (`deltaY`, whose sign is what says in or out) and
- * `ctrlKey`, which a browser sets when the gesture that produced the event was a
- * **pinch** rather than a wheel -- one listener covers both for that reason, and
- * the two differ only in the step they take. `deltaY`'s magnitude is deliberately
- * not read: a trackpad reports a stream of small deltas and a wheel reports one
- * big one, and a zoom that scaled with either would be a different zoom on every
- * machine.
+ * WheelEventLike is the four fields the graph's pan and zoom read off a wheel
+ * event: the two deltas (`deltaX` and `deltaY`, the sign of each saying which
+ * way a two-finger scroll moved), and `ctrlKey`, which a browser sets when the
+ * gesture that produced the event was a **pinch** or a Ctrl-scroll rather than a
+ * plain scroll -- one listener covers all of them (`wheelViewGesture`), and the
+ * modifier is the only thing that tells a zoom from a pan. A delta's magnitude
+ * is deliberately not read: a trackpad reports a stream of small deltas and a
+ * wheel reports one big one, and a zoom that scaled with either would be a
+ * different zoom on every machine.
  *
  * Structural, for the reason `KeyEventLike` is: a case drives this under
  * `vitest` with an object it built.
  */
 export interface WheelEventLike {
+  readonly deltaX: number
   readonly deltaY: number
   readonly ctrlKey: boolean
   preventDefault(): void
 }
+
+/**
+ * PointerEventLike is the two fields a drag-pan reads off a pointer event: where
+ * the pointer is. It carries no button test: the pane is a surface, and a press
+ * anywhere on it starts a pan -- a card's own click survives because a press that
+ * never moved past `GRAPH_DRAG_THRESHOLD` is a click and not a pan (the click
+ * guard in `wireGraph`).
+ *
+ * Structural, for the reason `KeyEventLike` is: a case drives this under
+ * `vitest` with an object it built, and a real `PointerEvent` satisfies it.
+ */
+export interface PointerEventLike {
+  readonly clientX: number
+  readonly clientY: number
+  preventDefault(): void
+  stopPropagation(): void
+}
+
+/**
+ * GRAPH_DRAG_THRESHOLD is how far a pointer must move, in screen pixels, before
+ * a press on the canvas is a pan rather than a click. A trackpad or a mouse
+ * drifts a pixel or two under a press, so a guard that panned on any movement
+ * would pan by that pixel and swallow the card's click: a drag shorter than this
+ * moves nothing and leaves the click for the card.
+ */
+const GRAPH_DRAG_THRESHOLD = 4
 
 /**
  * DragEventLike is the one field of a drag this file reads: the transfer a
@@ -1099,6 +1129,13 @@ function dragOn(node: Element, name: string, listener: (event: DragEventLike) =>
  * argument as `Event`, which declares none of the fields this handler reads. */
 function wheelOn(node: Element, listener: (event: WheelEventLike) => void): void {
   node.addEventListener('wheel', listener as unknown as EventListener, { passive: false })
+}
+
+/** pointerOn attaches a pointer listener to a real node, with the same cast and
+ * for the same reason `keydownOn` documents: `Element`'s signature types the
+ * argument as `Event`, which declares none of the fields this handler reads. */
+function pointerOn(node: Element, name: string, listener: (event: PointerEventLike) => void): void {
+  node.addEventListener(name, listener as unknown as EventListener)
 }
 
 /**
@@ -5853,7 +5890,7 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
     const fit = classed(drawn, 'graph-fit')[0]
     if (fit !== undefined) {
       surface.nodeOf(fit).addEventListener('click', () => {
-        redraw(screen.change({ zoom: 1 }), FIT_BUTTON)
+        redraw(screen.change({ zoom: 1, pan: GRAPH_NO_PAN }), FIT_BUTTON)
       })
     }
 
@@ -6072,20 +6109,87 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
       })
     }
 
-    // Zoom and pinch are one gesture in a browser: a wheel event, with
-    // `ctrlKey` set when what produced it was a pinch. The two differ only in
-    // the step, which is why they are one listener.
+    // Pan and zoom are one wheel event in a browser, and a drag is the same pan
+    // with a pointer under it (GF6). Every one of them writes the canvas's
+    // `viewBox` **in place** -- `moveView` -- so no node, edge or band is
+    // rebuilt and the keyboard, which none of these gestures names, stays where
+    // it was. A redraw would replace the whole tree on every tick; that is the
+    // shape this replaced. The pan and zoom are also kept in the screen
+    // (`storeView`), so a redraw something *else* causes paints the same view
+    // rather than recentring the picture under the gesture.
     const canvas = classed(drawn, 'graph-canvas')[0]
     if (canvas !== undefined) {
-      wheelOn(surface.nodeOf(canvas), (event: WheelEventLike) => {
-        if (event.deltaY === 0) return
+      const node = surface.nodeOf(canvas)
+
+      /** storeView writes one gesture onto the canvas element and keeps the
+       * view it left in the screen: `moveView` rewrites the `viewBox` in place
+       * (so no node is rebuilt) and hands back the pan and zoom, and
+       * `screen.view` stores them without a redraw, so the next redraw that
+       * something else causes paints the picture where the gesture put it. */
+      const storeView = (gesture: ViewGesture): void => {
+        const stored = moveView(canvas, gesture)
+        if (stored === null) return
+        screen.view(stored.pan, stored.zoom)
+      }
+
+      wheelOn(node, (event: WheelEventLike) => {
+        const gesture = wheelViewGesture(event)
+        if (gesture === null) return
         event.preventDefault()
-        const step = event.ctrlKey ? GRAPH_PINCH_STEP : GRAPH_ZOOM_STEP
-        const zoom = screen.current.zoom * (event.deltaY < 0 ? step : 1 / step)
-        // A wheel is a pointer gesture and names no element of its own: the
-        // keyboard goes back to whatever it was on.
-        redraw(screen.change({ zoom }), stopNow())
+        storeView(gesture)
       })
+
+      /** panUnit is how many of the picture's own units one screen pixel is, for
+       * the drag: a drag moves the picture under the pointer, so a 100 px drag
+       * of a picture drawn 1000 units wide moves the view 100 * unit. It is read
+       * off the element when the window can measure it, and off the intrinsic
+       * `width` attribute otherwise -- a test's fake element has no box. */
+      const panUnit = (): number => {
+        const view = viewBoxNumbers(canvas.getAttribute('viewBox') ?? '')
+        if (view === null) return 1
+        const box = (node as unknown as { getBoundingClientRect?: () => { width: number } }).getBoundingClientRect?.()
+        const width = box?.width ?? Number(canvas.getAttribute('width'))
+        return Number.isFinite(width) && width > 0 ? view.width / width : 1
+      }
+
+      let drag: { readonly x: number; readonly y: number } | null = null
+      let panned = false
+      pointerOn(node, 'pointerdown', (event: PointerEventLike) => {
+        drag = { x: event.clientX, y: event.clientY }
+        panned = false
+      })
+      pointerOn(node, 'pointermove', (event: PointerEventLike) => {
+        if (drag === null) return
+        const dx = drag.x - event.clientX
+        const dy = drag.y - event.clientY
+        // A press that has not moved past the threshold is still a click: it
+        // pans nothing, so the card's own click is left for the card.
+        if (!panned && Math.hypot(dx, dy) < GRAPH_DRAG_THRESHOLD) return
+        const unit = panUnit()
+        storeView({ kind: 'pan', dx: dx * unit, dy: dy * unit })
+        drag = { x: event.clientX, y: event.clientY }
+        panned = true
+      })
+      const endDrag = (): void => {
+        drag = null
+      }
+      pointerOn(node, 'pointerup', endDrag)
+      pointerOn(node, 'pointerleave', endDrag)
+      // A drag that moved the picture is not a click on a card: the press that
+      // started it is the same pointer, so the card's own click would select the
+      // task the pan just moved away from. The capture listener sees the click
+      // before the card's and swallows it once.
+      pointerOn(node, 'pointercancel', endDrag)
+      node.addEventListener(
+        'click',
+        ((event: Event) => {
+          if (!panned) return
+          panned = false
+          event.preventDefault()
+          event.stopPropagation()
+        }) as unknown as EventListener,
+        true,
+      )
     }
   }
 

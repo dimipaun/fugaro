@@ -528,6 +528,11 @@ func (r *run) registryEntry() budget.AgentEntry {
 	e := budget.AgentEntry{
 		Repo: r.spec.Repo, Workflow: r.rec.Workflow, Title: title, Stage: "bootstrap", Auth: auth,
 		Coder: r.cfg.Agent.ModelFor(config.RoleCoder), Reviewer: r.cfg.Agent.ModelFor(config.RoleReviewer),
+		// The repositories this run reads and never writes, in the task's own
+		// order (D3705): a live view spells them with the written repo in one
+		// cell. Rules deployed before the child refuse the whole entry; Start then
+		// drops it and registers the run, as it does for recipe.
+		ContextRepos: r.spec.ContextRepos,
 	}
 	if r.rec.Deadline != nil {
 		e.StageDeadline = r.rec.Deadline.UnixMilli()

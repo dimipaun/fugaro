@@ -1179,7 +1179,7 @@ func (s *Server) forward(ctx context.Context, w http.ResponseWriter, cl *call, s
 			if due {
 				continue
 			}
-			s.refuseSelection(ctx, w, id, err, tried, cl.stageName)
+			s.refuseSelection(ctx, w, id, err, tried, cl.stageName, cl.why)
 			return
 		}
 		if sent[c.Name] {
@@ -1352,6 +1352,10 @@ func (s *Server) forward(ctx context.Context, w http.ResponseWriter, cl *call, s
 					markRefusal, err)
 				return
 			}
+			// The cause this mark leaves, for the answer this call may end in: the
+			// credential, its status and error type, and the evidence the reset
+			// came from (PauseMemberWhy). It is display text and never a value.
+			cl.why = usageLimitWhy(c.Name, status, errType, read.source, false)
 			s.logUsageMark(id, cl, c.Name, status, ans.resp.Header, read, errType)
 			tried = append(tried, Tried{Name: c.Name, Tier: wireTier(c.Tier), Reason: ReasonExhausted})
 			sent[c.Name], reason = true, ReasonExhausted
@@ -1869,7 +1873,7 @@ const waitFloor = 15 * time.Second
 // would halt a run this release means to pause. A caller that sent no stage is
 // answered as it always was, and its run waits in its job. The name itself is
 // carried only into the log lines below, so a pause can be traced to its stage.
-func (s *Server) refuseSelection(ctx context.Context, w http.ResponseWriter, id Identity, err error, tried []Tried, stage string) {
+func (s *Server) refuseSelection(ctx context.Context, w http.ResponseWriter, id Identity, err error, tried []Tried, stage, why string) {
 	var until *creds.ExhaustedUntil
 	if errors.As(err, &until) {
 		now := s.now()
@@ -1891,12 +1895,23 @@ func (s *Server) refuseSelection(ctx context.Context, w http.ResponseWriter, id 
 		}
 		ans := ExhaustedUntil{ResetAt: reset, Tried: tried}
 		if stage != "" {
-			// The action is this service's decision (R19) and it is recorded
-			// here, before the answer leaves: a run that takes a pause and then
-			// posts /pause is honoured against the answer this call gave it and
-			// not against a second decision taken later (pause.go's take).
+			// The action and the cause are this service's own and they ride
+			// together, under the stage header's rule (C3's PauseMemberAction):
+			// a gateway of a release behind decodes the answer strictly, so
+			// neither member is sent to a caller that sent no stage. The action
+			// is recorded here, before the answer leaves: a run that takes a
+			// pause and then posts /pause is honoured against the answer this
+			// call gave it and not against a second decision taken later
+			// (pause.go's take).
 			if b, ok := callSlipOf(ctx); ok && b.slip != nil {
-				ans.Action, ans.ResumeAt = s.answerExhausted(ctx, id.Slug, id.Run, b.slip.Resumes, b.slip.Launcher, stage, now, reset)
+				ans.Action, ans.ResumeAt = s.answerExhausted(ctx, id.Slug, id.Run, b.slip.Resumes, b.slip.Launcher, stage, why, now, reset)
+			}
+			if ans.Action != "" {
+				// The cause rides with the action and only with it: a why with
+				// no action would be the release-behind shape checkWhy refuses,
+				// and an action the service could not decide (an unreadable
+				// settings read) leaves the run the wait it always took.
+				ans.Why = why
 			}
 		}
 		// The selection's refusal is a refusal like every other and leaves the
