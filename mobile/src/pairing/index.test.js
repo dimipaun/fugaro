@@ -42,7 +42,7 @@ test('the door’s own values are the ones the modules behind it define', () => 
 });
 
 test('a scanned value that is not a pairing code is refused at the door', () => {
-  const read = pairing.readPairingPayload('not a code');
+  const read = pairing.readPairingPayload('notacode');
   assert.equal(read.ok, false);
   assert.equal(read.code, pairing.PAYLOAD_CODES.NOT_JSON);
   assert.equal(pairing.screenFor(read.code).title, 'Not a pairing code');

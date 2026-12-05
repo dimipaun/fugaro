@@ -201,6 +201,19 @@ test('a service refusal keeps C1’s code, and an unknown one is named as unknow
     harness({ fetch: fetchOnce({ status: 403, body: '{"code":"invented_later"}' }) }).options,
   );
   assert.equal(unknown.code, PAIR_CODES.UNKNOWN_CODE);
+
+  // The accepted-provider list C1 sends on `provider_not_accepted` travels
+  // with the refusal, so the screen can name it.
+  const providers = await pairProject(
+    harness({
+      fetch: fetchOnce({
+        status: 403,
+        body: '{"code":"provider_not_accepted","accepted_providers":["github","gitlab"]}',
+      }),
+    }).options,
+  );
+  assert.equal(providers.code, 'provider_not_accepted');
+  assert.deepEqual(providers.acceptedProviders, ['github', 'gitlab']);
 });
 
 test('a network that throws is a refusal, not an unhandled rejection', async () => {

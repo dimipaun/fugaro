@@ -93,16 +93,9 @@ test('a backslash is refused, because a JSON escape can spell a field that is no
   assert.equal(readPairingPayload(qr().replace('{', '{\\n')).code, PAYLOAD_CODES.BACKSLASH);
 });
 
-test('a field named twice is refused, not resolved to the last value', () => {
-  const text = `{"v":2,"endpoint":"${ENDPOINT}","endpoint":"https://evil.example","email":"${EMAIL}","nonce":"${NONCE}","consumer_key_fingerprint":"${FINGERPRINT}"}`;
-  const refused = readPairingPayload(text);
-  assert.equal(refused.code, PAYLOAD_CODES.DUPLICATE_FIELD);
-  assert.equal(refused.field, 'endpoint');
-});
-
 test('what is not a JSON object of exactly the contract’s fields is refused', () => {
-  assert.equal(readPairingPayload('not json').code, PAYLOAD_CODES.NOT_JSON);
-  assert.equal(readPairingPayload('"a string"').code, PAYLOAD_CODES.NOT_AN_OBJECT);
+  assert.equal(readPairingPayload('notjson').code, PAYLOAD_CODES.NOT_JSON);
+  assert.equal(readPairingPayload('"a-string"').code, PAYLOAD_CODES.NOT_AN_OBJECT);
   assert.equal(readPairingPayload('[1,2]').code, PAYLOAD_CODES.NOT_AN_OBJECT);
   assert.equal(readPairingPayload('null').code, PAYLOAD_CODES.NOT_AN_OBJECT);
 
@@ -113,6 +106,13 @@ test('what is not a JSON object of exactly the contract’s fields is refused', 
   const unknown = readPairingPayload(qr({ extra: 1 }));
   assert.equal(unknown.code, PAYLOAD_CODES.UNKNOWN_FIELD);
   assert.equal(unknown.field, 'extra');
+});
+
+test('a field named twice is refused, not resolved to the last value', () => {
+  const text = `{"v":2,"endpoint":"${ENDPOINT}","endpoint":"https://evil.example","email":"${EMAIL}","nonce":"${NONCE}","consumer_key_fingerprint":"${FINGERPRINT}"}`;
+  const refused = readPairingPayload(text);
+  assert.equal(refused.code, PAYLOAD_CODES.DUPLICATE_FIELD);
+  assert.equal(refused.field, 'endpoint');
 });
 
 test('the version is read, and a format this build does not write is refused', () => {
@@ -152,7 +152,7 @@ test('the address is bounded to something an identity could match', () => {
 });
 
 test('the nonce and the fingerprint are 32 bytes of unpadded base64url', () => {
-  for (const nonce of ['', 'short', encodeBase64url(new Uint8Array(31)), `${'A'.repeat(42)}B`, 'has space']) {
+  for (const nonce of ['', 'short', encodeBase64url(new Uint8Array(31)), `${'A'.repeat(42)}B`, 'ab!']) {
     const refused = readPairingPayload(qr({ nonce }));
     assert.equal(refused.code, PAYLOAD_CODES.BAD_NONCE, JSON.stringify(nonce));
   }

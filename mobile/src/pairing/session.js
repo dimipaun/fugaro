@@ -150,10 +150,11 @@ export function pickIdentity({ identities, email } = {}) {
   );
   const usable = matched.filter((identity) => identity.usableForPairing === true);
   if (usable.length === 0) {
+    // A matching relay address is the one prompt that differs (D2785); every
+    // other non-match is "add the invited account". The check is on the matched
+    // identities, so an unrelated relay identity the phone happens to hold does
+    // not send the person to the wrong prompt.
     if (matched.some((identity) => identity.relay === true)) return refuse(PAIR_CODES.RELAY_IDENTITY, 'email');
-    if (identities.some((identity) => isPlainObject(identity) && identity.relay === true && identity.usableForPairing !== true)) {
-      return refuse(PAIR_CODES.RELAY_IDENTITY, 'email');
-    }
     return refuse(PAIR_CODES.NO_IDENTITY, 'email');
   }
   const best = usable.reduce((chosen, candidate) => {
@@ -199,6 +200,18 @@ export function buildPairRequest({ endpoint, assertion, nonce, devicePublicKey, 
   });
 }
 
+/**
+ * The providers a `provider_not_accepted` refusal names, as the screen reads
+ * them, or undefined for any other refusal. C1 carries the list only on that
+ * code (`internal/mobilesession.Error`), and a value that is not a list of
+ * names is dropped rather than shown.
+ */
+function acceptedProvidersOf(value) {
+  if (!Array.isArray(value)) return undefined;
+  const names = value.filter((name) => typeof name === 'string' && name !== '').slice(0, 32);
+  return names.length === 0 ? undefined : Object.freeze(names);
+}
+
 /** The parsed JSON of a body, or null when it is not JSON at all. */
 function safeJson(body) {
   if (typeof body !== 'string') return null;
@@ -224,7 +237,15 @@ export function parsePairResponse({ status, body, consumerKeyFingerprint: pinned
   if (status !== 200) {
     const code = parsed?.code;
     if (typeof code !== 'string' || !REFUSAL_CODES.includes(code)) return refuse(PAIR_CODES.UNKNOWN_CODE, 'code');
-    return refuse(code, 'response');
+    const accepted = acceptedProvidersOf(parsed.accepted_providers);
+    return Object.freeze({
+      ok: false,
+      code,
+      field: 'response',
+      // Carried so the screen can name them (`screenFor`'s acceptedProviders);
+      // C1 sends the list only on this one code.
+      ...(accepted === undefined ? {} : { acceptedProviders: accepted }),
+    });
   }
   if (!isPlainObject(parsed)) return refuse(PAIR_CODES.BAD_RESPONSE, 'response');
   if (typeof pinned !== 'string' || pinned === '') return refuse(PAIR_CODES.BAD_CONFIG, 'consumerKeyFingerprint');
