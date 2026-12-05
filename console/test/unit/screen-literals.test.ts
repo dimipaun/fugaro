@@ -351,7 +351,7 @@ const CLOSED_VOCABULARY: Readonly<Record<string, Readonly<Record<string, Entry>>
     word: {
       within: 'wordCellNS',
       reason:
-        'the parameter of the `wordCellNS` helper itself, which draws one of the console\'s own words as an SVG `tspan` on the canvas (CG7b): every call site passes one of this file\'s own words (`COORDINATOR_DEPENDS_WORD`, `COORDINATOR_OVERLAP_WORD`, `COORDINATOR_LEASE_WORD`, `COORDINATOR_TASKS_COUNT_WORD`, `COORDINATOR_JOBS_COUNT_WORD`, `COORDINATOR_HEALTH_BEAT_WORD`), so no document string reaches the sink',
+        'the parameter of the `wordCellNS` helper itself, which draws one of the console\'s own words as an SVG `tspan` on the canvas (CG7b): every call site passes one of this file\'s own words (`COORDINATOR_DEPENDS_WORD`, `COORDINATOR_OVERLAP_WORD`, `COORDINATOR_LEASE_WORD`, `COORDINATOR_TASKS_COUNT_WORD`, `COORDINATOR_BLOCKED_COUNT_WORD`, `COORDINATOR_REVIEW_COUNT_WORD`, `COORDINATOR_JOBS_COUNT_WORD`, `COORDINATOR_NO_DAEMON_WORD`, `COORDINATOR_UNREADABLE_WORD`, `COORDINATOR_HEALTH_BEAT_WORD`), so no document string reaches the sink',
     },
     'model.health.sweep ? COORDINATOR_HEALTH_ON_WORD : COORDINATOR_HEALTH_OFF_WORD': {
       within: 'healthLine',
@@ -363,7 +363,7 @@ const CLOSED_VOCABULARY: Readonly<Record<string, Readonly<Record<string, Entry>>
     '`${word} `': {
       within: 'factRow',
       reason:
-        'the parameter of the `factRow` helper itself, which draws one of a fallback row\'s two counts as the console\'s word then the document\'s number: its two call sites pass `COORDINATOR_TASKS_COUNT_WORD` and `COORDINATOR_JOBS_COUNT_WORD`, and the number goes through `putReading` rather than into this sentence',
+        'the parameter of the `factRow` helper itself, which draws one of a fallback row\'s counts as the console\'s word then the document\'s number: its four call sites pass `COORDINATOR_TASKS_COUNT_WORD`, `COORDINATOR_BLOCKED_COUNT_WORD`, `COORDINATOR_REVIEW_COUNT_WORD` and `COORDINATOR_JOBS_COUNT_WORD`, and the number goes through `putReading` rather than into this sentence',
     },
     '`${edge.kind === COORDINATOR_OVERLAP ? COORDINATOR_OVERLAP_WORD : COORDINATOR_DEPENDS_WORD} `': {
       within: 'fallbackList',
