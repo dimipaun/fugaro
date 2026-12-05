@@ -1579,7 +1579,7 @@ there are three answers:
 | **pause** | the run saves its session and checkpoint, writes a **paused** node holding the time it resumes, and exits `paused`; the resident orchestrator resumes it **on the original launcher's pool** at that time | `pause.min_pause` 30 minutes, `pause.max_pause` 6 hours |
 | **halt** | the run ends `no_credential` | — |
 
-A **pause** is taken only in a stage a resumed run can enter; a stage it cannot — a **triage**, say —
+A **pause** is taken only in a stage a resumed run can enter; a stage it cannot — a **plan**, say —
 is waited out in the run's own job instead, because the pause names the stage a resume must enter and
 one no resume could enter would leave work nothing picks up (R18). A **hotfix** run never waits and
 never pauses: it halts `no_credential` at once (R10). An installation

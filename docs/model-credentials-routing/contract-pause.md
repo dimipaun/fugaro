@@ -122,11 +122,14 @@ stage this image cannot resume waited out in the job instead):
 | `halt` | ends at once with `HaltNoCredential`, the reset time in the reason |
 
 A `pause` is taken only in a stage a resumed run can enter. The record names the stage a resume
-must enter (R18), so a pause in a stage this image cannot enter — a triage, say — would leave a
+must enter (R18), so a pause in a stage this image cannot enter — a plan, say — would leave a
 record nothing could pick up: the run waits the answer's `reset_at` out in the job instead, the
 same wait the `wait` action takes, and carries on. It is a failure of the action to be takeable and
 not a second decision about time; the job still owns no choice between waiting, pausing and
-halting (R19).
+halting (R19). The stages a resumed run can enter are implement, fix, the review stages and the
+triage that follows one: triage's input is the review round's verdict and no record, so a pause
+taken in it resumes into the review loop, which re-reads the branch and re-runs the triage on the
+verdict it buys (`config.IsResumableStage`).
 
 Which of the three it is, is the service's decision and is taken from its own knowledge (PR3): the
 reset against `pause.wait_in_job`, `pause.min_pause` and `pause.max_pause` (R11, D3184, D3187), and
