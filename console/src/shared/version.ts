@@ -914,20 +914,18 @@ export function planStatusNoMergesSupported(
  * CLI gets today's drawing rather than a child that answers `unknown flag:
  * --window`.
  *
- * **`GW2b` is in the tree** (`internal/cli/plan_status.go` registers the four
- * words) **and no release carries it, so the constant is `null`** -- the same
- * state `PLAN_STATUS_NO_MERGES_CLI_FLOOR` was in before 0.28.0, and its rules
- * hold: a floor is a claim about a release that exists, and the release that
- * ships the read sets this constant to its own version in a one-line pull
- * request, a release step rather than a task of the plan. It is a named
- * exclusion in `scripts/floors-table.json` while that is so: a row records a
- * tag, and no tag carries the read yet, so the release that ships it adds the
- * row -- registration and tag -- and drops the exclusion.
+ * **`0.32.0` is the release that carries it**: `internal/cli/plan_status.go`
+ * registers the four words (`--window`, `--expand`, `--node`, `--page`), and
+ * `git tag --contains` puts the first release carrying them at v0.32.0, so the
+ * constant names it and the Graph's first paint reads the window on every
+ * installation at or above that release. The value is pinned as read and in the
+ * module's own text (`version.test.ts`), so a release that moves it is a line a
+ * reviewer reads.
  *
  * The claim is **not** the window's alone: the four words arrive together in one
  * read, so one constant answers for all of them rather than one per word.
  */
-export const PLAN_STATUS_WINDOW_CLI_FLOOR: string | null = null
+export const PLAN_STATUS_WINDOW_CLI_FLOOR: string | null = '0.32.0'
 
 /**
  * planStatusWindowSupported answers whether one version line may be asked for
