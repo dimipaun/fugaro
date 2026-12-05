@@ -92,11 +92,12 @@ func newModelsProviderSetCmd() *cobra.Command {
 			"comment and every other key of the file is kept.\n\n" +
 			"The entry has to be in the file already: a name the config does not carry is\n" +
 			"refused, because a providers entry is not one until it lists the model IDs it\n" +
-			"serves (providers.<name>.models), and no flag here writes that list. Write\n" +
-			"the entry in the file — kind, base_url, auth, secret and models, as\n" +
-			"docs/multi-model.md §2 spells it — and its fields are this command's from\n" +
-			"then on, or claim one more model on a route that exists with\n" +
-			"`fugaro models add <id> --route <name>`.\n\n" +
+			"serves (providers.<name>.models), and no flag here writes that list. The name\n" +
+			"openrouter is the exception: `fugaro models add <catalog id>` creates that\n" +
+			"route. Every other name is written in the file — kind, base_url, auth,\n" +
+			"secret and models, as docs/multi-model.md §2 spells it — and its fields are\n" +
+			"this command's from then on, or claim one more model on a route that exists\n" +
+			"with `fugaro models add <id> --route <name>`.\n\n" +
 			"--secret names a stored secret and never carries the key itself: the value\n" +
 			"belongs in Secret Manager (`fugaro secrets set <name>`), and what lands in\n" +
 			"the file is that name. A value that looks like a key is refused, and the\n" +
@@ -267,13 +268,14 @@ func modelsProviderAllowList(value string) ([]string, error) {
 // `models rm`'s, leaf by leaf, and the registry's own writer for it is still
 // T1's or L1's to state). The refusal names the two ways an entry comes to
 // exist, because the person who typed one of the flags above is the person who
-// needs them: the block written in the file (docs/multi-model.md §2), and an
-// entry `fugaro models add` appends a further model to once it is there.
+// needs them: for the name openrouter `fugaro models add <catalog id>` creates
+// the entry, and every other name is the block written in the file
+// (docs/multi-model.md §2).
 func modelsProviderRefuseNew(path, name string, lc *localcfg.Config) error {
 	if _, ok := lc.Providers[name]; ok {
 		return nil
 	}
-	return userErr("providers.%s is not an entry %s carries, and this command writes the fields of one that is: a provider entry lists the model IDs it serves (providers.%s.models), and no flag here writes that list. Write the entry in that file — kind, base_url, auth, secret and models, as docs/multi-model.md §2 spells it — and its fields are this command's from then on; `fugaro models add <id> --route %s` claims one more model on a route that already exists", oneLine(name), path, oneLine(name), oneLine(name))
+	return userErr("providers.%s is not an entry %s carries: write it as docs/multi-model.md §2, or for openrouter `fugaro models add <catalog id>` creates it", oneLine(name), path)
 }
 
 // modelsProviderSecretRef refuses a --secret that is not the name of a stored

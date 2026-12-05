@@ -6027,11 +6027,12 @@ comment and every other key of the file is kept.
 
 The entry has to be in the file already: a name the config does not carry is
 refused, because a providers entry is not one until it lists the model IDs it
-serves (providers.<name>.models), and no flag here writes that list. Write
-the entry in the file — kind, base_url, auth, secret and models, as
-docs/multi-model.md §2 spells it — and its fields are this command's from
-then on, or claim one more model on a route that exists with
-`fugaro models add <id> --route <name>`.
+serves (providers.<name>.models), and no flag here writes that list. The name
+openrouter is the exception: `fugaro models add <catalog id>` creates that
+route. Every other name is written in the file — kind, base_url, auth,
+secret and models, as docs/multi-model.md §2 spells it — and its fields are
+this command's from then on, or claim one more model on a route that exists
+with `fugaro models add <id> --route <name>`.
 
 --secret names a stored secret and never carries the key itself: the value
 belongs in Secret Manager (`fugaro secrets set <name>`), and what lands in

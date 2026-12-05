@@ -40,7 +40,7 @@ import { expect, test } from '@playwright/test'
 import type { ElectronApplication, Page } from '@playwright/test'
 
 import { NO_ACTIVE_INSTALLATION } from '../../src/main/ipc'
-import { INSTALLATIONS_MENU_LABEL, PICKER_ENTRY_URL } from '../../src/main/picker'
+import { INSTALLATIONS_MENU_LABEL, NEW_INSTALLATION_ITEM_LABEL, PICKER_ENTRY_URL } from '../../src/main/picker'
 import { FUGARO_SETUP_COMMAND } from '../../src/main/onboarding'
 import { APP_ENTRY_URL } from '../../src/main/protocol'
 import { ONBOARDING_COPY } from '../../src/renderer/installations'
@@ -54,21 +54,25 @@ const consoleDir = join(__dirname, '..', '..')
 const ACTIVE_ID = '0123456789abcdef'
 const REFUSED_ID = 'fedcba9876543210'
 
-/** openPickerFromMenu clicks `Installations…` in the application menu -- the
- * one door to the picker (C9) -- and answers the picker's page. */
-async function openPickerFromMenu(app: ElectronApplication): Promise<Page> {
+/** openPickerFromMenu clicks `label` in the application menu -- the door to the
+ * picker (C9; D3703 moved it to the File menu's "New Installation…") -- and
+ * answers the picker's page. */
+async function openPickerFromMenu(
+  app: ElectronApplication,
+  label: string = INSTALLATIONS_MENU_LABEL,
+): Promise<Page> {
   const opened = app.waitForEvent('window')
-  const clicked = await app.evaluate(({ Menu }, label) => {
+  const clicked = await app.evaluate(({ Menu }, wanted) => {
     for (const top of Menu.getApplicationMenu()?.items ?? []) {
       for (const item of top.submenu?.items ?? []) {
-        if (item.label === label) {
+        if (item.label === wanted) {
           item.click()
           return true
         }
       }
     }
     return false
-  }, INSTALLATIONS_MENU_LABEL)
+  }, label)
   expect(clicked, `the application menu has no ${INSTALLATIONS_MENU_LABEL} item`).toBe(true)
   const picker = await opened
   await picker.waitForLoadState('load')
@@ -236,7 +240,7 @@ test.describe('the installation picker, in the real window', () => {
 })
 
 test.describe('the first run, in the real window', () => {
-  test('opens no picker by itself; the rail’s + opens it on the empty list, which asks for no binary and no config', async () => {
+  test('opens no picker by itself; the File menu opens it on the empty list, which asks for no binary and no config', async () => {
     // **The headline state of this console** (owner's ruling of 2026-10-20): a
     // machine with no installation at all. Nothing is seeded here -- no
     // `installations.json` in the profile, and no `installations.ndjson` either,
@@ -264,17 +268,15 @@ test.describe('the first run, in the real window', () => {
       try {
         // The owner's design ruling of 2026-10-25: the console never shows a
         // picker screen by itself. The dashboard is the one window, its rail has
-        // no row, and the rail's + is the door to the picker.
+        // no row, and the File menu's "New Installation…" is the door to the
+        // picker (D3703, AM5): the switcher's foot carries no add row.
         const dashboard = await app.firstWindow()
         await dashboard.waitForLoadState('load')
         expect(dashboard.url()).toBe(APP_ENTRY_URL)
         expect(app.windows()).toHaveLength(1)
         await expect(dashboard.locator('aside.console-rail button.console-rail-row')).toHaveCount(0)
-        const opened = app.waitForEvent('window')
-        await dashboard.locator('button.console-switcher-button').click()
-        await dashboard.locator('aside.console-rail button.console-rail-add').click()
-        const picker = await opened
-        await picker.waitForLoadState('load')
+        await expect(dashboard.locator('aside.console-rail button.console-rail-add')).toHaveCount(0)
+        const picker = await openPickerFromMenu(app, NEW_INSTALLATION_ITEM_LABEL)
         expect(picker.url()).toBe(PICKER_ENTRY_URL)
         // The console's own window, and its line: nothing has been chosen, and
         // the console says so rather than guessing (D13).

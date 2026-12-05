@@ -871,9 +871,10 @@ describe('the wizard in the onboarding view', () => {
     expect(classed(section, WIZARD_CLASS)).toHaveLength(0)
   })
 
-  it('is one screen of its own, which the rail’s Add project opens with no onboarding state', () => {
-    // SW3c opens the same screen behind "Add project": what it takes is the
-    // operations and a clipboard, never a `RailOnboarding`.
+  it('is one screen of its own, which the File menu’s Add project opens with no onboarding state', () => {
+    // SW3c opens the same screen behind "Add project" (D3703 moved the door to
+    // the File menu): what it takes is the operations and a clipboard, never a
+    // `RailOnboarding`.
     const { root } = setupHarness(() => feedOf(DONE))
     expect(root.getAttribute('class')).toBe(WIZARD_CLASS)
     expect(rowsOf(root)).toHaveLength(SETUP_ANSWER_KEYS.length)

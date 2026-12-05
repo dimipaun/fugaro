@@ -563,7 +563,7 @@ func watchStream(ctx context.Context, d *WatchDeps, o *watchOptions) error {
 		v := watch.Build(st, u.Now, d.Config)
 		if d.Queued != nil {
 			rows, finished, note := d.Queued()
-			if note != lastQueuedNote || !slices.Equal(rows, lastQueued) || !slices.Equal(finished, lastFinished) {
+			if note != lastQueuedNote || !slices.Equal(rows, lastQueued) || !watch.FinishedRunsEqual(finished, lastFinished) {
 				dirty = true
 				lastQueued, lastFinished, lastQueuedNote = rows, finished, note
 			}

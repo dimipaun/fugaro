@@ -2776,7 +2776,7 @@ func TestTriageSwitchNotInShared(t *testing.T) {
 //
 // The api-key half of §11 is deliberately NOT here: which stage may take an
 // account depends on the run's agent.auth, which this file does not carry. That
-// rule is config.CheckStageAccountMix, and it fires at the launch and in
+// rule is the retired stage-account mix rule, and it fires at the launch and in
 // `fugaro validate`.
 func TestClaudeAccountStageSegmentMustBeARunStage(t *testing.T) {
 	defined := "claude_accounts:\n  team-b:\n    allow_data_to: [acme/web]\n"

@@ -1,6 +1,7 @@
 package watch
 
 import (
+	"reflect"
 	"sort"
 	"strings"
 	"time"
@@ -10,17 +11,33 @@ import (
 	"github.com/dimipaun/fugaro/internal/safetext"
 )
 
+// FinishedRunsEqual reports whether two scans are the same finished rows.
+// FinishedRun carries the run's context repositories (FL3b), a slice, so the
+// struct is no longer comparable and the watch loop's slices.Equal cannot
+// compare two scans; it asks this instead. The whole value is compared,
+// context repositories included: a scan that learns them is a frame worth
+// repainting.
+func FinishedRunsEqual(a, b []FinishedRun) bool {
+	return reflect.DeepEqual(a, b)
+}
+
 // FinishedRun is a run whose result.json exists, read from the runs bucket
 // by the same scanner as queued runs (design generic-tool §10.1).
 type FinishedRun struct {
 	Run, Slug, Title, Workflow string
 	Status                     string // runstore status: succeeded, failed, unreviewed, halted, cancelled, infra_error, paused
 	Outcome                    string // ready, draft, none, reviewed, artifacts
-	PRNumber                   int
-	PRURL                      string
-	// Recipe is the run's recipe, the record's or the task's (runview.Row),
-	// "" when neither names one; it is what --recipe narrows a finished row by.
+	// Recipe is the recipe the run launched under, as runview.Row.Recipe reads
+	// it (the record's, else the task's); "" when neither names one. It is
+	// carried so a finished row can say it too (F14): the recipe filter covers
+	// finished rows, and `watch --json` writes it as `recipe`.
 	Recipe string
+	// ContextRepos are the repositories the run read and never wrote, from the
+	// stored task; a finished row is a run's row and names them too (D3705).
+	// MergeFinished joins them to the block's name as the row's AllRepos.
+	ContextRepos []string
+	PRNumber     int
+	PRURL        string
 	// LaunchedBy is who started the run, as its launch.json recorded it (""
 	// when there is no launch.json, or the one there recorded no launcher).
 	LaunchedBy string
@@ -103,7 +120,12 @@ func MergeFinished(v View, cfg Config, fin []FinishedRun, now time.Time) View {
 			i = len(v.Repos) - 1
 			idx[slug] = i
 		}
-		v.Repos[i].Finished = append(v.Repos[i].Finished, finishedRow(f, now))
+		row := finishedRow(f, now)
+		// The block's name is the run's written repository as every view spells
+		// it, so the row's AllRepos starts there and then names what it reads
+		// (D3705), exactly as a live row's does.
+		row.AllRepos = allRepos(v.Repos[i].Name, f.ContextRepos)
+		v.Repos[i].Finished = append(v.Repos[i].Finished, row)
 		touched[slug] = true
 	}
 	for slug := range touched {

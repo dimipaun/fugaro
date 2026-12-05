@@ -46,7 +46,6 @@ import {
   CONSOLE_THEME,
   LIVE_POLL_MS,
   LIVE_RIGOR_TTL_MS,
-  RAIL_ADD_CLASS,
   RAIL_CLASS,
   RAIL_HEAD_CLASS,
   RAIL_HINT_CLASS,
@@ -78,8 +77,6 @@ import {
   ADD_PROJECT_CLASS,
   ADD_PROJECT_TITLE_CLASS,
   ADD_PROJECT_TITLE,
-  RAIL_ADD_PROJECT_CLASS,
-  RAIL_ADD_PROJECT_LABEL,
   addProjectRequested,
   READ_UNREADABLE,
   VIEW_BUTTON_CLASS,
@@ -2095,13 +2092,13 @@ describe('the installation rail', () => {
     const document = await boot(bridge, new FakeDocument())
     const rail = railOf(document)
     // The rail is the body's **first** content child and the grid's first
-    // column: the four regions of the design's tree, in the design's order.
+    // column: the four regions of the design's tree, in the design's order --
+    // with no foot, because the add doors left for the File menu (AM5).
     expect(rail.tagName).toBe('ASIDE')
     expect(rail.children.map((child) => child.attributes.get('class'))).toEqual([
       RAIL_HEAD_CLASS,
       RAIL_LIST_CLASS,
       RAIL_EMPTY_CLASS,
-      RAIL_ADD_CLASS,
       RAIL_HINT_CLASS,
     ])
     // One row, because one installation is what `installation.current` answers
@@ -2151,7 +2148,6 @@ describe('the installation rail', () => {
       expect(classed(rail, RAIL_ROW_CLASS)).toHaveLength(0)
       // The region is still the region: no row is not a missing rail.
       expect(classed(rail, RAIL_LIST_CLASS)).toHaveLength(1)
-      expect(classed(rail, RAIL_ADD_CLASS)).toHaveLength(2)
     }
   })
 
@@ -2506,22 +2502,17 @@ describe('the installation rail’s keyboard', () => {
     expect(row.attributes.get('aria-selected')).toBe('true')
   })
 
-  it('keeps the rail’s three tab stops in the order a reader sees them', async () => {
-    // Inside the switcher's menu the rail's stops are the list -- **one stop however many
-    // installations it holds**, which is what the roving `tabindex` buys -- and the foot's
-    // two doors: the picker's add row and, with a row on the rail, the Add project one
-    // (SW3c).
+  it('keeps the rail’s one tab stop in the order a reader sees it', async () => {
+    // Inside the switcher's menu the rail's only stop is the list -- **one stop however
+    // many installations it holds**, which is what the roving `tabindex` buys. The
+    // foot's two doors left for the File menu (AM5).
     const { bridge } = fakeBridge({})
     const document = await boot(bridge, new FakeDocument())
     const rail = railOf(document)
     const stops = everyNode(rail).filter(
       (node) => node.tagName === 'BUTTON' || node.attributes.has('tabindex'),
     )
-    expect(stops.map((node) => node.attributes.get('class'))).toEqual([
-      RAIL_ROW_CLASS,
-      RAIL_ADD_CLASS,
-      RAIL_ADD_PROJECT_CLASS,
-    ])
+    expect(stops.map((node) => node.attributes.get('class'))).toEqual([RAIL_ROW_CLASS])
     // Exactly one of them is the roving stop and it is the selected row: a list with no `0`
     // at all is a list the keyboard cannot enter, and two of them is a list that is two
     // stops.
@@ -2941,15 +2932,6 @@ describe('the rail over the installation list', () => {
     expect(calls.map((call) => call.name)).toContain('subscribeLive')
     expect(classed(panelOf(document), ISSUE_CLASS)).toHaveLength(0)
   })
-
-  it('opens the picker window from the + row, which is the one way to add an installation', async () => {
-    const { bridge, rail } = railBridge([listRow('aurora', { open: true })])
-    const document = await boot(bridge, new FakeDocument())
-    const add = classed(railOf(document), RAIL_ADD_CLASS).find((node) => node.tagName === 'BUTTON')
-    add?.click()
-    await flush()
-    expect(rail.at(-1)).toEqual({ name: 'openInstallations', args: {} })
-  })
 })
 
 // The launch control the Live poll redraws around (V2.5.1b follow-up).
@@ -3086,24 +3068,17 @@ describe('the launch control the Live poll redraws around', () => {
 })
 
 /**
- * The Add project door (SW3c, R4) is one screen reached two ways: the rail's
- * second foot button and the picker window's own operation, which hands the
- * request to main and remakes this window on it. Both end in the same drawing --
- * SW3b's wizard, in the main area, in place of the installation the console is
- * reading -- and Cancel is what makes it a view rather than a flow.
+ * The Add project door (SW3c, R4) is the File menu's "Add Project…" item
+ * (D3703, AM1): main's operation hands the request to this window and remakes it
+ * on the answer. The request ends in SW3b's wizard, in the main area, in place of
+ * the installation the console is reading, and Cancel is what makes it a view
+ * rather than a flow.
  *
  * The picker's half of the row is pinned in `installations-ipc.test.ts` (the
  * allow-list, and that it spawns nothing); what this suite holds is what the
- * dashboard does with the request and with the door.
+ * dashboard does with the request.
  */
 describe('the Add project door', () => {
-  /** addProjectButton is the rail's second foot door, if it was drawn at all:
-   * only a rail with a row carries it, because a console with no installation
-   * is already showing the wizard in the main area. */
-  function addProjectButton(document: FakeDocument): FakeNode | undefined {
-    return classed(railOf(document), RAIL_ADD_PROJECT_CLASS).find((node) => node.tagName === 'BUTTON')
-  }
-
   /** wizardIn is the wizard one screen holds, and the six question rows it drew. */
   function wizardIn(screen: FakeNode): FakeNode {
     const wizard = classed(screen, WIZARD_CLASS)[0]
@@ -3158,30 +3133,17 @@ describe('the Add project door', () => {
 
   const DONE = [{ type: 'done', exit_code: 0 }]
 
-  it('draws the door in the rail foot, and no door at all before there is an installation', async () => {
-    const { bridge } = railBridge([listRow('aurora', { open: true })])
-    const withRow = await boot(bridge, new FakeDocument())
-    const door = addProjectButton(withRow)
-    expect(door, 'the rail with a row drew no Add project door').toBeDefined()
-    expect(door?.textContent).toBe(RAIL_ADD_PROJECT_LABEL)
-
-    // The first-run console draws no such door: its main area is the same wizard
-    // already, and a door beside it would be a second control for one state.
-    const first = railBridge([], {}, { kind: 'first-installation', command: 'fugaro setup' })
-    const withNothing = await boot(first.bridge, new FakeDocument())
-    expect(addProjectButton(withNothing)).toBeUndefined()
-    expect(wizardIn(panelOf(withNothing))).toBeDefined()
-  })
-
   it('opens the wizard in place of the installation, and Cancel hands the view back', async () => {
     const { bridge } = railBridge([listRow('aurora', { open: true })])
+    // The door is the File menu's (D3703, AM1), which asks main and remakes this
+    // window on the request: `installation.current` carries the member.
+    bridge.getInstallation = (): unknown => ({
+      ok: true,
+      data: { chosen: true, id: '0123456789abcdef', project: 'aurora', cliVersion: '1.2.3', mode: 'ok', addProject: true },
+    })
     const document = await boot(bridge, new FakeDocument())
-    expect(currentViewButton(document)).toBe('Live')
-
-    addProjectButton(document)?.click()
-    await flush()
     const screen = classed(panelOf(document), ADD_PROJECT_CLASS)[0]
-    expect(screen, 'the door opened no Add project screen').toBeDefined()
+    expect(screen, 'the request opened no Add project screen').toBeDefined()
     expect(classed(screen as FakeNode, ADD_PROJECT_TITLE_CLASS)[0]?.textContent).toBe(ADD_PROJECT_TITLE)
     // The same wizard as the first run, in the main area, with the installation
     // itself nowhere in it: "in place of" and not "beside".
@@ -3195,47 +3157,6 @@ describe('the Add project door', () => {
     await flush()
     expect(classed(panelOf(document), ADD_PROJECT_CLASS)).toHaveLength(0)
     expect(currentViewButton(document)).toBe('Live')
-  })
-
-  it('hands an issue screen back when the door was opened over one', async () => {
-    // The rail's foot is drawn on every screen, and two of the console's screens
-    // are not `show`'s five tabs: Cancel has to draw the issue the door replaced
-    // rather than a tab the operator was never standing on (review of SW3c).
-    const { bridge } = railBridge([orbitRow(true)])
-    const document = await boot(bridge, new FakeDocument())
-    expect(classed(panelOf(document), ISSUE_CLASS)).toHaveLength(1)
-
-    addProjectButton(document)?.click()
-    await flush()
-    expect(classed(panelOf(document), ADD_PROJECT_CLASS)).toHaveLength(1)
-
-    const screen = classed(panelOf(document), ADD_PROJECT_CLASS)[0] as FakeNode
-    buttonLabelled(screen, ADD_PROJECT_CANCEL_LABEL).click()
-    await flush()
-    expect(classed(panelOf(document), ADD_PROJECT_CLASS)).toHaveLength(0)
-    expect(classed(panelOf(document), ISSUE_CLASS), 'Cancel drew no issue back').toHaveLength(1)
-  })
-
-  it('hands a run’s detail back when the door was opened over that too', async () => {
-    const frame = syntheticDocuments()[syntheticDocuments().length - 1] as Readonly<Record<string, unknown>>
-    const { bridge } = railBridge([listRow('aurora', { open: true })], {}, undefined, {
-      subscribeLive: () => snapshotReply(frame),
-    })
-    const document = await boot(bridge, new FakeDocument())
-    const panel = panelOf(document)
-    ;(classed(panel, 'live-run')[0] as FakeNode).click()
-    await flush()
-    expect(panel.children[0]?.attributes.get('class')).toBe('run')
-
-    addProjectButton(document)?.click()
-    await flush()
-    const screen = classed(panel, ADD_PROJECT_CLASS)[0] as FakeNode
-    expect(screen, 'the door opened no Add project screen').toBeDefined()
-    buttonLabelled(screen, ADD_PROJECT_CANCEL_LABEL).click()
-    await flush()
-    expect(classed(panel, ADD_PROJECT_CLASS)).toHaveLength(0)
-    expect(panel.children[0]?.attributes.get('class'), 'Cancel drew no run back').toBe('run')
-    expect(classed(panel, 'run-id')[0]?.textContent).toBe('20261015-120000-aa01')
   })
 
   it('opens the wizard at boot when the picker window asked for it', async () => {
@@ -3292,11 +3213,15 @@ describe('the Add project door', () => {
       return feedOf(DONE)
     }
     bridge.applySetup = async (): Promise<unknown> => feedOf(DONE)
+    // The door is the File menu's (D3703, AM1): this window boots on the request
+    // main hands it, so the wizard is drawn from the start.
+    bridge.getInstallation = (): unknown => ({
+      ok: true,
+      data: { chosen: true, id: '0123456789abcdef', project: 'aurora', cliVersion: '1.2.3', mode: 'ok', addProject: true },
+    })
     const document = await boot(bridge, new FakeDocument())
     expect(rowsOf(document).map((row) => classed(row, RAIL_NAME_CLASS)[0]?.textContent)).toEqual(['aurora'])
 
-    addProjectButton(document)?.click()
-    await flush()
     const wizard = wizardIn(classed(panelOf(document), ADD_PROJECT_CLASS)[0] as FakeNode)
     answerEveryQuestion(wizard)
     buttonLabelled(wizard, WIZARD_SUBMIT_LABEL).click()
@@ -3340,8 +3265,8 @@ describe('the Add project door', () => {
 describe('the rail with nothing left to open', () => {
   const FIRST = { kind: 'first-installation', command: 'fugaro setup' }
 
-  it('draws the onboarding in the main area and an empty rail with its + when there is no installation at all', async () => {
-    const { bridge, calls, rail } = railBridge([], {}, FIRST)
+  it('draws the onboarding in the main area and an empty rail when there is no installation at all', async () => {
+    const { bridge, calls } = railBridge([], {}, FIRST)
     const document = await boot(bridge, new FakeDocument())
     const onboarding = classed(panelOf(document), ONBOARDING_CLASS)[0]
     expect(onboarding, 'the panel drew no onboarding').toBeDefined()
@@ -3358,9 +3283,8 @@ describe('the rail with nothing left to open', () => {
     const empty = classed(railOf(document), RAIL_EMPTY_CLASS)[0]
     expect(empty?.attributes.get('hidden')).toBeUndefined()
     expect(rowsOf(document)).toHaveLength(0)
-    classed(railOf(document), RAIL_ADD_CLASS).find((node) => node.tagName === 'BUTTON')?.click()
-    await flush()
-    expect(rail.at(-1)?.name).toBe('openInstallations')
+    // The rail carries no add door: the File menu holds it (D3703, AM5).
+    expect(classed(railOf(document), 'console-rail-add')).toHaveLength(0)
   })
 
   it('hides the empty-state line while the rail has rows', async () => {

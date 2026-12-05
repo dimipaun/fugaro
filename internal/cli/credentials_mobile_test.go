@@ -14,10 +14,17 @@ import (
 // O8), and whether this binary RUNS that command is a fact of internal/cli's
 // own tree — cobra answers a flag it does not define with `unknown flag:
 // --mobile`, so the revision never becomes ready and the apply that created it
-// fails, on an installation whose runs are doing nothing wrong. The mode
-// belongs to another plan task (I1), so this release must not start it: the
-// module's switch (var.enable_mobile_service, and its root's own) is OFF, and
-// this test is what keeps the two facts in step in BOTH directions.
+// fails, on an installation whose runs are doing nothing wrong. The mode is
+// I1's, and it has landed: `credentials serve` knows --mobile, so what this
+// test holds now is the ONE direction that can still be wrong — a plan that
+// starts the container while the binary cannot run the argv.
+//
+// The switch (var.enable_mobile_service, and its root's own) stays OFF by
+// default, and that is the owner's opt-in and not this test's business to
+// flip: turning it on gives every installation a public endpoint, which is the
+// security posture change the module's own header and
+// TestMobileServiceIsOffUntilTheSwitchIsOn exist to keep behind an operator's
+// hand-edited tfvars until the owner says otherwise.
 //
 // Three sides, one fact. The argv is read from internal/infra/tf, which is what
 // the cover holds every plan of this service to (mobileServiceArgs), and from
@@ -31,17 +38,9 @@ import (
 // writes). The command tree is the REAL one — NewRootCmd, not a command built
 // for a test — because what the container runs is the built binary.
 //
-// What the test says when it fails, and to whom. A release that lands the mode
-// (I1) reads it as "the switch is still off and you have the flag: turn it on
-// in both roots"; a release that turns the switch on without the flag reads
-// "the binary does not run this argv yet". Either way the sentence is the fix,
-// and neither release can be shipped past it.
-//
 // Mutation (verified, run and restored): removing the args line from
-// mobile_service.tf fails the first comparison; `default = true` on the
-// module's variable fails the second; adding `--mobile` to
-// newCredentialsServeCmd makes the tree run the argv with the switch still off
-// and fails the same one.
+// mobile_service.tf fails the first comparison; removing --mobile from
+// newCredentialsServeCmd with the switch on fails the second.
 func TestMobileServiceIsOffUntilThisBinaryRunsIt(t *testing.T) {
 	const module = "deploy/terraform/gcp/modules/installation/mobile_service.tf"
 	src := readRepoFile(t, module)
@@ -76,14 +75,9 @@ func TestMobileServiceIsOffUntilThisBinaryRunsIt(t *testing.T) {
 	if rootOn := variableBoolDefault(t, "deploy/terraform/gcp/roots/installation/variables.tf", "enable_mobile_service"); rootOn != on {
 		t.Errorf("the installation root's enable_mobile_service defaults to %v and the module's to %v: the root passes its own value through (roots/installation/main.tf), so the two defaults are one switch and a second spelling is an installation whose tfvars say one thing and whose module does another", rootOn, on)
 	}
-	if runnable == on {
-		return
+	if on && !runnable {
+		t.Errorf("the module starts the mobile service with %v, and this binary's `%s %s` does not run it (ParseFlags: unknown flag): every installation that turned the switch on would get a revision that never becomes ready, and `fugaro update` would fail on the service it had just created — the mode (internal/cli/credentials_serve.go, I1) has to run the argv the module writes before the switch is turned on", args, args[0], args[1])
 	}
-	if on {
-		t.Errorf("the module starts the mobile service with %v, and this binary's `%s %s` does not run it (ParseFlags: unknown flag): every installation that turned the switch on would get a revision that never becomes ready, and `fugaro update` would fail on the service it had just created — land the mode (internal/cli/credentials_serve.go, I1) before the switch, or leave it off", args, args[0], args[1])
-		return
-	}
-	t.Errorf("this binary's `%s %s` runs %v, and the module's enable_mobile_service still defaults to false: the mode has landed, so turn the switch on in both roots — and hand the runtime account to the Firebase root as mobile_account in the same change (modules/firebase/iam.tf's mobile_token_minter), because the signJwt is written where the signer is created", args[0], args[1], args[2:])
 }
 
 // variableBoolDefault is a root's or a module's default for a bool variable,

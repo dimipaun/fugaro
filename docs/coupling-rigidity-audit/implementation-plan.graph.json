@@ -1,0 +1,115 @@
+{
+ "schema_version": 3,
+ "plan": "docs/coupling-rigidity-audit/implementation-plan.md",
+ "stream": "cli",
+ "nodes": [
+  {
+   "id": "A1",
+   "title": "the read-only coupling-auditor agent",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     ".claude/agents/coupling-auditor.md"
+    ]
+   }
+  },
+  {
+   "id": "P0",
+   "title": "the first-pass inventory: processes, inputs and producers",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "docs/coupling-rigidity-audit/inventory.md"
+    ]
+   }
+  },
+  {
+   "id": "PC",
+   "title": "the class C pass",
+   "run": null,
+   "version": null,
+   "tier": "large",
+   "size": 3,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "docs/coupling-rigidity-audit/findings-c.md"
+    ]
+   }
+  },
+  {
+   "id": "PS",
+   "title": "the class S pass",
+   "run": null,
+   "version": null,
+   "tier": "large",
+   "size": 3,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "docs/coupling-rigidity-audit/findings-s.md"
+    ]
+   }
+  },
+  {
+   "id": "RP",
+   "title": "the report: merge, rank, calibrate",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "docs/coupling-rigidity-audit/report.md",
+     "docs/coupling-rigidity-audit/findings-c.md",
+     "docs/coupling-rigidity-audit/findings-s.md",
+     "docs/coupling-rigidity-audit/inventory.md",
+     "docs/coupling-rigidity-audit/README.md"
+    ]
+   }
+  }
+ ],
+ "edges": [
+  {
+   "task": "PC",
+   "needs": "A1",
+   "reason": "the pass is a run of the agent: it needs its behaviour, not only its shape"
+  },
+  {
+   "task": "PC",
+   "needs": "P0",
+   "reason": "the pass traces each input the inventory lists: data"
+  },
+  {
+   "task": "PS",
+   "needs": "A1",
+   "reason": "the pass is a run of the agent: it needs its behaviour, not only its shape"
+  },
+  {
+   "task": "PS",
+   "needs": "P0",
+   "reason": "the pass traces each input the inventory lists: data"
+  },
+  {
+   "task": "RP",
+   "needs": "PC",
+   "reason": "it merges and ranks the class C findings: data"
+  },
+  {
+   "task": "RP",
+   "needs": "PS",
+   "reason": "it merges and ranks the class S findings: data"
+  }
+ ],
+ "decoupling": [],
+ "contract_changes": []
+}

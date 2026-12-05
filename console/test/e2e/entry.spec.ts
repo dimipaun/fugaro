@@ -1011,9 +1011,9 @@ test.describe('the renderer entry, in the real window', () => {
       // the rail reads nothing itself, and the dashboard's mount reads no budget
       // (that read is the Spend screen's).
       await expect(rail.locator('span.console-rail-spend')).toHaveText('n/a')
-      // The head, the foot row and the hint are the rail's whatever it has to put
-      // in its list, and the foot row is the design's own control.
-      await expect(rail.locator('button.console-rail-add')).toHaveText('+ Add installation')
+      // The head and the hint are the rail's whatever it has to put in its list,
+      // and the foot's add door is gone (D3703, AM5): the File menu holds it.
+      await expect(rail.locator('button.console-rail-add')).toHaveCount(0)
       await expect(rail.locator('p.console-rail-hint')).toHaveText('Switch with the shortcut keys 1 2 3')
       // And the rail asked for nothing: the log holds the handshake's probe, the
       // live watch and -- when it has landed -- the Live screen's rigor join
@@ -1075,7 +1075,7 @@ test.describe('the renderer entry, in the real window', () => {
         const rail = blank.page.locator('aside.console-rail')
         await expect(rail, 'the rail is not drawn at all with nothing chosen').toHaveCount(1)
         await expect(rail.locator('button.console-rail-row')).toHaveCount(0)
-        await expect(rail.locator('button.console-rail-add')).toHaveText('+ Add installation')
+        await expect(rail.locator('button.console-rail-add')).toHaveCount(0)
         // And the installation line says the same thing in words, which is the
         // pair a reader checks: an empty rail and a sentence naming why.
         await expect(blank.page.locator('section.console-installation p.installation-none')).toHaveText(
