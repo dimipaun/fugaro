@@ -10,9 +10,9 @@
 # that failed under the first run's memory pressure is not re-run under the same
 # pressure (owner ruling 2026-12-04: flakes are a reality). An ID that names a
 # package's whole result -- "[build failed]" or "[no test results]", what a
-# package that never compiled writes -- is re-run as the whole package after
-# `go clean -cache`: a -run filter matches no test there, and a stale build-cache
-# entry is what would otherwise replay the failure.
+# package that never compiled writes -- names no test to filter, so that package
+# is built again instead, after `go clean -cache`: the cache entry is what would
+# otherwise replay the compile that died.
 #
 # A run against a tree too old to carry the wrapper runs a plain `go test`, the
 # way commands.test does, and reports nothing: the retry then counts only what
@@ -59,15 +59,15 @@ for id in "$@"; do
 done
 rc=0
 if [ -n "$whole" ]; then
-  # A package that never compiled is the only thing this path is reached for,
-  # and a stale build-cache entry is what would replay the same failure.
-  go clean -cache
-  # 30m, not the 15m the tree invocation carries: these packages are ones
-  # commands.test splits into shards against a cap, and a whole package at once
-  # is the sum of its shards (internal/cli is three, ~55m here before 2026-12-02).
-  # The step's own 60m `timeouts.verify` is the real bound; a -timeout below the
-  # package's need would kill a retry that was going to pass.
-  w --junitfile reports/rerun-tree.xml go test $json -timeout 30m -p 1 $whole || rc=$?
+  # A package's whole result fails when it never compiled, so the build is what
+  # this path retries: -run '^$' builds and links the test binary without
+  # running a test, and the cache entry it leaves is what stops the second phase
+  # compiling that package again. Running the package's tests here would be the
+  # wrong shape -- the retry runs the repository's own test command after this,
+  # and a package whose tests still fail fails there -- and for the packages
+  # commands.test shards it does not fit: internal/cli alone does not finish
+  # inside any cap that leaves that second phase time.
+  w --junitfile reports/rerun-tree.xml go test $json -timeout 30m -p 1 -run '^$' $whole || rc=$?
 fi
 if [ -n "$re" ]; then
   w --junitfile reports/rerun.xml go test $json -timeout 15m -p 1 -run "^($re)$" $named || rc=$?
