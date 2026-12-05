@@ -13,8 +13,8 @@ pools choose the credential. This plan removes what still reads, writes, names o
 | File | What it is |
 | --- | --- |
 | [spec.md](spec.md) | The spec as received. No typo was fixed |
-| [reconciliation.md](reconciliation.md) | Assumptions A1–A4, findings F1–F24, resolutions R1–R7, decisions D3760–D3769 (open), open items O1–O2, UNVERIFIED U1. **Where it disagrees with the spec, it wins** |
-| [implementation-plan.md](implementation-plan.md) | 26 tasks (RA1–RA26) in four levels, 20 in the first. Nothing in it is approved |
+| [reconciliation.md](reconciliation.md) | Assumptions A1–A4, findings F1–F25, resolutions R1–R7, decisions D3760–D3769 (open), open items O1–O2, UNVERIFIED U1. **Where it disagrees with the spec, it wins** |
+| [implementation-plan.md](implementation-plan.md) | 27 tasks (RA1–RA27) in five levels, 20 in the first. Nothing in it is approved |
 | [implementation-plan.graph.json](implementation-plan.graph.json) | The plan's graph, as `fugaro plan graph` reads it |
 
 **Headline findings:** the README and the sandbox still teach the refused key (F1); `fugaro lift`

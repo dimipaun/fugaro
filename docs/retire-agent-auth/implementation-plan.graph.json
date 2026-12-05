@@ -198,8 +198,6 @@
      "internal/runner/poolchoice.go",
      "internal/runner/runner.go",
      "internal/runner/gateway.go",
-     "internal/config/resolve.go",
-     "internal/config/retired_refuse_test.go",
      "internal/runner/layer_test.go",
      "internal/runner/noauth_model_path_test.go"
     ]
@@ -315,6 +313,7 @@
     "paths": [
      "internal/runner/budget_session.go",
      "internal/budget/model.go",
+     "internal/budget/registry.go",
      "internal/cli/budget.go"
     ]
    }
@@ -369,18 +368,13 @@
      "internal/config/layer.go",
      "internal/config/defaults.go",
      "internal/config/resolve.go",
-     "internal/config/validate.go",
      "internal/config/routing.go",
      "internal/config/access_names.go",
-     "internal/config/providers.go",
      "internal/config/lifted.go",
      "internal/craft/legacy.go",
      "internal/craft/access.go",
      "internal/routing/migrate.go",
-     "internal/localcfg/localcfg.go",
-     "internal/infra/spec.go",
-     "internal/runner/gateway.go",
-     "internal/cli/run.go"
+     "internal/localcfg/localcfg.go"
     ]
    }
   },
@@ -432,7 +426,8 @@
      "docs/recipes.md",
      "docs/release.md",
      "docs/credentials-service/runbook.md",
-     "docs/credentials-service/README.md"
+     "docs/credentials-service/README.md",
+     "docs/credentials-service/default-on.md"
     ]
    }
   },
@@ -447,7 +442,10 @@
     "prediction": true,
     "paths": [
      "scripts/live-checks/**",
-     "docs/gcp-live-checklist.md"
+     "scripts/live_checks_test.go",
+     "docs/gcp-live-checklist.md",
+     "docs/secrets-brokering/check191-steps.md",
+     "docs/secrets-brokering/image-secrets/check920-steps.md"
     ]
    }
   },
@@ -482,6 +480,41 @@
      "console/docs/json-contract.md"
     ]
    }
+  },
+  {
+   "id": "RA27",
+   "title": "the shared helpers go",
+   "run": null,
+   "version": null,
+   "tier": "large",
+   "size": 3,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/infra/spec.go",
+     "internal/config/validate.go",
+     "internal/config/providers.go",
+     "internal/runner/gateway.go",
+     "internal/runner/routing.go",
+     "internal/runner/projectjob.go",
+     "internal/runner/poolchoice.go",
+     "internal/runner/agentenv.go",
+     "internal/runner/directcall.go",
+     "internal/runner/cost.go",
+     "internal/runner/stephook.go",
+     "internal/runner/triage_stage.go",
+     "internal/runner/runner.go",
+     "internal/agent/env.go",
+     "internal/cli/run.go",
+     "internal/cli/validate.go",
+     "internal/cli/claude_gate.go",
+     "internal/cli/launch_batch.go",
+     "internal/cli/launch_identity.go",
+     "internal/cli/launch_budget.go",
+     "internal/cli/budget_stops.go",
+     "internal/cli/init_credentials.go"
+    ]
+   }
   }
  ],
  "edges": [
@@ -497,11 +530,6 @@
   },
   {
    "task": "RA11",
-   "needs": "RA8",
-   "reason": "kept: models_write.go is the other caller of ResolveKeepingRetired, which RA11 deletes"
-  },
-  {
-   "task": "RA11",
    "needs": "RA10",
    "reason": "kept: one file, internal/runner/gateway.go"
   },
@@ -509,81 +537,6 @@
    "task": "RA16",
    "needs": "RA14",
    "reason": "kept: one file, internal/runstore/runstore.go"
-  },
-  {
-   "task": "RA20",
-   "needs": "RA2",
-   "reason": "kept, behaviour: the field and the shared helpers go only once no reader of them is left"
-  },
-  {
-   "task": "RA20",
-   "needs": "RA3",
-   "reason": "kept, behaviour: the field and the shared helpers go only once no reader of them is left"
-  },
-  {
-   "task": "RA20",
-   "needs": "RA4",
-   "reason": "kept, behaviour: the field and the shared helpers go only once no reader of them is left"
-  },
-  {
-   "task": "RA20",
-   "needs": "RA5",
-   "reason": "kept, behaviour: the field and the shared helpers go only once no reader of them is left"
-  },
-  {
-   "task": "RA20",
-   "needs": "RA6",
-   "reason": "kept, behaviour: the field and the shared helpers go only once no reader of them is left"
-  },
-  {
-   "task": "RA20",
-   "needs": "RA7",
-   "reason": "kept, behaviour: the field and the shared helpers go only once no reader of them is left"
-  },
-  {
-   "task": "RA20",
-   "needs": "RA8",
-   "reason": "kept, behaviour: the field and the shared helpers go only once no reader of them is left"
-  },
-  {
-   "task": "RA20",
-   "needs": "RA9",
-   "reason": "kept, behaviour: the field and the shared helpers go only once no reader of them is left"
-  },
-  {
-   "task": "RA20",
-   "needs": "RA10",
-   "reason": "kept, behaviour: the field and the shared helpers go only once no reader of them is left"
-  },
-  {
-   "task": "RA20",
-   "needs": "RA11",
-   "reason": "kept, behaviour: the field and the shared helpers go only once no reader of them is left"
-  },
-  {
-   "task": "RA20",
-   "needs": "RA12",
-   "reason": "kept, behaviour: the field and the shared helpers go only once no reader of them is left"
-  },
-  {
-   "task": "RA20",
-   "needs": "RA14",
-   "reason": "kept, behaviour: the field and the shared helpers go only once no reader of them is left"
-  },
-  {
-   "task": "RA20",
-   "needs": "RA17",
-   "reason": "kept, behaviour: the field and the shared helpers go only once no reader of them is left"
-  },
-  {
-   "task": "RA20",
-   "needs": "RA19",
-   "reason": "kept, behaviour: the field and the shared helpers go only once no reader of them is left"
-  },
-  {
-   "task": "RA20",
-   "needs": "RA26",
-   "reason": "kept, behaviour: the field and the shared helpers go only once no reader of them is left"
   },
   {
    "task": "RA25",
@@ -639,6 +592,96 @@
    "task": "RA25",
    "needs": "RA26",
    "reason": "kept, behaviour: the guard asserts its result"
+  },
+  {
+   "task": "RA27",
+   "needs": "RA2",
+   "reason": "kept, behaviour: a shared helper goes only once every task that collapsed its callers has landed"
+  },
+  {
+   "task": "RA27",
+   "needs": "RA3",
+   "reason": "kept, behaviour: a shared helper goes only once every task that collapsed its callers has landed"
+  },
+  {
+   "task": "RA27",
+   "needs": "RA4",
+   "reason": "kept, behaviour: a shared helper goes only once every task that collapsed its callers has landed"
+  },
+  {
+   "task": "RA27",
+   "needs": "RA5",
+   "reason": "kept, behaviour: a shared helper goes only once every task that collapsed its callers has landed"
+  },
+  {
+   "task": "RA27",
+   "needs": "RA6",
+   "reason": "kept, behaviour: a shared helper goes only once every task that collapsed its callers has landed"
+  },
+  {
+   "task": "RA27",
+   "needs": "RA7",
+   "reason": "kept, behaviour: a shared helper goes only once every task that collapsed its callers has landed"
+  },
+  {
+   "task": "RA27",
+   "needs": "RA8",
+   "reason": "kept, behaviour: a shared helper goes only once every task that collapsed its callers has landed"
+  },
+  {
+   "task": "RA27",
+   "needs": "RA9",
+   "reason": "kept, behaviour: a shared helper goes only once every task that collapsed its callers has landed"
+  },
+  {
+   "task": "RA27",
+   "needs": "RA10",
+   "reason": "kept, behaviour: a shared helper goes only once every task that collapsed its callers has landed"
+  },
+  {
+   "task": "RA27",
+   "needs": "RA11",
+   "reason": "kept, behaviour: a shared helper goes only once every task that collapsed its callers has landed"
+  },
+  {
+   "task": "RA27",
+   "needs": "RA12",
+   "reason": "kept, behaviour: a shared helper goes only once every task that collapsed its callers has landed"
+  },
+  {
+   "task": "RA27",
+   "needs": "RA14",
+   "reason": "kept, behaviour: a shared helper goes only once every task that collapsed its callers has landed"
+  },
+  {
+   "task": "RA27",
+   "needs": "RA17",
+   "reason": "kept, behaviour: a shared helper goes only once every task that collapsed its callers has landed"
+  },
+  {
+   "task": "RA27",
+   "needs": "RA19",
+   "reason": "kept, behaviour: a shared helper goes only once every task that collapsed its callers has landed"
+  },
+  {
+   "task": "RA27",
+   "needs": "RA26",
+   "reason": "kept, behaviour: a shared helper goes only once every task that collapsed its callers has landed"
+  },
+  {
+   "task": "RA20",
+   "needs": "RA27",
+   "reason": "kept, behaviour: the field goes only once no reader outside config is left; a stub cannot stand in for a deleted field"
+  },
+  {
+   "task": "RA20",
+   "needs": "RA8",
+   "reason": "kept: RetiredAuthOf must exist"
+  },
+  {
+   "task": "RA20",
+   "needs": "RA15",
+   "reason": "kept: the settings rows read DefaultAgentAuth and AgentAuths"
   }
  ],
  "decoupling": [],
