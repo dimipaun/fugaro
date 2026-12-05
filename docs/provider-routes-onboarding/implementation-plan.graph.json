@@ -16,7 +16,9 @@
           "internal/cli/creds.go",
           "internal/cli/creds_test.go",
           "internal/cli/testdata/laconic_allowlist.txt",
-          "internal/cli/laconic_census_test.go"
+          "internal/cli/laconic_census_test.go",
+          "internal/infra/tfvars.go",
+          "internal/infra/tfvars_test.go"
         ]
       }
     },

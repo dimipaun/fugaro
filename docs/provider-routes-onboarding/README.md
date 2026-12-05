@@ -15,7 +15,7 @@ a wrong or missing command, a stale help paragraph, and the setup guidance.
 | File | What it is |
 | --- | --- |
 | [spec.md](spec.md) | The spec as received. No typo was fixed |
-| [reconciliation.md](reconciliation.md) | Assumptions A1–A4, findings F1–F17, decisions D3730–D3738 with the owner's answers (D3730–D3733 amended after review, D3738 added by review), open items O1–O4, UNVERIFIED U1. **Where it disagrees with the spec, it wins** |
+| [reconciliation.md](reconciliation.md) | Assumptions A1–A4, findings F1–F17, decisions D3730–D3738 with the owner's answers (D3730–D3733 amended after review, D3738 added by review), open items O1–O5, UNVERIFIED U1. **Where it disagrees with the spec, it wins** |
 | [implementation-plan.md](implementation-plan.md) | Five text-only tasks (T1–T5) in two levels; T5 waits on T1 and T2 for two shared file sets. Nothing in it is approved |
 | [implementation-plan.graph.json](implementation-plan.graph.json) | The plan's graph, as `fugaro plan graph` reads it |
 
@@ -28,9 +28,9 @@ a wrong or missing command, a stale help paragraph, and the setup guidance.
 - **D3735:** name the credentials-service ordering in messages and docs only.
 - **D3736:** drop `provider add` and keep three small modules.
 - **D3737:** the `allow_data_to: *` default of `models add` is an open item, not a task.
-- **D3738 (amended after review, to confirm):** fix the stale `provider set` refusal and help and
-  the wrong command in `providerKeyFacts`, as text-only tasks; the `claude_models` sentence (F4) is
-  declined.
+- **D3738 (amended after review, to confirm):** add the hint on a failing `-key` name (T4), fix the
+  stale `provider set` refusal and help (T5) and the wrong command in `providerKeyFacts` (T1), as
+  text-only tasks; the `claude_models` sentence (F4) is declined.
 
 **Numbers reserved:**
 - Decisions **D3730–D3739**: D3730–D3738 used, D3739 unused.

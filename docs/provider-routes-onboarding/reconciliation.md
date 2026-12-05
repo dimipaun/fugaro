@@ -73,7 +73,7 @@ proposal (D3736). What is left is smaller, and the plan is sized to it.
   (`internal/cli/cloud.go`) with "cannot tell the git provider of <repo>". The path is
   `resolveSecretRepo` in `internal/cli/secrets.go`, which reaches `repoSlug`; the same case fails
   elsewhere in `secrets.go` when `repoSlug` succeeds. The `<entry>-api-key` convention is never
-  stated at that failure. *Consequence:* T4 adds a hint ahead of that path.
+  stated at that failure. *Consequence:* T4 attaches a hint to that failure (D3738).
 - **F7 Stale.** The `accounts add` help (`internal/cli/accounts_add.go`) says what carries a key
   credential's key to a model call "is not installed by this command yet", while
   `accountsAddKeyServingLine` (`internal/cli/accounts_add_converge.go`) says a provider key's home
@@ -133,7 +133,7 @@ proposal (D3736). What is left is smaller, and the plan is sized to it.
 | **D3735** | The credentials-service ordering | Name it in messages and docs only | 2026-12-04: as recommended. Whether `setup` should deploy the service is not asked: it already did on `sandbox` (F5) |
 | **D3736** | Drop `provider add`, the preset registry and D3731–D3733 | Drop, keep three small modules | 2026-12-04: **as recommended** |
 | **D3737** | The `allow_data_to: *` default of `models add` | Record as an open item, no change | 2026-12-04: **as recommended** (O1) |
-| **D3738** | Fix the stale `provider set` refusal and help (F13) and the wrong command in `providerKeyFacts` (F12), as text-only tasks; decline F4 | Yes | **Amended after review**: added by review round 1, not asked of the owner. **Open item: confirm** |
+| **D3738** | Add the hint on a failing `-key` name (F6, T4), fix the stale `provider set` refusal and help (F13, T5) and the wrong command in `providerKeyFacts` (F12, T1), all as text-only tasks; decline F4 | Yes | **Amended after review**: added by review round 1, not asked of the owner. **Open item: confirm** |
 
 ## 6. Open tensions
 
@@ -149,7 +149,12 @@ None. D3731–D3733 are moot, not in conflict with D3736.
 - **O3.** Cloud Build step `credential` failed twice on `sandbox` with "the metadata server answered
   404" while the runner image was `fugaro-base:0.32.3` and the CLI 0.33.1. Not diagnosed; report
   separately.
-- **O4.** D3738 was added by review, not asked: confirm it.
+- **O4.** D3738 (T4, T5 and the `providerKeyFacts` part of T1) was added by review, not asked:
+  confirm it.
+- **O5.** Review round 3 was the last allowed. Not checked by any round: whether an existing marker
+  tells a workspace owner's config from an installation's (T1 names it first or stops), whether the
+  plugin lint skips backticked spans, and the v0.33.0 release-notes claim in section 1 beyond one
+  reviewer's check.
 
 ## 8. UNVERIFIED
 
