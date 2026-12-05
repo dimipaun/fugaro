@@ -1,14 +1,14 @@
 # Console fixes (December 2026): native menu, flat Live and watch, one scroll, fast graph, live Coordinator
 
-**Status (2026-12-04): plan only; nothing is implemented; no task approved.** Every decision is answered by the owner (D3700–D3715) or stated as a resolution (D3716–D3719). D3714 was amended after review and waits on the owner's confirmation (O3). Each task still needs the owner's explicit go.
+**Status (2026-12-04): plan only; nothing is implemented; no task approved.** Every decision is answered by the owner (D3700–D3715) or stated as a resolution (D3716–D3719). D3704, D3705, D3710 and D3714 were amended after review and wait on the owner's confirmation (O3). Each task still needs the owner's explicit go.
 
 **Spec owner: the owner (Dimi Paun). Date: 2026-12-04.** Checked against `origin/main` at `14e17d797`, with live reads on project `fugaro`.
 
 | File | What it is |
 | --- | --- |
 | [spec.md](spec.md) | The spec as received |
-| [reconciliation.md](reconciliation.md) | Five modules, assumptions A1–A6, findings F1–F40, decisions D3700–D3719 with the answers, open items O1–O3, UNVERIFIED U1–U3. Wins where it disagrees with the spec |
-| [implementation-plan.md](implementation-plan.md) | 38 tasks plus one contract change held in reserve, in five modules and five levels, with three contracts and owner Checks 1010–1012. Nothing in it is approved |
+| [reconciliation.md](reconciliation.md) | Five modules, assumptions A1–A6, findings F1–F41, decisions D3700–D3719 with the answers, open items O1–O3, UNVERIFIED U1–U3. Wins where it disagrees with the spec |
+| [implementation-plan.md](implementation-plan.md) | 39 tasks plus one contract change held in reserve, in five modules and five levels, with three contracts and owner Checks 1010–1012. Nothing in it is approved |
 | [implementation-plan.graph.json](implementation-plan.graph.json) | The plan's graph, as `fugaro plan graph` reads it |
 
 ## In one paragraph

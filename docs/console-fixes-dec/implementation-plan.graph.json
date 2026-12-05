@@ -44,7 +44,9 @@
         "paths": [
           "console/src/shared/version.ts",
           "console/scripts/floors-table.json",
-          "console/test/unit/version.test.ts"
+          "console/test/unit/version.test.ts",
+          "docs/desktop-console/spec.md",
+          "console/docs/json-contract.md"
         ]
       }
     },
@@ -203,6 +205,7 @@
         "paths": [
           "console/src/main/perflog.ts",
           "console/src/main/ipc.ts",
+          "console/src/main/index.ts",
           "console/src/preload/index.ts",
           "console/test/unit/perflog.test.ts",
           "docs/desktop-console/spec.md"
@@ -219,7 +222,6 @@
       "footprint": {
         "prediction": true,
         "paths": [
-          "console/src/main/index.ts",
           "console/test/e2e/perf-log.spec.ts"
         ]
       },
@@ -445,7 +447,7 @@
           "internal/watch/plain.go",
           "internal/watch/build_test.go",
           "internal/watch/plain_test.go",
-          "internal/watch/testdata/*plain*"
+          "console/test/fixtures/watch-parity.json"
         ]
       }
     },
@@ -461,28 +463,44 @@
         "paths": [
           "internal/watch/json.go",
           "internal/watch/json_test.go",
-          "internal/watch/testdata/*json*",
           "console/src/shared/schema.ts",
-          "console/test/unit/schema.test.ts"
+          "console/test/unit/schema.test.ts",
+          "console/test/fixtures/watch-parity.json"
         ]
       }
     },
     {
-      "id": "FL4",
-      "title": "watch's screen flat, without the repo kill keys",
+      "id": "FL4a",
+      "title": "watch's frame flat",
       "run": null,
       "version": null,
-      "tier": "medium",
-      "size": 1.5,
+      "tier": "small",
+      "size": 1,
       "footprint": {
         "prediction": true,
         "paths": [
           "internal/watch/render.go",
+          "internal/watch/render_test.go",
+          "internal/watch/testdata/*.golden"
+        ]
+      }
+    },
+    {
+      "id": "FL4b",
+      "title": "watch's cursor and keys without the repo keys",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
           "internal/watch/cursor.go",
           "internal/watch/keys.go",
           "internal/watch/tui.go",
           "internal/watch/cursor_test.go",
-          "internal/watch/keys_test.go"
+          "internal/watch/keys_test.go",
+          "internal/watch/tui_test.go"
         ]
       }
     },
@@ -498,7 +516,8 @@
         "paths": [
           "internal/cli/watch.go",
           "internal/watch/filter.go",
-          "internal/watch/filter_test.go"
+          "internal/watch/filter_test.go",
+          "website/content/cli-reference.md"
         ]
       }
     },
@@ -564,7 +583,7 @@
         "paths": [
           "internal/watch/console_parity_test.go",
           "console/test/unit/live-parity.test.ts",
-          "console/test/fixtures/screenshots/live.json"
+          "console/test/fixtures/watch-parity.json"
         ]
       },
       "kind": "integration"
@@ -580,7 +599,8 @@
         "prediction": true,
         "paths": [
           "docs/desktop-console/spec.md",
-          "docs/generic-tool/spec.md"
+          "docs/generic-tool/spec.md",
+          "docs/design/v1.md"
         ]
       }
     },
@@ -747,9 +767,14 @@
       "reason": "the coordinator's timed load"
     },
     {
-      "task": "I-PERF",
+      "task": "GF7",
       "needs": "AM1",
       "reason": "one file: index.ts"
+    },
+    {
+      "task": "GF1",
+      "needs": "DK",
+      "reason": "two files: the docs that say the floor names no release"
     },
     {
       "task": "CL0",
@@ -834,7 +859,7 @@
     {
       "task": "FL3b",
       "needs": "FL3a",
-      "reason": "behaviour: View.Runs"
+      "reason": "behaviour: View.Runs; one file: watch-parity.json"
     },
     {
       "task": "FL3b",
@@ -847,9 +872,14 @@
       "reason": "the Docs pin"
     },
     {
-      "task": "FL4",
+      "task": "FL4a",
       "needs": "FL3a",
-      "reason": "behaviour: the list it walks, one package"
+      "reason": "behaviour: the list it draws, one package"
+    },
+    {
+      "task": "FL4b",
+      "needs": "FL4a",
+      "reason": "behaviour: the frame the cursor walks"
     },
     {
       "task": "FL5",
@@ -913,7 +943,7 @@
     },
     {
       "task": "FL8",
-      "needs": "FL4",
+      "needs": "FL4b",
       "reason": "behaviour it describes"
     },
     {
