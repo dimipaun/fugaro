@@ -51,7 +51,7 @@ func TestMigrationDocCoversEveryKind(t *testing.T) {
 
 // TestBaseImageDocNamesEveryTool: the user doc lists every harness and
 // critical tool of the presence table, says which harnesses Fugaro drives,
-// and states the contract (mise, the Dockerfile shape, no sudo).
+// and states the contract (mise, the catalog entry's Dockerfile, no sudo).
 func TestBaseImageDocNamesEveryTool(t *testing.T) {
 	doc := readDoc(t, "docs/base-image.md")
 	tools, err := image.ParseTools(images.BaseTools)
@@ -71,8 +71,8 @@ func TestBaseImageDocNamesEveryTool(t *testing.T) {
 		}
 	}
 	for _, want := range []string{
-		"only Claude Code is driven by Fugaro", "mise.toml", "image.tools", "mise install",
-		"fugaro image render", "apt-get install", "image.apt", "mise use -g", "linux/arm64",
+		"only Claude Code is driven by Fugaro", "mise.toml", "mise install",
+		"fugaro image add", "fugaro image build", "apt-get install", "mise use -g", "linux/arm64",
 		"fugaro-services start", "never bake", config.MigrationDoc,
 	} {
 		if !strings.Contains(doc, want) {

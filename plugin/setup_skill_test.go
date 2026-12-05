@@ -17,7 +17,6 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/cli"
 	"github.com/dimipaun/fugaro/internal/config"
-	"github.com/dimipaun/fugaro/internal/image"
 )
 
 // setupFiles returns every file of the setup skill, SKILL.md first.
@@ -141,18 +140,15 @@ func TestSetupSkillNeverApplies(t *testing.T) {
 
 // TestSetupSkillExamplesValidate: every fugaro.yaml example in the skill
 // parses and validates with the repository's own loader, and the examples
-// cover both ways of naming runtimes (image.tools and a repository
-// mise.toml) and both ways of building an image (image: and dockerfile:).
-// "Every workflow builds on the one Fugaro base" has no separate check here:
-// config.Parse (above) already refuses any workflow with a non-empty base:
-// (legacyBaseMessage, internal/config/validate.go), returning a nil *Config
-// and only problems, which the n == 0 / "does not validate" paths already
-// fail on — a loop-local check of Workflow.BaseKind(), which is hardcoded to
-// always return config.BaseKind regardless of Base (internal/config/config.go),
-// ran on a Config that can only ever reach this point with Base == "" for
-// every workflow, can never fail either way and was dead weight.
+// cover both ways of naming a workflow's image (a catalog entry through
+// image_name: or needs:, and the project's map or default entry with no key)
+// and pin their runtimes in a repository mise.toml. "Every workflow builds on
+// the one Fugaro base" has no separate check here: config.Parse (above)
+// already refuses any workflow with a non-empty base: (legacyBaseMessage,
+// internal/config/validate.go), returning a nil *Config and only problems,
+// which the n == 0 / "does not validate" paths already fail on.
 func TestSetupSkillExamplesValidate(t *testing.T) {
-	var tools, plain, dockerfile bool
+	var named, plain bool
 	n := 0
 	for name, text := range setupFiles(t) {
 		for _, ex := range yamlExamples(text) {
@@ -165,50 +161,38 @@ func TestSetupSkillExamplesValidate(t *testing.T) {
 			mise := precedingMiseToml(text, ex.line)
 			checkExample(t, fmt.Sprintf("%s:%d", name, ex.line), c, mise)
 			for wfName, w := range c.Workflows {
-				switch {
-				case len(w.Image.Tools) > 0:
-					tools = true
-				case w.Dockerfile == "":
-					// An example with neither image.tools nor dockerfile:
-					// relies on a repository mise.toml, so it must actually
-					// have one: a missing fence here is a silent "it just
-					// works" example with nothing pinning its runtime, not
-					// one of the two ways of naming them.
-					if mise == "" {
-						t.Errorf("%s:%d: workflow %s has no image.tools and no preceding ```toml mise.toml``` block: nothing pins its runtime", name, ex.line, wfName)
-					} else {
-						plain = true
-					}
+				if w.ImageName != "" || len(w.Needs) > 0 {
+					named = true
+					continue
 				}
-				dockerfile = dockerfile || w.Dockerfile != ""
+				// An example that names no catalog entry relies on the
+				// project's map or default entry, and its runtime comes from
+				// a repository mise.toml, so it must actually have one: a
+				// missing fence here is a silent "it just works" example with
+				// nothing pinning its runtime.
+				if mise == "" {
+					t.Errorf("%s:%d: workflow %s names no image_name or needs and has no preceding ```toml mise.toml``` block: nothing names its image or pins its runtime", name, ex.line, wfName)
+				} else {
+					plain = true
+				}
 			}
 		}
 	}
 	if n == 0 {
 		t.Fatal("the setup skill has no fugaro.yaml example")
 	}
-	if !tools {
-		t.Error("no fugaro.yaml example sets image.tools")
+	if !named {
+		t.Error("no fugaro.yaml example names a catalog entry with image_name: or needs:")
 	}
 	if !plain {
-		t.Error("no fugaro.yaml example relies on a repository mise.toml instead of image.tools")
-	}
-	if !dockerfile {
-		t.Error("no fugaro.yaml example sets dockerfile:")
+		t.Error("no fugaro.yaml example relies on a repository mise.toml and the project's map or default entry")
 	}
 }
 
-var dockerfilePathRE = regexp.MustCompile(`^\.fugaro/[a-z0-9][a-z0-9-]*\.Dockerfile$`)
-
 // checkExample runs the validator's repository checks (config.Check) on an
 // example against a scratch checkout holding what the example refers to: the
-// ./scripts its commands run, a package.json and lockfile when the example
-// sets image.skip_build_scripts (config.Check's checkBaseWorkflow refuses it
-// without a Node package manager to detect), the example's mise.toml (the
-// fenced ```toml mise.toml``` block immediately before this yaml example, if
-// any), and a Dockerfile rendered from the template for a dockerfile:
-// workflow. The path rule of the skill (.fugaro/<workflow>.Dockerfile) is not
-// the validator's, so it is checked here.
+// ./scripts its commands run and the example's mise.toml (the fenced
+// ```toml mise.toml``` block immediately before this yaml example, if any).
 func checkExample(t *testing.T, at string, c *config.Config, mise string) {
 	t.Helper()
 	root := t.TempDir()
@@ -230,20 +214,6 @@ func checkExample(t *testing.T, at string, c *config.Config, mise string) {
 			if f := strings.Fields(cmd); len(f) > 0 && strings.HasPrefix(f[0], "./") {
 				write(f[0], "#!/bin/sh\n")
 			}
-		}
-		if w.Image.SkipBuildScripts {
-			write("package.json", "{}")
-			write("package-lock.json", "{}")
-		}
-		if w.Dockerfile != "" {
-			if !dockerfilePathRE.MatchString(w.Dockerfile) {
-				t.Errorf("%s: workflow %s: dockerfile %q is not .fugaro/<workflow>.Dockerfile", at, name, w.Dockerfile)
-			}
-			df, err := image.Render(image.RenderInput{Workflow: name, Base: config.BaseKind, Version: "1.0.0"})
-			if err != nil {
-				t.Fatal(err)
-			}
-			write(w.Dockerfile, string(df))
 		}
 	}
 	if problems := config.Check(c, root); len(problems) > 0 {
@@ -336,26 +306,9 @@ func TestSetupSkillRulesAreInSkillMd(t *testing.T) {
 			t.Errorf("SKILL.md step %q is missing or out of order", h)
 		}
 	}
-	// Nothing builds before the lines are shown, and nothing before the merge:
-	// the build a repository still owns (the fallback, where the project's
-	// catalog gives its jobs no image) comes after the show step and after the
-	// hand-off, and the doctor before every step. An image build is Cloud
-	// Build's, and the skill says so instead of the local one (F11): the
-	// command it gives is the per-workflow cloud build.
-	if first := at("`fugaro image build --workflow"); first < 0 {
-		t.Error("SKILL.md no longer gives the fallback image's build, `fugaro image build --workflow <name>`: it is the only build a repository of an uncatalogued project has")
-	} else if first < at("## 6. Show what will execute") {
-		t.Errorf("SKILL.md gives `fugaro image build --workflow` before the show-before-build step")
-	} else if first < at("## 9. Hand off") {
-		t.Errorf("SKILL.md gives `fugaro image build --workflow` before the hand-off: the derived build reads the repository's base branch, not the checkout's draft, and a first setup has no registry for it until the converge, so that build is the one setup submits after the merge (step 10)")
-	}
-	// And step 7 checks the file alone, for that reason: the build a repository
-	// used to loop on cannot test an unmerged `fugaro.yaml` or
-	// `.fugaro/<workflow>.Dockerfile` at all, so a skill that promised the loop
-	// there would send the agent to a build of the wrong tree (or to a refusal).
-	if !strings.Contains(text, "not your working tree") || !strings.Contains(text, "after the merge (step 10)") {
-		t.Error("SKILL.md does not say the fallback image's build reads the repository's base branch rather than the checkout, and is setup's after the merge (step 10)")
-	}
+	// Step 7 checks the file and the catalog entry alone, because nothing in
+	// the repository builds an image any more: the entry's build is the
+	// `images` skill's work, and the doctor comes before every step.
 	if at("`fugaro doctor --json`") > at("## 2. Investigate") {
 		t.Error("SKILL.md does not give doctor in step 1")
 	}
@@ -367,28 +320,26 @@ func TestSetupSkillContent(t *testing.T) {
 	files := setupFiles(t)
 	for file, wants := range map[string][]string{
 		"skills/setup/SKILL.md": {
-			"fugaro doctor --json", "fugaro secrets ls --repo --json", "fugaro image render", "fugaro image build --workflow <name>",
-			"fugaro image status --json", "fugaro image ls --json", "fugaro validate --json", "fugaro update --plan-only", ".fugaro/<workflow>.Dockerfile", "blank Dockerfile",
+			"fugaro doctor --json", "fugaro secrets ls --repo --json", "fugaro image ls --json", "fugaro validate --json", "fugaro update --plan-only",
 			".github/workflows", "Docker daemon", "`fugaro_yaml`", "WSL2", "agent.instructions",
 			"whole content", "_.source", "[hooks]",
 			"https://github.com/dimipaun/fugaro/blob/main/docs/base-image-migration.md",
 		},
 		"skills/setup/reference/services-and-images.md": {
-			"fugaro-services start", "mise.toml", "mise install", "image.tools", "apt-get install", "image.setup", "save the output as `.fugaro/<workflow>.Dockerfile`", "Pin every download by version and checksum", "Never start from a blank Dockerfile", "does **not** enforce", "illustrative", "Docker daemon", "FUGARO_SERVICES",
+			"fugaro-services start", "mise.toml", "mise install", "apt-get install", "illustrative", "Docker daemon", "FUGARO_SERVICES",
 			"**Never** `apt-get install <language>` or a `curl | sh` installer for a runtime",
-			"https://github.com/dimipaun/fugaro/blob/main/docs/base-image-migration.md",
+			"the catalog entry's tags", "image_name", "needs:",
 		},
 		"skills/setup/reference/decisions.md": {
 			"followup.allow_public", "agent.max_run_tokens", "agent.max_budget_usd", "fugaro budget prices", "never set `allow_public` without their explicit decision",
-			"own terminal", "## 9. `agent.recipe`", "Only the people the user names", "list only the people the user names", "recommend asking the user for a number", "fugaro routing ls", "Ask the user whether the repository is public", "never from CODEOWNERS",
+			"own terminal", "## 8. `agent.recipe`", "Only the people the user names", "list only the people the user names", "recommend asking the user for a number", "fugaro routing ls", "Ask the user whether the repository is public", "never from CODEOWNERS",
 		},
 		"skills/setup/reference/validation.md": {
 			"root-scan", "managed-settings-dir", "mise-cache-dir", "runs the repository's code", "Don't have the token put into your own environment", "visible to the repository's code in the build and to every command your agent runs",
-			// The derived build is the cloud one, so the bullets under it are
-			// the cloud build's: it reads the repository's base branch, never
-			// the checkout's working tree (the local build's old text said the
-			// opposite), and its first build is the converge's, after the merge.
-			"not your working tree", "steps 9 and 10 of the skill",
+			// The entry's build is the cloud one, and its smoke checks are the
+			// contract the images skill's build keeps; the repository's own
+			// tree is never what it builds.
+			"not your working tree", "fugaro image ls --json",
 		},
 		"skills/setup/reference/discovery.md": {
 			"16 GB on a public one", "GOTOOLCHAIN", "go.mod", "must be a plain version",
@@ -462,28 +413,25 @@ func TestSetupSkillDoesNotRunRepoCommandsOrLoosenBudget(t *testing.T) {
 }
 
 // TestSetupSkillSplitsMachineSizeAndReviewRounds: live Check 27 saw one
-// combined question with bundled options. They are two topics, each with its
-// own evidence and recommendation.
+// combined question with bundled options; machine size and review rounds were
+// split into two topics, each with its own evidence and recommendation.
+// Machine size is no longer a `fugaro.yaml` topic at all (the job profile is a
+// project-layer setting), so only the review-rounds topic is left, with its
+// own evidence.
 func TestSetupSkillSplitsMachineSizeAndReviewRounds(t *testing.T) {
 	files := setupFiles(t)
 	skill, dec := files["skills/setup/SKILL.md"], files["skills/setup/reference/decisions.md"]
 	topicRE := func(s string) bool { return regexp.MustCompile(s).MatchString(skill) }
-	if !topicRE("(?m)^\\d+\\. `resources` \\(machine size\\)[^\\n]*CI configuration[^\\n]*test footprint[^\\n]*language defaults") {
-		t.Error("SKILL.md has no topic for `resources` with its own evidence (CI configuration, test footprint, language defaults)")
-	}
 	if !topicRE("(?m)^\\d+\\. `agent.review_rounds`: its own question, from how risky or critical") {
 		t.Error("SKILL.md has no topic for `agent.review_rounds` with its own evidence (how risky or critical)")
 	}
-	if !strings.Contains(skill, "Never ask 7 and 8 together or bundle their options") {
-		t.Error("SKILL.md does not forbid asking machine size and review rounds together")
+	if !strings.Contains(dec, "## 7. `agent.review_rounds`") {
+		t.Errorf("decisions.md has no section %q", "## 7. `agent.review_rounds`")
 	}
-	for _, h := range []string{"## 7. `resources` (machine size)", "## 8. `agent.review_rounds`"} {
-		if !strings.Contains(dec, h) {
-			t.Errorf("decisions.md has no section %q", h)
+	for _, gone := range []string{"`resources` (machine size)", "## 7. `resources`"} {
+		if strings.Contains(skill, gone) || strings.Contains(dec, gone) {
+			t.Errorf("the retired machine-size topic %q is back", gone)
 		}
-	}
-	if strings.Contains(dec, "## 6. `review_rounds`, `resources`") {
-		t.Error("decisions.md still joins review_rounds and resources in one topic")
 	}
 }
 
@@ -493,17 +441,17 @@ func TestSetupSkillSplitsMachineSizeAndReviewRounds(t *testing.T) {
 func TestSetupSkillAsksRecipe(t *testing.T) {
 	files := setupFiles(t)
 	skill, dec := files["skills/setup/SKILL.md"], files["skills/setup/reference/decisions.md"]
-	if !regexp.MustCompile("(?m)^9\\. `agent.recipe`: its own question").MatchString(skill) {
-		t.Error("SKILL.md has no topic 9 for agent.recipe")
+	if !regexp.MustCompile("(?m)^8\\. `agent.recipe`: its own question").MatchString(skill) {
+		t.Error("SKILL.md has no topic 8 for agent.recipe")
 	}
 	at := func(s, sub string) int { return strings.Index(s, sub) }
-	if !(at(skill, "3. `agent.models`") < at(skill, "8. `agent.review_rounds`") && at(skill, "8. `agent.review_rounds`") < at(skill, "9. `agent.recipe`")) {
-		t.Error("SKILL.md does not order topics 3, 8, 9")
+	if !(at(skill, "3. `agent.models`") < at(skill, "7. `agent.review_rounds`") && at(skill, "7. `agent.review_rounds`") < at(skill, "8. `agent.recipe`")) {
+		t.Error("SKILL.md does not order topics 3, 7, 8")
 	}
-	if !(at(dec, "## 3. `agent.models`") < at(dec, "## 8. `agent.review_rounds`") && at(dec, "## 8. `agent.review_rounds`") < at(dec, "## 9. `agent.recipe`") && at(dec, "## 9. `agent.recipe`") < at(dec, "## 10. `rebuild`")) {
-		t.Error("decisions.md does not order sections 3, 8, 9, 10")
+	if !(at(dec, "## 3. `agent.models`") < at(dec, "## 7. `agent.review_rounds`") && at(dec, "## 7. `agent.review_rounds`") < at(dec, "## 8. `agent.recipe`")) {
+		t.Error("decisions.md does not order sections 3, 7, 8")
 	}
-	for name, doc := range map[string]string{"SKILL.md": skill[at(skill, "9. `agent.recipe`"):], "decisions.md": dec[at(dec, "## 9. `agent.recipe`"):]} {
+	for name, doc := range map[string]string{"SKILL.md": skill[at(skill, "8. `agent.recipe`"):], "decisions.md": dec[at(dec, "## 8. `agent.recipe`"):]} {
 		w, r, o := at(doc, "0.5.0"), at(doc, "recommend `default`"), at(doc, "Offer")
 		if name == "decisions.md" {
 			r = at(doc, "Then recommend `default`")
@@ -526,9 +474,6 @@ func TestSetupSkillAsksRecipe(t *testing.T) {
 		if strings.Contains(skill, gone) || strings.Contains(dec, gone) {
 			t.Errorf("trigger wording %q is back", gone)
 		}
-	}
-	if !strings.Contains(skill, "Never ask 7 and 8 together or bundle their options") {
-		t.Error("the machine size and review rounds rule moved")
 	}
 }
 
@@ -814,78 +759,6 @@ func TestSetupSkillUsesTheProjectLayer(t *testing.T) {
 	if !strings.Contains(files["skills/setup/reference/decisions.md"], "## Minimal file or full file?") {
 		t.Error("decisions.md has no section on the minimal file")
 	}
-}
-
-// TestSetupSkillOffersClone (generic-tool Task 18): the setup skill offers
-// the checkout decision instead of leaving every workflow on baked. The topic
-// names both values, says clone needs no system package and no Dockerfile,
-// and says which value is the default.
-func TestSetupSkillOffersClone(t *testing.T) {
-	files := setupFiles(t)
-	skill, dec := files["skills/setup/SKILL.md"], files["skills/setup/reference/decisions.md"]
-	// The topic's own section, not the whole file: decisions.md is one
-	// paragraph per topic, and the words these claims are made of appear in
-	// other topics on main ("leave the key out" in topic 2 at line 32,
-	// "refused"/"refuses" in topics 4, 6 and 9) — so a whole-file search
-	// passes whether or not topic 12 makes the claim.
-	topic := decisionsTopic(t, dec, "`checkout`")
-	for _, want := range []string{
-		"`checkout: clone`",
-		"`checkout: baked`",
-		"needs no system package and no Dockerfile",
-		"the default is `baked`",
-		"the user's decision",
-	} {
-		if !strings.Contains(topic, want) {
-			t.Errorf("decisions.md's checkout topic never says %q", want)
-		}
-	}
-	if !strings.Contains(skill, "`checkout`") {
-		t.Error("SKILL.md never mentions the checkout decision")
-	}
-	// The honesty claim, inverted by the cloneShipped flip (0.9.0): the
-	// skill must not keep telling a user that an option which works is
-	// unavailable. Both files say clone is shipped, and neither says it is
-	// not.
-	for name, doc := range map[string]string{"decisions.md": topic, "SKILL.md": skill} {
-		if !strings.Contains(doc, "is shipped") {
-			t.Errorf("%s never says checkout: clone is shipped", name)
-		}
-		if strings.Contains(doc, "not shipped") {
-			t.Errorf("%s still says checkout: clone %q", name, "not shipped")
-		}
-	}
-	// The gate, and its effect, must be named: this is the claim the flip
-	// changed. The topic names cloneShipped, where it lives, and that the
-	// gate is open — the state a reader has to be able to check against the
-	// constant. It does not name the two commands the gate used to refuse:
-	// the plugin lint (skills_lint_test.go, ownerViolation) rejects an
-	// applying `fugaro setup` or `fugaro update` in skill prose, and the
-	// claim is the gate's state, not the command line it is read on.
-	for _, want := range []string{"cloneShipped", "internal/cli/recipes_skew.go", "is open"} {
-		if !strings.Contains(topic, want) {
-			t.Errorf("decisions.md's checkout topic never says %q", want)
-		}
-	}
-}
-
-// decisionsTopic returns the body of the `## N. <name>` topic in a
-// decisions.md, from its heading to the next `## ` heading. Callers that
-// assert on a topic's words must search the topic, not the file: several
-// topics say the same things, so a whole-file search can pass on another
-// topic's prose.
-func decisionsTopic(t *testing.T, dec, name string) string {
-	t.Helper()
-	re := regexp.MustCompile("(?m)^## \\d+\\. " + regexp.QuoteMeta(name) + "[^\n]*\n")
-	m := re.FindStringIndex(dec)
-	if m == nil {
-		t.Fatalf("decisions.md has no %s topic", name)
-	}
-	rest := dec[m[1]:]
-	if end := regexp.MustCompile("(?m)^## ").FindStringIndex(rest); end != nil {
-		return rest[:end[0]]
-	}
-	return rest
 }
 
 // TestSetupSkillSecretsStepReadsMissingFromSecretsLs pins step 8's sentence
