@@ -53,16 +53,21 @@ proposal (D3736). What is left is smaller, and the plan is sized to it.
 - **F4 Wrong (amended after review).** The first draft called `modelsUseClaimCheck`'s sentence "No
   command creates a route: providers.<n> is a hand edit" accurate. It is stale for the route
   `openrouter`: since #4658 `models add <catalog id>` creates it. It stays true for a Claude ID,
-  which `models add` refuses (D785). *Consequence:* T5 corrects the sentence.
+  which `models add` refuses (D785). *Consequence:* declined as a task: only a `claude_models` pin
+  that names an undefined route reaches the sentence, so the impact is low (recorded in the plan's
+  declined note, not tasked).
 - **F5 Gap.** A first-time project cannot store a provider key until it has a repository job:
   `infra.CredentialsJobAccounts` (`internal/infra/tfvars.go`) refuses a credentials-service table
   that binds no run to a repository, so the bundle container is never created. The refusal in
   `bundleStore.apiErr` (`internal/cli/creds.go`) says "apply the installation with the credentials
   service on, then set the first credential" and names neither `fugaro setup` nor the merge that
-  must come first. It assumes one cause where there are several (a project not on the Firebase
-  backend is another), and `infra.CredentialsInstallationFacts(lc)` already reads the real one.
-  Observed on project `sandbox` on 2026-12-04: `fugaro setup`, run after the merge, created the
-  credentials service in its first apply. *Consequence:* T1 builds the sentence from the facts.
+  must come first. It assumes one cause where there are several: a workspace project's bundle has
+  no job table by design (`openBundleStore` serves both), and a project not on the Firebase backend
+  is another. `bundleStore` holds no config (`svc`, `project`, `id`), so the cause has to be read in
+  `openBundleStore(ctx, lc)`, which has it. Observed on project `sandbox` on 2026-12-04:
+  `fugaro setup`, run after the merge, created the credentials service in its first apply.
+  *Consequence:* T1 names the setup ordering only where the config names no repository with a
+  workflow, says `fugaro update` otherwise, and gives no setup advice for a workspace.
 - **F6 Gap.** `fugaro secrets set <name>` for a name that is not a stored provider's falls through
   to repository scope; with no `fugaro.yaml` in the checkout it fails in `cloudEnv.repoSlug`
   (`internal/cli/cloud.go`) with "cannot tell the git provider of <repo>". The path is
@@ -91,10 +96,15 @@ proposal (D3736). What is left is smaller, and the plan is sized to it.
   it for an installation with no repository job. The rule and the code disagree for a first-time
   project. *Consequence:* open item O2; T1's message states the code's behaviour.
 - **F12 Gap.** The refusal in `providerKeyFacts` tells the user to run `fugaro models add <provider>`;
-  `models add` takes a model ID, so `models add openrouter` creates nothing. *Consequence:* T1.
-- **F13 Gap.** `modelsProviderRefuseNew` (`internal/cli/models_provider.go`) still says only to
-  write the entry in the file and never says that `models add <catalog id>` creates the `openrouter`
-  route. This is spec problem 1's refusal. *Consequence:* T5.
+  `models add` takes a model ID, so `models add openrouter` creates nothing. `providerKeyFacts` is
+  called with the credential's name as the provider name, and `models add` only ever creates
+  `providers.openrouter`, so the corrected advice holds for the name `openrouter` alone.
+  *Consequence:* T1 says so.
+- **F13 Gap.** `modelsProviderRefuseNew` and the `models provider set --help` text
+  (`internal/cli/models_provider.go`, copied into `website/content/cli-reference.md`) still say only
+  to write the entry in the file and never say that `models add <catalog id>` creates the
+  `openrouter` route. This is spec problem 1's refusal and help. *Consequence:* T5, after T1 and T2
+  because all three write the shared files (F14, F16).
 - **F14 Convention.** CLAUDE.md bounds an `internal/cli` message at 140 characters
   (`maxMessageChars`, `laconic_census_test.go`). The bundle refusal is longer, embeds a task id
   ("Task C1.18") and is pinned in `internal/cli/testdata/laconic_allowlist.txt`, which only shrinks
@@ -103,13 +113,19 @@ proposal (D3736). What is left is smaller, and the plan is sized to it.
 - **F15 Convention.** CLAUDE.md requires a row in `docs/status.md` for a new spec. *Consequence:*
   this pull request adds it.
 - **F16 Convention.** `internal/cli`'s help is copied into `website/content/cli-reference.md`, and
-  `ee/clidoc`'s `TestCliReferenceIsCurrent` fails on drift. *Consequence:* T2 regenerates it.
+  `ee/clidoc`'s `TestCliReferenceIsCurrent` fails on drift. *Consequence:* T2 and T5 regenerate it,
+  T5 after T2.
+- **F17 Gap.** `docs/credentials-service/runbook.md` §3 quotes the bundle refusal and gives "Run
+  `fugaro update` — it deploys the service on every installation" as the fix;
+  `docs_credentials_runbook_test.go` pins the prefix "the credentials service's bundle container
+  <id> is not in project". A shortened message leaves the runbook stale with its test still green.
+  *Consequence:* T1 keeps that prefix; T3 updates the runbook with the first-time caveat.
 
 ## 5. Decisions
 
 | # | Question | Recommendation | Answer |
 | --- | --- | --- | --- |
-| **D3730** | Capability map and spec item 5 | Four modules (as first drawn), drop item 5 | 2026-12-04: **as recommended** for item 5 (dropped). The map **amended after review** to three modules (D3736), then a fifth task added (D3738) |
+| **D3730** | Capability map and spec item 5 | Four modules (as first drawn), drop item 5 | 2026-12-04: **as recommended** for item 5 (dropped). The four-module map was **amended after review** to three modules (D3736); review then added two text-only tasks to them (D3738) |
 | **D3731** | How is the first provider entry created: a new `provider add` verb or `provider set --preset` | New verb | 2026-12-04: as recommended. **Amended after review: moot** (F1); superseded by D3736 |
 | **D3732** | Where presets come from | Built into the binary | 2026-12-04: as recommended. **Amended after review: moot** (F1) |
 | **D3733** | May `provider add` run in an agent session | Refused always | 2026-12-04: as recommended. **Amended after review: moot** (F1); `models add` already refuses it in an agent session |
@@ -117,7 +133,7 @@ proposal (D3736). What is left is smaller, and the plan is sized to it.
 | **D3735** | The credentials-service ordering | Name it in messages and docs only | 2026-12-04: as recommended. Whether `setup` should deploy the service is not asked: it already did on `sandbox` (F5) |
 | **D3736** | Drop `provider add`, the preset registry and D3731–D3733 | Drop, keep three small modules | 2026-12-04: **as recommended** |
 | **D3737** | The `allow_data_to: *` default of `models add` | Record as an open item, no change | 2026-12-04: **as recommended** (O1) |
-| **D3738** | Fix the two stale route messages (F4, F13) and the wrong command in `providerKeyFacts` (F12) | Yes, as text-only tasks | **Amended after review**: added by review round 1, not asked of the owner. **Open item: confirm** |
+| **D3738** | Fix the stale `provider set` refusal and help (F13) and the wrong command in `providerKeyFacts` (F12), as text-only tasks; decline F4 | Yes | **Amended after review**: added by review round 1, not asked of the owner. **Open item: confirm** |
 
 ## 6. Open tensions
 

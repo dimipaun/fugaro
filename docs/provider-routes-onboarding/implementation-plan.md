@@ -8,7 +8,7 @@ where they differ. The answers that shaped it: the `provider add` verb and its p
 dropped because `models add` already creates the OpenRouter route (F1, D3736); the `allow_data_to: *`
 default is an open item, not a task (D3737, O1); the first-key ordering is named in messages and
 docs only (D3735); the `accounts add` help is made to agree with its closing line (D3734); review
-round 1 added T5 and widened T1 (D3738, awaiting the owner's confirmation, O4).
+review added T4 and T5 and widened T1 to T3 (D3738, awaiting the owner's confirmation, O4).
 
 ## Conventions every task follows
 
@@ -31,9 +31,9 @@ round 1 added T5 and widened T1 (D3738, awaiting the owner's confirmation, O4).
 | --- | --- |
 | a refusal that tells the user a command to run names one that works (`models add` takes a model ID, not a provider) | T1, T4, T5 |
 | guidance that mentions `models add` creating a route says it opens it to every repository, and how to narrow it | T3 |
-| guidance that names an owner-terminal command carries the setup skill's own phrase, "in your own terminal window, not through the agent", so the prompt never reads as telling an agent to run it | T3 |
+| guidance that names an owner-terminal command puts it in a `user-runs` block after the setup skill's own lead-in, "the user runs it in their own terminal window, not through the agent" (enforced by the plugin lint), so the prompt never reads as telling an agent to run it | T3 |
 | no message or text echoes a value that looks like a key | T1, T4 |
-| a message that states a cause states the real one, read from the facts, not an assumed one | T1 |
+| a message that states a cause states the real one, read from the config in `openBundleStore` (it has `lc`; `bundleStore` does not), and gives no setup advice for a workspace project | T1 |
 
 ## Slices and tasks
 
@@ -41,36 +41,46 @@ One slice, five small tasks. Each ships alone and is inert: messages, help and t
 
 ### T1: creds-messages
 - Acceptance: (a) the missing-bundle refusal in `bundleStore.apiErr` is 140 characters or fewer, has
-  no task id, and states its real cause as `infra.CredentialsInstallationFacts(lc)` reads it: for a
-  project with no repository job, "merge the repository's `fugaro.yaml`, run `fugaro setup`, then
-  set the key"; for any other cause, that cause; (b) the `providerKeyFacts` refusal names a command
-  that works for an undeclared provider (`fugaro models add <model id>` for a catalog model, or
-  declare the provider in the `providers` block), not `fugaro models add <provider>`; (c) the
-  allowlist loses the bundle line and `laconicAllowlistMax` drops by one.
+  no task id, keeps the pinned prefix "the credentials service's bundle container <id> is not in
+  project", and ends with one next step chosen in `openBundleStore(ctx, lc)` (which has the config):
+  "merge fugaro.yaml, run `fugaro setup`, then set the key" where the config names no repository with
+  a workflow; "run `fugaro update`" otherwise; no setup advice for a workspace project, whose bundle
+  has no job table by design; (b) the `providerKeyFacts` refusal says an undeclared provider is
+  declared in the `providers` block, and that for the name `openrouter` alone `fugaro models add
+  <model id>` creates the entry; (c) the allowlist drops each rewritten line that now ends at 140
+  characters or fewer (the bundle line and the `providerKeyFacts` line, so two if both do) and
+  `laconicAllowlistMax` drops by that number.
 - Files: `internal/cli/creds.go`, `internal/cli/creds_test.go`,
-  `internal/cli/testdata/laconic_allowlist.txt`, `internal/cli/laconic_census_test.go`.
-- Interfaces: consumes `infra.CredentialsInstallationFacts` and `config.ProviderSecretConvention`;
-  produces text only.
-- Tests: `TestBundleMissingNamesItsCause` and `TestProviderKeyFactsNamesAWorkingCommand` (new,
-  `creds_test.go`), `TestMessagesAreLaconic`, `TestLaconicAllowlistOnlyShrinks`.
-- Command: `go test ./internal/cli -run 'TestBundleMissingNamesItsCause|TestProviderKeyFactsNamesAWorkingCommand|TestMessagesAreLaconic|TestLaconicAllowlistOnlyShrinks' -count=1`
+  `internal/cli/testdata/laconic_allowlist.txt`, `internal/cli/laconic_census_test.go`. If no existing
+  helper answers "the config names no repository with a workflow" without parsing an error string,
+  the run adds one beside `infra.CredentialsJobAccounts` (`internal/infra/tfvars.go` and its test, two
+  more files) or stops and reports; it never matches on message text.
+- Interfaces: consumes `config.ProviderSecretConvention`; produces text only.
+- Tests: `TestBundleMissingNamesItsNextStep` and `TestProviderKeyFactsNamesAWorkingCommand` (new,
+  `creds_test.go`), `TestMessagesAreLaconic`, `TestLaconicAllowlistOnlyShrinks`, and the existing
+  runbook test that pins the prefix.
+- Command: `go test ./internal/cli -run 'TestBundleMissingNamesItsNextStep|TestProviderKeyFactsNamesAWorkingCommand|TestMessagesAreLaconic|TestLaconicAllowlistOnlyShrinks|CredentialsRunbook' -count=1`
 - Red step: the two new tests assert the new sentences and fail on the current text; the laconic
-  tests fail until the allowlist line and the constant move together.
+  tests fail until the allowlist lines and the constant move together.
 - Depends on: none.
-- Commit: `creds: state the bundle refusal's real cause and name a working command (T1, D3735, D3738)`
+- Commit: `creds: say the bundle refusal's next step and name a working command (T1, D3735, D3738)`
 - Reviewer tier: opus with a mandatory independent review (the credentials service client).
 - Owner-run: none.
 
 ### T2: key-credential-help
-- Acceptance: `fugaro accounts add --help` no longer contains "not installed by this command yet" or
-  the claim that a provider key is stored under `credential-<name>-key`, and does contain "credentials
-  service" and `fugaro models add`; `website/content/cli-reference.md` is regenerated. Step 1 reads
-  `accountsAddKeyServingLine` and `providerKeyFacts` so the new paragraph says what they say.
+- Acceptance: with whitespace flattened (the help wraps the phrase across a line), `fugaro accounts
+  add --help` no longer contains "not installed by this command yet", and for a provider key says
+  that the credentials service serves it through `providers.<name>`, which must already be declared,
+  and names `fugaro models add` as the way to route an OpenRouter model. A mention of
+  `credential-<name>-key` stays only where it is still true: step 1 reads
+  `accountsAddKeyServingLine` and `providerKeyFacts` to settle which key types it holds for.
+  `website/content/cli-reference.md` is regenerated.
 - Files: `internal/cli/accounts_add.go`, `internal/cli/accounts_add_key_test.go`,
-  `website/content/cli-reference.md` (regenerated with `go run ./ee/clidoc`; the run reads the
+  `website/content/cli-reference.md` (regenerated with `go run ./ee/clidoc`; the run reads that
   command's own flags first).
 - Interfaces: text only.
-- Tests: `TestAccountsAddHelpAgreesWithTheKeyServingLine` (new), `TestCliReferenceIsCurrent`.
+- Tests: `TestAccountsAddHelpAgreesWithTheKeyServingLine` (new; flattens whitespace before it
+  compares), `TestCliReferenceIsCurrent`.
 - Command: `go test ./internal/cli -run 'TestAccountsAddHelpAgreesWithTheKeyServingLine' -count=1 && go test ./ee/clidoc -run 'TestCliReferenceIsCurrent' -count=1`
 - Red step: the new test asserts the three phrases above and fails on the current help.
 - Depends on: none.
@@ -82,17 +92,20 @@ One slice, five small tasks. Each ships alone and is inert: messages, help and t
 - Acceptance: `plugin/skills/setup/reference/decisions.md` topic 3 (a) links `docs/multi-model.md`,
   (b) states that a provider coder needs `budget.mode: enforce` with a per-run cap before the user
   picks one, (c) states the order merge, `fugaro setup`, then the key, and (d) says `models add`
-  opens a new route to every repository and how to narrow it (`models provider set --allow-data-to`).
-  Each owner-terminal command it names carries "in your own terminal window, not through the agent".
-  `docs/multi-model.md` §3 carries the same ordering.
+  opens a new route to every repository and how to narrow it (`models provider set
+  --allow-data-to`). Every owner-terminal command it names sits in a `user-runs` block after the
+  lead-in "the user runs it in their own terminal window, not through the agent". `docs/multi-model.md`
+  §3 and `docs/credentials-service/runbook.md` §3 carry the same ordering for a first-time project;
+  the runbook keeps its pinned prefix and its "every installation" rule, and adds the caveat.
 - Files: `plugin/skills/setup/reference/decisions.md`, `docs/multi-model.md`,
-  `internal/cli/docs_providers_test.go`.
+  `docs/credentials-service/runbook.md`, `plugin/setup_skill_test.go`.
 - Interfaces: text only; every command it names exists on `main`.
-- Tests: `TestSetupSkillLinksMultiModelAndStatesEnforce` (new, in `docs_providers_test.go`), the
-  existing docs tests that read `multi-model.md`, and the plugin check.
-- Command: `go test ./internal/cli -run 'Docs|TestSetupSkillLinksMultiModelAndStatesEnforce|TestMultiModelNamesDirectProviders' -count=1 && go test ./ee/plugincheck/... -count=1`
-- Red step: the new test asserts the link, `enforce`, the ordering sentence, the "every repository"
-  sentence and the own-terminal phrase beside each owner command, and fails on the current files.
+- Tests: `TestSetupSkillLinksMultiModelAndStatesEnforce` (new, in `plugin/setup_skill_test.go`), the
+  plugin lint and own-terminal tests, and the existing docs tests that read `multi-model.md` and the
+  runbook.
+- Command: `go test ./plugin/ -run 'TestSetupSkillLinksMultiModelAndStatesEnforce|Lint|TestSkillsSayOwnTerminal' -count=1 && go test ./internal/cli -run 'Docs' -count=1 && go test ./ee/plugincheck/... -count=1`
+- Red step: the new test asserts the link, `enforce`, the ordering sentence and the "every
+  repository" sentence in the skill, and fails on the current file.
 - Depends on: none.
 - Commit: `setup skill: link multi-model, state enforce, the ordering and the route breadth (T3, D3735)`
 - Reviewer tier: opus with a mandatory independent review (an agent's prompt: plugin skills).
@@ -100,13 +113,16 @@ One slice, five small tasks. Each ships alone and is inert: messages, help and t
 
 ### T4: secrets-hint
 - Acceptance: `fugaro secrets set <name>` for a name ending `-key` that no provider entry owns, in a
-  checkout with no `fugaro.yaml`, prints a hint of 140 characters or fewer, ahead of the
-  `repoSlug` failure, that names `<entry>-api-key` and `fugaro models add <model id>`. The hint
-  contains no value. The path is `resolveSecretRepo` in `internal/cli/secrets.go`.
+  checkout with no `fugaro.yaml`, prints a hint of 140 characters or fewer that names `<entry>-api-key`
+  and `fugaro models add <model id>`. The hint is added in `secretsSet` (`internal/cli/secrets.go`),
+  where it chooses repository scope over `projectScopeName`, before the call to `resolveSecretRepo`;
+  it is not added inside `resolveSecretRepo`, which `doctor` and the secrets list share. The hint
+  contains no value.
 - Files: `internal/cli/secrets.go`, `internal/cli/secrets_test.go`.
 - Interfaces: consumes `config.ProviderSecretConvention` and `config.ReservedProviderSecret`;
   produces text only.
-- Tests: `TestSecretsSetKeyNameHintsTheConvention` (new).
+- Tests: `TestSecretsSetKeyNameHintsTheConvention` (new), and a test that `doctor`'s use of
+  `resolveSecretRepo` is unchanged.
 - Command: `go test ./internal/cli -run 'TestSecretsSetKeyNameHintsTheConvention|TestMessagesAreLaconic' -count=1`
 - Red step: the test runs `secrets set openrouter-key` against a config with no provider and asserts
   the hint; it fails on the current output.
@@ -116,34 +132,37 @@ One slice, five small tasks. Each ships alone and is inert: messages, help and t
 - Owner-run: none.
 
 ### T5: route-messages
-- Acceptance: the `modelsProviderRefuseNew` refusal says that `fugaro models add <catalog id>`
-  creates the `openrouter` route; the `modelsUseClaimCheck` sentence no longer says no command creates
-  a route for `openrouter` (it stays true for a Claude ID, D785); both are 140 characters or fewer or
-  stay allowlisted with their new text, and the allowlist and its constant move together.
+- Acceptance: the `modelsProviderRefuseNew` refusal and the `models provider set --help` text say
+  that `fugaro models add <catalog id>` creates the `openrouter` route, instead of saying only to
+  write the entry in the file; the messages are 140 characters or fewer or stay allowlisted with
+  their new text, and the allowlist and its constant move together; `website/content/cli-reference.md`
+  is regenerated.
 - Files: `internal/cli/models_provider.go`, `internal/cli/models_provider_test.go`,
-  `internal/cli/models_use.go`, `internal/cli/models_use_test.go`,
-  `internal/cli/testdata/laconic_allowlist.txt`, `internal/cli/laconic_census_test.go` (six: one
-  past the five-file guide because the allowlist is two files; the run splits if it finds more
-  messages).
+  `internal/cli/testdata/laconic_allowlist.txt`, `internal/cli/laconic_census_test.go`,
+  `website/content/cli-reference.md`.
 - Interfaces: text only.
-- Tests: `TestModelsProviderRefuseNewNamesModelsAdd` and `TestModelsUseClaimCheckOpenRouterRoute`
-  (new), `TestMessagesAreLaconic`, `TestLaconicAllowlistOnlyShrinks`.
-- Command: `go test ./internal/cli -run 'TestModelsProviderRefuseNewNamesModelsAdd|TestModelsUseClaimCheckOpenRouterRoute|TestMessagesAreLaconic|TestLaconicAllowlistOnlyShrinks' -count=1`
-- Red step: the two new tests assert the new sentences and fail on the current text.
-- Depends on: T1, because both rewrite `testdata/laconic_allowlist.txt` and `laconicAllowlistMax`.
-- Commit: `models: say models add creates the openrouter route in two stale refusals (T5, D3738)`
+- Tests: `TestModelsProviderRefuseNewNamesModelsAdd` (new), `TestMessagesAreLaconic`,
+  `TestLaconicAllowlistOnlyShrinks`, `TestCliReferenceIsCurrent`.
+- Command: `go test ./internal/cli -run 'TestModelsProviderRefuseNewNamesModelsAdd|TestMessagesAreLaconic|TestLaconicAllowlistOnlyShrinks' -count=1 && go test ./ee/clidoc -run 'TestCliReferenceIsCurrent' -count=1`
+- Red step: the new test asserts the new sentence and fails on the current text.
+- Depends on: T1, because both rewrite `testdata/laconic_allowlist.txt` and `laconicAllowlistMax`; T2,
+  because both regenerate `website/content/cli-reference.md`.
+- Commit: `models provider set: say models add creates the openrouter route (T5, D3738)`
 - Reviewer tier: standard.
 - Owner-run: none.
 
 ## Parallel execution
 
-T1, T2, T3 and T4 need nothing from each other and run at once. T5 waits for T1 and nothing else.
+T1, T2, T3 and T4 need nothing from each other and run at once. T5 waits for T1 and T2 and nothing
+else.
 
 - **Levels:** level 0 holds T1, T2, T3 and T4; level 1 holds T5.
-- **Critical path:** T1 then T5. The only sequential reason is one shared file pair (below).
+- **Critical path:** T1 then T5 (or T2 then T5). The only sequential reasons are two shared file
+  sets (below).
 - **Edges kept:** T5 needs T1, reason "kept: both rewrite lines of `testdata/laconic_allowlist.txt` and
-  `laconicAllowlistMax`; two writers of one file cannot share a level". No interface is involved, so
-  a contract would break nothing.
+  `laconicAllowlistMax`; two writers of one file cannot share a level"; T5 needs T2, reason "kept:
+  both regenerate `website/content/cli-reference.md`". No interface is involved, so a contract would
+  break nothing.
 - **Edges broken:** none. With the decoupling pass on (`fugaro settings planning.decoupling` reads
   `true`) there was no edge an interface could break.
 
@@ -153,23 +172,25 @@ T1, T2, T3 and T4 need nothing from each other and run at once. T5 waits for T1 
 | --- | --- | --- |
 | `internal/cli/creds.go`, `creds_test.go` | T1 | 0 |
 | `internal/cli/testdata/laconic_allowlist.txt`, `internal/cli/laconic_census_test.go` | T1, then T5 | 0, then 1 |
-| `internal/cli/accounts_add.go`, `accounts_add_key_test.go`, `website/content/cli-reference.md` | T2 | 0 |
-| `plugin/skills/setup/reference/decisions.md`, `docs/multi-model.md`, `internal/cli/docs_providers_test.go` | T3 | 0 |
+| `internal/cli/accounts_add.go`, `accounts_add_key_test.go` | T2 | 0 |
+| `website/content/cli-reference.md` | T2, then T5 | 0, then 1 |
+| `plugin/skills/setup/reference/decisions.md`, `docs/multi-model.md`, `docs/credentials-service/runbook.md`, `plugin/setup_skill_test.go` | T3 | 0 |
 | `internal/cli/secrets.go`, `secrets_test.go` | T4 | 0 |
-| `internal/cli/models_provider.go`, `models_provider_test.go`, `models_use.go`, `models_use_test.go` | T5 | 1 |
+| `internal/cli/models_provider.go`, `models_provider_test.go` | T5 | 1 |
 
 No level holds two writers of one file. There are no contracts and no stubs, so no integration task.
 
 ## Dependencies broken and kept
 
-Broken by contract: none. Kept: T5 needs T1 (above). Considered and declined: a `C-provider-add`
-contract and an `I-provider-add` integration, which the first draft held; both vanished with the
-`provider add` verb (D3736).
+Broken by contract: none. Kept: T5 needs T1 and T2 (above). Considered and declined: a `C-provider-add`
+contract and an `I-provider-add` integration, which the first draft held (both vanished with the
+`provider add` verb, D3736); and a fix to the `modelsUseClaimCheck` sentence "No command creates a
+route" (F4), because only a `claude_models` pin that names an undefined route reaches it.
 
 ## Estimate
 
 `fugaro plan graph` (0.33.1) printed **no estimate line** for this plan. What the read did print: 5
-tasks, 2 levels, a critical path of length 2 and the one kept edge. The task tiers (`small`,
+tasks, 2 levels, a critical path of length 2 and the two kept edges. The task tiers (`small`,
 `trivial`, `small`, `trivial`, `small`) are the expectation a run is dispatched at; this is
 informational, it reserves no budget, and it is not a figure the plan holds to.
 

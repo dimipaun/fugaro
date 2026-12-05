@@ -15,27 +15,28 @@ a wrong or missing command, a stale help paragraph, and the setup guidance.
 | File | What it is |
 | --- | --- |
 | [spec.md](spec.md) | The spec as received. No typo was fixed |
-| [reconciliation.md](reconciliation.md) | Assumptions A1–A4, findings F1–F16, decisions D3730–D3738 with the owner's answers (D3730–D3733 amended after review, D3738 added by review), open items O1–O4, UNVERIFIED U1. **Where it disagrees with the spec, it wins** |
-| [implementation-plan.md](implementation-plan.md) | Five text-only tasks (T1–T5) in two levels; T5 waits on T1 for one shared file pair. Nothing in it is approved |
+| [reconciliation.md](reconciliation.md) | Assumptions A1–A4, findings F1–F17, decisions D3730–D3738 with the owner's answers (D3730–D3733 amended after review, D3738 added by review), open items O1–O4, UNVERIFIED U1. **Where it disagrees with the spec, it wins** |
+| [implementation-plan.md](implementation-plan.md) | Five text-only tasks (T1–T5) in two levels; T5 waits on T1 and T2 for two shared file sets. Nothing in it is approved |
 | [implementation-plan.graph.json](implementation-plan.graph.json) | The plan's graph, as `fugaro plan graph` reads it |
 
 **The owner's answers:**
-- **D3730:** drop spec item 5, as recommended; the four-module map reduced to three (D3736) and a
-  fifth task added by review (D3738).
+- **D3730:** drop spec item 5, as recommended; the four-module map reduced to three (D3736), then
+  two text-only tasks added by review (D3738).
 - **D3731–D3733 (amended after review: moot):** the `provider add` verb, a built-in preset, refused
   in an agent session. Answered as recommended before F1 was found; superseded by D3736.
 - **D3734:** make the `accounts add` help agree with its closing line.
 - **D3735:** name the credentials-service ordering in messages and docs only.
 - **D3736:** drop `provider add` and keep three small modules.
 - **D3737:** the `allow_data_to: *` default of `models add` is an open item, not a task.
-- **D3738 (amended after review, to confirm):** fix the two stale route messages and the wrong
-  command in `providerKeyFacts`, as text-only tasks.
+- **D3738 (amended after review, to confirm):** fix the stale `provider set` refusal and help and
+  the wrong command in `providerKeyFacts`, as text-only tasks; the `claude_models` sentence (F4) is
+  declined.
 
 **Numbers reserved:**
 - Decisions **D3730–D3739**: D3730–D3738 used, D3739 unused.
 - Checks: none. A first draft reserved 1000–1009; Check 1000 already exists.
 
-**Also in this pull request:** a `docs/status.md` row for the spec, as CLAUDE.md requires.
+**Also in this pull request:** a `docs/status.md` row for the spec, as CLAUDE.md requires; see [status](../status.md).
 
 **What waits on something external:**
 - the owner's go for each task, and the owner's confirmation of D3738;

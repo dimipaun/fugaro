@@ -5,7 +5,7 @@
   "nodes": [
     {
       "id": "T1",
-      "title": "creds-messages: the bundle refusal states its real cause; providerKeyFacts names a working command",
+      "title": "creds-messages: the bundle refusal says its next step; providerKeyFacts names a working command",
       "run": null,
       "version": null,
       "tier": "small",
@@ -38,7 +38,7 @@
     },
     {
       "id": "T3",
-      "title": "setup-guidance: the setup skill links multi-model, states enforce, the key ordering and the route breadth",
+      "title": "setup-guidance: the setup skill, multi-model and the runbook state enforce, the key ordering and the route breadth",
       "run": null,
       "version": null,
       "tier": "small",
@@ -48,7 +48,8 @@
         "paths": [
           "plugin/skills/setup/reference/decisions.md",
           "docs/multi-model.md",
-          "internal/cli/docs_providers_test.go"
+          "docs/credentials-service/runbook.md",
+          "plugin/setup_skill_test.go"
         ]
       }
     },
@@ -69,7 +70,7 @@
     },
     {
       "id": "T5",
-      "title": "route-messages: provider-set refusal and the claim-check sentence say models add creates the openrouter route",
+      "title": "route-messages: the provider-set refusal and help say models add creates the openrouter route",
       "run": null,
       "version": null,
       "tier": "small",
@@ -79,10 +80,9 @@
         "paths": [
           "internal/cli/models_provider.go",
           "internal/cli/models_provider_test.go",
-          "internal/cli/models_use.go",
-          "internal/cli/models_use_test.go",
           "internal/cli/testdata/laconic_allowlist.txt",
-          "internal/cli/laconic_census_test.go"
+          "internal/cli/laconic_census_test.go",
+          "website/content/cli-reference.md"
         ]
       }
     }
@@ -92,6 +92,11 @@
       "task": "T5",
       "needs": "T1",
       "reason": "kept: both rewrite lines of testdata/laconic_allowlist.txt and laconicAllowlistMax, and two writers of one file cannot share a level; no interface is involved, so no contract applies"
+    },
+    {
+      "task": "T5",
+      "needs": "T2",
+      "reason": "kept: both regenerate website/content/cli-reference.md, and two writers of one file cannot share a level; no interface is involved, so no contract applies"
     }
   ],
   "decoupling": [],
