@@ -126,16 +126,19 @@ process tree's high-water resident set (`ru_maxrss`), `wall` the command's.
 | `-gcflags='-N -l'` | 3633 MiB | 53.0 s |
 | `GOMEMLIMIT=3GiB` | 3255 MiB | 76.6 s |
 | `GOGC=50 GOMEMLIMIT=3GiB` | 3171 MiB | 80.5 s |
-| `GOGC=50 GOMAXPROCS=2 -p 2` (before this change) | 3235 MiB | 77.7 s |
+| `GOGC=50 GOMAXPROCS=2 -p 2` (before this change) | killed (3235 MiB, `compile: signal: killed`) | 77.7 s |
 | `GOGC=50 GOMAXPROCS=2 GOMEMLIMIT=3GiB -p 2` (after) | 3208 MiB | 125.2 s |
 
 - `GOMEMLIMIT=6GiB` — 80% of the container, the usual advice for one long-lived service — is
   above the compile's peak, so the runtime's target stays `GOGC`'s and the figure does not
   move (5267 MiB, the default `GOGC`). It buys nothing here.
-- `GOMEMLIMIT=3GiB` is below the peak, so it binds: the compile falls to about 3.2 GiB and
-  leaves the job's other half (the agent, the cache the job keeps in memory, the tree
-  invocation) room under 8192 MiB. It costs wall — the compile 78 s → 125 s beside `GOGC=50`
-  and `-p 2` — which the 60m `timeouts.verify` has.
+- `GOMEMLIMIT=3GiB` binds: at the default `GOMAXPROCS` it takes the compile from 3968 MiB to
+  about 3.2 GiB. The step's own `GOMAXPROCS=2` already keeps the peak near 3.2 GiB, so the
+  before/after pair moves little (3235 → 3208 MiB) — but the before-run was *killed*, its
+  peak truncated at 3235 MiB, and the capped run finished. That is what the line adds:
+  `GOGC` is a ratio, so a bigger live set grows past the job whatever the ratio, and only
+  the absolute ceiling keeps the compile under it. It costs wall — 78 s → 125 s beside
+  `GOGC=50` and `-p 2` — which the 60m `timeouts.verify` has.
 - `-p 1` and `-gcflags='-N -l'` are not the fix. `-p 1` barely moves the peak (the compile is
   one process); `-N -l` is the lightest compile but drops optimization and inlining from the
   *tests'* binary too, and the rest half already runs 1465 s in the container.
@@ -147,9 +150,11 @@ at the defaults was killed in the compiler (`compile: signal: killed`, the
 the package without the test variant.
 
 `fugaro.yaml`'s `commands.test` therefore exports `GOMEMLIMIT=3GiB` beside `GOGC=50` and
-`GOMAXPROCS=2`. The peak row above is still owed — now a documents-only change's peak under
-this line, an owner-run measurement — and it is still a measurement against whatever limit
-the profile sets, not a line in `fugaro.yaml`.
+`GOMAXPROCS=2`, and so does `scripts/verify-rerun.sh`, which builds its own environment for
+the retry and is the path that rebuilds a `[build failed]` package. The peak row above is
+still owed — now a documents-only change's peak under this line, an owner-run measurement —
+and it is still a measurement against whatever limit the profile sets, not a line in
+`fugaro.yaml`.
 
 ## The two packages that are the step
 
