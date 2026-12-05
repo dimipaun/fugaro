@@ -386,7 +386,7 @@ const FAILED_FLAG: RunFlag = Object.freeze({
  * an alarm: the run that is already going is not itself in trouble, and a
  * person scanning for a red heartbeat should not have every row of a killed
  * repository painted the same alarm. */
-const KILLED_FLAG: RunFlag = Object.freeze({
+export const KILLED_FLAG: RunFlag = Object.freeze({
   name: 'killed',
   tone: 'amber',
   because: "this run's repository is killed, so no new work for it will launch",
@@ -1135,7 +1135,7 @@ export function feedReading(feed: FeedHealth): Reading {
  * marks this run's repository killed (D3704), which the caller reads off the
  * document -- the flag belongs to the repository and not to the run. */
 function rowOf(run: RunView, rigor: ReadonlyMap<string, RigorView>, killed: boolean): LiveRunRow {
-  const flags = runFlags(run)
+  const flags = [...runFlags(run)]
   if (killed) flags.push(KILLED_FLAG)
   const age = run.ageSeconds.value
   return {
