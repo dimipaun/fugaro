@@ -98,6 +98,8 @@ import {
 } from '../shared/planwindow'
 import { invisibleRe, isInvisibleCodePoint, isSeparatorCodePoint } from '../shared/sanitize'
 import { REDUCED_VIEWS, hidesView, unreadableCompatibility } from '../shared/version'
+import { isPerfRecord } from '../shared/perf'
+import type { PerfRecord } from '../shared/perf'
 import type { CliCompatibility, ReducedView } from '../shared/version'
 import { APP_ENTRY_URL, APP_HOST, APP_SCHEME } from './protocol'
 import { validateExternalUrl } from './window'
@@ -656,6 +658,13 @@ export type ArgumentKind =
   | 'planWindowPlan'
   | 'planWindowNode'
   | 'planWindowPage'
+  // The perf log's one (the console-fixes plan's GF7, D3715): a whole stage
+  // timing record, admitted only when `isPerfRecord` admits it. It is a kind of
+  // its own because the value is an object -- the second payload this surface
+  // takes that is not a scalar, after the wizard's answers -- and its closed
+  // shape is the contract's, not a pattern: `validateArguments` runs
+  // `isPerfRecord` over it whole.
+  | 'perfRecord'
 
 /** ArgumentSpec is one field of an operation's closed argument schema. */
 export interface ArgumentSpec {
@@ -1823,11 +1832,12 @@ export const CONSOLE_OPERATIONS = [
   // scope a screen is looking at is not an argument of this read: the map is
   // already the project's active set.
   //
-  // **The command is registered from `ee/`** (`ee/orchestrator/cli/map.go`) and
-  // no released CLI carries it, so `ORCHESTRATOR_MAP_CLI_FLOOR` is `null` today
-  // (`src/shared/version.ts`) and the tab draws the version it needs rather than
-  // spawning this row at all. The two ends of that floor are one release: the
-  // command, and the named graph scope beside it (`GRAPH_SCOPE_RE`, F40).
+  // **The command is registered from `ee/`** (`ee/orchestrator/cli/map.go`), and
+  // `ORCHESTRATOR_MAP_CLI_FLOOR` names `0.29.0`, the release that wires it in
+  // (`src/shared/version.ts`): below the floor the tab draws the version it
+  // needs rather than spawning this row, and at or above it the read proceeds.
+  // The two ends of that floor are one release: the command, and the named graph
+  // scope beside it (`GRAPH_SCOPE_RE`, F40).
   //
   // Like the stored view, this read asks nothing of the host: the map is built
   // from the caller's own database -- the orchestrator nodes, their leases, the
@@ -2744,6 +2754,39 @@ export const CONSOLE_OPERATIONS = [
     flags: [],
     summary: 'halt every run of the installation’s project: the kill switch, behind the console’s own confirmation window',
     args: [],
+  },
+  {
+    // The perf log (the console-fixes plan's GF7, D3715; contract
+    // `docs/console-fixes-dec/contract-perf.md`): the Graph and Coordinator
+    // screens time their own load (`stageTimer`) and hand the finished record
+    // here, which appends one line to a rotated file in the console's log
+    // folder. It spawns nothing -- the write is main's own -- so its `command`
+    // is null and it is no row of the exact-argv allow-list below.
+    //
+    // **The argument is the record itself**, the second payload of this surface
+    // that is an object rather than a scalar (the wizard's answers are the
+    // first): `perfRecord` is its kind and
+    // `isPerfRecord` is the whole of its reading, so a record this row admits
+    // is exactly a record the log accepts. `validateArguments` serialises it to
+    // the JSON line the handler writes, keeping `ValidatedArguments` scalar.
+    //
+    // **It answers in the reduced mode and during a lapse**: it is no
+    // `REDUCED_VIEW_OPERATIONS` row, and it carries no `refusedAfterLapse` -- a
+    // timing is neither a spend figure nor a kill, so nothing about this
+    // surface's fences applies to it.
+    name: 'perf.log',
+    method: 'logPerf',
+    command: null,
+    flags: [],
+    summary: 'one stage-timing record, appended to the console’s rotated perf log',
+    args: [
+      {
+        key: 'record',
+        kind: 'perfRecord',
+        required: true,
+        why: 'the whole record the screens time — screen, stages and nodes — so the log writes a line the contract fixes and this surface admits nothing else. Its shape is `isPerfRecord`’s, not a pattern.',
+      },
+    ],
   },
 ] as const satisfies readonly ConsoleOperation[]
 
@@ -4183,6 +4226,24 @@ function setupAnswersValue(
 }
 
 /**
+ * perfRecordValue validates the perf log's one argument and answers with the
+ * JSON line the handler writes. The record is the second payload of this surface
+ * that is an object rather than a scalar (the wizard's answers are the first),
+ * so `isPerfRecord` -- the contract's
+ * own reading of a record (`src/shared/perf.ts`) -- is the whole of it: a record
+ * it admits is a record the log accepts, and nothing else is. The value is
+ * serialised here so `ValidatedArguments` stays scalar (the reading
+ * `setupAnswersValue` already gives the wizard's answers).
+ */
+function perfRecordValue(
+  spec: ArgumentSpec,
+  value: unknown,
+): { readonly ok: true; readonly value: ValidatedArgument } | { readonly ok: false; readonly reason: string } {
+  if (!isPerfRecord(value)) return refuse(`${spec.key} must be a stage-timing record`)
+  return { ok: true, value: JSON.stringify(value as PerfRecord) }
+}
+
+/**
  * validateValue checks one argument against its kind. The strings it accepts are
  * ASCII by construction (every grammar is), it bounds each kind's length before
  * matching, and the `link` kind is the only one that is not a grammar: it is
@@ -4198,6 +4259,9 @@ function validateValue(
   // The wizard's answers are the one kind whose payload is an object: it is
   // checked before the kind's length is (the document's own bound is inside).
   if (spec.kind === 'setupAnswers') return setupAnswersValue(spec, value)
+  // The perf log's record is the second kind whose payload is an object, and
+  // like the wizard's answers it is checked before the kind's length is.
+  if (spec.kind === 'perfRecord') return perfRecordValue(spec, value)
   if (spec.kind === 'flag') {
     if (typeof value !== 'boolean') return refuse(`${spec.key} must be true or false`)
     return { ok: true, value }
@@ -4766,7 +4830,19 @@ function payloadWidth(payload: object, keys: readonly string[]): number {
  */
 export function validateArguments(name: OperationName, raw: unknown): ArgumentDecision {
   const operation = operationFor(name)
-  const supplied: unknown = raw === undefined ? {} : raw
+  // The perf log's one argument is a whole record, and its member sends it
+  // **positionally**, so what arrives on the channel is the record itself rather
+  // than an object holding one (contract
+  // `docs/console-fixes-dec/contract-perf.md`: "the argument is one
+  // `PerfRecord`"). Wrapping it under its one declared key here, before the
+  // key-by-key path, is what lets that path stay uniform: it would otherwise
+  // look for a `record` field no caller sends and refuse the record's own keys
+  // as undeclared. `isPerfRecord`, run by the `perfRecord` kind below, is still
+  // the whole reading of it.
+  const only: ArgumentSpec | undefined = operation.args.length === 1 ? operation.args[0] : undefined
+  const wrapped: unknown =
+    only !== undefined && only.kind === 'perfRecord' && raw !== undefined ? { record: raw } : raw
+  const supplied: unknown = wrapped === undefined ? {} : wrapped
   if (!isPlainPayload(supplied)) {
     return refuse(`${operation.name} takes a plain object of arguments`)
   }

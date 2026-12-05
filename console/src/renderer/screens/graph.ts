@@ -61,6 +61,8 @@
 import { UNAVAILABLE_MARK, formatReading, unavailable } from '../../shared/availability'
 import type { Reading, Unit } from '../../shared/availability'
 import { BUSY_SLOT_CLASS } from '../section'
+import { stageTimer } from '../perf'
+import type { StageTimer } from '../perf'
 import { sanitizeText } from '../../shared/sanitize'
 import type { Sanitized } from '../../shared/sanitize'
 import type { GraphView, PlanEstimateView, PlanNodeView, PlanRangeView, PlanStatusView, RunView } from '../../shared/schema'
@@ -69,7 +71,7 @@ import type { ElementLike } from '../app'
 import { LayoutClient } from '../graph/layout-client'
 import type { LayoutGraph, LayoutRequest, Positions, RouteSection, WorkerLike } from '../graph/layout-client'
 import { WORKER_URL } from '../graph/layout-client'
-import { GraphLayout, edgeKey, nodeKey } from '../graph/layout'
+import { GraphLayout, edgeKey, nodeKey, structureHash } from '../graph/layout'
 import { STATE_WORDS, buildGraphModel, buildScopeModel, buildWindowModel } from '../graph/model'
 import { GRAPH_SCOPE_FROM_PLAN } from '../graph/model'
 import type {
@@ -421,14 +423,12 @@ export const GRAPH_LEGEND_WORDS: readonly StateWord[] = Object.freeze(
 export const GRAPH_NODE_TITLE_LINE_CODE_POINTS = 30
 export const GRAPH_NODE_TITLE_LINES = 3
 
-/** GRAPH_ZOOM_STEP is what one scroll step multiplies the zoom by, and
- * GRAPH_PINCH_STEP the finer one a trackpad's pinch arrives as -- a pinch is a
- * continuous gesture a browser reports as many small steps, so the step it is
- * read with is small. GRAPH_ZOOM_MIN/GRAPH_ZOOM_MAX bound the result: a graph
- * zoomed past either end is a graph a person cannot find their way back from
- * with one gesture. */
+/** GRAPH_ZOOM_STEP is what one zoom gesture multiplies the zoom by -- a pinch
+ * and a Ctrl-scroll are one event in a browser (`ctrlKey`, `wheelViewGesture`),
+ * so one step serves both. GRAPH_ZOOM_MIN/GRAPH_ZOOM_MAX bound the result: a
+ * graph zoomed past either end is a graph a person cannot find their way back
+ * from with one gesture. */
 export const GRAPH_ZOOM_STEP = 1.25
-export const GRAPH_PINCH_STEP = 1.05
 export const GRAPH_ZOOM_MIN = 0.5
 export const GRAPH_ZOOM_MAX = 8
 
@@ -442,15 +442,10 @@ export const GRAPH_ZOOM_MAX = 8
  * fitting the width alone shrinks a wide picture until nothing in it can be read
  * (D735).
  *
- * **It is the scale the layout's row bound is measured at, and not a size the
- * canvas is held at** (D2900). A level is stacked into rows of `GRAPH_ROW_CARDS`
- * cards, which is as many as the pane the console opens in holds at this scale,
- * so that pane never has to draw the picture under it; the canvas is drawn at the
- * pane's own width, and a window narrower than the console opens in draws the
- * picture under this scale rather than scrolling it across. The alternative --
- * folding the picture with `elk.layered.wrapping` -- is refused: the engine
- * ignores it in a top-to-bottom picture, and wrapping folds the layers across the
- * axis a reader moves along.
+ * **It is a floor the picture is drawn at, and not a size the canvas is held
+ * at** (D2900). The canvas is drawn at the pane's own width, and a window
+ * narrower than the console opens in draws the picture under this scale rather
+ * than scrolling it across.
  */
 export const GRAPH_MIN_SCALE = 0.75
 
@@ -575,7 +570,8 @@ const GRAPH_GLOW_RADIUS = String(GRAPH_NODE_RX + GRAPH_GLOW_OFFSET)
 /**
  * GraphState is everything about the screen that is not the document: which tab
  * is chosen, which of the two drawings is up, which node is selected, which
- * finished-release chips are open, and how far the canvas is zoomed.
+ * finished-release chips are open, and where the canvas is looking (its pan and
+ * its zoom).
  *
  * It is the screen's own and it is **not** part of the layout's key: a selection,
  * an open chip or a zoom must not re-lay anything out, and GV2.3a's
@@ -593,6 +589,11 @@ export interface GraphState {
   readonly selected: string | null
   readonly expanded: readonly string[]
   readonly zoom: number
+  /** `pan` is how far the view is moved across the picture, kept beside the
+   * zoom so a redraw paints the view a gesture left rather than recentring the
+   * picture: neither is in the layout's key, so a pan or a zoom re-lays nothing
+   * out. */
+  readonly pan: GraphPan
   /** `move` is the confirmation a drag, a drop or the row's own button put up
    * (GV3.2), or `null` while no move is in hand. It is the screen's own state
    * like the other five -- the sheet is part of the drawing and not a window of
@@ -607,6 +608,9 @@ export interface GraphState {
   readonly scope: GraphScope
 }
 
+/** GRAPH_NO_PAN is the view with the picture in the frame. */
+export const GRAPH_NO_PAN: GraphPan = Object.freeze({ x: 0, y: 0 })
+
 /** GRAPH_INITIAL_STATE is the screen as it opens: every stream at once (the
  * canvas), nothing selected, no chip open, the whole picture in the frame, and
  * the **plan** scope -- the checkout this console is on is the read it can make
@@ -617,6 +621,7 @@ export const GRAPH_INITIAL_STATE: GraphState = Object.freeze({
   selected: null,
   expanded: Object.freeze([]),
   zoom: 1,
+  pan: GRAPH_NO_PAN,
   move: null,
   scope: GRAPH_SCOPE_PLAN,
 })
@@ -1175,22 +1180,31 @@ function band(factory: GraphFactory, one: StreamBand): ScreenElement {
   return group
 }
 
+/** GraphPan is how far the view is moved from the picture's own centre, in the
+ * picture's own units. It is the half of the view a zoom does not name: zoom is
+ * a scale, and a pan is a place, and a redraw paints the view from both. */
+export interface GraphPan {
+  readonly x: number
+  readonly y: number
+}
+
 /**
  * viewBoxOf is what the canvas is looking at: the whole picture scaled by the
- * zoom, around the picture's own centre, so a zoom step keeps what a person is
- * looking at in the middle of the frame.
+ * zoom around the picture's own centre, then moved by the pan, so a zoom step
+ * keeps what a person is looking at in the middle of the frame and a pan carries
+ * the view across the picture.
  *
  * `viewBox` is an attribute of the `<svg>` element, which is why zoom, pinch and
  * fit are three ways of writing one string and not three transforms: nothing
  * here needs a style. `clampZoom` bounds it, because a graph zoomed past either
  * end is a graph a person cannot find their way back from with one gesture.
  */
-export function viewBoxOf(bounds: Rect, zoom: number): string {
+export function viewBoxOf(bounds: Rect, zoom: number, pan: GraphPan = GRAPH_NO_PAN): string {
   const scale = clampZoom(zoom)
   const width = bounds.width / scale
   const height = bounds.height / scale
-  const x = bounds.x + (bounds.width - width) / 2
-  const y = bounds.y + (bounds.height - height) / 2
+  const x = bounds.x + (bounds.width - width) / 2 + pan.x
+  const y = bounds.y + (bounds.height - height) / 2 + pan.y
   return `${coord(x)} ${coord(y)} ${coord(width)} ${coord(height)}`
 }
 
@@ -1199,7 +1213,8 @@ export function viewBoxOf(bounds: Rect, zoom: number): string {
  * stored** and not only where it is drawn.
  *
  * `viewBoxOf` clamps the number it is handed, which keeps the picture drawable;
- * the entry takes every wheel step from `current.zoom` (`zoom * step`), so a
+ * `moveView` computes each zoom step from the frame and the view on the element
+ * (`zoom * step`), and the entry stores the clamped number it hands back, so a
  * screen that *kept* an unbounded number would need a hundred scrolls to come
  * back from one pinch, and each of them would draw the same clamped viewBox --
  * a control that looks stuck. Storing the bound is what makes the next step a
@@ -1207,6 +1222,142 @@ export function viewBoxOf(bounds: Rect, zoom: number): string {
  */
 export function clampZoom(zoom: number): number {
   return Math.min(GRAPH_ZOOM_MAX, Math.max(GRAPH_ZOOM_MIN, zoom))
+}
+
+/** GRAPH_FRAME_ATTRIBUTE is where the canvas keeps the picture's own frame: the
+ * `viewBox` at zoom 1. A pan or a zoom is written **onto the element it is drawn
+ * on** without a redraw, so the gesture has to know the frame the viewBox was
+ * scaled from -- the `<svg>` attribute is where that frame survives the gesture,
+ * and reading it back is what lets the next gesture land on the same picture and
+ * lets `moveView` hand the entry the pan and zoom to store. */
+export const GRAPH_FRAME_ATTRIBUTE = 'data-frame'
+
+/** ViewBoxNumbers is one `viewBox` as four numbers. */
+export interface ViewBoxNumbers {
+  readonly x: number
+  readonly y: number
+  readonly width: number
+  readonly height: number
+}
+
+/** viewBoxNumbers reads a `viewBox` string back as four numbers, and `null` for
+ * one it cannot read: an element drawn without a frame, or one a gesture wrote
+ * over. It is the read side of the notation `coord`/`viewBoxOf` write. */
+export function viewBoxNumbers(text: string): ViewBoxNumbers | null {
+  const parts = text.trim().split(/\s+/).map(Number)
+  if (parts.length !== 4 || parts.some((each) => !Number.isFinite(each))) return null
+  const [x, y, width, height] = parts as [number, number, number, number]
+  if (width <= 0 || height <= 0) return null
+  return { x, y, width, height }
+}
+
+/**
+ * ViewGesture is one pan or zoom a person made on the canvas, in the picture's
+ * own coordinates: a pan names how far the view moved, and a zoom names the
+ * factor the view's width is divided by (so `GRAPH_ZOOM_STEP` is one step in).
+ *
+ * It is a value rather than a callback because the three gestures -- a drag, a
+ * two-finger scroll and a pinch/Ctrl-scroll -- differ only in the numbers they
+ * arrive with, and the drawing they end in must be the same one
+ * (`wheelViewGesture`, `moveView`).
+ */
+export type ViewGesture =
+  | { readonly kind: 'pan'; readonly dx: number; readonly dy: number }
+  | { readonly kind: 'zoom'; readonly step: number }
+
+/** WheelViewEvent is the three fields a wheel event carries that a view gesture
+ * reads. It is `entry.ts`'s `WheelEventLike` minus the `preventDefault` the
+ * caller still needs, declared structurally so a case can drive it with an
+ * object it built. */
+export interface WheelViewEvent {
+  readonly deltaX: number
+  readonly deltaY: number
+  readonly ctrlKey: boolean
+}
+
+/**
+ * wheelViewGesture is what one wheel event means on the canvas: `ctrlKey` is a
+ * pinch or a Ctrl-scroll and zooms, and a plain two-finger scroll **pans** -- a
+ * browser reports both as a wheel event and the modifier is the only thing that
+ * tells them apart. The sign is the window's own: a scroll down moves the
+ * picture down (the content follows the fingers), and the delta's magnitude is
+ * not read for the reason `GRAPH_ZOOM_STEP` is a step and not a rate.
+ *
+ * `null` is a wheel that moved nothing.
+ */
+export function wheelViewGesture(event: WheelViewEvent): ViewGesture | null {
+  if (event.deltaY === 0 && event.deltaX === 0) return null
+  if (event.ctrlKey) return { kind: 'zoom', step: event.deltaY < 0 ? GRAPH_ZOOM_STEP : 1 / GRAPH_ZOOM_STEP }
+  return { kind: 'pan', dx: -event.deltaX, dy: -event.deltaY }
+}
+
+/**
+ * moveView applies one gesture **to the canvas element itself**: the picture's
+ * `viewBox` is rewritten in place, and no node, edge or band is rebuilt. That is
+ * the whole point of pan and zoom here -- a redraw would rebuild every element
+ * and lose the identity a gesture must not disturb (GF6).
+ *
+ * The zoom is clamped to the picture's own frame (`GRAPH_ZOOM_MIN`/
+ * `GRAPH_ZOOM_MAX` around it), and it keeps the view's centre: a step in the
+ * middle of the picture stays in the middle. A pan is bounded by nothing -- the
+ * surface is the whole picture and a person may look past its edge.
+ *
+ * A canvas with no frame to read -- one drawn before this attribute, or a
+ * gesture on an element a redraw replaced -- is left alone. The pan and zoom the
+ * gesture ended on come back (`StoredView`), so the caller can keep them and the
+ * next redraw paints the same view.
+ */
+export function moveView(canvas: ElementLike, gesture: ViewGesture): StoredView | null {
+  const frame = viewBoxNumbers(canvas.getAttribute(GRAPH_FRAME_ATTRIBUTE) ?? '')
+  const view = viewBoxNumbers(canvas.getAttribute('viewBox') ?? '')
+  if (frame === null || view === null) return null
+  const next = gesture.kind === 'pan' ? panView(view, gesture.dx, gesture.dy) : zoomView(frame, view, gesture.step)
+  canvas.setAttribute('viewBox', `${coord(next.x)} ${coord(next.y)} ${coord(next.width)} ${coord(next.height)}`)
+  return panZoomOf(frame, next)
+}
+
+/** StoredView is the view a gesture left, as the screen keeps it: the pan and the
+ * zoom a redraw paints the canvas from (`viewBoxOf`). The entry stores what
+ * `moveView` hands back, so a redraw that something else caused -- a selection,
+ * a poll, a tab -- draws the picture where the gesture put it. */
+export interface StoredView {
+  readonly pan: GraphPan
+  readonly zoom: number
+}
+
+/** panZoomOf reads a `viewBox` back into the pan and zoom it represents about a
+ * frame: the zoom is the frame's width over the view's, and the pan is how far
+ * the view's centre sits from the frame's. A zoom keeps the pan (it scales about
+ * the view's own centre), which is what lets the two be stored apart. */
+export function panZoomOf(frame: ViewBoxNumbers, view: ViewBoxNumbers): StoredView {
+  return {
+    zoom: frame.width / view.width,
+    pan: {
+      x: view.x + view.width / 2 - (frame.x + frame.width / 2),
+      y: view.y + view.height / 2 - (frame.y + frame.height / 2),
+    },
+  }
+}
+
+/** panView is a view moved by a delta in the picture's own units. */
+function panView(view: ViewBoxNumbers, dx: number, dy: number): ViewBoxNumbers {
+  return { x: view.x + dx, y: view.y + dy, width: view.width, height: view.height }
+}
+
+/** zoomView is a view scaled by a factor, centred on the view it replaces, with
+ * its width bounded so the scale stays inside `GRAPH_ZOOM_MIN`/`GRAPH_ZOOM_MAX`
+ * of the picture's frame. The ratio is kept, so a picture drawn to a frame's
+ * aspect stays that aspect at every step. */
+function zoomView(frame: ViewBoxNumbers, view: ViewBoxNumbers, step: number): ViewBoxNumbers {
+  const zoom = frame.width / view.width
+  const width = frame.width / clampZoom(zoom * step)
+  const height = width * (view.height / view.width)
+  return {
+    x: view.x + (view.width - width) / 2,
+    y: view.y + (view.height - height) / 2,
+    width,
+    height,
+  }
 }
 
 /**
@@ -1487,14 +1638,19 @@ function stage(factory: ScreenFactory, picture: GraphPicture, drawing: ScreenEle
  * canvasPane is the box the canvas is read through, and it **never scrolls
  * across** (D2900): the canvas is drawn at the pane's own width (`width: 100%`)
  * and the picture scales with it, so a window narrower than the console opens in
- * draws the picture smaller rather than sideways. The picture is read top to
- * bottom and grows downward; it is the **page** around the pane that scrolls,
- * carrying this box and the picture with it, because nothing bounds the pane's
- * height.
+ * draws the picture smaller rather than sideways.
+ *
+ * **It is a pan surface with a fixed height, and it never scrolls at all.** The
+ * pane clips the picture (`overflow: hidden`), and the picture is moved by drag,
+ * two-finger scroll, pinch and Ctrl-scroll, each writing the canvas's `viewBox`
+ * in place rather than rebuilding it (`moveView`). A fixed height is what lets a
+ * pan look past the picture's top and bottom edges; before GF6 nothing bounded
+ * the pane and the page carried the whole picture down.
  *
  * **It is drawn around the canvas and around nothing else.** The list is not a
  * picture and has no width of its own to keep, and the coordinator scope draws
- * no canvas at all, so neither of them grows a scroll area it never uses.
+ * no canvas at all, so neither of them grows a clip or a pan surface it never
+ * uses.
  *
  * The overflow is the stylesheet's (`flight-deck.css`): the pane is a box, and
  * what a box does with its overflow is a rule rather than a value this file can
@@ -1733,7 +1889,11 @@ function canvas(factory: GraphFactory, picture: GraphPicture): ScreenElement | n
   const svg = makeNS(factory, 'svg', 'graph-canvas')
   svg.setAttribute('role', 'group')
   svg.setAttribute('aria-label', GRAPH_CANVAS_LABEL)
-  svg.setAttribute('viewBox', viewBoxOf(bounds, picture.state.zoom))
+  svg.setAttribute('viewBox', viewBoxOf(bounds, picture.state.zoom, picture.state.pan))
+  // The frame a gesture scales from: the whole picture at zoom 1, kept beside
+  // the viewBox so a pan or a zoom can be written onto this element without a
+  // redraw (`moveView`).
+  svg.setAttribute(GRAPH_FRAME_ATTRIBUTE, viewBoxOf(bounds, 1))
   // The canvas's own size, as geometry rather than a style (`style-src 'self'`
   // backs none): the whole picture at `GRAPH_MIN_SCALE`. It is the element's
   // **intrinsic size**, which is the ratio the stylesheet's `width: 100%` and
@@ -1797,19 +1957,73 @@ function drawPlan(
  * that has not finished, plus the tasks of a finished release whose chip is open.
  *
  * A finished release's tasks are **not** drawn while its chip is shut -- that is
- * what the chip is for -- and the layout still placed them, which leaves the room
- * they take empty rather than moving every other box when a chip opens. A task
- * the plan gives no version is not a finished release's and is always drawn.
+ * what the chip is for -- and they are not laid out either (`layoutModel`), so a
+ * shut chip costs the picture nothing and opening one lays out the column that
+ * owns it. A task the plan gives no version is not a finished release's and is
+ * always drawn.
  */
 function visibleNodes(picture: GraphPicture, plan: GraphPlan): ReadonlySet<string> {
-  const finished = finishedVersions(picture.model, plan.id)
-  const expanded = new Set(picture.state.expanded)
+  return shownNodes(picture.model, plan, picture.state.expanded)
+}
+
+/**
+ * shownNodes is `visibleNodes` at its own level: which of a plan's nodes the
+ * engine and the canvas are given, out of the model, the plan and the chips the
+ * operator has open. The screen asks it twice and for two different things --
+ * what to lay out (`layoutModel`) and what to draw (`drawPlan`) -- so the two
+ * can never disagree about a task a shut chip hides.
+ */
+function shownNodes(model: GraphModel, plan: GraphPlan, expanded: readonly string[]): ReadonlySet<string> {
+  const finished = finishedVersions(model, plan.id)
+  const open = new Set(expanded)
   const shown = new Set<string>()
   for (const node of plan.nodes) {
-    if (finished.has(node.release) && !expanded.has(releaseKey(plan.id, node.release))) continue
+    if (finished.has(node.release) && !open.has(releaseKey(plan.id, node.release))) continue
     shown.add(nodeKey(plan.id, node.id))
   }
   return shown
+}
+
+/**
+ * layoutModel is the graph the engine is asked about: the model with the nodes a
+ * shut chip hides taken out, and the edges whose two ends are not both drawn with
+ * them (D3717, F28).
+ *
+ * **A hidden node is not laid out.** The canvas does not draw a finished
+ * release's tasks until its chip is open (`shownNodes`), so placing them would
+ * ask the engine for boxes nobody sees -- and, before the layout was layered, a
+ * thousand of them were the phantom-edged rows the row wrap existed for. What a
+ * chip costs when it opens is this column's own structure hash changing and that
+ * one stream being laid out again, which is the cache's ordinary work. The model
+ * itself is untouched: the list drawing still spells every task of every plan.
+ */
+function layoutModel(model: GraphModel, state: GraphState): GraphModel {
+  const columns = model.columns.map((column) => ({
+    ...column,
+    plans: column.plans.map((plan) => {
+      const shown = shownNodes(model, plan, state.expanded)
+      if (shown.size === plan.nodes.length) return plan
+      const nodes = plan.nodes.filter((node) => shown.has(nodeKey(plan.id, node.id)))
+      const kept = new Set(nodes.map((node) => node.id))
+      return { ...plan, nodes, edges: plan.edges.filter((edge) => kept.has(edge.from) && kept.has(edge.to)) }
+    }),
+  }))
+  return { ...model, columns }
+}
+
+/**
+ * shapeOf is the structure of the picture the engine would be asked about, as
+ * one string: every column's own hash (`structureHash`), in the picture's own
+ * order, joined. It is the key `GraphLayout` caches its runs by, joined so that
+ * one string covers the whole picture.
+ *
+ * **The screen keeps the positions it holds against this** (D3717): a read whose
+ * shape is the one already laid out paints with the positions in hand and asks
+ * the engine nothing, and a read that changed which nodes the engine is given (a
+ * chip, a page, a tab, a plan task) is the one that lays out.
+ */
+function shapeOf(model: GraphModel): string {
+  return model.columns.map(structureHash).join('|')
 }
 
 /**
@@ -1989,12 +2203,13 @@ function cardTitle(node: GraphNode): string {
  * design's §5.1 rule 2 and gap 7 leave the console no URL to build, so the pull
  * request is a number and its reason.
  *
- * **A window's own two cards are drawn by this same function** (GW3): their
- * title is the count they state ("7 done", "+4 more"), they have no words and no
- * run, and they carry `data-page` (which of the two they are) and `data-expand`
- * (whether a page is still left behind them) beside the hooks above. That is the
- * point of drawing them as nodes at all -- they are placed by the engine with the
- * tasks they belong to -- and it is why one function draws both.
+ * **A window's own cards are drawn by this same function** (GW3, D3709): their
+ * title is the count they state ("7 done", "+4 more", "3 quiet plans"), they have
+ * no words and no run, and they carry `data-page` (which card it is) and
+ * `data-expand` (whether a page is still left behind it) beside the hooks above.
+ * That is the point of drawing them as nodes at all -- they are placed by the
+ * engine with the tasks they belong to -- and it is why one function draws both
+ * a task and a card.
  *
  * Its `role` is what the keyboard does with it, and nothing else: where there is
  * a run or a page to open, Enter and Space open it and the card is a `button`;
@@ -2799,6 +3014,11 @@ export class GraphScreen {
   private pages: readonly WindowPage[] = []
   private model: GraphModel | null = null
   private positions: Positions | null = null
+  /** laidOut is the shape (`shapeOf`) the positions above were laid out for, or
+   * `null` when nothing has been placed. It is what makes a read of an unchanged
+   * graph a paint rather than a layout (D3717): `positions` is *the picture's*
+   * and only valid for the structure it was asked about. */
+  private laidOut: string | null = null
   /** notice is the sentence a **chosen** scope was refused with (T3), drawn
    * inside the drawing under the control that chose it: a read's own refusal
    * belongs where its scope was chosen, not on a screen that would take the
@@ -2853,8 +3073,18 @@ export class GraphScreen {
    * because each carries the document its own read answered with. The notice
    * defaults to `null` -- a read that was not refused says nothing -- and it is
    * per drawing rather than per screen, so the drawing that follows a refusal
-   * without one does not wear the refusal's sentence. */
-  async load(document: PlanStatusView, runs: readonly string[], notice: string | null = null): Promise<ScreenElement | null> {
+   * without one does not wear the refusal's sentence.
+   *
+   * **`timer` is the load's stage record** (C-PERF): the entry makes one for the
+   * read it is drawing and hands it in, so the `fetch` it measured and this
+   * screen's `transform`, `layout` and `render` are one record. Every door here
+   * takes one and makes its own when it is not given one. */
+  async load(
+    document: PlanStatusView,
+    runs: readonly string[],
+    notice: string | null = null,
+    timer: StageTimer = stageTimer('graph'),
+  ): Promise<ScreenElement | null> {
     this.state = { ...this.state, scope: GRAPH_SCOPE_PLAN }
     this.document = document
     this.window = null
@@ -2863,7 +3093,7 @@ export class GraphScreen {
     this.feed = []
     this.drawnStages = ''
     this.notice = notice
-    return this.build()
+    return this.build(timer)
   }
 
   /**
@@ -2894,16 +3124,23 @@ export class GraphScreen {
    * and the model ignores it, and a reader who switches back to the full document
    * finds the stream they had chosen.
    */
-  async loadWindow(window: PlanWindowDocument, notice: string | null = null): Promise<ScreenElement | null> {
+  async loadWindow(
+    window: PlanWindowDocument,
+    notice: string | null = null,
+    timer: StageTimer = stageTimer('graph'),
+  ): Promise<ScreenElement | null> {
     this.state = { ...this.state, scope: GRAPH_SCOPE_PLAN }
     this.window = window
-    const carried = new Set(window.plans.map((plan) => plan.plan))
+    // A quiet plan is not one of the window's `plans` entries, and a page read
+    // for one is a page of this window all the same (D3709): the fold's own ids
+    // are part of what the window carries.
+    const carried = new Set([...window.plans.map((plan) => plan.plan), ...(window.quiet?.plans ?? [])])
     this.pages = this.pages.filter((page) => carried.has(page.plan))
     this.document = null
     this.feed = []
     this.drawnStages = ''
     this.notice = notice
-    return this.build()
+    return this.build(timer)
   }
 
   /**
@@ -2954,13 +3191,14 @@ export class GraphScreen {
     request: WindowExpand,
     page: PlanWindowDocument,
     notice: string | null = null,
+    timer: StageTimer = stageTimer('graph'),
   ): Promise<ScreenElement | null> {
     if (this.window === null) return null
     this.notice = notice
     const answered = page.plans.find((plan) => plan.plan === request.expand)
     if (answered === undefined) return this.redraw()
     this.pages = [...this.pages, { plan: request.expand, node: request.node ?? null, page: answered }]
-    return this.build()
+    return this.build(timer)
   }
 
   /**
@@ -3046,12 +3284,16 @@ export class GraphScreen {
    * answered -- the sentence was about a read that did not answer, and the entry
    * hands the scope's own sentence (usually none) back with the document.
    */
-  decorateMerges(document: PlanStatusView, notice: string | null = null): Promise<ScreenElement | null> {
+  decorateMerges(
+    document: PlanStatusView,
+    notice: string | null = null,
+    timer: StageTimer = stageTimer('graph'),
+  ): Promise<ScreenElement | null> {
     this.document = document
     this.window = null
     this.pages = []
     this.notice = notice
-    return this.build()
+    return this.build(timer)
   }
 
   /**
@@ -3079,9 +3321,16 @@ export class GraphScreen {
 
   /**
    * change applies one state change and answers the drawing it makes, **without
-   * asking the layout anything at all**: the view, the selection, the open chips
-   * and the zoom are the screen's own, none of them is in the structure hash, and
-   * `redraw` is a function of what the last read already placed.
+   * asking the layout anything at all**: the view, the selection and the zoom are
+   * the screen's own, none of them is in the structure hash, and `redraw` is a
+   * function of what the last read already placed.
+   *
+   * **An open chip is answered here too, and it is the half that is not the whole
+   * of the gesture** (D3717): the chip's own state -- which is what the button
+   * says and what the list draws -- is this screen's and flips in the frame it
+   * was pressed in, and the tasks it reveals are not in the picture the engine
+   * was handed (`layoutModel`), so `revealed` below is the ask that places them.
+   * A control answered in the frame it happened in, with the work behind it.
    *
    * A **tab** is deliberately not one of them and is not accepted here. Choosing
    * a tab changes which plans the model holds, and with it the graph the engine
@@ -3095,6 +3344,31 @@ export class GraphScreen {
   change(part: Omit<Partial<GraphState>, 'tab' | 'scope'>): ScreenElement | null {
     this.state = { ...this.state, ...part, zoom: clampZoom(part.zoom ?? this.state.zoom) }
     return this.redraw()
+  }
+
+  /**
+   * revealed is the layout the chips just opened or shut need: the tasks a chip
+   * now shows are placed, and the plan that owns the chip is the only column the
+   * engine runs again (D3717).
+   *
+   * **It is `build` and not `redraw`**, and that is the difference GF4 makes: a
+   * shut chip's tasks are not in the picture the engine is handed, so the chip
+   * set is part of the structure (`layoutModel`), and a `change` that flipped one
+   * left the canvas with no positions for what it reveals. The entry draws that
+   * flip in the frame it happened in (`change`) and then draws this: the same
+   * picture, with the plan's own box and tasks in it.
+   */
+  revealed(): Promise<ScreenElement | null> {
+    return this.build()
+  }
+
+  /** view keeps the pan and zoom a gesture left, and draws nothing. The gesture
+   * already wrote the canvas's `viewBox` in place (`moveView`), so a redraw here
+   * would rebuild the very tree the gesture kept; what this stores is what the
+   * **next** redraw -- a selection, a poll, a tab -- paints the view from, so a
+   * gesture is not recentred away by something else's redraw. */
+  view(pan: GraphPan, zoom: number): void {
+    this.state = { ...this.state, pan, zoom: clampZoom(zoom) }
   }
 
   /** noticed is the entry's own sentence about the scope in hand -- a scope read
@@ -3180,6 +3454,7 @@ export class GraphScreen {
     this.scopeView = null
     this.model = null
     this.positions = null
+    this.laidOut = null
     this.feed = []
     this.drawnStages = ''
     this.notice = null
@@ -3194,26 +3469,68 @@ export class GraphScreen {
     this.layout.dispose()
   }
 
-  private async build(): Promise<ScreenElement | null> {
+  private async build(timer: StageTimer = stageTimer('graph')): Promise<ScreenElement | null> {
     if (this.disposed) return null
+    const began = Date.now()
     const built = this.builtModel()
     if (built === null) return null
     const model = this.deps.costWithheld === true ? estimateCostsWithheld(built) : built
+    const laid = layoutModel(model, this.state)
+    timer.stage('transform', Date.now() - began)
+    const shape = shapeOf(laid)
     const ticket = (this.asked += 1)
-    let positions: Positions
+    // **The model is in hand before the engine is asked** (D3717, F27). The
+    // drawing the last read made is replaced by this one in the frame it
+    // arrived in, and the layout's answer only fills in what it placed; setting
+    // both after the await is what left the previous screen up for as long as a
+    // cold layout took.
+    this.model = model
+    if (shape === this.laidOut) {
+      // **The graph did not change**, so the positions in hand are the ones this
+      // picture needs: the engine is asked nothing at all, and the read is a
+      // paint (a stage moved, a run list landed, a notice arrived). `layout` is
+      // therefore not one of the stages this load reports, which is what the
+      // contract means by a cached paint laying nothing out.
+      return this.painted(timer)
+    }
+    const waited = Date.now()
+    let positions: Positions = { nodes: [], edges: [] }
+    let placed = false
     try {
-      positions = await this.layout.positions(model)
+      positions = await this.layout.positions(laid)
+      placed = true
     } catch {
       // A worker that answered something undrawable, or one that failed: the
       // model is still a graph and the list view of it is still true, so the
       // drawing falls back to the list with `GRAPH_NO_CANVAS` rather than to a
-      // refusal screen. The canvas is the only thing lost.
-      positions = { nodes: [], edges: [] }
+      // refusal screen. The canvas is the only thing lost. The shape is **not**
+      // recorded as laid out: what is in hand is no layout at all, and the next
+      // read of the same graph asks again.
     }
+    timer.stage('layout', Date.now() - waited)
     if (ticket !== this.asked || this.disposed) return null
-    this.model = model
     this.positions = positions
-    return this.redraw()
+    // What was in hand is no longer a layout of anything once a run has failed,
+    // so the shape it was held for must not stay: the next read of that shape
+    // would paint with the empty positions above.
+    this.laidOut = placed ? shape : null
+    return this.painted(timer)
+  }
+
+  /** painted answers the drawing for the model and positions in hand, and closes
+   * the load's record with the two stages left: the drawing is `render`, and the
+   * node count is what the picture draws. */
+  private painted(timer: StageTimer): ScreenElement | null {
+    const began = Date.now()
+    const element = this.redraw()
+    timer.stage('render', Date.now() - began)
+    const model = this.model
+    let nodes = 0
+    if (model !== null) {
+      for (const column of model.columns) for (const plan of column.plans) nodes += plan.nodes.length
+    }
+    timer.finish(nodes)
+    return element
   }
 
   /** builtModel is the model the document in hand makes: the plan document's,

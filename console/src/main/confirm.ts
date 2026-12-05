@@ -19,7 +19,8 @@
 // *subject* -- `ConfirmSubject`, the union of a frozen launch's view, a settings
 // edit's entry form, the diff that replaces it in the same window, a setup's own
 // view, a models write's own view (MW1), an image write's own view (MW2), the
-// fleet halt's own question (HM2) and the licence editor's one field (ED2a) --
+// fleet halt's own question (HM2), the licence editor's one field (ED2a) and the
+// halt's outcome phase (D3701, which is not a question but is the same window) --
 // and the gates a question carries:
 // the tick a widening needs (D1109, `CONFIRM_TICK_NEEDED`, which the settings
 // edit and the models write are the two of), the entry form's answer being a
@@ -79,6 +80,7 @@ import type { BrowserWindow, BrowserWindowConstructorOptions, Session } from 'el
 
 import type { ConfirmSubject, LaunchConfirmer, SettingsConfirmView } from './launch'
 import type { LicenceEntryView } from './launch'
+import type { HaltOutcomeView } from '../shared/halt'
 import { MAX_LICENCE_KEY_LENGTH } from './licence'
 import type { LicenceSaveResult } from './licence-store'
 import type { LicenceConfirmer } from './licenceedit'
@@ -131,19 +133,40 @@ export const DECLINING_MANAGE_ADD_CONFIRMER: ManageAddConfirmer = Object.freeze(
   close: (): void => undefined,
 })
 
+/** HaltOutcomeConfirmer is the fleet halt's **outcome phase** (D3701): it opens
+ * the same confirmation window on the line a finished halt ended with -- a halt
+ * that happened, or a kill the CLI refused -- with one Close button. It is a seam
+ * of its own rather than a widening of `LaunchConfirmer`, because what it opens
+ * is not a question: nothing is answered and no argv is behind it, so a caller
+ * cannot mistake it for a yes to be confirmed. */
+export interface HaltOutcomeConfirmer {
+  showOutcome(view: HaltOutcomeView): void
+}
+
+/** DECLINING_HALT_OUTCOME_CONFIRMER is the fail-closed half of that seam, for
+ * `DECLINING_CONFIRMER`'s reason: before `main` has built the window there is
+ * none to show an outcome in. It draws nothing rather than inventing a line, and
+ * it is unreachable in practice -- a halt cannot be asked for before the window
+ * exists, because its own confirm phase is declined until then. */
+export const DECLINING_HALT_OUTCOME_CONFIRMER: HaltOutcomeConfirmer = Object.freeze({
+  showOutcome: (_view: HaltOutcomeView): void => undefined,
+})
+
 /** ConfirmWindowSeams is what `createConfirmWindow` answers with: the launch's
  * one-question seam (`LaunchConfirmer`), the settings editor's two-phase one
  * (`SettingsEditorConfirmer`), the licence editor's one-paste one
- * (`LicenceConfirmer`) and the Manage writes' two-phase one (`ManageAddConfirmer`),
- * over **one** window (D1115, D2902, ED2a, ED3). The entry
- * point hands the one object to all four, which is what makes "one modal" a
+ * (`LicenceConfirmer`), the Manage writes' two-phase one (`ManageAddConfirmer`)
+ * and the fleet halt's outcome phase (`HaltOutcomeConfirmer`),
+ * over **one** window (D1115, D2902, ED2a, ED3, D3701). The entry
+ * point hands the one object to all five, which is what makes "one modal" a
  * property of the process rather than a promise each caller keeps; the seams
  * share `close`, so an installation that moves reaches whichever question
  * is on screen. */
 export type ConfirmWindowSeams = LaunchConfirmer &
   SettingsEditorConfirmer &
   LicenceConfirmer &
-  ManageAddConfirmer
+  ManageAddConfirmer &
+  HaltOutcomeConfirmer
 
 /** CONFIRM_CHANNEL_PREFIX is the whole of this window's IPC surface, and it is a
  * prefix of its own: neither the dashboard's `fugaro:console/` nor the picker's
@@ -251,6 +274,14 @@ export const CONFIRM_NOT_SETTLED = 'the edit did not reach a confirmation: nothi
  * `CONFIRM_NOT_YET`. */
 export const CONFIRM_TICK_NEEDED = 'this confirmation raises a limit: tick the box that says so before confirming'
 
+/** OpenSubject is every subject one confirmation window may be opened for: the
+ * ten questions of `ConfirmSubject`, and the fleet halt's **outcome phase**
+ * (`HaltOutcomeView`, D3701), which is not a question -- nothing is asked and
+ * nothing is answered -- but is the same window, one line and one Close button.
+ * It is a local union rather than a member of `ConfirmSubject` because that
+ * union is the questions the window asks, and an outcome is not one. */
+type OpenSubject = ConfirmSubject | HaltOutcomeView
+
 /** confirmSubjectID is the one spelling of "which window this is", read by
  * `close`, by `settle` and by nothing else. A launch's identity is its run id,
  * which is what every caller of `close` before this task passed; both of a
@@ -271,8 +302,11 @@ export const CONFIRM_TICK_NEEDED = 'this confirmation raises a limit: tick the b
  * `licenceConfirmID(project)`, defined beside its own flow (`licenceedit.ts`) for
  * the same reason and with a prefix of its own for the same one: a settings
  * window and a licence window are two questions about one project, and a cancel
- * meant for either must reach neither of the other. */
-export function confirmSubjectID(subject: ConfirmSubject): string {
+ * meant for either must reach neither of the other. The fleet halt's outcome
+ * phase is `haltConfirmID(project)` too (D3701): it is the same window's own
+ * subject, opened after the question it answers, and the two are never on screen
+ * at once. */
+export function confirmSubjectID(subject: OpenSubject): string {
   if (subject.kind === 'launch') return subject.runId
   if (subject.kind === 'setup') return setupConfirmID(subject.project)
   if (subject.kind === 'models-add') return modelsAddConfirmID(subject.project)
@@ -280,6 +314,7 @@ export function confirmSubjectID(subject: ConfirmSubject): string {
   if (subject.kind === 'image-add') return imageAddConfirmID(subject.project)
   if (subject.kind === 'image-add-entry') return imageAddConfirmID(subject.project)
   if (subject.kind === 'halt') return haltConfirmID(subject.project)
+  if (subject.kind === 'halt-outcome') return haltConfirmID(subject.project)
   if (subject.kind === 'licence-entry') return licenceConfirmID(subject.project)
   return settingsConfirmID(subject.project)
 }
@@ -290,7 +325,7 @@ export function confirmSubjectID(subject: ConfirmSubject): string {
  * is answerable on its own, which is why this is a function over the subject
  * rather than a second `if` at the call site: a subject that grows a tick is one
  * line here and a check that cannot be forgotten in the handler. */
-function widenAnswerable(subject: ConfirmSubject, ticked: boolean): boolean {
+function widenAnswerable(subject: OpenSubject, ticked: boolean): boolean {
   if (subject.kind === 'settings') return settingsConfirmAnswerable(subject, ticked)
   if (subject.kind === 'models-add') return modelsAddConfirmAnswerable(subject, ticked)
   return true
@@ -435,7 +470,7 @@ type AnswerReply = { readonly ok: true; readonly data: unknown } | { readonly ok
  * else ever changes it, and the frozen subject it is replaced with was built by
  * `settingsView` before the flow asked for it. */
 interface ConfirmEntry {
-  subject: ConfirmSubject
+  subject: OpenSubject
   readonly decide: (answer: SettingsEditorAnswer) => void
   readonly window: BrowserWindow
   readonly contents: BrowserWindow['webContents']
@@ -550,8 +585,12 @@ export function createConfirmWindow(deps: ConfirmWindowDeps): ConfirmWindowSeams
    * questions have different consequences -- a yes spawns the write's argv, a
    * submit only starts a dry run -- and because the subject the window holds is
    * what says which one is on screen. */
-  function phaseTakes(subject: ConfirmSubject, answer: ConfirmAnswer): boolean {
+  function phaseTakes(subject: OpenSubject, answer: ConfirmAnswer): boolean {
     if (answer.answer === 'no') return true
+    // The fleet halt's outcome phase asks nothing (D3701): the window states a
+    // line and offers one Close, and the Close is the `no` above. A yes or a
+    // submit to it is refused rather than guessed at.
+    if (subject.kind === 'halt-outcome') return false
     // The licence editor is answered with a **submit** too (ED2a), and for the
     // entry form's reason: what it carries is the text the operator typed, not a
     // yes. It is its own line rather than a second condition on the one above
@@ -768,7 +807,7 @@ export function createConfirmWindow(deps: ConfirmWindowDeps): ConfirmWindowSeams
    * the window's gates let through and with nothing else.
    */
   function openWindow(
-    subject: ConfirmSubject,
+    subject: OpenSubject,
     decide: (answer: SettingsEditorAnswer) => void,
     licenceSave: ((key: string) => LicenceSaveResult) | null = null,
   ): void {
@@ -906,6 +945,23 @@ export function createConfirmWindow(deps: ConfirmWindowDeps): ConfirmWindowSeams
      */
     askAdd(subject: ManageAddEntryView, decide: (answer: SettingsEditorAnswer) => void): void {
       openWindow(subject, decide)
+    },
+
+    /**
+     * showOutcome is the fleet halt's outcome phase (D3701): the same window,
+     * opened on the line a finished halt ended with -- a halt that happened, or a
+     * kill the CLI refused -- and one Close button. It is opened by
+     * `main/halt.ts`'s factory through `HaltDeps.showOutcome`, so a halt asked for
+     * from the native menu (which draws no line of its own) is still reported.
+     *
+     * Nothing is answered here: the Close is the `no` that takes the window away,
+     * and `phaseTakes` refuses every other answer to it. The `decide` is a no-op
+     * for the same reason -- there is no flow waiting on this window -- and it is
+     * passed rather than left out because `openWindow` is one path for every
+     * subject.
+     */
+    showOutcome(view: HaltOutcomeView): void {
+      openWindow(view, () => undefined)
     },
 
     /**

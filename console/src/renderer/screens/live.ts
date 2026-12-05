@@ -56,6 +56,7 @@ import {
 } from '../../shared/availability'
 import type { Reading, Sample } from '../../shared/availability'
 import { launcherFull } from '../../shared/launcher'
+import { shortRepos } from '../../shared/repos'
 import { rigorModeWord } from '../../shared/rigor'
 import type { RigorView } from '../../shared/rigor'
 import { isMarkerText, sanitizeText } from '../../shared/sanitize'
@@ -65,8 +66,11 @@ import { PAUSED_STATUS, authModeOf } from '../../shared/schema'
 import type { BurnView, FinishedView, KillView, LiveDocument, RunsListRow, RunView, TotalsView } from '../../shared/schema'
 import { putReading, putText } from '../app'
 import type { ElementLike } from '../app'
+import { clip } from '../clip'
 import { BUSY_SLOT_CLASS } from '../section'
 import { disabledWrite } from '../writes'
+import { applyLiveView, liveViewSession, renderLiveFilterBar } from './live-filter'
+import type { LiveSort, LiveSortColumn } from './live-filter'
 
 // ---------------------------------------------------------------------------
 // The thresholds.
@@ -109,13 +113,12 @@ export const LIVE_HOUR_WINDOW_SECONDS = 60 * 60
  * times the burn history's, for a window twelve times as long. */
 export const LIVE_HOUR_MAX_SAMPLES = 4096
 
-/** The two words that tell the two sparklines apart: their windows, as a person
- * says them. They are module constants rather than a ternary inside the drawing
- * because a screen's text is written by `literal`, and this file's every
- * `literal` argument is a constant, a literal or a ternary of two literals with
- * no comparison in its condition (`screen-literals.test.ts`). */
-export const LIVE_BURN_WINDOW_WORD = '5 min'
-export const LIVE_HOUR_WINDOW_WORD = '1 h'
+/** LIVE_REPOS_MAX is how many repository names a run's REPOS cell writes before
+ * it counts the rest (`api, web +2`, D3705). It is the contract's `max` for
+ * `ShortRepos`/`shortRepos` (C-REPOS): two names and a count, the example the
+ * owner's ruling and the spec carry. The cell is one column of a table drawn in
+ * a window, and the full list is on the cell's `title`. */
+export const LIVE_REPOS_MAX = 2
 
 /** LIVE_STALE_AFTER_SECONDS is `internal/watch/state.go`'s `StaleAfter`: the
  * 45 s after which the design's header calls the connection stale. */
@@ -374,6 +377,19 @@ const FAILED_FLAG: RunFlag = Object.freeze({
   name: 'failed',
   tone: 'alarm',
   because: 'the runner died before it wrote anything: no registry entry will appear',
+})
+/** KILLED_FLAG is the one fact a run's row carries from its repository's own
+ * kill state (`JSONRepo.Kill`, D3704): the run's repository is killed, so no
+ * new work for it will launch. It is **not** a flag `runFlags` derives -- the
+ * kill belongs to the repository the run is in and not to the run -- so
+ * `rowOf` appends it when the document's `repos[]` says so. It is amber and not
+ * an alarm: the run that is already going is not itself in trouble, and a
+ * person scanning for a red heartbeat should not have every row of a killed
+ * repository painted the same alarm. */
+export const KILLED_FLAG: RunFlag = Object.freeze({
+  name: 'killed',
+  tone: 'amber',
+  because: "this run's repository is killed, so no new work for it will launch",
 })
 
 /** runFlags is every flag on a run, in the order the design lists them. */
@@ -725,6 +741,12 @@ export interface LiveRunRow {
    * cannot be told apart by any suffix of an ID they both carry
    * (`shared/shortid.ts`). */
   readonly slug: string
+  /** allRepos is every repository the run touches, the one it writes first and
+   * its read-only context repositories after it (`all_repos`, D3705; C-REPOS).
+   * It is what the REPOS column draws, shortened (`shortRepos`); a run whose
+   * document carries no `all_repos` -- an older CLI -- carries the one
+   * repository its own `repo` names, so the column reads the same either way. */
+  readonly allRepos: readonly string[]
   readonly title: string
   readonly stage: string
   readonly round: string
@@ -1020,6 +1042,13 @@ export interface LiveModel {
    * and showing them rather than dropping them is the whole point of the
    * field: a row the console cannot place is still a run that is spending. */
   readonly orphans: readonly LiveRunRow[]
+  /** runs is every run the document lists, in the document's own order (which
+   * is `watch`'s `sortRuns`: earliest start first, then the run id). **It is
+   * the flat list the Live table draws** (D3704): one table, every run, no
+   * repository panels. It is the same rows `repos[].runs` and `orphans` carry,
+   * in the one order the CLI fixed -- a list built from the panels would be
+   * grouped by repository, which is the shape this field exists to drop. */
+  readonly runs: readonly LiveRunRow[]
   /** review is the feed's `ready[]` -- the finished runs whose outcome is
    * `ready`, newest first -- capped at `LIVE_REVIEW_CAP`. It is the CLI's own
    * "Ready for your review" list (`internal/watch/filter.go`'s
@@ -1102,13 +1131,17 @@ export function feedReading(feed: FeedHealth): Reading {
   return measured(feed.seconds)
 }
 
-/** rowOf builds one run row. */
-function rowOf(run: RunView, rigor: ReadonlyMap<string, RigorView>): LiveRunRow {
-  const flags = runFlags(run)
+/** rowOf builds one run row. `killed` is whether the document's `repos[]`
+ * marks this run's repository killed (D3704), which the caller reads off the
+ * document -- the flag belongs to the repository and not to the run. */
+function rowOf(run: RunView, rigor: ReadonlyMap<string, RigorView>, killed: boolean): LiveRunRow {
+  const flags = [...runFlags(run)]
+  if (killed) flags.push(KILLED_FLAG)
   const age = run.ageSeconds.value
   return {
     run: run.run,
     slug: run.slug,
+    allRepos: run.allRepos.length > 0 ? run.allRepos : [run.repo],
     title: run.title,
     stage: run.stage,
     round: run.round,
@@ -1289,7 +1322,7 @@ const MARK_DANGER = 'danger'
  * beside `stateWordInto` because the status cell has to *compare* a flag's name
  * with the word it draws, and a comparison against a second copy of the word
  * would be a comparison that can drift from the one on screen. */
-function stateWord(state: RunState): string {
+export function stateWord(state: RunState): string {
   if (state === 'queued') return RUN_QUEUED_WORD
   if (state === 'failed') return RUN_FAILED_WORD
   if (state === 'lost') return RUN_LOST_WORD
@@ -1300,7 +1333,7 @@ function stateWord(state: RunState): string {
 /** stateWordInto writes the console's word for a run's state into an element.
  * It keeps the five branches rather than drawing `stateWord(state)`: each branch
  * names its constant at the sink, which is the shape the vocabulary scan reads. */
-function stateWordInto(element: ScreenElement, state: RunState): void {
+export function stateWordInto(element: ScreenElement, state: RunState): void {
   if (state === 'queued') literal(element, RUN_QUEUED_WORD)
   else if (state === 'failed') literal(element, RUN_FAILED_WORD)
   else if (state === 'lost') literal(element, RUN_LOST_WORD)
@@ -1423,7 +1456,13 @@ export function buildLiveModel(
   // backwards -- the CLI leaves it absent for a record with no `StartedAt`,
   // which `sortRuns` orders first as the smallest start, and it clamps a start
   // in the future to zero, which `sortRuns` still orders by the real stamp.
-  const runRows = document.runs.map((run) => rowOf(run, rigor))
+  // A run's repository is killed or it is not: the document's `repos[]` is the
+  // only place that fact lives, and a run row carries it as a flag (D3704). The
+  // set is read once, by slug, and every run of that repository -- a live one, a
+  // queued one -- carries it, because the kill stops new work whatever the run
+  // itself is doing.
+  const killedSlugs = new Set(document.repos.filter((repo) => repo.kill !== null).map((repo) => repo.slug))
+  const runRows = document.runs.map((run) => rowOf(run, rigor, killedSlugs.has(run.slug)))
 
   const repos: LiveRepoRow[] = document.repos.map((repo) => {
     const burn = burnReading(repo.burn)
@@ -1554,6 +1593,7 @@ export function buildLiveModel(
     },
     repos,
     orphans,
+    runs: runRows,
     review: review.slice(0, LIVE_REVIEW_CAP),
     reviewCount: review.length,
     paused,
@@ -1855,7 +1895,7 @@ export interface LiveFactory extends ScreenFactory {
 // element whose navigating, resource, `style` and `on*` attributes throw.
 
 /** make is a fresh element with its classes. */
-function make(factory: ScreenFactory, tag: string, ...classes: string[]): ScreenElement {
+export function make(factory: ScreenFactory, tag: string, ...classes: string[]): ScreenElement {
   const element = factory.create(tag)
   element.setAttribute('class', classes.join(' '))
   return element
@@ -1877,13 +1917,13 @@ function makeNS(factory: LiveFactory, tag: string, ...classes: string[]): Screen
  * Nothing a job wrote ever reaches this function, and that is a property of
  * this file rather than of the string.
  */
-function literal(element: ScreenElement, text: string): ScreenElement {
+export function literal(element: ScreenElement, text: string): ScreenElement {
   element.textContent = text
   return element
 }
 
 /** cell is a text cell of the console's own making, appended to a parent. */
-function cell(parent: ScreenElement, factory: ScreenFactory, tag: string, ...classes: string[]): ScreenElement {
+export function cell(parent: ScreenElement, factory: ScreenFactory, tag: string, ...classes: string[]): ScreenElement {
   const element = make(factory, tag, ...classes)
   parent.append(element)
   return element
@@ -1920,19 +1960,6 @@ function numberCell(
   return element
 }
 
-/**
- * sanitizedKey is a document string used as an **attribute value** rather than
- * as text -- a repository's slug, which is the identity a test and a later
- * screen need. It goes through the same sanitizer every other string does, and
- * a refusal yields the empty string: an attribute is not a place to draw `n/a`,
- * and a node whose key is empty is a node a caller cannot mistake for a matched
- * one.
- */
-function sanitizedKey(raw: string): string {
-  const result = sanitizeText(raw, 'slug', 'slug')
-  return result.ok ? result.text : ''
-}
-
 /** bar draws a spend-against-cap bar. A reading with no value is drawn as its
  * own mark and carries its state in `data-state`, so a bar the console cannot
  * fill is visibly not a bar at zero. */
@@ -1952,82 +1979,6 @@ function killBanner(factory: ScreenFactory, kill: KillView): ScreenElement {
   textCell(element, factory, 'span', kill.by, 'person', 'kill.by', 'live-kill-by')
   textCell(element, factory, 'span', kill.at, 'label', 'kill.at', 'live-kill-at')
   textCell(element, factory, 'span', kill.reason, 'sentence', 'kill.reason', 'live-kill-reason')
-  return element
-}
-
-/**
- * spark draws one history's bars. **It is drawn twice per repository, and it is
- * the same function both times** (D737): the five-minute `BurnHistory` beside the
- * console's own `HourHistory`. Two copies of this function would be two places
- * the empty-line branch, the `data-height` reading and the gap's `title` could
- * drift apart, and the two lines are meant to be read as one instrument at two
- * scales. `window` picks the class hooks and the caption alone -- the axis, the
- * sample count and the gap's sentence are the history's, not the window's.
- *
- * **Each line carries its window as a word**, because two shapes side by side
- * that are told apart by nothing but their colour are the one thing the design
- * forbids (section 6.1 rule 3): `5 min` and `1 h` are what say which scale a
- * person is looking at, and they are the console's own words rather than a
- * window the document reported.
- *
- * **The line is one fixed-size box, and each bar is one shape inside it.** The
- * box's height is the stylesheet's, its overflow is clipped, its ticks are
- * capped, and **no reading is drawn as text in a bar**: a bar carries the share
- * it is drawn at (`data-height`), the reading's state (`data-state`) and what it
- * means (`title`), and nothing else. That is what makes a window of a thousand
- * samples and a window of three the same element at the same size, with the
- * newest samples the ones a clip keeps.
- */
-function spark(factory: ScreenFactory, line: Sparkline, window: 'burn' | 'hour'): ScreenElement {
-  const element = make(factory, 'div', 'live-meter')
-  const word = cell(element, factory, 'span', 'live-meter-word')
-  if (window === 'burn') {
-    literal(word, LIVE_BURN_WINDOW_WORD)
-  } else {
-    literal(word, LIVE_HOUR_WINDOW_WORD)
-  }
-  const bars = make(factory, 'ol', window === 'burn' ? 'live-burn' : 'live-hour')
-  element.append(bars)
-  bars.setAttribute('data-segments', String(line.segments))
-  if (line.bars.length === 0) {
-    // No sample at all is not an empty chart: it is the console saying it has
-    // not seen a document for this repository yet, which design section 2.9
-    // asks for as a gap bar with the console's own sentence. The one bar
-    // carries that sentence as its `title` and **no `data-height`**: there is no
-    // share to draw, and a bar at zero would be the measurement
-    // `availability.ts` exists to refuse -- which is the one thing that tells
-    // this bar from a sample drawn at the em dash.
-    const empty = cell(bars, factory, 'li', window === 'burn' ? 'live-burn-bar' : 'live-hour-bar')
-    const none = gap('no document has been seen for this repository yet')
-    empty.setAttribute('data-state', none.state)
-    empty.setAttribute('title', none.because)
-    return element
-  }
-  for (const point of line.bars) {
-    // **A bar is geometry, and no reading is drawn inside it.** The percent that
-    // used to be written here was the whole of the owner's report of 2026-11-18
-    // ("grey text on light blue, looks like a percentage", a row of blue squares
-    // that grew with the feed): an `li` carrying text -- or the `live-num` class
-    // beside it, whose `min-width` is six characters -- has a minimum width of
-    // its own, so a window of samples pushed the line wider than the panel it
-    // sits in, however the stylesheet was written. What a person needs from one
-    // bar is its share, which is `data-height` and is what a rule draws, and its
-    // rate, which is the `title` and costs no width.
-    const drawn = cell(bars, factory, 'li', window === 'burn' ? 'live-burn-bar' : 'live-hour-bar')
-    drawn.setAttribute('data-height', formatReading(point.height, 'percent'))
-    drawn.setAttribute('data-state', point.height.state)
-    // **`n/a` over a reason is the wrong way round**, so the two cases are one
-    // choice here: a bar whose height is a reading is tooltipped with the rate
-    // that produced it, and a bar that is a gap is tooltipped with *why* the
-    // sample is missing -- the sentence the height reading carries, which is the
-    // only thing that tells a person which of the two facts they are looking at
-    // (design section 6.1 rule 1).
-    if (point.height.value === null) {
-      drawn.setAttribute('title', point.height.because)
-    } else {
-      drawn.setAttribute('title', formatReading(point.rate, 'usd'))
-    }
-  }
   return element
 }
 
@@ -2122,8 +2073,8 @@ function putRunId(element: ScreenElement, raw: string, ending: string, field: st
  * exactly the characters the class that draws a repository exists to strip. So
  * both go through `sanitizeText` first: the `runId` class for the id, and for
  * the repository the class the screens draw one in
- * (`row.repo.includes('/') ? 'repository' : 'slug'`, the rule `repoBlock` and
- * `reviewRow` use).
+ * (`row.repo.includes('/') ? 'repository' : 'slug'`, the rule `cleanRepoName`
+ * and `reviewRow` use).
  *
  * A refusal is handed over as the **empty string**: a row the console cannot
  * draw a value for draws `n/a` and carries no door, so it takes no part in the
@@ -2330,7 +2281,43 @@ function runRow(factory: ScreenFactory, row: LiveRunRow, ending: string): Screen
   element.append(byCell(factory, row))
 
   element.append(statusCell(factory, row, state))
+  element.append(reposCell(factory, row))
   return element
+}
+
+/**
+ * reposCell draws the REPOS column: the run's repositories as one cell, the one
+ * it writes first then its read-only context repositories, shortened to
+ * `LIVE_REPOS_MAX` names with the rest counted (`api, web +2`, D3705). The full
+ * list is the cell's `title`, so the count is never the only place a repository
+ * can be read.
+ *
+ * **Each name is cleaned before it is joined, and the join is drawn as text.**
+ * The names reach the console as untrusted CLI output (C-REPOS item 5), and the
+ * shortening rule is a display rule and refuses no name -- so the sanitizing is
+ * here: every name goes through the class its own shape declares (`repository`
+ * for `owner/name`, the class `putRunId` gives a run's repository, and `slug`
+ * for a name with no owner), a refusal drawing the console's own `n/a` rather
+ * than the refused text. `shortRepos` then answers over the **cleaned** names,
+ * and `clip` writes the console-composed string into the cell and cuts it to
+ * one line. The `title` is set to the whole cleaned list rather than to the
+ * shortened cell, which is the one place `clip`'s own `title` is overwritten.
+ */
+function reposCell(factory: ScreenFactory, row: LiveRunRow): ScreenElement {
+  const element = make(factory, 'td', 'live-run-repos')
+  const names = row.allRepos.map(cleanRepoName)
+  clip(element, shortRepos(names[0] ?? '', names.slice(1), LIVE_REPOS_MAX))
+  element.setAttribute('title', names.join(', '))
+  return element
+}
+
+/** cleanRepoName is one repository name through the class its shape declares,
+ * the console's own `n/a` when the sanitizer refuses it -- a repository cell
+ * draws a mark for a name it will not draw, never the refused text and never an
+ * empty cell. */
+function cleanRepoName(name: string): string {
+  const result = sanitizeText(name, name.includes('/') ? 'repository' : 'slug', 'runs[].all_repos')
+  return result.ok ? result.text : UNAVAILABLE_MARK
 }
 
 /**
@@ -2370,23 +2357,58 @@ const RUN_ROUND_WORD = 'round'
  * colour-only state the design forbids. */
 const RUN_PIP = '●'
 
-/** runTableHead draws the table's eight column headings: the design's seven,
- * plus the BY column the live tab follows `watch` in (D1704). It sits where
- * `watch` prints it -- after the elapsed time and before the run's state, which
- * is the same order as `RUN TITLE STAGE ROUND AGE SPENT BY FLAGS` -- so a reader
- * moving between the two tables finds the columns in one order. */
-function runTableHead(factory: ScreenFactory): ScreenElement {
+/** runTableHead draws the table's nine column headings: the design's seven,
+ * plus the BY column the live tab follows `watch` in (D1704) and the REPOS
+ * column the flat list adds (D3705). The first eight sit where `watch` prints
+ * them -- after the elapsed time and before the run's state, the same order as
+ * `RUN TITLE STAGE ROUND AGE SPENT BY FLAGS` -- so a reader moving between the
+ * two tables finds the columns in one order; REPOS is last. */
+function runTableHead(factory: ScreenFactory, sort: LiveSort | null): ScreenElement {
   const head = make(factory, 'thead')
   const row = cell(head, factory, 'tr')
-  literal(cell(row, factory, 'th', 'live-table-head'), 'RUN')
-  literal(cell(row, factory, 'th', 'live-table-head'), 'TASK')
-  literal(cell(row, factory, 'th', 'live-table-head'), 'PIPELINE')
-  literal(cell(row, factory, 'th', 'live-table-head'), 'CODER / REVIEWER')
-  literal(cell(row, factory, 'th', 'live-table-head'), 'COST')
-  literal(cell(row, factory, 'th', 'live-table-head'), 'ELAPSED')
-  literal(cell(row, factory, 'th', 'live-table-head'), 'BY')
-  literal(cell(row, factory, 'th', 'live-table-head'), 'STATUS')
+  headCell(row, factory, 'run', sort)
+  headCell(row, factory, 'task', sort)
+  headCell(row, factory, 'pipeline', sort)
+  headCell(row, factory, 'coder', sort)
+  headCell(row, factory, 'cost', sort)
+  headCell(row, factory, 'elapsed', sort)
+  headCell(row, factory, 'by', sort)
+  headCell(row, factory, 'status', sort)
+  // The REPOS column is last (D3705): the run's repositories, shortened, with
+  // the full list on hover. It is the one column the flat list added, and
+  // `headCell`'s own if-chain already carries its word.
+  headCell(row, factory, 'repos', sort)
   return head
+}
+
+/**
+ * headCell draws one column heading: its word, the column it orders by
+ * (`data-sort`, the hook `entry.ts`'s wiring reads) and how the table is
+ * currently ordered by it (`aria-sort`).
+ *
+ * **The word is chosen by an if-chain rather than passed in** so that every
+ * argument the `literal` sink sees is a string constant (`stateWordInto` keeps
+ * the same shape) -- a heading a caller could pass would be a document's word
+ * reaching the one sink with no sanitizer between it and the screen.
+ */
+function headCell(parent: ScreenElement, factory: ScreenFactory, column: LiveSortColumn, sort: LiveSort | null): void {
+  const th = cell(parent, factory, 'th', 'live-table-head')
+  if (column === 'run') literal(th, 'RUN')
+  else if (column === 'task') literal(th, 'TASK')
+  else if (column === 'pipeline') literal(th, 'PIPELINE')
+  else if (column === 'coder') literal(th, 'CODER / REVIEWER')
+  else if (column === 'cost') literal(th, 'COST')
+  else if (column === 'elapsed') literal(th, 'ELAPSED')
+  else if (column === 'by') literal(th, 'BY')
+  else if (column === 'status') literal(th, 'STATUS')
+  else literal(th, 'REPOS')
+  th.setAttribute('data-sort', column)
+  if (sort !== null && sort.column === column) {
+    if (sort.direction === 'asc') th.setAttribute('aria-sort', 'ascending')
+    else th.setAttribute('aria-sort', 'descending')
+  } else {
+    th.setAttribute('aria-sort', 'none')
+  }
 }
 
 /**
@@ -2406,11 +2428,19 @@ function runTableHead(factory: ScreenFactory): ScreenElement {
  * repository's rows are one group and the orphan table is another.
  */
 function runTable(factory: ScreenFactory, rows: readonly LiveRunRow[]): ScreenElement {
+  // **The one place the session's choice reaches the screen** (FL7): filter
+  // first, then order what is left, and draw that. An empty filter and a `null`
+  // sort -- the default -- hand back the rows untouched, so `watch`'s own order
+  // is what a fresh screen shows and a redraw with nothing chosen is byte for
+  // byte the table it was before. The endings are cut over the rows as drawn,
+  // because the collision rule is a property of what is printed together (F15).
+  const view = liveViewSession()
+  const shown = applyLiveView(rows, view)
   const table = make(factory, 'table', 'live-table')
-  table.append(runTableHead(factory))
+  table.append(runTableHead(factory, view.sort))
   const body = cell(table, factory, 'tbody')
-  const endings = runEndings(rows, 'runs[].run')
-  rows.forEach((row, at) => {
+  const endings = runEndings(shown, 'runs[].run')
+  shown.forEach((row, at) => {
     body.append(runRow(factory, row, endings[at] ?? shortRun(row.run)))
   })
   return table
@@ -2447,111 +2477,6 @@ function modeChip(parent: ScreenElement, factory: ScreenFactory, rigor: RigorVie
   literal(drawn, word)
 }
 
-/** PANEL_NAME is a project panel's accessible name. The caption inside it says
- * which project; a section's name is what a reader arriving at it hears first,
- * so it says what the whole panel is. */
-const PANEL_NAME = 'Project runs'
-
-/** PANEL_CAPTION, REPO_SPENT_WORD, REPO_COUNTED_WORD and REPO_BURN_WORD are the
- * panel's own words: the caption over the repository's identity and the three
- * labels over its figures. They are the console's vocabulary, and each one is
- * drawn through `literal` and nothing else. */
-const PANEL_CAPTION = 'PROJECT'
-const REPO_SPENT_WORD = 'spent'
-const REPO_COUNTED_WORD = 'counted'
-const REPO_BURN_WORD = 'burn'
-
-/** REPO_SEP is the mark between what a project counted and the cap it counted
- * against. */
-const REPO_SEP = '/'
-
-/**
- * repoHead draws a project panel's header: the caption, the repository's own
- * identity, and its figures.
- *
- * **`spent` is the notional reading, and the tilde is what makes that honest.**
- * The figure is the repository's `notional_usd` -- a subscription's list price,
- * billed to nobody and counted against no cap (design section 6.1 rule 1) -- and
- * it is drawn through `formatReading`, so it arrives already marked `~$`. The
- * word beside it says what the account is and the mark says what the dollars
- * are, and neither is left to the colour of the number.
- *
- * The bar and the burn window sit under the figures rather than in them: they
- * are the same readings drawn as shapes, and a shape inside the figures line
- * would be a second place for the same number to disagree with itself.
- */
-function repoHead(factory: ScreenFactory, repo: LiveRepoRow): ScreenElement {
-  const element = make(factory, 'header', 'live-repo-head')
-  literal(cell(element, factory, 'span', 'live-repo-label'), PANEL_CAPTION)
-
-  // `repoDisplayName` (internal/watch/build.go) falls back to the slash-free
-  // slug when the host's config does not name the repository: the slash decides
-  // the class, as `spend.ts`'s `keyClass` does (review round 2 of PR 494).
-  textCell(element, factory, 'span', repo.repo, repo.repo.includes('/') ? 'repository' : 'slug', 'repos[].repo', 'live-repo-name')
-
-  const figures = cell(element, factory, 'div', 'live-repo-figures')
-
-  const spent = cell(figures, factory, 'span', 'live-repo-figure')
-  literal(cell(spent, factory, 'span', 'live-repo-figure-label'), REPO_SPENT_WORD)
-  numberCell(spent, factory, 'span', repo.notionalUsd, 'usd', 'live-repo-notional')
-
-  const counted = cell(figures, factory, 'span', 'live-repo-figure')
-  literal(cell(counted, factory, 'span', 'live-repo-figure-label'), REPO_COUNTED_WORD)
-  numberCell(counted, factory, 'span', repo.countedUsd, 'usd', 'live-repo-counted')
-  literal(cell(counted, factory, 'span', 'live-repo-sep'), REPO_SEP)
-  numberCell(counted, factory, 'span', repo.dailyCapUsd, 'usd', 'live-repo-cap')
-
-  const burn = cell(figures, factory, 'span', 'live-repo-figure')
-  literal(cell(burn, factory, 'span', 'live-repo-figure-label'), REPO_BURN_WORD)
-  numberCell(burn, factory, 'span', repo.burnPerMin, 'usd', 'live-burn-rate')
-  labelBurnRate(burn, factory, repo)
-
-  // The panel draws no halt: the console's one kill is the header's More menu
-  // (D3548), and a second control here would be a second place to reach it.
-  return element
-}
-
-/**
- * repoBlock draws one project: its header, its bar, its burn window, its kill
- * banner and its runs table.
- *
- * **The panel is a `section` with a name**, so a reader arriving at it hears
- * what it is before hearing what is in it, and the runs table is inside it with
- * its own scrolling box (`runTable`).
- */
-function repoBlock(factory: ScreenFactory, repo: LiveRepoRow): ScreenElement {
-  const element = make(factory, 'section', 'live-repo')
-  element.setAttribute('aria-label', PANEL_NAME)
-  element.setAttribute('data-key', sanitizedKey(repo.slug))
-  element.setAttribute('data-killed', repo.kill === null ? 'false' : 'true')
-
-  element.append(repoHead(factory, repo))
-
-  const meters = cell(element, factory, 'div', 'live-repo-meters')
-  bar(meters, factory, repo.percent, 'live-repo-percent')
-  meters.append(spark(factory, repo.spark, 'burn'))
-  // The hour line follows the five-minute one, and the pair is the reason the
-  // meters row is a wrapping row rather than a fixed one: they are read
-  // together (is this repository busy now, and has it been busy all hour) and
-  // each keeps its own axis, so neither is drawn as a share of the other.
-  meters.append(spark(factory, repo.hour, 'hour'))
-
-  if (repo.kill !== null) element.append(killBanner(factory, repo.kill))
-  const runs = cell(element, factory, 'div', 'live-runs')
-  runs.append(runTable(factory, repo.runs))
-  return element
-}
-
-/** labelBurnRate names the unit of the rate beside it, in the console's own
- * words rather than concatenated onto a reading: `$0.02/min` would be a
- * formatted reading with something appended, which is how a number gets drawn
- * without its state. */
-function labelBurnRate(parent: ScreenElement, factory: ScreenFactory, repo: LiveRepoRow): void {
-  const element = cell(parent, factory, 'span', 'live-burn-unit')
-  literal(element, 'per min')
-  element.setAttribute('data-fast', repo.burnFast ? 'true' : 'false')
-}
-
 /** header draws the title row: the project, the connection, the mode and the
  * day, in one wrapping row.
  *
@@ -2581,8 +2506,7 @@ function header(factory: ScreenFactory, model: LiveModel): ScreenElement {
   // `data-state` is the state **as drawn**, read back off the cell, and not the
   // document's raw string: a state `putText` refused is drawn as `n/a`, and an
   // attribute echoing the raw value would put back on screen exactly what the
-  // refusal kept off it -- the whole reason `app.ts` has writers and this file
-  // has `sanitizedKey`.
+  // refusal kept off it -- the whole reason `app.ts` has writers.
   connection.setAttribute('data-state', connection.textContent ?? '')
   connection.setAttribute('data-stale-by-age', model.connection.staleByAge ? 'true' : 'false')
   dot.setAttribute('data-state', connection.textContent ?? '')
@@ -3285,8 +3209,8 @@ function reviewSection(factory: LiveFactory, model: LiveModel): ScreenElement {
 function reviewRow(factory: ScreenFactory, row: LiveReviewRow, ending: string): ScreenElement {
   const element = make(factory, 'li', 'live-review-row')
   // `repoDisplayName` falls back to the slash-free slug when the host's config
-  // does not name the repository, as `repoBlock` says: the slash decides the
-  // text class, and a slug is not a repository name.
+  // does not name the repository, as `cleanRepoName` says: the slash decides
+  // the text class, and a slug is not a repository name.
   textCell(element, factory, 'span', row.repo, row.repo.includes('/') ? 'repository' : 'slug', 'ready[].repo', 'live-review-repo')
   if (row.prNumber !== null) {
     // A number is an identifier, not a measurement: drawn as text, with no link
@@ -3533,19 +3457,22 @@ export function renderLive(factory: LiveFactory, model: LiveModel, theme: LiveTh
   root.append(header(factory, drawn))
   root.append(total(factory, drawn))
 
-  // A `div` and not an `ol`: each child is a `section`, and a list whose items
-  // are not list items is markup that says one thing and means another.
-  const repos = cell(root, factory, 'div', 'live-repos')
-  for (const repo of drawn.repos) repos.append(repoBlock(factory, repo))
+  // The filter bar sits between the totals and the table it narrows (FL7).
+  // **It reads the whole model, not the narrowed list**: the chips and their
+  // counts are built from every run, so a chip cannot fall to zero and vanish
+  // the moment it is pressed -- which is what lets a person turn it back off.
+  // `null` is a project with no run at all, where a bar would be a control over
+  // an empty table.
+  const filterBar = renderLiveFilterBar(factory, drawn.runs)
+  if (filterBar !== null) root.append(filterBar)
 
-  if (drawn.orphans.length > 0) {
-    // A run the console cannot place under a repository is still a run that is
-    // spending, so it is drawn -- in the same table, with no panel around it,
-    // which is exactly the fact: nothing in this document says which project it
-    // belongs to.
-    const orphans = cell(root, factory, 'div', 'live-orphans')
-    orphans.append(runTable(factory, drawn.orphans))
-  }
+  // **One table, every run** (D3704): the flat list `model.runs` holds, in
+  // `watch`'s own order, with no repository panel, no sparkline and no kill
+  // banner around it. The runs box is the screen's only run list, and it does
+  // not scroll: the page's one scroller carries it (D3707), and a long cell is
+  // cut by `clip` rather than by a sideways scroll.
+  const runs = cell(root, factory, 'div', 'live-runs')
+  runs.append(runTable(factory, drawn.runs))
 
   // Older history goes **directly under the tables it continues**: it is the
   // same listing, one page back, and a control that reached the day before

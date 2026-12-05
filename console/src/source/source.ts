@@ -1167,4 +1167,9 @@ export type CliBackedHandlers = Omit<
   // spawner of main's own, not a read of the active installation's source, and
   // `index.ts` joins it over this surface.
   | 'fleet.halt'
+  // The perf log (the console-fixes plan's GF7, D3715) is omitted for the fleet
+  // halt's reason one step further: what it needs is not a read of the active
+  // installation's source at all -- the record is written to a file of the
+  // console's own, so `index.ts` joins it over this surface.
+  | 'perf.log'
 >

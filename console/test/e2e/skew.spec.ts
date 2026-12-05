@@ -254,7 +254,7 @@ interface Drawn {
   readonly hiddenWords: readonly string[]
   readonly sections: number
   readonly liveRoots: number
-  readonly burnBars: number
+  readonly runRows: number
   readonly caps: number
   readonly anchors: number
   readonly buttons: number
@@ -295,7 +295,7 @@ function drawn(page: Page): Promise<Drawn> {
       hiddenWords: all('.skew-hidden').map((one) => one.textContent ?? ''),
       sections: all('#console-mount > section').length,
       liveRoots: all('.live').length,
-      burnBars: all('.live-burn-bar').length,
+      runRows: all('.live-run').length,
       caps: all('.live-cap').length,
       anchors: all('a').length,
       buttons: all('button').length,
@@ -517,7 +517,7 @@ test.describe('the version skew handshake', () => {
     // the card's own -- its disclosure and its dismissal -- and a third one
     // would be an affordance of the dashboard the mode withholds.
     expect(screen.liveRoots).toBe(0)
-    expect(screen.burnBars).toBe(0)
+    expect(screen.runRows).toBe(0)
     expect(screen.caps).toBe(0)
     expect(screen.buttons).toBe(2)
     expect(screen.anchors).toBe(0)
@@ -549,12 +549,12 @@ test.describe('the version skew handshake', () => {
     expect(screen.folded).toBe(false)
     expect(screen.dismissals).toBe(0)
 
-    // No dashboard: not one root, not one bar, not one cap, and nothing to
+    // No dashboard: not one root, not one run row, not one cap, and nothing to
     // click. `main/window.ts` is the half that makes this structural -- below the
     // floor `startupWindow` builds no window at all -- and this is the half that
     // says the screen a refused console does show is only the refusal.
     expect(screen.liveRoots).toBe(0)
-    expect(screen.burnBars).toBe(0)
+    expect(screen.runRows).toBe(0)
     expect(screen.caps).toBe(0)
     expect(screen.sections).toBe(1)
     expect(screen.buttons).toBe(0)
@@ -575,7 +575,7 @@ test.describe('the version skew handshake', () => {
 
     expect(result['mounted']).toBe(true)
     expect(screen.liveRoots).toBe(1)
-    expect(screen.burnBars).toBeGreaterThan(2)
+    expect(screen.runRows).toBeGreaterThan(0)
     expect(screen.text).toContain('$')
     // And it is a *different* screen: the refused console's root is not drawn
     // when a dashboard is, which is what makes the two states distinguishable

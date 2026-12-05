@@ -330,6 +330,8 @@ const CLOSED_VOCABULARY: Readonly<Record<string, Readonly<Record<string, Entry>>
       'the console\'s own `n/a` (`src/shared/availability.ts`): an absent repository, workflow, recipe, branch, account, outcome or stage on the run is drawn as the mark and never as an empty cell, and the mark is written here rather than through `putReading` because each of those is a string and not a reading -- the `unit` `putReading` takes is a claim about how a number is formatted (the same reason `live.ts` names)',
     'stage.deadline': '`deadlineState` keeps a word only when it is on `DEADLINE_STATES`, else null',
     '`#${String(model.number)}`': 'a pull request number the model read as a finite integer (`prNumberOf`)',
+    '`show ${older.length} more`':
+      'the disclosure over the log window, whose two words (`show`, `more`) are this file\'s own and whose number is a **count this screen computed**: `older.length` is a slice of the window the screen was handed (`model.lines.length - RUN_LOG_SHOWN`), drawn as a number and never a document string -- the same shape `live.ts` keeps for its review-inbox heading',
     'model.because': 'one of two console sentences (`PR_NO_LINK_REASON` or the no-pull-request one)',
     'model.linkBecause': '`LOG_NO_LINK`, a console constant',
     known: {
@@ -628,23 +630,17 @@ const ATTRIBUTE_VOCABULARY: Readonly<Record<string, Readonly<Record<string, Entr
     "classes.join(' ')": { within: 'make', reason: 'the class list of the `make` helper; every call site passes string-literal class names' },
     "formatReading(reading, 'percent')": '`formatReading` of a Reading: the console\'s own number formatting or its unavailable mark',
     'reading.state': 'a Reading\'s `state`, the closed `ReadingState` union',
-    'String(line.segments)': 'a count the model computed',
-    'none.state': 'a Reading\'s `state`, the closed `ReadingState` union',
-    'none.because':
-      'the reason of the empty sparkline\'s one bar, and this file\'s own sentence for the fact: `spark()` builds the reading a few lines above the write (`gap(\'no document has been seen for this repository yet\')`), and that branch runs when the history holds no sample at all, so no document is read for the value at all. The bar carries **no text** (D2901), which makes the `title` the only place the sentence can be, and design section 2.9 asks for exactly this shape on Live\'s empty state: a gap bar with the console\'s own sentence rather than an empty box',
-    "formatReading(point.height, 'percent')": '`formatReading` of a Reading: the console\'s own number formatting or its unavailable mark',
-    'point.height.state': 'a Reading\'s `state`, the closed `ReadingState` union',
-    'point.height.because':
-      'the reason sentence of one bar\'s own height reading, which is a `Reading` this console built: `sparkline()` in this file makes every height `measured(share)` or `gap(...)`, and the `gap` carries either this file\'s own "no sample arrived here" or the sample reading\'s reason, which `burnReading` and `readNumber` (`availability.ts`) wrote as the console\'s sentence about a value the document did not carry -- never a string the document chose. The bar draws **no text at all** (D2901), so this sentence is the only place the fact reaches a person, and it is the same `title` `putReading` writes for a reading with no number to draw',
-    "formatReading(point.rate, 'usd')": '`formatReading` of a Reading: the console\'s own number formatting or its unavailable mark',
     'row.tone': '`RunTone`, a closed union the model assigns',
     'flag.name': 'a RunFlag name from live.ts\'s own flag table (`runFlags`)',
     'flag.tone': '`RunTone`, from the same flag table',
     'flag.because': 'the flag table\'s own sentences, interpolating only console constants',
     '`the document carries no ${field}`':
       'the console\'s own sentence for a field the document left out of this run, interpolating the wire path the caller passes (`runs[].models`, `runs[].auth`) and nothing the document chose -- the same sentence `putReading` writes into the `title` of a reading with no number, written here because an actor is text rather than a reading',
-    'sanitizedKey(repo.slug)': 'the slug as `sanitizeText` drew it (slug class)',
-    "repo.kill === null ? 'false' : 'true'": 'a boolean drawn as one of two literals',
+    "names.join(', ')": {
+      within: 'reposCell',
+      reason:
+        'the run\'s repositories, each already through `sanitizeText` in `cleanRepoName` (`repository` for an `owner/name`, `slug` for a name with no owner, the console\'s `n/a` when the sanitizer refuses one), joined for the cell\'s `title` -- the whole list on hover, which the shortened cell cannot show. The join is console punctuation around strings that have each passed the door, so no raw document string reaches the attribute',
+    },
     "connection.textContent ?? ''": 'read back from a cell `putText` wrote, so it is the sanitized text',
     "formatReading(feedReading(feed), 'seconds')": '`formatReading` of a Reading: the console\'s own number formatting or its unavailable mark',
     "drawn.feed === null ? '' : (drawn.feed.since ?? '')":
@@ -690,6 +686,18 @@ const ATTRIBUTE_VOCABULARY: Readonly<Record<string, Readonly<Record<string, Entr
         'the whole run id as `sanitizeText` drew it in the `runId` class -- the class `schema.ts` declares for `runs[].run` and `ready[].run`, and the one whose grammar is the CLI\'s own run-ID shape. It is the door `entry.ts`\'s `wireRuns` opens Run detail from, so the id a command receives is the whole one; the cell\'s drawn text is the short ending, and a refusal takes the `putText` branch above and writes no attribute at all',
     },
     theme: { within: 'renderLive', reason: 'a `LiveTheme`, the closed theme tuple' },
+    column: {
+      within: 'headCell',
+      reason:
+        'a `LiveSortColumn` (`./live-filter`), the closed union of the table\'s own column names: it is the `data-sort` hook a header\'s press reads back, and it is written by an if-chain over the same union that chooses the heading\'s word, so the attribute carries the console\'s own column name and never a string a document chose',
+    },
+  },
+  'live-filter.ts': {
+    'choice.value': {
+      within: 'filterChip',
+      reason:
+        'the chip\'s value as the model holds it: for a status a `RunState` (a closed union `runStateOf` assigns), and for a launcher, a recipe and a repository the untrusted string the filter compares against the model\'s own values -- `data-filter-value` is an identity a press reads back to toggle, and it is never written to a text slot; the word beside it is the sanitized one (`putText`, or `stateWordInto` for a status), so a value the sanitizer refuses still draws as the console\'s mark while the filter keeps matching what it counted',
+    },
   },
   'projects.ts': {
     "classes.join(' ')": { within: 'make', reason: 'the class list of the `make` helper; every call site passes string-literal class names' },
@@ -808,9 +816,17 @@ const ATTRIBUTE_VOCABULARY: Readonly<Record<string, Readonly<Record<string, Entr
       reason:
         '`cardLabel`: a card\'s accessible name -- the same `Sanitized` title the card draws, **whole** rather than cut at three lines, and the `StateWord` list the model answered beside it. It is a name and not a drawing: it is never painted, and what a reader is told is therefore the title the card could not hold',
     },
-    'viewBoxOf(bounds, picture.state.zoom)': {
+    'viewBoxOf(bounds, picture.state.zoom, picture.state.pan)': {
       within: 'canvas',
-      reason: '`viewBoxOf`: four numbers off the picture\'s own bounds and the state\'s zoom, so what the canvas looks at is geometry rather than a style',
+      reason: '`viewBoxOf`: four numbers off the picture\'s own bounds, the state\'s zoom and the state\'s pan, so what the canvas looks at is geometry rather than a style -- and a redraw paints the view a gesture left rather than recentring it (GF6)',
+    },
+    'viewBoxOf(bounds, 1)': {
+      within: 'canvas',
+      reason: '`viewBoxOf`: the picture\'s own bounds at zoom 1, kept as `GRAPH_FRAME_ATTRIBUTE` (`data-frame`) so a gesture can scale the view from the frame rather than from whatever `picture.state.zoom` happens to be at the moment (GF6)',
+    },
+    '`${coord(next.x)} ${coord(next.y)} ${coord(next.width)} ${coord(next.height)}`': {
+      within: 'moveView',
+      reason: 'the four numbers of a `ViewBoxNumbers` a gesture computed, each through `coord`: the canvas\'s `viewBox` written in place, with no rebuilt node and no inline style (GF6)',
     },
     theme: 'a `GraphTheme`, the closed `GRAPH_THEMES` tuple, stamped on the root of **both** of this screen\'s drawings: `renderGraph` and the coordinator scope\'s `renderScopeGraph` (CG10) each draw the one `section.graph`, so the tuple is read in two places and a third reading would be the theme arriving from somewhere else',
     'state.scope': {
@@ -1524,6 +1540,7 @@ describe('a screen writes only its own vocabulary through literal', () => {
       'graph.ts',
       'launch.ts',
       'licence.ts',
+      'live-filter.ts',
       'live.ts',
       'managed.ts',
       'nocheckout.ts',
@@ -1545,8 +1562,10 @@ describe('a screen writes only its own vocabulary through literal', () => {
       '../../shared/manageadd.ts',
       '../../shared/new-ops.ts',
       '../../shared/notice.ts',
+      '../../shared/perf.ts',
       '../../shared/planwindow.ts',
       '../../shared/replay.ts',
+      '../../shared/repos.ts',
       '../../shared/rigor.ts',
       '../../shared/sanitize.ts',
       '../../shared/schema.ts',
@@ -1879,6 +1898,7 @@ describe('no module under src/renderer writes an inline style', () => {
       'app.ts',
       'cache-invalidate.ts',
       'checkout.ts',
+      'clip.ts',
       'confirm.ts',
       'entry.ts',
       'gating.ts',
@@ -1901,6 +1921,7 @@ describe('no module under src/renderer writes an inline style', () => {
       'manage/shell.ts',
       'manage/types.ts',
       'new-bridge.ts',
+      'perf.ts',
       'prewarm.ts',
       'screens/accountkeys.ts',
       'screens/coordinator.ts',

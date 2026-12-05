@@ -56,11 +56,9 @@ import {
   BurnHistory,
   HourHistory,
   LIVE_BURN_WINDOW_SECONDS,
-  LIVE_BURN_WINDOW_WORD,
   LIVE_CAPS_HIDDEN_WORD,
   LIVE_HOUR_MAX_SAMPLES,
   LIVE_HOUR_WINDOW_SECONDS,
-  LIVE_HOUR_WINDOW_WORD,
   LIVE_LOST_AFTER_SECONDS,
   LIVE_NEAR_DEADLINE_FRACTION,
   LIVE_OLDER_BUSY,
@@ -572,7 +570,7 @@ describe('the row model', () => {
       expect(row.tag).toBe('tr')
       expect(row.getAttribute('data-queued')).not.toBeNull()
       const cells = row.childNodes().filter((child) => child.tag === 'td')
-      expect(cells).toHaveLength(8)
+      expect(cells).toHaveLength(9)
       const id = one(row, 'live-run-id')
       expect(id.tag).toBe('td')
       expect(id.textContent).not.toBe('')
@@ -584,7 +582,7 @@ describe('the row model', () => {
       expect(texts(row, 'live-run-spend')).toHaveLength(1)
       expect(texts(row, 'live-run-age')).toHaveLength(1)
     }
-    // The eight `td`s and the `th` row are the same columns: a heading with no
+    // The nine `td`s and the `th` row are the same columns: a heading with no
     // cell under it is a column the reader looks for and does not find.
     expect(texts(tree, 'live-table-head')).toEqual([
       'RUN',
@@ -595,6 +593,7 @@ describe('the row model', () => {
       'ELAPSED',
       'BY',
       'STATUS',
+      'REPOS',
     ])
   })
 
@@ -794,7 +793,11 @@ describe('the row model', () => {
     expect(drawn(one(tree, 'live-total'))).not.toContain('$53.29')
   })
 
-  it('renders a kill banner with its by, its at and its reason', () => {
+  it('flags a run whose repository is killed, from the document\'s repos[] kill state', () => {
+    // The per-repository kill banner is gone from Live (D3704): the kill state
+    // is the document's, and a run of a killed repository carries a `killed`
+    // flag on its own row instead. The document is edited on the wire and read
+    // back, so the flag is asserted against the shape `schema.ts` produces.
     const document: LiveDocument = {
       ...theLastFrame(),
       repos: theLastFrame().repos.map((repo) => ({
@@ -806,15 +809,27 @@ describe('the row model', () => {
         },
       })),
     }
-    const repo = buildLiveModel(document, new BurnHistory()).repos[0]
+    const model = buildLiveModel(document, new BurnHistory())
+    const repo = model.repos[0]
     expect(repo?.kill?.by).toBe('redacted@example.invalid')
     expect(repo?.kill?.reason).toBe('runaway spend')
     expect(repo?.kill?.at).toBe('2026-10-15T12:03:00Z')
 
-    const tree = renderLive(factory, buildLiveModel(document, new BurnHistory()), 'light')
-    expect(drawn(tree)).toContain('KILLED')
-    expect(one(tree, 'live-kill').getAttribute('data-killed')).toBe('true')
-    expect(texts(tree, 'live-kill-reason')).toEqual(['runaway spend'])
+    // Every run of the killed repository carries the flag, and no run of a
+    // repository the document did not kill does.
+    expect(model.runs.length).toBeGreaterThan(0)
+    for (const row of model.runs) {
+      const killed = row.flags.some((flag) => flag.name === 'killed')
+      expect(killed, `${row.run} of ${row.slug}`).toBe(model.repos.some((one) => one.kill !== null && one.slug === row.slug))
+    }
+    const tree = renderLive(factory, model, 'light')
+    const flagged = all(tree, 'live-run-flag').filter((el) => el.getAttribute('data-flag') === 'killed')
+    expect(flagged.length).toBeGreaterThan(0)
+    // The flag is a word with its reason in the `title`, exactly as every other
+    // flag on the row is: `killed` is not one of the chip's own words, so it is
+    // drawn as its own span rather than folded into the chip.
+    expect(flagged[0]?.textContent).toBe('killed')
+    expect(flagged[0]?.getAttribute('title')).toContain('killed')
   })
 })
 
@@ -1293,17 +1308,12 @@ describe('the Live stylesheets', () => {
   })
 
   it('is one fixed-size box per sparkline, so a window of samples cannot widen the pane', () => {
-    // The line is a single element with a fixed size that clips and packs to
-    // its end, and its ticks are capped: the newest samples are the ones kept, and
-    // a window of a thousand is the same box as a window of three. Every
-    // declaration is asserted by name, because each is one of the ways the row
-    // grew or vanished before -- an untamed `height`, an `overflow` that spilled
-    // into the panel, a tick that followed its text's width, a box that packed
-    // from the start and so hid the newest sample when it clipped, and, once the
-    // text was gone, a box with **no width of its own**: a flex item sized to its
-    // content, whose content was empty ticks of zero width, resolved to its gaps
-    // alone -- every tick 0 px and the box still 1 px wider per sample. The width
-    // is a constant and the tick has a floor, which is what those two are.
+    // The burn line's own rules are `screens.css`'s (the file OS3 owns): the
+    // line is a single element with a fixed size that clips and packs to its
+    // end, and its ticks are capped, so the newest samples are the ones kept and
+    // a window of a thousand is the same box as a window of three. The flat
+    // Live table draws no sparkline (D3704), so these are pinned here as the
+    // shape that file still carries until its own task removes it.
     const burn = liveRule('screens.css', 'ol.live-burn')
     expect(burn.get('display')).toBe('flex')
     expect(burn.get('width')).toBe('calc(8 * var(--row-height))')
@@ -1315,74 +1325,26 @@ describe('the Live stylesheets', () => {
     expect(burnBar.get('min-width')).toBe('1px')
     expect(burnBar.get('max-width')).toBe('12px')
     expect(burnBar.get('overflow')).toBe('hidden')
-    const hour = liveRule('flight-deck.css', 'ol.live-hour')
-    expect(hour.get('width')).toBe('calc(8 * var(--row-height))')
-    expect(hour.get('height')).toBe('var(--row-height)')
-    expect(hour.get('overflow')).toBe('hidden')
-    expect(hour.get('justify-content')).toBe('flex-end')
-    const hourBar = liveRule('flight-deck.css', 'li.live-hour-bar')
-    expect(hourBar.get('height')).toBe('100%')
-    expect(hourBar.get('min-width')).toBe('1px')
-    expect(hourBar.get('max-width')).toBe('12px')
   })
 
-  it('draws no sample as a text cell', () => {
-    // The percent inside every tick was the whole of the growth: an `li` with
-    // text has a minimum width of its own, so a window of samples pushed the
-    // panel wider whatever the stylesheet said. A bar is geometry -- the share in
-    // `data-height`, the state in `data-state`, the rate in `title` -- and the
-    // text is gone, at every sample count.
-    const history = new BurnHistory()
-    const base = Date.parse('2026-10-15T12:00:00Z')
-    for (let second = 0; second < 240; second++) {
-      history.observe(theLastFrame().repos[0]?.slug ?? '', {
-        at: new Date(base + second * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z'),
-        reading: measured(0.02),
-      })
-    }
-    const model = buildLiveModel(frameAt(AT_CAP), history)
-    const tree = renderLive(factory, model, 'light')
-    // One element per sparkline: the two windows are one `ol` each, and the word
-    // beside each is the console's own name for the window rather than a line.
-    expect(all(tree, 'live-burn')).toHaveLength(model.repos.length)
-    expect(all(tree, 'live-hour')).toHaveLength(model.repos.length)
-    const bars = [...all(tree, 'live-burn-bar'), ...all(tree, 'live-hour-bar')]
-    expect(bars.length).toBeGreaterThanOrEqual(240)
-    for (const bar of bars) {
-      expect(bar.textContent, `${bar.classes.join(' ')} carries text`).toBeNull()
-    }
-    // And the bar keeps what a person needs from it: the share it is drawn at,
-    // whether it is a sample at all, and the rate the sample measured.
-    const sample = all(tree, 'live-burn-bar').find((bar) => bar.getAttribute('data-height') !== null)
-    expect(sample?.getAttribute('data-state')).toBe('measured')
-    expect(sample?.getAttribute('title')).toContain('$')
-  })
 })
 
-describe('the runs table\'s own scrolling box', () => {
-  it('scrolls the table sideways inside its box rather than widening the panel', () => {
-    // The table is seven columns wide with a floor (`min-width`), so at a narrow
-    // window the box scrolls and the panel it sits in does not. Both halves are
-    // asserted by name: a table given a floor with no scrolling ancestor is a
-    // table whose last column is off the screen with no way to reach it.
-    const css = readFileSync(path.join(SRC, 'renderer', 'theme', 'flight-deck.css'), 'utf8')
-    const box = /div\.live-runs\s*\{([^}]*)\}/.exec(css)
-    expect(box?.[1]).toContain('overflow-x: auto')
-    const table = /table\.live-table\s*\{([^}]*)\}/.exec(css)
-    expect(table?.[1]).toContain('min-width: 1080px')
-  })
-
-  it('bounds the rows so a long list scrolls inside the box instead of lengthening the page', () => {
-    // A repository's runs are its longest list and nothing capped them: the rows
-    // ran down the page and pushed everything under them away. The box is bounded
-    // and scrolls its own rows, which is the same answer the width already had --
-    // and it is the box's declaration that does it, not a limit on the rows the
-    // model builds, so a taller window shows more rows rather than the console
-    // deciding which of them a person may see.
+describe('the runs table has no scroller of its own', () => {
+  it('draws no scroll box and no floor, so the page is the one scroller (D3707)', () => {
+    // The table was seven columns wide with a floor (`min-width`) inside its own
+    // sideways-and-downward scroll box; the owner's report is one scroll bar for
+    // the whole window. Both halves are asserted by name: the runs box carries no
+    // scrollable axis at all, and the table carries no `min-width` -- the columns
+    // share the width they have (`table-layout: fixed`) and a long cell is cut by
+    // `clip`, never by a scroll box.
     const box = liveRule('flight-deck.css', 'div.live-runs')
-    expect(box.get('max-height')).toBe('320px')
-    expect(box.get('overflow-y')).toBe('auto')
-    expect(box.get('overflow-x')).toBe('auto')
+    expect(box.get('overflow-x')).toBeUndefined()
+    expect(box.get('overflow-y')).toBeUndefined()
+    expect(box.get('overflow')).toBeUndefined()
+    expect(box.get('max-height')).toBeUndefined()
+    const table = liveRule('flight-deck.css', 'table.live-table')
+    expect(table.get('min-width')).toBeUndefined()
+    expect(table.get('table-layout')).toBe('fixed')
   })
 })
 
@@ -1761,17 +1723,10 @@ describe('the burn history', () => {
     expect(spark.segments).toBe(2)
     expect(spark.bars).toHaveLength(3)
     expect(formatReading(spark.bars[1]?.height ?? unavailable('none'), 'percent')).toBe(GAP_MARK)
-    // The bar is a gap, and the mark is not the whole of it: the reason the
-    // sample is missing is what the tooltip has to carry, because `n/a` over a
-    // reason tells a person less than the reason does.
-    const tree = renderLive(
-      factory,
-      buildLiveModel(theLastFrame(), history),
-      'light',
-    )
-    const gapBars = all(tree, 'live-burn-bar').filter((bar) => bar.getAttribute('data-state') === 'gap')
-    expect(gapBars.length).toBeGreaterThan(0)
-    expect(gapBars[0]?.getAttribute('title')).toBe('the document has no burn')
+    // The gap is a gap and not a zero, and the reason the sample is missing is
+    // kept on the bar: `n/a` over a reason tells a person less than the reason
+    // does, which is what a screen drawing this bar would carry in its `title`.
+    expect(spark.bars[1]?.height.because).toBe('the document has no burn')
     expect(spark.bars[0]?.height.state).toBe('measured')
     expect(formatReading(spark.bars[2]?.height ?? unavailable('none'), 'percent')).toBe('100.0%')
   })
@@ -1902,35 +1857,27 @@ describe('the rows the fixture does not carry', () => {
   })
 })
 
-describe('the burn bars of a repository with no history', () => {
-  it('draws one bar, in the gap\'s state and with its reason as the title', () => {
+describe('a repository whose window cannot be read', () => {
+  it('has no sparkline bars at all, rather than a bar of zero', () => {
     // An unparseable `now` gives the window no stamp to end at, so the history
-    // has nothing to draw: the console has not seen a sample, which
-    // availability.ts calls a gap, not an unavailable value (n/a). The bar is the
-    // empty line's one mark and carries **no text** like every other bar -- the
-    // mark a reading would be drawn as is what made a bar a text cell, and the
-    // reason it is empty is the `title` either way. It carries no `data-height`
-    // at all, which is the one thing that tells it from a sample drawn at the
-    // em dash: there is no share to draw.
+    // has nothing to draw and the model's sparkline is empty. The screen used to
+    // draw one gap bar as the empty line's mark; the flat table draws no
+    // sparkline at all (D3704), so the model's empty list is the whole answer.
     const frame = { ...theLastFrame(), now: 'not a time' }
-    const tree = renderLive(factory, buildLiveModel(frame, new BurnHistory()), 'light')
-    const bars = all(tree, 'live-burn-bar')
-    expect(bars).toHaveLength(1)
-    expect(bars[0]?.getAttribute('data-state')).toBe('gap')
-    expect(bars[0]?.getAttribute('data-height')).toBeNull()
-    expect(bars[0]?.textContent).toBeNull()
-    expect(bars[0]?.getAttribute('title') ?? '').not.toBe('')
+    const model = buildLiveModel(frame, new BurnHistory())
+    expect(model.repos.length).toBeGreaterThan(0)
+    for (const row of model.repos) expect(row.spark.bars).toEqual([])
   })
 })
 
 describe('a burn the document marks as not known', () => {
   // `schema.ts` already maps `known: false` to an unavailable rate, so the
-  // decoded path never reaches the screen's own guard. The screen must not
-  // lean on that: a burn handed to it with `known: false` and a measured zero
-  // beside the flag is drawn as unavailable, never as $0/min.
+  // decoded path never reaches the model's own guard. The model must not lean
+  // on that: a burn handed to it with `known: false` and a measured zero beside
+  // the flag is read as unavailable, never as $0/min.
   const unknownBurn = { known: false, usdPerMin: measured(0), fast: false }
 
-  it('draws n/a and a gap bar, never a measured $0/min', () => {
+  it('reads n/a, never a measured $0/min', () => {
     const frame = theLastFrame()
     const document: LiveDocument = {
       ...frame,
@@ -1942,30 +1889,61 @@ describe('a burn the document marks as not known', () => {
       expect(repo.burnPerMin.state).toBe('unavailable')
       expect(formatReading(repo.burnPerMin, 'usd')).toBe('n/a')
     }
-    const tree = renderLive(factory, model, 'light')
-    const rates = all(tree, 'live-burn-rate')
-    expect(rates.length).toBeGreaterThan(0)
-    for (const rate of rates) {
-      expect(rate.textContent).toBe('n/a')
-    }
-    const bars = all(tree, 'live-burn-bar')
-    expect(bars.length).toBeGreaterThan(0)
-    for (const bar of bars) expect(bar.getAttribute('data-state')).toBe('gap')
   })
 })
 
 describe('the rendered screen', () => {
-  it('draws every part the design names', () => {
-    const tree = renderLive(factory, modelOf(theLastFrame()), 'light')
+  it('one table, no repo panel', () => {
+    // The screen's run list is **one table** (D3704): every run of the document
+    // in `watch`'s own order, with no per-repository section, no sparkline and
+    // no kill banner around it. The project's own total line is still drawn, and
+    // so is the repos column the table gained (D3705).
+    const model = modelOf(theLastFrame())
+    const tree = renderLive(factory, model, 'light')
     expect(tree.tag).toBe('section')
     expect(one(tree, 'live').getAttribute('data-theme')).toBe('light')
     expect(texts(tree, 'live-project')).toEqual(['<project>'])
     expect(texts(tree, 'live-mode')).toEqual(['observe'])
     expect(texts(tree, 'live-day')).toEqual(['2026-10-15'])
     expect(texts(tree, 'live-connection')).toEqual(['live'])
-    expect(all(tree, 'live-repo')).toHaveLength(1)
-    expect(texts(tree, 'live-repo-name')).toEqual(['r-4c25cf20/r-f1aa9214'])
-    expect(texts(tree, 'live-runs')).toHaveLength(1)
+    // The project's total line is kept.
+    expect(all(tree, 'live-fleet')).toHaveLength(1)
+    // One table, and no repository panel of any kind beside it.
+    expect(all(tree, 'live-table')).toHaveLength(1)
+    expect(all(tree, 'live-repo')).toEqual([])
+    expect(all(tree, 'live-repo-name')).toEqual([])
+    expect(all(tree, 'live-orphans')).toEqual([])
+    // Every run of the model is one row of that table, and each carries a repos
+    // cell: the flat list is the whole of the runs the document holds.
+    expect(model.runs.length).toBeGreaterThan(0)
+    expect(all(tree, 'live-run')).toHaveLength(model.runs.length)
+    expect(all(tree, 'live-run-repos')).toHaveLength(model.runs.length)
+  })
+
+  it('repos column, sanitized', () => {
+    // The repos column is the run's whole repository list (D3705): the one it
+    // writes first, then its read-only context repositories, shortened to
+    // `LIVE_REPOS_MAX` names and a count, with the full list on hover. Each name
+    // goes through `sanitizeText` (`cleanRepoName`) before the join, so a name
+    // carrying markup reaches neither the cell nor the `title`.
+    const frame = theLastFrame()
+    const many = frame.runs.map((run) => ({ ...run, allRepos: ['o/api', 'o/web', 'o/worker', 'o/extra'] }))
+    const tree = renderLive(factory, modelOf({ ...frame, runs: many } as LiveDocument), 'light')
+    const cells = all(tree, 'live-run-repos')
+    expect(cells.length).toBeGreaterThan(0)
+    // Two names and a count, owner-less where no two names share a segment.
+    expect(cells[0]?.textContent).toBe('api, web +2')
+    // The whole list is on hover, and the cell is one of `clip`'s.
+    expect(cells[0]?.getAttribute('title')).toBe('o/api, o/web, o/worker, o/extra')
+    expect(cells[0]?.classes).toContain('clip')
+
+    // A name with markup is cleaned: the raw string is in neither the cell nor
+    // the attribute.
+    const nasty = frame.runs.map((run) => ({ ...run, allRepos: ['o/api', 'o/<b>web</b>'] }))
+    const masked = renderLive(factory, modelOf({ ...frame, runs: nasty } as LiveDocument), 'light')
+    const cell = all(masked, 'live-run-repos')[0]
+    expect(cell?.textContent).not.toContain('<b>')
+    expect(cell?.getAttribute('title') ?? '').not.toContain('<b>')
   })
 
   it('keeps the title row’s hooks, and draws the connection state as a word', () => {
@@ -2146,7 +2124,18 @@ describe('the rendered screen', () => {
     // attribute describes the element to assistive technology, it schedules no
     // handler of its own, and a control that carried no text of its own would
     // still be caught by the tests that click it and watch nothing happen.
-    const ACCESSIBILITY = new Set(['role', 'aria-label', 'aria-hidden', 'aria-disabled'])
+    // `aria-pressed` and `aria-sort` join it with the Live screen's own filters
+    // and sorting (FL7): a chip says whether it is on and a column heading says
+    // which way the table is ordered, and neither schedules a handler -- the
+    // press is `entry.ts`'s, the same as every other control here.
+    const ACCESSIBILITY = new Set([
+      'role',
+      'aria-label',
+      'aria-hidden',
+      'aria-disabled',
+      'aria-pressed',
+      'aria-sort',
+    ])
     const tree = renderLive(factory, modelOf(theLastFrame()), 'light')
     // The panel draws at least one of each, or the widening above would be a
     // licence for attributes nothing sets.
@@ -2428,11 +2417,15 @@ describe('src/renderer/, at any depth', () => {
 })
 
 describe('a repository the feed names by its slug (review round 2 of PR 494)', () => {
-  it('draws the slash-free slug repoDisplayName falls back to, with the slug class', () => {
+  it('draws the slash-free name in the repos cell through the slug class', () => {
+    // A run whose own `repo` is a bare slug rather than an `owner/name`: the
+    // repos cell cleans each name through the `slug` class when it carries no
+    // slash (`cleanRepoName`), so the name reaches the cell whole.
     const frame = theLastFrame()
-    const repos = frame.repos.map((repo) => ({ ...repo, repo: 'teammate-app-dc4d4e59e884fc44' }))
-    const tree = renderLive(factory, modelOf({ ...frame, repos } as LiveDocument), 'light')
-    expect(texts(tree, 'live-repo-name')).toEqual(['teammate-app-dc4d4e59e884fc44'])
+    const runs = frame.runs.map((run) => ({ ...run, repo: 'teammate-app-dc4d4e59e884fc44' }))
+    const tree = renderLive(factory, modelOf({ ...frame, runs } as LiveDocument), 'light')
+    expect(all(tree, 'live-run-repos').length).toBeGreaterThan(0)
+    expect(texts(tree, 'live-run-repos')).toContain('teammate-app-dc4d4e59e884fc44')
   })
 })
 
@@ -2567,14 +2560,11 @@ describe('the spend-rate gauge and the cap bars', () => {
     const model = buildLiveModel(frameAt('2026-10-15T12:04:21Z'), burn, null, new Map(), hour)
     const row = model.repos[0]
     if (row === undefined) throw new Error('no repository row')
+    // The same repository carries both windows in the model: one sample on the
+    // five-minute line and two on the hour's, which is the whole reason the
+    // second history exists. (The flat table draws neither, D3704.)
     expect(row.spark.bars).toHaveLength(1)
     expect(row.hour.bars).toHaveLength(2)
-    // Both are drawn, and each under its own window's word: two shapes side by
-    // side that only their colour tells apart is the one thing the design
-    // forbids (`spark`).
-    const meters = one(renderLive(factory, model, 'light'), 'live-repo')
-    expect(texts(meters, 'live-meter-word')).toEqual([LIVE_BURN_WINDOW_WORD, LIVE_HOUR_WINDOW_WORD])
-    expect(all(meters, 'live-hour-bar')).toHaveLength(2)
   })
 
   it('live: burn window still equals BurnWindow', () => {

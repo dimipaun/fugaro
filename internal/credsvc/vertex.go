@@ -353,6 +353,11 @@ func (s *Server) serveVertex(ctx context.Context, w http.ResponseWriter, id Iden
 				markRefusal, err)
 			return true, Tried{}
 		}
+		// The cause this mark leaves, exactly as the chain's own 429 arm sets
+		// it: Google's quota refusal is its own reset source (quota), and any
+		// other reset a Vertex answer named is read from its header as it is
+		// there.
+		cl.why = usageLimitWhy(name, status, errType, read.source, quota)
 		s.logUsageMark(id, cl, name, status, ans.resp.Header, read, errType)
 		return false, Tried{Name: name, Tier: tier, Reason: ReasonExhausted}
 	}
