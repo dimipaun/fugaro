@@ -922,3 +922,20 @@ func TestSetupSkillSaysWhatTheManagedFenceStillOwes(t *testing.T) {
 		}
 	}
 }
+
+// decisionsTopic returns the body of the `## N. <name>` topic in a
+// decisions.md, from its heading to the next `## ` heading, so an assertion
+// searches the topic and not a whole file that repeats itself.
+func decisionsTopic(t *testing.T, dec, name string) string {
+	t.Helper()
+	re := regexp.MustCompile("(?m)^## \\d+\\. " + regexp.QuoteMeta(name) + "[^\n]*\n")
+	m := re.FindStringIndex(dec)
+	if m == nil {
+		t.Fatalf("decisions.md has no %s topic", name)
+	}
+	rest := dec[m[1]:]
+	if end := regexp.MustCompile("(?m)^## ").FindStringIndex(rest); end != nil {
+		return rest[:end[0]]
+	}
+	return rest
+}
