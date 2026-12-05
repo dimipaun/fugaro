@@ -3277,6 +3277,57 @@ func (c *Config) SubscriptionSpreadEffective(published *bool) *bool {
 	return published
 }
 
+// RetireRelease2Members takes the members release 2 retires out of this
+// installation's own config and reports whether it removed any (X3, R25).
+//
+// The config's members are the ones `fugaro update` owns end to end, so they
+// leave the file it writes; the published node's are emptied in place instead
+// (projectpolicy's migration), because a release-1 image and a paused run that
+// resumes on one still read it (F63). What it clears is the spread switch, the
+// cascade's fallback and wait threshold, and the account-stage keys: the
+// threshold is a value no rule this release ships acts on (PL8), the fallback is
+// the key the chain now carries (R4), and the per-stage account choice is what a
+// pool's own rule replaces (D3171) — the publish copies it from this file, so a
+// file that keeps it keeps writing a node release 2 emptied.
+//
+// The cascade block is dropped whole when those two were all it stated: an
+// empty block and an absent key are one statement to the publisher's keep rule
+// (credentialsStated), so a file that writes neither keeps the node's block,
+// which is the cascade's own rule.
+func (c *Config) RetireRelease2Members() bool {
+	changed := false
+	if c.SubscriptionSpread != nil {
+		c.SubscriptionSpread = nil
+		changed = true
+	}
+	if c.CredentialCascade != nil && (c.CredentialCascade.Fallback != "" || c.CredentialCascade.WaitThreshold != "") {
+		c.CredentialCascade.Fallback = ""
+		c.CredentialCascade.WaitThreshold = ""
+		changed = true
+		if !cascadeStated(c.CredentialCascade) {
+			c.CredentialCascade = nil
+		}
+	}
+	if len(c.ClaudeAccountStages) > 0 {
+		c.ClaudeAccountStages = nil
+		changed = true
+	}
+	return changed
+}
+
+// cascadeStated reports whether the cascade block still states any member after
+// the two release 2 retires, the publisher's own question (project_cmd.go's
+// credentialsStated) asked of the block as it now stands.
+func cascadeStated(c *projectpolicy.Credentials) bool {
+	if c == nil {
+		return false
+	}
+	if c.Backoff != nil && (c.Backoff.Initial != "" || c.Backoff.Cap != "") {
+		return true
+	}
+	return c.StopAfterExhaustionPerWindow != nil || c.ConcurrencyPerToken != nil
+}
+
 // OrchestratorEffective is the keep rule for the orchestrator block, stated
 // here beside the field for the verifier list's and the catalog's reason
 // (D1239, D1234): this file's block when it writes one that sets a key, and the

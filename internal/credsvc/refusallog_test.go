@@ -545,9 +545,9 @@ func TestRefusalLogNamesTheStateWriteThatFailed(t *testing.T) {
 	sentinel := fakeCred(t, "sentinel")
 	s, auditLog := refusalSvc(t, func(s *svc, _ *Config) {
 		s.state.updateErr = &refusalTestErr{text: "writing " + sentinel + " failed"}
-		s.up.Script = []anthropicfake.Reply{
-			anthropicfake.Error(http.StatusTooManyRequests, "rate_limit_error", "usage limit reached"),
-		}
+		limit := anthropicfake.Error(http.StatusTooManyRequests, "rate_limit_error", "usage limit reached")
+		limit.Header = http.Header{"Retry-After": []string{"3600"}}
+		s.up.Script = []anthropicfake.Reply{limit}
 	})
 
 	resp, body := s.call(t, callBody("refused"))

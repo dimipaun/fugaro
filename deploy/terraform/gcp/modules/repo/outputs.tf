@@ -9,13 +9,13 @@ output "service_accounts" {
 }
 
 output "build_service_account" {
-  description = "The build account's email."
-  value       = google_service_account.build.email
+  description = "The build account's email, or null for a repository the catalog covers."
+  value       = var.repo.derived_image ? google_service_account.build[0].email : null
 }
 
 output "registry" {
-  description = "The repository's image registry ID."
-  value       = google_artifact_registry_repository.images.repository_id
+  description = "The repository's image registry ID, or null for a repository the catalog covers."
+  value       = var.repo.derived_image ? google_artifact_registry_repository.images[0].repository_id : null
 }
 
 output "check_job" {

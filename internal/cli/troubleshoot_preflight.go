@@ -84,5 +84,15 @@ func troubleshootLaunchPath(ctx context.Context, env *cloudEnv, o *runOptions, s
 	if err := checkReviewJobAdmitted(); err != nil {
 		return err
 	}
+	// The job the launch would run on, resolved as launchRun resolves it: the
+	// review variant's own refusals (the account it serves, the broker) are
+	// asked there and in no block above, and they are reads alone.
+	coding, err := env.launchProjectJobFor(ctx, slug, spec)
+	if err != nil {
+		return err
+	}
+	if _, err := env.reviewJobFor(ctx, coding, spec, slug); err != nil {
+		return err
+	}
 	return checkReviewAccountState(ctx, env, spec)
 }

@@ -2140,7 +2140,15 @@ func (s *policyMigrateStage) Verify(ctx context.Context) error {
 		// A publish that landed is a node the config states what it says: the
 		// write is the whole of the fix, and a node that still differs is a
 		// publish this Fugaro would make again on every run.
-		if drift := policyConfigDrift(s.m.lc, p, s.m.identities); len(drift) > 0 {
+		// The write emptied the cascade's retired members (RetireRelease2), which
+		// this run's in-memory config still states until the file is rewritten.
+		lc := *s.m.lc
+		if lc.CredentialCascade != nil {
+			c := *lc.CredentialCascade
+			c.Fallback, c.WaitThreshold = "", ""
+			lc.CredentialCascade = &c
+		}
+		if drift := policyConfigDrift(&lc, p, s.m.identities); len(drift) > 0 {
 			return fmt.Errorf("the published policy was written but still does not carry what the local config states (%s)", memberListText(drift))
 		}
 	}
@@ -2576,10 +2584,10 @@ const defaultCatalogEntryName = config.DefaultCatalogEntry
 // job whose repository names no image, so a project that keeps a per-repository
 // job for any reason would meet the deployer's refusal for a bare `checkout:
 // baked` workflow (internal/infra's unbuiltOnBaked, D1191) — and a repository
-// keeps one whenever no profile admits it (RepoSpec.Shared is a mark no root
-// reads yet, M7), whenever this run read no fugaro.yaml of it, or whenever one
-// of the workflows it did read is such a workflow: the three states
-// defaultCatalogEntryRefusal reads, over every repository the project lists
+// no profile admits is not on a shared job either, a repository this run read
+// no fugaro.yaml of cannot be judged, and one of the workflows it did read may
+// be such a workflow: the three states defaultCatalogEntryRefusal reads, over
+// every repository the project lists
 // rather than the checkout's own alone (C1, R9). The other states are the
 // project's own: a catalog this machine's config does not hold is not one to
 // write into, and an entry the config already has under this name is the
@@ -2781,14 +2789,12 @@ func catalogEntries(cat *config.Catalog) []config.Entry {
 //
 // The second is every repository this run could not read, which is the same
 // refusal one step earlier and the reason the two are separate: a repository
-// admitted to a profile still deploys the per-repository job of its own root
-// (RepoSpec.Shared is a mark no root reads yet, M7), and the entry is that
-// job's image too — so a bare `checkout: baked` workflow of a repository this
-// run read no fugaro.yaml of is refused by the deployer at its own repository
-// stage, in a run this one cannot warn. What a stage must not do is guess at
-// one (R13), so the entry waits until every repository the project lists was
-// read — the state in which the per-repository jobs the entry could be the
-// image of are the ones this run reads.
+// this run read no fugaro.yaml of cannot be judged, so a bare `checkout: baked`
+// workflow of it is refused by the deployer at its own repository stage, in a
+// run this one cannot warn. What a stage must not do is guess at one (R13), so
+// the entry waits until every repository the project lists was read — the state
+// in which the repositories whose workflows the entry could be the image of are
+// the ones this run reads.
 //
 // The third is the workflows of every repository this run read, which are the
 // ones it really builds: the entry is asked of the one resolver here, so that a

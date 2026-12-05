@@ -746,6 +746,12 @@ type Authenticator struct {
 
 // NewAuthenticator validates the configuration and returns the verifier.
 func NewAuthenticator(cfg AuthConfig) (*Authenticator, error) {
+	// The profile-job class's one account is derived before the guard, because
+	// the guard counts it: a converged job-model installation holds the
+	// repository rows alone, whose three job classes are empty, and serves its
+	// runs as the one profile job (J5c) — a service that counted only the three
+	// older classes would refuse to start on the installation that needs it.
+	profileJobProject := accountProject(configuredJobAccountEmails(cfg))
 	switch {
 	case cfg.Project == "":
 		return nil, errors.New("credsvc: no Fugaro project: the fp claim could not be checked")
@@ -753,8 +759,15 @@ func NewAuthenticator(cfg AuthConfig) (*Authenticator, error) {
 		return nil, errors.New("credsvc: no Firebase project: the run identity's aud and iss could not be checked")
 	case cfg.Audience == "":
 		return nil, errors.New("credsvc: no audience: the caller's Google ID token could not be checked")
-	case len(cfg.JobAccounts) == 0:
-		return nil, errors.New("credsvc: no job service accounts: any identity IAM admits would be admitted here too")
+	case len(cfg.JobAccounts) == 0 && len(cfg.SharedJobAccounts) == 0 && len(cfg.ReviewJobAccounts) == 0 && profileJobProject == "":
+		// All four classes and not the per-repository one alone: a deployment
+		// whose per-repository jobs the job model's switch retired (J5c) has
+		// an empty table of its own and serves its runs as shared and review
+		// jobs — and one whose shared and review tables the switch then
+		// emptied serves them as the profile class — while a service with no
+		// class at all admits no run and is one an operator would read as
+		// healthy (D143).
+		return nil, errors.New("credsvc: no job service account of any class: the service would admit no run at all")
 	case cfg.Keys == nil:
 		return nil, errors.New("credsvc: no key source: the run identity's signature could not be checked")
 	case cfg.JobKeys == nil:
@@ -1141,11 +1154,14 @@ func NewAuthenticator(cfg AuthConfig) (*Authenticator, error) {
 	// project the installation's own account rows are spelled in, exactly as
 	// the ticket route derives the account it admits an ask by (R4, F12), so a
 	// deployment cannot admit an account nobody deployed or refuse the one that
-	// exists. Rows that agree on no project leave it "", and no caller is then
-	// of the class.
+	// exists. The project is the one read above the guard, over every row class
+	// this configuration holds — including the repositories' own build rows,
+	// which are the rows a converged installation keeps and the only ones that
+	// then spell its project. Rows that agree on no project leave it "", and no
+	// caller is then of the class.
 	profileJobAccount := ""
-	if project := accountProject(configuredJobAccountEmails(cfg)); project != "" {
-		profileJobAccount = ProfileJobAccount(project)
+	if profileJobProject != "" {
+		profileJobAccount = ProfileJobAccount(profileJobProject)
 	}
 	if profileJobAccount != "" {
 		// One caller, one class: the classes do not have the same routes — the

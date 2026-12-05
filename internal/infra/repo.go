@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strings"
 
 	storage "google.golang.org/api/storage/v1"
 
@@ -44,13 +43,52 @@ func RepoStatePrefix(slug string) string { return StatePrefixRepos + slug }
 type RepoRootOptions struct {
 	// AllowJobDelete lowers the jobs' deletion protection, for offboarding.
 	AllowJobDelete bool
+	// NoPerRepoJobs drops the repository's workflow set, so the root plans no
+	// per-repository job, job service account or secret mount (job-model J5c,
+	// the spec's "What goes"). It is the job model's switch: `fugaro update`
+	// sets it once the installation's launches moved to the profile jobs, and a
+	// repository whose own root was never re-applied with the switch keeps every
+	// job it has (G9, D147).
+	NoPerRepoJobs bool
 }
 
-// RepoRootVars is the repository root's terraform.tfvars.json: RepoVars,
-// plus allow_job_delete, which is always written so that a run without
-// --allow-job-delete puts the protection back.
+// RepoRootSpec is the spec of the repository's OWN root: spec with the job
+// model's switch applied. NoPerRepoJobs drops the repository's workflow set,
+// and that is the whole of J5c: the root then names no per-repository job, job
+// service account or secret mount, so Addresses stops producing their
+// addresses, Retirements reads each address the state still holds as one — the
+// guarded flow, never a plan that destroys a deletion-protected job — and the
+// tfvars the plan reads agree with both. The switch is what makes the three
+// halves one answer, so it is applied to the spec and not to the vars alone. A
+// repository whose own root was never re-applied with it keeps every workflow
+// (G9, D147).
+//
+// An empty set and not a nil one: var.repo.workflows is the workflow module's
+// for_each, which a null would refuse, and the tfvars carry the key either way.
+//
+// The rest of the repository's spec — its build account, its registry, its
+// check job, its secret containers and their grants — is not this step's and
+// stays (IM3, IM4, IM5): Readiness reads the emptied spec, so those are the
+// same addresses they were.
+func RepoRootSpec(spec RepoSpec, o RepoRootOptions) RepoSpec {
+	if !o.NoPerRepoJobs || len(spec.Workflows) == 0 {
+		return spec
+	}
+	spec.Workflows = map[string]WorkflowSpec{}
+	return spec
+}
+
+// RepoRootVars is the repository root's terraform.tfvars.json: RepoVars, with
+// the job model's switch applied (RepoRootSpec) and allow_job_delete, which is
+// always written so that a run without --allow-job-delete puts the protection
+// back.
+//
+// modules/repo/workflows.tf instantiates the workflow module with
+// for_each = var.repo.workflows, so an empty set is a root that plans no
+// per-repository job, no job service account and no secret mount. Nothing else
+// of the module reads the workflow set but its two validations.
 func RepoRootVars(spec RepoSpec, o RepoRootOptions) ([]byte, error) {
-	data, err := RepoVars(spec)
+	data, err := RepoVars(RepoRootSpec(spec, o))
 	if err != nil {
 		return nil, err
 	}
@@ -266,14 +304,10 @@ func SecretVersions(ctx context.Context, c *Clients, spec RepoSpec) (map[string]
 // repository: no build would ever be submitted, and the job it is meant to
 // deploy could never come.
 //
-// spec.Workflows may hold several keys per fugaro.yaml workflow, one per
-// Claude account the repository may choose (gcp.WorkflowVariant, design
-// docs/named-oauth-tokens/spec.md §4): they share one image, built once,
-// not once per account, so only the default account's entry (the one whose
-// key equals its own Name, the identity case of WorkflowVariant) is looked
-// at here; the names this returns are always fugaro.yaml workflow names,
-// never a variant key, which is what every caller (cfg.Workflows lookups,
-// fugaro image build --workflow) needs.
+// spec.Workflows holds one key per fugaro.yaml workflow, named after it
+// (JX7), so the names this returns are always fugaro.yaml workflow names --
+// what every caller (cfg.Workflows lookups, fugaro image build --workflow)
+// needs.
 func NeedsBuild(ctx context.Context, c *Clients, spec RepoSpec, versions map[string]bool) ([]string, error) {
 	var out []string
 	for _, key := range slices.Sorted(maps.Keys(spec.Workflows)) {
@@ -284,7 +318,7 @@ func NeedsBuild(ctx context.Context, c *Clients, spec RepoSpec, versions map[str
 		// is one no build of this repository would ever write. Every
 		// workflow is baked now (CF2c, D3440), so a workflow's own derived
 		// image is the record this reports.
-		if key != ws.Name || ws.CatalogEntry != "" {
+		if ws.CatalogEntry != "" {
 			continue
 		}
 		if slices.ContainsFunc(uniqueSecrets(ws), func(l string) bool { return !versions[l] && !OptionalSecret(l) }) {
@@ -396,18 +430,10 @@ func ignoredRepoSecret(spec RepoSpec, logical string) bool {
 //
 // Each step's command names the scope that name is stored at by default
 // (D2): the project's for a name spec's own eligibility accepts
-// project-wide, the repository's for the rest. A named Claude account's
-// step is neither of those commands: `fugaro accounts add <name>` declares
-// the account, stores its token where the shared job mounts it and
-// converges the installation, so the scope is the command's own. It carries
-// --repos with this repository (spec.Name), because the command would
-// otherwise take the origin of whatever checkout it is pasted into, and
-// --profile when the project has a profile that already serves the account
-// (spec.AccountProfiles), since the command must name the profile whose
-// claude_accounts gains the name, or refuse. When no profile serves the
-// account the pair that mints the token and stores it stands instead: the
-// account is one the config already declares, so `accounts add` would have
-// nothing to declare and only a profile to choose for itself.
+// project-wide, the repository's for the rest. No step is a named Claude
+// account's: the infra plans no job per named account (JX7), so no container
+// in spec.Secrets is one, and a name a workflow declares cannot be one either
+// (config.workflowSecretKeyRefusal).
 func SecretCommands(spec RepoSpec, versions map[string]bool, bin, door string, quote func(string) string) []SecretStep {
 	var out []SecretStep
 	for _, logical := range slices.Sorted(maps.Keys(spec.Secrets)) {
@@ -466,40 +492,6 @@ func SecretCommands(spec RepoSpec, versions map[string]bool, bin, door string, q
 		set := SecretFix(spec, logical, bin, door, quote)
 		switch {
 		case logical == config.ClaudeOAuthToken:
-			st.Commands = []string{"claude setup-token", set}
-		case strings.HasPrefix(logical, config.ClaudeOAuthTokenPrefix):
-			// A named account's token is the one command that declares the
-			// account, stores the token project-wide -- where the shared job
-			// mounts it -- and converges the installation (spec accounts-add
-			// §8). "default" is reserved (config.ValidateClaudeAccounts), so
-			// `accounts add` has no form for the default account above, and
-			// every other name in this namespace is one it owns end to end.
-			account := strings.TrimPrefix(logical, config.ClaudeOAuthTokenPrefix)
-			// The profile whose claude_accounts already lists the account
-			// (spec.AccountProfiles): it leaves that half of the command a
-			// no-op. The command refuses to pick one in a project with several
-			// (accountsAddProfile), and with exactly one it would add the
-			// account to that profile and deploy a job, where storing the token
-			// was the whole step.
-			if profile := spec.AccountProfiles[account]; profile != "" {
-				// --repos is the repository this root is for (spec.Name), and
-				// not the origin of whatever checkout the line is pasted into:
-				// accountsAddRepos defaults it to that origin, so the same line
-				// run elsewhere would bind the account to the wrong repository —
-				// and accountsAddBeyond measures the widening against that
-				// checkout as well, so the confirmation would say nothing about
-				// it. Naming this repository is a union with the list the
-				// account already has, so it cannot narrow it.
-				st.Commands = []string{bin + " accounts add " + quote(account) + " --repos " + quote(spec.Name) + " --profile " + quote(profile)}
-				break
-			}
-			// No profile serves the account, and it is one this config already
-			// declares (config.AllowedClaudeAccounts is where the name in
-			// spec.Secrets came from), so `accounts add` would have nothing to
-			// declare and only a profile to choose for itself. The pair that
-			// mints the token and stores it in the container such a job would
-			// mount is the whole step, as it was before `accounts add` took it
-			// over.
 			st.Commands = []string{"claude setup-token", set}
 		default:
 			st.Commands = []string{set + " < PATH-TO-THE-VALUE-FILE"}

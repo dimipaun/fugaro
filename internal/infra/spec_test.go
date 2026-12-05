@@ -2221,6 +2221,108 @@ workflows:
 	}
 }
 
+// TestNoDerivedImagePlanned is IM3 (R4): a repository whose every workflow
+// runs the project's image — a catalog entry, or the installation's base
+// image — plans no per-repository image machinery at all: no registry, no
+// build account, no daily check job and no Scheduler. The catalog is the
+// project's now, and the image the job runs is the entry's, so the tag, the
+// account that writes it and the check that rebuilds it are nothing this
+// repository has.
+//
+// A repository that still runs an image of its own — here, one whose project
+// publishes no catalog, so every workflow falls back to the repository's own
+// tag (O4 b) — keeps all of it, which is the half that makes the assertion
+// about the catalog mean something rather than a spec that plans nothing.
+//
+// Mutation (run, restore): drop the DerivedImage gate in Repo() (or the
+// `derived_image` gate on registry.tf, build.tf or check.tf), and the
+// catalog-covered fixture plans a registry again.
+func TestNoDerivedImagePlanned(t *testing.T) {
+	t.Run("the catalog covers the repository", func(t *testing.T) {
+		spec, err := Repo(budgetInputs(t, catalogBlock))
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The fixture must be the one this test is about: every workflow's job
+		// runs the entry, so none of them runs the repository's own tag.
+		for name, ws := range spec.Workflows {
+			if !strings.Contains(ws.Image, "/"+catalogImagePrefix+"base:latest") {
+				t.Fatalf("workflow %s's image is %s, want the catalog entry's: the fixture must pin nothing of its own", name, ws.Image)
+			}
+		}
+		if spec.DerivedImage {
+			t.Error("a repository the catalog covers still carries a derived image")
+		}
+		if spec.Registry != (Registry{}) || spec.RegistryPath != "" {
+			t.Errorf("a repository the catalog covers plans registry %+v (%q), want none", spec.Registry, spec.RegistryPath)
+		}
+		if spec.BuildServiceAccount != (ServiceAccount{}) || spec.BuildServiceAccountEmail != "" {
+			t.Errorf("a repository the catalog covers plans build account %+v (%q), want none", spec.BuildServiceAccount, spec.BuildServiceAccountEmail)
+		}
+		if spec.Check != nil {
+			t.Errorf("a repository the catalog covers plans a check job %+v, want none", spec.Check)
+		}
+		// The tfvars the module reads say so too: an optional key an older
+		// writer omitted reads true, so the writer must write false.
+		vars, err := RepoVars(spec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var doc struct {
+			Repo struct {
+				DerivedImage bool `json:"derived_image"`
+			} `json:"repo"`
+		}
+		if err := json.Unmarshal(vars, &doc); err != nil {
+			t.Fatal(err)
+		}
+		if doc.Repo.DerivedImage {
+			t.Error("the tfvars a catalog-covered repository writes still say derived_image")
+		}
+		// Addresses() mirrors the module's count and for_each, so every
+		// per-repository image resource must be absent from it as well.
+		got := spec.Addresses()
+		for _, a := range []string{
+			"google_artifact_registry_repository.images[0]",
+			"google_service_account.build[0]",
+			"google_artifact_registry_repository_iam_member.build_images[0]",
+			"google_artifact_registry_repository_iam_member.build_shared[0]",
+			"google_artifact_registry_repository_iam_member.build_shared_tag_mover[0]",
+			"google_artifact_registry_repository_iam_member.build_base[0]",
+			"google_artifact_registry_repository_iam_member.build_ghcr[0]",
+			"google_service_account_iam_member.build_self[0]",
+			"google_storage_bucket_iam_member.build[0]",
+			"google_storage_bucket_iam_member.catalog_read[0]",
+			"google_cloud_run_v2_job.check[0]",
+			"google_cloud_run_v2_job_iam_member.check_invoker[0]",
+			"google_cloud_scheduler_job.check[0]",
+		} {
+			if slices.Contains(got, "module.repo."+a) {
+				t.Errorf("a repository the catalog covers still plans %s", a)
+			}
+		}
+	})
+
+	t.Run("the repository keeps its own image", func(t *testing.T) {
+		spec, err := Repo(budgetInputs(t, ""))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !spec.DerivedImage {
+			t.Fatal("a repository whose project publishes no catalog runs no image of its own, want the O4 b fallback")
+		}
+		if spec.Registry.RepositoryID == "" || spec.RegistryPath == "" {
+			t.Error("a repository that runs its own image plans no registry")
+		}
+		if spec.BuildServiceAccount.AccountID == "" || spec.BuildServiceAccountEmail == "" {
+			t.Error("a repository that runs its own image plans no build account")
+		}
+		if spec.Check == nil {
+			t.Error("a repository with a checked workflow plans no check job")
+		}
+	})
+}
+
 // No spec's addresses name a job's Vertex grant: X8's release 2 plans no job's
 // account roles/aiplatform.user in any budget mode, so modules/workflow declares
 // no member for Addresses to name — neither for agent.auth: vertex nor for an
@@ -4850,131 +4952,20 @@ func sharedSandboxPolicy(repos ...string) *projectpolicy.Policy {
 	}
 }
 
-func bakedOnSharedJob(t *testing.T) {
-	t.Helper()
-	SharedJobBaked = true
-	t.Cleanup(func() { SharedJobBaked = false })
-}
-
-// TestABakedRepoIsNotMarkedSharedUntilTheSharedJobCarriesItsTools is why
-// switching a baked repository's account works: fugaro run launches its baked
-// workflow on the per-repository job, so update must keep applying the
-// repository root that creates it.
-func TestABakedRepoIsNotMarkedSharedUntilTheSharedJobCarriesItsTools(t *testing.T) {
-	in := sandboxInputs(t, m5Additions)
-	in.Policy = sharedSandboxPolicy("bitbucket/acme/sandbox")
-	rs, err := Repo(in)
-	if err != nil {
-		t.Fatal(err)
+// TestSharedRepoIsTheAdmission is the whole rule a repository's shared jobs
+// are chosen by: a deployed profile of the published node admits it, and
+// nothing else. A nil policy is the distinct answer "read no node", and a
+// repository no profile admits is not on a shared job either.
+func TestSharedRepoIsTheAdmission(t *testing.T) {
+	admitted := sharedSandboxPolicy("bitbucket/acme/sandbox")
+	if !SharedRepo(admitted, "bitbucket", "acme/sandbox") {
+		t.Error("a deployed profile admits the repository, but SharedRepo answered false")
 	}
-	if rs.Shared {
-		t.Error("a repository with a baked workflow is marked shared while the shared job cannot carry its tools: update would apply no root and fugaro run would find no per-repository job")
+	if SharedRepo(sharedSandboxPolicy("bitbucket/acme/other"), "bitbucket", "acme/sandbox") {
+		t.Error("no deployed profile admits the repository, but SharedRepo answered true")
 	}
-}
-
-// TestSpecMarksASharedRepo is M6's mark: a repository a deployed profile
-// admits is shared, which is the fact M7 reads to stop applying its
-// repository-level root and the structural precondition D2303 puts in place of
-// a retire gate.
-func TestSpecMarksASharedRepo(t *testing.T) {
-	bakedOnSharedJob(t)
-	in := sandboxInputs(t, m5Additions)
-	in.Policy = sharedSandboxPolicy("bitbucket/acme/sandbox")
-	rs, err := Repo(in)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !rs.Shared {
-		t.Errorf("a repository the deployed %s profile admits is not marked shared, so `fugaro update` keeps applying its repository root (M6, D2303): policy %+v",
-			projectpolicy.DefaultProfileName, in.Policy)
-	}
-}
-
-// TestTheSharedMarkChangesNoTerraformInput is the half of M6's acceptance that
-// lets it merge before M7 and M2: the mark is a fact this process holds and
-// never a Terraform input, so a repository root plans what it planned before
-// the field existed and no root applies differently on the strength of the
-// mark alone.
-func TestTheSharedMarkChangesNoTerraformInput(t *testing.T) {
-	bakedOnSharedJob(t)
-	marked := sandboxInputs(t, m5Additions)
-	marked.Policy = sharedSandboxPolicy("bitbucket/acme/sandbox")
-	unmarked := sandboxInputs(t, m5Additions)
-	unmarked.Policy = sharedSandboxPolicy("bitbucket/acme/other")
-
-	ms, err := Repo(marked)
-	if err != nil {
-		t.Fatal(err)
-	}
-	us, err := Repo(unmarked)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Without this the test would pass on two specs that both carry no mark,
-	// which is the state the field was added to change.
-	if !ms.Shared || us.Shared {
-		t.Fatalf("the fixture does not show the mark: marked.Shared = %v, unmarked.Shared = %v", ms.Shared, us.Shared)
-	}
-	mv, err := RepoVars(ms)
-	if err != nil {
-		t.Fatal(err)
-	}
-	uv, err := RepoVars(us)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(mv, uv) {
-		t.Errorf("the mark moved the repository root's tfvars, so a root applies differently for a shared repository (M6):\n%s\n%s", mv, uv)
-	}
-	var doc struct {
-		Repo map[string]json.RawMessage `json:"repo"`
-	}
-	if err := json.Unmarshal(mv, &doc); err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := doc.Repo["shared"]; ok {
-		t.Errorf("the mark reached the tfvars as repo.shared: it is a fact of this process and not a Terraform input (M6)\n%s", mv)
-	}
-}
-
-// TestARepoNoProfileAdmitsIsUnmarked is the other half of the mark's rule: the
-// answer is a deployed profile's admission and nothing else, so every way a
-// profile can fail to admit the repository leaves it on its own job — which is
-// what M7's "a repository no profile admits keeps the existing path" reads.
-func TestARepoNoProfileAdmitsIsUnmarked(t *testing.T) {
-	cases := []struct {
-		name   string
-		policy *projectpolicy.Policy
-	}{
-		{"no node was read", nil},
-		{"the node defines no profile", &projectpolicy.Policy{
-			Version: projectpolicy.Version, AllowRepos: []string{"bitbucket/acme/sandbox"}}},
-		{"the project's list does not admit it", sharedSandboxPolicy("bitbucket/acme/other")},
-		{"the profile's list does not admit it", func() *projectpolicy.Policy {
-			p := sharedSandboxPolicy("bitbucket/acme/sandbox", "bitbucket/acme/other")
-			p.Profiles[projectpolicy.DefaultProfileName] = projectpolicy.Profile{
-				JobProfile: config.JobProfile{Provider: "bitbucket", AllowRepos: []string{"bitbucket/acme/other"}}}
-			return p
-		}()},
-		{"the profile serves another provider", func() *projectpolicy.Policy {
-			p := sharedSandboxPolicy("bitbucket/acme/sandbox")
-			p.Profiles[projectpolicy.DefaultProfileName] = projectpolicy.Profile{
-				JobProfile: config.JobProfile{Provider: "github", AllowRepos: []string{"bitbucket/acme/sandbox"}}}
-			return p
-		}()},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			in := sandboxInputs(t, m5Additions)
-			in.Policy = tc.policy
-			rs, err := Repo(in)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if rs.Shared {
-				t.Errorf("the repository is marked shared, but no deployed profile admits it (M6): policy %+v", tc.policy)
-			}
-		})
+	if SharedRepo(nil, "bitbucket", "acme/sandbox") {
+		t.Error("a caller that read no node has read no profile, but SharedRepo answered true")
 	}
 }
 

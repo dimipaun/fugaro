@@ -30,11 +30,13 @@ exists (`internal/cli/run.go`). Neither is ever written to RTDB. `runview.Join`
 purely from these bucket objects — no backend call needed for either case.
 Both states end at `runstore.ClaimTTL` (10 minutes) from the claim's or
 `launch.json`'s own timestamp: past that, `Join` reclassifies the run as
-`unlaunched` (claim only) or `infra_error`/`ReasonLost` (`launch.json`, no
-record, no execution). That is exactly the run watch should warn about, so
-watch keeps it (§3). The claim and `launch.json` are never deleted by a run
-that starts or by one cancelled before launch; cancelling writes a separate
-`cancel` marker, which `ls`'s `readRun` only checks when there is no
+`unlaunched` (claim only) or `failed` with `ReasonEndedBeforeStarted`
+(`launch.json`, no record, no execution — the runner died before it wrote
+anything, the verdict `fugaro ls` reaches from the execution watch never
+opens). Watch keeps both in the RUN table (§3): the first as a **stuck** queued
+row, the second as a failed one. The claim and `launch.json` are never deleted
+by a run that starts or by one cancelled before launch; cancelling writes a
+separate `cancel` marker, which `ls`'s `readRun` only checks when there is no
 `launch.json`, so watch checks it itself for a launched run.
 
 **Run IDs are (almost) launch times.** A run ID is
@@ -103,20 +105,31 @@ starting, never queued), no `cancel` marker, no corrupt object, and
 `runview.Join` (with no execution looked up) calls it:
 
 - `launching` or `pending`: a fresh queued row;
-- `unlaunched` with a claim, or `infra_error` with `ReasonLost`: runview has
-  given the launch up after `ClaimTTL`; watch shows it as a **stuck** queued
-  row (`QueuedRun.Stale`), "⚠ not started after N min".
+- `unlaunched` with a claim: runview has given the launch up after
+  `ClaimTTL`; watch shows it as a **stuck** queued row (`QueuedRun.Stale`),
+  "⚠ not started after N min";
+- `failed` with `ReasonEndedBeforeStarted`: runview has given the launch up
+  and the run never started; watch shows it as a failed row
+  (`QueuedRun.Reason`, which the row and `watch --json` carry as `failed` and
+  `reason`), stage `failed` and flag "ended before it started". The row is
+  still a queued row to every reader — `queued` stays set in `--json`, which
+  is what says the runs bucket alone knows this run — and `failed` beside it
+  is what says it is not a run to wait for (the console's fleet count of
+  running agents reads both).
 
 Its age, and the lookback, use the claim's or `launch.json`'s own timestamp.
 A stuck row therefore shows from 10 to 30 minutes after the launch, then
-leaves the window; `fugaro ls` still lists it (as unlaunched or lost).
+leaves the window; `fugaro ls` still lists it (as unlaunched).
 
 **The stuck threshold.** `QueuedStuckAfter` is `runstore.ClaimTTL` (10
 minutes) on purpose: the moment runview gives a launch up is the moment
 watch starts warning, and because watch keeps those runs (above) instead of
 dropping them, the warning is visible for the rest of the lookback. (The
 first version of this change dropped them, so the flag could only be seen
-between two bucket polls.)
+between two bucket polls.) A dead launch keeps the same window for the same
+reason: it belongs in the finished list by its outcome, but a finished row
+is hidden after `FinishedKeep` (3 minutes), and a run that never started is a
+fact worth seeing for longer than that.
 
 **Never blocking the screen.** Every bucket read runs off the render path.
 The live screen starts a background scan at once and then every 60
@@ -194,8 +207,10 @@ audience that can see them queued.
   every repository. Use `fugaro watch` (the TUI) or run `--once` twice for
   the full picture.
 - **A run that dies before its runner writes `result.json`** shows queued,
-  then stuck from 10 minutes, until 30 minutes after its launch; `fugaro ls`
-  shows it `infra_error` (lost).
+  then `failed` ("ended before it started") from 10 minutes until 30 minutes
+  after its launch; `fugaro ls` reaches the same verdict — from the backend's
+  report of the execution where there is one, and from the launch past
+  `ClaimTTL` where there is not.
 - **A run that starts and finishes between two scans** can briefly
   reappear as queued: its registry entry is gone from RTDB while the last
   scan (up to a minute old) still lists it without a record. The next scan
@@ -210,12 +225,12 @@ audience that can see them queued.
 
 ## 6. What changed
 
-- `internal/watch`: `QueuedRun` (with `Stale`), `MergeQueued`,
-  `QueuedStuckAfter` (`queued.go`); `RunRow.Queued/Stuck/Workflow/RequestedBy`
-  and `View.QueuedNote`; the `queued` flags/stage render in `plain.go`,
-  `render.go` (TUI) and `json.go` (`queued`, `stuck`, `workflow`,
-  `requested_by`, `queued_note`, all `omitempty`). All task.json-derived
-  text is sanitised (`clean`).
+- `internal/watch`: `QueuedRun` (with `Stale` and `Reason`), `MergeQueued`,
+  `QueuedStuckAfter` (`queued.go`); `RunRow.Queued/Stuck/Failed/Reason/
+  Workflow/RequestedBy` and `View.QueuedNote`; the `queued` flags/stage render
+  in `plain.go`, `render.go` (TUI) and `json.go` (`queued`, `stuck`, `failed`,
+  `reason`, `workflow`, `requested_by`, `queued_note`, all `omitempty`). All
+  task.json-derived text is sanitised (`clean`).
 - `internal/runstore`: `ListRunIDs(since)` lists from a server-side start
   offset on GCS (same result as before, for `ls` and the budget rollover
   too; only cheaper).

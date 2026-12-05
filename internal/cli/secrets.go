@@ -1841,9 +1841,11 @@ func secretsSetProjectWide(run *stepRun, cmd *cobra.Command, st *report.Step, en
 	// here is the entry the write left and the repositories that still hold
 	// their own entry, which is the one thing a rotation has to say (F19).
 	//
-	// The reach is no longer the entry's: D3670 has the provider route bound by
-	// the policy's allow-list and the provider's own allow_data_to, so an open
-	// provider is writable here and serves every policy-admitted repository.
+	// The reach is not the writer's to widen: D3670 has the provider route bound
+	// by the policy's allow-list and the provider's own allow_data_to, and the
+	// credential's own list bounds this write too — a credential narrower than
+	// the provider, or an open one, is refused here before the value is read
+	// (providerKeyProjectBoundRefusal).
 	if provider, isProvider := config.ProviderBySecret(env.lc.Providers, name); isProvider {
 		// D3006: a provider key is the whole project's, so the person who writes
 		// one is a project owner. That gate is inside the store, before the value

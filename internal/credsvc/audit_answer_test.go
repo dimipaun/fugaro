@@ -719,9 +719,9 @@ func TestEveryRefusalBeforeACredentialAnswersIsAudited(t *testing.T) {
 				// call used, because what the failure costs the NEXT call is that
 				// call being sent to this credential again.
 				s.state.updateErr = errors.New("the mark could not be written")
-				s.up.Script = []anthropicfake.Reply{
-					anthropicfake.Error(http.StatusTooManyRequests, "rate_limit_error", "usage limit reached"),
-				}
+				limit := anthropicfake.Error(http.StatusTooManyRequests, "rate_limit_error", "usage limit reached")
+				limit.Header = http.Header{"Retry-After": []string{"3600"}}
+				s.up.Script = []anthropicfake.Reply{limit}
 			},
 			status: StatusUnavailable, errorType: ErrorStateUnavailable,
 			message: markRefusal,

@@ -22,9 +22,9 @@
 # accessor: it submits a build and reads the record that build wrote, and both
 # of those are the installation's grants (modules/installation/catalogcheck.tf).
 resource "google_service_account_iam_member" "catalog_check_build" {
-  count = var.installation.catalog_check_service_account == "" ? 0 : 1
+  count = var.repo.derived_image && var.installation.catalog_check_service_account != "" ? 1 : 0
 
-  service_account_id = google_service_account.build.name
+  service_account_id = google_service_account.build[0].name
   role               = "roles/iam.serviceAccountUser"
   member             = "serviceAccount:${var.installation.catalog_check_service_account}"
 }

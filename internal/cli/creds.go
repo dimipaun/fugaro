@@ -741,6 +741,16 @@ func credsSet(cmd *cobra.Command, o credsOptions, name string, generate bool, bt
 			providerKey, providerKeyWrite = credName, true
 		}
 	}
+	// The credential's own bound, judged here with the provider's name known and
+	// before the container is opened: the ONE entry this write sets serves the
+	// provider's whole allow_data_to (D3671), so a credential narrower than the
+	// provider is refused with nothing touched and nothing typed
+	// (providerKeyProjectBoundRefusal, the guard the write makes too).
+	if providerKeyWrite {
+		if err := providerKeyProjectBoundRefusal(lc, providerKey); err != nil {
+			return err
+		}
+	}
 	// The record and the identity are this command's to write and nobody
 	// else's, and both of them are local: the shared config carries no
 	// bitbucket_tokens block (it is operator-only, localcfg's Shared), and the
@@ -917,8 +927,10 @@ func credsSet(cmd *cobra.Command, o credsOptions, name string, generate bool, bt
 		// through. It is one call and not four steps here because it is the same
 		// four steps the other two writers of a project-wide provider key make
 		// (F27), and a second copy of them is the one place the three could
-		// drift. The credential's own allow_data_to no longer bounds the write:
-		// the route's gate does (PK5), so an open provider is writable.
+		// drift. The credential's own allow_data_to bounds this write as it
+		// bounds the other two, and both lists are judged before the value is
+		// read (providerKeyProjectBoundRefusal), so a credential narrower than
+		// the provider — or an open one — never reaches the call.
 		res, err = providerKeyBundleWrite(ctx, cmd, st, store, before, lc, providerKey, nil, true, value)
 	} else {
 		switch {
@@ -2570,6 +2582,56 @@ func providerKeyFacts(lc *localcfg.Config, provider string) (string, string, err
 	return p.BaseURL, p.Auth, nil
 }
 
+// providerKeyProjectBoundRefusal refuses a PROJECT-wide provider-key write whose
+// credential is bound to fewer repositories than the provider it serves.
+//
+// The write sets the project's ONE entry (provider-key--<provider>, D3671),
+// whose reach is the published allow-list and providers.<p>.allow_data_to
+// (D3670) and which carries no list of its own. Before PK2 the credential's own
+// claude_accounts.<n>.allow_data_to bounded the key by the entries' existence
+// (one entry per repository it named); with one project entry it no longer
+// does, so a credential bound to fewer repositories would have its key served
+// to a repository its own list excludes. Refused until the two agree: narrow
+// providers.<p>.allow_data_to to what claude_accounts.<n>.allow_data_to names,
+// or widen the credential's list.
+//
+// A credential with no claude_accounts entry has no list of its own to respect
+// and is left alone (the provider's allow_data_to is then the only bound). An
+// open provider reaches every policy-admitted repository, which no named
+// credential's exact list can cover, so that case is refused too, and its one
+// remedy is narrowing the provider's list: widening the credential's cannot
+// help, since an open provider stays open whatever the list says.
+func providerKeyProjectBoundRefusal(lc *localcfg.Config, provider string) error {
+	cred, bound := lc.ClaudeAccounts[provider]
+	if !bound {
+		return nil
+	}
+	p, declared := lc.Providers[provider]
+	if !declared {
+		// providerKeyFacts refuses the write itself, in its own sentence.
+		return nil
+	}
+	if p.OpenToEveryRepo() {
+		// Widening the credential's list is no remedy here: an open provider
+		// reaches every policy-admitted repository whatever the list says, and no
+		// exact list can cover it, so the provider's list is the one to narrow.
+		return userErr("providers.%s.allow_data_to is open, outside claude_accounts.%s.allow_data_to: narrow the provider's list; nothing was written",
+			pluginwire.Printable(provider), pluginwire.Printable(provider))
+	}
+	var outside []string
+	for _, repo := range p.AllowDataTo {
+		if !cred.AllowsData(repo) {
+			outside = append(outside, repo)
+		}
+	}
+	if len(outside) == 0 {
+		return nil
+	}
+	slices.Sort(outside)
+	return userErr("providers.%s.allow_data_to names %s, outside claude_accounts.%s.allow_data_to: narrow the provider's list, or widen it; nothing was written",
+		pluginwire.Printable(provider), strings.Join(outside, ", "), pluginwire.Printable(provider))
+}
+
 // providerKeyBundleDoc is the document a provider-key write leaves in place:
 // the document as it is with one entry of C1's family set for each repository
 // named, all of them in ONE version.
@@ -2677,6 +2739,15 @@ func providerKeyBundleBefore(ctx context.Context, store *bundleStore) (bundleDoc
 // this write for that reason (it cannot know which the write sets), so this is
 // the one place both are judged.
 func providerKeyBundleWrite(ctx context.Context, cmd *cobra.Command, st *report.Step, store *bundleStore, before bundleDoc, lc *localcfg.Config, provider string, repos []string, projectWide bool, value []byte) (bundleAddResult, error) {
+	// The credential's own bound is judged first on a project-wide write: the
+	// ONE entry (D3671) serves the provider's whole allow_data_to, so a narrower
+	// credential would have its key served to a repository its own list
+	// excludes.
+	if projectWide {
+		if err := providerKeyProjectBoundRefusal(lc, provider); err != nil {
+			return bundleAddResult{}, err
+		}
+	}
 	if req := bundleReaderRequirement(
 		bundleEntryReader{entry: repoCredentialFamily, since: repoCredentialSince, held: !projectWide || bundleHoldsRepoCredentialEntry(before.raw)},
 		bundleEntryReader{entry: projectProviderFamily, since: projectProviderEntrySince, held: projectWide || bundleHoldsProjectProviderEntry(before.raw)},
@@ -2761,6 +2832,16 @@ func providerKeyBundleStore(run *stepRun, cmd *cobra.Command, st *report.Step, l
 	}
 	if _, _, err := providerKeyFacts(lc, credential); err != nil {
 		return "", "", nil, err
+	}
+	// The credential's own bound, judged with the provider's facts and before
+	// the value is read: the ONE entry a project-wide write sets serves the
+	// provider's whole allow_data_to (D3671), so a narrower credential is
+	// refused here rather than after the key is typed
+	// (providerKeyProjectBoundRefusal).
+	if projectWide {
+		if err := providerKeyProjectBoundRefusal(lc, credential); err != nil {
+			return "", "", nil, err
+		}
 	}
 	store, err := openBundleStore(ctx, lc)
 	if err != nil {

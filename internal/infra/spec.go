@@ -578,17 +578,12 @@ type WorkflowSpec struct {
 	// the one the gateway refuses first.
 	Vertex    bool `json:"vertex"`
 	DeployJob bool `json:"deploy_job"`
-	// StageAccount is whether this is a mixed stage account's own variant job
-	// (mixedStageAccountJob): the job a run's `review`, `adversarial` and
-	// `triage` stages go out on when an api-key repository mixes a Claude
-	// account with the provider key its coder's stages keep (B0's one mix,
-	// docs/mixed-credentials/spec.md §11). Those stages reach Anthropic on
-	// that account's token through the RUNNER and never through the run's
-	// gateway, so the credentials service has no call of theirs to serve and
-	// B2.7's flip leaves this job's Claude OAuth mount and its accessor alone
-	// where it takes the rest away (dropModelMounts, modules/workflow/sa.tf's
-	// anthropic arm). False for every other job of the repository, the base
-	// variant included.
+	// StageAccount was whether this is a mixed stage account's own variant job
+	// (mixedStageAccountJob, docs/mixed-credentials/spec.md §11). No such job
+	// is planned any more (JX7): a stage's credential is the credentials
+	// service's to serve like any other named account, so the field is false on
+	// every job and stays only for the wire shape the module's
+	// optional(bool, false) variable carries.
 	StageAccount bool `json:"stage_account"`
 	// VaultSecretNames are the logical names of the workflow's OWN secrets
 	// whose values the credentials service fetches for this job (B3.8, S3,
@@ -761,11 +756,22 @@ type RepoRoleIDs struct {
 
 // RepoSpec is one repository. The tagged fields are the tfvars' repo.
 type RepoSpec struct {
-	Name                 string                  `json:"name"`
-	Provider             string                  `json:"provider"`
-	Slug                 string                  `json:"slug"`
-	Label                string                  `json:"label"`
-	Secrets              map[string]string       `json:"secrets"` // logical name → secret ID
+	Name     string            `json:"name"`
+	Provider string            `json:"provider"`
+	Slug     string            `json:"slug"`
+	Label    string            `json:"label"`
+	Secrets  map[string]string `json:"secrets"` // logical name → secret ID
+	// DerivedImage is whether this repository still runs an image this project
+	// builds for it: true while any workflow resolves to the repository's own
+	// tag (catalog.SourceRepo), false once every workflow runs a catalog entry
+	// or the installation's base image. It is the fact the repository module
+	// gates its per-repository image machinery on — the registry, the build
+	// account and the daily check job — so a repository the catalog covers
+	// plans none of them (IM3, R4). The key is always written, and an omitted
+	// one reads true (the module's optional default): a tfvars written before
+	// the fact existed is the repository this project built for, which is the
+	// shape every plan had.
+	DerivedImage         bool                    `json:"derived_image"`
 	Registry             Registry                `json:"registry"`
 	BuildServiceAccount  ServiceAccount          `json:"build_service_account"`
 	BuildSecrets         []string                `json:"build_secrets"` // logical names
@@ -789,42 +795,6 @@ type RepoSpec struct {
 	// a plan cannot tell an omitted fact from a false one, and no golden
 	// plan moves for a repository nobody proxied.
 	BitbucketProxied bool `json:"bitbucket_proxied,omitempty"`
-
-	// Shared is whether a deployed profile admits this repository (M6,
-	// docs/shared-jobs-default): the repository runs on a shared project job
-	// instead of the per-repository jobs its own root deploys, which is the
-	// structural precondition the owner's answer to D2303 puts in place of a
-	// retire gate, and the fact M7 reads to stop applying that root.
-	//
-	// A deployed profile is one the published node defines for a provider a
-	// shared job is deployed for (SharedJobProvider, the same predicate the
-	// deployer skips a profile by and the launcher refuses a shared job with),
-	// and it admits the repository when projectpolicy.Admits says so — the
-	// profile's own provider, the project's allow_repos and the profile's own
-	// list, all three. A repository no profile admits is unmarked, and so is
-	// one whose provider no profile of the node serves. The profiles are
-	// walked in name order and the first admission answers, so a node answers
-	// the same way on every read.
-	//
-	// The admission is the whole rule, deliberately: this is a record of what
-	// the project's policy says about the repository, not a second copy of the
-	// launcher's decision about a run. Which job a workflow lands on is
-	// launchProjectJobFor's (the workflow's own job_profile, its checkout mode
-	// while a shared job cannot hold it), and a mark computed from that would
-	// have to guess at a run that has not happened. What reads it asks the
-	// rest of its own question (M7: the repository's workflows, the images
-	// stage, the warning).
-	//
-	// It changes no Terraform input and no behaviour on its own: it is
-	// json:"-" the way the spec's other in-process facts are
-	// (ProjectSecretCandidates, AccountProfiles), so the repository root plans
-	// exactly what it planned before the field existed and M6 merges before M7
-	// and M2 without a root applying differently. nil Policy — a caller that
-	// read no node (fugaro image, fugaro doctor, --print-vars) — marks
-	// nothing, because a node it never read deploys no profile it could be
-	// admitted to; an empty Policy is the different answer "read, and the
-	// project published no profile", and it marks nothing either.
-	Shared bool `json:"-"`
 
 	// BudgetConfigured is whether the project's local config names a budget
 	// block. It is Readiness's key for the note about a job that carries no
@@ -917,20 +887,6 @@ type RepoSpec struct {
 	// is what refuses that launch, not a job that is not there. json:"-": no
 	// Terraform input reads it.
 	DefaultAccountUnused bool `json:"-"`
-
-	// AccountProfiles names, for each named Claude account this repository's
-	// jobs mount, the profile whose claude_accounts already lists it
-	// (config.ClaudeAccountProfile: the first in name order, and no entry when
-	// no profile serves the account). SecretCommands prints `fugaro accounts
-	// add <name>` for such a token, and that command has to say which profile
-	// gains the name: it refuses to pick one in a project with several
-	// (accountsAddProfile), and with exactly one it would add the account to
-	// that profile and deploy a job — a change storing the token never made.
-	// Naming the profile that already serves the account leaves that half of
-	// the command a no-op. A fact of the project's local config, carried here
-	// because the step's command is the one thing that needs it. json:"-":
-	// this map never reaches tfvars.
-	AccountProfiles map[string]string `json:"-"`
 
 	// GCPProject is the GCP project ID. It is not in the tfvars under this
 	// name: the root's own variable is "project".
@@ -1201,31 +1157,6 @@ func (c *repoCtx) resolveBitbucketProxied() error {
 	return userErr("the local config's project_secrets.%s entry and the project's published policy disagree about %s: the entry %s, and the published node %s. Whether a repository's git credential is brokered has one source, the published node, because that node is what the credentials service reads when the repository's job asks it for the token — so make the two agree: publish this config with 'fugaro project policy publish', which derives the node's bitbucket_token block from this entry, or correct the entry to say what the node says", config.BitbucketSecret, c.in.Repo, says(localProxies), says(nodeProxies))
 }
 
-// sharedRepo is RepoSpec.Shared's answer for this repository, which SharedRepo
-// computes: the node is read through the operator's credentials by the caller
-// and handed in as Inputs.Policy, exactly as the proxy's half is
-// (resolveBitbucketProxied, same reason: internal/infra holds no client that
-// could read one and Repo is a pure function of its Inputs).
-//
-// A repository whose workflow's tools live in its own derived image keeps its
-// per-repository jobs until the shared job carries that image (SharedJobBaked),
-// because fugaro run launches that workflow on the per-repository job:
-// enrolling the repository as shared would leave update creating no job for
-// the launch to find. Every workflow is baked now (CF2c, D3440), so until
-// SharedJobBaked each repository keeps its own jobs.
-func (c *repoCtx) sharedRepo() bool {
-	if !SharedJobBaked && c.in.Cfg != nil {
-		return false
-	}
-	return SharedRepo(c.in.Policy, c.provider, c.in.Repo)
-}
-
-// SharedJobBaked is whether a shared project job carries a baked workflow's
-// tools; S10 flips it in the change that deploys the catalog default image.
-// It is a variable so S4's and S10's tests admit the workflow the way
-// production will.
-var SharedJobBaked = false
-
 // buildServes is whether the credentials service serves the secrets of class
 // to this repository's BUILDS (B4.9, the S4 flip; D2076, D2077): the class
 // list says which classes are served at all (config.BuildServedSecretClasses)
@@ -1277,19 +1208,27 @@ func (c *repoCtx) checkMountServed() bool {
 	return c.buildServes(config.BuildSecretClassGit) || c.buildServes(config.BuildSecretClassBuild)
 }
 
-// SharedRepo is RepoSpec.Shared's answer for a repository whose spec a caller
-// does not build: whether a deployed profile of the published node admits it.
-// RepoSpec.Shared's own doc comment is the whole rule; this is that walk for
-// the callers that hold the node and the repository's name but no Inputs to
-// build a spec with — the images stage and the refresh behind it, which decide
-// by it whether a checkout still converges per-repository images (M7,
-// docs/shared-jobs-default).
+// SharedRepo is the whole rule a repository is held to: whether a deployed
+// profile of the published node admits it, which is the admission every shared
+// launch is held to (internal/runner's admissionCheck, internal/credsvc's
+// pairShared on the serving side) and the walk for the callers that hold the
+// node and the repository's name but no Inputs to build a spec with — the
+// images stage and the refresh behind it, which decide by it whether a checkout
+// still converges per-repository images (M7, docs/shared-jobs-default).
 //
-// A nil policy marks nothing, exactly as it does there: a caller that read no
-// node has read no profile the repository could be admitted to. An error is
-// never a refusal either, and the two it can carry are both unreachable from
-// the callers here: a name no provider could address (which task.Slug refuses
-// long before) and Admits' own error, which is a name the node itself defines.
+// A deployed profile is one the published node defines for a provider a shared
+// job is deployed for (SharedJobProvider, the same predicate the deployer skips
+// a profile by and the launcher refuses a shared job with), and it admits the
+// repository when projectpolicy.Admits says so — the profile's own provider,
+// the project's allow_repos and the profile's own list, all three. The profiles
+// are walked in name order and the first admission answers, so a node answers
+// the same way on every read.
+//
+// A nil policy marks nothing: a caller that read no node has read no profile
+// the repository could be admitted to. An error is never a refusal either, and
+// the two it can carry are both unreachable from the callers here: a name no
+// provider could address (which task.Slug refuses long before) and Admits' own
+// error, which is a name the node itself defines.
 func SharedRepo(p *projectpolicy.Policy, provider, repo string) bool {
 	if p == nil {
 		return false
@@ -1532,17 +1471,15 @@ func (c *repoCtx) jobImage(name string, w config.Workflow) (catalog.Selection, e
 	return sel, nil
 }
 
-// Workflow is the spec of one workflow of the repository, its default
-// Claude account (config.DefaultClaudeAccount). Repo builds one WorkflowSpec
-// per account a repository may choose among (docs/named-oauth-tokens/spec.md
-// §4); this exported helper only ever builds the default one, which is what
-// every caller outside this package wants.
+// Workflow is the spec of one workflow of the repository, on its default
+// Claude account (config.DefaultClaudeAccount): the one job the workflow has
+// (JX7), and the same spec Repo builds for it.
 func Workflow(in Inputs, name string) (WorkflowSpec, error) {
 	c, err := resolve(in)
 	if err != nil {
 		return WorkflowSpec{}, err
 	}
-	return c.workflow(name, config.DefaultClaudeAccount)
+	return c.workflow(name)
 }
 
 // GitSecret is the logical name of the git credential of provider (the
@@ -1634,14 +1571,6 @@ func SecretMounts(gitSecret string, cfg *config.Config, name, token string, w co
 			// this mount is dropped altogether (dropModelMounts).
 			out = append(out, SecretMount{p.Secret, p.SecretEnv()})
 		}
-		// The one mix the owner's B0 ruling admits: the stage account's own
-		// job mounts its token (mixedStageAccounts). That mount is the
-		// exception B2.7's flip has to carry: it is the STAGE's credential and
-		// not the run's, so the service never serves it and the mount stays
-		// (mixedStageAccountJob, dropModelMounts).
-		if mixedStageAccountJob(cfg, lc, repo, token) {
-			out = append(out, SecretMount{config.ClaudeAccountSecret(token), config.ReservedSecrets["claude-oauth-token"]})
-		}
 	}
 	for _, s := range w.Secrets {
 		if p, ok := config.ProviderBySecret(lc.Providers, s.Name); ok {
@@ -1668,26 +1597,21 @@ func SecretMounts(gitSecret string, cfg *config.Config, name, token string, w co
 	return out, nil
 }
 
-// WorkflowAccounts are the Claude accounts each of repo's workflows gets a
-// job for: under oauth every account config.AllowedClaudeAccounts allows repo
-// (the default first), and mixedStageAccounts' accounts beside the default
-// under api-key, and the default alone under every other auth. RepoSpec
-// deploys one job per (workflow, account) from it, and RequiredSecrets reads
-// the same list, so the two cannot disagree about which tokens are mounted.
+// WorkflowAccounts is every Claude account a run of this repository may go out
+// on, as the configuration allows it: under oauth the allow-list's accounts,
+// under api-key the default account and the mix's stage accounts.
 //
-// A name the local config declares a KEY credential is not one of them
-// (config.ClaudeAccountTokenNames), and the reason is the mount rather than the
-// name: every job of this set exists to carry an account's Claude token,
-// config.ClaudeAccountSecret(name) as CLAUDE_CODE_OAUTH_TOKEN
-// (SecretMounts), and a key credential's value is stored under its own derived
-// name instead (config.CredentialSecret, D1670) — no run ever writes a version
-// to the account's token container for such a name, so a job built for it
-// would mount an empty token, `fugaro secrets ls` would flag a MISSING secret
-// no `claude setup-token` step could fill (SecretCommands), and a run launched
-// on the variant would fail in the credential. The name's claude_accounts
-// entry keeps the meaning it has for a key credential — the bound on where the
-// key may be sent — and what carries the key to a call is the serving half of
-// its type, never a Claude account job of its own (D1670, MC23).
+// It is NOT the job set that used to be built from it: the infra plans one job
+// per workflow, on the default account, and none per named account (JX7, the
+// handed-over X7 of docs/model-credentials-routing), so this package reads it
+// for nothing a job is planned with. The callers outside it ask a different
+// question, and one the narrowing above must not answer for them: the
+// credentials service's bundle readiness gate requires the bundle to hold a
+// token for EVERY account of this list (init_credentials.go's
+// credentialsBundleServes), because a launch may name another allow-listed
+// account with --token, and the service refuses a run whose account it holds
+// no credential for — and `fugaro update`'s routing report narrates the same
+// accounts (repoAuthSources).
 func WorkflowAccounts(cfg *config.Config, lc *localcfg.Config, repo string) []string {
 	switch cfg.Agent.Auth {
 	case "oauth":
@@ -1706,11 +1630,13 @@ func WorkflowAccounts(cfg *config.Config, lc *localcfg.Config, repo string) []st
 
 // RequiredSecrets is every logical secret name the jobs of repo's workflows
 // mount and cannot go without, sorted: the union of SecretMounts over each
-// workflow of cfg and each account WorkflowAccounts gives it, with the git
-// credential of cfg's provider (GitSecret), less the optional mounts
-// (OptionalSecret) a job runs without, as readiness treats them. It is what
-// `fugaro secrets ls` checks for MISSING, so that column flags exactly the
-// names a deployed job needs and never one no job of this repository reads. A provider GitSecret does not
+// workflow of cfg on the default account -- the one account the infra plans a
+// job for (JX7), so a named account's token is not a name any job mounts and
+// is none of these -- with the git credential of cfg's provider (GitSecret),
+// less the optional mounts (OptionalSecret) a job runs without, as readiness
+// treats them. It is what `fugaro secrets ls` checks for MISSING, so that
+// column flags exactly the names a deployed job needs and never one no job of
+// this repository reads. A provider GitSecret does not
 // know, or a workflow SecretMounts refuses, is an error, not a guess.
 func RequiredSecrets(cfg *config.Config, lc *localcfg.Config, repo string) ([]string, error) {
 	git, ok := GitSecret(cfg.Git.Provider)
@@ -1719,32 +1645,28 @@ func RequiredSecrets(cfg *config.Config, lc *localcfg.Config, repo string) ([]st
 	}
 	set := map[string]bool{}
 	for _, name := range slices.Sorted(maps.Keys(cfg.Workflows)) {
-		for _, tok := range WorkflowAccounts(cfg, lc, repo) {
-			ms, err := SecretMounts(git, cfg, name, tok, cfg.Workflows[name], lc, repo)
-			if err != nil {
-				return nil, err
-			}
-			for _, m := range ms {
-				if !OptionalSecret(m.Logical) {
-					set[m.Logical] = true
-				}
+		ms, err := SecretMounts(git, cfg, name, config.DefaultClaudeAccount, cfg.Workflows[name], lc, repo)
+		if err != nil {
+			return nil, err
+		}
+		for _, m := range ms {
+			if !OptionalSecret(m.Logical) {
+				set[m.Logical] = true
 			}
 		}
 	}
 	return slices.Sorted(maps.Keys(set)), nil
 }
 
-// workflow is the spec of (name, token): fugaro.yaml's logical workflow
-// commands, base, resources and timeouts, for the Cloud Run job of the
-// variant gcp.WorkflowVariant(name, token) (identity for the repository's
-// default account, so an installation with no named accounts gets a job,
-// account and labels byte-identical to before this field existed, design
-// docs/named-oauth-tokens/spec.md §5). Only the job's own identity (Job,
-// ServiceAccount, the fugaro_workflow label) and its mounted Claude secret
-// (SecretMounts) vary by token; the image, commands and resources are the
-// one fugaro.yaml workflow entry's, shared by every variant (they are built
-// once, not once per account).
-func (c *repoCtx) workflow(name, token string) (WorkflowSpec, error) {
+// workflow is the spec of fugaro.yaml workflow name's Cloud Run job on the
+// repository's default Claude account (config.DefaultClaudeAccount): the
+// entry's logical commands, base, resources and timeouts, the job's name, its
+// service account, its label and the secrets it mounts. It is the workflow's
+// one job -- a named account has none of its own any more (JX7) -- and its
+// identity (Job, ServiceAccount, the fugaro_workflow label) is the case
+// docs/named-oauth-tokens/spec.md §5 describes, byte-identical to what it was
+// before that axis existed.
+func (c *repoCtx) workflow(name string) (WorkflowSpec, error) {
 	w, ok := c.in.Cfg.Workflows[name]
 	if !ok {
 		return WorkflowSpec{}, userErr("fugaro.yaml has no workflow %q", name)
@@ -1753,8 +1675,7 @@ func (c *repoCtx) workflow(name, token string) (WorkflowSpec, error) {
 		return WorkflowSpec{}, userErr("workflow %s: resources.%s: %s", name, issues[0].Field, issues[0].Message)
 	}
 	lc, slug := c.lc, c.slug
-	variant := gcp.WorkflowVariant(name, token)
-	saID := gcp.ServiceAccountID(slug, variant)
+	saID := gcp.ServiceAccountID(slug, name)
 	// The job's image is the resolver's answer (catalog.JobImage, D1900), told
 	// in this repository's own references: the installation's base image for a
 	// checkout: clone job, which has no per-repository derived image at all
@@ -1778,8 +1699,8 @@ func (c *repoCtx) workflow(name, token string) (WorkflowSpec, error) {
 	})
 	warnings, entry := sel.Warnings, sel.Entry
 	ws := WorkflowSpec{
-		Job:            gcp.JobName(slug, variant),
-		ServiceAccount: ServiceAccount{AccountID: saID, DisplayName: gcp.JobSADisplayName(slug, variant)},
+		Job:            gcp.JobName(slug, name),
+		ServiceAccount: ServiceAccount{AccountID: saID, DisplayName: gcp.JobSADisplayName(slug, name)},
 		Image:          image,
 		CPU:            strconv.Itoa(w.Resources.CPU),
 		Memory:         w.Resources.Memory,
@@ -1800,7 +1721,7 @@ func (c *repoCtx) workflow(name, token string) (WorkflowSpec, error) {
 		Name:                name,
 		Slug:                slug,
 		ServiceAccountEmail: serviceAccountEmail(saID, lc.GCPProject),
-		Labels:              map[string]string{gcp.LabelManaged: gcp.ManagedValue, gcp.LabelRepo: c.label, gcp.LabelWorkflow: variant},
+		Labels:              map[string]string{gcp.LabelManaged: gcp.ManagedValue, gcp.LabelRepo: c.label, gcp.LabelWorkflow: name},
 		SecretIDs:           map[string]string{},
 		GitSecret:           c.gitSecret,
 		Warnings:            warnings,
@@ -1867,7 +1788,7 @@ func (c *repoCtx) workflow(name, token string) (WorkflowSpec, error) {
 	}
 
 	var collisions []string
-	mounts, err := SecretMounts(c.gitSecret, c.in.Cfg, name, token, w, lc, c.in.Repo)
+	mounts, err := SecretMounts(c.gitSecret, c.in.Cfg, name, config.DefaultClaudeAccount, w, lc, c.in.Repo)
 	if err != nil {
 		return WorkflowSpec{}, err
 	}
@@ -1899,12 +1820,11 @@ func (c *repoCtx) workflow(name, token string) (WorkflowSpec, error) {
 	// cannot hand its credential back, would be left with no model
 	// credential at all — which is the whole of what this gate is for
 	// (CredentialsServiceServes).
-	ws.StageAccount = mixedStageAccountJob(c.in.Cfg, c.lc, c.in.Repo, token)
 	// R12's two facts, from the record the owner's own `fugaro update` wrote
 	// for this repository (KS19, F31, C1's names): this job's provider calls
 	// may be sent through the service rather than on the key it mounts, and
-	// the mixed variant's second account is one the service selects like any
-	// named account, so the runner holds no token for it. They are planned and
+	// its stage account is one the service selects like any named account, so
+	// the runner holds no token for it. They are planned and
 	// never left to the run to guess, because the two things they are about —
 	// the bundle's entries, the deployed service's release and the published
 	// allow-list — are the owner's own read and are not in this process.
@@ -2135,7 +2055,6 @@ func Repo(in Inputs) (RepoSpec, error) {
 			CatalogCheckServiceAccount: c.inst.CatalogCheckServiceAccount,
 		},
 		BitbucketProxied: c.bitbucketProxied,
-		Shared:           c.sharedRepo(),
 		// lc is the project's own local config, so this is the installation's
 		// answer: the budget block it names, whatever the repositories merged
 		// over it.
@@ -2151,58 +2070,65 @@ func Repo(in Inputs) (RepoSpec, error) {
 		RegistryPath:             c.registryPath(),
 	}
 	var checked []string
+	derivedImage := false
 	for _, name := range slices.Sorted(maps.Keys(in.Cfg.Workflows)) {
-		// One WorkflowSpec per Claude account this repository may choose for
-		// an oauth workflow (design docs/named-oauth-tokens/spec.md §4 T3):
-		// config.AllowedClaudeAccounts is the one place that decides the
-		// set, so a name not on it never gets a key here at all (the hard
-		// backstop of the allow-list, design §6b.3). Every other auth kind
-		// has exactly the default account, except an api-key repository whose
-		// stage keys, or whose project default, declare the one mix the
-		// ruling admits: that repository gets the account's own variant
-		// beside the default, and nothing else changes (WorkflowAccounts).
-		// catalogImage is what jobImage answered for the workflow's job,
-		// read back from the spec it built rather than asked again: the
-		// check below and the job's own image must never disagree about
-		// which jobs are the catalog's.
-		catalogImage := false
-		for _, tok := range WorkflowAccounts(in.Cfg, lc, in.Repo) {
-			ws, err := c.workflow(name, tok)
-			if err != nil {
-				return RepoSpec{}, err
-			}
-			key := gcp.WorkflowVariant(name, tok)
-			rs.Workflows[key] = ws
-			maps.Copy(rs.Secrets, ws.SecretIDs)
-			rs.BuildSecrets = append(rs.BuildSecrets, ws.BuildSecrets...)
-			catalogImage = ws.CatalogEntry != ""
+		// One WorkflowSpec per workflow, on the default Claude account
+		// (WorkflowAccounts): the infra plans no job per account any more
+		// (JX7), so the workflow's name is its job's key, and a release-1
+		// installation's variant keys leave this map and are retired.
+		ws, err := c.workflow(name)
+		if err != nil {
+			return RepoSpec{}, err
 		}
-		// The daily check covers the workflow's image, the same image
-		// across every token variant: once per logical workflow, not once
-		// per variant. A workflow a catalog entry gives its image to needs no
-		// daily check: the check rebuilds the repository's own derived tag,
-		// which that job never runs — a prebuilt entry's image is pushed by
-		// the operator, and a built one belongs to the catalog's own check —
-		// so a repository whose every workflow runs an entry needs no base
-		// image at all. Every workflow is baked now (CF2c, D3440), so each
-		// other one has a derived image the check covers.
+		rs.Workflows[name] = ws
+		maps.Copy(rs.Secrets, ws.SecretIDs)
+		rs.BuildSecrets = append(rs.BuildSecrets, ws.BuildSecrets...)
+		// The image this workflow's job runs, resolved once here — the same
+		// resolver the job spec, the launcher, doctor and the image commands
+		// ask (F21), so no two of them can disagree. Whether the repository
+		// still has an image of its own, and whether the daily check covers
+		// this workflow, are both its answer (IM3, R4).
 		w := in.Cfg.Workflows[name]
-		if !catalogImage && w.Rebuild.Defaults().Check != "off" {
+		sel, err := c.jobImage(name, w)
+		if err != nil {
+			return RepoSpec{}, err
+		}
+		// runsRepoImage is true where the job's image is the repository's own
+		// derived tag: catalog.Selection.Image answers a catalog entry with the
+		// project's image and a checkout: clone job with the installation's
+		// base, and everything else — a repository-built image, a shared
+		// layer's fallback — with the repository's tag. A repository whose
+		// every workflow is one of the first two plans no per-repository image
+		// at all (IM3, R4).
+		runsRepoImage := sel.Source != catalog.SourceCatalog && sel.Source != catalog.SourceBase
+		if runsRepoImage {
+			derivedImage = true
+		}
+		// The daily check covers the workflow's image, the same image across
+		// every token variant: once per logical workflow, not once per variant.
+		// Only a workflow on the repository's own derived tag needs one: the
+		// check rebuilds that tag, which a catalog entry's job and a
+		// checkout: clone job never run, so a repository whose every workflow
+		// runs one of those needs no base image and no check at all.
+		if runsRepoImage && w.Rebuild.Defaults().Check != "off" {
 			checked = append(checked, name)
 		}
 	}
 	slices.Sort(rs.BuildSecrets)
 	rs.BuildSecrets = slices.Compact(rs.BuildSecrets)
-	// The profile that already serves every named account the workflows above
-	// resolved a token for: SecretCommands' `accounts add` step names it
-	// (RepoSpec.AccountProfiles).
-	rs.AccountProfiles = map[string]string{}
-	for logical := range rs.Secrets {
-		if name, ok := strings.CutPrefix(logical, config.ClaudeOAuthTokenPrefix); ok {
-			if profile := config.ClaudeAccountProfile(lc.Profiles, name); profile != "" {
-				rs.AccountProfiles[name] = profile
-			}
-		}
+	// The per-repository image machinery — the registry, the build account and
+	// the daily check job — is planned only while this repository runs an image
+	// the project builds for it: a workflow on the repository's own tag. A
+	// repository the catalog covers (every workflow an entry or the
+	// installation's base image) plans none of it, so the spec names no
+	// registry and no build account for it and no check follows (IM3, R4).
+	rs.DerivedImage = derivedImage
+	if !rs.DerivedImage {
+		rs.Registry = Registry{}
+		rs.BuildServiceAccount = ServiceAccount{}
+		rs.BuildBucketCondition = Condition{}
+		rs.RegistryPath = ""
+		rs.BuildServiceAccountEmail = ""
 	}
 	if len(checked) > 0 {
 		if rs.Check, err = c.check(rs, checked); err != nil {
@@ -2467,12 +2393,11 @@ func (rs RepoSpec) ServedModelSecrets() []string {
 //   - it is still declared in Secrets: a name the config has already left is
 //     the retirement's ordinary business and not this one's;
 //   - NO job of the spec still mounts it. ServedModelSecretNames says which
-//     names a job GAVE UP, and that is not the same question: the mixed stage
-//     account's own job keeps the Claude OAuth mount an `anthropic` arm's base
-//     variant dropped (mixedStageAccountJob), so a name can be served to one
-//     variant and mounted by another. Deleting a container a deployed job
-//     mounts is a job Cloud Run refuses to create, and nothing in the plan
-//     would say so.
+//     names a job GAVE UP, and that is not the same question: the mount a
+//     spec's own job keeps is read from the spec, not from that set, so a
+//     name can be served and still mounted. Deleting a container a deployed
+//     job mounts is a job Cloud Run refuses to create, and nothing in the
+//     plan would say so.
 //
 // The names are sorted, and the list is empty for every repository the
 // credentials service does not serve, which is what keeps the release a
@@ -2719,69 +2644,74 @@ func (rs RepoSpec) Addresses() []string {
 		}
 	}
 	// modules/repo/registry.tf
-	add(root + "google_artifact_registry_repository.images")
-	for _, member := range operators {
-		add(root + "google_artifact_registry_repository_iam_member.operator_images[" + q(member) + "]")
+	// The repository's own registry, and the build account that writes it,
+	// are planned only while the repository still runs an image of its own
+	// (RepoSpec.DerivedImage, IM3/R4): a repository the catalog covers plans
+	// neither, so their addresses are not this spec's.
+	if rs.DerivedImage {
+		add(root + "google_artifact_registry_repository.images[0]")
+		for _, member := range operators {
+			add(root + "google_artifact_registry_repository_iam_member.operator_images[" + q(member) + "]")
+		}
+		// The installation's shared image registry (design
+		// docs/forge-authorship-images/shared-images.md §2.6, §11): this
+		// repository's build account writes it and holds the installation's tag
+		// mover on it — moving a tag needs artifactregistry.tags.delete, which
+		// the writer role lacks, and a catalog build (D1152) moves both latest
+		// and its content tag there.
+		add(root + "google_artifact_registry_repository_iam_member.build_shared[0]")
+		add(root + "google_artifact_registry_repository_iam_member.build_shared_tag_mover[0]")
 	}
-	// The installation's shared image registry (design
-	// docs/forge-authorship-images/shared-images.md §2.6, §11): this
-	// repository's build account writes it and holds the installation's tag
-	// mover on it — moving a tag needs artifactregistry.tags.delete, which
-	// the writer role lacks, and a catalog build (D1152) moves both latest
-	// and its content tag there — and each of its job accounts reads it.
-	// Every grant is declared without a gate, so all three are addresses of
-	// every repository root.
-	add(root + "google_artifact_registry_repository_iam_member.build_shared")
-	add(root + "google_artifact_registry_repository_iam_member.build_shared_tag_mover")
+	// Each of this repository's job accounts reads the shared registry, and
+	// reads it only: a job on a shared image pulls it from there, and the
+	// build is the one writer (design §11). Every workflow's job has one, so
+	// this address is every repository root's.
 	for _, key := range slices.Sorted(maps.Keys(rs.Workflows)) {
 		add(root + "google_artifact_registry_repository_iam_member.job_shared[" + q(key) + "]")
 	}
 	// modules/repo/build.tf
-	add(root + "google_service_account.build")
-	for _, logical := range rs.BuildSecrets {
-		add(root + "google_secret_manager_secret_iam_member.build[" + q(logical) + "]")
-	}
-	add(root + "google_artifact_registry_repository_iam_member.build_images")
-	add(root + "google_artifact_registry_repository_iam_member.build_tag_mover")
-	add(root + "google_artifact_registry_repository_iam_member.build_base")
-	// #362's remote repository: the build's reader grant on the ghcr.io
-	// mirror, declared without a gate (build.tf), so it is an address of
-	// every repository root.
-	add(root + "google_artifact_registry_repository_iam_member.build_ghcr")
-	add(root + `google_project_iam_member.build["log_writer"]`)
-	add(root + `google_project_iam_member.build["build_submitter"]`)
-	add(root + "google_service_account_iam_member.build_self")
-	// The build account's own roles/run.invoker on the installation's
-	// credentials service (B4.4, modules/repo/build.tf), on the address alone
-	// (D135, IS6's widening): an installation that has not opted in plans no
-	// resource, and every repository handed the block has one — the `vertex`
-	// one included, whose build fetches the git credential and its workflow
-	// secrets there exactly as a served repository's does, because that is
-	// where its accessors were taken away. The serves fact beside the block
-	// grants the SERVICE's own accessors on the job (D2074), which this
-	// resource is not.
-	if rs.Installation.CredentialsService != nil {
-		add(root + "google_cloud_run_v2_service_iam_member.build_credentials[0]")
-	}
-	for _, member := range operators {
-		add(root + "google_service_account_iam_member.operator_build[" + q(member) + "]")
-	}
-	add(root + "google_storage_bucket_iam_member.build")
-	// The build account's read of the copied catalog definitions (PIC4,
-	// gcp.CatalogReadCondition): declared without a gate, so an address of
-	// every repository root, like the build account's own grant above.
-	add(root + "google_storage_bucket_iam_member.catalog_read")
-	// The project's catalog check job's actAs on this repository's build
-	// account (D1148, modules/repo/catalogcheck.tf), gated on the
-	// installation having such a job at all: its account arrives in this
-	// root's tfvars, and an installation that publishes no catalog sends
-	// none, so the resource is not planned and its address is not one this
-	// spec has.
-	if rs.Installation.CatalogCheckServiceAccount != "" {
-		add(root + "google_service_account_iam_member.catalog_check_build[0]")
+	if rs.DerivedImage {
+		add(root + "google_service_account.build[0]")
+		for _, logical := range rs.BuildSecrets {
+			add(root + "google_secret_manager_secret_iam_member.build[" + q(logical) + "]")
+		}
+		add(root + "google_artifact_registry_repository_iam_member.build_images[0]")
+		add(root + "google_artifact_registry_repository_iam_member.build_tag_mover[0]")
+		add(root + "google_artifact_registry_repository_iam_member.build_base[0]")
+		// #362's remote repository: the build's reader grant on the ghcr.io
+		// mirror.
+		add(root + "google_artifact_registry_repository_iam_member.build_ghcr[0]")
+		add(root + `google_project_iam_member.build["log_writer"]`)
+		add(root + `google_project_iam_member.build["build_submitter"]`)
+		add(root + "google_service_account_iam_member.build_self[0]")
+		// The build account's own roles/run.invoker on the installation's
+		// credentials service (B4.4, modules/repo/build.tf), on the address
+		// alone (D135, IS6's widening): an installation that has not opted in
+		// plans no resource, and every repository handed the block has one —
+		// the `vertex` one included, whose build fetches the git credential and
+		// its workflow secrets there exactly as a served repository's does.
+		if rs.Installation.CredentialsService != nil {
+			add(root + "google_cloud_run_v2_service_iam_member.build_credentials[0]")
+		}
+		for _, member := range operators {
+			add(root + "google_service_account_iam_member.operator_build[" + q(member) + "]")
+		}
+		add(root + "google_storage_bucket_iam_member.build[0]")
+		// The build account's read of the copied catalog definitions (PIC4,
+		// gcp.CatalogReadCondition).
+		add(root + "google_storage_bucket_iam_member.catalog_read[0]")
+		// The project's catalog check job's actAs on this repository's build
+		// account (D1148, modules/repo/catalogcheck.tf), gated on the
+		// installation having such a job at all: its account arrives in this
+		// root's tfvars, and an installation that publishes no catalog sends
+		// none, so the resource is not planned and its address is not one this
+		// spec has.
+		if rs.Installation.CatalogCheckServiceAccount != "" {
+			add(root + "google_service_account_iam_member.catalog_check_build[0]")
+		}
 	}
 	// modules/repo/check.tf
-	if rs.Check != nil && rs.Check.DeployJob {
+	if rs.DerivedImage && rs.Check != nil && rs.Check.DeployJob {
 		add(root + "google_cloud_run_v2_job.check[0]")
 		add(root + "google_cloud_run_v2_job_iam_member.check_invoker[0]")
 		add(root + "google_cloud_scheduler_job.check[0]")
@@ -3026,13 +2956,13 @@ func Schedule(slug string) string {
 // ruling admits, the coder's own stages keeping the provider key the gateway
 // holds.
 //
-// An account is a job of its own (gcp.WorkflowVariant), so an api-key
-// repository that mixes nothing keeps the single job it had: the run that
-// holds a Claude account is the run whose stage keys, or whose project
-// default, asked for one, and its review is the stage that goes direct to
-// Anthropic. The default account's own spelling is the one name that is not a
-// job of its own: its variant is the base job, which is why a stage key naming
-// it adds nothing here.
+// The account is no longer a job of its own (JX7): the credentials service
+// serves its token to the repository's one job, so a stage key that names it
+// changes which credential the stage's calls go out on and creates nothing
+// here. The list stays for the readers outside this package (MixedStageAccounts,
+// MixedDefaultAccount -- the launch and validate), which is what the account's
+// allow-list bounds. The default account's own spelling is the one name this
+// list leaves out, because the base job runs on it already.
 //
 // The allow-list is what keeps the mount to what the owner admitted: a token's
 // mount is this repository's runs reading that account's credential, and only
@@ -3090,33 +3020,6 @@ func MixedDefaultAccount(cfg *config.Config, lc *localcfg.Config, repo string) s
 		return ""
 	}
 	return mixedDefaultAccount(cfg, lc, config.AllowedClaudeAccounts(lc.ClaudeAccounts, repo))
-}
-
-// mixedStageAccountJob is whether token is one of the repository's mixed stage
-// accounts: the job that account gets is its OWN variant (gcp.WorkflowVariant),
-// the one a run of this repository is launched on when the mix's stages go out
-// on it (mixedRunAccount, internal/cli), and the only job whose Claude OAuth
-// mount is a credential of the stage's rather than the run's.
-//
-// The mix is api-key's alone (resolveMixedStages, internal/runner; B0's ruling
-// of 2026-11-04, docs/mixed-credentials/spec.md §11), which is why the auth
-// is read here: a name a stage key of an oauth repository names is not one of
-// these jobs — under oauth the key keeps the meaning the accounts design gives
-// it, and the account's token is the run's own, served by the service like
-// every other (B2.7).
-//
-// It is one function so that the mount and the drop reading it cannot
-// disagree: SecretMounts mounts the token on that job alone, and workflow
-// hands the same answer to dropModelMounts and to the tfvars the module reads
-// (WorkflowSpec.StageAccount), so the one mount the flip leaves and the
-// account's accessor on it go and stay together — Cloud Run refuses to create
-// a job whose account keeps an accessor a mount does not, or the reverse
-// (C1.20).
-func mixedStageAccountJob(cfg *config.Config, lc *localcfg.Config, repo, token string) bool {
-	if cfg.Agent.Auth != config.AuthAPIKey {
-		return false
-	}
-	return slices.Contains(mixedStageAccounts(cfg, lc, repo), token)
 }
 
 // mixedDefaultAccount is rung 4's account for an api-key repository: the

@@ -174,6 +174,32 @@ func TestElapsedTextIsAClock(t *testing.T) {
 	}
 }
 
+// TestSlowStepCarriesItsDuration: a step whose work took ten seconds or more
+// ends its line with its own clock, so a repeat update's slow stages are
+// visible beside the fast ones; a step under that is the line it always was,
+// because "(2s)" beside every step is noise rather than information.
+func TestSlowStepCarriesItsDuration(t *testing.T) {
+	clock := &fakeClock{at: time.Date(2026, 11, 27, 9, 0, 0, 0, time.UTC)}
+	var out bytes.Buffer
+	r := New(Options{Out: &out, Getenv: noEnv, Now: clock.now})
+
+	quick := r.Step("Updating the credentials service")
+	clock.advance(5 * time.Second)
+	quick.Done("applied")
+	if got := out.String(); strings.Contains(got, "(5s)") {
+		t.Errorf("a quick step carries a duration: %q", got)
+	}
+
+	out.Reset()
+	clock.advance(time.Second) // 6s in
+	slow := r.Step("Updating the credentials service")
+	clock.advance(212 * time.Second)
+	slow.Done("applied")
+	if got := out.String(); !strings.Contains(got, "applied (3m32s)") {
+		t.Errorf("a slow step's line does not carry its duration: %q", got)
+	}
+}
+
 // TestSeveralStepsDrawAsABlock: a graph that runs several stages at once
 // (D3475) draws every step in flight, one line each, and a step that ends
 // leaves the rest on the screen rather than taking them down with it.

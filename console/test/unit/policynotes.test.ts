@@ -10,12 +10,12 @@
 //   - **the node's members drawn, and only the ones the plan names.** The ask's
 //     "policy notes" is the published node (D1480), the document is
 //     `fugaro project policy show --json` (D1481), and the members the screen
-//     draws are the accounts, `allow_repos`, `base_branch`, the routing and the
-//     image catalog. A node carries more than those -- `budget`'s dollar
-//     figures, `default_claude_account` and `claude_account_stages` -- and the
-//     last two are `settings --json`'s and the settings panel's (D1478, CM6), so
-//     the fixture below carries all of them and the test asserts that none is
-//     drawn.
+//     draws are the accounts, `allow_repos`, `base_branch` and the image catalog.
+//     A node carries more than those -- `budget`'s dollar figures,
+//     `default_claude_account` and `claude_account_stages`, and `routing.claude`,
+//     which release 2 retires (X3) -- and the first two of those are
+//     `settings --json`'s and the settings panel's (D1478, CM6), so the fixture
+//     below carries all of them and the test asserts that none is drawn.
 //   - **the six `policy-*` checks drawn and no other check.** `doctor --json`
 //     returns around twenty checks; the six the owner's ruling names are the
 //     policy family, and a section that drew the others would be a section whose
@@ -51,7 +51,6 @@ import {
   POLICY_CHECK_OK_WORD,
   POLICY_CHECK_UNDRAWN_WORD,
   POLICY_DEFAULT_WORD,
-  POLICY_DIRECT_WORD,
   POLICY_ENTRY_ABSENT_BECAUSE,
   POLICY_NO_BASE_BRANCH,
   POLICY_NO_DIFF_NOTE,
@@ -184,10 +183,11 @@ function draw(overrides: Partial<PolicyNotesInputs> = {}): ScreenElement {
 // ---------------------------------------------------------------------------
 
 /** POLICY_DOC is `fugaro project policy show --json`: `{project, policy}`
- * (F18, D1481), with the five members the plan names **and** the members it does
+ * (F18, D1481), with the four members the plan names **and** the members it does
  * not -- a `budget` block with a dollar figure, the two review-account keys of
- * D1478, a price override -- because a screen that drew one of those would pass
- * a test whose fixture carried only what it draws.
+ * D1478, the `routing.claude` switch release 2 retires (X3), a price override --
+ * because a screen that drew one of those would pass a test whose fixture
+ * carried only what it draws.
  *
  * The allow-list entries are what the CLI really writes: a canonical
  * `provider/owner/name` (`projectpolicy.Canonical`), a wildcard pattern of the
@@ -335,8 +335,6 @@ describe('the policy notes', () => {
       '*/example-owner/example-repo',
     ])
     expect(texts(node, 'policy-notes-account-name')).toEqual(['anthropic-api', 'claude-ops'])
-    expect(texts(node, 'policy-notes-value')).toContain('openrouter')
-    expect(texts(node, 'policy-notes-model')).toEqual(['claude-sonnet-5-5'])
     expect(texts(node, 'policy-notes-entry-name')).toEqual(['node-22', 'agent', 'tools'])
     expect(texts(node, 'policy-notes-entry-kind')).toEqual(['dockerfile', 'image', 'inline'])
     expect(texts(node, 'policy-notes-entry-repo')).toEqual(['example-owner/example-repo'])
@@ -357,11 +355,20 @@ describe('the policy notes', () => {
     const text = drawn(root)
 
     // The review account keys are `settings --json`'s and the settings panel's
-    // (D1478), and the node's `budget` block is the Spend screen's (rule 3):
-    // this section shows no dollars and no caps.
+    // (D1478), the node's `budget` block is the Spend screen's (rule 3), and
+    // `routing.claude` is the switch release 2 retires (X3): this section shows
+    // no dollars, no caps and no retired switch.
     expect(text).not.toContain('review-pool@example.test')
     expect(text).not.toContain('default_claude_account')
     expect(text).not.toContain('claude_account_stages')
+    expect(text).not.toContain('openrouter')
+    expect(texts(root, 'policy-notes-model')).toEqual([])
+    expect(texts(root, 'policy-notes-member-title')).toEqual([
+      'base branch',
+      'allow repositories',
+      'accounts',
+      'image catalog',
+    ])
     expect(text).not.toContain('$')
     expect(texts(root, 'policy-notes-number')).not.toContain('8')
   })
@@ -430,21 +437,6 @@ describe('the policy notes', () => {
     }
     // The entry the document wrote without a name is still counted.
     expect(texts(node, 'policy-notes-count')).toEqual(['0', '0', '2'])
-  })
-
-  it('reads a node whose switch is absent or empty as direct, and draws no model list for it', () => {
-    const node = block(
-      policyNotesBody(
-        factory,
-        buildPolicyNotes({
-          document: { project: 'p', policy: { version: 1, base_branch: 'main', routing: { claude: { via: '' } } } },
-          doctor: DOCTOR,
-        }),
-      ),
-      'policy.show',
-    )
-    expect(texts(node, 'policy-notes-value')).toContain(POLICY_DIRECT_WORD)
-    expect(texts(node, 'policy-notes-model')).toEqual([])
   })
 
   it('draws an unpublished policy as its own sentence, and a node it cannot read with its own command', () => {

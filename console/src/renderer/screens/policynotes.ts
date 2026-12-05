@@ -20,17 +20,19 @@
 // (F10). Rule 6's table carries both rows (CM3, CM4), so both are reads some
 // other part of the console performs and this module only draws.
 //
-// **What the node's members are, and what they are not.** The five the plan
+// **What the node's members are, and what they are not.** The four the plan
 // names -- the accounts (name and the repositories each token may be used by),
-// `allow_repos`, `base_branch`, the routing switch and the image catalog -- are
-// drawn. The node carries more, and this file draws **none** of it: the `budget`
-// block's ceilings are the `caps` panel's subject and are drawn by no screen of
-// this work (rule 3, D1481 -- the read carries the block, and the section that
-// reads it drops it), and `default_claude_account` and `claude_account_stages`
-// are the review account keys, which come from `settings --json` and belong to
-// the settings panel (D1478, CM6). A member the decoder does not know is ignored
-// rather than drawn (reconciliation §5), which is what keeps a newer node's
-// additions off this screen rather than into it.
+// `allow_repos`, `base_branch` and the image catalog -- are drawn. The node
+// carries more, and this file draws **none** of it: the `budget` block's
+// ceilings are the `caps` panel's subject and are drawn by no screen of this
+// work (rule 3, D1481 -- the read carries the block, and the section that reads
+// it drops it); `default_claude_account` and `claude_account_stages` are the
+// review account keys, which come from `settings --json` and belong to the
+// settings panel (D1478, CM6); and `routing.claude` is the switch release 2
+// retires, so a screen that drew it would draw a setting no run obeys any more
+// (X3). A member the decoder does not know is ignored rather than drawn
+// (reconciliation §5), which is what keeps a newer node's additions off this
+// screen rather than into it.
 //
 // **Each block says which read its lines came from.** Both reads draw a block of
 // their own, each with the operation as its `data-source` hook, the console's own
@@ -153,13 +155,6 @@ export const POLICY_CHECKS_SHAPE = `the document \`${POLICY_CHECKS_SOURCE}\` ans
 export const POLICY_NO_BASE_BRANCH =
   'the node names no base branch, so a repository of this project runs against `main`'
 
-/** POLICY_DIRECT_WORD is what the routing cell says when the node names no
- * switch: the CLI's own reader spells the absent and the empty value `direct`
- * (D1b), so the screen draws the value the run will use rather than an empty
- * cell. The parenthetical is there because the word is the console's reading of
- * an absent member, and a person comparing the node by hand is owed that. */
-export const POLICY_DIRECT_WORD = 'direct (the node names no switch)'
-
 /** POLICY_NONE_WORD and POLICY_NO_REPOSITORY_WORD are the console's own words
  * for an empty list, and they are not a `0`: the node was read, so the count
  * beside them is a measured zero, and a list drawn empty with no word would read
@@ -252,14 +247,6 @@ export interface PolicyCatalogEntry {
   readonly default: boolean
 }
 
-/** PolicyRouting is the node's routing switch: the value the run applies and the
- * canonical Claude IDs it opts in. `via` is the empty string when the node
- * carries the block without one, which `POLICY_DIRECT_WORD` covers. */
-export interface PolicyRouting {
-  readonly via: string
-  readonly models: readonly string[]
-}
-
 /** PolicyNodeState is where the node's read stands: it answered (`read`), it
  * answered that no policy is published (`no-policy`), or it did not answer at
  * all (`absent` -- no document) or answered with a document this section does not
@@ -268,13 +255,12 @@ export interface PolicyRouting {
 export type PolicyNodeState = 'read' | 'no-policy' | 'absent' | 'shape'
 
 /** PolicyNodeBlock is the node's own block: the read's state and, when it
- * answered, the five members. */
+ * answered, the four members. */
 export interface PolicyNodeBlock {
   readonly state: PolicyNodeState
   readonly baseBranch: PolicyNoteValue
   readonly allowRepos: readonly string[]
   readonly accounts: readonly PolicyAccount[]
-  readonly routing: PolicyRouting | null
   readonly catalog: readonly PolicyCatalogEntry[]
 }
 
@@ -401,7 +387,7 @@ function baseBranchValue(raw: unknown): PolicyNoteValue {
 /** EMPTY_NODE is the node block of a read that did not answer: no member is
  * drawn, and the state says which refusal it was. */
 function emptyNode(state: PolicyNodeState): PolicyNodeBlock {
-  return { state, baseBranch: baseBranchValue(null), allowRepos: [], accounts: [], routing: null, catalog: [] }
+  return { state, baseBranch: baseBranchValue(null), allowRepos: [], accounts: [], catalog: [] }
 }
 
 /** policyNodeBlock reads the node, member by member. */
@@ -420,7 +406,6 @@ function policyNodeBlock(document: Record<string, unknown> | null): PolicyNodeBl
     baseBranch: baseBranchValue(policy['base_branch']),
     allowRepos: textsAt(policy['allow_repos']),
     accounts: accountsOf(policy['accounts']),
-    routing: routingOf(policy['routing']),
     catalog: catalogOf(policy['image_catalog']),
   }
 }
@@ -436,14 +421,6 @@ function accountsOf(raw: unknown): readonly PolicyAccount[] {
     accounts.push({ name, repos: textsAt(objectAt(entry)?.['allow_repos']) })
   }
   return accounts.sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0))
-}
-
-/** routingOf reads the routing switch, or null when the node carries none:
- * `routing` and `routing.claude` are both `omitempty`, and nil is direct (D1b). */
-function routingOf(raw: unknown): PolicyRouting | null {
-  const claude = objectAt(objectAt(raw)?.['claude'])
-  if (claude === null) return null
-  return { via: textAt(claude['via']) ?? '', models: textsAt(claude['models']) }
 }
 
 /** catalogOf reads the image catalog's entries, in the order the node holds
@@ -641,7 +618,7 @@ function nodeBlock(factory: ScreenFactory, node: PolicyNodeBlock): ScreenElement
   return element
 }
 
-/** nodeMembers draws the five members the plan names, each in a block of its
+/** nodeMembers draws the four members the plan names, each in a block of its
  * own. Each member's title is written by its own draw function rather than
  * passed in: the title is the console's own word, and a parameter would be a
  * string this file cannot vouch for. */
@@ -650,7 +627,6 @@ function nodeMembers(factory: ScreenFactory, node: PolicyNodeBlock): ScreenEleme
   element.append(baseBranchMember(factory, node.baseBranch))
   element.append(allowReposMember(factory, node.allowRepos))
   element.append(accountsMember(factory, node.accounts))
-  element.append(routingMember(factory, node.routing))
   element.append(catalogMember(factory, node.catalog))
   return element
 }
@@ -718,25 +694,6 @@ function accountsMember(factory: ScreenFactory, accounts: readonly PolicyAccount
     for (const repo of account.repos) {
       textCell(row, factory, 'span', repo, 'repoPattern', 'policy.accounts{}.allow_repos[]', 'policy-notes-repo')
     }
-  }
-  return element
-}
-
-/** routingMember draws the routing switch: the value the run applies, and the
- * models it opts in. An absent switch (or one the node wrote empty) is the
- * `direct` the CLI's own reader answers with, drawn as a value rather than as an
- * `n/a`, because the run's destination is known and not missing (D1b). */
-function routingMember(factory: ScreenFactory, routing: PolicyRouting | null): ScreenElement {
-  const element = make(factory, 'div', 'policy-notes-member')
-  element.setAttribute('data-member', 'routing')
-  literal(cell(element, factory, 'h3', 'policy-notes-member-title'), 'routing')
-  if (routing === null || routing.via === '') {
-    literal(cell(element, factory, 'span', 'policy-notes-value'), POLICY_DIRECT_WORD)
-    return element
-  }
-  textCell(element, factory, 'span', routing.via, 'label', 'policy.routing.claude.via', 'policy-notes-value')
-  for (const model of routing.models) {
-    textCell(element, factory, 'span', model, 'label', 'policy.routing.claude.models[]', 'policy-notes-model')
   }
   return element
 }
