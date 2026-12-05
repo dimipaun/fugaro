@@ -141,6 +141,7 @@ import { cacheInvalidator } from './cache-invalidate'
 import type { CacheScope } from './cache-invalidate'
 import { prewarm } from './prewarm'
 import type { PrewarmTab } from './prewarm'
+import { stageTimer } from './perf'
 import {
   BUSY_SLOT_CLASS,
   CACHE_FRESH_MS,
@@ -4444,8 +4445,16 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
     // merge read that lands while this one is out puts merge state in hand, and
     // what this read asked for is what it answers with.
     const read = canvasRead()
+    // **The load's one timer** (C-PERF): the child's own `fetch` is measured
+    // here, from just before the ask to the answer, and the record is closed by
+    // the screen's own `finish` once it has transformed, laid out and drawn --
+    // or right here, with `fetch` alone, where this read never reaches a
+    // drawing.
+    const timer = stageTimer('graph')
+    const began = Date.now()
     try {
       const plan = documentOf(await bridge.planStatus(read.args))
+      timer.stage('fetch', Date.now() - began)
       // The section's token is settled before the refusal is drawn, for the
       // reason every other screen gives: the mark must come down for the
       // operator's own read, and a read an earlier press started must not take
@@ -4458,6 +4467,7 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
       // `plan.status` under a tab that asked for another read.
       if (stale(mine)) return
       if (!plan.ok) {
+        timer.finish(0)
         // **H9: the plan scope is the one scope that needs a checkout, and the
         // console does not open on a card for an installation that has one
         // scope it can read.** The sentence is the CLI's own precondition for
@@ -4503,6 +4513,7 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
       if (read.windowed) {
         const decoded = decodePlanWindow(plan.data, 'plan.status')
         if (!decoded.ok) {
+          timer.finish(0)
           refuseGraph(decoded.skew.because)
           return
         }
@@ -4510,6 +4521,7 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
       } else {
         const decoded = decodePlanStatus(plan.data, 'plan.status')
         if (!decoded.ok) {
+          timer.finish(0)
           refuseGraph(decoded.skew.because)
           return
         }
@@ -4517,8 +4529,8 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
       }
       const drawn =
         held.kind === 'window'
-          ? await graphScreenNow().loadWindow(held.document, graph.notice)
-          : await graphScreenNow().load(held.document, held.runs, graph.notice)
+          ? await graphScreenNow().loadWindow(held.document, graph.notice, timer)
+          : await graphScreenNow().load(held.document, held.runs, graph.notice, timer)
       if (stale(mine) || drawn === null) return
       // A read names no gesture: the keyboard stays where it was, and a reader
       // who is not in the graph is not pulled into it.
@@ -4827,6 +4839,10 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
       return
     }
     graph.merging = true
+    // The load's own timer, as the canvas read's: what this read fetches and what
+    // the screen then transforms, lays out and draws are one record (C-PERF).
+    const timer = stageTimer('graph')
+    const began = Date.now()
     try {
       // **The read asks for the canvas's own document** (I-WINDOW): above the
       // window floor that is `plan status --window`, the window with its merge
@@ -4835,17 +4851,20 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
       // has always been.
       const windowed = windowWanted()
       const plan = documentOf(await bridge.planStatus(windowed ? { window: true } : { all: true }))
+      timer.stage('fetch', Date.now() - began)
       // The generation is checked after the read, on `decorateRuns`'s terms: a
       // decoration nobody is waiting for must not replace a view the operator
       // has moved to.
       if (stale(mine)) return
       if (!plan.ok) {
+        timer.finish(0)
         refuseInPlace(plan.sentence)
         return
       }
       if (windowed) {
         const decoded = decodePlanWindow(plan.data, 'plan.status')
         if (!decoded.ok) {
+          timer.finish(0)
           refuseInPlace(decoded.skew.because)
           return
         }
@@ -4855,7 +4874,7 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
         // merged leaves the window for the "N done" count). `loadWindow` is
         // therefore the door, and a page already expanded from the window in
         // hand goes with the window it was read for.
-        const drawn = await graphScreenNow().loadWindow(decoded.value, graph.notice)
+        const drawn = await graphScreenNow().loadWindow(decoded.value, graph.notice, timer)
         if (stale(mine) || drawn === null) return
         graph.inPlaceNotice = null
         redraw(drawn, stopNow())
@@ -4864,6 +4883,7 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
       }
       const decoded = decodePlanStatus(plan.data, 'plan.status')
       if (!decoded.ok) {
+        timer.finish(0)
         refuseInPlace(decoded.skew.because)
         return
       }
@@ -4872,7 +4892,7 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
       // with, and this read is the one that answers it -- leaving it up over a
       // document that carries the merge state would be a sentence about a read
       // that has since been made.
-      const drawn = await graphScreenNow().decorateMerges(decoded.value, graph.notice)
+      const drawn = await graphScreenNow().decorateMerges(decoded.value, graph.notice, timer)
       if (stale(mine) || drawn === null) return
       graph.inPlaceNotice = null
       redraw(drawn, stopNow())
@@ -4937,20 +4957,25 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
   const readPage = async (mine: number, request: WindowExpand): Promise<void> => {
     const token = graphRead.start()
     markGraph(token, GRAPH_BUSY)
+    const timer = stageTimer('graph')
+    const began = Date.now()
     try {
       const page = documentOf(await bridge.planStatus({ ...request }))
+      timer.stage('fetch', Date.now() - began)
       if (!graphRead.settle(token)) return
       if (stale(mine)) return
       if (!page.ok) {
+        timer.finish(0)
         refuseInPlace(page.sentence)
         return
       }
       const decoded = decodePlanWindow(page.data, 'plan.status')
       if (!decoded.ok) {
+        timer.finish(0)
         refuseInPlace(decoded.skew.because)
         return
       }
-      const drawn = await graphScreenNow().loadPage(request, decoded.value, graph.notice)
+      const drawn = await graphScreenNow().loadPage(request, decoded.value, graph.notice, timer)
       if (stale(mine) || drawn === null) return
       graph.inPlaceNotice = null
       redraw(drawn, stopNow())
@@ -5135,15 +5160,27 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
       // door to read it again, and a view older than `CACHE_FRESH_MS` is read
       // again at once **as well** -- never served silently.
       //
+      // **The tab is drawn before even that await** (D3717, F27): the screen's
+      // own picture goes back up if it holds one, and a console whose Graph a
+      // refusal took down gets the placeholder -- either way what the operator
+      // clicked is on screen in the click's own frame, rather than the tab they
+      // were leaving. The cached document then replaces it through the door
+      // below, which paints with the positions its shape is already laid out
+      // for when they are in hand (`build`).
+      //
       // **Which door it is drawn through is the entry's own tag** (I-WINDOW):
       // `loadWindow` for a cached window and `load` for a cached plan, because
       // the two documents are two shapes and only the read that put one there
       // knows which it is.
       const screen = graphScreenNow()
+      const last = screen.redraw()
+      if (last !== null) redraw(last, stopNow())
+      else placeReading('graph', mine)
+      const timer = stageTimer('graph')
       const drawn =
         held.value.kind === 'window'
-          ? await screen.loadWindow(held.value.document, graph.inPlaceNotice ?? graph.notice)
-          : await screen.load(held.value.document, held.value.runs, graph.inPlaceNotice ?? graph.notice)
+          ? await screen.loadWindow(held.value.document, graph.inPlaceNotice ?? graph.notice, timer)
+          : await screen.load(held.value.document, held.value.runs, graph.inPlaceNotice ?? graph.notice, timer)
       if (stale(mine) || drawn === null) return
       graph.runs = held.value.runs
       redraw(drawn, stopNow())
@@ -5471,10 +5508,19 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
       const key = button.getAttribute('data-chip') ?? ''
       surface.nodeOf(button).addEventListener('click', () => {
         const open = screen.current.expanded
-        redraw(
-          screen.change({ expanded: open.includes(key) ? open.filter((each) => each !== key) : [...open, key] }),
-          chipStop(key),
-        )
+        const expanded = open.includes(key) ? open.filter((each) => each !== key) : [...open, key]
+        // The chip answers in the frame it was pressed in -- its own state and
+        // the whole list view -- and the tasks it has just revealed are laid out
+        // behind it: a shut chip's tasks are not in the picture the engine is
+        // handed (`layoutModel`), so the plan that owns this chip is the one
+        // column the ask touches (D3717).
+        redraw(screen.change({ expanded }), chipStop(key))
+        const token = graphRead.start()
+        markGraph(token, GRAPH_BUSY)
+        void screen.revealed().then((element) => {
+          if (!graphRead.settle(token)) return
+          redraw(element, chipStop(key))
+        })
       })
     }
 
