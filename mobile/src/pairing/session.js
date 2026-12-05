@@ -35,7 +35,11 @@
 // Firebase ID token as `priorDeviceIdToken`, and the service retires that device
 // node as it writes the new one (C1's `PriorDeviceIDToken`). Resolving that
 // token from the held session is the caller's, which is the only side that knows
-// what the phone holds.
+// what the phone holds. The old *seed* is this module's to retire with it: the
+// code names no project, so the key it replaces is only known once the answer
+// names the project, and it is deleted there before the new seed is adopted --
+// otherwise the adopt is refused and the phone keeps a key for a node the
+// service has already deleted.
 
 import { REFUSAL_CODES, ROUTES, audienceOf } from '../../../shared/mobile-session/index.js';
 import { consumerKeyFingerprint, isHttpsEndpoint } from '../continuity/index.js';
@@ -386,6 +390,15 @@ export async function pairProject({
 
   const parsed = parsePairResponse({ ...answer, consumerKeyFingerprint: payload.consumerKeyFingerprint });
   if (!parsed.ok) return parsed;
+
+  // A re-pair is the one case where a key for this project is already held: the
+  // service retires the old device node as it writes the new one, so the local
+  // seed has to go with it. Adopting over it would be refused (`already-held`)
+  // and the phone would be left holding a key that signs for a node the project
+  // just deleted -- a dead device and a new node whose key was discarded. The
+  // delete is the caller's own signal (`priorDeviceIdToken`), and it is
+  // unconditional: deleting an item that is not there is a no-op.
+  if (priorDeviceIdToken !== undefined) await deviceKey.delete(parsed.projectId);
 
   const adopted = await deviceKey.adopt(parsed.projectId, seed);
   if (!adopted.ok) return adopted;

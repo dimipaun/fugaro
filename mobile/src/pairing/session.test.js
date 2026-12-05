@@ -240,13 +240,25 @@ test('a pairing that stops after the device key is adopted leaves nothing behind
   assert.deepEqual(devicePort.keys(), []);
 });
 
-test('re-pairing sends the old device’s ID token when the caller has it', async () => {
-  const { options } = harness({ priorDeviceIdToken: 'prior.id.token' });
-  await pairProject(options);
+test('re-pairing sends the old device’s ID token and replaces the key it held', async () => {
+  const { options, devicePort } = harness({ priorDeviceIdToken: 'prior.id.token' });
+  // The phone already holds the project, so its old device key is in the store.
+  // The service retires the device that key signs for as it writes the new one,
+  // so the store must end up holding the new key and only it -- an `already-held`
+  // refusal here is the phone left with a dead device and a discarded key.
+  const store = new DeviceKeyStore({ port: devicePort, ed25519 });
+  const old = await store.create('fugaro-example');
+  assert.equal(old.ok, true);
+
+  const paired = await pairProject(options);
+  assert.equal(paired.ok, true);
   const sent = JSON.parse(options.fetch.calls[0].init.body);
   assert.equal(sent.prior_device_id_token, 'prior.id.token');
+  const held = await store.publicKey('fugaro-example');
+  assert.equal(encodeBase64url(held.publicKey), sent.device_public_key);
+  assert.notEqual(encodeBase64url(held.publicKey), encodeBase64url(old.publicKey));
 
-  // ... and they are absent from a first pairing, rather than empty.
+  // ... and the token is absent from a first pairing, rather than empty.
   const first = harness();
   await pairProject(first.options);
   assert.equal('prior_device_id_token' in JSON.parse(first.options.fetch.calls[0].init.body), false);
