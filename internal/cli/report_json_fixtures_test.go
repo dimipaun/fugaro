@@ -418,6 +418,13 @@ var jsonCases = map[string]jsonCase{
 			return []string{"models", "search", "deepseek"}
 		},
 	},
+	"orchestrator compact": {
+		run: func(t *testing.T) []string {
+			f := newOrchestratorFixture(t)
+			seedOverTargetState(t, f, overTargetState(t, 100))
+			return []string{"orchestrator", "compact"}
+		},
+	},
 	"orchestrator events": {
 		reads: true,
 		run: func(t *testing.T) []string {

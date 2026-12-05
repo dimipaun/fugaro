@@ -566,6 +566,51 @@ func rtdbClient(t *testing.T, f *gcpfake.RTDB) *rtdb.Client {
 	return c
 }
 
+// TestSaveLandsAPartialCompactionOverTarget: a compaction that shrinks a node
+// without bringing it under MaxStateBytes — its work in flight is itself over the
+// cap — still lands through the store. The store's own write leaves the size
+// target to Apply (validate.go, encodeStateForStore): a store that refused the
+// over-target result would throw away the one write such a node can take, and
+// the daemon's compactNode would leave it unshrunk every tick. Mutation: put the
+// size check back in encodeStateForStore and this save is refused.
+func TestSaveLandsAPartialCompactionOverTarget(t *testing.T) {
+	ctx := context.Background()
+	f := gcpfake.NewRTDB(t)
+	node := mustNode(t, rtdbClient(t, f), nil)
+	now := o6Now()
+	s := overTargetPartialCompactionState(t, now)
+	raw, err := json.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Set(mustPath(t, orchestrator.PathState), json.RawMessage(raw))
+
+	loaded, etag, err := node.Load(ctx)
+	if err != nil {
+		t.Fatalf("loading the over-target node: %v", err)
+	}
+	next, err := orchestrator.Apply(loaded, compactOpPatch(loaded.Rev), orchestrator.Actor{Class: orchestrator.Daemon, Now: now})
+	if err != nil {
+		t.Fatalf("the compaction was refused: %v", err)
+	}
+	if !orchestrator.OverCap(next) {
+		t.Fatalf("the compacted node is under the cap, so this is not the partial case")
+	}
+	if err := node.Save(ctx, next, etag); err != nil {
+		t.Fatalf("the store refused the partial compaction over target: %v", err)
+	}
+	back, _, err := node.Load(ctx)
+	if err != nil {
+		t.Fatalf("reading the node back: %v", err)
+	}
+	if !orchestrator.OverCap(back) {
+		t.Errorf("the node read back is under the cap, and the partial compaction left it over")
+	}
+	if stateBytes(t, back) >= stateBytes(t, loaded) {
+		t.Errorf("the write left the node at %d bytes where it started at %d: it did not shrink", stateBytes(t, back), stateBytes(t, loaded))
+	}
+}
+
 func mustNode(t *testing.T, db orchestrator.CAS, lease orchestrator.LeaseGuard) *orchestrator.Node {
 	t.Helper()
 	node, err := orchestrator.NewNode(orchestrator.NodeOptions{DB: db, AgentID: daemonID, Role: orchestrator.RoleOrchestrator, Lease: lease})

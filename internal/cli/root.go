@@ -191,6 +191,7 @@ var managedFencedCommands = map[string]string{
 	"issue dismiss":               "nothing was dismissed: an issue the project's store carries is set aside there as well as here, so the row that says so is written into the project",
 	"issue sync":                  "nothing was uploaded: the project's issue store is in the project's runs bucket",
 	"managed apply":               "nothing was applied: a managed apply changes the project's own Terraform root",
+	"orchestrator compact":        "nothing was compacted: the state node it shrinks is the project's own",
 	"orchestrator import":         "nothing was loaded: the graph is written into the project's own orchestrator state",
 	"orchestrator patch":          "nothing was patched: the state node is the project's own",
 	"orchestrator run":            "no daemon was started: it takes a lease on the project and writes its state",

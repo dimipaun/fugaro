@@ -104,6 +104,10 @@ func specName(name string) (string, bool) {
 // refuse a token writer outright (O2), so a document that exists at all was
 // written by the person's own credential, which IAM lets past those rules;
 // what stops a malformed or oversized one from being read is here.
+//
+// The state node's own store reads through decodeStateForStore below, which
+// leaves the size target out so that a node over it can still be read and
+// compacted (compact.go); every other reading of a state document is here.
 func DecodeState(raw []byte) (State, error) {
 	s, err := decodeStrict[State](raw)
 	if err != nil {
@@ -127,6 +131,53 @@ func DecodeState(raw []byte) (State, error) {
 // collection an array or an object — refuses. Clone fills them in empty.
 func EncodeState(s State) ([]byte, error) {
 	if err := ValidateState(s); err != nil {
+		return nil, err
+	}
+	return json.Marshal(s.Clone())
+}
+
+// decodeStateForStore is the reading the state node's own store does: DecodeState's
+// strict decode and shape check, with the size target left out.
+//
+// A node past MaxStateBytes refuses every write and the compaction is the one
+// write that brings it back under (compact.go) — and a compaction has to read
+// the node to compute it. A store that refused the document would leave the
+// node unreadable by the daemon and by the person's own `fugaro orchestrator
+// compact`, which is the corner with no way out. Every other reading of a state
+// document goes through DecodeState and keeps the size check.
+func decodeStateForStore(raw []byte) (State, error) {
+	s, err := decodeStrict[State](raw)
+	if err != nil {
+		return State{}, err
+	}
+	s, _ = Migrate(s)
+	if err := validateState(s, false); err != nil {
+		return State{}, err
+	}
+	return s, nil
+}
+
+// encodeStateForStore is the writing the state node's store does, and it leaves
+// the size target out for the reason decodeStateForStore leaves it to the
+// reader: the target is Apply's fence, not the transport's, and the store's own
+// write must be able to land the two states Apply admits over it.
+//
+// The first is a compaction that shrank the node without reaching the compact
+// target — a node whose protected history is itself over the target, which the
+// daemon and `fugaro orchestrator compact` still write, so that what could be
+// dropped is dropped rather than left for a node that can take no other write.
+// The second is a writer that does not go through Apply at all: adoption adds
+// the runs already in flight to the node (adopt.go), and a daemon's start-up
+// migration rewrites a node it read. A refusal here would leave both undone — an
+// in-flight run unadopted, a node unmigrated — and what adoption can add is
+// bounded by the item cap it checks, while every cycle compacts before it writes
+// anything else (compact.go, OpCompact), so a node over the target is one the
+// very next tick brings back under it.
+//
+// What keeps the target a fence is Apply: an ordinary patch whose result is over
+// it is refused there, whatever this writes.
+func encodeStateForStore(s State) ([]byte, error) {
+	if err := validateState(s, false); err != nil {
 		return nil, err
 	}
 	return json.Marshal(s.Clone())
@@ -174,7 +225,16 @@ func decodeStrict[T any](raw []byte) (T, error) {
 // refusal belongs where it is a decision — the approve op refuses a digest
 // that has moved, and the launcher refuses to start under one (O6) — rather
 // than here, where it would take a whole daemon down over one stale approval.
-func ValidateState(s State) error {
+func ValidateState(s State) error { return validateState(s, true) }
+
+// validateState is ValidateState with the size target made optional. Every
+// caller but the compaction exemption asks for it (sizeCheck true); Apply asks
+// for the shape alone of the state it starts from, so that the one write which
+// shrinks an over-target node is not refused by the size it is there to fix
+// (applyCompact, patch.go). What the state it makes is held to is Apply's own
+// question and not this flag's: the result is accepted over target only when
+// the patch compacted the node strictly smaller.
+func validateState(s State, sizeCheck bool) error {
 	if s.SchemaVersion != SchemaVersion {
 		return fmt.Errorf("%w: the document says %d, this release writes %d", ErrSchemaVersion, s.SchemaVersion, SchemaVersion)
 	}
@@ -288,7 +348,7 @@ func ValidateState(s State) error {
 	if s.Counters.DecisionsHour < 0 || s.Counters.DecisionsDay < 0 || s.Counters.DecisionsHour > s.Counters.DecisionsDay {
 		return fmt.Errorf("%w: the counters say %d calls this hour and %d today", ErrInvalid, s.Counters.DecisionsHour, s.Counters.DecisionsDay)
 	}
-	if OverCap(s) {
+	if sizeCheck && OverCap(s) {
 		return fmt.Errorf("%w: %d bytes, the target is %d", ErrTooLarge, stateBytes(s), MaxStateBytes)
 	}
 	return nil
@@ -599,6 +659,11 @@ func ValidatePatch(p Patch) error {
 			return fmt.Errorf("op %d: %w", i+1, err)
 		}
 	}
+	for _, op := range p.Ops {
+		if op.Op == OpCompact && len(p.Ops) > 1 {
+			return fmt.Errorf("%w: a compact travels alone, and this patch carries %d ops beside it", ErrOpPayload, len(p.Ops)-1)
+		}
+	}
 	return nil
 }
 
@@ -638,6 +703,15 @@ func validateOp(op Op) error {
 		}
 	}
 	want := opPayloads[op.Op]
+	if op.Op == OpCompact {
+		// The compaction op carries nothing: what to drop is Compact's, not the
+		// caller's, so a payload beside it is a document that means something
+		// this release does not.
+		if len(carried) > 0 {
+			return fmt.Errorf("%w: %s carries no payload, and this one carries %s", ErrOpPayload, op.Op, strings.Join(carried, " and "))
+		}
+		return nil
+	}
 	if len(carried) == 0 {
 		return fmt.Errorf("%w: %s carries no payload", ErrOpPayload, op.Op)
 	}

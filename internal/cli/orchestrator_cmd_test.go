@@ -633,8 +633,8 @@ func TestCommandIsRegisteredOnce(t *testing.T) {
 	// O5's three readers, O8's daemon, CG4's listing, O9's unit, O11's
 	// one-time import and the in-container serve: install, uninstall and status are that command family's
 	// own three, and nothing else joins it.
-	if want := []string{"events", "import", "install", "ls", "patch", "run", "serve", "state", "status", "uninstall"}; !slices.Equal(names, want) {
-		t.Errorf("orchestrator's subcommands are %v, and O5's three readers, O8's daemon, CG4's listing, O9's unit, O11's import and the in-container serve are %v", names, want)
+	if want := []string{"compact", "events", "import", "install", "ls", "patch", "run", "serve", "state", "status", "uninstall"}; !slices.Equal(names, want) {
+		t.Errorf("orchestrator's subcommands are %v, and O5's three readers, O8's daemon, CG4's listing, O9's unit, O11's import, the in-container serve and the compaction are %v", names, want)
 	}
 	for _, sub := range found[0].Commands() {
 		for _, banned := range []string{"spawn", "retry"} {
