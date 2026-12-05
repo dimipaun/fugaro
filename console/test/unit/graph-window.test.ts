@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: LicenseRef-Fugaro-Subscription
 // See console/LICENSE.md for the terms.
 // The graph's window (GW3 of docs/console-fixes-late-nov/implementation-plan.md;
-// D3533, D3545). What C-WINDOW fixed the document to be is in `planwindow.ts` and
-// its own test; what GW2a computes it from is `internal/plan/window.go`. This file
-// is the drawing of it.
+// D3533, D3545; GF4 of docs/console-fixes-dec/implementation-plan.md; D3709,
+// D3717). What C-WINDOW fixed the document to be is in `planwindow.ts` and its
+// own test; what GW2a computes it from is `internal/plan/window.go`. This file is
+// the drawing of it.
 //
-// Three claims, and the first is the reason the read was cut in the CLI at all:
+// Claims, and the first is the reason the read was cut in the CLI at all:
 //
 //   - **the layout receives only the window's nodes.** The graph used to hand the
 //     engine every task of every plan -- about 900 of them on this checkout -- and
@@ -17,11 +18,23 @@
 //   - **"+N more" expands in place.** The cut page's nodes are drawn, the card
 //     stays where the chain was cut, and it stops being a control once the last
 //     page behind it has been read.
+//   - **a quiet plan is a card that expands on demand** (GF4, D3709). A plan the
+//     read folded out is drawn as one "N quiet plans" card in a column of its
+//     own, and the card reads the folded plans one at a time, each answer drawn
+//     as the column that plan would have had.
+//   - **the read is in hand before the engine answers** (GF4, D3717, F27). The
+//     layout is a read's last await, so the document used to be invisible until
+//     the engine answered; a graph whose shape was already laid out is a paint
+//     with the positions in hand and asks the engine nothing at all.
+//   - **a hidden node is not laid out** (GF4, F28). The canvas draws a finished
+//     release's tasks only while its chip is open, and the engine is handed the
+//     cards the canvas draws and no others.
 //
 // The whole picture is drawn over the fake DOM and a worker that answers as it is
 // posted (`test/support/graphHarness.ts`), so the count of engine runs -- the one
 // observable "lays out only the window" and "without redrawing the rest" have --
-// is read off the worker rather than guessed at.
+// is read off the worker rather than guessed at, and one case holds the worker's
+// replies (`HeldWorker`) to stand in the frame between a read and its layout.
 
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -30,13 +43,14 @@ import { describe, expect, it } from 'vitest'
 
 import { decodePlanWindow, planWindowRequestProblem } from '../../src/shared/planwindow'
 import type { PlanWindowDocument, PlanWindowPlan } from '../../src/shared/planwindow'
-import { structureHash } from '../../src/renderer/graph/layout'
-import { WINDOW_DONE_ID, WINDOW_MORE_PREFIX, buildWindowModel } from '../../src/renderer/graph/model'
+import type { PlanStatusView } from '../../src/shared/schema'
+import { nodeKey, structureHash } from '../../src/renderer/graph/layout'
+import { WINDOW_DONE_ID, WINDOW_MORE_PREFIX, WINDOW_QUIET_ID, buildWindowModel } from '../../src/renderer/graph/model'
 import type { GraphColumn, GraphModel, GraphNode, WindowExpand } from '../../src/renderer/graph/model'
-import { GraphLayoutClient, GraphScreen } from '../../src/renderer/screens/graph'
+import { GraphLayoutClient, GraphScreen, releaseKey } from '../../src/renderer/screens/graph'
 import type { ScreenElement } from '../../src/renderer/screens/graph'
 import { FakeDocument } from '../support/fakeDom'
-import { FakeWorker, Surface } from '../support/graphHarness'
+import { FakeWorker, Surface, decoded } from '../support/graphHarness'
 
 const PLAN = 'console-fixes-late-nov'
 const OTHER = 'plans/2026-10-01-example-graph'
@@ -80,12 +94,46 @@ const CUT = pageOf(PLAN, {
   nextPage: null,
 })
 
+/** QUIET_PLANS is the fixture's folded plans, in the read's own order: the card
+ * reads them one at a time, so which one is first is part of the claim, and the
+ * ids are the fixture's rather than spelled here. */
+const QUIET_PLANS: readonly string[] = (() => {
+  const plans = WINDOW.quiet?.plans
+  if (plans === undefined || plans.length < 2) throw new Error('the fixture no longer folds two plans')
+  return plans
+})()
+
+/** quietPageOf is the answer a folded plan's card reads: one plan's page
+ * document, which is the `--expand <plan>` shape a plan's own card is read
+ * with. The plan closes four tasks, so the column it is drawn as opens with the
+ * count a plan's column always opens with (`windowPlan`). */
+function quietPageOf(plan: string): PlanWindowDocument {
+  return pageOf(plan, {
+    nodes: [{ id: 'Q1a', state: 'done', title: 'A task the fold hid' }],
+    doneCount: 4,
+  })
+}
+
+/** finishedPlan is `test/fixtures/plan-status.json` -- the same document
+ * `graph.test.ts` draws -- with its first release shipped. A shipped release is
+ * the one way a chip exists, and a shut chip is the one way a node the model
+ * holds is hidden from the canvas. */
+function finishedPlan(): PlanStatusView {
+  const raw = JSON.parse(readFileSync(join(__dirname, '..', 'fixtures', 'plan-status.json'), 'utf8')) as {
+    plans: { releases: { finished: boolean }[] }[]
+  }
+  const release = raw.plans[0]?.releases[0]
+  if (release === undefined) throw new Error('the fixture no longer carries a release to ship')
+  release.finished = true
+  return decoded(raw)
+}
+
 /** admitted and refusal are `planwindow.test.ts`'s two readings of the decoder:
  * a document this build admits, or the refusal it answers with. */
 function admitted(raw: unknown): PlanWindowDocument {
-  const decoded = decodePlanWindow(raw)
-  if (!decoded.ok) throw new Error(`the document was refused: ${decoded.skew.because}`)
-  return decoded.value
+  const read = decodePlanWindow(raw)
+  if (!read.ok) throw new Error(`the document was refused: ${read.skew.because}`)
+  return read.value
 }
 
 /** pageOf is one `--expand` answer: one plan's page, built as the wire has it and
@@ -119,16 +167,74 @@ function pageOf(
   })
 }
 
-/** screenWith is the screen over the fake DOM and a worker that answers every
- * layout as it is posted. */
-function screenWith(): { screen: GraphScreen; worker: FakeWorker } {
-  const worker = new FakeWorker()
-  const screen = new GraphScreen({
+/** screenOver is the screen over the fake DOM and the worker a case owns:
+ * `screenWith`'s own body, for the case that holds the worker's replies. */
+function screenOver(worker: FakeWorker): GraphScreen {
+  return new GraphScreen({
     factory: new Surface(new FakeDocument()),
     client: new GraphLayoutClient(() => worker),
     theme: 'light',
   })
-  return { screen, worker }
+}
+
+/** screenWith is the screen over the fake DOM and a worker that answers every
+ * layout as it is posted. */
+function screenWith(): { screen: GraphScreen; worker: FakeWorker } {
+  const worker = new FakeWorker()
+  return { screen: screenOver(worker), worker }
+}
+
+/**
+ * HeldWorker is `FakeWorker` with every layout reply held until the case
+ * releases it, so the frame between "the read is in hand" and "the engine has
+ * answered" can be looked at. That frame is what GF4's D3717 is about: a read
+ * whose answer is in hand is drawn in the frame it arrived in, and a graph whose
+ * shape is already laid out is drawn without asking the engine at all -- so a
+ * case that leaves the worker holding proves both, because a case that needed an
+ * answer would hang on it.
+ */
+class HeldWorker extends FakeWorker {
+  private holding = true
+  private readonly held: Record<string, unknown>[] = []
+
+  /** waiting is how many layouts are held right now: the claim "the engine has
+   * not answered" is read off this rather than assumed. */
+  get waiting(): number {
+    return this.held.length
+  }
+
+  hold(): void {
+    this.holding = true
+  }
+
+  release(): void {
+    this.holding = false
+    for (const request of this.held.splice(0)) super.postMessage(request)
+  }
+
+  override postMessage(message: unknown): void {
+    if (!this.holding) {
+      super.postMessage(message)
+      return
+    }
+    const request = message as Record<string, unknown>
+    // The registration message is not a layout and never gets an answer, so
+    // holding it would say nothing.
+    if (request['cmd'] === 'layout') this.held.push(request)
+  }
+}
+
+/** askedKeys is every node key the engine was asked to place, over every run it
+ * was given: the ask is the engine's own input, and not the drawing's output,
+ * which is what "a hidden node is not laid out" has to be read off -- the two
+ * would otherwise be the same assertion twice. */
+function askedKeys(worker: FakeWorker): readonly string[] {
+  return worker.sent
+    .filter((message) => message['cmd'] === 'layout')
+    .flatMap((message) => {
+      const graph = message['graph'] as { readonly children: readonly { readonly id: string }[] }
+      return graph.children.map((child) => child.id)
+    })
 }
 
 function windowsOf(model: GraphModel): readonly GraphColumn[] {
@@ -178,7 +284,8 @@ describe('the graph draws the window', () => {
     // per plan for what is closed, the open work, one card per cut point -- and
     // never the plan's closed work, which is what a `plan status --json` document
     // would have handed it. One column per plan is what makes the expansion cheap
-    // later in this file, and it is why the runs are two and not one.
+    // later in this file, and it is why the runs are three and not one: the two
+    // plans and the folded quiet plans' own card.
     const { screen, worker } = screenWith()
     await screen.loadWindow(WINDOW)
     const model = screen.lastModel
@@ -205,13 +312,16 @@ describe('the graph draws the window', () => {
     expect(nodeOf(model, PLAN, WINDOW_DONE_ID)?.title).toEqual({ ok: true, text: '7 done', flags: [] })
     expect(nodeOf(model, PLAN, `${WINDOW_MORE_PREFIX}GW2b`)?.title).toEqual({ ok: true, text: '+4 more', flags: [] })
     expect(nodeOf(model, OTHER, WINDOW_DONE_ID)?.title).toEqual({ ok: true, text: '12 done', flags: [] })
+    // The folded plans (D3709) are the third column: one card, stating how many
+    // the read folded and nothing of their tasks.
+    expect(nodeKeys(model, WINDOW_QUIET_ID)).toEqual([WINDOW_QUIET_ID])
 
     // **Every node the engine was asked about is one of those cards, and every
     // card is one it was asked about.** That is the claim "the layout receives
     // every node of the fixture" fails: a full document's ask carries the plan's
     // closed tasks too, and none of them is a node of this model.
     const asked = worker.sent.filter((message) => message['cmd'] === 'layout')
-    expect(asked).toHaveLength(2)
+    expect(asked).toHaveLength(3)
     const children = asked.flatMap((message) => {
       const graph = message['graph'] as { readonly children: readonly { readonly id: string }[] }
       return graph.children.map((child) => child.id)
@@ -222,7 +332,7 @@ describe('the graph draws the window', () => {
         : column.plans[0].nodes.map((node) => `${String(column.stream.length)}:${column.stream}:${node.id}`),
     )
     expect([...children].sort()).toEqual([...drawn].sort())
-    expect(children).toHaveLength(11)
+    expect(children).toHaveLength(12)
 
     // The picture is drawn from the same cards: each one carries its key, and the
     // window's own cards say which they are and that a page is behind them.
@@ -297,7 +407,7 @@ describe('the graph draws the window', () => {
     const expandedAfter = structureHash(planOf(after, PLAN))
     expect(expandedAfter).not.toBe(expandedBefore)
     expect(structureHash(planOf(after, OTHER))).toBe(structureHash(planOf(before, OTHER)))
-    expect(windowsOf(after).map((column) => column.stream)).toEqual([PLAN, OTHER])
+    expect(windowsOf(after).map((column) => column.stream)).toEqual([PLAN, OTHER, WINDOW_QUIET_ID])
 
     // The card's next request continues from the token the page carried, so the
     // second page is the one the answer asked for.
@@ -392,13 +502,138 @@ describe('the graph draws the window', () => {
     // a window has not is the chrome -- asserted in the first case above -- so the
     // two are one drawing of two documents rather than two drawings.
     const model = buildWindowModel({ window: WINDOW })
-    expect(model.columns.map((column) => column.stream)).toEqual([PLAN, OTHER])
+    expect(model.columns.map((column) => column.stream)).toEqual([PLAN, OTHER, WINDOW_QUIET_ID])
     expect(model.notShown).toBe(0)
     // The count a page adds never reaches the model: a window with a page is the
     // window plus that page's nodes.
     const withPage = buildWindowModel({ window: WINDOW, pages: [{ plan: PLAN, node: null, page: pagePlan(DONE_FIRST) }] })
     expect(nodeKeys(withPage, PLAN)).toContain('GW0a')
     expect(withPage.chips).toEqual([])
+  })
+
+  it('paints before the read settles', async () => {
+    // **The read is in hand before the engine answers** (D3717, F27). The layout
+    // is a read's last await, so a document that arrived first used to be
+    // invisible until the engine answered -- the previous picture stayed up for
+    // as long as a cold layout took. `build` sets the model before the await, so
+    // the frame the read arrives in is drawn from the document it brought, and
+    // the engine's answer only fills the canvas in afterwards.
+    //
+    // The worker holds every reply, which is what makes the claim readable: the
+    // model is asserted in the same turn as the call, with the engine not
+    // answered at all -- the red step reads the previous model here.
+    const worker = new HeldWorker()
+    const screen = screenOver(worker)
+
+    const first = screen.loadWindow(WINDOW)
+    expect(worker.waiting, 'the engine answered before the document was read').toBeGreaterThan(0)
+    expect(screen.lastModel, 'the read was not in hand before the engine answered').not.toBeNull()
+    worker.release()
+    expect(await first).not.toBeNull()
+    expect(worker.waiting).toBe(0)
+    const placements = worker.placements
+
+    // **A cached document paints with the positions in hand, and the layout runs
+    // only when the graph changed.** The same window again is the shape the
+    // engine has already placed, so this is a paint: the promise answers while
+    // every reply is held, and the engine is asked nothing.
+    worker.hold()
+    const again = screen.loadWindow(WINDOW)
+    expect(screen.lastModel, 'the cached document was not in hand').not.toBeNull()
+    expect(await again).not.toBeNull()
+    expect(worker.placements, 'an unchanged graph was laid out again').toBe(placements)
+
+    // And a read that does change the graph: the page is in the model while the
+    // engine is still placing it.
+    const pending = screen.loadPage({ expand: PLAN }, DONE_FIRST)
+    expect(worker.waiting, 'the page was laid out: this case proves nothing').toBeGreaterThan(0)
+    const during = screen.lastModel
+    expect(during).not.toBeNull()
+    if (during === null) return
+    expect(nodeKeys(during, PLAN)).toContain('GW0a')
+    worker.release()
+    expect(await pending).not.toBeNull()
+    // One run for the page's own column, and the positions it answered with are
+    // the ones the picture was already drawn from.
+    expect(worker.placements).toBe(placements + 1)
+  })
+
+  it('lays out only visible nodes', async () => {
+    // **A node a shut chip hides is not laid out** (D3717, F28). The canvas draws
+    // a finished release's tasks only while its chip is open, and the engine used
+    // to be handed them anyway -- about 900 phantom boxes on the owner's
+    // checkout, and the reason the old layout wrapped rows. What this case reads
+    // is the worker's own message, so the drawing cannot hide the defect twice.
+    const { screen, worker } = screenWith()
+    const document = finishedPlan()
+    const plan = document.plans[0]?.id ?? ''
+    const chip = releaseKey(plan, '1.4.0')
+    const hidden = [nodeKey(plan, 'task-one'), nodeKey(plan, 'task-two')]
+    const ofPlan = (key: string): boolean => key.startsWith(`${String(plan.length)}:${plan}:`)
+
+    await screen.load(document, [])
+    const model = screen.lastModel
+    expect(model).not.toBeNull()
+    if (model === null) return
+    const drawn = model.columns
+      .flatMap((column) => column.plans)
+      .filter((each) => each.id === plan)
+      .flatMap((each) => each.nodes.map((node) => nodeKey(each.id, node.id)))
+    // The model holds them -- the list draws every task of every plan -- and the
+    // engine was handed every node of that plan except the two the chip hides.
+    expect(drawn).toEqual(expect.arrayContaining(hidden))
+    const asked = askedKeys(worker).filter(ofPlan)
+    for (const key of hidden) expect(asked, key).not.toContain(key)
+    expect([...asked].sort()).toEqual(drawn.filter((key) => !hidden.includes(key)).sort())
+
+    // Opening the chip is the ask that places them, and it is that plan's own:
+    // one run, and the stream beside it keeps the positions it had.
+    const placements = worker.placements
+    screen.change({ expanded: [chip] })
+    await screen.revealed()
+    expect(worker.placements).toBe(placements + 1)
+    for (const key of hidden) expect(askedKeys(worker), key).toContain(key)
+  })
+
+  it('expands quiet plans', async () => {
+    // **A folded plan is a card, not a loss** (D3709). The window's `quiet` node
+    // is drawn in a column of its own -- a folded plan is not one of the window's
+    // `plans`, so it has none to sit in -- and the card reads the folded plans one
+    // at a time, each by its own id: the `--expand <plan>` request a plan's own
+    // card is read with. The answer is drawn as the column that plan would have
+    // had, and the count falls by one.
+    const { screen, worker } = screenWith()
+    await screen.loadWindow(WINDOW)
+    const before = screen.lastModel
+    expect(before).not.toBeNull()
+    if (before === null) return
+
+    const key = nodeKey(WINDOW_QUIET_ID, WINDOW_QUIET_ID)
+    expect(nodeKeys(before, WINDOW_QUIET_ID)).toEqual([WINDOW_QUIET_ID])
+    expect(nodeOf(before, WINDOW_QUIET_ID, WINDOW_QUIET_ID)?.title).toEqual({ ok: true, text: '3 quiet plans', flags: [] })
+    // The card's own request, and the value the preload's grammar admits.
+    expect(screen.expandRequest(key)).toEqual({ expand: QUIET_PLANS[0] })
+    expect(planWindowRequestProblem({ expand: QUIET_PLANS[0] })).toBe('')
+
+    const placements = worker.placements
+    await screen.loadPage({ expand: QUIET_PLANS[0] }, quietPageOf(QUIET_PLANS[0]))
+    const after = screen.lastModel
+    expect(after).not.toBeNull()
+    if (after === null) return
+    // The folded plan has the column it would have had, drawn from the answer,
+    // and the card states what is still folded and names the next one to read.
+    expect(nodeKeys(after, QUIET_PLANS[0])).toEqual([WINDOW_DONE_ID, 'Q1a'])
+    expect(nodeOf(after, WINDOW_QUIET_ID, WINDOW_QUIET_ID)?.title).toEqual({ ok: true, text: '2 quiet plans', flags: [] })
+    expect(screen.expandRequest(key)).toEqual({ expand: QUIET_PLANS[1] })
+    // One run, for the plan just read: the window's own columns keep their
+    // positions, which is the whole of why the fold is cheap.
+    expect(worker.placements).toBe(placements + 1)
+    expect(windowsOf(after).map((column) => column.stream)).toEqual([
+      PLAN,
+      OTHER,
+      QUIET_PLANS[0],
+      WINDOW_QUIET_ID,
+    ])
   })
 })
 

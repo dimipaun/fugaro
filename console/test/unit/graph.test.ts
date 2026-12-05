@@ -1208,9 +1208,15 @@ describe('the graph screen and a finished release', () => {
     if (opened === null) throw new Error('no drawing')
     const open = mounted(opened)
     expect(everyNode(open).find((each) => each.getAttribute('data-chip') === CHIP)?.getAttribute('aria-expanded')).toBe('true')
-    expect(keys(open)).toContain(nodeKey(PLAN, 'task-one'))
+    // **The chip's own flip is the frame it happened in; the tasks it reveals are
+    // laid out behind it** (D3717): a shut chip's tasks are not in the picture the
+    // engine was handed (`layoutModel`), so the drawing that has them is the one
+    // `revealed` answers with.
+    const laid = await screen.revealed()
+    if (laid === null) throw new Error('no drawing')
+    expect(keys(mounted(laid))).toContain(nodeKey(PLAN, 'task-one'))
     // The chip's own body carries the same "n of m done" the box header does.
-    expect(textOf(open)).toContain('1 of 3 done')
+    expect(textOf(mounted(laid))).toContain('1 of 3 done')
 
     const closed = screen.change({ expanded: [] })
     if (closed === null) throw new Error('no drawing')

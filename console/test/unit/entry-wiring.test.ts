@@ -8822,6 +8822,39 @@ describe('the Graph window read', () => {
     expect(classed(panelOf(document), 'graph-canvas').length).toBeGreaterThan(0)
   })
 
+  it('decorateMerges reads the window', async () => {
+    // **The merge section reads the window too** (D3716). `decorateMerges` is
+    // the name of the read that adds the merge state to a canvas already on
+    // screen, and the document it hands the screen has to be the window's own:
+    // a decoration that asked for `--all` would replace the picture the read
+    // exists to avoid -- every task of every plan, laid out again -- for the
+    // colour of one merged card. Above the floor the section's argv is therefore
+    // `{window: true}`, with neither `--all` nor `--no-merges`.
+    const plain = holding()
+    const { bridge, calls } = windowGraphBridge({
+      planStatus: (args) =>
+        (args as { noMerges?: boolean }).noMerges === true ? planStatusReply(PLAN_WINDOW) : plain.reply(),
+    })
+    const document = await openGraph(bridge)
+
+    const reads = calls.filter((call) => call.name === 'planStatus').map((call) => call.args)
+    // Every read before the last is a first paint -- the canvas with no forge
+    // lookups -- and the last is the merge section's own.
+    expect(reads.slice(0, -1).every((args) => (args as { noMerges?: boolean }).noMerges === true)).toBe(true)
+    expect(reads.at(-1)).toEqual({ window: true })
+    expect(reads.every((args) => (args as { all?: boolean }).all === undefined)).toBe(true)
+
+    // The canvas the decoration lands in is the window's: its own cards, and the
+    // same picture afterwards with the merge state folded in.
+    const doneKey = `${String(WINDOW_PLAN.length)}:${WINDOW_PLAN}:#done`
+    expect(nodeNamed(document, doneKey), 'the canvas is not the window').toBeDefined()
+    plain.release(planStatusReply(PLAN_WINDOW))
+    await flush()
+    expect(nodeNamed(document, doneKey)).toBeDefined()
+    expect(classed(panelOf(document), 'graph-canvas').length).toBeGreaterThan(0)
+    expect(classed(panelOf(document), 'graph-scope-notice')).toEqual([])
+  })
+
   it('asks for the whole document below the floor, and never for the window', async () => {
     // Below the floor the tab is what it was: one `--all` read of the full
     // document per paint, and no window word -- an older binary answers `unknown
