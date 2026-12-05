@@ -21,7 +21,7 @@ Checked against `origin/main` at `31146c3ab` on 2026-12-05, amended after review
 - **F1 (Exists).** The removal exists: the J5b filter, gated on the job model switch.
 - **F2 (Gap, the real defect).** With the switch off, the update's retirement deletes a shared job the document stopped declaring (`ProjectJobRetirements` runs after the switch check whatever its answer), but `forgetRetiredJobAccounts` returns early and the refresh only unions. The job and its service account go; the row stays.
 - **F3 (Wrong, requirement 1).** A rule read from the published policy could drop a row whose job the retirement kept for a run in flight, or keep one whose job it deleted. The row must follow the same document as the job.
-- **F4 (Rule, requirement 3).** `pairShared` requires both the row's `repos` and the live policy. Asked as D3760.
+- **F4 (Rule, requirement 3).** `pairShared` requires both the row's `repos` and the live policy. Asked as D3780.
 - **F5 (Exists, CR11).** The review table goes through the same filter on the `project_review_jobs` axis, so the change covers CR11.
 - **F6 (Gap, requirement 6).** No test asserts a row's fate with the switch off; `TestSharedTableUnionsDeployedRows` pins the opposite for the refresh, and its comment promises a removal command that does not exist.
 - **F7 (Wrong, found in review).** The refresh in `writeCarriedCredentials` (`internal/cli/init_stages.go`) runs in `ensureCredentialsService`, **before** `install` composes this run's `project_jobs`; it judges against the previous run's document (`recordedCredentialsImage`, `wd.PrevVars`). Filtering there would drop the row of a job this run newly declares, and on every door that does not retire (`accounts add`, `accounts alias`, `accounts rm`, setup, `models add`, `image add`/`rm`, apply) nothing would put it back: `pairShared` would refuse a live job until the next update. **The filter must run only after the document is composed, in `forgetRetiredJobAccounts`.** The same reason puts the notice there: that is where a retired job's row drops.
@@ -35,7 +35,7 @@ Checked against `origin/main` at `31146c3ab` on 2026-12-05, amended after review
 - **R3 (requirement 4).** A job a run is on is carried back before `forgetRetiredJobAccounts` runs, so it stays declared and keeps its row. A door test pins it. When the carry fails ("this machine's record does not name it"), the row drops but the plan refuses the job's delete (`RefuseProjectJobDeletes`), so nothing is applied until the job retires; the switch-on path behaves the same way.
 - **R4 (F5).** CR11 is in scope.
 - **R5 (spec open question 1).** Moot: the rule reads the composed document, not the published policy.
-- **R6 (spec open question 2).** `repos` is read by `pairShared` and by `ticketAccountAdmitted` (F9); see D3760 and D3761.
+- **R6 (spec open question 2).** `repos` is read by `pairShared` and by `ticketAccountAdmitted` (F9); see D3780 and D3781.
 - **R7 (spec §5).** Hermetic tests assert the tfvars document; the service's environment is rendered from it by the module and is not asserted separately.
 - **R8 (requirement 6).** Like the job retirement, the drop happens only on an update or account switch in the owner's terminal: not under `--plan-only`, and not in a gated agent session. Stale rows stay until such an update.
 
@@ -43,16 +43,16 @@ Checked against `origin/main` at `31146c3ab` on 2026-12-05, amended after review
 
 | # | Question | Recommendation | Answer |
 | --- | --- | --- | --- |
-| D3760 | Should a shared row stop carrying `repos` (spec requirement 3)? | Keep it | **Keep the list** (2026-12-05, as recommended). **Amended after review:** the answer stood on "the live policy bounds it", which F9 showed false for issuing a ticket; the owner confirmed keeping the list on that fact (2026-12-05). |
-| D3761 | How to handle F9, the ticket route admitting on the row's list alone? | Route it privately as a possible vulnerability | First answer: **fix it in this plan** (2026-12-05, not the recommendation). **Amended after review:** round 2 traced the reach to nil (F9) and found the fix breaks a pinned rule; the owner then chose **no change, recorded openly** (2026-12-05). No task |
-| D3762 | Spec requirement 1 says a shorter local config removes nothing; the plan drops a row when this machine's composed document stops declaring its job. Accept? | Accept: the row goes exactly when the retirement deletes the job | **Row follows the job** (2026-12-05, as recommended). Whether one machine may retire a teammate's job stays U2 |
+| D3780 | Should a shared row stop carrying `repos` (spec requirement 3)? | Keep it | **Keep the list** (2026-12-05, as recommended). **Amended after review:** the answer stood on "the live policy bounds it", which F9 showed false for issuing a ticket; the owner confirmed keeping the list on that fact (2026-12-05). |
+| D3781 | How to handle F9, the ticket route admitting on the row's list alone? | Route it privately as a possible vulnerability | First answer: **fix it in this plan** (2026-12-05, not the recommendation). **Amended after review:** round 2 traced the reach to nil (F9) and found the fix breaks a pinned rule; the owner then chose **no change, recorded openly** (2026-12-05). No task |
+| D3782 | Spec requirement 1 says a shorter local config removes nothing; the plan drops a row when this machine's composed document stops declaring its job. Accept? | Accept: the row goes exactly when the retirement deletes the job | **Row follows the job** (2026-12-05, as recommended). Whether one machine may retire a teammate's job stays U2 |
 
 ## Considered and declined
 
 - **Refreshing a fallback row's `repos` from the published policy instead of the union** (spec requirement 3's second option). The union exists so that a machine whose config lacks a teammate's repository does not narrow a row and refuse its runs (Check 580's 403). `pairShared` checks the live policy on every credential call, so the union widens nothing a run can use.
-- **The spec's two-machines acceptance test** (§5). By D3762 the row follows the retirement; the two-machine question belongs to the retirement (U2), not to the row.
+- **The spec's two-machines acceptance test** (§5). By D3782 the row follows the retirement; the two-machine question belongs to the retirement (U2), not to the row.
 - **Rewriting `TestSharedTableUnionsDeployedRows`' "kept WHOLE" case** (§5). The prepare-time refresh stays a union (F7), so the case stays true; T1 corrects only its comment.
-- **A credentials-service change to the ticket route** (D3761 as amended).
+- **A credentials-service change to the ticket route** (D3781 as amended).
 
 ## Open tensions
 
