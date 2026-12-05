@@ -1,7 +1,7 @@
 package gcp
 
 // names_old_test.go is job-model J5d's census: the old job-name functions are
-// gone from the code that ships.
+// gone from every file in the repository.
 //
 // Under the job model a job is (profile, catalog entry) and its name is
 // ProfileJobName (docs/job-model/spec.md items 2 and 5); the per-repository
@@ -18,12 +18,16 @@ package gcp
 // ones nobody has written yet (the red step: it fails while names.go's four
 // functions exist).
 //
-// The census names the old names as this package's callers spell them — gcp's
-// package is the only one that may call them — and reads the bare names only
-// inside this package, where the definitions live. identitywire.JobName is a
-// different type (the full resource name of one Cloud Batch job) and is none of
-// this census's business, so a bare JobName outside internal/backend/gcp is
-// never an offence.
+// Test files are scanned too. The acceptance is that the functions go "with
+// their last callers", and a test file is a caller: 121 of them call the four
+// functions today, and every one of them stops compiling the moment the
+// functions are deleted. A census that skipped _test.go would pass while the
+// tree was unbuildable, and the plan's command (go build ./... && go test
+// ./internal/backend/gcp/ -run TestNoOldJobNames) compiles no test file outside
+// this package, so nothing else in it would catch that. A test that genuinely
+// needs an old name — a fixture, or this census — spells it itself, without the
+// gcp qualifier (identitywire.JobName, the full resource name of one Cloud
+// Batch job, is a different type and none of this census's business).
 //
 // Each offence names the file that carries the name, so the fix is the file and
 // not a guess.
@@ -33,6 +37,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"testing"
 )
@@ -57,13 +62,17 @@ var oldNameCensusBareREs = []*regexp.Regexp{
 	regexp.MustCompile(`\bProjectServiceAccountID\b`),
 }
 
+// oldNameCensusIsThisFile is the one file exempt from the census: it spells the
+// four names itself, as the patterns below would not match anything otherwise.
+const oldNameCensusIsThisFile = "names_old_test.go"
+
 func TestNoOldJobNames(t *testing.T) {
 	root, err := filepath.Abs(filepath.Join("..", "..", ".."))
 	if err != nil {
 		t.Fatal(err)
 	}
 	pkgDir := filepath.Join(root, "internal", "backend", "gcp")
-	var offences []string
+	byFile := map[string][]string{}
 	scanned := 0
 	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -76,9 +85,7 @@ func TestNoOldJobNames(t *testing.T) {
 			}
 			return nil
 		}
-		// A test names an old job on purpose (a fixture, or this census): only
-		// the code that ships is the subject.
-		if filepath.Ext(path) != ".go" || strings.HasSuffix(path, "_test.go") {
+		if filepath.Ext(path) != ".go" || d.Name() == oldNameCensusIsThisFile {
 			return nil
 		}
 		body, err := os.ReadFile(path)
@@ -97,7 +104,7 @@ func TestNoOldJobNames(t *testing.T) {
 		}
 		for _, re := range res {
 			if re.Match(body) {
-				offences = append(offences, rel+" names "+re.String())
+				byFile[rel] = append(byFile[rel], re.String())
 			}
 		}
 		return nil
@@ -106,13 +113,22 @@ func TestNoOldJobNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A walk that silently lost the tree would pass by looking at nothing: the
-	// repository holds hundreds of non-test .go files, so a small count means
-	// the walk went wrong.
+	// repository holds hundreds of .go files, tests included, so a small count
+	// means the walk went wrong.
 	if scanned < 100 {
-		t.Fatalf("the census read %d non-test .go files, which is too few for this repository", scanned)
+		t.Fatalf("the census read %d .go files, which is too few for this repository", scanned)
 	}
-	if len(offences) > 0 {
-		t.Fatalf("the old job names go (job-model J5d: a job is a profile and a catalog entry, and the per-repository and per-account jobs are retired): these files still name one:\n  %s",
-			strings.Join(offences, "\n  "))
+	if len(byFile) > 0 {
+		files := make([]string, 0, len(byFile))
+		for f := range byFile {
+			files = append(files, f)
+		}
+		sort.Strings(files)
+		offences := make([]string, 0, len(files))
+		for _, f := range files {
+			offences = append(offences, f+" names "+strings.Join(byFile[f], ", "))
+		}
+		t.Fatalf("the old job names go (job-model J5d: a job is a profile and a catalog entry, and the per-repository and per-account jobs are retired): %d files still name one:\n  %s",
+			len(files), strings.Join(offences, "\n  "))
 	}
 }
