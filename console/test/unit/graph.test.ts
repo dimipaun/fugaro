@@ -304,6 +304,7 @@ function runRow(run: string, stage: string): RunView {
   return {
     run,
     slug: '',
+    allRepos: [],
     repo: '',
     title: '',
     stage,

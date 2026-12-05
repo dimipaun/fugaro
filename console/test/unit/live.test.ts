@@ -570,7 +570,7 @@ describe('the row model', () => {
       expect(row.tag).toBe('tr')
       expect(row.getAttribute('data-queued')).not.toBeNull()
       const cells = row.childNodes().filter((child) => child.tag === 'td')
-      expect(cells).toHaveLength(8)
+      expect(cells).toHaveLength(9)
       const id = one(row, 'live-run-id')
       expect(id.tag).toBe('td')
       expect(id.textContent).not.toBe('')
@@ -582,7 +582,7 @@ describe('the row model', () => {
       expect(texts(row, 'live-run-spend')).toHaveLength(1)
       expect(texts(row, 'live-run-age')).toHaveLength(1)
     }
-    // The eight `td`s and the `th` row are the same columns: a heading with no
+    // The nine `td`s and the `th` row are the same columns: a heading with no
     // cell under it is a column the reader looks for and does not find.
     expect(texts(tree, 'live-table-head')).toEqual([
       'RUN',
@@ -593,6 +593,7 @@ describe('the row model', () => {
       'ELAPSED',
       'BY',
       'STATUS',
+      'REPOS',
     ])
   })
 
@@ -1337,12 +1338,12 @@ describe('the runs table has no scroller of its own', () => {
     // share the width they have (`table-layout: fixed`) and a long cell is cut by
     // `clip`, never by a scroll box.
     const box = liveRule('flight-deck.css', 'div.live-runs')
-    expect(box.get('overflow-x')).toBeNull()
-    expect(box.get('overflow-y')).toBeNull()
-    expect(box.get('overflow')).toBeNull()
-    expect(box.get('max-height')).toBeNull()
+    expect(box.get('overflow-x')).toBeUndefined()
+    expect(box.get('overflow-y')).toBeUndefined()
+    expect(box.get('overflow')).toBeUndefined()
+    expect(box.get('max-height')).toBeUndefined()
     const table = liveRule('flight-deck.css', 'table.live-table')
-    expect(table.get('min-width')).toBeNull()
+    expect(table.get('min-width')).toBeUndefined()
     expect(table.get('table-layout')).toBe('fixed')
   })
 })
