@@ -75,6 +75,7 @@ image_check_catalog.go	run fugaro update
 image_layer.go	run fugaro config publish
 image_layer.go	run fugaro image refresh
 image_layer.go	run the build again, or run fugaro config publish
+image_layer.go	with fugaro update
 image_map.go	fugaro update publishes it
 image_map.go	now on: the mapping is in this machines project config, and fugaro update
 image_refresh.go	run next (fugaro image refresh
