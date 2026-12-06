@@ -229,15 +229,25 @@ func TestOrchestratorAllSaysAFailureOnce(t *testing.T) {
 	}
 }
 
-// TestOrchestratorAllStopsWhenTheBinaryMovesOn: the whole process exits for a
-// moved binary, not just the one loop that noticed, so the login unit starts
-// the new one for every project.
+// TestOrchestratorAllStopsWhenTheBinaryMovesOn: the whole process ends for a
+// moved binary, not just the one loop that noticed — the other loops are
+// stopped with it, so the unit starts the new one for every project — and it
+// ends cleanly, because a status other than 0 is a crash to the unit and to
+// `fugaro doctor`'s read of the last exit (service.Status).
 func TestOrchestratorAllStopsWhenTheBinaryMovesOn(t *testing.T) {
 	r := newSupervisorRig(t)
 	r.s.once = false
 	writeProjectConfig(t, "alpha", "orchestrator_daemon: true\n")
+	writeProjectConfig(t, "beta", "orchestrator_daemon: true\n")
+	stopped := make(chan struct{})
 	r.acts["alpha"] = func(context.Context, *localcfg.Config) error { return errBinaryMoved }
-	if err := r.s.run(context.Background()); !errors.Is(err, errBinaryMoved) {
-		t.Errorf("the supervisor ended with %v, want the handover sentinel", err)
+	r.acts["beta"] = func(ctx context.Context, _ *localcfg.Config) error {
+		<-ctx.Done()
+		close(stopped)
+		return nil
 	}
+	if err := r.s.run(context.Background()); err != nil {
+		t.Errorf("the supervisor ended with %v, want a clean exit: the unit starts the binary it names, and a failure status reads as a crash", err)
+	}
+	<-stopped
 }

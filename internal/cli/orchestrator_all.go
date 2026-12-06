@@ -37,8 +37,9 @@ import (
 // errBinaryMoved is what a loop returns when the binary the login unit names has
 // moved on from the one this process runs (orchestrator_version.go): the whole
 // process must exit 0 so the unit starts the new one, and the supervisor sees it
-// from any project's loop, stops the rest and returns it. runOrchestratorRun
-// turns it back into a clean exit (cleanHandover).
+// from any project's loop and stops the rest. It is the supervisor's own
+// signal and never the process's exit: run returns nil for it, exactly as one
+// project's daemon does.
 var errBinaryMoved = errors.New("the binary the login unit names has moved on")
 
 // orchestratorSupervisor is `fugaro orchestrator run --all`.
@@ -115,7 +116,11 @@ func newOrchestratorSupervisor(cmd *cobra.Command, o *orchestratorRunOptions) *o
 
 // run is the supervisor's loop: a cycle now, then one every interval until the
 // context ends, a loop reports the binary moved on, or --once has run its one
-// cycle.
+// cycle. A handover ends the process the way it ends one project's daemon — a
+// clean return — because the unit starts the binary it names and reads a
+// nonzero status as a crash (orchestrator_version.go, O8, and the doctor read
+// service.Status feeds). The project's loop said its own line; the supervisor
+// adds nothing.
 func (s *orchestratorSupervisor) run(ctx context.Context) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer func() {
@@ -142,7 +147,7 @@ func (s *orchestratorSupervisor) run(ctx context.Context) error {
 		case <-ctx.Done():
 			return nil
 		case <-s.moved:
-			return errBinaryMoved
+			return nil
 		case <-tick.C:
 		}
 	}
