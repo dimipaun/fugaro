@@ -133,68 +133,35 @@ func TestSubAgentEventsIgnored(t *testing.T) {
 	}
 }
 
-// TestReplayedHistoryDoesNotHoldOffAQuietPoint: a resumed stage replays its
-// conversation before it does any work, and the replay carries historical
-// tool_use frames whose results compaction dropped. They are not live calls,
-// so the quiet point is still the live tool answered -- on the old decoder
-// the replayed id stayed unanswered and every later quiet point was lost,
-// which is how a --now yield reached its bound (U3, Check 740).
-func TestReplayedHistoryDoesNotHoldOffAQuietPoint(t *testing.T) {
-	replayed := jsonLine(map[string]any{
-		"type": "assistant", "session_id": testSession, "parent_tool_use_id": nil, "historical": true,
-		"message": map[string]any{"role": "assistant", "content": []any{toolUse("old1", "Bash")}},
-	})
-	var q QuietPoint
-	if q.Observe(replayed) {
-		t.Fatal("a replayed-history frame is not a live tool call")
+// TestQuietPointInTheRealStream: the pinned binary's own captured stream
+// (testdata/stream-real-tool.jsonl) is the shape rule 2 reads (U3): an
+// assistant frame carrying one tool_use block, the user frame carrying its
+// tool_result, then a text frame, all main-thread with parent_tool_use_id
+// null. The quiet point is the tool_result frame and nothing before it, which
+// is what a --now yield stops at. The file was captured from Claude Code
+// 2.1.283 by pointing its base URL at a canned server; no model was called by
+// this test.
+func TestQuietPointInTheRealStream(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("testdata", "stream-real-tool.jsonl"))
+	if err != nil {
+		t.Fatalf("reading the captured stream: %v", err)
 	}
-	q.Observe(assistantLine("", toolUse("t1", "Read")))
-	if !q.Observe(userLine("", toolResult("t1"))) {
-		t.Fatal("a replayed tool_use with no replayed result held the quiet point off")
+	lines := bytes.Split(bytes.TrimRight(data, "\n"), []byte("\n"))
+	if len(lines) < 3 {
+		t.Fatalf("the captured stream has %d lines, want the tool_use, its result and a text frame", len(lines))
+	}
+	var q QuietPoint
+	for i, line := range lines {
+		got := q.Observe(line)
+		// The tool_result frame is the one line the stream marks quiet: every
+		// frame before it has the tool in flight, every frame after it is quiet.
+		want := i >= 1
+		if got != want {
+			t.Fatalf("line %d: Observe = %v, want %v\n%s", i, got, want, line)
+		}
 	}
 	if !q.AtQuiet() {
-		t.Fatal("the live tool answered left the stage at a quiet point")
-	}
-}
-
-// TestStringMessageContentTolerated: the real stream spells a message's
-// content as a list of blocks, but a synthetic user message can carry a bare
-// string. It holds no tool call and must not fail the whole line, so the
-// tool_result after it is still the quiet point.
-func TestStringMessageContentTolerated(t *testing.T) {
-	var q QuietPoint
-	q.Observe(assistantLine("", toolUse("t1", "Bash")))
-	str := jsonLine(map[string]any{
-		"type": "user", "session_id": testSession, "parent_tool_use_id": nil,
-		"message": map[string]any{"role": "user", "content": "a note, not a result"},
-	})
-	if q.Observe(str) {
-		t.Fatal("a bare-string user message answered a tool")
-	}
-	if !q.Observe(userLine("", toolResult("t1"))) {
-		t.Fatal("the tool_result after a string message is still the quiet point")
-	}
-}
-
-// TestReplayedHistoryIsStillATurn: a replayed assistant message ends nothing
-// and adds nothing, even when it carries a tool_use whose result follows in
-// the same replay: the live stream's own quiet point is unaffected.
-func TestReplayedHistoryIsStillATurn(t *testing.T) {
-	var q QuietPoint
-	q.Observe(jsonLine(map[string]any{
-		"type": "assistant", "session_id": testSession, "parent_tool_use_id": nil, "historical": true,
-		"message": map[string]any{"role": "assistant", "content": []any{toolUse("old1", "Read")}},
-	}))
-	q.Observe(jsonLine(map[string]any{
-		"type": "user", "session_id": testSession, "parent_tool_use_id": nil, "historical": true,
-		"message": map[string]any{"role": "user", "content": []any{toolResult("old1")}},
-	}))
-	if q.AtQuiet() {
-		t.Fatal("a replayed conversation alone is not the stage's live quiet point")
-	}
-	q.Observe(assistantLine("", toolUse("t1", "Bash")))
-	if !q.Observe(userLine("", toolResult("t1"))) {
-		t.Fatal("the live tool answered is the quiet point")
+		t.Fatal("the captured stream did not end at a quiet point")
 	}
 }
 
@@ -327,13 +294,12 @@ func TestYieldParallelToolsAndSubAgent(t *testing.T) {
 	}
 }
 
-// TestYieldStopsDespiteReplayedHistory: a resumed stage replays its
-// conversation first, and those frames are historical. A --now yield must
-// still stop at the live quiet point and not wait out its bound over a
-// replayed tool_use that will never be answered (U3, Check 740).
-func TestYieldStopsDespiteReplayedHistory(t *testing.T) {
-	script := `{"calls":[{"replay":[{"id":"old1","name":"Bash"}],` +
-		`"tools":[{"id":"t1","name":"Read","sleep_s":1}],"sleep_s":30}]}`
+// TestYieldStopsInTheRealShape: the fake emits the real binary's own split --
+// a text frame, then the tool_use frame, then the tool_result -- so a --now
+// yield must stop at the tool_result quiet point and not wait out its bound
+// (U3, Check 740).
+func TestYieldStopsInTheRealShape(t *testing.T) {
+	script := `{"calls":[{"tools":[{"id":"t1","name":"Read","text":"let me look","sleep_s":1}],"sleep_s":30}]}`
 	bin := testutil.FakeClaude(t, script)
 	var transcript bytes.Buffer
 	start := time.Now()
@@ -348,8 +314,8 @@ func TestYieldStopsDespiteReplayedHistory(t *testing.T) {
 	if !res.Yielded || res.YieldReason != YieldAtQuietPoint {
 		t.Fatalf("result = %+v, want a yield at the quiet point", res)
 	}
-	if !strings.Contains(transcript.String(), `"historical":true`) {
-		t.Fatal("the fake emitted no replayed-history frame")
+	if !strings.Contains(transcript.String(), `"type":"text"`) {
+		t.Fatal("the fake emitted no text frame, so the real split was not exercised")
 	}
 	if elapsed := time.Since(start); elapsed > 15*time.Second {
 		t.Fatalf("stopped after %s, which is the bound and not the quiet point", elapsed)

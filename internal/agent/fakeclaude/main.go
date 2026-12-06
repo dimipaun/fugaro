@@ -45,11 +45,6 @@ type call struct {
 	// tool_result after the tool's own sleep_s, so a long tool is a long
 	// sleep a test can hold the stream in.
 	Tools []toolEvent `json:"tools"`
-	// Replay is the conversation a resumed stage replays before it does any
-	// work: each entry is one historical assistant tool_use frame (the real
-	// stream's "historical": true) with no tool_result of its own, as the
-	// replay of a compacted history can drop the results near the boundary.
-	Replay []toolEvent `json:"replay"`
 }
 
 // toolEvent is one tool call the fake emits on the stream. Two of them are
@@ -57,11 +52,14 @@ type call struct {
 // the tool_use id of the Task call a sub-agent's events belong to, which is
 // the parent_tool_use_id the stream marks them with; Usage is the assistant
 // event's message.usage, which is where a stage that never reaches its
-// result event (a yielded one) reports its tokens from.
+// result event (a yielded one) reports its tokens from. Text, when set, is a
+// text block the assistant message carries before the tool_use, which the
+// real binary emits as its own frame (one per content block, U3).
 type toolEvent struct {
 	Name    string          `json:"name"`
 	ID      string          `json:"id"`
 	Parent  string          `json:"parent"`
+	Text    string          `json:"text"`
 	SleepS  float64         `json:"sleep_s"`
 	IsError bool            `json:"is_error"`
 	Input   json.RawMessage `json:"input"`
@@ -160,7 +158,6 @@ func main() {
 			os.Exit(1)
 		}
 	}
-	emitReplay(sid, c.Replay)
 	emitTools(sid, c.Tools)
 	if c.SleepS > 0 {
 		time.Sleep(time.Duration(c.SleepS * float64(time.Second)))
@@ -189,23 +186,23 @@ func main() {
 	os.Exit(c.Exit)
 }
 
-// emitReplay writes the historical frames a resumed stage replays first:
-// each is a main-thread assistant tool_use event marked "historical": true,
-// with no tool_result, as a compacted replay can leave one unanswered.
-func emitReplay(sid string, replay []toolEvent) {
-	for _, t := range replay {
-		ev := toolStreamEvent(sid, t, true)
-		ev["historical"] = true
-		emit(ev)
-	}
-}
-
 // emitTools writes a call's tool events: every tool_use first, so two tools
 // are two parallel calls whose results both come later, then every
 // tool_result after that tool's own sleep. A tool whose parent names another
 // carries it as parent_tool_use_id, the mark of a sub-agent's events.
 func emitTools(sid string, tools []toolEvent) {
 	for _, t := range tools {
+		// The real binary splits one assistant message into one frame per
+		// content block, so a message that carries text before its tool_use
+		// arrives as a text frame and then the tool_use frame (U3).
+		if t.Text != "" {
+			emit(map[string]any{
+				"type": "assistant", "session_id": sid, "parent_tool_use_id": parentOf(t),
+				"message": map[string]any{"role": "assistant", "content": []any{
+					map[string]any{"type": "text", "text": t.Text},
+				}},
+			})
+		}
 		emit(toolStreamEvent(sid, t, true))
 	}
 	for _, t := range tools {
@@ -214,6 +211,16 @@ func emitTools(sid string, tools []toolEvent) {
 		}
 		emit(toolStreamEvent(sid, t, false))
 	}
+}
+
+// parentOf is an event's parent_tool_use_id: the Task call's id for a
+// sub-agent's events, and null on the main thread's, as the real stream
+// spells both.
+func parentOf(t toolEvent) any {
+	if t.Parent != "" {
+		return t.Parent
+	}
+	return nil
 }
 
 // toolStreamEvent is one tool_use assistant event (use true) or one
@@ -227,10 +234,7 @@ func toolStreamEvent(sid string, t toolEvent, use bool) map[string]any {
 	if id == "" {
 		id = "toolu_" + name
 	}
-	var parent any
-	if t.Parent != "" {
-		parent = t.Parent
-	}
+	parent := parentOf(t)
 	if use {
 		input := t.Input
 		if len(input) == 0 {
