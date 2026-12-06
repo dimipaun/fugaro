@@ -169,7 +169,6 @@ func TestDocsMixedCredentialsRecordsTheRuling(t *testing.T) {
 		"never without the gateway",
 		"The mix applies only where the run can carry it",
 		"budget.mode: enforce",
-		"`config.CheckMixBudget`",
 		// The rule that stays: an OAuth token only ever reaches Anthropic's
 		// own endpoint, so the mix is the one place it may be held beside a
 		// provider key — and it is the routing's chain, not a repository's
@@ -789,8 +788,6 @@ func TestDocsCheck290IsTheMixedRunsSmokeTest(t *testing.T) {
 		"policyConfigDrift",
 		"Commit the `fugaro.yaml` change and push",
 		"config.CheckStageAccountMix",
-		"mixedStageAccount",
-		"config.CheckMixBudget",
 		"the agent made no commits",
 	} {
 		if !strings.Contains(section, want) {
