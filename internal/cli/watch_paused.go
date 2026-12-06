@@ -44,7 +44,7 @@ const pauseStepTimeout = 10 * time.Second
 // rather than failing the read — the run's own record still says it is paused,
 // so the frame loses a fact and claims nothing false — and an empty subtree is
 // no pauses rather than an error.
-func readPauseNodes(ctx context.Context, db *rtdb.Client) (map[watch.RunKey]time.Time, error) {
+func readPauseNodes(ctx context.Context, db *rtdb.Client) (map[watch.RunKey]watch.Pause, error) {
 	var raw json.RawMessage
 	found, err := db.Get(ctx, runstore.PauseNodeRoot, &raw)
 	if err != nil {
@@ -57,14 +57,17 @@ func readPauseNodes(ctx context.Context, db *rtdb.Client) (map[watch.RunKey]time
 	if err := json.Unmarshal(raw, &bySlug); err != nil {
 		return nil, err
 	}
-	out := make(map[watch.RunKey]time.Time, len(bySlug))
+	out := make(map[watch.RunKey]watch.Pause, len(bySlug))
 	for slug, runs := range bySlug {
 		for run, node := range runs {
 			p, err := runstore.ParsePauseNode(node)
 			if err != nil {
 				continue
 			}
-			out[watch.PauseKeyOf(slug, run)] = time.UnixMilli(p.ResumeAt).UTC()
+			out[watch.PauseKeyOf(slug, run)] = watch.Pause{
+				ResumeAt: time.UnixMilli(p.ResumeAt).UTC(),
+				Reason:   p.Reason,
+			}
 		}
 	}
 	return out, nil

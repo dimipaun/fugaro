@@ -63,6 +63,13 @@ const (
 	// FlagWrapUp asks the run to finish: commit what it has and stop, and the
 	// coder stage ends (D2946, rule 3).
 	FlagWrapUp = "wrap_up"
+	// FlagPause asks the run to suspend itself at its next quiet point
+	// (contract-pause, the launcher's own request): the stage ends where it
+	// stands, the run saves its session, pushes its checkpoint and tells the
+	// credentials service, which holds the instant it is resumed at. It is the
+	// strongest of the three: a stop for one suspends the run rather than
+	// resuming the stage that carried it.
+	FlagPause = "pause"
 )
 
 // State is what became of one message, as the run recorded it (F13). The
@@ -187,7 +194,7 @@ type Record struct {
 // ValidFlag reports whether s is a flag this build knows. The set is closed:
 // a flag nobody honours is a message the runner would read as plain text, so
 // it is refused at the store instead.
-func ValidFlag(s string) bool { return s == FlagNow || s == FlagWrapUp }
+func ValidFlag(s string) bool { return s == FlagNow || s == FlagWrapUp || s == FlagPause }
 
 // check refuses a message this build does not write, whatever side of the
 // store it is on: the write side checks what a caller hands it, and the read

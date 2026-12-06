@@ -6365,7 +6365,13 @@ func (r *run) stage(ctx context.Context, name string, req agent.Request, opts st
 		// counts against the run's caps and deadlines exactly as a transient
 		// retry's does.
 		if y != nil && err == nil && res.Yielded {
-			next, done := r.yieldStopped(name, res, &req, opts, ys)
+			next, done, yerr := r.yieldStopped(ctx, name, res, &req, opts, ys)
+			if yerr != nil {
+				// The launcher's own pause: the stage ends here and the run
+				// suspends itself (yield.go, suspend.go), which is the ending
+				// its record already carries.
+				return res, false, yerr
+			}
 			if done {
 				// Rule 3: the wrap-up turn ended, or reached its own bound,
 				// and the coder stage ends here as succeeded (D2946). The
