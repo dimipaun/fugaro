@@ -31,11 +31,13 @@ import (
 	"github.com/dimipaun/fugaro/internal/task"
 )
 
-var update = flag.Bool("update", false, "rewrite the golden tfvars under deploy/terraform/gcp/roots/repo/tests/testdata")
+var update = flag.Bool("update", false, "rewrite the golden tfvars under internal/infra/testdata")
 
 // goldenDir holds the repository root's tfvars fixtures, the Go side of the
-// contract with the Terraform modules.
-const goldenDir = "../../deploy/terraform/gcp/roots/repo/tests/testdata"
+// contract with the Terraform modules. They lived in the repository root's own
+// tests/testdata until ground-rules UO6 deleted that root; the files kept their
+// repo-root- prefix so the names still say which root they were written for.
+const goldenDir = "testdata"
 
 // baseTestDigest is any well-formed sha256 digest: BaseImageWarnings reads
 // the reference's registry and path, never its digest.
@@ -870,7 +872,7 @@ func TestGoldenTfvars(t *testing.T) {
 		if err != nil || !bytes.Equal(got, again) {
 			t.Fatalf("%s: RepoVars is not deterministic", name)
 		}
-		path := filepath.Join(goldenDir, name+".tfvars.json")
+		path := filepath.Join(goldenDir, "repo-root-"+name+".tfvars.json")
 		if *update {
 			if err := os.MkdirAll(goldenDir, 0o755); err != nil {
 				t.Fatal(err)
@@ -3441,7 +3443,11 @@ func TestFilledBuildListDropsTheCheckMounts(t *testing.T) {
 }
 
 // moduleResources are the resource blocks the repository's own modules
-// declare, as "type.name", for the modules a repository root includes.
+// declare, as "type.name", for the modules a repository root includes. The
+// repository module was the other entry until ground-rules UO6 deleted it with
+// the root it belonged to; the workflow module is still shipped, and the
+// resources the retired root's state holds from it are still the ones a
+// retirement has to cover.
 //
 // The two tests above compare Addresses() with a golden, and a golden is a
 // snapshot a manual -tags terraform -update rewrites: a resource added to a
@@ -3451,14 +3457,14 @@ func TestFilledBuildListDropsTheCheckMounts(t *testing.T) {
 // address" pointing at a destructive command. This reads the modules
 // themselves, embedded in the binary, so the drift fails a test that CI runs
 // with no terraform, no network and no golden to maintain.
-var moduleResources = []string{"gcp/modules/repo", "gcp/modules/workflow"}
+var moduleResources = []string{"gcp/modules/workflow"}
 
 // moduleResourceRE matches a resource declaration's type and name. The
 // instance key is not in the declaration: it is for_each's, at apply time.
 var moduleResourceRE = regexp.MustCompile(`(?m)^resource\s+"([^"]+)"\s+"([^"]+)"`)
 
 // TestAddressesCoversEveryModuleResource is the drift guard the goldens
-// cannot be: every resource the repo and workflow modules declare must show
+// cannot be: every resource the moduleResources modules declare must show
 // up in the union of the fixtures' Addresses(), or a retirement would be
 // predicted for something the plan really produces.
 //

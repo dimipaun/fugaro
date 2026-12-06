@@ -1,7 +1,6 @@
 package infra
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,8 +8,6 @@ import (
 	"io"
 	"maps"
 	"net/http"
-	"os"
-	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -2393,41 +2390,5 @@ func TestReadinessVarsIncludeProjectSecrets(t *testing.T) {
 	}
 	if doc.Repo.ProjectSecrets["bitbucket-token"] != want {
 		t.Errorf("RepoVars project_secrets = %v, want bitbucket-token -> %s\n%s", doc.Repo.ProjectSecrets, want, data)
-	}
-}
-
-// TestProjectSecretsFixtureIsTheGoldenPlusOneKey pins the hand-maintained
-// Terraform fixture (deploy/terraform/gcp/roots/repo/tests/testdata/
-// project-secrets.tfvars.json, see its README): it must stay exactly the
-// golden tfvars plus one repo.project_secrets entry, so regenerating the
-// golden for an unrelated reason cannot let the fixture drift silently.
-func TestProjectSecretsFixtureIsTheGoldenPlusOneKey(t *testing.T) {
-	dir := "../../deploy/terraform/gcp/roots/repo/tests/testdata/"
-	golden, err := os.ReadFile(dir + "bitbucket-oauth.tfvars.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	fixture, err := os.ReadFile(dir + "project-secrets.tfvars.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	decode := func(b []byte) map[string]any {
-		t.Helper()
-		var doc map[string]any
-		dec := json.NewDecoder(bytes.NewReader(b))
-		dec.UseNumber()
-		if err := dec.Decode(&doc); err != nil {
-			t.Fatal(err)
-		}
-		return doc
-	}
-	want, got := decode(golden), decode(fixture)
-	repo, ok := want["repo"].(map[string]any)
-	if !ok {
-		t.Fatal("the golden has no repo object")
-	}
-	repo["project_secrets"] = map[string]any{"bitbucket-token": gcp.ProjectSecretID("aurora", "bitbucket-token")}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("project-secrets.tfvars.json is not bitbucket-oauth.tfvars.json plus the one project_secrets key:\n got %v\nwant %v", got, want)
 	}
 }
