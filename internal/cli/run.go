@@ -7021,29 +7021,33 @@ func runSlipEnv(ctx context.Context, env *cloudEnv, spec *task.Spec, slug, accou
 	sctx, cancel := context.WithTimeout(ctx, slipGrantTimeout)
 	defer cancel()
 	ans, err := slipGrant(sctx, serviceURL, req)
-	switch {
-	case errors.Is(err, errSlipRouteAbsent) && spec.Resumes == "":
-		return nil, nil
-	case err != nil && spec.Resumes == "":
-		// Every failure but a refusal of the caller is quiet and the run starts
-		// anyway, and that is not a hole in R9's no-downgrade rule: the fence
-		// is the service's own, which serves a per-user, pool-owned or shared
-		// credential only under a claimed slip and fails closed without one.
-	case err != nil:
+	if spec.Resumes == "" {
+		// An ordinary launch's slip is never fatal: the run is the one this
+		// launcher started before the slip existed, and every way this call can
+		// go wrong is a warning that names its own cause.
+		switch {
+		case errors.Is(err, errSlipRouteAbsent):
+			return nil, nil
+		case err != nil:
+			fmt.Fprintf(launchWarn, "warning: this run's slip was not granted, so the run starts without one and a credential that only a slip serves is refused at the call: %s\n", oneLine(err.Error()))
+			return nil, nil
+		case !slipIDUsable(ans.Slip):
+			fmt.Fprintf(launchWarn, "warning: the installation's credentials service answered the grant call with no usable slip id, so this run starts without a slip and a credential that only a slip serves is refused at the call\n")
+			return nil, nil
+		}
+	} else {
 		// A RESUME'S slip is not quiet, and the difference is the whole point:
-		// the once-only mark the service takes before it writes the slip is
-		// what keeps the orchestrator's tick and a manual resume from both
-		// winning, so a refusal here means this run must NOT start. Starting it
-		// without a slip would be a second run of one chain, drawing no
-		// credential the chain pays for.
-		return nil, fmt.Errorf("the slip that continues the pause %s was not granted, so this run is not started: %w", task.ShortRun(oneLine(spec.Resumes)), err)
-	}
-	if !slipIDUsable(ans.Slip) && spec.Resumes == "" {
-		fmt.Fprintf(launchWarn, "warning: the installation's credentials service answered the grant call with no usable slip id, so this run starts without a slip and a credential that only a slip serves is refused at the call\n")
-		return nil, nil
-	}
-	if !slipIDUsable(ans.Slip) {
-		return nil, fmt.Errorf("the credentials service answered the resume's grant call with no usable slip id, so the run that continues the pause %s is not started", task.ShortRun(oneLine(spec.Resumes)))
+		// the once-only mark the service takes before it writes the slip is what
+		// keeps the orchestrator's tick and a manual resume from both winning,
+		// so a refusal here means this run must NOT start. Starting it without a
+		// slip would be a second run of one chain, drawing no credential the
+		// chain pays for.
+		switch {
+		case err != nil:
+			return nil, fmt.Errorf("the slip that continues the pause %s was not granted, so this run is not started: %w", task.ShortRun(oneLine(spec.Resumes)), err)
+		case !slipIDUsable(ans.Slip):
+			return nil, fmt.Errorf("the credentials service answered the resume's grant call with no usable slip id, so the run that continues the pause %s is not started", task.ShortRun(oneLine(spec.Resumes)))
+		}
 	}
 	if ans.MaxRuntimeSeconds < req.MaxRuntimeSeconds {
 		fmt.Fprintf(launchWarn, "warning: the slip this run was granted is served for %s and the run may live for %s: the service stops issuing at the slip's end, and a credential the run still needs after it is refused\n",
