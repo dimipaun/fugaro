@@ -188,7 +188,7 @@ func pauseAskRun(ctx context.Context, env *cloudEnv, o *pauseOptions, ref string
 	if err != nil {
 		return err
 	}
-	if err := pauseRequestOver(ctx, serviceURL, credsvc.PauseRequestCall{Slug: slug, Run: id, ResumeAt: at.UnixMilli()}); err != nil {
+	if err := pauseRequestDo(ctx, serviceURL, credsvc.PauseRequestCall{Slug: slug, Run: id, ResumeAt: at.UnixMilli()}); err != nil {
 		return err
 	}
 	// The sender's name is display only and self-declared (D2940), as it is for
@@ -216,6 +216,13 @@ func pauseAskRun(ctx context.Context, env *cloudEnv, o *pauseOptions, ref string
 // credentials service's pause-request route.
 func pauseRequestOver(ctx context.Context, serviceURL string, req credsvc.PauseRequestCall) error {
 	return pauseRouteOver(ctx, serviceURL, pauseRequestRoute, req)
+}
+
+// pauseRequestDo is the one seam the launcher's pause goes through, and it is a
+// package variable for the reason cancelPauseDo is: no test mints an identity
+// token or reaches a service.
+var pauseRequestDo = func(ctx context.Context, serviceURL string, req credsvc.PauseRequestCall) error {
+	return pauseRequestOver(ctx, serviceURL, req)
 }
 
 // pauseRequestRoute is that route (PR22), beside pauseCancelRoute.
