@@ -39,6 +39,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/pricing"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/runner"
+	"github.com/dimipaun/fugaro/internal/runmsg"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
@@ -632,6 +633,67 @@ func TestSuspendSavesBeforeItExits(t *testing.T) {
 	if !strings.Contains(rec.Reason, p.Checkpoint[:7]) {
 		t.Errorf("the record's reason does not name the checkpoint %s: %q", p.Checkpoint[:7], rec.Reason)
 	}
+}
+
+// TestALauncherPausesTheRunThroughAMessage: the launcher's own pause reaches a
+// running run the way every message does — the runner picks a pause-flagged
+// message up at a quiet point — and the run then suspends itself exactly as a
+// refusal's pause does: it saves its session, commits and pushes the work in
+// progress, tells the credentials service it has saved, opens no pull request
+// and ends `paused` (PR22, contract-pause "the launcher's own pause").
+//
+// What the launcher's pause does not carry is the instant: the service holds the
+// launcher's own request and writes the node from it when the run reports it has
+// saved (R8, D3189), so the run's record names the checkpoint and says the pause
+// was its launcher's and no time of its own.
+func TestALauncherPausesTheRunThroughAMessage(t *testing.T) {
+	svc := &pauseService{}
+	b := pauseRun(t, svc)
+	b.messagesOn()
+	runner.SetCredsWait(t, noWait(t))
+
+	const text = "the run's launcher asked it to suspend itself"
+	suspend := withSession(b.stoppedAt(runID, text, agent.YieldAtQuietPoint, runmsg.FlagPause), "", pauseSessionBody)
+	rec, err := b.run(t, suspend)
+	if err != nil {
+		t.Fatalf("a suspended run returned %v, want nil so the job exits 0", err)
+	}
+	if rec.Status != runstore.StatusPaused || rec.Outcome != runstore.OutcomeNone || rec.Halt != nil {
+		t.Fatalf("rec = %+v, halt = %+v; want a run that ended %q", rec, rec.Halt, runstore.StatusPaused)
+	}
+	if !strings.Contains(rec.Reason, "launcher asked it to pause") {
+		t.Errorf("the record's reason does not name the launcher's ask: %q", rec.Reason)
+	}
+	// The service was told exactly once that this run has saved, and by the
+	// run's own identity: what it resumes from is its own record of the
+	// launcher's request, and this call is what turns it into the node.
+	if calls := svc.asked(); len(calls) != 1 {
+		t.Fatalf("%d /pause calls; want exactly one", len(calls))
+	}
+	// What the pause left is what a resume reads: the session it saved, the
+	// commit it pushed — on the remote, the one place a resume checks out from —
+	// and a record the reader of the contract can stand behind.
+	p, err := b.store.ReadPause(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Stage != "implement" || !agent.ValidSessionID(p.Session) || !gitops.ValidCommitSHA(p.Checkpoint) {
+		t.Fatalf("the pause it wrote is not one a resume reads: %+v", p)
+	}
+	if tip := remoteTip(t, b.harness); tip != p.Checkpoint {
+		t.Errorf("the remote's %s is %s and the pause names %s: a resume would check out no work", "fugaro/"+runID, tip, p.Checkpoint)
+	}
+	if m, _, err := b.store.ReadSession(context.Background()); err != nil || m.ID != p.Session || !m.Pushed {
+		t.Errorf("the session the pause names is not the one a resume would restore: %+v, %v", m, err)
+	}
+	// A suspended run opens no pull request, and the message it answered is
+	// recorded delivered into the stage it stopped — the ask reached the runner
+	// and the run did what it asked, so rule 5 does not file it undelivered.
+	if n := len(b.provider.State.PRs); n != 0 {
+		t.Fatalf("%d pull requests; a suspended run opens none", n)
+	}
+	delivered(t, rec, 1, "implement")
+	assertStoredRecordValidates(t, b.store)
 }
 
 // TestSuspendReleasesTheLease: a suspended run stops, and everything it held
