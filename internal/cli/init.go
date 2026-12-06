@@ -5338,6 +5338,16 @@ func (r *initRun) writeConfig(ctx context.Context, lc *localcfg.Config, spec inf
 	// person to write this value by hand, because there is no way for them to
 	// know it (Cloud Run's URL carries the project number).
 	next.CredentialsService = credentialsServiceBlock(outs.CredentialsService)
+	// The intake's own address, from the installation's own record too
+	// (docs/intake-standalone, D3770): the module's `intake` output carries the
+	// URL Cloud Run assigned the service, and this record is where `fugaro
+	// secrets` reads it. It is set from the OUTPUTS and not from a flag for the
+	// service's own reason above — only the deployment knows the address — and
+	// unlike the service's block it is never published, so this is the only
+	// place a teammate's callers get it. An installation whose outputs carry no
+	// intake clears the key: an address left for an intake that is gone is one
+	// a person's token would be sent to for nothing.
+	next.Intake = intakeBlock(outs.Intake)
 	// The coordinator's opt-in, from the installation's own record as well:
 	// an account in the outputs is an installation whose owner opted in, and
 	// a config that did not say so would plan its removal on the next run.
@@ -5454,6 +5464,25 @@ func credentialsServiceBlock(s *infra.CredentialsService) *localcfg.CredentialsS
 		return nil
 	}
 	return &localcfg.CredentialsService{URL: s.URL}
+}
+
+// intakeBlock is the local config's intake block for an installation whose
+// outputs carry s: nil when they carry none, the way credentialsServiceBlock
+// is for the service beside it (docs/intake-standalone, D3770).
+//
+// The URL is the one field, and the block is nil rather than empty when the
+// installation has no intake, because the loader refuses a block with no url
+// rather than reading it as "no intake" (R8): the block's presence is what
+// says an installation has one, and a caller would otherwise mint a token for
+// an audience that is no address. The value is not held to R8's shape here:
+// the write below parses the config before it writes it, which is the one rule
+// for both this block and the service's, and that refusal is what keeps one
+// bad output from leaving a file every later command would refuse.
+func intakeBlock(s *infra.IntakeService) *localcfg.IntakeService {
+	if s == nil || s.URL == "" {
+		return nil
+	}
+	return &localcfg.IntakeService{URL: s.URL}
 }
 
 // publishSharedConfig publishes the shared config after the local config is
