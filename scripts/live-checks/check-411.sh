@@ -48,6 +48,7 @@
 #             release, and the version the fetched source has to be of). The
 #             diagnosis itself needs a credential and a network, and it says so
 #             itself when it has neither.
+#             Run it with or without FUGARO_PROJECT exported: it makes no difference.
 # Where:      your own machine. No installation is converged, configured or read:
 #             the probe's config, state, cache and workdirs are all inside one
 #             scratch directory, and the source cache it fills is a scratch one
@@ -293,7 +294,15 @@ run_bounded() { # run_bounded SECONDS KEY CMD...
 probe_env() { # probe_env CMD...
   # Outside any checkout: an update run from one refuses at once, before a run starts, so there would be no log and no failure line to measure.
   cd "$SCRATCH" || return 1
+  # The project and config selectors are cleared for the child. An owner whose
+  # shell exports FUGARO_PROJECT (Check 740 needs it) would otherwise have the
+  # probe's `fugaro update --name` refuse before a run starts — FUGARO_PROJECT
+  # says another project, and renaming is unsupported — leaving no log for this
+  # check to hand the diagnosis. FUGARO_CONFIG and FUGARO_GCP_PROJECT select the
+  # same way, so all three go; the probe's own scratch paths (HOME, the XDG
+  # directories, TMPDIR) are set below and are not cleared.
   env \
+    -u FUGARO_PROJECT -u FUGARO_CONFIG -u FUGARO_GCP_PROJECT \
     HOME="$HOME" \
     XDG_STATE_HOME="$SCRATCH/state" \
     XDG_CACHE_HOME="$SCRATCH/cache" \
@@ -308,6 +317,7 @@ probe_env() { # probe_env CMD...
 # they were for every other command this check runs.
 diag_env() { # diag_env CMD...
   env -u GH_TOKEN -u GITHUB_TOKEN -u GH_CONFIG_DIR -u GITHUB_ENTERPRISE_TOKEN \
+    -u FUGARO_PROJECT -u FUGARO_CONFIG -u FUGARO_GCP_PROJECT \
     HOME="$HOME" \
     XDG_STATE_HOME="$SCRATCH/state" \
     XDG_CACHE_HOME="$SCRATCH/cache" \
@@ -318,6 +328,19 @@ diag_env() { # diag_env CMD...
 }
 
 log_dir() { printf '%s' "$SCRATCH/state/fugaro/logs"; }
+
+# probe_excerpt: the probe's own output, first 15 lines of each stream on one
+# line. The scratch directory is removed with the exit trap, so a row that
+# reports a probe failure has to carry what the probe printed itself or the
+# owner has nothing left to read.
+probe_excerpt() {
+  local f text
+  for f in probe.out probe.err; do
+    [ -s "$SCRATCH/$f" ] || continue
+    text=$(sed -n '1,15p' "$SCRATCH/$f" | tr '\n' ' ')
+    printf '%s: %s; ' "$f" "$text"
+  done
+}
 
 # record_file is what the source fetch writes about the tree it left: the version
 # it is of, the transport it came by, and whether the two could be tied together
@@ -457,7 +480,7 @@ step_logged() {
     newest=$(find "$dir" -maxdepth 1 -type f -name '*.log' -print 2>/dev/null | sort | tail -n 1 || true)
   fi
   if [ -z "$newest" ]; then
-    unmeasured run-logged "the probe's update exited ${UPDATE_STATUS} and left no log under ${dir}: there is no run ID to hand the diagnosis, and this check measures what the diagnosis does. Check 410's own row says the same thing about the same run"
+    unmeasured run-logged "the probe's update exited ${UPDATE_STATUS} and left no log under ${dir}: there is no run ID to hand the diagnosis, and this check measures what the diagnosis does. Check 410's own row says the same thing about the same run. The probe's own output, first 15 lines of each stream: $(probe_excerpt)"
     return 0
   fi
   RUN_ID=$(basename "$newest" .log)
