@@ -67,3 +67,48 @@ func TestModelsAddWritesTheRoutingEntry(t *testing.T) {
 		t.Errorf("the table carries %d entries matching the model, want one: %+v", n, lc.ModelRouting)
 	}
 }
+
+// TestModelsUseSendsACatalogModelToModelsAdd: a model nobody added — the state
+// the owner was left in, priced and allowed but routed by no entry — is still
+// refused by `fugaro models use`, and the refusal names the one command that
+// fixes it. Where the built-in catalog prices the model that command is
+// `fugaro models add <id>`, which writes the route, the claim, the price, the
+// allow-list entry and the entry as one; a model only `--price-in`/`--price-out`
+// could add keeps RT3's own `fugaro routing set`, because the add would not take
+// it without those rates.
+func TestModelsUseSendsACatalogModelToModelsAdd(t *testing.T) {
+	modelsWriteHomeWith(t, modelsUseRouted)
+	path := settingsWriteLayerFile(t, modelsUseLayerCommented)
+	before := readFileString(t, path)
+
+	out, _, err := execute(t, "models", "use", "coder", modelsAddRoutingID)
+	if err == nil {
+		t.Fatalf("a model no entry of the table matches was accepted:\n%s", out)
+	}
+	if !strings.Contains(err.Error(), "fugaro models add "+modelsAddRoutingID) {
+		t.Errorf("the refusal does not name the one command that writes the entry:\n%v", err)
+	}
+	if strings.Contains(err.Error(), "fugaro routing set "+modelsAddRoutingID) {
+		t.Errorf("the refusal of a catalog model still sends the person to `routing set`:\n%v", err)
+	}
+	if got := readFileString(t, path); got != before {
+		t.Errorf("the refused switch wrote the file:\n%s", got)
+	}
+
+	// The fix the refusal names is the one that works: the same model, through
+	// the command it names, and the pin the owner wanted lands.
+	if out, _, err := execute(t, "models", "add", modelsAddRoutingID); err != nil {
+		t.Fatalf("the command the refusal names refused the model: %v\n%s", err, out)
+	}
+	if out, _, err := execute(t, "models", "use", "coder", modelsAddRoutingID); err != nil {
+		t.Fatalf("the pin the refusal was about is still refused: %v\n%s", err, out)
+	}
+
+	// A model the catalog does not price keeps the `routing set` pointer: an
+	// `models add` of it would refuse without the two rates.
+	if out, _, err := execute(t, "models", "use", "coder", "qwen/qwen3-coder"); err == nil {
+		t.Fatalf("a model no entry of the table matches was accepted:\n%s", out)
+	} else if !strings.Contains(err.Error(), "fugaro routing set qwen/qwen3-coder") {
+		t.Errorf("the refusal of a model the catalog does not price lost the entry it names:\n%v", err)
+	}
+}

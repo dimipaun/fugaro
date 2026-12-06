@@ -321,6 +321,23 @@ func modelsAddOpenRouterRoute(path string, lc *localcfg.Config, id, flag string,
 	return modelsOpenRouterRoute, nil
 }
 
+// modelsAddCatalogPrices is whether the built-in catalog carries the model: the
+// fact that makes `fugaro models add <id>` the command a person who wants it
+// runs, with no price flags of its own (modelsAddPrice reads the entry the
+// catalog prices it at), whether the ID is one this command would take
+// (modelsAddRefuseID) and whether the route it needs is one it may write
+// (modelsAddOpenRouterRoute). A project whose table routes nothing reaching the
+// model can be fixed by that one command exactly when all three hold, which is
+// what the no-entry refusal points at.
+func modelsAddCatalogPrices(id string) bool {
+	cat, err := loadCatalog()
+	if err != nil {
+		return false
+	}
+	_, ok := cat.Models[id]
+	return ok
+}
+
 // modelsAddNote is one sentence a write produces: the full text the owner
 // reads, and the short half the sentence names, so a long explanation is
 // printed beside the write rather than pasted into the sentence itself.
