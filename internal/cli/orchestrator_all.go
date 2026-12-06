@@ -58,6 +58,10 @@ type orchestratorSupervisor struct {
 
 	mu      sync.Mutex
 	running map[string]bool
+	// stops ends one project's loop: a project whose config stops loading or
+	// stops opting in has its loop cancelled at the next cycle rather than
+	// driven until the process restarts (stopDropped).
+	stops map[string]context.CancelFunc
 	// wg counts the loops that are going, so a stop waits for every one of them
 	// to release its lease and close its endpoint before the process leaves.
 	wg sync.WaitGroup
@@ -82,6 +86,7 @@ func newOrchestratorSupervisor(cmd *cobra.Command, o *orchestratorRunOptions) *o
 		warn:     cmd.ErrOrStderr(),
 		once:     o.once,
 		running:  map[string]bool{},
+		stops:    map[string]context.CancelFunc{},
 		said:     map[string]bool{},
 		moved:    make(chan struct{}),
 	}
@@ -153,7 +158,7 @@ func (s *orchestratorSupervisor) cycle(ctx context.Context) error {
 		s.warnf("orchestrator", "the project configs could not be listed: %s", safetext.OneLine(err.Error()))
 		return nil
 	}
-	opted := 0
+	serving := map[string]bool{}
 	for _, name := range names {
 		lc, _, err := localcfg.LoadProject(s.getenv, name)
 		if err != nil {
@@ -163,14 +168,39 @@ func (s *orchestratorSupervisor) cycle(ctx context.Context) error {
 		if !lc.OrchestratorDaemon {
 			continue
 		}
-		opted++
-		if s.begin(name) {
-			s.wg.Add(1)
-			go s.drive(ctx, lc)
+		serving[name] = true
+		loopCtx, stop := context.WithCancel(ctx)
+		if !s.begin(name, stop) {
+			stop()
+			continue
 		}
+		s.wg.Add(1)
+		go s.drive(loopCtx, lc)
 	}
-	s.noteWaiting(opted)
+	s.stopDropped(serving)
+	s.noteWaiting(len(serving))
 	return nil
+}
+
+// stopDropped ends the loops of the projects this cycle is not serving: the
+// key is the switch, so removing it stops that project's loop and releases its
+// lease at the next cycle rather than leaving it driving until the process is
+// restarted. A config that stopped loading takes its loop out the same way,
+// with the warning this cycle already printed naming the cause.
+func (s *orchestratorSupervisor) stopDropped(serving map[string]bool) {
+	s.mu.Lock()
+	var stops []context.CancelFunc
+	for name, stop := range s.stops {
+		if serving[name] {
+			continue
+		}
+		stops = append(stops, stop)
+		delete(s.stops, name)
+	}
+	s.mu.Unlock()
+	for _, stop := range stops {
+		stop()
+	}
 }
 
 // drive runs one project's loop and contains whatever it does: a returned
@@ -201,14 +231,16 @@ func (s *orchestratorSupervisor) drive(ctx context.Context, lc *localcfg.Config)
 
 // begin reports whether name's loop should be started: false while one is
 // already going, so a cycle that runs while a loop is still driving does not
-// start a second one on the same id.
-func (s *orchestratorSupervisor) begin(name string) bool {
+// start a second one on the same id. The stop it takes is how a later cycle
+// ends that loop (stopDropped).
+func (s *orchestratorSupervisor) begin(name string, stop context.CancelFunc) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.running[name] {
 		return false
 	}
 	s.running[name] = true
+	s.stops[name] = stop
 	return true
 }
 
@@ -216,6 +248,7 @@ func (s *orchestratorSupervisor) end(name string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.running, name)
+	delete(s.stops, name)
 }
 
 // noteWaiting says, once per streak, that no project on this machine opts in:

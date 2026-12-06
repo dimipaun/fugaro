@@ -104,7 +104,12 @@ func newOrchestratorRunCmd() *cobra.Command {
 			"touched. Run it in the foreground to watch it; the login unit is what keeps\n" +
 			"it running (fugaro setup installs it).\n\n" +
 			"One process drives one orchestrator: the project's own unless --name\n" +
-			"names one of its named ones, whose id is `<project>~<name>`.",
+			"names one of its named ones, whose id is `<project>~<name>`.\n\n" +
+			"--all drives the same id for every project of this machine that opts in\n" +
+			"(orchestrator_daemon in the project config), one loop each: it is what the\n" +
+			"login unit runs, so adding or removing a project is a config edit and never\n" +
+			"a unit, and one project's bad config or panic is a line rather than this\n" +
+			"process's exit.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error { return runOrchestratorRun(cmd, &o) },
 	}

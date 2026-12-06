@@ -41,7 +41,9 @@ func writeProjectConfig(t *testing.T, name, extra string) string {
 
 // supervisorRig is a supervisor over a temporary config home whose per-project
 // loop is a recorder: ran is the projects a loop was started for, in order, and
-// acts replaces a named project's loop with one that returns an error or panics.
+// acts replaces a named project's loop with one that returns an error, panics,
+// or waits for its own context — the last is how a test tells a loop that was
+// stopped from one that is still driving.
 type supervisorRig struct {
 	s    *orchestratorSupervisor
 	out  *syncBuf
@@ -49,13 +51,13 @@ type supervisorRig struct {
 
 	mu   sync.Mutex
 	ran  []string
-	acts map[string]func(*localcfg.Config) error
+	acts map[string]func(context.Context, *localcfg.Config) error
 }
 
 func newSupervisorRig(t *testing.T) *supervisorRig {
 	t.Helper()
 	isolateProjects(t, t.TempDir())
-	r := &supervisorRig{out: &syncBuf{}, warn: &syncBuf{}, acts: map[string]func(*localcfg.Config) error{}}
+	r := &supervisorRig{out: &syncBuf{}, warn: &syncBuf{}, acts: map[string]func(context.Context, *localcfg.Config) error{}}
 	s := &orchestratorSupervisor{
 		interval: time.Millisecond,
 		getenv:   os.Getenv,
@@ -63,16 +65,17 @@ func newSupervisorRig(t *testing.T) *supervisorRig {
 		warn:     r.warn,
 		once:     true,
 		running:  map[string]bool{},
+		stops:    map[string]context.CancelFunc{},
 		said:     map[string]bool{},
 		moved:    make(chan struct{}),
 	}
-	s.start = func(_ context.Context, lc *localcfg.Config) error {
+	s.start = func(ctx context.Context, lc *localcfg.Config) error {
 		r.mu.Lock()
 		r.ran = append(r.ran, lc.Name)
 		act := r.acts[lc.Name]
 		r.mu.Unlock()
 		if act != nil {
-			return act(lc)
+			return act(ctx, lc)
 		}
 		return nil
 	}
@@ -124,6 +127,55 @@ func TestOrchestratorAllWaitsWhenNothingOptsIn(t *testing.T) {
 	}
 }
 
+// TestOrchestratorAllStopsAProjectThatStopsOptingIn: the key is the switch in
+// both directions. Removing orchestrator_daemon from a project's config ends
+// its loop and releases its lease at the next cycle — a loop left driving a
+// project nobody opted in would be one the person turned off with an edit that
+// did nothing until the daemon was restarted.
+func TestOrchestratorAllStopsAProjectThatStopsOptingIn(t *testing.T) {
+	r := newSupervisorRig(t)
+	writeProjectConfig(t, "alpha", "orchestrator_daemon: true\n")
+	writeProjectConfig(t, "beta", "orchestrator_daemon: true\n")
+	stopped := make(chan string, 2)
+	r.acts["alpha"] = func(ctx context.Context, _ *localcfg.Config) error {
+		<-ctx.Done()
+		stopped <- "alpha"
+		return nil
+	}
+	r.acts["beta"] = func(ctx context.Context, _ *localcfg.Config) error {
+		<-ctx.Done()
+		stopped <- "beta"
+		return nil
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer func() {
+		cancel()
+		r.s.wg.Wait()
+	}()
+	if err := r.s.cycle(ctx); err != nil {
+		t.Fatal(err)
+	}
+	writeProjectConfig(t, "alpha", "")
+	if err := r.s.cycle(ctx); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case who := <-stopped:
+		if who != "alpha" {
+			t.Fatalf("the loop stopped was %s, want alpha, whose opt-in went away", who)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("alpha's loop was still driving after its opt-in was removed")
+	}
+	r.s.mu.Lock()
+	stillDriving := r.s.running["beta"]
+	r.s.mu.Unlock()
+	if !stillDriving {
+		t.Error("beta's loop stopped too, want only the project that stopped opting in")
+	}
+}
+
 // TestOrchestratorAllTakesABadConfigAsOneLine: a project config that cannot be
 // read is one warning, and the projects that do load are served regardless —
 // one project's fault never stops the others.
@@ -151,7 +203,7 @@ func TestOrchestratorAllContainsAPanicInOneLoop(t *testing.T) {
 	r := newSupervisorRig(t)
 	writeProjectConfig(t, "alpha", "orchestrator_daemon: true\n")
 	writeProjectConfig(t, "beta", "orchestrator_daemon: true\n")
-	r.acts["alpha"] = func(*localcfg.Config) error { panic("the loop fell over") }
+	r.acts["alpha"] = func(context.Context, *localcfg.Config) error { panic("the loop fell over") }
 	r.run(t)
 	if got := r.ranNames(); !slices.Equal(got, []string{"alpha", "beta"}) {
 		t.Errorf("the daemon served %v, want both projects despite alpha's panic", got)
@@ -168,7 +220,7 @@ func TestOrchestratorAllSaysAFailureOnce(t *testing.T) {
 	r := newSupervisorRig(t)
 	r.s.once = false
 	writeProjectConfig(t, "alpha", "orchestrator_daemon: true\n")
-	r.acts["alpha"] = func(*localcfg.Config) error { return errors.New("no budget backend") }
+	r.acts["alpha"] = func(context.Context, *localcfg.Config) error { return errors.New("no budget backend") }
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Millisecond)
 	defer cancel()
 	_ = r.s.run(ctx)
@@ -184,7 +236,7 @@ func TestOrchestratorAllStopsWhenTheBinaryMovesOn(t *testing.T) {
 	r := newSupervisorRig(t)
 	r.s.once = false
 	writeProjectConfig(t, "alpha", "orchestrator_daemon: true\n")
-	r.acts["alpha"] = func(*localcfg.Config) error { return errBinaryMoved }
+	r.acts["alpha"] = func(context.Context, *localcfg.Config) error { return errBinaryMoved }
 	if err := r.s.run(context.Background()); !errors.Is(err, errBinaryMoved) {
 		t.Errorf("the supervisor ended with %v, want the handover sentinel", err)
 	}
