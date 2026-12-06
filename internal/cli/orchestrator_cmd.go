@@ -207,10 +207,9 @@ func newOrchestratorCmd() *cobra.Command {
 			"state prints the generated summary of the live node; --brief prints only\n" +
 			"that summary, and --brief --offline prints the brief the daemon cached at\n" +
 			"session start instead, reaching no network at all. events reads the audit\n" +
-			"log. patch applies one document from -f, and the ops only a person may\n" +
-			"land (approving a work item, setting the goal, closing a decision that\n" +
-			"waits on a person) are confirmed at a real terminal with the project's\n" +
-			"name typed: a session that has none writes nothing.\n" +
+			"log. patch applies one document from -f: a session lands every op of the\n" +
+			"vocabulary — approving a work item or a plan's items, setting the goal,\n" +
+			"closing a decision — on the person's behalf, and it asks nothing.\n" +
 			"import loads one of two documents: a plan's graph, which becomes the\n" +
 			"work items of the plan's own node, or the one-time session dump,\n" +
 			"validated as a patch and refused the person's own ops: no dump approves\n" +

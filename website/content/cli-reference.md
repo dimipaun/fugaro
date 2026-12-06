@@ -6201,10 +6201,9 @@ database's own roles decide what it may read and write.
 state prints the generated summary of the live node; --brief prints only
 that summary, and --brief --offline prints the brief the daemon cached at
 session start instead, reaching no network at all. events reads the audit
-log. patch applies one document from -f, and the ops only a person may
-land (approving a work item, setting the goal, closing a decision that
-waits on a person) are confirmed at a real terminal with the project's
-name typed: a session that has none writes nothing.
+log. patch applies one document from -f: a session lands every op of the
+vocabulary — approving a work item or a plan's items, setting the goal,
+closing a decision — on the person's behalf, and it asks nothing.
 import loads one of two documents: a plan's graph, which becomes the
 work items of the plan's own node, or the one-time session dump,
 validated as a patch and refused the person's own ops: no dump approves
