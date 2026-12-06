@@ -459,8 +459,8 @@ jobs   argv: the installation's job list and a job name. Prints the matched
        FUGARO_CREDENTIALS_SERVICE_URL, FUGARO_BITBUCKET_TOKEN and
        FUGARO_SECRET_ENVS at all, how many secret references of any kind it
        carries (a valueFrom.secretKeyRef in an env entry, or a volume whose
-       source is a secret), and whether it carries the two Vertex names an
-       agent.auth: vertex run needs — and then every project job of the
+       source is a secret), and whether it carries the two Vertex names a run
+       whose model calls go straight to Vertex needs — and then every project job of the
        installation (a name beginning `fugaro-p-`), which is what U4 reads.
 launch argv: a `fugaro review --json` document. Prints the launch's own result —
        its status, the run's slug and id, the repository, the pull request, the
@@ -1384,7 +1384,7 @@ step_served() {
   local vertex=$JOB_VERTEX
   if [ -z "$FIRST_FORWARD" ]; then
     if [ "$vertex" = yes ]; then
-      fact model PASS "the service wrote no served model line (purpose 'forward') for the review run (${LAUNCH_RID}), and the job it ran on ('${LAUNCH_JOB}') carries the two names an \`agent.auth: vertex\` run needs (CLOUD_ML_REGION and ANTHROPIC_VERTEX_PROJECT_ID): on that auth the agent's model calls do not go through the credentials service at all, so no forward line is the expected reading — U3's Vertex half is exactly this, read from the job's own environment and the run's own row. The purposes the service's lines for this run carry: ${purposes:-<none>}"
+      fact model PASS "the service wrote no served model line (purpose 'forward') for the review run (${LAUNCH_RID}), and the job it ran on ('${LAUNCH_JOB}') carries the two names a run whose model calls go straight to Vertex needs (CLOUD_ML_REGION and ANTHROPIC_VERTEX_PROJECT_ID): with those on the job the agent's model calls do not go through the credentials service at all, so no forward line is the expected reading — U3's Vertex half is exactly this, read from the job's own environment and the run's own row. The purposes the service's lines for this run carry: ${purposes:-<none>}"
       return 0
     fi
     fact model FAIL "the service wrote no served model line (purpose 'forward', status ok) for the review run (${LAUNCH_RID}) of ${REPO}, while that run finished and recorded a verdict: the job it ran on mounts no credential at all (the job row above), so its model calls can only have been answered by the credentials service's own forward — a run whose calls were answered somewhere else is a credential this job does not have. The credential|tier|purpose the service's lines for this run name: ${triples:-<none>}. Check the job's own environment ('gcloud run jobs describe ${LAUNCH_JOB}') and the service's bundle"
