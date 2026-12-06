@@ -808,7 +808,7 @@ func (r *initRun) retireSharedRoot(ctx context.Context, c *infra.Clients, bin, r
 	// (D3457). It is one line and never the update's failure.
 	wd, t, err := r.repoRootTerraform(bin, rdir)
 	if err != nil {
-		r.noteRootRetireHold(spec, err.Error(), "the release notes name the manual removal (D3457)")
+		r.noteRootRetireHold(spec, "this machine holds no copy of the tree it was applied with", "the release notes say how to remove it by hand")
 		return nil
 	}
 	vars, err := infra.RepoRootVars(spec, opts)
@@ -1378,22 +1378,6 @@ func (r *initRun) retireResidue(spec infra.RepoSpec, rets []infra.Retirement, re
 	}
 	fmt.Fprintf(r.w, "Rerun %s: it plans and applies what is left, then deletes the orphaned jobs. It is safe to rerun (%s).\n",
 		"fugaro update", "the addresses already out of the state are not removed twice")
-}
-
-// retireLeftover is what a run that applied its retirement owes when a later
-// step ends it before the API delete: the addresses the state removal took
-// out are alive in GCP with nothing managing them, and the delete is the
-// step that has not happened. It names them, then returns err unchanged, so
-// the failure keeps its own words and the residue is not silent (§6, review
-// round 2, M-B). Every path between the apply and step 7b goes through it --
-// the secret versions, the build resolution, the builds themselves, the
-// re-plan -- because each of them is a way for the run to end with the jobs
-// still there.
-func (r *initRun) retireLeftover(spec infra.RepoSpec, err error) error {
-	if r.retireApplied {
-		r.retireResidue(spec, r.retireSet, r.retireRemoved)
-	}
-	return err
 }
 
 // retireConfirm is one of the ordinary retirement's two confirmations, and the

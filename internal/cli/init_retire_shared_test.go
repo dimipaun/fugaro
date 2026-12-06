@@ -76,6 +76,10 @@ type sharedRetireOpts struct {
 	// forget is a versioned state bucket, so the emptied state object goes and
 	// the repository is left the way one that was never applied is.
 	forget bool
+	// noTree is a workdir that holds no copy of the repository root the release
+	// behind wrote there: an installation that skipped that release, so the root
+	// it still has in its state is one this machine cannot take apart (D3457).
+	noTree bool
 }
 
 // sharedRetireRig is the world M2 is about: an installation that publishes a
@@ -117,6 +121,13 @@ func newSharedRetireRig(t *testing.T, o sharedRetireOpts) *sharedRetireRig {
 		writeRepoStateObject(t, r, slug, emptyStateDoc)
 	case !o.noState:
 		writeRepoStateObject(t, r, slug, sharedRootStateDoc(t, o))
+	}
+	// The tree the release behind wrote into this repository's workdir: UO6's
+	// retirement opens that copy and never one of its own. A repository with no
+	// state of its own (noState) is a machine that never ran that release, and
+	// its workdir stays as empty as this one.
+	if !o.noState && !o.noTree {
+		seedRepoRootWorkdir(t, slug, repoRootTreeFiles())
 	}
 	if o.forget {
 		// The bucket a fugaro installation creates keeps noncurrent versions,
@@ -306,8 +317,49 @@ func (r *sharedRetireRig) updateReadOnly(t *testing.T) (string, error) {
 	return out + errOut, err
 }
 
-// workdirFile is a path under the repository root's own workdir, which
-// PrepareWorkdir rebuilds from the binary on every run.
+// guardlessRegistryTF is the repository module's registry as the release
+// behind ground-rules DG3 wrote it: no lifecycle.prevent_destroy, so the
+// destroy plan of a whole root's retirement can write its delete.
+const guardlessRegistryTF = `resource "google_artifact_registry_repository" "images" {
+  count = var.registry ? 1 : 0
+}
+`
+
+// repoRootTreeFiles is what the repository root's tree has to carry for a rig
+// whose terraform is scripted: the root terraform runs in, and the module file
+// the retirement reads and lifts a guard out of.
+func repoRootTreeFiles() map[string]string {
+	return map[string]string{
+		filepath.Join("roots", "repo", "main.tf"):       "# the repository root of the release behind\n",
+		filepath.Join("modules", "repo", "registry.tf"): guardlessRegistryTF,
+	}
+}
+
+// seedRepoRootWorkdir writes the tree the release behind left in the
+// repository's own workdir. Ground-rules UO6 deleted gcp/roots/repo and
+// gcp/modules/repo from the binary, so the retirement of a root that release
+// applied opens the copy it wrote there (infra.ReuseWorkdir) instead of one
+// this binary would rebuild — and a workdir with no copy is a machine that
+// never ran that release, which retires nothing and says so (D3457).
+func seedRepoRootWorkdir(t *testing.T, slug string, files map[string]string) {
+	t.Helper()
+	wd, err := infra.RepoWorkdir(os.Getenv, initProject, slug)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range files {
+		p := filepath.Join(wd, "gcp", name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// workdirFile is a path under the repository root's own workdir: the tree the
+// release behind wrote there, which no run of this binary rebuilds.
 func (r *sharedRetireRig) workdirFile(t *testing.T, name string) string {
 	t.Helper()
 	wd, err := infra.RepoWorkdir(os.Getenv, initProject, r.slug)
@@ -318,8 +370,8 @@ func (r *sharedRetireRig) workdirFile(t *testing.T, name string) string {
 }
 
 // registryTF is the workdir's copy of the repository module's registry: the
-// file the retirement's destroy plan reads, and the one PrepareWorkdir writes
-// back at the start of every run.
+// file the retirement's destroy plan reads, and the one the release behind
+// wrote there.
 func (r *sharedRetireRig) registryTF(t *testing.T) string {
 	t.Helper()
 	return r.workdirFile(t, filepath.Join("modules", "repo", "registry.tf"))
@@ -498,19 +550,18 @@ func TestUpdateRetiringARootDestroysTheRegistryWithItGuardless(t *testing.T) {
 	if !strings.Contains(out, "the apply destroys its image registry and every image in it") {
 		t.Errorf("the retirement does not name the registry it destroys:\n%s", out)
 	}
-	// The retiring run wrote the module's own copy at its start (PrepareWorkdir):
-	// what that copy carries is what the destroy plan read, and a block there
-	// would abort the very plan that deletes the registry.
+	// The copy the retirement ran against is the release behind's own, and it is
+	// the file the destroy plan read: a block there would abort the very plan
+	// that deletes the registry. Nothing of this run puts one back (UO6: no
+	// binary rebuilds that tree any more).
 	path := r.registryTF(t)
 	if b, err := os.ReadFile(path); err != nil {
 		t.Fatal(err)
 	} else if strings.Contains(string(b), block) {
 		t.Errorf("%s carries %s, so the destroy plan of the retirement cannot write the registry's delete\ncalls:\n%s\nout:\n%s", path, block, strings.Join(r.retireCalls(t), "\n"), out)
 	}
-	// The next update of the same workdir rewrites that copy from the binary
-	// (PrepareWorkdir), and it finds the same guardless module: nothing of the
-	// root is left to retire — the state object went with it — so this run
-	// reaches terraform not at all.
+	// Nothing of the root is left to retire — the state object went with it — so
+	// the next update of the same workdir reaches terraform not at all.
 	before := len(r.calls(t))
 	if out, err := r.update(t); err != nil {
 		t.Fatalf("the second update failed: %v\n%s", err, out)
@@ -522,6 +573,61 @@ func TestUpdateRetiringARootDestroysTheRegistryWithItGuardless(t *testing.T) {
 	}
 	if calls := r.calls(t)[before:]; callsHave(calls, "plan") || callsHave(calls, "apply") || callsHave(calls, "state") {
 		t.Errorf("a run over a retired root reached terraform, and nothing of that repository is left to plan: %q", calls)
+	}
+}
+
+// TestUpdateLiftsTheRegistryGuardTheReleaseBehindLeft: ground-rules UO6, the
+// retirement runs terraform against the tree the release behind wrote into the
+// repository's own workdir and never one this binary rebuilds. That tree can be
+// older than DG3, and Terraform reads lifecycle.prevent_destroy from the
+// CONFIGURATION: the destroy plan of a copy that still carries the block aborts,
+// so the retirement lifts it out of that copy before it plans
+// (infra.LiftRegistryPreventDestroy). It is the end-to-end proof that the tree
+// the retirement opens is the workdir's own.
+func TestUpdateLiftsTheRegistryGuardTheReleaseBehindLeft(t *testing.T) {
+	r := newSharedRetireRig(t, sharedRetireOpts{proxy: true})
+	path := r.registryTF(t)
+	guarded := strings.Replace(guardlessRegistryTF,
+		"  count = var.registry ? 1 : 0\n",
+		"  count = var.registry ? 1 : 0\n  lifecycle {\n    prevent_destroy = true\n  }\n", 1)
+	if err := os.WriteFile(path, []byte(guarded), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := r.update(t)
+	if err != nil {
+		t.Fatalf("the update did not retire the root: %v\n%s", err, out)
+	}
+	if b, err := os.ReadFile(path); err != nil {
+		t.Fatal(err)
+	} else if strings.Contains(string(b), "prevent_destroy") {
+		t.Errorf("the workdir's copy still carries the guard, so the destroy plan of the retirement aborts on it:\n%s\nout:\n%s", b, out)
+	}
+}
+
+// TestUpdateRetiresNothingWithoutTheReleaseBehind: D3457. The tree the
+// retirement runs against is the one the release behind wrote into the
+// repository's workdir, so an installation that skipped that release has no
+// copy of it — and no way to plan a destroy of the root it still has in its
+// state. That is one line naming the manual removal the release notes
+// describe, never a failed update (CLAUDE.md's HARD RULE), and it reaches
+// terraform not at all.
+func TestUpdateRetiresNothingWithoutTheReleaseBehind(t *testing.T) {
+	r := newSharedRetireRig(t, sharedRetireOpts{proxy: true, noTree: true})
+	out, err := r.update(t)
+	if err != nil {
+		t.Fatalf("an update with no copy of the release behind's tree failed: %v\n%s", err, out)
+	}
+	want := "note: acme/sandbox's own root is not retired here: this machine holds no copy of the tree it was applied with; the release notes say how to remove it by hand"
+	if !strings.Contains(out, want) {
+		t.Errorf("the run does not name the missing tree and the manual removal the release notes describe:\n%s", out)
+	}
+	for _, sub := range []string{"plan", "apply", "state rm", "init"} {
+		if got := r.ran(t, sub); len(got) != 0 {
+			t.Errorf("terraform %s ran for a root this machine holds no tree of: %q", sub, got)
+		}
+	}
+	if names := r.stateObjects(t); len(names) == 0 {
+		t.Fatal("the state object went, and nothing of this run may touch it without a tree to plan against")
 	}
 }
 
@@ -783,7 +889,7 @@ func TestRetireHoldsOnANilPolicy(t *testing.T) {
 			if why != tc.want {
 				t.Fatalf("the cause is %q, want %q", why, tc.want)
 			}
-			if err := e.r.retireSharedRoot(t.Context(), nil, nil, nil, tc.lc, nil, why, spec, initStateBucket, "acme-sandbox", infra.RepoRootOptions{}, true); err != nil {
+			if err := e.r.retireSharedRoot(t.Context(), nil, "", "", tc.lc, nil, why, spec, initStateBucket, "acme-sandbox", infra.RepoRootOptions{}, true); err != nil {
 				t.Fatalf("a nil policy failed the run: %v", err)
 			}
 			if e.r.retired || len(e.r.res.Retire) != 0 {
