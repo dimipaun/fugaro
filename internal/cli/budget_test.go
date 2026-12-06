@@ -1162,26 +1162,26 @@ func TestTUIAndCLIShareSetKill(t *testing.T) {
 		return out
 	}
 	// CLI kill, then reset, then the TUI's executor on the same node.
-	if _, _, err := execute(t, "budget", "kill", "--repo", "acme/app", "--reason", "looping"); err != nil {
+	if _, _, err := execute(t, "budget", "kill", "--all", "--reason", "looping"); err != nil {
 		t.Fatal(err)
 	}
-	viaCLI := shape(budget.PathKillRepo(appSlug))
-	f.db.Set(budget.PathKillRepo(appSlug), nil)
-	o := watch.Execute(context.Background(), db, watch.Request{Kind: watch.KillRepo, Project: "aurora", Target: watch.Target{Slug: appSlug, Name: "acme/app"}, Reason: "looping"}, "someone@example.com")
+	viaCLI := shape(budget.PathKillGlobal)
+	f.db.Set(budget.PathKillGlobal, nil)
+	o := watch.Execute(context.Background(), db, watch.Request{Kind: watch.KillAll, Project: "aurora", Reason: "looping"}, "someone@example.com")
 	if !o.Written {
 		t.Fatalf("%+v", o)
 	}
-	if viaTUI := shape(budget.PathKillRepo(appSlug)); !reflect.DeepEqual(viaCLI, viaTUI) {
+	if viaTUI := shape(budget.PathKillGlobal); !reflect.DeepEqual(viaCLI, viaTUI) {
 		t.Fatalf("CLI wrote %v, TUI wrote %v", viaCLI, viaTUI)
 	}
 	// Resume, both ways, ends in the same node too.
-	if _, _, err := execute(t, "budget", "resume", "--repo", "acme/app", "--reason", "ok"); err != nil {
+	if _, _, err := execute(t, "budget", "resume", "--all", "--reason", "ok"); err != nil {
 		t.Fatal(err)
 	}
-	viaCLI = shape(budget.PathKillRepo(appSlug))
-	f.db.Set(budget.PathKillRepo(appSlug), map[string]any{"on": true, "by": "x", "at": 1})
-	watch.Execute(context.Background(), db, watch.Request{Kind: watch.ResumeRepo, Project: "aurora", Target: watch.Target{Slug: appSlug, Name: "acme/app"}, Reason: "ok"}, "someone@example.com")
-	if viaTUI := shape(budget.PathKillRepo(appSlug)); !reflect.DeepEqual(viaCLI, viaTUI) {
+	viaCLI = shape(budget.PathKillGlobal)
+	f.db.Set(budget.PathKillGlobal, map[string]any{"on": true, "by": "x", "at": 1})
+	watch.Execute(context.Background(), db, watch.Request{Kind: watch.ResumeAll, Project: "aurora", Reason: "ok"}, "someone@example.com")
+	if viaTUI := shape(budget.PathKillGlobal); !reflect.DeepEqual(viaCLI, viaTUI) {
 		t.Fatalf("resume: CLI wrote %v, TUI wrote %v", viaCLI, viaTUI)
 	}
 	// And the refusal is the same text.
