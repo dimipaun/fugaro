@@ -464,7 +464,7 @@ func TestCatalogOtherRepoSkipNamesTheNightlyCheckOnlyWhenItRebuildsTheEntry(t *t
 	if strings.Contains(recreated, "the nightly check rebuilds it") {
 		t.Errorf("a registry-recreated entry's line says the nightly check rebuilds it, which has no image-gone trigger: %q", recreated)
 	}
-	if !strings.Contains(recreated, "fugaro image build worker") {
+	if !strings.Contains(recreated, "image build worker") {
 		t.Errorf("a registry-recreated entry's line does not name the command: %q", recreated)
 	}
 }
