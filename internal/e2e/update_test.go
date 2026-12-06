@@ -788,7 +788,7 @@ func (a *liftRepoAPI) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 // could not tell a named repository from a skipped one.
 func TestUpdateNamesARepositorysLiftedKeys(t *testing.T) {
 	r := newInitRepoRig(t, "acme/sandbox", "https://bitbucket.org/acme/sandbox.git", func(y string) string {
-		y = strings.Replace(y, "agent: { auth: oauth,", "agent: { auth: oauth, model: "+liftRepoModel+",", 1)
+		y = strings.Replace(y, "agent: { review_rounds", "agent: { model: "+liftRepoModel+", review_rounds", 1)
 		// The project the repository belongs to: the sandbox fixture names none,
 		// because it is committed once and read by every installation, and a
 		// repository of a real one names its own — which is what the published
@@ -935,6 +935,15 @@ func forgetRig(t *testing.T) (*initRepoRig, *blobx.Bucket, string) {
 		t.Fatal(err)
 	}
 	r.script(t, "repo", -1, map[string]any{"show": map[string]any{"stdout": stateManaged}})
+	// The copy of the root the release behind left in the repository's workdir:
+	// the binary ships no repository root any more (UO6), and --forget reads it.
+	wd, err := infra.RepoWorkdir(os.Getenv, initRepoProject, r.spec.Slug)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(wd, "gcp", "roots", "repo"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	return r, state, key
 }
 
