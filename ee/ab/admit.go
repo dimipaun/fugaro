@@ -163,9 +163,9 @@ func Admit(cfg config.Config, layer config.AB, repo string, table routing.Table,
 // champion's own review ran.
 //
 // Everything else is shared, and deliberately: the owner's list, the run's
-// allow-list, the provider policy, the pin rule, the credential and the
-// gateway are the same questions about the same repository whichever slot a
-// challenger's code goes to.
+// allow-list, the provider policy, the pin rule and the gateway are the same
+// questions about the same repository whichever slot a challenger's code goes
+// to.
 func admitAgainst(cfg config.Config, layer config.AB, repo string, table routing.Table, eff policy.Effective, providers map[string]config.ModelProvider, prices *pricing.Table, serviceHeldKey bool, varied string) (model string, ok bool, why string) {
 	if cfg.Git.Provider == gitprov.KindBitbucket {
 		return "", false, ReasonBitbucket
@@ -248,6 +248,12 @@ func refuseModel(_ config.Config, model, repo string, table routing.Table, eff p
 	// did (R25, D3196), so its challengers are judged by the gateway check below
 	// and not refused as unrouted. Judging by the table alone would refuse every
 	// arm of such a repository for a run that proceeds.
+	//
+	// The gateway check is the bridge's whole answer, and no rule here refuses
+	// a provider-served challenger for the credential a run holds: which
+	// credential carries a provider's call is the project's routing's to say,
+	// and on a bridge there is no table to say it (the owner's ruling of
+	// 2026-11-28, config.CheckProviderGateway's own note).
 	if infra.ChainServes(table, repo) {
 		if chainServes(table, model, repo) {
 			return ""

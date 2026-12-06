@@ -347,9 +347,8 @@ func TestAdmitNeedsAChallenger(t *testing.T) {
 // TestAdmitAgreesWithTheProviderPolicy holds the reason vocabulary to the rule
 // it classifies: a provider reason is config.CheckProviderPolicy's own
 // refusal, read a second time, so the two must answer the same question the
-// same way. Every model here is one no other check refuses (a plain ID, the
-// champion's credential and an enforced budget), so a disagreement can only be
-// this pair's.
+// same way. Every model here is one no other check refuses (a plain ID and an
+// enforced budget), so a disagreement can only be this pair's.
 func TestAdmitAgreesWithTheProviderPolicy(t *testing.T) {
 	cfg, providers, prices, eff := admitConfig(), admitProviders(), admitPrices(), admitPolicy()
 	for _, model := range []string{admitChallenger, "openai/gpt-9", "deepseek/chat-x:free", "deepseek/unpriced", admitClaudeAlt} {
