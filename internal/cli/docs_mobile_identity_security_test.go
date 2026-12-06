@@ -91,6 +91,8 @@ func TestDocsMobileIdentitySecurityStatesTheModel(t *testing.T) {
 		"**What revocation does not do.**",
 		"an access token already minted keeps working until it expires",
 		"not instantaneous across a person's devices",
+		"ends only the signing-out phone's own sessions",
+		"with the stored refresh token and a device-key signature, so it needs no live session",
 		// The F8 single point of compromise.
 		"**The single point of compromise (F8).**",
 		"can mint an assertion for any member into every project that carries that member",
@@ -127,7 +129,8 @@ func TestDocsMobileIdentitySecurityStatesTheModel(t *testing.T) {
 		"with the uid bound in as additional authenticated data",
 		"**No workspace session token is stored**",
 		"which endpoints a person pairs with",
-		"`mobile.sync` off keeps the list on the phone",
+		"the identity project stores nothing",
+		"at the platform's backing-up keychain level, so it may follow the platform's own backup",
 		// The O14 last-grant revocation, and the off switch.
 		"**Revoking a person's last roster grant ends their mobile access (O14).**",
 		"deletes the member record, every device node of that address and every refresh family",
@@ -136,7 +139,8 @@ func TestDocsMobileIdentitySecurityStatesTheModel(t *testing.T) {
 		// The strict switch, which is the per-project answer to F8.
 		"**The strict switch, and what it does not close.**",
 		"`mobile.strict_new_device`",
-		"requires a device the project has not seen to pair again with a QR code",
+		"refuses every silent restore",
+		"every device pairs again with a QR code, one the project knows included",
 		// Residual risk, every item of the acceptance's list named.
 		"**Residual risk.**",
 		"a single point of compromise for every project that accepts its assertions",
@@ -156,6 +160,15 @@ func TestDocsMobileIdentitySecurityStatesTheModel(t *testing.T) {
 		"IAM limits which claims the signer signs",
 		"the device key is hardware-backed",
 		"the synced list keeps the endpoints off Fugaro's side",
+		// The four the code is narrower than: a pair request that names the
+		// device it replaces is refused (no verifier is wired), sign-out reaches
+		// this phone's own sessions with no live session needed, the strict
+		// switch refuses every restore, and sync off leaves the phone's own list
+		// where the platform's backup can carry it.
+		"the service verifies it and deletes the old device node",
+		"only while the app holds a live session",
+		"requires a device the project has not seen",
+		"keeps the list on the phone",
 	} {
 		if strings.Contains(flattenDoc(s), banned) {
 			t.Errorf("SECURITY.md says %q: that is wider than the design and wider than the tree", banned)
@@ -177,7 +190,9 @@ func TestDocsMobileIdentitySecurityAmendsTheCloudCopy(t *testing.T) {
 		"**A phone paired by identity has no pairing key, so none of this applies to it (O6).**",
 		"accepts a device signature and refuses a MAC",
 		"no keychain item, no Secret Manager version and no local config item for it",
-		"the pair request may carry the old device's Firebase ID token",
+		"the old device's Firebase ID token",
+		"**this deployment wires no verifier for that token, so a request naming the prior device is refused**",
+		"the old device's node standing",
 		"`fugaro pair revoke`",
 		"the MAC key items of any uid left with no device node",
 	} {
