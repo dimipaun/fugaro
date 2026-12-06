@@ -404,7 +404,7 @@ const (
 // migration writes, and no name in the allowlist and no prefix of it reaches
 // it.
 const (
-	cfmRegistryRows   = 545
+	cfmRegistryRows   = 546
 	cfmAllowlistNamed = 125
 )
 
@@ -677,6 +677,11 @@ func TestDocsConfigManagementRelativeCitationsResolve(t *testing.T) {
 // the owner's shared list gains `workspace_shared.*.all_members`, written by
 // `fugaro workspace share --all-members` and by no name or prefix in the
 // allowlist (the whole block is the `workspace` family's, D853).
+//
+// T4 of docs/intake-standalone/ is the last mover, by one row and by none: the
+// intake's own address is the local config's `intake.url` (D3770), where a
+// person's token goes, so the shared file never carries it and no name or
+// prefix in the allowlist reaches the row.
 //
 // It counts through the same predicate the write path uses, so the test and the
 // command cannot disagree about what "the allowlist carries" means: the three

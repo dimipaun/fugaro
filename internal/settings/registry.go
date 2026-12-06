@@ -1343,6 +1343,12 @@ var localRows = []Row{
 	loc("watch.burn_alert_usd_per_hour", "Fugaro's own alert threshold", "settings set", docSetup),
 	loc("mailbox.keychain_item", "the keychain item the subscription design names", "secrets", docSetup),
 	loc("credentials_service.url", "none: the credentials service is not deployed", "setup", docSetup),
+	// The intake's address is local-only (D3770): it is where a person's token
+	// goes, so the shared file never carries it and no launcher may write it —
+	// `fugaro setup` and `fugaro update` write it from the installation's own
+	// `intake` output as they converge, the shape credentials_service.url beside
+	// it has. Absent from an installation with no intake deployed.
+	locLocal("intake.url", "none: the intake is not deployed", "setup", docSetup),
 
 	loc("endpoints.run", "the regional Cloud Run endpoint", "setup", docSetup),
 	loc("endpoints.logging", "the regional Cloud Logging endpoint", "setup", docSetup),
