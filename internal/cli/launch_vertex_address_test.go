@@ -8,6 +8,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/routing"
 )
 
 // vertexLaunchYAML is oauthLaunchYAML with the auth the service does not serve
@@ -173,5 +174,35 @@ func TestLaunchAddressIsThePlanAddressForVertex(t *testing.T) {
 		if got != want {
 			t.Errorf("%s: the launch handed the job %v while infra.CredentialsServiceAddress says %v (installed=%v, auth=%q): the root's tfvars and this launch read one function, so a repository cannot be told about a service its account holds no roles/run.invoker on, nor left to fetch from one its root granted it (D3326)", name, env, want, tc.block, tc.auth)
 		}
+	}
+}
+
+// Once the project publishes a routing table the table, not agent.auth, says
+// which credential reaches which model, and a file that names no agent.auth
+// defaults to vertex: a shared job whose profile serves the repository is
+// handed the address whatever that default says, or every such launch is
+// refused as "handed no credentials service address". Before a table, the
+// default still keeps its App-key mount (TestCredentialsServiceLaunchEnv).
+func TestSharedJobLaunchIsHandedTheAddressOnceTheTableGoverns(t *testing.T) {
+	lc := &localcfg.Config{
+		CredentialsService: &localcfg.CredentialsService{URL: launchCredsURL},
+		Profiles: map[string]config.JobProfile{
+			"standard": {Provider: "github", AllowRepos: []string{"github/acme/app"}},
+		},
+		Repos: map[string]localcfg.Repo{"acme/app": {Provider: "github"}},
+		ModelRouting: routing.Table{{
+			Match: "*",
+			Chain: []routing.Source{{Kind: routing.KindAnthropic, Admit: []string{"acme/app"}}},
+		}},
+	}
+	for _, auth := range []string{"vertex", config.DefaultAgentAuth} {
+		env := credentialsServiceLaunchEnv(lc, "standard", "acme/app", auth, "", false)
+		if len(env) != 1 || env[0] != envCredentialsServiceURL+"="+launchCredsURL {
+			t.Errorf("auth %q: a shared job's launch is handed %v, want the service's address: the table governs this installation", auth, env)
+		}
+	}
+	lc.ModelRouting = nil
+	if env := credentialsServiceLaunchEnv(lc, "standard", "acme/app", "vertex", "", false); env != nil {
+		t.Errorf("with no table a vertex shared-job launch is handed %v, want none", env)
 	}
 }

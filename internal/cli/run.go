@@ -6736,8 +6736,10 @@ func credentialsServiceLaunchEnv(lc *localcfg.Config, sharedProfile, repo, auth,
 		if !installed || !declared || !infra.CredentialsServiceServesProfile(lc, pr) {
 			return nil
 		}
-		if auth != "" && auth != config.AuthCascade && !runner.ServiceSwitchedAuth(auth) {
-			// An auth the service does not serve: the address would open this
+		if auth != "" && auth != config.AuthCascade && !runner.ServiceSwitchedAuth(auth) && !infra.ChainServes(lc.ModelRouting, repo) {
+			// An auth the service does not serve, for a repository no table
+			// entry admits (one the table admits is read by the table, which
+			// does not read agent.auth): the address would open this
 			// job's git provider keyless for a credential a run of that auth
 			// reads from the App key the drop leaves mounted, and its model
 			// calls need none of the service's. An empty auth is a document
