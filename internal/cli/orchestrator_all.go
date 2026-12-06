@@ -94,7 +94,16 @@ func newOrchestratorSupervisor(cmd *cobra.Command, o *orchestratorRunOptions) *o
 		if err != nil {
 			return err
 		}
-		return d.start(ctx)
+		if err := d.start(ctx); err != nil {
+			return err
+		}
+		if d.handedOver {
+			// A moved binary is not this daemon's clean exit any more: it is
+			// the machine's, because every project's unit is the same file
+			// naming the same program (errBinaryMoved).
+			return errBinaryMoved
+		}
+		return nil
 	}
 	return s
 }

@@ -120,11 +120,19 @@ func (s *updateUnitStage) Apply(ctx context.Context, _ initflow.Env) (initflow.O
 	if err := installUnit(ctx, m, u, ""); err != nil {
 		return initflow.Outcome{}, err
 	}
+	// The unit and the opt-in are one act: the template this release writes
+	// runs `orchestrator run --all`, so the project's config has to say this
+	// machine serves it, or the daemon waits for a key nobody was told to
+	// write (optProjectIn).
+	opted, err := optProjectIn(s.e.path)
+	if err != nil {
+		return initflow.Outcome{}, err
+	}
 	fmt.Fprintf(s.e.r.w, "  no confirmation of its own: the unit is one line of the plan this update showed you, and it stays a file of your own under your home\n")
 	if !installed {
-		return initflow.Outcome{Changed: true, Detail: "installed " + safetext.Field(u.Path) + " and loaded it with " + u.Platform}, nil
+		return initflow.Outcome{Changed: true, Detail: "installed " + safetext.Field(u.Path) + " and loaded it with " + u.Platform + optInWords(opted)}, nil
 	}
-	return initflow.Outcome{Changed: true, Detail: "re-rendered " + safetext.Field(u.Path) + " and reloaded it with " + u.Platform}, nil
+	return initflow.Outcome{Changed: true, Detail: "re-rendered " + safetext.Field(u.Path) + " and reloaded it with " + u.Platform + optInWords(opted)}, nil
 }
 
 func (s *updateUnitStage) Verify(ctx context.Context) error { return verifyUnitOnDisk() }

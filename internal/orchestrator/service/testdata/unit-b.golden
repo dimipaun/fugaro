@@ -3,7 +3,7 @@ Description=Fugaro orchestrator daemon
 
 [Service]
 Type=simple
-ExecStart="/home/linuxbrew/.linuxbrew/opt/fugaro/bin/fugaro" orchestrator run --binary "/home/linuxbrew/.linuxbrew/opt/fugaro/bin/fugaro"
+ExecStart="/home/linuxbrew/.linuxbrew/opt/fugaro/bin/fugaro" orchestrator run --all --binary "/home/linuxbrew/.linuxbrew/opt/fugaro/bin/fugaro"
 Restart=always
 RestartSec=5
 

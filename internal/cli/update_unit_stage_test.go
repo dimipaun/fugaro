@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/initflow"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 )
 
 // The update door's half of the login unit's step (O9, T7's ruling of
@@ -609,5 +610,67 @@ func TestUpdateUnitStepUsesTheInstallersRenderer(t *testing.T) {
 				t.Errorf("%s writes its own %s: the template and the reload belong to the service package and to orchestrator_install.go", name, own)
 			}
 		}
+	}
+}
+
+// TestUpdateSaysTheUnitNowServesEveryProject: the re-render of a one-project
+// unit is the one change a reader has to be told about by name, because it is
+// the release's whole reason for touching their file — the unit that ran
+// `orchestrator run` and made the daemon pick a project is the unit that
+// exited 1 at every start on a machine with several project configs.
+func TestUpdateSaysTheUnitNowServesEveryProject(t *testing.T) {
+	unitHome(t)
+	fakeUnitService(t)
+	typed(t)
+	releaseUpdate(t)
+	e, _ := updateUnitEngine(t, &initOptions{})
+	unitFileAt(t, previousTemplate, time.Now())
+	_, out := runUnitStage(t, e, newUpdateUnitStage(e))
+	if !strings.Contains(out, "orchestrator run --all") || !strings.Contains(out, "one project") {
+		t.Errorf("the run's plan line does not name the conversion:\n%s", out)
+	}
+	if !unitServesEveryProject(currentUnit(t).Text) {
+		t.Error("this release's own template does not run `orchestrator run --all`: unitServesEveryProject would call a one-project unit current")
+	}
+	if unitServesEveryProject(previousTemplate) {
+		t.Error("the unit the release behind wrote reads as this release's shape: the conversion would go unsaid")
+	}
+}
+
+// TestUpdateUnitOptsTheProjectIn: the unit and the opt-in are one act. The
+// template this release writes runs `orchestrator run --all`, which serves only
+// the projects whose config says `orchestrator_daemon: true` — so a re-render
+// that wrote the unit and left the config alone would leave the daemon waiting
+// for a key nobody was told to write, and `fugaro update` would stop being the
+// whole upgrade.
+func TestUpdateUnitOptsTheProjectIn(t *testing.T) {
+	unitHome(t)
+	fakeUnitService(t)
+	typed(t)
+	releaseUpdate(t)
+	e, _ := updateUnitEngine(t, &initOptions{})
+	path := filepath.Join(t.TempDir(), "aurora.yaml")
+	body := "version: 3\nname: aurora\ngcp_project: aurora-prod\nregion: us-east5\nruns_bucket: aurora-runs\n"
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e.path = path
+	unitFileAt(t, previousTemplate, time.Now())
+	res, _ := runUnitStage(t, e, newUpdateUnitStage(e))
+	lc, err := localcfg.Load(path)
+	if err != nil {
+		t.Fatalf("the config the step wrote cannot be read back: %v", err)
+	}
+	if !lc.OrchestratorDaemon {
+		t.Errorf("the step re-rendered the unit and left the project out of the daemon's opt-in:\n%s", readFile(t, path))
+	}
+	if !strings.Contains(res.Stages[0].Detail, "opt") {
+		t.Errorf("the step's own line does not say the project was opted in: %q", res.Stages[0].Detail)
+	}
+	// A second run has nothing to write and says nothing about the opt-in,
+	// which is what keeps a repeated `fugaro update` quiet.
+	res, _ = runUnitStage(t, e, newUpdateUnitStage(e))
+	if strings.Contains(res.Stages[0].Detail, "opt") {
+		t.Errorf("a second update says the project was opted in again: %q", res.Stages[0].Detail)
 	}
 }

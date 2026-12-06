@@ -147,18 +147,7 @@ func runOrchestratorRun(cmd *cobra.Command, o *orchestratorRunOptions) error {
 	if err != nil {
 		return err
 	}
-	return cleanHandover(d.start(ctx))
-}
-
-// cleanHandover turns a daemon's own clean exit for a moved binary into a nil
-// error: the process exits 0 so the login unit starts the binary at the path it
-// names (orchestrator_version.go). Under --all the supervisor reads the sentinel
-// itself, to stop every other loop first.
-func cleanHandover(err error) error {
-	if errors.Is(err, errBinaryMoved) {
-		return nil
-	}
-	return err
+	return d.start(ctx)
 }
 
 // orchestratorDaemonFor builds the daemon that drives lc's orchestrator id with
@@ -236,6 +225,12 @@ type orchestratorDaemon struct {
 	interval time.Duration
 	binary   string
 	running  string
+	// handedOver is set by stop when the binary the unit names is no longer the
+	// one this process runs. The daemon's own exit is clean either way, and it
+	// stays clean: this is only what `orchestrator run --all` reads, to stop the
+	// machine's other projects' loops too, so the unit starts the new binary for
+	// every one of them.
+	handedOver bool
 	// beat is how often the wait refreshes the claim while it runs. It is the
 	// lease's own cadence (orchestrator.LeaseBeat) and never a flag: a value
 	// below it is a claim that lapses between beats, and the person's own knob
@@ -1445,16 +1440,17 @@ func (d *orchestratorDaemon) cancelled(ctx context.Context) error {
 }
 
 // stop is the clean exit: the lease is released, so the next daemon starts at
-// once rather than waiting out the TTL, and the process ends with status 0.
-//
-// The sentinel and not nil is what lets the supervisor see the handover and
-// stop the machine's other loops; a single-project run turns it back into a
-// clean exit (cleanHandover), which is the status 0 the unit expects.
+// once rather than waiting out the TTL, and the process ends with status 0 —
+// which is exactly what the unit needs, since a login unit starts the program
+// it names again after any exit. The exit itself is nil and stays nil: the
+// handover is a clean stop, and only the supervisor of several projects has
+// anything to do with it, which is what handedOver is for.
 func (d *orchestratorDaemon) stop(ctx context.Context) error {
 	fmt.Fprintf(d.out, "orchestrator %s: the binary at %s is no longer the one this process runs (%s), so this daemon is exiting cleanly for the unit to start the one at that path\n",
 		safetext.Field(d.id), safetext.Field(d.binary), safetext.Field(d.running))
+	d.handedOver = true
 	d.release(ctx)
-	return errBinaryMoved
+	return nil
 }
 
 // report prints one cycle's outcome.

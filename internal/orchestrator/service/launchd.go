@@ -157,6 +157,44 @@ func xmlText(s string) string {
 	return r.Replace(s)
 }
 
+// Status asks launchctl to print the label's service. A print that fails means
+// the label is not loaded — the same ordinary case Reload's bootout ignores —
+// so it is Loaded false and no error, and `fugaro doctor` has nothing to say
+// about a machine that never installed a unit.
+//
+// The two facts are read out of launchctl's own report: `state` says whether
+// the program is going, and `last exit code` is the status the previous run
+// ended with. A report this release cannot parse leaves the facts at their
+// zero values, which is the safe direction — a check that cannot read a line
+// reports nothing rather than a fault it cannot name.
+func (launchd) Status(ctx context.Context, u Unit) (Status, error) {
+	out, err := managerOutput(ctx, "launchctl", "print", launchdTarget(u))
+	if err != nil {
+		return Status{}, nil
+	}
+	return parseLaunchdStatus(out), nil
+}
+
+// parseLaunchdStatus reads the two facts out of one `launchctl print`: the
+// service's own state line, and the status the run before the last ended with.
+// It is a function of the text and not of the machine, so the parsing is
+// testable without a launchd.
+func parseLaunchdStatus(out string) Status {
+	st := Status{Loaded: true}
+	for _, line := range strings.Split(out, "\n") {
+		line = strings.TrimSpace(line)
+		switch {
+		case strings.HasPrefix(line, "state = "):
+			st.Running = strings.TrimPrefix(line, "state = ") == "running"
+		case strings.HasPrefix(line, "last exit code = "):
+			if n, err := strconv.Atoi(strings.TrimPrefix(line, "last exit code = ")); err == nil {
+				st.LastExit, st.ExitKnown = n, true
+			}
+		}
+	}
+	return st
+}
+
 // launchdDomain is the person's own login domain, the one a launch agent is
 // bootstrapped into: gui/<uid>. Not system/, which is root's and is where this
 // package never goes.

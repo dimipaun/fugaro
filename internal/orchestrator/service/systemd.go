@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/dimipaun/fugaro/internal/localcfg"
@@ -162,6 +163,51 @@ func (systemd) Reload(ctx context.Context, u Unit) error {
 		}
 	}
 	return nil
+}
+
+// Status asks systemd for the unit's active state and the exit status of its
+// last main process. A show that fails means systemd does not know the unit —
+// the ordinary case of a machine that never installed one — so it is Loaded
+// false and no error, exactly as launchd's failed print is.
+//
+// ActiveState active with SubState running is the daemon going; anything else
+// with the unit loaded is the manager between runs, which for a unit set to
+// Restart=always is a program that is stopping as soon as it starts. ExecMainStatus
+// is systemd's own account of the last exit, and a value it does not report
+// leaves ExitKnown false rather than reading as a clean exit.
+func (systemd) Status(ctx context.Context, u Unit) (Status, error) {
+	out, err := managerOutput(ctx, "systemctl", "--user", "show", u.Name,
+		"--property=ActiveState,SubState,ExecMainStatus")
+	if err != nil {
+		return Status{}, nil
+	}
+	return parseSystemdStatus(out), nil
+}
+
+// parseSystemdStatus reads one `systemctl show` out of its own key=value lines.
+// It is a function of the text and not of the machine, so the parsing is
+// testable without a systemd.
+func parseSystemdStatus(out string) Status {
+	st := Status{Loaded: true}
+	active, sub := "", ""
+	for _, line := range strings.Split(out, "\n") {
+		key, value, ok := strings.Cut(strings.TrimSpace(line), "=")
+		if !ok {
+			continue
+		}
+		switch key {
+		case "ActiveState":
+			active = value
+		case "SubState":
+			sub = value
+		case "ExecMainStatus":
+			if n, err := strconv.Atoi(value); err == nil {
+				st.LastExit, st.ExitKnown = n, true
+			}
+		}
+	}
+	st.Running = active == "active" && sub == "running"
+	return st
 }
 
 // Remove stops the daemon and takes the unit out of the login target. Both
