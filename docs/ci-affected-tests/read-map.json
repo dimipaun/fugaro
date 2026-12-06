@@ -7785,6 +7785,7 @@
         "console/tools/scrub-fixture/scrub.ts",
         "deploy/**",
         "deploy/sandbox/.gitignore",
+        "deploy/sandbox/fugaro.yaml",
         "deploy/terraform/**",
         "deploy/terraform/gcp/**",
         "deploy/terraform/gcp/modules/compute/apis.tf",
