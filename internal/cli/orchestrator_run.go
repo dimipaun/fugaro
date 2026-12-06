@@ -1232,12 +1232,11 @@ func (d *orchestratorDaemon) loop(ctx context.Context) error {
 			return d.oneCycle(ctx, err)
 		}
 		if err != nil {
+			// The cycle's own failure was said by report, above. What is left
+			// here is the one failure the daemon does not carry on from.
 			if errors.Is(err, orchestrator.ErrLeaseLost) {
 				fmt.Fprintf(d.out, "orchestrator %s: the lease went to another daemon while a cycle was writing, so this one is stopping\n", safetext.Field(d.id))
 				return nil
-			}
-			if !errors.Is(err, orchestrator.ErrStateMoved) {
-				fmt.Fprintf(d.warn, "orchestrator %s: a cycle failed: %s\n", safetext.Field(d.id), safetext.OneLine(err.Error()))
 			}
 		}
 		if moved, err := d.handOver(ctx); err != nil {
@@ -1415,17 +1414,41 @@ func (d *orchestratorDaemon) stop(ctx context.Context) error {
 }
 
 // report prints one cycle's outcome.
+//
+// A cycle that failed says so here and not silently: what it folded and carried
+// before it failed is on the node, the next cycle re-derives the rest, and the
+// error is the only thing that tells a person which step refused. The two
+// failures the loop answers itself are left out — a lease that went to another
+// machine stops the daemon (the loop's own line), and a node another writer
+// moved is a lost race the next cycle re-derives (ErrStateMoved) — because a
+// line about either would be a second answer to a question already answered.
+//
+// What never fails a cycle is still worth a line: the pauses a launcher would
+// not resume (ResumeErr) and the nodes a compaction could not bring under their
+// size target (Capped). Both are read here for the same reason the outcome line
+// is: a daemon that swallowed them is a daemon nobody can see is stuck.
 func (d *orchestratorDaemon) report(rep orchestrator.Report, err error) {
-	if err != nil {
-		return
+	switch {
+	case err != nil:
+		if !errors.Is(err, orchestrator.ErrLeaseLost) && !errors.Is(err, orchestrator.ErrStateMoved) {
+			fmt.Fprintf(d.warn, "orchestrator %s: a cycle failed: %s\n", safetext.Field(d.id), safetext.OneLine(err.Error()))
+		}
+	default:
+		fmt.Fprintf(d.out, "orchestrator %s: %s (%d folded, %d carried, %d skipped, %d judged)\n", safetext.Field(d.id), safetext.OneLine(string(rep.Outcome)), rep.Folded, rep.Carried, rep.Skipped, rep.Decided)
+		// A judgement that failed is said and not raised: the cycle it was part
+		// of still folded its runs and still carries its items, and what a
+		// person reads here is that one case went unanswered — the fence was not
+		// written, so the next cycle offers the same case to the agent again.
+		if rep.DecideErr != nil {
+			fmt.Fprintf(d.warn, "orchestrator %s: a judgement could not be made: %s\n", safetext.Field(d.id), safetext.OneLine(rep.DecideErr.Error()))
+		}
 	}
-	fmt.Fprintf(d.out, "orchestrator %s: %s (%d folded, %d carried, %d skipped, %d judged)\n", safetext.Field(d.id), safetext.OneLine(string(rep.Outcome)), rep.Folded, rep.Carried, rep.Skipped, rep.Decided)
-	// A judgement that failed is said and not raised: the cycle it was part of
-	// still folded its runs and still carries its items, and what a person
-	// reads here is that one case went unanswered — the fence was not written,
-	// so the next cycle offers the same case to the agent again.
-	if rep.DecideErr != nil {
-		fmt.Fprintf(d.warn, "orchestrator %s: a judgement could not be made: %s\n", safetext.Field(d.id), safetext.OneLine(rep.DecideErr.Error()))
+	for _, c := range rep.Capped {
+		fmt.Fprintf(d.warn, "orchestrator %s: the %s node is over its size target at %d bytes and nothing is left to drop, so its writes are skipped\n",
+			safetext.Field(d.id), safetext.Field(c.Node), c.Bytes)
+	}
+	if rep.ResumeErr != nil {
+		fmt.Fprintf(d.warn, "orchestrator %s: a pause could not be resumed: %s\n", safetext.Field(d.id), safetext.OneLine(rep.ResumeErr.Error()))
 	}
 }
 
