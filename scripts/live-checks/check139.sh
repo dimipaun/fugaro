@@ -849,7 +849,7 @@ step_calls() {
   DISTINCT=$(field_of distinct "$CALLS")
   MODELS=$(field_of models "$CALLS")
   if [ "${ENTRIES:-0}" -eq 0 ]; then
-    unmeasured entries "no model call entry of ${RUN} is in the window: the run did not go through the gateway (an oauth run makes none, and the budget must be on — api-key or vertex), or its entries have aged out (--freshness=${FRESHNESS}, or the view's own retention), or the view this check read is not the one this installation writes to (log-view row above). Pick a gateway run whose entries are still readable, or name the view with CHECK139_LOG_VIEW"
+    unmeasured entries "no model call entry of ${RUN} is in the window: the run did not go through the gateway (an oauth run makes none, and the budget must be on), or its entries have aged out (--freshness=${FRESHNESS}, or the view's own retention), or the view this check read is not the one this installation writes to (log-view row above). Pick a gateway run whose entries are still readable, or name the view with CHECK139_LOG_VIEW"
     STOP=yes
     return 0
   fi
