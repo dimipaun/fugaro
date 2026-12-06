@@ -101,13 +101,13 @@ type poolRefusal struct {
 	message string
 	// class is the wire error this refusal is answered as (server.go's cascade
 	// step). Empty is ErrorStateUnavailable, the class of a refusal about the
-	// CALL or about a document — the auth a call declared against the record,
-	// the crafts' own gaps, the personal half's switch — whose cause a run's
-	// halt cannot be told apart from a state that could not be read.
+	// CALL or about a document — the crafts' own gaps, the personal half's
+	// switch — whose cause a run's halt cannot be told apart from a state that
+	// could not be read.
 	//
 	// ErrorNoCandidateCredentials is set by the walks that narrowed a candidate
-	// LIST to nothing (the repository's own recorded auth): there the state WAS
-	// read, and what it says is that this call has no candidate at all. That is
+	// LIST to nothing: there the state WAS read, and what it says is that this
+	// call has no candidate at all. That is
 	// the answer the class exists for (wire.go's own words), and the tried list
 	// beside it is what names the credentials that were considered — the
 	// owner's installation of 2026-11-14 read a state_unavailable instead and
