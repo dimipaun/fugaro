@@ -27,6 +27,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/policy"
 	"github.com/dimipaun/fugaro/internal/pricing"
 	"github.com/dimipaun/fugaro/internal/recipe"
+	"github.com/dimipaun/fugaro/internal/routing"
 	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -315,17 +316,30 @@ func judgePrices() *pricing.Table {
 	return table
 }
 
+// judgeTable is the project's routing table for the judge model's admission: the
+// entry that matches it reaches it by the route this repository is admitted to
+// (R1, R2). Without one the repository would be on the release-1 bridge, where
+// the arm every run from the default branch takes refuses a provider-served
+// model (RA19) — and the judge model is a provider model by design.
+func judgeTable() routing.Table {
+	return routing.Table{{
+		Match: "judgecorp/*",
+		Chain: []routing.Source{{Kind: routing.KindProvider, Provider: "judgecorp", Admit: []string{admitRepo}}},
+	}}
+}
+
 // judgeLaunchFixture is one launch's resolved facts: the judge model the
-// project layer names, the route that claims it, the table that prices it and
-// the run that would make the calls.
+// project layer names, the route that claims it, the table that prices it, the
+// routing table that reaches it and the run that would make the calls.
 func judgeLaunchFixture() judgeLaunch {
 	return judgeLaunch{
 		Slug: judgeSlug, Repo: admitRepo, Now: judgeClock,
-		Layer:     config.AB{JudgeModel: judgeModel},
-		Config:    admitConfig(),
-		Policy:    admitPolicy(),
-		Providers: judgeProviders(),
-		Prices:    judgePrices(),
+		Layer:        config.AB{JudgeModel: judgeModel},
+		Config:       admitConfig(),
+		Policy:       admitPolicy(),
+		Providers:    judgeProviders(),
+		Prices:       judgePrices(),
+		ModelRouting: judgeTable(),
 	}
 }
 
@@ -942,15 +956,15 @@ func TestJudgeLaunchRefusedWhileOneRuns(t *testing.T) {
 
 // TestJudgeAdmitsItsModel: the judge model passes the same admission a
 // challenger does (A3.2, O2, D556) — the run's allow-list, a provider route
-// whose allow_data_to names this repository, a plain priced model ID and a
-// budget that routes the call. A judge is one more place a pair's code goes, so
-// a model this repository may not send it to is refused at the launch rather
-// than by a judge run that cannot call it. The one reason of its own is a
-// project layer that names no judge model at all: a challenger has a list to
-// fall back on and a judge has none.
+// whose allow_data_to names this repository, a plain priced model ID and the
+// entry of the project's routing table that reaches it (R1, R2). A judge is one
+// more place a pair's code goes, so a model this repository may not send it to
+// is refused at the launch rather than by a judge run that cannot call it. The
+// one reason of its own is a project layer that names no judge model at all: a
+// challenger has a list to fall back on and a judge has none. The budget mode is
+// not one of the questions here: the arm every run from the default branch takes
+// refuses a provider-served model before the mode is asked (R1, RA19).
 func TestJudgeAdmitsItsModel(t *testing.T) {
-	observe := admitPolicy()
-	observe.Mode = policy.ModeObserve
 	narrowed := admitPolicy()
 	narrowed.AllowedModels = []string{admitChampion}
 
@@ -970,10 +984,9 @@ func TestJudgeAdmitsItsModel(t *testing.T) {
 		{name: "a model the run's allow-list leaves out", cfg: admitConfig(), layer: config.AB{JudgeModel: judgeModel}, eff: narrowed, providers: judgeProviders(), prices: judgePrices(), want: ReasonNotAllowed},
 		{name: "a bare alias", cfg: admitConfig(), layer: config.AB{JudgeModel: "sonnet"}, eff: admitPolicy(), providers: judgeProviders(), prices: judgePrices(), want: ReasonVariant},
 		{name: "a model the table cannot price", cfg: admitConfig(), layer: config.AB{JudgeModel: judgeModel}, eff: admitPolicy(), providers: judgeProviders(), prices: &pricing.Table{Models: map[string]pricing.Model{}}, want: ReasonUnpriced},
-		{name: "a provider call under a mode that is not enforce", cfg: admitConfig(), layer: config.AB{JudgeModel: judgeModel}, eff: observe, providers: judgeProviders(), prices: judgePrices(), want: ReasonNeedsEnforce},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			model, ok, why := JudgeAdmit(tc.cfg, tc.layer, admitRepo, nil, tc.eff, tc.providers, tc.prices)
+			model, ok, why := JudgeAdmit(tc.cfg, tc.layer, admitRepo, judgeTable(), tc.eff, tc.providers, tc.prices)
 			if tc.want == "" {
 				if !ok || model != judgeModel || why != "" {
 					t.Errorf("JudgeAdmit = %q %v %q, want %q admitted", model, ok, why, judgeModel)

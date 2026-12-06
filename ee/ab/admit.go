@@ -68,12 +68,21 @@ const (
 	// gateway charges every call from that table, so an unpriced model is
 	// refused rather than guessed at.
 	ReasonUnpriced = "unpriced"
+	// ReasonNeedsAPIKey is a provider-served challenger on a repository the
+	// project's table does not serve: the release-1 bridge (R25), where a run
+	// reaches its models the way every run from the default branch does, with
+	// a job that opens keyless for a provider and so cannot carry the call
+	// (F18, D556's "the job already mounting the route's key"). It is the arm
+	// the default branch takes (A2, R1, RA19) and it reads no credential: it
+	// is asked only where no table serves the repository, because where one
+	// does the entry that matches the model is where its calls go out and the
+	// credential the call runs on is that chain's to say (D3170, R1).
+	ReasonNeedsAPIKey = "needs-api-key"
 	// ReasonNeedsEnforce is a provider-served challenger under a budget mode
 	// that is not enforce: the gateway holds the provider's key and routes the
-	// call, so without it the call would go to Anthropic (F18). It is asked
-	// only where the project publishes no table: where there is one, the entry
-	// that matches the model is where its calls go out and the credential the
-	// call runs on is that chain's to say (D3170, R1).
+	// call, so without it the call would go to Anthropic (F18). Like
+	// ReasonNeedsAPIKey it is asked only where the project's table does not
+	// serve the repository.
 	ReasonNeedsEnforce = "needs-enforce"
 )
 
@@ -84,9 +93,11 @@ const (
 // route's allow_data_to names the repository, and the ID is plain and priced),
 // the pin rule a run under a budget applies to its coder (an explicit model
 // ID, never an alias), and the way this project reaches the model: the entry
-// of its routing table that matches, or, on a project that publishes none, the
-// budget gateway a provider's calls need (D556, F18, D3170). No challenger
-// reaches a provider this repository could not already use.
+// of its routing table that matches, or, on a repository no table serves, the
+// arm every run from the default branch takes — a provider-served challenger
+// is refused there and the budget gateway a provider's calls need answers for
+// a direct model (D556, F18, D3170). No challenger reaches a provider this
+// repository could not already use.
 //
 // Every one of them is a check the run itself makes at bootstrap, which is the
 // point: a challenger admitted here that the run would refuse there would burn
@@ -97,17 +108,17 @@ const (
 // only one of the layers a run resolves:
 //
 //   - eff is the run's own policy merge (internal/policy), which is what the
-//     runner re-reads at bootstrap. Its Mode is the mode a provider's calls
-//     are judged against and its AllowedModels the intersection of every list
-//     that was written — the project's ceiling included, which is where a
-//     project config's budget.mode: enforce lives. Reading the file's own
-//     budget block instead would refuse every provider challenger as
-//     needs-enforce on an installation whose runs all enforce, and would admit
-//     a model the published list drops. The routing switch is the one other
-//     half of the runner's own allow-list check (config.CheckAllowed) that
-//     this does not mirror: a challenger spelled as a route's own ID is
-//     refused here even where the switch would route it, which is the safe
-//     direction and never a launched arm.
+//     runner re-reads at bootstrap. Its AllowedModels is the intersection of
+//     every list that was written — the project's ceiling included — so
+//     reading the file's own budget block instead would admit a model the
+//     published list drops. Its Mode is the mode a provider's calls are judged
+//     against, read off the merge for the same reason; the arm the default
+//     branch takes refuses a provider-served challenger before that judgement
+//     (R1, RA19), so on a bridge the mode decides no admission here. The
+//     routing switch is the one other half of the runner's own allow-list
+//     check (config.CheckAllowed) that this does not mirror: a challenger
+//     spelled as a route's own ID is refused here even where the switch would
+//     route it, which is the safe direction and never a launched arm.
 //   - table is the project's routing table, published (RT4) and read by this
 //     installation's launcher. It is what the repository's access used to
 //     answer where it serves the repository: there the models are reached by
@@ -115,7 +126,9 @@ const (
 //     is the question and the file's agent block says nothing about it. Where
 //     it serves nothing — a project that publishes no table, and one whose
 //     every source is admitted to another repository — the repository is on
-//     the release-1 bridge (R25) and the gateway check below is its answer.
+//     the release-1 bridge (R25) and the arm every run from the default branch
+//     takes answers it (R1): a provider-served challenger is refused there, a
+//     direct model passes to the gateway check below.
 //     Which of the two it is is infra.ChainServes' answer, and it is the same
 //     split the run's own gate makes (internal/cli's chainRoutingGate, through
 //     ChainPlanFor(...).Serves) and the one a repository root's plan reads.
@@ -202,12 +215,12 @@ func admitAgainst(cfg config.Config, layer config.AB, repo string, table routing
 // refuseModel is why this repository may not send its code to model as a coder
 // in this run, in the closed vocabulary above, or "" when it may: the run's
 // allow-list, the provider policy, the pin rule and the way the project reaches
-// the model — its routing table's chain where it publishes one, the gateway a
-// provider's call needs where it does not. It is the per-model half of Admit,
-// and it is the same half the judge model passes (A5.2's JudgeAdmit, O2): a
-// judge is one more place a pair's code goes, so it answers to the same rule a
-// challenger does, and the two callers share it rather than each keeping a copy
-// that could drift.
+// the model — its routing table's chain where it serves the repository, the arm
+// every run from the default branch takes where it does not. It is the
+// per-model half of Admit, and it is the same half the judge model passes
+// (A5.2's JudgeAdmit, O2): a judge is one more place a pair's code goes, so it
+// answers to the same rule a challenger does, and the two callers share it
+// rather than each keeping a copy that could drift.
 //
 // The first parameter is the repository's own file, and it is not read here:
 // nothing this function asks is a fact about it any more, and it stays only
@@ -245,25 +258,54 @@ func refuseModel(_ config.Config, model, repo string, table routing.Table, eff p
 	// ChainPlanFor), and the answer is not "a project that publishes a table":
 	// a repository no source of it admits — the state MG1's migration leaves a
 	// repository it cannot place — runs on the release-1 bridge exactly as it
-	// did (R25, D3196), so its challengers are judged by the gateway check below
-	// and not refused as unrouted. Judging by the table alone would refuse every
-	// arm of such a repository for a run that proceeds.
+	// did (R25, D3196), so its challengers are judged by the arm below and not
+	// refused as unrouted. Judging by the table alone would refuse every arm of
+	// such a repository for a run that proceeds.
 	//
-	// The gateway check is the bridge's whole answer, and no rule here refuses
-	// a provider-served challenger for the credential a run holds: which
-	// credential carries a provider's call is the project's routing's to say,
-	// and on a bridge there is no table to say it (the owner's ruling of
-	// 2026-11-28, config.CheckProviderGateway's own note).
+	// On the bridge the run has no table to say which credential carries a
+	// provider's call, so the arm every run from the default branch takes
+	// answers: a provider-served pin is refused (R1, RA19), and a direct model
+	// passes to the gateway check behind it, which is the other half of the
+	// bridge's answer (F18, D556).
 	if infra.ChainServes(table, repo) {
 		if chainServes(table, model, repo) {
 			return ""
 		}
 		return ReasonUnrouted
 	}
+	if needsProviderKey(agent, providers) {
+		return ReasonNeedsAPIKey
+	}
 	if ps := config.CheckProviderGateway(agent, "", providers, policyMode(eff)); len(ps) > 0 {
 		return ReasonNeedsEnforce
 	}
 	return ""
+}
+
+// needsProviderKey reports whether a pin this run judges is served by a
+// provider on the release-1 bridge, where the job opens keyless for one and so
+// cannot carry the call: a repository the table serves reaches its models by
+// that table and by nothing else (R1, R2), so the entry that matches the model
+// is its answer there and this is never asked.
+//
+// It is the `vertex` arm of the credential switch this file used to read, kept
+// as the arm was once the read is gone (R1, RA19): a provider-served challenger
+// on a bridge is refused, which is the answer every run from the default branch
+// already got (A2, A3). The arm's premise is the job's own mount rule rather
+// than a credential now, and an arm that is wrong is a finding to report and
+// not to fix here (R1).
+//
+// It is the bridge's own reading (D3196, R25) and not a rule about the run's
+// model path: a run's pins are what a challenger's arm would pin, and the four
+// slots are the ones the run's own checks judge — of which a judged agent
+// carries the challenger's model alone (coderAgent, F19).
+func needsProviderKey(a config.Agent, providers map[string]config.ModelProvider) bool {
+	for _, m := range []string{a.ModelFor(config.RoleCoder), a.ModelFor(config.RoleReviewer), a.Models.Background, a.VisionModel()} {
+		if _, _, ok := config.ProviderFor(providers, m); ok {
+			return true
+		}
+	}
+	return false
 }
 
 // chainServes reports whether the project's table reaches model for repo: the
