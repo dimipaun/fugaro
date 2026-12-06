@@ -1040,11 +1040,12 @@ case_doctor_slow() {
   # doctor takes about a minute on a real installation, so it gets a bound of
   # its own (CHECK740_DOCTOR_SECONDS, default 300) while every other call keeps
   # CHECK740_CALL_SECONDS (default 60). Both are scaled down here by the same
-  # factor, 12: the fake sleeps 8 s, past the 5 s the other calls get and inside
-  # the 25 s doctor gets. On a script without that bound the call is killed at
-  # 5 s, the run stops before it launches anything, and this case is red.
-  printf '8\n' >"$dir/state/doctor.sleep"
-  RUN740_ENV=(CHECK740_CALL_SECONDS=5 CHECK740_DOCTOR_SECONDS=25)
+  # factor, 10: the fake sleeps 10 s, past the 6 s the other calls get and
+  # inside the 30 s doctor gets. On a script without that bound the call is
+  # killed at 6 s, the run stops before it launches anything, and this case is
+  # red.
+  printf '10\n' >"$dir/state/doctor.sleep"
+  RUN740_ENV=(CHECK740_CALL_SECONDS=6 CHECK740_DOCTOR_SECONDS=30)
   run740 --installation "$INSTALLATION" --repo "$REPO"
   expect_status "$status" 0 "doctor-slow: a doctor that outlives every other call's bound is still answered"
   expect_fact installation PASS "doctor-slow"
@@ -1057,7 +1058,7 @@ case_doctor_bound() {
   # A doctor that outlives even its own bound stops the run, and the stop says
   # the bound and the variable that raises it -- not 'run it yourself'.
   printf '30\n' >"$dir/state/doctor.sleep"
-  RUN740_ENV=(CHECK740_CALL_SECONDS=5 CHECK740_DOCTOR_SECONDS=3)
+  RUN740_ENV=(CHECK740_CALL_SECONDS=6 CHECK740_DOCTOR_SECONDS=3)
   run740 --installation "$INSTALLATION" --repo "$REPO"
   expect_status "$status" 2 "doctor-bound"
   expect_contains "$out" "did not answer within 3s" "doctor-bound: the stop says the bound"
