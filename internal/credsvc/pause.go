@@ -527,23 +527,50 @@ func resumeValid(run string) bool {
 // record the paused run's own container left in its bucket, which is a hostile
 // agent's (R23, F52).
 func (s *Server) grantResume(ctx context.Context, w http.ResponseWriter, caller grantCaller, req SlipGrantRequest) {
+	refuse := func(status int, typ, message string) {
+		s.refuseGrant(ctx, w, caller.Account, status, typ, message)
+	}
 	if caller.Sub != "" {
 		// A person's or a roster service account's grant is an ordinary
 		// launch's and never a resume's: a resume is the resident orchestrator's
 		// act (D3186, R13), and a launcher that names `resumes` is asking this
 		// service to continue a chain on another person's tokens.
-		s.refuseGrant(ctx, w, caller.Account, StatusRequestRefused, ErrorRequestRefused, requestRefused+
+		refuse(StatusRequestRefused, ErrorRequestRefused, requestRefused+
 			"only the resident orchestrator's class may take a run's grant with `resumes`, and this caller's class is admitted the grant of a new run alone")
 		return
 	}
+	s.resumeGrant(ctx, w, pauseResumeAsk{caller: caller, req: req}, refuse)
+}
+
+// pauseResumeAsk is one ask to continue a pause: the caller the service verified, the
+// grant it names, and — for the launcher-class route and for it alone — the
+// principal the pause must have been recorded for.
+//
+// The launcher field is nil for the orchestrator's ask, whose authority is its
+// class and the record itself, and set for the manual route's (`fugaro resume`),
+// whose whole authority is that the caller is the pause's own launcher (D3197's
+// mirror, D3186 revisited). Every other rule below is one rule for both, so the
+// two ways a pause is resumed cannot come apart.
+type pauseResumeAsk struct {
+	caller   grantCaller
+	req      SlipGrantRequest
+	launcher *routing.Principal
+}
+
+// resumeGrant is the whole of what resuming a pause is, whichever caller asked:
+// the pause's own rules, the once-only mark, and the resumed run's slip. The
+// refuse callback is the asking route's own, because the audit line and the
+// message a caller reads belong to the route it knocked on and to nothing else.
+func (s *Server) resumeGrant(ctx context.Context, w http.ResponseWriter, ask pauseResumeAsk, refuse func(status int, typ, message string)) {
+	req := ask.req
 	if !resumeValid(req.Resumes) || req.Resumes == req.Run {
-		s.refuseGrant(ctx, w, caller.Account, StatusRequestRefused, ErrorRequestRefused, requestRefused+
+		refuse(StatusRequestRefused, ErrorRequestRefused, requestRefused+
 			"the grant names no run id it continues, and a resumed run continues the pause of another run")
 		return
 	}
 	store := s.pauseStore()
 	if store == nil {
-		s.refuseGrant(ctx, w, caller.Account, StatusUnavailable, ErrorStateUnavailable,
+		refuse(StatusUnavailable, ErrorStateUnavailable,
 			"this service holds no record of the pauses it decided")
 		return
 	}
@@ -552,24 +579,33 @@ func (s *Server) grantResume(ctx context.Context, w http.ResponseWriter, caller 
 	switch {
 	case err != nil:
 		s.log.Error("credsvc: the pause of a resumed run could not be read", "repository", req.Slug, "run", req.Resumes, "error", err)
-		s.refuseGrant(ctx, w, caller.Account, StatusUnavailable, ErrorStateUnavailable, "the pause this grant continues could not be read")
+		refuse(StatusUnavailable, ErrorStateUnavailable, "the pause this grant continues could not be read")
 		return
 	case !found:
-		s.refuseGrant(ctx, w, caller.Account, StatusRequestRefused, ErrorRequestRefused, requestRefused+
+		refuse(StatusRequestRefused, ErrorRequestRefused, requestRefused+
 			"this service recorded no pause of that run, so there is nothing for this grant to continue")
+		return
+	case ask.launcher != nil && rec.Launcher != *ask.launcher:
+		// The manual route's own check (D3197's mirror): the launcher asks this
+		// service to resume a pause it took, and only that launcher may. It is
+		// asked BEFORE the pause's own rules so that a caller who is not the
+		// launcher is told that, and not the state of another person's chain.
+		refuse(StatusRequestRefused, ErrorRequestRefused, requestRefused+pauseResumeNotTheirs)
 		return
 	case rec.Cancelled:
 		// The launcher's own cancel (D3197): a pause that was cancelled is
 		// never resumed.
-		s.refuseGrant(ctx, w, caller.Account, StatusRequestRefused, ErrorRequestRefused, requestRefused+
+		refuse(StatusRequestRefused, ErrorRequestRefused, requestRefused+
 			"the pause this grant continues was cancelled by its launcher, so nothing resumes it")
 		return
 	case rec.ResumedBy != "":
-		s.refuseGrant(ctx, w, caller.Account, StatusRequestRefused, ErrorRequestRefused, requestRefused+
+		refuse(StatusRequestRefused, ErrorRequestRefused, requestRefused+
 			"the pause this grant continues has already been resumed, and a pause is resumed once")
 		return
 	case now.UnixMilli() < rec.ResumeAt:
-		s.refuseGrant(ctx, w, caller.Account, StatusRequestRefused, ErrorRequestRefused, requestRefused+
+		// The instant is the service's own and the answer names it, so a caller
+		// that asked early knows when to ask again (fugaro resume).
+		refuse(StatusRequestRefused, ErrorRequestRefused, requestRefused+
 			"the pause this grant continues is not due yet, and the instant it is due at is this service's own")
 		return
 	case rec.Launcher.Kind == routing.PrincipalServiceAccount:
@@ -578,7 +614,7 @@ func (s *Server) grantResume(ctx context.Context, w http.ResponseWriter, caller 
 		// slip would be one every call of it fails to audit, which is a run that
 		// dies at its first model call: refused here rather than granted into a
 		// record nothing can serve.
-		s.refuseGrant(ctx, w, caller.Account, StatusRequestRefused, ErrorRequestRefused, requestRefused+
+		refuse(StatusRequestRefused, ErrorRequestRefused, requestRefused+
 			"the pause this grant continues was taken by a service account's run, and a resumed run's grant records the launcher it serves as a launcher's own account id")
 		return
 	}
@@ -587,7 +623,7 @@ func (s *Server) grantResume(ctx context.Context, w http.ResponseWriter, caller 
 	// can belong to: a name of another account's is refused here exactly as it is
 	// on an ordinary grant (R7).
 	if err := checkGrantedNames(req.Credentials, rec.Launcher.ID); err != nil {
-		s.refuseGrant(ctx, w, caller.Account, StatusRequestRefused, ErrorRequestRefused, requestRefused+err.Error())
+		refuse(StatusRequestRefused, ErrorRequestRefused, requestRefused+err.Error())
 		return
 	}
 	// The pool the resumed run's credentials are decided from is the one the
@@ -595,29 +631,31 @@ func (s *Server) grantResume(ctx context.Context, w http.ResponseWriter, caller 
 	// launch named (PL6, D3191): the orchestrator's designation decides nothing.
 	pool, _, err := designatedPool(ctx, rec.Launcher, rec.Pool)
 	if err != nil {
-		s.refuseGrant(ctx, w, caller.Account, StatusUnavailable, ErrorStateUnavailable,
+		refuse(StatusUnavailable, ErrorStateUnavailable,
 			"the pool a resumed run draws on could not be resolved")
 		return
 	}
 	// The mark of use is taken BEFORE the slip is written, so that two asks in
 	// one instant cannot both be granted: the loser is refused by the record it
 	// read again under the compare-and-set, and the winner's mark is what
-	// carries the chain forward.
+	// carries the chain forward. It is also what makes the manual route and the
+	// orchestrator's tick mutually exclusive — the second ask, whoever makes it,
+	// is refused here.
 	if err := store.Resume(ctx, req.Slug, req.Resumes, req.Run, now); err != nil {
 		s.log.Error("credsvc: the pause of a resumed run could not be marked resumed", "repository", req.Slug, "run", req.Resumes, "error", err)
 		if pauseRefusalIsAsk(err) {
-			s.refuseGrant(ctx, w, caller.Account, StatusRequestRefused, ErrorRequestRefused, requestRefused+
+			refuse(StatusRequestRefused, ErrorRequestRefused, requestRefused+
 				"the pause this grant continues was taken by another ask in this instant")
 			return
 		}
-		s.refuseGrant(ctx, w, caller.Account, StatusUnavailable, ErrorStateUnavailable,
+		refuse(StatusUnavailable, ErrorStateUnavailable,
 			"the pause this grant continues could not be marked resumed")
 		return
 	}
 	id, err := newSlipID()
 	if err != nil {
 		s.log.Error("credsvc: a slip id could not be drawn", "error", err)
-		s.refuseGrant(ctx, w, caller.Account, StatusUnavailable, ErrorStateUnavailable, "no slip could be written for this call")
+		refuse(StatusUnavailable, ErrorStateUnavailable, "no slip could be written for this call")
 		return
 	}
 	runtime := clampRuntime(req.MaxRuntimeSeconds)
@@ -639,7 +677,7 @@ func (s *Server) grantResume(ctx context.Context, w http.ResponseWriter, caller 
 	}
 	if err := s.cfg.Slips.Create(ctx, sl); err != nil {
 		s.log.Error("credsvc: a resumed run's slip could not be written", "slip", id, "run", req.Run, "repository", req.Slug, "error", err)
-		s.refuseGrant(ctx, w, caller.Account, StatusUnavailable, ErrorStateUnavailable, "no slip could be written for this call")
+		refuse(StatusUnavailable, ErrorStateUnavailable, "no slip could be written for this call")
 		return
 	}
 	s.log.Info("credsvc: a resumed run was granted", "slip", id, "run", req.Run, "resumes", req.Resumes,
@@ -647,7 +685,7 @@ func (s *Server) grantResume(ctx context.Context, w http.ResponseWriter, caller 
 	body, err := json.Marshal(SlipGrantResponse{Slip: id, MaxRuntimeSeconds: int64(runtime.Seconds())})
 	if err != nil {
 		s.log.Error("credsvc: the grant's answer could not be built", "error", err)
-		s.refuseGrant(ctx, w, caller.Account, StatusUnavailable, ErrorStateUnavailable, "the grant's answer could not be built")
+		refuse(StatusUnavailable, ErrorStateUnavailable, "the grant's answer could not be built")
 		return
 	}
 	writeSlipAnswer(w, body)
