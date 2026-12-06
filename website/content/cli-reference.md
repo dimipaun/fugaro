@@ -6206,8 +6206,8 @@ vocabulary — approving a work item or a plan's items, setting the goal,
 closing a decision — on the person's behalf, and it asks nothing.
 import loads one of two documents: a plan's graph, which becomes the
 work items of the plan's own node, or the one-time session dump,
-validated as a patch and refused the person's own ops: no dump approves
-work, and no import approves anything.
+validated as a patch and refused the daemon's own bookkeeping: a plan's
+items arrive unapproved, and a dump lands what a session may land.
 
 A command acts on the project's own orchestrator unless --name names one
 of its named ones: `--name night` is the orchestrator `<project>~night`,

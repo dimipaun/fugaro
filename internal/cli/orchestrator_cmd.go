@@ -212,8 +212,8 @@ func newOrchestratorCmd() *cobra.Command {
 			"closing a decision — on the person's behalf, and it asks nothing.\n" +
 			"import loads one of two documents: a plan's graph, which becomes the\n" +
 			"work items of the plan's own node, or the one-time session dump,\n" +
-			"validated as a patch and refused the person's own ops: no dump approves\n" +
-			"work, and no import approves anything.\n\n" +
+			"validated as a patch and refused the daemon's own bookkeeping: a plan's\n" +
+			"items arrive unapproved, and a dump lands what a session may land.\n\n" +
 			"A command acts on the project's own orchestrator unless --name names one\n" +
 			"of its named ones: `--name night` is the orchestrator `<project>~night`,\n" +
 			"with its own node and its own daemon, and the project half is always the\n" +
