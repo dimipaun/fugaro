@@ -1444,7 +1444,7 @@ func (d *orchestratorDaemon) report(rep orchestrator.Report, err error) {
 		}
 	}
 	for _, c := range rep.Capped {
-		fmt.Fprintf(d.warn, "orchestrator %s: the %s node is over its size target at %d bytes and nothing is left to drop, so its writes are skipped\n",
+		fmt.Fprintf(d.warn, "orchestrator %s: the %s node is %d bytes with nothing droppable left, so its writes are skipped\n",
 			safetext.Field(d.id), safetext.Field(c.Node), c.Bytes)
 	}
 	if rep.ResumeErr != nil {
