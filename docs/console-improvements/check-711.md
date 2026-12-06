@@ -133,3 +133,8 @@ moved onto the read list is caught (the mutation that proves "no write row was s
 
 The timings themselves cannot be: they are facts about your installation, which is why this document exists, and
 why the plan asks you to run it twice.
+
+## Result, 2026-12-06 (owner, 0.34.4, installation `fugaro`)
+
+34 reads, cold then warm; nothing is cached (warm equals cold). The three slowest by cold time, which decide the `--stream` candidates (D2906): `doctor --json` 78 s (38 KB), `plan status --json` 55 s (311 KB), `seats --json` 17 s (824 bytes); then `runs ls --json` 13 s (424 KB) and `runs stats --json` 7 s. Every other read is under 6 s. Seven rows took no timing: `diagnose`, `logs --json` and `logs --url` need a run ID; `project repos status`, `runs ls --stream` and `setup --plan-only` were refused by their own argument rules.
+
