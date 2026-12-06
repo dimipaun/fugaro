@@ -1452,7 +1452,8 @@ func RemoveMailboxKeychainItems(doc []byte, uids []string) ([]byte, error) {
 
 // CredentialsService is the credentials service block: the installation's own
 // Cloud Run service, as the launcher needs it (docs/credentials-service,
-// D146/D147). One field, and one is all a launcher reads.
+// D146/D147). One field of it is what a launcher reads, and the other is one
+// machine's record of a deploy.
 //
 // The block's PRESENCE is the opt-in — `fugaro run` puts the URL on a job only
 // when it is there — so an absent block and a block with an empty url are the
@@ -1475,6 +1476,26 @@ type CredentialsService struct {
 	// that is a caller whose ID token is minted for an audience no revision
 	// answers to.
 	URL string `yaml:"url"`
+
+	// RepoClaimDeployedAt is when this machine's `fugaro update` first found
+	// the installation served by a release whose service signs the repository
+	// claim (the claim the launcher sends and the service re-checks, T2 of
+	// docs/credentials-identity-repo), as an RFC3339 UTC instant. The release
+	// that drops the repository table reads it as the age of the claim: it
+	// refuses to deploy until this time is older than the longest an identity
+	// minted without the claim can live (169 h 5 min), so a run in flight at
+	// the upgrade keeps resolving through the table (R1, F5).
+	//
+	// It is written once and never moves: the run that finds it set leaves it
+	// alone, on this release and every later one, because a value that moved
+	// forward would hold the table back for as long as the installation is
+	// updated. An absent value is "no such deploy is recorded here" — the state
+	// of a machine that has not run an update of this release or a later one,
+	// and one the release above refuses rather than guesses at (U6) — and it is
+	// never published: it is a fact of the machine that deployed, not of the
+	// installation's service, whose age every other machine's own record dates
+	// from its own first update.
+	RepoClaimDeployedAt string `yaml:"repo_claim_deployed_at,omitempty"`
 }
 
 // IntakeService is the secrets intake block: the installation's own intake

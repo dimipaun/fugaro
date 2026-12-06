@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/blobx"
@@ -339,6 +340,94 @@ func TestUpdateSetsCredentialsServiceOnEveryInstallation(t *testing.T) {
 	// service is on and every launch goes out without the address.
 	if got := localConfigOf(t, r).CredentialsService; got == nil || got.URL != credentialsServiceURL {
 		t.Errorf("the project config records credentials_service = %+v, want the service's URL %s\n%s", got, credentialsServiceURL, s)
+	}
+}
+
+// repoClaimDeployAt is the deploy time a fixture writes into a config the way a
+// run of an earlier release left it: an instant no run of this test can
+// produce, so a value that matches it was carried and not stamped again.
+const repoClaimDeployAt = "2026-01-02T03:04:05Z"
+
+// TestUpdateRecordsTheRepoClaimDeploy is T13's red step. The run that gives an
+// installation a credentials service that signs the repository claim (T2)
+// writes down when it did so, in the installation's own credentials-service
+// block, and no later run moves the value.
+//
+// The record is the phase-2 release's gate (R1): it refuses to drop the
+// repository table until this time is older than the longest an identity minted
+// without the claim can live (169 h 5 min), so a run in flight at the upgrade
+// keeps resolving through the table. Both directions are defects the phase-2
+// gate would act on: a value that moved forward on every update would refuse
+// phase 2 forever, and one written before the service really carried the claim
+// would let phase 2 in under a run that still needs the table.
+func TestUpdateRecordsTheRepoClaimDeploy(t *testing.T) {
+	r := credentialsRig(t)
+	r.setPlanAt(t, "installation", installationCredentialsPlan("create", r.credentialsRef())...)
+	credentialsOutputs(t, r)
+	if _, errOut, err := executeStdin(t, "", "update"); err != nil {
+		t.Fatalf("an ordinary update of an installation with no credentials service failed: %v\n%s", err, errOut)
+	}
+	block := localConfigOf(t, r).CredentialsService
+	if block == nil || block.RepoClaimDeployedAt == "" {
+		t.Fatalf("the project config records credentials_service = %+v, want the time of the run that deployed a service which signs the repository claim", block)
+	}
+	if _, err := time.Parse(time.RFC3339, block.RepoClaimDeployedAt); err != nil {
+		t.Errorf("the recorded deploy time is %q, want an RFC3339 instant: %v", block.RepoClaimDeployedAt, err)
+	}
+	// The published copy carries no record. It is one machine's fact, and a
+	// teammate whose Fugaro is older than this release refuses the whole shared
+	// config over a field it does not know (ParseShared is strict, and
+	// localcfg's TestAnOlderSharedConfigStillDecodes is the lockout that rule
+	// exists to prevent).
+	shared, err := localConfigOf(t, r).Shared().Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(shared), "repo_claim_deployed_at") {
+		t.Errorf("the published shared config carries the local record:\n%s", shared)
+	}
+	// And a later run leaves the value where the run that deployed the service
+	// put it.
+	if _, errOut, err := executeStdin(t, "", "update"); err != nil {
+		t.Fatalf("the update after the one that deployed the service failed: %v\n%s", err, errOut)
+	}
+	if got := localConfigOf(t, r).CredentialsService.RepoClaimDeployedAt; got != block.RepoClaimDeployedAt {
+		t.Errorf("the recorded deploy time moved on a second update: %q, want %q", got, block.RepoClaimDeployedAt)
+	}
+}
+
+// TestALaterReleaseKeepsTheRepoClaimDeploy: an installation that carries the
+// record and whose service this run MOVES onto a later release's image keeps
+// the time it had (R1). The move is work on the same block, and it is the run
+// most likely to date the deploy again — the one the phase-2 release is
+// installed by.
+func TestALaterReleaseKeepsTheRepoClaimDeploy(t *testing.T) {
+	r := credentialsRigAt(t, "1.2.4")
+	r.setPlanAt(t, "installation", installationCredentialsPlan("update", r.credentialsRef())...)
+	credentialsOutputs(t, r)
+	seedCredentialsService(t, r, oldCredentialsRef("1.2.3"))
+	// The record a run of the release behind wrote, in the machine's own config
+	// as writeConfig leaves it: the address from the outputs, beside the time
+	// the service was deployed.
+	lc := localConfigOf(t, r)
+	lc.CredentialsService = &localcfg.CredentialsService{URL: credentialsServiceURL, RepoClaimDeployedAt: repoClaimDeployAt}
+	data, err := lc.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(r.cfg, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, errOut, err := executeStdin(t, "", "update"); err != nil {
+		t.Fatalf("one update that moves the installation's service onto this release's image failed: %v\n%s", err, errOut)
+	}
+	// The run had the work to do: without the move, the record could have been
+	// left alone by a run that touched nothing.
+	if got := credentialsServiceEntry(t, r)["image"]; got != r.credentialsRefAt("1.2.4") {
+		t.Fatalf("credentials_service.image = %v, want %s: this run was to move the service onto this release's image, so the record is asserted about the run that did", got, r.credentialsRefAt("1.2.4"))
+	}
+	if got := localConfigOf(t, r).CredentialsService.RepoClaimDeployedAt; got != repoClaimDeployAt {
+		t.Errorf("the recorded deploy time is %q, want the %q the installation's config already held: a run that moves the image dates the first deploy of a service that signs the claim no more than any other", got, repoClaimDeployAt)
 	}
 }
 
