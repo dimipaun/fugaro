@@ -512,15 +512,13 @@ func (e *cloudEnv) launchTicketRequest(ctx context.Context, slug string, spec *t
 		Workflow: spec.Workflow, Purpose: purpose,
 	}
 	if e.issuerAttempt != "" || spec.Resumes != "" {
-		// An orchestrator's ask may name no context repository at all (D3136),
-		// and LM24's check refuses one that does: the reference it carries is
-		// what makes it an orchestrator's ask, and the run it re-issues is
-		// signed for the run and its branch alone. The plan's decision, not this
-		// file's — and a run the resident re-issues reads no context repository.
-		// A resume is the same class's ask for the same reason (D3189): the
-		// reference to the pause it continues is what makes its ask the
-		// orchestrator's, and what such an ask may be issued is the chain it
-		// continues and nothing beside it.
+		// A run the resident re-issues reads no context repository (D3136): the
+		// reference its ask carries is what makes it the orchestrator's, and
+		// LM24's check refuses such an ask that names one. A resume applies the
+		// same rule whichever identity asks it — the daemon's pass and the
+		// launcher's own hand resume (D3189, D3186 revisited) — so the resumed
+		// run is issued the chain it continues and nothing beside it, exactly as
+		// the daemon's own resume would issue it.
 		req.ContextRepos = nil
 	}
 	// The pause this launch continues (D3189), which the TICKET route admits to
