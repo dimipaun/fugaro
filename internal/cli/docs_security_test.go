@@ -61,7 +61,7 @@ func TestSecurityMdStatesTheModelAndItsLimits(t *testing.T) {
 		"on a run the table serves nowhere — where there is no dollar cap and `enforce` is refused outright",
 		"roles/storage.objectAdmin",
 		"it can read the token from the runner's `/proc`",
-		"The one run without a gateway — a run the credentials service does not serve — has no routing check at all",
+		"The one run without a gateway — one that goes out on a subscription's own token and that the credentials service does not serve — has no routing check at all",
 		// The shared-image key's limit, which the design's C6 text repeats: the
 		// integrity rules keep two repositories from sharing an image built
 		// from two different artifacts, and they are not a boundary between
