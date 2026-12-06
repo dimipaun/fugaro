@@ -6254,11 +6254,15 @@ back under its compact target. It is the way out of a node over its size
 target, where every other write is refused: it only ever shrinks, so it lands
 where nothing else can, and it drops nothing a live reader needs.
 
-The daemon runs it by itself, before each tick's fold, so a node corrects
-itself with no person. This command is the same compaction by hand. --dry-run
-prints what it would drop and writes nothing; a node already under the target
-is left alone and no revision is spent. There is no confirmation and nothing
-waits on stdin.
+The daemon runs it by itself, before each tick's fold and over every node it
+works, so a node corrects itself with no person. This command is the same
+compaction by hand. --dry-run prints what it would drop and writes nothing; a
+node already under the target is left alone and no revision is spent. There is
+no confirmation and nothing waits on stdin.
+
+--plan compacts one imported plan's node — `--plan job-model` is the node the
+plan's items live in — and --backlog the standing backlog's, each beside the
+state node and each with its own size target (D2735). Give at most one of them.
 
 --name compacts one of the project's named orchestrators instead of the
 project's own: `--name night` compacts `<project>~night`.
@@ -6269,12 +6273,14 @@ Flags:
 
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
+| `--backlog` | bool | `false` | no | compact the standing backlog's node |
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
 | `--dry-run` | bool | `false` | no | print what a compaction would drop and write nothing |
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
 | `-h`, `--help` | bool | `false` | no | help for compact |
 | `--json` | bool | `false` | no | print machine-readable output |
 | `--name` | string | "" | no | which of the project's orchestrators to act on: `--name night` is the named orchestrator <project>~night, and no --name is the project's own |
+| `--plan` | string | "" | no | compact one imported plan's node, named by the plan's folder under `docs/` |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
 
