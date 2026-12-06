@@ -55,6 +55,7 @@ Subcommands:
 - `fugaro models` -- Show the models this project can run, and where each is served
 - `fugaro orchestrator` -- Read and patch the project's orchestrator state
 - `fugaro pair` -- Pair a phone with this installation
+- `fugaro pause` -- Ask a running run to suspend itself
 - `fugaro plan` -- Read a plan's graph artifact
 - `fugaro project` -- The project's policy, its allow-list and the repositories enrolled
 - `fugaro reaper` -- Sweep the Batch jobs and VMs a run has leaked
@@ -6858,6 +6859,52 @@ Flags:
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
 | `--uid` | string | "" | no | the uid of the device to revoke (m~…), which is the node's key |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro pause`
+
+Ask a running run to suspend itself
+
+Ask RUN (a full run ID, or <repo-slug>/<run-id>) to suspend itself.
+
+The run reads the ask at its next quiet point and then suspends exactly as
+it does when a credential is exhausted: it saves its session, commits and
+pushes the work in progress, tells the installation's credentials service
+that it has saved, and ends paused. The resident orchestrator resumes it at
+the instant this command records — one hour from now unless --until or --for
+names another — as a new run that carries the paused one's session on.
+
+Only the run's own launcher may ask: the credentials service holds the
+caller it verifies to the launcher its launch recorded, and a stranger's ask
+is refused. A run in a stage a resumed run cannot enter (finalize, writeback)
+is refused with the stage named, and so are a run that has already ended and
+one that is already paused, which its own instant resumes.
+
+Given an ending (the last four or more characters of a run ID), pause asks
+nothing: as cancel does, it looks the ending up among the active runs and
+refuses with the full run IDs it names.
+
+pause prints the instant the run is recorded to come back at and returns at
+once; it never waits for the run to suspend, and what became of the ask is in
+the run's own record.
+
+Usage: `fugaro pause RUN`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--for` | string | "" | no | how long the run should stay paused, as a duration such as 90m or 4h |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `-h`, `--help` | bool | `false` | no | help for pause |
+| `--json` | bool | `false` | no | print the request's record as JSON |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
+| `--until` | string | "" | no | the instant the run should come back at, as an RFC 3339 time (default: one hour from now) |
 
 Subcommands:
 
