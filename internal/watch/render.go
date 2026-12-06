@@ -426,8 +426,10 @@ func (r *rend) connSegs(v View) []seg {
 
 func (r *rend) keyLine(tier int, keys, live, filterAll bool) string {
 	sel := "↑↓ select"
+	combo := "K/R kill·resume"
 	if r.g.ell == "..." { // --ascii
 		sel = "Up/Down select"
+		combo = "K/R kill|resume"
 	}
 	// The filter note leads (design generic-tool §10.3): line() clips later
 	// segments first, so this is the one part of the line a narrow width
@@ -439,7 +441,7 @@ func (r *rend) keyLine(tier int, keys, live, filterAll bool) string {
 	case tier == 3:
 		parts = append(parts, sel, "space expand", "x dismiss", "PgUp/PgDn scroll", "? help", "q quit")
 	case tier == 2 && keys:
-		parts = append(parts, sel, "space expand", "x dismiss", "K/R kill·resume", "? help", "q quit")
+		parts = append(parts, sel, "space expand", "x dismiss", combo, "? help", "q quit")
 	case tier == 2:
 		parts = append(parts, sel, "space expand", "x dismiss", "? help", "q quit")
 	default:

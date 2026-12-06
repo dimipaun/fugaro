@@ -402,8 +402,8 @@ func TestColourFrameShape(t *testing.T) {
 func TestAsciiMode(t *testing.T) {
 	v := fixture()
 	v.Conn = Connection{Kind: ConnStale, Age: 50 * time.Second}
-	for _, w := range []int{120, 80, 50} {
-		got := frame(v, w, 0, func(o *RenderOptions) { o.ASCII = true; o.Footer = []string{"killing..."} })
+	for _, w := range []int{120, 90, 80, 50} {
+		got := frame(v, w, 0, func(o *RenderOptions) { o.ASCII = true; o.Keys = true; o.Footer = []string{"killing..."} })
 		for _, l := range strings.Split(got, "\n") {
 			for _, r := range l {
 				if r > 0x7e {
