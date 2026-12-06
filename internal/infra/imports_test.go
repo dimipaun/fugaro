@@ -100,10 +100,49 @@ func readDir(t *testing.T, dir string) string {
 
 // TestImportAddressesExistInModule checks each import address against the
 // embedded Terraform with checkModuleAddress.
+//
+// The repository kinds are checked against the retirement's own address list
+// instead: ground-rules UO6 deleted modules/repo, so the tree those imports
+// named is gone, and RepoSpec.Addresses — the list the retirement diffs the
+// state against, pinned by the plan golden — is what still answers for them.
+// The comparison drops the index and the for_each key of both sides, because
+// the fixture spec's own keys are not the "web" the import is built with.
 func TestImportAddressesExistInModule(t *testing.T) {
-	for kind := range importTable {
-		checkModuleAddress(t, newImport(kind, "proj-1234", "us-east5", "web", "x").To)
+	retired := map[string]bool{}
+	for _, a := range repoRootFixtureSpec(t, "repo_root").Addresses() {
+		retired[addressPath(a)] = true
 	}
+	for kind := range importTable {
+		to := newImport(kind, "proj-1234", "us-east5", "web", "x").To
+		if strings.HasPrefix(to, "module.repo.") {
+			if !retired[addressPath(to)] {
+				t.Errorf("%s: the retirement's own address list names no %s, so an import of it could name a resource the state never holds", to, addressPath(to))
+			}
+			continue
+		}
+		checkModuleAddress(t, to)
+	}
+}
+
+// addressPath is an address with every index and for_each key dropped: the
+// dotted path of the resource, which is what two lists of addresses can be
+// compared by when they are built with different keys.
+func addressPath(a string) string {
+	var b strings.Builder
+	depth := 0
+	for _, r := range a {
+		switch r {
+		case '[':
+			depth++
+		case ']':
+			depth--
+		default:
+			if depth == 0 {
+				b.WriteRune(r)
+			}
+		}
+	}
+	return b.String()
 }
 
 // checkModuleAddress checks an address against the embedded Terraform:
@@ -112,7 +151,7 @@ func TestImportAddressesExistInModule(t *testing.T) {
 // has an index and for_each where it has a key.
 func checkModuleAddress(t *testing.T, to string) {
 	t.Helper()
-	roots := map[string]string{"installation": "gcp/roots/installation", "repo": "gcp/roots/repo", "firebase": "gcp/roots/firebase"}
+	roots := map[string]string{"installation": "gcp/roots/installation", "firebase": "gcp/roots/firebase"}
 	steps := joinSteps(splitAddress(to))
 	if len(steps) < 2 {
 		t.Errorf("address %s names no module", to)

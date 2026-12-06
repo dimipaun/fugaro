@@ -753,6 +753,11 @@ type RepoRoleIDs struct {
 }
 
 // RepoSpec is one repository. The tagged fields are the tfvars' repo.
+//
+// The modules this type's comments name — modules/repo, roots/repo — went with
+// ground-rules UO6 (D3451): the fields and their addresses survive because
+// retirement reads them to delete what the tree the release behind wrote
+// still holds (retire.go), not because this binary applies any of it.
 type RepoSpec struct {
 	Name     string            `json:"name"`
 	Provider string            `json:"provider"`
@@ -2569,7 +2574,9 @@ func (c *repoCtx) check(rs RepoSpec, checked []string) (*CheckSpec, error) {
 // of a real `terraform plan` of the real root, and
 // TestRepoAddressesMatchTheRealPlanGolden fails when a module gains a
 // resource this function does not name (Review Focus 8 of
-// docs/config-transitions/implementation-plan.md).
+// docs/config-transitions/implementation-plan.md). Ground-rules UO6 (D3451)
+// deleted the root, so that golden is frozen evidence of the tree the release
+// behind wrote and cannot be regenerated from this tree.
 func (rs RepoSpec) Addresses() []string {
 	const root = "module.repo."
 	q := strconv.Quote

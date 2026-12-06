@@ -532,10 +532,32 @@ func TestCIWorkflowTestsEveryTerraformRoot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	dirs := map[string]bool{}
 	for _, r := range roots {
-		if r.IsDir() && !regexp.MustCompile(`for r in [a-z ]*\b`+r.Name()+`\b`).Match(data) {
-			t.Errorf("ci.yml does not test the %s root", r.Name())
+		if r.IsDir() {
+			dirs[r.Name()] = true
+			if !regexp.MustCompile(`for r in [a-z ]*\b` + r.Name() + `\b`).Match(data) {
+				t.Errorf("ci.yml does not test the %s root", r.Name())
+			}
 		}
+	}
+	// And the loop names nothing else: a name no root of the tree answers is
+	// the `[ -d ... ] || exit 1` the job dies on, which is how ground-rules UO6
+	// (D3451) deleted the repository root and left main's terraform job red
+	// while the check above still passed. The one name allowed is `repo` while
+	// the staged snippet that drops it is there: the real file still carries it
+	// until a person copies the snippet in, and the assertion is strict from
+	// the moment that file is gone.
+	loop := regexp.MustCompile(`for r in ([a-z ]+); do`).FindStringSubmatch(string(data))
+	if loop == nil {
+		t.Fatal("ci.yml has no `for r in ...; do` root loop")
+	}
+	_, dropPending := os.Stat("../docs/pending-workflows/ci-terraform-root-loop.yml.snippet")
+	for _, name := range strings.Fields(loop[1]) {
+		if dirs[name] || (name == "repo" && dropPending == nil) {
+			continue
+		}
+		t.Errorf("ci.yml's root loop names %s, which deploy/terraform/gcp/roots does not hold: the loop's own `[ -d ... ] || exit 1` fails the job", name)
 	}
 }
 
