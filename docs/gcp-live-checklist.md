@@ -28962,7 +28962,9 @@ and the run is left to end on its own.
 **OWNER-RUN, NOT RUN: no agent runs any step of it.** Its own automated proof is
 `scripts/live-checks/check-886-gemini-on-vertex_test.sh`, run by `go test ./scripts`.
 
-## Check 800: the selected run is measured, and a broken pin breaks it (this repository's own Actions; run by you; NOT RUN)
+## Check 800: the selected run is measured, and a broken pin breaks it (this repository's own Actions; run by you; RUN 2026-12-06: every row PASS except the nightly strace cost, not measured: no successful nightly `ci (full)` yet; owner accepted)
+
+**RUN 2026-12-06 (owner, 0.34.4): every row PASSES except the nightly strace cost, not measured** (no successful nightly `ci (full)` run exists yet; name one with `CHECK800_NIGHTLY_RUN` to measure only that row; the owner accepted it unmeasured). Selected run 321 s against 1240 s for the full one; the broken pin was caught by `TestCIDocsSayASelectedRunIsTheDefaultAndAFullRunPrecedesATag`; the branch was deleted from the checkout and origin.
 
 Written by task **CS9** of
 [docs/ci-affected-tests/implementation-plan.md](ci-affected-tests/implementation-plan.md), the one
