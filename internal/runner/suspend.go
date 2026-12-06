@@ -299,5 +299,5 @@ func pauseRefusal(status int, answer []byte) string {
 func (r *run) pauseNotTaken(ex exhaustedError, why string) error {
 	return r.haltNoCredential(withWhy(fmt.Sprintf(
 		"the credential service answered that this run should be suspended until %s, and it was not suspended: %s (the earliest reset is %s)",
-		ex.ResumeAt.UTC().Format(time.RFC3339), why, ex.Until.UTC().Format(time.RFC3339)), ex.Why))
+		ex.ResumeAt.UTC().Format(time.RFC3339), why, ex.Until.UTC().Format(time.RFC3339)), ex.cause()))
 }

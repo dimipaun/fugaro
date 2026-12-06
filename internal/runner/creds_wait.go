@@ -3,6 +3,7 @@ package runner
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/budget"
@@ -60,6 +61,13 @@ type exhaustedError struct {
 	// source. Empty from a service that carries none, which is every release
 	// before this one, and the run then records and prints no cause.
 	Why string
+	// Tried is every credential the service dropped on the way to this answer,
+	// with the reason each was dropped (C1.10's tried list). Why names the one
+	// whose exhaustion decided the answer; Tried is what names the members the
+	// chain never reached — a pool member the repository is not admitted to is
+	// one no reset frees, so a halt that named only the exhausted credential
+	// would send the operator to wait for the wrong thing.
+	Tried []credsvc.Tried
 }
 
 func (e *exhaustedError) Error() string {
@@ -86,6 +94,48 @@ func withWhy(sentence, why string) string {
 		return sentence
 	}
 	return sentence + "; " + why
+}
+
+// skippedMembers names every credential the service dropped for a reason other
+// than exhaustion, one clause each, in the order the service considered them.
+//
+// The exhausted ones are not repeated here: the answer's own why names the
+// credential whose reset decided it (C3), and the reason the run has to be told
+// about is the one no reset frees — a pool member the repository is not
+// admitted to, which the incident of 2026-12-06 left out of the halt entirely,
+// so the operator waited on a usage window that was never the whole problem.
+// The clauses are this package's own words and the member's name is the
+// service's; the reasons are the contract's closed set.
+func skippedMembers(tried []credsvc.Tried) string {
+	var parts []string
+	for _, tr := range tried {
+		var clause string
+		switch tr.Reason {
+		case credsvc.ReasonNotAdmitted:
+			clause = "not admitted: the account's allow_repos does not list this repository"
+		case credsvc.ReasonBroken:
+			clause = "broken: its last call was refused and only the operator clears it"
+		case credsvc.ReasonStopped:
+			clause = "stopped: an operator's switch holds it"
+		default:
+			continue
+		}
+		parts = append(parts, tr.Name+": "+clause)
+	}
+	return strings.Join(parts, "; ")
+}
+
+// cause is the cause the run writes about this answer: the service's own why,
+// and the members the service dropped for a reason that why does not name.
+func (e *exhaustedError) cause() string {
+	switch skipped := skippedMembers(e.Tried); {
+	case skipped == "":
+		return e.Why
+	case e.Why == "":
+		return skipped
+	default:
+		return e.Why + "; " + skipped
+	}
 }
 
 // noteExhausted is where the credential service's typed answer arrives, and
@@ -120,7 +170,7 @@ func (r *run) noteExhausted(e credsvc.ExhaustedUntil, action runstore.PauseActio
 		r.d.Log.Warn("the credential service answered exhausted-until between stages; ignoring it")
 		return
 	}
-	stop(&exhaustedError{Until: e.ResetAt.UTC(), Action: action, ResumeAt: resumeAt.UTC(), Why: e.Why})
+	stop(&exhaustedError{Until: e.ResetAt.UTC(), Action: action, ResumeAt: resumeAt.UTC(), Why: e.Why, Tried: e.Tried})
 }
 
 // followExhaustedAnswer carries out the action the exhausted answer named, and
@@ -156,12 +206,12 @@ func (r *run) followExhaustedAnswer(ctx context.Context, stage, session string, 
 	until := ex.Until.UTC().Format(time.RFC3339)
 	if ex.Action != runstore.ActionHalt && r.reachedRigor() == rigor.Hotfix {
 		return r.haltNoCredential(withWhy(fmt.Sprintf(
-			"a hotfix run never waits for a credential and never pauses: the credential service answered that no credential is usable before %s", until), ex.Why))
+			"a hotfix run never waits for a credential and never pauses: the credential service answered that no credential is usable before %s", until), ex.cause()))
 	}
 	switch ex.Action {
 	case runstore.ActionHalt:
 		return r.haltNoCredential(withWhy(fmt.Sprintf(
-			"the credential service answered that no credential is usable before %s and that this run should end rather than wait for it", until), ex.Why))
+			"the credential service answered that no credential is usable before %s and that this run should end rather than wait for it", until), ex.cause()))
 	case runstore.ActionPause:
 		if _, err := resumeStage(stage); err != nil {
 			// A pause records the stage a resumed run must enter, so a pause in
