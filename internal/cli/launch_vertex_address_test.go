@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -197,8 +198,9 @@ func TestSharedJobLaunchIsHandedTheAddressOnceTheTableGoverns(t *testing.T) {
 	}
 	for _, auth := range []string{"vertex", config.DefaultAgentAuth} {
 		env := credentialsServiceLaunchEnv(lc, "standard", "acme/app", auth, "", false)
-		if len(env) != 1 || env[0] != envCredentialsServiceURL+"="+launchCredsURL {
-			t.Errorf("auth %q: a shared job's launch is handed %v, want the service's address: the table governs this installation", auth, env)
+		want := []string{envCredentialsServiceURL + "=" + launchCredsURL, config.ProviderKeysServedEnv + "=" + config.ServedValue}
+		if !slices.Equal(env, want) {
+			t.Errorf("auth %q: a shared job's launch is handed %v, want %v: its model mounts are dropped, so the run takes its provider keys from the service", auth, env, want)
 		}
 	}
 	lc.ModelRouting = nil

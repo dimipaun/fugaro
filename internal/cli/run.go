@@ -6747,7 +6747,15 @@ func credentialsServiceLaunchEnv(lc *localcfg.Config, sharedProfile, repo, auth,
 			// own answer already says the mount is gone.
 			return nil
 		}
-		return []string{envCredentialsServiceURL + "=" + lc.CredentialsService.URL}
+		// The job's model mounts are gone, so the run must read its provider
+		// keys from the service: the per-repository job carries this fact in
+		// its spec, a shared job has no repository to carry it for. A fact set
+		// for a repository the service does not serve gains the run nothing
+		// (config.ServedValue's note): its call is refused with the fix named.
+		return []string{
+			envCredentialsServiceURL + "=" + lc.CredentialsService.URL,
+			config.ProviderKeysServedEnv + "=" + config.ServedValue,
+		}
 	}
 	// Two arms, one answer, exactly as the repository root's plan reads them
 	// (internal/infra's resolve): the address, which is the release-1 bridge
