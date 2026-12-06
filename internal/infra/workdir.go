@@ -46,8 +46,12 @@ const (
 	PlanFile = "fugaro.tfplan"
 )
 
-// The roots the embedded tree holds.
-var terraformRoots = map[string]bool{"installation": true, "repo": true, "firebase": true, "compute": true, "workspace": true}
+// The roots the embedded tree holds. The repository root is not one of them
+// since ground-rules UO6: no installation applies a per-repository root any
+// more, and the only thing that still runs one is the retirement of the root a
+// release behind left behind, which reads the tree THAT release wrote into the
+// workdir (ReuseWorkdir) rather than one this binary would have to ship.
+var terraformRoots = map[string]bool{"installation": true, "firebase": true, "compute": true, "workspace": true}
 
 var projectIDRE = regexp.MustCompile(`^[a-z][a-z0-9-]{4,28}[a-z0-9]$`)
 
@@ -280,6 +284,36 @@ func PrepareWorkdir(dir, root string) (*Workdir, error) {
 		return nil, fmt.Errorf("writing the Terraform tree into %s: %w", dir, err)
 	}
 	return &Workdir{Dir: dir, Root: filepath.Join(tree, "roots", root), PrevVars: prev}, nil
+}
+
+// ReuseWorkdir opens the tree dir ALREADY holds for root, without writing one:
+// the workdir as the release behind left it. It answers an error when dir
+// holds no tree of that root, and it never removes anything.
+//
+// It is what the repository root is left with since ground-rules UO6: the
+// binary ships no repository root any more, so the only run that can still
+// need one is the retirement of the root a release behind applied
+// (retireSharedRoot), and the tree that release wrote into its own workdir is
+// exactly the configuration that state was applied with — a binary of a later
+// release rebuilding it from its own tree could plan something else, and
+// PrepareWorkdir's RemoveAll would delete the one tree there is. What it is
+// NOT is a fence: a workdir this release finds empty is a machine that never
+// ran the release behind's update for this repository, and the caller names
+// the manual removal the release notes describe (D3457).
+func ReuseWorkdir(dir, root string) (*Workdir, error) {
+	if !filepath.IsAbs(dir) {
+		return nil, fmt.Errorf("the workdir %s is not an absolute path", dir)
+	}
+	tree := filepath.Join(dir, "gcp", "roots", root)
+	switch st, err := os.Stat(tree); {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil, fmt.Errorf("the workdir %s holds no %s root", dir, root)
+	case err != nil:
+		return nil, err
+	case !st.IsDir():
+		return nil, fmt.Errorf("%s is not a directory", tree)
+	}
+	return &Workdir{Dir: dir, Root: tree}, nil
 }
 
 // WriteVars writes the root's terraform.tfvars.json.
