@@ -25,6 +25,15 @@ import (
 // every tool_use block of every assistant event is counted, and every
 // tool_result block answers one id by that id.
 //
+// A resumed stage replays its conversation before it does any work, and the
+// replayed frames are marked historical (the field the real stream spells
+// "historical"). A replayed tool_use is not a live call: its tool_result may
+// not be replayed at all (compaction drops the results near the boundary it
+// summarized), and counting one would leave the main thread with a tool
+// unanswered for the rest of the stage, so every quiet point after it is
+// lost and a --now yield can only reach its bound. Replayed frames
+// therefore contribute nothing (U3, Check 740).
+//
 // Observe runs on the goroutine copying the stage's output; AtQuiet and
 // LastUsage are read by the yield's watcher, so the state is behind a mutex.
 type QuietPoint struct {
@@ -38,8 +47,9 @@ type QuietPoint struct {
 // Observe decodes one stream-json line and reports whether the line leaves
 // the main thread at a quiet point: a tool_use has been issued and every
 // one of them is answered. A sub-agent's event (one with a
-// parent_tool_use_id) is ignored whole, so what is reported is the main
-// thread's own state; a line that does not decode reports false.
+// parent_tool_use_id) and a replayed-history event are ignored whole, so
+// what is reported is the main thread's own live state; a line that does
+// not decode reports false.
 func (q *QuietPoint) Observe(line []byte) bool {
 	var ev quietEvent
 	if json.Unmarshal(bytes.TrimSpace(line), &ev) != nil {
@@ -47,10 +57,10 @@ func (q *QuietPoint) Observe(line []byte) bool {
 	}
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	if ev.ParentToolUseID == "" {
+	if ev.ParentToolUseID == "" && !ev.Historical {
 		switch ev.Type {
 		case "assistant":
-			for _, c := range ev.Message.Content {
+			for _, c := range contentBlocks(ev.Message.Content) {
 				if c.Type == "tool_use" && c.ID != "" {
 					if q.pending == nil {
 						q.pending = map[string]struct{}{}
@@ -68,7 +78,7 @@ func (q *QuietPoint) Observe(line []byte) bool {
 				q.haveUse = true
 			}
 		case "user":
-			for _, c := range ev.Message.Content {
+			for _, c := range contentBlocks(ev.Message.Content) {
 				if c.Type == "tool_result" && c.ToolUseID != "" {
 					delete(q.pending, c.ToolUseID)
 				}
@@ -98,25 +108,48 @@ func (q *QuietPoint) LastUsage() (Usage, bool) {
 func (q *QuietPoint) quiet() bool { return q.seen && len(q.pending) == 0 }
 
 // quietEvent is the part of a stream-json event a quiet point reads: the
-// event's type and parent, and the message's content blocks and usage. The
-// tool_result's content is deliberately not decoded, so a large tool output
-// is skipped rather than held.
+// event's type, parent and replay mark, and the message's content blocks and
+// usage. The message's content is kept raw, because the real stream spells
+// it as a list of blocks but a synthetic user message can carry a bare
+// string, and decoding one whole line must not fail over the other spelling.
+// The tool_result's own content is not decoded at all, so a large tool
+// output is skipped rather than held.
 type quietEvent struct {
 	Type            string `json:"type"`
 	ParentToolUseID string `json:"parent_tool_use_id"`
+	Historical      bool   `json:"historical"`
 	Message         struct {
-		Content []struct {
-			Type      string `json:"type"`
-			ID        string `json:"id"`
-			ToolUseID string `json:"tool_use_id"`
-		} `json:"content"`
-		Usage *struct {
+		Content json.RawMessage `json:"content"`
+		Usage   *struct {
 			Input         int64 `json:"input_tokens"`
 			CacheCreation int64 `json:"cache_creation_input_tokens"`
 			CacheRead     int64 `json:"cache_read_input_tokens"`
 			Output        int64 `json:"output_tokens"`
 		} `json:"usage"`
 	} `json:"message"`
+}
+
+// contentBlock is a message content block as far as a quiet point reads it:
+// only a tool_use block's id and a tool_result block's tool_use_id matter.
+type contentBlock struct {
+	Type      string `json:"type"`
+	ID        string `json:"id"`
+	ToolUseID string `json:"tool_use_id"`
+}
+
+// contentBlocks decodes a message's content: a list of blocks, as the real
+// stream spells it, or nothing at all when the content is a bare string (a
+// synthetic or replayed user message) or does not decode. A block's own
+// fields beyond type and ids are left alone.
+func contentBlocks(raw json.RawMessage) []contentBlock {
+	if len(raw) == 0 {
+		return nil
+	}
+	var blocks []contentBlock
+	if json.Unmarshal(raw, &blocks) != nil {
+		return nil
+	}
+	return blocks
 }
 
 // quietWriter copies the stage's output to w and feeds every complete line

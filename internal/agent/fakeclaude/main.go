@@ -45,6 +45,11 @@ type call struct {
 	// tool_result after the tool's own sleep_s, so a long tool is a long
 	// sleep a test can hold the stream in.
 	Tools []toolEvent `json:"tools"`
+	// Replay is the conversation a resumed stage replays before it does any
+	// work: each entry is one historical assistant tool_use frame (the real
+	// stream's "historical": true) with no tool_result of its own, as the
+	// replay of a compacted history can drop the results near the boundary.
+	Replay []toolEvent `json:"replay"`
 }
 
 // toolEvent is one tool call the fake emits on the stream. Two of them are
@@ -155,6 +160,7 @@ func main() {
 			os.Exit(1)
 		}
 	}
+	emitReplay(sid, c.Replay)
 	emitTools(sid, c.Tools)
 	if c.SleepS > 0 {
 		time.Sleep(time.Duration(c.SleepS * float64(time.Second)))
@@ -181,6 +187,17 @@ func main() {
 		time.Sleep(time.Duration(c.LingerS * float64(time.Second)))
 	}
 	os.Exit(c.Exit)
+}
+
+// emitReplay writes the historical frames a resumed stage replays first:
+// each is a main-thread assistant tool_use event marked "historical": true,
+// with no tool_result, as a compacted replay can leave one unanswered.
+func emitReplay(sid string, replay []toolEvent) {
+	for _, t := range replay {
+		ev := toolStreamEvent(sid, t, true)
+		ev["historical"] = true
+		emit(ev)
+	}
 }
 
 // emitTools writes a call's tool events: every tool_use first, so two tools

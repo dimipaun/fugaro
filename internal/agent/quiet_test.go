@@ -133,6 +133,71 @@ func TestSubAgentEventsIgnored(t *testing.T) {
 	}
 }
 
+// TestReplayedHistoryDoesNotHoldOffAQuietPoint: a resumed stage replays its
+// conversation before it does any work, and the replay carries historical
+// tool_use frames whose results compaction dropped. They are not live calls,
+// so the quiet point is still the live tool answered -- on the old decoder
+// the replayed id stayed unanswered and every later quiet point was lost,
+// which is how a --now yield reached its bound (U3, Check 740).
+func TestReplayedHistoryDoesNotHoldOffAQuietPoint(t *testing.T) {
+	replayed := jsonLine(map[string]any{
+		"type": "assistant", "session_id": testSession, "parent_tool_use_id": nil, "historical": true,
+		"message": map[string]any{"role": "assistant", "content": []any{toolUse("old1", "Bash")}},
+	})
+	var q QuietPoint
+	if q.Observe(replayed) {
+		t.Fatal("a replayed-history frame is not a live tool call")
+	}
+	q.Observe(assistantLine("", toolUse("t1", "Read")))
+	if !q.Observe(userLine("", toolResult("t1"))) {
+		t.Fatal("a replayed tool_use with no replayed result held the quiet point off")
+	}
+	if !q.AtQuiet() {
+		t.Fatal("the live tool answered left the stage at a quiet point")
+	}
+}
+
+// TestStringMessageContentTolerated: the real stream spells a message's
+// content as a list of blocks, but a synthetic user message can carry a bare
+// string. It holds no tool call and must not fail the whole line, so the
+// tool_result after it is still the quiet point.
+func TestStringMessageContentTolerated(t *testing.T) {
+	var q QuietPoint
+	q.Observe(assistantLine("", toolUse("t1", "Bash")))
+	str := jsonLine(map[string]any{
+		"type": "user", "session_id": testSession, "parent_tool_use_id": nil,
+		"message": map[string]any{"role": "user", "content": "a note, not a result"},
+	})
+	if q.Observe(str) {
+		t.Fatal("a bare-string user message answered a tool")
+	}
+	if !q.Observe(userLine("", toolResult("t1"))) {
+		t.Fatal("the tool_result after a string message is still the quiet point")
+	}
+}
+
+// TestReplayedHistoryIsStillATurn: a replayed assistant message ends nothing
+// and adds nothing, even when it carries a tool_use whose result follows in
+// the same replay: the live stream's own quiet point is unaffected.
+func TestReplayedHistoryIsStillATurn(t *testing.T) {
+	var q QuietPoint
+	q.Observe(jsonLine(map[string]any{
+		"type": "assistant", "session_id": testSession, "parent_tool_use_id": nil, "historical": true,
+		"message": map[string]any{"role": "assistant", "content": []any{toolUse("old1", "Read")}},
+	}))
+	q.Observe(jsonLine(map[string]any{
+		"type": "user", "session_id": testSession, "parent_tool_use_id": nil, "historical": true,
+		"message": map[string]any{"role": "user", "content": []any{toolResult("old1")}},
+	}))
+	if q.AtQuiet() {
+		t.Fatal("a replayed conversation alone is not the stage's live quiet point")
+	}
+	q.Observe(assistantLine("", toolUse("t1", "Bash")))
+	if !q.Observe(userLine("", toolResult("t1"))) {
+		t.Fatal("the live tool answered is the quiet point")
+	}
+}
+
 // TestQuietAfterEveryToolAnswered: every tool answered brings the stage back
 // to a quiet point, so a long stage has one per tool call and a later --now
 // is not left waiting for the first.
@@ -256,6 +321,35 @@ func TestYieldParallelToolsAndSubAgent(t *testing.T) {
 	}
 	if !strings.Contains(got, `"tool_use_id":"t2"`) {
 		t.Fatal("the stage was stopped before the second main-thread tool was answered")
+	}
+	if elapsed := time.Since(start); elapsed > 15*time.Second {
+		t.Fatalf("stopped after %s, which is the bound and not the quiet point", elapsed)
+	}
+}
+
+// TestYieldStopsDespiteReplayedHistory: a resumed stage replays its
+// conversation first, and those frames are historical. A --now yield must
+// still stop at the live quiet point and not wait out its bound over a
+// replayed tool_use that will never be answered (U3, Check 740).
+func TestYieldStopsDespiteReplayedHistory(t *testing.T) {
+	script := `{"calls":[{"replay":[{"id":"old1","name":"Bash"}],` +
+		`"tools":[{"id":"t1","name":"Read","sleep_s":1}],"sleep_s":30}]}`
+	bin := testutil.FakeClaude(t, script)
+	var transcript bytes.Buffer
+	start := time.Now()
+	res, err := Claude{Bin: bin, Grace: 100 * time.Millisecond}.Run(context.Background(), Request{
+		Prompt: "work", SessionID: NewSessionID(), Dir: t.TempDir(),
+		Env: []string{"PATH=" + os.Getenv("PATH")}, Transcript: &transcript,
+		Yield: &YieldRequest{Bound: 20 * time.Second},
+	})
+	if err != nil {
+		t.Fatalf("err = %v, want nil: a yield is not a failure", err)
+	}
+	if !res.Yielded || res.YieldReason != YieldAtQuietPoint {
+		t.Fatalf("result = %+v, want a yield at the quiet point", res)
+	}
+	if !strings.Contains(transcript.String(), `"historical":true`) {
+		t.Fatal("the fake emitted no replayed-history frame")
 	}
 	if elapsed := time.Since(start); elapsed > 15*time.Second {
 		t.Fatalf("stopped after %s, which is the bound and not the quiet point", elapsed)
