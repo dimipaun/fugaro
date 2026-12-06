@@ -12,10 +12,13 @@
 # a `RESULT: PASS|FAIL` line -- and classifies the check by its latest dated
 # record:
 #
-#   PASSED   the latest record says PASS, PASSED, PASSES or DONE
+#   PASSED   the latest record says PASS, PASSED, PASSES or DONE, with no row
+#            left unmeasured
 #   FAILED   the latest record says FAIL, FAILED or FAILS
 #   PARTIAL  the latest record is a pass that still names a row NOT MEASURED or
-#            something "still owed", or a record with no readable verdict
+#            something "still owed", a run recorded INCOMPLETE or with a row
+#            UNVERIFIED (Check 740: "only an all-PASS block is a PASS"), or a
+#            record with no readable verdict
 #   NOT RUN  the section carries no record at all
 #
 # A heading that says NOT RUN with a later dated pass under it is PASSED: the
@@ -81,9 +84,12 @@ function trim(s) {
   return s
 }
 # One candidate command per line, from a code block or from a backticked span.
-# `--dry-run` lines are skipped: they plan the check rather than run it.
+# A dry-run line is skipped: it plans the check rather than run it. The script
+# may be run by any interpreter -- `bash`, `sh`, `pwsh -File` (Check 311) -- or
+# named by its own path, so a line that runs one under scripts/live-checks/ is a
+# candidate whichever form it takes.
 function command_of(line,   m) {
-  if (line ~ /--dry-run/) return
+  if (line ~ /--dry-run|-DryRun/) return
   if (match(line, /`[^`]*bash[ \t]+scripts\/live-checks\/[^`]*`/)) {
     m = substr(line, RSTART + 1, RLENGTH - 2)
     if (m !~ /^bash[ \t]+scripts\/live-checks\//) return
@@ -96,7 +102,12 @@ function command_of(line,   m) {
     sub(/[ \t]+#.*$/, "", m)
     return m
   }
-  if (match(line, /^[ \t]*bash[ \t]+scripts\/live-checks\//)) {
+  if (match(line, /^[ \t]*(bash|sh|pwsh|pwsh\.exe|powershell)([ \t]+-[^ \t]+)*[ \t]+scripts\/live-checks\/[^ \t]*/)) {
+    m = trim(line)
+    sub(/[ \t]+#.*$/, "", m)
+    return m
+  }
+  if (match(line, /^[ \t]*scripts\/live-checks\/[^ \t]*/)) {
     m = trim(line)
     sub(/[ \t]+#.*$/, "", m)
     return m
@@ -118,7 +129,7 @@ function classify(   i, d, text, v, best, havebest) {
   v = verdict_of[best]
   if (v == "pass") {
     text = tolower(text)
-    if (text ~ /not measured/ || text ~ /still owed/) return "PARTIAL"
+    if (text ~ /not measured/ || text ~ /still owed/ || text ~ /incomplete/ || text ~ /unverified[ \t]*:/) return "PARTIAL"
     return "PASSED"
   }
   return "FAILED"
@@ -200,7 +211,7 @@ AWK
 # script is the one.
 script_for() { # num command
   local num=$1 cmd=${2:-} f
-  for f in "$here/check-$num-"*.sh "$here/check-$num.sh" "$here/check$num.sh" "$here/check-$num-"*.ps1; do
+  for f in "$here/check-$num-"*.sh "$here/check-$num.sh" "$here/check$num.sh" "$here/check-$num-"*.ps1 "$here/check$num.ps1"; do
     case "$f" in *_test.*) continue ;; esac
     if [ -e "$f" ]; then
       printf 'scripts/live-checks/%s\n' "$(basename "$f")"

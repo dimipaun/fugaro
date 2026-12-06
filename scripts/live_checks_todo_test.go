@@ -12,10 +12,12 @@ import (
 )
 
 // todoChecklist is the fixture docs/gcp-live-checklist.md's shape, holding one
-// section per class scripts/live-checks/todo.sh decides, and the two cases the
+// section per class scripts/live-checks/todo.sh decides, and the cases the
 // classification exists for: a heading whose words say NOT RUN above a later
-// dated pass (which is a pass, because a heading is not a record), and a section
-// with no record at all.
+// dated pass (which is a pass, because a heading is not a record), a section with
+// no record at all, a run that stopped INCOMPLETE with a row UNVERIFIED, a pass
+// that only quotes a refusal code carrying the word, and the three shapes of a
+// command line (backticked, under pwsh, named by its own path).
 const todoChecklist = `# Fixture checklist
 
 ## Check 1: a recorded pass (run by you; RUN 2026-01-01: PASS)
@@ -55,6 +57,27 @@ bash scripts/live-checks/check-410.sh
 ## Check 7: an older pass under a later failure (run by you; RUN 2026-01-01: PASS; RUN 2026-03-03: FAIL)
 
 **RUN 2026-03-03 (owner): FAILED at step 2.**
+
+## Check 8: a run that stopped short (run by you; RAN 2026-04-04, INCOMPLETE)
+
+**RAN 2026-04-04: INCOMPLETE (exit 3).** PASS: ` + "`installation`" + `, ` + "`belong`" + `. UNVERIFIED: ` + "`iam-workflow-job`" + `.
+
+## Check 9: a pass that quotes a refusal code (run by you; RUN 2026-04-05: PASS)
+
+**RUN 2026-04-05: PASSED.** The outsider row read ` + "`403` `unverified_run_identity`" + `, as expected.
+
+## Check 311: a check that runs under pwsh (run by you; NOT RUN)
+
+**The commands.**
+
+` + "```sh" + `
+pwsh -NoProfile -File scripts/live-checks/check311.ps1 -Project <fugaro project>
+pwsh -NoProfile -File scripts/live-checks/check311.ps1 -Project <fugaro project> -DryRun
+` + "```" + `
+
+## Check 12: a command named by its own path (run by you; NOT RUN)
+
+scripts/live-checks/check-410.sh --second-workspace <sandbox>
 `
 
 type todoRow struct {
@@ -88,22 +111,26 @@ func writeTodoFixture(t *testing.T) string {
 	return path
 }
 
-// TestLiveChecksTodoJSON pins the four classes, the stale heading and the empty
-// section: only NOT RUN, FAILED and PARTIAL come back, one row each.
+// TestLiveChecksTodoJSON pins the four classes, the stale heading, the empty
+// section, the run that stopped short, and both command forms: only NOT RUN,
+// FAILED and PARTIAL come back, one row each.
 func TestLiveChecksTodoJSON(t *testing.T) {
 	out := runTodo(t, writeTodoFixture(t), "--json")
 	var rows []todoRow
 	if err := json.Unmarshal([]byte(out), &rows); err != nil {
 		t.Fatalf("todo.sh --json did not print JSON: %v\n%s", err, out)
 	}
-	// 1, 2 and 6 have a recorded pass and are not rows at all: the point of the
-	// list is the checks still owed.
+	// 1, 2, 6 and 9 have a recorded pass and are not rows at all: the point of
+	// the list is the checks still owed.
 	want := []todoRow{
 		{Check: "3", Class: "FAILED"},
 		{Check: "4", Class: "PARTIAL"},
 		{Check: "5", Class: "NOT RUN"},
 		{Check: "410", Class: "NOT RUN", Script: "scripts/live-checks/check-410.sh", Command: "bash scripts/live-checks/check-410.sh"},
 		{Check: "7", Class: "FAILED"},
+		{Check: "8", Class: "PARTIAL"},
+		{Check: "311", Class: "NOT RUN", Script: "scripts/live-checks/check311.ps1", Command: "pwsh -NoProfile -File scripts/live-checks/check311.ps1 -Project <fugaro project>"},
+		{Check: "12", Class: "NOT RUN", Script: "scripts/live-checks/check-410.sh", Command: "scripts/live-checks/check-410.sh --second-workspace <sandbox>"},
 	}
 	if len(rows) != len(want) {
 		t.Fatalf("got %d rows, want %d: %s", len(rows), len(want), out)
@@ -123,13 +150,22 @@ func TestLiveChecksTodoText(t *testing.T) {
 		"4 PARTIAL - -\n" +
 		"5 NOT RUN - -\n" +
 		"410 NOT RUN scripts/live-checks/check-410.sh bash scripts/live-checks/check-410.sh\n" +
-		"7 FAILED - -\n"
+		"7 FAILED - -\n" +
+		"8 PARTIAL - -\n" +
+		"311 NOT RUN scripts/live-checks/check311.ps1 pwsh -NoProfile -File scripts/live-checks/check311.ps1 -Project <fugaro project>\n" +
+		"12 NOT RUN scripts/live-checks/check-410.sh scripts/live-checks/check-410.sh --second-workspace <sandbox>\n"
 	if out != want {
 		t.Errorf("todo.sh printed:\n%s\nwant:\n%s", out, want)
 	}
-	for _, absent := range []string{"1 ", "2 ", "6 "} {
-		if strings.Contains(out, absent) {
-			t.Errorf("todo.sh printed check %q, which has a recorded pass: %s", strings.TrimSpace(absent), out)
+	owed := map[string]bool{}
+	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
+		if f := strings.Fields(line); len(f) > 0 {
+			owed[f[0]] = true
+		}
+	}
+	for _, num := range []string{"1", "2", "6", "9"} {
+		if owed[num] {
+			t.Errorf("todo.sh listed check %s, which has a recorded pass: %s", num, out)
 		}
 	}
 }
@@ -151,25 +187,41 @@ func TestLiveChecksTodoNoRows(t *testing.T) {
 }
 
 // TestLiveChecksTodoRealChecklist: the script reads this repository's own
-// checklist and classifies the four checks of 2026-12-06 as their sections read.
-// 195, 410 and 411 recorded a pass in full, so they are not owed; 310 passed with
-// a row still NOT MEASURED, so it is.
+// checklist and classifies the checks the review named as their sections read.
+// 195, 410, 411 and 96 recorded a pass in full, so they are not owed — 96's
+// record quotes the service's own `unverified_run_identity` refusal code, which
+// is a code and not a row left unverified. 310 passed with a row still NOT
+// MEASURED and 740's run stopped INCOMPLETE with a row UNVERIFIED, so both are
+// owed; 311's command is its own pwsh one, not its bash test's.
 func TestLiveChecksTodoRealChecklist(t *testing.T) {
 	path := filepath.Join(testutil.ModuleRoot(), "docs", "gcp-live-checklist.md")
-	out := runTodo(t, path)
-	byNum := map[string]string{}
-	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
-		f := strings.Fields(line)
-		if len(f) >= 2 {
-			byNum[f[0]] = f[1]
+	out := runTodo(t, path, "--json")
+	var rows []todoRow
+	if err := json.Unmarshal([]byte(out), &rows); err != nil {
+		t.Fatalf("todo.sh --json did not print JSON: %v\n%s", err, out)
+	}
+	byNum := map[string]todoRow{}
+	for _, r := range rows {
+		byNum[r.Check] = r
+	}
+	for _, num := range []string{"195", "410", "411", "96"} {
+		if r, ok := byNum[num]; ok {
+			t.Errorf("Check %s is listed as %s, but its section records a pass in full", num, r.Class)
 		}
 	}
-	for _, num := range []string{"195", "410", "411"} {
-		if _, ok := byNum[num]; ok {
-			t.Errorf("Check %s is listed as %s, but its section records a pass in full", num, byNum[num])
+	for _, want := range []struct{ num, class, why string }{
+		{"310", "PARTIAL", "its pass still leaves a row NOT MEASURED"},
+		{"740", "PARTIAL", "its run is INCOMPLETE, with a row UNVERIFIED"},
+	} {
+		if byNum[want.num].Class != want.class {
+			t.Errorf("Check %s is %q, want %s: %s", want.num, byNum[want.num].Class, want.class, want.why)
 		}
 	}
-	if byNum["310"] != "PARTIAL" {
-		t.Errorf("Check 310 is %q, want PARTIAL: its pass still leaves a row NOT MEASURED", byNum["310"])
+	const (
+		want311Script  = "scripts/live-checks/check311.ps1"
+		want311Command = "pwsh -NoProfile -File scripts/live-checks/check311.ps1 -Project <fugaro project>"
+	)
+	if got := byNum["311"]; got.Script != want311Script || got.Command != want311Command {
+		t.Errorf("Check 311 is %q / %q, want %q / %q", got.Script, got.Command, want311Script, want311Command)
 	}
 }
