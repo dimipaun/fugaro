@@ -39,6 +39,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/dimipaun/fugaro/internal/report"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/safetext"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -76,7 +77,8 @@ func newResumeCmd() *cobra.Command {
 				return err
 			}
 			defer env.Close()
-			return resumeRun(cmd.Context(), env, &o, args[0], cmd.OutOrStdout(), cmd.ErrOrStderr())
+			openRep := func() (*report.Reporter, report.Sink) { return reporterFor(cmd, "resume", nil) }
+			return resumeRun(cmd.Context(), env, &o, args[0], cmd.OutOrStdout(), cmd.ErrOrStderr(), openRep)
 		},
 	}
 	f := cmd.Flags()
@@ -87,7 +89,28 @@ func newResumeCmd() *cobra.Command {
 
 // resumeRun is resume's flow against env: resolve the run, read its pause,
 // derive the resumed run's task from the paused run's own, and start it.
-func resumeRun(ctx context.Context, env *cloudEnv, o *resumeOptions, arg string, out, errOut io.Writer) error {
+//
+// newRep is how the command's reporter is opened, nil for a caller that drives
+// the flow directly. It opens where the resumed run's own work does — the same
+// place `fugaro run` opens its own (run.go) — so every refusal above it keeps
+// no log and the launch a person asked for has one.
+func resumeRun(ctx context.Context, env *cloudEnv, o *resumeOptions, arg string, out, errOut io.Writer, newRep reporterOpener) (err error) {
+	var (
+		step *report.Step
+		rep  *report.Reporter
+		sink report.Sink
+	)
+	defer func() {
+		if step != nil {
+			if err != nil {
+				step.Failed(err, nil)
+			}
+			rep.Summary()
+		}
+		if sink != nil {
+			_ = sink.Close()
+		}
+	}()
 	ctx = withServiceReadCache(ctx)
 	slug, id, err := resolveRun(ctx, env, arg, resolveRunOptions{
 		out: out, errOut: errOut, asJSON: o.asJSON, noAsk: true,
@@ -146,10 +169,22 @@ func resumeRun(ctx context.Context, env *cloudEnv, o *resumeOptions, arg string,
 	// the ticket route admits to the orchestrator's class alone (D3189) — the
 	// caller's authority for the resume is the pause's own launcher, which the
 	// slip route checks against its own record.
+	if newRep != nil {
+		// The reporter opens where the launch's own work does, once the paused
+		// run's task is read back and the resumed one stored: every refusal
+		// above it is answered before the run begins, and a resume that never
+		// began keeps no log (D1352, D1354).
+		rep, sink = newRep()
+		out = loggedOut(out, sink)
+		step = rep.Step("launch")
+	}
 	env.personResume = true
 	res, err := launchRun(ctx, env, slug, &next, time.Now())
 	if err != nil {
 		return err
+	}
+	if step != nil {
+		step.Done(launchWhat(res))
 	}
 	if o.asJSON {
 		doc := struct {

@@ -588,6 +588,19 @@ var jsonCases = map[string]jsonCase{
 			return []string{"recipes", "validate", path}
 		},
 	},
+	"resume": {
+		run: func(t *testing.T) []string {
+			// The command's own rig (resume_test.go): a switched-on
+			// installation whose checkout carries the cascade, a service that
+			// grants one slip, and a run of acme/app suspended with its resume
+			// instant behind it — so the resume reaches its own document with
+			// no service, no identity and no run outside this machine.
+			r := newResumeRig(t)
+			const paused = "20260927-100000-abcd"
+			pausedRunDue(t, r.f, paused, time.Now().UTC().Add(-time.Minute))
+			return []string{"resume", paused}
+		},
+	},
 	"review": {
 		why: "the launch needs an installation whose coordinator job the fake backend cannot run, so the run refuses before it prints a document",
 	},

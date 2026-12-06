@@ -82,6 +82,7 @@ var reporterCommands = map[string]string{
 	"project repos add": "project-repos-add",
 	"reaper":            "reaper",
 	"restore":           "restore",
+	"resume":            "resume",
 	"run":               "run",
 	"secrets rm":        "secrets-rm",
 	"secrets set":       "secrets-set",

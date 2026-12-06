@@ -497,6 +497,7 @@ var closedStdinFixtures = map[string]closedStdinFixture{
 	"fugaro recipes show":     {args: []string{"slug"}},
 	"fugaro recipes validate": {args: []string{"slug"}},
 	"fugaro restore":          {args: []string{"proj-2", "root"}},
+	"fugaro resume":           {args: []string{"run-1"}},
 	"fugaro review show":      {args: []string{"run-1"}},
 	"fugaro run":              {args: []string{"do something"}},
 	"fugaro escalation show":  {args: []string{"wi-1"}},

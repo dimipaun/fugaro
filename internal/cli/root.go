@@ -205,6 +205,7 @@ var managedFencedCommands = map[string]string{
 	"recipes rm":                  "nothing was removed: a recipe is removed from the project's runs bucket",
 	"reaper":                      "nothing was swept: the reaper deletes the project's leaked jobs and VMs",
 	"restore":                     "nothing was restored: a restore rebuilds a managed project",
+	"resume":                      "no run was resumed: the run that continues the pause spends the project's budget and writes into its runs bucket",
 	"review":                      "no review was launched: it runs as a job of the project",
 	"run":                         "no run was launched: a run spends the project's budget and writes into its runs bucket",
 	"runs digest":                 "nothing was resolved: the digest's issue pass writes the project's own store",
