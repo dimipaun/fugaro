@@ -244,7 +244,8 @@ func (r *run) noteUnreachable(u gateway.Unreachable) {
 // wait: the typed answer that starts a wait comes from the credentials
 // service (C1.10, C1.15), which is in the path of a cascade run alone. So
 // the child is written for exactly the runs whose deployed rules carry it
-// (C1.3), without a second test of agent.auth that could disagree with that.
+// (C1.3), without a second test of the run's routing that could disagree with
+// that.
 // A run with no budget session — a local run — has no entry to write.
 func (r *run) setWaitingUntil(at time.Time) {
 	r.mu.Lock()
