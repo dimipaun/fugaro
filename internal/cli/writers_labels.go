@@ -130,10 +130,9 @@ const (
 
 	// RT2's block (docs/model-credentials-routing/, D3182): the project's
 	// routing table. `fugaro update`'s migration writes a project's first table
-	// (MG2) and `fugaro routing set` edits one after that (RT5), which then
-	// registers these patterns and is why this label is not a claim that no
-	// command ever will.
-	reasonModelRouting = "a key of the local config's `model_routing` block: `fugaro update`'s migration writes a project's first table (MG2) and `fugaro routing set` edits one after that (RT5), and no settings command writes an entry"
+	// (MG2), `fugaro routing set` edits one after that (RT5), and
+	// `fugaro models add` writes the entry that routes the model it just added.
+	reasonModelRouting = "a key of the local config's `model_routing` block: `fugaro update`'s migration writes a project's first table (MG2), `fugaro routing set` edits one after that (RT5), and `fugaro models add` writes the entry that routes the model it added"
 
 	// IM7 of docs/job-model/: the workflow-to-entry map. `fugaro update`'s
 	// migration writes it, one entry per workflow that carries an image

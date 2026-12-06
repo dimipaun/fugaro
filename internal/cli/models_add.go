@@ -77,10 +77,13 @@ func newModelsAddCmd() *cobra.Command {
 		Short: "Let this project run a model: claim it on a route and price it",
 		Long: "Add a model to this project's own config.\n\n" +
 			"The model ID is appended to a route's models — the exact ID, never a\n" +
-			"pattern — and a model the built-in price catalog does not price needs\n" +
-			"--price-in and --price-out (dollars per million tokens), which write a\n" +
-			"model_prices entry. When budget.allowed_models is set the ID is appended to\n" +
-			"it; when it is absent it stays absent.\n\n" +
+			"pattern — and the project's model_routing table gains the entry that routes\n" +
+			"it: the route that claims it, admitted to the repositories that route\n" +
+			"already admits. A model the table already routes is left alone, and the\n" +
+			"table's own checks gate the write. A model the built-in price catalog does\n" +
+			"not price needs --price-in and --price-out (dollars per million tokens),\n" +
+			"which write a model_prices entry. When budget.allowed_models is set the ID is\n" +
+			"appended to it; when it is absent it stays absent.\n\n" +
 			"A model the built-in catalog prices, in a project with no route of its own\n" +
 			"for it and no openrouter entry, gets the OpenRouter route written as well:\n" +
 			"providers.openrouter, open to every repository, its key stored under\n" +
@@ -89,14 +92,16 @@ func newModelsAddCmd() *cobra.Command {
 			"Only the keys it changes are rewritten: every comment and every other key of\n" +
 			"the file is kept.\n\n" +
 			"The change reaches a run when the policy node is published, which this command\n" +
-			"does itself: a model_prices entry and a budget.allowed_models entry are what a\n" +
-			"run reads from there. With --no-apply the change is saved and the publish is\n" +
-			"owed, and `fugaro apply` runs it later. A route's own claim is not published —\n" +
-			"a run routes by the copy of the providers block in its job's environment — so a\n" +
-			"repository routes to the model once `fugaro update` has been run in\n" +
-			"its checkout.\n\n" +
+			"does itself: the model_prices entry, the budget.allowed_models entry and the\n" +
+			"model_routing entry are what a run reads from there. With --no-apply the change\n" +
+			"is saved and the publish is owed, and `fugaro apply` runs it later. A route's\n" +
+			"own claim is not published — a run routes by the copy of the providers block in\n" +
+			"its job's environment — so a repository routes to the model once `fugaro update`\n" +
+			"has been run in its checkout. The last line names what is still yours: that\n" +
+			"`fugaro update` where a claim was appended, and the key's value where the route\n" +
+			"is new.\n\n" +
 			"--dry-run says what the change would do — the layer and the file it would\n" +
-			"write, the entry it would append to the route's models and to\n" +
+			"write, the entry it would append to the route's models, to the table and to\n" +
 			"budget.allowed_models, the model_prices entry with both rates, and the\n" +
 			"follow-up step it would run or save — and writes nothing: no config file, no\n" +
 			"published policy node and no saved apply step. It is answered with no terminal,\n" +
