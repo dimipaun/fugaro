@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/budget"
+	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/routing"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/safetext"
@@ -194,10 +196,9 @@ type RunRow struct {
 	Fallback bool
 	// Notional says Spent is a subscription's list price, not billed dollars.
 	// An older registry entry whose `auth` is `oauth` is notional; a new entry
-	// writes no auth, so its `source` answers instead — a pool, the launcher's
-	// or the project's, is where OAuth tokens live (subscriptionSource). The
-	// row's `watch --json` member is always the mark "-", never this entry
-	// value.
+	// writes no auth, so the credential its stage was served by and its
+	// source's kind answer instead (notionalRun). The row's `watch --json`
+	// member is always the mark "-", never this entry value.
 	Notional bool
 	Spent    budget.Micros
 	HasSpent bool
@@ -679,16 +680,66 @@ func sortRuns(runs []RunRow) {
 	})
 }
 
-// subscriptionSource reports whether a registry entry's `source` is one a
-// subscription pays for: a pool, the launcher's or the project's, which is
-// where OAuth tokens live. The other three kinds — anthropic, provider and
-// vertex — are pay-per-token (routing.paidKind). It is what a new entry says
-// now that it writes no auth (D3763): the entry's source is what the run's
-// running stage goes out on, and its kind is the whole of the answer.
-func subscriptionSource(source string) bool {
+// notionalRun reports whether a registry entry's spent dollars are a
+// subscription's list price rather than money. Only a call the credentials
+// service serves from a Claude OAuth account's token is billed to nobody; the
+// gateway settles every other call as real money, a call the service did not
+// answer included (internal/gateway's ledger, which reads a call as paid for
+// any tier but A) — and that is what a run whose model calls are its own
+// repository's is charged as, its auth taking the default (config.
+// DefaultAgentAuth, vertex).
+//
+// An entry an older image wrote says which it was itself, in the `auth` member
+// RA17 retired: `oauth` is the subscription and every other value it took is
+// not (D3763). A new entry writes none, and the two members the credentials
+// service's answers write answer for it (D3070, C1.19): `source` is the kind of
+// the source that served the stage and `credential` the name of the credential
+// that served it, and one answer writes both. Neither alone is enough — a pool
+// holds tier A and tier B members together (credsvc's poolOfferingOf), so
+// `pool:<name>` is the same for both, while the credential's name is not: the
+// service answers an OAuth account under the account's own name and a paid
+// credential under a name of its own family (paidCredential, whose own note
+// has the one that reads otherwise). A run that recorded neither had no answer
+// of the service's, and its spend is money.
+func notionalRun(e budget.AgentEntry) bool {
+	if e.Auth != "" {
+		return e.Auth == "oauth"
+	}
+	if e.Source == "" || e.Credential == "" {
+		return false
+	}
+	return !paidSource(e.Source) && !paidCredential(e.Credential)
+}
+
+// paidSource reports whether a source's kind spends money per token: the three
+// kinds that are a key or a project's own GCP identity rather than a
+// subscription's token (routing's paidKind).
+func paidSource(source string) bool {
 	kind, _, _ := strings.Cut(source, ":")
 	switch routing.Kind(kind) {
-	case routing.KindLauncherPool, routing.KindPool:
+	case routing.KindAnthropic, routing.KindProvider, routing.KindVertex:
+		return true
+	}
+	return false
+}
+
+// paidCredential reports whether a credential's name is one the project pays
+// for per token: the project's Anthropic key, its provider key and the built-in
+// Vertex, whose names are their own document keys, and the two provider
+// families, whose names no Claude account may carry — their separator is a
+// doubled dash, which config.ClaudeAccountNameRE refuses.
+//
+// It is not the whole of the answer: a key credential a person declared under a
+// name of their own (config.KeyCredentialSecret, MC22) is served under that
+// bare name, at the tier of a paid key, and the entry carries nothing that
+// tells it from an account of the same name. Such a credential reads notional.
+func paidCredential(name string) bool {
+	switch {
+	case name == config.AnthropicSecret, name == config.ProviderKeySecret, name == config.CredentialVertex:
+		return true
+	case strings.HasPrefix(name, credsvc.RepoCredentialPrefix):
+		return true
+	case strings.HasPrefix(name, credsvc.ProjectProviderPrefix):
 		return true
 	}
 	return false
@@ -703,7 +754,7 @@ func runRow(slug, run string, e budget.AgentEntry, now time.Time) RunRow {
 		Run: clean(unkey(run)), Slug: slug,
 		Title: dash(e.Title), Stage: dash(e.Stage), Verify: dash(e.Verify),
 		Round:      "-",
-		Notional:   e.Auth == "oauth" || subscriptionSource(e.Source),
+		Notional:   notionalRun(e),
 		Spent:      nonneg(e.Spent),
 		HasSpent:   e.Spent != 0,
 		Halted:     clean(e.Halted),

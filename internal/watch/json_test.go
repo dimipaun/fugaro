@@ -372,18 +372,22 @@ func TestWatchJSONKeepsTheAuthMark(t *testing.T) {
 }
 
 // TestOlderOAuthEntryStaysNotional: retiring the auth mark must not drop the
-// notional state of a run an older image recorded. `notional` is derived from
-// the registry entry's own `auth` (build.go's runRow), so an entry that still
-// says `oauth` keeps it while its JSON `auth` member is the mark; a new run,
-// whose entry writes no auth, is not notional.
+// notional state of a run an older image recorded, and a run a new image
+// records must keep it too. `notional` is derived from the registry entry
+// (build.go's notionalRun): an entry that still says `auth: oauth` keeps it
+// while its JSON `auth` member is the mark, and an entry that writes no auth
+// answers with the credential its stage was served by and its source's kind —
+// so a subscription run served from an account's token is notional and one
+// served from the project's key is not.
 //
-// Mutation (deriving Notional from the row's JSON auth, now always "-"): r1
-// loses its flag and its spent dollars read as billed.
+// Mutation (deriving Notional from the row's JSON auth, now always "-"): r1 and
+// r2 lose their flag and their spent dollars read as billed.
 func TestOlderOAuthEntryStaysNotional(t *testing.T) {
 	s := newState(t)
 	put(t, s, SrcAgents, "/", `{"acme%2Fapp":{
 	 "r1":`+agent("acme/app", "an old oauth entry", `,"auth":"oauth","spent":2000000`)+`,
-	 "r2":`+agent("acme/app", "a new entry", `,"spent":2000000`)+`}}`, t0)
+	 "r2":`+agent("acme/app", "a new subscription entry", `,"source":"pool:team","credential":"alice","spent":2000000`)+`,
+	 "r3":`+agent("acme/app", "a new paid entry", `,"source":"pool:team","credential":"anthropic-api-key","spent":2000000`)+`}}`, t0)
 	doc := BuildJSON("aurora", Build(s, t0, Config{}))
 	rows := map[string]JSONRun{}
 	for _, r := range doc.Runs {
@@ -392,7 +396,10 @@ func TestOlderOAuthEntryStaysNotional(t *testing.T) {
 	if !rows["r1"].Notional || rows["r1"].Auth != "-" {
 		t.Fatalf("r1 = %+v, want the mark and the oauth entry's notional state", rows["r1"])
 	}
-	if rows["r2"].Notional || rows["r2"].Auth != "-" {
-		t.Fatalf("r2 = %+v, want the mark and no notional for a run with no auth", rows["r2"])
+	if !rows["r2"].Notional || rows["r2"].Auth != "-" {
+		t.Fatalf("r2 = %+v, want the mark and a subscription's notional state", rows["r2"])
+	}
+	if rows["r3"].Notional || rows["r3"].Auth != "-" {
+		t.Fatalf("r3 = %+v, want the mark and no notional for a run the project pays for", rows["r3"])
 	}
 }
