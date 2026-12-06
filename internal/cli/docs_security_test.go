@@ -578,11 +578,11 @@ func TestSecurityMdStatesTheCredentialsService(t *testing.T) {
 		// would be the old, wider refusal the switch no longer stands for.
 		"a chain that names Vertex is served all the same (D3174)",
 		"**The gateway holds no key and no table of its own**",
-		// And what the switch does for the repositories it now serves: the
-		// mount went with B2.7's flip (D2072), which is the fact the bullet
-		// below states in full — the whole model class, provider keys included
-		// (KS13, R6, D1634 read backwards).
-		"the mount drop landed in 0.26.0",
+		// And what the switch does for the repositories it now serves: the two
+		// Claude mounts went with B2.7's flip in 0.26.0 (D2072) and the
+		// provider keys with KS13 in 0.31.0, which is the fact the bullet
+		// below states in full (R6, D1634 read backwards).
+		"the mount drop took the two Claude mounts in 0.26.0 (B2.7, D2072) and the provider keys in 0.31.0 (KS13)",
 		"its job now declares no model credential at all",
 		// The one job that is not reached, named rather than left to be
 		// assumed, because a shared project job keeps its accessors and its
@@ -880,7 +880,7 @@ func TestSecurityMdNamesTheCredentialsServicesKnownLimits(t *testing.T) {
 		// that names Vertex is served all the same (D3174), which is the sentence
 		// the same bullet carries beside this one.
 		"the switch is the published routing table's",
-		"a repository a chain of the table may serve reaches it, one no chain serves does not, and the mount drop reached the served ones in 0.26.0 (B2.7, CS11)",
+		"a repository a chain of the table may serve reaches it, one no chain serves does not, and the mount drop took the two Claude mounts in 0.26.0 and the provider keys in 0.31.0 (B2.7, KS13, CS11)",
 		"a repository no chain of the table serves is the one the switch never admits",
 		"its calls go to Vertex AI on the job's own service account",
 		"FUGARO_CREDENTIALS_SERVICE_URL",
