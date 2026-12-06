@@ -536,11 +536,15 @@ type CredentialsServiceSpec struct {
 //
 // The block is written by `fugaro update`'s own installation stage
 // (internal/cli's ensureIntakeBlock), never composed from the local config the
-// way CredentialsServiceSpec is: the intake reads no bundle and no database —
-// its account holds two conditioned roles and one object read — so the
-// installation facts the credentials service refuses over are not its, and
-// every run of init rewrites the root's tfvars from a spec that carries this
-// key none, which is why prepare carries it forward (CarriedIntake).
+// way CredentialsServiceSpec is: the account, the service and the image are
+// the module's own facts and this release's pin, and the only member any
+// config contributes — the address, where the machine doing the write records
+// one — is the installation's own record of what its earlier apply created.
+// The intake reads no bundle and no database — its account holds two
+// conditioned roles and one object read — so the installation facts the
+// credentials service refuses over are not its, and every run of init rewrites
+// the root's tfvars from a spec that carries this key none, which is why
+// prepare carries it forward (CarriedIntake).
 type IntakeSpec struct {
 	AccountID string `json:"account_id"`
 	Service   string `json:"service"`
