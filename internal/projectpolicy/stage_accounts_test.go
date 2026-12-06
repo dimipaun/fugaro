@@ -11,9 +11,9 @@ import (
 // The account-choice members of the node (docs/accounts-add/spec.md §11.1):
 // the project's default account and the account a stage uses instead. They are
 // additive — a reader that predates them lists them in UnknownKeys and reads
-// the rest of the node — and the node carries no agent.auth, so the shape rules
+// the rest of the node — and the node carries no auth, so the shape rules
 // are all this reader can hold them to. Which stage may take an account is
-// the retired stage-account mix rule, applied where the run's auth is known.
+// the retired stage-account mix rule, applied where the run is resolved.
 
 // TestDecodeReadsTheAccountChoiceMembers is the members' own shape, and the
 // absent state beside it: a project that names neither publishes neither, and
