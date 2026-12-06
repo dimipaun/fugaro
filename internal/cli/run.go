@@ -6386,7 +6386,12 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 		// account the grant named (slipIsThisRuns, D1937), so a slip naming
 		// another account is one the run can never claim.
 		if url, ok := credentialsServiceURLOf(lspec.Env); ok {
-			lspec.Env = append(lspec.Env, runSlipEnv(hctx, env, spec, slug, account, url)...)
+			slipEnv, err := runSlipEnv(hctx, env, spec, slug, account, url)
+			if err != nil {
+				cancel()
+				return res, err
+			}
+			lspec.Env = append(lspec.Env, slipEnv...)
 		}
 		// The person's own token at the workspace (D3141, D3142, R8): asked for
 		// where this repository's own route record says the workspace serves its
@@ -6866,7 +6871,7 @@ func slipGrantOverService(ctx context.Context, serviceURL string, req credsvc.Sl
 		return credsvc.SlipGrantResponse{}, errors.New("the grant call's request could not be built")
 	}
 	resp, err := personMintDo(ctx, identity, func(ctx context.Context, token string) (*http.Response, error) {
-		hreq, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(serviceURL, "/")+credsvc.SlipPath, bytes.NewReader(body))
+		hreq, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(serviceURL, "/")+runSlipRoute(req), bytes.NewReader(body))
 		if err != nil {
 			return nil, errors.New("the grant call's request could not be built")
 		}
@@ -6898,6 +6903,23 @@ func slipGrantOverService(ctx context.Context, serviceURL string, req credsvc.Sl
 		return credsvc.SlipGrantResponse{}, errors.New("the credentials service's answer is not a grant's")
 	}
 	return ans, nil
+}
+
+// runSlipRoute is the route one grant ask goes to: a resume's ask knocks on the
+// manual resume route, which is the launcher classes' own door for continuing a
+// pause, and every other ask on the grant route it has always used.
+//
+// The daemon's resume and a launcher's hand resume both name `resumes` and both
+// reach the same route, where the service tells the two apart by the class of the
+// identity each presents (resumeGrant): the daemon is judged by its class and the
+// record, a launcher by the record's own launcher and nothing else. Splitting the
+// path here rather than at the service keeps the grant route's shape unchanged
+// for every launch that is not a resume.
+func runSlipRoute(req credsvc.SlipGrantRequest) string {
+	if req.Resumes != "" {
+		return credsvc.PauseResumePath
+	}
+	return credsvc.SlipPath
 }
 
 // slipClient is the client the grant call is made with: it never follows a
@@ -6956,7 +6978,7 @@ func checkSlipServiceURL(raw string) error {
 // JOB's own account and not the repository's, because the claim is checked
 // against it and a slip named for any other account is one this run can never
 // claim.
-func runSlipEnv(ctx context.Context, env *cloudEnv, spec *task.Spec, slug, account, serviceURL string) []string {
+func runSlipEnv(ctx context.Context, env *cloudEnv, spec *task.Spec, slug, account, serviceURL string) ([]string, error) {
 	names, why := slipCredentialNames(ctx, env, spec)
 	if why != "" {
 		// No slip rather than a slip that names less than the run will ask
@@ -6965,7 +6987,7 @@ func runSlipEnv(ctx context.Context, env *cloudEnv, spec *task.Spec, slug, accou
 		// call with no way back, where no slip at all is exactly the run this
 		// launcher started before the slip existed.
 		fmt.Fprintf(launchWarn, "warning: this run starts without a slip, because %s: a slip must name every credential the run will ask for, and one that named fewer would be a call refused with no way back (R9)\n", oneLine(why))
-		return nil
+		return nil, nil
 	}
 	req := credsvc.SlipGrantRequest{
 		Slug: slug,
@@ -6976,6 +6998,10 @@ func runSlipEnv(ctx context.Context, env *cloudEnv, spec *task.Spec, slug, accou
 		Account:           account,
 		Credentials:       names,
 		MaxRuntimeSeconds: int64(slipRunTime(spec) / time.Second),
+		// The pause this run continues, for the run that continues one and for
+		// no other: the slip route's own member (runSlipRoute), and what makes
+		// the grant a resume's rather than an ordinary launch's.
+		Resumes: spec.Resumes,
 	}
 	// The sources the run's models can reach by the project's table (R4, D3171):
 	// what the walk serves this run from, and a positive list — a grant that
@@ -6996,21 +7022,34 @@ func runSlipEnv(ctx context.Context, env *cloudEnv, spec *task.Spec, slug, accou
 	defer cancel()
 	ans, err := slipGrant(sctx, serviceURL, req)
 	switch {
-	case errors.Is(err, errSlipRouteAbsent):
-		return nil
+	case errors.Is(err, errSlipRouteAbsent) && spec.Resumes == "":
+		return nil, nil
+	case err != nil && spec.Resumes == "":
+		// Every failure but a refusal of the caller is quiet and the run starts
+		// anyway, and that is not a hole in R9's no-downgrade rule: the fence
+		// is the service's own, which serves a per-user, pool-owned or shared
+		// credential only under a claimed slip and fails closed without one.
 	case err != nil:
-		fmt.Fprintf(launchWarn, "warning: this run's slip was not granted, so the run starts without one and a credential that only a slip serves is refused at the call: %s\n", oneLine(err.Error()))
-		return nil
+		// A RESUME'S slip is not quiet, and the difference is the whole point:
+		// the once-only mark the service takes before it writes the slip is
+		// what keeps the orchestrator's tick and a manual resume from both
+		// winning, so a refusal here means this run must NOT start. Starting it
+		// without a slip would be a second run of one chain, drawing no
+		// credential the chain pays for.
+		return nil, fmt.Errorf("the slip that continues the pause %s was not granted, so this run is not started: %w", task.ShortRun(oneLine(spec.Resumes)), err)
+	}
+	if !slipIDUsable(ans.Slip) && spec.Resumes == "" {
+		fmt.Fprintf(launchWarn, "warning: the installation's credentials service answered the grant call with no usable slip id, so this run starts without a slip and a credential that only a slip serves is refused at the call\n")
+		return nil, nil
 	}
 	if !slipIDUsable(ans.Slip) {
-		fmt.Fprintf(launchWarn, "warning: the installation's credentials service answered the grant call with no usable slip id, so this run starts without a slip and a credential that only a slip serves is refused at the call\n")
-		return nil
+		return nil, fmt.Errorf("the credentials service answered the resume's grant call with no usable slip id, so the run that continues the pause %s is not started", task.ShortRun(oneLine(spec.Resumes)))
 	}
 	if ans.MaxRuntimeSeconds < req.MaxRuntimeSeconds {
 		fmt.Fprintf(launchWarn, "warning: the slip this run was granted is served for %s and the run may live for %s: the service stops issuing at the slip's end, and a credential the run still needs after it is refused\n",
 			(time.Duration(ans.MaxRuntimeSeconds) * time.Second).String(), slipRunTime(spec).String())
 	}
-	return []string{envSlip + "=" + ans.Slip}
+	return []string{envSlip + "=" + ans.Slip}, nil
 }
 
 // slipCredentialNames are the credentials the run's slip asks the service to
