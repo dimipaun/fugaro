@@ -350,6 +350,32 @@ func (r *run) finalReadMessages(ctx context.Context) {
 	r.publishMessages()
 }
 
+// stopUndelivered says the run ended before a coder stage carried message seq,
+// with the stop that ended it for a reason: the record's own word for a message
+// no coder stage took is undelivered (D2944), and the reason is what tells a
+// launcher's ask the run answered — it suspended itself — from a message the
+// run never reached at all (pauseStopped, yield.go).
+func (r *run) stopUndelivered(seq int, reason string) {
+	for i := range r.msgs.dels {
+		d := r.msgs.dels[i]
+		if d.Seq != seq {
+			continue
+		}
+		r.msgs.dels[i] = runmsg.Delivery{
+			Seq: seq, SentAt: d.SentAt, SentBy: d.SentBy, Flags: d.Flags,
+			State: runmsg.StateUndelivered, Reason: reason,
+		}
+		return
+	}
+}
+
+// messageStage reports whether stage is one of rule 1's delivery points — a
+// first run's implement, a follow-up's implement, a fix, the three call sites
+// in runner.go — and so one a delivered message can name.
+func messageStage(stage string) bool {
+	return stage == "implement" || stage == "fix"
+}
+
 // pendingDelivery is a message the run has read and not yet handed to a stage:
 // the record calls it undelivered, with the reason rule 5 gives, until a stage
 // takes it — which is what it is if the run ends first (D2944). The reason is

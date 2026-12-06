@@ -548,6 +548,13 @@ const yieldPauseStop = "the run suspended itself"
 // undelivered, rule 5's own word for a message no coder stage was left to carry.
 // A message the run answers is not lost that way: it reached the runner and the
 // run did what it asked.
+//
+// The stage it names is a message's own only when the stop happened inside a
+// coder segment: that is one of rule 1's delivery points and the record says
+// the message reached it (deliverReason). An ask answered at a boundary — the
+// stage before it a review, a triage — reached no agent at all, because the run
+// ended instead: the record keeps rule 1's own word for that, undelivered, and
+// the stop's reason is what tells it from a message the run never reached.
 func (r *run) pauseStopped(stage string) bool {
 	r.msgs.mu.Lock()
 	defer r.msgs.mu.Unlock()
@@ -559,7 +566,11 @@ func (r *run) pauseStopped(stage string) bool {
 			continue
 		}
 		asked = true
-		r.deliverReason(m.Seq, stage, yieldPauseStop, r.d.Now().UTC())
+		if messageStage(stage) {
+			r.deliverReason(m.Seq, stage, yieldPauseStop, r.d.Now().UTC())
+			continue
+		}
+		r.stopUndelivered(m.Seq, yieldPauseStop)
 	}
 	if !asked {
 		return false

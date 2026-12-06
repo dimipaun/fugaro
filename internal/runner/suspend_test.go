@@ -729,12 +729,12 @@ func TestALauncherPausesTheRunAtAStageBoundary(t *testing.T) {
 	if !strings.Contains(rec.Reason, "launcher asked it to pause") {
 		t.Errorf("the record's reason does not name the launcher's ask: %q", rec.Reason)
 	}
-	// The ask reached the runner and the run did what it asked: the record says
-	// it was delivered, into the stage that was running when it arrived, with
-	// the stop's own reason.
-	delivered(t, rec, 1, "review")
-	if d := delivery(t, rec, 1); d.Reason != "the run suspended itself" {
-		t.Errorf("the record's message 1 says %q, want the stop's own reason", d.Reason)
+	// The ask reached the runner and the run did what it asked. It reached no
+	// agent, though — the run ended instead — so the record keeps rule 1's own
+	// word for a message no coder stage carried, undelivered, and the stop's
+	// reason is what tells it from a message the run never reached at all.
+	if d := delivery(t, rec, 1); d.State != runmsg.StateUndelivered || d.Reason != "the run suspended itself" {
+		t.Errorf("the record's message 1 = %+v, want it undelivered with the stop's own reason", d)
 	}
 	// It never rode into a prompt as text, and the fix round that would have
 	// carried it never ran: a stage that had taken it would have run the fix
@@ -816,7 +816,9 @@ func TestALauncherPausesTheRunAtItsLastStage(t *testing.T) {
 			t.Errorf("the pause left pull request #%d ready: a suspended run finalizes nothing", p.PR.Number)
 		}
 	}
-	delivered(t, rec, 1, "review")
+	if d := delivery(t, rec, 1); d.State != runmsg.StateUndelivered || d.Reason != "the run suspended itself" {
+		t.Errorf("the record's message 1 = %+v, want it undelivered with the stop's own reason", d)
+	}
 	assertStoredRecordValidates(t, b.store)
 }
 
