@@ -83,7 +83,8 @@ const projectJobWorkflowTotal = 5 * time.Minute
 // switch turned on and the allow-list a cascade run needs: O2's spelling of the
 // switch (routing.claude.via, which only the operator can set) and the models
 // the credentials service holds every call of the run to, without which the
-// launch refuses it (cascadeLaunchRefusal, the owner's ruling of 2026-10-22).
+// run refuses it in bootstrap (the owner's ruling of 2026-10-22; the launch's
+// own refusal went with the auth the launch no longer reads, R1/D3762).
 // The budget node's mode is the one that keeps the gateway on, because a
 // cascade run holds no model credential of its own (D143).
 const projectJobCascadePolicy = `{"version":9,"allow_repos":["github/acme/*"],` +
