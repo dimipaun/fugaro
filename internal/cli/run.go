@@ -3475,11 +3475,11 @@ func claudeAccountChoice(ctx context.Context, env *cloudEnv, repo, flag, stage, 
 	// but the run's review stages will, and the account's allow_data_to is what
 	// decides whether this repository may put its code where that token is. The
 	// check is the allow-list's, not claudeAccountAllowed's whole rule — its
-	// auth clause keeps a named *run* account out of every auth but oauth, and
-	// an api-key run is exactly the run the ruling gives a stage account to. It
-	// is asked of what the config *declares* rather than of what this call can
-	// resolve, because an auth the launch cannot place yet ("" — see
-	// stageAccountOf) must not be the thing that skips the allow-list.
+	// auth clause judges the run's own named account, and a stage account is
+	// the stage's, not the run's (stageAccountOf's own auth condition is what
+	// admits it). It is asked of what the config *declares* rather than of what
+	// this call can resolve, because an auth the launch cannot place yet ("" —
+	// see stageAccountOf) must not be the thing that skips the allow-list.
 	for _, at := range slices.Sorted(maps.Keys(declared)) {
 		if err := claudeAccountMembership(env, repo, declared[at]); err != nil {
 			return "", "", err
@@ -3602,10 +3602,9 @@ func stageAccountsOf(lc *localcfg.Config) map[string]string {
 // may have one: oauth, where the accounts design's rung 2 gives a stage an
 // account of its own, and api-key. Every other auth is "".
 //
-// The key resolves here (D2091, D2092): rung 2's answer is the account the
-// stage runs on, whatever name the key holds, and its caller compares it with
-// another account — claudeAccountFor with the run's own — so a name left as
-// written would read as a second account.
+// The key resolves here (D2091, D2092): the answer is the account the stage
+// runs on, whatever name the key holds, and the alias the key wrote is read
+// beside it (stageAliasOf, D2099) rather than reported as the account.
 func stageAccountOf(lc *localcfg.Config, auth, stage string) string {
 	if lc == nil || (auth != "oauth" && auth != "api-key") {
 		return ""
@@ -3618,8 +3617,8 @@ func stageAccountOf(lc *localcfg.Config, auth, stage string) string {
 // them: the local config's table with the document's own claims merged over it
 // (layerRoutes), narrowed to the entries that may see this repository
 // (runner.ProvidersFor — an entry whose allow_data_to does not name it is not a
-// route this run has). It is what "the coder is served by a provider" is asked
-// of, here and in the runner.
+// route this run has). It is the table a planner judges a challenger's chain
+// against (PlannedRun.Providers).
 func mixRoutes(env *cloudEnv, repo string, co *config.Config) map[string]config.ModelProvider {
 	if co == nil {
 		return nil
@@ -3861,8 +3860,8 @@ func claudeAccountAllowed(env *cloudEnv, repo, name, auth string) error {
 //
 // The auth clause is deliberately not here. It keeps a named *run* account out
 // of every auth but oauth — no secret is mounted for such a name, so it would
-// be silently unused — while a stage account under api-key is exactly the mix
-// the B0 ruling admits, so the stage path must not pass through it.
+// be silently unused — and it judges the run's own account, not a stage's: the
+// stage path admits its own auths (stageAccountOf) and returns before it.
 func claudeAccountMembership(env *cloudEnv, repo, name string) error {
 	allowed := config.AllowedClaudeAccounts(env.lc.ClaudeAccounts, repo)
 	if !slices.Contains(allowed, name) {
