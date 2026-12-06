@@ -9957,10 +9957,8 @@ In a --repo listing, MISSING marks a name a job of that repository needs
 and no enabled version resolves for: the answer to "which required secret
 is gone" after a restore. "Required" is what the jobs of the repository's workflows mount and
 cannot run without, worked out from the checkout's fugaro.yaml the way a
-deploy works it out: the git credential of its provider, the model
-credentials its agent.auth names (claude-oauth-token and each allowed
-claude_accounts token for oauth; each allowed model provider's key for
-api-key; none for vertex), and each workflows.<w>.secrets name.
+deploy works it out: the git credential of its provider, the Claude
+credential its jobs mount, and each workflows.<w>.secrets name.
 anthropic-api-key is never marked: the job mounts it only when it has a
 version and runs without it, and fugaro validate says when a pinned model
 needs it. A required name with nothing behind it gets a row of its own — a
@@ -10985,8 +10983,8 @@ at user scope are all it writes).
 
 In a checkout of a repository of this project, the converge's secrets stage
 asks, at hidden prompts, for the secrets its jobs mount (the git credential,
-the Claude credential agent.auth names, none for vertex, the workflows' own),
-and skips what is already stored. A model provider's key is not one of them:
+the Claude credential its jobs mount, the workflows' own), and skips what is
+already stored. A model provider's key is not one of them:
 since 0.27.0 it is entered in the credentials service's bundle, one entry per
 repository, and the stage names the command that writes this repository's
 entry (fugaro secrets set NAME --repo owner/name) instead of prompting for a

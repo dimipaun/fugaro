@@ -1034,9 +1034,9 @@ type initRun struct {
 	// bundle as this run read it (readCredentialsBundle, init_credentials.go):
 	// the model credentials it holds, by the name each is served under, read
 	// once and judged for the repository entry the run writes. Names rather
-	// than one yes/no answer because the question is per repository — an
-	// `api-key` repository needs the Anthropic key and an `oauth` one every
-	// account its runs may go out on (credentialsBundleServes) — while the
+	// than one yes/no answer because the question is per repository — the
+	// provider entries and the git credential its runs need
+	// (credentialsBundleServes) — while the
 	// READING is one, and the run's two doors (the installation's backfill
 	// and the repository stage) must answer from it rather than read it twice.
 	// A read that FAILED answers nothing at all — the entry keeps the record
@@ -6327,12 +6327,11 @@ func (r *initRun) repoEngine(ctx context.Context, dir, bin string, embedded bool
 	if err != nil {
 		return err
 	}
-	// The auth the runs of this repository read, which is not necessarily the
-	// one this working tree writes (deploymentConfig): everything below —
-	// the gates, the spec and the record — is judged for the document a run
-	// checks out, so that the root deployed here is the root a launch hands
-	// the credentials service's address to.
-	cfg := deploymentConfig(ctx, root, rf.Cfg)
+	// The engine reads the working tree, which the repository stage has already
+	// held to the default branch's file byte for byte (init_repo_target.go):
+	// everything below — the gates, the spec and the record — is judged for the
+	// document a run checks out.
+	cfg := rf.Cfg
 	repo, err := checkoutRepo(ctx, root)
 	if err != nil {
 		return err
@@ -6538,9 +6537,9 @@ func (r *initRun) repoEngine(ctx context.Context, dir, bin string, embedded bool
 		r.warn(w)
 	}
 	// The credentials service's switch, before the spec is built: the record
-	// is condition 2 of infra.CredentialsServiceServes and carries the third
-	// one with it (the auth below, cfg — the document a RUN reads, not this
-	// working tree), and the spec reads it out of the local config. Refreshing
+	// is condition 2 of the switch and carries the third one with it (the
+	// routing table's arm for this repository), and the spec reads it out of
+	// the local config. Refreshing
 	// it afterwards would leave this run planning a held-off root — mounts
 	// kept, no invoker grant — while writing a record that tells the next
 	// launch the service is there to be used, which is the one state the
@@ -6557,11 +6556,7 @@ func (r *initRun) repoEngine(ctx context.Context, dir, bin string, embedded bool
 	// held-off root and only the NEXT run's plan switched on (the review of
 	// 2026-11-07's fourth round). On main one run sufficed, and one run still
 	// does.
-	// The accounts are infra.WorkflowAccounts' own answer for this repository
-	// and not the document's agent.oauth_token alone: they are the accounts its
-	// jobs go out on and the ones the record below names, so a launch on any of
-	// them (`--token`, D2070 (a)) is a run this bundle reading has to cover.
-	r.recordCredentialsServiceReady(ctx, lc, outs, cfg, in.Policy, repo, cfg.Git.Provider, cfg.Agent.Auth, infra.WorkflowAccounts(cfg, lc, repo), policyBudgetMode(in.Policy))
+	r.recordCredentialsServiceReady(ctx, lc, outs, cfg, in.Policy, repo, cfg.Git.Provider, "", infra.WorkflowAccounts(cfg, lc, repo), policyBudgetMode(in.Policy))
 	// Which workflow secrets this installation's record marks copied, read
 	// before the spec so the plan it produces is the one this installation can
 	// serve: a name the record does not hold keeps its mount, its accessors and
@@ -6629,7 +6624,7 @@ func (r *initRun) repoEngine(ctx context.Context, dir, bin string, embedded bool
 	// repository's model mounts away must not run while the credentials
 	// service's bundle holds nothing to serve its runs with (KS14,
 	// update_mounts_gate.go).
-	if err := r.refuseTheMountsDrop(ctx, lc, outs, in.Policy, spec, repo, cfg.Git.Provider, cfg.Agent.Auth, infra.WorkflowAccounts(cfg, lc, repo)); err != nil {
+	if err := r.refuseTheMountsDrop(ctx, lc, outs, in.Policy, spec, repo, cfg.Git.Provider, "", infra.WorkflowAccounts(cfg, lc, repo)); err != nil {
 		return err
 	}
 	if err := t.Init(ctx, backend); err != nil {
