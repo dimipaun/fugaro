@@ -102,14 +102,14 @@ As of 2026-12-06 (US Eastern), read from `main` at `4d65b3d0f`, the pull request
 | --- | --- | --- |
 | credentials-identity-repo | 3/13 | the rest wait on edges; reconciled and planned 2026-12-05 (#4883): the run identity carries the repository and the credentials service's table goes, phased behind a fallback and one identity lifetime; every task is a security path |
 | intake-standalone | 0/8 | all 8 approved 2026-12-05; T4 and T6 running, the rest wait on edges; fixes CR2 of coupling-rigidity-audit and the shared-config selection gaps review found |
+| retire-agent-auth | 0/28 | reconciled and planned 2026-12-06, all 28 tasks approved the same day; level 0 launched (RA1 to RA3 running), the rest wait on edges |
+| shared-table-removal | 0/3 | reconciled and planned 2026-12-05 (fixes CR7 and CR11 of coupling-rigidity-audit); all 3 tasks approved, T1 and T3 launching |
 
 ## To do or parked
 
 | Spec | State |
 | --- | --- |
 | gitlab-support | parked by the owner: 0 merged; not built until a named need (a GitLab customer or repository), and then only after its own reconciliation of tokens and `Draft:` semantics (D610); no plan, no reconciliation written, nothing approved |
-| retire-agent-auth | 0/28 merged: reconciled and planned 2026-12-06, all 28 tasks approved the same day; launching by plan edges |
-| shared-table-removal | 0/3 merged: reconciled and planned 2026-12-05 (fixes CR7 and CR11 of coupling-rigidity-audit); all 3 tasks approved |
 | voice-module, collateral, backlog, plans, design | no plan or not a spec (plans holds v1's milestone plans M0 to M6, design holds v1 and update-in-flight) |
 
 ## Done
