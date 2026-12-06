@@ -221,9 +221,8 @@ func (t *Tick) Held() []Held { return slices.Clone(t.mine) }
 // the pause resume ran, so the project's due pauses stayed paused for as long as
 // the node stayed full and nothing in the loop brought it back.
 type Capped struct {
-	// Node is the node's own name, as the audit log and a person read it:
-	// `state`, `backlog`, or a plan's folder name (ShardName). Never a path —
-	// the audit log refuses a subject carrying `/`.
+	// Node is the node's own name, as a person reads it: `state`, `backlog`, or
+	// a plan's folder name (ShardName). Never a path.
 	Node string
 	// Bytes is what the node stands at after this cycle's compaction, which is
 	// how far over MaxStateBytes it is.
