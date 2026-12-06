@@ -3,14 +3,12 @@ package infra
 import (
 	"context"
 	"encoding/json"
-	"io/fs"
 	"maps"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
-	terraform "github.com/dimipaun/fugaro/deploy/terraform"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/imagecheck"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
@@ -37,28 +35,15 @@ func TestRepoWorkdirPath(t *testing.T) {
 	}
 }
 
-// repoRootVariables are the repository root's variables, and whether each
-// is required.
-func repoRootVariables(t *testing.T) map[string]bool {
-	t.Helper()
-	b, err := fs.ReadFile(terraform.FS, "gcp/roots/repo/variables.tf")
-	if err != nil {
-		t.Fatal(err)
-	}
-	vars := map[string]bool{}
-	for _, m := range variableRE.FindAllStringSubmatch(string(b), -1) {
-		vars[m[1]] = !defaultRE.MatchString(m[2])
-	}
-	if len(vars) == 0 {
-		t.Fatal("no variable found in the repository root")
-	}
-	return vars
-}
-
-// The repository root's tfvars are exactly its variables, allow_job_delete
-// included, which only --allow-job-delete sets to true.
-func TestRepoRootVarsMatchModule(t *testing.T) {
-	vars := repoRootVariables(t)
+// The repository root's tfvars are RepoVars, with allow_job_delete on top,
+// which only --allow-job-delete sets to true.
+//
+// The other half of this test checked every tfvars key against the variables
+// the root declares, and went with ground-rules UO6: the root and its module
+// left the tree, and the tfvars this writes are read by the copy a release
+// behind left in the repository's own workdir (infra.ReuseWorkdir), whose
+// variables.tf this binary does not ship.
+func TestRepoRootVarsAreRepoVarsPlusAllowJobDelete(t *testing.T) {
 	for _, in := range []Inputs{sandboxInputs(t, m5Additions), webappInputs(t)} {
 		spec, err := Repo(in)
 		if err != nil {
@@ -68,17 +53,6 @@ func TestRepoRootVarsMatchModule(t *testing.T) {
 			data, err := RepoRootVars(spec, RepoRootOptions{AllowJobDelete: allow})
 			if err != nil {
 				t.Fatal(err)
-			}
-			keys := jsonKeys(t, data)
-			for _, k := range keys {
-				if _, ok := vars[k]; !ok {
-					t.Errorf("%s: the tfvars key %s is not a variable of the repository root", in.Repo, k)
-				}
-			}
-			for v, required := range vars {
-				if required && !slices.Contains(keys, v) {
-					t.Errorf("%s: the repository root's required variable %s has no tfvars key", in.Repo, v)
-				}
 			}
 			var doc map[string]any
 			if err := json.Unmarshal(data, &doc); err != nil {
@@ -664,10 +638,11 @@ repos:
 // answer, and both halves are asserted here: a root whose plan carries no
 // workflow while its spec still produces the jobs would plan a delete of a
 // deletion-protected job, which no apply makes, and the spec is what the
-// retirement is the difference of. The workflow module is instantiated by
+// retirement is the difference of. The workflow module was instantiated by
 // modules/repo/workflows.tf with for_each = var.repo.workflows, so the emptied
-// workflow set is the only way the root plans a job at all, and no file of
-// modules/repo reaches one another way. The switch is the job model's own and
+// workflow set was the only way the root planned a job at all; that module went
+// with ground-rules UO6, and the emptied set is now read by the tree a release
+// behind left in the repository's workdir. The switch is the job model's own and
 // not a blanket removal: a repository whose root was never re-applied with it
 // keeps every job it has (G9, D147), which is the other half of this test.
 //
@@ -713,36 +688,7 @@ func TestNoPerRepoJobPlanned(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got := repoRootWorkflows(t, planned); len(got) != 0 {
-		t.Errorf("a switched repository root still names the workflow jobs %v: modules/repo would plan a job, a job service account and a secret mount for each", got)
-	}
-	// The tie to the plan: the workflow module's one instantiation is keyed by
-	// the workflow set, so the empty set above is what plans no job — and no
-	// other file of the module reaches one.
-	b, err := fs.ReadFile(terraform.FS, "gcp/modules/repo/workflows.tf")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if n := strings.Count(string(b), `module "workflow"`); n != 1 {
-		t.Fatalf("modules/repo/workflows.tf instantiates the workflow module %d times, want one: the module is the whole of a per-repository job and the test's empty set means nothing without it", n)
-	}
-	if !strings.Contains(string(b), "for_each = var.repo.workflows") {
-		t.Errorf("modules/repo/workflows.tf no longer keys the workflow module on var.repo.workflows: an emptied workflow set would not be what plans no job")
-	}
-	files, err := fs.ReadDir(terraform.FS, "gcp/modules/repo")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, f := range files {
-		if f.IsDir() || !strings.HasSuffix(f.Name(), ".tf") || f.Name() == "workflows.tf" {
-			continue
-		}
-		data, err := fs.ReadFile(terraform.FS, "gcp/modules/repo/"+f.Name())
-		if err != nil {
-			t.Fatal(err)
-		}
-		if strings.Contains(string(data), `module "workflow"`) {
-			t.Errorf("modules/repo/%s instantiates the workflow module beside workflows.tf: the workflow set is not the only place a per-repository job is planned", f.Name())
-		}
+		t.Errorf("a switched repository root still names the workflow jobs %v: the root would plan a job, a job service account and a secret mount for each", got)
 	}
 }
 

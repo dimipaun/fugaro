@@ -2067,31 +2067,54 @@ func TestRootRetirementsReturnsEveryAddressOfTheRoot(t *testing.T) {
 	}
 }
 
-// TestLiftRegistryPreventDestroyLiftsTheBlockItFindsAndRefusesAGuess: the
-// module fugaro ships carries no block since ground-rules DG3 (D3430, an
-// Artifact Registry repository is recreatable), so this copy has nothing to
-// lift and is left byte for byte alone; a copy that does carry the block -- a
-// tree from a release before DG3 -- has it taken out and nothing else changed;
-// and a copy that carries it more than once is refused rather than edited.
+// TestLiftRegistryPreventDestroyLiftsTheBlockItFindsAndRefusesAGuess: a copy
+// of the module with no block -- what the release behind writes since
+// ground-rules DG3 (D3430, an Artifact Registry repository is recreatable) --
+// has nothing to lift and is left byte for byte alone; a copy that does carry
+// the block, a tree from a release before DG3, has it taken out and nothing
+// else changed; and a copy that carries it more than once is refused rather
+// than edited.
 //
-// PrepareWorkdir writes the real embedded tree, so this reads the module
-// fugaro ships and not a fixture: what the rewrite is for is that this exact
-// block disappears from this exact resource.
+// The copy is a fixture since ground-rules UO6: the module is the release
+// behind's own, left in the repository root's workdir and opened there
+// (ReuseWorkdir), so what this reads is never a tree the binary ships -- it
+// ships none. The fixture is that module's registry resource, its blockless
+// form being the one DG3 left.
 func TestLiftRegistryPreventDestroyLiftsTheBlockItFindsAndRefusesAGuess(t *testing.T) {
-	wd, err := PrepareWorkdir(t.TempDir(), "repo")
-	if err != nil {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "gcp", "modules", "repo", "registry.tf")
+	before := []byte(`resource "google_artifact_registry_repository" "images" {
+  count = var.repo.derived_image ? 1 : 0
+
+  project       = var.project
+  location      = var.region
+  repository_id = var.repo.registry.repository_id
+  format        = "DOCKER"
+}
+
+resource "google_artifact_registry_repository_iam_member" "build_images" {
+  count = var.repo.derived_image ? 1 : 0
+
+  role   = "roles/artifactregistry.writer"
+  member = "serviceAccount:${google_service_account.build[0].email}"
+}
+`)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(filepath.Dir(filepath.Dir(wd.Root)), "modules", "repo", "registry.tf")
-	before, err := os.ReadFile(path)
-	if err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, "gcp", "roots", "repo"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(before), registryPreventDestroy) {
-		t.Fatalf("the workdir's copy of the module carries the block DG3 took out of it (D3430):\n%s", before)
+	if err := os.WriteFile(path, before, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	wd, err := ReuseWorkdir(dir, "repo")
+	if err != nil {
+		t.Fatal(err)
 	}
 	// Nothing to lift: the destroy plan of the whole-root retirement runs on
-	// the module as the binary wrote it, and the file comes back unchanged.
+	// the module as the release behind wrote it, and the file comes back
+	// unchanged.
 	if err := LiftRegistryPreventDestroy(wd); err != nil {
 		t.Fatal(err)
 	}

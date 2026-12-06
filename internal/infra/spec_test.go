@@ -31,11 +31,13 @@ import (
 	"github.com/dimipaun/fugaro/internal/task"
 )
 
-var update = flag.Bool("update", false, "rewrite the golden tfvars under deploy/terraform/gcp/roots/repo/tests/testdata")
+var update = flag.Bool("update", false, "rewrite the golden tfvars under internal/infra/testdata")
 
 // goldenDir holds the repository root's tfvars fixtures, the Go side of the
-// contract with the Terraform modules.
-const goldenDir = "../../deploy/terraform/gcp/roots/repo/tests/testdata"
+// contract with the Terraform modules. They lived in the repository root's own
+// tests/testdata until ground-rules UO6 deleted that root; the files kept their
+// repo-root- prefix so the names still say which root they were written for.
+const goldenDir = "testdata"
 
 // baseTestDigest is any well-formed sha256 digest: BaseImageWarnings reads
 // the reference's registry and path, never its digest.
@@ -870,7 +872,7 @@ func TestGoldenTfvars(t *testing.T) {
 		if err != nil || !bytes.Equal(got, again) {
 			t.Fatalf("%s: RepoVars is not deterministic", name)
 		}
-		path := filepath.Join(goldenDir, name+".tfvars.json")
+		path := filepath.Join(goldenDir, "repo-root-"+name+".tfvars.json")
 		if *update {
 			if err := os.MkdirAll(goldenDir, 0o755); err != nil {
 				t.Fatal(err)
@@ -2385,15 +2387,15 @@ type repoRootFixture struct {
 // repoRootFixtures are the fixture specs, keyed by the golden's name.
 // A fourth is how the guard grows: add the key here with the fixture it
 // plans from, add testdata/<name>.tfvars.json (TestRepoRootFixtureTfvars
-// writes it under -update), then on a machine with terraform run
-// `go test -tags terraform ./internal/infra -run TestRealRepoRootAddresses
-// -update` to write testdata/<name>_addresses.golden. CI (untagged) then
-// compares Addresses() against it on every run. Every address the modules
-// declare is named by Addresses() and by every golden: #362's
+// writes it under -update), then add testdata/<name>_addresses.golden by hand
+// — ground-rules UO6 (D3451) deleted the root the golden was generated from
+// (roots/repo and modules/repo), so no generator writes one any more and the
+// committed goldens are frozen evidence of the tree the release behind wrote.
+// CI (untagged) compares Addresses() against them on every run. Every address
+// the modules declare is named by Addresses() and by every golden: #362's
 // module.repo.google_artifact_registry_repository_iam_member.build_ghcr was
 // the last one the untagged guard caught as missing, and naming it in
-// Addresses() and regenerating the goldens from the real plan is what closed
-// that gap.
+// Addresses() and extending the goldens is what closed that gap.
 //
 // repo_root_credentials is the switched-on fixture: a cascade repository of an
 // installation whose credentials service is deployed and whose bundle holds a
@@ -2502,7 +2504,7 @@ func addressesGolden(t *testing.T, name string) []string {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join(repoRootGoldenDir, name+"_addresses.golden"))
 	if err != nil {
-		t.Fatalf("%v (generate it with go test -tags terraform ./internal/infra -run TestRealRepoRootAddresses -update -count=1, which plans a temp copy of the real root with no credentials)", err)
+		t.Fatalf("%v (the golden is frozen: ground-rules UO6, D3451, deleted the root it was generated from, so nothing regenerates it)", err)
 	}
 	var out []string
 	for line := range strings.Lines(string(data)) {
@@ -3441,7 +3443,11 @@ func TestFilledBuildListDropsTheCheckMounts(t *testing.T) {
 }
 
 // moduleResources are the resource blocks the repository's own modules
-// declare, as "type.name", for the modules a repository root includes.
+// declare, as "type.name", for the modules a repository root includes. The
+// repository module was the other entry until ground-rules UO6 deleted it with
+// the root it belonged to; the workflow module is still shipped, and the
+// resources the retired root's state holds from it are still the ones a
+// retirement has to cover.
 //
 // The two tests above compare Addresses() with a golden, and a golden is a
 // snapshot a manual -tags terraform -update rewrites: a resource added to a
@@ -3451,14 +3457,14 @@ func TestFilledBuildListDropsTheCheckMounts(t *testing.T) {
 // address" pointing at a destructive command. This reads the modules
 // themselves, embedded in the binary, so the drift fails a test that CI runs
 // with no terraform, no network and no golden to maintain.
-var moduleResources = []string{"gcp/modules/repo", "gcp/modules/workflow"}
+var moduleResources = []string{"gcp/modules/workflow"}
 
 // moduleResourceRE matches a resource declaration's type and name. The
 // instance key is not in the declaration: it is for_each's, at apply time.
 var moduleResourceRE = regexp.MustCompile(`(?m)^resource\s+"([^"]+)"\s+"([^"]+)"`)
 
 // TestAddressesCoversEveryModuleResource is the drift guard the goldens
-// cannot be: every resource the repo and workflow modules declare must show
+// cannot be: every resource the moduleResources modules declare must show
 // up in the union of the fixtures' Addresses(), or a retirement would be
 // predicted for something the plan really produces.
 //
@@ -3504,9 +3510,9 @@ func TestAddressesCoversEveryModuleResource(t *testing.T) {
 				t.Errorf("%s declares %s.%s, and no fixture's Addresses() has an address for it.\n"+
 					"A retirement is computed as the state minus those addresses, so this resource would be\n"+
 					"retired -- printed as a change that removes it -- on every fugaro update.\n"+
-					"Add it to Addresses() (internal/infra/spec.go), regenerate the goldens\n"+
-					"(go test -tags terraform ./internal/infra -run TestRealRepoRootAddresses -update),\n"+
-					"or add a fixture that turns its branch on (repoRootFixtures, spec_test.go).",
+					"Add it to Addresses() (internal/infra/spec.go) and extend the frozen goldens\n"+
+					"(internal/infra/testdata), or add a fixture that turns its branch on\n"+
+					"(repoRootFixtures, spec_test.go).",
 					file, typ, name)
 			}
 		}

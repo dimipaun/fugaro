@@ -749,7 +749,7 @@ func (r *initRun) retireManaged(ctx context.Context, c *infra.Clients, t *tf.TF,
 //     policy -- a failed read, or an installation whose local config names no
 //     budget.rtdb_url -- retires nothing and prints the cause the caller read
 //     out of it (policyWhy), never a generic line (R2).
-func (r *initRun) retireSharedRoot(ctx context.Context, c *infra.Clients, t *tf.TF, wd *infra.Workdir, lc *localcfg.Config, policy *projectpolicy.Policy, policyWhy string, spec infra.RepoSpec, stateBucket, slug string, opts infra.RepoRootOptions, act bool) error {
+func (r *initRun) retireSharedRoot(ctx context.Context, c *infra.Clients, bin, rdir string, lc *localcfg.Config, policy *projectpolicy.Policy, policyWhy string, spec infra.RepoSpec, stateBucket, slug string, opts infra.RepoRootOptions, act bool) error {
 	if policy == nil {
 		// R2: no policy means no admission to ask, so nothing is retired. The
 		// cause is the read that failed, or the config that names no database
@@ -796,6 +796,21 @@ func (r *initRun) retireSharedRoot(ctx context.Context, c *infra.Clients, t *tf.
 	// backend and its state read. The ordinary path does the same three in
 	// planRepo, and this is the shared path's own because no repository-level
 	// Terraform runs there at all (M7).
+	//
+	// The workdir is opened here and not before, because this is the first
+	// point at which the root is needed: the state listing above is the
+	// cloud's, and a repository whose state object the listing did not find
+	// has no root to plan. Since ground-rules UO6 the tree is the one the
+	// release behind wrote into this workdir rather than one this binary
+	// ships, so a workdir that holds none has nothing to retire either — the
+	// state object is that release's, and a machine with no copy of the tree
+	// it was applied with is the manual removal the release notes name
+	// (D3457). It is one line and never the update's failure.
+	wd, t, err := r.repoRootTerraform(bin, rdir)
+	if err != nil {
+		r.noteRootRetireHold(spec, "this machine holds no copy of the tree it was applied with", "the release notes say how to remove it by hand")
+		return nil
+	}
 	vars, err := infra.RepoRootVars(spec, opts)
 	if err != nil {
 		return initErr(err)
@@ -1363,22 +1378,6 @@ func (r *initRun) retireResidue(spec infra.RepoSpec, rets []infra.Retirement, re
 	}
 	fmt.Fprintf(r.w, "Rerun %s: it plans and applies what is left, then deletes the orphaned jobs. It is safe to rerun (%s).\n",
 		"fugaro update", "the addresses already out of the state are not removed twice")
-}
-
-// retireLeftover is what a run that applied its retirement owes when a later
-// step ends it before the API delete: the addresses the state removal took
-// out are alive in GCP with nothing managing them, and the delete is the
-// step that has not happened. It names them, then returns err unchanged, so
-// the failure keeps its own words and the residue is not silent (§6, review
-// round 2, M-B). Every path between the apply and step 7b goes through it --
-// the secret versions, the build resolution, the builds themselves, the
-// re-plan -- because each of them is a way for the run to end with the jobs
-// still there.
-func (r *initRun) retireLeftover(spec infra.RepoSpec, err error) error {
-	if r.retireApplied {
-		r.retireResidue(spec, r.retireSet, r.retireRemoved)
-	}
-	return err
 }
 
 // retireConfirm is one of the ordinary retirement's two confirmations, and the
@@ -2143,19 +2142,14 @@ func (r *initRun) retireEnrolledRoots(ctx context.Context, e *initEngine, l *ini
 			r.warn(fmt.Sprintf("%s's own root is not retired here: %v", oneLineCLI(s.view.Repo), err))
 			continue
 		}
-		wd, t, err := r.terraform(e.bin, rdir, "repo")
-		if err != nil {
-			holdRepo(l, s.view.Repo, "its own root is not retired here: "+err.Error())
-			continue
-		}
-		r.res.Workdir = wd.Dir
+		r.res.Workdir = rdir
 		spec, err := infra.Repo(infra.Inputs{LC: lc, Repo: s.view.Repo, Cfg: s.view.Cfg, Policy: policy, Installation: outs, GitHubAppID: r.o.githubAppID})
 		if err != nil {
 			r.warn(fmt.Sprintf("%s's own root is not retired here: its spec could not be composed from its default branch (%v); an update in its checkout retires it", oneLineCLI(s.view.Repo), err))
 			continue
 		}
 		r.retired, r.retireWholeRoot, r.retireSet = false, false, nil
-		if err := r.retireSharedRoot(ctx, c, t, wd, lc, policy, policyHoldCause, spec, inst.StateBucket, slug, infra.RepoRootOptions{}, true); err != nil {
+		if err := r.retireSharedRoot(ctx, c, e.bin, rdir, lc, policy, policyHoldCause, spec, inst.StateBucket, slug, infra.RepoRootOptions{}, true); err != nil {
 			holdRepo(l, s.view.Repo, "its own root is not retired here: "+err.Error())
 			continue
 		}
