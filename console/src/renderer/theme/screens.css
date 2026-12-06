@@ -256,14 +256,13 @@ div.degraded-totals {
   border-radius: var(--radius-md);
 }
 
-/* A repository's block and its run rows are the redesign's panel and table now:
- * the ground, the border and the row treatment live in `flight-deck.css` against
- * `section.live-repo` and `tr.live-run` (console redesign, step 2b), so the two
- * rules that painted a flex row here have nothing left to select. The review
- * inbox is the redesign's dashed panel for the same reason: its box is in
- * `flight-deck.css` against `section.live-review` (step 2c), and what is left of
- * it here is the heading, the row's pieces and the sentence it draws when it has
- * no row. */
+/* The run rows are the redesign's table now: the ground, the border and the row
+ * treatment live in `flight-deck.css` against `tr.live-run` (console redesign,
+ * step 2b), so the two rules that painted a flex row here have nothing left to
+ * select. The review inbox is the redesign's dashed panel for the same reason:
+ * its box is in `flight-deck.css` against `section.live-review` (step 2c), and
+ * what is left of it here is the heading, the row's pieces and the sentence it
+ * draws when it has no row. */
 
 /* ---- Identity: an id, a repository, a slug, a path, a timestamp ------------
  *
