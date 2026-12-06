@@ -230,7 +230,7 @@ func TestRetirementsOriginTransition(t *testing.T) {
 			if r.Kept != keptWords {
 				t.Errorf("%s: Kept = %q, want %q", r.Address, r.Kept, keptWords)
 			}
-			if !strings.HasPrefix(r.Cause, "agent.auth no longer mounts ") {
+			if !strings.HasPrefix(r.Cause, "no job mounts the Claude credential ") {
 				t.Errorf("%s: Cause = %q, want it to name the unmounted Claude credential", r.Address, r.Cause)
 			}
 		case r.Kept != "":
@@ -270,9 +270,9 @@ func TestRetirementsOriginTransition(t *testing.T) {
 	}
 	wantCause := map[string]string{
 		`module.repo.module.workflow["go_bmb"].google_cloud_run_v2_job.this[0]`:                               "the named Claude account bmb is no longer a variant this repository deploys",
-		`module.repo.module.workflow["go"].google_secret_manager_secret_iam_member.job["claude-oauth-token"]`: "agent.auth no longer mounts claude-oauth-token",
-		`module.repo.google_secret_manager_secret.this["claude-oauth-token"]`:                                 "agent.auth no longer mounts claude-oauth-token",
-		`module.repo.google_secret_manager_secret.this["claude-oauth-token-bmb"]`:                             "agent.auth no longer mounts claude-oauth-token-bmb",
+		`module.repo.module.workflow["go"].google_secret_manager_secret_iam_member.job["claude-oauth-token"]`: "no job mounts the Claude credential claude-oauth-token any more",
+		`module.repo.google_secret_manager_secret.this["claude-oauth-token"]`:                                 "no job mounts the Claude credential claude-oauth-token any more",
+		`module.repo.google_secret_manager_secret.this["claude-oauth-token-bmb"]`:                             "no job mounts the Claude credential claude-oauth-token-bmb any more",
 	}
 	for _, r := range rets {
 		if want, ok := wantKind[r.Address]; ok && r.Kind != want {
@@ -777,7 +777,7 @@ func TestRetirementsWorkflowOnlySecretCause(t *testing.T) {
 		if len(got) != 1 {
 			t.Fatalf("%s: %d retirements", logical, len(got))
 		}
-		if want := "agent.auth no longer mounts " + logical; got[0].Cause != want {
+		if want := "no job mounts the Claude credential " + logical + " any more"; got[0].Cause != want {
 			t.Errorf("%s: Cause = %q, want %q", logical, got[0].Cause, want)
 		}
 	}

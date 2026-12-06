@@ -61,7 +61,10 @@ func repoNames(v View) map[string]string {
 func finishedRuns(v View) []RunRow {
 	var out []RunRow
 	for _, b := range v.Repos {
-		out = append(out, b.Finished...)
+		for _, r := range b.Finished {
+			r.Slug = b.Slug // the flat row's Slug is its block's, as View.Runs sets it
+			out = append(out, r)
+		}
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].StartedAt > out[j].StartedAt })
 	return out

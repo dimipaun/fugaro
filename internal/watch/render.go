@@ -11,7 +11,7 @@ import (
 )
 
 // The screen of `fugaro watch`: a pure function from a View (plus what the
-// user has done to the screen: selection, folds, scroll) to a frame of text
+// user has done to the screen: selection, expansion, scroll) to a frame of text
 // lines. No terminal and no Bubble Tea in here, so every state is a golden
 // file. Everything in a View was sanitised by Build; this file only adds its
 // own glyphs, spaces and (when colour is on) SGR colour codes. Every width is
@@ -37,9 +37,8 @@ type RenderOptions struct {
 	Color         bool // SGR colour; off for NO_COLOR, TERM=dumb and --no-color
 	Selected      Cursor
 	Expanded      map[Cursor]bool // a run's detail lines show when Expanded[cursor-of-that-run]
-	Collapsed     map[string]bool
 	Scroll        int
-	Follow        bool // bring the selected repository into view
+	Follow        bool // bring the selected row into view
 	Help          bool
 	Footer        []string // the prompt, notice or killing line; wrapped here, never clipped
 	Keys          bool     // list the kill and resume keys in the help line
@@ -262,10 +261,11 @@ func Render(v View, o RenderOptions) Frame {
 	// repository carries the kill in its own FLAGS (rowFlags). Finished rows
 	// follow the active ones, one list too, newest first.
 	var body []string
-	// selTop/selBottom default to the body's first line: a cursor on a
-	// repository header (Run == "", until FL4b drops the headers) selects no
-	// run row, so following it must not send the viewport off the front of the
-	// body. A run selection overwrites both.
+	// selTop/selBottom are the first and last body line of the selected run;
+	// following keeps both in view (an expanded run's detail must not scroll
+	// away while only its own row stays on screen). They default to the body's
+	// first line, so a stale selection that names no row does not send the
+	// viewport off the front of the body.
 	selTop, selBottom := 0, 0
 	sel := o.Selected
 	if o.Help {
@@ -273,9 +273,6 @@ func Render(v View, o RenderOptions) Frame {
 	} else {
 		c := colsOf(tier, r.w, table.runW)
 		for _, run := range v.Runs() {
-			if o.Collapsed[run.Slug] {
-				continue
-			}
 			runSel := sel.Run != "" && sel.Slug == run.Slug && sel.Run == run.Run
 			idx := len(body)
 			body = append(body, r.runRows(tier, c, run, runSel, table.ending(run.Slug, run.Run))...)
@@ -289,9 +286,6 @@ func Render(v View, o RenderOptions) Frame {
 			}
 		}
 		for _, run := range finishedRuns(v) {
-			if o.Collapsed[run.Slug] {
-				continue
-			}
 			runSel := sel.Run != "" && sel.Slug == run.Slug && sel.Run == run.Run
 			idx := len(body)
 			body = append(body, r.finishedRow(run, runSel, table.ending(run.Slug, run.Run)))
@@ -432,8 +426,10 @@ func (r *rend) connSegs(v View) []seg {
 
 func (r *rend) keyLine(tier int, keys, live, filterAll bool) string {
 	sel := "↑↓ select"
+	combo := "K/R kill·resume"
 	if r.g.ell == "..." { // --ascii
 		sel = "Up/Down select"
+		combo = "K/R kill|resume"
 	}
 	// The filter note leads (design generic-tool §10.3): line() clips later
 	// segments first, so this is the one part of the line a narrow width
@@ -441,13 +437,13 @@ func (r *rend) keyLine(tier int, keys, live, filterAll bool) string {
 	parts := []string{r.filterNote(filterAll)}
 	switch {
 	case tier == 3 && keys:
-		parts = append(parts, sel, "space fold/expand", "x dismiss", "PgUp/PgDn scroll", "k/K kill repo/project", "r/R resume", "? help", "q quit")
+		parts = append(parts, sel, "space expand", "x dismiss", "PgUp/PgDn scroll", "K kill project", "R resume project", "? help", "q quit")
 	case tier == 3:
-		parts = append(parts, sel, "space fold/expand", "x dismiss", "PgUp/PgDn scroll", "? help", "q quit")
+		parts = append(parts, sel, "space expand", "x dismiss", "PgUp/PgDn scroll", "? help", "q quit")
 	case tier == 2 && keys:
-		parts = append(parts, sel, "space fold/expand", "x dismiss", "k/K kill", "r/R resume", "? help", "q quit")
+		parts = append(parts, sel, "space expand", "x dismiss", combo, "? help", "q quit")
 	case tier == 2:
-		parts = append(parts, sel, "space fold/expand", "x dismiss", "? help", "q quit")
+		parts = append(parts, sel, "space expand", "x dismiss", "? help", "q quit")
 	default:
 		parts = append(parts, sel, "? help", "q quit")
 	}
@@ -456,17 +452,15 @@ func (r *rend) keyLine(tier int, keys, live, filterAll bool) string {
 
 func (r *rend) helpLines(keys bool) []string {
 	rows := [][2]string{
-		{"Up Down", "select a repository or run"},
+		{"Up Down", "select a run"},
 		{"PgUp PgDn", "scroll"},
-		{"space", "fold the selected repository, or show/hide the selected run's detail"},
+		{"space", "show/hide the selected run's detail"},
 		{"a", "toggle finished runs: recent / all"},
 		{"x", "dismiss the selected finished run at once"},
 	}
 	if keys {
 		rows = append(rows,
-			[2]string{"k", "kill the selected repository"},
 			[2]string{"K", "kill the WHOLE PROJECT (type its name)"},
-			[2]string{"r", "resume the selected repository (type its name)"},
 			[2]string{"R", "resume the WHOLE PROJECT (type its name)"})
 	}
 	rows = append(rows, [2]string{"?", "this help"}, [2]string{"q Esc Ctrl-C", "leave; the cloud jobs keep running"})

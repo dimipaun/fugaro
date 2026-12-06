@@ -14119,7 +14119,9 @@ record and deletes nothing. The one run opens a branch and a pull request, and t
 they stay on the sandbox repository, and they are the owner's to settle. **No agent runs any step of
 it.**
 
-## Check 195: a Cloud Build step calls an IAM-only Cloud Run service (installation `fugaro` only, never `belong`; run by you; RUN 2026-11-26: DONE, call row NOT MEASURED (owner accepted))
+## Check 195: a Cloud Build step calls an IAM-only Cloud Run service (installation `fugaro` only, never `belong`; run by you; RUN 2026-12-06: PASS in full, exit 0)
+
+**RUN 2026-12-06 (owner, 0.34.4, `fugaro-dev`): PASSES in full, exit 0.** Build f604cc9a ran as `fugaro-chk195-caller`, ended SUCCESS in about 10 s, and its step minted an ID token and was answered 200 by the IAM-only service (email claim the throwaway account); the unauthenticated GET was refused with 403; the service, bucket, account and every grant were deleted and read back. The call row is measured.
 
 **RUN 2026-11-26: DONE, call row NOT MEASURED (owner accepted).** Build 63259cff-6eea-4c6f-8ae7-50d014a27d59 as the throwaway account `fugaro-chk195-caller` failed at step 0 (exit 14, `status=notoken`): the step got no ID token from the build's metadata server, so it never called the IAM-only service. The 14 other rows PASS (IAM-only deploy, unauthenticated 403, one invoker grant, write grants, bucket, service, binding cleanup); the account-deleted and restore rows were false FAILs (the account list was empty afterwards). The product's catalog build step mints its token with `fugaro-build-identity` and worked on 2026-11-26 (sandbox-web built), so the throwaway account is not the whole question — and **the step was asking a different question than the product asks**. It sent two calls no mint in the product sends — the `default/identity` endpoint with a `format=full` parameter and the audience raw, then the account's own endpoint the same way — and it threw curl's stderr away (`2>/dev/null`), so the metadata server's own answer reached nothing and the run came back with `notoken` and no reason. **The step now makes the product's own call** (see "What the step mints with" below) and **keeps curl's words**, so the next run either calls the service or says what the metadata server answered. **The run of 2026-11-26 stands as it was**: nothing has been run since, and the call row is still NOT MEASURED.
 
@@ -16492,7 +16494,7 @@ that was already in flight — the run's review stage served by an account its o
 returns to the owner as a decision rather than as a task, because the alternative is a resolver that reads
 the block again per stage, which is a different design and not a fix.
 
-## Check 410: the failure line, and a diagnosis with no setup (your own machine, your own installation; never `belong`; run by you; RUN 2026-12-01: FAIL (script defects, #4602 and #4606); RUN 2026-12-03: the failure line PASS, the diagnosis rows not measured)
+## Check 410: the failure line, and a diagnosis with no setup (your own machine, your own installation; never `belong`; run by you; RUN 2026-12-01: FAIL (script defects, #4602 and #4606); RUN 2026-12-03: the failure line PASS, the diagnosis rows not measured; RUN 2026-12-06: PASS in full)
 
 ### Run of 2026-12-01 (`fugaro` 0.32.0; owner-run, no agent ran any step of it)
 
@@ -16567,6 +16569,8 @@ not logged in (its row reads `NOT MEASURED`), or a row it could not read. A key 
 **What waits on it.** Nothing gates on it and it gates nothing: it is the owner's reading of T-DG9's
 sentence and of the command end to end on a machine that is not the author's.
 
+**RUN 2026-12-06 (owner, 0.34.4, `fugaro-dev`): PASSES in full, exit 0.** Run with `FUGARO_PROJECT` unset: exported, the probe's `update` refused before any run and the failure-line rows failed (the script now clears it).
+
 **RUN 2026-12-03 (owner, 0.32.2, `fugaro-dev`): the failure line PASSES; the diagnosis rows are not measured.** The
 first run failed on the diagnosis (`fugaro troubleshoot` exited 2: this machine's `claude` was not logged in) and
 ended with "an internal error ended this check at line 266" and its scratch directory left behind. Rerun with
@@ -16576,7 +16580,7 @@ evidence and no-setup rows INFO (not asked for). The restore row still says "one
 credential (the diagnosis)" in a run that made none: wording to fix. **Still owed:** the diagnosis rows, on a
 machine where `claude` is logged in, and the line-266 error and the leftover scratch directory of the first run.
 
-## Check 411: the tarball a machine without `git` gets, and the version it records (your own machine, your own installation; never `belong`; run by you; RUN 2026-12-01: FAIL (script defect, #4602); RUN 2026-12-03: the source rows PASS, the diagnosis row FAIL on the owner's login)
+## Check 411: the tarball a machine without `git` gets, and the version it records (your own machine, your own installation; never `belong`; run by you; RUN 2026-12-01: FAIL (script defect, #4602); RUN 2026-12-03: the source rows PASS, the diagnosis row FAIL on the owner's login; RUN 2026-12-06: PASS in full)
 
 ### Run of 2026-12-01 (`fugaro` 0.32.0; owner-run, no agent ran any step of it)
 
@@ -16640,6 +16644,8 @@ removed from the exit trap and the `scratch-removed` row is measured after that 
 
 **What waits on it.** Nothing gates on it: it is the reading T-DG4's own tests take against a fake
 transport, taken here against the real one, on a machine with no `git`.
+
+**RUN 2026-12-06 (owner, 0.34.4, `fugaro-dev`): PASSES in full, exit 0**, source and diagnosis rows, run with `FUGARO_PROJECT` unset.
 
 **RUN 2026-12-03 (owner, 0.32.2, `fugaro-dev`): the source rows PASS; the diagnosis row FAIL on the owner's Claude login.** With `git`
 off PATH and no GitHub account in the environment (`CHECK411_SKIP_DIAGNOSIS` was set but this script reads no such
@@ -17935,7 +17941,7 @@ says exactly that. What an owner's own review run left — the artifact, the rec
 where it is, and the ID tokens this check minted die with the scratch directory that held them: one
 directory at mode `0700`, removed from the exit trap even on a failed assertion or a Ctrl-C, and kept
 with a message saying where it is when `CHECK601_KEEP_SCRATCH` is set. **No agent runs any step of it.**
-## Check 310: the CLI's default output at a real terminal on macOS — the colour, the line in flight, the plan view, the log's mode and its retention (your own machine and your own terminal; never `belong`; run by you; NOT RUN)
+## Check 310: the CLI's default output at a real terminal on macOS — the colour, the line in flight, the plan view, the log's mode and its retention (your own machine and your own terminal; never `belong`; run by you; RUN 2026-12-03 with `--scratch`: PASS)
 
 **Result, 2026-12-03 (the owner, CLI 0.32.3, `--scratch`): exit 0, every measured row PASS** (doctor, the line in flight, colour, the plan view and its log, NO_COLOR, the pipe, `--json`, the failure view, log mode, retention and its guards, restore). The converge stopped at a stage the scratch fake does not emulate, so the closing line was read on a failed run only (exit 2, agreeing with its text); the converged-run reading (G3 "done") still needs an installation of yours and is NOT MEASURED.
 

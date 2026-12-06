@@ -39,18 +39,18 @@ func TestWatchActorAndExec(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req := watch.Request{Kind: watch.KillRepo, Project: "aurora", Target: watch.Target{Slug: appSlug, Name: "acme/app"}}
+	req := watch.Request{Kind: watch.KillAll, Project: "aurora"}
 	out := watchExec(ctx, db, req, "")
 	if out.Err == nil || out.Written || !strings.Contains(out.Notice, "who you are") {
 		t.Fatalf("anonymous exec = %+v", out)
 	}
-	if f.db.Value(budget.PathKillRepo(appSlug)) != nil {
+	if f.db.Value(budget.PathKillGlobal) != nil {
 		t.Fatal("an anonymous kill wrote a switch")
 	}
 	if out = watchExec(ctx, db, req, "cfg@example.com"); !out.Written {
 		t.Fatalf("exec = %+v", out)
 	}
-	k, _ := f.db.Value(budget.PathKillRepo(appSlug)).(map[string]any)
+	k, _ := f.db.Value(budget.PathKillGlobal).(map[string]any)
 	if k["by"] != "cfg@example.com" {
 		t.Fatalf("switch = %v", k)
 	}

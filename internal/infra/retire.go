@@ -477,12 +477,12 @@ func variantCause(key string, spec RepoSpec) string {
 
 // secretCause is why a secret container (or a grant on one) retired. The
 // claude-oauth-token namespace is reserved for named Claude accounts
-// (config.ClaudeAccountSecret), so a logical name in it is an agent
-// credential and the change was the agent block's; anything else is a
-// workflow's own secret.
+// (config.ClaudeAccountSecret), so a logical name in it is a Claude credential
+// no job mounts any more — a run's model credential is the credentials
+// service's (D146, D147) — and anything else is a workflow's own secret.
 func secretCause(logical string) string {
 	if logical == config.ClaudeAccountSecret(config.DefaultClaudeAccount) || strings.HasPrefix(logical, config.ClaudeOAuthTokenPrefix) {
-		return "agent.auth no longer mounts " + logical
+		return "no job mounts the Claude credential " + logical + " any more"
 	}
 	return "no workflow mounts " + logical + " any more"
 }

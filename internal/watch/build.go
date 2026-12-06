@@ -166,7 +166,6 @@ type RunRow struct {
 	Verify     string
 	Models     string
 	Recipe     string // the run's recipe when not default
-	Auth       string
 	// Mode is the rigor mode the run resolved and From is the layer that won
 	// it (rigor-modes plan T1.7): the run writes the two from its own record
 	// (budget.AgentEntry.Mode and .From), so watch shows the same value the
@@ -191,7 +190,11 @@ type RunRow struct {
 	// the same "not recorded" the dash spells for Source.
 	Source   string
 	Fallback bool
-	Notional bool // auth is oauth: Spent is notional dollars
+	// Notional says Spent is a subscription's list price, not billed dollars.
+	// An older registry entry whose `auth` is `oauth` is notional; a new entry
+	// writes no auth, so it is not (D3763). The row's `watch --json` member is
+	// always the mark "-", never this entry value.
+	Notional bool
 	Spent    budget.Micros
 	HasSpent bool
 	Age      time.Duration
@@ -679,7 +682,7 @@ func runRow(slug, run string, e budget.AgentEntry, now time.Time) RunRow {
 	prURL := cleanURL(e.PRURL)
 	r := RunRow{
 		Run: clean(unkey(run)), Slug: slug,
-		Title: dash(e.Title), Stage: dash(e.Stage), Verify: dash(e.Verify), Auth: dash(e.Auth),
+		Title: dash(e.Title), Stage: dash(e.Stage), Verify: dash(e.Verify),
 		Round:      "-",
 		Notional:   e.Auth == "oauth",
 		Spent:      nonneg(e.Spent),

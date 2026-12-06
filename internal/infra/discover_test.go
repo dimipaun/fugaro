@@ -1780,11 +1780,12 @@ func TestReadinessFallsBackOnceRepoVersionGone(t *testing.T) {
 	}
 }
 
-// P7: a provider with no allow_data_to is a candidate for a repository its
-// config names nowhere, and resolves to the project copy.
-func TestReadinessProviderNoListEligibleForEveryRepo(t *testing.T) {
+// A name the repository has no version of resolves to the project copy where
+// the project holds one. The fixture's provider is the source the name came
+// from while a job mounted a provider key; that mount went with the key that
+// named it (F3, R1), so what this reads now is the resolution itself.
+func TestReadinessResolvesTheProjectCopy(t *testing.T) {
 	in := sandboxInputs(t, m5Additions+noListProviderLC)
-	in.Cfg.Agent.Auth = "api-key"
 	spec, err := Repo(in)
 	if err != nil {
 		t.Fatal(err)
@@ -1794,25 +1795,7 @@ func TestReadinessProviderNoListEligibleForEveryRepo(t *testing.T) {
 	want := f.seedProjectSecret(spec, "no-list-key")
 	got, _, _ := readinessOf(t, f, spec)
 	if id := got.ProjectSecrets["no-list-key"]; id != want {
-		t.Errorf("ProjectSecrets[no-list-key] = %q, want the project copy %q (no list means every repository)", id, want)
-	}
-}
-
-// P7, the non-empty-list case, routed through ProviderBySecret +
-// ModelProvider.AllowsData (not AllowedForProjectSecret, which reads an
-// entirely different map): no candidate entry at all.
-func TestReadinessProviderListedExcludesUnlistedRepo(t *testing.T) {
-	in := sandboxInputs(t, m5Additions+providerLC)
-	in.Cfg.Agent.Auth = "api-key"
-	spec, err := Repo(in)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := spec.ProjectSecretCandidates["other-key"]; ok {
-		t.Error("a provider listing another repository got a candidate entry for acme/sandbox")
-	}
-	if _, ok := spec.ProjectSecretCandidates["openrouter-api-key"]; !ok {
-		t.Error("a provider listing acme/sandbox got no candidate entry")
+		t.Errorf("ProjectSecrets[no-list-key] = %q, want the project copy %q", id, want)
 	}
 }
 

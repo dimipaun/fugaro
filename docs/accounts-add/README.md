@@ -29,9 +29,9 @@ takes the token from it and stores it, so the owner types nothing.
 ## What it is
 
 One command, `fugaro accounts add <name>`, that does everything the page's seven steps do — takes the
-token, stores it project-wide where only a shared job can mount it, declares the account and its
-repositories in the owner's local config, puts it on a profile, and converges the published policy and
-the deployed job set so the next `fugaro run --token <name>` works:
+token, stores it project-wide, declares the account and its repositories in the owner's local config,
+puts it on a profile, and converges the published policy so the next `fugaro run --token <name>`
+works:
 
 ```console
 $ fugaro accounts add team-a
@@ -40,7 +40,6 @@ account   team-a            claude-oauth-token-team-a (project-wide, version 1)
 repos     owner/repo-a      claude_accounts.team-a.allow_data_to
 profile   standard          profiles.standard.claude_accounts += team-a
 publish   policy node       accounts.team-a.allow_repos = [github/owner/repo-a]
-deploy    jobs              + standard/github/team-a (and its service account)
 Nothing else to run: fugaro run --token team-a is ready.
 ```
 

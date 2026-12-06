@@ -16,6 +16,13 @@ package infra
 //     budget mode, while the repository still reaches Vertex (the service calls
 //     it on its own identity, CS11's own role).
 //
+// And two clauses of the key's retirement (docs/retire-agent-auth):
+//
+//   - TestServiceSwitchIsTheChainArm — the repository's switch is the table's
+//     arm alone and its address is what a `vertex` repository gets (F5, D3326).
+//   - TestVertexEnablementUnchanged — the retirement narrows nothing about
+//     Vertex: reachesVertex keeps answering true (D3769(a)).
+//
 // The Terraform halves are deploy/terraform's own (TestTheServiceVertexRoleIsItsOwn,
 // TestCredentialsServiceGrantsAreTheOneBundle, TestCredentialsServiceResourcesAreCounted)
 // and the installation root's `credentials_service_vertex` run in
@@ -374,4 +381,113 @@ func chainProjectLC(budget string) string {
 		panic("projectJobRepoLC moved: chainProjectLC no longer records the Vertex repository")
 	}
 	return m4LocalConfig + repo + m5Additions + budget + credentialsServiceLCBlock + projectProfilesLCBlock
+}
+
+// TestServiceSwitchIsTheChainArm is F5's clause and RA12's red step: the
+// repository's switch is the table's arm alone — CredentialsServiceServesChains
+// — and its address is what a `vertex` repository gets, the installation's own
+// block handed to every repository of it (CredentialsServiceAddress(installed,
+// "vertex"), D3326/F17).
+//
+// The premise is A2: a repository's file can no longer set agent.auth, so
+// config.Resolve drops the key and every Config a file resolves to reads
+// `vertex` — the release-1 bridge that read the auth answered false for every
+// run on main. The fixtures below therefore set the auth on the resolved Config,
+// which is the only way a Config still carries one (a hand-built spec, or a
+// reader of the raw document), and the switch is what must not read it: a
+// repository the table serves is served whatever its Config says, and one the
+// table places nowhere is not served even when its Config names `api-key`, the
+// one auth the old bridge answered true for.
+//
+// That last fixture is the red step: before this change the bridge's arm alone
+// served it, so the assertion below fails while the switch still reads the auth
+// its Config carries.
+func TestServiceSwitchIsTheChainArm(t *testing.T) {
+	// spec plans the fixture with the auth set on the Config after the file was
+	// resolved, which is what an auth in a Config means now.
+	spec := func(auth, lc string) RepoSpec {
+		t.Helper()
+		in := repoRootInputs(t, "")
+		in.LC = parseLC(t, lc)
+		in.Installation.CredentialsService = credentialsService()
+		in.Policy = &projectpolicy.Policy{Budget: projectpolicy.Budget{Mode: config.BudgetObserve}}
+		in.Cfg.Agent.Auth = auth
+		rs, err := Repo(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rs
+	}
+
+	// The table's own arm.
+	if served := spec("", chainTableLC); !served.CredentialsServiceServed() {
+		t.Error("the table serves this repository and the spec does not say so")
+	}
+	// The bridge's arm is gone: a repository the table places nowhere is not
+	// served, although its Config names `api-key`.
+	if spec(config.AuthAPIKey, chainElsewhereLC).CredentialsServiceServed() {
+		t.Error("a repository the table places nowhere is served: the switch still reads the auth its Config carries")
+	}
+	// The address is not the switch: the installation's block reaches a
+	// repository the service serves no credential of, and the fact travelling
+	// beside it is false (D3326, F17).
+	if spec(config.AuthAPIKey, chainElsewhereLC).Installation.CredentialsService == nil {
+		t.Error("a repository the table places nowhere is handed no service block: the address is the installation's, and a run fetches its workflow secrets through it")
+	}
+	// And the auth is read nowhere in either answer: Configs that differ only in
+	// the auth they carry get the same switch and the same address.
+	for _, tc := range []struct{ auth, lc string }{
+		{config.AuthAPIKey, chainElsewhereLC},
+		{"vertex", chainElsewhereLC},
+		{"", chainElsewhereLC},
+		{config.AuthCascade, chainTableLC},
+		{"", chainTableLC},
+	} {
+		got := spec(tc.auth, tc.lc)
+		want := spec("vertex", tc.lc)
+		if got.CredentialsServiceServed() != want.CredentialsServiceServed() {
+			t.Errorf("auth %q: the switch answers %v, and the same repository with auth `vertex` answers %v: it still reads the auth", tc.auth, got.CredentialsServiceServed(), want.CredentialsServiceServed())
+		}
+		if (got.Installation.CredentialsService == nil) != (want.Installation.CredentialsService == nil) {
+			t.Errorf("auth %q: the address answers %v, and the same repository with auth `vertex` answers %v: it still reads the auth", tc.auth, got.Installation.CredentialsService != nil, want.Installation.CredentialsService != nil)
+		}
+	}
+}
+
+// TestVertexEnablementUnchanged is D3769(a): removing the auth narrows nothing
+// about Vertex. repoCtx.reachesVertex keeps the answer every repository had on
+// main — true, because agent.auth resolved to `vertex` for every file (A2) — so
+// RepoSpec.UsesVertex stays true, and everything planned from it stays where it
+// is: the localcfg.Repo.Vertex record `fugaro update` writes out of that answer,
+// the installation's var.enable_vertex (apis.tf's aiplatform API and
+// credentials.tf's own Vertex role and binding) and local.credentials_vertex_on,
+// which is var.enable_vertex and the switch together.
+//
+// The fixtures are the shapes that would narrow if the term went: a file that
+// names no auth, and a table that names Vertex nowhere.
+func TestVertexEnablementUnchanged(t *testing.T) {
+	for _, tc := range []struct{ name, agent, lc string }{
+		{"a file that names no auth and no table", "", repoRootLC},
+		{"a table that names only the project's own Anthropic key", "", chainAnthropicLC},
+		{"a file that names vertex and a table that names it nowhere", repoRootVertexAgent, chainAnthropicLC},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rs := repoRootWithoutService(t, tc.agent, tc.lc, config.BudgetObserve)
+			if !rs.ReachesVertex {
+				t.Error("the repository stops reaching Vertex: the installation would disable the API and plan the credentials service no Vertex role, and a run whose chain calls Vertex could not be served (D3174)")
+			}
+			if !rs.UsesVertex() {
+				t.Error("RepoSpec.UsesVertex stops answering true: `fugaro update` writes that answer as localcfg.Repo.Vertex, which is what the installation's own plan reads var.enable_vertex from")
+			}
+		})
+	}
+	// The installation's half: the record written from that answer keeps the API
+	// and the service's Vertex role planned, with no chain naming Vertex.
+	s, err := Installation(parseLC(t, vertexRecordOf(repoRootLC)), InstallOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !s.EnableVertex {
+		t.Error("var.enable_vertex is false for an installation whose recorded repository reaches Vertex: local.credentials_vertex_on hangs off it, so the credentials service loses its own Vertex role")
+	}
 }

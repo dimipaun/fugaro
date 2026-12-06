@@ -207,7 +207,10 @@ var yamlMeta = map[string]Row{
 	// docs/credentials-belong-to-models/reconciliation.md: the row named
 	// `docs/credentials-service.md`, which is no file — the folder is
 	// `docs/credentials-service/` — and what replaced the key is the table).
-	"agent.auth":         {Default: value(config.DefaultAgentAuth, "config.DefaultAgentAuth"), Doc: docRouting},
+	// The row carries no default any more: a repository has no auth mode, so
+	// what a run authenticates with is the project's mapping's rather than a
+	// value the settings column could name (RA15).
+	"agent.auth":         {Default: unset("the project's routing table and pools"), Doc: docRouting},
 	"agent.model":        {Owner: "models", Default: unset("Fugaro's own model choice"), Doc: "docs/multi-model.md"},
 	"agent.models.coder": {Owner: "models", Default: unset("agent.model"), Doc: "docs/multi-model.md"},
 	"agent.models.reviewer": {
@@ -822,7 +825,7 @@ var layerRows = []Row{
 	layerRow("defaults.git.pr.labels", "none", "settings set", docLayer),
 	layerRow("defaults.git.pr.early_draft", "true", "settings set", docLayer),
 	layerRow("defaults.git.pr.checkpoints", "inherit", "settings set", docLayer),
-	layerRow("defaults.agent.auth", "vertex", "settings set", docLayer),
+	layerRow("defaults.agent.auth", "the project's routing table and pools", "settings set", docLayer),
 	layerRow("defaults.agent.model", "Fugaro's own model choice", "models", docModels),
 	layerRow("defaults.agent.models.coder", "defaults.agent.model", "models", docModels),
 	layerRow("defaults.agent.models.reviewer", "defaults.agent.model", "models", docModels),
@@ -1340,6 +1343,12 @@ var localRows = []Row{
 	loc("watch.burn_alert_usd_per_hour", "Fugaro's own alert threshold", "settings set", docSetup),
 	loc("mailbox.keychain_item", "the keychain item the subscription design names", "secrets", docSetup),
 	loc("credentials_service.url", "none: the credentials service is not deployed", "setup", docSetup),
+	// The intake's address is local-only (D3770): it is where a person's token
+	// goes, so the shared file never carries it and no launcher may write it —
+	// `fugaro setup` and `fugaro update` write it from the installation's own
+	// `intake` output as they converge, the shape credentials_service.url beside
+	// it has. Absent from an installation with no intake deployed.
+	locLocal("intake.url", "none: the intake is not deployed", "setup", docSetup),
 
 	loc("endpoints.run", "the regional Cloud Run endpoint", "setup", docSetup),
 	loc("endpoints.logging", "the regional Cloud Logging endpoint", "setup", docSetup),

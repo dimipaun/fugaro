@@ -1,35 +1,25 @@
 package watch
 
-// Cursor is the selected row: a repository header (Run == "") or one run.
+// Cursor is the selected row: one run.
 type Cursor struct{ Slug, Run string }
 
-// Rows lists the selectable rows of v in screen order, honouring folds: a
-// repository's header, then each of its running and queued runs, then its
-// finished runs (design generic-tool §10.3's ordering), unless the
-// repository is collapsed. A finished run is selectable so `x` can dismiss
-// the one the cursor names (any finished run, not only a failure).
-func Rows(v View, collapsed map[string]bool) []Cursor {
+// Rows lists the selectable rows of v in screen order: every live run, in the
+// flat order View.Runs gives, then every finished run. No repository header is
+// a row (D3704): the cursor walks runs only, and nothing folds.
+func Rows(v View) []Cursor {
 	var rows []Cursor
-	for _, b := range v.Repos {
-		rows = append(rows, Cursor{Slug: b.Slug})
-		if collapsed[b.Slug] {
-			continue
-		}
-		for _, r := range b.Runs {
-			rows = append(rows, Cursor{Slug: b.Slug, Run: r.Run})
-		}
-		for _, r := range b.Finished {
-			rows = append(rows, Cursor{Slug: b.Slug, Run: r.Run})
-		}
+	for _, r := range v.Runs() {
+		rows = append(rows, Cursor{Slug: r.Slug, Run: r.Run})
+	}
+	for _, r := range finishedRuns(v) {
+		rows = append(rows, Cursor{Slug: r.Slug, Run: r.Run})
 	}
 	return rows
 }
 
-// Resolve finds c in rows; if it is gone it returns its nearest neighbour in
-// the same block: the row now at its old position (the sibling that slid up
-// to fill the gap, i.e. the next one in the old order), else an earlier
-// sibling, else the header, and the first row only when the whole block is
-// gone.
+// Resolve finds c in rows; if it is gone it returns the row now at its old
+// position (the sibling that slid up to fill the gap), else the one before it,
+// else the first row; Cursor{} when the list is empty.
 func Resolve(rows []Cursor, prev []Cursor, c Cursor) Cursor {
 	for _, r := range rows {
 		if r == c {
@@ -40,26 +30,15 @@ func Resolve(rows []Cursor, prev []Cursor, c Cursor) Cursor {
 	for _, r := range rows {
 		present[r] = true
 	}
-	var block []Cursor
-	idx := -1
-	for _, r := range prev {
-		if r.Slug != c.Slug {
-			continue
-		}
-		if r == c {
-			idx = len(block)
-		}
-		block = append(block, r)
-	}
-	if idx >= 0 {
-		for i := idx + 1; i < len(block); i++ {
-			if present[block[i]] {
-				return block[i]
+	if idx := indexOf(prev, c); idx >= 0 {
+		for i := idx + 1; i < len(prev); i++ {
+			if present[prev[i]] {
+				return prev[i]
 			}
 		}
 		for i := idx - 1; i >= 0; i-- {
-			if present[block[i]] {
-				return block[i]
+			if present[prev[i]] {
+				return prev[i]
 			}
 		}
 	}
@@ -67,4 +46,13 @@ func Resolve(rows []Cursor, prev []Cursor, c Cursor) Cursor {
 		return rows[0]
 	}
 	return Cursor{}
+}
+
+func indexOf(rows []Cursor, c Cursor) int {
+	for i, r := range rows {
+		if r == c {
+			return i
+		}
+	}
+	return -1
 }

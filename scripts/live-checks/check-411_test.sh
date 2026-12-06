@@ -111,6 +111,7 @@ printf 'path=%s\n' "${PATH:-}" >>"$FAKE_LOG_DIR/paths"
 # git-less, token-less environment for, and the probe beside it runs with the
 # environment this shell has.
 if [ "${1:-}" = troubleshoot ]; then
+  printf 'project=%s\n' "${FUGARO_PROJECT:-unset}" >>"$FAKE_LOG_DIR/project"
   printf 'token=%s\n' "${GH_TOKEN:-unset}${GITHUB_TOKEN:+ and a second one}" >>"$FAKE_LOG_DIR/gh"
   # two-path: what the child's own PATH resolves `claude` to, run rather than
   # read, so a case can say which of two directories' tools the mirror kept. Only
@@ -128,6 +129,15 @@ logs=${XDG_STATE_HOME:-$HOME/.local/state}/fugaro/logs
 case "${1:-}" in
 version) printf '%s\n' "${FAKE_VERSION:-0.21.0}" ;;
 update)
+  # The real `fugaro update --name` refuses at once when FUGARO_PROJECT selects
+  # another project (renaming isn't supported): no run starts, so no log for the
+  # diagnosis to read. The stub refuses the same way when it sees the variable,
+  # which is what a case asserting the check cleared it reads.
+  printf 'project=%s\n' "${FUGARO_PROJECT:-unset}" >>"$FAKE_LOG_DIR/project"
+  if [ -n "${FUGARO_PROJECT:-}" ]; then
+    printf 'fugaro: FUGARO_PROJECT selects project %s; --name says chk411-test (renaming a project isn'"'"'t supported)\n' "$FUGARO_PROJECT" >&2
+    exit 2
+  fi
   if [ "$mode" = update-succeeds ]; then
     echo "Done in 1.0s, 3 steps"
     exit 0
@@ -233,6 +243,7 @@ run_check() { # run_check DIR ENV... [-- ARGS...]
   : >"$dir/logs/paths"
   : >"$dir/logs/gh"
   : >"$dir/logs/tools"
+  : >"$dir/logs/project"
   status=0
   local bashargs=()
   case "${cli[0]:-}" in
@@ -436,7 +447,28 @@ test_an_update_with_no_log_is_not_measured() {
   expect_status "$status" 2 "an update with no log"
   expect_contains "$out" "FACT run-logged: FAIL" "an update with no log: the row"
   expect_contains "$out" "left no log under" "an update with no log: what it found"
+  # The scratch directory is removed with the run, so the failing row has to
+  # carry the probe's own output or the owner has nothing left to read.
+  expect_contains "$out" "first 15 lines of each stream" "an update with no log: the row says what it kept"
+  expect_contains "$out" "Help: fugaro troubleshoot" "an update with no log: the probe's own output is in the row"
   expect_absent "$(cat "$dir/logs/fugaro.calls")" "troubleshoot" "an update with no log: no diagnosis is run"
+}
+
+test_a_foreign_fugaro_project_is_cleared() {
+  # The owner's shell exports FUGARO_PROJECT (Check 740 needs it), and neither
+  # the probe nor the diagnosis may inherit it: `fugaro update --name` refuses at
+  # once when FUGARO_PROJECT selects another project, before a run starts, so no
+  # log exists to hand the diagnosis. The stub refuses the same way when it sees
+  # the variable, so a pass here says the check cleared it for both children.
+  local dir=$work/projectenv
+  prepare "$dir"
+  run_check "$dir" FUGARO_PROJECT=fugaro
+  expect_status "$status" 0 "a foreign FUGARO_PROJECT in the shell"
+  expect_contains "$out" "FACT update-failed: PASS" "a foreign FUGARO_PROJECT: the probe still fails for the reason the check wants"
+  expect_contains "$out" "FACT source-kind: PASS" "a foreign FUGARO_PROJECT: the diagnosis still ran and fetched"
+  expect_contains "$(cat "$dir/logs/project")" "project=unset" "a foreign FUGARO_PROJECT: the stub was handed an environment without it"
+  expect_absent "$(cat "$dir/logs/project")" "project=fugaro" "a foreign FUGARO_PROJECT: it never reached a command the check ran"
+  assert_scratch_removed "$dir" "a foreign FUGARO_PROJECT"
 }
 
 test_a_probe_that_hangs_is_not_measured() {
@@ -618,6 +650,7 @@ t() {
 t test_help
 t test_dry_run
 t test_happy_path
+t test_a_foreign_fugaro_project_is_cleared
 t test_the_mirrored_path_leaves_git_out
 t test_the_first_directory_of_your_path_wins
 t test_a_build_that_names_no_release_is_not_measured
