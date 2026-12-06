@@ -912,3 +912,105 @@ type poolOfferingWithout []creds.Credential
 func (o poolOfferingWithout) Offering(_ context.Context, _ *Bundle) ([]creds.Credential, error) {
 	return o, nil
 }
+
+// fenceResolver answers every call with a scope whose Repos table is its
+// owner's FENCE rather than a lookup: the workspace member's scope, whose table
+// holds only what the workspace owner declared for the calling job account
+// (scope_workspace.go, R7). Every other reader is the installation's own.
+type fenceResolver struct {
+	inner ScopeResolver
+	repos map[string]string
+}
+
+func (r fenceResolver) Resolve(ctx context.Context, req *http.Request) (Scope, error) {
+	sc, err := r.inner.Resolve(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	return fenceScope{Scope: sc, repos: r.repos}, nil
+}
+
+// fenceScope is a scope whose table BOUNDS a claim instead of answering an
+// absent one. It does not declare repoTableIsALookup, which is the whole of
+// what makes reposAreAFence true for it and is the shape a workspace's scope
+// has: a claim that disagrees with the table must be refused rather than served
+// (R7). Where the test names a caller, it answers it; otherwise the wrapped
+// scope's verified caller answers.
+type fenceScope struct {
+	Scope
+	caller    Identity
+	hasCaller bool
+	repos     map[string]string
+}
+
+func (s fenceScope) Caller() Identity {
+	if s.hasCaller {
+		return s.caller
+	}
+	return s.Scope.Caller()
+}
+
+func (s fenceScope) Repos() map[string]string { return s.repos }
+
+// TestWorkspaceFenceHoldsTheSignedClaim is R7's pin at the two readers that
+// apply the fence: the front door's gate (server.go) and claimedRepository
+// (scope.go). A workspace member's table is the workspace owner's declaration
+// and not a lookup, so a run whose identity signs a name the table does not
+// hold — a claim hashing to its own slug but naming another repository, or one
+// whose slug the table has no row for — is refused, while a claim that matches
+// the row and a claimless run the table can answer are both served. It fails if
+// reposAreAFence stops reading the workspace's table as a fence, or if the
+// workspace's scope starts declaring repoTableIsALookup.
+func TestWorkspaceFenceHoldsTheSignedClaim(t *testing.T) {
+	if !reposAreAFence(fenceScope{}) {
+		t.Fatal("a scope whose table is its owner's fence is read as a lookup: a claim could widen the declaration")
+	}
+	if !reposAreAFence(workspaceScope{}) {
+		t.Fatal("the workspace's table is read as a lookup: a member's claim could widen the workspace owner's declaration (R7)")
+	}
+	if reposAreAFence(installationScope{}) {
+		t.Fatal("the installation's table is read as a fence: the phase-1 fallback would refuse every unclaimed run")
+	}
+
+	// claimedRepository itself, against a fence holding one row.
+	slug := testSlug(t, testRepoPath)
+	direct := func(caller Identity, repos map[string]string) (string, bool) {
+		return claimedRepository(fenceScope{caller: caller, hasCaller: true, repos: repos},
+			identitywire.RunScope{Repo: slug})
+	}
+	if canonical, ok := direct(Identity{Repo: testRepo}, map[string]string{slug: testRepo}); !ok || canonical != testRepo {
+		t.Errorf("claimedRepository with a claim matching the fence = %q, %v, want %q, true", canonical, ok, testRepo)
+	}
+	if canonical, ok := direct(Identity{Repo: testRepo}, map[string]string{slug: testOtherRepo}); ok {
+		t.Errorf("claimedRepository served %q for a claim disagreeing with the fence: the claim widened the owner's declaration", canonical)
+	}
+	if canonical, ok := direct(Identity{Repo: testRepo}, map[string]string{}); ok {
+		t.Errorf("claimedRepository served %q for a claim the fence has no row for: the claim widened the owner's declaration", canonical)
+	}
+	if canonical, ok := direct(Identity{}, map[string]string{slug: testRepo}); !ok || canonical != testRepo {
+		t.Errorf("claimedRepository with no claim = %q, %v, want the fence's own answer %q, true", canonical, ok, testRepo)
+	}
+
+	// The same fence at the gate: a run token whose claim hashes to its slug.
+	// Each case is its own installation, because the two served ones forward a
+	// call upstream and the fake answers one call per service.
+	claim := []func(map[string]any){func(c map[string]any) { c["frp"] = testRepo }}
+	for _, tc := range []struct {
+		name  string
+		repos map[string]string
+		claim []func(map[string]any)
+		want  int
+	}{
+		{"matching claim", map[string]string{slug: testRepo}, claim, http.StatusOK},
+		{"disagreeing claim", map[string]string{slug: testOtherRepo}, claim, StatusUnverified},
+		{"unheld claim", map[string]string{}, claim, StatusUnverified},
+		{"no claim, fence answers", map[string]string{slug: testRepo}, nil, http.StatusOK},
+	} {
+		s := newSvcWith(t, nil)
+		s.server.resolver = fenceResolver{inner: installationResolver{s: s.server}, repos: tc.repos}
+		resp, body := s.callTokens(t, callBody("fence-"+tc.name), s.runToken(tc.claim...), s.jobToken(), s.job)
+		if resp.StatusCode != tc.want {
+			t.Errorf("%s: answered %d, want %d: %s", tc.name, resp.StatusCode, tc.want, body)
+		}
+	}
+}
