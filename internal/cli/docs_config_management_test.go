@@ -680,8 +680,8 @@ func TestDocsConfigManagementRelativeCitationsResolve(t *testing.T) {
 //
 // T4 of docs/intake-standalone/ is the last mover, by one row and by none: the
 // intake's own address is the local config's `intake.url` (D3770), where a
-// person's token goes, and `fugaro update` is the whole of its writer, so no
-// name or prefix in the allowlist reaches it.
+// person's token goes, so the shared file never carries it and no name or
+// prefix in the allowlist reaches the row.
 //
 // It counts through the same predicate the write path uses, so the test and the
 // command cannot disagree about what "the allowlist carries" means: the three

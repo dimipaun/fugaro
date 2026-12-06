@@ -1342,8 +1342,9 @@ var localRows = []Row{
 	loc("credentials_service.url", "none: the credentials service is not deployed", "setup", docSetup),
 	// The intake's address is local-only (D3770): it is where a person's token
 	// goes, so the shared file never carries it and no launcher may write it —
-	// `fugaro update` records it from the installation's own output. Absent
-	// from an installation with no intake deployed.
+	// `fugaro setup` and `fugaro update` write it from the installation's own
+	// `intake` output as they converge, the shape credentials_service.url beside
+	// it has. Absent from an installation with no intake deployed.
 	locLocal("intake.url", "none: the intake is not deployed", "setup", docSetup),
 
 	loc("endpoints.run", "the regional Cloud Run endpoint", "setup", docSetup),
