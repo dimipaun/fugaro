@@ -805,9 +805,17 @@ func (r *initRun) retireSharedRoot(ctx context.Context, c *infra.Clients, bin, r
 	// ships, so a workdir that holds none has nothing to retire either — the
 	// state object is that release's, and a machine with no copy of the tree
 	// it was applied with is the manual removal the release notes name
-	// (D3457). It is one line and never the update's failure.
+	// (D3457). That case is one line and never the update's failure.
 	wd, t, err := r.repoRootTerraform(bin, rdir)
 	if err != nil {
+		// Only a missing tree means the machine never ran that release for
+		// this repository, which is the hold D3457 asks for. Any other error
+		// is a read that failed -- a workdir this user cannot stat, a plugin
+		// cache that would not resolve -- and holding on it would report the
+		// wrong cause: it goes on as the error it is (R2).
+		if !errors.Is(err, infra.ErrNoTree) {
+			return err
+		}
 		r.noteRootRetireHold(spec, "this machine holds no copy of the tree it was applied with", "the release notes say how to remove it by hand")
 		return nil
 	}
