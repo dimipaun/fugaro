@@ -431,6 +431,51 @@ func TestALaterReleaseKeepsTheRepoClaimDeploy(t *testing.T) {
 	}
 }
 
+// TestARunThatLeavesTheServiceBehindRecordsNoRepoClaimDeploy: the record dates
+// the deploy of a service that signs the repository claim, and a run that
+// deployed none records none (R1). A coding agent's session replaces no
+// revision (moveCredentialsImage's agent marker), so an installation still on
+// the release behind's image ends the run with the service it had — and a time
+// stamped here would date a deploy this machine never made.
+//
+// The direction is why this guard is worth a test: T9 reads the record as the
+// claim's age and drops the repository table once it is 169 h 5 min old, so a
+// time written for a service that does not sign the claim yet is a table
+// dropped under a run that still needs it.
+func TestARunThatLeavesTheServiceBehindRecordsNoRepoClaimDeploy(t *testing.T) {
+	r := credentialsRig(t) // release 1.2.3
+	r.setPlanAt(t, "installation", installationCredentialsPlan("update", r.credentialsRef())...)
+	credentialsOutputs(t, r)
+	// The installation the release behind left: its tfvars name that release's
+	// image, so the run this test is about is one whose tail reads an image of
+	// an earlier release and not this one's.
+	seedCredentialsService(t, r, oldCredentialsRef("1.2.2"))
+	t.Setenv("CLAUDECODE", "1")
+	out, errOut, err := executeStdin(t, "", "update")
+	s := out + errOut
+	if err != nil {
+		t.Fatalf("an update in a coding agent's session failed: %v\n%s", err, s)
+	}
+	// The session moved nothing, which is what leaves the tail step the older
+	// image: had this run re-pinned the service, the image guard would not be
+	// the one under test.
+	if got := credentialsServiceEntry(t, r)["image"]; got != oldCredentialsRef("1.2.2") {
+		t.Fatalf("credentials_service.image = %v, want %s left where it was: a session replaces no revision, so this is the run whose tail step sees an earlier release's image\n%s", got, oldCredentialsRef("1.2.2"), s)
+	}
+	// The block is there, written by this run: the record's absence is the
+	// image guard's answer and not a run that wrote no block at all.
+	block := localConfigOf(t, r).CredentialsService
+	if block == nil || block.URL != credentialsServiceURL {
+		t.Fatalf("the project config records credentials_service = %+v, want the service's URL %s: this run converged the installation\n%s", block, credentialsServiceURL, s)
+	}
+	if block.RepoClaimDeployedAt != "" {
+		t.Errorf("the recorded deploy time is %q, want none: the service is still on an earlier release's image, so this run deployed no service that signs the repository claim\n%s", block.RepoClaimDeployedAt, s)
+	}
+	if strings.Contains(s, "as the first deploy of a service that signs the repository claim") {
+		t.Errorf("the run announced a first deploy it did not make:\n%s", s)
+	}
+}
+
 // credentialsRigRepoLine is the repository the init rig's local config
 // declares, and the line credentialsGitHubRepo replaces.
 const credentialsRigRepoLine = "  acme/sandbox: { provider: bitbucket, base_branch: master, workflows: [web] }"
