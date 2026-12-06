@@ -71,6 +71,9 @@ type enrolledRootsOpts struct {
 	// than the enrolment: the list a default profile is written with
 	// (createDefaultProfiles) and the list UO2 holds to the enrolment.
 	written map[string]any
+	// yaml is the repository's default branch, enrolledRootsYAML when empty: the
+	// one test about the stale Vertex record names no agent.auth in its file.
+	yaml string
 }
 
 // enrolledRootsRig is the world UO2 is about: an installation whose published
@@ -117,7 +120,11 @@ func newEnrolledRootsRig(t *testing.T, o enrolledRootsOpts) *enrolledRootsRig {
 	// repository it lists: the secrets stage reads them all, and this run is not
 	// in a checkout for its own repository to be the whole answer.
 	for _, repo := range o.repos {
-		dir := repoCheckout(t, "https://bitbucket.org/"+repo+".git", enrolledRootsYAML)
+		yaml := o.yaml
+		if yaml == "" {
+			yaml = enrolledRootsYAML
+		}
+		dir := repoCheckout(t, "https://bitbucket.org/"+repo+".git", yaml)
 		rig.dirs[repo] = dir
 		slug, err := task.Slug("bitbucket", repo)
 		if err != nil {
