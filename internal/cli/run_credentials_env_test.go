@@ -348,8 +348,8 @@ func TestCredentialsServiceLaunchEnv(t *testing.T) {
 	} {
 		got := credentialsServiceLaunchEnv(tc.lc, "standard", "acme/app", tc.auth, "", false)
 		if tc.want {
-			if len(got) != 1 || got[0] != envCredentialsServiceURL+"="+launchCredsURL {
-				t.Errorf("%s: a launch on a shared project job put %v in the execution's plain Env, want [%s=%s]: a profile the service serves reaches it from the account the module granted roles/run.invoker to (deploy/terraform/gcp/modules/project/sa.tf)", name, got, envCredentialsServiceURL, launchCredsURL)
+			if len(got) != 2 || got[0] != envCredentialsServiceURL+"="+launchCredsURL || got[1] != config.ProviderKeysServedEnv+"="+config.ServedValue {
+				t.Errorf("%s: a launch on a shared project job put %v in the execution's plain Env, want [%s=%s %s=%s]: a profile the service serves reaches it from the account the module granted roles/run.invoker to (deploy/terraform/gcp/modules/project/sa.tf), and its model mounts are gone, so the run reads provider keys from it", name, got, envCredentialsServiceURL, launchCredsURL, config.ProviderKeysServedEnv, config.ServedValue)
 			}
 			continue
 		}
