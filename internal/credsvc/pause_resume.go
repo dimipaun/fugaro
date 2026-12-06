@@ -114,10 +114,20 @@ func (s *Server) pauseResume(ctx context.Context, w http.ResponseWriter, r *http
 		s.refusePauseResume(ctx, w, caller.Account, "", "", StatusRequestRefused, ErrorRequestRefused, requestRefused+err.Error())
 		return
 	}
-	refuse := func(status int, typ, message string) {
-		s.refusePauseResume(ctx, w, caller.Account, req.Resumes, req.Slug, status, typ, message)
+	// The run and the repository an audit line may carry are set together or not
+	// at all (audit.go), so an ask naming no readable run id leaves the line with
+	// neither — the shape the cancel route's own unreadable-body refusal has. The
+	// repository is known by then, and it is deliberately dropped: the read
+	// mint's repository-and-no-run line is the one line of that shape, and this
+	// route is not it.
+	lineRun, lineRepo := req.Resumes, req.Slug
+	if !resumeValid(lineRun) {
+		lineRun, lineRepo = "", ""
 	}
-	if req.Resumes == "" {
+	refuse := func(status int, typ, message string) {
+		s.refusePauseResume(ctx, w, caller.Account, lineRun, lineRepo, status, typ, message)
+	}
+	if !resumeValid(req.Resumes) {
 		refuse(StatusRequestRefused, ErrorRequestRefused, requestRefused+
 			"this route resumes a pause, and the ask names none: name the paused run with `resumes`")
 		return
