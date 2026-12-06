@@ -87,31 +87,57 @@ func TestWatchPrintsADashForAuth(t *testing.T) {
 	}
 }
 
-// TestAServedOAuthRowStaysNotional (model-credentials-routing CS6): a run whose
-// registry entry still says `oauth` — an older image's write — keeps its
-// notional flag, read off that entry member and nothing else, so its spent
-// dollars are not drawn as billed with no error and no dash to explain it. The
-// run's JSON `auth` member is the mark either way (D3763).
+// TestAServedOAuthRowStaysNotional (model-credentials-routing CS6, D3763): a
+// subscription run's spent dollars are notional, never billed. A new registry
+// entry writes no auth (RA17), so the fact comes from the entry's `source`: a
+// pool — the launcher's or the project's — is where OAuth tokens live, and the
+// other three kinds are pay-per-token (routing.paidKind). An entry an older
+// image wrote keeps its flag off the `auth` member it still carries, and an
+// API-key run is never notional.
 //
-// Mutation (the runner writes nothing for a served oauth entry, or Notional is
-// derived from the JSON auth): the row below loses its flag and its spent
-// dollars read as billed.
+// Mutation (deriving Notional from `e.Auth` alone): r2, a served subscription
+// run with no auth, loses its flag and its spent dollars read as billed.
 func TestAServedOAuthRowStaysNotional(t *testing.T) {
 	s := newState(t)
 	put(t, s, SrcAgents, "/", `{"acme%2Fapp":{
-	 "r1":`+agent("acme/app", "a served oauth run", `,"auth":"oauth","source":"anthropic","spent":2000000`)+`,
-	 "r2":`+agent("acme/app", "a served key run", `,"source":"pool:team","spent":2000000`)+`}}`, t0)
+	 "r1":`+agent("acme/app", "an old oauth entry", `,"auth":"oauth","spent":2000000`)+`,
+	 "r2":`+agent("acme/app", "a served subscription run", `,"source":"pool:team","spent":2000000`)+`,
+	 "r3":`+agent("acme/app", "a served launcher-pool run", `,"source":"launcher-pool","spent":2000000`)+`,
+	 "r4":`+agent("acme/app", "a served api-key run", `,"source":"anthropic","spent":2000000`)+`}}`, t0)
 	v := Build(s, t0, Config{})
 
 	rows := map[string]RunRow{}
 	for _, r := range v.Repos[0].Runs {
 		rows[r.Run] = r
 	}
-	if !rows["r1"].Notional || rows["r1"].Source != "anthropic" {
-		t.Fatalf("r1 = %+v, want the notional state kept beside the source it goes out on", rows["r1"])
+	if !rows["r1"].Notional {
+		t.Fatalf("r1 = %+v, want the old entry's oauth flag kept", rows["r1"])
 	}
-	if rows["r2"].Notional {
-		t.Fatalf("r2 = %+v, want no notional for a served run that is not oauth", rows["r2"])
+	if !rows["r2"].Notional || rows["r2"].Source != "pool:team" {
+		t.Fatalf("r2 = %+v, want a subscription's pool source marked notional", rows["r2"])
+	}
+	if !rows["r3"].Notional {
+		t.Fatalf("r3 = %+v, want a launcher-pool source marked notional", rows["r3"])
+	}
+	if rows["r4"].Notional {
+		t.Fatalf("r4 = %+v, want an api-key run never notional", rows["r4"])
+	}
+
+	// --json carries the same state, and the entry's own value reaches no
+	// reader: `auth` is the mark "-" for every row.
+	doc := BuildJSON("aurora", v)
+	got := map[string]JSONRun{}
+	for _, r := range doc.Runs {
+		got[r.Run] = r
+	}
+	if !got["r1"].Notional || !got["r2"].Notional || !got["r3"].Notional || got["r4"].Notional {
+		t.Fatalf("--json notional = r1:%v r2:%v r3:%v r4:%v, want true, true, true, false",
+			got["r1"].Notional, got["r2"].Notional, got["r3"].Notional, got["r4"].Notional)
+	}
+	for _, r := range doc.Runs {
+		if r.Auth != "-" {
+			t.Fatalf("run %s carries auth %q, want the mark \"-\"", r.Run, r.Auth)
+		}
 	}
 }
 

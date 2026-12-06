@@ -3,9 +3,11 @@ package watch
 import (
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/budget"
+	"github.com/dimipaun/fugaro/internal/routing"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/safetext"
 )
@@ -192,8 +194,10 @@ type RunRow struct {
 	Fallback bool
 	// Notional says Spent is a subscription's list price, not billed dollars.
 	// An older registry entry whose `auth` is `oauth` is notional; a new entry
-	// writes no auth, so it is not (D3763). The row's `watch --json` member is
-	// always the mark "-", never this entry value.
+	// writes no auth, so its `source` answers instead — a pool, the launcher's
+	// or the project's, is where OAuth tokens live (subscriptionSource). The
+	// row's `watch --json` member is always the mark "-", never this entry
+	// value.
 	Notional bool
 	Spent    budget.Micros
 	HasSpent bool
@@ -675,6 +679,21 @@ func sortRuns(runs []RunRow) {
 	})
 }
 
+// subscriptionSource reports whether a registry entry's `source` is one a
+// subscription pays for: a pool, the launcher's or the project's, which is
+// where OAuth tokens live. The other three kinds — anthropic, provider and
+// vertex — are pay-per-token (routing.paidKind). It is what a new entry says
+// now that it writes no auth (D3763): the entry's source is what the run's
+// running stage goes out on, and its kind is the whole of the answer.
+func subscriptionSource(source string) bool {
+	kind, _, _ := strings.Cut(source, ":")
+	switch routing.Kind(kind) {
+	case routing.KindLauncherPool, routing.KindPool:
+		return true
+	}
+	return false
+}
+
 func runRow(slug, run string, e budget.AgentEntry, now time.Time) RunRow {
 	// The number is read off the URL the row shows, not off the entry's own
 	// text: a URL cleanURL refuses is one this view would not show either, and
@@ -684,7 +703,7 @@ func runRow(slug, run string, e budget.AgentEntry, now time.Time) RunRow {
 		Run: clean(unkey(run)), Slug: slug,
 		Title: dash(e.Title), Stage: dash(e.Stage), Verify: dash(e.Verify),
 		Round:      "-",
-		Notional:   e.Auth == "oauth",
+		Notional:   e.Auth == "oauth" || subscriptionSource(e.Source),
 		Spent:      nonneg(e.Spent),
 		HasSpent:   e.Spent != 0,
 		Halted:     clean(e.Halted),
