@@ -544,18 +544,18 @@ func (e *cloudEnv) launchTicketRequest(ctx context.Context, slug string, spec *t
 // launch cannot ask as one account and write a slip its execution can never
 // claim (slipIsThisRuns, D1937).
 //
-// A per-repository job is one account per (slug, workflow) (gcp.ServiceAccountID,
-// the pair the backend derives the job's own name from); the shared project job
-// a switched profile's launch runs on is one account per (profile, provider,
-// account) (gcp.ProjectServiceAccountID, the derivation internal/infra's
-// ProjectJobs deployed that job's account with); and a review launch runs on the
-// review-only variant, whose account carries the variant's suffix over the
-// coding job's own axis (credsvc.ReviewServiceAccountID, the spelling
-// internal/infra deployed the variant with). A review-only variant carries
-// neither its profile and provider nor its account on the launchProjectJob
-// (projectJobReviewFor keeps its name and timeout alone), so the pair is read
-// from the coding job it was derived from, or from the installation's own
-// implicit review job where the launch resolved no shared coding job.
+// A profile job's runs all claim the one shared account (identitywire's
+// ProfileJobAccount, spec item 5, J2a); a launch the mapping does not name runs
+// on a per-account shared job, whose account is one per (profile, provider,
+// account) (gcp.ProjectServiceAccountID); a per-repository launch falls back to
+// one account per (slug, workflow) (gcp.ServiceAccountID); and a review launch
+// runs on the review-only variant, whose account carries the variant's suffix
+// over the coding job's own axis (credsvc.ReviewServiceAccountID). A review-only
+// variant carries neither its profile and provider nor its account on the
+// launchProjectJob (projectJobReviewFor keeps its name and timeout alone), so
+// the pair is read from the coding job it was derived from, or from the
+// installation's own implicit review job where the launch resolved no shared
+// coding job.
 func (e *cloudEnv) runAccount(ctx context.Context, slug string, spec *task.Spec, codingJob, job *launchProjectJob, reviewJob bool, variant string) (string, error) {
 	var id string
 	switch {
@@ -571,6 +571,11 @@ func (e *cloudEnv) runAccount(ctx context.Context, slug string, spec *task.Spec,
 			return "", userErr("this launch resolved the installation's implicit review-only job of the provider %s and the installation composes none: nothing was launched", provider)
 		}
 		id = credsvc.ReviewServiceAccountID(j.Profile, provider, j.Account)
+	case job != nil && job.ProfileJob:
+		// A profile job's runs all claim the one shared account (spec item 5,
+		// J2a): a named account is never a job axis, so no per-account account
+		// is derived for it.
+		id = identitywire.ProfileJobAccountID
 	case job != nil:
 		id = gcp.ProjectServiceAccountID(job.Profile, job.Provider, job.Account)
 	default:

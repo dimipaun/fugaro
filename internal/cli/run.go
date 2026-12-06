@@ -6362,12 +6362,11 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	// repeated run ID repeats it byte for byte, and a slip is one run's.
 	//
 	// The account the slip names is the account THIS EXECUTION will call as,
-	// which is the job's own and not the repository's: a per-repository job is
-	// one account per (slug, workflow) (gcp.ServiceAccountID, the pair the
-	// backend derives the job's own name from), while the shared project job a
-	// switched profile's launch runs on is one account per (profile, provider,
-	// account) (gcp.ProjectServiceAccountID, the derivation internal/infra's
-	// ProjectJobs deployed that job's account with). The claim is checked
+	// which is the job's own and not the repository's: a profile job's runs all
+	// claim the one shared account (identitywire.ProfileJobAccount, spec item 5);
+	// a shared project job the mapping does not name carries one account per
+	// (profile, provider, account) (gcp.ProjectServiceAccountID); and a
+	// per-repository job one per (slug, workflow) (gcp.ServiceAccountID). The claim is checked
 	// against the account the grant named (slipIsThisRuns, D1937), so naming
 	// the per-repository account for a shared execution writes a slip that run
 	// can never claim: it spends its model call on the refusal, the service
