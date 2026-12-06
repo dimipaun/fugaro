@@ -13,8 +13,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/rtdb"
 )
 
-var repoT = Target{Slug: "acme__app", Name: "acme/app"}
-
 // step is one input to the flow; the sequence's last Request is checked.
 type step struct{ typ, key string } // key: "enter", "esc", "bs", "" (typing typ)
 
@@ -62,7 +60,7 @@ func TestKillAllNeedsTypedWord(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			f := NewFlow("aurora")
-			if n := f.Start(KillAll, repoT, true); n != "" {
+			if n := f.Start(KillAll, true); n != "" {
 				t.Fatal(n)
 			}
 			reqs := run(f, c.steps)
@@ -71,7 +69,7 @@ func TestKillAllNeedsTypedWord(t *testing.T) {
 			}
 			if c.want {
 				r := reqs[0]
-				if r.Kind != KillAll || r.Target != (Target{}) || r.Project != "aurora" || r.Reason != DefaultReason {
+				if r.Kind != KillAll || r.Project != "aurora" || r.Reason != DefaultReason {
 					t.Fatalf("request = %+v", r)
 				}
 			}
@@ -84,14 +82,14 @@ func TestKillAllNeedsTypedWord(t *testing.T) {
 
 func TestKillAllReason(t *testing.T) {
 	f := NewFlow("aurora")
-	f.Start(KillAll, Target{}, true)
+	f.Start(KillAll, true)
 	r := run(f, []step{{typ: "aurora"}, {key: "enter"}, {typ: "run\x1b[2Jaway‮\n"}, {key: "enter"}})
 	if len(r) != 1 || r[0].Reason != "runaway" {
 		t.Fatalf("%+v", r)
 	}
 	// An over-long reason is cut.
 	f = NewFlow("aurora")
-	f.Start(KillAll, Target{}, true)
+	f.Start(KillAll, true)
 	r = run(f, []step{{typ: "aurora"}, {key: "enter"}, {typ: strings.Repeat("é", 500)}, {key: "enter"}})
 	if len(r) != 1 || len([]rune(r[0].Reason)) != MaxReason {
 		t.Fatalf("reason length: %+v", r)
@@ -105,85 +103,20 @@ func TestKillReasonSanitized(t *testing.T) {
 	}
 }
 
-func TestKillRepoNeedsY(t *testing.T) {
-	cases := []struct {
-		name  string
-		steps []step
-		want  bool
-	}{
-		{"y", []step{{typ: "y"}}, true},
-		{"Y", []step{{typ: "Y"}}, true},
-		{"enter", []step{{key: "enter"}}, true},
-		{"n", []step{{typ: "n"}, {key: "enter"}}, false},
-		{"esc", []step{{key: "esc"}, {key: "enter"}}, false},
-		{"other key ignored then n", []step{{typ: "x"}, {typ: "n"}}, false},
-		{"a paste containing y is not a y", []step{{typ: "xyz"}}, false},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			f := NewFlow("aurora")
-			f.Start(KillRepo, repoT, true)
-			if p := f.Prompt(); !strings.Contains(p, "kill repository acme/app?") {
-				t.Fatalf("prompt = %q", p)
-			}
-			reqs := run(f, c.steps)
-			if (len(reqs) == 1) != c.want {
-				t.Fatalf("requests = %d", len(reqs))
-			}
-			if c.want && (reqs[0].Kind != KillRepo || reqs[0].Target != repoT) {
-				t.Fatalf("%+v", reqs[0])
-			}
-		})
-	}
-}
-
-func TestResumeNeedsRepoName(t *testing.T) {
-	cases := []struct {
-		name  string
-		typed string
-		want  bool
-	}{
-		{"the repository", "acme/app", true},
-		{"padded", " acme/app\t", true},
-		{"the project name is the wrong scope", "aurora", false},
-		{"resume", "resume", false},
-		{"y", "y", false},
-		{"case", "ACME/APP", false},
-		{"empty", "", false},
-		{"blank", "  ", false},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			f := NewFlow("aurora")
-			f.Start(ResumeRepo, repoT, true)
-			reqs := run(f, []step{{typ: c.typed}, {key: "enter"}})
-			if (len(reqs) == 1) != c.want {
-				t.Fatalf("requests = %d", len(reqs))
-			}
-			if c.want && (reqs[0].Kind != ResumeRepo || reqs[0].Target != repoT) {
-				t.Fatalf("%+v", reqs[0])
-			}
-		})
-	}
-}
-
 func TestResumeAllNeedsProjectName(t *testing.T) {
 	for typed, want := range map[string]bool{"aurora": true, " aurora": true, "resume": false, "acme/app": false, "Aurora": false, "": false} {
 		f := NewFlow("aurora")
-		f.Start(ResumeAll, repoT, true)
+		f.Start(ResumeAll, true)
 		reqs := run(f, []step{{typ: typed}, {key: "enter"}})
 		if (len(reqs) == 1) != want {
 			t.Errorf("typed %q: requests = %d", typed, len(reqs))
-		}
-		if want && reqs[0].Target != (Target{}) {
-			t.Errorf("an all-project resume carried a repository: %+v", reqs[0])
 		}
 	}
 }
 
 func TestWrongWordCanRetry(t *testing.T) {
 	f := NewFlow("aurora")
-	f.Start(ResumeAll, Target{}, true)
+	f.Start(ResumeAll, true)
 	reqs := run(f, []step{{typ: "nope"}, {key: "enter"}, {typ: "aurora"}, {key: "enter"}})
 	if len(reqs) != 1 {
 		t.Fatal("the retry after a wrong word did not go through")
@@ -191,20 +124,16 @@ func TestWrongWordCanRetry(t *testing.T) {
 }
 
 func TestKeysDisabledWhenOffline(t *testing.T) {
-	for _, k := range []Kind{KillAll, KillRepo, ResumeAll, ResumeRepo} {
+	for _, k := range []Kind{KillAll, ResumeAll} {
 		f := NewFlow("aurora")
-		if f.Start(k, repoT, false) == "" || f.Active() {
+		if f.Start(k, false) == "" || f.Active() {
 			t.Errorf("kind %d started while offline", k)
 		}
 	}
 	// A prompt left open while the data goes stale cannot be submitted.
 	f := NewFlow("aurora")
-	f.Start(KillRepo, repoT, true)
-	if r := f.Enter(false); r != nil || f.Active() || f.InFlight() {
-		t.Fatalf("submitted while offline: %v", r)
-	}
-	f.Start(ResumeRepo, repoT, true)
-	f.Type("acme/app", true)
+	f.Start(ResumeAll, true)
+	f.Type("aurora", true)
 	if r := f.Enter(false); r != nil || f.Active() {
 		t.Fatal("typed resume went through while offline")
 	}
@@ -212,24 +141,22 @@ func TestKeysDisabledWhenOffline(t *testing.T) {
 
 func TestStartRefusals(t *testing.T) {
 	f := NewFlow("aurora")
-	if f.Start(KillRepo, Target{}, true) == "" {
-		t.Error("repo action with no selection started")
-	}
-	if f.Start(Kind(0), repoT, true) == "" || f.Start(Kind(9), repoT, true) == "" {
+	if f.Start(Kind(0), true) == "" || f.Start(Kind(9), true) == "" {
 		t.Error("an unknown kind started")
 	}
-	if NewFlow("").Start(KillAll, Target{}, true) == "" {
+	if NewFlow("").Start(KillAll, true) == "" {
 		t.Error("started with no project name")
 	}
-	f.Start(KillRepo, repoT, true)
-	if f.Start(ResumeAll, Target{}, true) == "" {
+	f.Start(KillAll, true)
+	if f.Start(ResumeAll, true) == "" {
 		t.Error("a second prompt replaced the open one")
 	}
 }
 
 func TestSecondKeyWaitsForWrite(t *testing.T) {
 	f := NewFlow("aurora")
-	f.Start(KillRepo, repoT, true)
+	f.Start(ResumeAll, true)
+	f.Type("aurora", true)
 	if f.Enter(true) == nil {
 		t.Fatal("no request")
 	}
@@ -237,49 +164,23 @@ func TestSecondKeyWaitsForWrite(t *testing.T) {
 	if f.Enter(true) != nil || f.Type("y", true) != nil {
 		t.Fatal("a second submit produced a request")
 	}
-	if n := f.Start(KillAll, Target{}, true); n == "" || f.Active() {
+	if n := f.Start(KillAll, true); n == "" || f.Active() {
 		t.Fatal("a second key started while the write was in flight")
 	}
 	f.Done()
-	if f.Start(KillAll, Target{}, true) != "" {
+	if f.Start(KillAll, true) != "" {
 		t.Fatal("could not start after Done")
 	}
 }
 
-func TestSelectionSurvivesResort(t *testing.T) {
-	f := NewFlow("aurora")
-	sel := Target{Slug: "acme__app", Name: "acme/app"}
-	f.Start(ResumeRepo, sel, true)
-	sel = Target{Slug: "other__thing", Name: "other/thing"} // the cursor moved; the caller's value changed
-	if !strings.Contains(f.Prompt(), "acme/app") || strings.Contains(f.Prompt(), "other/thing") {
-		t.Fatalf("prompt = %q", f.Prompt())
-	}
-	// Typing the NEW row's name does not confirm the captured target.
-	if r := run(f, []step{{typ: sel.Name}, {key: "enter"}}); len(r) != 0 {
-		t.Fatal("confirmed with the wrong repository's name")
-	}
-	r := run(f, []step{{typ: "acme/app"}, {key: "enter"}})
-	if len(r) != 1 || r[0].Target.Slug != "acme__app" {
-		t.Fatalf("%+v", r)
-	}
-}
-
 func TestPromptEscCancels(t *testing.T) {
-	for _, k := range []Kind{KillAll, KillRepo, ResumeAll, ResumeRepo} {
+	for _, k := range []Kind{KillAll, ResumeAll} {
 		f := NewFlow("aurora")
-		f.Start(k, repoT, true)
+		f.Start(k, true)
 		f.Esc()
 		if f.Active() || f.Prompt() != "" || f.InFlight() || f.Enter(true) != nil {
 			t.Errorf("kind %d: Esc left a prompt", k)
 		}
-	}
-}
-
-func TestPromptSanitizesRepoName(t *testing.T) {
-	f := NewFlow("aurora")
-	f.Start(KillRepo, Target{Slug: "x", Name: "evil\x1b[2J‮good"}, true)
-	if p := f.Prompt(); strings.ContainsAny(p, "\x1b‮") {
-		t.Fatalf("%q", p)
 	}
 }
 
@@ -304,26 +205,10 @@ func node(t *testing.T, f *gcpfake.RTDB, path string) map[string]any {
 func TestExecuteKillAndResume(t *testing.T) {
 	f, c := newDB(t)
 	ctx := context.Background()
-	o := Execute(ctx, c, Request{Kind: KillRepo, Project: "aurora", Target: repoT, Reason: "loop"}, "me@x")
-	k := node(t, f, budget.PathKillRepo("acme__app"))
+	o := Execute(ctx, c, Request{Kind: KillAll, Project: "aurora", Reason: "loop"}, "me@x")
+	k := node(t, f, budget.PathKillGlobal)
 	if !o.Written || k["on"] != true || k["by"] != "me@x" || k["reason"] != "loop" || k["at"] == nil {
 		t.Fatalf("%+v %v", o, k)
-	}
-	if f.Value(budget.PathKillGlobal) != nil {
-		t.Fatal("a repository kill touched the global switch")
-	}
-	// Scope mixup: a project kill writes the global node only.
-	Execute(ctx, c, Request{Kind: KillAll, Project: "aurora", Reason: "r"}, "me@x")
-	if node(t, f, budget.PathKillGlobal)["on"] != true {
-		t.Fatal("no global switch")
-	}
-	// Resuming the repository warns while the global switch is on.
-	o = Execute(ctx, c, Request{Kind: ResumeRepo, Project: "aurora", Target: repoT, Reason: DefaultReason}, "me@x")
-	if !o.Written || !strings.Contains(o.Notice, "still on") || node(t, f, budget.PathKillRepo("acme__app"))["on"] != false {
-		t.Fatalf("%+v", o)
-	}
-	if node(t, f, budget.PathKillGlobal)["on"] != true {
-		t.Fatal("a repository resume cleared the global switch")
 	}
 	o = Execute(ctx, c, Request{Kind: ResumeAll, Project: "aurora", Reason: DefaultReason}, "me@x")
 	if !o.Written || node(t, f, budget.PathKillGlobal)["on"] != false {
@@ -331,24 +216,15 @@ func TestExecuteKillAndResume(t *testing.T) {
 	}
 }
 
-func TestResumeWarnsGlobalStillOn(t *testing.T) {
-	f, c := newDB(t)
-	f.Set(budget.PathKillGlobal, map[string]any{"on": true, "by": "boss\x1b[2J@x", "at": 1})
-	f.Set(budget.PathKillRepo("acme__app"), map[string]any{"on": true, "by": "x", "at": 1})
-	o := Execute(context.Background(), c, Request{Kind: ResumeRepo, Project: "aurora", Target: repoT, Reason: "r"}, "me@x")
-	if !strings.Contains(o.Notice, "project-wide kill switch is still on") || strings.ContainsRune(o.Notice, 0x1b) {
-		t.Fatalf("%q", o.Notice)
-	}
-}
-
 func TestAlreadyKilledNoop(t *testing.T) {
 	f, c := newDB(t)
-	f.Set(budget.PathKillRepo("acme__app"), map[string]any{"on": true, "by": "boss@x", "at": 5, "reason": "first"})
-	o := Execute(context.Background(), c, Request{Kind: KillRepo, Project: "aurora", Target: repoT, Reason: "second"}, "me@x")
-	k := node(t, f, budget.PathKillRepo("acme__app"))
+	f.Set(budget.PathKillGlobal, map[string]any{"on": true, "by": "boss@x", "at": 5, "reason": "first"})
+	o := Execute(context.Background(), c, Request{Kind: KillAll, Project: "aurora", Reason: "second"}, "me@x")
+	k := node(t, f, budget.PathKillGlobal)
 	if !o.Already || o.Written || k["by"] != "boss@x" || k["reason"] != "first" || !strings.Contains(o.Notice, "already killed (by boss@x") {
 		t.Fatalf("%+v %v", o, k)
 	}
+	f.Set(budget.PathKillGlobal, nil)
 	o = Execute(context.Background(), c, Request{Kind: ResumeAll, Project: "aurora", Reason: "r"}, "me@x")
 	if !o.Already || f.Value(budget.PathKillGlobal) != nil {
 		t.Fatalf("resume of an absent switch wrote: %+v", o)
@@ -427,18 +303,16 @@ func TestExecuteKeepsJSONShape(t *testing.T) {
 
 func TestYWhileStaleCancels(t *testing.T) {
 	f := NewFlow("aurora")
-	f.Start(KillRepo, repoT, true)
-	if r := f.Type("y", false); r != nil || f.Active() || f.InFlight() {
-		t.Fatalf("y submitted while not live: %v", r)
+	f.Start(ResumeAll, true)
+	f.Type("aurora", true)
+	if r := f.Enter(false); r != nil || f.Active() || f.InFlight() {
+		t.Fatalf("submitted while not live: %v", r)
 	}
 }
 
 func TestUnprintableNamesRefused(t *testing.T) {
-	if NewFlow("au\u202erora").Start(KillAll, Target{}, true) == "" {
+	if NewFlow("au\u202erora").Start(KillAll, true) == "" {
 		t.Error("project name with a BiDi control accepted")
-	}
-	if NewFlow("aurora").Start(ResumeRepo, Target{Slug: "x", Name: "a\x1b[2Jb"}, true) == "" {
-		t.Error("repo name with an escape accepted")
 	}
 }
 

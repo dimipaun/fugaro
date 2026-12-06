@@ -98,8 +98,8 @@ func TestFrameWide(t *testing.T) {
 			t.Fatalf("the frame still groups by repository (%q):\n%s", header, got)
 		}
 	}
-	golden(t, "wide_120_selected_docs_folded", frame(fixture(), 120, 0, func(o *RenderOptions) {
-		o.Selected, o.Collapsed = Cursor{Slug: "acme__docs", Run: "r-dddd44"}, map[string]bool{"acme__app": true}
+	golden(t, "wide_120_selected_docs", frame(fixture(), 120, 0, func(o *RenderOptions) {
+		o.Selected = Cursor{Slug: "acme__docs", Run: "r-dddd44"}
 	}))
 }
 
@@ -316,16 +316,16 @@ func TestFrameStaleCursorZeroAndOneRun(t *testing.T) {
 	}
 }
 
-// The cursor may sit on a repository header (Run == "", until FL4b drops the
-// headers): it selects no run row, so with Follow on the viewport must not be
+// A cursor with no run id (a stale selection, since no repository header is a
+// row any more) selects no run row, so with Follow on the viewport must not be
 // sent off the front of the body.
-func TestFrameHeaderCursorFollowDoesNotPanic(t *testing.T) {
+func TestFrameStaleCursorFollowDoesNotPanic(t *testing.T) {
 	v := manyAgents(30)
 	got := frame(v, 100, 14, func(o *RenderOptions) {
 		o.Selected, o.Follow = Cursor{Slug: v.Repos[0].Slug}, true
 	})
 	if strings.Contains(got, "▸") {
-		t.Fatalf("a header cursor must mark no run row:\n%s", got)
+		t.Fatalf("a stale cursor must mark no run row:\n%s", got)
 	}
 }
 
@@ -402,8 +402,8 @@ func TestColourFrameShape(t *testing.T) {
 func TestAsciiMode(t *testing.T) {
 	v := fixture()
 	v.Conn = Connection{Kind: ConnStale, Age: 50 * time.Second}
-	for _, w := range []int{120, 80, 50} {
-		got := frame(v, w, 0, func(o *RenderOptions) { o.ASCII = true; o.Footer = []string{"killing..."} })
+	for _, w := range []int{120, 90, 80, 50} {
+		got := frame(v, w, 0, func(o *RenderOptions) { o.ASCII = true; o.Keys = true; o.Footer = []string{"killing..."} })
 		for _, l := range strings.Split(got, "\n") {
 			for _, r := range l {
 				if r > 0x7e {
@@ -623,15 +623,21 @@ func TestFrameSelectedRunDetailTier2Notional(t *testing.T) {
 // run's detail as well as folding a repository.
 func TestKeyLineAndHelpNameRunsAndDetail(t *testing.T) {
 	got := frame(fixture(), 120, 0, func(o *RenderOptions) { o.Keys = true })
-	if !strings.Contains(got, "space fold/expand") {
-		t.Fatalf("key line must say fold/expand:\n%s", got)
+	if !strings.Contains(got, "space expand") {
+		t.Fatalf("key line must say expand:\n%s", got)
+	}
+	if strings.Contains(got, "kill repo") || !strings.Contains(got, "K kill project") {
+		t.Fatalf("key line must name K, with no per-repository key:\n%s", got)
 	}
 	help := frame(fixture(), 120, 0, func(o *RenderOptions) { o.Help = true })
-	if !strings.Contains(help, "select a repository or run") {
-		t.Fatalf("help must say the cursor selects a repository or a run:\n%s", help)
+	if !strings.Contains(help, "select a run") {
+		t.Fatalf("help must say the cursor selects a run:\n%s", help)
 	}
-	if !strings.Contains(help, "fold the selected repository, or show/hide the selected run's detail") {
-		t.Fatalf("help must describe both of space's behaviours:\n%s", help)
+	if !strings.Contains(help, "show/hide the selected run's detail") {
+		t.Fatalf("help must describe space's behaviour:\n%s", help)
+	}
+	if strings.Contains(help, "kill the selected repository") {
+		t.Fatalf("help must not offer a per-repository kill:\n%s", help)
 	}
 }
 
