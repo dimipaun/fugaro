@@ -2049,18 +2049,20 @@ func TestSharedCodingCallerRefusedWhenThePolicyIsUnreadable(t *testing.T) {
 	}
 }
 
-// TestSharedCodingCallerAdmittedOnlyTheProfilesAccounts: a shared job is
-// deployed for ONE account axis value of its profile, so the account its run
-// may be served is one its profile is deployed for AND one the repository's own
-// node and the project's shared node both admit.
+// TestSharedCodingCallerServedTheAccountTheRepositoryAdmits: a shared caller is
+// served the account its repository's own node admits, intersected with the
+// account's own allow-list and the project's — never one its calling job's
+// profile happens to list. A profile is CPU and memory and nothing else
+// (docs/job-model/spec.md, model 1), and its claude_accounts stopped being an
+// input to admission on 2026-12-06.
 //
 // The fixture is built to tell the two legs apart: the repository's node admits
 // the fixture's second Claude account, and the profile serves the project's key
-// alone (the axis's other spelling). A service that read the admission alone —
-// which is exactly what a per-repository job's class does — would answer with
-// that account; the class's own binding answers with the key instead, because
-// the account is not one the calling job's profile deploys.
-func TestSharedCodingCallerAdmittedOnlyTheProfilesAccounts(t *testing.T) {
+// alone (the axis's other spelling). The answer is that account, because the
+// profile's list is read and ignored; a service that still narrowed by it would
+// answer with the key, which is the one credential this repository never
+// admitted.
+func TestSharedCodingCallerServedTheAccountTheRepositoryAdmits(t *testing.T) {
 	s := newSharedCodingSvc(t, func(s *svc, cfg *Config) {
 		s.policy.shared = decodeTestPolicy(t, testPolicyDocOneProfile(sharedCodingProfile, config.AnthropicKeyAccount))
 		s.policy.admissions[s.slug] = decodeTestChild(t, testChildDoc(testAccount))
@@ -2069,21 +2071,21 @@ func TestSharedCodingCallerAdmittedOnlyTheProfilesAccounts(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("the answer is %d, want the upstream's 200: %s", resp.StatusCode, body)
 	}
-	if got := resp.Header.Get(HeaderCredential); got != config.AnthropicSecret {
-		t.Errorf("%s = %q, want the project's own key %q: the profile serves that value and not the account the repository admits", HeaderCredential, got, config.AnthropicSecret)
+	if got := resp.Header.Get(HeaderCredential); got != testAccount {
+		t.Errorf("%s = %q, want the account the repository's node admits %q: the profile's claude_accounts is read and ignored", HeaderCredential, got, testAccount)
 	}
-	if got := resp.Header.Get(HeaderTier); got != TierB {
-		t.Errorf("%s = %q, want %q: the project's key is real money", HeaderTier, got, TierB)
+	if got := resp.Header.Get(HeaderTier); got != TierA {
+		t.Errorf("%s = %q, want %q", HeaderTier, got, TierA)
 	}
 	if n := s.up.Count(); n != 1 {
 		t.Fatalf("the upstream saw %d requests, want 1", n)
 	}
 	req := s.up.Seen()[0]
-	if got := req.Header.Get("x-api-key"); got != fakeCred(t, "paid") {
-		t.Error("the call did not carry the project's key")
+	if auth := req.Header.Get("Authorization"); !strings.Contains(auth, fakeCred(t, testAccount)) {
+		t.Errorf("the call carried %q, want the admitted account's own token", auth)
 	}
-	if auth := req.Header.Get("Authorization"); auth != "" {
-		t.Errorf("the call carried an Authorization header %q, want none: the account the repository admits is not one this job's profile deploys", auth)
+	if got := req.Header.Get("x-api-key"); got != "" {
+		t.Errorf("the call carried the project's key %q, want none: this repository admits no such credential", got)
 	}
 }
 
