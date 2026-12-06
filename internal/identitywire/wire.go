@@ -510,6 +510,11 @@ type Record struct {
 	// the claim set: one type means the record cannot hold a set the signer
 	// would refuse, and the wire names a token ends up carrying (fs, fr, fx and
 	// the rest) are built from it at the signing, by token's own claimSet.
+	//
+	// The repository claim (token.Claims.Repo, D3740) travels here as it will
+	// in the token: written when the issuer validated a name, and ABSENT when it
+	// did not, so a record is the bytes an older release's service reads for
+	// every run whose claim set carries no name (F4).
 	Claims token.Claims `json:"claims"`
 	// ExpectedAccount is the job service account the claim must come from (R4,
 	// F12). It is the account the ask named, checked against the repository's

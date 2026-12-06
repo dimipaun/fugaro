@@ -17,6 +17,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/identitywire"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/task"
 )
 
@@ -303,6 +304,24 @@ func (s *Server) identityTicket(ctx context.Context, w http.ResponseWriter, call
 			fmt.Sprintf("%sthe ask names a runtime of %d seconds and this installation issues at most %d, and it is refused rather than clamped", requestRefused, req.MaxRuntimeSeconds, maxSeconds))
 		return
 	}
+	// D3740: the repository the identity will carry is the canonical name this
+	// installation's own table already holds for the ask's slug, held to the
+	// form and the hash (ValidateRepoClaim) and to the project's published
+	// allow-list (AdmitRepo, read through the scope's own policy hook). R8: the
+	// orchestrator's class is judged here and by nothing else, so this is the
+	// one place its repository meets the allow-list.
+	repo, err := ticketRepoClaim(ctx, sc, req.Slug, canonical)
+	if err != nil {
+		var repoFault *ScopeFault
+		if errors.As(err, &repoFault) {
+			s.log.Error("credsvc: the repository claim of a ticket's ask could not be read", "repository", req.Slug, "error", err)
+			s.refuseTicket(ctx, w, caller, StatusUnavailable, ErrorStateUnavailable, ErrorStateUnavailable,
+				"the repository this ask's slug names could not be read from this installation, so no ticket is issued for it")
+			return
+		}
+		s.refuseTicket(ctx, w, caller, StatusUnverified, identitywire.RefusalNoLaunchScope, ReasonNotAdmitted, err.Error())
+		return
+	}
 	// The claims the record will carry (R3): the signer's own rules are applied
 	// HERE, because what the record holds is exactly what the service signs at
 	// the claim — and a set the signer refuses is refused there, inside the run,
@@ -324,6 +343,11 @@ func (s *Server) identityTicket(ctx context.Context, w http.ResponseWriter, call
 		Branch:       req.Branch,
 		PRs:          append([]int(nil), req.PullRequests...),
 		ContextRepos: append([]string(nil), req.ContextRepos...),
+		// D3740: the repository the run belongs to, resolved above and signed
+		// with the rest. It is what a reader resolves the run's repository from
+		// once the installation's table is gone (R1), and the table still
+		// answers for this release.
+		Repo: repo,
 		// RS7: the three ingredients the run-scope contract reads off the
 		// identity — the workflow it implements, whether it codes or reviews,
 		// and the job the launcher landed it on — travel from the ask to the
@@ -335,6 +359,7 @@ func (s *Server) identityTicket(ctx context.Context, w http.ResponseWriter, call
 		Purpose:    string(req.Purpose),
 		ProfileJob: req.ProfileJob,
 	}
+	claims = ticketClaimsForSigning(claims)
 	if err := signableClaims(claims); err != nil {
 		s.refuseTicket(ctx, w, caller, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused, requestRefused+err.Error())
 		return
@@ -546,6 +571,76 @@ func installationProject(s *Server) (string, bool) {
 		return "", false
 	}
 	return a.cfg.Project, a.cfg.Project != ""
+}
+
+// ticketRepoClaim is the canonical repository a run's identity will carry
+// (D3740): the name the installation's own table already holds for the ask's
+// slug, held to the two rules the claim is signed under — ValidateRepoClaim's
+// form and hash, and the project's published allow-list read through the
+// scope's own policy hook (AdmitRepo, R5).
+//
+// Three answers, and each is R5's or D3740's:
+//
+//   - a policy that cannot be read is this service's own failure and never a
+//     verdict: a node nobody could read is not a node that admits nothing, and
+//     answering it "not admitted" would tell a person they hold no scope when
+//     the service could not tell (the reading profileJobAccountAdmitted's own
+//     unreadable case gets);
+//   - a project with NO published policy signs the table's name and asks
+//     nothing of allow_repos, which is what the launch scope does today (its
+//     `published` false): phase 1 serves such a project exactly as before, and
+//     phase 2 is where no policy means no name;
+//   - a published policy that does not admit the name is the launch scope's own
+//     refusal, worded once for both readers (notAdmitted).
+//
+// A table whose entry is not canonical, or does not hash to the slug it is
+// filed under, is the installation's own table being wrong and never the
+// caller's ask, so it is a fault too — a refusal would tell a person they hold
+// no scope over a repository this service could not even name.
+func ticketRepoClaim(ctx context.Context, sc Scope, slug, canonical string) (string, error) {
+	if err := ValidateRepoClaim(slug, canonical); err != nil {
+		return "", &ScopeFault{What: "the installation's repository table", Err: err}
+	}
+	reader := sc.Policy()
+	if reader == nil {
+		// A deployment whose scope answers no policy reader has no allow-list
+		// to read, which is the "no policy published" state and not a fault.
+		return canonical, nil
+	}
+	p, found, err := reader.Shared(ctx)
+	if err != nil {
+		return "", &ScopeFault{What: "the project's published policy (" + projectpolicy.PathShared() + ")", Err: err}
+	}
+	if !found {
+		return canonical, nil
+	}
+	if !projectpolicy.AdmitRepo(p.AllowRepos, canonical) {
+		return "", notAdmitted(p.AllowRepos, canonical)
+	}
+	return canonical, nil
+}
+
+// ticketClaimsForSigning is the claim set the record will hold, after the one
+// rule that can drop a field: the repository claim is omitted when it is what
+// tips the set over the cap a custom token may carry (F6).
+//
+// The name is dropped rather than the ask refused, and that is phase 1's rule
+// and not a preference: the installation's table still answers for this
+// release, so a launch whose claim set sits at the cap keeps working exactly as
+// it did before the name existed and falls back to the table, where refusing it
+// would break a launch that works today for a claim nothing reads yet. The set
+// the drop leaves is measured again by signableClaims, so a set over the cap
+// without the name is still refused there — which is what phase 2 becomes, when
+// a name that does not fit leaves the run with no repository at all.
+//
+// It drops the name and nothing else: every other claim is one the run's own
+// behaviour is decided by, and a set over the cap with all of them is a launch
+// the launcher has to fix.
+func ticketClaimsForSigning(c token.Claims) token.Claims {
+	if c.Repo != "" && token.ClaimsSize(c) > token.MaxClaimsBytes {
+		c.Repo = ""
+	}
+	return c
 }
 
 // ticketAccountAdmitted reports whether the account an ask names is one the
