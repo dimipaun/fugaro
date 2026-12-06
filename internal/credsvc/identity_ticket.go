@@ -661,9 +661,11 @@ func ticketClaimsForSigning(c token.Claims) token.Claims {
 // The three older arms are the installation's own tables and are decided BEFORE
 // the policy is read, which is what makes release N's guarantee a property of
 // the code rather than of the node: an account that is admitted today is
-// admitted by the arm that admitted it yesterday — including when the node
-// cannot be read at all, which is the one state F4's arm answers with a fault
-// and these arms never reach.
+// admitted by the arm that admitted it yesterday, whatever the node says. It is
+// a property of THIS check, and no longer of the whole route: the node is read
+// once more for the repository the identity carries (ticketRepoClaim), so an
+// unreadable node refuses the ask there before anything is written (R5), where
+// before T2 it refused only the asks that reached F4's arm.
 //
 // The error is the policy read's own, and it is answered as a fault and not
 // folded into "not admitted": a node nobody could read is not a node that maps
