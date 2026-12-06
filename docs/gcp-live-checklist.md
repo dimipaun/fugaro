@@ -25418,14 +25418,15 @@ public Cloud SDK image, and the check needs only `bash`, `gcloud`, `curl`, `pyth
 bash scripts/live-checks/check-840.sh --project <project> --region <region> --job <a job the installation already runs>
 ```
 
-`--job` is a job the installation already runs — a repository job, a shared job or the review job. The
-check reads exactly two things off it and changes nothing on it: the service account it runs as (which the
-probe job is created with, so that the identity token U1 reads names the account the installation's own jobs
-use) and the Firebase web API key in its environment (`FUGARO_FIREBASE_API_KEY`, a plain value, not a secret
-reference), which is what the U3 exchange is addressed with. `--signer <email>` overrides the signing
-account, and `--dry-run` prints every call it would make and makes none. **Any typed value containing
-`belong` is refused before any call** — the project, the region and the job alike — because the owner's own
-installation is never the subject of a check that creates a Cloud Run job.
+`--job` is a shared job the installation already runs, `fugaro-p-<profile>-<entry>` (for example
+`fugaro-p-standard-base-cd48e4276865`). The check reads exactly two things off it and changes nothing on
+it: the service account it runs as (which the probe job is created with, so that the identity token U1 reads
+names the account the installation's own jobs use) and the Firebase web API key in its environment
+(`FUGARO_FIREBASE_API_KEY`, a plain value, not a secret reference), which is what the U3 exchange is
+addressed with. `--signer <email>` overrides the signing account, and `--dry-run` prints every call it would
+make and makes none. **Any typed value containing `belong` is refused before any call** — the project, the
+region and the job alike — because the owner's own installation is never the subject of a check that creates
+a Cloud Run job.
 
 **What it reads, and what it never prints.** The access token this check carries is minted into a **0600
 curl config file** inside a 0700 scratch directory and curl reads it with `--config`; the Firebase web API
