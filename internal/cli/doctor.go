@@ -2142,16 +2142,14 @@ func projectAccountReach(j projectAccountJob) string {
 // defaultAccountNote is the sentence doctor owes the owner about a profile
 // that lists the default Claude account, and "" when no profile does.
 //
-// It exists because that account is the one whose blast radius is not a job
-// of its own: its token (claude-oauth-token) rides the profile's no-account
-// job (D5), and a static secret_env mount is in the container before the run
-// starts, so EVERY run of that job holds the token — including a run whose
-// agent.auth is not oauth, which authenticates with its own credential and
-// never reads it — a Vertex one, and an api-key one under the gateway, whose
-// Anthropic key is optional there (agent.BuildEnv). Nothing refuses those runs
-// (design §4.3: the non-OAuth ones are legitimate), so the reach is documented
-// rather than gated — and doctor is where an owner reads it. The residual
-// itself is SECURITY.md's (D8).
+// It exists because that account is the one whose reach is not an account of
+// its own: the profile serves its token (claude-oauth-token) to EVERY run of
+// its shared jobs (D5) — including a run whose agent.auth is not oauth, which
+// authenticates with its own credential and never reads it: a Vertex one, and
+// an api-key one under the gateway, whose Anthropic key is optional there
+// (agent.BuildEnv). Nothing refuses those runs (design §4.3: the non-OAuth ones
+// are legitimate), so the reach is documented rather than gated — and doctor is
+// where an owner reads it. The residual itself is SECURITY.md's (D8).
 func defaultAccountNote(jobs []projectAccountJob) string {
 	var lines []string
 	for _, j := range jobs {
