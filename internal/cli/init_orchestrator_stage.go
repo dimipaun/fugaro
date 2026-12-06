@@ -402,8 +402,13 @@ func unitStepRerenderDetail(u service.Unit, binary, was string) string {
 // reader of the plan line has to be told about by name, and the check is by the
 // flag rather than by an older template's text, which this checkout cannot
 // render and does not keep.
+//
+// The two platforms spell the flag differently and both spellings are read:
+// systemd's ExecStart carries the words, launchd's ProgramArguments carries
+// each as its own <string>, so a file carrying only one of them is a file this
+// release cannot have written.
 func unitServesEveryProject(was string) bool {
-	return strings.Contains(was, "orchestrator run --all")
+	return strings.Contains(was, "orchestrator run --all") || strings.Contains(was, "<string>--all</string>")
 }
 
 // unitStepLeavesAnotherProgram is the plan line of a re-render the update door

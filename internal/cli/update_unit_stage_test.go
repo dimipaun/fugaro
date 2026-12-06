@@ -10,6 +10,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/orchestrator/service"
 )
 
 // The update door's half of the login unit's step (O9, T7's ruling of
@@ -628,6 +629,19 @@ func TestUpdateSaysTheUnitNowServesEveryProject(t *testing.T) {
 	_, out := runUnitStage(t, e, newUpdateUnitStage(e))
 	if !strings.Contains(out, "orchestrator run --all") || !strings.Contains(out, "one project") {
 		t.Errorf("the run's plan line does not name the conversion:\n%s", out)
+	}
+	// Both platforms' own texts, and not this test machine's alone: the flag is
+	// two words in systemd's ExecStart and its own <string> in launchd's
+	// ProgramArguments, and a predicate that read one spelling would call this
+	// release's own parochial unit a one-project one.
+	for _, goos := range []string{"darwin", "linux"} {
+		u, err := service.Render(os.Getenv, goos, "/usr/local/bin/fugaro")
+		if err != nil {
+			t.Fatalf("rendering the %s unit: %v", goos, err)
+		}
+		if !unitServesEveryProject(u.Text) {
+			t.Errorf("this release's own %s template does not read as `orchestrator run --all`: unitServesEveryProject would call a one-project unit current:\n%s", goos, u.Text)
+		}
 	}
 	if !unitServesEveryProject(currentUnit(t).Text) {
 		t.Error("this release's own template does not run `orchestrator run --all`: unitServesEveryProject would call a one-project unit current")
