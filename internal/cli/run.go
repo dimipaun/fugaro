@@ -3375,42 +3375,8 @@ func reviewSpec(ctx context.Context, env *cloudEnv, o *runOptions, rr *resolvedR
 // account and never an alias — an alias lives in the owner's local config alone
 // (D2090) — so rung 3 has nothing to resolve.
 //
-// The mix rule is judged first, for every call and whatever stage was asked
-// for (the retired stage-account mix rule): an api-key run may name one Claude
-// account, for the senior review and the adversarial review and no other stage
-// (docs/mixed-credentials/spec.md §11, the owner's B0 ruling), and a run
-// under vertex or cascade may name none at all. That refusal belongs to the
-// launch rather than to the stage it was asked about: a config that declares a
-// mix the ruling does not admit is refused before anything is read or started,
-// and the sentence names the key that has to change. Its budget-mode clause
-// follows it in the same place (config.CheckMixBudget): a declared mix is
-// admitted only under budget.mode: enforce, because that is the only mode that
-// routes a call to a provider at all, and only there does a provider key sit in
-// the gateway beside the account.
-//
-// Rung 4 (default_claude_account) fills a *stage* account for an api-key run
-// too, under the condition the owner ruled on 2026-11-05 (§11, amending the
-// 2026-11-04 conservative reading): the stage asked for is one of the mix's
-// two, its own model is an Anthropic one, the coder is served by a route this
-// repository may use, and the mode the run resolves is enforce (mixedStageAccount
-// is the whole rule). Elsewhere it is not a rung for a stage at all, and such
-// a run's coder stays on the provider key the gateway holds whatever its own
-// account resolves to. Rung 4 is never a way to a coder's stage, and never a
-// second account: the run holds one Claude account, which rung 2 names when it
-// names one (mixedStageAccount refuses a project default that disagrees).
-//
-// A mixed run is the one case where the launch's *own* account is the mix's
-// (mixedRunAccount, below the walk): spec.OAuthToken is what names the job
-// variant, the account's job is the only one that mounts its token, and the
-// review stages read the token out of the runner's environment — so a launch
-// that resolved the unsuffixed default would start a run whose own review
-// stage is refused for a token nothing mounted (Check 290's failure). It is
-// the launch's account and never the run's *credential*: the coder's stages
-// stay on the provider key the gateway holds, and the runner builds each
-// stage's environment (B3). Nothing but the mix's account is admitted either:
-// a name the walk resolves to something else under api-key is
-// claudeAccountAllowed's refusal, and the flag and a follow-up's inherited
-// name are held to it the same way.
+// Rung 4 (default_claude_account) is the project's default account, and it is
+// the account an oauth run uses when its flag and stage keys name none.
 //
 // Both halves are the run's, and neither is the working tree's. The account is
 // read at the ref the run checks out, out of this checkout's git objects
@@ -3509,11 +3475,11 @@ func claudeAccountChoice(ctx context.Context, env *cloudEnv, repo, flag, stage, 
 	// but the run's review stages will, and the account's allow_data_to is what
 	// decides whether this repository may put its code where that token is. The
 	// check is the allow-list's, not claudeAccountAllowed's whole rule — its
-	// auth clause keeps a named *run* account out of every auth but oauth, and
-	// an api-key run is exactly the run the ruling gives a stage account to. It
-	// is asked of what the config *declares* rather than of what this call can
-	// resolve, because an auth the launch cannot place yet ("" — see
-	// stageAccountOf) must not be the thing that skips the allow-list.
+	// auth clause judges the run's own named account, and a stage account is
+	// the stage's, not the run's (stageAccountOf's own auth condition is what
+	// admits it). It is asked of what the config *declares* rather than of what
+	// this call can resolve, because an auth the launch cannot place yet ("" —
+	// see stageAccountOf) must not be the thing that skips the allow-list.
 	for _, at := range slices.Sorted(maps.Keys(declared)) {
 		if err := claudeAccountMembership(env, repo, declared[at]); err != nil {
 			return "", "", err
@@ -3523,14 +3489,10 @@ func claudeAccountChoice(ctx context.Context, env *cloudEnv, repo, flag, stage, 
 	// allow-list exactly where rung 4 would hand it to something. Untying it
 	// from the rung was a bug of the first cut: the key is written once for
 	// every run the project has, so a default no stage of *this* run can use
-	// must not refuse the launch — an api-key run with a provider reviewer is
-	// the ruling's own "no mix and no error", and under vertex and cascade no
-	// Claude OAuth credential reaches the run at all. Each auth's own reader
-	// therefore does the checking:
+	// must not refuse the launch, and under vertex and cascade no Claude OAuth
+	// credential reaches the run at all. Each auth's own reader therefore does
+	// the checking:
 	//
-	//   - api-key: the mix is the only way the default reaches a stage, so
-	//     mixedStageAccount holds it there (the stages it may serve, and no
-	//     other), and a run whose reviews are not Claude's checks nothing;
 	//   - oauth: the walk below ends in claudeAccountAllowed, which checks the
 	//     default whenever it is what the run picked as its own credential,
 	//     while a --token or an agent.oauth_token that names an allowed account
@@ -3543,52 +3505,18 @@ func claudeAccountChoice(ctx context.Context, env *cloudEnv, repo, flag, stage, 
 	// the launch that has to fail closed, so the default is checked here, where
 	// nothing else will.
 	//
-	// The default resolves once, here, and the three readers below take the
-	// resolved name: this check, the budget clause and rung 4. A key may name an
-	// alias (D2091, D2092), and every one of them is asking about the account
-	// the run holds — an alias handed to any of them would be judged as a name
-	// no account answers to, which is the state F6 exists to keep out of the
-	// launch (the allow-list is asked about the account, never the alias). The
-	// alias the key named is kept beside it for the same reason rung 4 keeps the
-	// resolved name: the line the launch prints names the pair only where rung 4
-	// is what read the key.
+	// The default resolves once, here, and the two readers below take the
+	// resolved name: this check and rung 4. A key may name an alias (D2091,
+	// D2092), and both are asking about the account the run holds — an alias
+	// handed to either would be judged as a name no account answers to, which is
+	// the state F6 exists to keep out of the launch (the allow-list is asked
+	// about the account, never the alias). The alias the key named is kept
+	// beside it for the same reason rung 4 keeps the resolved name: the line the
+	// launch prints names the pair only where rung 4 is what read the key.
 	def, defAlias := env.lc.ResolveAccount(env.lc.DefaultClaudeAccount)
-	if def != "" && def != config.DefaultClaudeAccount {
-		switch auth {
-		case "api-key":
-			// The account it returns is the stage's resolution and not this
-			// launch's; what the launch wants here is the rule's own refusals,
-			// raised for a stage the run has whether or not this call asked for
-			// it.
-			for _, at := range config.MixedAccountStages {
-				if _, _, err := mixedStageAccount(ctx, env, repo, at, auth, co); err != nil {
-					return "", "", err
-				}
-			}
-		case "oauth", "vertex", config.AuthCascade:
-			// Nothing to check here: the oauth walk checks the default itself
-			// when it picks it, and neither of the other two reaches a Claude
-			// OAuth credential at all.
-		default:
-			if err := claudeAccountMembership(env, repo, def); err != nil {
-				return "", "", err
-			}
-		}
-	}
-	// The mix's budget-mode clause (config.CheckMixBudget, §11), asked of what
-	// the config *declares* and whatever stage was asked for: the one Claude
-	// account an api-key run may hold exists because the gateway holds the
-	// provider key and routes the coder's calls to it, and only budget.mode:
-	// enforce routes a call to a provider at all, so a configuration that
-	// declares a mix under any other mode declares a key that could never apply
-	// — refused at the launch that picks the account, not left to a stage that
-	// would never be handed one. The auth is asked before the clause's own
-	// arguments are built, which is CheckMixBudget's first test said here: an
-	// oauth launch must not spend a local default-branch git read (mixMode) and
-	// a route resolution (mixRoutes) on a clause that cannot apply to it.
-	if auth == "api-key" {
-		if ps := config.CheckMixBudget(auth, mixMode(ctx, env, repo, co), mixCoder(co), def, declared, mixRoutes(env, repo, co), "budget.mode"); len(ps) > 0 {
-			return "", "", userErr("%s: %s", ps[0].Path, ps[0].Message)
+	if def != "" && def != config.DefaultClaudeAccount && auth == "" {
+		if err := claudeAccountMembership(env, repo, def); err != nil {
+			return "", "", err
 		}
 	}
 	// The flag is the name the walk starts from, and its origin decides whether
@@ -3616,9 +3544,6 @@ func claudeAccountChoice(ctx context.Context, env *cloudEnv, repo, flag, stage, 
 		if account := stageAccountOf(env.lc, auth, stage); account != "" {
 			return account, stageAliasOf(env.lc, stage), nil
 		}
-		if account, stageAccountAlias, err := mixedStageAccount(ctx, env, repo, stage, auth, co); err != nil || account != "" {
-			return account, stageAccountAlias, err
-		}
 	}
 	if name == "" {
 		switch {
@@ -3626,57 +3551,6 @@ func claudeAccountChoice(ctx context.Context, env *cloudEnv, repo, flag, stage, 
 			name = a.OAuthToken
 		case co != nil:
 			name = co.Agent.OAuthToken
-		}
-	}
-	// A mixed run starts on the job that mounts its account's token, so the
-	// launch's own account is the mix's (mixedRunAccount): the run's review
-	// stages are served by that account and read its token out of the runner's
-	// environment, which only the account's own job variant mounts. The
-	// sentinel here is config.DefaultClaudeAccount — the spelling a repeated
-	// launch's stored task uses for "no account chosen", which is not a name of
-	// the run's own, so it leaves the mix's account standing; the account
-	// axis's non-account values (config.AnthropicKeyAccount,
-	// config.ProviderKeyAccount) are not this case and must not be: they are
-	// what name the review class's own pairing (D1417, D1422), so the mix never
-	// takes their place, and the test below is exactly why — neither is "" nor
-	// the default. Any other name
-	// is left to the walk below, which refuses it unless it is the mix's own. A
-	// *stage* asked for is not this resolution: it has its own chain above, and
-	// the mix serves the stages of the allow-list and no other.
-	//
-	// A non-account value and a declared mix are the one pair here that neither
-	// of those answers covers: the name is no account, so it is refused below
-	// only where the pair cannot be judged at all (claudeAccountAllowed admits
-	// it for api-key, which is the auth a mix is declared under), while the
-	// runner serves the run's mixed stages (review, adversarial and triage)
-	// out of the mix
-	// whatever the launch's own account is. Such a launch would start on the
-	// value's job — the one whose account segment it is — which mounts no Claude
-	// token, and its review stages would halt for one. It is refused here
-	// instead, where the mix is known.
-	if stage == "" {
-		mix, mixAlias, err := mixedRunAccount(ctx, env, repo, auth, co)
-		if err != nil {
-			return "", "", err
-		}
-		if mix != "" && config.AxisNonAccountValue(name) {
-			return "", "", userErr("this launch names %s (%s) as the run's own account, and this run declares a mix: %s serves its %s stages, and those stages read the account's token out of the runner's environment, which only the account's own job mounts — the mix is the one Claude account an api-key run may hold, and this value is not an account, so the launch would start on its job, whose review stages have no token to run on. Nothing was launched: no claim was taken, no budget token was minted and Cloud Run was not called. Launch without --token, which is where a mixed run starts — the mix is the run's own account — or remove the account this mix names for the %s stages",
-				nonAccountPhrase(name), name, mix, config.MixedStagePhrase(), config.MixedStagePhrase())
-		}
-		if mix != "" && (name == "" || name == config.DefaultClaudeAccount) {
-			// The mix is what decided this launch's account, so the key that
-			// named it names the alias too — the flag named neither (it is empty
-			// or the sentinel here), and the mix's own alias is the other
-			// candidate for a --token that already names the mix's account.
-			name, alias = mix, mixAlias
-		}
-		if mix != "" && name == mix {
-			// The one name an api-key launch may carry: it is the account whose
-			// token this run's job mounts, so it is not the "named account with
-			// no secret to reach" claudeAccountAllowed refuses under api-key. A
-			// follow-up inherits it and a --token may repeat it, and both arrive
-			// here as the flag.
-			return name, alias, nil
 		}
 	}
 	if name == "" && auth == "oauth" {
@@ -3689,42 +3563,6 @@ func claudeAccountChoice(ctx context.Context, env *cloudEnv, repo, flag, stage, 
 		name = config.DefaultClaudeAccount
 	}
 	return name, alias, claudeAccountAllowed(env, repo, name, auth)
-}
-
-// mixedRunAccount is the account a mixed run's launch lands on: the one Claude
-// OAuth account this run's review stages are served by, and "" when the run is
-// no mix at all (docs/mixed-credentials/spec.md §11).
-//
-// It is the launch's own account for a mixed run and not the stages' alone,
-// because the account is what the run's identity carries and what the review
-// stage reads its credential from: the runner's own environment is where the
-// review stage reads it (agent.OAuthStageEnv), and a mixed run whose identity
-// named no such account would refuse its own review stage for a credential the
-// service does not serve it — Check 290's failure. The account stays the
-// stages': the coder's stages keep the provider key the gateway holds, and the
-// runner is what builds each stage's environment (B3).
-//
-// Rung 2 comes first and is served as written — a stage key is a declaration
-// about that stage, whatever its model — and rung 4 follows under the whole of
-// mixedStageAccount's rule, so the two rungs and the order are exactly the ones
-// claudeAccountFor's stage path reads. That is what keeps the launch's identity
-// and the credential the review stage runs on the same account.
-func mixedRunAccount(ctx context.Context, env *cloudEnv, repo, auth string, co *config.Config) (string, string, error) {
-	if auth != "api-key" {
-		return "", "", nil
-	}
-	for _, stage := range config.MixedAccountStages {
-		if account := stageAccountOf(env.lc, auth, stage); account != "" {
-			return account, stageAliasOf(env.lc, stage), nil
-		}
-	}
-	for _, stage := range config.MixedAccountStages {
-		account, alias, err := mixedStageAccount(ctx, env, repo, stage, auth, co)
-		if err != nil || account != "" {
-			return account, alias, err
-		}
-	}
-	return "", "", nil
 }
 
 // stageAliasOf is the alias the stage's own key named, "" when it named the
@@ -3762,14 +3600,11 @@ func stageAccountsOf(lc *localcfg.Config) map[string]string {
 
 // stageAccountOf is the account the stage's own key names, for the auths that
 // may have one: oauth, where the accounts design's rung 2 gives a stage an
-// account of its own, and api-key, where the B0 ruling's one account serves the
-// mix's stages: the senior review, the adversarial review and the triage that
-// weighs their findings. Every other auth is "".
+// account of its own, and api-key. Every other auth is "".
 //
-// The key resolves here (D2091, D2092): rung 2's answer is the account the
-// stage runs on, whatever name the key holds, and both callers compare it with
-// another account — claudeAccountFor with the mix's, mixedStageAccount with the
-// project default — so a name left as written would read as a second account.
+// The key resolves here (D2091, D2092): the answer is the account the stage
+// runs on, whatever name the key holds, and the alias the key wrote is read
+// beside it (stageAliasOf, D2099) rather than reported as the account.
 func stageAccountOf(lc *localcfg.Config, auth, stage string) string {
 	if lc == nil || (auth != "oauth" && auth != "api-key") {
 		return ""
@@ -3782,162 +3617,14 @@ func stageAccountOf(lc *localcfg.Config, auth, stage string) string {
 // them: the local config's table with the document's own claims merged over it
 // (layerRoutes), narrowed to the entries that may see this repository
 // (runner.ProvidersFor — an entry whose allow_data_to does not name it is not a
-// route this run has). It is what "the coder is served by a provider" is asked
-// of, here and in the runner.
+// route this run has). It is the table a planner judges a challenger's chain
+// against (PlannedRun.Providers).
 func mixRoutes(env *cloudEnv, repo string, co *config.Config) map[string]config.ModelProvider {
 	if co == nil {
 		return nil
 	}
 	routes, _, _ := layerRoutes(env.lc, co.Layer, repo)
 	return runner.ProvidersFor(routes, repo)
-}
-
-// mixCoder is the coder's model as the mix's conditions read it: the document's
-// own pin with the recipe's role aliasing applied, and "" when no document was
-// read — a stage account is admitted for no coder the launch cannot see.
-func mixCoder(co *config.Config) string {
-	if co == nil {
-		return ""
-	}
-	return co.Agent.ModelFor(config.RoleCoder)
-}
-
-// mixMode is the budget mode the run resolves, over the three layers the runner
-// merges (runner's own policy resolution): the installation's ceiling, the
-// default branch's policy keys and the document at hand. It reads no network —
-// the published policy is the job environment's ceiling, which ceilingLayer
-// already carries — so a launch and the run itself agree on every layer they
-// both can see, and a launch with no checkout judges the layers it has (an
-// absent document contributes no mode of its own, runner.FileLayer(nil)).
-func mixMode(ctx context.Context, env *cloudEnv, repo string, co *config.Config) string {
-	var layer policy.Layer
-	if co != nil {
-		layer = runner.FileLayer(co)
-	}
-	return policy.Merge(ceilingLayer(env.lc), defaultBranchPolicyLayer(ctx, repo), layer).Mode
-}
-
-// mixedStageAccount is the account rung 4 puts on one of the mix's two stages
-// of an api-key run, its whole rule, and "" when the mix is not admitted for
-// that stage (docs/mixed-credentials/spec.md §11, the owner's ruling of
-// 2026-11-05: "IF default_claude_account is set AND we have an Anthropic model
-// for senior review and/or security review, then we get mixed runs"). rung 2 is
-// read before this call and wins, so the stage's own key is not consulted here.
-//
-// The mix is admitted for the stage when every one of these holds, and they are
-// read off what a launch has: the checkout's own, layer-applied document and
-// the project's local config. The offline report never calls
-// config.CheckMixBudget, so the mode and the
-// provider routes below are the launch's own judgement (the runner makes it
-// again, with the recipe's roles applied, in the job):
-//
-//   - the run's credential is a provider key (api-key): the mix exists to give
-//     such a run a Claude review credential it otherwise has none of;
-//   - the stage is review or adversarial, the ruling's allow-list: rung 4 never
-//     reaches implement, review_first, fix, plan or any later stage;
-//   - the stage's model is an Anthropic one (mixedStageModel): with a provider
-//     reviewer or a non-Claude one, default_claude_account changes nothing —
-//     no mix and no error, because nothing about that stage would use the
-//     account;
-//   - the coder is served by a route this repository may use: the mix is the
-//     coder on a provider route *and* the reviews on the subscription, and a
-//     run whose coder is not provider-served has no provider key to mix;
-//   - the mode the run resolves is enforce: the provider key lives in the
-//     gateway, and only enforce routes a call to a provider at all
-//     (config.CheckProviderGateway), which is what "provider-served" means at
-//     run time.
-//
-// The default is held to this repository's allow-list here, at the end of the
-// rule, and not at the top of a launch: it is a name rung 4 can use only where
-// the mix is admitted, so a launch whose reviews are not Claude's, or whose
-// coder has no provider key in the gateway, must not be refused for a key that
-// can never apply. The one-account refusal is raised here with it, and both are
-// the caller's to see — the launch asks this function per mixed stage for
-// exactly that reason.
-//
-// A launch that cannot read a document (no checkout) admits nothing: the mix is
-// a fact about the run's configuration, and a guess is not one.
-func mixedStageAccount(ctx context.Context, env *cloudEnv, repo, stage, auth string, co *config.Config) (string, string, error) {
-	if auth != "api-key" || !slices.Contains(config.MixedAccountStages, stage) {
-		return "", "", nil
-	}
-	if co == nil {
-		return "", "", nil
-	}
-	// The default resolves before anything is judged of it (D2091, D2092): the
-	// mix's account is the account the key stands for, and the comparisons
-	// below — with the other mixed stage's key and with the allow-list — are
-	// all about accounts. An alias left as written would look like a name the
-	// allow-list does not hold and like a second credential beside a stage key
-	// naming its target.
-	def, defAlias := env.lc.ResolveAccount(env.lc.DefaultClaudeAccount)
-	// "" and the unsuffixed-default sentinel (config.DefaultClaudeAccount,
-	// "default") are the same answer here: a local config may spell the key
-	// either way (localcfg's choiceRefProblem admits the sentinel), and neither
-	// names an account of its own — an api-key run's job carries no OAuth token
-	// for the default account, which is exactly what spec.OAuthToken's own rule
-	// says (a run whose account is the sentinel sets no token at all). So the
-	// key declares no mix, and reading it as one would invent the second
-	// credential this rule refuses below. An alias whose target is the sentinel
-	// resolves into this same answer, which is the ruling's own case: it names
-	// no account of its own either.
-	if def == "" || def == config.DefaultClaudeAccount {
-		return "", "", nil
-	}
-	if !isClaudeModel(mixedStageModel(co.Agent, stage)) {
-		return "", "", nil
-	}
-	if _, _, served := config.ProviderFor(mixRoutes(env, repo, co), mixCoder(co)); !served {
-		return "", "", nil
-	}
-	if mixMode(ctx, env, repo, co) != policy.ModeEnforce {
-		return "", "", nil
-	}
-	// The run holds one Claude account (docs/mixed-credentials/spec.md §11,
-	// "never a second provider's key"): the other mixed stage's own key names
-	// the mix's account when it names one, and a project default that names a
-	// *different* one would be a second credential this run may not hold. It is
-	// refused rather than ignored, the way a stage account that could never
-	// apply is, so nothing the operator wrote reads as if it were in use.
-	for _, other := range config.MixedAccountStages {
-		if other == stage {
-			continue
-		}
-		if account := stageAccountOf(env.lc, auth, other); account != "" && account != def {
-			return "", "", userErr("default_claude_account is %s and stages.%s.claude_account is %s: an api-key run holds one Claude account beside the provider key the gateway holds, and %s is already this run's — the project default would be a second credential. Name %s in both keys, or remove the project default",
-				pluginwire.Printable(def), other, pluginwire.Printable(account), pluginwire.Printable(account), pluginwire.Printable(account))
-		}
-	}
-	if err := claudeAccountMembership(env, repo, def); err != nil {
-		return "", "", err
-	}
-	return def, defAlias, nil
-}
-
-// mixedStageModel is the model a review stage runs, for the mix's
-// Anthropic-model condition: level 2's own model for review and for the triage
-// that weighs its findings, and level 3's for adversarial — the levels those
-// stages are (config.ResolveLevels' own defaults; triage's is the senior
-// reviewer's, D1848) — and the reviewer role's model when the level names
-// none. Level
-// models are read here because a level's model is a pin of its own: it runs in
-// place of the role slot the level sits in, so a Claude reviewer with a
-// DeepSeek level 2 is a stage the account has nothing to do on.
-//
-// What it does not apply is the run's recipe: a recipe's roles mapping
-// (roles: {reviewer: coder}) and a task's own level override are read by the
-// run at bootstrap, and the runner makes this same judgement there with them
-// applied. A launch that cannot see them answers the configuration's own
-// model, which is what a launch that reads no recipe can honestly answer.
-func mixedStageModel(a config.Agent, stage string) string {
-	level := a.Levels.L2
-	if stage == "adversarial" {
-		level = a.Levels.L3
-	}
-	if level != nil && level.Model != "" {
-		return level.Model
-	}
-	return a.ModelFor(config.RoleReviewer)
 }
 
 // agentAtRef is the two agent facts a launch judges a named account with, read
@@ -4173,8 +3860,8 @@ func claudeAccountAllowed(env *cloudEnv, repo, name, auth string) error {
 //
 // The auth clause is deliberately not here. It keeps a named *run* account out
 // of every auth but oauth — no secret is mounted for such a name, so it would
-// be silently unused — while a stage account under api-key is exactly the mix
-// the B0 ruling admits, so the stage path must not pass through it.
+// be silently unused — and it judges the run's own account, not a stage's: the
+// stage path admits its own auths (stageAccountOf) and returns before it.
 func claudeAccountMembership(env *cloudEnv, repo, name string) error {
 	allowed := config.AllowedClaudeAccounts(env.lc.ClaudeAccounts, repo)
 	if !slices.Contains(allowed, name) {
@@ -5159,12 +4846,9 @@ func retrySpec(ctx context.Context, env *cloudEnv, ref string) (string, *task.Sp
 	//
 	// It is the whole resolver a fresh launch's account goes through
 	// (claudeAccountFor) and not the allow-list check alone, exactly as the
-	// repeated --run-id path asks it (storedFollowUp): a mixed run's stored
-	// task names its account under agent.auth: api-key — the shape this
-	// launcher itself writes for one — and that is a name
-	// claudeAccountAllowed refuses outright while the mix admits it
-	// (mixedRunAccount). Nothing but that name is admitted here either: the
-	// resolver's own refusals still stand, the allow-list among them. What it
+	// repeated --run-id path asks it (storedFollowUp). Nothing but that
+	// resolver's own answer is admitted here: its refusals still stand, the
+	// allow-list among them. What it
 	// resolves is deliberately not written back: --retry launches the stored
 	// task as it stands (createTask does not run for one), and task.json is
 	// what the runner places itself in the job by (matchJobName), so a task
