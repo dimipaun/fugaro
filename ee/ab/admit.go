@@ -68,21 +68,12 @@ const (
 	// gateway charges every call from that table, so an unpriced model is
 	// refused rather than guessed at.
 	ReasonUnpriced = "unpriced"
-	// ReasonNeedsAPIKey is a provider-served challenger under a credential
-	// that cannot carry a provider's key: an oauth token is a Claude
-	// subscription credential that is never sent to another provider, vertex
-	// serves Claude only, and a cascade run's calls are carried by whatever
-	// credential the cascade chose. Only an api-key run may send a call to
-	// another provider, so a challenger there is one the run would refuse
-	// (needsProviderKey, F18, D556's "the job already mounting the
-	// route's key"). It is a question about the repository's own access, so it
-	// is asked only on a project with no table: where there is one, the entry
-	// that matches the model is where its calls go out (D3170, R1).
-	ReasonNeedsAPIKey = "needs-api-key"
 	// ReasonNeedsEnforce is a provider-served challenger under a budget mode
 	// that is not enforce: the gateway holds the provider's key and routes the
-	// call, so without it the call would go to Anthropic (F18). Like
-	// ReasonNeedsAPIKey it is asked only where the project publishes no table.
+	// call, so without it the call would go to Anthropic (F18). It is asked
+	// only where the project publishes no table: where there is one, the entry
+	// that matches the model is where its calls go out and the credential the
+	// call runs on is that chain's to say (D3170, R1).
 	ReasonNeedsEnforce = "needs-enforce"
 )
 
@@ -94,9 +85,8 @@ const (
 // the pin rule a run under a budget applies to its coder (an explicit model
 // ID, never an alias), and the way this project reaches the model: the entry
 // of its routing table that matches, or, on a project that publishes none, the
-// credential that may carry a provider's key and the budget gateway a
-// provider's calls need (D556, F18, D3170). No challenger reaches a provider
-// this repository could not already use.
+// budget gateway a provider's calls need (D556, F18, D3170). No challenger
+// reaches a provider this repository could not already use.
 //
 // Every one of them is a check the run itself makes at bootstrap, which is the
 // point: a challenger admitted here that the run would refuse there would burn
@@ -122,10 +112,10 @@ const (
 //     installation's launcher. It is what the repository's access used to
 //     answer where it serves the repository: there the models are reached by
 //     the chain of the entry that matches them, so the challenger's own chain
-//     is the question and cfg.Agent's auth says nothing about it. Where it
-//     serves nothing — a project that publishes no table, and one whose every
-//     source is admitted to another repository — the repository is on the
-//     release-1 bridge (R25) and the credential checks below are its answer.
+//     is the question and the file's agent block says nothing about it. Where
+//     it serves nothing — a project that publishes no table, and one whose
+//     every source is admitted to another repository — the repository is on
+//     the release-1 bridge (R25) and the gateway check below is its answer.
 //     Which of the two it is is infra.ChainServes' answer, and it is the same
 //     split the run's own gate makes (internal/cli's chainRoutingGate, through
 //     ChainPlanFor(...).Serves) and the one a repository root's plan reads.
@@ -212,21 +202,25 @@ func admitAgainst(cfg config.Config, layer config.AB, repo string, table routing
 // refuseModel is why this repository may not send its code to model as a coder
 // in this run, in the closed vocabulary above, or "" when it may: the run's
 // allow-list, the provider policy, the pin rule and the way the project reaches
-// the model — its routing table's chain where it publishes one, the credential
-// and gateway a provider's call needs where it does not. It is the per-model
-// half of Admit, and it is the same half the judge model passes (A5.2's
-// JudgeAdmit, O2): a judge is one more place a pair's code goes, so it answers
-// to the same rule a challenger does, and the two callers share it rather than
-// each keeping a copy that could drift.
+// the model — its routing table's chain where it publishes one, the gateway a
+// provider's call needs where it does not. It is the per-model half of Admit,
+// and it is the same half the judge model passes (A5.2's JudgeAdmit, O2): a
+// judge is one more place a pair's code goes, so it answers to the same rule a
+// challenger does, and the two callers share it rather than each keeping a copy
+// that could drift.
+//
+// The first parameter is the repository's own file, and it is not read here:
+// nothing this function asks is a fact about it any more, and it stays only
+// because JudgeAdmit (judge.go) shares this signature (F19, RA19).
 //
 // The champion's own model is not asked about here: that the challenger is the
 // champion's model (ReasonChampionModel) is a fact about the pair, and D555's
 // rule, while the judge has no arm to be the same as.
-func refuseModel(cfg config.Config, model, repo string, table routing.Table, eff policy.Effective, providers map[string]config.ModelProvider, prices *pricing.Table) string {
+func refuseModel(_ config.Config, model, repo string, table routing.Table, eff policy.Effective, providers map[string]config.ModelProvider, prices *pricing.Table) string {
 	if !eff.Allows(model) {
 		return ReasonNotAllowed
 	}
-	agent := coderAgent(cfg.Agent, model)
+	agent := coderAgent(model)
 	if ps := config.CheckProviderPolicy(agent, nil, repo, providers, prices); len(ps) > 0 {
 		return providerReason(model, repo, providers, prices)
 	}
@@ -243,54 +237,27 @@ func refuseModel(cfg config.Config, model, repo string, table routing.Table, eff
 	// nothing else (R1, R2): the entry that matches this model is its answer,
 	// and a model no entry matches is one this launch may not use however the
 	// repository's own access reads (R22). Reading the access here instead
-	// would admit an arm the run's own gate refuses (chainRoutingGate) under a
-	// credential nothing carries any more (D3170) — the pair slot and the job
-	// execution this whole function exists to save.
+	// would admit an arm the run's own gate refuses (chainRoutingGate) — the
+	// pair slot and the job execution this whole function exists to save.
 	//
 	// Where the table serves this repository is the plan's own question
 	// (infra.ChainServes, the walk chainRoutingGate makes through
 	// ChainPlanFor), and the answer is not "a project that publishes a table":
 	// a repository no source of it admits — the state MG1's migration leaves a
 	// repository it cannot place — runs on the release-1 bridge exactly as it
-	// did (R25, D3196), so its challengers are judged by the credential and
-	// gateway checks below and not refused as unrouted. Judging by the table
-	// alone would refuse every arm of such a repository for a run that
-	// proceeds.
+	// did (R25, D3196), so its challengers are judged by the gateway check below
+	// and not refused as unrouted. Judging by the table alone would refuse every
+	// arm of such a repository for a run that proceeds.
 	if infra.ChainServes(table, repo) {
 		if chainServes(table, model, repo) {
 			return ""
 		}
 		return ReasonUnrouted
 	}
-	if needsProviderKey(agent, providers) {
-		return ReasonNeedsAPIKey
-	}
 	if ps := config.CheckProviderGateway(agent, "", providers, policyMode(eff)); len(ps) > 0 {
 		return ReasonNeedsEnforce
 	}
 	return ""
-}
-
-// needsProviderKey reports whether the run's own pins are served by a provider
-// under a credential that cannot carry a provider's key (ReasonNeedsAPIKey):
-// only an api-key run may send a call to another provider. It is asked where
-// the project publishes no routing table — a repository the table serves
-// reaches its models by that table and by nothing else (R1, R2), so the entry
-// that matches the model is its answer and the credential is not read.
-//
-// It is the bridge's own reading (D3196, R25) and not a rule about the run's
-// model path: a run's pins are what a challenger's arm would pin, and the four
-// slots are the ones the run's own checks judge.
-func needsProviderKey(a config.Agent, providers map[string]config.ModelProvider) bool {
-	if a.Auth == config.AuthAPIKey {
-		return false
-	}
-	for _, m := range []string{a.ModelFor(config.RoleCoder), a.ModelFor(config.RoleReviewer), a.Models.Background, a.VisionModel()} {
-		if _, _, ok := config.ProviderFor(providers, m); ok {
-			return true
-		}
-	}
-	return false
 }
 
 // chainServes reports whether the project's table reaches model for repo: the
@@ -321,13 +288,13 @@ func chainServes(table routing.Table, model, repo string) bool {
 	return false
 }
 
-// coderAgent is the champion's agent with model in the coder slot, which is the
-// run D555 describes: the runner applies ab.challenger to the coder role only,
-// so the reviewer, the background model and the auth are the champion's, and the
-// checks above judge the model as the run that will make the calls. A judge
-// model is judged the same way, from the run it is launched for.
-func coderAgent(a config.Agent, model string) config.Agent {
-	return config.Agent{Auth: a.Auth, Models: config.ModelRoles{Coder: model}}
+// coderAgent is the agent a model is judged as: model in the coder slot and
+// nothing else. The runner applies ab.challenger to the coder role only (D555),
+// so the reviewer and the background model are the champion's and no check here
+// reads them; nothing of the run's own configuration is read, so the judged
+// agent carries none of it (F19, RA19). A judge model is judged the same way.
+func coderAgent(model string) config.Agent {
+	return config.Agent{Models: config.ModelRoles{Coder: model}}
 }
 
 // policyMode is the run's effective budget mode as the runner reads it, asked

@@ -942,15 +942,13 @@ func TestJudgeLaunchRefusedWhileOneRuns(t *testing.T) {
 
 // TestJudgeAdmitsItsModel: the judge model passes the same admission a
 // challenger does (A3.2, O2, D556) — the run's allow-list, a provider route
-// whose allow_data_to names this repository, a plain priced model ID, a
-// credential that may carry a provider's key and a budget that routes the call.
-// A judge is one more place a pair's code goes, so a model this repository may
-// not send it to is refused at the launch rather than by a judge run that cannot
-// call it. The one reason of its own is a project layer that names no judge
-// model at all: a challenger has a list to fall back on and a judge has none.
+// whose allow_data_to names this repository, a plain priced model ID and a
+// budget that routes the call. A judge is one more place a pair's code goes, so
+// a model this repository may not send it to is refused at the launch rather
+// than by a judge run that cannot call it. The one reason of its own is a
+// project layer that names no judge model at all: a challenger has a list to
+// fall back on and a judge has none.
 func TestJudgeAdmitsItsModel(t *testing.T) {
-	oauth := admitConfig()
-	oauth.Agent.Auth = "oauth"
 	observe := admitPolicy()
 	observe.Mode = policy.ModeObserve
 	narrowed := admitPolicy()
@@ -972,7 +970,6 @@ func TestJudgeAdmitsItsModel(t *testing.T) {
 		{name: "a model the run's allow-list leaves out", cfg: admitConfig(), layer: config.AB{JudgeModel: judgeModel}, eff: narrowed, providers: judgeProviders(), prices: judgePrices(), want: ReasonNotAllowed},
 		{name: "a bare alias", cfg: admitConfig(), layer: config.AB{JudgeModel: "sonnet"}, eff: admitPolicy(), providers: judgeProviders(), prices: judgePrices(), want: ReasonVariant},
 		{name: "a model the table cannot price", cfg: admitConfig(), layer: config.AB{JudgeModel: judgeModel}, eff: admitPolicy(), providers: judgeProviders(), prices: &pricing.Table{Models: map[string]pricing.Model{}}, want: ReasonUnpriced},
-		{name: "a credential that cannot carry a provider's key", cfg: oauth, layer: config.AB{JudgeModel: judgeModel}, eff: admitPolicy(), providers: judgeProviders(), prices: judgePrices(), want: ReasonNeedsAPIKey},
 		{name: "a provider call under a mode that is not enforce", cfg: admitConfig(), layer: config.AB{JudgeModel: judgeModel}, eff: observe, providers: judgeProviders(), prices: judgePrices(), want: ReasonNeedsEnforce},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
