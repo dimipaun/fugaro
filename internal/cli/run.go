@@ -25,7 +25,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/blobx"
-	"github.com/dimipaun/fugaro/internal/budget/rules"
 	"github.com/dimipaun/fugaro/internal/catalog"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/craft"
@@ -1775,9 +1774,9 @@ func plannedRun(ctx context.Context, env *cloudEnv, o *runOptions, slug string, 
 	}
 	// The switch that decides whether this job is handed the credentials
 	// service's address, asked of the one function that decides it
-	// (credentialsServiceLaunchEnv, proxiedRepo's last question too); its own
-	// warning is the launch's to word, later and once.
-	auth := env.repoServiceAuth(ctx, spec)
+	// (credentialsServiceLaunchEnv, proxiedRepo's last question too). The auth
+	// it used to be asked with is the arm the launch reads no more (R1): the
+	// empty pair is the documentless one.
 	// The project's routing table where it publishes one (D3170): a planner
 	// judges a challenger by the chain that matches its model. An installation
 	// that has not migrated has none, and a machine with no local config at all
@@ -1793,7 +1792,7 @@ func plannedRun(ctx context.Context, env *cloudEnv, o *runOptions, slug string, 
 		Providers:      mixRoutes(env, spec.Repo, cfg),
 		Prices:         prices,
 		ModelRouting:   table,
-		ServiceHeldKey: serviceHoldsAppKey(env.lc, spec.Repo, len(credentialsServiceLaunchEnv(env.lc, "", spec.Repo, auth, env.policyMode(ctx), false)) > 0),
+		ServiceHeldKey: serviceHoldsAppKey(env.lc, spec.Repo, len(credentialsServiceLaunchEnv(env.lc, "", spec.Repo, "", env.policyMode(ctx), false)) > 0),
 	}
 	eff, _ := chainLimitPolicyOf(ctx, env, spec, cfg).merge(o.limits.layer())
 	run.Policy = eff
@@ -2117,15 +2116,10 @@ func launchWorkflowShape(ctx context.Context, env *cloudEnv, spec *task.Spec) (c
 // attach launch's own caps, which the caller's upload needs; the upload itself
 // is the caller's, because the daemon never carries attachments.
 func freshLaunchGates(ctx context.Context, env *cloudEnv, o *runOptions, slug string, s *runstore.Store, spec *task.Spec, compressionGate bool, warn io.Writer, skipBudget bool) (config.Inputs, error) {
-	// The cascade's own gate, first: nothing about a run this launch
-	// cannot carry is worth an --attach upload, a cap check or a claim
-	// (cascadeLaunchRefusal).
-	if err := cascadeLaunchRefusal(ctx, env, spec); err != nil {
-		return config.Inputs{}, err
-	}
-	// The context repositories' own gate, beside the cascade's and for the
-	// same reason: a launch whose context repositories this installation
-	// could not read is refused here rather than started (contextReposRefusal).
+	// The context repositories' own gate, first: nothing about a run this
+	// launch cannot carry is worth an --attach upload, a cap check or a claim,
+	// and a launch whose context repositories this installation could not read
+	// is refused here rather than started (contextReposRefusal).
 	if err := contextReposRefusal(ctx, env, slug, spec); err != nil {
 		return config.Inputs{}, err
 	}
@@ -3349,14 +3343,13 @@ func reviewSpec(ctx context.Context, env *cloudEnv, o *runOptions, rr *resolvedR
 }
 
 // claudeAccountFor is the named Claude account a first run uses: flag
-// (fugaro run --token), else stages.<stage>.claude_account for the stage asked
-// for, else agent.oauth_token of the fugaro.yaml at the ref the run checks
-// out, else the project's default_claude_account, else the unsuffixed default
-// (config.DefaultClaudeAccount). That is rungs 1 to 5 of the accounts design's
-// chain (docs/accounts-add/spec.md §11.2, D873), and stage is "" for the run's
-// own account — the three launch call sites ask for that, and rung 2 is walked
-// only when a stage is named, because a run's own credential is one account
-// and not a stage's. A non-default name is refused (claudeAccountAllowed)
+// (fugaro run --token), else agent.oauth_token of the fugaro.yaml at the ref the
+// run checks out, else the project's default_claude_account, else the unsuffixed
+// default (config.DefaultClaudeAccount). That is the accounts design's chain
+// (docs/accounts-add/spec.md §11.2, D873) without its stage rung, which is
+// retired with the stage keys (config.RetiredStageAccounts): stage is kept for
+// the callers that still pass one, and every launch passes "". A non-default
+// name is refused (claudeAccountAllowed)
 // unless config.AllowedClaudeAccounts (the local config's claude_accounts)
 // lists it for repo, before any launch (design
 // docs/named-oauth-tokens/spec.md §3 T7) — checked whether or not a checkout
@@ -3366,7 +3359,7 @@ func reviewSpec(ctx context.Context, env *cloudEnv, o *runOptions, rr *resolvedR
 // Every name this function reads out of the local config, and that a person
 // wrote there — a --token given to this invocation (nameOrigin's nameWritten,
 // and only that one: a name a record carries is the account's own and stands as
-// written), the stage key of rung 2 and the project default of rung 4 —
+// written) and the project default —
 // resolves through the file's aliases first (localcfg.Config.ResolveAccount,
 // D2091, D2092), and before any rule is asked of it: the account the run is
 // given is the account the alias stands for, the allow-list is asked about that
@@ -3375,25 +3368,22 @@ func reviewSpec(ctx context.Context, env *cloudEnv, o *runOptions, rr *resolvedR
 // account and never an alias — an alias lives in the owner's local config alone
 // (D2090) — so rung 3 has nothing to resolve.
 //
-// Rung 4 (default_claude_account) is the project's default account, and it is
-// the account an oauth run uses when its flag and stage keys name none.
+// The project default (default_claude_account) is the account a launch that
+// could read no document uses when its flag names none (claudeAccountAllowed's
+// `""` arm, F21): a launch that read a document takes the vertex arm, where the
+// key can never apply.
 //
-// Both halves are the run's, and neither is the working tree's. The account is
-// read at the ref the run checks out, out of this checkout's git objects
+// The account is the run's, and it is not the working tree's. It is read at the
+// ref the run checks out, out of this checkout's git objects
 // (agentAtRef/checkoutFugaroYAMLAtRef), because the committed fugaro.yaml is
 // the only place that may name an account (docs/named-oauth-tokens/spec.md
 // T2) — a working tree left on another branch, or carrying an uncommitted
 // edit, would otherwise select the account the launch runs as: the job it
 // lands on holds that account's token, and that account's allow_repos is what
-// decides whether this repository may use it. The auth is the *run's* too, and
-// that means the ref's bytes resolved over the project layer (agentAtRef's
-// second answer), not the ref's bytes alone: agent.auth is a project-scope,
-// layerable key (docs/layered-config/spec.md's scopes table), so the run
-// resolves it layer-applied (projectJobAgentAuth) — a launcher that read the
-// raw file would answer Fugaro's own default (applyDefaults' vertex) for the
-// shape projects adopt accounts with, a layer whose defaults say
-// `agent.auth: oauth` over a repository that only names an account, and refuse
-// a launch the run resolves as oauth and doctor reports as fine.
+// decides whether this repository may use it. Nothing else is read there: the
+// launch reads no agent.auth any more (R1, D3762), so a name is judged against
+// whether a document could be read at all, never against the auth it carries
+// (agentAtRef, and claudeAccountAllowed's own `""` arm).
 //
 // ref is "" when the launch has no ref yet — the pre-check runRun makes with
 // --pr and an explicit --recipe, before the previous run's ref is known (which
@@ -3452,17 +3442,7 @@ const (
 // keys could name an alias the walk never consulted. Callers that only need the
 // account keep calling claudeAccountFor.
 func claudeAccountChoice(ctx context.Context, env *cloudEnv, repo, flag, stage, ref string, co *config.Config, origin nameOrigin) (string, string, error) {
-	a, refAuth, refAgent := agentAtRef(ctx, env, repo, ref)
-	// The auth a name is judged against, as the run resolves it: the document
-	// at the ref over the project layer when that could be read, and the
-	// checkout's own, layer-applied resolution otherwise.
-	auth := ""
-	if co != nil {
-		auth = co.Agent.Auth
-	}
-	if refAgent {
-		auth = refAuth
-	}
+	a, read := agentAtRef(ctx, repo, ref)
 	// The stage accounts are retired (config.RetiredStageAccounts): a key
 	// `fugaro update` has not stripped yet is skipped with one note per launch.
 	declared, note := config.RetiredStageAccounts(stageAccountsOf(env.lc))
@@ -3474,47 +3454,38 @@ func claudeAccountChoice(ctx context.Context, env *cloudEnv, repo, flag, stage, 
 	// ends up using it: this call may not use one as the run's own credential,
 	// but the run's review stages will, and the account's allow_data_to is what
 	// decides whether this repository may put its code where that token is. The
-	// check is the allow-list's, not claudeAccountAllowed's whole rule — its
-	// auth clause judges the run's own named account, and a stage account is
-	// the stage's, not the run's (stageAccountOf's own auth condition is what
-	// admits it). It is asked of what the config *declares* rather than of what
-	// this call can resolve, because an auth the launch cannot place yet ("" —
-	// see stageAccountOf) must not be the thing that skips the allow-list.
+	// check is the allow-list's and not claudeAccountAllowed's whole rule, which
+	// judges the run's own named account and not a stage's. It is asked of what
+	// the config *declares* rather than of what this call can resolve, so a key
+	// this launch cannot use must not be the thing that skips the allow-list.
 	for _, at := range slices.Sorted(maps.Keys(declared)) {
 		if err := claudeAccountMembership(env, repo, declared[at]); err != nil {
 			return "", "", err
 		}
 	}
 	// The project default is a name too, and it is held to this repository's
-	// allow-list exactly where rung 4 would hand it to something. Untying it
-	// from the rung was a bug of the first cut: the key is written once for
-	// every run the project has, so a default no stage of *this* run can use
-	// must not refuse the launch, and under vertex and cascade no Claude OAuth
-	// credential reaches the run at all. Each auth's own reader therefore does
-	// the checking:
-	//
-	//   - oauth: the walk below ends in claudeAccountAllowed, which checks the
-	//     default whenever it is what the run picked as its own credential,
-	//     while a --token or an agent.oauth_token that names an allowed account
-	//     leaves the default unused and unjudged;
-	//   - vertex, cascade: the key can never apply, and a refusal would be about
-	//     a name no rung of such a run reads.
-	//
-	// What no rung reads is an auth the launch cannot place yet (""): a
+	// allow-list exactly where the walk below would hand it to something. The
+	// key is written once for every run the project has, so a default this run
+	// never reads must not refuse the launch: a launch that could read a
+	// document takes the vertex arm, where the key can never apply, and the
+	// checking is claudeAccountAllowed's — a --token or an agent.oauth_token that
+	// names an allowed account leaves the default unused and unjudged. What no
+	// rung reads is a launch that could read no document at all (""): a
 	// repository whose own committed fugaro.yaml carries the value is exactly
 	// the launch that has to fail closed, so the default is checked here, where
 	// nothing else will.
 	//
-	// The default resolves once, here, and the two readers below take the
-	// resolved name: this check and rung 4. A key may name an alias (D2091,
+	// The default resolves once, here, and the walk below takes the resolved
+	// name: this check and the fall-through. A key may name an alias (D2091,
 	// D2092), and both are asking about the account the run holds — an alias
 	// handed to either would be judged as a name no account answers to, which is
 	// the state F6 exists to keep out of the launch (the allow-list is asked
 	// about the account, never the alias). The alias the key named is kept
-	// beside it for the same reason rung 4 keeps the resolved name: the line the
-	// launch prints names the pair only where rung 4 is what read the key.
+	// beside it for the same reason the fall-through keeps the resolved name:
+	// the line the launch prints names the pair only where the default is what
+	// read the key.
 	def, defAlias := env.lc.ResolveAccount(env.lc.DefaultClaudeAccount)
-	if def != "" && def != config.DefaultClaudeAccount && auth == "" {
+	if def != "" && def != config.DefaultClaudeAccount && !read {
 		if err := claudeAccountMembership(env, repo, def); err != nil {
 			return "", "", err
 		}
@@ -3540,43 +3511,26 @@ func claudeAccountChoice(ctx context.Context, env *cloudEnv, repo, flag, stage, 
 		return "", "", userErr("the Claude account %s this launch carries is an alias of this machine's config now, and a name a record carries is the account itself and never an alias: resolving it again would hold this launch to %s while the record still names %s — a task launched as it stands keeps the job that mounts the recorded account's token, and a follow-up would be moved off the account its previous run resolved, which is what a follow-up must not do on its own (D2098). Nothing was launched: no claim was taken, no budget token was minted and Cloud Run was not called. Launch a new run, or name the account with --token, which may name an alias and resolves it to the account it stands for",
 			pluginwire.Printable(flag), pluginwire.Printable(target), pluginwire.Printable(flag))
 	}
-	if name == "" && stage != "" {
-		if account := stageAccountOf(env.lc, auth, stage); account != "" {
-			return account, stageAliasOf(env.lc, stage), nil
-		}
-	}
 	if name == "" {
 		switch {
-		case refAgent:
+		case read:
 			name = a.OAuthToken
 		case co != nil:
 			name = co.Agent.OAuthToken
 		}
 	}
-	if name == "" && auth == "oauth" {
-		// Rung 4, and the same resolved name the default was checked under
-		// above: one read of the key, so the account the allow-list admitted
-		// and the account the run is given cannot be two different names.
+	if name == "" && !read {
+		// The project default, and the same resolved name the default was
+		// checked under above: one read of the key, so the account the
+		// allow-list admitted and the account the run is given cannot be two
+		// different names. A launch that read a document takes the vertex arm,
+		// where the key can never apply (F6).
 		name, alias = def, defAlias
 	}
 	if name == "" {
 		name = config.DefaultClaudeAccount
 	}
-	return name, alias, claudeAccountAllowed(env, repo, name, auth)
-}
-
-// stageAliasOf is the alias the stage's own key named, "" when it named the
-// account itself or named nothing. stageAccountOf's answer cannot say which of
-// the two happened, and the launch's own line names the pair only where an
-// alias decided the account (docs/account-aliases/spec.md §7, D2099): the two
-// are read side by side so the key is resolved once per answer and not once per
-// reader.
-func stageAliasOf(lc *localcfg.Config, stage string) string {
-	if lc == nil {
-		return ""
-	}
-	_, alias := lc.ResolveAccount(lc.ClaudeAccountStages[stage].ClaudeAccount)
-	return alias
+	return name, alias, claudeAccountAllowed(env, repo, name, read)
 }
 
 // stageAccountsOf is the local config's stage accounts as the rules read them:
@@ -3598,21 +3552,6 @@ func stageAccountsOf(lc *localcfg.Config) map[string]string {
 	return out
 }
 
-// stageAccountOf is the account the stage's own key names, for the auths that
-// may have one: oauth, where the accounts design's rung 2 gives a stage an
-// account of its own, and api-key. Every other auth is "".
-//
-// The key resolves here (D2091, D2092): the answer is the account the stage
-// runs on, whatever name the key holds, and the alias the key wrote is read
-// beside it (stageAliasOf, D2099) rather than reported as the account.
-func stageAccountOf(lc *localcfg.Config, auth, stage string) string {
-	if lc == nil || (auth != "oauth" && auth != "api-key") {
-		return ""
-	}
-	account, _ := lc.ResolveAccount(lc.ClaudeAccountStages[stage].ClaudeAccount)
-	return account
-}
-
 // mixRoutes is the provider routes this repository may use, as the run resolves
 // them: the local config's table with the document's own claims merged over it
 // (layerRoutes), narrowed to the entries that may see this repository
@@ -3627,74 +3566,51 @@ func mixRoutes(env *cloudEnv, repo string, co *config.Config) map[string]config.
 	return runner.ProvidersFor(routes, repo)
 }
 
-// agentAtRef is the two agent facts a launch judges a named account with, read
-// at ref: the file's own `agent:` block (i) and agent.auth as the *run*
-// resolves it (ii), with whether the ref could be read at all.
+// agentAtRef is the agent fact a launch judges a named account with, read at
+// ref: the file's own `agent:` block, with whether the ref could be read at all.
 //
 // The document is the checkout's own object database (checkoutFugaroYAMLAtRef:
 // git cat-file at refs/remotes/origin/<ref>, else <ref>, never the network and
-// never the working tree), and the two facts are read differently because the
-// two keys have different scopes. agent.oauth_token is repository-scope — the
+// never the working tree). agent.oauth_token is repository-scope — the
 // committed fugaro.yaml is the only place that may name an account
-// (docs/named-oauth-tokens/spec.md T2) and no project layer may name one —
-// so the file's own value is the run's, via the strict config.AgentOf. And
-// agent.auth is project-scope and layerable (docs/layered-config/spec.md's
-// scopes table): the run composes it from the ref's bytes and the project
-// layer its task carries, through runner.ResolveConfig, exactly as
-// projectJobAgentAuth does, and a launcher that answered from the raw file
-// would answer Fugaro's default where the layer is what says oauth.
+// (docs/named-oauth-tokens/spec.md T2) and no project layer may name one — so
+// the file's own value is the run's, via the strict config.AgentOf.
 //
-// The layer is the one this command already resolved for that checkout
-// (cachedProjectLayer: checkoutConfig resolved it to tell the repository's
-// provider, and createTask's embedProjectLayer carries that same one into the
-// task), never a fresh bucket read — this gate makes no network call of its
-// own. A layer this command resolved nowhere leaves the file's own value
-// standing, and a document that does not resolve over it leaves it standing
-// too: such a document is one the run itself refuses at bootstrap, and for a
-// shared job the launch gate re-resolves the run's own credential
-// (projectJobAgentAuth) and refuses one that cannot be resolved.
+// It read agent.auth out of the same bytes too, resolved over the project layer
+// the task carries (runner.ResolveConfig, which is what projectJobAgentAuth
+// still resolves a credential with). The launch reads no auth any more (R1,
+// D3762), so the layer no longer enters this read and the second answer this
+// returns is only whether a document was read at all: claudeAccountAllowed's
+// `""` arm is that answer alone (F21).
 //
 // Nothing is fetched to make the read, so a ref this checkout does not hold, a
 // repository with no checkout here and a file that does not decode all answer
 // "no" rather than an error: the caller falls back to the working tree, which
 // is the resolution every launch had before this read existed.
-func agentAtRef(ctx context.Context, env *cloudEnv, repo, ref string) (config.Agent, string, bool) {
+func agentAtRef(ctx context.Context, repo, ref string) (config.Agent, bool) {
 	if ref == "" {
-		return config.Agent{}, "", false
+		return config.Agent{}, false
 	}
 	root := checkoutRoot(ctx, repo)
 	if root == "" {
-		return config.Agent{}, "", false
+		return config.Agent{}, false
 	}
 	data, err := readFugaroYAMLAtRef(ctx, root, ref)
 	if err != nil {
-		return config.Agent{}, "", false
+		return config.Agent{}, false
 	}
 	a, ok := config.AgentOf(data)
 	if !ok {
-		return config.Agent{}, "", false
+		return config.Agent{}, false
 	}
-	auth := a.Auth
-	fl, cached := cachedProjectLayer(ctx, root, env.lc)
-	if cached && fl.Layer != nil {
-		pl := &task.ProjectLayer{SHA256: fl.Layer.SHA256, Generation: fl.Generation, YAML: string(fl.Layer.Raw)}
-		// No base branch: the task is not built yet at this point (this is the
-		// read the launch resolves its account from), and only agent.auth is
-		// read out of the resolution — a base changes git.base_branch and
-		// nothing else.
-		if res := runner.ResolveConfig(data, pl, env.lc.Name, ""); res.LayerErr == nil && len(res.Problems) == 0 {
-			auth = res.Cfg.Agent.Auth
-		}
-	}
-	return a, auth, true
+	return a, true
 }
 
-// cascadeRefConfig is the document a cascade launch's own rules are read from
-// here — its agent.auth and its budget mode both: the fugaro.yaml at the ref
-// the run checks out (spec.Ref), read out of this checkout's object database,
-// resolved over the project layer the task carries (spec.ProjectLayer) through
-// runner.ResolveConfig, the runner's own function, exactly as
-// projectJobAgentAuth resolves the credential.
+// cascadeRefConfig is the document a launch reads the ref's bytes for: the
+// fugaro.yaml at the ref the run checks out (spec.Ref), read out of this
+// checkout's object database, resolved over the project layer the task carries
+// (spec.ProjectLayer) through runner.ResolveConfig, the runner's own function,
+// exactly as projectJobAgentAuth resolves the credential.
 //
 // It is deliberately not the launcher's working tree (checkoutConfig). The run
 // clones spec.Ref and resolves *that* file (runner.go's blobless checkout of
@@ -3704,9 +3620,7 @@ func agentAtRef(ctx context.Context, env *cloudEnv, repo, ref string) (config.Ag
 // the launch this gate exists to refuse — one whose run cannot carry a single
 // call — would take the claim, mint a budget token and start an execution that
 // refuses in agent.BuildEnv instead. The reverse refuses a launch the run would
-// carry. agentAtRef reads the ref for this very reason; the mode has to come
-// from the same bytes as the auth, or the gate judges a run that does not
-// exist.
+// carry.
 //
 // nil when the ref cannot be read or does not resolve: the caller falls back to
 // the checkout's own document, as the auth read always has, and the run's own
@@ -3758,13 +3672,15 @@ func defaultBranchPolicyLayer(ctx context.Context, repo string) policy.Layer {
 		AllowedModels: p.AllowedModels, MaxOutputCoder: p.MaxOutputTokens.Coder, MaxOutputReviewer: p.MaxOutputTokens.Reviewer}
 }
 
-// checkoutAgentAuth is a checkout's own agent.auth as claudeAccountAllowed
-// judges a name with it, "" when there is no checkout to read one from.
+// checkoutAgentAuth answers the pair credentialsServiceLaunchEnv judges the
+// service switch with. The launch reads no auth (R1, D3762), so every document
+// takes the arm a documentless launch takes — the address on a repository's own
+// job wherever the installation carries the service, which is the answer a
+// `vertex` one took (F5) — and the helper answers that arm for every caller.
+// The signature stays because launch_budget.go, launch_batch.go and
+// launch_identity.go still call it; RA27 deletes it with the parameter.
 func checkoutAgentAuth(co *config.Config) string {
-	if co == nil {
-		return ""
-	}
-	return co.Agent.Auth
+	return ""
 }
 
 // claudeAccountAllowed refuses name (already resolved: flag, agent.oauth_token
@@ -3776,75 +3692,41 @@ func checkoutAgentAuth(co *config.Config) string {
 // must both be checked exactly as a fresh resolution from a checkout would
 // be — review finding: skipping the check just because there is no checkout
 // here let either one through with its shape checked but never its
-// membership in config.AllowedClaudeAccounts. When the auth a run resolves
-// is known and is not oauth, naming an account makes no sense at all (no
-// secret is ever mounted for it, so the name would be silently unused) and is
-// refused outright, not merely left unchecked.
+// membership in config.AllowedClaudeAccounts.
 //
-// auth is the agent.auth of the document the name came from (claudeAccountFor
-// passes the ref's when it could read it, the checkout's own otherwise), and
-// "" when the caller has no document at all: a name resolved with no checkout
-// known is then only checked for membership, which is the rule the two
-// pre-check callers (a follow-up's inherited account, --retry's stored task)
-// depend on.
-//
-// The account axis's non-account values are the exception, and it is the
-// membership half they are excepted from: config.AnthropicKeyAccount names the
-// project's own Anthropic API key and config.ProviderKeyAccount the project's
-// provider key, neither of which a claude_accounts entry may define and both of
-// which the launch is judged against the profile's own list for (the arm
-// below says the whole of it).
-func claudeAccountAllowed(env *cloudEnv, repo, name, auth string) error {
+// read is whether the launch could read the document the name came from
+// (agentAtRef's second answer). A launch that read one takes the `vertex` arm of
+// this rule — the arm every document takes now (R1, D3762), and the reason a
+// named account is refused outright: no secret is mounted for it, so the name
+// would be silently unused. A launch that read none is judged on membership
+// alone, which is the rule the two pre-check callers (a follow-up's inherited
+// account, --retry's stored task) depend on and the `""` arm the plan keeps
+// (F21).
+func claudeAccountAllowed(env *cloudEnv, repo, name string, read bool) error {
 	if name == config.DefaultClaudeAccount {
 		return nil
 	}
-	// The two documents auth can come from are read differently, and only one
-	// of them is validated. The checkout's own config went through
-	// config.Validate (agent.auth is one of config.AgentAuths), while the
-	// ref's bytes are read by config.AgentOf, which decodes strictly and
-	// validates nothing — so an arbitrary string arrives here from a committed
-	// fugaro.yaml. A value this Fugaro cannot place is refused, which is what
-	// the run does with that same file at bootstrap (its own config.Validate)
-	// and so only says so earlier, and it is printed through
-	// pluginwire.Printable: it is a repository's own text, a newline in it
-	// would add a line to a refusal a person reads (safetext.MultiLine keeps
-	// newlines, by design), and an escape sequence would rewrite that line.
-	// The message names what auth may be, because the file's author is the one
-	// who can fix it.
-	if auth != "" && !config.KnownAgentAuth(auth) {
-		return userErr("named Claude account %s cannot be judged against %s's agent.auth, which is %s — not a value this Fugaro knows (agent.auth is one of %s)",
-			pluginwire.Printable(name), repo, pluginwire.Printable(auth), strings.Join(config.AgentAuths, ", "))
-	}
 	// The axis's non-account values (config.AnthropicKeyAccount,
-	// config.ProviderKeyAccount) are admitted here and judged where they can be:
-	// the profile's own claude_accounts list is what deploys the job each one
-	// names and its review-only variant (internal/infra's ProjectJobs and
-	// ProjectReviewJobs), and the first thing the launch does with such a name is
-	// ask that list (project_job.go's projectJobAccountFor). They cannot be
-	// judged HERE, by the allow-list: neither is a Claude account and
-	// config.ValidateClaudeAccounts refuses to define either in claude_accounts,
-	// so config.AllowedClaudeAccounts — the list this function's membership half
-	// reads — can never hold them, and a refusal here would name a
-	// claude_accounts entry the operator may not write.
-	//
-	// api-key is the auth they are admitted for, and "" beside it: D1417 pairs
-	// each credential with a repository whose own agent.auth is api-key (the
-	// launch names the pairing with --token), which is the one auth the class
-	// serves it under, and the pre-check callers — a follow-up's inherited
-	// account and --retry's stored task, resolved with no document to read an
-	// auth from — are held to the same rule at the launch that can read one
-	// (projectJobAccountFor, and the runner's own checkProjectJobAccount after
-	// it). Every other auth keeps the answer it already had: an OAuth run's
-	// credential is a Claude account and neither value is one, and vertex and
-	// cascade are refused by the class path itself (internal/runner's
-	// checkReviewClassModelPath), so admitting them for those would write a task
-	// the run then halts on.
-	if config.AxisNonAccountValue(name) && (auth == "api-key" || auth == "") {
+	// config.ProviderKeyAccount) are admitted here for a launch that read no
+	// document, and judged where they can be: the profile's own claude_accounts
+	// list is what deploys the job each one names and its review-only variant
+	// (internal/infra's ProjectJobs and ProjectReviewJobs), and the first thing
+	// the launch does with such a name is ask that list (project_job.go's
+	// projectJobAccountFor). They cannot be judged HERE, by the allow-list:
+	// neither is a Claude account and config.ValidateClaudeAccounts refuses to
+	// define either in claude_accounts, so config.AllowedClaudeAccounts — the
+	// list this function's membership half reads — can never hold them, and a
+	// refusal here would name a claude_accounts entry the operator may not
+	// write. A launch that DID read its document is refused below, as it always
+	// was under vertex: the class path is where such a pair is admitted or
+	// refused (projectJobAccountFor, and the runner's own
+	// checkProjectJobAccount after it).
+	if config.AxisNonAccountValue(name) && !read {
 		return nil
 	}
-	if auth != "" && auth != "oauth" {
-		return userErr("named Claude account %s only applies to a workflow whose agent.auth is oauth; %s's agent.auth is %s",
-			pluginwire.Printable(name), repo, auth)
+	if read {
+		return userErr("named Claude account %s cannot be this run's credential: the routing table picks it, so drop the name",
+			pluginwire.Printable(name))
 	}
 	return claudeAccountMembership(env, repo, name)
 }
@@ -3859,9 +3741,9 @@ func claudeAccountAllowed(env *cloudEnv, repo, name, auth string) error {
 // refuses, in the same sentence.
 //
 // The auth clause is deliberately not here. It keeps a named *run* account out
-// of every auth but oauth — no secret is mounted for such a name, so it would
-// be silently unused — and it judges the run's own account, not a stage's: the
-// stage path admits its own auths (stageAccountOf) and returns before it.
+// of a launch that read a document (claudeAccountAllowed's `read` arm) and it
+// judges the run's own account, not a stage's: the stage accounts are retired
+// and are checked here alone (the pre-check loop in claudeAccountChoice).
 func claudeAccountMembership(env *cloudEnv, repo, name string) error {
 	allowed := config.AllowedClaudeAccounts(env.lc.ClaudeAccounts, repo)
 	if !slices.Contains(allowed, name) {
@@ -4130,9 +4012,9 @@ func printRecipeNote(warn io.Writer, rr *resolvedRecipe, explicit bool) {
 //   - the installation must have opted into the credentials service, and this
 //     repository with it, on the job *this launch* runs on: the address the
 //     launch hands the job is what makes the service reachable at all, and the
-//     in-job mint path (an agent.auth that mounts its own credential) is
-//     deliberately not extended to context repositories — a run on that path
-//     would hold a token for its own repository and nothing else. Both halves
+//     in-job mint path (a job that mounts its own credential) is deliberately
+//     not extended to context repositories — a run on that path would hold a
+//     token for its own repository and nothing else. Both halves
 //     are asked of the functions the launch itself judges with — the job of
 //     launchProjectJobFor, which is the decision launchRun starts the
 //     execution on, and credentialsServiceLaunchEnv, which is the only place
@@ -4146,8 +4028,8 @@ func printRecipeNote(warn io.Writer, rr *resolvedRecipe, explicit bool) {
 //     no more behind than what the launch refuses.
 //
 // io.Discard is the reader's warning writer, the way proxiedRepo's and the
-// planner's are: the launch reads the same two documents and words the one
-// warning this read can report (repoServiceAuth) once.
+// planner's are: the launch reads the same two documents and words their one
+// warning once.
 func contextReposRefusal(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec) error {
 	if len(spec.ContextRepos) == 0 {
 		return nil
@@ -4185,177 +4067,18 @@ func contextReposRefusal(ctx context.Context, env *cloudEnv, slug string, spec *
 	if job != nil && spec.Mode != recipe.ModeReview {
 		jobName, jobProfile = job.Name, job.Profile
 	}
-	auth := env.repoServiceAuth(ctx, spec)
-	if len(credentialsServiceLaunchEnv(env.lc, jobProfile, spec.Repo, auth, env.policyMode(ctx), false)) == 0 {
+	if len(credentialsServiceLaunchEnv(env.lc, jobProfile, spec.Repo, "", env.policyMode(ctx), false)) == 0 {
 		if jobName != "" {
-			// A shared project job is told the address on its profile's
-			// switch (B5.2, and B5.7 for the drop), so the sentence below would
-			// answer for the repository's own job and name a remedy that is the
-			// repository's: what puts such a job on the service is one of the
-			// profile's repositories carrying the record — `fugaro update
-			// --repo` in THAT checkout — and this launch's own repository
-			// cannot answer it.
-			return userErr("--context needs the credentials service's address on the job this launch runs on, and this launch runs on %s, the shared project job of profile %s, which is not switched onto the service: the address is written on a shared project job where the installation carries the service, the profile is one this config declares, and one of the repositories the profile admits is on the switch — agent.auth one the service serves (today agent.auth: cascade alone) with a record saying its root was applied with the service on, which is what '%s update' writes in that repository's checkout — and a run of one without it could read no context repository, so this launch stops before any execution exists. Put one of profile %s's repositories on the switch, or run the task in the repository whose files it needs, with no --context",
-				pluginwire.Printable(jobName), pluginwire.Printable(jobProfile), selfCommand(), pluginwire.Printable(jobProfile))
+			// The shared job's refusal answers the two things that can leave
+			// such a job without an address now that its profile's own answer is
+			// the whole of it (D3768): an installation that carries no service,
+			// and a profile this config does not declare or that serves no
+			// repository of the switch.
+			return userErr("--context needs the credentials service's address on %s, the shared job of profile %s, and this launch gets none: run '%s update'",
+				pluginwire.Printable(jobName), pluginwire.Printable(jobProfile), selfCommand())
 		}
-		return userErr("--context needs a credentials service that serves %s, and this installation's does not: the service is what would read a context repository for a run, and the address it is reached at is written on the job only where the installation carries the service and this repository's runs use an auth it serves (today agent.auth: cascade alone). Run '%s update' in your own terminal to deploy the service where the installation can carry it, then set agent.auth: cascade in %s's fugaro.yaml and run '%s update' in that repository's checkout to apply its root with the switch on — or drop --context",
-			spec.Repo, selfCommand(), spec.Repo, selfCommand())
-	}
-	return nil
-}
-
-// cascadeLaunchRefusal is the launcher's own side of the cascade's rules
-// (C1.19): a `agent.auth: cascade` workflow is refused here, before the claim
-// is taken, before a budget token is minted and before any byte is written —
-// so a repository that asks for a cascade no installation can carry leaves no
-// task, no execution and no token behind.
-//
-// The runner refuses the rest of the same rules in the job (the missing
-// service, serviceUpstream). What is refused here is refused here because a
-// person is watching a terminal:
-//
-//   - an installation with no database, first of all: the switch the operator
-//     publishes and the credentials rules marker both live there, so this CLI
-//     can see neither and refuses rather than launching a run whose first
-//     recorded credential the deployed rules may refuse. The model credential
-//     is no longer mounted in such a job (C1.20), so there is nothing to fall
-//     back to either (D143) — and without a database there is no policy to
-//     read a mode from, so the gateway rule below could only guess.
-//   - the O2 switch: the project's published policy must carry
-//     routing.claude: {via: cascade}, or no run of this workflow is admitted
-//     anywhere. The policy read below is the one this needs, and the refusal
-//     is fugaro validate's cascadeProblems said again on this side — a
-//     repository asks for the cascade, and only the operator can set it there
-//     — except that here it is judged before the claim is taken, before a
-//     budget token is minted and before an execution starts, rather than
-//     leaving the runner's bootstrap to refuse a run already paid for.
-//   - the gateway rule (config.CheckCascadeGateway): a cascade run has no
-//     credential of its own, so a budget whose effective mode is off leaves it
-//     with nothing to carry its calls. config.CheckCascadeGateway is the one
-//     place that rule lives, and its own comment named this task as the
-//     launch's caller of it.
-//   - the project's published model allow-list (the owner's ruling of
-//     2026-10-22): the credentials service holds every call it carries to the
-//     project's budget.allowed_models and refuses a project that publishes
-//     none (internal/credsvc's requestNoAllowList), so a cascade run of such a
-//     project would have every call refused and halt on the first (D143). What
-//     is judged is the *policy node's* list and not the run's merged one: the
-//     node is the only list the service can read, and the environment's
-//     ceiling and the repository's file never reach it. The rule has no skip
-//     for a project layer this launcher cannot read — an absent node is
-//     refused by the switch's arm above — and this read is the one all three
-//     surfaces the cascade is judged on make: `fugaro validate` reports it to
-//     the author (validate.go's cascadeProblems) and the run refuses it in
-//     bootstrap, before any model call (internal/runner/routing.go's
-//     applyRouting).
-//   - the rules marker (budget/rules, C1.3): the deployed document must carry
-//     the credentials family, or the run's first write of the credential's
-//     name is denied and it halts named (HaltCredsRulesDenied, C1.17). This is
-//     the same read `fugaro update --firebase-project` makes before it applies
-//     anything and the same pair `fugaro doctor` reports; here it is a
-//     refusal, because a launch is the moment it can still save the run. The
-//     marker's generation is wanted to be exactly this binary's, and the two
-//     ways it can miss it are two different problems with two different fixes
-//     (doctorCredsRules' pair): below this Fugaro's it is an old deploy, above
-//     it a newer Fugaro's document — and a newer marker is not one this
-//     binary may deploy over (internal/infra's DB.Plan refuses it), so telling
-//     its owner to re-run init from this Fugaro would send them at a command
-//     that refuses them.
-//
-// Both documents this gate judges are the run's: the auth *and* the mode come
-// from the file the run checks out (spec.Ref, read out of this checkout's
-// object database by cascadeRefConfig), never from the launcher's working tree,
-// which the run does not read — projectJobAgentAuth's finding, and the reason
-// the auth was read at the ref here from the start. The mode is judged over the
-// same three layers the run merges (runner's resolvePolicy): the environment's
-// ceiling, the default branch's policy (defaultBranchPolicyLayer) and the ref's
-// own file.
-func cascadeLaunchRefusal(ctx context.Context, env *cloudEnv, spec *task.Spec) error {
-	runCfg := cascadeRefConfig(ctx, env, spec)
-	if runCfg == nil {
-		// The ref could not be read or does not resolve: the checkout's own
-		// document stands in, as the auth read has always fallen back to it,
-		// and the run's own bootstrap refuses what the launcher could not
-		// read.
-		runCfg = checkoutConfig(ctx, spec.Repo)
-	}
-	auth := checkoutAgentAuth(runCfg)
-	if auth != config.AuthCascade {
-		return nil
-	}
-	if env.lc.Budget == nil || env.lc.Budget.RTDBURL == "" {
-		return userErr("agent.auth: cascade cannot run here: this installation has no database, so neither the policy switch that turns the cascade on (%s) nor the credentials rules marker (%s) can be read — and a job of such an installation mounts no model credential at all (C1.20), so this run would have nothing to fall back to (D143). Run 'fugaro update --firebase-project %s' in your own terminal to give this installation the database it lacks: an ordinary `fugaro update` then deploys the credentials service on it, and `fugaro run` is where the address reaches a job. Or set agent.auth to api-key or oauth in this workflow",
-			projectpolicy.PathShared(), rules.PathCredsRulesMarker(), firebaseProjectIDWord(env.lc.GCPProject))
-	}
-	ceiling := ceilingLayer(env.lc)
-	def := defaultBranchPolicyLayer(ctx, spec.Repo)
-	var layer policy.Layer
-	if runCfg != nil {
-		layer = runner.FileLayer(runCfg)
-	}
-	p, found, err := env.policy.read(ctx, env.lc)
-	if err != nil {
-		return policyReadErr(err)
-	}
-	// O2, on the launch's own side (validate.go's cascadeProblems is the
-	// author's): the policy read above is the one the switch is judged from,
-	// and it fails closed in every direction — nothing published, a policy
-	// with no routing block, or a Claude switch written with another via
-	// (`direct` names the direct path and `auto` keeps today's routing
-	// meaning, O3) are all "not turned on".
-	switch {
-	case !found || p == nil:
-		return userErr("agent.auth: cascade cannot run here: this project has published no policy at %s, so nothing turns the cascade on. Set routing.claude: {via: cascade} in the project policy and publish it (fugaro project policy publish) — a repository asks for the cascade, and only the operator can set it there (O2)",
-			projectpolicy.PathShared())
-	case p.Routing == nil || p.Routing.Claude == nil || p.Routing.Claude.ViaValue() != config.RouteCascade:
-		return userErr("agent.auth: cascade cannot run here: this project's published policy (%s) does not turn the cascade on. Set routing.claude: {via: cascade} in the project policy and publish it (fugaro project policy publish) — a repository asks for the cascade, and only the operator can set it there (O2)",
-			projectpolicy.PathShared())
-	}
-	if p.Budget.Mode != "" {
-		ceiling.Mode = p.Budget.Mode
-	}
-	if ps := config.CheckCascadeGateway(config.Agent{Auth: auth}, policy.Merge(ceiling, def, layer).Mode); len(ps) > 0 {
-		msgs := make([]string, len(ps))
-		for i, p := range ps {
-			msgs[i] = p.String()
-		}
-		return userErr("agent.auth: cascade cannot run here: %s. A cascade run holds no model credential of its own — the gateway carries every call to the credentials service and accounts for it (D143) — so a budget that leaves the gateway off cannot run one", strings.Join(msgs, "; "))
-	}
-	// The allow-list the credentials service holds this run's calls to, read
-	// from the policy node and refused fail closed: there is no fall-back to
-	// the environment's ceiling or to the repository's file, because the
-	// service never sees either and refuses every call of a project that
-	// publishes none (the owner's ruling of 2026-10-22).
-	if len(p.Budget.AllowedModels) == 0 {
-		return userErr("agent.auth: cascade cannot run here: this project's published policy (%s) carries no budget.allowed_models, and the credentials service — which carries every call of a cascade run and accounts for it (D143) — refuses a project that publishes none, so this run's first call would be refused and halt it. agent.auth: cascade needs the project's budget.allowed_models; add the allow-list to the project layer and publish it (fugaro project policy publish)",
-			projectpolicy.PathShared())
-	}
-	db, err := newBudgetClient(ctx, env.lc.Budget.RTDBURL, env.lc.Endpoints.NoAuth)
-	if err != nil {
-		return userErr("%v", err)
-	}
-	var raw json.RawMessage
-	marker := rules.PathCredsRulesMarker()
-	foundMarker, err := db.Get(ctx, marker, &raw)
-	if err != nil {
-		return dbErr(env.lc, fmt.Errorf("reading the credentials rules marker at %s: %w", marker, err), false)
-	}
-	if !foundMarker {
-		return userErr("agent.auth: cascade cannot run here: the installation's database carries no credentials rules marker at %s, so its deployed rules predate the credentials service and the first credential this run records would be refused — the run would halt instead of running (C1.17). Re-run 'fugaro update --firebase-project <gcp-project-id>' in your own terminal from a Fugaro that carries the credentials rules (%s), then launch again",
-			marker, credsServiceSince)
-	}
-	var gen int
-	if err := json.Unmarshal(raw, &gen); err != nil || projectpolicy.MarkerHandEdited(gen) {
-		return userErr("agent.auth: cascade cannot run here: the credentials rules marker at %s is %s, which is not a generation number; fix it with 'fugaro update --firebase-project <gcp-project-id>'",
-			marker, oneLineCLI(string(raw)))
-	}
-	switch {
-	case gen < rules.CredsRulesVersion:
-		return userErr("agent.auth: cascade cannot run here: the credentials rules marker at %s records generation %d, below the generation %d this Fugaro's credentials rules carry, so the deployed document predates the credentials family and the first credential this run records would be refused (C1.17); re-run 'fugaro update --firebase-project <gcp-project-id>' in your own terminal from this Fugaro (%s), then launch again",
-			marker, gen, rules.CredsRulesVersion, credsServiceSince)
-	case gen > rules.CredsRulesVersion:
-		return userErr("agent.auth: cascade cannot run here: the credentials rules marker at %s records generation %d, above the generation %d this Fugaro's credentials rules carry, so a newer Fugaro deployed them and this release refuses to deploy its own rules over a newer marker; upgrade Fugaro first (brew upgrade dimipaun/tap/fugaro) and re-run 'fugaro update --firebase-project <gcp-project-id>' with the newer binary, then launch again",
-			marker, gen, rules.CredsRulesVersion)
+		return userErr("--context needs the credentials service's address on this repository's job, and this installation has none: run '%s update'",
+			selfCommand())
 	}
 	return nil
 }
@@ -6022,16 +5745,14 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	// profile's launch runs on — judged on the PROFILE, which is the switch
 	// B5.7's drop is taken on (see the helper). A review launch is told
 	// nothing: its variant carries the address from its own deployment. The
-	// pair the switch is judged with is repoServiceAuth's, read the same way
-	// by the proxy gate that has to know whether this launch is a proxied one
-	// (proxiedRepo) — one reader, because a gate reading the published node
-	// alone would refuse a launch whose run holds the repository's own token.
+	// auth argument is the one the launch reads no more (R1, D3762): the empty
+	// pair is the documentless arm both the execution and the proxy gate that
+	// has to know whether this launch is a proxied one (proxiedRepo) take.
 	jobProfile := ""
 	if job != nil {
 		jobProfile = job.Profile
 	}
-	svcAuth := env.repoServiceAuth(ctx, spec)
-	lspec.Env = credentialsServiceLaunchEnv(env.serviceConfig(), jobProfile, spec.Repo, svcAuth, env.policyMode(ctx), reviewJob)
+	lspec.Env = credentialsServiceLaunchEnv(env.serviceConfig(), jobProfile, spec.Repo, "", env.policyMode(ctx), reviewJob)
 	// A launch on a shared project job writes no model environment: the job is
 	// shared by every repository of its profile, so the routes, the prices and
 	// the allow-list a run goes by are the owner's published policy node's, and
@@ -6178,51 +5899,15 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	return done(l, "launched") // the claim stays in place for good
 }
 
-// repoServiceAuth is the pair credentialsServiceLaunchEnv judges the switch's
-// third condition with, read the same way by its two callers: the launch that
-// writes the variable onto the execution, and the proxy gate that has to know
-// whether the run it starts is a proxied one (proxiedRepo). One reader,
-// because the two answers have to be one: a gate that judged proxiedness from
-// the published node alone refuses, as brokered, a launch whose run is handed
-// no service and holds the repository's ordinary Bitbucket token.
-//
-// The auth is the one the RUN will read — the ref's fugaro.yaml, else this
-// machine's checkout of it (launchFileConfig, the same document
-// cascadeLaunchRefusal judged a moment ago) — and never a copy stored when the
-// record was written: an edit to it takes effect without another update, so a
-// repository moved back to an auth the service does not serve is withheld at
-// once. The record's own half carries the auth the apply that wrote it was
-// built for, so the other direction needs no edit at all: a root applied
-// before its owner committed the cascade is recorded held off, the job keeps
-// the mounts that apply kept, and the address is never handed to an account
-// that holds no roles/run.invoker to knock with.
-//
-// The read is skipped where there is no block to switch to: the answer is the
-// same nil, and an installation with no service pays nothing for the gate it
-// cannot pass.
-//
-// A document this launcher cannot read at all — `fugaro run --repo X` from a
-// directory that holds no checkout of X, where launchFileConfig finds neither
-// the run's ref in an object database nor a working tree to fall back to —
-// leaves the auth unknown, and the switch's third condition cannot be judged
-// here. The repository's own record stands in for it then, and this machine's
-// tfvars of the repository root are the second answer
-// (deployedRepoCredentialsService). Withholding the address instead would
-// start a `cascade` run whose job mounts no model credential and halt at the
-// service's door (D143) — the state every launch from outside a checkout was
-// in before the switch was written down, and the one the desktop console's own
-// launches would be in on every machine that did not apply the root itself: it
-// spawns from a private empty directory, so launchFileConfig never answers
-// there.
-//
-// warn is where the one failure this read can report goes. The launch passes
-// the launch's own writer; the gate passes io.Discard, because it is the same
-// read of the same documents and the launch words the warning once.
+// repoServiceAuth answers the pair credentialsServiceLaunchEnv judges the
+// switch's third condition with. The launch reads no auth (R1, D3762), so the
+// arm it takes is the documentless one — a repository's own job is handed the
+// address wherever the installation carries the service, which is the answer a
+// `vertex` repository took (F5, F21) — and this helper answers that arm for
+// every caller. The signature stays because launch_identity.go, launch_budget.go
+// and launch_batch.go still call it; RA27 deletes it with the parameter.
 func (e *cloudEnv) repoServiceAuth(ctx context.Context, spec *task.Spec) string {
-	if e.lc == nil || e.lc.CredentialsService == nil {
-		return ""
-	}
-	return checkoutAgentAuth(launchFileConfig(ctx, e, spec))
+	return ""
 }
 
 // servicesLaunchEnv is the launch entry that stamps the services the job's
@@ -6248,37 +5933,31 @@ func servicesLaunchEnv(entry config.Entry) string {
 // environment for the credentials service (plan task C1.24, D146/D147): the
 // service's URL, under the one name the runner and the keyless GitHub path
 // both read, or nothing at all. sharedProfile is the PROFILE of the shared
-// project job this launch resolved, or "" for a repository's own job, repo is
-// the repository the run works on and auth its agent.auth as the run will read
-// it (the ref's fugaro.yaml, else the checkout's).
+// project job this launch resolved, or "" for a repository's own job, and repo
+// is the repository the run works on. auth is kept for the signature alone
+// (RA27 deletes it with the parameter): the launch reads no agent.auth (R1,
+// D3762), so every caller passes "" and both arms take the arm a documentless
+// launch takes.
 //
 // THE ADDRESS DECIDES, and it is the same function the plan decides with
 // (infra.CredentialsServiceAddress, which is infra.CredentialsServiceServes for
 // every auth and the installation's own block for a `vertex` one, D3326/F17):
-// the installation has the block, the record
-// `fugaro update` wrote for this repository says a root of it was applied with
-// the service on (localcfg.Repo.CredentialsServiceReady, written into the local
-// config's repository entry and published with the rest of it, so a teammate's
-// `fugaro run` on a machine that never ran the update reads it too,
-// internal/localcfg/shared.go) — and this repository's agent.auth, read live,
-// is one the service serves. All of
-// them, because the URL is not a hint: the same variable is what opens the git
-// provider keyless (internal/gitprov/providers/providers.go), which reads no
+// the installation has the block — and this repository's own record and this
+// machine's tfvars of its root stand in where the document could not be read
+// (deployed, below). The URL is not a hint: the same variable is what opens the
+// git provider keyless (internal/gitprov/providers/providers.go), which reads no
 // App key at all once it is set, and what makes a Bitbucket repository a
 // proxied one (proxiedRepo). A job that still mounts its own model credential
 // and is handed the address of a service that cannot serve it would lose the
 // credential it has and get nothing in its place.
 //
-// A VERTEX repository is the one repository told without being served (D3326):
-// the address is what its runner fetches its workflow secrets through
-// (internal/runner's fetchWorkflowSecrets), and the vertex arm reaches that one
-// auth alone — a repository the switch holds off is not handed the address,
-// because the variable would open its git provider keyless and move a model
-// path that works (F17). The record is deliberately not read for it: that
-// record is the model switch's own answer and is false for `vertex` by
-// construction, so a launch waiting for it would never hand a vertex
-// repository anything. Its one reader that cannot read a document — a console
-// launch, below — reads the repository's own recorded auth instead.
+// The launch reads no agent.auth (R1, D3762), so the arm every document takes is
+// the one A VERTEX REPOSITORY always took (D3326): the address is what its
+// runner fetches its workflow secrets through (internal/runner's
+// fetchWorkflowSecrets), and an installation that carries the block hands it to
+// every repository's own job. A `vertex` repository is told without being served
+// — the service holds no credential of its — and the F21 arm below is what tells
+// a documentless launch apart from it.
 //
 // That is the answer for a repository's OWN job. A launch on a shared project
 // job is judged on its PROFILE (below), because that is the switch its mounts
@@ -6292,19 +5971,26 @@ func servicesLaunchEnv(entry config.Entry) string {
 // PR #903). So a teammate's `fugaro run`, on a machine that never ran the
 // opt-in, still hands the job the installation's service.
 //
-// A SHARED PROJECT JOB IS TOLD ON ITS PROFILE'S SWITCH (B5.2, D505, D2078;
-// B5.7): the repositories a profile serves reach the service through its job's
-// account, so the execution is handed the address as a repository job's is —
-// and the answer is infra.CredentialsServiceServesProfile, the very one the
-// drop was taken on, because the drop is the profile's: one repository of the
-// profile on takes the model mounts off every job of it
+// A SHARED PROJECT JOB IS TOLD ON ITS PROFILE'S ANSWER, AND ON NOTHING ELSE
+// (B5.2, D505, D2078, B5.7; D3768): the repositories a profile serves reach the
+// service through its job's account, so the execution is handed the address as a
+// repository job's is, and the answer is infra.CredentialsServiceServesProfile —
+// the very one the drop was taken on, because the drop is the profile's: one
+// repository of the profile on takes the model mounts off every job of it
 // (projectJobServesTheCredentialsService, config.SharedJobServedClasses). A
 // launch judged per repository here would leave a repository of a switched
-// profile whose own record is off — and every launch whose document could not
-// be read — with neither the mount nor the address: the run dies at its first
-// model call with config.MissingAnthropicKey, whose printed remedy cannot put
-// back a mount the profile's switch took away. The pair belongs to one answer
-// because the drop does.
+// profile whose own record is off — and every launch whose document could not be
+// read — with neither the mount nor the address: the run dies at its first model
+// call with config.MissingAnthropicKey, whose printed remedy cannot put back a
+// mount the profile's switch took away. The pair belongs to one answer because
+// the drop does.
+//
+// What a shared job used to keep out of that answer was the auth its own
+// document named, a `vertex` run being one the service serves no credential of.
+// The launch reads no auth any more (R1, D3762), so there is nothing left to
+// keep out: every run of a served profile's job is handed the address, and what
+// the service still fences for such a caller is its own admission's business
+// (SECURITY.md, and O6 of the retirement's reconciliation for the review).
 //
 // What made this function refuse every shared job was the service's own
 // admission, which refused a shared project job's account whole before any
@@ -6320,27 +6006,11 @@ func servicesLaunchEnv(entry config.Entry) string {
 // path of such a run reads: its own flip is config.ServiceHeldSecretNames'
 // (#907, G22).
 //
-// ONE THING A SHARED JOB KEEPS OUT OF ITS PROFILE'S ANSWER, and it is the auth
-// the service does not serve: a `vertex` run reads no credential of the
-// service's (its model calls go through the gateway on the job's own Google
-// credentials) and its git traffic is served by the App key the drop leaves
-// mounted, so the address would move a path that works onto a mint that
-// repository has no use for. Its model mounts are gone all the same — the drop
-// is the profile's and reads no auth — and neither of the two it takes is one a
-// `vertex` run reads (internal/runner's providers), so the state that leaves is
-// a job whose own auth needs neither. A repository whose auth IS one the
-// service serves, and the documentless launch whose auth this read does not
-// know, are told: withholding there is the mountless, addressless run above.
-//
-// The DOCUMENTLESS launch is where the two arms differ most, and it is why this
-// one reads neither a record nor a tfvars: an empty auth is a launcher that
-// could not read the repository's fugaro.yaml (the desktop console spawns
-// `fugaro run --repo` from a private empty directory, so it is every console
-// launch), so nothing here can say whether the run about to start reads a
-// credential the service serves — while the profile's own answer can say that
-// its job has none to read. A served profile's shared job is therefore handed
-// the address on its profile alone, and the run reads its real auth from the
-// ref, which is the first place either side sees it.
+// A served profile's shared job is told on its profile alone, and the run reads
+// its own credential from the ref, which is the first place either side sees it:
+// this function reads neither a record nor a tfvars for a shared job, whose
+// grant is the installation root's, made from the same record wherever that root
+// was applied.
 //
 // A REVIEW LAUNCH IS NOT TOLD, and it is the variant's own deployment that
 // carries the address (internal/infra's reviewVariant): a review runs on the
@@ -6417,17 +6087,6 @@ func credentialsServiceLaunchEnv(lc *localcfg.Config, sharedProfile, repo, auth,
 		// profile this config does not define was composed from it either.
 		pr, declared := lc.Profiles[sharedProfile]
 		if !installed || !declared || !infra.CredentialsServiceServesProfile(lc, pr) {
-			return nil
-		}
-		if auth != "" && auth != config.AuthCascade && !runner.ServiceSwitchedAuth(auth) && !infra.ChainServes(lc.ModelRouting, repo) {
-			// An auth the service does not serve, for a repository no table
-			// entry admits (one the table admits is read by the table, which
-			// does not read agent.auth): the address would open this
-			// job's git provider keyless for a credential a run of that auth
-			// reads from the App key the drop leaves mounted, and its model
-			// calls need none of the service's. An empty auth is a document
-			// this launcher could not read and is told, because the profile's
-			// own answer already says the mount is gone.
 			return nil
 		}
 		// The job's model mounts are gone, so the run must read its provider
