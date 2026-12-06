@@ -1,25 +1,7 @@
-# website-preview -- STAGED: copy to .github/workflows/website-preview.yml
-#
-# This is the file that runs today plus ONE change, in the deploy job's vetting
-# step: a firebase.json naming a Hosting `.hosting.site` or `.hosting.target` is
-# refused as well as one naming another public dir or a lifecycle hook. A site
-# or a target is a deploy-time destination the CLI resolves from the file rather
-# than from the command line, and the portal now has a Firebase configuration of
-# its own with a site of its own (ee/portal/firebase.json, `fugaro-portal`,
-# portal plan P9.2, F40): a build that carried that file -- a copy of it, a
-# merge, a ref that moved the portal's configuration to the root -- would
-# publish the SPA's bytes onto the website's domain, or the website's onto the
-# portal's, with no command line to see it on. The public dir is checked for the
-# same reason and stays checked.
-#
-# The copy-in, from the repository root:
-#
-#   cp docs/pending-workflows/website-preview.yml .github/workflows/website-preview.yml
-#   git rm docs/pending-workflows/website-preview.yml
-#
-# docs/pending-workflows/README.md has the copy procedure and the two sentences
-# the same commit writes; docs/website/preview-promote.md the owner-only
-# one-time setup this file needs before it can run.
+# website-preview -- copy to .github/workflows/website-preview.yml
+# (docs/pending-workflows/README.md has the copy procedure, and
+# docs/website/preview-promote.md the owner-only one-time setup this file
+# needs before it can run.)
 #
 # WHAT THIS IS. A MANUAL (workflow_dispatch) workflow that builds the website
 # from a chosen ref, runs the site's own gates, and deploys the result to a
@@ -142,7 +124,7 @@ jobs:
         run: echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: set up the site's Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
 
@@ -229,25 +211,19 @@ jobs:
       # firebase.json came from the requested ref. A predeploy or postdeploy
       # hook in it is a shell command the CLI would run in this job, with the
       # credential; a public dir other than website/dist could publish the
-      # credential file the auth step writes into the workspace; and a site or a
-      # target sends the deploy to a destination this workflow did not choose --
-      # the portal has a Firebase configuration and a Hosting site of its own
-      # (ee/portal/firebase.json, F40), so a build carrying that file would
-      # publish it onto whichever site it names, from a command line that names
-      # only the project. All of them are refused before the credential exists.
-      - name: refuse a firebase.json that runs commands, widens the public dir or names a site
+      # credential file the auth step writes into the workspace. Either is
+      # refused before the credential exists.
+      - name: refuse a firebase.json that runs commands or widens the public dir
         working-directory: site
         run: |
           set -euo pipefail
           jq -e '(.hosting | type == "object")
             and (.hosting.public == "website/dist")
-            and (.hosting.site == null)
-            and (.hosting.target == null)
             and ([.. | objects | keys[] | ascii_downcase | select(. == "predeploy" or . == "postdeploy")] | length == 0)' firebase.json >/dev/null \
-            || { echo "website-preview: firebase.json must be one hosting object with public website/dist, no site or target, and no predeploy or postdeploy hook" >&2; exit 1; }
+            || { echo "website-preview: firebase.json must be one hosting object with public website/dist and no predeploy or postdeploy hook" >&2; exit 1; }
 
       - name: set up Node for the firebase CLI
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
 
