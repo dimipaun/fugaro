@@ -501,3 +501,34 @@ func TestAPauseBeforeItsTimeIsLeftAloneWhateverItsPullRequest(t *testing.T) {
 		t.Errorf("a pause that is not due reached the launcher: resumed %+v, closed %+v", launcher.asked, launcher.closed)
 	}
 }
+
+// TestAPauseSomebodyResumedByHandIsNotResumedAgain is the tick's half of "the
+// manual resume and the daemon never both win" (D3186 revisited): a pause a
+// its launcher resumed by hand carries that run in its own record, and the
+// reader answers it — so the tick finds nothing due, reports no error and asks
+// no launcher for anything. A refusal would be a retry, and a retry is what the
+// once-only mark exists to prevent.
+func TestAPauseSomebodyResumedByHandIsNotResumedAgain(t *testing.T) {
+	now := o6Now()
+	const (
+		slug      = "acme/web"
+		pausedRun = "20261107-090000-abcd"
+		handRun   = "20261107-110000-f00d"
+	)
+	h, pauses, launcher := pauseHarness(t, now,
+		[]orchestrator.PausedRun{pauseOf(t, slug, pausedRun, dueNode(now), runstore.StatusPaused, handRun)}, "20261107-120500-beef")
+
+	rep := h.step()
+	if rep.Resumed != 0 || rep.Closed != 0 {
+		t.Errorf("a pause a launcher resumed by hand was acted on again: %+v", rep)
+	}
+	if rep.ResumeErr != nil {
+		t.Errorf("the tick reported the hand resume as an error, which is a retry: %v", rep.ResumeErr)
+	}
+	if len(launcher.asked) != 0 {
+		t.Errorf("the launcher was asked about a pause already resumed by hand: %+v", launcher.asked)
+	}
+	if pauses.reads != 1 {
+		t.Errorf("the reader was asked %d time(s), want the one read a tick makes", pauses.reads)
+	}
+}
