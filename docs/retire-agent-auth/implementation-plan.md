@@ -96,7 +96,7 @@ explicit go. The owner answered D3760–D3769 on 2026-12-05: eight as recommende
 - Reviewer tier: standard.
 
 ### RA2: `fugaro lift` proposes no auth
-- Acceptance: `lift` writes and asks no `agent.auth`; `authEdit` and `AuthOptions` are gone; `init --ask`'s help no longer says it asks for one (F2).
+- Acceptance: `lift` writes and asks no `agent.auth`; `authEdit` and `AuthOptions` are gone; `config init --ask`'s help no longer says it asks for one (F2).
 - Files: `internal/lift/models.go`, `internal/lift/lift.go`, `internal/lift/models_test.go`, `internal/cli/init.go` (the `--ask` help line only), `website/content/cli-reference.md` (regenerated, `go run ./ee/clidoc`).
 - Interfaces: none.
 - Tests: `TestPlanModelsProposesNoAuth` (replaces `TestPlanModelsSetsTheAuthTheRepositoriesWrite`).
