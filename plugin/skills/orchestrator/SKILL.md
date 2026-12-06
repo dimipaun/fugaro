@@ -91,7 +91,7 @@ Keep the ops small and honest: a fact is one thing the loop learned, with the va
 - `fugaro orchestrator state` adds the node's revision and the schema version above the summary; `fugaro orchestrator state --json` prints it as a versioned document, which is where `rev` for a patch comes from and where every item's spec digest is, for an approval op to carry.
 - `fugaro orchestrator events --since 1h` reads the audit log in the order the server stamped it. The log is the daemon's to write, so a project whose daemon has not ticked has an empty one: an empty log is not evidence that nothing happened.
 - `fugaro orchestrator state --sizes` prints the node's bytes per section, against the size target, and the biggest entries of each, for when a node has grown and you want to see what fills it.
-- `fugaro orchestrator compact` drops the state's aged-out history until the node is back under its compact target. The daemon runs it itself before each tick, so a session rarely needs it; `--dry-run` prints what it would drop and writes nothing.
+- `fugaro orchestrator compact` drops a node's aged-out history until it is back under its compact target. The daemon runs it itself before each tick, over every node it works, so a session rarely needs it; `--dry-run` prints what it would drop and writes nothing. A node beside the state node is compacted with `--plan NAME` (the plan's folder under `docs/`) or `--backlog`.
 
 ## When the command refuses
 
@@ -103,4 +103,4 @@ Every row below is a refusal of `fugaro orchestrator patch`, the one door a sess
 | the approval carries a digest the item no longer has | Nothing was written. Read the item again (`fugaro orchestrator state --json`) and approve the digest it prints now. |
 | a session may not write a phase, a run id, an attempt count or an intent | Those are the daemon's. A session that needs one of them changes the item's own fields instead, or tells the user. |
 | an op carries the wrong payload, or the document is not the shape this release reads | The refusal names the op. Fix the document and send it again; nothing was written. |
-| the state is over its size target | Nothing was written. The daemon compacts the node itself before its next tick, and `fugaro orchestrator compact` does it by hand — the one write admitted over the target, because it only shrinks. Do not chase it with a delete of somebody else's item: run the compaction, then say what the node was made of. |
+| a node is over its size target | Nothing was written. The daemon compacts every node it works before its next tick, and `fugaro orchestrator compact` does it by hand — `--plan NAME` or `--backlog` for a node beside the state one. It is the one write admitted over the target, because it only shrinks. Do not chase it with a delete of somebody else's item: run the compaction, then say what the node was made of. |
