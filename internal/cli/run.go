@@ -5780,6 +5780,18 @@ func deployedCatalogEntry(ctx context.Context, env *cloudEnv, slug string, spec 
 			throughFile = speaks
 		}
 	}
+	// A workflow whose needs: no catalog entry carries is refused here, naming
+	// the tag the catalog is missing and the one command that adds an entry for
+	// it. The deploy-time arm refuses the same configuration before any job
+	// exists (F7), so a job this launch reads can only have been deployed by a
+	// release that did not — and `fugaro update`'s migration leaves such a
+	// workflow on the image it runs today, so a launch that went on would start
+	// the run on an image that never carried the tool and fail at its first use
+	// of it. The check is the workflow file's, like the docker tag's rule: a
+	// launcher with no file for this workflow has no needs: to read.
+	if errors.Is(selErr, catalog.ErrNoCoveringEntry) {
+		return config.Entry{}, false, false, catalogNeedsErr(spec.Repo, spec.Workflow, cat, w.Needs)
+	}
 	// The job THIS launch targets, not the workflow's own: a launch the shared
 	// path moved runs on a shared project job (launchProjectJobFor), whose
 	// image is the catalog default and not the repository's derived one, so
@@ -5993,6 +6005,20 @@ func catalogEntryOf(cat config.Catalog, image string) (config.Entry, bool) {
 // the one command that does.
 func catalogMovedErr(workflow, job, image string) error {
 	return userErr("workflow %s: the job %s is deployed with the image %s, which this project's image catalog no longer gives it; a job keeps the image it was deployed with, so run `fugaro update` to deploy it again with this project's catalog", workflow, job, image)
+}
+
+// catalogNeedsErr refuses a launch whose workflow needs tags no entry of the
+// project's catalog carries. The fix is an entry that carries them, which is
+// what `fugaro image add` writes: `fugaro update` publishes the catalog and its
+// migration leaves such a workflow on the image it runs today, so naming update
+// would send the person to a command that changes nothing. The missing tags are
+// named rather than the whole needed set — they are the person's work — while
+// the entry the command writes has to cover every tag the workflow needs, which
+// is why --tags lists them all.
+func catalogNeedsErr(repo, workflow string, cat *config.Catalog, needs []string) error {
+	missing := catalog.MissingTags(cat, needs)
+	return userErr("%s: workflow %s needs %s, which no catalog entry carries: fugaro image add <name> --tags %s",
+		pluginwire.Printable(repo), pluginwire.Printable(workflow), strings.Join(missing, ", "), strings.Join(needs, " "))
 }
 
 // catalogClaimsErr refuses a launch whose own configuration the resolver
