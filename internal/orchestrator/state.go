@@ -63,6 +63,14 @@ const ApprovalAttempts = 2
 // allowance a cycle has left.
 const RetentionWindow = 24 * time.Hour
 
+// TerminalGrace is how long a terminal item is kept after its last attempt
+// before the aging rule (agedOut) may take it out of the live work list: long
+// enough that a person reading the node sees a failure they can re-open, short
+// enough that a long tail of abandoned items does not fill the node. An item
+// the document keeps no attempt of is older than anything it still records, so
+// the grace has already run for it.
+const TerminalGrace = 24 * time.Hour
+
 // RoleOrchestrator and RoleCoordinator are the two loops that keep a state
 // node: the orchestrator drives work items to merged pull requests, the
 // coordinator does the same for a project-wide goal. They share this shape
@@ -150,6 +158,19 @@ func (p Phase) Known() bool {
 
 // Done reports whether p is a phase a work item never leaves.
 func (p Phase) Done() bool { return p == PhaseDone || p == PhaseCancelled }
+
+// terminal reports whether p is a phase a run has stopped in: done, cancelled
+// or failed. It is Done widened by the one phase that stops without finishing —
+// a failed item is work nothing is doing any more, so it is what the aging rule
+// (agedOut) may take, while Done is the narrower rule an explicit archive
+// answers to (archivable, D1241).
+//
+// Blocked is deliberately not terminal: a blocked item is one something is
+// waiting on — a dependency, a person's answer, a pull request — so it is the
+// one stopped phase aging may never take.
+func (p Phase) terminal() bool {
+	return p == PhaseDone || p == PhaseCancelled || p == PhaseFailed
+}
 
 // active reports whether p is a phase a run may still be moving through.
 func (p Phase) active() bool {
@@ -946,9 +967,13 @@ const (
 )
 
 // Retain returns s with its history aged out, so the node stays inside the
-// size target: finished items, resolved decisions and old intents are
-// archived out past the bounds above, and a brief, whose only job was to
-// describe a launch, goes with the finished item it launched.
+// size target: terminal items past their grace, resolved decisions and old
+// intents are archived out past the bounds above, and a brief, whose only job
+// was to describe a launch, goes with the item it launched.
+//
+// An item leaves the work list by the aging rule (agedOut), which is what keeps
+// a long tail of abandoned items — failed weeks ago, nothing waiting on them —
+// from filling the node with nothing a compaction can drop.
 //
 // Three things are never evicted, for one reason: the spawn caps are derived
 // from the committed intents (O6), so an eviction would raise the allowance a
@@ -1002,33 +1027,37 @@ func Retain(s State, now time.Time) State {
 	return s
 }
 
-// retainItems archives the finished items past keptTerminal and drops the
-// oldest archived entries past keptArchived, reporting how many archived entries
-// the trim took so a compaction can record the drop (Compact): an archive trim
-// is the only drop of a node whose finished work is already archived, and a
-// report that left it uncounted would call such a compaction a no-op and throw
-// the shrink away. An item another item still in the list depends on is never
-// archived, and neither is one an approval still stands on: the first would
-// leave the dependent naming an item the document no longer carries, the second
-// would take the approval away with it.
+// retainItems ages the terminal items past keptTerminal out of the work list
+// and drops the oldest archived entries past keptArchived, reporting how many
+// archived entries the trim took so a compaction can record the drop (Compact):
+// an archive trim is the only drop of a node whose finished work is already
+// archived, and a report that left it uncounted would call such a compaction a
+// no-op and throw the shrink away.
+//
+// An item leaves by the aging rule (agedOut), which is what lets a long tail of
+// failed items — the work list that filled the node with nothing a compaction
+// could drop — age out the way finished work always has. What that rule refuses
+// is never taken: an approval still standing on the item, an attempt of it in
+// flight, a dependent still naming it, and the grace of an item that stopped
+// too recently for a person to have seen it.
 func retainItems(s State, now time.Time) ([]WorkItem, []Archived, int) {
 	work, archived := s.WorkItems, s.Archived
 	finished := 0
 	for _, w := range work {
-		if w.Phase.Done() {
+		if w.Phase.terminal() {
 			finished++
 		}
 	}
 	// One pass is not always enough: an item another finished item depends on
-	// becomes archivable only once that dependent has gone, so a chain comes
+	// becomes ageable only once that dependent has gone, so a chain comes
 	// apart from its end inwards one pass at a time. The loop stops as soon as
-	// a pass drops nothing, which is a set of finished items that depend on
+	// a pass drops nothing, which is a set of terminal items that depend on
 	// one another — those stay, and shrink and OverCap take it from there.
 	for finished > keptTerminal {
 		dropped := false
 		kept := make([]WorkItem, 0, len(work))
 		for _, w := range work {
-			if finished > keptTerminal && archivable(work, s.Intents, w) == nil {
+			if finished > keptTerminal && agedOut(work, s.Intents, w, now) == nil {
 				archived = append(archived, Archived{ID: w.ID, Outcome: string(w.Phase), At: now})
 				finished--
 				dropped = true
@@ -1166,12 +1195,13 @@ func protectedIntent(s State, it Intent, now time.Time) bool {
 // nothing will write it back on its own.
 //
 // It stops at what the node is for: an open decision, a resolved one inside
-// the window a call count is derived over, a live item, a protected intent and
-// the goal are never dropped, so a node over the target with nothing but those
-// left stays over it and OverCap says so. That is the fail closed direction:
-// the daemon stops spawning rather than a count moving.
+// the window a call count is derived over, an item something still waits on
+// (agedOut), a protected intent and the goal are never dropped, so a node over
+// the target with nothing but those left stays over it and OverCap says so.
+// That is the fail closed direction: the daemon stops spawning rather than a
+// count moving.
 //
-// A finished item goes whole rather than losing its brief: an item with an
+// A terminal item goes whole rather than losing its brief: an item with an
 // empty brief is not a document this release reads back, and the entry it
 // would leave in the archived list is room the node is short of.
 func shrink(s *State, now time.Time) bool {
@@ -1194,7 +1224,7 @@ func shrinkOne(s *State, now time.Time) (string, bool) {
 		}
 	}
 	for i, w := range s.WorkItems {
-		if archivable(s.WorkItems, s.Intents, w) == nil {
+		if agedOut(s.WorkItems, s.Intents, w, now) == nil {
 			s.WorkItems = append(s.WorkItems[:i], s.WorkItems[i+1:]...)
 			return "items", true
 		}
@@ -1219,15 +1249,10 @@ func shrinkOne(s *State, now time.Time) (string, bool) {
 // it, no attempt of it is in flight, and nothing left in the list names it in
 // DependsOn.
 //
-// An attempt with no outcome is a run that has not reported: the item is what
-// carries its run id and the phase a result would land in, so an item archived
-// out from under one leaves an outcome with nowhere to go — and, the other way
-// round, the run is what stops the item from being read as one a tick may
-// launch again. A dependent that is still live would be stranded by the loss —
-// the loop cannot start an item whose dependency is not there — and a
-// dependent that is finished would be left holding a reference to an item the
-// document no longer carries, which is a document this release does not read
-// back.
+// It is the rule a person's own archive answers to (applyArchive, D1241), and
+// it is deliberately narrower than agedOut: only Done items leave here, so a
+// person cannot archive an item a run only failed, which is one they may still
+// re-open (failed -> queued, CanMoveTo).
 func archivable(work []WorkItem, intents []Intent, w WorkItem) error {
 	// The approval is asked first because it is the one refusal a caller can
 	// act on: an item an approval stands on is one whose spec may be edited,
@@ -1235,11 +1260,64 @@ func archivable(work []WorkItem, intents []Intent, w WorkItem) error {
 	// finished one (ValidateState refuses the pair), so the phase question
 	// would answer for it with something the caller cannot do anything about.
 	if w.Approved != nil {
-		return fmt.Errorf("%w: %q still carries an approval: an edit to its spec revokes it, and then it can be archived", ErrActorNotAllowed, safetext.OneLine(w.ID))
+		return approvalRefusal(w)
 	}
 	if !w.Phase.Done() {
 		return fmt.Errorf("%w: %q is %s, and only a finished item leaves the work list", ErrInvalid, safetext.OneLine(w.ID), w.Phase)
 	}
+	return heldByOthers(work, intents, w)
+}
+
+// agedOut reports whether the aging rule may take an item out of the live work
+// list, and the refusal that says why not when it may not. It is the rule the
+// automatic paths use — the retention pass and the shrink step a compaction is
+// made of — and it is wider than archivable by exactly one phase and one age:
+//
+//   - a terminal item (terminal) may go, which is Done widened by failed, so a
+//     long tail of abandoned failures stops filling the node;
+//   - but not before TerminalGrace has run since its last attempt, so a person
+//     still sees a failure they can re-open before it leaves.
+//
+// What it never takes, whatever the age, is what something still waits on, and
+// that is the rule this function exists to state: an item an approval still
+// stands on (a spec a person may still edit), an item with an attempt in flight
+// (a run that has not reported, live or paused), an item a dependent still
+// names (a plan edge that is not done), and an item blocked on anything at all
+// (a phase that waits by definition). Only a person or a plan edge can hold an
+// item open; nothing else does.
+func agedOut(work []WorkItem, intents []Intent, w WorkItem, now time.Time) error {
+	if w.Approved != nil {
+		return approvalRefusal(w)
+	}
+	if !w.Phase.terminal() {
+		return fmt.Errorf("%w: %q is %s, and only a terminal item ages out of the work list", ErrInvalid, safetext.OneLine(w.ID), w.Phase)
+	}
+	if age, ok := itemAge(intents, w.ID); ok {
+		if waited := now.Sub(age); waited < TerminalGrace {
+			return fmt.Errorf("%w: %q stopped %s ago, inside the %s an item is kept after its last attempt", ErrInvalid, safetext.OneLine(w.ID), waited.Truncate(time.Minute), TerminalGrace)
+		}
+	}
+	return heldByOthers(work, intents, w)
+}
+
+// approvalRefusal is the one refusal both rules give an item a person's
+// approval still stands on, worded once so the two cannot drift.
+func approvalRefusal(w WorkItem) error {
+	return fmt.Errorf("%w: %q still carries an approval: an edit to its spec revokes it, and then it can be archived", ErrActorNotAllowed, safetext.OneLine(w.ID))
+}
+
+// heldByOthers reports the refusal for the checks an item's own phase and age
+// cannot answer: an attempt of it in flight and a dependent still naming it.
+//
+// An attempt with no outcome is a run that has not reported — live or paused,
+// the document cannot tell the two apart and neither may be dropped: the item
+// is what carries its run id and the phase a result would land in, so an item
+// archived out from under one leaves an outcome with nowhere to go. A dependent
+// that is still live would be stranded by the loss — the loop cannot start an
+// item whose dependency is not there — and a dependent that is finished would
+// be left holding a reference to an item the document no longer carries, which
+// is a document this release does not read back.
+func heldByOthers(work []WorkItem, intents []Intent, w WorkItem) error {
 	if open := openIntent(intents, w.ID); open != "" {
 		return fmt.Errorf("%w: the attempt %s has not reported how it went, and an item with a run in flight does not leave the list", ErrInvalid, safetext.OneLine(open))
 	}
@@ -1252,6 +1330,25 @@ func archivable(work []WorkItem, intents []Intent, w WorkItem) error {
 		}
 	}
 	return nil
+}
+
+// itemAge is when an item last had an attempt: the newest of its intents' At,
+// which is the only age the document keeps for an item. ok is false for an item
+// it keeps no attempt of — one whose intents have already aged out — and such
+// an item is older than anything the document still records, so the grace has
+// long run for it.
+func itemAge(intents []Intent, item string) (time.Time, bool) {
+	var newest time.Time
+	ok := false
+	for _, it := range intents {
+		if IntentItem(it.ID) != item {
+			continue
+		}
+		if !ok || it.At.After(newest) {
+			newest, ok = it.At, true
+		}
+	}
+	return newest, ok
 }
 
 // TierKnown reports whether a work item's rigor tier is one of the four

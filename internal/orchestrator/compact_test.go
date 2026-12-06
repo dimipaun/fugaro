@@ -196,6 +196,108 @@ func TestCompactKeepsAnOpenDecision(t *testing.T) {
 	}
 }
 
+// agedItemsState is a node whose work list alone is over the compact target: a
+// long tail of items finished for good and abandoned — failed weeks ago, their
+// attempt long since aged out of the document — that nothing waits on, plus the
+// items the aging rule must never take: one a person's approval still stands
+// on, one a plan edge still names, one whose run has not reported, and one that
+// failed too recently for the grace.
+func agedItemsState(t *testing.T, now time.Time, n int) orchestrator.State {
+	t.Helper()
+	s := stateWithAQueuedItem(t, now)
+	for i := range n {
+		w := workItemOf("wi-old-" + twoDigits(i))
+		w.Phase = orchestrator.PhaseFailed
+		w.Brief = strings.Repeat("finished long ago ", 30)
+		w.RunID = fmt.Sprintf("20261107-%06d-abcd", i)
+		s.WorkItems = append(s.WorkItems, w)
+	}
+	held := workItemOf("wi-held")
+	held.Phase = orchestrator.PhaseFailed
+	held.Brief = strings.Repeat("held by a person ", 30)
+	held.Approved = &orchestrator.Approval{
+		By: "owner", At: now.Add(-30 * 24 * time.Hour),
+		SpecDigest: orchestrator.SpecDigest(held), Attempts: orchestrator.ApprovalAttempts,
+	}
+	dep := workItemOf("wi-dep")
+	dep.Phase = orchestrator.PhaseDone
+	dep.Brief = strings.Repeat("named by a plan edge ", 30)
+	waiter := workItemOf("wi-waiter")
+	waiter.DependsOn = []string{"wi-dep"}
+	fresh := workItemOf("wi-fresh")
+	fresh.Phase = orchestrator.PhaseFailed
+	fresh.Brief = strings.Repeat("failed a moment ago ", 30)
+	fresh.RunID = "20261206-233000-abcd"
+	fresh.Attempts = 1
+	liveItem, liveIntent := o6OpenItem("wi-live-run", "20261206-233000-abce", now.Add(-time.Minute), now.Add(-30*time.Second))
+	s.WorkItems = append(s.WorkItems, held, dep, waiter, fresh, liveItem)
+	s.Intents = append(s.Intents, orchestrator.Intent{
+		ID: orchestrator.IntentID("wi-fresh", 1), RunID: fresh.RunID,
+		SpecDigest: orchestrator.SpecDigest(fresh),
+		ApprovalAt: now.Add(-time.Minute), At: now.Add(-time.Minute),
+		Outcome: orchestrator.OutcomeFailed,
+	}, liveIntent)
+	s = s.Clone()
+	if stateBytes(t, s) <= orchestrator.CompactTarget {
+		t.Fatalf("the node under test is %d bytes, not over the %d-byte compact target it is meant to be over", stateBytes(t, s), orchestrator.CompactTarget)
+	}
+	return s
+}
+
+// TestCompactAgesOutFinishedItems: a node whose work list is what fills it — a
+// long tail of items finished for good and abandoned — comes back under the
+// compact target by aging them out, and every item something still waits on is
+// still there: the one a person's approval stands on, the one a plan edge still
+// names, the one whose run has not reported, and the one that failed too
+// recently for the grace.
+//
+// Mutation: keep the aging rule off the failed phase and the node stays over
+// the target with nothing droppable, which is the stall the daemon met.
+func TestCompactAgesOutFinishedItems(t *testing.T) {
+	now := o6Now()
+	s := agedItemsState(t, now, 15)
+	before := stateBytes(t, s)
+
+	got, rep := orchestrator.Compact(s, now)
+	if !rep.Reached {
+		t.Fatalf("the compaction did not reach the %d-byte compact target from %d: %+v", orchestrator.CompactTarget, before, rep)
+	}
+	if orchestrator.OverCap(got) {
+		t.Fatalf("the node is %d bytes after the compaction, over the %d cap", stateBytes(t, got), orchestrator.MaxStateBytes)
+	}
+	for _, id := range []string{"wi-held", "wi-dep", "wi-waiter", "wi-live-run", "wi-fresh", "wi-1"} {
+		if _, ok := got.Item(id); !ok {
+			t.Errorf("the compaction aged out %s, which a person, a plan edge or a run still waits on", id)
+		}
+	}
+	if _, err := orchestrator.EncodeState(got); err != nil {
+		t.Fatalf("the state the compaction produced is not one this release reads back: %v", err)
+	}
+	if len(rep.Aged) == 0 {
+		t.Fatal("the compaction aged nothing out of a list that was all abandoned items")
+	}
+	for _, a := range rep.Aged {
+		if !strings.HasPrefix(a.ID, "wi-old-") || a.Outcome != string(orchestrator.PhaseFailed) || a.RunID == "" {
+			t.Errorf("the compaction reports an item it should not have aged, or not whole: %+v", a)
+		}
+		if _, ok := got.Item(a.ID); ok {
+			t.Errorf("%s is reported aged out and still in the work list", a.ID)
+		}
+	}
+	entries := rep.AgedEntries()
+	if len(entries) != len(rep.Aged) {
+		t.Fatalf("the compaction leaves %d audit entr(ies) for %d aged item(s)", len(entries), len(rep.Aged))
+	}
+	for _, e := range entries {
+		if !strings.Contains(e.Text, e.Subject) {
+			t.Errorf("the audit entry for %s does not name it: %q", e.Subject, e.Text)
+		}
+		if e.Transition != orchestrator.AgedTransition {
+			t.Errorf("the audit entry for %s has transition %q", e.Subject, e.Transition)
+		}
+	}
+}
+
 // TestCompactRefusesToDropWhatARunningItemNeeds: a node whose only content is
 // work in flight has nothing droppable, so the compaction leaves it as it
 // stands and reports that it did not reach the target.
