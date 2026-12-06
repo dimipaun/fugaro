@@ -707,6 +707,69 @@ func policySharedReads(p *fakePolicy) int {
 	return p.sharedReads
 }
 
+// TestScopeCoversReadsTheSignedNameAndThePolicy: the installation's forge
+// coverage is the project's published allow_repos where a policy is published
+// (R3) and the deployment's own table where none is (R5), so a repository the
+// table has no row for — one only the call's signed claim and an allow_repos
+// glob can name — is served, and a policy that cannot be read is answered as
+// unavailable rather than as a repository nothing covers (C1's ForgeReader).
+//
+// The table is asked first, which is what keeps a one-snapshot request (the
+// Bitbucket proxy) reading one document: a repository the table holds is
+// covered without the policy being read a second time.
+func TestScopeCoversReadsTheSignedNameAndThePolicy(t *testing.T) {
+	ctx := context.Background()
+	const (
+		globbed = "github/acme/globbed"
+		denied  = "github/zeta/denied"
+	)
+
+	accounts := `"default": {"allow_repos": ["github/acme/globbed"]},
+		"` + testAccount + `": {"allow_repos": ["github/acme/globbed"]}`
+	s := newSvcWith(t, func(sv *svc, cfg *Config) {
+		cfg.Repos = map[string]string{}
+		sv.policy = &fakePolicy{
+			shared:      decodeTestPolicy(t, testPolicyDocAllowRepos(`["github/acme/*"]`, accounts)),
+			sharedFound: true,
+		}
+		cfg.Policy = sv.policy
+	})
+	forge := installationForge{s.server}
+
+	if covered, err := forge.Covers(ctx, globbed); err != nil || !covered {
+		t.Errorf("Covers(%q) = %v/%v, want covered: the published policy admits it by glob", globbed, covered, err)
+	}
+	if covered, err := forge.Covers(ctx, denied); err != nil || covered {
+		t.Errorf("Covers(%q) = %v/%v, want not covered: the policy does not admit it", denied, covered, err)
+	}
+
+	// No published policy: the deployment's table is the phase-1 answer, and a
+	// name the table does not hold is not covered.
+	s.policy.sharedFound = false
+	if covered, err := forge.Covers(ctx, globbed); err != nil || covered {
+		t.Errorf("Covers(%q) with no policy = %v/%v, want not covered: the table does not hold it", globbed, covered, err)
+	}
+	table := newSvcWith(t, func(sv *svc, cfg *Config) {
+		cfg.Repos = map[string]string{sv.slug: testRepo}
+		sv.policy.sharedFound = false
+	})
+	tableForge := installationForge{table.server}
+	if covered, err := tableForge.Covers(ctx, testRepo); err != nil || !covered {
+		t.Errorf("Covers(%q) with no policy = %v/%v, want covered: the table holds it", testRepo, covered, err)
+	}
+
+	// A policy that cannot be read is not a policy that admits nothing.
+	broken := newSvcWith(t, func(sv *svc, cfg *Config) {
+		cfg.Repos = map[string]string{}
+		sv.policy.sharedFound = false
+		sv.policy.sharedErr = errors.New("the node could not be read")
+	})
+	brokenForge := installationForge{broken.server}
+	if covered, err := brokenForge.Covers(ctx, globbed); err == nil || covered {
+		t.Errorf("Covers(%q) over an unreadable policy = %v/%v, want an error and not covered", globbed, covered, err)
+	}
+}
+
 // faultResolver is a resolver whose scope could not be built: it answers C1's
 // *ScopeFault for every call, which is the one answer of Resolve that is
 // neither a scope nor a refusal of the caller.

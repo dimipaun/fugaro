@@ -907,3 +907,29 @@ func (s *svc) firstUpstream(t *testing.T) *http.Request {
 	}
 	return seen[0]
 }
+
+// TestGateResolvesTheSignedRepositoryClaim: the front door's gate resolves the
+// repository a run's identity signed into its claim, with the deployment's table
+// as the phase-1 fallback (ResolveRepo, R1). A run whose claim names a
+// repository the table has no row for is served — the name is the claim's, and
+// the table cannot answer it — and an identity carrying neither is refused as
+// every such call was before the claim existed.
+func TestGateResolvesTheSignedRepositoryClaim(t *testing.T) {
+	s := newSvcWith(t, func(_ *svc, cfg *Config) { cfg.Repos = map[string]string{} })
+	claim := func(c map[string]any) { c["frp"] = testRepo }
+
+	resp, body := s.callTokens(t, callBody("gate-reads-the-claim"), s.runToken(claim), s.jobToken(), s.job)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("a run whose claim names its repository is answered %d, want 200: %s", resp.StatusCode, body)
+	}
+	if n := s.up.Seen(); len(n) != 1 {
+		t.Errorf("the upstream saw %d calls, want the one this call was forwarded as", len(n))
+	}
+
+	// No claim and no table row: the gate refuses it, as it refused every such
+	// call before the claim existed.
+	resp, body = s.callTokens(t, callBody("gate-no-claim"), s.runToken(), s.jobToken(), s.job)
+	if resp.StatusCode != StatusUnverified {
+		t.Fatalf("a run with no claim and no table row is answered %d, want %d: %s", resp.StatusCode, StatusUnverified, body)
+	}
+}

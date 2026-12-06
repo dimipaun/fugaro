@@ -1666,15 +1666,18 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// name for it, not a value read out of a bundle, which is why the mint
 	// itself (auditMint, refuseMint) takes both from the same rule.
 	purpose, credential := routeAct(r.URL.Path)
-	// The canonical repository the pairing resolved: the run identity's own slug
-	// through the CALLER'S table (Repos, D1066), never guessed from the slug's
-	// own text. The resolver refused a call its pairing could not resolve, and
-	// the lookup is made here as well because the table is what the policy, the
-	// admission, the proxy and the mint are keyed by: a scope that answered a
-	// table without the slug it has just admitted is a deployment disagreeing
-	// with itself, and it is refused rather than served under an empty name.
-	canonical, paired := sc.Repos()[id.Slug]
-	if !paired {
+	// The canonical repository the pairing resolved: the identity's own signed
+	// claim where it carries one, and the CALLER'S table (Repos, D1066) where it
+	// does not — never guessed from the slug's own text. The resolver refused a
+	// call it could not resolve, and the resolution is made here as well because
+	// the table and the claim are what the policy, the admission, the proxy and
+	// the mint are keyed by: a scope that answered a table without the slug it
+	// has just admitted is a deployment disagreeing with itself, and it is
+	// refused rather than served under an empty name. Where the table is a
+	// workspace's own FENCE, a claim that disagrees with it is refused here
+	// rather than allowed to widen it (R7).
+	canonical, err := ResolveRepo(id.Repo, id.Slug, sc.Repos(), reposAreAFence(sc))
+	if err != nil {
 		s.refuseCall(ctx, w, id, purpose, credential, "", StatusUnverified, ErrorUnverifiedRunIdentity,
 			"the run identity is not a run of the calling job's repository")
 		return
@@ -2920,9 +2923,10 @@ var runScopeSource RunScopeSource
 //
 // An identity that carries all three of RS7's claims (the workflow, the purpose
 // and the profile job) is answered its claim set: the repository is the
-// identity's own slug, the forge comes from the deployment's table for it, the
-// context repositories are the fcr claim's, and the workflow, the purpose and
-// the job are the identity's.
+// identity's own slug, the forge comes from the identity's signed name where it
+// carries one and the deployment's table otherwise, the context repositories
+// are the fcr claim's, and the workflow, the purpose and the job are the
+// identity's.
 //
 // An identity that carries NONE of them is answered the zero scope, and that is
 // the release-behind path rather than an empty answer: callScope reads the zero
@@ -2941,13 +2945,15 @@ var runScopeSource RunScopeSource
 // completed from the identity's slug, and the day a launcher names all three the
 // full claim set is what the service answers by.
 //
-// The forge is read off the deployment's table and never off the claim, because
-// a forge is not a claim: what a claim set could say about it is what a caller
-// typed, and the table's canonical `provider/owner/name` is the installation's
-// own word (F5). A repository the table does not hold — or one whose provider
+// The forge is read off the identity's own signed name where it carries one and
+// off the deployment's table where it does not (ResolveRepo, R1), and it is
+// never read off the run scope's `repo` claim, which stays a slug by contract
+// (F5): the canonical `provider/owner/name` is the identity's signed claim or
+// the installation's own word, and in neither case a caller's typed text. A
+// repository neither the claim nor the table answers — or one whose provider
 // this contract has no forge for — answers the empty forge, which Validate
 // refuses, and the refusal is the mint's and the proxy's own (mintWrongForge):
-// a repository no table holds is one this service cannot choose a credential
+// a repository this service cannot place is one it cannot choose a credential
 // for.
 func (src serverRunScope) RunScope(id Identity) identitywire.RunScope {
 	if id.Workflow == "" || id.Purpose == "" || id.ProfileJob == "" {
@@ -2955,7 +2961,7 @@ func (src serverRunScope) RunScope(id Identity) identitywire.RunScope {
 	}
 	return identitywire.RunScope{
 		Repo:         id.Slug,
-		Forge:        src.forge(id.Slug),
+		Forge:        src.forge(id),
 		Workflow:     id.Workflow,
 		ContextRepos: id.ContextRepos,
 		Purpose:      identitywire.Purpose(id.Purpose),
@@ -2969,12 +2975,13 @@ func (src serverRunScope) RunScope(id Identity) identitywire.RunScope {
 	}
 }
 
-// forge answers the forge one repository lives on, out of the deployment's own
-// table: the provider segment of the canonical `provider/owner/name` every row
-// is keyed by (config.Providers' two spellings, C-RS's two forges).
-func (src serverRunScope) forge(slug string) identitywire.Forge {
-	canonical, ok := installationRepos(src.s)[slug]
-	if !ok {
+// forge answers the forge one repository lives on, out of the identity's own
+// signed name where it carries one and the deployment's table where it does
+// not: the provider segment of the canonical `provider/owner/name` either
+// answers (config.Providers' two spellings, C-RS's two forges).
+func (src serverRunScope) forge(id Identity) identitywire.Forge {
+	canonical, err := ResolveRepo(id.Repo, id.Slug, installationRepos(src.s), false)
+	if err != nil {
 		return ""
 	}
 	provider, _, ok := strings.Cut(canonical, "/")

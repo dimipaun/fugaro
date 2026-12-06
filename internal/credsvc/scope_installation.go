@@ -8,6 +8,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/bbtokens"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/identitywire"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
 // The installation's scope (WS1, R1): the deployment this service has always
@@ -247,6 +248,13 @@ func (sc installationScope) AcceptsSlip() bool { return true }
 // one this accessor must not overrule.
 func (sc installationScope) Repos() map[string]string { return installationRepos(sc.s) }
 
+// repoTableIsALookup marks the installation's table a LOOKUP rather than its
+// owner's fence: an installation maps every repository it serves, and a claim
+// naming one covered only by an allow_repos glob has no row — which is exactly
+// what the claim answers and the table cannot (R7). A workspace's table is its
+// owner's fence and its scope leaves this undeclared.
+func (installationScope) repoTableIsALookup() {}
+
 // installationRepos is that table, derived where the deployer set none, and it
 // is a function rather than a method body because the scope answers it twice:
 // this accessor answers the call's slug through it and the forge reader answers
@@ -353,22 +361,36 @@ func (f installationForge) Bitbucket() bbtokens.Selector {
 }
 
 // Covers reports whether this call's forge traffic may reach the canonical
-// repository at all: an installation covers every repository its table holds,
-// which is every repository it serves.
+// repository at all (R3, R5, F9): a repository this installation's table holds
+// is covered, and a repository the table has NO row for — one named only by the
+// call's signed claim and an allow_repos glob — is admitted by the project's
+// published policy. The table is the phase-1 answer and reads first, so a
+// deployment that published no policy covers exactly what it serves and a
+// one-snapshot request (the Bitbucket proxy) reads no document twice; the
+// policy is read only for a name the table cannot answer, and a policy that
+// cannot be read is answered as unavailable rather than as a repository nothing
+// covers (R3, C1's ForgeReader).
 //
-// It reads the table through installationRepos, which is the very table this
+// The table is read through installationRepos, which is the very table this
 // scope's Repos accessor answers and not the configuration field beside it: a
 // deployment that set no table resolves its repositories from the job rows it
 // did give, and a coverage that read the field alone would refuse every one of
 // them — including the call whose canonical repository the pairing had just
 // resolved out of that same table. The two answers agree by construction (WS16).
-func (f installationForge) Covers(_ context.Context, canonical string) (bool, error) {
+func (f installationForge) Covers(ctx context.Context, canonical string) (bool, error) {
 	for _, held := range installationRepos(f.s) {
 		if held == canonical {
 			return true, nil
 		}
 	}
-	return false, nil
+	shared, found, err := f.s.cfg.Policy.Shared(ctx)
+	if err != nil {
+		return false, err
+	}
+	if !found {
+		return false, nil
+	}
+	return projectpolicy.AdmitRepo(shared.AllowRepos, canonical), nil
 }
 
 // scopeOfCall is the scope of a call that reached the cascade or one of the
