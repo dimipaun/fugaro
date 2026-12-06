@@ -1766,3 +1766,43 @@ func TestValidateNotesTheCredentialsServicePrecondition(t *testing.T) {
 		}
 	}
 }
+
+// TestValidatePrintsNoAuth: `fugaro validate` reports no verdict on the auth a
+// run has (R3, RA6). A repository's file may no longer choose one — release 2
+// drops `agent.auth` and gives every run the vertex path — so nothing validate
+// prints may read as a line about a mode: the cascade-gateway rule
+// (`config.CheckCascadeGateway`) is out of this command, and the only line left
+// for a file that writes the key is the retirement note (`config.Resolution`'s,
+// D3761), which says there is no auth mode rather than naming one.
+//
+// The fixture's file writes `agent.auth: cascade`, the strongest case there is:
+// it names a mode, so a reader that still judged one would have something to
+// say here. The note is asserted to be the *only* mention of the key, so a
+// cascade-gateway line (or any other mode-reporting line) reintroduced into
+// this command fails this test.
+func TestValidatePrintsNoAuth(t *testing.T) {
+	f := newLaunchBudget(t, "observe")
+	publishPolicy(t, f, cascadePolicyAllowList("observe"))
+	out, errOut, err := execute(t, "validate", pinnedFile(t, cascadeCLI))
+	if err != nil {
+		t.Fatalf("a cascade file was refused: %v\nstdout:\n%s\nstderr:\n%s", err, out, errOut)
+	}
+	all := out + "\n" + errOut
+	for _, banned := range []string{"agent.auth is ", "needs the budget gateway", "auth: cascade"} {
+		if strings.Contains(all, banned) {
+			t.Errorf("validate printed a line about the run's auth (%q):\n%s", banned, all)
+		}
+	}
+	// The one line that may name the key is the retirement note, and nothing
+	// else: it says the repository has no auth mode, which is the opposite of a
+	// verdict on one.
+	var mentions []string
+	for _, line := range strings.Split(all, "\n") {
+		if strings.Contains(line, "agent.auth") {
+			mentions = append(mentions, line)
+		}
+	}
+	if len(mentions) != 1 || !strings.Contains(mentions[0], "no auth mode any more") {
+		t.Errorf("validate's only line about agent.auth is not the retirement note: %q", mentions)
+	}
+}

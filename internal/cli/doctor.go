@@ -740,7 +740,7 @@ func runDoctor(cmd *cobra.Command, cloudOpts cloudOptions, dir string, pluginOnl
 						o.Checks = append(o.Checks, *c)
 					}
 					o.Checks = append(o.Checks, doctorSecretScopeChecks(facts, o.Secrets, projSecrets, projOK)...)
-					o.Checks = append(o.Checks, doctorBitbucketDirect(ctx, lc, repo, rf.Cfg.Git.Provider, authOf(rf), facts)...)
+					o.Checks = append(o.Checks, doctorBitbucketDirect(ctx, lc, repo, rf.Cfg.Git.Provider, facts)...)
 				}
 			}
 			o.Checks = append(o.Checks, doctorVisionChecks(ctx, co.Root, lc, rf, repo)...)
@@ -2178,20 +2178,17 @@ func projectAccountReach(j projectAccountJob) string {
 // It exists because that account is the one whose blast radius is not a job
 // of its own: its token (claude-oauth-token) rides the profile's no-account
 // job (D5), and a static secret_env mount is in the container before the run
-// starts, so EVERY run of that job holds the token — including a run whose
-// agent.auth is not oauth, which authenticates with its own credential and
-// never reads it — a Vertex one, and an api-key one under the gateway, whose
-// Anthropic key is optional there (agent.BuildEnv). Nothing refuses those runs
-// (design §4.3: the non-OAuth ones are legitimate), so the reach is documented
-// rather than gated — and doctor is where an owner reads it. The residual
-// itself is SECURITY.md's (D8).
+// starts, so EVERY run of that job holds the token — including a run that
+// authenticates with its own credential and never reads it. Nothing refuses
+// those runs (design §4.3), so the reach is documented rather than gated — and
+// doctor is where an owner reads it. The residual itself is SECURITY.md's (D8).
 func defaultAccountNote(jobs []projectAccountJob) string {
 	var lines []string
 	for _, j := range jobs {
 		if j.Account != config.DefaultClaudeAccount || !j.NoAccountJob {
 			continue
 		}
-		lines = append(lines, fmt.Sprintf("note: the profile %s lists the default Claude account, whose token %s rides its no-account job %s: every run of that job holds it, including a run whose agent.auth is not oauth",
+		lines = append(lines, fmt.Sprintf("note: the profile %s lists the default Claude account, whose token %s rides its no-account job %s: every run of that job holds it, including a run that authenticates with its own credential and never reads it",
 			pluginwire.Printable(j.Profile), j.Token, j.Job))
 	}
 	return strings.Join(lines, "; ")
@@ -2283,16 +2280,6 @@ func projectAccountStoredCheck(lc *localcfg.Config, project []gcp.SecretInfo, pr
 		Problem: problem(fmt.Sprintf("the Claude account job(s) %s mount a token with no stored version in the project's secrets: their runs start without the credential the job hands them",
 			strings.Join(missing, ", "))),
 		Fix: strings.Join(cmds, "; ")}
-}
-
-// authOf is rf's resolvedFile.Cfg.Agent.Auth, "" when rf is nil: the same
-// "nothing resolved" case oauthTokenOf already treats as having nothing to
-// say.
-func authOf(rf *resolvedFile) string {
-	if rf == nil || rf.Cfg == nil {
-		return ""
-	}
-	return rf.Cfg.Agent.Auth
 }
 
 // pluginDoctorChecks turns a plugin report's states into doctor checks.
