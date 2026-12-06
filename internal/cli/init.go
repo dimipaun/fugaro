@@ -1401,21 +1401,20 @@ func (r *initRun) lockWorkdirs(project string) (func(), error) {
 }
 
 // updateRoots is the Terraform root of every workdir an update may enter: the
-// installation's, the Firebase root's, the compute root's and the workspace's
-// (infra.RootLockPath names them). All four, always: the stages this run
-// applies are decided by what it FINDS — a project that declares no workspace
-// has no workspace stage, and one whose Firebase is another project's skips the
-// workspace root's own — so a door that guessed from the flags would leave a
-// root it then enters unlocked. Taking a lock opens no workdir: the lock file
-// is the root's, beside it, not inside it. Sorted order is LockRoots' own
-// (F37).
+// installation's, the Firebase root's, the compute root's, the workspace's and
+// the repository workdirs the retirement reads (infra.RootLockPath names them).
+// All of them, always: the stages this run applies are decided by what it FINDS
+// — a project that declares no workspace has no workspace stage, and one whose
+// Firebase is another project's skips the workspace root's own — so a door that
+// guessed from the flags would leave a root it then enters unlocked. Taking a
+// lock opens no workdir: the lock file is the root's, beside it, not inside it.
+// Sorted order is LockRoots' own (F37).
 //
-// The repository root is not here since ground-rules UO6: no stage writes or
-// rebuilds a repository workdir any more, and the retirement that reads the one
-// a release behind left behind runs under the project's own lock
-// (LockWorkdirs), which every update holds.
+// The repository root is still one of them after ground-rules UO6: no stage
+// rebuilds a repository workdir any more, but the retirement runs terraform in
+// the one a release behind left behind, so it keeps the lock it always had.
 func updateRoots(*initOptions) []string {
-	return []string{"compute", "firebase", "installation", "workspace"}
+	return []string{"compute", "firebase", "installation", "repo", "workspace"}
 }
 
 // updateWaitLine is what a waiting run says on its own stream while it waits
