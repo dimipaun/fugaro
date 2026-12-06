@@ -2203,3 +2203,64 @@ func TestTheReviewJobGoesByTheTable(t *testing.T) {
 		}
 	})
 }
+
+// TestReviewPairingResolvesTheSignedRepositoryClaim: the profile-job and review
+// pairings resolve a run identity's repository from its signed claim, with the
+// installation's table as the phase-1 fallback (ResolveRepo, R1). A name the
+// table has no row for is exactly what the claim answers, and an identity
+// carrying neither is refused as it was.
+func TestReviewPairingResolvesTheSignedRepositoryClaim(t *testing.T) {
+	ctx := context.Background()
+	// The table holds the installation's OTHER repository, so the run's own slug
+	// has no row: what resolves it is the signed claim alone.
+	s := newReviewSvcSpelled(t, testReviewSA, testReviewSA, func(_ *svc, cfg *Config) {
+		cfg.Repos = map[string]string{testSlug(t, testOtherRepoPath): testOtherRepo}
+	})
+
+	if canonical, err := s.server.pairProfileJob(Identity{Slug: s.slug, Repo: testRepo}); err != nil || canonical != testRepo {
+		t.Errorf("the profile-job pairing answered %q/%v for a signed claim, want %q", canonical, err, testRepo)
+	}
+	review := Identity{Slug: s.slug, Repo: testRepo, JobAccount: testReviewSA, JobClass: ClassReview}
+	if canonical, err := s.server.pairReview(ctx, review); err != nil || canonical != testRepo {
+		t.Errorf("the review pairing answered %q/%v for a signed claim, want %q", canonical, err, testRepo)
+	}
+
+	// An identity of the release behind: no claim, and a table that holds no row
+	// for its slug. Both classes refuse it as they did before the claim existed.
+	if _, err := s.server.pairProfileJob(Identity{Slug: s.slug}); !errors.Is(err, ErrUnverified) {
+		t.Errorf("the profile-job pairing answered %v for an identity with no claim and no table row, want ErrUnverified", err)
+	}
+	unclaimed := Identity{Slug: s.slug, JobAccount: testReviewSA, JobClass: ClassReview}
+	if _, err := s.server.pairReview(ctx, unclaimed); !errors.Is(err, ErrUnverified) {
+		t.Errorf("the review pairing answered %v for an identity with no claim and no table row, want ErrUnverified", err)
+	}
+}
+
+// TestSharedPairingResolvesTheSignedRepositoryClaim: the shared class's pairing
+// resolves the repository through ResolveRepo off the run identity's signed
+// claim (T3's acceptance), so a shared run whose claim names a repository the
+// deployment's table has no row for is still paired on it. A pairing that
+// ignored id.Repo would refuse this call as unresolved.
+func TestSharedPairingResolvesTheSignedRepositoryClaim(t *testing.T) {
+	ctx := context.Background()
+	// The table holds no row for the run's slug — the run's repository is one
+	// the installation serves by its signed claim alone (F9) — so only the
+	// claim can resolve it, and the calling job's profile already admits it.
+	s := newSharedCodingSvc(t, func(_ *svc, cfg *Config) {
+		cfg.Repos = map[string]string{testSlug(t, testOtherRepoPath): testOtherRepo}
+	})
+	claimed := Identity{Slug: s.slug, Repo: testRepo, JobAccount: testSharedSA}
+	canonical, err := s.server.pairShared(ctx, claimed)
+	if err != nil {
+		t.Fatalf("the shared pairing answered %v for a signed claim the table has no row for, want the claim's repository", err)
+	}
+	if canonical != testRepo {
+		t.Errorf("the shared pairing resolved %q, want the claim's %q", canonical, testRepo)
+	}
+	// An identity that signed no claim and has no table row is refused, as it
+	// was before the claim existed.
+	unclaimed := Identity{Slug: s.slug, JobAccount: testSharedSA}
+	if _, err := s.server.pairShared(ctx, unclaimed); !errors.Is(err, ErrUnverified) {
+		t.Errorf("the shared pairing answered %v for an identity with no claim and no table row, want ErrUnverified", err)
+	}
+}
