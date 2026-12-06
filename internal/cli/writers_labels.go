@@ -165,6 +165,7 @@ var settingsLabelRows = []settingsLabelRow{
 	{"build.service_account", labelPlumbing, "`fugaro setup` clears it as it converges, so a build runs as the installation's own account: no settings command writes it"},
 	{"compute_prices.*.gib_second_usd", labelFile, reasonPrice},
 	{"compute_prices.*.vcpu_second_usd", labelFile, reasonPrice},
+	{"credentials_service.repo_claim_deployed_at", labelPlumbing, "`fugaro setup` and `fugaro update` write it as they converge, once, from the release the installation's own tfvars leave the service on: when this machine first deployed a service that signs the repository claim"},
 	{"credentials_service.url", labelPlumbing, "`fugaro setup` writes it from the apply's outputs, since only the deployment knows the project number: the credentials service's Cloud Run URL"},
 	{"endpoints.api_keys", labelFakeEndpoint, reasonEndpoint},
 	{"endpoints.artifact_registry", labelFakeEndpoint, reasonEndpoint},
