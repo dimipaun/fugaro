@@ -2238,7 +2238,7 @@ func (r *initRun) terraform(bin, dir, root string) (*infra.Workdir, *tf.TF, erro
 func (r *initRun) repoRootTerraform(bin, dir string) (*infra.Workdir, *tf.TF, error) {
 	wd, err := infra.ReuseWorkdir(dir, "repo")
 	if err != nil {
-		return nil, nil, userErr("the repository's own Terraform root: %v", err)
+		return nil, nil, userErr("the repository's own Terraform root: %w", err)
 	}
 	return r.terraformAt(bin, wd)
 }
@@ -6542,6 +6542,16 @@ func (r *initRun) repoEngine(ctx context.Context, dir, bin string, embedded bool
 		}
 		wd, t, err := r.repoRootTerraform(bin, rdir)
 		if err != nil {
+			if errors.Is(err, infra.ErrNoTree) {
+				// The only tree that declares module.repo is the one the release
+				// behind applied this repository's root from, and this machine
+				// holds no copy of it: an installation that skipped that release
+				// is D3457's by-hand removal, so this names it rather than
+				// stopping on the workdir's own error. Nothing is confirmed and
+				// nothing is read: the rollback did not happen.
+				return userErr("no copy of the tree %s's root was applied with is on this machine, so its state cannot be cleared here; remove gs://%s/%s/ by hand",
+					repo, inst.StateBucket, infra.RepoStatePrefix(slug))
+			}
 			return err
 		}
 		backend, err := wd.WriteBackend(inst.StateBucket, infra.RepoStatePrefix(slug))

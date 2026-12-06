@@ -2387,15 +2387,15 @@ type repoRootFixture struct {
 // repoRootFixtures are the fixture specs, keyed by the golden's name.
 // A fourth is how the guard grows: add the key here with the fixture it
 // plans from, add testdata/<name>.tfvars.json (TestRepoRootFixtureTfvars
-// writes it under -update), then on a machine with terraform run
-// `go test -tags terraform ./internal/infra -run TestRealRepoRootAddresses
-// -update` to write testdata/<name>_addresses.golden. CI (untagged) then
-// compares Addresses() against it on every run. Every address the modules
-// declare is named by Addresses() and by every golden: #362's
+// writes it under -update), then add testdata/<name>_addresses.golden by hand
+// — ground-rules UO6 (D3451) deleted the root the golden was generated from
+// (roots/repo and modules/repo), so no generator writes one any more and the
+// committed goldens are frozen evidence of the tree the release behind wrote.
+// CI (untagged) compares Addresses() against them on every run. Every address
+// the modules declare is named by Addresses() and by every golden: #362's
 // module.repo.google_artifact_registry_repository_iam_member.build_ghcr was
 // the last one the untagged guard caught as missing, and naming it in
-// Addresses() and regenerating the goldens from the real plan is what closed
-// that gap.
+// Addresses() and extending the goldens is what closed that gap.
 //
 // repo_root_credentials is the switched-on fixture: a cascade repository of an
 // installation whose credentials service is deployed and whose bundle holds a
@@ -2504,7 +2504,7 @@ func addressesGolden(t *testing.T, name string) []string {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join(repoRootGoldenDir, name+"_addresses.golden"))
 	if err != nil {
-		t.Fatalf("%v (generate it with go test -tags terraform ./internal/infra -run TestRealRepoRootAddresses -update -count=1, which plans a temp copy of the real root with no credentials)", err)
+		t.Fatalf("%v (the golden is frozen: ground-rules UO6, D3451, deleted the root it was generated from, so nothing regenerates it)", err)
 	}
 	var out []string
 	for line := range strings.Lines(string(data)) {
@@ -3510,9 +3510,9 @@ func TestAddressesCoversEveryModuleResource(t *testing.T) {
 				t.Errorf("%s declares %s.%s, and no fixture's Addresses() has an address for it.\n"+
 					"A retirement is computed as the state minus those addresses, so this resource would be\n"+
 					"retired -- printed as a change that removes it -- on every fugaro update.\n"+
-					"Add it to Addresses() (internal/infra/spec.go), regenerate the goldens\n"+
-					"(go test -tags terraform ./internal/infra -run TestRealRepoRootAddresses -update),\n"+
-					"or add a fixture that turns its branch on (repoRootFixtures, spec_test.go).",
+					"Add it to Addresses() (internal/infra/spec.go) and extend the frozen goldens\n"+
+					"(internal/infra/testdata), or add a fixture that turns its branch on\n"+
+					"(repoRootFixtures, spec_test.go).",
 					file, typ, name)
 			}
 		}

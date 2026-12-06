@@ -286,6 +286,13 @@ func PrepareWorkdir(dir, root string) (*Workdir, error) {
 	return &Workdir{Dir: dir, Root: filepath.Join(tree, "roots", root), PrevVars: prev}, nil
 }
 
+// ErrNoTree is ReuseWorkdir's answer when dir holds no copy of the root: the
+// tree a release behind wrote there is not on this machine, which is the
+// manual removal the release notes name (ground-rules UO6, D3457). A caller
+// that must not fail on it — the retirement, whose run goes on — holds;
+// --forget, which was asked for a rollback this machine cannot make, names it.
+var ErrNoTree = errors.New("the workdir holds no copy of the root")
+
 // ReuseWorkdir opens the tree dir ALREADY holds for root, without writing one:
 // the workdir as the release behind left it. It answers an error when dir
 // holds no tree of that root, and it never removes anything.
@@ -307,7 +314,7 @@ func ReuseWorkdir(dir, root string) (*Workdir, error) {
 	tree := filepath.Join(dir, "gcp", "roots", root)
 	switch st, err := os.Stat(tree); {
 	case errors.Is(err, fs.ErrNotExist):
-		return nil, fmt.Errorf("the workdir %s holds no %s root", dir, root)
+		return nil, fmt.Errorf("the workdir %s holds no %s root: %w", dir, root, ErrNoTree)
 	case err != nil:
 		return nil, err
 	case !st.IsDir():
