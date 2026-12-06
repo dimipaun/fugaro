@@ -20,7 +20,7 @@ var IsolationOff bool
 func (r *run) isolated() bool { return !r.d.Local && !IsolationOff }
 
 // childFence is the argv prefix every repository-controlled process of this
-// run runs under: the agent, the repository's own verify commands, mise, and
+// run runs under: the agent, the repository's own verify commands, and
 // the setup commands the workflow itself declares (D3601, F3/F15/F19; RS0's
 // A3). A process under it reaches no instance metadata server — so it cannot
 // take the job's token — and sees no /proc of the runner's, so it cannot read
@@ -39,6 +39,36 @@ func (r *run) childFence() []string {
 	// on the other side of it, and a test command under this fence that wants
 	// a database wants this one (provision.go, startServices).
 	return jobfence.Argv(jobfence.Options{Services: r.imageServices()})
+}
+
+// miseFence is the fence provisioning's mise runs under, and the one place
+// this run gives its network back: it is childFence with the network namespace
+// left alone (fence.Options.KeepNetwork), because a fence's own network
+// namespace reaches no resolver at all and mise install is a download.
+//
+// What that cost, measured: `/proc/net/route` is empty in a fence's network
+// namespace, and a GCP container's `/etc/resolv.conf` is `nameserver
+// 169.254.169.254` — the metadata server, over the route the namespace lost.
+// So the lookup is the first thing that fails, and `mise install` reports it
+// as "error sending request: client error (Connect): dns error: <...>
+// Temporary failure in name resolution". Three runs of the sandbox repository
+// ended that way at bootstrap on 2026-12-06, each within a second, with the
+// single retry failing again just as fast — a retry cannot wait out a
+// namespace. It also means the metadata server is reachable from this process,
+// which is the residual docs/checkout.md has always carried for provisioning
+// (the same one the fence cuts for everything else it covers).
+//
+// Nothing else is given up: mise keeps the scrubbed environment (provisionEnv)
+// and its own PID and mount namespaces, so the runner's processes and the
+// environment the ticket is in stay out of its /proc. It starts no services of
+// its own either — that pair is refused by the entry (fence.parseEntry),
+// because the network it now shares already carries the ones the runner
+// started there.
+func (r *run) miseFence() []string {
+	if !r.isolated() {
+		return nil
+	}
+	return jobfence.Argv(jobfence.Options{KeepNetwork: true})
 }
 
 // agentFence is childFence for one agent stage, and it is nil for the one

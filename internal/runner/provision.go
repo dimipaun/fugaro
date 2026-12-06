@@ -291,7 +291,9 @@ func (r *run) miseTimeout() time.Duration {
 // gateway's provider keys) removed — a tool's own install script is
 // repository-chosen code (a mise backend such as cargo: or go: runs one),
 // and must never see either — and with GITHUB_TOKEN set only when
-// provisionGitToken allows it.
+// provisionGitToken allows it. Both its runs go through miseFence rather than
+// the fence the rest of the run uses: mise downloads what it installs, and a
+// fence's own network namespace reaches no resolver (isolation.go).
 func (r *run) miseInstall(ctx context.Context, configs []string) error {
 	bound := r.miseTimeout()
 	mctx, cancel := context.WithTimeout(ctx, bound)
@@ -335,7 +337,7 @@ func (r *run) runMise(mctx context.Context, env []string) miseRes {
 	code, runErr := procgroup.Run(mctx, procgroup.Cmd{
 		Name:   "mise",
 		Args:   []string{"install"},
-		Fence:  r.childFence(),
+		Fence:  r.miseFence(),
 		Dir:    r.d.WorkDir,
 		Env:    env,
 		Stdout: &stdout,
@@ -397,7 +399,10 @@ func (r *run) miseInstallFailure(ctx, mctx context.Context, bound time.Duration,
 // (images/derived/Dockerfile.tmpl): a config whose tool is not installed
 // after mise install exited 0 (a tool the config's own version never
 // resolves, a partial download mise tolerated) would otherwise surface much
-// later, as a stage failing on a missing binary, with auto_install off.
+// later, as a stage failing on a missing binary, with auto_install off. It
+// runs under miseFence with the install it checks: the same step, the same
+// config, and a version list mise still has to resolve when the config names
+// a range rather than a version.
 func (r *run) miseComplete(ctx context.Context, bound time.Duration, env []string, configs []string) error {
 	mctx, cancel := context.WithTimeout(ctx, bound)
 	defer cancel()
@@ -411,7 +416,7 @@ func (r *run) miseComplete(ctx context.Context, bound time.Duration, env []strin
 	code, runErr := procgroup.Run(mctx, procgroup.Cmd{
 		Name:   "mise",
 		Args:   []string{"ls", "--current", "--missing"},
-		Fence:  r.childFence(),
+		Fence:  r.miseFence(),
 		Dir:    r.d.WorkDir,
 		Env:    env,
 		Stdout: &stdout,
