@@ -1518,6 +1518,32 @@ type IntakeService struct {
 	URL string `yaml:"url"`
 }
 
+// withoutRepoClaimDeployRecord is the credentials service block without the one
+// fact of it that is a machine's own: the time this machine first deployed a
+// service that signs the repository claim (RepoClaimDeployedAt).
+//
+// The published copy of the block carries the service's address and nothing
+// else, and this is why: the record dates one machine's `fugaro update` and not
+// the installation's service — every machine's own first update writes its own,
+// and the release above refuses a machine that has none rather than reading
+// another machine's date as its own (U6 of docs/credentials-identity-repo) —
+// and a published document carrying a field a teammate's older Fugaro does not
+// know stops that teammate with a refusal of the whole shared config, which is
+// the lockout Shared's own version exists to prevent (Shared's
+// withoutRepoLocalKeys and withoutCacheSpellings are the same rule one block
+// over, and TestAnOlderSharedConfigStillDecodes is the test of it).
+//
+// A fresh block rather than the receiver's, so the caller's own is not
+// modified: what this is for is marshalling.
+func withoutRepoClaimDeployRecord(b *CredentialsService) *CredentialsService {
+	if b == nil || b.RepoClaimDeployedAt == "" {
+		return b
+	}
+	out := *b
+	out.RepoClaimDeployedAt = ""
+	return &out
+}
+
 // validCredentialsServiceURL holds credentials_service.url to the shape the
 // credentials service's own configuration holds its audience to
 // (internal/cli's credentialsServiceAudience): https, a host, and nothing

@@ -8,6 +8,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/credsvc"
@@ -17,6 +18,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/mirror"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/runner"
+	"github.com/dimipaun/fugaro/internal/safetext"
 	"github.com/dimipaun/fugaro/internal/task"
 	"gopkg.in/yaml.v3"
 )
@@ -1001,4 +1003,89 @@ func deploymentConfig(ctx context.Context, root string, cfg *config.Config) *con
 	out := *cfg
 	out.Agent.Auth = db.cfg.Agent.Auth
 	return &out
+}
+
+// recordRepoClaimDeploy is R1's record (T13 of docs/credentials-identity-repo):
+// the time this machine's converge first found the installation served by a
+// release whose credentials service signs the repository claim, written into
+// the config's own credentials-service block (localcfg's
+// CredentialsService.RepoClaimDeployedAt).
+//
+// Its reader is the release that drops the repository table (T9): it refuses to
+// deploy until this time is older than the longest an identity minted without
+// the claim can live (169 h 5 min, F5), so a run in flight at the upgrade keeps
+// resolving through the table. What that needs of this record is that it is
+// never EARLIER than the truth, and both directions are defects the gate would
+// act on: a value that moved forward on every update would hold the table back
+// for as long as the installation is updated, and one written before the
+// service really carried the claim would let the table go while a run still
+// needs it. So it is written once, by the first converged run that sees the
+// service on a release that signs the claim, and every later run leaves it
+// where it is (writeConfig carries it forward, since the outputs the block is
+// rebuilt from carry no such fact).
+//
+// It is a tail step and not a line of the deploy that writes the block, for the
+// reason every step beside it is one: the block is written BEFORE the apply
+// that creates the service, so a record made there would date a deploy the
+// apply may never make, and a converge whose apply the person declined leaves
+// the block on disk either way. Both doors reach it, as they do recordLocations:
+// `fugaro setup` creates the installation whose service this dates, and
+// `fugaro update` is the command that keeps it true.
+//
+// Every failure is a warning and never a failed upgrade (the HARD RULE): a
+// record that could not be written is one the next `fugaro update` writes.
+func (e *initEngine) recordRepoClaimDeploy() {
+	r, o := e.r, e.r.o
+	// A run that planned applied nothing, and one whose stages left something
+	// for the person has not converged the installation: the record is the
+	// deploy's, and the next run that converges writes it (recordLocations'
+	// own guard).
+	if o.planOnly || len(r.res.LeftForYou) > 0 || r.res.Config == "" || e.lc == nil {
+		return
+	}
+	// The service the installation runs, as this run's own tfvars leave it: a
+	// record made while the block still names an older image would date a
+	// service that does not sign the claim yet (moveCredentialsImage re-pins
+	// the block in the stage after the policy stage, so this reads what the
+	// whole run left). "Not known" — no workdir on this machine, no block, a
+	// reference an operator wrote by hand — is answered as no record rather
+	// than as an old one, which is the direction that cannot hurt: the gate
+	// refuses on an absent record, so a machine that cannot show one is a
+	// machine told to update first.
+	ver := releaseVersion()
+	_, image, ok := installationServiceRelease(e.lc)
+	if ver == "" || !ok || credentialsImageStale(ver, image) {
+		return
+	}
+	path := r.res.Config
+	old, err := os.ReadFile(path)
+	if err != nil {
+		r.warn(fmt.Sprintf("the credentials service's first deploy was not recorded: %s", safetext.FieldErr(err)))
+		return
+	}
+	cur, err := localcfg.Parse(old)
+	if err != nil {
+		r.warn(fmt.Sprintf("the credentials service's first deploy was not recorded: %s", safetext.FieldErr(err)))
+		return
+	}
+	// An installation with no block has no service to date (writeConfig clears
+	// the block when the outputs carry none), and a block that already carries
+	// the record keeps it: this step is the only writer, and it writes once.
+	if cur.CredentialsService == nil || cur.CredentialsService.RepoClaimDeployedAt != "" {
+		return
+	}
+	stamp := time.Now().UTC().Format(time.RFC3339)
+	next := *cur
+	block := *cur.CredentialsService
+	block.RepoClaimDeployedAt = stamp
+	next.CredentialsService = &block
+	if err := r.writeLocalConfig(&next, path, old, true); err != nil {
+		r.warn(fmt.Sprintf("the credentials service's first deploy was not recorded: %s", safetext.FieldErr(err)))
+		return
+	}
+	// The line is the reason the file a person may open afterwards changed, so
+	// it is said exactly when it did — which is once in the installation's life
+	// (the guard above) — and it goes to the run's own writer, as the locations
+	// record's line beside it does.
+	fmt.Fprintf(r.w, "recorded %s as the first deploy of a service that signs the repository claim\n", stamp)
 }
