@@ -269,17 +269,22 @@ func TestStatusCountsDiffReadsTheMergedColumn(t *testing.T) {
 }
 
 // TestStatusCountsDiffFlagsAMergedRowOnly: a Merged cell below the known count
-// is flagged, while a Done row's Left, naming a count unlike the plan's, is not.
+// is flagged — an exact cell and an `about N/M` one alike — while a Done row's
+// Left, naming a count unlike the plan's, is not.
 func TestStatusCountsDiffFlagsAMergedRowOnly(t *testing.T) {
 	requireTools(t, "bash", "jq")
 
 	md := strings.Replace(readStatusFixture(t), "| always-a-budget | 19/19 |", "| always-a-budget | 18/19 |", 1)
+	md = strings.Replace(md, "| mobile-identity-pairing | about 41/45 |", "| mobile-identity-pairing | about 39/45 |", 1)
 	out, code := runStatusCountsDiff(t, statusCountsTablesJSON(), md)
 	if code != 0 {
 		t.Fatalf("status-counts.sh --diff exited %d:\n%s", code, out)
 	}
 	if !strings.Contains(out, "always-a-budget") || !strings.Contains(out, "18/19") {
 		t.Errorf("a Merged cell below the known count was not flagged:\n%s", out)
+	}
+	if !strings.Contains(out, "mobile-identity-pairing") || !strings.Contains(out, "39/45") {
+		t.Errorf("an `about` Merged cell below the known count was not flagged:\n%s", out)
 	}
 	for _, name := range []string{"always-shared", "update-from-anywhere", "api-key-review", "gitlab-support"} {
 		if strings.Contains(out, name) {
