@@ -45,23 +45,24 @@ func TestSecurityMdStatesTheModelAndItsLimits(t *testing.T) {
 		// there is none to write.
 		"there is no `off` to write instead",
 		// The summary's own statement of the same limit (D3174): the item
-		// cannot be dropped, because a repository no chain serves has no cap.
-		// Narrowed rather than removed, so the summary does not overstate it.
-		"a dollar cap for a repository no chain of the published routing table serves",
+		// cannot be dropped, because the default auth is still `vertex` and
+		// such a repository has no cap unless a chain serves it. Narrowed
+		// rather than removed, so the summary does not overstate the default.
+		"a dollar cap for an `auth: vertex` repository no chain serves (the default auth)",
 		// Vertex is capped where a chain names it (D3174), and still uncapped
 		// on the job's own identity where the table does not serve that
 		// repository — the sentence this pin carried before said "no dollar
 		// cap, in any mode", which the served path falsified.
-		"Vertex is capped as far as a key is where a chain names it, and a repository no chain serves still is not",
+		"Vertex is capped as far as a key is where a chain names it, and an unmigrated `auth: vertex` repository still is not",
 		"its calls go to Vertex AI on the job's own service account through the metadata server, where nothing can price them",
 		// The same limit where a later section states it (D3174): the
 		// gateway fetches the job's own token on the Vertex path the table
 		// does not serve, and the served path beside it is the one the
 		// paragraph above names.
-		"on a run the table serves nowhere — where there is no dollar cap and `enforce` is refused outright",
+		"on an `auth: vertex` run the table does not serve — where there is no dollar cap and `enforce` is refused outright",
 		"roles/storage.objectAdmin",
 		"it can read the token from the runner's `/proc`",
-		"The one run without a gateway — one that goes out on a subscription's own token and that the credentials service does not serve — has no routing check at all",
+		"The one run without a gateway — an `oauth` run the credentials service does not serve — has no routing check at all",
 		// The shared-image key's limit, which the design's C6 text repeats: the
 		// integrity rules keep two repositories from sharing an image built
 		// from two different artifacts, and they are not a boundary between
@@ -860,12 +861,13 @@ func TestSecurityMdNamesTheCredentialsServicesKnownLimits(t *testing.T) {
 		// said the opt-in gave a job no address and that no installation
 		// should opt in — both false once internal/cli/run.go sets
 		// FUGARO_CREDENTIALS_SERVICE_URL on a repository job's execution.
-		// B2.4 rewrote the half that replaced it again: the switch follows the
-		// published routing table (CS11), so a bullet that says which
-		// repositories it does not carry and an auth-blind drop are both false.
-		// The MOUNT half has landed with the flip (B2.7, D2072), so the bullet
-		// this list carries now says what a switched one gives up and what it
-		// keeps, and the two pins below are those sentences.
+		// B2.4 rewrote the half that replaced it again: as of this release the
+		// switch admits `api-key` and `oauth` repositories too (B2.2, B2.3,
+		// D2071), so "the half it does not carry is the other auth modes'" and
+		// the auth-blind drop it named are both false. The MOUNT half has landed
+		// with the flip (B2.7, D2072), so the bullet this list carries now says
+		// what a switched one gives up and what it keeps, and the two pins below
+		// are those sentences.
 		"the service is wired as of 0.10.1",
 		// Which repositories the switch reaches, named by the table rather than
 		// by a list of values the file once carried: a repository no chain of
