@@ -322,7 +322,7 @@ func TestDocsMultiModelRecordsTheReviewAccountException(t *testing.T) {
 		t.Fatalf("%s §5 carries no stage-scoped-account refusal bullet: the list moved and this scan no longer reads it", path)
 	}
 	for _, want := range []string{
-		"api-key",
+		"a run whose coder is served by a provider route",
 		"one",
 		"`review`",
 		"`adversarial`",
