@@ -153,20 +153,20 @@ func pauseAskRun(ctx context.Context, env *cloudEnv, o *pauseOptions, ref string
 	case err != nil:
 		return remote(err)
 	case rec == nil:
-		return userErr("%s has no run record yet: it is bootstrapping, or it ended without writing one, and neither suspends. Nothing was paused; check fugaro runs show %s and try again if it is only just starting", task.ShortRun(runRef), task.ShortRun(runRef))
+		return userErr("%s has no run record yet: it is bootstrapping, or it ended without writing one, and neither suspends. Nothing was paused", task.ShortRun(runRef))
 	case rec.Status == runstore.StatusPaused:
 		// The status is checked before hasFinalized, which is true of a pause
 		// too: a pause is not an ending, and its own instant resumes it.
-		return userErr("%s is already paused: it is resumed at the instant its launcher recorded, and a second ask is not a second pause. Nothing was paused", task.ShortRun(runRef))
+		return userErr("%s is already paused: a second ask is not a second pause, and its own instant resumes it. Nothing was paused", task.ShortRun(runRef))
 	case hasFinalized(rec):
-		return userErr("%s has finished (%s), so there is no stage left to suspend: a run is paused while it works, and a run that is over is not resumed. Nothing was paused", task.ShortRun(runRef), tellRunState(rec))
+		return userErr("%s has finished (%s), so there is no stage left to suspend: a run that is over is never resumed. Nothing was paused", task.ShortRun(runRef), tellRunState(rec))
 	case !config.IsResumableStage(rec.Stage):
 		// The set is the runner's own (resumeStage): a pause records the stage a
 		// resumed run enters, so a pause in a stage no resumed run can enter
 		// would leave a record nothing picks up (R18).
-		return userErr("%s is in stage %s, which cannot suspend: a resumed run cannot enter it, so the pause would leave a record nothing picks up. Nothing was paused; a run in finalize or writeback is stopped with fugaro cancel %s", task.ShortRun(runRef), pauseStageName(rec.Stage), task.ShortRun(runRef))
+		return userErr("%s is in stage %s, which cannot suspend: a resumed run cannot enter it. Nothing was paused; stop it with fugaro cancel %s", task.ShortRun(runRef), pauseStageName(rec.Stage), task.ShortRun(runRef))
 	case rec.Messages == nil:
-		return userErr("%s's runner does not read messages; it started before Fugaro %s, whose job images carry the channel a pause travels on. Nothing was paused: an operator runs fugaro update, and a run launched after that reads one", task.ShortRun(runRef), messagesSince)
+		return userErr("%s's runner does not read messages; it started before Fugaro %s. Nothing was paused: an operator runs fugaro update", task.ShortRun(runRef), messagesSince)
 	case !rec.Messages.Accepting:
 		return userErr("%s reads no messages: its recipe has no coder stage to carry one (finding F24). Nothing was paused", task.ShortRun(runRef))
 	}
@@ -176,10 +176,10 @@ func pauseAskRun(ctx context.Context, env *cloudEnv, o *pauseOptions, ref string
 	// instant first would leave a request nothing ever meets — a record that
 	// outlives the run it was about.
 	if !slices.Contains(m.Flags, runmsg.FlagPause) {
-		return userErr("%s's runner does not honour a pause (its record lists %s), so the message would reach the agent as ordinary text. Nothing was paused; an operator runs fugaro update, and a run launched after that honours it", task.ShortRun(runRef), tellFlagsList(m.Flags))
+		return userErr("%s's runner does not honour a pause (record lists %s). Nothing was paused; an operator runs fugaro update", task.ShortRun(runRef), tellFlagsList(m.Flags))
 	}
 	if format := m.Format; format < 1 || format > runmsg.Format {
-		return userErr("%s reads message format %d, and this build writes format %d: nothing was paused. Run fugaro update; a CLI older than the run's runner is refused here rather than writing a message the runner would not read", task.ShortRun(runRef), format, runmsg.Format)
+		return userErr("%s reads message format %d and this build writes %d: nothing was paused; an operator runs fugaro update", task.ShortRun(runRef), format, runmsg.Format)
 	}
 	// The launcher's ask, recorded by the service: its own verified record of
 	// who asked and the instant they want the run back at (PR22). The run's job
@@ -254,7 +254,7 @@ func printPause(w io.Writer, o *pauseOptions, r pauseResult) error {
 		_, err = fmt.Fprintf(w, "%s\n", data)
 		return err
 	}
-	_, err := fmt.Fprintf(w, "asked %s to pause: it suspends itself at its next quiet point and is resumed at %s. It is not waited for; fugaro diagnose %s reads back what became of it\n",
-		task.ShortRun(oneLine(r.Run)), r.ResumeAt, task.ShortRun(oneLine(r.Run)))
+	_, err := fmt.Fprintf(w, "asked %s to pause: it suspends itself at its next quiet point, comes back at %s, and is not waited for\n",
+		task.ShortRun(oneLine(r.Run)), r.ResumeAt)
 	return err
 }

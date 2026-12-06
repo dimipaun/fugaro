@@ -345,6 +345,7 @@ var managedExemptCommands = map[string]string{
 	"orchestrator status":        "it only reads: the login unit's file, and whether it is this release's",
 	"orchestrator uninstall":     "it removes the login unit from this machine, and nothing in the project",
 	"pair ls":                    "it only reads: a listing of the devices paired with this installation",
+	"pause":                      "the run reads its own messages (D2219: the run's own records)",
 	"plan graph":                 "it only reads: a plan's tasks, their dependencies and their footprints",
 	"plan status":                "it only reads: every plan's tasks joined to the runs working on them",
 	"project binaries allow":     "it writes a binaries.allow leaf of this machine's project config, and nothing in the project",

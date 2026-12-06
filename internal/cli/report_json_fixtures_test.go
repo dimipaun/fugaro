@@ -160,6 +160,21 @@ var jsonCases = map[string]jsonCase{
 			return []string{"cancel", "--now", id}
 		},
 	},
+	// pause is the launcher's own ask, on the fixture its own test uses
+	// (pause_test.go): a run working in a stage a resumed run may enter, whose
+	// record advertises the pause flag, the service it asks configured, and the
+	// one seam it goes through stubbed, so no test reaches a network.
+	"pause": {
+		run: func(t *testing.T) []string {
+			f := jsonCloud(t)
+			f.appendConfig(t, "credentials_service: { url: "+intakeTestCredentialsURL+" }\n")
+			id := "20260927-100000-abcd"
+			f.run.SetState(seedRun(t, f, id, "", "someone@example.com", true), backend.StateRunning)
+			writeRecord(t, f, id, pauseRecord(id))
+			fakePauseRequests(t)
+			return []string{"pause", appSlug + "/" + id}
+		},
+	},
 	"config layer": {
 		reads: true,
 		run: func(t *testing.T) []string {
