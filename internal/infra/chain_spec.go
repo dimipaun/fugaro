@@ -178,14 +178,24 @@ func VertexGrantForJob(mode string) bool {
 	return false
 }
 
-// reachesVertex reports whether this repository's runs reach Vertex at all:
-// its file's own agent block, or a chain of the table that may serve it naming
-// Vertex. It is RepoSpec.ReachesVertex and RepoSpec.UsesVertex, and it is read
-// where the INSTALLATION is planned — the API and the credentials service's own
+// reachesVertex reports whether this repository's runs reach Vertex at all.
+// Where the project publishes a table the answer is the table's alone
+// (ChainPlan.Vertex): a repository the table routes nowhere near Vertex reaches
+// it nowhere, whatever its file says — a file that names no `agent.auth` above
+// all, which resolves to the vertex default and would otherwise record a
+// repository the project's chains never send to Vertex, enabling the API for a
+// project that routes nowhere through it. Without a table the old rule stands:
+// the file's own `agent.auth: vertex`, the release-1 bridge.
+//
+// It is RepoSpec.ReachesVertex and RepoSpec.UsesVertex, and it is read where
+// the INSTALLATION is planned — the API and the credentials service's own
 // permission — never where a job's grant is (that is VertexGrantForJob's
 // question, and the two answers come apart under `enforce`).
 func (c *repoCtx) reachesVertex() bool {
-	return c.in.Cfg.Agent.Auth == "vertex" || c.chain.Vertex
+	if c.chain.Migrated {
+		return c.chain.Vertex
+	}
+	return c.in.Cfg.Agent.Auth == "vertex"
 }
 
 // ChainSourceServes reports whether a source may serve repo: its own admit list

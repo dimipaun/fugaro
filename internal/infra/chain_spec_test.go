@@ -239,6 +239,40 @@ func TestSpecFromTheTable(t *testing.T) {
 	}
 }
 
+// TestAVertexRecordFollowsTheTableOnceOneGoverns: a repository's ReachesVertex
+// — the fact `fugaro update` records as repos.<repo>.vertex and the installation
+// enables the Vertex AI API from — is the routing table's answer once the
+// project publishes one, and never the vertex default a fugaro.yaml that names
+// no agent.auth resolves to (owner 2026-12-06). Without a table the old rule
+// stands: the file's own auth, the release-1 bridge.
+func TestAVertexRecordFollowsTheTableOnceOneGoverns(t *testing.T) {
+	// An empty agent block is a file naming no auth: it resolves to
+	// config.DefaultAgentAuth (vertex), which is the default this test exists for.
+	const noAuth = ""
+	for _, tc := range []struct {
+		name  string
+		agent string
+		lc    string
+		want  bool
+	}{
+		{"a migrated table naming no vertex, and a file naming no auth", noAuth, chainAnthropicLC, false},
+		{"a migrated table naming vertex for this repository, and a file naming no auth", noAuth, chainTableLC, true},
+		{"no table at all, and a file naming no auth: the default stands", noAuth, repoRootLC, true},
+		{"no table at all, and a vertex file: the file's own answer", repoRootVertexAgent, repoRootLC, true},
+		{"a migrated table naming no vertex, and a vertex file: the table's answer alone", repoRootVertexAgent, chainAnthropicLC, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rs := repoRootServed(t, tc.agent, tc.lc, config.BudgetObserve)
+			if got := rs.ReachesVertex; got != tc.want {
+				t.Errorf("ReachesVertex = %v, want %v", got, tc.want)
+			}
+			if got := rs.UsesVertex(); got != tc.want {
+				t.Errorf("UsesVertex() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 // TestTheServiceIsPlannedVertexWhereNamed is CS11's second clause: the
 // credentials service's own account is planned the Vertex permission wherever a
 // chain names Vertex, which is what the installation's one Vertex fact is for.
