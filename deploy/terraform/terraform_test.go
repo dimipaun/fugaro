@@ -557,8 +557,9 @@ func TestSharedRegistryRepoIDMatchesTheModule(t *testing.T) {
 	// The rule the assertion used to state whole is unchanged for everybody
 	// else: a per-repository principal here — a repository's build account, or
 	// its job accounts — would be a grant to it on every repository's shared
-	// images at once, which is why its writer and readers are granted by that
-	// repository's own root (modules/repo/registry.tf).
+	// images at once, which is why no per-repository account is granted on it
+	// at all (ground-rules UO6, D3451, deleted the root that used to grant
+	// them).
 	installGrants := 0
 	walk(t, func(p string, b []byte) {
 		if !strings.HasPrefix(p, "gcp/modules/installation/") {
@@ -570,7 +571,7 @@ func TestSharedRegistryRepoIDMatchesTheModule(t *testing.T) {
 			}
 			installGrants++
 			if !hasAttr(blk.body, "member", "google_service_account.build_identity[0].member") {
-				t.Errorf("%s: %s grants a member on the shared registry that is not the project's build identity: the per-repository principals are granted there by their own repository's root (modules/repo/registry.tf), and a grant to one of them here would reach every repository's shared images at once", p, blk.name)
+				t.Errorf("%s: %s grants a member on the shared registry that is not the project's build identity: no per-repository account is granted there at all, and a grant to one of them here would reach every repository's shared images at once", p, blk.name)
 			}
 			if !hasAttr(blk.body, "count", "local.credentials_service_on ? 1 : 0") {
 				t.Errorf("%s: %s is not gated on the credentials service: the registry reach belongs to the account a catalog build runs as, and an installation that runs none plans neither", p, blk.name)

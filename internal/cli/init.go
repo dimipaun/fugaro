@@ -7254,11 +7254,10 @@ func (r *initRun) submitAndWait(ctx context.Context, b cloudBuilder, lc *localcf
 	// secret at all — so it is carried and unused, never looked up here.
 	//
 	// The switch is the SPEC's own answer, which is the document this run is
-	// about to apply and the one modules/repo/build.tf's
-	// local.build_mounts_served reads: the accessor list and this address are
-	// then one answer about one plan, and the build this converge submits
-	// cannot name a secret the same plan's account has just been denied
-	// (D2077).
+	// about to apply and the one internal/infra's buildMountsServed reads: the
+	// accessor list and this address are then one answer about one plan, and
+	// the build this converge submits cannot name a secret the same plan's
+	// account has just been denied (D2077).
 	serviceURL, err := buildServiceURL(lc, spec.Name, spec.BuildMountsServed())
 	if err != nil {
 		return "", false, err
