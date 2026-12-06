@@ -36,7 +36,7 @@ for arg in "$@"; do
   case "$arg" in
   --json) json=1 ;;
   -h | --help)
-    sed -n '2,26p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    awk 'NR > 1 && /^set -/ { exit } NR > 1 { sub(/^# ?/, ""); print }' "${BASH_SOURCE[0]}"
     exit 0
     ;;
   *)
@@ -152,6 +152,7 @@ function flush(   i, d, v, cls) {
   delete rtext
   nrec = 0
   lastdate = ""
+  open = 0
   cmd = ""
   cmdpref = ""
   cmdany = ""

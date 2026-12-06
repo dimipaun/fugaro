@@ -10,6 +10,9 @@ build-tag tests in `internal/backend/gcp/live_test.go` and
 Each test logs its observations as `FACT:` lines. Paste those lines into the
 PR description and into this checklist's results, at the end.
 
+Hand the owner `bash scripts/live-checks/todo.sh`: it lists the checks with no
+recorded pass, and the command to run each.
+
 ## Guardrails the tests enforce
 
 - **Target.** `FUGARO_LIVE_GCP_PROJECT` names the live-test GCP project (its ID, not the Fugaro project's name) and
