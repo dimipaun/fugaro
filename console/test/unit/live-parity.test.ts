@@ -207,7 +207,9 @@ describe('the live tab against watch', () => {
   it('repos cells follow watch', () => {
     const document = theDocument()
     const tree = theTree()
-    const rows = buildLiveModel(document, new BurnHistory()).repos.flatMap((repo) => repo.runs)
+    // The table draws `model.runs`, the flat list (D3704), so the cells are
+    // position by position with it.
+    const rows = buildLiveModel(document, new BurnHistory()).runs
     // The REPOS cell is shortRepos over the row's own all_repos at
     // LIVE_REPOS_MAX (C-REPOS, FL6), so the console and the CLI answer one rule
     // (docs/console-fixes-dec/contract-repos.md): a run the CLI writes as o/api,
