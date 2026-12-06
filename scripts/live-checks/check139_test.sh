@@ -524,7 +524,7 @@ test_no_run_to_read() {
   expect_contains "$out" "1 settled run(s) are oauth" "no run to read: the oauth count"
   expect_contains "$out" "1 carries no execution" "no run to read: the execution-less row"
   expect_contains "$out" "launch a short gateway run that spawns a sub-agent" "no run to read: what to launch"
-  expect_contains "$out" "never oauth" "no run to read: the budget has to be on"
+  expect_contains "$out" "with the budget on" "no run to read: the budget has to be on"
   expect_contains "$out" "This check launches nothing itself and spends nothing" "no run to read: the check launches nothing"
   expect_contains "$out" "not a finding about U4" "no run to read: it is not a finding"
   expect_contains "$out" "FACT execution: FAIL — not reached" "no run to read: the rows after it are not reached"
