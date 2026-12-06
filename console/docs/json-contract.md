@@ -4014,6 +4014,7 @@ secret's value, and a screen must never expect one.
 | Key | Type | Absent | Null | Notes |
 | --- | --- | --- | --- | --- |
 | `canonical` | string | never | never | `<provider>/<owner>/<name>`, the one spelling the rows and the allow-list use |
+| `slug` | string | never | never | the repository's storage key (`task.Slug`): the prefix its runs, its caches and its `creds/workflowsecrets` record are written under. A reader outside this binary cannot derive it from the owner and the repository — the hash over the provider and the canonical name is what keeps two providers' same-named repositories apart — so a check that must name a record on the repository's behalf reads it here. `""` for a name no slug can be derived from |
 | `enrolled` | bool | never | never | whether either half of the enrolment knows the repository: this machine's config holds it, or an allow-list entry admits it. False is "nothing enrolls it" only when `state` is `""` |
 | `state` | string | never | never | the sentence for an enrolment that **could not be decided** — the named repository is in none of the halves that were read, and a half that would have named it did not answer — and `""` when it could. Bounded text |
 | `rows` | array | never | never | the rows below: the nine of the design, in order, or the single `enrolment` row for a repository nothing enrolls. `[]` never appears — a row is always produced — and the one `enrolment` row is the whole list, so a screen never draws the nine against a repository this project does not have |
