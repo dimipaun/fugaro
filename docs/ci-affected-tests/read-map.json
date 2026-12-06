@@ -24180,6 +24180,7 @@
         "scripts/bump-plugin-version.sh",
         "scripts/ci-hygiene.sh",
         "scripts/ci-hygiene_test.sh",
+        "scripts/console-read-timings_test.sh",
         "scripts/deploy-portal.sh",
         "scripts/deploy-portal_test.sh",
         "scripts/deploy-website_test.sh",
