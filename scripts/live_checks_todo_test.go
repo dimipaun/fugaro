@@ -78,6 +78,15 @@ pwsh -NoProfile -File scripts/live-checks/check311.ps1 -Project <fugaro project>
 ## Check 12: a command named by its own path (run by you; NOT RUN)
 
 scripts/live-checks/check-410.sh --second-workspace <sandbox>
+
+## Check 13: a command continued over two lines (run by you; NOT RUN)
+
+**The command.**
+
+` + "```sh" + `
+bash scripts/live-checks/check-13.sh --project <throwaway-id> \
+  --billing-account <ID> --repo <owner>/<sandbox>
+` + "```" + `
 `
 
 type todoRow struct {
@@ -131,6 +140,7 @@ func TestLiveChecksTodoJSON(t *testing.T) {
 		{Check: "8", Class: "PARTIAL"},
 		{Check: "311", Class: "NOT RUN", Script: "scripts/live-checks/check311.ps1", Command: "pwsh -NoProfile -File scripts/live-checks/check311.ps1 -Project <fugaro project>"},
 		{Check: "12", Class: "NOT RUN", Script: "scripts/live-checks/check-410.sh", Command: "scripts/live-checks/check-410.sh --second-workspace <sandbox>"},
+		{Check: "13", Class: "NOT RUN", Script: "scripts/live-checks/check-13.sh", Command: "bash scripts/live-checks/check-13.sh --project <throwaway-id> --billing-account <ID> --repo <owner>/<sandbox>"},
 	}
 	if len(rows) != len(want) {
 		t.Fatalf("got %d rows, want %d: %s", len(rows), len(want), out)
@@ -153,7 +163,8 @@ func TestLiveChecksTodoText(t *testing.T) {
 		"7 FAILED - -\n" +
 		"8 PARTIAL - -\n" +
 		"311 NOT RUN scripts/live-checks/check311.ps1 pwsh -NoProfile -File scripts/live-checks/check311.ps1 -Project <fugaro project>\n" +
-		"12 NOT RUN scripts/live-checks/check-410.sh scripts/live-checks/check-410.sh --second-workspace <sandbox>\n"
+		"12 NOT RUN scripts/live-checks/check-410.sh scripts/live-checks/check-410.sh --second-workspace <sandbox>\n" +
+		"13 NOT RUN scripts/live-checks/check-13.sh bash scripts/live-checks/check-13.sh --project <throwaway-id> --billing-account <ID> --repo <owner>/<sandbox>\n"
 	if out != want {
 		t.Errorf("todo.sh printed:\n%s\nwant:\n%s", out, want)
 	}
@@ -190,9 +201,10 @@ func TestLiveChecksTodoNoRows(t *testing.T) {
 // checklist and classifies the checks the review named as their sections read.
 // 195, 410, 411 and 96 recorded a pass in full, so they are not owed — 96's
 // record quotes the service's own `unverified_run_identity` refusal code, which
-// is a code and not a row left unverified. 310 passed with a row still NOT
-// MEASURED and 740's run stopped INCOMPLETE with a row UNVERIFIED, so both are
-// owed; 311's command is its own pwsh one, not its bash test's.
+// is a code and not a row left unverified — and so did 19 and 20, whose sections
+// carried no marker until it was written into them. 310 passed with a row still
+// NOT MEASURED and 740's run stopped INCOMPLETE with a row UNVERIFIED, so both
+// are owed; 311's command is its own pwsh one, not its bash test's.
 func TestLiveChecksTodoRealChecklist(t *testing.T) {
 	path := filepath.Join(testutil.ModuleRoot(), "docs", "gcp-live-checklist.md")
 	out := runTodo(t, path, "--json")
@@ -204,7 +216,7 @@ func TestLiveChecksTodoRealChecklist(t *testing.T) {
 	for _, r := range rows {
 		byNum[r.Check] = r
 	}
-	for _, num := range []string{"195", "410", "411", "96"} {
+	for _, num := range []string{"195", "410", "411", "96", "19", "20"} {
 		if r, ok := byNum[num]; ok {
 			t.Errorf("Check %s is listed as %s, but its section records a pass in full", num, r.Class)
 		}

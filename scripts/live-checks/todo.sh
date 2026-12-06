@@ -147,12 +147,23 @@ function verdict_of_text(text,   u, m) {
   if (m == "PASSES" || m == "PASSED" || m == "PASS" || m == "DONE") return "pass"
   return "fail"
 }
+# One command line offered for the check being read: the check's own script wins
+# over any other scripts/live-checks one the section names (its test, a helper).
+function offer(c) {
+  if (c ~ ("scripts/live-checks/check-?" num "[-.]")) {
+    if (cmdpref == "") cmdpref = c
+  } else if (cmdany == "") cmdany = c
+}
 function flush(   i, d, v, cls) {
   if (!started) return
   for (i = 1; i <= nrec; i++) {
     d = rdate[i]
     v = verdict_of_text(rtext[i])
     if (v != "" && verdict_of[d] == "") verdict_of[d] = v
+  }
+  if (pending != "") {
+    offer(pending)
+    pending = ""
   }
   if (nrec == 0) cls = "NOT RUN"
   else cls = classify()
@@ -181,6 +192,19 @@ BEGIN { started = 0 }
 {
   if (!started) next
   line = $0
+  # A command continued over lines is one command: join it, dropping each
+  # line's own continuation backslash, and offer it once the last line is in.
+  if (pending != "") {
+    cont = trim(line)
+    sub(/\\$/, "", pending)
+    sub(/[ \t]+$/, "", pending)
+    pending = pending " " cont
+    if (cont !~ /\\$/) {
+      offer(pending)
+      pending = ""
+    }
+    next
+  }
   if (line ~ /^[ \t]*\**[ \t]*(RUNS?|RAN|Result,?)[ \t]+[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/) {
     records(line)
     open = 1
@@ -198,9 +222,8 @@ BEGIN { started = 0 }
   if (open) rtext[nrec] = rtext[nrec] " " trim(line)
   c = command_of(line)
   if (c != "") {
-    if (c ~ ("scripts/live-checks/check-?" num "[-.]")) {
-      if (cmdpref == "") cmdpref = c
-    } else if (cmdany == "") cmdany = c
+    if (c ~ /\\$/) pending = c
+    else offer(c)
   }
 }
 END { flush() }
