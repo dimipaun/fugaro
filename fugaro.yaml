@@ -13,7 +13,6 @@ git:
     labels: []
 
 agent:
-  auth: api-key
   # The coder runs on `deepseek/deepseek-v4.1-flash` through OpenRouter (docs/multi-model.md), on the
   # OpenRouter API key (api-key: the budget gateway prices every call; the owner's local config sets
   # the caps). The in-loop senior review is a different, stronger model than the coder — the
