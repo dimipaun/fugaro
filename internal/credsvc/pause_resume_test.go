@@ -211,7 +211,13 @@ func TestTheLauncherResumesItsOwnPause(t *testing.T) {
 		before := s.audit.Len()
 		second := resumeBody(t, s.slug, "20261120-110000-aabb", pausedRunForResume)
 		resp, body := s.resumeAs(t, second, s.launcherToken())
-		wantRefusal(t, resp, body, StatusRequestRefused, ErrorRequestRefused)
+		// The loser of the race is the one caller that must not read the answer
+		// as a failure, so it is this route's own status and not the shared 400
+		// (credsvc.StatusPauseAlreadyResumed): the daemon's pass reads it as the
+		// pause being resumed rather than a refusal to retry. The audit line's
+		// type is the shared one — the act is the same refusal, and the closed
+		// vocabulary (validErrorType) is untouched.
+		wantRefusal(t, resp, body, StatusPauseAlreadyResumed, ErrorRequestRefused)
 		if !strings.Contains(string(body), "already been resumed") {
 			t.Errorf("the loser is refused with %s, want the record's once-only reason", body)
 		}
@@ -237,7 +243,10 @@ func TestTheLauncherResumesItsOwnPause(t *testing.T) {
 			t.Fatalf("the launcher's resume is answered %d: %s", resp.StatusCode, body)
 		}
 		resp, body := s.resumeAs(t, resumeBody(t, s.slug, "20261120-110000-aabb", pausedRunForResume), s.orchestratorToken())
-		wantRefusal(t, resp, body, StatusRequestRefused, ErrorRequestRefused)
+		// The daemon's own late ask gets the same once-only status a hand
+		// resume's does: the class that asks is not what decides the answer, the
+		// record's mark is.
+		wantRefusal(t, resp, body, StatusPauseAlreadyResumed, ErrorRequestRefused)
 		if !strings.Contains(string(body), "already been resumed") {
 			t.Errorf("the daemon's late ask is refused with %s, want the record's once-only reason", body)
 		}

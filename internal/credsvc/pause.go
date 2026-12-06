@@ -599,7 +599,10 @@ func (s *Server) resumeGrant(ctx context.Context, w http.ResponseWriter, ask pau
 			"the pause this grant continues was cancelled by its launcher, so nothing resumes it")
 		return
 	case rec.ResumedBy != "":
-		refuse(StatusRequestRefused, ErrorRequestRefused, requestRefused+
+		// The mark of use, read before the slip is asked for: the loser of the
+		// race is answered with its own status, because it is the one refusal of
+		// this route a caller acts on differently (StatusPauseAlreadyResumed).
+		refuse(StatusPauseAlreadyResumed, ErrorRequestRefused, requestRefused+
 			"the pause this grant continues has already been resumed, and a pause is resumed once")
 		return
 	case now.UnixMilli() < rec.ResumeAt:
@@ -644,7 +647,14 @@ func (s *Server) resumeGrant(ctx context.Context, w http.ResponseWriter, ask pau
 	if err := store.Resume(ctx, req.Slug, req.Resumes, req.Run, now); err != nil {
 		s.log.Error("credsvc: the pause of a resumed run could not be marked resumed", "repository", req.Slug, "run", req.Resumes, "error", err)
 		if pauseRefusalIsAsk(err) {
-			refuse(StatusRequestRefused, ErrorRequestRefused, requestRefused+
+			// Two asks in one instant, and this one lost: the same answer the
+			// read above gives the loser of a slower race, so the daemon's pass
+			// reads both as the pause being on its way already.
+			status := StatusRequestRefused
+			if errors.Is(err, creds.ErrPauseResumed) {
+				status = StatusPauseAlreadyResumed
+			}
+			refuse(status, ErrorRequestRefused, requestRefused+
 				"the pause this grant continues was taken by another ask in this instant")
 			return
 		}

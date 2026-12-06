@@ -22,6 +22,8 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -30,6 +32,7 @@ import (
 	"gocloud.dev/blob"
 
 	"github.com/dimipaun/fugaro/internal/credsvc"
+	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/runstore"
 )
 
@@ -43,6 +46,10 @@ type resumeRig struct {
 	url   string
 	req   credsvc.SlipGrantRequest
 	calls int
+	// refuse is the refusal the grant call answers instead of a slip, empty for
+	// the rig that grants one: the service's own answers, spelled as its client
+	// turns them into errors (run_slip_test.go).
+	refuse error
 }
 
 // newResumeRig builds the rig: a switched-on installation of a repository whose
@@ -57,6 +64,9 @@ func newResumeRig(t *testing.T) *resumeRig {
 	prev := slipGrant
 	slipGrant = func(_ context.Context, url string, req credsvc.SlipGrantRequest) (credsvc.SlipGrantResponse, error) {
 		r.url, r.req, r.calls = url, req, r.calls+1
+		if r.refuse != nil {
+			return credsvc.SlipGrantResponse{}, r.refuse
+		}
 		return credsvc.SlipGrantResponse{Slip: fakeSlipID, MaxRuntimeSeconds: req.MaxRuntimeSeconds}, nil
 	}
 	t.Cleanup(func() { slipGrant = prev })
@@ -232,6 +242,40 @@ func TestResumeRefusesARunThatIsNotPaused(t *testing.T) {
 	}
 	if r.calls != 0 || len(r.f.run.Executions()) != 0 {
 		t.Errorf("a run that is not paused was launched: %d grant calls, %d executions", r.calls, len(r.f.run.Executions()))
+	}
+}
+
+// TestARefusedResumeLeavesThePauseResumable: the pause's once-only mark was
+// taken by another resume between this command's read and its ask, so the run it
+// would have started must not exist at all — and, above all, its task must not
+// be left behind. The task is the whole of the evidence a resume is read from
+// (resumersOf, the daemon's own reader): a task left by a resume that never
+// started reads as a resumed pause for ever, so the tick skips the pause
+// (duePauses) and doctor and update stop naming it — the stranding this command
+// exists to end. The refusal itself is the service's own, named as the tick
+// names it (orchestrator.ErrPauseAlreadyResumed), so a person is told the chain
+// is already on its way rather than that something failed.
+func TestARefusedResumeLeavesThePauseResumable(t *testing.T) {
+	r := newResumeRig(t)
+	r.refuse = fmt.Errorf("%w: the installation's credentials service answered %d", orchestrator.ErrPauseAlreadyResumed, credsvc.StatusPauseAlreadyResumed)
+	const paused = "20261206-000100-abd0"
+	pausedRunDue(t, r.f, paused, time.Now().UTC().Add(-time.Minute))
+
+	_, _, err := execute(t, "resume", paused)
+	if !errors.Is(err, orchestrator.ErrPauseAlreadyResumed) {
+		t.Fatalf("a resume the once-only mark refused answered %v, want the answer the daemon reads as the pause being resumed already (%v)", err, orchestrator.ErrPauseAlreadyResumed)
+	}
+	if r.calls != 1 {
+		t.Errorf("the launch made %d grant calls, want the one the refused resume asks", r.calls)
+	}
+	if n := len(r.f.run.Executions()); n != 0 {
+		t.Errorf("%d executions, want none: a resume whose mark was taken is not started", n)
+	}
+	// The pause reads as resumed nowhere: the only run under runs/ is the paused
+	// run's own, so no task names it under `resumes` and the next tick — and
+	// `fugaro doctor` — still find it due.
+	if ids := runIDsInBucket(t, r.f); !slices.Equal(ids, []string{paused}) {
+		t.Errorf("the bucket holds runs %v, want the paused run alone (%s): the task of a resume that never started reads as a resumed pause for ever", ids, paused)
 	}
 }
 

@@ -6087,12 +6087,51 @@ func unservedProfileFix(ctx context.Context, env *cloudEnv, spec *task.Spec) str
 //   - Launch. Only a definitive refusal (backend.ErrRejected) releases our
 //     claim; after an ambiguous error the execution may exist, so the claim
 //     stays until it goes stale, by which time the runner's result.json says
-//     whether it started.
+//     whether it started. A RESUME that failed before the backend started
+//     nothing at all, and releases both its claim and the task it wrote: see
+//     the defer at the head of the function.
 //
 // file:// buckets are single-user: fileblob's IfNotExist is not atomic.
-func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec, now time.Time) (launchResult, error) {
+func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec, now time.Time) (res launchResult, err error) {
 	s := runstore.Open(env.bucket.Bucket, slug, spec.RunID)
-	res := launchResult{Run: slug + "/" + spec.RunID, Repo: spec.Repo, RunID: spec.RunID, Branch: "fugaro/" + spec.RunID,
+	// Whether this launch reached the backend at all, which is set at the one
+	// call that can leave an execution behind (below). Everything before it
+	// started nothing — the claim was not won, a gate refused, the slip the
+	// resume asked for was not granted — and the defer below reads it: a
+	// RESUME that started nothing leaves no task behind.
+	//
+	// The task is what the whole tree reads a resume from: the run that
+	// continues a pause is the run whose task names it under `resumes`
+	// (resumersOf, the daemon's own reader), so a task left by a resume that
+	// never started reads as a resumed pause — the tick skips it for ever
+	// (duePauses) and doctor and update stop naming it, which is exactly the
+	// stranding a resume exists to end. An ORDINARY launch's task stays where a
+	// refusal leaves it, because it is what `fugaro run --retry` reads back, and
+	// it names no pause for anything to be misread from.
+	atBackend := false
+	// holder is the claim this launch takes, empty until it takes one: the
+	// cleanup below releases it with the task, so that a resume that started
+	// nothing leaves no run of the tree at all — the claim alone would be a
+	// row in `runs ls` for a run nobody will ever launch.
+	holder := ""
+	defer func() {
+		if err == nil || atBackend || spec.Resumes == "" {
+			return
+		}
+		// DeleteFile detaches the context itself: the launch's own may already
+		// be cancelled by the failure this is cleaning up after.
+		if derr := s.DeleteFile(ctx, "task.json"); derr != nil {
+			fmt.Fprintf(launchWarn, "warning: the resume of %s started no run and its task could not be removed, so the pause reads as resumed until it is resumed again: %s\n",
+				task.ShortRun(oneLine(spec.Resumes)), oneLine(derr.Error()))
+		}
+		// The claim goes with the task, and only one this launch still holds:
+		// releaseClaim reads the holder back out of the object, so a claim
+		// somebody else took over in the meantime is left to them.
+		rctx, rcancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		releaseClaim(rctx, env, s, holder)
+		rcancel()
+	}()
+	res = launchResult{Run: slug + "/" + spec.RunID, Repo: spec.Repo, RunID: spec.RunID, Branch: "fugaro/" + spec.RunID,
 		PR: spec.PR, PreviousRun: spec.PreviousRun}
 	if spec.Branch != "" {
 		res.Branch = spec.Branch
@@ -6220,7 +6259,7 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 		return res, err
 	}
 	hook(launchHooks.beforeClaim)
-	holder := claimHolder()
+	holder = claimHolder()
 	for round := 0; ; round++ {
 		won, other, err := takeClaim(ctx, env, s, holder, now)
 		if err != nil {
@@ -6429,6 +6468,10 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	// (envSlip), and the runner registers it with its redactor at bootstrap
 	// (internal/runner's BackendFromEnv).
 	lspec.Env = append(lspec.Env, identitywire.TicketEnv+"="+ticket.value)
+	// From here an execution may exist even where the call fails (the unknown
+	// answers below), so a task this launch wrote is the run's own from now on:
+	// the defer at the head of this function reads this flag.
+	atBackend = true
 	ref, err := env.be.Launch(lctx, lspec)
 	cancel()
 	// A backend error may quote the request it was given, and this launch's
@@ -6887,6 +6930,16 @@ func slipGrantOverService(ctx context.Context, serviceURL string, req credsvc.Sl
 	defer resp.Body.Close()
 	if slipRouteAbsent(resp.StatusCode) {
 		return credsvc.SlipGrantResponse{}, fmt.Errorf("%w: the service answered %d", errSlipRouteAbsent, resp.StatusCode)
+	}
+	if resp.StatusCode == credsvc.StatusPauseAlreadyResumed {
+		// The resume route's answer to a pause that is already resumed: a
+		// resume — the daemon's tick, or this launcher's own a moment ago — took
+		// the once-only mark first. It is the one refusal of that route a caller
+		// acts on differently, and the value the daemon's pass reads as the
+		// pause being on its way (orchestrator.ErrPauseAlreadyResumed), so it is
+		// not read as the refusal below. It reaches a person through the fatal
+		// sentence the resume's own launch wraps it in (runSlipEnv).
+		return credsvc.SlipGrantResponse{}, fmt.Errorf("%w: the installation's credentials service answered %d", orchestrator.ErrPauseAlreadyResumed, resp.StatusCode)
 	}
 	if resp.StatusCode != http.StatusOK {
 		return credsvc.SlipGrantResponse{}, fmt.Errorf("the installation's credentials service refused the grant call (%d)", resp.StatusCode)
