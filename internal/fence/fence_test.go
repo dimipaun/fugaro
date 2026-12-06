@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"os/exec"
@@ -34,6 +35,27 @@ func TestArgvIsTheMechanism(t *testing.T) {
 	if got := Argv(Options{}); slices.Contains(got, "--services") {
 		t.Errorf("Argv with no services = %v, want the option left out rather than empty", got)
 	}
+	// The keep-network fence is the same argv with the network namespace left
+	// out: -Urpf rather than -Urnpf, and the entry told so. It is what
+	// provisioning's mise runs under, because a fence's own network namespace
+	// reaches no resolver at all (see the namespace test below).
+	keepFlags := []string{"unshare", "-Urpf", "--mount-proc"}
+	keep := Argv(Options{KeepNetwork: true})
+	if len(keep) < len(keepFlags)+2 || !slices.Equal(keep[:len(keepFlags)], keepFlags) {
+		t.Fatalf("Argv(KeepNetwork) = %v, want it to start %v: the caller's network is the one thing this fence keeps", keep, keepFlags)
+	}
+	if keep[len(keepFlags)+1] != EntryArg {
+		t.Errorf("Argv(KeepNetwork) = %v, want %s after the namespaces", keep, EntryArg)
+	}
+	if !slices.Equal(keep[len(keepFlags)+2:], []string{optionKeepNetwork, "--"}) {
+		t.Errorf("Argv(KeepNetwork) = %v, want %s before the child", keep, optionKeepNetwork)
+	}
+	// Both given: the entry refuses the pair by name (parseEntry), so a call
+	// site that combines them fails loudly rather than leaving its services
+	// half-started in a namespace the runner's are already listening in.
+	if got := Argv(Options{KeepNetwork: true, Services: "postgres"}); !slices.Contains(got, "--services") {
+		t.Errorf("Argv with both options = %v, want the pair passed through to the entry's refusal", got)
+	}
 	for _, args := range [][]string{{}, {"run"}, {"--services"}, {EntryArg}} {
 		if IsEntry(args) != (len(args) > 0 && args[0] == EntryArg) {
 			t.Errorf("IsEntry(%v) said %v", args, !IsEntry(args))
@@ -46,28 +68,34 @@ func TestArgvIsTheMechanism(t *testing.T) {
 // hands over everything after it.
 func TestParseEntry(t *testing.T) {
 	for _, tc := range []struct {
-		argv     []string
-		services string
-		child    []string
-		err      string
+		argv        []string
+		services    string
+		keepNetwork bool
+		child       []string
+		err         string
 	}{
 		{argv: []string{"--", "claude", "-p", "hi"}, child: []string{"claude", "-p", "hi"}},
 		{argv: []string{"--services", "postgres", "--", "sh", "-c", "x"}, services: "postgres", child: []string{"sh", "-c", "x"}},
 		{argv: []string{"--services", "a b", "--", "mise", "install"}, services: "a b", child: []string{"mise", "install"}},
+		{argv: []string{optionKeepNetwork, "--", "mise", "install"}, keepNetwork: true, child: []string{"mise", "install"}},
+		// The pair is refused rather than resolved: a second set of the
+		// image's services started in the caller's own network namespace
+		// collides with the runner's, which is listening there already.
+		{argv: []string{"--services", "postgres", optionKeepNetwork, "--", "sh"}, err: "cannot be given together"},
 		{argv: nil, err: "no command"},
 		{argv: []string{"--"}, err: "no command"},
 		{argv: []string{"--services"}, err: "needs a value"},
 		{argv: []string{"--wat", "--", "sh"}, err: "unknown argument"},
 	} {
-		services, child, err := parseEntry(tc.argv)
+		services, keepNetwork, child, err := parseEntry(tc.argv)
 		switch {
 		case tc.err == "":
 			if err != nil {
 				t.Errorf("parseEntry(%v) err = %v", tc.argv, err)
 				continue
 			}
-			if services != tc.services || !slices.Equal(child, tc.child) {
-				t.Errorf("parseEntry(%v) = %q, %v; want %q, %v", tc.argv, services, child, tc.services, tc.child)
+			if services != tc.services || keepNetwork != tc.keepNetwork || !slices.Equal(child, tc.child) {
+				t.Errorf("parseEntry(%v) = %q, %v, %v; want %q, %v, %v", tc.argv, services, keepNetwork, child, tc.services, tc.keepNetwork, tc.child)
 			}
 		case err == nil || !strings.Contains(err.Error(), tc.err):
 			t.Errorf("parseEntry(%v) err = %v, want it to name %q", tc.argv, err, tc.err)
@@ -227,16 +255,25 @@ exit 1
 // which is the control that says what raising the loopback is worth.
 func runEntry(t *testing.T, childArgv []string, path, log string) int {
 	t.Helper()
+	return runEntryNS(t, Namespaces(), childArgv, path, log, nil)
+}
+
+// runEntryNS is runEntry under a namespace set of the caller's choosing: the
+// keep-network fence's set differs from the usual one by the network namespace
+// alone, and the test that measures that has to start the same entry under it.
+func runEntryNS(t *testing.T, ns, childArgv []string, path, log string, extra []string) int {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	env := append(os.Environ(), servicesLogEnv+"="+log, "PATH="+path)
+	env = append(env, extra...)
 	run := `^TestEntryHelper$`
 	if childArgv == nil {
 		run, env = `^TestLoopbackProbe$`, append(env, loopbackProbeEnv+"=1")
 	} else {
 		env = append(env, entryArgvEnv+"="+mustJSON(t, childArgv))
 	}
-	args := append(Namespaces(), os.Args[0], "-test.run="+run)
+	args := append(slices.Clone(ns), os.Args[0], "-test.run="+run)
 	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
 	cmd.Env = env
 	if err := cmd.Run(); err != nil {
@@ -246,6 +283,108 @@ func runEntry(t *testing.T, childArgv []string, path, log string) int {
 		}
 	}
 	return cmd.ProcessState.ExitCode()
+}
+
+// fenceNamespaces is the namespace set a fence's argv carries: the argv up to
+// the binary the entry runs in, which is what a test starts the entry under
+// itself.
+func fenceNamespaces(t *testing.T, o Options) []string {
+	t.Helper()
+	argv := Argv(o)
+	for i, a := range argv {
+		if a == EntryArg && i > 0 {
+			return argv[:i-1]
+		}
+	}
+	t.Fatalf("Argv(%+v) = %v, with no entry to split at", o, argv)
+	return nil
+}
+
+// nsLogEnv names the file the child of the namespace test writes its own
+// identities to.
+const nsLogEnv = "FUGARO_TEST_FENCE_NS_LOG"
+
+// TestNamespaceProbe is that child: it reads the two namespace identities a
+// fence is measured by off /proc and writes them down. Identities, not
+// reachability: what the fence takes away is a network namespace, and asking
+// the kernel which one this process is in answers that with no network at all.
+func TestNamespaceProbe(t *testing.T) {
+	path := os.Getenv(nsLogEnv)
+	if path == "" {
+		t.Skip("started only as a child of the fence's namespace tests")
+	}
+	var b strings.Builder
+	for _, name := range []string{"net", "pid"} {
+		id, err := os.Readlink("/proc/self/ns/" + name)
+		if err != nil {
+			t.Fatalf("reading /proc/self/ns/%s: %v", name, err)
+		}
+		fmt.Fprintf(&b, "%s=%s\n", name, id)
+	}
+	if err := os.WriteFile(path, []byte(b.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestTheFenceKeepsTheCallersNetworkWhenAsked is the measurement behind
+// provisioning's mise fence. A fence's own network namespace has no route out
+// at all — `/proc/net/route` is empty in it — and a GCP container's resolver
+// is not a DNS server of its own but the metadata server at 169.254.169.254
+// (/etc/resolv.conf), reached over the route the namespace lost; so anything
+// that has to resolve a name inside such a fence fails at the lookup, which is
+// how the sandbox's clone runs ended on `mise install` with "dns error ...
+// Temporary failure in name resolution" on 2026-12-06. KeepNetwork is that
+// namespace left alone: the child is in the caller's network — the same
+// namespace identity, and so the same resolver, routes and loopback — while
+// its /proc is still one of its own, so the runner's processes and the
+// environment the ticket lives in stay out of its reach.
+func TestTheFenceKeepsTheCallersNetworkWhenAsked(t *testing.T) {
+	skipWithoutFence(t)
+	for _, tc := range []struct {
+		name    string
+		opts    Options
+		sameNet bool
+	}{
+		{"the fence", Options{}, false},
+		{"a fence that keeps the network", Options{KeepNetwork: true}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			log := filepath.Join(t.TempDir(), "ns")
+			child := []string{"--", os.Args[0], "-test.run=^TestNamespaceProbe$"}
+			ns := fenceNamespaces(t, tc.opts)
+			extra := []string{nsLogEnv + "=" + log}
+			// The services log is never written here (no services declared).
+			if code := runEntryNS(t, ns, child, os.Getenv("PATH"), filepath.Join(t.TempDir(), "none"), extra); code != 0 {
+				t.Fatalf("the entry exited %d, want the probe's own 0", code)
+			}
+			got := map[string]string{}
+			for _, line := range strings.Split(strings.TrimSpace(readLog(t, log)), "\n") {
+				if k, v, ok := strings.Cut(line, "="); ok {
+					got[k] = v
+				}
+			}
+			if got["net"] == "" || got["pid"] == "" {
+				t.Fatalf("the probe wrote no namespace identities: %q", readLog(t, log))
+			}
+			if same := got["net"] == nsIdentity(t, "net"); same != tc.sameNet {
+				t.Errorf("the child's network namespace identity is %s (same as the caller's: %v), want same = %v", got["net"], same, tc.sameNet)
+			}
+			if got["pid"] == nsIdentity(t, "pid") {
+				t.Errorf("the child shares the caller's PID namespace (%s): every fence has one of its own", got["pid"])
+			}
+		})
+	}
+}
+
+// nsIdentity is this process's own namespace identity, read the way the probe
+// child reads its own.
+func nsIdentity(t *testing.T, name string) string {
+	t.Helper()
+	id, err := os.Readlink("/proc/self/ns/" + name)
+	if err != nil {
+		t.Skipf("no /proc/self/ns/%s on this machine: %v", name, err)
+	}
+	return id
 }
 
 func writeScript(t *testing.T, path, body string) {
