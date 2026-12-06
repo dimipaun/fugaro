@@ -39,7 +39,8 @@ import { describe, expect, it } from 'vitest'
 import { decodeSnapshot } from '../../src/shared/schema'
 import type { LiveDocument } from '../../src/shared/schema'
 import { displayRuns } from '../../src/shared/shortid'
-import { BurnHistory, buildLiveModel, renderLive, runStateOf } from '../../src/renderer/screens/live'
+import { shortRepos } from '../../src/shared/repos'
+import { BurnHistory, buildLiveModel, renderLive, runStateOf, LIVE_REPOS_MAX } from '../../src/renderer/screens/live'
 import type { LiveFactory, ScreenElement } from '../../src/renderer/screens/live'
 
 /**
@@ -201,5 +202,25 @@ describe('the live tab against watch', () => {
       expect(row.line.includes('LOST'), `${row.ending} and LOST`).toBe(state === 'lost')
       expect(row.line.includes('QUEUED'), `${row.ending} and QUEUED`).toBe(state === 'queued')
     })
+  })
+
+  it('repos cells follow watch', () => {
+    const document = theDocument()
+    const tree = theTree()
+    const rows = buildLiveModel(document, new BurnHistory()).repos.flatMap((repo) => repo.runs)
+    // The REPOS cell is shortRepos over the row's own all_repos at
+    // LIVE_REPOS_MAX (C-REPOS, FL6), so the console and the CLI answer one rule
+    // (docs/console-fixes-dec/contract-repos.md): a run the CLI writes as o/api,
+    // o/web, o/db and o/ui is drawn `api, web +2`.
+    const want = rows.map((row) => shortRepos(row.allRepos[0] ?? '', row.allRepos.slice(1), LIVE_REPOS_MAX))
+    expect(cells(tree, 'live-run-repos').map((cell) => cell.textContent)).toEqual(want)
+    // The acceptance row itself: the fixture holds a run whose registry entry
+    // named three context repositories, and its cell is the contract's example,
+    // with the whole list readable on hover (FL6: the count is never the only
+    // place a repository can be read).
+    const at = document.runs.findIndex((run) => run.allRepos.length === 4)
+    expect(at).toBeGreaterThanOrEqual(0)
+    expect(cells(tree, 'live-run-repos')[at]?.textContent).toBe('api, web +2')
+    expect(cells(tree, 'live-run-repos')[at]?.getAttribute('title')).toBe('o/api, o/web, o/db, o/ui')
   })
 })
