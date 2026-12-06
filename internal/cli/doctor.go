@@ -2219,7 +2219,7 @@ func projectAccountStoredCheck(lc *localcfg.Config, project []gcp.SecretInfo, pr
 	// has stored nothing is exactly the state this check must report.
 	if !projectOK {
 		return &doctorCheck{ID: "project-account-stored", Severity: "warning",
-			Problem: problem(fmt.Sprintf("could not list the project's secrets, so whether the token of its Claude account job(s) is stored could not be checked: %s",
+			Problem: problem(fmt.Sprintf("could not list the project's secrets, so whether the token of its Claude account(s) is stored could not be checked: %s",
 				strings.Join(reach, "; "))),
 			Fix: "rerun doctor with Secret Manager reachable and your credentials available, or check by hand: " + selfCommand() + " secrets ls --project-wide"}
 	}
