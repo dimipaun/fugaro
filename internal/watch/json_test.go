@@ -24,7 +24,7 @@ func TestWatchJSONFlatOrder(t *testing.T) {
 	}
 	run := func(id string, started int) RunRow {
 		return RunRow{Run: id, Title: id, Stage: "implement", Round: "1",
-			Verify: "-", Models: "-", Mode: "-", From: "-", Source: "-", Auth: "api",
+			Verify: "-", Models: "-", Mode: "-", From: "-", Source: "-",
 			Health: HealthOK, Deadline: DeadlineOK, StartedAt: at(started)}
 	}
 	v := View{Now: t0, Repos: []RepoBlock{
@@ -337,5 +337,52 @@ func TestWatchJSONCarriesLeasedUSD(t *testing.T) {
 	}
 	if !strings.Contains(string(data), `"leased_usd":0`) {
 		t.Fatalf("a document with nothing leased does not carry leased_usd:0:\n%s", data)
+	}
+}
+
+// TestWatchJSONKeepsTheAuthMark: runs[].auth stays a required member and always
+// carries the mark "-" (its D3070 meaning; D3763 keeps it while the auth mode is
+// retired). A registry entry that still names a mode -- an older image's write,
+// here `cascade` -- reaches no reader as a mode, and the console decodes the
+// member as required, so dropping it would break every deployed console.
+//
+// Mutation (leaving the member off JSONRun): a release-behind console refuses
+// the document. Mutation (writing the entry's value): the row below is
+// "cascade".
+func TestWatchJSONKeepsTheAuthMark(t *testing.T) {
+	s := newState(t)
+	put(t, s, SrcAgents, "/", `{"acme%2Fapp":{"r1":`+agent("acme/app", "an old entry", `,"auth":"cascade"`)+`}}`, t0)
+	doc := BuildJSON("aurora", Build(s, t0, Config{}))
+	if len(doc.Runs) != 1 {
+		t.Fatalf("runs = %+v, want the one row", doc.Runs)
+	}
+	if doc.Runs[0].Auth != "-" {
+		t.Fatalf("runs[0].auth = %q, want the mark \"-\" for every run", doc.Runs[0].Auth)
+	}
+}
+
+// TestOlderOAuthEntryStaysNotional: retiring the auth mark must not drop the
+// notional state of a run an older image recorded. `notional` is derived from
+// the registry entry's own `auth` (build.go's runRow), so an entry that still
+// says `oauth` keeps it while its JSON `auth` member is the mark; a new run,
+// whose entry writes no auth, is not notional.
+//
+// Mutation (deriving Notional from the row's JSON auth, now always "-"): r1
+// loses its flag and its spent dollars read as billed.
+func TestOlderOAuthEntryStaysNotional(t *testing.T) {
+	s := newState(t)
+	put(t, s, SrcAgents, "/", `{"acme%2Fapp":{
+	 "r1":`+agent("acme/app", "an old oauth entry", `,"auth":"oauth","spent":2000000`)+`,
+	 "r2":`+agent("acme/app", "a new entry", `,"spent":2000000`)+`}}`, t0)
+	doc := BuildJSON("aurora", Build(s, t0, Config{}))
+	rows := map[string]JSONRun{}
+	for _, r := range doc.Runs {
+		rows[r.Run] = r
+	}
+	if !rows["r1"].Notional || rows["r1"].Auth != "-" {
+		t.Fatalf("r1 = %+v, want the mark and the oauth entry's notional state", rows["r1"])
+	}
+	if rows["r2"].Notional || rows["r2"].Auth != "-" {
+		t.Fatalf("r2 = %+v, want the mark and no notional for a run with no auth", rows["r2"])
 	}
 }

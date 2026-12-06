@@ -34,7 +34,7 @@ func TestWatchShowsAPausedRun(t *testing.T) {
 	v := View{Now: now, Day: "2026-11-24", Mode: "enforce", Conn: Connection{Kind: ConnLive},
 		Repos: []RepoBlock{{Slug: "acme-app", Name: "acme/app", Runs: []RunRow{
 			{Run: live, Slug: "acme-app", Title: "a run still going", Stage: "implement", Round: "1",
-				Verify: "-", Models: "sonnet", Auth: "api", HasAge: true, Age: time.Minute},
+				Verify: "-", Models: "sonnet", HasAge: true, Age: time.Minute},
 		}}}}
 	v = MergeFinished(v, Config{}, []FinishedRun{{
 		Run: paused, Slug: "acme-app", Title: "the run that ran out of chain",

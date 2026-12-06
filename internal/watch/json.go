@@ -87,7 +87,11 @@ type JSONRun struct {
 	Verify   string   `json:"verify"`
 	Models   string   `json:"models"`
 	Recipe   string   `json:"recipe,omitempty"`
-	Auth     string   `json:"auth"`
+	// Auth is the run's auth member, always the mark "-": the member stays
+	// required with its D3070 meaning while the auth mode is retired, so a
+	// release-behind console still decodes the document (D3763). Notional,
+	// below, is the one fact an older entry's `auth` still states.
+	Auth string `json:"auth"`
 	// Mode is the rigor mode the run resolved and From is the layer that won
 	// it (runstore.RigorRecord's Mode and From, which the run writes into its
 	// registry entry and this document reads back from there; rigor-modes plan
@@ -400,7 +404,7 @@ func BuildJSON(project string, v View) JSONDoc {
 		repo := names[run.Slug]
 		j := JSONRun{Run: run.Run, Slug: safetext.Strip(run.Slug), Repo: repo, AllRepos: rowRepos(run, repo),
 			Title: run.Title, Stage: run.Stage, Round: run.Round,
-			Verify: run.Verify, Models: run.Models, Recipe: run.Recipe, Auth: run.Auth, Notional: run.Notional, Halted: run.Halted,
+			Verify: run.Verify, Models: run.Models, Recipe: run.Recipe, Auth: "-", Notional: run.Notional, Halted: run.Halted,
 			Mode: run.Mode, From: run.From, Source: run.Source,
 			Health:      [...]string{HealthOK: "ok", HealthSilent: "silent", HealthLost: "lost"}[run.Health],
 			Deadline:    [...]string{DeadlineOK: "ok", DeadlineNear: "near", DeadlineOver: "over"}[run.Deadline],
