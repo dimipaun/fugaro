@@ -224,16 +224,14 @@ func (t *catalogCheckTarget) readBaseDigest(ctx context.Context) {
 // catalogRecordRelease is the release the record's own base image names, "" for
 // a base that names none of ours: the binary that wrote a record's unprefixed
 // template salt covered its own release with it, so this is what the check
-// recomputes that salt from (D3468).
+// recomputes that salt from (D3468), and what its base-release trigger compares
+// with the job's own base (imagecheck.CatalogInputs.BaseRelease).
 func catalogRecordRelease(rec *imagecheck.CatalogRecordState) string {
 	if rec == nil {
 		return ""
 	}
-	m := baseRefReleaseRE.FindStringSubmatch(rec.BaseRef)
-	if m == nil {
-		return ""
-	}
-	return m[2]
+	rel, _ := releaseOf(rec.BaseRef)
+	return rel
 }
 
 // catalogEvaluation is one entry's decision and what it was made from.
@@ -457,6 +455,7 @@ func (t *catalogCheckTarget) evaluate(ctx context.Context, e config.Entry, r cat
 			}
 		}
 	}
+	baseRelease, _ := releaseOf(t.base)
 	ev.inputs = imagecheck.CatalogInputs{
 		Entry: e.Name, Record: ev.rec, LastCheck: ev.prev, LastBuildStatus: ev.lastStatus,
 		DefinitionSHA256: ev.definitionSHA256, ContextSHA256: ev.contextSHA256,
@@ -468,8 +467,12 @@ func (t *catalogCheckTarget) evaluate(ctx context.Context, e config.Entry, r cat
 		// recomputed from.
 		TemplateSalt: gcp.TemplateSalt(Version),
 		// The release the record's own base names: its unprefixed salt covers
-		// it, so it is what the check recomputes that salt from (D3468).
+		// it, so it is what the check recomputes that salt from (D3468), and
+		// the release the job's own base names is what that record is compared
+		// against, so an entry the release behind built is rebuilt (D3446's
+		// 2026-12-05 amendment).
 		RecordRelease: catalogRecordRelease(ev.rec),
+		BaseRelease:   baseRelease,
 		Epoch:         imagecheck.BaseEpoch,
 		BaseRef:       t.base, BaseDigest: t.baseDigest,
 		// The lockfiles trigger is the one trigger this job cannot evaluate: it
