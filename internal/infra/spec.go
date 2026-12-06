@@ -1561,21 +1561,21 @@ func SecretMounts(gitSecret string, cfg *config.Config, name, token string, w co
 }
 
 // WorkflowAccounts is every Claude account a run of this repository may go out
-// on: the default account, which is the one account the infra plans a job for
-// and the one a run takes when its launch names no other.
+// on: the unsuffixed default account first, then the allow-list's admitted
+// names the installation declares a credential for.
 //
-// It was the configuration's own answer per auth — the allow-list's accounts
-// under oauth, the default and the mix's stage accounts under api-key — and the
-// accounts it named went with the key that named them (R1). The callers outside
-// this package keep asking it, and the question they ask is unchanged: the
-// credentials service's bundle readiness gate requires the bundle to hold a
-// token for EVERY account of this list (init_credentials.go's
-// credentialsBundleServes), because a launch may name another allow-listed
-// account with --token, and the service refuses a run whose account it holds no
-// credential for — and `fugaro update`'s routing report narrates the same
-// accounts (repoAuthSources). cfg, lc and repo stay in the signature for them.
+// It was the configuration's own answer per auth, and the arm the key selected
+// is the one that went with it (R1). What is left is the arm that never read
+// the auth at all, and it is the one the callers need: the credentials
+// service's bundle readiness gate requires the bundle to hold a token for EVERY
+// account of this list (init_credentials.go's credentialsBundleServes), because
+// a launch may name another allow-listed account with --token and the service
+// refuses a run whose account it holds no credential for — and `fugaro update`'s
+// routing report narrates the same accounts (repoAuthSources). It is not the
+// job set: the infra plans one job per workflow, on the default account (JX7).
+// cfg stays in the signature for those callers.
 func WorkflowAccounts(cfg *config.Config, lc *localcfg.Config, repo string) []string {
-	return []string{config.DefaultClaudeAccount}
+	return config.ClaudeAccountTokenNames(lc.Credentials, config.AllowedClaudeAccounts(lc.ClaudeAccounts, repo))
 }
 
 // RequiredSecrets is every logical secret name the jobs of repo's workflows
