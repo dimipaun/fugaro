@@ -337,6 +337,10 @@ def job_envs(repo):
 def job_doc(repo):
     name = job_name(repo)
     labels = {} if mode == "no-repo-label" else {"fugaro_repo": name}
+    if mode == "wrong-repo-label":
+        # A job whose label is another repository's slug: the check cross-checks
+        # it against the slug the installation derives and must not prefer either.
+        labels = {"fugaro_repo": "someone-else-0123456789abcdef"}
     return {"apiVersion": "run.googleapis.com/v1", "kind": "Job",
             "metadata": {"name": name, "labels": labels, "updateTime": "2026-11-17T09:00:00.000000Z"},
             "spec": {"template": {"spec": {"template": {"spec": {
@@ -364,6 +368,7 @@ def shared_job_doc():
                     {"name": "FUGARO_HOME", "value": "/home/fugaro"}]}],
                 "serviceAccountName": "fugaro-p-standard@fugaro-dev.iam.gserviceaccount.com"}}}}}}
 
+def execution_doc(repo, name):
     """One execution of a repository's job, as `gcloud run jobs executions
     describe` answers it: `kind: Execution` with its containers at
     spec.template.spec.containers — and NO serviceAccountName, which is what a
@@ -880,32 +885,59 @@ test_a_development_build_is_a_failure() {
   expect_contains "$out" "a development build is not the release" "development build: the reason"
 }
 
-# A repository whose own jobs could not be read at all: the record is keyed by
-# the slug those jobs carry, so no record is read — and every row that needed it
-# says it could not be measured rather than reading mounts off a list nobody
-# wrote.
-test_a_job_list_that_could_not_be_read_leaves_the_rows_unmeasured() {
+# A job list that could not be read at all is not the record's business: the slug
+# the record is read at comes from the installation's own answer about its
+# enrolment and from no job, so the two records are still read — and the rows that
+# really did need the list (the mounts, and the second repository's own
+# environment) say by name that they could not be, rather than reading mounts off
+# a list nobody wrote.
+test_a_job_list_that_could_not_be_read_leaves_the_rows_that_need_it_unmeasured() {
   local dir=$work/nojobs
   prepare "$dir"
   run194 "$dir" FAKE_GCLOUD_MODE=jobs-list-fails
   expect_status "$status" 2 "no job list: the verdict"
-  expect_contains "$out" "FACT record: INFO" "no job list: the record row could not be measured"
+  expect_contains "$out" "FACT record: PASS" "no job list: the record is read by its slug and not off the list"
+  expect_contains "$out" "FACT slug: PASS" "no job list: the slug row, whose cross-check was skipped"
   expect_contains "$out" "gcloud run jobs list exited non-zero" "no job list: the reason"
-  expect_contains "$out" "FACT no-mounts: INFO" "no job list: the no-mounts row was not measured either"
-  expect_contains "$out" "FACT served: INFO" "no job list: the served row was not measured"
+  expect_contains "$out" "FACT no-mounts: INFO" "no job list: the no-mounts row was not measured"
+  expect_contains "$out" "FACT other: INFO" "no job list: the second repository's jobs were not read either"
   expect_absent "$out" "FAIL" "no job list: nothing FAILed — an unmeasured row is INFO"
   expect_contains "$out" "CHECK 194 RESULT END (exit 2)" "no job list: the end line"
-  if [ -s "$dir/logs/curl.calls" ]; then fail "no job list: a record was read anyway"; fi
+  local curls
+  curls=$(cat "$dir/logs/curl.calls")
+  expect_contains "$curls" "creds/workflowsecrets/edgeappinc-fugarosandbox-0123456789abcdef.json" "no job list: the record under test, at its slug"
+  expect_contains "$curls" "creds/workflowsecrets/dimipaun-fugarosandbox-0123456789abcdef.json" "no job list: the second repository's record, at its slug"
 }
 
-test_a_job_without_the_repo_label_leaves_the_record_unmeasured() {
+# A job of the repository that carries NO `fugaro_repo` label is the state of a
+# repository served by the installation's shared profile job (docs/job-model/),
+# and it is not the record's key: the label is a cross-check of the slug the
+# installation derives, so its absence leaves that row — and every row read off
+# the record — measured.
+test_a_job_carrying_no_repo_label_leaves_every_row_measured() {
   local dir=$work/nolabel
   prepare "$dir"
   run194 "$dir" FAKE_GCLOUD_MODE=no-repo-label
-  expect_status "$status" 2 "no label: the verdict"
-  expect_contains "$out" "FACT record: INFO" "no label: the record row"
-  expect_contains "$out" "carries its 'fugaro_repo' label" "no label: the reason"
-  expect_contains "$out" "run 'fugaro update', then this check again" "no label: the fix"
+  expect_status "$status" 0 "no label: the verdict"
+  expect_contains "$out" "FACT record: PASS" "no label: the record was read by its slug"
+  expect_contains "$out" "FACT other: PASS" "no label: the second repository's record was read too"
+  expect_contains "$out" "FACT slug: PASS" "no label: the slug row passes on the derived slug alone"
+  expect_contains "$out" "No job of the repository carries a 'fugaro_repo' label to cross-check it against" "no label: the row says which cross-check was not made"
+  expect_absent "$out" "FAIL" "no label: nothing FAILed"
+}
+
+# The cross-check itself: a job whose `fugaro_repo` label is NOT the slug the
+# installation derives is two answers about one repository, and neither may be
+# preferred silently — a job carrying another repository's slug is one a run of
+# that repository lands on, which is a finding about the installation.
+test_a_job_label_that_is_not_the_derived_slug_is_a_failure() {
+  local dir=$work/wronglabel
+  prepare "$dir"
+  run194 "$dir" FAKE_GCLOUD_MODE=wrong-repo-label
+  expect_status "$status" 1 "wrong label: the verdict"
+  expect_contains "$out" "FACT slug: FAIL" "wrong label: the row"
+  expect_contains "$out" "writes 'fugaro_repo: someone-else-0123456789abcdef'" "wrong label: the label it read"
+  expect_contains "$out" "task.Slug" "wrong label: the reading the slug comes from"
 }
 
 # The record is READ and never written, and it is read at the key `fugaro update
@@ -1333,8 +1365,9 @@ t test_an_agent_session_is_refused
 t test_the_inputs_guard
 t test_a_config_that_does_not_name_the_installation_is_refused
 t test_a_development_build_is_a_failure
-t test_a_job_list_that_could_not_be_read_leaves_the_rows_unmeasured
-t test_a_job_without_the_repo_label_leaves_the_record_unmeasured
+t test_a_job_list_that_could_not_be_read_leaves_the_rows_that_need_it_unmeasured
+t test_a_job_carrying_no_repo_label_leaves_every_row_measured
+t test_a_job_label_that_is_not_the_derived_slug_is_a_failure
 t test_the_record_is_never_read_at_a_name_shaped_path
 t test_a_second_repository_with_no_job_of_its_own_is_read_by_its_slug
 t test_the_slugs_survive_a_status_that_exits_nonzero
