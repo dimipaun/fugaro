@@ -670,13 +670,16 @@ func TestUpdateUnitOptsTheProjectIn(t *testing.T) {
 	}
 	e.path = path
 	unitFileAt(t, previousTemplate, time.Now())
-	res, _ := runUnitStage(t, e, newUpdateUnitStage(e))
+	res, out := runUnitStage(t, e, newUpdateUnitStage(e))
 	lc, err := localcfg.Load(path)
 	if err != nil {
 		t.Fatalf("the config the step wrote cannot be read back: %v", err)
 	}
 	if !lc.OrchestratorDaemon {
 		t.Errorf("the step re-rendered the unit and left the project out of the daemon's opt-in:\n%s", readFile(t, path))
+	}
+	if !strings.Contains(out, optInKey) {
+		t.Errorf("the plan line of a re-render does not name the opt-in write beside it:\n%s", out)
 	}
 	if !strings.Contains(res.Stages[0].Detail, "opt") {
 		t.Errorf("the step's own line does not say the project was opted in: %q", res.Stages[0].Detail)

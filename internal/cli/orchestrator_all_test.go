@@ -251,3 +251,18 @@ func TestOrchestratorAllStopsWhenTheBinaryMovesOn(t *testing.T) {
 	}
 	<-stopped
 }
+
+// TestOpenBudgetForRefusesHTTP2Debug: the seam the supervisor opens each
+// project's database through takes a config rather than selecting one, so it
+// never passes through openBudgetDB's own refusal and has to make it itself.
+// GODEBUG=http2debug makes Go print HTTP/2 headers — the OAuth bearer token of
+// the person's own ADC — to stderr, which the login unit now keeps in a log
+// file, and GODEBUG is read before main runs: the refusal comes before anything
+// is opened, so nothing is read and nothing is written.
+func TestOpenBudgetForRefusesHTTP2Debug(t *testing.T) {
+	t.Setenv("GODEBUG", "http2debug=2")
+	_, err := openBudgetFor(context.Background(), &localcfg.Config{Name: "aurora"})
+	if err == nil || !strings.Contains(err.Error(), "http2debug") {
+		t.Fatalf("openBudgetFor err = %v, want the GODEBUG refusal before the database is opened", err)
+	}
+}

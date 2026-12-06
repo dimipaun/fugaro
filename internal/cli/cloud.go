@@ -421,6 +421,14 @@ func openBudgetDB(ctx context.Context, o cloudOptions) (*localcfg.Config, *rtdb.
 // nothing selecting one (selectProject, the failure that crash-looped the unit)
 // is exactly what it must not run.
 func openBudgetFor(ctx context.Context, lc *localcfg.Config) (*rtdb.Client, error) {
+	// Before the database is opened, as openBudgetDB does: this door takes a
+	// config rather than selecting one, so it never passes through the door
+	// that carries the refusal, and GODEBUG=http2debug makes Go print the
+	// OAuth bearer token of the person's own ADC to stderr — which the login
+	// unit's log file now keeps (refuseHTTP2Debug).
+	if err := refuseHTTP2Debug(os.Getenv); err != nil {
+		return nil, err
+	}
 	_, db, err := budgetDBFor(ctx, lc)
 	if err != nil {
 		return nil, err

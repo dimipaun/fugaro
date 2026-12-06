@@ -325,7 +325,7 @@ func unitStepRead(e *initEngine, door unitDoor) (service.Unit, initflow.Status, 
 	if door == unitDoorUpdate && unitRepointsTheProgram(u, binary, was) && !unitMayNameThisBinary(binary) {
 		return u, initflow.Status{State: initflow.Skipped, Detail: unitStepLeavesAnotherProgram(u, binary, was)}, nil
 	}
-	return u, unitStepTodo(e, door, false, unitStepRerenderDetail(u, binary, was)), nil
+	return u, unitStepTodo(e, door, false, unitStepRerenderDetail(u, binary, was, optInMissing(e.path))), nil
 }
 
 // unitStepInstallDetail is the plan line of the first unit on a machine that has
@@ -380,17 +380,22 @@ func unitOtherProgramPath(u service.Unit, binary, was string) (string, bool) {
 // unitStepRerenderDetail is the plan line of a re-render. It names what changed
 // — the template, the program the unit runs (both paths when it is the
 // program), or the unit's own shape when the file on disk is one of the
-// one-project units this release converted (unitServesEveryProject) — and the
-// one property of the write a reader has to know: it stays under their own
-// home.
-func unitStepRerenderDetail(u service.Unit, binary, was string) string {
+// one-project units this release converted (unitServesEveryProject) — the
+// opt-in this run writes beside the file when the project has none yet (opted),
+// and the one property of the write a reader has to know: it stays under their
+// own home.
+func unitStepRerenderDetail(u service.Unit, binary, was string, opted bool) string {
 	what := "the template changed"
 	if old, ok := unitOtherProgramPath(u, binary, was); ok {
 		what = "it named " + safetext.Field(old) + " and now names " + safetext.Field(binary) + ", the fugaro this run is"
 	} else if !unitServesEveryProject(was) {
 		what = "it ran a daemon for one project and now serves every project this machine opts in (`orchestrator run --all`)"
 	}
-	return "re-renders the login unit at " + safetext.Field(u.Path) + ": " + what +
+	optIn := ""
+	if opted {
+		optIn = ", and writes `orchestrator_daemon: true` into this project's config, which is what makes the re-rendered unit serve it"
+	}
+	return "re-renders the login unit at " + safetext.Field(u.Path) + ": " + what + optIn +
 		", and it is one file under your home — no system path, no root, no sudo and no network"
 }
 
