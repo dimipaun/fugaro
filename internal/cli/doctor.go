@@ -28,7 +28,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget/rules"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
-	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/imagecheck"
 	"github.com/dimipaun/fugaro/internal/infra"
@@ -2048,54 +2047,33 @@ func claudeAccountsStoredCheck(lc *localcfg.Config, repo string, listed []secret
 		Fix:     strings.Join(cmds, "; ")}
 }
 
-// projectAccountJob is one shared job a profile serves for a Claude account:
-// the (profile, provider, account) triple's own job name, the account the job
-// holds the token of, and the repositories that account's token may be used
-// by. It is the join config.ProjectJobAccounts and
-// config.ProjectJobTokenAccount make — the same one internal/infra deploys
-// the job with, internal/cli launches into and internal/runner re-checks
-// (design project-named-oauth-tokens §4.4, D9) — read here off the local
-// config, which is where a profile's accounts and an account's repositories
-// are written.
+// projectAccountJob is one Claude account a profile serves, read off the local
+// config: the profile, the account, the token container the installation
+// stores for it, and the repositories that token may be used by. It is the
+// join config.ProjectJobAccounts and config.ProjectJobTokenAccount make, read
+// here off the local config, which is where a profile's accounts and an
+// account's repositories are written. It names no job: under the job model a
+// named account is never a job axis (spec item 4), so the account is served by
+// the profile's shared jobs and no job name is derived for it.
 type projectAccountJob struct {
-	Profile string   // the profile whose job set this entry is
+	Profile string   // the profile that serves this account
 	Account string   // the account as the policy's accounts block spells it ("default" included)
-	Job     string   // gcp.ProjectJobName(profile, provider, account)
-	Token   string   // config.ClaudeAccountSecret(account): the container the job mounts
+	Token   string   // config.ClaudeAccountSecret(account): the container the account's value lives in
 	Repos   []string // the account's own repositories, as the local config writes them
 	Source  string   // the key those repositories are written in
-	// ReviewJob is the review-only variant of Job (design
-	// docs/cloud-senior-review, CSR7): the second job the same axis deploys,
-	// with its own service account and no secret. It is named by the census
-	// because it is a job of this installation's job set — an owner reading
-	// the reach of a job the installation deploys reads the set that is
-	// deployed, not the coding jobs alone — and it is named with no token,
-	// because it mounts nothing: there is no container of its own for the
-	// owner to store.
-	ReviewJob string
 	// NoAccountJob is true when the account rides the profile's no-account
-	// job rather than one of its own: the default account's case (D5), the
-	// one account whose token is mounted into a job whose name does not carry
-	// it.
+	// list rather than a named entry: the default account's case (D5).
 	NoAccountJob bool
 }
 
-// projectAccountJobs is every shared job the project's profiles serve for a
-// Claude account, sorted by job name: one entry per (profile, provider,
-// account) triple a deploy builds — each profile's no-account job when it
-// lists the default account, plus one job per named account it lists — with
-// the token that job mounts, the repositories that token may be used by, and
-// the review-only variant the same triple deploys (CSR7).
+// projectAccountJobs is every Claude account the project's profiles serve,
+// sorted by profile then account: one entry per account a profile lists,
+// with the token container the installation stores and the repositories that
+// token may be used by.
 //
-// A profile that lists no account contributes nothing: its no-account job
-// carries no Claude token, and an installation that uses no accounts gets no
-// check at all from this (the same silence claudeAccountsStoredCheck keeps).
-//
-// The review variant is named rather than counted: it is the triple's second
-// job (CSR7), so the census is the job set the installation deploys, but it
-// mounts no secret at all (O1) — no token of the account's, no App key, no
-// signing key — so it is no job this check can ask the project's secrets
-// about, and its entry carries the variant's name and no container.
+// A profile that lists no account contributes nothing: an installation that
+// uses no accounts gets no check at all from this (the same silence
+// claudeAccountsStoredCheck keeps).
 //
 // The two halves come from the local config rather than from the published
 // policy, because that is the document doctor can read on a machine that has
@@ -2109,23 +2087,15 @@ func projectAccountJobs(lc *localcfg.Config) []projectAccountJob {
 		for _, account := range config.ProjectJobAccounts(pr) {
 			token, serves := config.ProjectJobTokenAccount(pr, account)
 			if !serves {
-				// The job holds no Claude token: a no-account job of a
-				// profile that does not list the default account.
 				continue
 			}
 			j := projectAccountJob{
-				Profile: name, Account: token, Job: gcp.ProjectJobName(name, pr.Provider, account),
+				Profile: name, Account: token,
 				// The container the account's value lives in, which is what this
 				// check asks about and what doctorAccountStore's fix stores: a
 				// key credential's own derived name, a Claude account's token
-				// container otherwise (config.CredentialValueSecret). A key
-				// credential rides no job of the account's own — the profile's
-				// list is what serves a token, and no profile lists a key
-				// (accounts_add.go) — so this arm's only reachable case is a
-				// config written by hand, and there the container is still the
-				// credential's.
+				// container otherwise (config.CredentialValueSecret).
 				Token: config.CredentialValueSecret(lc.Credentials, token), NoAccountJob: account == "",
-				ReviewJob: credsvc.ReviewJobName(name, pr.Provider, infra.ReviewVariantAccount(account)),
 			}
 			if token == config.DefaultClaudeAccount {
 				// The default account is not definable in claude_accounts
@@ -2141,20 +2111,21 @@ func projectAccountJobs(lc *localcfg.Config) []projectAccountJob {
 			out = append(out, j)
 		}
 	}
-	slices.SortFunc(out, func(a, b projectAccountJob) int { return strings.Compare(a.Job, b.Job) })
+	slices.SortFunc(out, func(a, b projectAccountJob) int {
+		if c := strings.Compare(a.Profile, b.Profile); c != 0 {
+			return c
+		}
+		return strings.Compare(a.Account, b.Account)
+	})
 	return out
 }
 
-// projectAccountReach is one account job's reach, as one line: which job it
-// is, which account and container it holds, and the repositories that token
-// may be used by — and beside them the job's review-only variant, which holds
-// no token and mounts no secret at all (CSR7, O1). The variant is on the line
-// because the two jobs are deployed together and read apart: an owner who took
-// the coding job's line for the whole of what the installation deploys would
-// be reading a job set that is not there. The list is spelled the way the local
-// config writes it (a slug, owner/name); the policy qualifies each entry with
-// the job's provider when it is published (projectpolicy.DeriveAccounts), and
-// `fugaro project policy show` prints that node.
+// projectAccountReach is one account's reach, as one line: which profile and
+// account it is, which token container it holds, and the repositories that
+// token may be used by. The list is spelled the way the local config writes it
+// (a slug, owner/name); the policy qualifies each entry with the profile's
+// provider when it is published (projectpolicy.DeriveAccounts), and `fugaro
+// project policy show` prints that node.
 func projectAccountReach(j projectAccountJob) string {
 	repos := "none"
 	if len(j.Repos) > 0 {
@@ -2164,12 +2135,8 @@ func projectAccountReach(j projectAccountJob) string {
 		}
 		repos = strings.Join(printable, ", ")
 	}
-	review := ""
-	if j.ReviewJob != "" {
-		review = fmt.Sprintf(", review job %s mounts no secret", pluginwire.Printable(j.ReviewJob))
-	}
-	return fmt.Sprintf("%s (profile %s, account %s, token %s, repositories %s in %s%s)",
-		j.Job, pluginwire.Printable(j.Profile), pluginwire.Printable(j.Account), j.Token, repos, j.Source, review)
+	return fmt.Sprintf("profile %s, account %s, token %s, repositories %s in %s",
+		pluginwire.Printable(j.Profile), pluginwire.Printable(j.Account), j.Token, repos, j.Source)
 }
 
 // defaultAccountNote is the sentence doctor owes the owner about a profile
@@ -2191,8 +2158,8 @@ func defaultAccountNote(jobs []projectAccountJob) string {
 		if j.Account != config.DefaultClaudeAccount || !j.NoAccountJob {
 			continue
 		}
-		lines = append(lines, fmt.Sprintf("note: the profile %s lists the default Claude account, whose token %s rides its no-account job %s: every run of that job holds it, including a run whose agent.auth is not oauth",
-			pluginwire.Printable(j.Profile), j.Token, j.Job))
+		lines = append(lines, fmt.Sprintf("note: the profile %s lists the default Claude account, whose token %s is served to every run of the profile's jobs, including a run whose agent.auth is not oauth",
+			pluginwire.Printable(j.Profile), j.Token))
 	}
 	return strings.Join(lines, "; ")
 }
@@ -2262,7 +2229,7 @@ func projectAccountStoredCheck(lc *localcfg.Config, project []gcp.SecretInfo, pr
 		if have[j.Token] {
 			continue
 		}
-		missing = append(missing, fmt.Sprintf("%s (profile %s, account %s, token %s)", j.Job,
+		missing = append(missing, fmt.Sprintf("profile %s, account %s, token %s",
 			pluginwire.Printable(j.Profile), pluginwire.Printable(j.Account), j.Token))
 		if j.Account == config.DefaultClaudeAccount {
 			// The default account has no `accounts add` form: "default" is
@@ -2276,11 +2243,11 @@ func projectAccountStoredCheck(lc *localcfg.Config, project []gcp.SecretInfo, pr
 	}
 	if len(missing) == 0 {
 		return &doctorCheck{ID: "project-account-stored", OK: true, Severity: "info",
-			Problem: problem(fmt.Sprintf("the project's Claude account job(s), with the repositories each one's token may be used by: %s", strings.Join(reach, "; "))),
-			Fix:     "an account job mounts its account's token by a static secret_env entry, so its container is the project-wide copy: 'fugaro secrets set TOKEN --project-wide' stores it, and a repository copy does not reach the job. The launch gate refuses an OAuth run whose account the profile does not serve and a repository the account's list does not cover, and the runner re-decides both on its own. The jobs above are Cloud Run jobs like any other: the launcher-jobs line reports a launcher's own reach over them"}
+			Problem: problem(fmt.Sprintf("the project's Claude account(s), with the repositories each one's token may be used by: %s", strings.Join(reach, "; "))),
+			Fix:     "the token's container is the project-wide copy: 'fugaro secrets set TOKEN --project-wide' stores it, and a repository copy does not reach a run. The launch gate refuses an OAuth run whose account the profile does not serve and a repository the account's list does not cover, and the runner re-decides both on its own"}
 	}
 	return &doctorCheck{ID: "project-account-stored",
-		Problem: problem(fmt.Sprintf("the Claude account job(s) %s mount a token with no stored version in the project's secrets: their runs start without the credential the job hands them",
+		Problem: problem(fmt.Sprintf("the Claude account(s) %s have a token with no stored version in the project's secrets: their runs start without the credential the profile serves them",
 			strings.Join(missing, ", "))),
 		Fix: strings.Join(cmds, "; ")}
 }

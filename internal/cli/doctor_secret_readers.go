@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 
@@ -12,7 +11,6 @@ import (
 	runapi "google.golang.org/api/run/v2"
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
-	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/localcfg"
@@ -422,12 +420,6 @@ func fugaroSecretReaderMembers(lc *localcfg.Config) map[string]bool {
 				continue
 			}
 			out[email(gcp.ServiceAccountID(slug, j.Workflow))] = true
-		}
-	}
-	for _, name := range slices.Sorted(maps.Keys(lc.Profiles)) {
-		pr := lc.Profiles[name]
-		for _, account := range config.ProjectJobAccounts(pr) {
-			out[email(gcp.ProjectServiceAccountID(name, pr.Provider, account))] = true
 		}
 	}
 	if lc.Terraform.Coordinator {
