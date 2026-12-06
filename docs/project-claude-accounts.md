@@ -661,8 +661,8 @@ radius (§1), and `accounts.<name>.allow_repos` plus the two gates are what boun
   job:** the check that would (the plan's own, `docs/project-centric/implementation-plan.md` Task 3.7)
   has not been run. A Bitbucket repository never reaches a shared job at all.
 - **No per-account budget dimension.** The budget schema is keyed by model, repository, project and
-  person, never by credential: an OAuth run adds to the notional (subscription, unbilled) counters,
-  and the account's own limits are Anthropic's, not Fugaro's
+  person, never by credential: a run on a named account adds to the notional (subscription,
+  unbilled) counters, and the account's own limits are Anthropic's, not Fugaro's
   ([named-oauth-tokens/spec.md](named-oauth-tokens/spec.md) §9).
 - **Unverified without a live check:** whether one account's token serves several concurrent runs
   comfortably (a sizing question, design §7 U3), and whether the account jobs' IAM members plan as
