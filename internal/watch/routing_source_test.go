@@ -40,16 +40,16 @@ func TestWatchPrintsADashForAuth(t *testing.T) {
 	}
 	// A run the table serves writes no auth, and its source says what it goes
 	// out on. A run that fell back carries the same member with the flag.
-	if rows["r1"].Auth != "-" || rows["r1"].Source != "pool:team" || rows["r1"].Fallback {
-		t.Fatalf("r1 = %+v, want no auth, pool:team and no fallback", rows["r1"])
+	if rows["r1"].Source != "pool:team" || rows["r1"].Fallback {
+		t.Fatalf("r1 = %+v, want pool:team and no fallback", rows["r1"])
 	}
-	if rows["r2"].Auth != "-" || rows["r2"].Source != "anthropic" || !rows["r2"].Fallback {
-		t.Fatalf("r2 = %+v, want no auth, anthropic and the fallback flag", rows["r2"])
+	if rows["r2"].Source != "anthropic" || !rows["r2"].Fallback {
+		t.Fatalf("r2 = %+v, want anthropic and the fallback flag", rows["r2"])
 	}
-	// A run the table does not serve keeps its auth and shows the dash for the
-	// source: absent is "not recorded", never "no source".
-	if rows["r3"].Auth != "api-key" || rows["r3"].Source != "-" || rows["r3"].Fallback {
-		t.Fatalf("r3 = %+v, want api-key and the dash for a run with no source", rows["r3"])
+	// A run the table does not serve shows the dash for the source: absent is
+	// "not recorded", never "no source".
+	if rows["r3"].Source != "-" || rows["r3"].Fallback {
+		t.Fatalf("r3 = %+v, want the dash for a run with no source", rows["r3"])
 	}
 	// The member is text a run wrote: the escape sequence is stripped like
 	// every other database-derived string of the row.
@@ -57,10 +57,10 @@ func TestWatchPrintsADashForAuth(t *testing.T) {
 		t.Fatalf("r4 source = %q, want the escape sequence dropped", rows["r4"].Source)
 	}
 
-	// --json carries the same two: `auth` as the dash, and `source` always
-	// present — a row the table does not serve carries "-", as stage, verify and
-	// mode do, so a reader never has to decide the absence of the member. The
-	// entry's `fallback` flag is the expanded detail's, not this document's: the
+	// --json carries the same two: `auth` always as the mark "-" — the entry's
+	// own value reaches no reader (D3763) — and `source` always present, so a
+	// reader never has to decide the absence of either member. The entry's
+	// `fallback` flag is the expanded detail's, not this document's: the
 	// contract fixes the source here and no other member (contract-table.md).
 	doc := BuildJSON("aurora", v)
 	got := map[string]JSONRun{}
@@ -68,13 +68,13 @@ func TestWatchPrintsADashForAuth(t *testing.T) {
 		got[r.Run] = r
 	}
 	if got["r1"].Auth != "-" || got["r1"].Source != "pool:team" {
-		t.Fatalf("r1 in --json = %+v, want no auth and pool:team", got["r1"])
+		t.Fatalf("r1 in --json = %+v, want the auth mark and pool:team", got["r1"])
 	}
 	if got["r2"].Source != "anthropic" || got["r2"].Auth != "-" {
-		t.Fatalf("r2 in --json = %+v, want no auth and anthropic", got["r2"])
+		t.Fatalf("r2 in --json = %+v, want the auth mark and anthropic", got["r2"])
 	}
-	if got["r3"].Source != "-" || got["r3"].Auth != "api-key" {
-		t.Fatalf("r3 in --json = %+v, want api-key and the dash", got["r3"])
+	if got["r3"].Source != "-" || got["r3"].Auth != "-" {
+		t.Fatalf("r3 in --json = %+v, want the auth mark and the dash", got["r3"])
 	}
 	data, err := json.Marshal(doc)
 	if err != nil {
@@ -87,17 +87,15 @@ func TestWatchPrintsADashForAuth(t *testing.T) {
 	}
 }
 
-// TestAServedOAuthRowStaysNotional (model-credentials-routing CS6): a run the
-// routing table serves writes no auth of its own, with one exception — an
-// `oauth` run keeps it — and this test is why. A live row's notional flag is
-// read off that member and nothing else, so a served subscription run whose
-// member was written as nothing would be drawn as paying billed dollars for
-// every call, with no error and no dash to explain it. The exception goes when
-// the entry's source, which is what the run really goes out on, can say the
-// same thing.
+// TestAServedOAuthRowStaysNotional (model-credentials-routing CS6): a run whose
+// registry entry still says `oauth` — an older image's write — keeps its
+// notional flag, read off that entry member and nothing else, so its spent
+// dollars are not drawn as billed with no error and no dash to explain it. The
+// run's JSON `auth` member is the mark either way (D3763).
 //
-// Mutation (the runner writes nothing for a served oauth run): the row below
-// loses its flag and its spent dollars read as billed.
+// Mutation (the runner writes nothing for a served oauth entry, or Notional is
+// derived from the JSON auth): the row below loses its flag and its spent
+// dollars read as billed.
 func TestAServedOAuthRowStaysNotional(t *testing.T) {
 	s := newState(t)
 	put(t, s, SrcAgents, "/", `{"acme%2Fapp":{
@@ -109,11 +107,11 @@ func TestAServedOAuthRowStaysNotional(t *testing.T) {
 	for _, r := range v.Repos[0].Runs {
 		rows[r.Run] = r
 	}
-	if !rows["r1"].Notional || rows["r1"].Auth != "oauth" || rows["r1"].Source != "anthropic" {
-		t.Fatalf("r1 = %+v, want the oauth member kept beside the source it goes out on", rows["r1"])
+	if !rows["r1"].Notional || rows["r1"].Source != "anthropic" {
+		t.Fatalf("r1 = %+v, want the notional state kept beside the source it goes out on", rows["r1"])
 	}
-	if rows["r2"].Notional || rows["r2"].Auth != "-" {
-		t.Fatalf("r2 = %+v, want no auth and no notional for a served run that is not oauth", rows["r2"])
+	if rows["r2"].Notional {
+		t.Fatalf("r2 = %+v, want no notional for a served run that is not oauth", rows["r2"])
 	}
 }
 

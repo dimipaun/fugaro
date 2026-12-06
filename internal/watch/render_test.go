@@ -51,7 +51,7 @@ func frame(v View, w, h int, mod ...func(*RenderOptions)) string {
 
 func mkRun(id, title, stage string, extra func(*RunRow)) RunRow {
 	r := RunRow{Run: id, Slug: "x", Title: title, Stage: stage, Round: "1", Verify: "unit", Models: "opus / sonnet",
-		Auth: "api_key", Spent: 1_250_000, HasSpent: true, Age: 12*time.Minute + 3*time.Second, HasAge: true}
+		Spent: 1_250_000, HasSpent: true, Age: 12*time.Minute + 3*time.Second, HasAge: true}
 	if extra != nil {
 		extra(&r)
 	}
@@ -73,7 +73,7 @@ func fixture() View {
 				Burn: Burn{Known: true, PerMin: 90_000, Fast: true}, Runs: []RunRow{
 					mkRun("r-aaaa11", "Fix the flaky login test", "coding", func(r *RunRow) { r.Round = "2"; r.Health = HealthSilent }),
 					mkRun("r-bbbb22", "Add pagination to the list endpoint", "review", func(r *RunRow) {
-						r.Auth, r.Notional, r.Deadline = "oauth", true, DeadlineNear
+						r.Notional, r.Deadline = true, DeadlineNear
 					}),
 				}},
 			{Slug: "acme__lib", Name: "acme/lib", Counted: 11 * usd, Spent: 11 * usd, Bar: bar(11*usd, 10*usd),
