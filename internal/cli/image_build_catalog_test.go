@@ -2164,6 +2164,39 @@ func TestCommitOnRemoteAnswersFromTheRefsAndThenTheRemote(t *testing.T) {
 // image built from the base image as it is now from one built before it
 // changed, so a submission that states no epoch leaves every entry looking
 // stale for ever.
+// TestCatalogBuildPassesOverAnEntryOutsideItsCheckout: `fugaro update` runs a
+// stale entry's rebuild as `fugaro image build <entry>` from the directory
+// update was started in, and that directory is not always the entry's checkout
+// — the 2026-12-06 failure, where update ran from a scratch directory holding
+// no fugaro.yaml and the missing file failed the whole run before the images
+// stage could pass the entry over. The entry is refused as one of another
+// checkout (catalogOtherRepoError), which update reads as a skip, before the
+// checkout's fugaro.yaml is read and with nothing submitted. The refusal never
+// tells the reader to run `fugaro setup --repo` for a checkout the update is
+// not in.
+func TestCatalogBuildPassesOverAnEntryOutsideItsCheckout(t *testing.T) {
+	fb, _, _ := catalogBuildCheckout(t, bitbucketYAML, catalogBuildYAML)
+	// A directory with no fugaro.yaml and no git checkout: Check 180's shape.
+	t.Chdir(t.TempDir())
+
+	_, _, err := executeBuild(t, "image", "build", "base", "--base", "b:1")
+	var other catalogOtherRepoError
+	if !errors.As(err, &other) {
+		t.Fatalf("a build of another checkout's entry from a directory with no fugaro.yaml returned %v, want the skip update reads (catalogOtherRepoError)", err)
+	}
+	if buildPosts(fb) != 0 {
+		t.Errorf("the entry of another checkout reached Cloud Build: %d posts", buildPosts(fb))
+	}
+	if !strings.Contains(err.Error(), "acme/app") || !strings.Contains(err.Error(), "run this from acme/app's checkout") {
+		t.Errorf("the refusal %q does not name the checkout to run from", err)
+	}
+	for _, unwanted := range []string{"fugaro setup --repo", "no fugaro.yaml"} {
+		if strings.Contains(err.Error(), unwanted) {
+			t.Errorf("the refusal %q tells the reader %q", err, unwanted)
+		}
+	}
+}
+
 func TestCatalogBuildRecordsTheEpoch(t *testing.T) {
 	fb, _, f := catalogBuildCheckout(t, bitbucketYAML, catalogBuildYAML)
 	stubCatalogProvider(t, map[string]string{".fugaro/base.Dockerfile": catalogBuildFetched})

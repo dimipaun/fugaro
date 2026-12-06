@@ -945,7 +945,7 @@ func (s *imagesStage) catalogOutcome(ctx context.Context, set catalogStaleSet, o
 	}
 	parts = append(parts, reportCatalogBuilds(w, built, byOther, missed)...)
 	if len(otherRepo) > 0 {
-		parts = append(parts, fmt.Sprintf("%d catalog image(s) built from another repository's Dockerfile not rebuilt here (%s)", len(otherRepo), strings.Join(otherRepo, ", ")))
+		parts = append(parts, fmt.Sprintf("%d catalog image(s) not rebuilt from this directory's checkout (%s)", len(otherRepo), strings.Join(otherRepo, ", ")))
 	}
 	if len(set.notJudged) > 0 {
 		reportNotJudged(w, set.notJudged)
@@ -962,10 +962,13 @@ func (s *imagesStage) catalogOutcome(ctx context.Context, set catalogStaleSet, o
 	return initflow.Outcome{Changed: changed, Detail: detail, Left: catalogLeftFor(missed)}, nil
 }
 
-// catalogOtherRepoSkip is the one line for a stale entry this checkout cannot
-// rebuild, and the command that rebuilds it from the checkout that can.
+// catalogOtherRepoSkip is the one line for a stale entry this directory cannot
+// rebuild — its Dockerfile is another checkout's, or update was run from a
+// directory that holds no fugaro.yaml (the 2026-12-06 failure) — naming the
+// entry, its repository and the real fix: run update from that checkout, or
+// let the nightly rebuild cover it.
 func catalogOtherRepoSkip(entry, repo string) string {
-	return fmt.Sprintf("%s: not rebuilt, its Dockerfile is %s's: run %s in that checkout", entry, repo, catalogBuildCommand(entry))
+	return fmt.Sprintf("%s: not rebuilt, its Dockerfile is %s's: run update from %s's checkout, or the nightly rebuild covers it", entry, repo, repo)
 }
 
 // reportCatalogBuilds prints what a run's catalog rebuilds came to — the ones

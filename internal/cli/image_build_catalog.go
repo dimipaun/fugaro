@@ -114,6 +114,35 @@ func runImageBuildCatalogOrDerived(cmd *cobra.Command, name string, o imageBuild
 func runImageBuildCatalog(cmd *cobra.Command, o imageBuildOptions, env *cloudEnv, cat *config.Catalog, name string, conds initflow.Conditions) error {
 	ctx := cmd.Context()
 	lc := env.lc
+	// The repository this command stands in, read without the checkout's own
+	// fugaro.yaml. A catalog build is submitted as the build account of the
+	// repository it runs in, holding that repository's credential and secrets,
+	// so an entry whose Dockerfile is not this directory's checkout cannot be
+	// built from here — and neither can any entry at all from a directory that
+	// holds no checkout, which is the 2026-12-06 failure: `fugaro update` run
+	// from a scratch directory (Check 180's script does that) read the missing
+	// file as this command's own refusal and failed the whole update, before
+	// catalogOutcome could pass the entry over. The question is asked first, so
+	// the entry is passed over before the gate judges a build this run will not
+	// submit; catalogOutcome reads this error back (catalogOtherRepoError) and
+	// prints one line naming the entry and the checkout to run update from.
+	here, err := repoArg(ctx, o.cloud, o.repo)
+	if err != nil {
+		return err
+	}
+	if here == "" {
+		here = repoAtHand(ctx)
+	}
+	if name != "" {
+		if e, ok := catalogEntryNamed(cat, name); ok {
+			if here == "" {
+				return catalogBuildWrongRepo(e, e.Source.Repo)
+			}
+			if err := catalogBuildEntryGuard(e, here, o.noSmoke); err != nil {
+				return err
+			}
+		}
+	}
 	// Building a catalog entry builds the project's own image (F19's catalog),
 	// and the entry it builds is read from this machine's config: the build is
 	// the project admin's. The per-workflow build beside it is the repository's
@@ -123,6 +152,15 @@ func runImageBuildCatalog(cmd *cobra.Command, o imageBuildOptions, env *cloudEnv
 	}
 	root, rf, err := loadCheckoutResolved(ctx, "", lc, layerOptions{})
 	if err != nil {
+		// A checkout of the entry's repository that holds no fugaro.yaml is the
+		// same skip for the same reason: the file this read needs is the one the
+		// person has not written here, and the entry is not rebuilt from a
+		// directory that cannot build it.
+		if name != "" && errors.Is(err, errMissingFugaroYAML) {
+			if e, ok := catalogEntryNamed(cat, name); ok {
+				return catalogBuildWrongRepo(e, cmp.Or(here, e.Source.Repo))
+			}
+		}
 		return err
 	}
 	cfg := rf.Cfg
@@ -917,18 +955,36 @@ func catalogBuildEntryGuard(e config.Entry, repo string, noSmoke bool) error {
 	return nil
 }
 
-// catalogBuildWrongRepo is the refusal of one entry that this checkout cannot
-// build: its Dockerfile is another repository's, and a build submitted from
-// here clones with the checkout's repository's credential rather than that
-// repository's. It is typed so the update's images stage can pass the entry
-// over rather than fail on it (catalogOutcome).
+// catalogBuildWrongRepo is the refusal of one entry that this directory cannot
+// build: its Dockerfile is another repository's, or there is no checkout here
+// at all, and a build submitted from here runs as this directory's build
+// account rather than that repository's. It is typed so the update's images
+// stage can pass the entry over rather than fail on it (catalogOutcome).
 func catalogBuildWrongRepo(e config.Entry, repo string) error {
-	return &ExitError{Code: ExitUserError, Err: catalogOtherRepoError{fmt.Errorf("the catalog entry %s is built from %s's Dockerfile, and a build submitted from here clones with the credential of the repository it is submitted from: run this from %s's checkout (or from %s, which is already there)",
-		pluginwire.Printable(e.Name), pluginwire.Printable(e.Source.Repo), pluginwire.Printable(e.Source.Repo), pluginwire.Printable(repo))}}
+	from := cmp.Or(e.Source.Repo, repo, "another repository")
+	return &ExitError{Code: ExitUserError, Err: catalogOtherRepoError{fmt.Errorf("the catalog entry %s is built from %s's Dockerfile, and a build submitted from here runs as this directory's build account, not %s's: run this from %s's checkout",
+		pluginwire.Printable(e.Name), pluginwire.Printable(from), pluginwire.Printable(from), pluginwire.Printable(from))}}
 }
 
 // catalogOtherRepoError marks catalogBuildWrongRepo's refusal.
 type catalogOtherRepoError struct{ error }
+
+// repoAtHand is owner/name of the repository the working directory is a
+// checkout of, "" when there is none: no git checkout, or an origin remote
+// that names no repository. It is originRepo without the refusal, because the
+// catalog skip is about a directory that is not the entry's checkout and a
+// directory with no checkout at all is that case rather than an error.
+func repoAtHand(ctx context.Context) string {
+	out, err := gitCmd(ctx, ".", "remote", "get-url", "origin").Output()
+	if err != nil {
+		return ""
+	}
+	repo, ok := repoFromOrigin(strings.TrimSpace(string(out)))
+	if !ok {
+		return ""
+	}
+	return repo
+}
 
 // catalogEntryNamed is the entry of cat named name, if it has one. The name
 // came from the command line, so it is compared as given: a catalog cannot

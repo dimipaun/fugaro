@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -444,5 +445,68 @@ func TestUpdatePassesOverAnEntryBuiltFromAnotherRepository(t *testing.T) {
 	}
 	if strings.Contains(all, "did not finish") {
 		t.Errorf("the run reports the entry it passed over as a failed rebuild:\n%s", all)
+	}
+}
+
+// TestUpdateSkipsAStaleCatalogEntryOfACheckoutItIsNotIn is the owner's
+// 2026-12-06 failure: `fugaro update` run from a directory that is not the
+// entry's checkout — a scratch directory with no fugaro.yaml, the shape
+// Check 180's script runs it in — read the missing file as the nested build's
+// own refusal and failed the images stage, and every stage after it, instead
+// of passing the entry over. The entry's repository is enrolled and readable
+// (the list is the project's, R10), so the run tries to rebuild it here; the
+// nested build now refuses it as one of another checkout before reading
+// fugaro.yaml, the stage prints one line naming the entry, its repository and
+// the fix, and the update reaches its later steps and exits 0 for that skip.
+func TestUpdateSkipsAStaleCatalogEntryOfACheckoutItIsNotIn(t *testing.T) {
+	useSelf(t)
+	r := newConvergeRig(t, currentNode())
+	r.appendConfig(t, catalogStaleYAML)
+	registerInstallation(t, r.initRig)
+	stubCatalogCredential(t)
+	stubCatalogProviderState(t, fake.State{Files: map[string]string{
+		"images/server.Dockerfile": "FROM example.invalid/base\nRUN true\n",
+	}})
+	putCatalogRecord(t, mustSlug("github", "acme/app"), "server", releaseBehindBuild())
+	// worker is current, so no part of this run is about it.
+	putCatalogRecord(t, mustSlug("bitbucket", "acme/sandbox"), "worker", thisReleaseBuild())
+	// The enrolled list is the project's own, read from the code host and not
+	// from the directory the run is started in (C1, R10): capture the
+	// checkout's view before leaving it.
+	root, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	view := viewFrom(t, root, "acme/app")
+	stubEnrolledRepos(t, func(context.Context, enrolledIn) ([]repoView, []string) {
+		return []repoView{view}, nil
+	})
+	// The scratch directory a person (or Check 180) runs update from: no
+	// fugaro.yaml and no git checkout.
+	t.Chdir(t.TempDir())
+
+	fakeTerminal(t)
+	out, errOut, err := executeStdin(t, "", "update")
+	all := out + errOut
+	if err != nil {
+		t.Fatalf("update run from a directory that is not the stale entry's checkout failed (exit %d):\n%s", ExitCode(err), all)
+	}
+	want := catalogOtherRepoSkip("server", "acme/app")
+	if !strings.Contains(all, want) {
+		t.Errorf("the run does not pass the entry over in one line:\n%s\nwant %q", all, want)
+	}
+	if n := len([]rune(want)); n > 140 {
+		t.Errorf("the skip line is %d characters, want at most 140: %q", n, want)
+	}
+	if !strings.Contains(all, "Rebuilding the run index") {
+		t.Errorf("the stages after the images stage did not run:\n%s", all)
+	}
+	if strings.Contains(all, "did not finish") {
+		t.Errorf("the run reports the entry it passed over as a failed rebuild:\n%s", all)
+	}
+	for _, unwanted := range []string{"fugaro setup --repo", "this checkout has no fugaro.yaml"} {
+		if strings.Contains(want, unwanted) || strings.Contains(all, unwanted) {
+			t.Errorf("the skip tells the reader %q:\n%s", unwanted, all)
+		}
 	}
 }
