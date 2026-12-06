@@ -3368,10 +3368,12 @@ func reviewSpec(ctx context.Context, env *cloudEnv, o *runOptions, rr *resolvedR
 // account and never an alias — an alias lives in the owner's local config alone
 // (D2090) — so rung 3 has nothing to resolve.
 //
-// The project default (default_claude_account) is the account a launch that
-// could read no document uses when its flag names none (claudeAccountAllowed's
-// `""` arm, F21): a launch that read a document takes the vertex arm, where the
-// key can never apply.
+// The project default (default_claude_account) was rung 4 of that chain, read
+// for an oauth run; it goes with the oauth arm the launch no longer reads (R1,
+// D3762), so no launch takes it as its own credential. A launch that could read
+// no document is still held to it (claudeAccountAllowed's `""` arm, F21): the
+// key is checked against the repository's allow-list, and it decides no run's
+// account any more.
 //
 // The account is the run's, and it is not the working tree's. It is read at the
 // ref the run checks out, out of this checkout's git objects
@@ -3433,8 +3435,8 @@ const (
 // claudeAccountChoice is claudeAccountFor with the alias the account was read
 // through: "" when the name was the account's own, a committed
 // agent.oauth_token (D2090 — no alias lives outside the owner's local config)
-// or the unsuffixed default, and the alias itself when a written --token, a
-// stage key or the project default named one — never for a recorded name, which
+// or the unsuffixed default, and the alias itself when a written --token named
+// one — never for a recorded name, which
 // resolves to nothing but itself (nameOrigin). It is the resolution's own
 // answer, carried out of the walk rather than read again from the keys: the
 // launch's line prints the pair the account was really read through
@@ -3464,27 +3466,25 @@ func claudeAccountChoice(ctx context.Context, env *cloudEnv, repo, flag, stage, 
 		}
 	}
 	// The project default is a name too, and it is held to this repository's
-	// allow-list exactly where the walk below would hand it to something. The
-	// key is written once for every run the project has, so a default this run
-	// never reads must not refuse the launch: a launch that could read a
-	// document takes the vertex arm, where the key can never apply, and the
-	// checking is claudeAccountAllowed's — a --token or an agent.oauth_token that
-	// names an allowed account leaves the default unused and unjudged. What no
-	// rung reads is a launch that could read no document at all (""): a
-	// repository whose own committed fugaro.yaml carries the value is exactly
-	// the launch that has to fail closed, so the default is checked here, where
-	// nothing else will.
+	// allow-list. The key is written once for every run the project has, and a
+	// launch that could read no document is the one whose own answer cannot
+	// judge it: a repository whose committed fugaro.yaml carries the value is
+	// exactly the launch that has to fail closed, so the default is checked
+	// here, where nothing else will (claudeAccountAllowed's `""` arm, F21). A
+	// launch that read a document takes the vertex arm, where the key can never
+	// apply, and a --token or an agent.oauth_token that names an allowed account
+	// leaves the default unused and unjudged.
 	//
-	// The default resolves once, here, and the walk below takes the resolved
-	// name: this check and the fall-through. A key may name an alias (D2091,
-	// D2092), and both are asking about the account the run holds — an alias
-	// handed to either would be judged as a name no account answers to, which is
-	// the state F6 exists to keep out of the launch (the allow-list is asked
-	// about the account, never the alias). The alias the key named is kept
-	// beside it for the same reason the fall-through keeps the resolved name:
-	// the line the launch prints names the pair only where the default is what
-	// read the key.
-	def, defAlias := env.lc.ResolveAccount(env.lc.DefaultClaudeAccount)
+	// The default resolves here, and this check is the only reader of it: the
+	// walk below hands it to no run any more. Rung 4 of the accounts design's
+	// chain read it for an oauth run, and that arm goes with the key the launch
+	// no longer reads (R1, D3762) — a launch that read a document takes the
+	// vertex arm, where the key can never apply (F6). A key may name an alias
+	// (D2091, D2092), and the check asks about the account the run holds — an
+	// alias handed to it would be judged as a name no account answers to, which
+	// is the state F6 exists to keep out of the launch (the allow-list is asked
+	// about the account, never the alias).
+	def, _ := env.lc.ResolveAccount(env.lc.DefaultClaudeAccount)
 	if def != "" && def != config.DefaultClaudeAccount && !read {
 		if err := claudeAccountMembership(env, repo, def); err != nil {
 			return "", "", err
@@ -3501,9 +3501,8 @@ func claudeAccountChoice(ctx context.Context, env *cloudEnv, repo, flag, stage, 
 	//
 	// alias is the alias the walk answers with, and it is set exactly where a
 	// name of the owner's local config decides the account — a written --token
-	// here, a stage key or the project default below — so no other rung can
-	// leave one standing (rung 3 is a committed file's name, and a recorded name
-	// is no name of that config at all, D2090).
+	// here — so no other rung can leave one standing (rung 3 is a committed
+	// file's name, and a recorded name is no name of that config at all, D2090).
 	name, alias := flag, ""
 	if origin == nameWritten {
 		name, alias = env.lc.ResolveAccount(flag)
@@ -3518,14 +3517,6 @@ func claudeAccountChoice(ctx context.Context, env *cloudEnv, repo, flag, stage, 
 		case co != nil:
 			name = co.Agent.OAuthToken
 		}
-	}
-	if name == "" && !read {
-		// The project default, and the same resolved name the default was
-		// checked under above: one read of the key, so the account the
-		// allow-list admitted and the account the run is given cannot be two
-		// different names. A launch that read a document takes the vertex arm,
-		// where the key can never apply (F6).
-		name, alias = def, defAlias
 	}
 	if name == "" {
 		name = config.DefaultClaudeAccount
