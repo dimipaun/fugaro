@@ -721,7 +721,7 @@ credential writing the node (D1241). *Consequence:* the state group's handlers c
 needs a grant nobody has decided** — D2020 for the read, D2021 for the write.
 
 **F28. Gap. A call through the front door is never a person at a terminal.** D1225 lets only a person-class identity approve a work item,
-set the goal or close a person's decision, and the CLI's person class is a Typed confirmation at a real terminal (G2) — **amended 2026-11-29: D1225's amendment removes that confirmation, so a session and a front-door call are no longer told apart by the ops they may send.** An MCP token is held
+set the goal or close a person's decision, and the CLI's person class is a Typed confirmation at a real terminal (G2) — **amended 2026-11-29: D1225's amendment removes that CLI confirmation; a session lands every op.** An MCP token is held
 by a client program; the sign-in's paired-device approval carries the accepted residual H1 (any launcher can mint a device token,
 `docs/mcp-server/README.md`), and D1242 put the stronger device channel later. *Resolution R2:* a state-group call is
 `Actor{Class: Session}`, always; the person-only ops are refused through the front door, and only D1242's later channel could raise that.

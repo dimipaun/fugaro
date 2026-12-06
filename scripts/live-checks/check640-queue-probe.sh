@@ -16,11 +16,12 @@
 #      item's spec digest (scripts/orchdigest computes it through the state's own
 #      Apply, so it is the digest the daemon computes).
 #
-# THE APPROVAL IS YOURS. The approve op is a person's op, and `fugaro
-# orchestrator patch` asks nothing: it lands the approval at your terminal and
-# records it with the name your own credentials carry. This script refuses a
-# coding agent's session itself, runs its second `patch` at your terminal, and
-# never goes around it: read the item the script prints before it is approved.
+# THE APPROVAL IS YOURS. `fugaro orchestrator patch` asks nothing: the approve
+# op lands at your terminal with no confirmation, recorded with the name your
+# own credentials carry. This script refuses a coding agent's session itself —
+# queues a live probe on the dogfood installation, which is your act, not an
+# agent's — runs its second `patch` at your terminal, and never goes around it:
+# read the item the script prints before it is approved.
 #
 # Usage:      bash scripts/live-checks/check640-queue-probe.sh \
 #               [--project <name>] [--suffix <word>] [--dry-run]
@@ -108,7 +109,7 @@ done
 [ "$XTRACE_AT_START" = no ] || die "this shell has tracing on (set -x); it would print every command, so run it again without it"
 
 for name in CLAUDECODE CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_REMOTE CURSOR_AGENT AI_AGENT; do
-  [ -z "${!name:-}" ] || die "${name} is set, so this is a coding agent's session: approving a task is a person's act at a real terminal, and this script is yours to run"
+  [ -z "${!name:-}" ] || die "${name} is set, so this is a coding agent's session: this probe queues a live task on the dogfood installation, and it is yours to run"
 done
 
 case "$(printf '%s' "$PROJECT" | tr '[:upper:]' '[:lower:]')" in

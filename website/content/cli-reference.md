@@ -1710,8 +1710,8 @@ names a file whose contents are the brief the run is launched with; without
 it the brief is the title.
 
 Nothing runs the item: it arrives queued and unapproved (D2717), and
-approving it is the person's own word at a real terminal, over the spec the
-terminal shows them (fugaro orchestrator patch).
+approving it is the person's own word, over the spec the patch shows them
+(fugaro orchestrator patch, which asks nothing).
 
 Usage: `fugaro backlog add`
 
