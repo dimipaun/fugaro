@@ -25884,7 +25884,11 @@ calling nothing, and `--help` prints the script's header. **Prerequisites.** `fu
 `mktemp` and `python3` on PATH (a missing one stops the run with one line naming it); a `gcloud` login that
 may read Cloud Run jobs on the installation's project (`roles/run.viewer` or better), the runs bucket's
 metadata (`roles/storage.objectViewer` on it, or the bucket's own describe permission) and the IAM Policy
-Troubleshooter; and the installation at the release or later. `fugaro version` and `fugaro tell --help` are
+Troubleshooter; and the installation at the release or later. `fugaro doctor --json` reads every check the
+installation has and takes about a minute online, so it gets a bound of its own —
+`CHECK740_DOCTOR_SECONDS`, 300 s by default — while every other call keeps `CHECK740_CALL_SECONDS`, 60 s
+by default; a doctor that outlives even its own bound stops the run naming the bound and that variable.
+`fugaro version` and `fugaro tell --help` are
 probed **first**: a build carrying no run-messages channel is stopped before anything is launched, because
 the messages below could not be sent at all, and the `release` row says so rather than failing every row
 after it. The repository you name is a **real** launch of it: the run pushes a branch and opens a pull
@@ -25927,9 +25931,9 @@ from the exit trap, on a failed assertion and on a Ctrl-C as well.
 
 **The knobs.** `CHECK740_INSTALLATION`, `CHECK740_REPO`, `CHECK740_RECIPE` and `CHECK740_DRY_RUN` are the
 inputs, beside the bindings this check's own test and an owner's own patience use:
-`CHECK740_CALL_SECONDS`, `CHECK740_LAUNCH_SECONDS`, `CHECK740_RUN_SECONDS`, `CHECK740_POLL_SECONDS`,
-`CHECK740_IMPLEMENT_SECONDS`, `CHECK740_SEND_GAP_SECONDS`, `CHECK740_RUNS_LIMIT` and
-`CHECK740_JOBS_LIMIT`. None of them can point a call at another project or another host, and none is
+`CHECK740_CALL_SECONDS`, `CHECK740_DOCTOR_SECONDS`, `CHECK740_LAUNCH_SECONDS`, `CHECK740_RUN_SECONDS`,
+`CHECK740_POLL_SECONDS`, `CHECK740_IMPLEMENT_SECONDS`, `CHECK740_SEND_GAP_SECONDS`, `CHECK740_RUNS_LIMIT`
+and `CHECK740_JOBS_LIMIT`. None of them can point a call at another project or another host, and none is
 needed to run the check as the register writes it.
 
 **OWNER-RUN, NOT RUN: no agent runs any step of it.** Its own automated proof is
