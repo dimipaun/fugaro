@@ -60,7 +60,13 @@ func (systemd) Render(getenv func(string) string, binaryPath, name string) (Unit
 		return Unit{}, fmt.Errorf("finding the directory %s belongs in: %w", systemdUnitName(name), err)
 	}
 	arg := quoteSystemdArg(binaryPath)
-	exec := arg + " orchestrator run" + systemdNameArg(name) + " --binary " + arg
+	// `run --all` and not `run`: one unit serves every project of this machine
+	// that opts in (its project config's `orchestrator_daemon`), so adding or
+	// removing a project changes no unit — the daemon discovers the configs
+	// itself each cycle and runs one loop per opted-in project. A named
+	// orchestrator's unit carries `--all --name <name>`: the same daemon, one
+	// of the project's other orchestrators on each project that opted in.
+	exec := arg + " orchestrator run --all" + systemdNameArg(name) + " --binary " + arg
 	return Unit{
 		Platform: "systemd",
 		Name:     systemdUnitName(name),

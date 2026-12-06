@@ -78,6 +78,12 @@ type orchestratorRunOptions struct {
 	// because a judgement is a fresh child on the person's own Claude login
 	// (D1228) and a daemon nobody asked to judge anything makes no model call.
 	decide bool
+	// all is --all: this process serves every project of this machine that opts
+	// in (its project config's orchestrator_daemon) rather than the one project
+	// the flags and the checkout select. It is what the login unit runs, so
+	// adding or removing a project changes no unit and a machine with several
+	// project configs runs one daemon rather than one per project.
+	all bool
 }
 
 func newOrchestratorRunCmd() *cobra.Command {
@@ -108,6 +114,7 @@ func newOrchestratorRunCmd() *cobra.Command {
 	f.DurationVar(&o.interval, "interval", 30*time.Second, "how long to wait between cycles when the node says nothing moved")
 	f.BoolVar(&o.once, "once", false, "run one cycle and exit, releasing the lease, instead of driving the id until it is stopped")
 	f.BoolVar(&o.decide, "decide", false, "wake the decision agent on the judgement cases code cannot decide (a run out of retries, an attempt that never started, a result no phase reads): each judgement is a model call on your own Claude login")
+	f.BoolVar(&o.all, "all", false, "serve every project of this machine that opts in (its project config's orchestrator_daemon), one loop each, instead of the one project the flags select: this is what the login unit runs")
 	addCloudFlags(cmd, &o.cloudOptions)
 	return cmd
 }
@@ -126,21 +133,53 @@ func runOrchestratorRun(cmd *cobra.Command, o *orchestratorRunOptions) error {
 	if o.interval > orchestrator.LeaseTTL {
 		return userErr("--interval takes a wait no longer than the lease this daemon holds (%s), and %s is longer", orchestrator.LeaseTTL, o.interval)
 	}
+	if o.all {
+		if o.config != "" || o.project != "" || o.gcpProject != "" || o.region != "" {
+			return userErr("--all drives every project this machine opts in, so it takes no --config, --project, --gcp-project or --region")
+		}
+		return newOrchestratorSupervisor(cmd, o).run(ctx)
+	}
 	lc, db, err := openBudget(ctx, o.cloudOptions)
 	if err != nil {
 		return err
 	}
-	id, err := orchestratorIDFor(lc, o.name)
+	d, err := orchestratorDaemonFor(ctx, o, lc, db, cmd.OutOrStdout(), cmd.ErrOrStderr())
 	if err != nil {
 		return err
+	}
+	return cleanHandover(d.start(ctx))
+}
+
+// cleanHandover turns a daemon's own clean exit for a moved binary into a nil
+// error: the process exits 0 so the login unit starts the binary at the path it
+// names (orchestrator_version.go). Under --all the supervisor reads the sentinel
+// itself, to stop every other loop first.
+func cleanHandover(err error) error {
+	if errors.Is(err, errBinaryMoved) {
+		return nil
+	}
+	return err
+}
+
+// orchestratorDaemonFor builds the daemon that drives lc's orchestrator id with
+// these flags: the wiring `fugaro orchestrator run` and `fugaro orchestrator run
+// --all` share, so a loop the supervisor starts for a discovered project is the
+// same daemon a single-project run is. lc is the project and db its budget
+// database, already opened and checked; out and warn are the two streams the
+// command's own writers are, which the supervisor shares across every project's
+// loop.
+func orchestratorDaemonFor(ctx context.Context, o *orchestratorRunOptions, lc *localcfg.Config, db *rtdb.Client, out, warn io.Writer) (*orchestratorDaemon, error) {
+	id, err := orchestratorIDFor(lc, o.name)
+	if err != nil {
+		return nil, err
 	}
 	env, err := openCloudFor(ctx, lc)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	holder, err := task.NewRunID(time.Now(), crand.Reader)
 	if err != nil {
-		return userErr("naming this daemon: %v", err)
+		return nil, userErr("naming this daemon: %v", err)
 	}
 	// Who drives the id is the person whose credential takes this lease (D3218,
 	// F18): the driver node names a principal, and the console's Coordinator tab
@@ -153,11 +192,11 @@ func runOrchestratorRun(cmd *cobra.Command, o *orchestratorRunOptions) error {
 	}
 	lease, err := orchestrator.NewLease(db, id, holder, driver, db.ServerNow)
 	if err != nil {
-		return userErr("%v", err)
+		return nil, userErr("%v", err)
 	}
 	node, err := orchestrator.NewNode(orchestrator.NodeOptions{DB: db, AgentID: id, Role: orchestrator.RoleOrchestrator, Lease: lease})
 	if err != nil {
-		return userErr("%v", err)
+		return nil, userErr("%v", err)
 	}
 	d := &orchestratorDaemon{
 		lc: lc, id: id, db: db, env: env, node: node, lease: lease, holder: holder,
@@ -168,8 +207,8 @@ func runOrchestratorRun(cmd *cobra.Command, o *orchestratorRunOptions) error {
 		// read it (T1, T6): the daemon is exempt from the root refusal and holds
 		// here instead, because a unit starts it again after any exit (R7).
 		stamp:    newStampSource(versionstamp.Options{Open: stampOpen, Getenv: os.Getenv}),
-		out:      cmd.OutOrStdout(),
-		warn:     cmd.ErrOrStderr(),
+		out:      out,
+		warn:     warn,
 		launched: &launchInFlight{},
 		// The endpoint's registry goes under the user's state directory, read
 		// from the process's own environment the way the cached brief is.
@@ -178,7 +217,7 @@ func runOrchestratorRun(cmd *cobra.Command, o *orchestratorRunOptions) error {
 	d.cache = &orchestrator.BriefCacheWriter{Getenv: os.Getenv, GOOS: runtime.GOOS, ID: id, Log: func(err error) {
 		fmt.Fprintf(d.warn, "orchestrator %s: the session-start cache was not written: %s\n", d.id, safetext.OneLine(err.Error()))
 	}}
-	return d.start(ctx)
+	return d, nil
 }
 
 // orchestratorDaemon is one running daemon: the id it drives, the client it
@@ -1407,11 +1446,15 @@ func (d *orchestratorDaemon) cancelled(ctx context.Context) error {
 
 // stop is the clean exit: the lease is released, so the next daemon starts at
 // once rather than waiting out the TTL, and the process ends with status 0.
+//
+// The sentinel and not nil is what lets the supervisor see the handover and
+// stop the machine's other loops; a single-project run turns it back into a
+// clean exit (cleanHandover), which is the status 0 the unit expects.
 func (d *orchestratorDaemon) stop(ctx context.Context) error {
 	fmt.Fprintf(d.out, "orchestrator %s: the binary at %s is no longer the one this process runs (%s), so this daemon is exiting cleanly for the unit to start the one at that path\n",
 		safetext.Field(d.id), safetext.Field(d.binary), safetext.Field(d.running))
 	d.release(ctx)
-	return nil
+	return errBinaryMoved
 }
 
 // report prints one cycle's outcome.

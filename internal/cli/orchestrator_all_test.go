@@ -1,0 +1,191 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/dimipaun/fugaro/internal/localcfg"
+)
+
+// `fugaro orchestrator run --all`: one process serves every project this
+// machine opts in. Everything here runs against a temporary config home and a
+// recorder in place of the per-project loop: the tests are about which projects
+// get a loop and what happens when one misbehaves, not about the daemon the
+// loop drives (orchestrator_run_test.go's own fixture is that).
+
+// writeProjectConfig writes project name's config into the isolated config home,
+// with extra appended after the required keys — `orchestrator_daemon: true\n`
+// for a project that opts in, and nothing for one that does not.
+func writeProjectConfig(t *testing.T, name, extra string) string {
+	t.Helper()
+	path, err := localcfg.ProjectPath(os.Getenv, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	body := "version: 3\nname: " + name + "\ngcp_project: " + name + "-prod\nregion: us-east5\nruns_bucket: " + name + "-runs\n" + extra
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// supervisorRig is a supervisor over a temporary config home whose per-project
+// loop is a recorder: ran is the projects a loop was started for, in order, and
+// acts replaces a named project's loop with one that returns an error or panics.
+type supervisorRig struct {
+	s    *orchestratorSupervisor
+	out  *syncBuf
+	warn *syncBuf
+
+	mu   sync.Mutex
+	ran  []string
+	acts map[string]func(*localcfg.Config) error
+}
+
+func newSupervisorRig(t *testing.T) *supervisorRig {
+	t.Helper()
+	isolateProjects(t, t.TempDir())
+	r := &supervisorRig{out: &syncBuf{}, warn: &syncBuf{}, acts: map[string]func(*localcfg.Config) error{}}
+	s := &orchestratorSupervisor{
+		interval: time.Millisecond,
+		getenv:   os.Getenv,
+		out:      r.out,
+		warn:     r.warn,
+		once:     true,
+		running:  map[string]bool{},
+		said:     map[string]bool{},
+		moved:    make(chan struct{}),
+	}
+	s.start = func(_ context.Context, lc *localcfg.Config) error {
+		r.mu.Lock()
+		r.ran = append(r.ran, lc.Name)
+		act := r.acts[lc.Name]
+		r.mu.Unlock()
+		if act != nil {
+			return act(lc)
+		}
+		return nil
+	}
+	r.s = s
+	return r
+}
+
+// ranNames is the projects a loop was started for, sorted and deduplicated.
+func (r *supervisorRig) ranNames() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	names := slices.Clone(r.ran)
+	slices.Sort(names)
+	return slices.Compact(names)
+}
+
+func (r *supervisorRig) run(t *testing.T) {
+	t.Helper()
+	if err := r.s.run(context.Background()); err != nil {
+		t.Fatalf("the supervisor ended with %v, want a clean return", err)
+	}
+}
+
+// TestOrchestratorAllServesOnlyOptedInProjects is the whole point of --all: a
+// machine with two project configs, only one of which carries
+// orchestrator_daemon, runs a loop for that one and none for the other.
+func TestOrchestratorAllServesOnlyOptedInProjects(t *testing.T) {
+	r := newSupervisorRig(t)
+	writeProjectConfig(t, "alpha", "orchestrator_daemon: true\n")
+	writeProjectConfig(t, "beta", "")
+	r.run(t)
+	if got := r.ranNames(); !slices.Equal(got, []string{"alpha"}) {
+		t.Errorf("the daemon served %v, want only the opted-in project alpha", got)
+	}
+}
+
+// TestOrchestratorAllWaitsWhenNothingOptsIn: no project opted in is not an
+// exit. The daemon says so once and waits, because a project can opt in later
+// and a process that exited would be restarted with nothing to drive.
+func TestOrchestratorAllWaitsWhenNothingOptsIn(t *testing.T) {
+	r := newSupervisorRig(t)
+	writeProjectConfig(t, "beta", "")
+	r.run(t)
+	if got := r.ranNames(); len(got) != 0 {
+		t.Errorf("the daemon served %v, want no loop for a machine where nothing opts in", got)
+	}
+	if !strings.Contains(r.out.String(), "no project on this machine opts in") {
+		t.Errorf("the daemon did not say it is waiting for an opt-in:\n%s", r.out.String())
+	}
+}
+
+// TestOrchestratorAllTakesABadConfigAsOneLine: a project config that cannot be
+// read is one warning, and the projects that do load are served regardless —
+// one project's fault never stops the others.
+func TestOrchestratorAllTakesABadConfigAsOneLine(t *testing.T) {
+	r := newSupervisorRig(t)
+	alpha := writeProjectConfig(t, "alpha", "orchestrator_daemon: true\n")
+	// broken.yaml holds another project's name, which LoadProject refuses.
+	if err := os.WriteFile(filepath.Join(filepath.Dir(alpha), "broken.yaml"),
+		[]byte("version: 3\nname: elsewhere\ngcp_project: x\nregion: us-east5\nruns_bucket: x-runs\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r.run(t)
+	if got := r.ranNames(); !slices.Equal(got, []string{"alpha"}) {
+		t.Errorf("the daemon served %v, want alpha despite the broken config beside it", got)
+	}
+	if !strings.Contains(r.warn.String(), "broken") {
+		t.Errorf("the broken config was not named in a warning:\n%s", r.warn.String())
+	}
+}
+
+// TestOrchestratorAllContainsAPanicInOneLoop: a panic in one project's loop is
+// a line and a restart, never the process's death — which is the restart loop
+// the unit's KeepAlive would otherwise run fifty thousand times.
+func TestOrchestratorAllContainsAPanicInOneLoop(t *testing.T) {
+	r := newSupervisorRig(t)
+	writeProjectConfig(t, "alpha", "orchestrator_daemon: true\n")
+	writeProjectConfig(t, "beta", "orchestrator_daemon: true\n")
+	r.acts["alpha"] = func(*localcfg.Config) error { panic("the loop fell over") }
+	r.run(t)
+	if got := r.ranNames(); !slices.Equal(got, []string{"alpha", "beta"}) {
+		t.Errorf("the daemon served %v, want both projects despite alpha's panic", got)
+	}
+	if w := r.warn.String(); !strings.Contains(w, "alpha") || !strings.Contains(w, "internal fault") {
+		t.Errorf("the panic was not contained and reported for alpha:\n%s", w)
+	}
+}
+
+// TestOrchestratorAllSaysAFailureOnce: a loop that fails the same way every
+// cycle is one line, not one per interval — a log a person can read is the
+// whole reason this command replaced the silent restart loop.
+func TestOrchestratorAllSaysAFailureOnce(t *testing.T) {
+	r := newSupervisorRig(t)
+	r.s.once = false
+	writeProjectConfig(t, "alpha", "orchestrator_daemon: true\n")
+	r.acts["alpha"] = func(*localcfg.Config) error { return errors.New("no budget backend") }
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Millisecond)
+	defer cancel()
+	_ = r.s.run(ctx)
+	if n := strings.Count(r.warn.String(), "no budget backend"); n != 1 {
+		t.Errorf("the failure was said %d times, want once:\n%s", n, r.warn.String())
+	}
+}
+
+// TestOrchestratorAllStopsWhenTheBinaryMovesOn: the whole process exits for a
+// moved binary, not just the one loop that noticed, so the login unit starts
+// the new one for every project.
+func TestOrchestratorAllStopsWhenTheBinaryMovesOn(t *testing.T) {
+	r := newSupervisorRig(t)
+	r.s.once = false
+	writeProjectConfig(t, "alpha", "orchestrator_daemon: true\n")
+	r.acts["alpha"] = func(*localcfg.Config) error { return errBinaryMoved }
+	if err := r.s.run(context.Background()); !errors.Is(err, errBinaryMoved) {
+		t.Errorf("the supervisor ended with %v, want the handover sentinel", err)
+	}
+}

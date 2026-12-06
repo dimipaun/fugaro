@@ -423,6 +423,22 @@ func openBudgetDB(ctx context.Context, o cloudOptions) (*localcfg.Config, *rtdb.
 // client at all. An exempt command is answered without a read
 // (requireManaged), which is what makes this safe to ask at a seam the
 // read-only commands open too.
+// openBudgetFor is openBudget for a project config already chosen:
+// `fugaro orchestrator run --all` discovers the machine's opted-in projects
+// itself and opens each one's database, so it never runs the selection
+// openBudget does (which is exactly the step that refuses several project
+// configs and nothing selecting one — the failure that crash-looped the unit).
+func openBudgetFor(ctx context.Context, lc *localcfg.Config) (*rtdb.Client, error) {
+	_, db, err := budgetDBFor(ctx, lc)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkDBProject(ctx, db, lc); err != nil {
+		return nil, err
+	}
+	return db, nil
+}
+
 func budgetDBFor(ctx context.Context, lc *localcfg.Config) (*localcfg.Config, *rtdb.Client, error) {
 	if err := requireManaged(ctx, managedCommandFrom(ctx), lc); err != nil {
 		return nil, nil, err

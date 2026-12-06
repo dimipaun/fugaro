@@ -718,6 +718,20 @@ type Config struct {
 	// (SetsNothing) — there is no spelling that empties a node's guardrails
 	// from here, because a guardrail is not the writer's to remove.
 	Orchestrator *policy.Orchestrator `yaml:"orchestrator,omitempty"`
+	// OrchestratorDaemon is whether this machine's orchestrator daemon drives
+	// this project: the opt-in `fugaro orchestrator run --all` reads. One login
+	// unit serves every project that opts in, so adding or removing a project
+	// changes no unit — a project whose config does not carry this key (or
+	// carries it false) is skipped, and a machine with three project configs
+	// runs one daemon that serves the ones that opted in rather than a daemon
+	// per project. `fugaro setup` and `fugaro update` write it for the project
+	// they converge, so a project set up on this machine is served with nothing
+	// else typed.
+	//
+	// It is local-only: which projects this machine's daemon drives is a fact
+	// about this machine and not about the project, so Shared drops it and
+	// ParseShared refuses the key.
+	OrchestratorDaemon bool `yaml:"orchestrator_daemon,omitempty"`
 	// Profiles are the project's job profiles (design
 	// docs/project-centric/spec.md §4.1), by name: what a Cloud Run job is
 	// deployed as, and what a repository's workflow selects with job_profile.

@@ -75,6 +75,12 @@ type Unit struct {
 	// Text is the file's whole content, rendered from this release's fixed
 	// template.
 	Text string
+	// LogPath is the file the manager sends the daemon's output to, when it
+	// sends it to a file at all: launchd writes it as StandardOutPath and
+	// StandardErrorPath and the installer creates its directory, and systemd
+	// collects output itself (the journal), so it is empty there and the unit's
+	// text names no path.
+	LogPath string
 }
 
 // Manager is one platform's login service manager. The two implementations
