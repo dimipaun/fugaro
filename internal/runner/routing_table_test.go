@@ -13,11 +13,12 @@ package runner
 //   - TestTheLiveEntryCarriesTheSource — the live entry's `source` and
 //     `fallback` are written from those answers, and cleared with the stage's
 //     row so a later stage is never drawn on an earlier one's.
-//   - TestAnUnmigratedRepositoryRunsAsItsFileSays — a repository the service
-//     does not serve keeps the path its file names (R3, kept): its job carries
-//     no service address, its calls are its own credential's, a `vertex` file's
-//     run is the job's own GCP identity and is refused under `enforce` as it
-//     was, and its live entry keeps the auth the file writes.
+//   - TestAnUnmigratedRepositoryRunsAsItsFileSays — a LOCAL `fugaro exec` run
+//     runs as its file names (R8, D3764): its calls are its own credential's, a
+//     `vertex` file's run is the developer's own GCP identity and is refused
+//     under `enforce` as it was, and its live entry keeps the auth the file
+//     writes. A cloud run reads no agent.auth at all (RA10, R1), so no cloud run
+//     has such a path to keep.
 //
 // What decides between the two is one fact and not the auth: whether this run's
 // model path is the credentials service's (serviceModelPath) — the launch's own
@@ -142,9 +143,9 @@ func tableRun(t *testing.T, auth string) (*run, func() []*http.Request) {
 // they all take the same path: the job carries the launch's own entry for a
 // repository the table serves (CS10) and from there the runner chooses no
 // upstream of its own. `vertex` is not among them: what serves a chain's Vertex
-// source is CS4's work, so a `vertex` file's run keeps the job's own GCP
-// identity (D1626, D3174), which TestAnUnmigratedRepositoryRunsAsItsFileSays
-// pins.
+// source is CS4's work, so a `vertex` file's run keeps its own GCP identity
+// (D1626, D3174) — the developer's for a local `fugaro exec` run, which
+// TestAnUnmigratedRepositoryRunsAsItsFileSays pins.
 //
 // What the run declares to the service is the repository's own auth; what
 // served the call is the table's answer, and the two are different facts.
@@ -245,24 +246,21 @@ func TestTheLiveEntryCarriesTheSource(t *testing.T) {
 	}
 }
 
-// TestAnUnmigratedRepositoryRunsAsItsFileSays (CS6, R3 kept): a repository the
-// service does not serve — its job carries no address, so its launch states
-// nothing about the table — runs exactly as its file says. Its model path is
-// its own credential's, its upstream is built from the auth the file names, a
-// `vertex` file's run is the job's own GCP identity and is refused under
+// TestAnUnmigratedRepositoryRunsAsItsFileSays (CS6, R8 and D3764 kept): a
+// LOCAL `fugaro exec` run runs exactly as its file says — its model path is its
+// own credential's, its upstream is built from the auth the file names, a
+// `vertex` file's run is the developer's own GCP identity and is refused under
 // `enforce` as it always was, and its live entry keeps the auth the file names.
 //
-// A job carrying the service's address is a row here, and the one that carries
-// it on a `vertex` file is why: a launch hands the address to a job whose
-// document it could not read, on the profile's own answer (D505, D2078), and
-// for a `vertex` repository the service serves no source yet, so the address is
-// all it can carry. The run in it keeps the job's own GCP identity, which is
-// the path that works whatever the profile dropped, and nothing about the
-// address may move it (R3).
+// The cloud run this test was written for is no longer the same run (RA10, R1):
+// a cloud run reads no agent.auth at all, so a repository the service does not
+// serve has no path of its own left to take — the exec hold is the whole of
+// these arms, which is why the run here is a local invocation.
 //
-// A cascade file is not a row here: a cascade run has no credential of its own,
-// its model path is the service's by construction, and a job that cannot reach
-// one stops in bootstrap rather than falling back to a mount (D143).
+// A cascade file is not a row here: `fugaro exec` never cascades (D149), so a
+// local cascade run is refused by the routing switch before any gateway is
+// built (cascadeLocalRefusal), which is a local run's own refusal and not this
+// table's.
 func TestAnUnmigratedRepositoryRunsAsItsFileSays(t *testing.T) {
 	ctx := context.Background()
 	for _, tc := range []struct {
@@ -270,40 +268,35 @@ func TestAnUnmigratedRepositoryRunsAsItsFileSays(t *testing.T) {
 		auth        string
 		upstream    string
 		refusedPath bool
-		// address is the shape a documentless launch produces on a served
-		// profile: the job carries the service's address, handed on the
-		// PROFILE's answer (internal/cli's credentialsServiceLaunchEnv). No
-		// auth's path may move on it alone.
-		address bool
 	}{
-		{name: "an api-key file keeps the job's own key", auth: "api-key", upstream: "anthropic"},
-		{name: "a vertex file keeps the job's own identity", auth: "vertex", upstream: "vertex"},
+		{name: "an api-key file keeps the run's own key", auth: "api-key", upstream: "anthropic"},
+		{name: "a vertex file keeps the developer's own identity", auth: "vertex", upstream: "vertex"},
 		{name: "an oauth file has no gateway and no upstream", auth: "oauth", refusedPath: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := codingRun(t, tc.auth, policy.ModeEnforce)
-			if !tc.address {
-				r = withoutCredentialsService(r)
-			}
-			if got := envLookup(r.d.Env, credentialsServiceURLEnv); (got != "") != tc.address {
-				t.Fatalf("this row's job carries the service's address %q, want it carried=%v: the row is about the address and nothing else", got, tc.address)
+			// R8, D3764: the arms below are a local run's alone.
+			r.d.Local = true
+			r = withoutCredentialsService(r)
+			if got := envLookup(r.d.Env, credentialsServiceURLEnv); got != "" {
+				t.Fatalf("this row's job carries the service's address %q, want none: a local invocation claims nothing of the installation's", got)
 			}
 			r.d.Env = append(r.d.Env, "ANTHROPIC_API_KEY="+plantedKey)
 			r.rec = &runstore.Record{Version: 1, RunID: r.spec.RunID, Status: runstore.StatusRunning}
 			if r.serviceModelPath() || r.serviceSwitched() {
-				t.Fatalf("an unmigrated %s run is read as one the credentials service serves", tc.auth)
+				t.Fatalf("a local %s run is read as one the credentials service serves", tc.auth)
 			}
 			if got, want := r.gatewayOn(), !tc.refusedPath; got != want {
-				t.Errorf("gatewayOn() = %v for an unmigrated %s run, want %v", got, tc.auth, want)
+				t.Errorf("gatewayOn() = %v for a local %s run, want %v", got, tc.auth, want)
 			}
 			if got := r.vertexServedByTheService(); got {
-				t.Errorf("an unmigrated %s run's Vertex calls are read as the service's", tc.auth)
+				t.Errorf("a local %s run's Vertex calls are read as the service's", tc.auth)
 			}
 			r.sess = svcSession(t)
 			up, err := r.gatewayUpstream(ctx)
 			if tc.refusedPath {
 				if err == nil {
-					t.Fatalf("an unmigrated %s run was given the upstream %+v: its credential is the job's own and no gateway carries it", tc.auth, up)
+					t.Fatalf("a local %s run was given the upstream %+v: its credential is the run's own and no gateway carries it", tc.auth, up)
 				}
 				if !strings.Contains(err.Error(), tc.auth) {
 					t.Errorf("the refusal doesn't name the auth: %v", err)
@@ -313,34 +306,33 @@ func TestAnUnmigratedRepositoryRunsAsItsFileSays(t *testing.T) {
 				}
 			} else {
 				if err != nil {
-					t.Fatalf("the upstream of an unmigrated %s run: %v", tc.auth, err)
+					t.Fatalf("the upstream of a local %s run: %v", tc.auth, err)
 				}
 				if up.Kind != tc.upstream {
-					t.Errorf("the upstream kind of an unmigrated %s run is %q, want %q", tc.auth, up.Kind, tc.upstream)
+					t.Errorf("the upstream kind of a local %s run is %q, want %q", tc.auth, up.Kind, tc.upstream)
 				}
 				if up.Service != nil {
-					t.Errorf("an unmigrated %s run reaches the credentials service: %+v", tc.auth, up)
+					t.Errorf("a local %s run reaches the credentials service: %+v", tc.auth, up)
 				}
 			}
 			if tc.auth == "api-key" && up.APIKey != plantedKey {
-				t.Errorf("an unmigrated api-key run's upstream carries %q, want the job's own key", up.APIKey)
+				t.Errorf("a local api-key run's upstream carries %q, want the run's own key", up.APIKey)
 			}
 			if tc.auth == "vertex" && up.Token == nil {
-				t.Error("an unmigrated vertex run's upstream has no token source: it authenticates to Vertex as the job itself")
+				t.Error("a local vertex run's upstream has no token source: it authenticates to Vertex as the developer")
 			}
-			// D3174 reaches no run the service does not serve: a `vertex`
-			// file's Vertex calls are the job's own identity, which nothing in
-			// this gateway caps (D1626), and the refusal stands at bootstrap.
+			// D3174 reaches no local run: a `vertex` file's Vertex calls are
+			// the developer's own identity, which nothing in this gateway caps
+			// (D1626), and the refusal stands at bootstrap.
 			if tc.auth == "vertex" {
 				r.spend = enforceSpend()
 				if err := r.checkBudget(ctx); !vertexRefused(err) {
-					t.Fatalf("an unmigrated vertex run was not refused under enforce: %v", err)
+					t.Fatalf("a local vertex run was not refused under enforce: %v", err)
 				}
 			}
-			// And the entry says so: a repository the service does not serve
-			// keeps the auth its file names.
+			// And the entry says so: a local run keeps the auth its file names.
 			if got := r.registryEntry().Auth; got != tc.auth {
-				t.Errorf("an unmigrated %s run registers the auth %q, want its file's own", tc.auth, got)
+				t.Errorf("a local %s run registers the auth %q, want its file's own", tc.auth, got)
 			}
 		})
 	}
