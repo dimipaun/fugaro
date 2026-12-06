@@ -58,13 +58,14 @@ import (
 // path is the service's and whose class is spelled cascade (modelAuth) — is
 // judged here for more things, all of them facts about the credentials service
 // rather than about routing, and all refused in bootstrap before anything is
-// opened: the class's own refusal (a repository whose own auth is a
-// credential the variant does not mount), the switch the operator publishes
-// (O2, which the class
+// opened: the switch the operator publishes (O2, which the class
 // does not need) and the model allow-list that service holds every call it
 // carries to (the owner's ruling of 2026-10-22, C1.11, which the class is held
 // to exactly as a cascade run is). A local run is answered first and separately
-// (D149).
+// (D149). The class's own refusal, which read the repository's file for an auth
+// the variant does not mount, is gone (RA10, R1): a cloud review reads no
+// agent.auth, and the launch's own gate is what admits a review to the pairing
+// the class is served from (checkReviewClassModelPath).
 func (r *run) applyRouting(pp *projectpolicy.Policy, found bool) error {
 	auth, class := "", false
 	if r.cfg != nil {
@@ -365,77 +366,17 @@ func (r *run) applyVision(prices *pricing.Table) error {
 	return nil
 }
 
-// checkReviewClassModelPath is the review class's own admission, judged in
-// bootstrap beside the credentials service's other facts and before any
-// credential of the job's is built or any pin moves. A review class run's model
-// calls are the service's review class's (O1, D143), and the class is spelled
-// cascade (modelAuth) so that every arm the path needs already exists for it:
-// what the class cannot be served under is what this refuses.
-//
-// The two refusals, and both are fail-closed rather than a fallback to a
-// credential of the job's:
-//
-//   - a repository whose own agent.auth is a credential of its own, unless the
-//     pairing names one of the project's two keys. The class's one credential
-//     is the pairing's (reviewCandidates, AK4): the Claude OAuth account the
-//     review job is the variant of (ReviewJobAccount), or — where that job's
-//     account segment is one of the axis's non-account values — the project's
-//     own key that value names: the sentinel config.AnthropicKeyAccount's
-//     Anthropic API key, the bundle's tier-B entry (D1417), or
-//     config.ProviderKeyAccount's provider key, the tier-C entry whose document
-//     also carries the provider's own endpoint and auth shape (D1418, AK6b). So
-//     which auths the class can be served under is not a fact about the
-//     repository's file alone: an api-key repository — its model calls are a
-//     key's, and its reviews are served by the project's own — is admitted where
-//     the launch admitted it to one of those variants and refused otherwise,
-//     and a vertex repository is refused either way, because its calls are a GCP
-//     service's and CSR7's variant mounts no credential of the repository's for
-//     it. A repository's own api-key configuration therefore cannot produce a
-//     review served by a key of its own, and nothing reads as though it can.
-//
-// The class's second refusal — a budget mode that left the class no gateway —
-// is gone with the mode it was about (AB1b, F15): the class's model path is
-// spelled cascade, GatewayOn carries cascade in every mode, and so the service
-// its calls reach is behind a gateway this run always has.
+// checkReviewClassModelPath is the review class's own admission, collapsed
+// (RA10, R1): a cloud review's model path is the credentials service's review
+// class's (O1, D143), its file names no auth of its own for this door to read,
+// and the class's one credential is the pairing's — decided by the launch,
+// which admits a review only to the pairing the class is served from (RA4's
+// gate, reviewCandidates, AK4). The class's own two refusals — an auth the
+// class cannot be served under, and a budget mode that left it no gateway
+// (gone with the mode, AB1b, F15) — have nothing left to read here, so the
+// door admits; RA27 deletes it with the rest of the helpers.
 func (r *run) checkReviewClassModelPath() error {
-	// The class's credential is the pairing's, and the pairing is the job the
-	// platform put this run in: an OAuth account's review variant, whose class
-	// credential is that account's own token, or one of the axis's non-account
-	// values' (AxisNonAccountValue), whose class credential is the project's own
-	// key that value names — the Anthropic API key (reviewCandidates, D1417) or
-	// the provider key, which the service reaches the provider's endpoint with
-	// (D1418). The repository's own auth says which of them a launch can be
-	// admitted to and is never itself the credential: a repository whose calls
-	// are a key's is the one a project key's variant serves, and vertex is
-	// refused either way.
-	switch {
-	case r.cfg.Agent.Auth == "oauth", r.cfg.Agent.Auth == config.AuthCascade:
-	case r.cfg.Agent.Auth == "api-key" && r.pairingNamesAProjectKey():
-	default:
-		return fmt.Errorf("this run is a review, and its repository's fugaro.yaml writes agent.auth: %s: the independent review's model calls are served by the credentials service's review class, and the class's one credential is the pairing's — the Claude OAuth account the review job is the variant of, or, where that job's account segment is %s, the project's own Anthropic API key, or, where it is %s, the project's provider key, which the service sends to the provider's own endpoint with the provider's auth shape: one of those two is the pairing an api-key repository's review is served from. This run's pairing is not one of them, and a review carries no credential of its own, so no key of this repository's can serve it: agent.auth oauth (or cascade) is the OAuth path the class is served from", r.cfg.Agent.Auth, config.AnthropicKeyAccount, config.ProviderKeyAccount)
-	}
 	return nil
-}
-
-// pairingNamesAProjectKey reports whether this run was admitted to the review
-// variant of either of the axis's non-account values
-// (config.AxisNonAccountValue): the job's own account segment is that value's
-// variant's name, which is the value itself — config.ReviewVariantAccount is
-// the identity on a value that is no Claude account — plus
-// config.ReviewVariantSuffix. Those are the two pairings an api-key
-// repository's review is served from, and the only two: the project's own
-// Anthropic API key (pairingNamesTheProjectsKey) and the project's provider key
-// (pairingNamesTheProjectsProviderKey), which the service reaches the
-// provider's own endpoint with (D1418). A third non-account value is added
-// here, in both spellings and in nothing else.
-//
-// It is the whole admission of an api-key repository's review, and it is the
-// job and not the file because the file cannot tell them apart: a repository
-// whose calls are a key's writes the same agent.auth whether the launch named
-// one of those variants or not, so only the job the platform put this run in
-// says which credential the class is served by.
-func (r *run) pairingNamesAProjectKey() bool {
-	return r.pairingNamesTheProjectsKey() || r.pairingNamesTheProjectsProviderKey()
 }
 
 // pairingNamesTheProjectsKey reports whether the pairing is the review variant
