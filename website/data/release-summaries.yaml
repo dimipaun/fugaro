@@ -26,6 +26,7 @@ version: 1
 
 summaries:
   v0.34.2: fugaro run launches again on a config that still names stage accounts, and fugaro update runs to the end again on 0.34 installations.
+  v0.34.3: fugaro run launches again from your own terminal on an installation whose routing table admits the repository.
   v0.34.1: fugaro update from 0.33.1 finishes again on an installation whose project layer still wrote the retired agent auth key.
   v0.34.0: Every repository now runs on the project's shared jobs with one provider key for the whole project, fugaro update retires the old per-repository jobs and keeps the job images current, and paused and stalled runs move on by themselves.
   v0.33.0: Workflows now run on jobs named for their profile and image catalog entry, with one service account serving every repository that shares them and each run getting its git token, model access, secrets and runs-bucket access from the credentials service against its own identity, while the old per-repository jobs stay for one release until the next update retires them, with fugaro update as the whole upgrade.
