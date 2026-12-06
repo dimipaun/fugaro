@@ -1360,3 +1360,62 @@ func TestTicketClaimsDropTheNameOverTheCap(t *testing.T) {
 		t.Errorf("a set of %d bytes is signed, want the cap refused", token.ClaimsSize(over))
 	}
 }
+
+// TestTicketRouteDropsTheNameOverTheCap is the same rule at the route: an ask
+// whose claim set fits the cap without the name and goes over it with the name
+// is ISSUED, and the record it writes carries no repository (F6, R1).
+//
+// The helper above holds the drop on its own; this holds that the route calls
+// it, which is the whole of what keeps a launch at the cap — one that works
+// today, the table still answering in phase 1 — from being refused by
+// signableClaims one line later.
+func TestTicketRouteDropsTheNameOverTheCap(t *testing.T) {
+	f := newTickets(t)
+
+	// One ask with a short context repo: the set the route builds for it, and
+	// the width the name's own bytes take in that set.
+	base := f.goodAsk()
+	base.ContextRepos = []string{"acme/pad"}
+	res, body := f.ask(t, f.person(testLauncherAccount), base)
+	f.issued(t, res, body)
+	full := f.record(t, f.slug, f.run).Claims
+	if full.Repo != testRepo {
+		t.Fatalf("the record of an ask inside the cap carries repository %q, want the table's %q", full.Repo, testRepo)
+	}
+	bare := full
+	bare.Repo = ""
+	width := token.ClaimsSize(full) - token.ClaimsSize(bare)
+	if width <= 0 {
+		t.Fatalf("the name takes %d bytes of the claim set: this test cannot state the boundary", width)
+	}
+
+	// The context repo that puts the set exactly one byte over the cap once the
+	// name is on it, and inside it by width-1 without the name. Every byte of
+	// the padding is one byte of the set.
+	pad := token.MaxClaimsBytes - width + 1 - token.ClaimsSize(bare)
+	if pad <= 0 {
+		t.Fatalf("a set of %d bytes and a name of %d is already over the %d cap with no padding", token.ClaimsSize(bare), width, token.MaxClaimsBytes)
+	}
+	ask := f.goodAsk()
+	ask.ContextRepos = []string{"acme/pad" + strings.Repeat("p", pad)}
+
+	res, body = f.ask(t, f.person(testLauncherAccount), ask)
+	f.issued(t, res, body)
+	rec := f.record(t, f.slug, f.run)
+	if rec.Claims.Repo != "" {
+		t.Errorf("the route signed the name %q into a set of %d bytes, over the %d cap: the name is dropped and the launch keeps working off the table (F6)", rec.Claims.Repo, token.ClaimsSize(rec.Claims), token.MaxClaimsBytes)
+	}
+	if got := token.ClaimsSize(rec.Claims); got > token.MaxClaimsBytes {
+		t.Errorf("the record's set takes %d bytes, over the %d cap: the drop must leave a set the signer takes", got, token.MaxClaimsBytes)
+	}
+	named := rec.Claims
+	named.Repo = testRepo
+	if got := token.ClaimsSize(named); got <= token.MaxClaimsBytes {
+		t.Errorf("the set the record holds is %d bytes and %d with the name, inside the %d cap: this ask does not state the boundary", token.ClaimsSize(rec.Claims), got, token.MaxClaimsBytes)
+	}
+	// The set WITH the name is one signableClaims refuses, so the route's own
+	// check would have refused this ask had the drop not run first.
+	if err := signableClaims(named); err == nil {
+		t.Errorf("the set with the name is signed by signableClaims: the drop is not what keeps this ask at the cap")
+	}
+}
