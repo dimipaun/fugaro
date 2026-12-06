@@ -521,7 +521,8 @@ func TestCheckRebuildsACatalogImageOnABaseChange(t *testing.T) {
 // rebuild would be built FROM holds a runner older than the launcher's stamp, so
 // the nightly check rebuilds the entry with no hand step (the 2026-12-04
 // incident, D3446's 2026-12-05 amendment). A record on the job's own release,
-// and either release unreadable, leaves it a skip: unknown is not older.
+// one NEWER than it (a newer CLI built it before the job was redeployed), and
+// either release unreadable, leaves it a skip: unknown is not older.
 func TestCheckRebuildsACatalogImageOnAnEarlierReleaseBase(t *testing.T) {
 	now := time.Date(2026, 11, 3, 5, 30, 0, 0, time.UTC)
 	in := catalogInputs(now)
@@ -533,6 +534,14 @@ func TestCheckRebuildsACatalogImageOnAnEarlierReleaseBase(t *testing.T) {
 	in.RecordRelease, in.BaseRelease = "0.34.0", "0.34.0"
 	if got := DecideCatalog(in); got.Decision != Skip || len(got.Reasons) != 0 {
 		t.Fatalf("an entry on the job's own base release: %s %v", got.Decision, got.Reasons)
+	}
+	// A record NEWER than the job's base (an entry built by a newer CLI before
+	// the job was redeployed) is not rebuilt: a build FROM the older base would
+	// put back the runner the trigger exists to replace.
+	in = catalogInputs(now)
+	in.RecordRelease, in.BaseRelease = "0.34.0", "0.33.1"
+	if got := DecideCatalog(in); got.Decision != Skip || len(got.Reasons) != 0 {
+		t.Fatalf("an entry newer than the job's base release: %s %v", got.Decision, got.Reasons)
 	}
 	// The record's base names no release of ours — a custom base — so the
 	// trigger is left out, as it is when the job's own base names none.

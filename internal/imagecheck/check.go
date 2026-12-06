@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -358,14 +359,17 @@ type CatalogInputs struct {
 	// trigger, not this one.
 	Epoch int
 	// BaseRelease is the fugaro release the base a rebuild would be built FROM
-	// names, read by the caller off the job's own base image, and "" when that
-	// base names no release of ours. A record built FROM an earlier release's
-	// base states a release in RecordRelease, and the two differing is the
-	// trigger: a release moves the base image even when no file under images/
-	// changed, so an entry the release behind built holds a runner older than
-	// the launcher's stamp and a run on it can halt at the identity claim (the
-	// 2026-12-04 incident). Either release being "" leaves the trigger out:
-	// unknown is not older, and a custom base is left as it is (D3467).
+	// names, read by the caller off the job's own base image, and when that
+	// base names no release of ours it is a value RecordRelease cannot predate
+	// (it is empty, or not a release). A record built FROM an earlier
+	// release's base states a release in RecordRelease that predates it, and
+	// that is the trigger: a release moves the base image even when no file
+	// under images/ changed, so an entry the release behind built holds a
+	// runner older than the launcher's stamp and a run on it can halt at the
+	// identity claim (the 2026-12-04 incident). A record that does not predate
+	// it leaves the trigger out: a newer record is not rebuilt FROM the older
+	// base, and unknown is not older, so a custom base is left as it is
+	// (D3467).
 	BaseRelease string
 	// BaseRef is the base the entry would be built FROM and BaseDigest its
 	// current digest ("" when it couldn't be read). Neither fires the base
@@ -475,10 +479,14 @@ func DecideCatalog(in CatalogInputs) CatalogDecision {
 			fired = append(fired, ReasonBase)
 		}
 		// The record's own base release against the base a rebuild would be
-		// built FROM: either naming no release of ours leaves it out, so a
+		// built FROM: only a record that predates it is rebuilt, and either
+		// value not being a release of ours leaves the trigger out, so a
 		// custom base is never rebuilt and an unreadable one is carried past
-		// (unknown is not older).
-		if in.BaseRelease != "" && in.RecordRelease != "" && in.RecordRelease != in.BaseRelease {
+		// (unknown is not older). A record NEWER than the job's base is not
+		// rebuilt: a build FROM the older base would put back the very runner
+		// older than this launcher that the trigger exists to replace (a
+		// partial update, a build from a newer CLI).
+		if releaseOlder(in.RecordRelease, in.BaseRelease) {
 			fired = append(fired, ReasonBaseRelease)
 		}
 		if in.Lockfiles {
@@ -530,6 +538,38 @@ func (in CatalogInputs) saltMatches(rec *CatalogRecordState) bool {
 		return false
 	}
 	return rec.TemplateSalt == gcp.TemplateSaltV1(in.RecordRelease)
+}
+
+// releaseOlder reports whether release a predates release b, both the X.Y.Z
+// form releaseOf reads off a base image. A value that is not that form is not
+// judged: it neither predates the other nor is predated by it, so the
+// base-release trigger is left out (unknown is not older).
+func releaseOlder(a, b string) bool {
+	an, aok := releaseNumbers(a)
+	bn, bok := releaseNumbers(b)
+	if !aok || !bok {
+		return false
+	}
+	return slices.Compare(an[:], bn[:]) < 0
+}
+
+// releaseNumbers parses the X.Y.Z release releaseOf reads off a base image,
+// and whether the value is that form at all: a dev build, a hand-pushed image
+// or one mirrored without a release tag does not parse and is never judged.
+func releaseNumbers(v string) ([3]int, bool) {
+	var n [3]int
+	parts := strings.Split(v, ".")
+	if len(parts) != 3 {
+		return n, false
+	}
+	for i, p := range parts {
+		x, err := strconv.Atoi(p)
+		if err != nil {
+			return n, false
+		}
+		n[i] = x
+	}
+	return n, true
 }
 
 // CatalogCheckKey is where one catalog entry's check state is written, beside
