@@ -621,9 +621,14 @@ func TestUpdateRetiresNothingWithoutTheReleaseBehind(t *testing.T) {
 	if !strings.Contains(out, want) {
 		t.Errorf("the run does not name the missing tree and the manual removal the release notes describe:\n%s", out)
 	}
-	for _, sub := range []string{"plan", "apply", "state rm", "init"} {
-		if got := r.ran(t, sub); len(got) != 0 {
-			t.Errorf("terraform %s ran for a root this machine holds no tree of: %q", sub, got)
+	// No call names the repository's own state: the workdir holds no tree to
+	// plan against, so the run reaches terraform for that root not at all. The
+	// installation's own root is what this update is for and is not this
+	// check's business.
+	prefix := infra.RepoStatePrefix(r.slug)
+	for _, c := range r.calls(t) {
+		if slices.ContainsFunc(c, func(a string) bool { return strings.Contains(a, prefix) }) {
+			t.Errorf("terraform ran with %s, the repository's own state, for a root this machine holds no tree of: %q", prefix, c)
 		}
 	}
 	if names := r.stateObjects(t); len(names) == 0 {
