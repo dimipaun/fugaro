@@ -2527,41 +2527,54 @@ func TestReviewJobVariantIsHandedNoToken(t *testing.T) {
 	}
 }
 
-// TestLaunchKeepsAnUnswitchedProjectJobOffTheService is the same launch on
-// each half of the switch the shared path reads, and it is the direction that
-// has to fail closed: the address is also what opens the git provider keyless
-// (internal/gitprov/providers/providers.go), so a job handed it for a
-// credential the service will not serve loses the provider key it mounts and
-// gets nothing in its place.
+// TestSharedJobIsGatedOnTheAddressAlone is D3768: a shared project job is told
+// on its profile's answer and on nothing else — the installation carries the
+// service, the profile is one this config declares, and
+// infra.CredentialsServiceServesProfile says it serves a repository of the
+// profile's provider. The repository's own auth is no part of the question, so
+// a `vertex` repository's launch on a served profile's shared job carries the
+// address exactly as a repository's own job's run does (F5, F21), and a
+// --context launch there passes — the run can read the repositories it was
+// launched with.
 //
-// The two rows are the switch's own conditions and nothing else: the
-// installation has the service in both, and the row that differs is the
-// repository's record (`fugaro update`'s answer about its own root) or the
-// document the run will read (`agent.auth`, which the service serves only as
-// the cascade).
-func TestLaunchKeepsAnUnswitchedProjectJobOffTheService(t *testing.T) {
-	for _, tc := range []struct {
-		name     string
-		repo     string
-		recorded bool
-	}{
-		{"an auth the service does not serve", strings.Replace(projectJobRepoYAML, "auth: api-key", "auth: vertex", 1), true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f := newCascadeProjectJobFixture(t, tc.repo)
-			f.appendConfig(t, "credentials_service:\n  url: "+credentialsServiceFixtureURL+"\n")
+// The other direction is the one that has to fail closed: the address is also
+// what opens the git provider keyless
+// (internal/gitprov/providers/providers.go), so a profile this config does not
+// serve is handed none, and a --context launch there is refused with the
+// address it would need named rather than recorded a list the run could never
+// read (contextReposRefusal).
+func TestSharedJobIsGatedOnTheAddressAlone(t *testing.T) {
+	f := newProjectJobFixture(t)
+	projectJobCheckoutYAML(t, projectJobRepoYAML)
 
-			if _, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261116-090001-bbbb", "Add a feature"); err != nil {
-				t.Fatalf("a launch of an unswitched repository on the installation's shared job: %v", err)
-			}
-			calls := f.run.RunRequests()
-			if len(calls) != 1 || calls[0].Job != f.job {
-				t.Fatalf("the launch made %d jobs.run calls (%+v), want one on the shared job %s: without that this test says nothing about a shared project job", len(calls), calls, f.job)
-			}
-			if got, ok := calls[0].Env[providers.EnvCredentialsServiceURL]; ok {
-				t.Errorf("the execution carries %s = %q, want no entry at all: the switch this launcher hands the address on is the one the plan decides with (infra.CredentialsServiceServes), and a job off it keeps every mount it has (G17) rather than being sent to a service that cannot serve it", providers.EnvCredentialsServiceURL, got)
-			}
-		})
+	if _, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261116-090001-bbbb", "--context", "acme/other", "Add a feature"); err != nil {
+		t.Fatalf("a vertex repository's launch on a served profile's shared job: %v", err)
+	}
+	calls := f.run.RunRequests()
+	if len(calls) != 1 || calls[0].Job != f.job {
+		t.Fatalf("the launch made %d jobs.run calls (%+v), want one on the shared job %s: without that this test says nothing about a shared project job", len(calls), calls, f.job)
+	}
+	if got := calls[0].Env[providers.EnvCredentialsServiceURL]; got != credentialsServiceURL {
+		t.Errorf("the execution carries %s = %q, want %q: a shared job is told on its profile's answer alone (D3768), so a vertex repository's run is handed the address — the drop took the job's mounts and the address is what the run fetches its workflow secrets through", providers.EnvCredentialsServiceURL, got, credentialsServiceURL)
+	}
+
+	// A profile this config does not declare: the shared job's answer is nil,
+	// so the launch is refused where it needs the address — on --context, with
+	// the fix named and no agent.auth in the text (R1, D3762).
+	_ = newProjectJobFixture(t)
+	projectJobCheckoutYAML(t, projectJobRepoYAML)
+	dropConfigBlock(t, os.Getenv("FUGARO_CONFIG"), "profiles:")
+	_, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261116-090002-bbbb", "--context", "acme/other", "Add a feature")
+	if err == nil || ExitCode(err) != ExitUserError {
+		t.Fatalf("a --context launch on an undeclared profile's shared job = %v, want a user refusal", err)
+	}
+	for _, want := range []string{"credentials service", "profile standard", selfCommand() + " update"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the shared job's refusal does not say %q: %v", want, err)
+		}
+	}
+	if !strings.Contains(err.Error(), f.job) {
+		t.Errorf("the shared job's refusal does not name the job %s it cannot place: %v", f.job, err)
 	}
 }
 
