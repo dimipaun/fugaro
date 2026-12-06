@@ -1279,11 +1279,29 @@ func TestTicketRefusesARepositoryThePolicyDoesNotAdmit(t *testing.T) {
 // thing from one that published an empty allow-list, and refusing its launches
 // would be a fence this change did not come to add.
 func TestTicketSignsTheTablesNameWithNoPublishedPolicy(t *testing.T) {
-	f := newTickets(t, func(s *svc, _ *Config) { s.policy.sharedFound = false })
-	rec, body := f.ask(t, f.person(testLauncherAccount), f.goodAsk())
-	f.issued(t, rec, body)
-	if got := f.record(t, f.slug, f.run).Claims.Repo; got != testRepo {
-		t.Errorf("the record's claims carry repository %q, want the installation's own %q (R5: no published policy signs the table's name in phase 1)", got, testRepo)
+	// The first arm is phase 1's core path and the one every launch of this
+	// release takes: the table holds the slug AND the ask carries the same
+	// name, and the table's answer still wins. A route that treated any ask
+	// carrying a name as table-less would refuse every new-CLI launch of a
+	// policy-less project — the exact case this pins. The second arm is the
+	// launcher of the release behind, which names none.
+	for _, tc := range []struct {
+		name string
+		repo string
+	}{
+		{"a launcher that names the repository", testRepo},
+		{"a launcher of the release behind, which names none", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newTickets(t, func(s *svc, _ *Config) { s.policy.sharedFound = false })
+			ask := f.goodAsk()
+			ask.Repo = tc.repo
+			rec, body := f.ask(t, f.person(testLauncherAccount), ask)
+			f.issued(t, rec, body)
+			if got := f.record(t, f.slug, f.run).Claims.Repo; got != testRepo {
+				t.Errorf("the record's claims carry repository %q, want the installation's own %q (R5: no published policy signs the table's name in phase 1, and the table answers where it holds the slug however the ask names it)", got, testRepo)
+			}
+		})
 	}
 }
 

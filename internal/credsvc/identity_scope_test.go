@@ -318,4 +318,14 @@ func TestLaunchScopeJudgesTheNameTheAskCarries(t *testing.T) {
 	if err := unpublished.Check(ctx, scopeCaller("operator@example.com"), scopeAsk("20261121-120000-abcd")); err != nil {
 		t.Fatalf("the table's own name with no policy published = %v, want admitted: phase 1 signs the table's name with no allow_repos (R1)", err)
 	}
+	// And the core path of a new CLI, which names the repository every time:
+	// the table holds the slug AND the ask carries the same name, and the
+	// table's own answer still wins. A scope that answered from the table only
+	// when the ask named nothing would refuse every new-CLI launch of a
+	// policy-less project here.
+	both := scopeAsk("20261121-120000-abcd")
+	both.Repo = scopeRepo
+	if err := unpublished.Check(ctx, scopeCaller("operator@example.com"), both); err != nil {
+		t.Fatalf("an ask naming the table's own repository with no policy published = %v, want admitted: the table answers where it holds the slug, however the ask names it (R1 phase 1)", err)
+	}
 }
