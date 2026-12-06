@@ -5,16 +5,12 @@ import (
 	"maps"
 	"slices"
 	"strings"
-
-	"github.com/dimipaun/fugaro/internal/policy"
 )
 
 // The stage vocabulary of the account-choice keys (docs/accounts-add/spec.md
-// §11.1) and the one mix the owner's B0 ruling admits
-// (docs/mixed-credentials/spec.md §11). Both rules live here because four
-// readers judge them — the local config at load, the published policy node,
-// `fugaro validate` and the launch — and a second copy of either would be a
-// second answer to drift from.
+// §11.1). It lives here because four readers judge it — the local config at
+// load, the published policy node, `fugaro validate` and the launch — and a
+// second copy would be a second answer to drift from.
 //
 // RunStages are the run's own stage names for the stages a run spends a model
 // call on, which is what a `stages.<stage>.claude_account` segment may be. It
@@ -36,12 +32,6 @@ var RunStages = []string{"plan", "implement", "review_first", "review", "adversa
 // findings, and no other stage
 // (docs/mixed-credentials/spec.md §11, "An allow-list, not a denylist"). An
 // api-key run may name its one Claude account for these stages only.
-//
-// triage stands last, after the two reviews, and the order is load-bearing:
-// internal/cli's mixedRunAccount takes the first stage of this list that names
-// an account to decide which account's job a mixed run starts on, so a name
-// sorted ahead of review would move that launch for a repository that names no
-// review account.
 var MixedAccountStages = []string{"review", "adversarial", "triage"}
 
 // MixedStagePhrase names the mix's stages as a sentence does — "review,
@@ -182,66 +172,6 @@ func RetiredStageAccounts(stages map[string]string) (map[string]string, string) 
 	}
 	return nil, fmt.Sprintf("stage accounts are retired, the routing table and pools choose the account: %s skipped",
 		strings.Join(skipped, ", "))
-}
-
-// CheckMixBudget is the mix's budget-mode clause, and the second half of the
-// same rule (docs/mixed-credentials/spec.md §11): an api-key run's one
-// Claude account exists because the gateway holds the provider key and routes
-// the coder's calls to it, and only budget.mode: enforce routes a call to a
-// provider at all (CheckProviderGateway). So the mix is admitted only when the
-// mode the run resolves is enforce — and the clause is judged only where the
-// run has the shape that could mix: a coder pin a route this repository may
-// use serves. With no such coder there is no provider key in the gateway, the
-// account would never be used, and the config is none of this rule's business.
-//
-// auth, mode, coder and routes are the run's as the caller resolves them (the
-// launch and `fugaro validate` each build them the way the run does); def is
-// the project default_claude_account, "" when none is set and never the
-// unsuffixed-default sentinel (DefaultClaudeAccount, "default") — that value
-// names no account of its own, and an api-key run's job carries no OAuth token
-// for it, so a project that spells the default key "default" declares no mix
-// and is not this clause's business (a local config that admitted the sentinel
-// for the key wrote it in so many words: localcfg's choiceRefProblem); stages
-// is the declared stage accounts, as the retired stage-account mix rule reads them. path is
-// where the caller spells the budget mode ("budget.mode" today), and it is the
-// key the problem points at: the fix is to raise the mode, or to drop the keys
-// that declare a mix this run cannot carry. The repository is deliberately not
-// a parameter: the routes it arrives with are already the ones this repository
-// may use (runner.ProvidersFor, the caller's own narrowing), and the clause has
-// nothing else to ask of it.
-func CheckMixBudget(auth, mode, coder, def string, stages map[string]string, routes map[string]ModelProvider, path string) []Problem {
-	if auth != "api-key" || mode == BudgetEnforce {
-		return nil
-	}
-	var keys []string
-	for _, stage := range slices.Sorted(maps.Keys(stages)) {
-		if stages[stage] != "" && slices.Contains(MixedAccountStages, stage) {
-			keys = append(keys, "stages."+stage+".claude_account")
-		}
-	}
-	if def != "" && def != DefaultClaudeAccount {
-		keys = append(keys, "default_claude_account")
-	}
-	if len(keys) == 0 {
-		return nil
-	}
-	name, _, served := ProviderFor(routes, coder)
-	if !served {
-		return nil
-	}
-	return []Problem{{Path: path, Message: fmt.Sprintf(
-		"an api-key run may hold one Claude account for %s only with budget.mode: enforce, and this run resolves %s: the provider key lives in the gateway, which is what routes a call to %s (a provider model is refused in any other mode), so under %s the account named by %s would never be used — set budget.mode: enforce, or remove those keys",
-		MixedStagePhrase(), modeName(mode), name, modeName(mode), strings.Join(keys, ", "))}}
-}
-
-// modeName is a resolved budget mode as a person reads it: the merged layers
-// spell a mode nobody wrote as "" (policy's own zero value), which is the
-// observe every unset mode means now, and a sentence that printed the empty
-// string would name nothing (AB2, R3, D3010). It is the vocabulary's own
-// answer, so a sentence here cannot word a mode differently from the run that
-// reads the same string.
-func modeName(mode string) string {
-	return policy.Mode(mode).Effective()
 }
 
 // The two paths of a run (F7), and the vocabulary the whole plan speaks with.
