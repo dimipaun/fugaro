@@ -61,6 +61,7 @@
       "dist/bundle/installations.html",
       "dist/bundle/installations.js",
       "dist/bundle/refusal.html",
+      "!node_modules/@isaacs/nonrecursive-glob-match/**",
       "!node_modules/@jridgewell/sourcemap-codec/**",
       "!node_modules/@oxc-parser/**",
       "!node_modules/@oxc-project/**",
