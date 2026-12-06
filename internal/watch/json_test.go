@@ -340,24 +340,34 @@ func TestWatchJSONCarriesLeasedUSD(t *testing.T) {
 	}
 }
 
-// TestWatchJSONKeepsTheAuthMark: runs[].auth stays a required member and always
-// carries the mark "-" (its D3070 meaning; D3763 keeps it while the auth mode is
-// retired). A registry entry that still names a mode -- an older image's write,
-// here `cascade` -- reaches no reader as a mode, and the console decodes the
-// member as required, so dropping it would break every deployed console.
+// TestWatchJSONKeepsTheAuthMark: `auth` stays a required member on every row and
+// always carries the mark "-" (its D3070 meaning; D3763 keeps it while the auth
+// mode is retired). A registry entry that still names a mode -- an older image's
+// write, here `cascade` -- reaches no reader as a mode, and the console decodes
+// the member as required, so dropping it would break every deployed console.
+//
+// The mark is on every row of `runs[]`, and `runs[]` holds two kinds: a live run
+// and one known only as queued, which reaches the builder that used to write the
+// dash by hand. Both are checked. `finished[]` is another shape (`JSONFinished`)
+// with no `auth` member at all, so there is nothing there to check.
 //
 // Mutation (leaving the member off JSONRun): a release-behind console refuses
-// the document. Mutation (writing the entry's value): the row below is
+// the document. Mutation (writing a row's entry value): the live row below is
 // "cascade".
 func TestWatchJSONKeepsTheAuthMark(t *testing.T) {
 	s := newState(t)
 	put(t, s, SrcAgents, "/", `{"acme%2Fapp":{"r1":`+agent("acme/app", "an old entry", `,"auth":"cascade"`)+`}}`, t0)
-	doc := BuildJSON("aurora", Build(s, t0, Config{}))
-	if len(doc.Runs) != 1 {
-		t.Fatalf("runs = %+v, want the one row", doc.Runs)
+	v := MergeQueued(Build(s, t0, Config{}), Config{},
+		[]QueuedRun{{Run: "r-queued1", Slug: "acme__app", Workflow: "web", LaunchedAt: t0.Add(-2 * time.Minute)}}, "", t0)
+
+	doc := BuildJSON("aurora", v)
+	if len(doc.Runs) != 2 {
+		t.Fatalf("runs = %+v, want a live row and a queued one", doc.Runs)
 	}
-	if doc.Runs[0].Auth != "-" {
-		t.Fatalf("runs[0].auth = %q, want the mark \"-\" for every run", doc.Runs[0].Auth)
+	for _, r := range doc.Runs {
+		if r.Auth != "-" {
+			t.Fatalf("the run %s carries auth %q, want the mark \"-\" for every row", r.Run, r.Auth)
+		}
 	}
 }
 
