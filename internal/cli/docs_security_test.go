@@ -588,7 +588,7 @@ func TestSecurityMdStatesTheCredentialsService(t *testing.T) {
 		// assumed, because a shared project job keeps its accessors and its
 		// token mount until B5.7's flip (G17).
 		"a per-repository job of a repository the published routing table serves holds no model credential at all",
-		"there is no mounted copy of any model credential for the runner's `/proc` to hand the agent",
+		"so from 0.31.0 there is no mounted copy of any model credential for the runner's `/proc` to hand the agent",
 		// B5.4. The shared class is a caller the service serves now (B5.1's
 		// pairing, B5.2's address), so the section states what a shared coding
 		// run reaches and what its job keeps, where it used to state the
