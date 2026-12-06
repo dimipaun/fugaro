@@ -4731,6 +4731,7 @@
         "docs/m11-setup-and-skills/**",
         "docs/m9-budget-and-dashboard/**",
         "docs/pending-workflows/**",
+        "docs/pending-workflows/ci-terraform-root-loop.yml.snippet",
         "docs/plans/*",
         "docs/plans/**",
         "docs/recipes/**",
