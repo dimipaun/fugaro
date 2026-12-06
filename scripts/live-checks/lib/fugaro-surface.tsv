@@ -857,12 +857,14 @@ flag	models use	bool	-h	--help
 flag	models use	value		--layer
 flag	orchestrator	bool	-h	--help
 flag	orchestrator	bool	-v	--verbose
+flag	orchestrator compact	bool		--backlog
 flag	orchestrator compact	bool		--dry-run
 flag	orchestrator compact	bool		--json
 flag	orchestrator compact	bool	-h	--help
 flag	orchestrator compact	value		--config
 flag	orchestrator compact	value		--gcp-project
 flag	orchestrator compact	value		--name
+flag	orchestrator compact	value		--plan
 flag	orchestrator compact	value		--project
 flag	orchestrator compact	value		--region
 flag	orchestrator events	bool		--json
