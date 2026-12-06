@@ -196,9 +196,9 @@ type RunRow struct {
 	Fallback bool
 	// Notional says Spent is a subscription's list price, not billed dollars.
 	// An older registry entry whose `auth` is `oauth` is notional; a new entry
-	// writes no auth, so the credential its stage was served by and its
-	// source's kind answer instead (notionalRun). The row's `watch --json`
-	// member is always the mark "-", never this entry value.
+	// writes no auth, so the credential it is being served by and its source's
+	// kind answer instead (notionalRun). The row's `watch --json` member is
+	// always the mark "-", never this entry value.
 	Notional bool
 	Spent    budget.Micros
 	HasSpent bool
@@ -691,21 +691,23 @@ func sortRuns(runs []RunRow) {
 //
 // An entry an older image wrote says which it was itself, in the `auth` member
 // RA17 retired: `oauth` is the subscription and every other value it took is
-// not (D3763). A new entry writes none, and the two members the credentials
-// service's answers write answer for it (D3070, C1.19): `source` is the kind of
-// the source that served the stage and `credential` the name of the credential
-// that served it, and one answer writes both. Neither alone is enough — a pool
-// holds tier A and tier B members together (credsvc's poolOfferingOf), so
-// `pool:<name>` is the same for both, while the credential's name is not: the
+// not (D3763). A new entry writes none, and the member that answers for it is
+// the credential the credentials service served the run with (C1.19): the
 // service answers an OAuth account under the account's own name and a paid
-// credential under a name of its own family (paidCredential, whose own note
-// has the one that reads otherwise). A run that recorded neither had no answer
-// of the service's, and its spend is money.
+// credential under a name of its own family (paidCredential, whose own note has
+// the one that reads otherwise). The source cannot answer alone — a pool holds
+// tier A and tier B members together (credsvc's poolOfferingOf), so
+// `pool:<name>` is the same for both — and it is the stage's own: the runner
+// clears it with the stage's row, while the credential stays for the whole run
+// (runner's chainStage), so between stages a cascade run carries the credential
+// alone and the row would otherwise draw its whole spend as billed. A run whose
+// entry names no credential had no answer of the service's, and its spend is
+// money.
 func notionalRun(e budget.AgentEntry) bool {
 	if e.Auth != "" {
 		return e.Auth == "oauth"
 	}
-	if e.Source == "" || e.Credential == "" {
+	if e.Credential == "" {
 		return false
 	}
 	return !paidSource(e.Source) && !paidCredential(e.Credential)

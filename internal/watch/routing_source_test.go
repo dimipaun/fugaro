@@ -90,20 +90,23 @@ func TestWatchPrintsADashForAuth(t *testing.T) {
 // TestAServedOAuthRowStaysNotional (model-credentials-routing CS6, D3763): a
 // subscription run's spent dollars are notional, never billed, and a run whose
 // calls are money is not. A new registry entry writes no auth (RA17), so the
-// fact is read off the credential the credentials service served the stage
-// with: a pool holds OAuth accounts and paid members together (credsvc's
+// fact is read off the credential the credentials service served the run with
+// (C1.19): a pool holds OAuth accounts and paid members together (credsvc's
 // poolOfferingOf), so `pool:<name>` alone decides nothing, while the account's
 // own name and the paid families' names do. The source's kind is the same
 // answer from the other side — the three pay-per-token kinds (routing.paidKind)
-// are money whatever credential served them — and a run that recorded neither
-// member had no answer of the service's, which is money too. An entry an older
-// image wrote keeps the whole of the old rule: `oauth` is notional and every
-// other auth it took is not.
+// are money whatever credential served them — and it is the stage's own, which
+// the runner clears with the stage's row while the credential stays, so the
+// rows a cascade run has between its stages carry the credential alone and are
+// notional with it. A run that named no credential had no answer of the
+// service's, which is money too. An entry an older image wrote keeps the whole
+// of the old rule: `oauth` is notional and every other auth it took is not.
 //
 // Mutation (deriving Notional from the source's kind alone): a pool served by
 // the project's Anthropic key reads as a subscription's list price though the
 // gateway settled it as money. Mutation (deriving it from `e.Auth` alone): a
-// served subscription run with no auth loses its flag.
+// served subscription run with no auth loses its flag. Mutation (requiring the
+// source as well as the credential): the between-stages rows read as billed.
 func TestAServedOAuthRowStaysNotional(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -122,6 +125,8 @@ func TestAServedOAuthRowStaysNotional(t *testing.T) {
 		{"a provider source", `,"source":"provider","credential":"provider-key--openrouter"`, false},
 		{"a Vertex source", `,"source":"vertex","credential":"vertex"`, false},
 		{"a paid kind whose credential names no family", `,"source":"vertex","credential":"alice"`, false},
+		{"an account, between two stages", `,"credential":"alice"`, true},
+		{"the project's key, between two stages", `,"credential":"anthropic-api-key"`, false},
 		{"a source with no credential", `,"source":"pool:team"`, false},
 		{"a run the table does not serve", ``, false},
 	} {

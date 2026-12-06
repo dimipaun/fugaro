@@ -376,18 +376,22 @@ func TestWatchJSONKeepsTheAuthMark(t *testing.T) {
 // records must keep it too. `notional` is derived from the registry entry
 // (build.go's notionalRun): an entry that still says `auth: oauth` keeps it
 // while its JSON `auth` member is the mark, and an entry that writes no auth
-// answers with the credential its stage was served by and its source's kind —
-// so a subscription run served from an account's token is notional and one
-// served from the project's key is not.
+// answers with the credential it is being served by and its source's kind — so
+// a subscription run served from an account's token is notional, one served
+// from the project's key is not, and a cascade run's row between two stages,
+// which the runner's chainStage has left the credential alone on, keeps the
+// subscription's flag.
 //
-// Mutation (deriving Notional from the row's JSON auth, now always "-"): r1 and
-// r2 lose their flag and their spent dollars read as billed.
+// Mutation (deriving Notional from the row's JSON auth, now always "-"): r1, r2
+// and r4 lose their flag and their spent dollars read as billed. Mutation
+// (requiring a source beside the credential): r4 does.
 func TestOlderOAuthEntryStaysNotional(t *testing.T) {
 	s := newState(t)
 	put(t, s, SrcAgents, "/", `{"acme%2Fapp":{
 	 "r1":`+agent("acme/app", "an old oauth entry", `,"auth":"oauth","spent":2000000`)+`,
 	 "r2":`+agent("acme/app", "a new subscription entry", `,"source":"pool:team","credential":"alice","spent":2000000`)+`,
-	 "r3":`+agent("acme/app", "a new paid entry", `,"source":"pool:team","credential":"anthropic-api-key","spent":2000000`)+`}}`, t0)
+	 "r3":`+agent("acme/app", "a new paid entry", `,"source":"pool:team","credential":"anthropic-api-key","spent":2000000`)+`,
+	 "r4":`+agent("acme/app", "between two stages", `,"credential":"alice","spent":2000000`)+`}}`, t0)
 	doc := BuildJSON("aurora", Build(s, t0, Config{}))
 	rows := map[string]JSONRun{}
 	for _, r := range doc.Runs {
@@ -401,5 +405,8 @@ func TestOlderOAuthEntryStaysNotional(t *testing.T) {
 	}
 	if rows["r3"].Notional || rows["r3"].Auth != "-" {
 		t.Fatalf("r3 = %+v, want the mark and no notional for a run the project pays for", rows["r3"])
+	}
+	if !rows["r4"].Notional || rows["r4"].Auth != "-" {
+		t.Fatalf("r4 = %+v, want the mark and the notional state its credential alone says", rows["r4"])
 	}
 }
