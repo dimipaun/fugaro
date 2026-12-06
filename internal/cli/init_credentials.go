@@ -167,7 +167,7 @@ const stageAccountServedSince = "0.27.0"
 // It answers names rather than one yes/no because the question is each
 // repository's own (credentialsBundleServes, credentialsBundleReady): the
 // bundle holds every model credential of the installation, and which of them a
-// repository's runs may be served is its agent.auth's to say. One reading
+// repository's runs may be served is the routing table's to say. One reading
 // answers all of them, and that is what the memo is for.
 //
 // It is the service's OWN loader and never a second reading of the secret: the
@@ -198,8 +198,8 @@ const stageAccountServedSince = "0.27.0"
 // as the last reading wrote it, warns what failed, and fails no run.
 //
 // Nothing here reads the BUDGET backend or the node: the switch's other half,
-// the repository's agent.auth, is read where the spec is built, from the
-// checkout's own fugaro.yaml (infra.CredentialsServiceServes).
+// the repository's chain in the routing table, is read where the spec is built
+// (infra.CredentialsServiceServesChains).
 //
 // The second answer, record, is whether there is a reading to write down at
 // all, and it is false wherever the bundle was not read: a coding agent's
@@ -580,7 +580,7 @@ func (r *initRun) credentialsBundleReady(ctx context.Context, lc *localcfg.Confi
 // The switch is the routing table's arm alone
 // (infra.CredentialsServiceServesChains): a repository some chain of the
 // project's table may serve is one the service serves, and the release-1
-// bridge that read agent.auth is gone. A repository no chain admits answers
+// bridge that read the retired key is gone. A repository no chain admits answers
 // false and keeps its mounts.
 //
 // The GitHub App key is why the URL is not inert (F29): a job handed the
