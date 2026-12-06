@@ -1590,12 +1590,12 @@ func collapseSpace(s string) string { return strings.Join(strings.Fields(s), " "
 // retire, and it is the same route the two protected addresses get (review
 // round 2, I-B; below). "Take the lifecycle.prevent_destroy block out of the
 // module" used to be named here and is not advice a reader can follow: the
-// repo root's one remaining declaration of the block is the secret container
-// (modules/repo/secrets.tf:22) -- the block IS fugaro's promise that it never
-// deletes a secret or a secret version, and the registry's own left every
-// registry of the tree in ground-rules DG3 (D3430) -- and
-// the modules are embedded in the binary, so PrepareWorkdir rewrites the
-// workdir on the next run and an edit to it would be gone before the rerun.
+// one remaining declaration of the block is the secret container's, in the
+// repository module a release behind applied (the block IS fugaro's promise
+// that it never deletes a secret or a secret version, and the registry's own
+// left every registry of the tree in ground-rules DG3, D3430) -- and an edit
+// to a tree the binary rewrites is gone before the rerun, which is every root
+// this release ships (PrepareWorkdir).
 // Where the address cannot be read out of Terraform's text at all, the
 // removal is asked for by the address Terraform itself named.
 //

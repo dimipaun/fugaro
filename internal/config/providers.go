@@ -815,9 +815,10 @@ const (
 //
 // Terraform cannot ask Go, so the same classes used to be a literal in
 // modules/repo/build.tf's build_served_secret_classes, held to this list by
-// deploy/terraform's TestBuildServedClassesMatchTheModule. ground-rules UO6
-// (D3451) deleted that module with the per-repository root, and the classes it
-// drove are Go's own now: no module carries a literal of this list.
+// deploy/terraform's TestBuildServedClassesMatchTheModule, and the two were
+// filled in one commit. ground-rules UO6 (D3451) deleted that module with the
+// per-repository root and the test with it, and the classes it drove are Go's
+// own now: no module carries a literal of this list.
 //
 // What keeps the fill from stranding a build is the order `fugaro update`
 // takes: the tfvars answer that drops the accessor and the mount is written
