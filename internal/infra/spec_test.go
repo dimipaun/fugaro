@@ -1521,7 +1521,6 @@ func TestNoProviderKeyIsMounted(t *testing.T) {
 
 func TestWorkflowSecretCannotShadowProviderSecret(t *testing.T) {
 	in := sandboxInputs(t, m5Additions+providerLC)
-	in.Cfg.Agent.Auth = "api-key"
 	w := in.Cfg.Workflows["web"]
 	// Even a provider the repository may not use: the name is the owner's.
 	w.Secrets = append(w.Secrets, config.Secret{Name: "other-key", Env: "MY_KEY"})
@@ -1534,7 +1533,6 @@ func TestWorkflowSecretCannotShadowProviderSecret(t *testing.T) {
 	// Names differ only in case but derive the same Secret Manager ID and
 	// the same variable, so a different case is a shadow too.
 	in = sandboxInputs(t, m5Additions+providerLC)
-	in.Cfg.Agent.Auth = "api-key"
 	w = in.Cfg.Workflows["web"]
 	w.Secrets = append(w.Secrets, config.Secret{Name: "Other-Key", Env: "MY_KEY"})
 	in.Cfg.Workflows["web"] = w
@@ -1548,7 +1546,6 @@ func TestWorkflowSecretCannotShadowProviderSecret(t *testing.T) {
 // lists gets no such variable at all.
 func TestProvidersEnvInTheJobIsCutToTheRepo(t *testing.T) {
 	in := sandboxInputs(t, m5Additions+providerLC)
-	in.Cfg.Agent.Auth = "api-key"
 	lc := in.LC.Providers["openrouter"]
 	lc.AllowDataTo = []string{"acme/sandbox", "acme/webapp"}
 	in.LC.Providers["openrouter"] = lc
@@ -1573,7 +1570,6 @@ func TestProvidersEnvInTheJobIsCutToTheRepo(t *testing.T) {
 
 	// A repository no provider lists: no variable.
 	in = sandboxInputs(t, m5Additions+providerLC)
-	in.Cfg.Agent.Auth = "api-key"
 	for name, p := range in.LC.Providers {
 		p.AllowDataTo = []string{"acme/other"}
 		in.LC.Providers[name] = p
@@ -1599,7 +1595,6 @@ func TestProvidersEnvInTheJobIsCutToTheRepo(t *testing.T) {
 // runner.ProvidersEnv(lc.Providers, c.in.Repo).
 func TestTheJobProvidersEnvNeverCarriesALayerClaim(t *testing.T) {
 	in := sandboxInputs(t, m5Additions+providerLC)
-	in.Cfg.Agent.Auth = "api-key"
 	const id = "anthropic/claude-sonnet-5.5"
 	// The layer's own anchor: the sandbox file carries no gcp_project, so
 	// this is a fixed valid one, used for the text and the parse alike.
@@ -1795,10 +1790,8 @@ const claudeAccountsLC = `claude_accounts:
 // TestGoldenTfvars is the byte-for-byte proof of this over the fixture
 // corpus; this test pins the one fact that proof depends on, directly.
 func TestBuildRepoSpecUnchangedWithNoClaudeAccounts(t *testing.T) {
-	// Both an oauth fixture (sandboxInputs) and a non-oauth one
-	// (webappInputs, vertex): named accounts only ever apply to oauth
-	// workflows, so both must independently prove the identity holds,
-	// whatever auth kind in.Cfg.Agent.Auth names.
+	// Two repositories with nothing in common, so both must independently
+	// prove the identity holds.
 	for _, in := range []Inputs{sandboxInputs(t, m5Additions), webappInputs(t)} {
 		if in.LC.ClaudeAccounts != nil {
 			t.Fatal("the fixture already configures claude_accounts")
@@ -1808,33 +1801,28 @@ func TestBuildRepoSpecUnchangedWithNoClaudeAccounts(t *testing.T) {
 			t.Fatal(err)
 		}
 		if got, want := slices.Sorted(maps.Keys(rs.Workflows)), slices.Sorted(maps.Keys(in.Cfg.Workflows)); !slices.Equal(got, want) {
-			t.Fatalf("%s: rs.Workflows keys = %v, want exactly the fugaro.yaml workflow names %v", in.Cfg.Agent.Auth, got, want)
+			t.Fatalf("%s: rs.Workflows keys = %v, want exactly the fugaro.yaml workflow names %v", in.Repo, got, want)
 		}
 	}
 }
 
-// An account gets a job variant only where a key that selects it exists: under
-// oauth every account config.AllowedClaudeAccounts admits, and under api-key
-// only the review or adversarial account the B0 mix rule admits (B1, B2). An
-// api-key or vertex repository that an account merely lists in allow_data_to
-// — no stage key names it — still gets exactly the one default job per
-// workflow, which is the allow-list's own backstop: being allowed data is not
-// being chosen.
+// An account gets a job variant only where a key that selects it exists, and
+// the axis that named one in the file went with the key (F3, R1): what is left
+// is the allow-list's own backstop — a repository an account merely lists in
+// allow_data_to, with no key naming it, still gets exactly the one default job
+// per workflow, because being allowed data is not being chosen.
 func TestRepoSpecHasNoVariantForAnUnchosenAccount(t *testing.T) {
-	for _, auth := range []string{"api-key", "vertex"} {
-		in := sandboxInputs(t, m5Additions+claudeAccountsLC)
-		in.Cfg.Agent.Auth = auth
-		rs, err := Repo(in)
-		if err != nil {
-			t.Fatalf("auth %s: %v", auth, err)
-		}
-		if len(rs.Workflows) != len(in.Cfg.Workflows) {
-			t.Errorf("auth %s: %d jobs for %d workflows: a variant was built for a non-oauth repository (keys %v)", auth, len(rs.Workflows), len(in.Cfg.Workflows), slices.Sorted(maps.Keys(rs.Workflows)))
-		}
-		for key := range rs.Workflows {
-			if _, ok := in.Cfg.Workflows[key]; !ok {
-				t.Errorf("auth %s: job key %q is not a fugaro.yaml workflow name (a variant)", auth, key)
-			}
+	in := sandboxInputs(t, m5Additions+claudeAccountsLC)
+	rs, err := Repo(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rs.Workflows) != len(in.Cfg.Workflows) {
+		t.Errorf("%d jobs for %d workflows: a variant was built for a repository no key places an account of (keys %v)", len(rs.Workflows), len(in.Cfg.Workflows), slices.Sorted(maps.Keys(rs.Workflows)))
+	}
+	for key := range rs.Workflows {
+		if _, ok := in.Cfg.Workflows[key]; !ok {
+			t.Errorf("job key %q is not a fugaro.yaml workflow name (a variant)", key)
 		}
 	}
 }
@@ -2073,13 +2061,14 @@ func serviceReady(t *testing.T, lc *localcfg.Config, repo string) {
 // moved — the state the deploy of the service alone leaves a repository in.
 //
 // The pair is the whole of what DON1's own change is, which is why every caller
-// asserts what it moves for the agent.auth it spells: the switch is installed
-// && ready && the auth is one it carries (CredentialsServiceServes), so a pair
-// whose record is absent may not move a repository of any auth at all — the
-// finding the switch was written for (docs/credentials-service/default-on.md
-// §1.4) — while a pair whose record is there moves the auths the switch serves,
-// which is what repoRootServed and the tests below are for. The budget mode was
-// the fourth condition of that answer until AB15 and is none any more (D3009).
+// asserts what it moves for the table it spells: the switch is installed && the
+// table serves the repository (CredentialsServiceServesChains, F5), so a pair
+// whose record is absent may not move a repository the table places nowhere —
+// the finding the switch was written for (docs/credentials-service/default-on.md
+// §1.4) — while a pair whose record is there moves the repositories the table
+// serves, which is what repoRootServed and the tests below are for. The budget
+// mode was the fourth condition of that answer until AB15 and is none any more
+// (D3009); the auth was the third and went with the key (R1).
 func converged(t *testing.T, in Inputs, lc *localcfg.Config, ready bool) (off, on RepoSpec) {
 	t.Helper()
 	in.LC = lc
