@@ -222,7 +222,7 @@ func TestDocsMultiModelDocumentsTheCascadeSwitch(t *testing.T) {
 	section := docSection(t, path, readDoc(t, path), "## The cascade, and the project policy switch")
 	flat := flattenDoc(section)
 	for _, want := range []string{
-		"agent.auth: cascade",
+		"**The `cascade` switch**",
 		"routing.claude: {via: cascade}",
 		"fugaro project policy publish",
 		"the project policy",
@@ -273,8 +273,10 @@ func TestDocsMultiModelDocumentsTheCascadeSwitch(t *testing.T) {
 		// exactly as a cascade's are. From B2.7 the mounts follow: such a job
 		// gives up the two Claude mounts and keeps its provider keys (R6,
 		// D1634), so the advice to run cascade-only is gone with the half it
-		// named.
-		"**no `agent.auth` mode is left out**",
+		// named. And with no repository naming a credential any more, the
+		// switch serves every workflow of the repository; the sentence that
+		// said "no agent.auth mode is left out" now says no workflow is.
+		"**no workflow of a switched-on repository is left out**",
 		"every provider key it mounts stays its own because the service forwards a provider's key rather than attaching it",
 		// What the opt-in does to the job's mounts. The section said an
 		// `oauth` workflow of the same repository "keeps its own mount
