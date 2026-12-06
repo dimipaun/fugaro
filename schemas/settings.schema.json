@@ -301,8 +301,7 @@
           "default": "unset = the run's rigor mode decides (rigor.AdversarialDefault)"
         },
         "agent.auth": {
-          "$comment": "config.DefaultAgentAuth",
-          "default": "vertex",
+          "default": "unset = the project's routing table and pools",
           "retired": "a repository has no auth mode any more: the project's routing table and pools say which credential reaches which model \u2014 `fugaro update` migrates this key into them and offers its removal, see docs/model-credentials-routing"
         },
         "agent.compression": {
@@ -1024,7 +1023,7 @@
           "default": "unset = the run's rigor mode decides (rigor.AdversarialDefault)"
         },
         "layer.defaults.agent.auth": {
-          "default": "unset = vertex",
+          "default": "unset = the project's routing table and pools",
           "retired": "a repository has no auth mode any more: the project's routing table and pools say which credential reaches which model \u2014 `fugaro update` migrates this key into them and offers its removal, see docs/model-credentials-routing"
         },
         "layer.defaults.agent.crafts.coder.access": {

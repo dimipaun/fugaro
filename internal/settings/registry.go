@@ -207,7 +207,10 @@ var yamlMeta = map[string]Row{
 	// docs/credentials-belong-to-models/reconciliation.md: the row named
 	// `docs/credentials-service.md`, which is no file — the folder is
 	// `docs/credentials-service/` — and what replaced the key is the table).
-	"agent.auth":         {Default: value(config.DefaultAgentAuth, "config.DefaultAgentAuth"), Doc: docRouting},
+	// The row carries no default any more: a repository has no auth mode, so
+	// what a run authenticates with is the project's mapping's rather than a
+	// value the settings column could name (RA15).
+	"agent.auth":         {Default: unset("the project's routing table and pools"), Doc: docRouting},
 	"agent.model":        {Owner: "models", Default: unset("Fugaro's own model choice"), Doc: "docs/multi-model.md"},
 	"agent.models.coder": {Owner: "models", Default: unset("agent.model"), Doc: "docs/multi-model.md"},
 	"agent.models.reviewer": {
@@ -822,7 +825,7 @@ var layerRows = []Row{
 	layerRow("defaults.git.pr.labels", "none", "settings set", docLayer),
 	layerRow("defaults.git.pr.early_draft", "true", "settings set", docLayer),
 	layerRow("defaults.git.pr.checkpoints", "inherit", "settings set", docLayer),
-	layerRow("defaults.agent.auth", "vertex", "settings set", docLayer),
+	layerRow("defaults.agent.auth", "the project's routing table and pools", "settings set", docLayer),
 	layerRow("defaults.agent.model", "Fugaro's own model choice", "models", docModels),
 	layerRow("defaults.agent.models.coder", "defaults.agent.model", "models", docModels),
 	layerRow("defaults.agent.models.reviewer", "defaults.agent.model", "models", docModels),
