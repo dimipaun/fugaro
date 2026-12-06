@@ -45,24 +45,23 @@ func TestSecurityMdStatesTheModelAndItsLimits(t *testing.T) {
 		// there is none to write.
 		"there is no `off` to write instead",
 		// The summary's own statement of the same limit (D3174): the item
-		// cannot be dropped, because the default auth is still `vertex` and
-		// such a repository has no cap unless a chain serves it. Narrowed
-		// rather than removed, so the summary does not overstate the default.
-		"a dollar cap for an `auth: vertex` repository no chain serves (the default auth)",
+		// cannot be dropped, because a repository no chain serves has no cap.
+		// Narrowed rather than removed, so the summary does not overstate it.
+		"a dollar cap for a repository no chain of the published routing table serves",
 		// Vertex is capped where a chain names it (D3174), and still uncapped
 		// on the job's own identity where the table does not serve that
 		// repository — the sentence this pin carried before said "no dollar
 		// cap, in any mode", which the served path falsified.
-		"Vertex is capped as far as a key is where a chain names it, and an unmigrated `auth: vertex` repository still is not",
+		"Vertex is capped as far as a key is where a chain names it, and a repository no chain serves still is not",
 		"its calls go to Vertex AI on the job's own service account through the metadata server, where nothing can price them",
 		// The same limit where a later section states it (D3174): the
 		// gateway fetches the job's own token on the Vertex path the table
 		// does not serve, and the served path beside it is the one the
 		// paragraph above names.
-		"on an `auth: vertex` run the table does not serve — where there is no dollar cap and `enforce` is refused outright",
+		"on a run the table serves nowhere — where there is no dollar cap and `enforce` is refused outright",
 		"roles/storage.objectAdmin",
 		"it can read the token from the runner's `/proc`",
-		"The one run without a gateway — an `oauth` run the credentials service does not serve — has no routing check at all",
+		"The one run without a gateway — a run the credentials service does not serve — has no routing check at all",
 		// The shared-image key's limit, which the design's C6 text repeats: the
 		// integrity rules keep two repositories from sharing an image built
 		// from two different artifacts, and they are not a boundary between
@@ -565,40 +564,30 @@ func TestSecurityMdStatesTheCredentialsService(t *testing.T) {
 		"**Deployed for every installation, and reached only where the switch is on (the owner's ruling of 2026-11-05; DON1 and DON8).**",
 		"**`fugaro update` deploys it on every installation**",
 		"the deploy alone changes no run",
-		// The switch's terms, per auth. The section said a repository whose
-		// auth is not the cascade "is never switched on", which B2.2 and B2.3
-		// made false (infra.CredentialsServiceServes admits `api-key` and
-		// `oauth` under a gateway mode, runner.ServiceSwitchedAuth names them,
-		// and internal/cli's credentialsServiceLaunchEnv hands them the
-		// address), and the auth-blind drop it named beside that was false for
-		// the same reason — the review of this branch caught both still
-		// standing ten lines above the paragraph that says the opposite.
-		"**The switch admits an `api-key` or `oauth` repository too (B2.2, B2.3, D2071)**:",
-		"a budget mode of `observe` or `enforce`, because the gateway that reaches the service exists only there",
-		"`anthropic-api-key` for `api-key` and every account's `claude-oauth-token[-<account>]` for `oauth`",
-		"a `vertex` repository is the one `agent.auth` it never admits",
+		// The switch's terms are the published routing table's (CS11, RA21):
+		// the section said a repository whose auth is not the cascade "is never
+		// switched on", which B2.2 and B2.3 made false, and the table the runs
+		// read replaced the whole per-auth framing. What a repository reaches
+		// is whether a chain of the table may serve it.
+		"**The switch is the published routing table's, per repository (CS11): a repository a chain of the table may serve is switched on where its own root has been re-applied with it and the installation's bundle holds the credentials its chain's sources call for**",
+		"a repository no chain of the table serves is the one the switch never admits",
 		// The served path beside it (D3174, R2): a chain that names Vertex is
 		// the service's call on the installation's own identity, and the
 		// gateway is keyless and tableless — so "nothing the service serves"
 		// would be the old, wider refusal the switch no longer stands for.
 		"a chain that names Vertex is served all the same (D3174)",
 		"**The gateway holds no key and no table of its own**",
-		// And what the switch does for the two auths it now admits: the mount
-		// went with B2.7's flip (D2072), which is the fact the bullet below
-		// states in full, alongside the provider keys the drop leaves alone
-		// (R6, D1634).
+		// And what the switch does for the repositories it now serves: the
+		// mount went with B2.7's flip (D2072), which is the fact the bullet
+		// below states in full — the whole model class, provider keys included
+		// (KS13, R6, D1634 read backwards).
 		"the mount drop landed in 0.26.0",
-		"its job now declares neither the Anthropic key nor the Claude OAuth token, its account holding no `secretAccessor` on either",
-		// The job holds nothing — and the one job that is not reached, named
-		// rather than left to be assumed, because a shared project job keeps
-		// its accessors and its token mount. The claim is the cascade job's as
-		// of B2.4 and the two Claude mounts' as of B2.7: a switched `api-key`
-		// or `oauth` repository's job keeps only its provider keys, so a
-		// sentence that says "a per-repository job" flat is false for it
-		// (B2.3, B2.7, D2072; R6, D1634).
-		"a per-repository `cascade` job holds no model credential at all",
-		"as of 0.26.0 an `api-key` or `oauth` one gives up the two Claude mounts and keeps only its provider keys",
-		"its job mounts neither the Anthropic key nor the Claude OAuth token, its account holding `secretAccessor` on neither",
+		"its job now declares no model credential at all",
+		// The one job that is not reached, named rather than left to be
+		// assumed, because a shared project job keeps its accessors and its
+		// token mount until B5.7's flip (G17).
+		"a per-repository job of a repository the published routing table serves holds no model credential at all",
+		"there is no mounted copy of any model credential for the runner's `/proc` to hand the agent",
 		// B5.4. The shared class is a caller the service serves now (B5.1's
 		// pairing, B5.2's address), so the section states what a shared coding
 		// run reaches and what its job keeps, where it used to state the
@@ -871,32 +860,30 @@ func TestSecurityMdNamesTheCredentialsServicesKnownLimits(t *testing.T) {
 		// said the opt-in gave a job no address and that no installation
 		// should opt in — both false once internal/cli/run.go sets
 		// FUGARO_CREDENTIALS_SERVICE_URL on a repository job's execution.
-		// B2.4 rewrote the half that replaced it again: as of this release the
-		// switch admits `api-key` and `oauth` repositories too (B2.2, B2.3,
-		// D2071), so "the half it does not carry is the other auth modes'" and
-		// the auth-blind drop it named are both false. The MOUNT half has landed
-		// with the flip (B2.7, D2072), so the bullet this list carries now says
-		// what a switched one gives up and what it keeps, and the two pins below
-		// are those sentences.
+		// B2.4 rewrote the half that replaced it again: the switch follows the
+		// published routing table (CS11), so a bullet that says which
+		// repositories it does not carry and an auth-blind drop are both false.
+		// The MOUNT half has landed with the flip (B2.7, D2072), so the bullet
+		// this list carries now says what a switched one gives up and what it
+		// keeps, and the two pins below are those sentences.
 		"the service is wired as of 0.10.1",
-		// The auths the switch admits, named rather than "every `agent.auth`":
-		// `vertex` — the default — is the one it never admits, and the service
-		// serves no model call of such a repository (the switch,
-		// infra.CredentialsServiceServes), so "every `agent.auth` reaches it"
-		// told a `vertex` repository's owner that a credential the service
-		// never sees was brokered. It IS handed the address (D3326,
-		// credentialsServiceLaunchEnv's vertex arm), which the bullet says and
-		// this comment does not deny: the fetch of the workflow's own secrets
-		// and the keyless git provider read it, and its Vertex calls do not.
-		// A chain that names Vertex is served all the same (D3174), which is
-		// the sentence the same bullet carries beside this one.
-		"every `agent.auth` the switch admits — `cascade`, `api-key` and `oauth` — reaches it",
-		"`vertex` is the one it does not admit at all",
+		// Which repositories the switch reaches, named by the table rather than
+		// by a list of values the file once carried: a repository no chain of
+		// the table serves is the one it never admits, and the service serves no
+		// model call of such a repository (the switch,
+		// infra.CredentialsServiceServesChains). It IS handed the address
+		// (D3326, credentialsServiceLaunchEnv), which the bullet says and this
+		// comment does not deny: the fetch of the workflow's own secrets and the
+		// keyless git provider read it, and its Vertex calls do not. A chain
+		// that names Vertex is served all the same (D3174), which is the sentence
+		// the same bullet carries beside this one.
+		"the switch is the published routing table's",
+		"a repository a chain of the table may serve reaches it, one no chain serves does not, and the mount drop reached the served ones in 0.26.0 (B2.7, CS11)",
+		"a repository no chain of the table serves is the one the switch never admits",
 		"its calls go to Vertex AI on the job's own service account",
-		"the mount drop reached the other two in 0.26.0 (B2.7)",
 		"FUGARO_CREDENTIALS_SERVICE_URL",
-		"a switched `api-key` or `oauth` repository's job declares neither the Anthropic key nor the Claude OAuth token, and its account holds `secretAccessor` on neither",
-		"every provider key the job mounts stays its own (R6, D1634)",
+		"a served repository's job declares no model credential at all",
+		"its account holds `secretAccessor` on none of them",
 		// B5.4 rewrote this limit, deliberately: B5.2 hands a switched
 		// profile's shared job the address on the same switch a repository's
 		// own job is judged with, B5.1 pairs its account, and B5.4's own
@@ -1023,16 +1010,16 @@ func TestSecurityMdStatesTheBitbucketGitProxy(t *testing.T) {
 		"the run's life",
 		"There is no agent sandbox, and none is planned",
 		// The switch a repository is proxied by, and the one source of that
-		// fact (G15): the published node's block with `proxy: true`. B2.4 adds
-		// the second half of that fact's reach (F29): before the switch
-		// admitted `api-key` and `oauth` repositories, `proxy: true` was inert
-		// for every repository whose `agent.auth` was not `cascade`, because
-		// the launcher writes the address on a job's execution only where the
-		// switch holds — and a `vertex` repository is still not admitted at all.
+		// fact (G15): the published node's block with `proxy: true`. The switch
+		// follows the published routing table now (CS11): `proxy: true` was
+		// inert for every repository the release-1 switch did not reach,
+		// because the launcher writes the address on a job's execution only
+		// where the switch holds — and a repository no chain of the table
+		// serves is not admitted at all.
 		"bitbucket_token",
 		"proxy: true",
-		"`proxy: true` was inert for every repository whose `agent.auth` was not `cascade`",
-		"a `vertex` repository is still not admitted by the switch at all and so cannot be proxied",
+		"`proxy: true` was inert for every repository the release-1 switch did not reach",
+		"a repository no chain of the table serves is not admitted by the switch and so cannot be proxied",
 		// The forwarder's shape (G5): loopback, the job's ID token, no
 		// credential of its own.
 		"loopback forwarder",
