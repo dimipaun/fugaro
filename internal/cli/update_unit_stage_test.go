@@ -674,3 +674,60 @@ func TestUpdateUnitOptsTheProjectIn(t *testing.T) {
 		t.Errorf("a second update says the project was opted in again: %q", res.Stages[0].Detail)
 	}
 }
+
+// optTheRigIn opts a rig's project in for the daemon, the way the unit step
+// writes it (optProjectIn): the key the login unit's daemon reads. A test that
+// compares two runs of one command needs the step to have nothing left to do,
+// and a config that does not carry the key is a line of the step's own.
+func optTheRigIn(t *testing.T, r *initRig) {
+	t.Helper()
+	lc, err := localcfg.Load(r.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lc.OrchestratorDaemon = true
+	data, err := lc.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(r.cfg, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestUpdateOptsAProjectInWhenTheUnitIsAlreadyCurrent: the unit and the opt-in
+// are two writes, and the second does not wait for the first. A machine with
+// three projects has one unit — the first project's update writes it — so every
+// other project's own update finds the file current, and without this it would
+// report "No changes" and never be served: the daemon would wait for a key
+// nobody was told to write.
+func TestUpdateOptsAProjectInWhenTheUnitIsAlreadyCurrent(t *testing.T) {
+	unitHome(t)
+	f := fakeUnitService(t)
+	typed(t)
+	releaseUpdate(t)
+	e, _ := updateUnitEngine(t, &initOptions{})
+	path := filepath.Join(t.TempDir(), "aurora.yaml")
+	if err := os.WriteFile(path, []byte("version: 3\nname: aurora\ngcp_project: aurora-prod\nregion: us-east5\nruns_bucket: aurora-runs\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e.path = path
+	unitFileAt(t, currentUnit(t).Text, time.Now())
+	res, out := runUnitStage(t, e, newUpdateUnitStage(e))
+	if got := stateOf(res, initflow.Unit); got != initflow.Changed {
+		t.Fatalf("the step is %s, want changed: the unit is current and the project is not opted in\n%+v", got, res.Stages)
+	}
+	if !strings.Contains(out, optInKey) {
+		t.Errorf("the plan line does not name the key it writes:\n%s", out)
+	}
+	if lc, err := localcfg.Load(path); err != nil || !lc.OrchestratorDaemon {
+		t.Errorf("the project is not opted in after the step (err %v):\n%s", err, readFileString(t, path))
+	}
+	if len(f.reloads) != 0 {
+		t.Errorf("a current unit was booted out and back in for the opt-in alone: %v", f.reloads)
+	}
+}
+
+// optInKey is the project config's key, written by the unit step and read by
+// `fugaro orchestrator run --all`.
+const optInKey = "orchestrator_daemon"

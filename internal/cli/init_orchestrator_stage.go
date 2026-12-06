@@ -97,17 +97,62 @@ func (s *orchestratorUnitStage) Apply(ctx context.Context, _ initflow.Env) (init
 		return initflow.Outcome{}, userErr("%v", err)
 	}
 	fmt.Fprintf(s.e.r.w, "%s\n", st.Detail)
-	// No name: `fugaro setup` writes the project's own orchestrator's unit, and
-	// never a named one (D3206).
-	if err := installUnit(ctx, m, u, ""); err != nil {
+	action, err := unitStepFileAction(u)
+	if err != nil {
 		return initflow.Outcome{}, err
+	}
+	if action != "" {
+		// The unit's file only. The opt-in below is a write of its own, and a
+		// project that has just opted in must not have its machine's unit booted
+		// out and back in for it. No name: `fugaro setup` writes the project's
+		// own orchestrator's unit, and never a named one (D3206).
+		if err := installUnit(ctx, m, u, ""); err != nil {
+			return initflow.Outcome{}, err
+		}
 	}
 	opted, err := optProjectIn(s.e.path)
 	if err != nil {
 		return initflow.Outcome{}, err
 	}
 	fmt.Fprintf(s.e.r.w, "  no confirmation of its own: the login unit is one line of the plan you confirmed with this run\n")
-	return initflow.Outcome{Changed: true, Detail: "installed " + safetext.Field(u.Path) + " and loaded it with " + u.Platform + optInWords(opted)}, nil
+	return initflow.Outcome{Changed: action != "" || opted, Detail: unitStepAppliedDetail(u, action, opted)}, nil
+}
+
+// unitStepFileAction is what this step's write would do to the unit's file:
+// nothing when the file is already this release's, "installed" when there is
+// none, and "re-rendered" when there is one this release would write
+// differently. It is the read the step's own line was made from, repeated where
+// the write happens, and it answers with the word the row's line uses — so the
+// opt-in can be written on its own, without booting a current unit out and back
+// in for it.
+func unitStepFileAction(u service.Unit) (string, error) {
+	was, ok, err := unitTextOnDisk(u)
+	if err != nil {
+		return "", err
+	}
+	switch {
+	case !ok:
+		return "installed", nil
+	case was != u.Text:
+		return "re-rendered", nil
+	}
+	return "", nil
+}
+
+// unitStepAppliedDetail is the row's line after the step's writes: what
+// happened to the unit's file, and the opt-in when this run wrote it. A run
+// that only opted the project in — the file was already this release's, so
+// action is empty — says that alone, because it is the whole of what it did.
+func unitStepAppliedDetail(u service.Unit, action string, opted bool) string {
+	file := safetext.Field(u.Path)
+	if action == "" {
+		return "opted this project in for the login unit's daemon (orchestrator_daemon in its config), and the unit at " + file + " is already this release's"
+	}
+	loaded := "reloaded it with "
+	if action == "installed" {
+		loaded = "loaded it with "
+	}
+	return action + " " + file + " and " + loaded + u.Platform + optInWords(opted)
 }
 
 // optProjectIn writes the orchestrator daemon's opt-in into the project config
@@ -142,6 +187,30 @@ func optProjectIn(path string) (bool, error) {
 		return false, err
 	}
 	return true, nil
+}
+
+// optInMissing is optProjectIn's read half, and it is deliberately lenient: a
+// config that cannot be read is "no opt-in to write" and not this step's error.
+// The step is the unit's, the config is the installation stage's, and the plan
+// pass runs this read before that stage has written anything — a fresh
+// installation whose config does not exist yet is not a failure of the login
+// unit. A path of "" is a shared config, which has no file and no opt-in.
+func optInMissing(path string) bool {
+	if path == "" {
+		return false
+	}
+	lc, err := localcfg.Load(path)
+	if err != nil {
+		return false
+	}
+	return !lc.OrchestratorDaemon
+}
+
+// unitStepOptInDetail is the plan line of the step's other write: the unit is
+// this release's, and this project is not yet one the machine's daemon serves.
+func unitStepOptInDetail(u service.Unit) string {
+	return "opts this project in for the login unit at " + safetext.Field(u.Path) +
+		" (orchestrator_daemon in its config): the unit is this release's, and the daemon it starts serves every project on this machine that opts in"
 }
 
 // optInWords is what the step's own line adds when this run wrote the opt-in.
@@ -232,6 +301,20 @@ func unitStepRead(e *initEngine, door unitDoor) (service.Unit, initflow.Status, 
 		}
 		return u, unitStepTodo(e, door, true, unitStepInstallDetail(u)), nil
 	case was == u.Text:
+		// The file is right; the config may still not be. Which projects of this
+		// machine the daemon serves is the second half of this step and a write
+		// of its own (optProjectIn), so a current unit with no opt-in is
+		// something to do rather than "No changes" — without it a project that
+		// runs `fugaro update` after another project already wrote the unit is
+		// never served, and the daemon waits for a key nobody was told to write.
+		//
+		// A run with nobody at it is not the one that writes it: the update
+		// door's Apply is fenced by a person, so planning this where there is
+		// none would leave a step the run could never have applied — and the
+		// person's own next terminal update is the one that opts the project in.
+		if optInMissing(e.path) && initflow.PersonAtTheTerminal(e.r.conditions()) {
+			return u, initflow.Status{State: initflow.Todo, Detail: unitStepOptInDetail(u)}, nil
+		}
 		return u, initflow.Status{State: initflow.Done, Detail: "No changes: the login unit at " + safetext.Field(u.Path) +
 			" is this release's template"}, nil
 	}
