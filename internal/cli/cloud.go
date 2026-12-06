@@ -414,20 +414,12 @@ func openBudgetDB(ctx context.Context, o cloudOptions) (*localcfg.Config, *rtdb.
 	return budgetDBFor(ctx, lc)
 }
 
-// budgetDBFor is openBudgetDB's second half, for a config already selected.
-//
-// D1541's fence is applied here as it is in openCloudFor, and for the same
-// reason: the budget database is the project's own store — its caps, its
-// counters, its kill switch, its orchestrator and its pairing record — so a
-// command that writes into it and is not managed-refused must not reach a
-// client at all. An exempt command is answered without a read
-// (requireManaged), which is what makes this safe to ask at a seam the
-// read-only commands open too.
-// openBudgetFor is openBudget for a project config already chosen:
-// `fugaro orchestrator run --all` discovers the machine's opted-in projects
-// itself and opens each one's database, so it never runs the selection
-// openBudget does (which is exactly the step that refuses several project
-// configs and nothing selecting one — the failure that crash-looped the unit).
+// openBudgetFor is openBudgetDB without the selection: the project's own budget
+// database, for a caller that already has one of the machine's configs.
+// `fugaro orchestrator run --all` is that caller — it discovers the projects
+// itself, one config at a time, so the step that refuses several configs and
+// nothing selecting one (selectProject, the failure that crash-looped the unit)
+// is exactly what it must not run.
 func openBudgetFor(ctx context.Context, lc *localcfg.Config) (*rtdb.Client, error) {
 	_, db, err := budgetDBFor(ctx, lc)
 	if err != nil {
@@ -439,6 +431,15 @@ func openBudgetFor(ctx context.Context, lc *localcfg.Config) (*rtdb.Client, erro
 	return db, nil
 }
 
+// budgetDBFor is openBudgetDB's second half, for a config already selected.
+//
+// D1541's fence is applied here as it is in openCloudFor, and for the same
+// reason: the budget database is the project's own store — its caps, its
+// counters, its kill switch, its orchestrator and its pairing record — so a
+// command that writes into it and is not managed-refused must not reach a
+// client at all. An exempt command is answered without a read
+// (requireManaged), which is what makes this safe to ask at a seam the
+// read-only commands open too.
 func budgetDBFor(ctx context.Context, lc *localcfg.Config) (*localcfg.Config, *rtdb.Client, error) {
 	if err := requireManaged(ctx, managedCommandFrom(ctx), lc); err != nil {
 		return nil, nil, err
