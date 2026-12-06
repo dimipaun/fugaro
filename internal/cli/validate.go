@@ -1351,7 +1351,7 @@ func routingProblems(ctx context.Context, cfg *config.Config, lc *localcfg.Confi
 					// key is read from below too), and the run's (routes).
 					msg += switchListFilteredClause(sw, m, repo, ownProviders, routes)
 				}
-				verdict, halt := switchVerdict(reach, why, cfg.Agent.Auth)
+				verdict, halt := switchVerdict(reach, why)
 				msg += verdict
 				if halt {
 					problems = append(problems, config.Problem{Path: q.Path, Message: msg})
@@ -1431,7 +1431,7 @@ func routingProblems(ctx context.Context, cfg *config.Config, lc *localcfg.Confi
 			// of one function may not disagree about whether routing reaches
 			// here — and the note, unlike this problem, never turns on the key.
 			msg := fmt.Sprintf("%s is named by routing.claude.models and does not resolve over the routes a run of %s carries: no single provider entry claims it with allow_data_to written, or the entry that claims it does not admit this repository, and a call the switch names has no direct fall-back (D1b, design §6.2)", p.model, repo)
-			verdict, halt := switchVerdict(reach, why, cfg.Agent.Auth)
+			verdict, halt := switchVerdict(reach, why)
 			msg += verdict + "; fix the list, the claim, or the allow_data_to of the entry that claims it"
 			if halt {
 				problems = append(problems, config.Problem{Path: "routing.claude", Message: msg})
@@ -1457,10 +1457,10 @@ func routingProblems(ctx context.Context, cfg *config.Config, lc *localcfg.Confi
 				// the run does and names the licence beside it, rather than
 				// printing as the run's a route no Vertex run takes (the false
 				// resolution doctor's own check stopped giving).
-				notes = append(notes, config.Problem{Path: "routing.claude", Message: fmt.Sprintf("%s -> direct (%s; the switch licenses %s, sent as %s, for a run that does take it)", p.model, routingInertWhy(why, cfg.Agent.Auth), route, sent)})
+				notes = append(notes, config.Problem{Path: "routing.claude", Message: fmt.Sprintf("%s -> direct (%s; the switch licenses %s, sent as %s, for a run that does take it)", p.model, routingInertWhy(why), route, sent)})
 				continue
 			case reach == routingInert:
-				notes = append(notes, config.Problem{Path: "routing.claude", Message: line + " (nothing takes it here: " + routingInertWhy(why, cfg.Agent.Auth) + ", so the pins keep Claude's own IDs)"})
+				notes = append(notes, config.Problem{Path: "routing.claude", Message: line + " (nothing takes it here: " + routingInertWhy(why) + ", so the pins keep Claude's own IDs)"})
 				continue
 			default:
 				notes = append(notes, config.Problem{Path: "routing.claude", Message: line})
@@ -1721,17 +1721,17 @@ func routingReachOf(sw *config.RoutingClaude, auth string) (routingReach, runner
 }
 
 // routingInertWhy words the runner's own reason for a switch that reaches no
-// run of this configuration (runner.RoutingInert), for a caller that holds the
-// credential. why must be a reason RoutingInertReason gave for a run that does
-// not act — the states routingKeyless covers have no single sentence and are
-// worded where they are used.
+// run of this configuration (runner.RoutingInert). why must be a reason
+// RoutingInertReason gave for a run that does not act — the states
+// routingKeyless covers have no single sentence and are worded where they are
+// used.
 //
-// The budget mode is not one of the facts it words (AB1b, D3009): every run has
-// a gateway but the ones whose route carries no model credential for one to
-// hold, so the one reason that used to name the mode names neither it nor the
-// auth any more (R3). The auth a run has is no longer a file's to choose, so
-// the sentences below name the run's route rather than a value it never wrote.
-func routingInertWhy(why runner.RoutingInert, auth string) string {
+// No arm reads an auth, so none takes one (RA6): the budget mode is not one of
+// the facts it words either (AB1b, D3009) — every run has a gateway but the
+// ones whose route carries no model credential for one to hold — so the one
+// reason that used to name a mode names neither it nor the auth any more (R3),
+// and these sentences name the run's route rather than a value it never wrote.
+func routingInertWhy(why runner.RoutingInert) string {
 	switch why {
 	case runner.RoutingInertNoGateway:
 		return "no run of this configuration has a gateway (the gateway needs a model API's credential, and this run's route carries none)"
@@ -1765,7 +1765,7 @@ func routingInertWhy(why runner.RoutingInert, auth string) string {
 // something else in the next; the review finding on the switch's own list was
 // exactly a halt no line spoke of, and the four-state table in
 // TestValidateDoesNotClaimAHaltWithoutAGateway is the other half of the rule.
-func switchVerdict(reach routingReach, why runner.RoutingInert, auth string) (verdict string, halt bool) {
+func switchVerdict(reach routingReach, why runner.RoutingInert) (verdict string, halt bool) {
 	switch reach {
 	case routingAlways:
 		return ". A run of this repository halts with \"the project's routing switch is not usable\"", true
@@ -1774,7 +1774,7 @@ func switchVerdict(reach routingReach, why runner.RoutingInert, auth string) (ve
 		// sentence names both runs rather than picking one.
 		return ". via: auto is key-presence driven, so which run this halts is a fact this command does not read: a run of this repository with no Anthropic API key stored halts with \"the project's routing switch is not usable\", and one with a key stored keeps the pins direct", false
 	default:
-		return ". The switch reaches no run of this configuration (" + routingInertWhy(why, auth) + "), so nothing halts here and the pins keep their Claude IDs", false
+		return ". The switch reaches no run of this configuration (" + routingInertWhy(why) + "), so nothing halts here and the pins keep their Claude IDs", false
 	}
 }
 

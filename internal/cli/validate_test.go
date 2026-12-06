@@ -1775,6 +1775,15 @@ func TestValidateNotesTheCredentialsServicePrecondition(t *testing.T) {
 // for a file that writes the key is the retirement note (`config.Resolution`'s,
 // D3761), which says there is no auth mode rather than naming one.
 //
+// The plan's red step — this test failing on the cascade-gateway line before the
+// change — was unsatisfiable, and is recorded here rather than shown. That rule
+// was already unreachable on main: `cascadeProblems` guards on
+// `cfg.Agent.Auth != config.AuthCascade`, and `config.Resolve` already dropped
+// the retired key while `applyDefaults` gave the run `vertex`, so validate
+// printed no cascade-gateway line on main either. This test therefore passes
+// before and after the deletion, which is what makes the deletion safe; what it
+// pins is the result, not a red step that cannot be produced.
+//
 // The fixture's file writes `agent.auth: cascade`, the strongest case there is:
 // it names a mode, so a reader that still judged one would have something to
 // say here. The note is asserted to be the *only* mention of the key, so a

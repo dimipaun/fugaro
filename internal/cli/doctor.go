@@ -3081,7 +3081,7 @@ func doctorRoutingChecks(lc *localcfg.Config, p *projectpolicy.Policy, why strin
 	// it, so the resolution is not read as a cost the project is paying.
 	inert := ""
 	if reach == routingInert {
-		inert = " (nothing takes it here: " + routingInertWhy(reason, "api-key") + ", so the pins keep Claude's own IDs)"
+		inert = " (nothing takes it here: " + routingInertWhy(reason) + ", so the pins keep Claude's own IDs)"
 	}
 	for _, repo := range repos {
 		// The routes a run of this repository carries: this machine's
@@ -3107,7 +3107,7 @@ func doctorRoutingChecks(lc *localcfg.Config, p *projectpolicy.Policy, why strin
 					// Vertex run. The reason is the runner's own (routingInertWhy
 					// over routingReachOf's answer), which is what this line says
 					// instead of naming a mode that no longer decides it.
-					lines = append(lines, base+", and no run of this repository reaches the switch ("+routingInertWhy(reason, "api-key")+"), so the switch is inert and nothing halts under it"+tail+layer.unknownFor(repo))
+					lines = append(lines, base+", and no run of this repository reaches the switch ("+routingInertWhy(reason)+"), so the switch is inert and nothing halts under it"+tail+layer.unknownFor(repo))
 				}
 			case route == config.RouteDirect:
 				lines = append(lines, fmt.Sprintf("%s: %s -> direct (via: %s)%s", repo, m, c.ViaValue(), inert))
