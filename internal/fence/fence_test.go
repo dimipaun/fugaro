@@ -255,13 +255,16 @@ exit 1
 // which is the control that says what raising the loopback is worth.
 func runEntry(t *testing.T, childArgv []string, path, log string) int {
 	t.Helper()
-	return runEntryNS(t, Namespaces(), childArgv, path, log, nil)
+	code, _ := runEntryNS(t, Namespaces(), childArgv, path, log, nil)
+	return code
 }
 
 // runEntryNS is runEntry under a namespace set of the caller's choosing: the
 // keep-network fence's set differs from the usual one by the network namespace
 // alone, and the test that measures that has to start the same entry under it.
-func runEntryNS(t *testing.T, ns, childArgv []string, path, log string, extra []string) int {
+// It also answers what the entry said on stderr, which is otherwise discarded
+// in the null device a bare exec.Cmd sends it to.
+func runEntryNS(t *testing.T, ns, childArgv []string, path, log string, extra []string) (int, string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
@@ -276,13 +279,15 @@ func runEntryNS(t *testing.T, ns, childArgv []string, path, log string, extra []
 	args := append(slices.Clone(ns), os.Args[0], "-test.run="+run)
 	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
 	cmd.Env = env
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
 		var ee *exec.ExitError
 		if !errors.As(err, &ee) {
 			t.Fatalf("running the entry: %v", err)
 		}
 	}
-	return cmd.ProcessState.ExitCode()
+	return cmd.ProcessState.ExitCode(), stderr.String()
 }
 
 // fenceNamespaces is the namespace set a fence's argv carries: the argv up to
@@ -294,6 +299,23 @@ func fenceNamespaces(t *testing.T, o Options) []string {
 	for i, a := range argv {
 		if a == EntryArg && i > 0 {
 			return argv[:i-1]
+		}
+	}
+	t.Fatalf("Argv(%+v) = %v, with no entry to split at", o, argv)
+	return nil
+}
+
+// entryArgvFor is the entry's own arguments for a fence built from Options o,
+// with child appended: the production Argv up to its separator, which is what
+// the entry parses, so the options the entry reads are the ones a spawn site
+// would hand it.
+func entryArgvFor(t *testing.T, o Options, child []string) []string {
+	t.Helper()
+	argv := Argv(o)
+	for i, a := range argv {
+		if a == EntryArg && i > 0 {
+			// Drop the trailing separator too: the child carries its own.
+			return append(slices.Clone(argv[i+1:len(argv)-1]), child...)
 		}
 	}
 	t.Fatalf("Argv(%+v) = %v, with no entry to split at", o, argv)
@@ -350,12 +372,13 @@ func TestTheFenceKeepsTheCallersNetworkWhenAsked(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			log := filepath.Join(t.TempDir(), "ns")
-			child := []string{"--", os.Args[0], "-test.run=^TestNamespaceProbe$"}
+			child := entryArgvFor(t, tc.opts, []string{"--", os.Args[0], "-test.run=^TestNamespaceProbe$"})
 			ns := fenceNamespaces(t, tc.opts)
 			extra := []string{nsLogEnv + "=" + log}
 			// The services log is never written here (no services declared).
-			if code := runEntryNS(t, ns, child, os.Getenv("PATH"), filepath.Join(t.TempDir(), "none"), extra); code != 0 {
-				t.Fatalf("the entry exited %d, want the probe's own 0", code)
+			code, stderr := runEntryNS(t, ns, child, os.Getenv("PATH"), filepath.Join(t.TempDir(), "none"), extra)
+			if code != 0 {
+				t.Fatalf("the entry exited %d, want the probe's own 0: %s", code, stderr)
 			}
 			got := map[string]string{}
 			for _, line := range strings.Split(strings.TrimSpace(readLog(t, log)), "\n") {
