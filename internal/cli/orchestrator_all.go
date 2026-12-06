@@ -1,0 +1,252 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"sync"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/safetext"
+)
+
+// fugaro orchestrator run --all: one process serves every project this machine
+// opts in.
+//
+// It is what the login unit runs, and it exists because a machine with several
+// project configs used to crash-loop the daemon: the single-project command
+// selects one project, and a machine with three configs and nothing selecting
+// one made it exit 1 at once — which the unit's KeepAlive restarted forever,
+// with nothing logged. Here the selection is not asked for at all: the daemon
+// lists the machine's project configs each cycle, and runs one loop for every
+// project whose config says `orchestrator_daemon: true`. Adding or removing a
+// project is a config edit, never a unit.
+//
+// Nothing about the lease changes: each loop drives its own id
+// (`<project>` or `<project>~<name>`), takes its own lease and keeps its own
+// state, exactly as a single-project daemon does. What the supervisor adds is
+// only that the loops share one process — so one project's fault, a bad config,
+// a refused launch or a panic, is a line and not the daemon's death, and the
+// unit never sees an exit to restart.
+
+// errBinaryMoved is what a loop returns when the binary the login unit names has
+// moved on from the one this process runs (orchestrator_version.go): the whole
+// process must exit 0 so the unit starts the new one, and the supervisor sees it
+// from any project's loop, stops the rest and returns it. runOrchestratorRun
+// turns it back into a clean exit (cleanHandover).
+var errBinaryMoved = errors.New("the binary the login unit names has moved on")
+
+// orchestratorSupervisor is `fugaro orchestrator run --all`.
+type orchestratorSupervisor struct {
+	interval time.Duration
+	// getenv is where the project configs are found, a field so a test points
+	// it at a temporary config home rather than the developer's own.
+	getenv func(string) string
+	// start drives one project's orchestrator until it returns. It is the seam
+	// a test replaces with one that records its calls and can panic; production
+	// builds the same daemon a single-project run does.
+	start func(ctx context.Context, lc *localcfg.Config) error
+	out   io.Writer
+	warn  io.Writer
+	// once is --once: one cycle over every opted-in project, then return.
+	once bool
+
+	mu      sync.Mutex
+	running map[string]bool
+	// wg counts the loops that are going, so a stop waits for every one of them
+	// to release its lease and close its endpoint before the process leaves.
+	wg sync.WaitGroup
+	// said holds the warning lines already printed, keyed by project and
+	// message, so a project that fails the same way every cycle says it once
+	// and not once per interval: the fifty-thousand-line restart loop this
+	// command replaces was a log nobody could read.
+	said map[string]bool
+	// saidWaiting is whether the "no project opts in" line has been printed for
+	// the current streak.
+	saidWaiting bool
+	// moved is closed by the first loop that reports the binary moved on.
+	moved     chan struct{}
+	movedOnce sync.Once
+}
+
+func newOrchestratorSupervisor(cmd *cobra.Command, o *orchestratorRunOptions) *orchestratorSupervisor {
+	s := &orchestratorSupervisor{
+		interval: o.interval,
+		getenv:   os.Getenv,
+		out:      cmd.OutOrStdout(),
+		warn:     cmd.ErrOrStderr(),
+		once:     o.once,
+		running:  map[string]bool{},
+		said:     map[string]bool{},
+		moved:    make(chan struct{}),
+	}
+	s.start = func(ctx context.Context, lc *localcfg.Config) error {
+		db, err := openBudgetFor(ctx, lc)
+		if err != nil {
+			return err
+		}
+		d, err := orchestratorDaemonFor(ctx, o, lc, db, s.out, s.warn)
+		if err != nil {
+			return err
+		}
+		if err := d.start(ctx); err != nil {
+			return err
+		}
+		if d.handedOver {
+			// A moved binary is not this daemon's clean exit any more: it is
+			// the machine's, because every project's unit is the same file
+			// naming the same program (errBinaryMoved).
+			return errBinaryMoved
+		}
+		return nil
+	}
+	return s
+}
+
+// run is the supervisor's loop: a cycle now, then one every interval until the
+// context ends, a loop reports the binary moved on, or --once has run its one
+// cycle.
+func (s *orchestratorSupervisor) run(ctx context.Context) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer func() {
+		if s.once {
+			// --once runs one cycle per project and no more: the loops are not
+			// stopped mid-cycle, so the wait comes before the cancel.
+			s.wg.Wait()
+			cancel()
+			return
+		}
+		cancel()
+		s.wg.Wait()
+	}()
+	tick := time.NewTicker(s.interval)
+	defer tick.Stop()
+	for {
+		if err := s.cycle(ctx); err != nil {
+			return err
+		}
+		if s.once {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-s.moved:
+			return errBinaryMoved
+		case <-tick.C:
+		}
+	}
+}
+
+// cycle lists the machine's project configs and makes sure every project that
+// opts in has a loop going. A config that cannot be read is a line and not the
+// cycle's failure: the projects that do load are served regardless, which is
+// the whole of what "one project's fault does not stop the others" means.
+func (s *orchestratorSupervisor) cycle(ctx context.Context) error {
+	names, err := localcfg.Projects(s.getenv)
+	if err != nil {
+		s.warnf("orchestrator", "the project configs could not be listed: %s", safetext.OneLine(err.Error()))
+		return nil
+	}
+	opted := 0
+	for _, name := range names {
+		lc, _, err := localcfg.LoadProject(s.getenv, name)
+		if err != nil {
+			s.warnf("project "+name, "%s", safetext.OneLine(err.Error()))
+			continue
+		}
+		if !lc.OrchestratorDaemon {
+			continue
+		}
+		opted++
+		if s.begin(name) {
+			s.wg.Add(1)
+			go s.drive(ctx, lc)
+		}
+	}
+	s.noteWaiting(opted)
+	return nil
+}
+
+// drive runs one project's loop and contains whatever it does: a returned
+// error, a panic, or the binary moving on. It never returns an error to the
+// caller — the supervisor has no exit of its own for a project's fault, and the
+// unit must never see one to restart.
+func (s *orchestratorSupervisor) drive(ctx context.Context, lc *localcfg.Config) {
+	defer s.wg.Done()
+	defer s.end(lc.Name)
+	defer func() {
+		if r := recover(); r != nil {
+			s.warnf("project "+lc.Name, "the orchestrator stopped on an internal fault and is starting again: %v", r)
+		}
+	}()
+	err := s.start(ctx, lc)
+	switch {
+	case err == nil:
+		// A loop that ended cleanly (its lease went to another daemon, or
+		// --once) is not a fault: the next cycle starts it again.
+	case errors.Is(err, errBinaryMoved):
+		s.movedOnce.Do(func() { close(s.moved) })
+	case ctx.Err() != nil:
+		// The process is stopping: the loop's own line already said why.
+	default:
+		s.warnf("project "+lc.Name, "%s", safetext.OneLine(err.Error()))
+	}
+}
+
+// begin reports whether name's loop should be started: false while one is
+// already going, so a cycle that runs while a loop is still driving does not
+// start a second one on the same id.
+func (s *orchestratorSupervisor) begin(name string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.running[name] {
+		return false
+	}
+	s.running[name] = true
+	return true
+}
+
+func (s *orchestratorSupervisor) end(name string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.running, name)
+}
+
+// noteWaiting says, once per streak, that no project on this machine opts in:
+// the daemon then waits rather than exiting, because a project can opt in later
+// and a unit that exited would be restarted with nothing to drive.
+func (s *orchestratorSupervisor) noteWaiting(opted int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if opted > 0 {
+		s.saidWaiting = false
+		return
+	}
+	if s.saidWaiting {
+		return
+	}
+	s.saidWaiting = true
+	fmt.Fprintf(s.out, "orchestrator: no project on this machine opts in (add `orchestrator_daemon: true` to a project config); waiting\n")
+}
+
+// warnf prints a warning once per project and message, and swallows the
+// repeats: a loop that fails the same way every cycle is one cause with one
+// line, which is what a person reading the log needs.
+func (s *orchestratorSupervisor) warnf(project, format string, args ...any) {
+	msg := fmt.Sprintf(format, args...)
+	key := project + "\x00" + msg
+	s.mu.Lock()
+	if s.said[key] {
+		s.mu.Unlock()
+		return
+	}
+	s.said[key] = true
+	s.mu.Unlock()
+	fmt.Fprintf(s.warn, "%s: %s\n", project, msg)
+}

@@ -177,6 +177,14 @@ func writeUnit(u service.Unit) error {
 	if err := os.MkdirAll(filepath.Dir(u.Path), 0o755); err != nil {
 		return fmt.Errorf("creating %s: %w", filepath.Dir(u.Path), err)
 	}
+	// The log path's directory is made here because launchd opens the file but
+	// never creates a directory for it: a unit whose StandardOutPath names a
+	// directory that is not there starts with nowhere to write.
+	if u.LogPath != "" {
+		if err := os.MkdirAll(filepath.Dir(u.LogPath), 0o755); err != nil {
+			return fmt.Errorf("creating %s: %w", filepath.Dir(u.LogPath), err)
+		}
+	}
 	if err := os.WriteFile(u.Path, []byte(u.Text), 0o644); err != nil {
 		return fmt.Errorf("writing the login unit at %s: %w", u.Path, err)
 	}

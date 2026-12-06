@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -668,7 +669,7 @@ func runDoctor(cmd *cobra.Command, cloudOpts cloudOptions, dir string, pluginOnl
 	// `fugaro update` re-renders in place, reported here like every other
 	// version drift so the person is told to update rather than handed a second
 	// command. It reads this machine's own file and reaches nothing.
-	o.Checks = append(o.Checks, doctorOrchestratorUnit())
+	o.Checks = append(o.Checks, doctorOrchestratorUnit(ctx))
 	// The resident orchestrator's own identity (P5.1b): the account exists only
 	// for an installation that opted into one, and when it does, this is the
 	// only place what it actually holds is read back against the design's
@@ -945,7 +946,7 @@ func doctorOfflineChecks(ctx context.Context, o cloudOptions, loc pluginwire.Loc
 	}
 	out := []doctorCheck{
 		skip("cli-version", "whether a newer Fugaro release is available is the one fact that needs the network, and --offline makes no network call"),
-		doctorOrchestratorUnit(),
+		doctorOrchestratorUnit(ctx),
 	}
 	// The local project config, with no fallback to the shared one: selectFrom
 	// never fetches it (o.sharedOK is set by selectProject alone), and a
@@ -1015,8 +1016,17 @@ func doctorOfflineWorkflows(ctx context.Context, loc pluginwire.Location, inChec
 }
 
 // doctorOrchestratorUnit reports the login unit that runs the orchestrator
-// daemon when the text on disk is not what this release's template renders
-// (O9, T7's ruling of 2026-11-05).
+// daemon: when the text on disk is not what this release's template renders
+// (O9, T7's ruling of 2026-11-05), and when it is exactly that text but the
+// daemon the manager is running under it is not.
+//
+// The second half is the 2026-12-06 incident read back: the unit ran a daemon
+// that exited 1 the moment it started, launchd restarted it 55,282 times, and
+// every file on disk was correct — so drift was silent and the restart loop
+// invisible. The manager's own account of the unit (service.Manager.Status) is
+// the only place that state exists, and this is where it is reported.
+// `fugaro update` re-renders the file and would change nothing here, so this
+// arm carries its own fix instead of the update class's line.
 //
 // The check is what makes the drift visible where the CLI already reports drift:
 // `fugaro update` re-renders an installed unit in place, so the finding belongs
@@ -1034,7 +1044,7 @@ func doctorOfflineWorkflows(ctx context.Context, loc pluginwire.Location, inChec
 // (unread) and carries its own fix (ownFix): a read that failed is not something
 // `fugaro update` repairs, and the class's line would send the reader to a
 // command that fails the same way.
-func doctorOrchestratorUnit() doctorCheck {
+func doctorOrchestratorUnit(ctx context.Context) doctorCheck {
 	const id = "orchestrator-unit"
 	u, err := orchestratorUnit()
 	var un *service.UnsupportedError
@@ -1052,12 +1062,54 @@ func doctorOrchestratorUnit() doctorCheck {
 			Problem: "the login unit at " + safetext.Field(u.Path) + " could not be read: " + oneLineCLI(err.Error()),
 			Fix:     "make " + safetext.Field(u.Path) + " readable, or remove it and run `" + selfCommand() + " orchestrator install`"}
 	}
-	if !ok || was == u.Text {
+	if !ok {
 		return doctorCheck{ID: id, OK: true}
 	}
-	return doctorCheck{ID: id, Severity: "warning",
-		Problem: "the login unit at " + safetext.Field(u.Path) + " was written from an older template or another binary path, so the daemon it starts is not the one this release would write",
-		Fix:     selfCommand() + " update"}
+	if was != u.Text {
+		return doctorCheck{ID: id, Severity: "warning",
+			Problem: "the login unit at " + safetext.Field(u.Path) + " was written from an older template or another binary path, so the daemon it starts is not the one this release would write",
+			Fix:     selfCommand() + " update"}
+	}
+	return doctorOrchestratorDaemon(ctx, id, u)
+}
+
+// doctorOrchestratorDaemon is the check's other half, and the one file drift
+// cannot see: a unit whose text is exactly what this release renders, running a
+// daemon that stops as soon as it starts. The file is right and the manager
+// knows it, so nothing on disk is wrong and `fugaro update` would change
+// nothing — which is why this arm carries its own fix (ownFix) and not the
+// update class's line, and why the fix points at where the daemon's own words
+// went rather than at a command: the log the unit now writes
+// (service.Unit.LogPath), or the journal on a platform that collects it there.
+//
+// A manager that cannot be asked — no unit loaded, no launchctl, no systemctl —
+// is OK, and so is a daemon that is running: this reports a unit that is there
+// and not working, never a machine that has none.
+func doctorOrchestratorDaemon(ctx context.Context, id string, u service.Unit) doctorCheck {
+	m, err := orchestratorService()
+	if err != nil {
+		return doctorCheck{ID: id, OK: true}
+	}
+	st, err := m.Status(ctx, u)
+	if err != nil {
+		return doctorCheck{ID: id, unread: true, ownFix: true, Severity: "warning",
+			Problem: "the service manager could not say whether the login unit at " + safetext.Field(u.Path) + " is running: " + oneLineCLI(err.Error()),
+			Fix:     "run doctor in the person's own login session, or write the unit again with `" + selfCommand() + " orchestrator install`"}
+	}
+	if !st.Loaded || st.Running {
+		return doctorCheck{ID: id, OK: true}
+	}
+	problem := "the login unit at " + safetext.Field(u.Path) + " is loaded but its daemon is not running"
+	if st.ExitKnown && st.LastExit != 0 {
+		problem = "the daemon the login unit at " + safetext.Field(u.Path) + " starts last exited with status " + strconv.Itoa(st.LastExit) + ", so it is stopping as soon as it starts"
+	}
+	where := "`journalctl --user -u " + u.Name + "` has what the daemon said"
+	if u.LogPath != "" {
+		where = safetext.Field(u.LogPath) + " is where the daemon writes what it says"
+	}
+	return doctorCheck{ID: id, Severity: "warning", ownFix: true,
+		Problem: problem,
+		Fix:     where + ", and `" + selfCommand() + " orchestrator install` loads the unit again"}
 }
 
 // doctorPriceCatalog is the built-in provider price catalog's age (design

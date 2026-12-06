@@ -60,6 +60,15 @@ func TestLaunchdPlistMatchesTheGolden(t *testing.T) {
 	if u.Platform != "launchd" || u.Name != Label {
 		t.Errorf("the unit is %s %s, want launchd %s", u.Platform, u.Name, Label)
 	}
+	// The log path the plist carries, under the person's own home: a unit with
+	// none is a daemon whose lines launchd discards, which is how a daemon that
+	// exits at every start restarted 55,282 times with nothing recorded.
+	if want := filepath.Join(darwinHome, "Library", "Logs", "fugaro", "orchestrator.log"); u.LogPath != want {
+		t.Errorf("the plist's log path is %s, want %s", u.LogPath, want)
+	}
+	if !strings.Contains(u.Text, "<string>"+u.LogPath+"</string>") {
+		t.Errorf("the plist does not carry the log path it reports:\n%s", u.Text)
+	}
 }
 
 func TestSystemdUnitMatchesTheGolden(t *testing.T) {
@@ -136,12 +145,12 @@ func TestNamedUnitIsAUnitOfItsOwn(t *testing.T) {
 			if len(plist.Strings) == 0 || plist.Strings[0] != Label+".night" {
 				t.Errorf("the plist's first value is %q, want the label %q", plist.Strings, Label+".night")
 			}
-			want := []string{tc.binary, "orchestrator", "run", "--name", "night", "--binary", tc.binary}
+			want := []string{tc.binary, "orchestrator", "run", "--all", "--name", "night", "--binary", tc.binary}
 			if !slices.Equal(plist.Args, want) {
 				t.Errorf("the plist's arguments are %q, want %q", plist.Args, want)
 			}
 		case "linux":
-			want := `ExecStart="` + tc.binary + `" orchestrator run --name night --binary "` + tc.binary + `"`
+			want := `ExecStart="` + tc.binary + `" orchestrator run --all --name night --binary "` + tc.binary + `"`
 			if !strings.Contains(u.Text, want) {
 				t.Errorf("the named unit does not carry %s:\n%s", want, u.Text)
 			}
@@ -244,7 +253,7 @@ func TestSystemdQuotesAPathWithWhitespace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(u.Text, `ExecStart="/opt/my tools/fugaro" orchestrator run --binary "/opt/my tools/fugaro"`) {
+	if !strings.Contains(u.Text, `ExecStart="/opt/my tools/fugaro" orchestrator run --all --binary "/opt/my tools/fugaro"`) {
 		t.Errorf("a path with a space is not quoted as one argument:\n%s", u.Text)
 	}
 	if got, want := u.Path, "/home/a b/.config/systemd/user/"+systemdName; got != want {

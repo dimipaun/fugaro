@@ -37,14 +37,21 @@ import (
 // It is the whole of how this package reaches launchctl and systemctl: no
 // shell, no sudo, no other tool, and no environment of its own.
 func runManager(ctx context.Context, name string, args ...string) error {
+	_, err := managerOutput(ctx, name, args...)
+	return err
+}
+
+// managerOutput is runManager for the one read that needs what the command
+// printed: Status reads the unit back out of the manager's own report.
+func managerOutput(ctx context.Context, name string, args ...string) (string, error) {
 	out, err := exec.CommandContext(ctx, name, args...).CombinedOutput()
 	if err == nil {
-		return nil
+		return string(out), nil
 	}
 	if msg := strings.TrimSpace(string(out)); msg != "" {
-		return fmt.Errorf("%s %s: %w: %s", name, strings.Join(args, " "), err, msg)
+		return "", fmt.Errorf("%s %s: %w: %s", name, strings.Join(args, " "), err, msg)
 	}
-	return fmt.Errorf("%s %s: %w", name, strings.Join(args, " "), err)
+	return "", fmt.Errorf("%s %s: %w", name, strings.Join(args, " "), err)
 }
 
 // Label is the project's own orchestrator's unit name on both platforms: the
@@ -75,6 +82,36 @@ type Unit struct {
 	// Text is the file's whole content, rendered from this release's fixed
 	// template.
 	Text string
+	// LogPath is the file the manager sends the daemon's output to, when it
+	// sends it to a file at all: launchd writes it as StandardOutPath and
+	// StandardErrorPath and the installer creates its directory, and systemd
+	// collects output itself (the journal), so it is empty there and the unit's
+	// text names no path.
+	LogPath string
+}
+
+// Status is the manager's own account of one unit right now: the read
+// `fugaro doctor` makes to tell a daemon that is driving the project from one
+// the manager keeps restarting. Every fact here comes from the manager and
+// none from Fugaro's own records, which is the point — a unit that runs a
+// daemon exiting at once is invisible in any file on disk, because the file is
+// exactly what this release renders.
+//
+// A manager that cannot be asked at all — the tool is not installed, the unit
+// is not loaded — answers the zero Status and no error: a machine that never
+// installed a unit is a clean machine, not a fault, and the caller reports
+// only what it was told.
+type Status struct {
+	// Loaded is whether the manager knows the unit at all.
+	Loaded bool
+	// Running is whether the unit's program is going right now. It means
+	// nothing unless Loaded is set.
+	Running bool
+	// LastExit is the status the last run of the unit's program ended with,
+	// and ExitKnown is whether the manager reported one: a unit that has never
+	// run has none, so 0 and "no exit yet" are two different answers.
+	LastExit  int
+	ExitKnown bool
 }
 
 // Manager is one platform's login service manager. The two implementations
@@ -100,6 +137,10 @@ type Manager interface {
 	// loaded is not an error: there is nothing to remove, which is exactly
 	// what removing it means.
 	Remove(ctx context.Context, u Unit) error
+	// Status asks the manager about the unit as it is running now (Status).
+	// It is a read and changes nothing: `fugaro doctor` is its one caller, and
+	// a unit it cannot find is Loaded false with no error rather than a fault.
+	Status(ctx context.Context, u Unit) (Status, error)
 }
 
 // UnsupportedError is For's refusal on a platform that carries no login unit
