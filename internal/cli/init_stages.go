@@ -1994,6 +1994,12 @@ func (e *initEngine) installationVars() ([]byte, error) {
 // resolve does: nothing is left stale — an absent block stays absent — and the
 // rest of the upgrade carries on, so the next run tries again.
 func (e *initEngine) ensureIntakeBlock(ctx context.Context) error {
+	if e.images == nil {
+		// A run whose engine carries no images stage (a converge always builds
+		// one) has no image source, no mirror and no reader grant to resolve
+		// through: the block is left as it stands.
+		return nil
+	}
 	base, err := e.installationVars()
 	if err != nil {
 		return err
@@ -2478,7 +2484,7 @@ func (e *initEngine) fillCredentialsAudience(ctx context.Context) (bool, error) 
 			// An intake-only installation's plan: the same question about the
 			// other service, and its own sentence, because the value a plan
 			// that does nothing refuses is the one this run wrote.
-			return false, userErr("the installation plans nothing with the secrets intake's url set to the address its callers' ID tokens are minted for: the module does not carry var.intake.url onto the revision")
+			return false, userErr("the installation plans nothing with the secrets intake's url set to its own address: var.intake.url reaches no revision")
 		}
 		return false, userErr("the installation plans nothing with credentials_service.url set to the service's own URL: the module does not carry that value onto the revision, so no revision would ever carry the audience its callers' ID tokens are minted for (the secrets intake's url is written in the same apply, and one that plans nothing is just as wrong for it)")
 	}
