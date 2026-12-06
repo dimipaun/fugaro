@@ -47,6 +47,7 @@ const (
 	ReasonImageConfig     = "image-config"
 	ReasonLockfiles       = "lockfiles"
 	ReasonBase            = "base"
+	ReasonBaseRelease     = "base-release"
 	ReasonPaths           = "paths"
 	ReasonMaxAge          = "max-age"
 	ReasonBuiltCommitGone = "built-commit-gone"
@@ -352,9 +353,20 @@ type CatalogInputs struct {
 	RecordRelease string
 	// Epoch is the base-image epoch this binary builds under (BaseEpoch), and
 	// the base trigger is that number against the record's: an entry built
-	// from other base image files is stale. A new base release, or the same
-	// epoch rebuilt at another digest, is not (D3445, D3446).
+	// from other base image files is stale. The same epoch rebuilt at another
+	// digest is not (D3445, D3446); a new base release is BaseRelease's
+	// trigger, not this one.
 	Epoch int
+	// BaseRelease is the fugaro release the base a rebuild would be built FROM
+	// names, read by the caller off the job's own base image, and "" when that
+	// base names no release of ours. A record built FROM an earlier release's
+	// base states a release in RecordRelease, and the two differing is the
+	// trigger: a release moves the base image even when no file under images/
+	// changed, so an entry the release behind built holds a runner older than
+	// the launcher's stamp and a run on it can halt at the identity claim (the
+	// 2026-12-04 incident). Either release being "" leaves the trigger out:
+	// unknown is not older, and a custom base is left as it is (D3467).
+	BaseRelease string
 	// BaseRef is the base the entry would be built FROM and BaseDigest its
 	// current digest ("" when it couldn't be read). Neither fires the base
 	// trigger — the epoch does (D3446) — and both are recorded with the
@@ -414,7 +426,8 @@ type CatalogDecision struct {
 // DecideCatalog evaluates one catalog entry's triggers, in the order the
 // workflow check evaluates them: force, the definition the last build read,
 // the build context it read, the template the build would run, the base image's
-// epoch, the baked repository's dependency files, then the image's age. Every
+// epoch, the record's base release against the base a rebuild would use, the
+// baked repository's dependency files, then the image's age. Every
 // trigger that fires is recorded, and the reasons keep that order, so a night
 // when both the definition and the epoch moved records catalog-definition
 // before base. It makes no calls: the caller reads everything first.
@@ -460,6 +473,13 @@ func DecideCatalog(in CatalogInputs) CatalogDecision {
 		}
 		if in.Epoch != rec.Epoch {
 			fired = append(fired, ReasonBase)
+		}
+		// The record's own base release against the base a rebuild would be
+		// built FROM: either naming no release of ours leaves it out, so a
+		// custom base is never rebuilt and an unreadable one is carried past
+		// (unknown is not older).
+		if in.BaseRelease != "" && in.RecordRelease != "" && in.RecordRelease != in.BaseRelease {
+			fired = append(fired, ReasonBaseRelease)
 		}
 		if in.Lockfiles {
 			fired = append(fired, ReasonLockfiles)

@@ -963,9 +963,11 @@ func (s *imagesStage) catalogOutcome(ctx context.Context, set catalogStaleSet, o
 }
 
 // catalogOtherRepoSkip is the one line for a stale entry this checkout cannot
-// rebuild, and the command that rebuilds it from the checkout that can.
+// rebuild, and the two things that rebuild it: the nightly check, which builds
+// it under whichever repository's Dockerfile it reads, and the command from the
+// checkout that can.
 func catalogOtherRepoSkip(entry, repo string) string {
-	return fmt.Sprintf("%s: not rebuilt, its Dockerfile is %s's: run %s in that checkout", entry, repo, catalogBuildCommand(entry))
+	return fmt.Sprintf("%s: not rebuilt here, its Dockerfile is %s's: the nightly check rebuilds it, or run %s there", entry, repo, catalogBuildCommand(entry))
 }
 
 // reportCatalogBuilds prints what a run's catalog rebuilds came to — the ones

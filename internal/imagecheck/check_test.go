@@ -456,10 +456,10 @@ func TestDecideCatalogFiresOnATemplateChange(t *testing.T) {
 
 // TestCheckRebuildsACatalogImageOnABaseChange: an entry reuses the base and
 // max-age triggers per entry. The base trigger is the base-image epoch, which a
-// change to the base image's own files moves (D3446) — not the base release the
-// installation runs, and not its digest, both of which move on a Fugaro release
-// that rebuilds nothing (D3445, D3468) — and an image older than the entry's
-// max-age is rebuilt.
+// change to the base image's own files moves (D3446) — not the base's digest,
+// which moves on a rebuild within a release (D3445) — and an image older than
+// the entry's max-age is rebuilt. The base release is the reason of its own
+// (ReasonBaseRelease, read by the caller off the job's base), not this one.
 func TestCheckRebuildsACatalogImageOnABaseChange(t *testing.T) {
 	now := time.Date(2026, 11, 3, 5, 30, 0, 0, time.UTC)
 	in := catalogInputs(now)
@@ -513,6 +513,38 @@ func TestCheckRebuildsACatalogImageOnABaseChange(t *testing.T) {
 	in.Epoch = BaseEpoch + 1
 	if got := DecideCatalog(in); got.Decision != Rebuild || !slices.Equal(got.Reasons, []string{ReasonCatalogDefinition, ReasonBase}) {
 		t.Fatalf("a changed definition and a moved epoch: %s %v", got.Decision, got.Reasons)
+	}
+}
+
+// TestCheckRebuildsACatalogImageOnAnEarlierReleaseBase: the base-release
+// trigger. A record whose own base names an earlier release than the base a
+// rebuild would be built FROM holds a runner older than the launcher's stamp, so
+// the nightly check rebuilds the entry with no hand step (the 2026-12-04
+// incident, D3446's 2026-12-05 amendment). A record on the job's own release,
+// and either release unreadable, leaves it a skip: unknown is not older.
+func TestCheckRebuildsACatalogImageOnAnEarlierReleaseBase(t *testing.T) {
+	now := time.Date(2026, 11, 3, 5, 30, 0, 0, time.UTC)
+	in := catalogInputs(now)
+	in.RecordRelease, in.BaseRelease = "0.33.1", "0.34.0"
+	if got := DecideCatalog(in); got.Decision != Rebuild || !slices.Equal(got.Reasons, []string{ReasonBaseRelease}) {
+		t.Fatalf("an entry built FROM an earlier release's base: %s %v", got.Decision, got.Reasons)
+	}
+	in = catalogInputs(now)
+	in.RecordRelease, in.BaseRelease = "0.34.0", "0.34.0"
+	if got := DecideCatalog(in); got.Decision != Skip || len(got.Reasons) != 0 {
+		t.Fatalf("an entry on the job's own base release: %s %v", got.Decision, got.Reasons)
+	}
+	// The record's base names no release of ours — a custom base — so the
+	// trigger is left out, as it is when the job's own base names none.
+	in = catalogInputs(now)
+	in.RecordRelease, in.BaseRelease = "", "0.34.0"
+	if got := DecideCatalog(in); got.Decision != Skip || len(got.Reasons) != 0 {
+		t.Fatalf("a record whose base names no release: %s %v", got.Decision, got.Reasons)
+	}
+	in = catalogInputs(now)
+	in.RecordRelease, in.BaseRelease = "0.33.1", ""
+	if got := DecideCatalog(in); got.Decision != Skip || len(got.Reasons) != 0 {
+		t.Fatalf("a job base that names no release: %s %v", got.Decision, got.Reasons)
 	}
 }
 
