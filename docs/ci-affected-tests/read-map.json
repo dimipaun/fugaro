@@ -24202,6 +24202,7 @@
         "scripts/test-time-report_test.sh",
         "scripts/testdata/**",
         "scripts/testdata/fake-go.sh",
+        "scripts/testdata/status.md",
         "scripts/third-party-notices.sh",
         "scripts/verify-release.sh",
         "scripts/verify-rerun.sh",
