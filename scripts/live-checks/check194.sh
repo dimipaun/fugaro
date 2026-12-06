@@ -366,13 +366,15 @@ job    argv: one `gcloud run jobs describe --format=json` document (or one
        whether it is fed from a Secret Manager container (`env=NAME|secret|<id>`
        — the container's own short name), carries a plain value
        (`env=NAME|value`) or is not there at all (`env=NAME|absent`).
-jobs   argv: `gcloud run jobs list --format=json`'s file, a repository, and the
-       names of interest. Prints one `job=<name>|<account>|<url>` line per job a
-       run of that repository can land on — its own, matched by the job's own
-       FUGARO_REMOTE and by the label the installation writes, and the
-       installation's SHARED profile jobs (`fugaro_profile`/`fugaro_entry`, no
-       `fugaro_repo` label, docs/job-model/), which is every job a repository
-       with no job of its own runs on — then one `mount=<ENV>|<id>|<job>` line
+jobs   argv: `gcloud run jobs list --format=json`'s file, a repository, the
+       repository's slug (`fugaro project repos status --json`'s answer, empty
+       where it could not be read) and the names of interest. Prints one
+       `job=<name>|<account>|<url>` line per job a run of that repository can land
+       on — its own, matched by the job's own FUGARO_REMOTE and by the slug the
+       installation derives, and the installation's SHARED profile jobs
+       (`fugaro_profile`/`fugaro_entry`, no `fugaro_repo` label,
+       docs/job-model/), which is every job a repository with no job of its own
+       runs on — then one `mount=<ENV>|<id>|<job>` line
        per (job, variable) fed from a container and one `present=<ENV>|<job>`
        line per (job, variable) the job carries a value for in any form, and
        finally the counts. (gcloud's `run jobs list` forces the v1 API, so a
@@ -482,11 +484,12 @@ def source_of(entry):
     return "absent", ""
 
 
-def jobs_of(path, repo):
+def jobs_of(path, repo, slug=""):
     """The jobs a run of one repository can land on, as (name, containers,
     updateTime, label, account) — its OWN, matched by the repository's own
-    FUGARO_REMOTE and by the label the installation writes (`fugaro_repo:
-    <slug>-<16 hex>`), and the installation's SHARED profile jobs.
+    FUGARO_REMOTE and by the slug the installation derives for it, which a job
+    of it writes as its `fugaro_repo` label — and the installation's SHARED
+    profile jobs.
 
     A shared job (`fugaro_profile` and `fugaro_entry`, no `fugaro_repo` label and
     no repository's remote, docs/job-model/) is the job every repository of that
@@ -497,10 +500,13 @@ def jobs_of(path, repo):
     is what made a record nobody could key unmeasured. A support job
     (`fugaro_role`) is neither and is not counted.
 
-    The label is the repository's own slug where a job of it writes one, which is
-    the cross-check of the slug the installation derives (the repos command) and
-    never the key a record is read by (label_of)."""
-    slug = repo.lower().replace("/", "-")
+    The slug comes in from the caller, `fugaro project repos status --json`'s
+    answer about the repository's enrolment, and is never derived here: a readable
+    name spelled out of an owner and a repository is not the key the installation
+    writes, and the label is the CROSS-CHECK of that slug (the slug row) and never
+    the key a record is read by (label_of). No slug — an enrolment this check
+    could not read — matches nothing by label: the repository's own jobs are the
+    ones whose FUGARO_REMOTE names it."""
     out = []
     for job in load(path) or []:
         if not isinstance(job, dict):
@@ -513,8 +519,7 @@ def jobs_of(path, repo):
         account = (spec.get("serviceAccountName") if isinstance(spec, dict) else "") or ""
         labels = (job.get("metadata") or {}).get("labels") or {}
         label = labels.get("fugaro_repo") or ""
-        owns = (label.startswith(slug + "-")
-                and re.fullmatch(r"[0-9a-f]{16}", label[len(slug) + 1:]) is not None)
+        owns = bool(slug) and label == slug
         shared = bool(labels.get("fugaro_profile")) and not label
         remote = ""
         for c in containers:
@@ -707,11 +712,12 @@ elif cmd == "job":
             print("env=%s|%s" % (w, kind))
 elif cmd == "jobs":
     repo = sys.argv[3]
-    want = [w for w in (sys.argv[4].split(",") if len(sys.argv) > 4 else []) if w]
+    slug = sys.argv[4] if len(sys.argv) > 4 else ""
+    want = [w for w in (sys.argv[5].split(",") if len(sys.argv) > 5 else []) if w]
     n = 0
     urls = 0
     present = 0
-    for name, containers, _up, _label, account in jobs_of(sys.argv[2], repo):
+    for name, containers, _up, _label, account in jobs_of(sys.argv[2], repo, slug):
         n += 1
         # The account is put back where spec_facts reads it from, so the row
         # carries the account the job's containers run as and not a "-".
@@ -1211,7 +1217,9 @@ step_nomounts() {
   # and by the 'fugaro_repo' label, and the installation's SHARED profile jobs
   # (docs/job-model/) — the jobs a repository with none of its own runs on, and
   # the ones a mount left behind on the flip would still hand a run a value from.
-  got=$(reader jobs "$SCRATCH/jobs.json" "$REPO" "$ENV_ONE,$ENV_TWO")
+  # The slug the 'slug' row read is handed in for the label match; a repository
+  # whose enrolment gave none is matched by its remote alone.
+  got=$(reader jobs "$SCRATCH/jobs.json" "$REPO" "$SLUG" "$ENV_ONE,$ENV_TWO")
   n=$(field_of jobs "$got")
   carried=$(field_of carried "$got")
   if [ "${n:-0}" -lt 1 ]; then
@@ -1309,7 +1317,7 @@ step_other() {
     unmeasured other "${JOBS_WHY}. ${OTHER_REPO}'s record (creds/workflowsecrets/${key}) was read, and the jobs a run of it can land on were not: whether one of them carries ${ENV_ONE} is not settled here"
     return 0
   fi
-  got=$(reader jobs "$SCRATCH/jobs.json" "$OTHER_REPO" "$ENV_ONE,$ENV_TWO")
+  got=$(reader jobs "$SCRATCH/jobs.json" "$OTHER_REPO" "$OTHER_SLUG" "$ENV_ONE,$ENV_TWO")
   n=$(field_of jobs "$got")
   if [ "${n:-0}" -lt 1 ]; then
     unmeasured other "no job of ${OTHER_REPO} carries its FUGARO_REMOTE in 'gcloud run jobs list' and the list holds no shared profile job either, so there is no job a run of it could land on whose environment could be read: run 'gcloud run jobs list --project=${P} --region=${L}' yourself, then this check again"
