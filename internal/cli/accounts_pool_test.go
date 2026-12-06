@@ -519,12 +519,88 @@ func TestPoolLsReadsEachMemberAndThePathThatServesIt(t *testing.T) {
 	}
 	for _, want := range []string{
 		"NAME    STRATEGY     MEMBERS               SERVED BY",
+		"NOT ADMITTED",
 		"subs    round-robin  oauth-one, oauth-two  the credentials service",
 		"routes  failover     router-one, vertex    a run's own gateway",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the read does not carry %q:\n%s", want, out)
 		}
+	}
+}
+
+// accountsPoolLsAdmission is the read's other fixture: two accounts with
+// allow_data_to lists of their own, and the two repositories this project
+// enrols. It is the incident of 2026-12-06 written in the local config's own
+// spelling — a pool member whose own allow-list does not cover a repository is
+// never offered to it, whatever a profile's claude_accounts says.
+const accountsPoolLsAdmission = `
+claude_accounts:
+  oauth-one:
+    allow_data_to:
+      - acme/aurora
+  oauth-two:
+    allow_data_to:
+      - acme/other
+repos:
+  acme/aurora:
+    provider: github
+  acme/other:
+    provider: github
+`
+
+// TestPoolLsNamesTheMembersThatAdmitNoRepository: the NOT ADMITTED column says,
+// per member, the repositories its own claude_accounts entry does not admit —
+// the fact the incident's `accounts pool ls` left out, where a dropped member
+// read as `available`.
+func TestPoolLsNamesTheMembersThatAdmitNoRepository(t *testing.T) {
+	accountsPoolHomeWith(t, accountsPoolCredentials+accountsPoolLsPools+accountsPoolLsAdmission)
+	out, _, err := execute(t, "accounts", "pool", "ls")
+	if err != nil {
+		t.Fatalf("accounts pool ls: %v\n%s", err, out)
+	}
+	for _, want := range []string{
+		"oauth-one: claude_accounts.oauth-one.allow_data_to does not list acme/other",
+		"oauth-two: claude_accounts.oauth-two.allow_data_to does not list acme/aurora",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the read does not carry %q:\n%s", want, out)
+		}
+	}
+}
+
+// TestPoolLsRepoAnswersForOneRepository: --repo narrows the admission question
+// to one repository, which is the question a person asks when a run halted with
+// no_credential and they want to know which pool members that repository is
+// never served by, and why.
+func TestPoolLsRepoAnswersForOneRepository(t *testing.T) {
+	accountsPoolHomeWith(t, accountsPoolCredentials+accountsPoolLsPools+accountsPoolLsAdmission)
+	out, _, err := execute(t, "accounts", "pool", "ls", "--repo", "acme/aurora")
+	if err != nil {
+		t.Fatalf("accounts pool ls --repo: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "admission asked for acme/aurora") {
+		t.Errorf("the read does not say which repository it was asked about:\n%s", out)
+	}
+	want := "oauth-two: claude_accounts.oauth-two.allow_data_to does not list acme/aurora"
+	if !strings.Contains(out, want) {
+		t.Errorf("the read does not carry %q:\n%s", want, out)
+	}
+	// oauth-one admits this repository, so the narrowed question does not name
+	// it: a column that named every member would answer nothing.
+	if strings.Contains(out, "claude_accounts.oauth-one.allow_data_to does not list acme/aurora") {
+		t.Errorf("the read names a member that admits acme/aurora:\n%s", out)
+	}
+}
+
+// TestPoolLsRefusesRepoWithJSON: the JSON document is the contract's own shape
+// (contract-pools.md) and carries no member for an admission, so the flag is
+// refused rather than dropped in silence.
+func TestPoolLsRefusesRepoWithJSON(t *testing.T) {
+	accountsPoolHomeWith(t, accountsPoolCredentials+accountsPoolLsPools+accountsPoolLsAdmission)
+	_, _, err := execute(t, "accounts", "pool", "ls", "--json", "--repo", "acme/aurora")
+	if err == nil || !strings.Contains(err.Error(), "--json") {
+		t.Errorf("accounts pool ls --json --repo answered %v, want the refusal naming --json", err)
 	}
 }
 

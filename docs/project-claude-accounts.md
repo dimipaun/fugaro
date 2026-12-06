@@ -757,8 +757,10 @@ second run of the command replaces the members rather than adding to them;
 `--strategy failover|round-robin` says how the list is walked, and a new pool with no strategy is
 `failover`. `fugaro accounts pool rm <name>` removes the pool and **clears the crafts whose access
 named it**, on the same bytes, rather than leave an access pointing at nothing.
-`fugaro accounts pool ls` prints each pool's strategy, its members in order and which half of a run
-serves them.
+`fugaro accounts pool ls` prints each pool's strategy, its members in order, which half of a run
+serves them, and — per member — the repositories its own `allow_data_to` does not admit, since a
+member that admits none of the project's is served to none of them; `--repo OWNER/NAME` asks that
+question about one repository instead of every repository the project enrols.
 
 All three are **offline** — they read and write this config file and reach no bucket, no database
 and no host, `ls --json` alone excepted, which reads the project's database for its figures — and
@@ -1045,7 +1047,8 @@ and the release after refuses them (§16). `fugaro run --pool` names, for one ru
 served to (§13). `fugaro accounts pool designate` records which pool your own runs go out on — what a
 chain's `launcher-pool` source resolves to — and `fugaro accounts pool contribute` puts your own
 token into a pool that takes contributions, with `withdraw` and `rm-member` taking it back out.
-`fugaro accounts pool ls` prints each pool with its rule, its members and the half that serves them.
+`fugaro accounts pool ls` prints each pool with its rule, its members, the half that serves them and,
+per member, the repositories its own `allow_data_to` does not admit.
 
 **What this release leaves on the bridge.** A configuration the checks would refuse — a Claude model
 through a provider before the live check that admits it, a Vertex model with no checked-in spelling —
