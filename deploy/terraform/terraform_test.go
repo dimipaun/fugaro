@@ -140,31 +140,16 @@ func TestEmbeddedTree(t *testing.T) {
 		"gcp/modules/profilejob/versions.tf",
 		"gcp/modules/profilejob/variables.tf",
 		"gcp/modules/profilejob/job.tf",
-		"gcp/modules/repo/versions.tf",
-		"gcp/modules/repo/variables.tf",
-		"gcp/modules/repo/secrets.tf",
-		"gcp/modules/repo/registry.tf",
-		"gcp/modules/repo/build.tf",
-		"gcp/modules/repo/check.tf",
-		"gcp/modules/repo/workflows.tf",
-		"gcp/modules/repo/outputs.tf",
 		"gcp/modules/workflow/versions.tf",
 		"gcp/modules/workflow/variables.tf",
 		"gcp/modules/workflow/sa.tf",
 		"gcp/modules/workflow/job.tf",
 		"gcp/modules/workflow/outputs.tf",
-		"gcp/roots/repo/main.tf",
-		"gcp/roots/repo/variables.tf",
-		"gcp/roots/repo/outputs.tf",
-		"gcp/roots/repo/.terraform.lock.hcl",
-		"gcp/roots/repo/tests/repo.tftest.hcl",
-		"gcp/roots/repo/tests/testdata/bitbucket-oauth.tfvars.json",
 		// The shared project job's plan test (design project-centric §4.1,
 		// plan tasks 3.2 and 3.5), in the installation root's own test
 		// directory beside installation.tftest.hcl: what a task that adds a
 		// root's test file owes this list.
 		"gcp/roots/installation/tests/project_job.tftest.hcl",
-		"gcp/roots/repo/tests/testdata/github-vertex.tfvars.json",
 		"gcp/modules/installation/history.tf",
 		"gcp/modules/installation/coordinator.tf",
 		"gcp/modules/firebase/versions.tf",
@@ -223,6 +208,19 @@ func TestEmbeddedTree(t *testing.T) {
 			t.Errorf("embedded tree holds %s, a local terraform artifact", path)
 		}
 	})
+}
+
+// TestNoRepoRoot: ground-rules UO6 (D3451) deleted the per-repository root and
+// module one release after the shared jobs replaced them. This is the fence
+// that keeps one from coming back: the binary ships no tree a repository root
+// could be applied from, and the only copy the retirement may open is the one
+// the release behind wrote into the repository's own workdir (D3457).
+func TestNoRepoRoot(t *testing.T) {
+	for _, gone := range []string{"gcp/roots/repo", "gcp/modules/repo"} {
+		if _, err := fs.Stat(FS, gone); err == nil {
+			t.Errorf("the embedded tree still holds %s: UO6 deleted the per-repository Terraform, and a copy the binary ships would be a second tree a repository root could be applied from", gone)
+		}
+	}
 }
 
 // No secret value may ever reach Terraform or its state: secrets are
@@ -334,59 +332,42 @@ func TestTagMoverRoleIsTagsDeleteOnly(t *testing.T) {
 		}
 		for _, typ := range []string{"google_project_iam_member", "google_artifact_registry_repository_iam_member"} {
 			for _, blk := range resourceBlocks(t, path, b, typ) {
-				// The role is named two ways: the repository module reads it
-				// from the installation's own role_ids, and the installation
-				// module spells the literal path its own apply is planned
-				// against (a computed role reaches the plan as unknown).
+				// The role is named two ways: the installation's role_ids
+				// carry it, and the module spells the literal path its own
+				// apply is planned against (a computed role reaches the plan
+				// as unknown).
 				if !strings.Contains(blk.body, "tag_mover") && !strings.Contains(blk.body, "fugaroTagMover") {
 					continue
 				}
 				grants++
 				if typ != "google_artifact_registry_repository_iam_member" {
-					t.Errorf("%s: %s grants the tag mover role through %s: it is a registry-level grant, on the build account's own registries", path, blk.name, typ)
+					t.Errorf("%s: %s grants the tag mover role through %s: it is a registry-level grant, on the installation's shared registry", path, blk.name, typ)
 					continue
 				}
-				switch path {
-				case "gcp/modules/installation/build_identity.tf":
-					// B6: the project's build identity holds it on the shared
-					// registry, which is the role the per-repository build
-					// account held there until this task — a catalog build
-					// moves the moving latest and the definition's sha256 tag
-					// of an entry whose repository root may be gone (D2301).
-					if blk.name != "google_artifact_registry_repository_iam_member.build_identity_shared_tag_mover" {
-						t.Errorf("%s: %s grants the tag mover in the installation module and is not B6's one grant of it (build_identity_shared_tag_mover)", path, blk.name)
-					}
-					if !hasAttr(blk.body, "member", "google_service_account.build_identity[0].member") {
-						t.Errorf("%s: %s grants the tag mover to a member that is not the project's build identity", path, blk.name)
-					}
-					if !hasAttr(blk.body, "repository", "google_artifact_registry_repository.shared.repository_id") {
-						t.Errorf("%s: %s must grant the tag mover on the installation's shared registry", path, blk.name)
-					}
-				default:
-					// The member is the repository's own build account: an
-					// account the module creates, never a person, a job
-					// account or another repository's build.
-					if !hasAttr(blk.body, "member", "google_service_account.build[0].member") {
-						t.Errorf("%s: %s grants the tag mover to a member that is not the repository's own build account", path, blk.name)
-					}
-					switch path {
-					case "gcp/modules/repo/build.tf":
-						if !hasAttr(blk.body, "repository", "google_artifact_registry_repository.images[0].repository_id") {
-							t.Errorf("%s: %s must grant the tag mover on the repository's own registry", path, blk.name)
-						}
-					case "gcp/modules/repo/registry.tf":
-						if !hasAttr(blk.body, "repository", "var.installation.shared_registry") {
-							t.Errorf("%s: %s must grant the tag mover on the installation's shared registry", path, blk.name)
-						}
-					default:
-						t.Errorf("%s: %s grants the tag mover role on neither the repository's own registry nor the installation's shared one", path, blk.name)
-					}
+				// B6: the project's build identity holds it on the shared
+				// registry, which is the role the per-repository build
+				// account held there until that task — a catalog build
+				// moves the moving latest and the definition's sha256 tag
+				// of an entry whose repository root may be gone (D2301).
+				// Since UO6 that is the only grant of it left.
+				if path != "gcp/modules/installation/build_identity.tf" {
+					t.Errorf("%s: %s grants the tag mover role, and the project's build identity on the shared registry (gcp/modules/installation/build_identity.tf) is the only grant of it", path, blk.name)
+					continue
+				}
+				if blk.name != "google_artifact_registry_repository_iam_member.build_identity_shared_tag_mover" {
+					t.Errorf("%s: %s grants the tag mover in the installation module and is not B6's one grant of it (build_identity_shared_tag_mover)", path, blk.name)
+				}
+				if !hasAttr(blk.body, "member", "google_service_account.build_identity[0].member") {
+					t.Errorf("%s: %s grants the tag mover to a member that is not the project's build identity", path, blk.name)
+				}
+				if !hasAttr(blk.body, "repository", "google_artifact_registry_repository.shared.repository_id") {
+					t.Errorf("%s: %s must grant the tag mover on the installation's shared registry", path, blk.name)
 				}
 			}
 		}
 	})
-	if roles != 1 || grants != 3 {
-		t.Errorf("found %d tag mover roles and %d grants, want 1 role and 3 grants (the repository's own registry, modules/repo/build.tf; the installation's shared one, modules/repo/registry.tf; and, since B6, the project's build identity on that same shared registry, modules/installation/build_identity.tf)", roles, grants)
+	if roles != 1 || grants != 1 {
+		t.Errorf("found %d tag mover roles and %d grants, want 1 role and 1 grant: the project's build identity on the installation's shared registry (gcp/modules/installation/build_identity.tf)", roles, grants)
 	}
 }
 
@@ -474,18 +455,17 @@ func TestRemoteRepositoryIsARemotePullThroughProxyOfGhcr(t *testing.T) {
 	}
 }
 
-// TestRemoteRepositoryReaderGrants: exactly three reader grants on the new
+// TestRemoteRepositoryReaderGrants: exactly two reader grants on the new
 // remote repository, and nothing else. The operators' (the run that pins
 // reads the verified digest back through the proxy with their own
-// credentials, design §3.2), each repository's build account's (Cloud
-// Build pulls the derived build's step image and its FROM through it,
-// design §6) and — since B6 — the project's build identity's, which is what
-// a catalog build pulls those same images as once its repository's root is
-// retired (modules/installation/build_identity.tf). None writes it: the
+// credentials, design §3.2), and — since B6 — the project's build
+// identity's, which is what a catalog build pulls those same images as;
+// UO6 deleted the repository module, so no repository's build account holds
+// one any more (modules/installation/build_identity.tf). None writes it: the
 // packages are public, so nothing in the repository is ever written
 // (§2.3, §5.2).
 //
-// All three must name the remote repository and nothing that matches
+// Both must name the remote repository and nothing that matches
 // TestMirrorRunsAsUserNotBuildAccount's own substring test for "on the
 // base registry" — that test reads a grant as being on fugaro-base when
 // its body contains "base_registry" or "repository.base.".
@@ -499,7 +479,6 @@ func TestRemoteRepositoryReaderGrants(t *testing.T) {
 		"google_artifact_registry_repository_iam_member.build_identity_ghcr_reader"
 	want := map[string]string{
 		"gcp/modules/installation/iam.tf|google_artifact_registry_repository_iam_member.ghcr_reader": "toset(var.operators)",
-		"gcp/modules/repo/build.tf|google_artifact_registry_repository_iam_member.build_ghcr":        "google_service_account.build[0].member",
 		identityGhcr: "google_service_account.build_identity[0].member",
 	}
 	seen := map[string]bool{}
@@ -668,7 +647,6 @@ func TestPreventDestroy(t *testing.T) {
 		"gcp/modules/installation/push_key.tf google_kms_crypto_key.push_sender",
 		"gcp/modules/installation/secrets.tf google_secret_manager_secret.project",
 		"gcp/modules/installation/secrets.tf google_secret_manager_secret.voice_provider_keys",
-		"gcp/modules/repo/secrets.tf google_secret_manager_secret.this",
 	}
 	got := map[string]bool{}
 	walk(t, func(path string, b []byte) {
@@ -1675,7 +1653,6 @@ func TestAnAdoptedSecretKeepsItsOwnReplication(t *testing.T) {
 		"gcp/modules/installation/orchestrator.tf google_secret_manager_secret.pairing_key",
 		"gcp/modules/installation/secrets.tf google_secret_manager_secret.project",
 		"gcp/modules/installation/secrets.tf google_secret_manager_secret.voice_provider_keys",
-		"gcp/modules/repo/secrets.tf google_secret_manager_secret.this",
 	}
 	var seen []string
 	walk(t, func(path string, b []byte) {
@@ -2900,21 +2877,27 @@ func namesByIdentity(typ string, named []string, idExpr, id, body string) bool {
 }
 
 // REGRESSION (same-project layout): the project-level roles any job, build or
-// scheduler account holds are exactly these, in every module and IAM resource
-// type. None gives access to the RTDB, Firestore, Identity Platform or the
-// token signer, and no primitive role is among them. A new project-level
-// grant to one of these accounts must be added here knowingly. (Members are
-// held to the allowlist above, so a grant cannot hide behind a local.)
+// scheduler account holds are exactly the ones listed below, in every module
+// and IAM resource type. None gives access to the RTDB, Firestore, Identity
+// Platform or the token signer, and no primitive role is among them. A new
+// project-level grant to one of these accounts must be added here knowingly.
+// (Members are held to the allowlist above, so a grant cannot hide behind a
+// local.)
+//
+// The list is empty since UO6: the two roles it carried were the repository
+// build account's (roles/logging.logWriter and fugaroBuildSubmitter), and that
+// account died with modules/repo. Their successors are not job, build or
+// scheduler accounts — the project's build identity holds the log writer
+// (installation/build_identity.tf) and the catalog check holds the submitter
+// (installation/catalogcheck.tf), and internal/infra's build_identity_test.go
+// pins that account's grants from the plan.
 //
 // roles/aiplatform.user is not among them: X8's release 2 plans no job's
 // account the Vertex permission in any budget mode. The credentials service is
 // the only account that holds it, through its own custom role (CS11), which is
 // what TestTheServiceVertexRoleIsItsOwn pins.
 func TestJobAccountsProjectRolesAreExactly(t *testing.T) {
-	want := []string{
-		"roles/logging.logWriter",                   // a repository's build account
-		"var.installation.role_ids.build_submitter", // fugaroBuildSubmitter: cloudbuild.builds.create/get
-	}
+	want := []string{}
 	got := map[string]bool{}
 	walk(t, func(path string, b []byte) {
 		for _, blk := range allResourceBlocks(t, path, b) {
@@ -5454,27 +5437,33 @@ func TestProjectJobAccountGetsTheInvokerGrant(t *testing.T) {
 	}
 }
 
-// TestBuildAccountInvokesOnlyTheService is B4.4's Terraform half: a
-// repository's build account is the member of the installation's credentials
+// TestBuildAccountInvokesOnlyTheService is B4.4's Terraform half: the
+// project's build identity is the member of the installation's credentials
 // service invoker binding, and of nothing else that would let it start a
 // container. B4.3's build route serves that class, B4.5 is what points the
 // build's clone and its secret fetch at the service, and until then the grant
 // is inert — so what this test pins is the shape of the one resource that
 // makes the move possible: the installation's own switch, the service's name
-// and region and never a URL, roles/run.invoker, the build account's own
+// and region and never a URL, roles/run.invoker, the build identity's own
 // member, no condition (the service's own ID-token check is the fence behind
 // the binding, Q6), and no second invoker grant anywhere in the module.
+//
+// The subject moved at UO6: it was a repository's own build account in
+// modules/repo/build.tf, and the catalog build's identity (B6,
+// modules/installation/build_identity.tf) is the account that holds the
+// service-invoker grant now that no repository root is applied.
 //
 // Mutation (run, restore): delete the resource block — the service is a
 // service no build can call, and B4.5's fetch has no binding to arrive at:
 // this test fails on the count of service-invoker resources. And add a second
-// invoker binding naming the build account some other way (a job binding whose
-// member is google_service_account.build.email): the module-wide scan below
-// fails on it, so the "only the service" half is not vacuous either.
+// invoker binding naming the build identity some other way (a job binding
+// whose member is google_service_account.build_identity[0].email): the
+// module-wide scan below fails on it, so the "only the service" half is not
+// vacuous either.
 func TestBuildAccountInvokesOnlyTheService(t *testing.T) {
-	const path = "gcp/modules/repo/build.tf"
-	const name = "google_cloud_run_v2_service_iam_member.build_credentials"
-	b, err := os.ReadFile(path)
+	const path = "gcp/modules/installation/build_identity.tf"
+	const name = "google_cloud_run_v2_service_iam_member.credentials_build_identity"
+	b, err := fs.ReadFile(FS, path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -5484,32 +5473,29 @@ func TestBuildAccountInvokesOnlyTheService(t *testing.T) {
 		names = append(names, blk.name)
 	}
 	if len(blocks) != 1 || blocks[0].name != name {
-		t.Fatalf("%s holds %d service-invoker resources %v, want exactly %s: the build account's one binding on the installation's own service", path, len(blocks), names, name)
+		t.Fatalf("%s holds %d service-invoker resources %v, want exactly %s: the build identity's one binding on the installation's own service", path, len(blocks), names, name)
 	}
 	body := blocks[0].body
 	for _, want := range []string{
 		// The address is the switch's own answer on this side, and the whole of
 		// it: an installation that has not opted in plans no binding at all, and
-		// one that has plans this one — the `vertex` repository included, whose
-		// build fetches where a served one's does (IS6). It is also gated on
-		// var.repo.derived_image (IM3/R4): a repository the catalog covers has
-		// no build account to invoke the service as.
-		"count = var.repo.derived_image && var.installation.credentials_service != null ? 1 : 0",
+		// one that has plans this one.
+		"count = local.credentials_service_on ? 1 : 0",
 		// The service's own name and the region it runs in: the two values
 		// internal/infra writes (infra.CredentialsServiceName and the
 		// installation's region), and never a URL.
-		"location = var.installation.credentials_service.region",
-		"name     = var.installation.credentials_service.name",
+		"location = var.region",
+		"name     = var.credentials_service.service",
 		`role     = "roles/run.invoker"`,
-		// The build account and no other member, ever.
-		"member   = google_service_account.build[0].member",
+		// The build identity and no other member, ever.
+		"member   = google_service_account.build_identity[0].member",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("%s: %s does not hold %q:\n%s", path, name, want, body)
 		}
 	}
 	if strings.Contains(body, `"allUsers"`) || strings.Contains(body, `"allAuthenticatedUsers"`) || strings.Contains(body, "**:") {
-		t.Errorf("%s: the invoker grant names something wider than the build account:\n%s", path, body)
+		t.Errorf("%s: the invoker grant names something wider than the build identity:\n%s", path, body)
 	}
 	// No IAM condition: the grant is the front door the service admits a build
 	// caller at, and the service's own class check is the fence behind it
@@ -5520,18 +5506,18 @@ func TestBuildAccountInvokesOnlyTheService(t *testing.T) {
 	}
 
 	// The other half of the name, and the reason the account's reach is a
-	// sentence of one clause: across every file of the repository module, the
-	// build account is the member of no other service or job invoker binding.
-	// The workflow submodule's job grant is the submodule's (the workflow
-	// module's own test pins it), and the check job's invoker is the
-	// scheduler's — so this module's one binding of the type is the whole of
-	// what a build account may send a request to.
-	files, err := filepath.Glob("gcp/modules/repo/*.tf")
+	// sentence of one clause: across every file of the installation module, the
+	// build identity is the member of no other service or job invoker binding.
+	// The workflow submodule's job grants are the submodule's, the profile
+	// job's invoker is its own account's, and the catalog check's is the
+	// check's — so this module's one binding of the type naming the identity is
+	// the whole of what it may send a request to.
+	files, err := filepath.Glob("gcp/modules/installation/*.tf")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(files) == 0 {
-		t.Fatal("gcp/modules/repo holds no .tf file: the glob is not looking where the module is")
+		t.Fatal("gcp/modules/installation holds no .tf file: the glob is not looking where the module is")
 	}
 	for _, f := range files {
 		src, err := os.ReadFile(f)
@@ -5545,11 +5531,11 @@ func TestBuildAccountInvokesOnlyTheService(t *testing.T) {
 			// The account however a plan would name it — .member, .email,
 			// .name — so a second binding written the other way round is
 			// caught as well.
-			if !strings.Contains(blk.body, "google_service_account.build[0].") {
+			if !strings.Contains(blk.body, "google_service_account.build_identity[0].") {
 				continue
 			}
 			if blk.name != name {
-				t.Errorf("%s: %s names the build account, want the build account in %s alone", f, blk.name, name)
+				t.Errorf("%s: %s names the build identity, want the build identity in %s alone", f, blk.name, name)
 			}
 		}
 	}
@@ -6348,119 +6334,6 @@ func TestCredentialsServiceResourcesAreCounted(t *testing.T) {
 		if body := code[open+1 : end]; !strings.Contains(body, "local.credentials_service_on") && !strings.Contains(body, "local.mobile_service_on") && !strings.Contains(body, "local.credentials_vertex_on") {
 			t.Errorf("%s: %s is gated on none of local.credentials_service_on, local.mobile_service_on or local.credentials_vertex_on, so a null var.credentials_service does not leave the file creating nothing (D147):\n%s", path, name, squash(body))
 		}
-	}
-}
-
-// repoDerivedImageGate is IM3's guard as the module writes it: the attribute
-// that decides whether a resource exists at all, whose condition is the
-// repository's own-image fact, or local.deploy_check -- that fact AND the check
-// switch (check.tf's job and its Scheduler, which exist only where a check is
-// deployed).
-var repoDerivedImageGate = regexp.MustCompile(`(?m)^\s*(?:count|for_each)\s*=\s*(?:toset\()?var\.repo\.derived_image\b.*$|^\s*(?:count|for_each)\s*=\s*local\.deploy_check\b.*$`)
-
-// repoDerivedImageOffBranch is that gate's false branch when it creates
-// nothing: no instances (0), no keys (an empty toset, or the empty list inside
-// one). The one map-shaped for_each writes its false branch on its closing
-// line, "} : {}", which the test reads from the resource body instead.
-var repoDerivedImageOffBranch = regexp.MustCompile(`:\s*(?:0|\[\]\)?|toset\(\[\]\))\s*$`)
-
-// deployCheckLocal reads check.tf's local.deploy_check, the gate that file's
-// three resources name in place of the variable.
-var deployCheckLocal = regexp.MustCompile(`(?m)^\s*deploy_check\s*=\s*(.*)$`)
-
-// TestRepoDerivedImageResourcesAreCounted reads IM3's guard where it lives: the
-// module's own files. The acceptance -- a repository the catalog covers plans
-// no registry, no build account, no check job and no Scheduler -- is Terraform's
-// count and for_each and nothing else, so a gate deleted from one of these
-// files puts the resource back for exactly the repositories IM3 keeps it off
-// while every other test stays green: the Go side's TestNoDerivedImagePlanned
-// reads RepoSpec and the tfvars key and never the module, and a golden plan has
-// an instance wherever the repository has one.
-//
-// Every resource in the four files is therefore gated on
-// var.repo.derived_image, or on local.deploy_check. The one that is not is
-// named here with why, and it is asserted UNGATED so the exemption cannot become
-// a hole: a repository's job accounts read the installation's shared registry
-// whether or not the repository runs an image of its own, and gating them would
-// leave a catalog-covered repository's jobs unable to pull the image they run.
-//
-// Mutation (run, restore): deleting the count from any resource above, or
-// var.repo.derived_image from local.deploy_check, fails.
-func TestRepoDerivedImageResourcesAreCounted(t *testing.T) {
-	const (
-		checkPath = "gcp/modules/repo/check.tf"
-		// job_shared is this module's job accounts' reader on the shared
-		// registry (registry.tf), and every repository has one: a job on a
-		// shared image pulls it from there, and the build is the one writer.
-		ungated = "google_artifact_registry_repository_iam_member.job_shared"
-	)
-	files := []string{
-		"gcp/modules/repo/registry.tf",
-		"gcp/modules/repo/build.tf",
-		checkPath,
-		// The catalog check acts as the build account, so it goes with one.
-		"gcp/modules/repo/catalogcheck.tf",
-	}
-	code := make(map[string]string, len(files))
-	for _, path := range files {
-		b, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		code[path] = stripComments(string(b))
-	}
-
-	// The gate check.tf's own resources name: read, so that the variable
-	// leaving this local is the same failure as the count leaving a resource.
-	m := deployCheckLocal.FindStringSubmatch(code[checkPath])
-	if m == nil {
-		t.Fatalf("%s no longer declares local.deploy_check, which is the gate its resources name: that local is part of this test's subject", checkPath)
-	}
-	if !strings.Contains(m[1], "var.repo.derived_image") {
-		t.Errorf("%s: local.deploy_check is %q, with no var.repo.derived_image in it: the check job and its Scheduler are then gated on the switch alone, and a repository the catalog covers plans both", checkPath, strings.TrimSpace(m[1]))
-	}
-
-	exempted := 0
-	for _, path := range files {
-		all := resourceHeader.FindAllStringSubmatchIndex(code[path], -1)
-		if len(all) == 0 {
-			t.Errorf("%s declares no resource at all, and this test's subject is gone:\n%s", path, code[path])
-			continue
-		}
-		for _, r := range all {
-			name := code[path][r[2]:r[3]] + "." + code[path][r[4]:r[5]]
-			open := r[1] - 1
-			end := matchBrace(code[path], open)
-			if end < 0 {
-				t.Fatalf("%s: unbalanced braces in %s", path, name)
-			}
-			body := code[path][open+1 : end]
-			if name == ungated {
-				exempted++
-				if repoDerivedImageGate.MatchString(body) {
-					t.Errorf("%s: %s is gated on var.repo.derived_image, so a repository the catalog covers gives its own jobs no reader on the shared registry -- the image they run is pulled from there", path, name)
-				}
-				continue
-			}
-			gates := repoDerivedImageGate.FindAllString(body, -1)
-			if len(gates) == 0 {
-				t.Errorf("%s: %s is not gated on var.repo.derived_image, so it is planned for a repository the catalog covers:\n%s", path, name, squash(body))
-				continue
-			}
-			// The gate's other branch has to create nothing: the variable
-			// chooses between the resource and nothing, not between two plans.
-			off := false
-			for _, g := range gates {
-				off = off || repoDerivedImageOffBranch.MatchString(g) ||
-					(strings.Contains(g, "? {") && strings.Contains(body, "} : {}"))
-			}
-			if !off {
-				t.Errorf("%s: %s is gated on var.repo.derived_image, but what its false branch creates is not nothing:\n%s", path, name, squash(strings.Join(gates, "\n")))
-			}
-		}
-	}
-	if exempted != 1 {
-		t.Errorf("%s is the one resource in these files that is not gated on var.repo.derived_image, and %d of them are: renaming or removing it makes a resource this test silently stops reading, so decide its gate again and name it here", ungated, exempted)
 	}
 }
 
@@ -7829,22 +7702,17 @@ func TestNoServiceGrantWithoutTheService(t *testing.T) {
 // job Cloud Run refuses to create) or drop a mount the run needs. The names
 // come from internal/config so the two spellings cannot part.
 //
-// The variable is declared at three levels and passed down, so all three are
-// checked — one left behind is the hand-written tfvars path this task removes.
+// The variable was declared at three levels and passed down. UO6 deleted two
+// of those levels with the repository module and its root, so the module's own
+// file is the one left to read.
 func TestWorkflowModuleMountsNoModelSecret(t *testing.T) {
-	for _, path := range []string{
-		"gcp/modules/workflow/variables.tf",
-		"gcp/modules/repo/variables.tf",
-		"gcp/modules/repo/workflows.tf",
-		"gcp/roots/repo/variables.tf",
-	} {
-		b, err := fs.ReadFile(FS, path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if strings.Contains(stripComments(string(b)), "model_secrets_served") {
-			t.Errorf("%s still names model_secrets_served: KS14 removed the input from the module, from modules/repo and from the root that passed it down, and Go's spec is the one answer to which model mounts a served repository keeps", path)
-		}
+	const path = "gcp/modules/workflow/variables.tf"
+	b, err := fs.ReadFile(FS, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(stripComments(string(b)), "model_secrets_served") {
+		t.Errorf("%s still names model_secrets_served: KS14 removed the input from the module, from modules/repo and from the root that passed it down, and Go's spec is the one answer to which model mounts a served repository keeps", path)
 	}
 
 	// The module's code names no model container and no accessor on one.
@@ -8105,90 +7973,14 @@ func TestVaultFetchedClassesMatchTheModule(t *testing.T) {
 	}
 }
 
-// TestBuildServedClassesMatchTheModule pins the S4 flip's class list to the
-// module that has to spell it out — config.BuildServedSecretClasses and
-// modules/repo/build.tf's build_served_secret_classes — and the two clauses it
-// drives to the halves they are made of (B4.9, D2076, D2077).
-//
-// It is TestVaultFetchedClassesMatchTheModule for a second flip, and the drift
-// it refuses is the same in both directions: a class filled in Go and not in
-// the module leaves a build naming no secret whose accessor its account still
-// holds (a grant nothing reads), and a class the module names and Go does not
-// is a repository whose build account loses the accessor its request still
-// mounts the secret under — Cloud Build fails that build at its first clone,
-// long after it was billed.
-//
-// The empty list is a state of its own and it is asserted as one: with it
-// empty both gates below are false, so the two clauses read exactly the
-// variables they read before this file knew about the service — that is the
-// inertness the release before the flip plans, and the reason a reader may
-// apply this module before the flip's second commit.
-func TestBuildServedClassesMatchTheModule(t *testing.T) {
-	const path = "gcp/modules/repo/build.tf"
-	b, err := fs.ReadFile(FS, path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	code := stripComments(string(b))
-
-	m := regexp.MustCompile(`build_served_secret_classes\s*=\s*\[([^\]]*)\]`).FindStringSubmatch(code)
-	if m == nil {
-		t.Fatalf("%s declares no build_served_secret_classes list: the classes the credentials service serves to a switched repository's builds are Go's config.BuildServedSecretClasses, and this is the module's only account of them", path)
-	}
-	var got []string
-	for _, q := range regexp.MustCompile(`"([^"]*)"`).FindAllStringSubmatch(m[1], -1) {
-		got = append(got, q[1])
-	}
-	want := slices.Clone(config.BuildServedSecretClasses)
-	slices.Sort(got)
-	slices.Sort(want)
-	if !slices.Equal(got, want) {
-		t.Errorf("%s: build_served_secret_classes = %v, config.BuildServedSecretClasses = %v: the two are filled in one commit, and a list on one side an empty one on the other plans a drop the other does not produce", path, got, config.BuildServedSecretClasses)
-	}
-
-	// The build account's accessor list goes whole with the class "build"
-	// (D2077), and only for a repository the service serves: the module reads
-	// the list through its own gate rather than off var.repo.build_secrets,
-	// which Go has already emptied of it — so a class filled in Go alone would
-	// leave a plan whose accessor list the module still declares.
-	local := func(name string) string {
-		t.Helper()
-		re := regexp.MustCompile(`(?s)\b` + name + `\s*=\s*(var\.installation\.credentials_service[^\n]+)`)
-		found := re.FindStringSubmatch(code)
-		if found == nil {
-			t.Fatalf("%s declares no %s local of the served-repository shape", path, name)
-		}
-		return squash(found[1])
-	}
-	if got, want := local("build_mounts_served"), `var.installation.credentials_service != null && contains(local.build_served_secret_classes, "build")`; got != want {
-		t.Errorf("%s: build_mounts_served = %s, want %s: the accessor list leaves with the class \"build\" (D2077), for a repository whose build carries the service's address (IS6)", path, got, want)
-	}
-	if got, want := local("check_mount_served"), `var.installation.credentials_service != null && length(local.build_served_secret_classes) > 0`; got != want {
-		t.Errorf("%s: check_mount_served = %s, want %s: the check job's mount leaves with either class — it mounts the git credential, whose accessor is the build account's own — and for a repository whose build carries the service's address (C2.3, IS6)", path, got, want)
-	}
-
-	// Both clauses, and each is read through one of those gates: the accessor
-	// resource drops the list whole, and the check job's mount is the one
-	// resource in the module that mounts a secret by secret_key_ref.
-	check, err := fs.ReadFile(FS, "gcp/modules/repo/check.tf")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(code, "for_each = toset(var.repo.derived_image && !local.build_mounts_served ? var.repo.build_secrets : [])") {
-		t.Errorf("%s: google_secret_manager_secret_iam_member.build does not read local.build_mounts_served: the build account keeps an accessor on every secret the served request no longer names (D2076, D2077), and plans none at all for a repository the catalog covers (IM3, R4):\n%s", path, code)
-	}
-	if !strings.Contains(stripComments(string(check)), "for_each = local.check_mount_served ? {} : var.repo.check.secret_env") {
-		t.Errorf("gcp/modules/repo/check.tf: the check job's secret_key_ref mounts do not read local.check_mount_served: a repository the service serves would keep a mount whose credential nothing reads, and the accessor it goes with is the build account's own (B4.9, C2.3)")
-	}
-}
-
 // TestSharedJobServedClassesMatchTheModule pins the S5 flip's class list to the
 // module that has to spell it out — config.SharedJobServedClasses and
 // modules/project/sa.tf's shared_job_served_secret_classes — and the clauses it
 // drives to the halves they are made of (B5.7, D505, D2078).
 //
-// It is TestBuildServedClassesMatchTheModule for a third flip, and the drift it
-// refuses is the same in both directions: a class filled in Go and not in the
+// It is the shape the repository module's own build-class test had until UO6
+// deleted the module, and the drift it refuses is the same in both directions: a
+// class filled in Go and not in the
 // module leaves a shared job mounting a model credential whose accessor its
 // account still holds (and a mount the runner no longer reads), and a class the
 // module names and Go does not is a job whose account loses the accessor of a
@@ -8413,29 +8205,14 @@ func TestASharedJobMountsNoProviderKey(t *testing.T) {
 // that filling the list moved a proxied repository's job and nothing else.
 //
 // The mutations it refuses are the ones that would move a real installation's
-// job: a `bitbucket_proxied` that defaults to true, or that a repository root
-// has to write (either creates a drop for a repository nobody proxied), a
-// dropped pass-down (the workflow module then plans with false and a proxied
-// repository keeps the token), a clause that reads the list or the input
+// job: a `bitbucket_proxied` that defaults to true (which creates a drop for a
+// repository nobody proxied), a clause that reads the list or the input
 // directly rather than the per-mount local, and the list emptied again — which
 // would leave a proxied repository's job mounting a token its run no longer
 // reads.
 func TestProxiedGitDropIsKeyedOnTheFactAndOffByDefault(t *testing.T) {
 	if !slices.Contains(config.ProxiedGitSecretNames, config.BitbucketSecret) {
 		t.Errorf("config.ProxiedGitSecretNames = %v does not name %s: the flip is B1.13 part two, and a list without it leaves a proxied repository's job mounting the token its runner no longer reads (D500)", config.ProxiedGitSecretNames, config.BitbucketSecret)
-	}
-
-	for _, tc := range []struct{ path, want string }{
-		{"gcp/roots/repo/variables.tf", "bitbucket_proxied = optional(bool, false)"},
-		{"gcp/modules/repo/variables.tf", "bitbucket_proxied = optional(bool, false)"},
-	} {
-		b, err := fs.ReadFile(FS, tc.path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !strings.Contains(squash(stripComments(string(b))), tc.want) {
-			t.Errorf("%s: the repo object must carry %q: the fact is per repository, and false is what a tfvars written before it existed means (bitbucket_proxied is optional, so no plan moves for one that omits it)", tc.path, tc.want)
-		}
 	}
 
 	// The workflow module's own variable, defaulting to false: every repository
@@ -8455,14 +8232,11 @@ func TestProxiedGitDropIsKeyedOnTheFactAndOffByDefault(t *testing.T) {
 	}
 
 	// And the pass-down, without which the module's input is always false and a
-	// proxied repository keeps the credential the flip is for.
-	rb, err := fs.ReadFile(FS, "gcp/modules/repo/workflows.tf")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(squash(stripComments(string(rb))), "bitbucket_proxied = var.repo.bitbucket_proxied") {
-		t.Error("gcp/modules/repo/workflows.tf: the repo module must pass repo.bitbucket_proxied down to each workflow, or no job is ever the proxied one")
-	}
+	// proxied repository keeps the credential the flip is for. It was the
+	// repository module's `bitbucket_proxied = var.repo.bitbucket_proxied`
+	// until UO6 deleted the module: the fact now travels from Go's own spec
+	// (infra.BitbucketProxied) into the job's tfvars, and the check above that
+	// the variable defaults to false is the whole of this module's half.
 
 	// The list and the input are read in one place, the per-mount local both
 	// clauses use: with the list filled that local is true for a proxied
@@ -8491,15 +8265,17 @@ func TestProxiedGitDropIsKeyedOnTheFactAndOffByDefault(t *testing.T) {
 // TestCredentialsServiceIsOptIn pins the opt-in and the wiring: both
 // declarations default to null (D147: with the service off nothing changes,
 // and an installation that has not opted in must plan what it planned
-// before), the installation root passes its variable to the module, the
-// repository root carries it in the installation object, and the repo module
-// passes it to each workflow — which is the only place the job's invoker
-// grant and the model-secret drop can come from.
+// before), and the installation root passes its variable to the module.
 //
-// The mutation is any one of the four: a default of `{}` or a required
-// variable creates the service for every installation; a dropped pass-down
-// leaves the workflow module with null and the job with the model-secret
-// accessor it was supposed to lose, silently.
+// The per-repository half of this wiring — the repository root carrying the
+// service in its installation object and the repo module passing it to each
+// workflow — went with those files at UO6: a repository root is no longer
+// applied, so the service reaches a job from the installation's own tfvars.
+//
+// The mutation is either of the two: a default of `{}` or a required variable
+// creates the service for every installation, and a dropped pass-down leaves
+// the module with null and every job with the model-secret accessors it was
+// supposed to lose, silently.
 func TestCredentialsServiceIsOptIn(t *testing.T) {
 	for _, tc := range []struct{ path, what string }{
 		{"gcp/roots/installation/variables.tf", "the installation root's"},
@@ -8520,24 +8296,12 @@ func TestCredentialsServiceIsOptIn(t *testing.T) {
 			t.Errorf("%s credentials_service must default to null (D147): with it unset nothing is created and every job keeps its model-secret accessors:\n%s", tc.what, body)
 		}
 	}
-	for _, tc := range []struct{ path, want, what string }{
-		{"gcp/roots/installation/main.tf", "credentials_service = var.credentials_service", "the installation root must pass its own variable to the module"},
-		{"gcp/modules/repo/workflows.tf", "credentials_service = var.installation.credentials_service", "the repo module must pass the installation's service down to each workflow, or the job's invoker grant and the model-secret drop never exist"},
-	} {
-		b, err := fs.ReadFile(FS, tc.path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !strings.Contains(squash(stripComments(string(b))), tc.want) {
-			t.Errorf("%s: %s (want %q)", tc.path, tc.what, tc.want)
-		}
-	}
-	rb, err := fs.ReadFile(FS, "gcp/roots/repo/variables.tf")
+	b, err := fs.ReadFile(FS, "gcp/roots/installation/main.tf")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(squash(stripComments(string(rb))), `credentials_service = optional(object({ name = string region = string account = optional(string, "") }))`) {
-		t.Error("gcp/roots/repo/variables.tf: the installation object must accept credentials_service — its name, its region and the email of the service's own account, which is the member D2074's per-container grants name — or the repo root cannot carry the installation's service")
+	if want := "credentials_service = var.credentials_service"; !strings.Contains(squash(stripComments(string(b))), want) {
+		t.Errorf("gcp/roots/installation/main.tf: the installation root must pass its own variable to the module (want %q)", want)
 	}
 }
 
@@ -9333,8 +9097,8 @@ func TestTheIntakesPeopleAreHeldToTheLauncherAccountsShape(t *testing.T) {
 	}
 }
 
-// TestSecretContainersAreReplicatedInTheRegion (LP5a, D3082, F9, R5): the six
-// google_secret_manager_secret resources of the two modules declare ONE thing —
+// TestSecretContainersAreReplicatedInTheRegion (LP5a, D3082, F9, R5): the five
+// google_secret_manager_secret resources of the installation module declare ONE thing —
 // user-managed replication in the installation's region, with the field
 // ignored — and they must change together, because they are the same fact
 // about the same kind of object.
@@ -9347,7 +9111,7 @@ func TestTheIntakesPeopleAreHeldToTheLauncherAccountsShape(t *testing.T) {
 // declaration without ignore_changes would empty the project's own credentials
 // on the update that carries it.
 //
-// The six are listed rather than counted: a seventh container is a decision
+// The five are listed rather than counted: a sixth container is a decision
 // about where its versions live, and it should be one nobody makes by adding a
 // resource block.
 func TestSecretContainersAreReplicatedInTheRegion(t *testing.T) {
@@ -9357,7 +9121,6 @@ func TestSecretContainersAreReplicatedInTheRegion(t *testing.T) {
 		"gcp/modules/installation/orchestrator.tf google_secret_manager_secret.pairing_key",
 		"gcp/modules/installation/secrets.tf google_secret_manager_secret.project",
 		"gcp/modules/installation/secrets.tf google_secret_manager_secret.voice_provider_keys",
-		"gcp/modules/repo/secrets.tf google_secret_manager_secret.this",
 	}
 	reUserManaged := regexp.MustCompile(`(?m)^\s*user_managed\s*\{`)
 	reAutomatic := regexp.MustCompile(`(?m)^\s*auto\s*\{`)

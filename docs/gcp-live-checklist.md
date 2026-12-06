@@ -1891,9 +1891,9 @@ gcloud storage rm --recursive "gs://fugaro-tfstate-${P:?}" 2>/dev/null || true
 echo "jobs left:    $(gcloud run jobs list --project="${P:?}" --region=us-east5 --format='value(name)' | wc -l)"
 echo "buckets left: $(gcloud storage buckets list --project="${P:?}" --format='value(name)' | wc -l)"
 # 3a. the secrets are NOT in that block, and must not be: the converge created
-#     the installation's and the repository's secret CONTAINERS in P by design
-#     (deploy/terraform/gcp/modules/installation/secrets.tf, modules/repo/
-#     secrets.tf — with prevent_destroy, since dropping a key is a hard failure),
+#     the installation's secret CONTAINERS in P by design
+#     (deploy/terraform/gcp/modules/installation/secrets.tf — with
+#     prevent_destroy, since dropping a key is a hard failure),
 #     and the secrets stage this check's `fugaro setup`/`fugaro update` runs
 #     stored the App key and claude-oauth-token into them. So they are the
 #     installation's own, they die with the project, and a "must read 0" line
