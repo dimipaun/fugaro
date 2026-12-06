@@ -2187,7 +2187,7 @@ func TestCatalogBuildPassesOverAnEntryOutsideItsCheckout(t *testing.T) {
 	if buildPosts(fb) != 0 {
 		t.Errorf("the entry of another checkout reached Cloud Build: %d posts", buildPosts(fb))
 	}
-	if !strings.Contains(err.Error(), "acme/app") || !strings.Contains(err.Error(), "run this from acme/app's checkout") {
+	if !strings.Contains(err.Error(), "acme/app") || !strings.Contains(err.Error(), "run it from acme/app's checkout") {
 		t.Errorf("the refusal %q does not name the checkout to run from", err)
 	}
 	for _, unwanted := range []string{"fugaro setup --repo", "no fugaro.yaml"} {

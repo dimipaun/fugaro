@@ -962,8 +962,8 @@ func catalogBuildEntryGuard(e config.Entry, repo string, noSmoke bool) error {
 // stage can pass the entry over rather than fail on it (catalogOutcome).
 func catalogBuildWrongRepo(e config.Entry, repo string) error {
 	from := cmp.Or(e.Source.Repo, repo, "another repository")
-	return &ExitError{Code: ExitUserError, Err: catalogOtherRepoError{fmt.Errorf("the catalog entry %s is built from %s's Dockerfile, and a build submitted from here runs as this directory's build account, not %s's: run this from %s's checkout",
-		pluginwire.Printable(e.Name), pluginwire.Printable(from), pluginwire.Printable(from), pluginwire.Printable(from))}}
+	return &ExitError{Code: ExitUserError, Err: catalogOtherRepoError{fmt.Errorf("the catalog entry %s is built from %s's Dockerfile, and a build from here runs as this directory's build account: run it from %s's checkout",
+		pluginwire.Printable(e.Name), pluginwire.Printable(from), pluginwire.Printable(from))}}
 }
 
 // catalogOtherRepoError marks catalogBuildWrongRepo's refusal.
