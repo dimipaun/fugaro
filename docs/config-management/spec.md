@@ -363,6 +363,7 @@ gives it a command — with the converge flag that changes it when the two doors
 | `endpoints.storage` | — |
 | `image_source` | `--image-source` |
 | `images.retention_days` | — |
+| `intake.url` | — |
 | `layer_generation` | — |
 | `local.gcp_project` | `--gcp-project` |
 | `local.version` | — |

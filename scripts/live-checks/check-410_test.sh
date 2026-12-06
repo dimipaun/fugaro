@@ -114,6 +114,15 @@ logs=${XDG_STATE_HOME:-$HOME/.local/state}/fugaro/logs
 case "${1:-}" in
 version) printf '0.21.0\n' ;;
 update)
+  # The real `fugaro update --name` refuses at once when FUGARO_PROJECT selects
+  # another project (renaming isn't supported): no run starts, so no log and no
+  # failure line. The stub refuses the same way when it sees the variable, which
+  # is what a case asserting the check cleared it reads.
+  printf 'project=%s\n' "${FUGARO_PROJECT:-unset}" >>"$FAKE_LOG_DIR/project"
+  if [ -n "${FUGARO_PROJECT:-}" ]; then
+    printf 'fugaro: FUGARO_PROJECT selects project %s; --name says chk410-test (renaming a project isn'"'"'t supported)\n' "$FUGARO_PROJECT" >&2
+    exit 2
+  fi
   if [ "$mode" = update-succeeds ]; then
     echo "Done in 1.0s, 3 steps"
     exit 0
@@ -140,6 +149,7 @@ update)
   exit 2
   ;;
 troubleshoot)
+  printf 'project=%s\n' "${FUGARO_PROJECT:-unset}" >>"$FAKE_LOG_DIR/project"
   # The real command fetches the source before it reads the credential, and
   # srctree leaves that tree read-only (0555 directories, files with no write
   # bit), so a removal has to widen it first. The fake leaves one the same way,
@@ -202,6 +212,7 @@ run_check() { # run_check DIR ENV... [-- ARGS...]
   : >"$dir/logs/gcloud.calls"
   : >"$dir/logs/fugaro.calls"
   : >"$dir/logs/state.dirs"
+  : >"$dir/logs/project"
   status=0
   # `-x` is bash's own flag, so it goes BEFORE the script: the check refuses an
   # argument it does not know, and the case that measures that refusal is the
@@ -329,6 +340,24 @@ test_happy_path() {
   assert_scratch_removed "$dir" "happy path"
 }
 
+test_a_foreign_fugaro_project_is_cleared() {
+  # The owner's shell exports FUGARO_PROJECT (Check 740 needs it), and the probe
+  # must not inherit it: `fugaro update --name` refuses at once when
+  # FUGARO_PROJECT selects another project, before a run starts, so no log and
+  # no failure line exist to measure — the exact failure this check exists for.
+  # The stub refuses the same way when it sees the variable, so a pass here says
+  # the check cleared it for the child.
+  local dir=$work/projectenv
+  prepare "$dir"
+  run_check "$dir" FUGARO_PROJECT=fugaro
+  expect_status "$status" 0 "a foreign FUGARO_PROJECT in the shell"
+  expect_contains "$out" "FACT update-failed: PASS" "a foreign FUGARO_PROJECT: the probe still fails for the reason the check wants"
+  expect_contains "$out" "FACT failure-line: PASS" "a foreign FUGARO_PROJECT: the failure line is still measured"
+  expect_contains "$(cat "$dir/logs/project")" "project=unset" "a foreign FUGARO_PROJECT: the stub was handed an environment without it"
+  expect_absent "$(cat "$dir/logs/project")" "project=fugaro" "a foreign FUGARO_PROJECT: it never reached a command the check ran"
+  assert_scratch_removed "$dir" "a foreign FUGARO_PROJECT"
+}
+
 test_xtrace_refused() {
   local dir=$work/xtrace
   prepare "$dir"
@@ -400,6 +429,10 @@ test_an_update_that_logged_nothing_is_a_finding() {
   expect_contains "$out" "FACT update-failed: PASS" "an update that logged nothing: the failure is still measured"
   expect_contains "$out" "FACT run-logged: FAIL" "an update that logged nothing: the row"
   expect_contains "$out" "left no log under" "an update that logged nothing: what it found"
+  # The scratch directory is removed with the run, so the failing row has to
+  # carry the probe's own output or the owner has nothing left to read.
+  expect_contains "$out" "first 15 lines of each stream" "an update that logged nothing: the row says what it kept"
+  expect_contains "$out" "something went wrong" "an update that logged nothing: the probe's own stderr is in the row"
   # The line named an ID, that ID has no log, and the check does not spend a
   # model call on a run it cannot read.
   expect_contains "$out" "FACT run-id-resolves: FAIL" "an update that logged nothing: the ID has no log"
@@ -556,6 +589,7 @@ t() {
 t test_help
 t test_dry_run
 t test_happy_path
+t test_a_foreign_fugaro_project_is_cleared
 t test_xtrace_refused
 t test_belong_is_refused_by_name
 t test_a_project_that_exists_stops_the_check

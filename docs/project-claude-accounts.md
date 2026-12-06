@@ -287,7 +287,7 @@ they are about to deploy against the same block. The rules, and what a refusal s
   `allow_repos` gains, and this entry is the only place a per-repository job's provider is stated.
 - **No Anthropic API key beside the accounts (D4).** A profile that lists `claude_accounts` may not
   also mount `anthropic-api-key` (in either spelling): an account job holds its account's token, and
-  a key beside it is a credential no OAuth run of that job can use — and which credential the job
+  a key beside it is a credential no run of that job can use — and which credential the job
   serves would stop being answerable from the profile.
 - **An account may not be named `bitbucket-token`.** It is the one name a credential of the platform
   goes by that an account may not take. `bitbucket-token` is the upstream git token's
@@ -428,7 +428,6 @@ line:
 ```yaml
 # per repository checkout: fugaro.yaml
 agent:
-  auth: oauth
   oauth_token: acme-team
 ```
 
@@ -443,17 +442,17 @@ explicit one overrides it. The selection is checked the same way as a first run'
 
 The `fugaro.yaml` that name is read from is the one **at the ref the run checks out** — the launcher
 reads it out of its own checkout's git objects and fetches nothing — and never the working tree's
-copy: the run resolves `agent.auth` from that same document, and a checkout left on another branch,
+copy: the run resolves its account selection from that same document, and a checkout left on another branch,
 or carrying an uncommitted `agent.oauth_token` edit, cannot choose the account the launch runs as.
 A ref the launcher's checkout does not hold leaves the working tree's value standing, which is what
 a launch had before the ref was read for this; the run then resolves the ref's own file after
 cloning it. The same is true of the two other ways that read can come up short, and they are worth
 knowing because the launcher's answer — *unlike the run's* — is a judgment made from what this
-machine happens to hold: a `fugaro.yaml` at the ref that does not decode as one, and `agent.auth`
-at a ref judged without the project layer that applies to it (the layer this command resolved for
+machine happens to hold: a `fugaro.yaml` at the ref that does not decode as one, and the account
+selection at a ref judged without the project layer that applies to it (the layer this command resolved for
 that checkout, which a fresh machine or a cache that has moved on may not have). In both the
 launcher falls back to the working tree's value, or to the file's own value where the layer would
-have changed it — so a launch can be judged on a document, or on an `agent.auth`, other than the
+have changed it — so a launch can be judged on a document, or on an account selection, other than the
 one the run resolves. The run is the one that decides: it resolves the file it clones over the
 layer its task carries, and refuses a launch it resolves differently (and on a shared project job
 the launcher re-resolves that same credential before the claim). A launcher's refusal is therefore
@@ -481,9 +480,8 @@ which of a project's two halves serves a credential is readable offline, without
 once one of the runs it lists has an account, and `fugaro diagnose` prints an `Account:` line when
 that account is not `default`.
 
-A named account is only ever selected by a workflow whose `agent.auth` is `oauth`. Naming one on a
-workflow with another `agent.auth` is refused, and so is naming one this repository's
-`allow_data_to` does not list.
+A named account is selected by a workflow's `agent.oauth_token` (or by `--token` on the launch).
+Naming one this repository's `allow_data_to` does not list is refused.
 
 ## 7. How a refusal reads, and what to do
 
@@ -511,9 +509,8 @@ names the fix:
 **The runner (inside the job).** Four rules, each a way for the job and the run to disagree:
 
 - *The job holds no Claude token* (the no-account job of a profile that does not list `default`)
-  while the run's own auth is `oauth`: the run would start with no credential at all. The run stops
-  rather than authenticating as something its own configuration did not choose or falling back to an
-  API key — this release writes no API key for an OAuth run.
+  while the run's own configuration selects an account: the run would start with no credential at
+  all. The run stops rather than authenticating as something its own configuration did not choose.
 - *The job holds another account's token*: the run would hold a credential its own configuration
   does not use. The fix is the launcher's.
 - *The policy describes no list for the account*: fails closed rather than using an unbounded token
@@ -664,8 +661,8 @@ radius (§1), and `accounts.<name>.allow_repos` plus the two gates are what boun
   job:** the check that would (the plan's own, `docs/project-centric/implementation-plan.md` Task 3.7)
   has not been run. A Bitbucket repository never reaches a shared job at all.
 - **No per-account budget dimension.** The budget schema is keyed by model, repository, project and
-  person, never by credential: an OAuth run adds to the notional (subscription, unbilled) counters,
-  and the account's own limits are Anthropic's, not Fugaro's
+  person, never by credential: a run on a named account adds to the notional (subscription,
+  unbilled) counters, and the account's own limits are Anthropic's, not Fugaro's
   ([named-oauth-tokens/spec.md](named-oauth-tokens/spec.md) §9).
 - **Unverified without a live check:** whether one account's token serves several concurrent runs
   comfortably (a sizing question, design §7 U3), and whether the account jobs' IAM members plan as
@@ -805,7 +802,7 @@ half it follows:
 **routing table** resolves the craft's model to (§17), and the table is the project's own choice in
 this machine's config — never a repository's. A model no entry of the table matches is a run that
 cannot start, and `fugaro routing ls` names it. The keys that used to make this choice are **retired**
-in the repository's `fugaro.yaml` — `agent.auth`, `agent.oauth_token` and
+in the repository's `fugaro.yaml` — `agent.oauth_token` and
 `agent.crafts.<craft>.access` — and `fugaro update` reports each one it finds and writes the table it
 was standing in for (§16).
 
@@ -1035,7 +1032,7 @@ which `fugaro update` publishes.
 
 **The table replaced the craft access keys.** A craft's model resolves to the entry that matches it,
 and `fugaro craft ls` prints that entry's chain in its `CHAIN` column (§14). The repository keys that
-used to make this choice — `agent.auth`, `agent.oauth_token` and `agent.crafts.<craft>.access` — are
+used to make this choice — `agent.oauth_token` and `agent.crafts.<craft>.access` — are
 **retired**: `fugaro update` reports each one it finds and writes the table it was standing in for,
 and the release after refuses them (§16). `fugaro run --pool` names, for one run, the pool a chain's
 `launcher-pool` source resolves to; `--token` is retired with the keys it named.

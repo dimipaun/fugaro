@@ -12,7 +12,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/initflow"
@@ -456,7 +455,6 @@ func accountsAddReport(cmd *cobra.Command, lc *localcfg.Config, stages map[strin
 	}
 	row("mark", name, mark)
 	row("publish", "policy node", accountsAddPublishLine(name, typ, stages[initflow.Policy], allow, unpublished))
-	row("deploy", "jobs", accountsAddDeployLine(lc, typ, profile, name, stages[initflow.Installation]))
 	if check.Repo != "" {
 		row("check", "accounts ls", pluginwire.Printable(check.Repo)+" may use: "+strings.Join(check.Accounts, ", "))
 	}
@@ -547,50 +545,6 @@ func accountsAddPublishLine(name, typ string, st initflow.StageResult, allow []s
 		return "accounts." + pluginwire.Printable(name) + ".allow_repos = [" + strings.Join(allow, ", ") + "]"
 	}
 	return "not published: " + unpublished
-}
-
-// accountsAddDeployLine is what the installation stage did, the same way. The
-// job it names is the one this account's own entry in the job set is: one job
-// and one service account per (profile, provider, account), with
-// secretAccessor on that account's secret and no other account's.
-//
-// A key credential has no job of its own, and that is not a job missing: the
-// name is in no profile (accounts_add.go), which is exactly what keeps a job
-// from mounting an empty claude-oauth-token-<name> as the account's token. What
-// carries its key to a call is the credentials service, for either of the two
-// serving types (KS2, R2, KS11) — no job mounts a copy of it.
-func accountsAddDeployLine(lc *localcfg.Config, typ, profile, name string, st initflow.StageResult) string {
-	switch st.State {
-	case "":
-		return "not run: the stage reported no result"
-	case initflow.Changed:
-		// The one state that applied: the job set was written by this run, and
-		// the line that names the job is the line that says so.
-	default:
-		// Every other state is the stage's own answer, in its own words —
-		// needs-you, blocked, billing-pending, done, will-do. A `+ <job>` line
-		// over one of them would claim a deployment that did not happen, and
-		// the last line of this command then tells the owner to start a run on
-		// a job that is not there.
-		return string(st.State) + ": " + oneLine(st.Detail)
-	}
-	if profile == "" {
-		if config.KeyCredentialType(typ) {
-			// The line says where the key IS served: a runner-path credential's
-			// entry in the bundle is the provider's address and auth once for the
-			// project, and a service-served one is read from the same bundle (KS2,
-			// D1670 reversed by D2975). The mount a provider's job still carries
-			// is named as left without a version rather than as serving the key,
-			// which is what reading it would say.
-			return "no job: a key credential rides no job of its own — the credentials service serves its key from the bundle, once for the project under provider-key--<provider>, and the mount of " + pluginwire.Printable(config.CredentialSecret(name)) + " a provider job carries is left without a version"
-		}
-		return "no job: no profile serves " + pluginwire.Printable(name) + " yet"
-	}
-	// The job's name is gcp.ProjectJobName's — the one function the job set,
-	// the launcher and `fugaro run --token` all name a job through — so the
-	// line and the job that exists cannot part company.
-	job := gcp.ProjectJobName(profile, lc.Profiles[profile].Provider, name)
-	return "+ " + pluginwire.Printable(job) + " (and its service account)"
 }
 
 // projectPublishMembers is the accounts block a publish derives from the local

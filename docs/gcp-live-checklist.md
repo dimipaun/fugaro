@@ -14119,7 +14119,9 @@ record and deletes nothing. The one run opens a branch and a pull request, and t
 they stay on the sandbox repository, and they are the owner's to settle. **No agent runs any step of
 it.**
 
-## Check 195: a Cloud Build step calls an IAM-only Cloud Run service (installation `fugaro` only, never `belong`; run by you; RUN 2026-11-26: DONE, call row NOT MEASURED (owner accepted))
+## Check 195: a Cloud Build step calls an IAM-only Cloud Run service (installation `fugaro` only, never `belong`; run by you; RUN 2026-12-06: PASS in full, exit 0)
+
+**RUN 2026-12-06 (owner, 0.34.4, `fugaro-dev`): PASSES in full, exit 0.** Build f604cc9a ran as `fugaro-chk195-caller`, ended SUCCESS in about 10 s, and its step minted an ID token and was answered 200 by the IAM-only service (email claim the throwaway account); the unauthenticated GET was refused with 403; the service, bucket, account and every grant were deleted and read back. The call row is measured.
 
 **RUN 2026-11-26: DONE, call row NOT MEASURED (owner accepted).** Build 63259cff-6eea-4c6f-8ae7-50d014a27d59 as the throwaway account `fugaro-chk195-caller` failed at step 0 (exit 14, `status=notoken`): the step got no ID token from the build's metadata server, so it never called the IAM-only service. The 14 other rows PASS (IAM-only deploy, unauthenticated 403, one invoker grant, write grants, bucket, service, binding cleanup); the account-deleted and restore rows were false FAILs (the account list was empty afterwards). The product's catalog build step mints its token with `fugaro-build-identity` and worked on 2026-11-26 (sandbox-web built), so the throwaway account is not the whole question — and **the step was asking a different question than the product asks**. It sent two calls no mint in the product sends — the `default/identity` endpoint with a `format=full` parameter and the audience raw, then the account's own endpoint the same way — and it threw curl's stderr away (`2>/dev/null`), so the metadata server's own answer reached nothing and the run came back with `notoken` and no reason. **The step now makes the product's own call** (see "What the step mints with" below) and **keeps curl's words**, so the next run either calls the service or says what the metadata server answered. **The run of 2026-11-26 stands as it was**: nothing has been run since, and the call row is still NOT MEASURED.
 
@@ -14560,8 +14562,8 @@ it.**
 
 2. **The configuration, its publish, and the refusals the mix depends on.** In the sandbox checkout: `agent.auth: api-key`; the coder on a provider-routed model of your choosing; the senior review's model an **Anthropic Opus** model; and the account named for that stage alone — `stages.review.claude_account: <name>` in your local project config, or the project's `default_claude_account` there, which a review stage on an Anthropic model picks up on its own. **Commit the `fugaro.yaml` change and push it to the branch the run will read**: the run fetches the ref from the remote (`CheckoutNewBranch` → `git fetch origin <ref>`), so an edit sitting uncommitted in your checkout is not the configuration it runs under. Then **publish the policy**: the runner reads the stage keys from the **published policy node** (`resolveMixedStages` and `mixedDefaultAccount` read `p.ClaudeAccountStages` / `p.DefaultClaudeAccount`, `internal/runner/agentenv.go`), and `fugaro update`'s policy stage compares both keys (`policyConfigDrift`, `internal/cli/init_policy_publish.go`, B7) and publishes them: setting or changing an account is a widening, so the publish asks for the project's typed name and no flag stands in for it. **Check this first: whether that stage will publish from your file at all.** Where your local file records a `policy_generation` the node has moved past, it refuses to publish from the file (D854), offers to re-seed the file from the node instead, and the re-seed **refuses the account keys by name** — so running the update again does not publish them either; the command that does is **`fugaro project policy publish`, run at your own terminal**, which builds the node from the file and never consults the generation — and, because it builds the node **from the file**, it goes only after the file states the node's own values: the re-seed has already written every member it could splice, its refusal names the members it could not, and those go in by hand first — or the publish writes this file's older values for them over the newer node's (the overwrite D854 refuses). `fugaro settings get default_claude_account` reading `unpublished` after an update is that state. Then `fugaro validate`, whose stage-account judgement is `config.CheckStageAccountMix` alone (`stageAccountProblems`, `internal/cli/validate.go`): the stage vocabulary, the one-account rule and the auth. **FACT:** the clean result verbatim. Then, one at a time and restoring each, **with the command that refuses it named**:
    - **the review stage's model on a provider model, the account named by a stage key** — `fugaro validate` passes (it judges no model at all), and the refusal is the **runner's**, at bootstrap, so it is a log line of the run itself and not a launch refusal: `the review stage is served by the Claude account <name> and its model <id> is served by the provider route <route>`. **FACT:** that line from the log. **And the other reading of the same edit, which is the ruling's:** with the account named by `default_claude_account` instead, the stage's own model being a provider's is **no mix and no error** at all — rung 4 applies only where that stage's model is an Anthropic one (the owner's ruling of 2026-11-05) — so the run reviews on the gateway exactly as it did before. Say which of the two you saw;
-   - **a different account named on the other mixed stage while the project default names one** — refused by **`fugaro run`**, before anything is launched (`mixedStageAccount`, `internal/cli/run.go`), and again by the runner at bootstrap: `default_claude_account is <a> and stages.<stage>.claude_account is <b>: an api-key run holds one Claude account beside the provider key the gateway holds`. **FACT:** the launch's message verbatim, and that nothing was launched;
-   - **`budget.mode: observe` with the account still declared** — also refused by **`fugaro run`** (`config.CheckMixBudget`): the account exists because the gateway holds the provider key and routes the coder's calls to it, and only `enforce` routes a call to a provider at all. (`off` is not a mode any more — **D3009** — so it is refused as a word rather than as this mix; Check 791 is that refusal.) **FACT:** that message verbatim.
+   - **a different account named on the other mixed stage while the project default names one** — **retired by RA3** (`docs/retire-agent-auth`): `mixedStageAccount` is deleted with the mixed-account rule, so **`fugaro run`** no longer refuses this and the launch goes through; the refusal is now the **runner's** alone, at bootstrap: `the project's default_claude_account is <a> and the <stage> stage's own claude_account is <b>: an api-key run holds one Claude account beside the provider key the gateway holds, and <b> is already this run's`. **FACT:** that line from the run's log;
+   - **`budget.mode: observe` with the account still declared** — **retired by RA3** (`docs/retire-agent-auth`): `config.CheckMixBudget` is deleted with the mixed-account rule, so **`fugaro run`** no longer refuses this as a mix; the coder's provider pin under `observe` is still refused by the runner's provider-pin rule (`CheckProviderGateway`), not as a mix. (`off` is not a mode any more — **D3009** — so it is refused as a word; Check 791 is that refusal.) **FACT:** the runner's refusal verbatim.
 
    Then `fugaro update`, which publishes the two keys to the policy node (type the project's name when it asks) and puts the account's token on this repository's job — or, where the check above found your file's recorded generation behind the node, `fugaro project policy publish` is the one that publishes them (once the file states the node's own values, as step 2 says: it builds the node from the file), and the update behind it has nothing left to change. **FACT:** the output of whichever of the two published them, naming the account keys, the job variant's name, and that the job's container carries the account's token as a **mount** — `gcloud run jobs describe` prints the variable's name and its secret reference and never a value. **Never paste a value.**
 
@@ -16492,7 +16494,7 @@ that was already in flight — the run's review stage served by an account its o
 returns to the owner as a decision rather than as a task, because the alternative is a resolver that reads
 the block again per stage, which is a different design and not a fix.
 
-## Check 410: the failure line, and a diagnosis with no setup (your own machine, your own installation; never `belong`; run by you; RUN 2026-12-01: FAIL (script defects, #4602 and #4606); RUN 2026-12-03: the failure line PASS, the diagnosis rows not measured)
+## Check 410: the failure line, and a diagnosis with no setup (your own machine, your own installation; never `belong`; run by you; RUN 2026-12-01: FAIL (script defects, #4602 and #4606); RUN 2026-12-03: the failure line PASS, the diagnosis rows not measured; RUN 2026-12-06: PASS in full)
 
 ### Run of 2026-12-01 (`fugaro` 0.32.0; owner-run, no agent ran any step of it)
 
@@ -16567,6 +16569,8 @@ not logged in (its row reads `NOT MEASURED`), or a row it could not read. A key 
 **What waits on it.** Nothing gates on it and it gates nothing: it is the owner's reading of T-DG9's
 sentence and of the command end to end on a machine that is not the author's.
 
+**RUN 2026-12-06 (owner, 0.34.4, `fugaro-dev`): PASSES in full, exit 0.** Run with `FUGARO_PROJECT` unset: exported, the probe's `update` refused before any run and the failure-line rows failed (the script now clears it).
+
 **RUN 2026-12-03 (owner, 0.32.2, `fugaro-dev`): the failure line PASSES; the diagnosis rows are not measured.** The
 first run failed on the diagnosis (`fugaro troubleshoot` exited 2: this machine's `claude` was not logged in) and
 ended with "an internal error ended this check at line 266" and its scratch directory left behind. Rerun with
@@ -16576,7 +16580,7 @@ evidence and no-setup rows INFO (not asked for). The restore row still says "one
 credential (the diagnosis)" in a run that made none: wording to fix. **Still owed:** the diagnosis rows, on a
 machine where `claude` is logged in, and the line-266 error and the leftover scratch directory of the first run.
 
-## Check 411: the tarball a machine without `git` gets, and the version it records (your own machine, your own installation; never `belong`; run by you; RUN 2026-12-01: FAIL (script defect, #4602); RUN 2026-12-03: the source rows PASS, the diagnosis row FAIL on the owner's login)
+## Check 411: the tarball a machine without `git` gets, and the version it records (your own machine, your own installation; never `belong`; run by you; RUN 2026-12-01: FAIL (script defect, #4602); RUN 2026-12-03: the source rows PASS, the diagnosis row FAIL on the owner's login; RUN 2026-12-06: PASS in full)
 
 ### Run of 2026-12-01 (`fugaro` 0.32.0; owner-run, no agent ran any step of it)
 
@@ -16640,6 +16644,8 @@ removed from the exit trap and the `scratch-removed` row is measured after that 
 
 **What waits on it.** Nothing gates on it: it is the reading T-DG4's own tests take against a fake
 transport, taken here against the real one, on a machine with no `git`.
+
+**RUN 2026-12-06 (owner, 0.34.4, `fugaro-dev`): PASSES in full, exit 0**, source and diagnosis rows, run with `FUGARO_PROJECT` unset.
 
 **RUN 2026-12-03 (owner, 0.32.2, `fugaro-dev`): the source rows PASS; the diagnosis row FAIL on the owner's Claude login.** With `git`
 off PATH and no GitHub account in the environment (`CHECK411_SKIP_DIAGNOSIS` was set but this script reads no such
@@ -17935,7 +17941,7 @@ says exactly that. What an owner's own review run left — the artifact, the rec
 where it is, and the ID tokens this check minted die with the scratch directory that held them: one
 directory at mode `0700`, removed from the exit trap even on a failed assertion or a Ctrl-C, and kept
 with a message saying where it is when `CHECK601_KEEP_SCRATCH` is set. **No agent runs any step of it.**
-## Check 310: the CLI's default output at a real terminal on macOS — the colour, the line in flight, the plan view, the log's mode and its retention (your own machine and your own terminal; never `belong`; run by you; NOT RUN)
+## Check 310: the CLI's default output at a real terminal on macOS — the colour, the line in flight, the plan view, the log's mode and its retention (your own machine and your own terminal; never `belong`; run by you; RUN 2026-12-03 with `--scratch`: PASS)
 
 **Result, 2026-12-03 (the owner, CLI 0.32.3, `--scratch`): exit 0, every measured row PASS** (doctor, the line in flight, colour, the plan view and its log, NO_COLOR, the pipe, `--json`, the failure view, log mode, retention and its guards, restore). The converge stopped at a stage the scratch fake does not emulate, so the closing line was read on a failed run only (exit 2, agreeing with its text); the converged-run reading (G3 "done") still needs an installation of yours and is NOT MEASURED.
 

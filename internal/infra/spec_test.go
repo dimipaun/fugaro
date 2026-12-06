@@ -1293,11 +1293,9 @@ func TestWorkflowEnvPolicyKeys(t *testing.T) {
 	}
 }
 
-// The token cap and the allow-list hold with the dollar budget off, which
-// is where an oauth repository stays.
-func TestWorkflowEnvOAuthGetsTokenCap(t *testing.T) {
+// The token cap and the allow-list hold with the dollar budget off.
+func TestWorkflowEnvTokenCapWithBudgetOff(t *testing.T) {
 	in := budgetInputs(t, "budget: { max_run_tokens: 100, allowed_models: [claude-sonnet-5-5] }\n")
-	in.Cfg.Agent.Auth = "oauth"
 	rs, err := Repo(in)
 	if err != nil {
 		t.Fatal(err)
@@ -1306,31 +1304,6 @@ func TestWorkflowEnvOAuthGetsTokenCap(t *testing.T) {
 		got := onlyBudgetEnv(w.Env)
 		if got[MaxRunTokensEnv] != "100" || got[AllowedModelsEnv] != "claude-sonnet-5-5" || got[BudgetModeEnv] != "observe" {
 			t.Errorf("%s env = %v: the config names no mode, and an unset one is observe", w.Name, got)
-		}
-	}
-}
-
-// oauth stays budget-off for dollars, but budgetEnv is unchanged from M9a: a
-// project config that sets a mode still writes FUGARO_BUDGET_MODE (and the
-// cap and token cap) for an oauth workflow. The runner is what keeps oauth
-// off the gateway and free of a dollar cap (runner.TestOAuthStaysBudgetOff).
-func TestOAuthStaysBudgetOff(t *testing.T) {
-	in := budgetInputs(t, "budget: { mode: enforce, per_run_usd: 5, max_run_tokens: 100 }\n")
-	in.Cfg.Agent.Auth = "oauth"
-	rs, err := Repo(in)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(rs.Workflows) == 0 {
-		t.Fatal("no workflows")
-	}
-	for _, w := range rs.Workflows {
-		got := onlyBudgetEnv(w.Env)
-		if got[BudgetModeEnv] != "enforce" || got[MaxRunUSDEnv] != "5" || got[MaxRunTokensEnv] != "100" {
-			t.Errorf("%s env = %v: want the mode, cap and token cap", w.Name, got)
-		}
-		if _, ok := w.SecretEnv[config.ReservedSecrets["claude-oauth-token"]]; !ok {
-			t.Errorf("%s is not an oauth workflow: %v", w.Name, w.SecretEnv)
 		}
 	}
 }
@@ -1517,49 +1490,37 @@ const providerLC = `providers:
     allow_data_to: ["acme/other"]
 `
 
-// A provider's key is mounted into the job of a repository the owner
-// allowed to send code to it, as a variable no workflow can name, and into
-// no other.
-func TestProviderKeyMountedOnlyForAllowedRepos(t *testing.T) {
-	in := sandboxInputs(t, m5Additions+providerLC)
-	in.Cfg.Agent.Auth = "api-key"
-	rs, err := Repo(in)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ws := rs.Workflows["web"]
-	env := config.ProviderKeyEnv("openrouter-api-key")
-	if ws.SecretEnv[env] != "openrouter-api-key" || ws.SecretIDs["openrouter-api-key"] == "" || rs.Secrets["openrouter-api-key"] == "" {
-		t.Errorf("the key is not mounted: %v %v", ws.SecretEnv, ws.SecretIDs)
-	}
-	if _, ok := ws.SecretEnv[config.ProviderKeyEnv("other-key")]; ok {
-		t.Errorf("the key of a provider this repository is not allowed to use is mounted: %v", ws.SecretEnv)
-	}
-	if !strings.Contains(ws.Env[runner.SecretEnvsVar], env) {
-		t.Errorf("%s does not list %s, so it would not be redacted: %q", runner.SecretEnvsVar, env, ws.Env[runner.SecretEnvsVar])
-	}
-	for k := range ws.Env {
-		if config.IsProviderKeyEnv(k) {
-			t.Errorf("the job's plain env carries %s", k)
+// A provider's key is mounted into the job of no repository any more: the
+// mount was the `api-key` arm's, and that arm went with the key that named it
+// (F3, R1) — a repository's file may no longer write one (X2), so the answer
+// is the arm `vertex` takes for every file. A provider the owner allowed is
+// still the credentials service's to serve, which is where the key lives.
+func TestNoProviderKeyIsMounted(t *testing.T) {
+	for _, lc := range []string{providerLC, ""} {
+		in := sandboxInputs(t, m5Additions+lc)
+		rs, err := Repo(in)
+		if err != nil {
+			t.Fatal(err)
 		}
-	}
-	// Not on oauth or vertex: a run does not mix credentials.
-	in = sandboxInputs(t, m5Additions+providerLC)
-	// This relies on sandboxInputs' default auth not being api-key.
-	if in.Cfg.Agent.Auth == "api-key" {
-		t.Fatalf("sandboxInputs now defaults to %s auth: set an oauth auth here explicitly", in.Cfg.Agent.Auth)
-	}
-	if rs, err = Repo(in); err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := rs.Workflows["web"].SecretEnv[env]; ok {
-		t.Errorf("the key is mounted on %s auth", in.Cfg.Agent.Auth)
+		ws := rs.Workflows["web"]
+		for env, logical := range ws.SecretEnv {
+			if config.IsProviderKeyEnv(env) {
+				t.Errorf("the job mounts %s -> %s, want no provider key whatever the config allows", env, logical)
+			}
+		}
+		if id := rs.Secrets["openrouter-api-key"]; id != "" {
+			t.Errorf("the spec declares the provider key's container %q, want none: no job of this repository mounts it", id)
+		}
+		for k := range ws.Env {
+			if config.IsProviderKeyEnv(k) {
+				t.Errorf("the job's plain env carries %s", k)
+			}
+		}
 	}
 }
 
 func TestWorkflowSecretCannotShadowProviderSecret(t *testing.T) {
 	in := sandboxInputs(t, m5Additions+providerLC)
-	in.Cfg.Agent.Auth = "api-key"
 	w := in.Cfg.Workflows["web"]
 	// Even a provider the repository may not use: the name is the owner's.
 	w.Secrets = append(w.Secrets, config.Secret{Name: "other-key", Env: "MY_KEY"})
@@ -1572,7 +1533,6 @@ func TestWorkflowSecretCannotShadowProviderSecret(t *testing.T) {
 	// Names differ only in case but derive the same Secret Manager ID and
 	// the same variable, so a different case is a shadow too.
 	in = sandboxInputs(t, m5Additions+providerLC)
-	in.Cfg.Agent.Auth = "api-key"
 	w = in.Cfg.Workflows["web"]
 	w.Secrets = append(w.Secrets, config.Secret{Name: "Other-Key", Env: "MY_KEY"})
 	in.Cfg.Workflows["web"] = w
@@ -1586,7 +1546,6 @@ func TestWorkflowSecretCannotShadowProviderSecret(t *testing.T) {
 // lists gets no such variable at all.
 func TestProvidersEnvInTheJobIsCutToTheRepo(t *testing.T) {
 	in := sandboxInputs(t, m5Additions+providerLC)
-	in.Cfg.Agent.Auth = "api-key"
 	lc := in.LC.Providers["openrouter"]
 	lc.AllowDataTo = []string{"acme/sandbox", "acme/webapp"}
 	in.LC.Providers["openrouter"] = lc
@@ -1611,7 +1570,6 @@ func TestProvidersEnvInTheJobIsCutToTheRepo(t *testing.T) {
 
 	// A repository no provider lists: no variable.
 	in = sandboxInputs(t, m5Additions+providerLC)
-	in.Cfg.Agent.Auth = "api-key"
 	for name, p := range in.LC.Providers {
 		p.AllowDataTo = []string{"acme/other"}
 		in.LC.Providers[name] = p
@@ -1637,7 +1595,6 @@ func TestProvidersEnvInTheJobIsCutToTheRepo(t *testing.T) {
 // runner.ProvidersEnv(lc.Providers, c.in.Repo).
 func TestTheJobProvidersEnvNeverCarriesALayerClaim(t *testing.T) {
 	in := sandboxInputs(t, m5Additions+providerLC)
-	in.Cfg.Agent.Auth = "api-key"
 	const id = "anthropic/claude-sonnet-5.5"
 	// The layer's own anchor: the sandbox file carries no gcp_project, so
 	// this is a fixed valid one, used for the text and the parse alike.
@@ -1833,10 +1790,8 @@ const claudeAccountsLC = `claude_accounts:
 // TestGoldenTfvars is the byte-for-byte proof of this over the fixture
 // corpus; this test pins the one fact that proof depends on, directly.
 func TestBuildRepoSpecUnchangedWithNoClaudeAccounts(t *testing.T) {
-	// Both an oauth fixture (sandboxInputs) and a non-oauth one
-	// (webappInputs, vertex): named accounts only ever apply to oauth
-	// workflows, so both must independently prove the identity holds,
-	// whatever auth kind in.Cfg.Agent.Auth names.
+	// Two repositories with nothing in common, so both must independently
+	// prove the identity holds.
 	for _, in := range []Inputs{sandboxInputs(t, m5Additions), webappInputs(t)} {
 		if in.LC.ClaudeAccounts != nil {
 			t.Fatal("the fixture already configures claude_accounts")
@@ -1846,33 +1801,28 @@ func TestBuildRepoSpecUnchangedWithNoClaudeAccounts(t *testing.T) {
 			t.Fatal(err)
 		}
 		if got, want := slices.Sorted(maps.Keys(rs.Workflows)), slices.Sorted(maps.Keys(in.Cfg.Workflows)); !slices.Equal(got, want) {
-			t.Fatalf("%s: rs.Workflows keys = %v, want exactly the fugaro.yaml workflow names %v", in.Cfg.Agent.Auth, got, want)
+			t.Fatalf("%s: rs.Workflows keys = %v, want exactly the fugaro.yaml workflow names %v", in.Repo, got, want)
 		}
 	}
 }
 
-// An account gets a job variant only where a key that selects it exists: under
-// oauth every account config.AllowedClaudeAccounts admits, and under api-key
-// only the review or adversarial account the B0 mix rule admits (B1, B2). An
-// api-key or vertex repository that an account merely lists in allow_data_to
-// — no stage key names it — still gets exactly the one default job per
-// workflow, which is the allow-list's own backstop: being allowed data is not
-// being chosen.
+// An account gets a job variant only where a key that selects it exists, and
+// the axis that named one in the file went with the key (F3, R1): what is left
+// is the allow-list's own backstop — a repository an account merely lists in
+// allow_data_to, with no key naming it, still gets exactly the one default job
+// per workflow, because being allowed data is not being chosen.
 func TestRepoSpecHasNoVariantForAnUnchosenAccount(t *testing.T) {
-	for _, auth := range []string{"api-key", "vertex"} {
-		in := sandboxInputs(t, m5Additions+claudeAccountsLC)
-		in.Cfg.Agent.Auth = auth
-		rs, err := Repo(in)
-		if err != nil {
-			t.Fatalf("auth %s: %v", auth, err)
-		}
-		if len(rs.Workflows) != len(in.Cfg.Workflows) {
-			t.Errorf("auth %s: %d jobs for %d workflows: a variant was built for a non-oauth repository (keys %v)", auth, len(rs.Workflows), len(in.Cfg.Workflows), slices.Sorted(maps.Keys(rs.Workflows)))
-		}
-		for key := range rs.Workflows {
-			if _, ok := in.Cfg.Workflows[key]; !ok {
-				t.Errorf("auth %s: job key %q is not a fugaro.yaml workflow name (a variant)", auth, key)
-			}
+	in := sandboxInputs(t, m5Additions+claudeAccountsLC)
+	rs, err := Repo(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rs.Workflows) != len(in.Cfg.Workflows) {
+		t.Errorf("%d jobs for %d workflows: a variant was built for a repository no key places an account of (keys %v)", len(rs.Workflows), len(in.Cfg.Workflows), slices.Sorted(maps.Keys(rs.Workflows)))
+	}
+	for key := range rs.Workflows {
+		if _, ok := in.Cfg.Workflows[key]; !ok {
+			t.Errorf("job key %q is not a fugaro.yaml workflow name (a variant)", key)
 		}
 	}
 }
@@ -2111,13 +2061,14 @@ func serviceReady(t *testing.T, lc *localcfg.Config, repo string) {
 // moved — the state the deploy of the service alone leaves a repository in.
 //
 // The pair is the whole of what DON1's own change is, which is why every caller
-// asserts what it moves for the agent.auth it spells: the switch is installed
-// && ready && the auth is one it carries (CredentialsServiceServes), so a pair
-// whose record is absent may not move a repository of any auth at all — the
-// finding the switch was written for (docs/credentials-service/default-on.md
-// §1.4) — while a pair whose record is there moves the auths the switch serves,
-// which is what repoRootServed and the tests below are for. The budget mode was
-// the fourth condition of that answer until AB15 and is none any more (D3009).
+// asserts what it moves for the table it spells: the switch is installed && the
+// table serves the repository (CredentialsServiceServesChains, F5), so a pair
+// whose record is absent may not move a repository the table places nowhere —
+// the finding the switch was written for (docs/credentials-service/default-on.md
+// §1.4) — while a pair whose record is there moves the repositories the table
+// serves, which is what repoRootServed and the tests below are for. The budget
+// mode was the fourth condition of that answer until AB15 and is none any more
+// (D3009); the auth was the third and went with the key (R1).
 func converged(t *testing.T, in Inputs, lc *localcfg.Config, ready bool) (off, on RepoSpec) {
 	t.Helper()
 	in.LC = lc
@@ -2630,61 +2581,23 @@ func TestRepoAddressesMatchTheCredentialsGolden(t *testing.T) {
 	}
 }
 
-// TestCascadeMountsNoOAuthToken: a `cascade` workflow mounts no model
-// credential in any case, the service on or off (docs/credentials-service,
-// D143; C1.20). The cascade's first tier is the shared subscription OAuth
-// token, and the whole point of the mode is that the job holds NEITHER tier —
-// the service supplies one at call time through the run's gateway — so the
-// SecretMounts switch has a `cascade` case of its own and maps it to no model
-// mount at all. It is the one auth whose mounts do not depend on whether the
-// installation opted in, which is why it is pinned separately from the drop
-// above.
-//
-// The oauth fixture beside it is the premise: it mounts the same token, so a
-// cascade case that fell through to oauth's would be caught here. The mutation
-// is deleting the `case "cascade":` arm of SecretMounts' switch.
-func TestCascadeMountsNoOAuthToken(t *testing.T) {
-	w := config.Workflow{Secrets: []config.Secret{{Name: "npm-token", Env: "NPM_TOKEN"}}}
-	mounts := func(auth string) []SecretMount {
-		t.Helper()
-		ms, err := SecretMounts("bitbucket-token", &config.Config{Agent: config.Agent{Auth: auth}}, "app", config.DefaultClaudeAccount, w, &localcfg.Config{}, "acme/app")
-		if err != nil {
-			t.Fatal(err)
-		}
-		return ms
-	}
-	oauth := mounts("oauth")
-	if !slices.ContainsFunc(oauth, func(m SecretMount) bool { return m.Logical == config.ClaudeAccountSecret(config.DefaultClaudeAccount) }) {
-		t.Fatalf("the oauth mounts %v name no Claude token: the premise of this test is gone", oauth)
-	}
-	cascade := mounts(config.AuthCascade)
-	var want []SecretMount
-	for _, m := range oauth {
-		if config.IsModelSecretEnv(m.Env) {
-			continue
-		}
-		want = append(want, m)
-	}
-	if !slices.Equal(cascade, want) {
-		t.Errorf("a cascade workflow mounts %v, want %v: the cascade's token is the service's, never the job's", cascade, want)
-	}
-	for _, m := range cascade {
-		if config.IsModelSecretEnv(m.Env) {
-			t.Errorf("a cascade workflow mounts %s (%s), a model credential: the cascade decides which credential carries a call and the service supplies it (D143)", m.Env, m.Logical)
-		}
-	}
-	// And through the whole spec, where the job's env and its secret
-	// containers are built from those mounts: the cascade token reaches
-	// neither.
-	rs := repoRootSpec(t, `agent: { auth: `+config.AuthCascade+` }`)
+// TestNoJobMountsAModelCredential: a workflow mounts no model credential in
+// any case, the service on or off (docs/credentials-service, D143; C1.20). The
+// job holds no tier — the service supplies the credential at call time through
+// the run's gateway — and that was the `cascade` arm's answer, which is the arm
+// every repository's file resolved to once the key went (A2, F3, R1). Read
+// through the whole spec, where the job's env and its secret containers are
+// built from those mounts.
+func TestNoJobMountsAModelCredential(t *testing.T) {
+	rs := repoRootSpec(t, "")
 	ws := rs.Workflows["web"]
 	for env, logical := range ws.SecretEnv {
 		if config.IsModelSecretEnv(env) {
-			t.Errorf("a cascade spec mounts %s=%s", env, logical)
+			t.Errorf("the job mounts %s=%s, a model credential", env, logical)
 		}
 	}
 	if _, ok := rs.Secrets[config.ClaudeAccountSecret(config.DefaultClaudeAccount)]; ok {
-		t.Errorf("a cascade spec declares the token's container: %v", rs.Secrets)
+		t.Errorf("the spec declares the token's container: %v", rs.Secrets)
 	}
 	if strings.Contains(ws.Env[runner.SecretEnvsVar], "CLAUDE_CODE_OAUTH_TOKEN") {
 		t.Errorf("%s still redacts the token: %q", runner.SecretEnvsVar, ws.Env[runner.SecretEnvsVar])
@@ -3551,21 +3464,6 @@ func proxiedGitList(t *testing.T, names ...string) {
 // it (D493).
 const proxiedLocalEntry = "project_secrets:\n  bitbucket-token:\n    allow_data_to: [\"acme/sandbox\"]\n    proxy: true\n"
 
-// proxiedProviderEntry is repoRootAPIKeyLC's block for the sandbox: one model
-// provider allowed to send this repository's code, so an `api-key` job mounts
-// its key beside the model credentials. From KS13 that mount goes with the rest
-// for a repository the switch serves (R10), which is the row the proxied flip
-// and the model drop meet on.
-const proxiedProviderEntry = `providers:
-  openrouter:
-    kind: anthropic-compat
-    base_url: https://openrouter.ai/api
-    auth: bearer
-    secret: openrouter-api-key
-    models: ["deepseek/*"]
-    allow_data_to: ["acme/sandbox"]
-`
-
 // publishedNode is a published policy node whose bitbucket_token block admits
 // repos with proxy: proxy — the one source of whether a repository is proxied
 // (G15). The repositories are given as owner/name and qualified the way
@@ -3584,21 +3482,27 @@ func publishedNode(t *testing.T, proxy bool, repos ...string) *projectpolicy.Pol
 	return &projectpolicy.Policy{BitbucketToken: &projectpolicy.BitbucketToken{AllowRepos: allow, Proxy: proxy}}
 }
 
+// sandboxChainTable is the routing table that puts the sandbox on the
+// credentials service, which is what a proxied token needs: the service is the
+// process that forwards it, so a repository the switch holds off keeps the
+// token mounted and keeps its account's accessor on it (CredentialsServiceServes).
+// The switch is the table alone now (F5) — a repository's file may no longer
+// name one (X2) — so a fixture that needs the service on for this repository
+// writes the table. The launcher's own pool is the source that admits every
+// repository and needs no member list.
+const sandboxChainTable = `model_routing:
+  - match: "claude-*"
+    chain:
+      - { kind: launcher-pool }
+`
+
 // proxiedSandboxInputs is the sandbox fixture — acme/sandbox on Bitbucket —
 // with the installation's credentials service deployed, the repository
-// switched onto it and the node the caller read. extraLC is the operator's
-// local config, appended to the M5 additions.
-//
-// The repository is a CASCADE one because the switch is what a proxied token
-// needs: the service is the process that forwards it, so a repository the
-// switch holds off keeps the token mounted and keeps its account's accessor on
-// it (CredentialsServiceServes' auth condition). The sandbox's own fugaro.yaml
-// says oauth, so the auth is spelled over it here — the one field these tests
-// are not about.
+// switched onto it (sandboxChainTable) and the node the caller read. extraLC
+// is the operator's local config, appended to the M5 additions.
 func proxiedSandboxInputs(t *testing.T, extraLC string, node *projectpolicy.Policy) Inputs {
 	t.Helper()
-	in := sandboxInputs(t, m5Additions+extraLC)
-	in.Cfg.Agent.Auth = config.AuthCascade
+	in := sandboxInputs(t, m5Additions+extraLC+sandboxChainTable)
 	serviceReady(t, in.LC, in.Repo)
 	in.Installation.CredentialsService = credentialsService()
 	in.Policy = node
@@ -4042,22 +3946,17 @@ func TestTheFlipConvergesThroughTheUpdatesOwnRetirement(t *testing.T) {
 // are the guard's own inputs: a spec that drops nothing admits nothing, and
 // neither does a plan the run could not read.
 //
-// The fixture is the sandbox as an `api-key` repository with one provider
-// allowed to send its code. It used to carry the table's one negative row — a
-// name the credentials service does not hold, the provider's key, which B2.7's
-// bridge left the job mounting — and KS13 took that row away with the mount:
-// the service holds an entry for every provider R12 names, so after this
-// release there is no name such a job still mounts that is not the service's
-// (R5, R10). What the row is now is the other direction of the same rule: the
-// provider's key is one of the accessors the model drop takes.
+// The fixture is the sandbox as a repository the credentials service serves
+// (sandboxChainTable), which is what a proxied token needs. It used to carry
+// the table's one negative row — a name the credentials service does not hold,
+// the provider's key, which B2.7's bridge left the job mounting — and the
+// mounts went with the key that named them (F3, R1): a job mounts no model
+// credential and no provider key any more, so the only accessor this spec
+// stops producing is the token's.
 func TestOwnRemovalsAllowDeleteAdmitsTheProxiedTokenDrop(t *testing.T) {
-	in := sandboxInputs(t, m5Additions+proxiedLocalEntry+proxiedProviderEntry)
-	in.Cfg.Agent.Auth = config.AuthAPIKey
-	serviceReady(t, in.LC, in.Repo)
-	in.Installation.CredentialsService = credentialsService()
 	node := publishedNode(t, true, "acme/sandbox")
 	node.Budget = projectpolicy.Budget{Mode: config.BudgetEnforce}
-	in.Policy = node
+	in := proxiedSandboxInputs(t, proxiedLocalEntry, node)
 	spec, err := Repo(in)
 	if err != nil {
 		t.Fatal(err)
@@ -4068,10 +3967,6 @@ func TestOwnRemovalsAllowDeleteAdmitsTheProxiedTokenDrop(t *testing.T) {
 	if produced := spec.Addresses(); slices.Contains(produced, bitbucketTokenAccessor) {
 		t.Fatalf("this tree's spec still produces %s, so the positive row below would admit an address the plan has no reason to delete", bitbucketTokenAccessor)
 	}
-	providerKey := `module.repo.module.workflow["web"].google_secret_manager_secret_iam_member.job["openrouter-api-key"]`
-	if slices.Contains(spec.Addresses(), providerKey) {
-		t.Fatalf("the fixture's web workflow still produces an accessor for the provider key, so the row below would admit an address the plan has no reason to delete")
-	}
 	gone := strings.Replace(bitbucketTokenAccessor, `module.workflow["web"]`, `module.workflow["gone"]`, 1)
 	installation := strings.Replace(bitbucketTokenAccessor, "module.repo.", "module.installation.", 1)
 	for _, tc := range []struct {
@@ -4081,7 +3976,6 @@ func TestOwnRemovalsAllowDeleteAdmitsTheProxiedTokenDrop(t *testing.T) {
 		want bool
 	}{
 		{"the accessor this spec stopped producing", planDeleting(bitbucketTokenAccessor), bitbucketTokenAccessor, true},
-		{"the provider key's accessor, which the model drop takes too", planDeleting(providerKey), providerKey, true},
 		{"a variant the configuration no longer deploys", planDeleting(gone), gone, false},
 		{"the same address created, not deleted", &tf.Plan{ResourceChanges: []tf.ResourceChange{change(bitbucketTokenAccessor, "create")}}, bitbucketTokenAccessor, false},
 		{"an address outside the repository root's module", planDeleting(installation), installation, false},
