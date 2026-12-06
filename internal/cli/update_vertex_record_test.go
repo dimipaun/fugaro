@@ -13,76 +13,58 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dimipaun/fugaro/internal/config"
-	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 )
 
-// staleVertexConfig is the local config the release behind left: the project's
-// published table routes acme/sandbox's Claude models through its own Anthropic
-// key and names Vertex nowhere, and the repository's entry carries the
-// repos.<r>.vertex: true that release wrote out of the vertex default.
-const staleVertexConfig = "model_routing:\n  - match: \"claude-*\"\n    chain:\n      - { kind: anthropic, admit: [\"acme/sandbox\"] }\n"
+// noAuthRootsYAML is the walk fixture's default branch with no agent.auth, so
+// the file resolves to the vertex default (config.DefaultAgentAuth) — the cause
+// of the stale record.
+const noAuthRootsYAML = "version: 1\nproject: aurora\ngcp_project: proj-1234\n" +
+	"git: { provider: bitbucket, base_branch: main }\n" +
+	"workflows:\n  app:\n    commands: { build: sh build.sh, test: sh test.sh }\n"
 
-// noAuthRepoYAML is a repository's own file naming no agent.auth: it resolves to
-// config.DefaultAgentAuth (vertex), which is the whole cause of the stale record.
-const noAuthRepoYAML = "version: 1\nproject: aurora\ngit: { provider: bitbucket, base_branch: master }\n" +
-	"workflows:\n  web: { commands: { build: sh build.sh, test: sh test.sh } }\n"
-
-// TestUpdateClearsAStaleVertexRecord: an installation at the previous release
-// converges with `fugaro update` alone. The update's own entry write
-// (writeRepoConfig, which the plain walk reaches for every served repository)
-// reads the repository's answer off the table, finds it false, and clears the
-// record — and the operator reads one line saying it did.
-func TestUpdateClearsAStaleVertexRecord(t *testing.T) {
-	r := newInitRig(t)
-	// The entry as the release behind wrote it, and the table over it.
+// TestUpdateWalkClearsAStaleVertexRecord: an installation at the previous
+// release converges with `fugaro update` alone. One plain run, from a directory
+// that is no checkout of the repository (the walk's own world), reads the
+// repository's answer off the table, finds it false, and clears the record the
+// release behind wrote — no operator step, and one line saying so.
+func TestUpdateWalkClearsAStaleVertexRecord(t *testing.T) {
+	const repo = enrolledRootsSandbox
+	r := newEnrolledRootsRig(t, enrolledRootsOpts{repos: []string{repo}, proxy: true, yaml: noAuthRootsYAML})
+	// The entry the release behind left, and the table over it. The rig's own
+	// base image is repoReady's.
 	b, err := os.ReadFile(r.cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
-	entry := "  acme/sandbox: { provider: bitbucket, base_branch: master, workflows: [web] }"
-	stale := "  acme/sandbox: { provider: bitbucket, base_branch: master, workflows: [web], vertex: true }"
+	entry := "  " + repo + ": { provider: bitbucket, base_branch: master, workflows: [app] }"
+	stale := "  " + repo + ": { provider: bitbucket, base_branch: master, workflows: [app], vertex: true }"
 	if !strings.Contains(string(b), entry) {
 		t.Fatalf("the rig's local config no longer holds %q:\n%s", entry, b)
 	}
 	if err := os.WriteFile(r.cfg, []byte(strings.Replace(string(b), entry, stale, 1)+
-		"base_images: { base: us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:dev-abc }\n"+
-		staleVertexConfig), 0o600); err != nil {
+		"model_routing:\n  - match: \"claude-*\"\n    chain:\n      - { kind: anthropic, admit: [\""+repo+"\"] }\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	before, err := localcfg.Load(r.cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !before.Repos["acme/sandbox"].Vertex {
+	if !before.Repos[repo].Vertex {
 		t.Fatal("the fixture's entry does not carry the stale vertex record: the test would not see it clear")
 	}
-
-	e := rigEngine(t, r, &initOptions{yes: true})
-	out := atTerminal(t, e, "")
-	cfg, problems := config.Parse([]byte(noAuthRepoYAML))
-	if len(problems) > 0 {
-		t.Fatalf("the fixture's fugaro.yaml does not parse: %v", problems)
-	}
-	spec, err := infra.Repo(infra.Inputs{LC: e.lc, Repo: "acme/sandbox", Cfg: cfg, Installation: switchOutputs()})
+	out, err := r.update(t)
 	if err != nil {
-		t.Fatal(err)
-	}
-	if spec.UsesVertex() {
-		t.Fatal("the fixture's table routes this repository to Vertex: the test would not see the record clear")
-	}
-	if err := e.r.writeRepoConfig(t.Context(), e.lc, spec, cfg, r.cfg, e.old); err != nil {
-		t.Fatalf("the update's entry write failed: %v", err)
+		t.Fatalf("one fugaro update did not converge the record: %v\n%s", err, out)
 	}
 	after, err := localcfg.Load(r.cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if after.Repos["acme/sandbox"].Vertex {
-		t.Error("the stale repos.acme/sandbox.vertex: true survived the update: the installation keeps the Vertex AI API on for a project whose table routes nowhere near Vertex")
+	if after.Repos[repo].Vertex {
+		t.Errorf("the stale repos.%s.vertex: true survived a plain update", repo)
 	}
-	if !strings.Contains(out.String(), "acme/sandbox no longer reaches Vertex: its record is cleared") {
-		t.Errorf("the update does not say it cleared the record:\n%s", out.String())
+	if !strings.Contains(out, repo+" no longer reaches Vertex: its record is cleared") {
+		t.Errorf("the update does not say it cleared the record:\n%s", out)
 	}
 }
