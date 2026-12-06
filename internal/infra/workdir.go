@@ -306,7 +306,9 @@ var ErrNoTree = errors.New("the workdir holds no copy of the root")
 // PrepareWorkdir's RemoveAll would delete the one tree there is. What it is
 // NOT is a fence: a workdir this release finds empty is a machine that never
 // ran the release behind's update for this repository, and the caller names
-// the manual removal the release notes describe (D3457).
+// the manual removal the release notes describe (D3457). The tree it does open
+// is held to CopyRoot's rule — no symlink under it — because it is a tree this
+// binary did not write and a plan reads the root's own files.
 func ReuseWorkdir(dir, root string) (*Workdir, error) {
 	if !filepath.IsAbs(dir) {
 		return nil, fmt.Errorf("the workdir %s is not an absolute path", dir)
@@ -320,7 +322,32 @@ func ReuseWorkdir(dir, root string) (*Workdir, error) {
 	case !st.IsDir():
 		return nil, fmt.Errorf("%s is not a directory", tree)
 	}
+	// This tree is one this binary did not write, so it is held to the rule
+	// CopyRoot holds a tree it copies to: a plan reads the root's own files,
+	// and a symlink under it is a file that is somewhere else. The tree is the
+	// workdir's own, owned by the user the run is, so this is a mistake caught
+	// rather than an attack refused.
+	if err := noSymlinksUnder(tree); err != nil {
+		return nil, err
+	}
 	return &Workdir{Dir: dir, Root: tree}, nil
+}
+
+// noSymlinksUnder refuses a symlink anywhere under root, `.terraform` aside
+// (the provider cache an init wrote there, which is no part of the tree).
+func noSymlinksUnder(root string) error {
+	return filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if p != root && d.IsDir() && d.Name() == ".terraform" {
+			return fs.SkipDir
+		}
+		if d.Type()&fs.ModeSymlink != 0 {
+			return fmt.Errorf("%s is a symlink, and a managed apply reads the root's own tree alone", p)
+		}
+		return nil
+	})
 }
 
 // WriteVars writes the root's terraform.tfvars.json.
