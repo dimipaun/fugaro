@@ -266,6 +266,7 @@ node_removals.craft_credentials	open:writer-unproven
 node_removals.crafts	open:writer-unproven
 node_removals.pools	open:writer-unproven
 orchestrator.decision_model_per_class	open:writer-unproven
+orchestrator_daemon	label:plumbing
 orchestrator_enabled	open:no-writer
 policy_generation	label:plumbing
 pools.conformance.allowed_users	open:writer-unproven
