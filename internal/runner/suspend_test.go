@@ -689,10 +689,134 @@ func TestALauncherPausesTheRunThroughAMessage(t *testing.T) {
 	// A suspended run opens no pull request, and the message it answered is
 	// recorded delivered into the stage it stopped — the ask reached the runner
 	// and the run did what it asked, so rule 5 does not file it undelivered.
-	if n := len(b.provider.State.PRs); n != 0 {
-		t.Fatalf("%d pull requests; a suspended run opens none", n)
+	// The fixture opens its early-draft pull request at the implement stage
+	// (prflow.go), and the pause left it where it found it: a suspended run
+	// finalizes nothing and marks no pull request ready.
+	for _, p := range b.provider.State.PRs {
+		if !p.PR.Draft {
+			t.Errorf("the pause left pull request #%d ready: a suspended run finalizes nothing", p.PR.Number)
+		}
 	}
 	delivered(t, rec, 1, "implement")
+	assertStoredRecordValidates(t, b.store)
+}
+
+// TestALauncherPausesTheRunAtAStageBoundary: an ask that reaches the run while
+// a stage with no yield armed for it is running — a review, which
+// IsResumableStage accepts, so this is the ordinary case and not an edge — is
+// not carried into the next coder stage's prompt as ordinary text: the run
+// suspends itself at the boundary that follows, the stage it records is the one
+// that was running when the ask arrived, and the fix round that would have
+// carried it never runs (PR22, F25, contract-pause).
+func TestALauncherPausesTheRunAtAStageBoundary(t *testing.T) {
+	svc := &pauseService{}
+	b := pauseRun(t, svc)
+	b.messagesOn()
+	runner.SetCredsWait(t, noWait(t))
+
+	const text = "the run's launcher asked it to suspend itself"
+	rec, err := b.run(t,
+		withSession(implement("feature"), "", pauseSessionBody),
+		b.duringFlag(runID, text, []string{runmsg.FlagPause}, review("changes", 1)),
+		fixStep,
+	)
+	if err != nil {
+		t.Fatalf("a suspended run returned %v, want nil so the job exits 0", err)
+	}
+	if rec.Status != runstore.StatusPaused || rec.Outcome != runstore.OutcomeNone || rec.Halt != nil {
+		t.Fatalf("rec = %+v, halt = %+v; want a run that ended %q", rec, rec.Halt, runstore.StatusPaused)
+	}
+	if !strings.Contains(rec.Reason, "launcher asked it to pause") {
+		t.Errorf("the record's reason does not name the launcher's ask: %q", rec.Reason)
+	}
+	// The ask reached the runner and the run did what it asked: the record says
+	// it was delivered, into the stage that was running when it arrived, with
+	// the stop's own reason.
+	delivered(t, rec, 1, "review")
+	if d := delivery(t, rec, 1); d.Reason != "the run suspended itself" {
+		t.Errorf("the record's message 1 says %q, want the stop's own reason", d.Reason)
+	}
+	// It never rode into a prompt as text, and the fix round that would have
+	// carried it never ran: a stage that had taken it would have run the fix
+	// with the pause among the fixes and ended succeeded.
+	if carried(b.harness, text) {
+		t.Errorf("the pause rode into a prompt as text:\n%s", promptOf(t, b.harness, text))
+	}
+	for _, s := range stageNames(rec) {
+		if s == "fix" {
+			t.Errorf("stages = %v: the fix round ran with the launcher's ask still waiting", stageNames(rec))
+		}
+	}
+	// What the pause left is what a resume reads: the stage that was running,
+	// the work session and the commit it pushed.
+	if calls := svc.asked(); len(calls) != 1 {
+		t.Fatalf("%d /pause calls; want exactly one", len(calls))
+	}
+	p, err := b.store.ReadPause(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Stage != "review" || !agent.ValidSessionID(p.Session) || !gitops.ValidCommitSHA(p.Checkpoint) {
+		t.Fatalf("the pause it wrote is not one a resume reads: %+v", p)
+	}
+	if tip := remoteTip(t, b.harness); tip != p.Checkpoint {
+		t.Errorf("the remote's %s is %s and the pause names %s: a resume would check out no work", "fugaro/"+runID, tip, p.Checkpoint)
+	}
+	// The fixture opens its early-draft pull request at the implement stage
+	// (prflow.go), and the pause left it where it found it: a suspended run
+	// finalizes nothing and marks no pull request ready.
+	for _, p := range b.provider.State.PRs {
+		if !p.PR.Draft {
+			t.Errorf("the pause left pull request #%d ready: a suspended run finalizes nothing", p.PR.Number)
+		}
+	}
+	assertStoredRecordValidates(t, b.store)
+}
+
+// TestALauncherPausesTheRunAtItsLastStage: the same ask arriving during the
+// last stage of a run — the review that ends the loop, after which nothing goes
+// through r.stage — is answered by the run's own last boundary rather than
+// recorded undelivered behind a pull request: the launcher was told the run
+// would suspend, and it does (F25, contract-pause).
+func TestALauncherPausesTheRunAtItsLastStage(t *testing.T) {
+	svc := &pauseService{}
+	b := pauseRun(t, svc)
+	b.messagesOn()
+	runner.SetCredsWait(t, noWait(t))
+
+	const text = "the run's launcher asked it to suspend itself"
+	rec, err := b.run(t,
+		withSession(implement("feature"), "", pauseSessionBody),
+		b.duringFlag(runID, text, []string{runmsg.FlagPause}, review("ship", 0)),
+	)
+	if err != nil {
+		t.Fatalf("a suspended run returned %v, want nil so the job exits 0", err)
+	}
+	if rec.Status != runstore.StatusPaused || rec.Outcome != runstore.OutcomeNone || rec.Halt != nil {
+		t.Fatalf("rec = %+v, halt = %+v; want a run that ended %q", rec, rec.Halt, runstore.StatusPaused)
+	}
+	if carried(b.harness, text) {
+		t.Errorf("the pause rode into a prompt as text:\n%s", promptOf(t, b.harness, text))
+	}
+	if calls := svc.asked(); len(calls) != 1 {
+		t.Fatalf("%d /pause calls; want exactly one", len(calls))
+	}
+	p, err := b.store.ReadPause(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Stage != "review" || !agent.ValidSessionID(p.Session) || !gitops.ValidCommitSHA(p.Checkpoint) {
+		t.Fatalf("the pause it wrote is not one a resume reads: %+v", p)
+	}
+	// The fixture opens its early-draft pull request at the implement stage
+	// (prflow.go), and the pause left it where it found it: a suspended run
+	// finalizes nothing and marks no pull request ready.
+	for _, p := range b.provider.State.PRs {
+		if !p.PR.Draft {
+			t.Errorf("the pause left pull request #%d ready: a suspended run finalizes nothing", p.PR.Number)
+		}
+	}
+	delivered(t, rec, 1, "review")
 	assertStoredRecordValidates(t, b.store)
 }
 

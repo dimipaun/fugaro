@@ -949,9 +949,9 @@
               "sent_by": { "type": "string", "maxLength": 256, "description": "The sender as the message stated itself: display only and never a decision (D2940)." },
               "flags": { "type": "array", "maxItems": 3, "uniqueItems": true, "items": { "enum": ["now", "wrap_up", "pause"] }, "description": "The flags the message carried." },
               "state": { "enum": ["delivered", "undelivered", "refused", "missing"], "description": "What became of the message (runmsg.State): delivered into the stage beside it; undelivered because the run ended before a coder stage could carry it (D2944); refused because the object is not a message this build reads (rule 6); missing because the number was never written, or was written and deleted, and the runner saw a later one (F10)." },
-              "stage": { "enum": ["implement", "fix"], "description": "The coder stage the message reached, for a delivered one: rule 1's two delivery points, which are the only stages that take a message — a review, a triage, a merge judge, a rebase conflict stage and every stage added later carry none." },
+              "stage": { "enum": ["implement", "fix", "review", "review_first", "adversarial", "triage"], "description": "The stage the message reached, for a delivered one: rule 1's two delivery points for an ordinary message (implement, fix), and, for a launcher's pause — which is the run's own ask and no coder stage's to carry — the stage it was answered at, any stage a resumed run can enter (PR22, F25). Every other stage takes none: a review carries no ordinary message, and neither does a merge judge, a rebase conflict stage or a stage added later." },
               "delivered_at": { "type": "string", "format": "date-time", "description": "When it reached that stage." },
-              "reason": { "type": "string", "description": "Why, for a refused or undelivered message." }
+              "reason": { "type": "string", "description": "Why, for a refused or undelivered message, and the stop that ended a delivered one: the run suspended itself for its launcher's pause (PR22)." }
             }
           }
         }

@@ -158,11 +158,16 @@ type Delivery struct {
 	Flags []string `json:"flags,omitempty"`
 	// State is what became of it.
 	State State `json:"state"`
-	// Stage is the coder stage it reached, for a delivered message.
+	// Stage is the stage it reached, for a delivered message: rule 1's
+	// implement or fix for an ordinary one, and, for the launcher's pause,
+	// the stage it was answered at, which may be any stage a resumed run can
+	// enter (PR22).
 	Stage string `json:"stage,omitempty"`
 	// DeliveredAt is when it reached that stage.
 	DeliveredAt *time.Time `json:"delivered_at,omitempty"`
-	// Reason says why, for a refused or undelivered message.
+	// Reason says why, for a refused or undelivered message, and which stop
+	// ended a delivered one: the run suspended itself for its launcher's
+	// pause (PR22).
 	Reason string `json:"reason,omitempty"`
 }
 

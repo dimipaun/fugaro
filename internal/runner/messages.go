@@ -274,6 +274,12 @@ func (r *run) commitMessages(next int, found []runmsg.Message, dels []runmsg.Del
 // other stage — review, first-line review, adversarial, triage, merge judge,
 // pick, plan, checkpoint, digest, diagnose, the rebase conflict stage, or one
 // added later — carries none of them by default.
+//
+// A message carrying the pause flag is never taken: the launcher's ask is the
+// run's own and not a stage's to read, so a stage that finds one waiting would
+// carry it to an agent as ordinary prompt text while `fugaro pause` told the
+// launcher the run would suspend. It stays in the queue, and the next stage's
+// boundary answers it (pauseAtStageBoundary, yield.go).
 func (r *run) takeMessages(ctx context.Context, stage string) []runmsg.Message {
 	if !r.msgs.on {
 		return nil
@@ -288,8 +294,19 @@ func (r *run) takeMessages(ctx context.Context, stage string) []runmsg.Message {
 	if len(r.msgs.pending) == 0 {
 		return nil
 	}
-	out := r.msgs.pending
-	r.msgs.pending = nil
+	out := make([]runmsg.Message, 0, len(r.msgs.pending))
+	kept := r.msgs.pending[:0]
+	for _, m := range r.msgs.pending {
+		if slices.Contains(m.Flags, runmsg.FlagPause) {
+			kept = append(kept, m)
+			continue
+		}
+		out = append(out, m)
+	}
+	r.msgs.pending = kept
+	if len(out) == 0 {
+		return nil
+	}
 	at := r.d.Now().UTC()
 	for _, m := range out {
 		r.deliver(m.Seq, stage, at)
