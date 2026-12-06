@@ -15,6 +15,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -347,8 +348,14 @@ func seedRepoRootWorkdir(t *testing.T, slug string, files map[string]string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	seedRepoRootTree(t, wd, files)
+}
+
+// seedRepoRootTree writes the release behind's tree into the workdir dir.
+func seedRepoRootTree(t *testing.T, dir string, files map[string]string) {
+	t.Helper()
 	for name, body := range files {
-		p := filepath.Join(wd, "gcp", name)
+		p := filepath.Join(dir, "gcp", name)
 		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -356,6 +363,21 @@ func seedRepoRootWorkdir(t *testing.T, slug string, files map[string]string) {
 			t.Fatal(err)
 		}
 	}
+}
+
+// repoRootFixtureTerraform is a terraform over a workdir holding the tree the
+// release behind left for a repository root: ground-rules UO6 deleted
+// gcp/roots/repo from the binary, so a rig that reaches the root opens that
+// copy (repoRootTerraform, infra.ReuseWorkdir) rather than one this binary
+// would rebuild.
+func repoRootFixtureTerraform(t *testing.T, r *initRun, dir string) (*infra.Workdir, *tf.TF) {
+	t.Helper()
+	seedRepoRootTree(t, dir, repoRootTreeFiles())
+	wd, tfr, err := r.repoRootTerraform("terraform", dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return wd, tfr
 }
 
 // workdirFile is a path under the repository root's own workdir: the tree the
