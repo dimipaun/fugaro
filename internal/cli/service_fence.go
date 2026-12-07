@@ -29,15 +29,19 @@
 // that names no credentials service has no address to send anything to, and the
 // command refuses in its own words later.
 //
-// WHAT AN UNREADABLE ANSWER DOES. One stderr note, and the command goes on.
+// WHAT AN UNREADABLE ANSWER DOES. An answer that could not be read at all -- a
+// permission the caller lacks, a transport the network dropped -- is one stderr
+// note, and the command goes on. That is not a hole in the fence: a writer of
+// the runs bucket cannot make the caller's own IAM refuse or its network drop,
+// so a note there can only mean a real infrastructure problem, and refusing
+// would stop an operator for a fact nobody forged.
 //
-// That is not a hole in the fence: a writer of the runs bucket cannot make this
-// read fail (it is the caller's own IAM and the project's own service, neither
-// of which a bucket write reaches), so a note can only mean a real
-// infrastructure problem -- an installation mid-update, a service not deployed,
-// an account that may not read it. Refusing there would stop an operator for a
-// fact nobody forged, and the address the note leaves unverified is the one the
-// person's own installation published, not one a stranger chose.
+// CLOUD RUN SAYING THE SERVICE IS NOT THERE IS NOT THAT. The read's own input
+// is the region, and the region comes from the shared config -- so a writer can
+// name a region the installation has no service in and earn a 404. A 404 is
+// therefore a fact about the config and not an outage, and it refuses like a
+// mismatch does: the address the config names was not confirmed, and it is a
+// bucket write that made it unconfirmable.
 //
 // A SOURCE OF TRUTH BESIDE THIS ONE, for whoever comes next: a job of the
 // installation carries the service's address in its environment
@@ -72,22 +76,47 @@ import (
 // cause.
 const serviceFenceMismatch = "the shared config names %s, not this installation's own credentials service %s: someone may have edited it"
 
-// serviceFenceUnread is the one stderr line an unreadable service earns: what
-// could not be read, and what was therefore not checked. It is a note and not a
-// refusal (this file's comment says why).
+// serviceFenceUnread is the one stderr line a service the caller cannot read at
+// all earns: what could not be read, and what was therefore not checked. It is
+// a note and not a refusal (this file's comment says why).
 const serviceFenceUnread = "fugaro: note: this installation's own credentials service could not be read, so the address the shared config names was not checked (%s)"
+
+// serviceFenceAbsent is the refusal an answer of "no such service here" earns:
+// the region the shared config names holds none. It prints the address the
+// config names and the region the read asked, because the region is the read's
+// own input and it comes from the same shared config, so it is what a bucket
+// writer sets to earn this answer for a service that is not theirs.
+const serviceFenceAbsent = "the shared config names %s, and Cloud Run answers no %s service in %s: someone may have edited it"
+
+// serviceAbsentError is the read's answer when Cloud Run reports no such
+// service under the name it asked about (NOT_FOUND, or the INVALID_ARGUMENT of
+// a location that is not one): the failures of it a writer of the runs bucket
+// can cause, so verifyInstallationServiceAddress refuses on them instead of
+// printing serviceFenceUnread.
+type serviceAbsentError struct{ project, region string }
+
+func (e *serviceAbsentError) Error() string {
+	return fmt.Sprintf("Cloud Run holds no %s service in %s/%s", infra.CredentialsServiceName, e.project, e.region)
+}
 
 // verifyInstallationServiceAddress refuses a selection that fell back to the
 // shared config when the credentials service it names is not this
 // installation's own, and answers nil for a config that names none and for a
-// service that could not be read (with one note on errw).
+// service the caller cannot read at all (with one note on errw).
 func verifyInstallationServiceAddress(ctx context.Context, lc *localcfg.Config, errw io.Writer) error {
 	named := configuredCredentialsServiceURL(lc)
 	if named == "" {
 		return nil
 	}
 	own, err := installationCredentialsServiceURI(ctx, lc)
-	if err != nil {
+	var absent *serviceAbsentError
+	switch {
+	case errors.As(err, &absent):
+		// Cloud Run said the service is not there. The region is the read's own
+		// input and the region comes from the shared config, so this answer is
+		// one a bucket writer can produce for a service that is not theirs.
+		return userErr(serviceFenceAbsent, safetext.Field(hostOf(named)), infra.CredentialsServiceName, safetext.Field(absent.region))
+	case err != nil:
 		fmt.Fprintf(errw, serviceFenceUnread+"\n", oneLineCLI(err.Error()))
 		return nil
 	}
@@ -99,7 +128,8 @@ func verifyInstallationServiceAddress(ctx context.Context, lc *localcfg.Config, 
 
 // installationCredentialsServiceURI is the address Cloud Run serves this
 // installation's own credentials service on: the service's Uri, read from the
-// project and region the selection names with the caller's own ADC.
+// project and region the selection names with the caller's own ADC. A project
+// and region that hold no such service answer a *serviceAbsentError.
 func installationCredentialsServiceURI(ctx context.Context, lc *localcfg.Config) (string, error) {
 	if lc == nil || lc.GCPProject == "" || lc.Region == "" {
 		return "", errors.New("the project or region is not known")
@@ -112,8 +142,8 @@ func installationCredentialsServiceURI(ctx context.Context, lc *localcfg.Config)
 	s, err := svc.Projects.Locations.Services.Get(name).Context(ctx).Do()
 	if err != nil {
 		var ge *googleapi.Error
-		if errors.As(err, &ge) && ge.Code == http.StatusNotFound {
-			return "", fmt.Errorf("Cloud Run holds no service %s in %s", infra.CredentialsServiceName, lc.GCPProject)
+		if errors.As(err, &ge) && (ge.Code == http.StatusNotFound || ge.Code == http.StatusBadRequest) {
+			return "", &serviceAbsentError{project: lc.GCPProject, region: lc.Region}
 		}
 		return "", fmt.Errorf("the read of it failed (%s)", oneLineCLI(err.Error()))
 	}
