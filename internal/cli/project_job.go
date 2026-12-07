@@ -854,26 +854,38 @@ func (e *cloudEnv) serviceReadTarget(repo string) (url, appID string, err error)
 }
 
 // serviceReadAtTheForge is the read itself, once — and the one place a read is
-// refused before it is made. Two things come first, in this order: the
+// refused before it is made. Three things come first, in this order: the
 // installation's own records, which are what a read needs and the only place
-// either is looked up (serviceReadTarget), and the guard that keeps a read made
-// with the operator's own credential out of a coding agent's process
-// (refuseKeyReadInAgent, D902, spec.md §5).
+// either is looked up (serviceReadTarget); the selection itself, refused by name
+// where it came from the published shared config (refuseSharedSelection) — the
+// address this read sends the operator's own Google ID token to is read out of
+// that bucket-editable file, exactly as the launch ticket's is (ticketServiceURL,
+// F15, D3773); and the guard that keeps a read made with the operator's own
+// credential out of a coding agent's process (refuseKeyReadInAgent, D902,
+// spec.md §5).
 //
 // The order is the catalog's (catalogProviderEnv): a value is refused where it
 // would actually be read, and an installation with no credentials service has
 // no read to refuse — its own line is the honest one, and the checkout it names
-// is a way out that works for an agent too. The guard is refused here, in the
+// is a way out that works for an agent too. The guards are refused here, in the
 // read, rather than in a caller: a launch's document has two readers — the job
 // decision (repoConfigAtTheRef) and the credential gate (projectJobAgentAuth) —
-// and the caller that had to remember the guard is the caller that would mint
-// the operator's token inside an agent's process (the state where a checkout
-// answered the decision and cannot be found a moment later). The way out it
-// names is the checkout: a launch from the repository's own checkout reads the
-// file out of its objects and asks the service for nothing.
+// and the caller that had to remember a guard is the caller that would mint the
+// operator's token inside an agent's process, or send it to an address the
+// shared config names (the state where a checkout answered the decision and
+// cannot be found a moment later). The way out the agent guard names is the
+// checkout: a launch from the repository's own checkout reads the file out of
+// its objects and asks the service for nothing.
 func serviceReadAtTheForge(ctx context.Context, e *cloudEnv, repo, ref string) ([]byte, error) {
 	url, appID, err := e.serviceReadTarget(repo)
 	if err != nil {
+		return nil, err
+	}
+	// The read sends the launcher's own token to url, and url came out of the
+	// config this launch selected: a selection that fell back to the published
+	// shared config is bucket-editable, so it is refused here, where the token
+	// would be sent, before the mint (F15, D3773).
+	if err := refuseSharedSelection(e.sel, "launched"); err != nil {
 		return nil, err
 	}
 	if err := refuseKeyReadInAgent(os.Getenv, launchReadCommand, launchServiceReadWhat); err != nil {

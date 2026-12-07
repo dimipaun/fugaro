@@ -2963,6 +2963,47 @@ func TestLaunchWithoutCheckoutFoldsTheRepositoryKeyTheConfigRecords(t *testing.T
 	}
 }
 
+// TestLaunchWithoutCheckoutRefusesTheSharedConfig is the launch's own half of
+// the guard the review found missing: the read that decides a launch's job
+// sends the launcher's own Google ID token to the credentials service's
+// address, and that address is read out of the config the launch selected —
+// which may be the published shared config, bucket-editable by anyone who can
+// write the runs bucket. A launch whose project came from that file (no local
+// config, no checkout) hands the token to an address that file names; the guard
+// in serviceReadAtTheForge refuses it, by name, before the mint (F15, D3773).
+//
+// Mutation (run, restore): drop the refuseSharedSelection call from
+// serviceReadAtTheForge — this launch mints the operator's identity token and
+// makes the forge read (1 mint, 1 read, no error).
+func TestLaunchWithoutCheckoutRefusesTheSharedConfig(t *testing.T) {
+	f := newProjectJobFixture(t)
+	s := newServiceReadFixture(t)
+	s.use(t, f.cloudFixture)
+	isolateCache(t)
+	testutil.IsolateGit(t)
+	t.Chdir(t.TempDir()) // no checkout: the decision reads at the forge
+
+	env := fileEnv(t, f.cloudFixture)
+	env.sel = sharedConfigSelection()
+	_, err := env.launchProjectJobFor(context.Background(), appSlug, &task.Spec{
+		Repo: "acme/app", Ref: "main", Workflow: "web", RunID: "20261207-110000-abcd",
+	})
+	if err == nil {
+		t.Fatal("a launch whose project came from the shared config decided its job")
+	}
+	if ExitCode(err) != ExitUserError {
+		t.Fatalf("err = %v, want a user error: the selection is refused, not the read reported as an outage", err)
+	}
+	for _, want := range []string{"nothing was launched", "shared config", "`--config <file>`"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal does not say %q: %v", want, err)
+		}
+	}
+	if mints, reads := s.counts(); mints != 0 || reads != 0 {
+		t.Errorf("a launch whose project came from the shared config made %d mint(s) and %d read(s), want none: the token must not be sent to an address that file names", mints, reads)
+	}
+}
+
 // TestProjectJobAgentAuthRefusesAnAgentSessionBeforeTheForgeRead is the
 // credential gate's own half of D902's invariant (spec.md §5): the read this
 // gate makes of the ref's document is made with the OPERATOR's own credential,
