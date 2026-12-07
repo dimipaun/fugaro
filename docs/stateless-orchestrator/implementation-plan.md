@@ -463,6 +463,10 @@ Tasks are mergeable one at a time. The commit message is `type(scope): subject (
   **never migrates state** — that is the daemon's own start-up (O8, T7) — and `install` is refused under a coding agent's marker while no flag
   covers it (a unit runs code at login); **the residual is the same one G2 names — `env -u CLAUDECODE fugaro orchestrator install` — and it escalates
   nothing, because whoever can call that can write a plist into the login directory directly** (the marker is a mitigation, not a barrier).
+  **Amended 2026-11-26: D3425 (`docs/ground-rules/reconciliation.md` §A) lifts the refusal — a coding agent's session runs
+  `fugaro orchestrator install` like any other command, so the sentence above is the rule as it stood and not today's boundary. Amended
+  2026-12-07: the command asks nothing at any terminal either (the no-prompt policy, D1540): it writes or re-renders the unit and prints one
+  line naming the file and the uninstall that undoes it, and no `--ask` gate covers a typed word here.**
   **The owner's Q2 answer (2026-11-04 — a different answer from the one this PR first recorded, which is superseded):** the **first install belongs
   to `fugaro setup`**, as one of its listed steps. The setup step renders the plan line every stage
   renders — naming the unit it writes and where it is written — and calls the very same installer `fugaro orchestrator install` calls, so there is one

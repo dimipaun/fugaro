@@ -99,6 +99,11 @@ type Run struct {
 	// creates is given (SetDefaultJobEnv): the environment of the jobs of one
 	// installation, whose deploy wrote the budget database into each of them.
 	defaultEnv map[string]string
+	// serviceURIs are the Cloud Run services this fake knows, by short name:
+	// the URI it answers a service get with. A service it was not told about
+	// answers the 404 an installation that deployed none answers, which is
+	// what every rig that never deployed the credentials service wants.
+	serviceURIs map[string]string
 }
 
 // projectJobTriple is the (profile, provider, account) a shared project
@@ -214,9 +219,20 @@ type runExec struct {
 // NewRun starts a Cloud Run fake that lives until the test ends.
 func NewRun(t *testing.T) *Run {
 	t.Helper()
-	f := &Run{jobs: map[string]*runJob{}, execs: map[execKey]*runExec{}, pending: map[string]*runOp{}, policies: map[string][]Binding{}}
+	f := &Run{jobs: map[string]*runJob{}, execs: map[execKey]*runExec{}, pending: map[string]*runOp{}, policies: map[string][]Binding{}, serviceURIs: map[string]string{}}
 	f.Server = newServer(t, f.handle)
 	return f
+}
+
+// AddServiceURI makes a Cloud Run service of this project exist, served on uri:
+// the answer a services get carries, and the address a caller reads a
+// credentials service's own URL out of (internal/cli's address fence). A
+// service this fake was not told about is the 404 of an installation that
+// deployed none.
+func (f *Run) AddServiceURI(name, uri string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.serviceURIs[name] = uri
 }
 
 // SetJobPolicy sets job name's IAM policy: who may start it, as
@@ -701,7 +717,12 @@ func (f *Run) handle(w http.ResponseWriter, r *http.Request, body []byte) {
 	defer f.mu.Unlock()
 	switch {
 	case r.Method == http.MethodGet && strings.Contains(p, "/services/") && !strings.Contains(p, ":"):
-		// No service is deployed here: the answer a rig that never deployed the credentials service gets.
+		// A service this rig deployed (AddServiceURI) answers its own record; any
+		// other answer is the 404 of an installation that deployed none.
+		if uri, ok := f.serviceURIs[p[strings.LastIndex(p, "/services/")+len("/services/"):]]; ok {
+			writeJSON(w, http.StatusOK, map[string]any{"name": p, "uri": uri})
+			return
+		}
 		writeError(w, http.StatusNotFound, "NOT_FOUND", "Service not found.")
 	case r.Method == http.MethodPost && strings.HasSuffix(p, ":testIamPermissions"):
 		f.testJobPermissions(w, r, strings.TrimSuffix(p, ":testIamPermissions"), body)

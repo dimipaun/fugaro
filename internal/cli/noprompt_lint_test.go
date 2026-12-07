@@ -805,13 +805,6 @@ var pendingSites = map[string]string{
 	// confirmations back rather than standing in for one — so what is read here
 	// is the project's name and nothing that could be defaulted.
 	"project_enroll_converge.go:runProjectReposEnroll": "T15 (the non-money Typed steps, whose fence replaces this confirmation)",
-	// The login unit's own command (O9, Q2): a unit is code that runs at every
-	// login, so the confirmation the owner's answer asked for is the Typed
-	// class and stands while that class does. It is a non-money Typed step,
-	// which is exactly what T15 gives the owner-session-only fence to, so the
-	// entry names that task rather than a file of its own: T12 deletes the
-	// class only once every step that relies on it is fenced, and this is one.
-	"orchestrator_install.go:confirmUnitInstall": "T15 (the non-money Typed steps, whose fence replaces this confirmation)",
 }
 
 // forms is the shapes found at one site, in a stable order, for a failure's

@@ -526,8 +526,9 @@ func TestNoShippedTextNamesTheRetiredOAuthGate(t *testing.T) {
 // VersionSince[9] = "0.26.0", the one-path pool MC20 and MC21 ship,
 // VersionSince[10] = "0.26.0", the designated reports repository R14 ships, and
 // VersionSince[11] = "0.30.0", the version an identity-issuing installation
-// publishes, LM21), so the sentence must name the version and release this tree
-// writes. The paragraph now leads with version 11 and keeps version 10 as the
+// publishes, LM21, and VersionSince[12] = "0.36.0", the version that carries the
+// pause switch, R11), so the sentence must name the version and release this tree
+// writes. The paragraph now leads with version 12 and keeps version 11 as the
 // node that came before it, which is what the table says.
 //
 // The version the page names is read from the constants rather than typed
@@ -538,16 +539,16 @@ func TestNoShippedTextNamesTheRetiredOAuthGate(t *testing.T) {
 // makes that hand move fail loudly when it is not made.
 //
 // Mutation (verified, run and restored): put back the clause the bump
-// replaced — "the release that designates the repository a project's reports are
-// committed into" for "the release that stops a launcher minting a run's
-// identity" — and this test fails naming the sentence it wants.
+// replaced — "the release that stops a launcher minting a run's identity" for
+// "the release that lets a project turn pausing off" — and this test fails
+// naming the sentence it wants.
 func TestDocsProjectLayerStatesThePolicyVersionItShips(t *testing.T) {
 	doc := readDoc(t, "docs/project-layer.md")
 	rel, ok := projectpolicy.VersionRelease(projectpolicy.Version)
 	if !ok {
 		t.Fatalf("projectpolicy.VersionSince has no row for Version %d, and this page names the release each version came in", projectpolicy.Version)
 	}
-	want := fmt.Sprintf("**The policy is version %d from fugaro %s, the release that stops a launcher minting a run's identity**", projectpolicy.Version, rel)
+	want := fmt.Sprintf("**The policy is version %d from fugaro %s, the release that lets a project turn pausing off**", projectpolicy.Version, rel)
 	if !strings.Contains(doc, want) {
 		t.Errorf("docs/project-layer.md does not say %q: the page describes the node this release writes, and projectpolicy.Version/%d is that node", want, projectpolicy.Version)
 	}

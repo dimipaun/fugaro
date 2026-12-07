@@ -2,6 +2,7 @@ package runner_test
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"strings"
 	"sync"
@@ -514,9 +515,10 @@ func TestNoCredentialHaltNamesTheMembersThePoolSkipped(t *testing.T) {
 		t.Errorf("the runner waited %s; the answer said to end the run rather than wait", d)
 		return nil
 	})
+	reset := time.Now().Add(3 * time.Hour)
 	halted := func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
 		handle().ServiceAnswer(gateway.ServiceAnswer{Exhausted: &gateway.Exhausted{
-			ResetAt: time.Now().Add(3 * time.Hour),
+			ResetAt: reset,
 			Action:  string(runstore.ActionHalt),
 			Why:     "bmb: the subscription's usage limit (429, reset from the mark)",
 			Tried: []gateway.Tried{
@@ -546,6 +548,17 @@ func TestNoCredentialHaltNamesTheMembersThePoolSkipped(t *testing.T) {
 	// once: repeating it as a skipped member would say the same thing twice.
 	if n := strings.Count(rec.Halt.Detail, "bmb"); n != 1 {
 		t.Errorf("the halt's detail names bmb %d times, want once: %q", n, rec.Halt.Detail)
+	}
+	// The sentence the runner writes names the two facts a person acts on —
+	// when the credential comes back and which stage the halt landed in — and
+	// is one line under 140 characters (the messages rule). The cause the
+	// service gave and the dropped members ride after it.
+	sentence := fmt.Sprintf("no credential is usable before %s; the run halts in stage implement rather than wait for it", reset.UTC().Format(time.RFC3339))
+	if !strings.Contains(rec.Halt.Detail, sentence) {
+		t.Errorf("the halt's detail lacks %q: %q", sentence, rec.Halt.Detail)
+	}
+	if len(sentence) >= 140 {
+		t.Errorf("the halt's sentence is %d characters, want under 140", len(sentence))
 	}
 	assertStoredRecordValidates(t, h.store)
 }

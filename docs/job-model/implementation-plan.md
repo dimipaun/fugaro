@@ -200,7 +200,7 @@ implemented and no task is approved**: each needs the owner's explicit go. Shape
 - Tests: `TestProfileWithNoProviderIsValid`, `TestDefaultProfileIgnoresForge`, `TestReleaseNReaderValidatesProfileAfterP3`.
 - Command: `go test ./internal/projectpolicy/ ./internal/runner/ -run 'TestProfileWithNoProviderIsValid|TestDefaultProfileIgnoresForge|TestReleaseNReaderValidatesProfileAfterP3' -count=1 && go test ./internal/cli/ -run Docs -count=1`
 - Red step: `TestProfileWithNoProviderIsValid` fails: `providerRequired`.
-- Depends on: J5d, JX9 (behaviour: no job name carries the provider).
+- Depends on: J5d-b, JX9 (behaviour: no job name carries the provider).
 - Gate: not launched before release N is cut.
 - Commit: `job-model P3: no reader needs a profile's provider`
 - Reviewer tier: standard.
@@ -360,12 +360,20 @@ list at launch. Multi-repository baking already exists (`bake_repos`, `repo_imag
 - Red step: fails: a workflow job is planned.
 - Depends on: JX7 (one file: `repo.go`). Commit: `job-model J5c: no per-repository job is planned`. Reviewer tier: opus, independent review.
 
-#### J5d: the old name functions and the project module go (F1, F11, F30)
-- Acceptance: `JobName`, `ServiceAccountID` and `ProjectJobName`'s triple are deleted with their last callers; `modules/project` and `internal/infra/projectjobs.go` are deleted.
-- Files: `internal/backend/gcp/names.go`, `internal/cli/accounts_add.go`, `internal/cli/accounts_add_converge.go`, `internal/cli/accounts_rm.go`, `internal/cli/updatewarn.go`, `internal/infra/projectjobs.go` (deleted), `deploy/terraform/gcp/modules/project/` (deleted).
+#### J5d-a: the switch-off path goes (F1, F11, F30)
+Split from J5d by the owner on 2026-12-07 (reconciliation.md): the old names have 61 call sites in 29 shipping files, all of them the path J5a keeps for an installation whose mapping is not whole. The ratchet slice of J5d merged (#5003: `TestOldJobNamesOnlyShrink`, which names the four names and the files that still carry them, and deletes nothing).
+- Acceptance: nothing launches, places, admits or plans a per-repository or per-account job any more: the launcher's fallback for a workflow the mapping does not name, `ProjectJobModelSwitchOn`, `RepoRootOptions.NoPerRepoJobs`, and the legacy branches of the runner (`matchJobName`, `projectjob.go`), the Batch backend (`deployedJobName`, `perRepositoryJobAccount`), the credentials service's shared and review admission tables and the reporting commands go; the update retires what it kept for a run in flight (`RefuseProjectJobDeletes` defers, as the repository root's `tf.Deferred` does) with a test that an installation at the previous release converges.
+- Files: `internal/cli/project_job.go`, `internal/cli/launch_budget.go`, `internal/cli/doctor.go`, `internal/cli/doctor_brokering.go`, `internal/cli/history.go`, `internal/infra/spec.go`, `internal/infra/repo.go`, `internal/infra/tfvars.go`, `internal/backend/batch/`, `internal/backend/gcp/run.go`, `internal/runner/projectjob.go`, `internal/credsvc/review.go`, `internal/credsvc/server.go`; `TestOldJobNamesOnlyShrink`'s list shrinks with them.
+- Tests: the launcher, runner and credentials-service tests that pin the removed branches change with them; `TestOldJobNamesOnlyShrink`. Command: `go build ./... && go test ./internal/backend/gcp/ -run TestOldJobNamesOnlyShrink -count=1`
+- Red step: fails: the callers exist.
+- Depends on: JX9, J5c (behaviour: nothing plans with them). Launched by plan edges after the 0.36.0 release. Commit: `job-model J5d-a: the switch-off path goes`. Reviewer tier: opus, independent review.
+
+#### J5d-b: the four old names and the project module go (F1, F11, F30)
+- Acceptance: `JobName`, `ServiceAccountID`, `ProjectJobName` and `ProjectServiceAccountID` are deleted; `modules/project` and `internal/infra/projectjobs.go` are deleted, its survivors (`SharedJobProvider`, `ProjectJobImage`, `CredentialsServiceServesProfile`, `RefuseProjectJobDeletes`, the implicit review profile) relocated first.
+- Files: `internal/backend/gcp/names.go`, `internal/cli/accounts_add.go`, `internal/cli/accounts_add_converge.go`, `internal/cli/accounts_rm.go`, `internal/cli/updatewarn.go`, `internal/infra/projectjobs.go` (deleted), `deploy/terraform/gcp/modules/project/` (deleted), `internal/backend/gcp/names_old_test.go` (replaced by `TestNoOldJobNames`).
 - Tests: `TestNoOldJobNames`. Command: `go build ./... && go test ./internal/backend/gcp/ -run TestNoOldJobNames -count=1`
 - Red step: fails: the functions exist.
-- Depends on: JX9 (one file: `names.go`), J5c (behaviour: nothing plans with them). Commit: `job-model J5d: the old job names go`. Reviewer tier: opus, independent review.
+- Depends on: J5d-a (behaviour: nothing calls the names or deploys the module), JX9 (one file: `names.go`). Commit: `job-model J5d-b: the old job names go`. Reviewer tier: opus, independent review.
 
 #### JX6: no caller derives a job per account (model-credentials-routing X6, handed over)
 - Acceptance: as X6: no command or doctor report derives a job, an account or a secret per named account; `doctor` reports a still-deployed per-account job as one `update` retires.
@@ -400,7 +408,7 @@ list at launch. Multi-repository baking already exists (`bake_repos`, `repo_imag
 - Files: `SECURITY.md`, `website/content/security.md` (regenerated), `docs/releases/` (release N+1's notes), `website/data/release-summaries.yaml`.
 - Tests: as J6a. Command: `go run ./internal/clidoc && go test ./internal/cli/ -run 'Docs' -count=1`
 - Red step: the D4 sentence test fails until updated.
-- Depends on: JX9, J5d, P2, P3, IM6 (behaviour: the notes describe them); J6a (one file: `SECURITY.md`). Commit: `job-model J6b: release N+1 notes`. Reviewer tier: opus.
+- Depends on: JX9, J5d-b, P2, P3, IM6 (behaviour: the notes describe them); J6a (one file: `SECURITY.md`). Commit: `job-model J6b: release N+1 notes`. Reviewer tier: opus.
 
 #### CK: the owner's check scripts
 - Acceptance: `scripts/check-980.sh` and `scripts/check-981.sh` run each check with one command and print PASS or FAIL per step; `docs/gcp-live-checklist.md` has rows 980 and 981.
@@ -423,7 +431,7 @@ list at launch. Multi-repository baking already exists (`bake_repos`, `repo_imag
 | 5 | J2c, I-JOBNAME |
 | 6 | J4 |
 | 7 | J6a |
-| N+1 | J5a; then J5b, JX6, P2, IM1; then JX7; then JX9, J5c, IM3; then J5d, IM4, IM5; then IM6, P3; then J6b |
+| N+1 | J5a; then J5b, JX6, P2, IM1; then JX7; then JX9, J5c, IM3; then J5d-a; then J5d-b, IM4, IM5; then IM6, P3; then J6b |
 | N+2 | P4 |
 
 ### Edges broken and kept
@@ -441,21 +449,21 @@ Seven edges broken by two contracts; the critical path's weight goes from 20 to 
 | File | Writers (level) |
 | --- | --- |
 | `internal/credsvc/identity_ticket.go` | RS1 (0), J5b (N+1 step 2), JX9 (N+1 step 4) |
-| `internal/credsvc/review.go` | RS2a (1), J5b (N+1 step 2), JX9 (N+1 step 4) |
-| `internal/credsvc/server.go` | JX9 (N+1 step 4) |
+| `internal/credsvc/review.go` | RS2a (1), J5b (N+1 step 2), JX9 (N+1 step 4), J5d-a (N+1 step 5) |
+| `internal/credsvc/server.go` | JX9 (N+1 step 4), J5d-a (N+1 step 5) |
 | `internal/cli/credentials_serve.go` | J5b (N+1 step 2), JX9 (N+1 step 4) |
 | `internal/infra/spec.go` | J2a (3), JX7 (N+1 step 3), IM3 (N+1 step 4) |
-| `internal/infra/tfvars.go` | J2b (4), JX7 (N+1 step 3) |
+| `internal/infra/tfvars.go` | J2b (4), JX7 (N+1 step 3), J5d-a (N+1 step 5) |
 | `deploy/terraform/gcp/roots/installation/main.tf` | J2a (3), J2b (4), J5a (N+1 step 1) |
-| `internal/runner/projectjob.go` | J1 (3), I-JOBNAME (5), JX9 (N+1 step 4), P3 (N+1 step 6) |
+| `internal/runner/projectjob.go` | J1 (3), I-JOBNAME (5), JX9 (N+1 step 4), J5d-a (N+1 step 5), P3 (N+1 step 7) |
 | `internal/runner/runner.go` | RS4 (1), J1 (3) |
-| `internal/cli/project_job.go` | J3 (2), I-JOBNAME (5), JX6 (N+1 step 2) |
-| `internal/backend/gcp/names.go` | J2b (4), JX9 (N+1 step 4), J5d (N+1 step 5) |
-| `internal/infra/repo.go` | JX7 (N+1 step 3), J5c (N+1 step 4) |
+| `internal/cli/project_job.go` | J3 (2), I-JOBNAME (5), JX6 (N+1 step 2), J5d-a (N+1 step 5) |
+| `internal/backend/gcp/names.go` | J2b (4), JX9 (N+1 step 4), J5d-b (N+1 step 6) |
+| `internal/infra/repo.go` | JX7 (N+1 step 3), J5c (N+1 step 4), J5d-a (N+1 step 5) |
 | `internal/config/config.go` | P1 (0), IM1 (N+1 step 2), P4 (N+2) |
 | `internal/projectpolicy/policy.go` | IM7 (1), P2 (N+1 step 2), P4 (N+2) |
 | `schemas/project-layer.schema.json` | P1 (0), IM7 (1), P4 (N+2) |
-| `internal/infra/readiness.go` | JX7 (N+1 step 3), IM4 (N+1 step 5) |
+| `internal/infra/readiness.go` | JX7 (N+1 step 3), IM4 (N+1 step 6) |
 | `internal/infra/retirejobs.go` | J2b (4), J5a (N+1 step 1) |
 | `deploy/terraform/terraform_test.go` | J2b (4), J2c (5) |
 | `SECURITY.md` | J6a (7), J6b (N+1 last) |

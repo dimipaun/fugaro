@@ -64,7 +64,7 @@ expect_pass_row() { # key what
   expect_row "$1" "PASS" "$2"
 }
 expect_no_fail() { # what
-  if printf '%s\n' "$out" | grep -q ': FAIL — '; then
+  if grep -q ': FAIL — ' <<<"$out"; then
     fail "$1: a row failed: $(printf '%s\n' "$out" | grep ': FAIL — ' | head -n 3)"
   fi
 }
@@ -414,7 +414,7 @@ test_the_block_carries_every_key() {
   run_check "$dir"
   local key
   for key in "${BLOCK_KEYS[@]}"; do
-    printf '%s\n' "$out" | grep -q "^FACT $key: " || fail "the block has no FACT $key row"
+    grep -q "^FACT $key: " <<<"$out" || fail "the block has no FACT $key row (exit $status): $(printf %s "$err" | tail -n 5)"
   done
 }
 

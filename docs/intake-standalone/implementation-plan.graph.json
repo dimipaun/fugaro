@@ -91,56 +91,48 @@
   },
   {
    "id": "T6",
-   "title": "one refusal of a shared-config selection, and offboard uses it",
+   "title": "the address fence at selectProject, and no origin-keyed refusal",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/service_fence.go",
+     "internal/cli/service_fence_test.go",
+     "internal/cli/project.go",
+     "internal/cli/secrets_intake.go",
+     "internal/cli/accounts_pool_designate.go",
+     "internal/cli/cancel.go",
+     "internal/cli/offboard.go",
+     "internal/cli/offboard_test.go",
+     "internal/gcpfake/run.go"
+    ]
+   }
+  },
+  {
+   "id": "T7",
+   "title": "the launch ticket and mobile pairing (no code, covered by T6)",
    "run": null,
    "version": null,
    "tier": "small",
    "size": 1,
    "footprint": {
     "prediction": true,
-    "paths": [
-     "internal/cli/selection_guard.go",
-     "internal/cli/selection_guard_test.go",
-     "internal/cli/offboard.go",
-     "internal/cli/offboard_test.go"
-    ]
-   }
-  },
-  {
-   "id": "T7",
-   "title": "the launch ticket and mobile pairing use the refusal",
-   "run": null,
-   "version": null,
-   "tier": "medium",
-   "size": 2,
-   "footprint": {
-    "prediction": true,
-    "paths": [
-     "internal/cli/launch_identity.go",
-     "internal/cli/launch_batch.go",
-     "internal/cli/pair_invite.go",
-     "internal/cli/launch_identity_test.go",
-     "internal/cli/pair_invite_test.go"
-    ]
+    "paths": []
    }
   },
   {
    "id": "T8",
-   "title": "review-verify and the catalog reads use the refusal",
+   "title": "review-verify and the catalog reads (no code, covered by T6)",
    "run": null,
    "version": null,
-   "tier": "medium",
-   "size": 2,
+   "tier": "small",
+   "size": 1,
    "footprint": {
     "prediction": true,
-    "paths": [
-     "internal/cli/reviewverify.go",
-     "internal/cli/catalog_provider.go",
-     "internal/cli/image_build_catalog.go",
-     "internal/cli/image.go",
-     "internal/cli/reviewverify_test.go",
-     "internal/cli/catalog_provider_test.go"
-    ]
+    "paths": []
    }
   }
  ],

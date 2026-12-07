@@ -25,6 +25,7 @@
 version: 1
 
 summaries:
+  v0.36.0: One orchestrator unit now serves every project that opted in, a run can be paused and resumed by hand, an open breaker decision shows in doctor and runs ls, and fugaro update keeps what an earlier step of the same run wrote.
   v0.35.0: The per-repository Terraform is gone and fugaro update retires what it left, the orchestrator no longer stalls on a full state, and a repository has no auth mode any more.
   v0.34.2: fugaro run launches again on a config that still names stage accounts, and fugaro update runs to the end again on 0.34 installations.
   v0.34.1: fugaro update from 0.33.1 finishes again on an installation whose project layer still wrote the retired agent auth key.

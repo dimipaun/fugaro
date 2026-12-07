@@ -27,12 +27,12 @@
 // deployed by the installation module and served by this binary's hidden
 // `intake serve` (intake_serve.go). `fugaro update` records its address in the
 // project's own config (intake.url, D3770), and intakeURLOf reads that key
-// first: the address is where a person's token and value are sent, so it is
-// read only from the project's own config file and never the published shared
-// one. A config an older release wrote has no such key, and the swap of the
+// first. A config an older release wrote has no such key, and the swap of the
 // credentials service's own address is the fallback for it (one function,
 // secretsIntakeServiceURL). An installation whose config records neither key is
-// refused by name, with `fugaro update` as the step that writes them.
+// refused by name, with `fugaro update` as the step that writes them. A
+// selection that fell back to the published shared config is not refused for
+// it: selectProject fences the address instead (service_fence.go).
 
 package cli
 
@@ -640,19 +640,17 @@ func checkIntakeServiceURL(raw string) error {
 // an installation whose intake is not deployed (or is named something else)
 // answers 404, which intakeRefusal names with the command that deploys it.
 //
-// WHY THE PUBLISHED SHARED CONFIG IS NOT A SOURCE. The address is a plain
-// https URL whose host nothing in this tree can check: Cloud Run's host carries
-// the project NUMBER, which no configuration holds, so
-// localcfg's own shape check says outright that it cannot check the host. The
-// shared config is published to the runs bucket, where anyone who can write
-// that bucket may edit it (the fence sharedcfg.go's sharedForbidden builds is
-// about what a command reads out of it, never about who may write it), so a
-// selection that fell back to the published file would let a launcher of the
-// project name the service that every roster person's Google ID token and
-// stored value go to. A person's token goes only to an address read from the
-// project's own config file, which the installation's owner writes and which
-// reaches a person the way any project's config does (R13, threat model §11
-// finding 3); a selection that fell back to the shared one is refused by name.
+// WHERE A PUBLISHED ADDRESS IS TRUSTED. The address may come from the config
+// published to the runs bucket (a teammate's machine has no local file for the
+// project), and anyone who can write that bucket may edit it. That is what a
+// fence keyed to the config's origin would stop, but origin is the wrong key:
+// the shared config is how a teammate reaches the installation at all, and the
+// command acts on the role the installation enforces, not on where the file
+// came from. The fence is the address instead: when the selection fell back to
+// the shared config, selectProject verifies the credentials service it names
+// against the installation's own Cloud Run service (verifyInstallationServiceAddress,
+// service_fence.go) before any token is minted — so a bucket writer cannot
+// route the token, and a teammate is not refused for having no local file.
 // For a workspace's project that file is the workspace's admins' — the person
 // who runs the workspace's `fugaro update`.
 //
@@ -666,19 +664,16 @@ func secretsIntakeServiceURL(ctx context.Context, o cloudOptions, did string) (s
 	return intakeURLOf(lc)
 }
 
-// intakeConfigOf is the selected project's own local config, with a selection
-// that fell back to the published shared file refused: every caller reads the
-// address a person's token and value go to out of the project's own config file
-// (secretsIntakeServiceURL's comment). It hands the config itself on as well,
-// so a writer reads once what it judges twice.
-func intakeConfigOf(ctx context.Context, o cloudOptions, did string) (*localcfg.Config, error) {
-	sel, lc, err := selectProject(ctx, o)
+// intakeConfigOf is the selected project's config, with the credentials service
+// it names verified when the selection fell back to the published shared file
+// (selectProject runs verifyInstallationServiceAddress before any token is
+// minted). It hands the config itself on as well, so a writer reads once what
+// it judges twice. did is the act a caller reports, kept so every caller reads
+// the same call.
+func intakeConfigOf(ctx context.Context, o cloudOptions, _ string) (*localcfg.Config, error) {
+	_, lc, err := selectProject(ctx, o)
 	if err != nil {
 		return nil, err
-	}
-	if sel.From == "shared config" {
-		return nil, userErr("nothing was %s: this command sends your own Google ID token, carrying the value, to the address it reads out of %s's own config file (intake.url, or the swap of credentials_service.url for a config that records none), and the config selected here is the one published to its runs bucket — a document anyone who can write that bucket can edit, that address included, and it is the whole of where your token and your value go. Ask the project's owner for its config file (for a workspace's project, the workspace's owner, who has it from that installation's own `fugaro update`) and select it with `--config <file>`",
-			did, pluginwire.Printable(sel.Name))
 	}
 	return lc, nil
 }
