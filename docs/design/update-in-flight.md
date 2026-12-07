@@ -192,7 +192,11 @@ do: that is the failure of 2026-11-14, and the record read is what closes it
 (`internal/cli/init_images_catalog.go`). An entry merely past
 `config.DefaultMaxAge` is current and is in no set of this stage's at all: age
 is the nightly rebuild's trigger alone, so this run neither rebuilds such an
-entry nor waits on one (D3444, D3468). What it does not rebuild is anything else: a repository of the
+entry nor waits on one (D3444, D3468). The daily check job rebuilds the entries
+whose record's base names an earlier release than its own base (D3446's
+2026-12-05 amendment), so an entry this run cannot submit — one another
+checkout's build account owns — is rebuilt there with no hand step rather than
+waiting on one. What it does not rebuild is anything else: a repository of the
 project on another checkout's image keeps the image it had, and so does a
 catalog entry whose build runs as another repository's build account — a catalog
 build holds the submitting checkout's credential and secrets, so this run cannot
