@@ -525,6 +525,7 @@ func runLs(cmd *cobra.Command, o *lsOptions) error {
 	out := cmd.OutOrStdout()
 	clear := o.watch && !o.asJSON && isTTY(out)
 	for {
+		started := time.Now()
 		now := lsNow()
 		if since > 0 {
 			f.since = now.Add(-since)
@@ -546,6 +547,7 @@ func runLs(cmd *cobra.Command, o *lsOptions) error {
 		if err != nil {
 			return err
 		}
+		noteSlowListing(cmd.ErrOrStderr(), read, time.Since(started))
 		if !o.watch || allSettled(read.rows) {
 			return nil
 		}
@@ -1143,6 +1145,25 @@ func readListing(ctx context.Context, env *cloudEnv, gate accessRowGate, f lsFil
 		return lsRead{}, err
 	}
 	return lsRead{rows: rows, page: page, tot: runview.Sum(rows)}, nil
+}
+
+// lsSlowNote is how long a listing may take before it says what it read. It is
+// a listing slow enough for the person watching it to wonder why, and the line
+// is the answer: which path answered, and how much it read.
+const lsSlowNote = 10 * time.Second
+
+// noteSlowListing says, in one line and only when a listing took longer than
+// lsSlowNote, what it read -- the run index or the runs bucket's window -- and
+// how many runs, so a slow answer explains itself rather than just being slow.
+func noteSlowListing(w io.Writer, read lsRead, took time.Duration) {
+	if took <= lsSlowNote {
+		return
+	}
+	where := "the runs bucket's window"
+	if read.index != nil {
+		where = "the run index"
+	}
+	lsNotef(w, "note: runs ls read %s: %d runs in %s\n", where, len(read.rows), took.Round(time.Second))
 }
 
 // gateRead is read with the access gate applied to it: the rows a credential
