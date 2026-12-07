@@ -370,8 +370,15 @@ type leaseHeldError struct {
 	at     time.Time
 }
 
+// leaseHeldMessage is that sentence. It is bound to a name rather than written
+// at the Sprintf below because the census that holds every message this package
+// says to CLAUDE.md's 140-character bound reads the strings bound to a name
+// wherever they are (laconic_census_test.go): a sentence a person is told is
+// measured where it is written, format words and all.
+const leaseHeldMessage = "orchestrator %s is driven by another daemon right now (holder %s, last beat %s): stop it, or wait for its lease to expire, before running this one"
+
 func (e leaseHeldError) Error() string {
-	return fmt.Sprintf("orchestrator %s is driven by another daemon right now (holder %s, last beat %s): stop it, or wait for its lease to expire, before running this one",
+	return fmt.Sprintf(leaseHeldMessage,
 		safetext.Field(e.id), safetext.Field(e.holder), e.at.UTC().Format(time.RFC3339))
 }
 
