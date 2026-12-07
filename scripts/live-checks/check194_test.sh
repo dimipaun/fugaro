@@ -316,6 +316,11 @@ def job_envs(repo):
     backend puts it in the execution's container overrides — so a job template
     never carries it, and an execution does (below)."""
     out = [{"name": "FUGARO_REMOTE", "value": "https://bitbucket.org/%s.git" % repo}]
+    if mode == "wrong-label-no-remote":
+        # A job of the repository with no remote to attribute it by: the
+        # `fugaro_repo` label is then the only thing that says which repository
+        # it serves, which is what the cross-check has to read it from.
+        out = []
     one, two = envs_of_interest[0], envs_of_interest[1]
     second = repos[1] if len(repos) > 1 else ""
     if repo == second:
@@ -341,6 +346,12 @@ def job_doc(repo):
         # A job whose label is another repository's slug: the check cross-checks
         # it against the slug the installation derives and must not prefer either.
         labels = {"fugaro_repo": "someone-else-0123456789abcdef"}
+    elif mode == "wrong-label-no-remote":
+        # This repository's own readable part and ANOTHER hash, on a job with no
+        # FUGARO_REMOTE: only the label can say the job is the repository's, so a
+        # label that is not the derived slug is the mismatch the cross-check
+        # reaches only by reading it.
+        labels = {"fugaro_repo": "%s-ffffffffffffffff" % repo.lower().replace("/", "-")}
     return {"apiVersion": "run.googleapis.com/v1", "kind": "Job",
             "metadata": {"name": name, "labels": labels, "updateTime": "2026-11-17T09:00:00.000000Z"},
             "spec": {"template": {"spec": {"template": {"spec": {
@@ -632,6 +643,11 @@ scratch=""
 # an agent's session, which is a row of its own (agent-session) and a case
 # below, and every other case must reach the rows it is about. A case that wants
 # that refusal names the marker with CHECK194_TEST_AGENT.
+#
+# $XDG_CONFIG_HOME goes with them: the check resolves the owner's local config
+# the way the CLI does, an ABSOLUTE $XDG_CONFIG_HOME before $HOME/.config, so a
+# machine that sets one would otherwise have every case read a file outside this
+# suite's own $HOME — and the config it carries decides the rows.
 run_it() {
   local dir=$1 sh=$2
   shift 2
@@ -654,7 +670,7 @@ run_it() {
   done
   status=0
   env -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT -u CLAUDE_CODE_REMOTE \
-    -u CURSOR_AGENT -u AI_AGENT \
+    -u CURSOR_AGENT -u AI_AGENT -u XDG_CONFIG_HOME \
     PATH="$dir/bin:$PATH" HOME="$dir/home" TMPDIR="$dir/tmp" \
     FAKE_LOG_DIR="$dir/logs" FAKE_GCLOUD_STATE="$dir/state" \
     FAKE_REPOS="$REPOS_DEFAULT" FAKE_ENVS="$ENVS_DEFAULT" \
@@ -938,6 +954,20 @@ test_a_job_label_that_is_not_the_derived_slug_is_a_failure() {
   expect_contains "$out" "FACT slug: FAIL" "wrong label: the row"
   expect_contains "$out" "writes 'fugaro_repo: someone-else-0123456789abcdef'" "wrong label: the label it read"
   expect_contains "$out" "task.Slug" "wrong label: the reading the slug comes from"
+}
+
+# The same cross-check where the job's FUGARO_REMOTE is not there at all: the
+# `fugaro_repo` label is then the only thing that says which repository the job
+# serves, so a job whose label carries this repository's readable part and not
+# the slug the installation derives is still two answers about one repository —
+# a mismatch the comparison reaches only by attributing the job by its label.
+test_a_label_that_disagrees_where_the_remote_cannot_be_read_is_a_failure() {
+  local dir=$work/wronglabelnoremote
+  prepare "$dir"
+  run194 "$dir" FAKE_GCLOUD_MODE=wrong-label-no-remote
+  expect_status "$status" 1 "wrong label, no remote: the verdict"
+  expect_contains "$out" "FACT slug: FAIL" "wrong label, no remote: the row"
+  expect_contains "$out" "writes 'fugaro_repo: edgeappinc-fugarosandbox-ffffffffffffffff'" "wrong label, no remote: the label it read"
 }
 
 # The record is READ and never written, and it is read at the key `fugaro update
@@ -1368,6 +1398,7 @@ t test_a_development_build_is_a_failure
 t test_a_job_list_that_could_not_be_read_leaves_the_rows_that_need_it_unmeasured
 t test_a_job_carrying_no_repo_label_leaves_every_row_measured
 t test_a_job_label_that_is_not_the_derived_slug_is_a_failure
+t test_a_label_that_disagrees_where_the_remote_cannot_be_read_is_a_failure
 t test_the_record_is_never_read_at_a_name_shaped_path
 t test_a_second_repository_with_no_job_of_its_own_is_read_by_its_slug
 t test_the_slugs_survive_a_status_that_exits_nonzero

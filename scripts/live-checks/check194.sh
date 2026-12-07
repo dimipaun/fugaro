@@ -379,12 +379,14 @@ jobs   argv: `gcloud run jobs list --format=json`'s file, a repository, the
        line per (job, variable) the job carries a value for in any form, and
        finally the counts. (gcloud's `run jobs list` forces the v1 API, so a
        container and its account sit at spec.template.spec.template.spec.)
-label  argv: the same job list's file, a repository. Prints the repository's own
-       slug where a job of it writes it as its `fugaro_repo` label, and `-` where
-       no job does. It is a CROSS-CHECK of repos, which reads the slug the
-       installation derives, and never the key a record is read by: a repository
-       served by a shared job has no such label, and a check that read the key
-       here reported a record that is there as one that is not.
+label  argv: the same job list's file, a repository, and the slug repos answered
+       with for it. Prints the repository's own slug where a job of it writes it
+       as its `fugaro_repo` label, and `-` where no job does. It is a CROSS-CHECK
+       of repos, which reads the slug the installation derives, and never the key
+       a record is read by: a repository served by a shared job has no such label,
+       and a check that read the key here reported a record that is there as one
+       that is not. The slug is what attributes a job to the repository where its
+       FUGARO_REMOTE cannot be read.
 repos  argv: `fugaro project repos status --json`'s document, a repository
        (`owner/name`). Prints `slug=` the installation derives for it — the
        entry whose `canonical` is `<provider>/<owner>/<name>`, by the tail of
@@ -506,7 +508,17 @@ def jobs_of(path, repo, slug=""):
     writes, and the label is the CROSS-CHECK of that slug (the slug row) and never
     the key a record is read by (label_of). No slug — an enrolment this check
     could not read — matches nothing by label: the repository's own jobs are the
-    ones whose FUGARO_REMOTE names it."""
+    ones whose FUGARO_REMOTE names it.
+
+    A job whose label carries the READABLE PART of that slug is the repository's
+    own even where its FUGARO_REMOTE is missing or written in a form this reader
+    does not match: the label is the installation's own statement about which
+    repository a job serves, and a job of the repository whose remote cannot be
+    read is the one job the slug row's cross-check could otherwise never reach —
+    a mismatch on it would go unreported. The readable part is cut out of the
+    slug the installation answered with, not spelled out of the repository's
+    name, so a job of ANOTHER repository in the list is still not matched."""
+    stem = slug.rsplit("-", 1)[0] if re.fullmatch(r"[a-z0-9][a-z0-9-]*-[0-9a-f]{16}", slug or "") else ""
     out = []
     for job in load(path) or []:
         if not isinstance(job, dict):
@@ -519,7 +531,7 @@ def jobs_of(path, repo, slug=""):
         account = (spec.get("serviceAccountName") if isinstance(spec, dict) else "") or ""
         labels = (job.get("metadata") or {}).get("labels") or {}
         label = labels.get("fugaro_repo") or ""
-        owns = bool(slug) and label == slug
+        owns = bool(slug) and (label == slug or (bool(stem) and label.startswith(stem + "-")))
         shared = bool(labels.get("fugaro_profile")) and not label
         remote = ""
         for c in containers:
@@ -532,7 +544,7 @@ def jobs_of(path, repo, slug=""):
     return out
 
 
-def label_of(path, repo):
+def label_of(path, repo, slug=""):
     """The `fugaro_repo` label a job of this repository writes, where one does.
 
     It is the slug the installation derives — the readable path plus "-" and 16
@@ -541,8 +553,14 @@ def label_of(path, repo):
     command): the two are derived the same way, so a job whose label disagrees
     with the installation's answer is the state this check reports rather than
     silently prefers. A repository served by a shared job alone writes no such
-    label at all, which is why the label is never where the key comes from."""
-    for _name, _containers, _up, label, _account in jobs_of(path, repo):
+    label at all, which is why the label is never where the key comes from.
+
+    The slug the caller read is handed on to jobs_of, so the job it looks for is
+    the repository's own by its label as well as by its remote: a job whose
+    FUGARO_REMOTE is absent or written in a form this reader does not match still
+    carries the label, and it is exactly that job's label the cross-check is
+    about."""
+    for _name, _containers, _up, label, _account in jobs_of(path, repo, slug):
         if re.fullmatch(r"[a-z0-9][a-z0-9-]*-[0-9a-f]{16}", label):
             return label
     return ""
@@ -743,11 +761,12 @@ elif cmd == "jobs":
     print("urls=%s" % urls)
     print("carried=%s" % present)
 elif cmd == "label":
-    # argv: the job list's file, a repository. Prints the `fugaro_repo` label a
-    # job of the repository writes, where one does, and `-` where none does
-    # (label_of): a cross-check of the slug the installation derives, and never
-    # the key a record is read by.
-    print("label=%s" % word(label_of(sys.argv[2], sys.argv[3]), 100))
+    # argv: the job list's file, a repository and the slug repos answered with
+    # for it. Prints the `fugaro_repo` label a job of the repository writes,
+    # where one does, and `-` where none does (label_of): a cross-check of the
+    # slug the installation derives, and never the key a record is read by.
+    print("label=%s" % word(label_of(sys.argv[2], sys.argv[3],
+                                     sys.argv[4] if len(sys.argv) > 4 else ""), 100))
 elif cmd == "repos":
     # argv: `fugaro project repos status --json`'s document, a repository
     # (owner/name). Prints the slug the installation derives for it — the line is
@@ -1100,7 +1119,7 @@ step_slug_row() {
     fact slug PASS "${REPO}'s slug is ${SLUG}, which is what 'fugaro project repos status --json' derives for it (task.Slug) and the key its creds/workflowsecrets record is read at. No job's 'fugaro_repo' label was cross-checked against it: ${JOBS_WHY}"
     return 0
   fi
-  label=$(reader label "$SCRATCH/jobs.json" "$REPO" | sed -n 's/^label=//p')
+  label=$(reader label "$SCRATCH/jobs.json" "$REPO" "$SLUG" | sed -n 's/^label=//p')
   case "$label" in
   "" | "-")
     fact slug PASS "${REPO}'s slug is ${SLUG}, which is what 'fugaro project repos status --json' derives for it (task.Slug) and the key its creds/workflowsecrets record is read at. No job of the repository carries a 'fugaro_repo' label to cross-check it against, which is the state of a repository served by the installation's shared profile job (docs/job-model/)"
