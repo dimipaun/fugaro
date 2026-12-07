@@ -1041,7 +1041,41 @@ func indexAnswers(p runindex.Page) bool {
 // redraws until every run it read has settled, which a page of an index is not
 // a reading of. Their rows are the rows they always were.
 func indexListing(o *lsOptions) bool {
-	return !o.watch && o.state == "" && !o.debt && o.groupBy == "" && o.pr == 0
+	if o.watch || o.debt || o.groupBy != "" || o.pr != 0 {
+		return false
+	}
+	if o.state != "" {
+		// A state listing is a page of the index only when the word names a
+		// run's own status and nothing asks for a page of it: --limit and
+		// --after order by the window's key (the run id), and a page of a
+		// state the index serves is ordered by the index's sort key, so the
+		// two would print different runs (readIndex).
+		return indexState(o.state) && o.after == "" && o.limit == 0
+	}
+	return true
+}
+
+// indexState reports whether --state's word is one the run index carries as a
+// run's own status, so a listing for it is a page of the index rather than a
+// scan of the window.
+//
+// It is true of the run states an entry's `status` holds verbatim -- the words
+// runview.Join gives back unchanged for a record that ended in them
+// (runview.go) -- and false of every other word. `running` and `launching` are
+// false: their evidence is the live set, which answers them from a handful of
+// objects already (liveState). `pending`, `unlaunched`, `error` and
+// `infra_error` are false: they are derived from what a run did not record (a
+// missing launch, an execution that ended without a final record, an
+// unreadable object), which no entry's status is. The three pull-request
+// states are false: a pull request's state is read from every run of it, which
+// is a scan and never a page (runs_prstate.go).
+func indexState(state string) bool {
+	switch runstore.Status(state) {
+	case runstore.StatusPaused, runstore.StatusSucceeded, runstore.StatusFailed,
+		runstore.StatusUnreviewed, runstore.StatusCancelled, runstore.StatusHalted:
+		return true
+	}
+	return false
 }
 
 // lsIndexState is what a listing prints about the index it read: whether a walk
@@ -1173,8 +1207,20 @@ func lsNotef(w io.Writer, format string, args ...any) {
 // installation's figure would report money the reader did not ask for (D1586's
 // read half, and the same rule the window has always kept).
 func readIndex(ctx context.Context, env *cloudEnv, idx runindex.Reader, f lsFilter, o *lsOptions, sinceSet, limitSet bool, now time.Time) (lsRead, bool) {
-	bounded := sinceSet || f.mine != "" || f.batch != ""
+	// A state listing the index serves (indexListing) is asked for by the
+	// state, one equality the index's own composite index carries
+	// (contract-index.md), and never by a window: the window's order is the
+	// run id, which no state row the index keeps is sorted by, so the window
+	// is applied to the entries below, by the run's own id. That is what makes
+	// --state paused read the paused runs and not every run of the window.
+	byState := indexState(o.state)
+	bounded := sinceSet || f.mine != "" || f.batch != "" || byState
 	filter := runindex.Filter{Slugs: f.slugs, Since: f.since, Mine: f.mine, Batch: f.batch, After: o.after}
+	if byState {
+		filter.States = []runstore.Status{runstore.Status(o.state)}
+		filter.Since = time.Time{}
+		filter.After = ""
+	}
 	if !bounded {
 		// The listing that bounds nothing is the newest lsIndexPage by the
 		// index's sort key, whatever its age (D3203), so it asks for no window:
@@ -1198,6 +1244,15 @@ func readIndex(ctx context.Context, env *cloudEnv, idx runindex.Reader, f lsFilt
 	entries, state, ok := readIndexEntries(ctx, idx, filter, f.warn)
 	if !ok {
 		return lsRead{}, false
+	}
+	if byState {
+		// The window is the run's own id, which is where a windowed read stops
+		// (runstore.ListRunIDs), and the index serves a state by its sort key
+		// and not by that id, so the window is applied here: the listing then
+		// holds the same runs a scan of the window holds.
+		entries = slices.DeleteFunc(entries, func(e runindex.Entry) bool {
+			return !inWindow(lsRef{e.Slug, e.RunID}, f.since)
+		})
 	}
 	if !bounded && o.after == "" {
 		// The active runs, whatever their age: a run that has not ended is in
@@ -1260,11 +1315,18 @@ func readIndex(ctx context.Context, env *cloudEnv, idx runindex.Reader, f lsFilt
 	// keeps it -- but only here is the order a fact of this read rather than of
 	// the reader: a page printed in another order would drop the runs between
 	// two pages, since --after resolves a run id to the index's sort key.
-	at := make(map[string]int, len(entries))
-	for i, e := range entries {
-		at[e.RunID] = i
+	//
+	// A state listing keeps the window's own order instead, which is the rows'
+	// created descending that readRefRows already sorted them by: it takes no
+	// --after (indexListing), so no cursor is a position in an order it does
+	// not print, and its order is the scan's, so the two read the same list.
+	if !byState {
+		at := make(map[string]int, len(entries))
+		for i, e := range entries {
+			at[e.RunID] = i
+		}
+		slices.SortStableFunc(rows, func(a, b runview.Row) int { return at[a.RunID] - at[b.RunID] })
 	}
-	slices.SortStableFunc(rows, func(a, b runview.Row) int { return at[a.RunID] - at[b.RunID] })
 	read := lsRead{rows: rows, page: rows, tot: runview.Sum(rows), index: &state}
 	if bounded && o.limit > 0 && o.limit < len(read.page) {
 		// The page is cut here rather than asked for in the filter, so that the

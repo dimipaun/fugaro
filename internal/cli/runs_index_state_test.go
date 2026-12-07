@@ -1,0 +1,212 @@
+package cli
+
+// runs_index_state_test.go is the read-count measurement F66 is accepted on:
+// `runs ls --state paused`, `--state running` and `--pr N` must read O(rows
+// returned) objects of the runs bucket and never the window, which is what
+// makes them seconds again on an installation with weeks of history.
+//
+// The fixture is an installation whose bucket holds stateIndexHistory runs
+// across the last week -- stateIndexPaused of them paused, stateIndexRunning
+// running, a dozen on pull request 7 -- and whose run index carries an entry
+// for every one of them, a complete summary and a fold stamp in the window. A
+// listing that answers from the index reads the handful of runs the index
+// names; a listing that fell back to the window walks every run of the bucket
+// and reads its objects, so the two are told apart by the bucket's own counts
+// (the reads and the listings it served), whatever the wall clock says.
+//
+// The counts are printed, not only asserted: the number is the finding this
+// file exists for, and a change that moves it says so in the test log.
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"testing"
+	"time"
+
+	"gocloud.dev/blob"
+
+	"github.com/dimipaun/fugaro/internal/backend"
+	"github.com/dimipaun/fugaro/internal/backend/gcp"
+	"github.com/dimipaun/fugaro/internal/gcpfake"
+	"github.com/dimipaun/fugaro/internal/runindex"
+	"github.com/dimipaun/fugaro/internal/runstore"
+	"github.com/dimipaun/fugaro/internal/runview"
+)
+
+const (
+	// stateIndexHistory is the window's runs: enough that a window read is
+	// unmistakable from an index read, small enough that the fixture is quick.
+	stateIndexHistory = 600
+	stateIndexPaused  = 40
+	stateIndexRunning = 20
+	// stateIndexPR is the pull request a dozen of the window's runs are on.
+	stateIndexPR     = 7
+	stateIndexPRRuns = 12
+	// stateIndexObjectReads caps what an index-answered listing may spend on
+	// the bucket: three objects a row (task, launch, record), with room to
+	// spare. A window read of the same listing spends three times the history.
+	stateIndexObjectReads = stateIndexPaused * 5
+	// stateIndexListings is the most bucket listings an index-answered listing
+	// may walk. The index names the runs to read and lists nothing (D3205); the
+	// one or two a live or --pr read still makes are the claim window and the
+	// pull request's own recent window, bounded by a day and never by history.
+	stateIndexListings = 4
+)
+
+// stateIndexRig is the installation the three reads are measured against.
+type stateIndexRig struct {
+	f  *cloudFixture
+	fs *gcpfake.Firestore
+	b  *lsWidthDriver
+}
+
+// newStateIndexRig seeds the history, the index and the counting bucket.
+func newStateIndexRig(t *testing.T, at time.Time) *stateIndexRig {
+	t.Helper()
+	f := newCloudFixture(t)
+	fs := gcpfake.NewFirestore(t)
+	// The installation's own index: a Firestore at endpoints.firestore and the
+	// Firebase project it lives in, as every read of the index is opened
+	// (openRunIndex, runindex_wire.go).
+	rewriteConfig(t, "endpoints: { ", "endpoints: { firestore: "+fs.URL+"/, ")
+	rewriteConfig(t, "budget: { ", "budget: { firebase_project: proj-1234, ")
+	r := &stateIndexRig{f: f, fs: fs}
+	r.seed(t, at)
+	// The counting bucket goes over the objects the seeding wrote, after every
+	// seed, so the reads the commands make are what it counts.
+	r.b = lsLimitFixture(t, f)
+	return r
+}
+
+// seed writes the window's runs -- objects in the bucket and one entry each in
+// the index -- and the installation's complete summary.
+func (r *stateIndexRig) seed(t *testing.T, at time.Time) {
+	t.Helper()
+	ctx := context.Background()
+	b, err := blob.OpenBucket(ctx, r.f.bucket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	for i := range stateIndexHistory {
+		// Newest first, thirteen minutes apart, so every run of the fixture is
+		// inside the seven-day window a default listing reads and the ids are
+		// unique.
+		when := at.Add(-time.Duration(i) * 13 * time.Minute)
+		id := mintRunID(func() time.Time { return at }, time.Duration(i)*13*time.Minute, fmt.Sprintf("%04x", i))
+		status, pr := runstore.StatusSucceeded, 0
+		switch {
+		case i < stateIndexPaused:
+			status = runstore.StatusPaused
+		case i < stateIndexPaused+stateIndexRunning:
+			status = runstore.StatusRunning
+		case i < stateIndexPaused+stateIndexRunning+stateIndexPRRuns:
+			pr = stateIndexPR
+		}
+		finished := when.Add(time.Minute)
+		rec := &runstore.Record{Version: 1, RunID: id, Repo: "acme/app", Workflow: "web",
+			Status: status, StartedAt: when, FinishedAt: &finished}
+		if status == runstore.StatusRunning {
+			rec.FinishedAt = nil
+		}
+		if pr != 0 {
+			rec.PR = &runstore.PRRef{Number: pr, URL: "https://github.com/acme/app/pull/7"}
+		}
+		s := runstore.Open(b, appSlug, id)
+		spec := firstRunSpec(id)
+		if pr != 0 {
+			spec = followUpSpec(id, id, id, pr)
+		}
+		if err := s.CreateTask(ctx, spec); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.WriteRecord(ctx, rec); err != nil {
+			t.Fatal(err)
+		}
+		// A run that is going has a live execution the backend still reports,
+		// so the live query (--state running) finds it the way it finds one on
+		// a real installation: its launch.json names the execution, and the
+		// execution is running.
+		if status == runstore.StatusRunning {
+			exec := startRunExecution(r.f, gcp.JobName(appSlug, "web"), appSlug, id)
+			if err := s.WriteLaunch(ctx, &runstore.Launch{Version: 1, RunID: id, Execution: exec, LaunchedAt: when}); err != nil {
+				t.Fatal(err)
+			}
+			r.f.run.SetState(exec, backend.StateRunning)
+		}
+		r.fs.Set(runindex.EntryCollection, id, indexEntryDoc(t, runindex.Entry{
+			RunID: id, Slug: appSlug, Repo: "acme/app", UpdatedAt: when,
+			Status: status, PR: pr, Workflow: "web", Record: rec,
+			Launch: &runstore.Launch{Version: 1, RunID: id, LaunchedAt: when},
+		}))
+	}
+	r.fs.Set(runindex.SummaryCollection, runindex.SummaryDocument, indexSummaryDoc(t, at, stateIndexHistory))
+}
+
+// run executes one listing and answers its rows with what the bucket served:
+// the objects read and the listings walked.
+func (r *stateIndexRig) run(t *testing.T, args ...string) (lsOut, int, int) {
+	t.Helper()
+	beforeReads, beforeLists := len(r.b.keysRead()), r.b.listingCount()
+	got, _ := lsJSON(t, args...)
+	return got, len(r.b.keysRead()) - beforeReads, r.b.listingCount() - beforeLists
+}
+
+// stateIndexIDs is the run ids of the rows, sorted, so two readings are
+// compared as sets of runs whatever order they printed in.
+func stateIndexIDs(rows []runview.Row) []string {
+	ids := make([]string, 0, len(rows))
+	for _, r := range rows {
+		ids = append(ids, r.RunID)
+	}
+	slices.Sort(ids)
+	return ids
+}
+
+// TestStateAndPRReadTheIndex is F66's claim: --state paused, --state running
+// and --pr N read O(rows returned) objects of the bucket and no window, and
+// the same rows the window would print.
+func TestStateAndPRReadTheIndex(t *testing.T) {
+	defer func(old func() time.Time) { lsNow = old }(lsNow)
+	at := time.Now().UTC().Truncate(time.Second)
+	lsNow = func() time.Time { return at }
+	rig := newStateIndexRig(t, at)
+
+	for _, c := range []struct {
+		name string
+		args []string
+		want int
+	}{
+		{"--state paused", []string{"--state", string(runstore.StatusPaused)}, stateIndexPaused},
+		{"--state running", []string{"--state", string(runstore.StatusRunning)}, stateIndexRunning},
+		{"--pr 7", []string{"--pr", fmt.Sprint(stateIndexPR), "--repo", "acme/app"}, stateIndexPRRuns},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got, reads, listings := rig.run(t, c.args...)
+			t.Logf("%s: %d rows, %d objects read, %d bucket listings (window holds %d runs)",
+				c.name, len(got.Runs), reads, listings, stateIndexHistory)
+			if len(got.Runs) != c.want {
+				t.Errorf("%s listed %d rows, want %d", c.name, len(got.Runs), c.want)
+			}
+			if reads > stateIndexObjectReads {
+				t.Errorf("%s read %d objects of the runs bucket for %d rows: a listing the index answers reads the runs it names, three objects each, never the %d-run window",
+					c.name, reads, len(got.Runs), stateIndexHistory)
+			}
+			if listings > stateIndexListings {
+				t.Errorf("%s walked the runs bucket %d times: an index-answered listing lists the bucket only for the bounded recent and claim windows, never the window",
+					c.name, listings)
+			}
+		})
+	}
+
+	// The index and the window answer with the same rows, field for field: the
+	// two are one listing's two readings, and a page of the index that dropped
+	// or added a run is the one thing the index's contract forbids (D3215).
+	for _, state := range []string{string(runstore.StatusPaused), string(runstore.StatusRunning)} {
+		got, _, _ := rig.run(t, "--state", state)
+		if scan := scanState(t, rig.f, state); jsonRows(t, got.Runs) != jsonRows(t, scan) {
+			t.Errorf("--state %s = %s, the scan's rows are %s", state, jsonRows(t, got.Runs), jsonRows(t, scan))
+		}
+	}
+}
