@@ -423,7 +423,7 @@ func accountsAliasConverge(ctx context.Context, cmd *cobra.Command, after *local
 	// nothing left to run, and a line claiming a member the node does not carry
 	// would be the one sentence it may not print.
 	members, why := accountsAliasNode(ctx, after)
-	accountsAliasReport(cmd, after, stages, alias, target, removing, members, why)
+	accountsAliasReport(cmd, stages, alias, target, removing, members, why)
 	return nil
 }
 
@@ -450,13 +450,13 @@ func accountsAliasNode(ctx context.Context, lc *localcfg.Config) (map[string]str
 }
 
 // accountsAliasReport is the command's answer: the entry that moved, the
-// members the node now carries, what the installation did, and the one line that
-// says what is left — which is nothing.
+// members the node now carries, and the one line that says what is left — which
+// is nothing.
 //
 // target is the account the alias stood for, which the removal reads before the
-// edit: the block no longer holds it once the file is written, and the job row
-// and the closing line are about that account, not about the alias name.
-func accountsAliasReport(cmd *cobra.Command, lc *localcfg.Config, stages map[string]initflow.StageResult, alias, target string, removed bool, members map[string]string, why string) {
+// edit: the block no longer holds it once the file is written, and the closing
+// line is about that account, not about the alias name.
+func accountsAliasReport(cmd *cobra.Command, stages map[string]initflow.StageResult, alias, target string, removed bool, members map[string]string, why string) {
 	w := cmd.OutOrStdout()
 	row := func(label, value, rest string) {
 		fmt.Fprintf(w, "%-10s%-18s%s\n", label, pluginwire.Printable(value), rest)
@@ -466,14 +466,6 @@ func accountsAliasReport(cmd *cobra.Command, lc *localcfg.Config, stages map[str
 	} else {
 		row("alias", alias, "claude_account_aliases."+pluginwire.Printable(alias)+" = "+pluginwire.Printable(target))
 	}
-	// The jobs are the resolved account's, whichever alias moved: the job set is
-	// per (profile, provider, account), so this is the same job `accounts add`
-	// names for that account.
-	profile := accountsAddProfileOf(lc, target)
-	// The target's type is the config's own reading of it, the same one
-	// accountsAddDeployLine takes from `accounts add`: a key credential has no
-	// job of the account's own, and its own line says so.
-	row("deploy", "jobs", accountsAddDeployLine(lc, accountsAddCredentialType(lc, target), profile, target, stages[initflow.Installation]))
 	row("publish", "policy node", accountsAliasPublishLine(stages[initflow.Policy], members, why))
 	fmt.Fprintln(w, accountsAliasLastLine(alias, target, removed))
 }

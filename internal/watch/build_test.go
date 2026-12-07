@@ -316,7 +316,7 @@ func TestHostileTitlesSanitized(t *testing.T) {
 		for _, b := range v.Repos {
 			all = append(all, b.Name, b.Kill.By, b.Kill.Reason) // Slug is the raw wire key, for paths only
 			for _, r := range b.Runs {
-				all = append(all, r.Run, r.Title, r.Stage, r.Round, r.Verify, r.Models, r.Auth, r.Halted)
+				all = append(all, r.Run, r.Title, r.Stage, r.Round, r.Verify, r.Models, r.Halted)
 			}
 		}
 		for _, f := range all {
@@ -343,7 +343,7 @@ func TestAbsentFieldsShowDash(t *testing.T) {
 	s := newState(t)
 	put(t, s, SrcAgents, "/", `{"r":{"a":{"repo":"r","requestedBy":"x"}}}`, t0)
 	r := Build(s, t0, Config{}).Repos[0].Runs[0]
-	for name, v := range map[string]string{"title": r.Title, "stage": r.Stage, "round": r.Round, "verify": r.Verify, "models": r.Models, "auth": r.Auth} {
+	for name, v := range map[string]string{"title": r.Title, "stage": r.Stage, "round": r.Round, "verify": r.Verify, "models": r.Models} {
 		if v != "-" {
 			t.Errorf("%s = %q, want -", name, v)
 		}

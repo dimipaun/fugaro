@@ -60,9 +60,14 @@ import (
 // launchProjectJob is the shared project job a launch runs on, and the things
 // about it a launch needs.
 type launchProjectJob struct {
-	// Name is the job's own name (gcp.ProjectJobName), as Cloud Run deployed
-	// it.
+	// Name is the job's own name, as Cloud Run deployed it: a profile job's
+	// (gcp.ProfileJobName) on a switched workflow, a per-account shared job's
+	// (gcp.ProjectJobName) on one the mapping does not name.
 	Name string
+	// ProfileJob is true when Name is a profile job (gcp.ProfileJobName, J2b):
+	// its runs all claim the one shared account (identitywire.ProfileJobAccount,
+	// spec item 5) rather than a per-account job's own (gcp.ProjectServiceAccountID).
+	ProfileJob bool
 	// Profile is the profile's name, for messages.
 	Profile string
 	// Provider and Account are the two axes beside the profile that the
@@ -505,6 +510,7 @@ func (e *cloudEnv) launchProjectJobFor(ctx context.Context, slug string, spec *t
 		total := w.Timeouts.Total.Duration
 		return &launchProjectJob{
 			Name:       gcp.ProfileJobName(choice.Profile, entry),
+			ProfileJob: true,
 			Profile:    choice.Profile,
 			Provider:   pr.Provider,
 			Account:    account,
@@ -1357,69 +1363,65 @@ func checkProjectJobAccountCovers(p *projectpolicy.Policy, profile, provider, ac
 		held, tokenAccount, strings.Join(acct.AllowRepos, ", "), canonical, source)
 }
 
-// projectJobAgentAuth is the agent.auth a launch on a shared project job runs
-// under: the fugaro.yaml at spec.Ref — the ref the run checks out, read out of
-// the launcher's checkout's object database — resolved over spec.ProjectLayer,
+// projectJobAgentAuth answered the agent.auth a launch on a shared project job
+// runs under: the fugaro.yaml at spec.Ref — the ref the run checks out, read out
+// of the launcher's checkout's object database — resolved over spec.ProjectLayer,
 // the project layer the task carries into task.json, through
 // runner.ResolveConfig, the runner's own function, so the two documents are
 // composed exactly as the run composes them.
 //
-// It is deliberately not the checkout's own resolution (co.Agent.Auth), which
-// launchProjectJobFor has in hand and used to read here. Three things make that
-// one a different document from the run's:
+// The launch reads no auth (R1, D3762), so this answers the arm a launch that
+// could read no document has always answered, the `""` one (F21), for every
+// document: projectJobAccountFor judges a selection on it exactly as it judged
+// one for a launch that could read none, and no launch places a run on an
+// account by the auth its file names any more. What the resolution below is kept
+// for is its refusals: a document or a layer that cannot be resolved, or cannot
+// be read at all, is refused here rather than past the claim and the budget
+// token, and the run's own bootstrap refuses the rest.
 //
-//   - It is the *launcher's* resolution, made leniently (decision L16: launches
-//     are strict, the in-checkout readers are not), so a project layer the
-//     launcher could not read leaves it with the file's own values and a
-//     problem rather than the layer's defaults — the values a run does not use.
-//   - It may stand on a cached copy of the layer, up to seven days old (L13),
-//     while the run's task carries the layer that was resolved for real.
-//   - It is resolved *before* createTask adopts a repeated --run-id's stored
-//     project layer over the freshly resolved one (run.go's
-//     adoptStoredProjectLayer and createTask: a layer republished between the
-//     first launch and the repeat makes the two differ, deliberately, because
-//     the stored task is what the job reads). A task stored while the layer
-//     still said `agent.auth: oauth`, repeated after the layer stopped saying
-//     it, carries an OAuth layer into a run while the launcher's own resolution
-//     now says api-key — a run whose credential selects an account's job
-//     launched onto the no-account job (projectJobAccountFor), the launch the
-//     account gate exists to refuse, and one this check would let through if
-//     it read co.
+// It is deliberately not the checkout's own resolution (co), which
+// launchProjectJobFor has in hand and used to read here. That one is the
+// *launcher's* resolution, made leniently (decision L16: launches are strict,
+// the in-checkout readers are not), and it may stand on a cached copy of the
+// layer, up to seven days old (L13), while the run's task carries the layer that
+// was resolved for real — and it is resolved *before* createTask adopts a
+// repeated --run-id's stored project layer over the freshly resolved one
+// (run.go's adoptStoredProjectLayer and createTask: a layer republished between
+// the first launch and the repeat makes the two differ, deliberately, because
+// the stored task is what the job reads). A refusal owed on the run's own
+// documents is owed on the bytes below.
 //
 // Both documents are the run's. The layer is: the task carries the bytes the
 // run applies. And so is the fugaro.yaml, read at the ref the run checks out —
 // spec.Ref, out of this checkout's own object database
-// (checkoutFugaroYAMLAtRef), never the working tree. The run resolves that
-// file after cloning spec.Ref (runner.go's blobless checkout of origin/
-// spec.Ref) and it resolves the layer over it, so a launcher that judged its
-// own working tree instead would judge a document the run never reads: a
-// checkout left on another branch, or carrying an uncommitted edit, can say
-// api-key where the ref the run clones says oauth, and the launch this check
-// exists to refuse would go through. Even the plain-ref fallback is a fact
-// about the repository rather than about the working tree.
+// (checkoutFugaroYAMLAtRef), never the working tree. The run resolves that file
+// after cloning spec.Ref (runner.go's blobless checkout of origin/spec.Ref) and
+// it resolves the layer over it, so a launcher that judged its own working tree
+// instead would judge a document the run never reads: a checkout left on another
+// branch, or carrying an uncommitted edit, can differ from the ref the run
+// clones, and the refusal this check owes would be worded about a document the
+// run does not have. Even the plain-ref fallback is a fact about the repository
+// rather than about the working tree.
 //
-// The workflow, the checkout mode and the profile still come from the working
-// tree's resolution (co), and a difference there fails closed in the run (the
-// runner's job-profile and job-binding checks refuse it, or the run lacks the
-// credential). The condition's own agent.oauth_token is not one of those: it
-// is repository-scope (named-oauth-tokens T2), it is what selects the account
-// axis of this launch's job, and it is therefore read from the same document
-// as the auth — claudeAccountFor, at spec build, where the --token flag
-// overrides it and the ref's answer stands over the working tree's — so that
-// the account this function's caller resolves and the account the run's own
+// The condition's own agent.oauth_token is not one of those: it is
+// repository-scope (named-oauth-tokens T2), it is what selects the account axis
+// of this launch's job, and it is therefore read from the same document as
+// everything else here — claudeAccountFor, at spec build, where the --token flag
+// overrides it and the ref's answer stands over the working tree's — so that the
+// account this function's caller resolves and the account the run's own
 // task.json carries cannot be two different documents' answers. The value that
 // reaches this point is spec.OAuthToken, the run's own, whatever the working
-// tree says. The layer is not read for it either way: no project layer may
-// name an account.
+// tree says. The layer is not read for it either way: no project layer may name
+// an account.
 //
 // Nothing is fetched to make the read: a fetch is a network write into a
 // repository this command does not own. A checkout that does not hold the ref
 // at all is therefore refused with the message naming it (an operator can
 // fetch or check it out), never launched on a guess at another document.
 //
-// A resolution that cannot be made is refused rather than guessed at: an
-// unknown credential is one the job may not be able to serve, and the run would
-// halt inside Cloud Run, past the claim and the budget token, instead of here.
+// A resolution that cannot be made is refused rather than guessed at: the run
+// would halt inside Cloud Run, past the claim and the budget token, instead of
+// here.
 //
 // The resolution itself is the runner's own — runner.ResolveConfig, the
 // exported core of (*run).resolveConfig, called with the deployment's project
@@ -1437,10 +1439,9 @@ func checkProjectJobAccountCovers(p *projectpolicy.Policy, profile, provider, ac
 //     would refuse such a launch here with "the project layer its task carries
 //     is invalid" although the run would start perfectly well, and would refuse
 //     it on a document the run is not affected by.
-//   - an invalid layer is LayerErr, and the credential is then unknown rather
-//     than the file's: the run itself fails bootstrap on it
-//     (resolveConfig), so a launch that resolved past it would start a run that
-//     cannot begin.
+//   - an invalid layer is LayerErr, and the resolution is then refused rather
+//     than answered: the run itself fails bootstrap on it (resolveConfig), so a
+//     launch that resolved past it would start a run that cannot begin.
 func (e *cloudEnv) projectJobAgentAuth(ctx context.Context, spec *task.Spec) (string, error) {
 	root := checkoutRoot(ctx, spec.Repo)
 	var data []byte
@@ -1485,7 +1486,7 @@ func (e *cloudEnv) projectJobAgentAuth(ctx context.Context, spec *task.Spec) (st
 	if len(out.Problems) > 0 {
 		return "", checkProjectJobAuthUnknown(spec.Repo, "its fugaro.yaml and the project layer its task carries do not resolve ("+oneLineCLI(layerProblemsText(out.Problems))+")")
 	}
-	return out.Cfg.Agent.Auth, nil
+	return "", nil
 }
 
 // readFugaroYAMLAtRef is checkoutFugaroYAMLAtRef; a test seam, like

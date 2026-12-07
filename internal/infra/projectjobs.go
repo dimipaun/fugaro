@@ -724,8 +724,8 @@ func reviewVariant(lc *localcfg.Config, j ProjectJob) ProjectJob {
 		// aiplatform member is what this field drives (modules/project/sa.tf),
 		// and the design's grant list for a review variant does not name it.
 		// The two Vertex names in the environment above stay, because they are
-		// not a grant: an agent on `agent.auth: vertex` refuses to start
-		// without CLOUD_ML_REGION and ANTHROPIC_VERTEX_PROJECT_ID
+		// not a grant: an agent refuses to start without CLOUD_ML_REGION and
+		// ANTHROPIC_VERTEX_PROJECT_ID
 		// (internal/agent/env.go), and a variant that cannot start is not a
 		// narrower variant.
 		Vertex: false,
@@ -1512,8 +1512,8 @@ func projectJobMounts(lc *localcfg.Config, profile string, pr config.JobProfile,
 //
 // The runner's door on the credential a shared job holds reads this fact and
 // nothing else about that credential (internal/runner's projectJobServed): a
-// run of a served job chooses no model credential from agent.auth or from the
-// account its name carries, because the container holds none — which credential
+// run of a served job chooses no model credential from the account its name
+// carries, because the container holds none — which credential
 // serves a call is the credentials service's answer, walked from the project's
 // routing table (R2). So a job whose fact is set while it still mounts the
 // account's token is a run whose account nobody checks, and a job whose mounts

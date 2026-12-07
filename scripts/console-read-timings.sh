@@ -18,11 +18,15 @@
 # console's own argvFor puts them there. Each row is run twice: once cold (its
 # first run in this pass) and once warm, in the table's own order.
 #
-# THIS SCRIPT READS. The table's three write rows (`settings.edit`,
-# `roadmap.move`, `run.launch`) are skipped by name, and the set of rows it runs
-# is closed: a row neither list names stops the script with the fix rather than
-# being run, so the write rows the plan's Manage tasks add to the table later
-# can never be spawned here by accident.
+# THIS SCRIPT READS. The table's write rows (`settings.edit`, `roadmap.move`,
+# `run.launch`, `models.add`, `image.add`, `setup.apply`, `fleet.halt`) are
+# skipped by name, and so are the two plan rows whose argument only the
+# console's own add form can supply (`models.add.plan`, `image.add.plan`: the
+# model id and the image name are the positional words behind their
+# terminators, and this check will not guess one). The set of rows it runs is
+# closed: a row none of the three lists names stops the script with the fix
+# rather than being run, so a write the table gains later can never be spawned
+# here by accident.
 #
 # --self-test runs the whole pass against a stub `fugaro` this script builds in
 # a temporary directory. The stub sleeps a declared time per command and prints
@@ -38,7 +42,10 @@
 # default, the READ_TIMEOUT_MS the console itself gives a read), and a feed at
 # --watch-seconds (5), the window its first line is waited for in. A row the
 # bound ended, and a feed that said nothing inside its window, are printed as
-# the bound they are with the note that says so, never as a time.
+# the bound they are with the note that says so, never as a time. The feeds are
+# `watch` and `graph --watch` and the three `--stream` reads (`runs ls`,
+# `report`, `budget show`): the rows of the table whose child does not end by
+# itself, named in STREAM_OPS.
 #
 # Usage:      bash scripts/console-read-timings.sh [--project <name>] [--config <path>]
 #                 [--fugaro <path>] [--watch-seconds N] [--limit-seconds N]
@@ -83,31 +90,57 @@ die() { say "$*"; exit 2; }
 # ------------------------------------------------------------------ the table
 # The table's write rows, skipped by name: each changes your installation rather
 # than reading it (`settings.edit` writes the key it edits, `roadmap.move`
-# writes the roadmap record, `run.launch` starts a run), and this check measures
-# reads.
-WRITE_OPS="settings.edit roadmap.move run.launch"
+# writes the roadmap record, `run.launch` starts a run, `models.add` writes the
+# model and `image.add` the catalog entry, `setup.apply` creates the
+# installation, and `fleet.halt` kills every run of the project), and this check
+# measures reads. Their argv is never built here: a write row is skipped before
+# anything spawns.
+WRITE_OPS="settings.edit roadmap.move run.launch models.add image.add setup.apply
+fleet.halt"
+WRITE_OPS=$(printf '%s' "$WRITE_OPS" | tr '\n' ' ')
 
 # The read rows this script times, by operation name -- every row of the table
-# but the three above. The *argv* of each is read from spawn.ts and never
-# restated here; what this list holds is that a row is a read, because the table
-# has no column that says so. It is closed on purpose: read_table stops on a row
-# neither list names, which is what keeps "this script reads" true after the
-# table gains the Manage tasks' write rows.
+# but the writes above and the two skips below. The *argv* of each is read from
+# spawn.ts and never restated here; what this list holds is that a row is a read,
+# because the table has no column that says so. It is closed on purpose:
+# read_table stops on a row none of the three lists names, which is what keeps
+# "this script reads" true after the table gains a write row. `setup.plan` is
+# here: its argv is complete and `--plan-only` "creates nothing on any word"
+# (init.go), so the closed stdin this pass gives it can only make it answer a
+# refusal -- a row of the table like any other, printed as one.
 READ_OPS="live.watch budget.show spend.report runs.list runs.stats runs.summary
 plan.status graph.read graph.watch run.diagnose run.logs run.logLink
 secrets.inventory accounts.inventory models.list settings.read cli.version
-environment.report installation.list coordinator.status coordinator.show
-coordinator.intents managed.status policy.show repos.ls repos.status seats.read
-members.list apply.pending"
-# The two lists are matched with spaces around a name, so a list wrapped across
-# lines has to be one line of spaces by the time anything looks at it.
+environment.report installation.list orchestrator.map managed.status policy.show
+repos.ls repos.status seats.read members.list apply.pending runs.stream
+spend.stream budget.stream whoami image.catalog.ls recipes.ls setup.plan"
 READ_OPS=$(printf '%s' "$READ_OPS" | tr '\n' ' ')
 
-# The rows whose child does not end by itself: `watch --json` and
-# `graph --watch --json` are feeds, so what is measured for them is the time to
-# the first line and the child is killed after --watch-seconds. A feed that says
-# nothing inside that window is reported as a lower bound rather than a time.
-STREAM_OPS="live.watch graph.watch"
+# Reads the pass does not spawn, by operation name, because the word they read
+# is the one the console's own add form supplies -- a model id, an image name
+# and its definition -- and a guessed value would put a word on the wire that no
+# operator ever typed. They are reads and not writes (`--dry-run` writes no
+# config, no published node and no saved step; `internal/cli/models_add.go`),
+# so they are named here rather than in WRITE_OPS, and the closed check still
+# covers them: moving one into READ_OPS without an argument would spawn it.
+SKIP_OPS="models.add.plan image.add.plan"
+SKIP_OPS=$(printf '%s' "$SKIP_OPS" | tr '\n' ' ')
+
+# skip_reason: why a row of SKIP_OPS is not spawned, one line per row.
+skip_reason() {
+  case "$1" in
+  models.add.plan) printf '%s' "it is a read, and the model id it takes is the word the console's add form supplies -- this check will not guess one" ;;
+  image.add.plan) printf '%s' "it is a read, and the image name and definition it takes are the words the console's add form supplies -- this check will not guess one" ;;
+  *) printf '%s' "it is a read this check cannot spawn" ;;
+  esac
+}
+
+# The rows whose child does not end by itself: `watch --json`,
+# `graph --watch --json` and the three `--stream` reads are feeds, so what is
+# measured for them is the time to the first line and the child is killed after
+# --watch-seconds. A feed that says nothing inside that window is reported as a
+# lower bound rather than a time.
+STREAM_OPS="live.watch graph.watch runs.stream spend.stream budget.stream"
 
 # The floor the table's read count is held to: the table has always named more
 # reads than this, so a parse that finds fewer has stopped reading the table
@@ -125,16 +158,20 @@ STUB_SLEEP_THIRD=${CHECK711_STUB_SLEEP_THIRD:-0.20}
 STUB_SLEEP_REST=${CHECK711_STUB_SLEEP_REST:-0.02}
 STUB_BYTES_SLOWEST=${CHECK711_STUB_BYTES_SLOWEST:-3000}
 STUB_BYTES_REST=${CHECK711_STUB_BYTES_REST:-200}
-# The SPAWN_COMMANDS table's three write rows -- operation and the argv this pass
-# would spawn for each of them -- frozen here for --self-test to hold the pass to
-# never running one. They are written out rather than read from WRITE_OPS on
-# purpose: a check that took its expectation from the list a mistake edits would
-# pass whatever that list said, and moving these three into READ_OPS while
-# emptying WRITE_OPS spawns all three while every other check here still passes.
+# The SPAWN_COMMANDS table's write rows -- operation and the argv this pass would
+# spawn for each of them -- frozen here for --self-test to hold the pass to never
+# running one. They are written out rather than read from WRITE_OPS on purpose: a
+# check that took its expectation from the list a mistake edits would pass
+# whatever that list said, and moving one of these into READ_OPS while emptying
+# WRITE_OPS spawns it while every other check here still passes.
 # (The argv are the self-test's own: it adds no --project, no --config, no --set.)
 STUB_WRITE_ARGV="settings.edit|settings
 roadmap.move|coordinator roadmap move --json
-run.launch|run --task-file - --json"
+run.launch|run --task-file - --json
+models.add|models add --no-apply
+image.add|image add --no-apply
+setup.apply|setup --answers-file - --events --json
+fleet.halt|budget kill --all"
 
 STUB_DISPLAY_SLOWEST="runs ls --json"
 STUB_DISPLAY_SECOND="report --json"
@@ -208,6 +245,8 @@ scratch_up() {
   chmod 700 "$SCRATCH"
   : >"$SCRATCH/reads"
   : >"$SCRATCH/writes"
+  : >"$SCRATCH/skips"
+  : >"$SCRATCH/table"
   : >"$SCRATCH/stub.argv"
   : >"$SCRATCH/results"
   : >"$SCRATCH/ranking"
@@ -333,14 +372,16 @@ table_rows() {
 }
 
 # read_table fills $SCRATCH/reads with one line per read: operation|words|takes.
-# The rows come from spawn.ts and the classification comes from the two lists
-# above, and both halves are checked: a table row neither list names stops the
-# script, and a read the table no longer holds stops it too, because a list that
-# has drifted from the table would time the wrong thing quietly.
+# The rows come from spawn.ts and the classification comes from the three lists
+# above, and both halves are checked: a table row no list names stops the script
+# (naming the row), and a name a list holds and the table no longer does stops it
+# too (naming the row and the list), because a list that has drifted from the
+# table would time the wrong thing quietly.
 read_table() {
   [ -f "$SPAWN_TS" ] \
     || die "Check 711 stopped: $SPAWN_TS is not there, and the reads it times are the rows of its SPAWN_COMMANDS table. Run this script from a checkout of this repository"
-  local op words takes kind name rows=0
+  local op words takes kind list name rows=0
+  table_rows >"$SCRATCH/table"
   while IFS='|' read -r op words takes; do
     [ -n "$op" ] || continue
     [ -n "$words" ] || die "Check 711 stopped: the table's row for $op carries no command words, so there is nothing to run"
@@ -348,6 +389,9 @@ read_table() {
     case " $READ_OPS " in *" $op "*) kind=read ;; esac
     if [ "$kind" = unknown ]; then
       case " $WRITE_OPS " in *" $op "*) kind=write ;; esac
+    fi
+    if [ "$kind" = unknown ]; then
+      case " $SKIP_OPS " in *" $op "*) kind=skip ;; esac
     fi
     case "$kind" in
     read)
@@ -361,18 +405,27 @@ read_table() {
       printf '%s|%s|%s\n' "$op" "$words" "$takes" >>"$SCRATCH/writes"
       say "skipping $op: it is a write row of the table, and this check reads only"
       ;;
+    skip)
+      printf '%s|%s|%s\n' "$op" "$words" "$takes" >>"$SCRATCH/skips"
+      say "skipping $op: $(skip_reason "$op")"
+      ;;
     *)
-      die "Check 711 stopped: the table has a row this script does not know ($op). The reads it times are a closed list: add the row to READ_OPS if it changes nothing, or to WRITE_OPS if it writes, and run it again -- a new row is a new command, and this check must never spawn a write by accident"
+      die "Check 711 stopped: the table has a row ($op) that none of this script's lists names. The reads it times are a closed list: add $op to READ_OPS if it changes nothing, to SKIP_OPS if it reads an argument only the console can supply, or to WRITE_OPS if it writes, and run it again -- a new row is a new command, and this check must never spawn a write by accident"
       ;;
     esac
-  done < <(table_rows)
+  done <"$SCRATCH/table"
   [ "$rows" -ge "$MIN_READS" ] \
     || die "Check 711 stopped: the SPAWN_COMMANDS table in $SPAWN_TS named only $rows reads and this script has always found at least $MIN_READS, so the parse above is no longer reading the whole table and a shape change is what stopped it"
-  for name in $READ_OPS; do
-    grep -q "^$name|" "$SCRATCH/reads" \
-      || die "Check 711 stopped: $name is on the list of reads this script times and the table has no such row. The two have drifted, and the read would be timed as nothing: fix the list, or the table"
+  # A name a list holds and the table does not is the other direction of the
+  # drift, and it names the row so the fix is one edit: the table lost it, or the
+  # list kept it.
+  for list in READ_OPS WRITE_OPS SKIP_OPS; do
+    for name in ${!list}; do
+      grep -q "^$name|" "$SCRATCH/table" \
+        || die "Check 711 stopped: $name is on $list and the SPAWN_COMMANDS table has no such row. The list and the table have drifted, and the row would be timed as nothing or spawned as the wrong kind: remove $name from $list, or put the row back in the table"
+    done
   done
-  say "reads: $rows rows of $SPAWN_TS (the writes $(printf '%s' "$WRITE_OPS" | tr ' ' ',') are skipped by name)"
+  say "reads: $rows rows of $SPAWN_TS (the writes $(printf '%s' "$WRITE_OPS" | tr ' ' ',') are skipped by name, and so are the reads $(printf '%s' "$SKIP_OPS" | tr ' ' ','))"
 }
 
 # ------------------------------------------------------------------ the runner
@@ -626,14 +679,18 @@ if [ -n "${CHECK711_STUB_LOG:-}" ]; then
 fi
 sleep_seconds="${CHECK711_STUB_SLEEP_REST:-0.02}"
 payload_bytes="${CHECK711_STUB_BYTES_REST:-200}"
-case "${1:-} ${2:-}" in
-'version ') printf 'stub\n'; exit 0 ;;
-'runs ls')
+# The whole argv, exactly: the three slow rows share a command path with the
+# three feeds added later (`runs ls --json` beside `runs ls --stream --json`, and
+# the two `budget show` and `report` pairs), so a match on the first two words
+# would sleep the slow time for a stream the ranking below does not expect there.
+case "$*" in
+version) printf 'stub\n'; exit 0 ;;
+'runs ls --json')
   sleep_seconds="${CHECK711_STUB_SLEEP_SLOWEST:-0.30}"
   payload_bytes="${CHECK711_STUB_BYTES_SLOWEST:-3000}"
   ;;
 'report --json') sleep_seconds="${CHECK711_STUB_SLEEP_SECOND:-0.25}" ;;
-'budget show') sleep_seconds="${CHECK711_STUB_SLEEP_THIRD:-0.20}" ;;
+'budget show --json') sleep_seconds="${CHECK711_STUB_SLEEP_THIRD:-0.20}" ;;
 esac
 sleep "$sleep_seconds"
 printf '%s' "$(head -c "$payload_bytes" /dev/zero | tr '\0' '#')"
@@ -725,12 +782,13 @@ self_test_verdict() {
 # self_test_read_only holds the script's central claim -- this pass reads, and the
 # table's write rows are never spawned -- to what the pass actually did. The stub
 # logs every argv it was handed, and each one is held to three things: not one of
-# the three write rows' argv (STUB_WRITE_ARGV, frozen above so the check cannot
-# read its expectation from the list the mistake would edit), the argv of a row
-# the table holds, and a row the lists agree is a read. Without this the guard is
-# a claim nothing tests: moving `settings.edit`, `roadmap.move` and `run.launch`
-# into READ_OPS and emptying WRITE_OPS spawns all three and leaves the ranking
-# checks above passing exactly as they were.
+# the write rows' argv (STUB_WRITE_ARGV, frozen above so the check cannot read its
+# expectation from the list the mistake would edit), the argv of a row the table
+# holds, and a row the lists agree is a read. A row named in SKIP_OPS is held to
+# the opposite: the stub must never have been handed its argv. Without this the
+# guard is a claim nothing tests: moving `settings.edit`, `roadmap.move` or
+# `run.launch` into READ_OPS and emptying WRITE_OPS spawns it and leaves the
+# ranking checks above passing exactly as they were.
 self_test_read_only() {
   local logged matched name argv_words wop rop rwords rtakes wwords wtakes
   if [ ! -s "$SCRATCH/stub.argv" ]; then
@@ -783,6 +841,24 @@ self_test_read_only() {
     case " $READ_OPS " in
     *" $wop "*) self_fail "$wop is on both lists: read_table checks the reads first, so a shared name is spawned as a read whatever the write list says" ;;
     esac
+    case " $SKIP_OPS " in
+    *" $wop "*) self_fail "$wop is on WRITE_OPS and SKIP_OPS: a write is skipped, never spawned, so naming it as a read this pass cannot spawn only hides it" ;;
+    esac
+  done
+  for name in $SKIP_OPS; do
+    case " $READ_OPS " in
+    *" $name "*) self_fail "$name is on READ_OPS and SKIP_OPS: read_table checks the reads first, so a name in both is spawned without the argument it needs" ;;
+    esac
+    # A skipped row's words are only ever read out of the table, never run: the
+    # stub being handed one is the pass spawning a row it named as no-spawn.
+    while IFS='|' read -r sop swords stakes; do
+      [ -n "$sop" ] || continue
+      [ "$sop" = "$name" ] || continue
+      fill_argv "$swords" "$stakes"
+      if grep -qxF "${ARGV[*]}" "$SCRATCH/stub.argv"; then
+        self_fail "$name is a SKIP_OPS row and the stub was run as '${ARGV[*]}': a row named as one this pass cannot spawn must never be spawned"
+      fi
+    done <"$SCRATCH/skips"
   done
 }
 

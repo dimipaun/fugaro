@@ -313,6 +313,10 @@ var doctorActionableInfoIDs = map[string]bool{
 	// the pointer line alone would hide a command the reader has to run before a
 	// listing means anything.
 	"run-index-incomplete": true,
+	// A pause past its resume time with nothing resuming it: a chain that is
+	// held for good, whose one fix is `fugaro resume` — a launch, not a repair,
+	// so no part of the installation is wrong and this is never a failure.
+	"pause-overdue": true,
 }
 
 // doctorClassOf is the classification, and it is the only place a class is

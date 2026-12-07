@@ -27,9 +27,13 @@ $ bash scripts/console-read-timings.sh | tee /tmp/check-711-$(date +%F).txt
 ```
 
 It reads only. Every read it spawns is one the console itself spawns, taken from the `SPAWN_COMMANDS` table in
-`console/src/main/spawn.ts` together with the `--project` the console puts on that row, and the table's three
-write rows (`settings.edit`, `roadmap.move`, `run.launch`) are skipped by name. Nothing is written outside a
-temporary directory, no child gets a stdin, and nothing is confirmed or retried.
+`console/src/main/spawn.ts` together with the `--project` the console puts on that row, and the table's write rows
+(`settings.edit`, `roadmap.move`, `run.launch`, `models.add`, `image.add`, `setup.apply`, `fleet.halt`) are
+skipped by name. So are the two plan rows whose one argument only the console's own add form can supply
+(`models.add.plan`, `image.add.plan`: the model id, and the image name and definition): they are reads, because
+`--dry-run` writes no config, no published node and no saved step, but the pass will not put a guessed value on
+the wire, so it names them as skipped instead. Nothing is written outside a temporary directory, no child gets a
+stdin, and nothing is confirmed or retried.
 
 ## What it does
 
@@ -39,9 +43,10 @@ for "first loads show rows progressively"; warm is the number that matters for t
 renders in well under a second".
 
 Every read is bounded, because a read that hangs is itself a finding: an ordinary one is killed at
-`--limit-seconds` (90 by default, the `READ_TIMEOUT_MS` the console gives its own reads) and the two feeds
-(`watch --json`, `graph --watch --json`) at `--watch-seconds` (5), the window their first line is waited for in.
-Neither is a prompt and nothing waits for an answer: a read the bound ended is reported as that bound.
+`--limit-seconds` (90 by default, the `READ_TIMEOUT_MS` the console gives its own reads) and the five feeds
+(`watch --json`, `graph --watch --json`, and the three `--stream` reads `runs ls`, `report` and `budget show`) at
+`--watch-seconds` (5), the window their first line is waited for in. Neither is a prompt and nothing waits for an
+answer: a read the bound ended is reported as that bound.
 
 The reads that need a run id (`run.diagnose`, `run.logs`, `run.logLink`) answer a refusal unless the pass is given
 one — see `--set` below. A refusal is a row of the table like any other, and it is printed as one.
@@ -51,7 +56,7 @@ one — see `--set` below. A refusal is a row of the table like any other, and i
 ```text
 binary:       fugaro (dev)
 installation: the CLI's own default (the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config)
-reads run:    29 (cold, then warm, in the table's own order)
+reads run:    34 (cold, then warm, in the table's own order)
 
 READ                                                          COLD      WARM      BYTES  NOTE
 runs ls --json                                              1.842s    0.612s     184320
@@ -112,8 +117,24 @@ the biggest payload is ranked with the row that printed it. That is the part tha
 a ranking that is not sorted fails it.
 
 It holds the read-only promise above to what the pass did, too. The stub logs every argv it is handed, and the
-self-test fails if any of them is one of the table's three write rows' own argv (`settings`, `coordinator roadmap
-move --json`, `run --task-file - --json`), or if a write row reached the pass as a read. Those three are written
-out in the test rather than read from the script's own list of writes, because a check that took its expectation
-from the list a mistake edits would pass whatever that list said. The timings themselves cannot be: they are facts about your installation,
-which is why this document exists, and why the plan asks you to run it twice.
+self-test fails if any of them is one of the table's seven write rows' own argv (`settings`, `coordinator roadmap
+move --json`, `run --task-file - --json`, `models add --no-apply`, `image add --no-apply`, `setup --answers-file -
+--events --json`, `budget kill --all`), or if a write row reached the pass as a read. Those seven are written out
+in the test rather than read from the script's own list of writes, because a check that took its expectation from
+the list a mistake edits would pass whatever that list said.
+
+`scripts/console-read-timings_test.sh` is that hermetic half, run by the `scripts` package: it runs the self-test
+against this checkout's own table, so a row the console adds and the script's lists do not name fails the pull
+request that added it rather than the owner's live run — the drift that stopped the pass on 2026-12-06 with
+`the table has a row this script does not know (models.add.plan)`. It drives the same check against copies of the
+table in a temporary directory, in both directions and both halves of the contract: a row no list names stops the
+pass and the stop names the row, a name a list holds and the table has lost stops it the same way, and a write row
+moved onto the read list is caught (the mutation that proves "no write row was spawned" is not vacuous).
+
+The timings themselves cannot be: they are facts about your installation, which is why this document exists, and
+why the plan asks you to run it twice.
+
+## Result, 2026-12-06 (owner, 0.34.4, installation `fugaro`)
+
+34 reads, cold then warm; nothing is cached (warm equals cold). The three slowest by cold time, which decide the `--stream` candidates (D2906): `doctor --json` 78 s (38 KB), `plan status --json` 55 s (311 KB), `seats --json` 17 s (824 bytes); then `runs ls --json` 13 s (424 KB) and `runs stats --json` 7 s. Every other read is under 6 s. Seven rows took no timing: `diagnose`, `logs --json` and `logs --url` need a run ID; `project repos status`, `runs ls --stream` and `setup --plan-only` were refused by their own argument rules.
+

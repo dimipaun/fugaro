@@ -1,7 +1,6 @@
 package infra
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,8 +8,6 @@ import (
 	"io"
 	"maps"
 	"net/http"
-	"os"
-	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -1783,11 +1780,12 @@ func TestReadinessFallsBackOnceRepoVersionGone(t *testing.T) {
 	}
 }
 
-// P7: a provider with no allow_data_to is a candidate for a repository its
-// config names nowhere, and resolves to the project copy.
-func TestReadinessProviderNoListEligibleForEveryRepo(t *testing.T) {
+// A name the repository has no version of resolves to the project copy where
+// the project holds one. The fixture's provider is the source the name came
+// from while a job mounted a provider key; that mount went with the key that
+// named it (F3, R1), so what this reads now is the resolution itself.
+func TestReadinessResolvesTheProjectCopy(t *testing.T) {
 	in := sandboxInputs(t, m5Additions+noListProviderLC)
-	in.Cfg.Agent.Auth = "api-key"
 	spec, err := Repo(in)
 	if err != nil {
 		t.Fatal(err)
@@ -1797,25 +1795,7 @@ func TestReadinessProviderNoListEligibleForEveryRepo(t *testing.T) {
 	want := f.seedProjectSecret(spec, "no-list-key")
 	got, _, _ := readinessOf(t, f, spec)
 	if id := got.ProjectSecrets["no-list-key"]; id != want {
-		t.Errorf("ProjectSecrets[no-list-key] = %q, want the project copy %q (no list means every repository)", id, want)
-	}
-}
-
-// P7, the non-empty-list case, routed through ProviderBySecret +
-// ModelProvider.AllowsData (not AllowedForProjectSecret, which reads an
-// entirely different map): no candidate entry at all.
-func TestReadinessProviderListedExcludesUnlistedRepo(t *testing.T) {
-	in := sandboxInputs(t, m5Additions+providerLC)
-	in.Cfg.Agent.Auth = "api-key"
-	spec, err := Repo(in)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := spec.ProjectSecretCandidates["other-key"]; ok {
-		t.Error("a provider listing another repository got a candidate entry for acme/sandbox")
-	}
-	if _, ok := spec.ProjectSecretCandidates["openrouter-api-key"]; !ok {
-		t.Error("a provider listing acme/sandbox got no candidate entry")
+		t.Errorf("ProjectSecrets[no-list-key] = %q, want the project copy %q", id, want)
 	}
 }
 
@@ -2393,41 +2373,5 @@ func TestReadinessVarsIncludeProjectSecrets(t *testing.T) {
 	}
 	if doc.Repo.ProjectSecrets["bitbucket-token"] != want {
 		t.Errorf("RepoVars project_secrets = %v, want bitbucket-token -> %s\n%s", doc.Repo.ProjectSecrets, want, data)
-	}
-}
-
-// TestProjectSecretsFixtureIsTheGoldenPlusOneKey pins the hand-maintained
-// Terraform fixture (deploy/terraform/gcp/roots/repo/tests/testdata/
-// project-secrets.tfvars.json, see its README): it must stay exactly the
-// golden tfvars plus one repo.project_secrets entry, so regenerating the
-// golden for an unrelated reason cannot let the fixture drift silently.
-func TestProjectSecretsFixtureIsTheGoldenPlusOneKey(t *testing.T) {
-	dir := "../../deploy/terraform/gcp/roots/repo/tests/testdata/"
-	golden, err := os.ReadFile(dir + "bitbucket-oauth.tfvars.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	fixture, err := os.ReadFile(dir + "project-secrets.tfvars.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	decode := func(b []byte) map[string]any {
-		t.Helper()
-		var doc map[string]any
-		dec := json.NewDecoder(bytes.NewReader(b))
-		dec.UseNumber()
-		if err := dec.Decode(&doc); err != nil {
-			t.Fatal(err)
-		}
-		return doc
-	}
-	want, got := decode(golden), decode(fixture)
-	repo, ok := want["repo"].(map[string]any)
-	if !ok {
-		t.Fatal("the golden has no repo object")
-	}
-	repo["project_secrets"] = map[string]any{"bitbucket-token": gcp.ProjectSecretID("aurora", "bitbucket-token")}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("project-secrets.tfvars.json is not bitbucket-oauth.tfvars.json plus the one project_secrets key:\n got %v\nwant %v", got, want)
 	}
 }

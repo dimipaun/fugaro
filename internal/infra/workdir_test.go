@@ -1,6 +1,7 @@
 package infra
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -157,5 +158,33 @@ func TestFirebaseWorkdir(t *testing.T) {
 	}
 	if StatePrefixFirebase == StatePrefixInstallation || strings.HasPrefix(StatePrefixFirebase, StatePrefixRepos) {
 		t.Error("the Firebase state shares a prefix with another root's")
+	}
+}
+
+// TestReuseWorkdirRefusesASymlink: the tree the retirement opens is one this
+// binary did not write, so it is read the way CopyRoot reads one — a plan
+// reads the root's own files, and a symlink under it is a file somewhere else.
+// A missing tree stays ErrNoTree: that one is a machine that never ran the
+// release behind (D3457), not a refusal.
+func TestReuseWorkdirRefusesASymlink(t *testing.T) {
+	dir := t.TempDir()
+	tree := filepath.Join(dir, "gcp", "roots", "repo")
+	if err := os.MkdirAll(tree, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tree, "main.tf"), []byte(""), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReuseWorkdir(dir, "repo"); err != nil {
+		t.Fatalf("a plain tree was refused: %v", err)
+	}
+	if err := os.Symlink(filepath.Join(t.TempDir(), "elsewhere.tf"), filepath.Join(tree, "swapped.tf")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReuseWorkdir(dir, "repo"); err == nil {
+		t.Error("a symlink under the tree was planned and applied like the root's own file")
+	}
+	if _, err := ReuseWorkdir(t.TempDir(), "repo"); !errors.Is(err, ErrNoTree) {
+		t.Errorf("a workdir with no tree = %v, want ErrNoTree", err)
 	}
 }

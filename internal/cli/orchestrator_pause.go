@@ -167,7 +167,7 @@ func (r *orchestratorPauseReader) resumedBy(ctx context.Context, slug, run strin
 	// (pauseLookupWith): it reads the same node again for the instant the scan
 	// is bounded by, which is one read on a pause that is due and no read at all
 	// on one that is not.
-	m := resumersOf(ctx, r.b.env, task.Ref{Slug: slug, RunID: run}, pauseLookupWith(ctx, r.db, r.warn), r.warn)
+	m := resumersOf(ctx, r.b.env.bucket, task.Ref{Slug: slug, RunID: run}, pauseLookupWith(ctx, r.db, r.warn), r.warn)
 	return m[pauseRowKey(slug, run)]
 }
 

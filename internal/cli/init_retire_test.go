@@ -187,6 +187,10 @@ func newRetireRig(t *testing.T, o retireOpts) *retireRig {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The tree the release behind wrote into the repository's own workdir: the
+	// retirement opens that copy and never one this binary rebuilds (UO6), and
+	// this rig's terraform is scripted, so the tree only has to be there.
+	seedRepoRootWorkdir(t, slug, repoRootTreeFiles())
 	// Both of the repository root's reads are scripted under "repo" -- the
 	// root terraform runs in -- so the plain "show" key keeps answering the
 	// installation root the way repoReady left it: a state, not a plan.
@@ -583,20 +587,16 @@ func TestPrintRetirementsCountsALiveVariantsJobAsRemoved(t *testing.T) {
 }
 
 // A run that applied its retirement and then ended before the API delete --
-// a failure in the secret versions, the build resolution, the builds or the
-// re-plan -- owes the user the addresses the state removal took out: they
-// are alive in GCP with nothing managing them, and the delete is the step
-// that never ran. Saying nothing there is what design §6 forbids (review
-// round 2, M-B). A run that never applied prints nothing at all.
-func TestRetireLeftoverNamesWhatAStopBeforeTheAPIDeleteOwes(t *testing.T) {
+// a failure in the destroy plan's own steps -- owes the user the addresses the
+// state removal took out: they are alive in GCP with nothing managing them,
+// and the delete is the step that never ran. Saying nothing there is what
+// design §6 forbids (review round 2, M-B).
+func TestRetireResidueNamesWhatAStopBeforeTheAPIDeleteOwes(t *testing.T) {
 	spec := infra.RepoSpec{Name: "acme-sandbox", GCPProject: initProject, Region: "us-east5"}
-	boom := errors.New("the secret versions could not be read")
 	var out strings.Builder
 	r := &initRun{w: &out, retireApplied: true, retireRemoved: []string{retireJobAddr},
 		retireSet: []infra.Retirement{{Address: retireJobAddr, Kind: "workflow job", Job: retireJobName, Region: "us-east5"}}}
-	if err := r.retireLeftover(spec, boom); err != boom {
-		t.Fatalf("retireLeftover = %v, want the failure it was given", err)
-	}
+	r.retireResidue(spec, r.retireSet, r.retireRemoved)
 	text := out.String()
 	for _, want := range []string{
 		retireJobAddr, "this address is alive in GCP with nothing managing it",
@@ -606,13 +606,11 @@ func TestRetireLeftoverNamesWhatAStopBeforeTheAPIDeleteOwes(t *testing.T) {
 			t.Errorf("the stop before the API delete does not say %q:\n%s", want, text)
 		}
 	}
-	// Nothing applied: nothing is alive and unmanaged, so nothing is said.
+	// Nothing left the state: nothing is alive and unmanaged, so nothing is said.
 	var quiet strings.Builder
-	if err := (&initRun{w: &quiet}).retireLeftover(spec, boom); err != boom {
-		t.Errorf("retireLeftover = %v, want the failure it was given", err)
-	}
+	(&initRun{w: &quiet}).retireResidue(spec, r.retireSet, nil)
 	if quiet.Len() != 0 {
-		t.Errorf("a run that never applied named a residue: %s", quiet.String())
+		t.Errorf("a run with no removed address named a residue: %s", quiet.String())
 	}
 }
 

@@ -33,7 +33,6 @@ stages:
 $ fugaro accounts alias set reviewer team-b
 alias     reviewer          team-a -> team-b
 publish   policy node       claude_account_stages.review = team-b
-deploy    jobs              no change (team-b's job exists)
 New launches use team-b. Runs already launched keep the account they launched with.
 ```
 

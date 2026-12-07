@@ -216,7 +216,7 @@ func TestEveryReaderDropsLiftedKeys(t *testing.T) {
 	})
 
 	t.Run("agentAtRef (run.go)", func(t *testing.T) {
-		agent, _, ok := agentAtRef(ctx, env, "acme/other", "main")
+		agent, ok := agentAtRef(ctx, "acme/other", "main")
 		if !ok {
 			t.Fatal("agentAtRef read no agent block at the ref")
 		}

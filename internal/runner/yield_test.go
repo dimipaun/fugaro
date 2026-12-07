@@ -548,8 +548,9 @@ func TestYieldNeverCrossesAccounts(t *testing.T) {
 	if len(rows) != 2 {
 		t.Fatalf("the record has %d implement rows, want the stopped segment and its resume: %v", len(rows), stageNames(rec))
 	}
-	if rows[0].ServedBy == "" || rows[0].ServedBy != rows[1].ServedBy {
-		t.Fatalf("the two segments were served by %q and %q, want one credential", rows[0].ServedBy, rows[1].ServedBy)
+	if rows[0].ServedBy != rows[1].ServedBy {
+		t.Fatalf("the two segments were served by %q and %q, want one served-by (RA14: the run names no credential of its own, so both are \"\")",
+			rows[0].ServedBy, rows[1].ServedBy)
 	}
 	for _, k := range []string{"ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"} {
 		if a, b := envValue(h.agent.calls[0].Env, k), envValue(h.agent.calls[1].Env, k); a != b {

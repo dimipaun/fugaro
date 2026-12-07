@@ -154,6 +154,11 @@ func newEnrolledRootsRig(t *testing.T, o enrolledRootsOpts) *enrolledRootsRig {
 			label = l
 		}
 		writeRepoStateObject(t, r, slug, repoRootStateDoc(t, slug))
+		// The tree the release behind wrote into that repository's own workdir:
+		// the retirement opens that copy and never one this binary rebuilds
+		// (UO6), and this rig's terraform is scripted, so the tree only has to be
+		// there.
+		seedRepoRootWorkdir(t, slug, repoRootTreeFiles())
 		r.run.SetJob(enrolledJobName(slug), map[string]string{
 			gcp.LabelManaged: gcp.ManagedValue, gcp.LabelRepo: label, gcp.LabelWorkflow: "app",
 		}, "us-east5-docker.pkg.dev/proj-1234/fugaro/"+slug+"-app:1")
