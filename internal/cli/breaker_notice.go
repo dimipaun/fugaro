@@ -98,18 +98,18 @@ func lsStalled(rows []runview.Row, now time.Time) bool {
 // lsBreakerNotice reads this machine's cached brief for the project's own
 // orchestrator — the same local file the orchestrator skill's session-start
 // print reads, never the node — and returns the one line to print when an
-// unanswered breaker question is holding it. It is the only read runs ls makes
-// for this: the listing already reaches no orchestrator node, and this adds
-// none, so a machine with no cache answers with the cause and the caller skips
-// the line in silence.
-func lsBreakerNotice(project string, now time.Time) (line, cause string) {
+// unanswered breaker question is holding it, and "" when there is none to
+// print. It is the only read runs ls makes for this: the listing already
+// reaches no orchestrator node and this adds none, so a machine with no cache
+// skips in silence rather than reporting a file it does not have.
+func lsBreakerNotice(project string, now time.Time) string {
 	c, _, err := readOrchestratorBriefCache(os.Getenv, project)
 	if err != nil {
-		return "", oneLine(err.Error())
+		return ""
 	}
 	_, at, ok := orchestrator.ParseBreakerBrief(c.Brief)
 	if !ok {
-		return "", ""
+		return ""
 	}
-	return breakerNotice(orchestrator.BreakerAgeWords(now, at)), ""
+	return breakerNotice(orchestrator.BreakerAgeWords(now, at))
 }

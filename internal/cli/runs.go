@@ -540,19 +540,17 @@ func runLs(cmd *cobra.Command, o *lsOptions) error {
 		// its stalled work is stalled, so the one line that says so is printed
 		// beside the rows: on stderr for a person, in the document's notes for
 		// --json. It reads only this machine's cached brief — the reader adds no
-		// network call — and a machine with no cache skips in silence.
+		// network call — and a machine with no cache, or a cache with no breaker
+		// line, skips in silence: the listing's notes are about its own runs,
+		// never about a file this machine happens not to have.
 		warns := warnings
 		if lsStalled(read.rows, now) {
-			line, cause := lsBreakerNotice(env.lc.Name, now)
-			switch {
-			case o.asJSON:
-				if line != "" {
+			if line := lsBreakerNotice(env.lc.Name, now); line != "" {
+				if o.asJSON {
 					warns = append(append([]string{}, warnings...), line)
-				} else if cause != "" {
-					warns = append(append([]string{}, warnings...), "note: whether a breaker is holding the orchestrator could not be read: "+cause)
+				} else {
+					lsNotef(cmd.ErrOrStderr(), "%s\n", line)
 				}
-			case line != "":
-				lsNotef(cmd.ErrOrStderr(), "%s\n", line)
 			}
 		}
 		if o.stream {
