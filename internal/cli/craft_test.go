@@ -564,12 +564,10 @@ agent:
     security-review: {model: claude-opus-4-1}
 `
 
-// craftRepoUnpricedModelYAML is the same accepted file without an agent.auth of
-// its own -- the project layer answers that, which is the arm's subject -- under
-// a mode that prices (observe) and naming a model no price row covers. It is
-// the one shape in which the price gate is visible: a run under a mode that
-// prices and an auth with a gateway would refuse this model, and a run whose
-// project answered oauth would charge nothing for it.
+// craftRepoUnpricedModelYAML is the same accepted file under a mode that prices
+// (observe) and naming a model no price row covers. It is the one shape in which
+// the price gate is visible: a run with a gateway refuses this model, and every
+// run has a gateway now (R1).
 const craftRepoUnpricedModelYAML = `version: 1
 project: aurora
 gcp_project: aurora-gcp

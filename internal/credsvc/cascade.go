@@ -667,10 +667,24 @@ func admittedReviewCredential(c creds.Credential, admitted map[string]bool) bool
 //     than the policy — two concurrent publishes are a multi-path patch with
 //     no compare-and-set, and a node can be edited by hand;
 //   - the shared node's accounts.<name>.allow_repos says the account itself is
-//     offered to this repository;
+//     offered to this repository. It is the account's own statement of where
+//     its token may go (D3), and it is the whole of what admits a pool member
+//     to a repository: the pool lists accounts, and an account the repository's
+//     own allow-list covers is one its runs may be served by.
 //   - the shared node's allow_repos says the project admits the repository at
 //     all. That is the leg that closes the `project repos rm` gap, which
 //     removes a repository from the allow-list and does not touch its child.
+//
+// The repository's child is derived from the accounts block's own allow_repos
+// (repoAdmissions) and NEVER from a profile's claude_accounts: the profile's
+// list stopped being an input here on 2026-12-06, when a pool listing two
+// accounts whose own allow_repos both covered the repository offered one of
+// them and dropped the other as not_admitted, because the profile named only
+// the first. A profile is CPU and memory and nothing else
+// (docs/job-model/spec.md, model 1), and which account a run may be served by
+// is the account's own allow-list's to say. A profile that still carries
+// claude_accounts is read and ignored, never refused: a document a separately
+// deployed binary wrote is read, not rejected.
 //
 // An absent child is an empty admission, never an error: a repository whose
 // administrator has admitted it to nothing is admitted to nothing. An
@@ -678,25 +692,6 @@ func admittedReviewCredential(c creds.Credential, admitted map[string]bool) bool
 // turned one into an empty set would hand tier A to nobody, which is the same
 // answer by luck and the wrong one by construction (fail closed is a refusal,
 // not a silent nothing).
-//
-// A shared caller is narrowed once more, and that narrowing is the class's
-// whole difference on the model path (B5.1): the account it may be served by is
-// one of the PROFILE's, read live from the published node the row names
-// (projectpolicy.ProjectJobAccounts over the profile's job profile, spelled the
-// way the accounts block spells the default). A shared job exists so that one
-// job serves a profile's repositories, and what it may be served is what that
-// profile is for — the account axis and nothing wider. A profile that lists NO
-// account narrows nothing: it is the profile every installation has (the
-// no-account job of the axis, config.JobProfile.ClaudeAccounts' own reading of
-// an empty list), and reading its empty list as an empty admission is what took
-// every account away from every run of it (the 2026-11-28 outage). The other
-// two classes are unchanged: a repository caller's list is the bundle narrowed
-// by the repository's own admission, and a review caller's is decided before
-// this function is ever reached (offeringsForReview).
-//
-// The profile is the identity's own — id.Profile, which only a shared caller
-// carries and which the verifier read from this service's own row — and never
-// anything the caller sent (G21, spec §2.1).
 //
 // The policy all three facts are read from is the call's SCOPE's (R1) and not
 // this server's configuration: the installation's own published node for a call
@@ -744,10 +739,10 @@ func (s *Server) admittedAccounts(ctx context.Context, id Identity, canonical st
 		// (pairReview), the call is offered it (candidatesFor) and its verdict is
 		// signed under it (verdict.go's sign) — so the admission is the resolved
 		// name's and never the spelling's own: the entry under the spelling is
-		// made the resolved account's answer, present where all three legs admit
-		// that account and gone where they do not. Left standing, the spelling's
-		// own entry would admit a caller by an accounts-block entry — its own
-		// allow_repos — that the account it is then served as never held.
+		// made the resolved account's answer, present where the account's own
+		// allow-list admits it and gone where it does not. Left standing, the
+		// spelling's own entry would admit a caller by an accounts-block entry
+		// that the account it is then served as never held.
 		if ra, ok := s.reviewAccount(id.JobAccount); ok {
 			if name := reviewAccountName(shared, ra.Account); name != ra.Account {
 				if out[name] {
@@ -758,53 +753,7 @@ func (s *Server) admittedAccounts(ctx context.Context, id Identity, canonical st
 			}
 		}
 	}
-	if id.JobClass != ClassShared {
-		return out, nil
-	}
-	profile, err := shared.ProfileFor(id.Profile)
-	if err != nil {
-		// The row names a profile the published node does not define: the
-		// service's configuration and the project's own document disagree, and
-		// the account axis cannot be answered from a profile nobody defines —
-		// so it is a refusal (fail closed), not an empty set.
-		return nil, fmt.Errorf("%w: the calling job's profile is not one the project's policy defines", err)
-	}
-	// A profile that lists no account does not narrow: it is a job deployed to
-	// serve its repositories and stating nothing about which account they go out
-	// on, and reading its empty list as an empty admission took every account away
-	// from every run of it (the 2026-11-28 outage). Only a profile that names an
-	// account narrows to the accounts it names.
-	if len(profile.ClaudeAccounts) == 0 {
-		return out, nil
-	}
-	for name := range out {
-		if !slices.Contains(profileAccounts(profile), name) {
-			delete(out, name)
-		}
-	}
 	return out, nil
-}
-
-// profileAccounts is the account axis of one published profile, spelled the way
-// the policy's accounts block spells an account: config.ProjectJobAccounts
-// answers the job-name axis, where the no-account job is the empty string, and
-// the accounts block spells that same account as the default one
-// (config.ReviewVariantAccount is the one spelling of the pair, and it is
-// config's rather than a second copy here).
-//
-// The two sentinels travel with it: a profile that lists the Anthropic key or
-// the provider key names a job that holds that credential instead of an OAuth
-// token, and admitting those names for such a profile is what lets the
-// credential its own job holds be selected (ProjectJobTokenAccount's rule,
-// read in the other direction). A profile that lists neither never admits
-// them, because the list is the profile's own.
-func profileAccounts(profile projectpolicy.Profile) []string {
-	names := config.ProjectJobAccounts(profile.JobProfile)
-	out := make([]string, 0, len(names))
-	for _, name := range names {
-		out = append(out, config.ReviewVariantAccount(name))
-	}
-	return out
 }
 
 // settingsOf is the published policy as creds.Select enforces it. Every

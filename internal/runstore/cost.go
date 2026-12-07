@@ -158,13 +158,11 @@ type ModelTokenCounts struct {
 	CacheWrite1h int64 `json:"cache_write_1h"`
 }
 
-// ModelBasis is the basis for an agent.auth mode.
-func ModelBasis(auth string) string {
-	if auth == "oauth" {
-		return BasisSubscription
-	}
-	return BasisAPIList
-}
+// ModelBasis is the basis a new record costs against: the list-price one every
+// run takes now that a repository has no auth mode (RA14, D3767). The
+// subscription basis stays for records written before that, which a reader
+// reaches through Cost.ModelBasis (Cost.ModelSubscriptionUSD, Cost.AllNotional).
+func ModelBasis() string { return BasisAPIList }
 
 // NewCost builds a Cost with an estimated compute figure. TotalUSD counts
 // only billed dollars, rounded to the cent: a subscription's model figure

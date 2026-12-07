@@ -35,6 +35,7 @@ var tailStepNames = []string{
 	"Publishing the project's admins",
 	"Copying workflow secrets",
 	"Writing the installation's locations",
+	"Recording the credentials service's first deploy",
 	tailStepSummary,
 	"Folding the checkout's backlog",
 	"Rebuilding the run index",

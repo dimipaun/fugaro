@@ -20,6 +20,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/imagecheck"
+	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/pricing/catalog"
@@ -974,14 +975,15 @@ func TestDoctorOfflineImageConfigNamesOnlyComparedWorkflows(t *testing.T) {
 		}
 	}
 	// The count on the screen is the checks that exist: cli-version, the three
-	// policy checks and the two per-repository notice checks are the only other
-	// skips this rig has (base-image answers from the local config).
+	// policy checks, the two per-repository notice checks and the orchestrator
+	// breaker check are the only other skips this rig has (base-image answers
+	// from the local config).
 	view, _, err := execute(t, "doctor", "--offline")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, view)
 	}
-	if !strings.Contains(view, "7 checks not run by `--offline`") {
-		t.Errorf("the default view does not count exactly the seven skipped checks:\n%s", view)
+	if !strings.Contains(view, "8 checks not run by `--offline`") {
+		t.Errorf("the default view does not count exactly the eight skipped checks:\n%s", view)
 	}
 }
 
@@ -3003,10 +3005,10 @@ func TestDoctorProjectAccountStored(t *testing.T) {
 		}
 	}
 	// The default account's reach is the sentence this check owes the owner: its
-	// token is served to every run of the profile's jobs, so a run whose
-	// agent.auth is not oauth still holds it (D5, SECURITY.md's residual), and
-	// doctor states it rather than gating it.
-	if !strings.Contains(c.Problem, "served to every run of the profile's jobs") || !strings.Contains(c.Problem, "agent.auth is not oauth") {
+	// token is served to every run of the profile's jobs, a run that authenticates
+	// with its own credential included (D5, SECURITY.md's residual), and doctor
+	// states it rather than gating it.
+	if !strings.Contains(c.Problem, "served to every run of the profile's jobs") || !strings.Contains(c.Problem, "authenticates with its own credential") {
 		t.Errorf("the problem does not state the default account's reach: %q", c.Problem)
 	}
 	// The named account's fix is the one command that stores it, spelled with
@@ -3240,5 +3242,133 @@ func TestDoctorProjectAccountStoredFailsClosedWhenUnreachable(t *testing.T) {
 	if !strings.Contains(c.Problem, "could not list the project's secrets") ||
 		!strings.Contains(c.Problem, "acme-personal") {
 		t.Fatalf("the warning does not say what could not be checked: %+v", c)
+	}
+}
+
+// TestDoctorPrintsNoAuth: `fugaro doctor` reports no line about the auth a run
+// has (R3, RA6). The check that read `agent.auth` for the Bitbucket line
+// (`authOf`) is gone, and the two checks whose sentences named a mode — the
+// default Claude account's reach (`defaultAccountNote`) and the credentials
+// service's missing grant — now word the same facts without the key, so neither
+// the plain view nor `--json` names `agent.auth`.
+//
+// Two rigs, because the two sentences are printed by different states: the
+// project-account construction (a profile listing the default account, whose
+// token rides the no-account job) and a deployed credentials service that
+// grants this installation's job account nothing.
+func TestDoctorPrintsNoAuth(t *testing.T) {
+	projectAccountRig(t)
+	out, _, _ := execute(t, "doctor")
+	outJSON, _, _ := execute(t, "doctor", "--json")
+	for _, s := range []string{out, outJSON} {
+		if strings.Contains(s, "agent.auth") {
+			t.Errorf("doctor named agent.auth:\n%s", s)
+		}
+	}
+
+	r := newBrokeringRig(t)
+	r.svcs.AddService(infra.CredentialsServiceName)
+	o, _ := r.doctor(t)
+	fired := false
+	for _, c := range o.Checks {
+		if strings.Contains(c.Problem, "grants no roles/run.invoker to") {
+			fired = true
+		}
+		if strings.Contains(c.Problem, "agent.auth") || strings.Contains(c.Fix, "agent.auth") {
+			t.Errorf("check %s named agent.auth: problem %q, fix %q", c.ID, c.Problem, c.Fix)
+		}
+	}
+	if !fired {
+		t.Errorf("the credentials-service check did not fire, so this test read nothing: %+v", o.Checks)
+	}
+}
+
+// doctorReachConfig is the local config the two reach checks read: two
+// repositories enrolled, two named accounts, and one profile and one pool that
+// each name one of them.
+func doctorReachConfig() *localcfg.Config {
+	return &localcfg.Config{
+		Repos: map[string]localcfg.Repo{"acme/aurora": {}, "acme/other": {}},
+		ClaudeAccounts: map[string]config.ClaudeAccount{
+			"belong": {AllowDataTo: []string{"acme/aurora"}},
+			"bmb":    {AllowDataTo: []string{"acme/other"}},
+		},
+		Profiles: map[string]config.JobProfile{
+			"standard": {AllowRepos: []string{"acme/aurora", "acme/other"}, ClaudeAccounts: []string{"bmb"}},
+		},
+		Pools: []config.Pool{{Name: "cascade", Members: []string{"belong", "bmb"}}},
+	}
+}
+
+func TestDoctorNamesAProfileAccountItsAllowListDoesNotCover(t *testing.T) {
+	lc := doctorReachConfig()
+	lc.Pools = nil // the pool check's own line, tested below
+	checks := doctorAccountReachChecks(lc)
+	if len(checks) != 1 {
+		t.Fatalf("want the one profile line, got %+v", checks)
+	}
+	c := checks[0]
+	if c.ID != "profile-account-covered" || c.Severity != "warning" {
+		t.Fatalf("check = %+v", c)
+	}
+	for _, want := range []string{"profiles.standard.claude_accounts", "bmb", "claude_accounts.bmb.allow_data_to", "acme/aurora"} {
+		if !strings.Contains(c.Problem, want) {
+			t.Fatalf("the problem does not name %q: %s", want, c.Problem)
+		}
+	}
+	if !strings.Contains(c.Fix, "accounts allow bmb acme/aurora") {
+		t.Fatalf("the fix is not the one command: %s", c.Fix)
+	}
+}
+
+func TestDoctorNamesAPoolMemberThatAdmitsNoRepository(t *testing.T) {
+	lc := doctorReachConfig()
+	lc.Profiles = nil // the profile check's own line, tested above
+	lc.ClaudeAccounts["belong"] = config.ClaudeAccount{AllowDataTo: []string{"acme/nowhere"}}
+	checks := doctorAccountReachChecks(lc)
+	if len(checks) != 1 {
+		t.Fatalf("want the one pool line, got %+v", checks)
+	}
+	c := checks[0]
+	if c.ID != "pool-member-unadmitted" || c.Severity != "warning" {
+		t.Fatalf("check = %+v", c)
+	}
+	for _, want := range []string{"pools.cascade.members", "belong", "claude_accounts.belong.allow_data_to"} {
+		if !strings.Contains(c.Problem, want) {
+			t.Fatalf("the problem does not name %q: %s", want, c.Problem)
+		}
+	}
+	if !strings.Contains(c.Fix, "accounts allow belong acme/aurora") {
+		t.Fatalf("the fix is not the one command: %s", c.Fix)
+	}
+}
+
+func TestDoctorSaysNothingWhenEveryAccountReaches(t *testing.T) {
+	lc := doctorReachConfig()
+	lc.ClaudeAccounts["bmb"] = config.ClaudeAccount{AllowDataTo: []string{"acme/aurora", "acme/other"}}
+	if checks := doctorAccountReachChecks(lc); len(checks) != 0 {
+		t.Fatalf("a covered config answers nothing: %+v", checks)
+	}
+}
+
+func TestDoctorReachChecksSkipTheAccountsNoBlockDefines(t *testing.T) {
+	lc := doctorReachConfig()
+	// "default" and the axis's non-account values name no claude_accounts entry
+	// of their own (the platform's and the credentials service's credentials),
+	// and an undefined name is the local file's own refusal, not this one's.
+	lc.Profiles["standard"] = config.JobProfile{AllowRepos: []string{"acme/aurora"},
+		ClaudeAccounts: []string{config.DefaultClaudeAccount, config.ProviderKeyAccount, "ghost"}}
+	lc.Pools = nil
+	if checks := doctorAccountReachChecks(lc); len(checks) != 0 {
+		t.Fatalf("want no line, got %+v", checks)
+	}
+}
+
+func TestDoctorReachChecksStaySilentWithNoRepositoryEnrolled(t *testing.T) {
+	lc := doctorReachConfig()
+	lc.Repos = nil
+	lc.Profiles = nil
+	if checks := doctorAccountReachChecks(lc); len(checks) != 0 {
+		t.Fatalf("an empty enrolment answers no pool line: %+v", checks)
 	}
 }

@@ -152,6 +152,15 @@ func New(baseURL string, auth Auth, opts ...Option) (*Client, error) {
 	return c, nil
 }
 
+// Close releases the client's idle connections. The client holds no goroutine
+// of its own — a stream's lives with the context that asked for it — so a
+// caller done with one returns its pooled connections here rather than leaving
+// them to the idle timeout: `fugaro orchestrator run --all` opens a client per
+// project per cycle and hands each back when the loop that opened it returns.
+func (c *Client) Close() {
+	c.hc.CloseIdleConnections()
+}
+
 // ServerNow is the database server's current time: the Date header of the
 // response to the most recently sent request (see observe), advanced by the
 // local monotonic time elapsed since that response arrived. The server stamped

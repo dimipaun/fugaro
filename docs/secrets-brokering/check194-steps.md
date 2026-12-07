@@ -86,9 +86,11 @@ to export (`CHECK194_CONFIG=<that file>`).
   a project container, and that is not a FAIL: a row that demanded a repository container here would
   refuse every installation the merged code can produce.
 - **Both repositories must have been through `fugaro update --repo`** since the release that carries
-  B3.1, because the check reads each repository's `creds/workflowsecrets/<slug>` record by the
-  `fugaro_repo` label of its own jobs; a repository whose jobs carry no such label leaves that row
-  unmeasured (verdict `2`). The repository under test is the one the check launches a run in; the
+  B3.1, because the check reads each repository's `creds/workflowsecrets/<slug>` record at the slug the
+  installation derives for it — `task.Slug` over its provider and its canonical name, printed by `fugaro
+  project repos status --json` — and never at a path spelled out of its name or taken off a job's
+  `fugaro_repo` label, which a repository served by the installation's shared profile job does not have;
+  a repository whose record node is not there reads `INFO` (verdict `2`). The repository under test is the one the check launches a run in; the
   **second** repository is read and never launched in, and it is the one the per-repository entry must
   **not** list — that is what makes the boundary readable at all.
 - `bash`, `mktemp`, `python3`, `gcloud`, `curl` and `fugaro` on PATH, with `gcloud` authenticated as
@@ -128,8 +130,13 @@ Its run is named from today's UTC date and time plus four hex characters (`-0197
 
 ## What each row means
 
+- **`slug`** — the key the repository's record is read at: what `fugaro project repos status --json`
+  derives for it (`task.Slug`, the readable path, a `-` and 16 hex). A job of the repository that writes
+  its own `fugaro_repo` label is cross-checked against it and a mismatch is a FAIL; a job carrying none —
+  the state of a repository served by the installation's shared profile job — is not one, and the row says
+  so. The check never spells the slug out of the repository's name.
 - **`record`** — the repository's `creds/workflowsecrets/<slug>` node, read out of the installation's own
-  database at the slug its jobs' `fugaro_repo` label carries. Four things are one fact: the node is
+  database at the slug `fugaro project repos status --json` gave the `slug` row. Four things are one fact: the node is
   there; its shape is **closed** (`version` and `workflows`; per entry `env` and `id` — every member of
   it is a NAME, and a member this release does not model is a FAIL rather than a shrug, because a member
   nobody reads is one that could hold a value, **G18**); it names a container for **each** of the two

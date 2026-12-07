@@ -120,6 +120,12 @@ type reposStatusDoc struct {
 // and the rows.
 type reposStatusRepo struct {
 	Canonical string `json:"canonical"`
+	// Slug is the repository's storage key — task.Slug, the form its runs,
+	// caches and its creds/workflowsecrets record are written under. A reader
+	// that must name something on the repository's behalf cannot spell it out
+	// of an owner and a repository, and printing it here is what keeps one from
+	// trying to. Empty for a name no slug can be derived from.
+	Slug string `json:"slug"`
 	// Enrolled is whether either half of the enrolment knows the repository.
 	// False means "nothing enrolls it" only when State is empty: with a half
 	// unread, the same false is a read that did not answer.
@@ -281,6 +287,15 @@ type reposStatusReads struct {
 // repository the caller NAMED can say anything else, and only about that one.
 func reposStatusRepoOf(ctx context.Context, lc *localcfg.Config, row reposViewRepo, reads *reposStatusReads) reposStatusRepo {
 	out := reposStatusRepo{Canonical: row.Canonical, Enrolled: true}
+	// Derived the one way the installation derives it — task.Slug, from the
+	// provider and the repository half of the canonical name — so a reader of
+	// this document never spells a storage key out of an owner and a repository.
+	// A name that is not a repository of a provider kind derives none and
+	// carries "": the row is still drawn, and a reader that must have a slug
+	// reads the empty one as it reads any other missing value.
+	if s, err := task.Slug(row.Provider, reposViewLocalNameOf(row.Canonical, row.Local.Key)); err == nil {
+		out.Slug = s
+	}
 	if n := reads.view.Named; n != nil && n.Canonical == row.Canonical {
 		out.Enrolled, out.State = n.Enrolled, n.State
 		// A repository the caller named that no half of the enrolment knows is

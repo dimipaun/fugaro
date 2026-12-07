@@ -1049,6 +1049,35 @@ func TestSharedConfigRefusesOrchestrator(t *testing.T) {
 	}
 }
 
+// TestSharedConfigRefusesOrchestratorDaemon: whether this machine runs a daemon
+// for the project is this machine's own statement about its own login — the key
+// `fugaro orchestrator run --all` discovers a project by — so the shared config
+// and the layer never carry it. localcfg.Config.Shared drops it for that reason
+// and this reader refuses it by key as well: a launcher with objectAdmin on the
+// runs bucket who published the key would be turning every teammate's daemon on
+// or off for the project.
+func TestSharedConfigRefusesOrchestratorDaemon(t *testing.T) {
+	if !slices.Contains(sharedForbidden, "orchestrator_daemon") {
+		t.Fatal("sharedForbidden does not name orchestrator_daemon, so a published opt-in would be read")
+	}
+	data := validShared() + "orchestrator_daemon: true\n"
+	_, err := ParseShared([]byte(data), sharedAnchor)
+	if err == nil {
+		t.Fatal("a published shared config carrying orchestrator_daemon: was accepted")
+	}
+	for _, want := range []string{"orchestrator_daemon", "never published", "fugaro update"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal does not name %q: %v", want, err)
+		}
+	}
+	// The published document is the second net: a config that carries the key
+	// is published without it.
+	lc := &localcfg.Config{OrchestratorDaemon: true}
+	if lc.Shared().OrchestratorDaemon {
+		t.Error("Shared() keeps orchestrator_daemon, so a project's own opt-in would be published to every teammate's machine")
+	}
+}
+
 // TestSharedConfigRefusesCloneURLs: the clone URL is where a repository's runs
 // clone from, and it is the local config's block (SD5, D842) published through
 // the policy node the runner reads — the file the runner computes the URL from

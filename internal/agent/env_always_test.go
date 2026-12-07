@@ -167,8 +167,10 @@ func TestFenceDialProbe(t *testing.T) {
 // off from the job's identity.
 func TestChildProcessesIsolatedFromMetadata(t *testing.T) {
 	// The mechanism, spelled once for every spawn site in the runner
-	// (internal/runner's childFence): RS0's -n, -r, -p and --mount-proc, this
-	// binary as the fence's own entry, and the entry's services list.
+	// (internal/runner's childFence — mise is its one exception, keeping the
+	// run's network so that its download can resolve at all): RS0's -n, -r, -p
+	// and --mount-proc, this binary as the fence's own entry, and the entry's
+	// services list.
 	prefix := fence.Argv(fence.Options{Services: "postgres redis"})
 	flags := []string{"unshare", "-Urnpf", "--mount-proc"}
 	if !slices.Equal(prefix[:len(flags)], flags) {

@@ -170,6 +170,21 @@ func (b *Breaker) Reset() { b.consecutive = 0 }
 // over it — and a person who answers it afterwards writes over a question
 // nothing was waiting on, which is why the answer changes nothing.
 func BreakerOpen(s State, now time.Time) bool {
+	_, ok := OpenBreaker(s, now)
+	return ok
+}
+
+// OpenBreaker returns the unanswered breaker question standing on the node at
+// now — the streak's, or a workspace's still inside its window — and false when
+// none stands. It is BreakerOpen's own read, kept whole so that the three
+// surfaces that have to say *which* question holds the daemon (the state brief,
+// `fugaro doctor` and `fugaro runs ls`) read the same decision the pause is
+// read from rather than a second reading that could drift.
+//
+// The answer to "is there one" is BreakerOpen, and this is how the caller that
+// wants the question itself gets it: a question past its workspace window is
+// not the pause, so it is skipped exactly as BreakerOpen skips it.
+func OpenBreaker(s State, now time.Time) (Decision, bool) {
 	for _, d := range s.Decisions {
 		if d.Resolved() || !strings.HasPrefix(d.ID, BreakerDecisionID+"-") {
 			continue
@@ -177,9 +192,35 @@ func BreakerOpen(s State, now time.Time) bool {
 		if strings.HasPrefix(d.ID, WorkspaceDecisionID+"-") && !now.Before(d.At.Add(WorkspacePauseWindow)) {
 			continue
 		}
-		return true
+		return d, true
 	}
-	return false
+	return Decision{}, false
+}
+
+// BreakerAgeWords is how long ago the question was asked, in words a one-line
+// message can carry: whole days beyond a day, whole hours beyond an hour, whole
+// minutes beyond a minute, and seconds under one. A question stamped in the
+// future — a clock skew between the server that stamped it and the reader — is
+// "0s" rather than a negative age.
+func BreakerAgeWords(now, at time.Time) string {
+	d := now.Sub(at)
+	if d < 0 {
+		d = 0
+	}
+	switch {
+	case d >= 24*time.Hour:
+		days := int(d / (24 * time.Hour))
+		if days == 1 {
+			return "1 day"
+		}
+		return fmt.Sprintf("%d days", days)
+	case d >= time.Hour:
+		return fmt.Sprintf("%dh", int(d.Hours()))
+	case d >= time.Minute:
+		return fmt.Sprintf("%dm", int(d.Minutes()))
+	default:
+		return fmt.Sprintf("%ds", int(d.Seconds()))
+	}
 }
 
 // dropLapsedWorkspaceQuestions is s without the workspace questions whose

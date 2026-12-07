@@ -718,6 +718,20 @@ type Config struct {
 	// (SetsNothing) — there is no spelling that empties a node's guardrails
 	// from here, because a guardrail is not the writer's to remove.
 	Orchestrator *policy.Orchestrator `yaml:"orchestrator,omitempty"`
+	// OrchestratorDaemon is whether this machine's orchestrator daemon drives
+	// this project: the opt-in `fugaro orchestrator run --all` reads. One login
+	// unit serves every project that opts in, so adding or removing a project
+	// changes no unit — a project whose config does not carry this key (or
+	// carries it false) is skipped, and a machine with three project configs
+	// runs one daemon that serves the ones that opted in rather than a daemon
+	// per project. `fugaro setup` and `fugaro update` write it for the project
+	// they converge, so a project set up on this machine is served with nothing
+	// else typed.
+	//
+	// It is local-only: which projects this machine's daemon drives is a fact
+	// about this machine and not about the project, so Shared drops it and
+	// ParseShared refuses the key.
+	OrchestratorDaemon bool `yaml:"orchestrator_daemon,omitempty"`
 	// Profiles are the project's job profiles (design
 	// docs/project-centric/spec.md §4.1), by name: what a Cloud Run job is
 	// deployed as, and what a repository's workflow selects with job_profile.
@@ -1452,7 +1466,8 @@ func RemoveMailboxKeychainItems(doc []byte, uids []string) ([]byte, error) {
 
 // CredentialsService is the credentials service block: the installation's own
 // Cloud Run service, as the launcher needs it (docs/credentials-service,
-// D146/D147). One field, and one is all a launcher reads.
+// D146/D147). One field of it is what a launcher reads, and the other is one
+// machine's record of a deploy.
 //
 // The block's PRESENCE is the opt-in — `fugaro run` puts the URL on a job only
 // when it is there — so an absent block and a block with an empty url are the
@@ -1475,6 +1490,26 @@ type CredentialsService struct {
 	// that is a caller whose ID token is minted for an audience no revision
 	// answers to.
 	URL string `yaml:"url"`
+
+	// RepoClaimDeployedAt is when this machine's `fugaro update` first found
+	// the installation served by a release whose service signs the repository
+	// claim (the claim the launcher sends and the service re-checks, T2 of
+	// docs/credentials-identity-repo), as an RFC3339 UTC instant. The release
+	// that drops the repository table reads it as the age of the claim: it
+	// refuses to deploy until this time is older than the longest an identity
+	// minted without the claim can live (169 h 5 min), so a run in flight at
+	// the upgrade keeps resolving through the table (R1, F5).
+	//
+	// It is written once and never moves: the run that finds it set leaves it
+	// alone, on this release and every later one, because a value that moved
+	// forward would hold the table back for as long as the installation is
+	// updated. An absent value is "no such deploy is recorded here" — the state
+	// of a machine that has not run an update of this release or a later one,
+	// and one the release above refuses rather than guesses at (U6) — and it is
+	// never published: it is a fact of the machine that deployed, not of the
+	// installation's service, whose age every other machine's own record dates
+	// from its own first update.
+	RepoClaimDeployedAt string `yaml:"repo_claim_deployed_at,omitempty"`
 }
 
 // IntakeService is the secrets intake block: the installation's own intake
@@ -1495,6 +1530,32 @@ type IntakeService struct {
 	// The prefix is what keeps the value from naming some other https host,
 	// because this is the address a person's token goes to.
 	URL string `yaml:"url"`
+}
+
+// withoutRepoClaimDeployRecord is the credentials service block without the one
+// fact of it that is a machine's own: the time this machine first deployed a
+// service that signs the repository claim (RepoClaimDeployedAt).
+//
+// The published copy of the block carries the service's address and nothing
+// else, and this is why: the record dates one machine's `fugaro update` and not
+// the installation's service — every machine's own first update writes its own,
+// and the release above refuses a machine that has none rather than reading
+// another machine's date as its own (U6 of docs/credentials-identity-repo) —
+// and a published document carrying a field a teammate's older Fugaro does not
+// know stops that teammate with a refusal of the whole shared config, which is
+// the lockout Shared's own version exists to prevent (Shared's
+// withoutRepoLocalKeys and withoutCacheSpellings are the same rule one block
+// over, and TestAnOlderSharedConfigStillDecodes is the test of it).
+//
+// A fresh block rather than the receiver's, so the caller's own is not
+// modified: what this is for is marshalling.
+func withoutRepoClaimDeployRecord(b *CredentialsService) *CredentialsService {
+	if b == nil || b.RepoClaimDeployedAt == "" {
+		return b
+	}
+	out := *b
+	out.RepoClaimDeployedAt = ""
+	return &out
 }
 
 // validCredentialsServiceURL holds credentials_service.url to the shape the
