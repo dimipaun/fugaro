@@ -684,7 +684,7 @@
    "title": "the switch-off path goes (F1, F11, F30)",
    "run": null,
    "version": null,
-   "tier": "high",
+   "tier": "large",
    "size": 3,
    "footprint": {
     "prediction": true,
