@@ -8818,6 +8818,7 @@
         "website/content/subscription-terms.md",
         "website/data/console-sha256sums.txt",
         "website/data/install.yaml",
+        "website/data/mobile-claims.yaml",
         "website/data/release-summaries.yaml",
         "website/data/site.yaml",
         "website/data/typical-costs.yaml",
