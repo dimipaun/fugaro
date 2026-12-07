@@ -852,6 +852,21 @@ func (s *Server) bitbucketProxy(ctx context.Context, w http.ResponseWriter, r *h
 		s.refuseUnavailable(ctx, w, id, purpose, credential, "the project's policy could not be read")
 		return
 	}
+	// The project's own admission of this repository, re-checked per call on the
+	// SAME snapshot the rules below are decided from (R3, D3740, D3741): a
+	// repository removed from the shared policy's allow_repos stops being served
+	// on the next call, for a run and for a build's pairing alike. Until now this
+	// route checked neither: the table (a run's pairing, a build's own binding)
+	// and the published node's own bitbucket_token.allow_repos were the whole
+	// gate, and the member's own policy was read for its token and never for its
+	// admission (F9). The two fences a workspace call passes below are read here
+	// and not instead of this one; an error above is the policy read's, and a
+	// fault here would be the same read, so nothing unreadable reaches this
+	// point.
+	if !projectpolicy.AdmitRepo(shared.AllowRepos, canonical) {
+		s.refuseProxyRepository(ctx, w, id, purpose, credential, gitproxy.ReasonNotAdmitted, req.Repo, canonical)
+		return
+	}
 	// The two fences a call under a workspace has to pass beside the rules, and
 	// the one place either is read: the workspace owner's coverage of this
 	// repository and, below, the member's own admission of it (R5, D1298,

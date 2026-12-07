@@ -680,8 +680,34 @@
    }
   },
   {
-   "id": "J5d",
-   "title": "the old name functions and the project module go (F1, F11, F30)",
+   "id": "J5d-a",
+   "title": "the switch-off path goes (F1, F11, F30)",
+   "run": null,
+   "version": null,
+   "tier": "high",
+   "size": 3,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/project_job.go",
+     "internal/cli/launch_budget.go",
+     "internal/cli/doctor.go",
+     "internal/cli/doctor_brokering.go",
+     "internal/cli/history.go",
+     "internal/infra/spec.go",
+     "internal/infra/repo.go",
+     "internal/backend/batch/**",
+     "internal/backend/gcp/run.go",
+     "internal/runner/projectjob.go",
+     "internal/credsvc/review.go",
+     "internal/credsvc/server.go",
+     "internal/infra/tfvars.go"
+    ]
+   }
+  },
+  {
+   "id": "J5d-b",
+   "title": "the four old names and the project module go (F1, F11, F30)",
    "run": null,
    "version": null,
    "tier": "medium",
@@ -1006,23 +1032,23 @@
    "reason": "one file: repo.go"
   },
   {
-   "task": "J5d",
+   "task": "J5d-a",
    "needs": "JX9",
-   "reason": "one file: names.go"
+   "reason": "behaviour: the per-account variant is already gone"
   },
   {
-   "task": "J5d",
+   "task": "J5d-a",
    "needs": "J5c",
    "reason": "behaviour: nothing plans with the old names"
   },
   {
    "task": "J6b",
-   "needs": "J5d",
+   "needs": "J5d-b",
    "reason": "behaviour: the notes describe it"
   },
   {
    "task": "P3",
-   "needs": "J5d",
+   "needs": "J5d-b",
    "reason": "behaviour: no job name carries the provider"
   },
   {
@@ -1044,6 +1070,16 @@
    "task": "P4",
    "needs": "P2",
    "reason": "one file: update_profile_keys.go"
+  },
+  {
+   "task": "J5d-b",
+   "needs": "J5d-a",
+   "reason": "behaviour: nothing calls the four names or deploys modules/project"
+  },
+  {
+   "task": "J5d-b",
+   "needs": "JX9",
+   "reason": "one file: names.go"
   }
  ],
  "decoupling": [

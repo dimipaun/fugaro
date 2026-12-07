@@ -274,8 +274,8 @@ func TestMigrateRefusesAMalformedNodeUntouched(t *testing.T) {
 // and not its own.
 func TestMigrateCurrentIsANoOp(t *testing.T) {
 	for _, raw := range [][]byte{
-		[]byte(`{"version":11,"budget":{"mode":"enforce"},"allow_repos":["github/owner/repo-a"]}`),
-		[]byte(`{"version":11,"allow_repos":["nope"]}`),
+		[]byte(`{"version":12,"budget":{"mode":"enforce"},"allow_repos":["github/owner/repo-a"]}`),
+		[]byte(`{"version":12,"allow_repos":["nope"]}`),
 	} {
 		migrated, changes, err := Migrate(raw)
 		if err != nil {
@@ -560,7 +560,7 @@ func TestMigrateWritesTheMarkerOnlyWhereItIsMissing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Migrate = %v", err)
 	}
-	if len(changes) != 7 || changes[0].Changed != "the version field: 4 to 5" || changes[1].Changed != "the version field: 5 to 6" || changes[2].Changed != "the version field: 6 to 7" || changes[3].Changed != "the version field: 7 to 8" || changes[4].Changed != "the version field: 8 to 9" || changes[5].Changed != "the version field: 9 to 10" || changes[6].Changed != "the version field: 10 to 11" {
+	if len(changes) != 8 || changes[0].Changed != "the version field: 4 to 5" || changes[1].Changed != "the version field: 5 to 6" || changes[2].Changed != "the version field: 6 to 7" || changes[3].Changed != "the version field: 7 to 8" || changes[4].Changed != "the version field: 8 to 9" || changes[5].Changed != "the version field: 9 to 10" || changes[6].Changed != "the version field: 10 to 11" || changes[7].Changed != "the version field: 11 to 12" {
 		t.Fatalf("changes = %+v, want the step to report the version field alone: no pool of this node needed a marker, and none of them crosses the two halves", changes)
 	}
 	if !slices.Contains(changes[0].Kept, "craft_pools") {
@@ -641,8 +641,8 @@ func TestShapeFreeStepsOnlyMoveTheNumber(t *testing.T) {
 // older CLI prints quotes it: a bump with no row sends an operator to a release
 // they already run.
 func TestMigrateToTheIdentityVersionIsShapeFree(t *testing.T) {
-	if Version != 11 {
-		t.Fatalf("Version = %d, and this test is about version 11 (LM21): update both together, deliberately", Version)
+	if Version < 11 {
+		t.Fatalf("Version = %d, below the version 11 this test is about (LM21)", Version)
 	}
 	if !shapeFreeSteps[10] {
 		t.Fatal("shapeFreeSteps has no row for version 10: version 11 adds no member, so the step from 10 moves the number and nothing else")
@@ -676,10 +676,11 @@ func TestMigrateToTheIdentityVersionIsShapeFree(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Migrate(a version-10 node) = %v, want the walk to carry it: the update's policy stage rewrites the node in place", err)
 	}
-	if len(changes) != 1 || changes[0].From != 10 || changes[0].To != 11 {
-		t.Fatalf("Migrate(a version-10 node) reported %+v, want the one step from 10 to 11", changes)
+	if len(changes) != 2 || changes[0].From != 10 || changes[0].To != 11 || changes[1].From != 11 || changes[1].To != 12 {
+		t.Fatalf("Migrate(a version-10 node) reported %+v, want the walk to this release: the step from 10, then the step from 11", changes)
 	}
-	if !bytes.Equal(migrated, want) {
+	wantWalk := []byte(strings.Replace(string(want), `"version": 11`, `"version": 12`, 1))
+	if !bytes.Equal(migrated, wantWalk) {
 		t.Errorf("Migrate(a version-10 node) = %s, want the node with its number moved", migrated)
 	}
 	p, found, err := Decode(migrated)
@@ -691,5 +692,81 @@ func TestMigrateToTheIdentityVersionIsShapeFree(t *testing.T) {
 	}
 	if len(p.CraftPools) != 1 || p.CraftPools[0].Name != "acme-pool" || p.CraftPools[0].Owner == "" || len(p.CraftCredentials) != 1 {
 		t.Errorf("the migrated node lost a member: pools = %+v", p.CraftPools)
+	}
+}
+
+// TestMigrateToThePauseVersionIsShapeFree: version 12 adds the `pause` block's
+// `mode` member — the switch a project turns pausing off with (the owner's
+// answer of 2026-12-07, R11) — and a node that states none is a project that
+// pauses exactly as every release has, so the step from 11 must move the number
+// and nothing else and the walk that carries an installation's published node
+// across it must be what `fugaro update`'s policy stage runs rather than a
+// republish.
+//
+// What the version is FOR is the node this release publishes rather than the
+// one a step meets, and the test pins both sides of that: the step's own bytes
+// (a version-11 node carrying a pause block and members of every kind comes
+// back with the number moved and the block untouched, so nothing the owner set
+// changes), the walk, the tolerance the shape-free step buys (ReadsVersion(11):
+// the image builds and the stages between them cannot leave a reader of this
+// release meeting a node it refuses), and the row this release's own refusals
+// quote for the version it now publishes (`VersionSince[12]`).
+func TestMigrateToThePauseVersionIsShapeFree(t *testing.T) {
+	if Version != 12 {
+		t.Fatalf("Version = %d, and this test is about version 12 (the pause switch): update both together, deliberately", Version)
+	}
+	if !shapeFreeSteps[11] {
+		t.Fatal("shapeFreeSteps has no row for version 11: version 12 adds a member a node need not state, so the step from 11 moves the number and nothing else")
+	}
+	if !ReadsVersion(11) {
+		t.Error("ReadsVersion(11) = false: a version-11 node is a version-12 node in everything but the number, so a reader of this release reads it as it stands and the update's window is not a refusal")
+	}
+	if rel, ok := VersionRelease(12); !ok || rel != "0.36.0" {
+		t.Errorf("VersionRelease(12) = (%q, %v), want 0.36.0: the refusal a service of the release behind prints names the release that introduced the version on the node", rel, ok)
+	}
+
+	raw := []byte(`{"version": 11, "allow_repos": ["github/acme/app"], "budget": {"mode": "enforce", "per_run_usd": 5},
+		"credentials": {"fallback": "auto", "wait_threshold": "15m"},
+		"pause": {"wait_in_job": "2m", "min_pause": "30m", "max_pause": "6h"},
+		"craft_credentials": [{"name": "acme-main", "type": "openrouter"}],
+		"craft_pools": [{"name": "acme-pool", "members": ["acme-main"], "owner": "owner@example.com"}],
+		"crafts": {"coder": {"access": "acme-pool"}}, "reports_commit": {"repo": "acme/reports"}}`)
+
+	out, ch, err := migrators[11](json.RawMessage(raw))
+	if err != nil {
+		t.Fatalf("the step from 11: %v", err)
+	}
+	if ch.From != 11 || ch.To != 12 || ch.Note != "" {
+		t.Errorf("the step from 11 reports %+v, want the version move alone and no note: nothing is left for the operator to republish for", ch)
+	}
+	want := []byte(strings.Replace(string(raw), `"version": 11`, `"version": 12`, 1))
+	if !bytes.Equal(out, want) {
+		t.Errorf("the step from 11 rewrote more than the version member:\n got %s\nwant %s", out, want)
+	}
+
+	migrated, changes, err := Migrate(raw)
+	if err != nil {
+		t.Fatalf("Migrate(a version-11 node) = %v, want the walk to carry it: the update's policy stage rewrites the node in place", err)
+	}
+	if len(changes) != 1 || changes[0].From != 11 || changes[0].To != 12 {
+		t.Fatalf("Migrate(a version-11 node) reported %+v, want the one step from 11 to 12", changes)
+	}
+	if !bytes.Equal(migrated, want) {
+		t.Errorf("Migrate(a version-11 node) = %s, want the node with its number moved", migrated)
+	}
+	p, found, err := Decode(migrated)
+	if err != nil || !found || p == nil {
+		t.Fatalf("the migrated node does not decode: (%v, %v, %v)", p, found, err)
+	}
+	if p.Version != Version {
+		t.Errorf("the migrated node is version %d, want %d", p.Version, Version)
+	}
+	// The block the step left alone reads as the project's own answer: pausing
+	// on, the durations the node carried, and no switch.
+	if p.Pause == nil || p.Pause.PauseOff() {
+		t.Fatalf("the migrated node's pause block = %+v, want the block the version-11 node carried, pausing on", p.Pause)
+	}
+	if p.Pause.WaitInJob != "2m" {
+		t.Errorf("wait_in_job = %q, want the written 2m: the step must not touch the block", p.Pause.WaitInJob)
 	}
 }

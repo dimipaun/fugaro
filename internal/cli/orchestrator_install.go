@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -12,7 +11,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/orchestrator/service"
 	"github.com/dimipaun/fugaro/internal/safetext"
@@ -239,19 +237,6 @@ func removeUnit(ctx context.Context, m service.Manager, u service.Unit) error {
 	return nil
 }
 
-// unitActWords is what an install does, in the words the confirmation is over:
-// the file, and the fact that what it runs runs again at every login. A named
-// orchestrator's install is the same act about one of the project's other
-// orchestrators, and the name is the only thing the sentence adds for it —
-// which is the thing a person typing the word over it has to be able to read.
-func unitActWords(name string) string {
-	whose := "this project's orchestrator"
-	if name != "" {
-		whose = "the orchestrator named " + name
-	}
-	return "writes the login unit that runs the orchestrator daemon: it starts the daemon at every login, restarts it when it stops, and the daemon drives " + whose + " until it is uninstalled"
-}
-
 func newOrchestratorInstallCmd() *cobra.Command {
 	var o orchestratorUnitOptions
 	cmd := &cobra.Command{
@@ -278,11 +263,10 @@ func newOrchestratorInstallCmd() *cobra.Command {
 			"others running, so a machine may keep the project's own orchestrator and\n" +
 			"any number of named ones side by side (D3206, D3207); `fugaro update`\n" +
 			"writes the project's own and never touches a named one.\n\n" +
-			"A unit is code that runs at every login, so this command asks you to type\n" +
-			"the word install at a real terminal, has no flag that stands in for it,\n" +
-			"and refuses in a coding agent's session. Running it yourself, without the\n" +
-			"marker, is the way to do it: whoever can do that can write the file by\n" +
-			"hand anyway.",
+			"It asks nothing. The unit is a file under your own home, and whoever can\n" +
+			"run this can write it by hand, so a typed word would keep nothing out; a\n" +
+			"coding agent's session runs it like any other command. The one line it\n" +
+			"prints names the unit it wrote or re-rendered and how to undo it.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error { return runOrchestratorInstall(cmd, &o) },
 	}
@@ -299,27 +283,29 @@ func runOrchestratorInstall(cmd *cobra.Command, o *orchestratorUnitOptions) erro
 	if err != nil {
 		return userErr("%v", err)
 	}
-	out := cmd.OutOrStdout()
-	was, ok, err := unitTextOnDisk(u)
+	_, ok, err := unitTextOnDisk(u)
 	if err != nil {
 		return userErr("reading %s: %v", u.Path, err)
-	}
-	switch {
-	case !ok:
-		fmt.Fprintf(out, "writes the login unit %s\n", safetext.Field(u.Path))
-	case was == u.Text:
-		fmt.Fprintf(out, "re-renders the login unit %s (it is already this release's template) and restarts it\n", safetext.Field(u.Path))
-	default:
-		fmt.Fprintf(out, "re-renders the login unit %s: the template or the binary path changed\n", safetext.Field(u.Path))
-	}
-	if err := confirmUnitInstall(cmd, u, o.name); err != nil {
-		return err
 	}
 	if err := installUnit(cmd.Context(), m, u, o.name); err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "Installed %s and loaded it with %s. Uninstall it with `%s`.\n", safetext.Field(u.Path), u.Platform, orchestratorUnitCommand("uninstall", o.name))
+	fmt.Fprintln(cmd.OutOrStdout(), unitInstallLine(u, ok, o.name))
 	return nil
+}
+
+// unitInstallLine is the one line `fugaro orchestrator install` prints: the file
+// it wrote — or re-rendered, the same command on a unit already installed — and
+// the command that undoes it. It is built here rather than inline so the test
+// beside it measures the sentence with a real home path in it: CLAUDE.md's bound
+// is 140 characters, and a unit's path under a long user name is most of the
+// line (D3439).
+func unitInstallLine(u service.Unit, existed bool, name string) string {
+	verb := "Installed"
+	if existed {
+		verb = "Re-rendered"
+	}
+	return fmt.Sprintf("%s %s. Undo: `%s`.", verb, safetext.Field(u.Path), orchestratorUnitCommand("uninstall", name))
 }
 
 // orchestratorUnitCommand is `fugaro orchestrator <verb>` about one unit, with
@@ -334,45 +320,6 @@ func orchestratorUnitCommand(verb, name string) string {
 	return cmd + " --name " + name
 }
 
-// confirmUnitInstall is this command's own confirmation: the word install typed
-// at a real terminal, and nothing else. It is the strictest class there is for
-// a local write — a unit runs code at every login — and this command has no
-// --yes for it to be given by, which is what "no flag stands in for it" means.
-// The refusal without a terminal names the command to run somewhere a person
-// is, rather than a flag that does not exist.
-//
-// A coding agent's session is admitted (D3425, §A), and the question is
-// skipped rather than answered: the file is written under the person's own home
-// and the session already runs code on that machine, so the typed word kept
-// nothing out that the marker's absence kept — whoever can write to the home
-// can write the file by hand. The step's own line ("writes the login unit ...")
-// still says what is being done, and it is skipped before stdin is touched, so
-// a session with no line to type is never waited on. No sentence replaces the
-// confirmation: what a step that needs no answer prints is what it did.
-func confirmUnitInstall(cmd *cobra.Command, u service.Unit, name string) error {
-	out := cmd.OutOrStdout()
-	if agentMarker(os.Getenv, stdinIsTerminal(cmd.InOrStdin())) != "" {
-		return nil
-	}
-	if !stdinIsTerminal(cmd.InOrStdin()) {
-		return userErr("%s: `%s orchestrator install` %s", initflow.NeedsTerminal("the typed confirmation of this step"), selfCommand(), unitActWords(name))
-	}
-	fmt.Fprintf(out, "⚠ CONFIRM: %s\n", unitActWords(name))
-	fmt.Fprintf(out, "Type install to confirm: ")
-	// restore.go's readConfirmLine, which stops at the newline and returns an
-	// input that ended as the line it read: an EOF is a word that is not the
-	// one asked for, which the comparison below refuses.
-	line, err := readConfirmLine(cmd.InOrStdin())
-	if err != nil && !errors.Is(err, io.EOF) {
-		return userErr("reading the confirmation: %v", err)
-	}
-	if strings.TrimSpace(line) != "install" {
-		return userErr("not confirmed (the word install was not typed); nothing was written")
-	}
-	noteIDETerminalCmd(cmd, out)
-	return nil
-}
-
 func newOrchestratorUninstallCmd() *cobra.Command {
 	var o orchestratorUnitOptions
 	cmd := &cobra.Command{
@@ -381,13 +328,11 @@ func newOrchestratorUninstallCmd() *cobra.Command {
 		Long: "Unload the login unit and delete its file, so the daemon stops being\n" +
 			"started at login and stops being restarted. It asks nothing: removing the\n" +
 			"unit takes away code that runs at every login rather than adding it, and\n" +
-			"`fugaro orchestrator install` writes it back after its own typed\n" +
-			"confirmation.\n\n" +
+			"`fugaro orchestrator install` writes it back, asking nothing too.\n\n" +
 			"One unit per name, so --name removes the named one's unit and no --name\n" +
 			"the project's own; a unit of another name is left running. The daemon a\n" +
 			"unit starts serves every project this machine opts in, so removing one\n" +
-			"stops that daemon for all of them; `fugaro orchestrator install` writes\n" +
-			"the unit back.\n\n" +
+			"stops that daemon for all of them.\n\n" +
 			"Nothing else is touched: the project's orchestrator state, its lease and\n" +
 			"its audit log are in the database and not in the unit, `fugaro orchestrator\n" +
 			"run` still runs in the foreground without a unit, and a machine with no\n" +

@@ -1748,6 +1748,14 @@ func bitbucketRepoFiles(t *testing.T, srv *httptest.Server) func(*svc, *Config) 
 			s.slug:                         bitbucketRepo,
 			testSlug(t, testOtherRepoPath): testOtherRepo,
 		}
+		// The route holds the repository the table binds to the project's
+		// published admission on every call (R3, D3740, D3741), and this
+		// fixture's repository is a Bitbucket one: the policy has to admit what
+		// the table binds, or the call is refused before the file read this
+		// fixture exists to exercise.
+		s.policy.shared = decodeTestPolicy(t, testPolicyDocAllowRepos(
+			`["`+bitbucketRepo+`"]`,
+			`"default": {"allow_repos": ["`+bitbucketRepo+`"]}, "`+testAccount+`": {"allow_repos": ["`+bitbucketRepo+`"]}`))
 		cfg.RepoFiles = &repoFiles{
 			bundles: &BundleLoader{Source: &dynReader{doc: bitbucketBundleDoc(t)}},
 			client:  srv.Client(),
@@ -1903,6 +1911,69 @@ func TestWorkflowSecretsFallBackOnlyForAFileReadNeverHeardFrom(t *testing.T) {
 		}
 		if !strings.Contains(f.logs.String(), fallbackLine) {
 			t.Errorf("the fallback line is missing from an unreachable host's log:\n%s", f.logs.String())
+		}
+	})
+}
+
+// TestWorkflowSecretsRechecksThePublishedAdmission pins R3 on the
+// per-repository class of this route (D3740, D3741). The class read no policy
+// at all before this: the deployed job row was the whole gate, so a repository
+// an operator removed from the project's allow_repos kept being served its
+// workflow secrets until its identity expired (F9). The three answers are the
+// acceptance's own: a repository the published list no longer admits is refused
+// and no container is read; a policy that cannot be read is the service's
+// failure and is answered as unavailable, never as a verdict; and a project
+// that publishes no policy keeps the table's answer (R5, phase 1).
+func TestWorkflowSecretsRechecksThePublishedAdmission(t *testing.T) {
+	dropped := func(s *svc, _ *Config) {
+		s.policy.shared = decodeTestPolicy(t, testPolicyDocAllowRepos(
+			`["`+testOtherRepo+`"]`,
+			`"default": {"allow_repos": ["`+testOtherRepo+`"]}, "`+testAccount+`": {"allow_repos": ["`+testOtherRepo+`"]}`))
+	}
+
+	t.Run("a repository the published list no longer admits is refused", func(t *testing.T) {
+		f := newWorkflowSvc(t, dropped)
+		resp, body := f.fetch(t, testWorkflowEnv)
+		if resp.StatusCode != StatusUnverified {
+			t.Fatalf("the route answered %d, want %d: %s", resp.StatusCode, StatusUnverified, body)
+		}
+		assertRefused(t, "the repository the published list dropped", resp, body, f.svc, f.workflowReads, 1, ErrorUnverifiedRunIdentity)
+		if e := refusal(t, resp.StatusCode, body); e.Message != workflowSecretRepoNotAdmitted {
+			t.Errorf("the refusal is %q, want the route's own not-admitted sentence", e.Message)
+		}
+		line := f.onlyAuditLine(t)
+		if got := auditField(line, "purpose"); got != PurposeWorkflowSecret {
+			t.Errorf("the line's purpose = %q, want %q", got, PurposeWorkflowSecret)
+		}
+	})
+
+	t.Run("an unreadable policy is answered as unavailable, and no value is served", func(t *testing.T) {
+		f := newWorkflowSvc(t, func(s *svc, _ *Config) {
+			s.policy.sharedErr = errors.New("the policy database could not be read")
+		})
+		resp, body := f.fetch(t, testWorkflowEnv)
+		if resp.StatusCode != StatusUnavailable {
+			t.Fatalf("the route answered %d, want %d: %s", resp.StatusCode, StatusUnavailable, body)
+		}
+		assertRefused(t, "a job under a policy that could not be read", resp, body, f.svc, f.workflowReads, 1, ErrorStateUnavailable)
+		line := f.onlyAuditLine(t)
+		if got := auditField(line, "status"); got != ErrorStateUnavailable {
+			t.Errorf("the line's status = %q, want %q", got, ErrorStateUnavailable)
+		}
+		if got := auditField(line, "purpose"); got != PurposeWorkflowSecret {
+			t.Errorf("the line's purpose = %q, want %q", got, PurposeWorkflowSecret)
+		}
+	})
+
+	t.Run("a project that publishes no policy keeps the table's answer", func(t *testing.T) {
+		f := newWorkflowSvc(t, func(s *svc, _ *Config) { s.policy.sharedFound = false })
+		resp, body := f.fetch(t, testWorkflowEnv)
+		ans := served(t, "a job in a project with no published policy", resp, body)
+		if ans.Value != f.value {
+			t.Errorf("the call was served %q, want the record's own value: with no published policy the table's answer stands", ans.Value)
+		}
+		if !slices.Equal(f.records.reads, []string{f.slug}) {
+			t.Errorf("the records read were %v, want the calling repository's own", f.records.reads)
 		}
 	})
 }

@@ -38,7 +38,31 @@ const (
 	// or a release re-reads and re-decides this many times and then reports
 	// what kept refusing it.
 	leaseAttempts = 5
+	// leaseSkew is how far a claim's own stamps may run past the server's clock
+	// -- or its expiry past its own stamp plus the TTL -- before the claim is
+	// judged wedged rather than fresh.
+	//
+	// It is the allowance for a writer whose clock is a little fast, which the
+	// server's own Date header already corrects for; a claim beyond it was
+	// written by a clock that is wrong or a writer that computed its expiry
+	// from one, and it would hold the index for as long as that stamp reaches.
+	// A wedged claim is released rather than waited out, so a bad stamp stops
+	// the fold for minutes and never for the years the stamp names.
+	leaseSkew = 5 * time.Minute
 )
+
+// leaseWedged reports whether a claim is one no holder can still be using: its
+// stamp is ahead of the server's clock beyond leaseSkew, or its expiry is
+// further than the TTL beyond its own stamp, either of which is a node a
+// writer with a wrong clock left behind. The TTL alone does not bound such a
+// claim -- the expiry is the writer's own arithmetic -- so a reader judges it
+// by what a right writer could have written and takes it over.
+func leaseWedged(cur LeaseDoc, srv time.Time) bool {
+	if cur.At.After(srv.Add(leaseSkew)) {
+		return true
+	}
+	return cur.ExpiresAt.After(cur.At.Add(LeaseTTL + leaseSkew))
+}
 
 // LeaseDoc is the lease node on the wire: who holds it, when the server saw
 // that write, when it lapses, and -- while a reindex walk is unfinished -- the
@@ -114,7 +138,7 @@ func (l *Lease) Acquire(ctx context.Context) (LeaseDoc, bool, error) {
 		if !ok {
 			return LeaseDoc{}, false, errors.New("runindex: the database's clock was not seen (no Date header), so a claim cannot be judged fresh or lapsed; nothing was folded")
 		}
-		if found && cur.ExpiresAt.After(srv) {
+		if found && cur.ExpiresAt.After(srv) && !leaseWedged(cur, srv) {
 			return cur, false, nil
 		}
 		claim := LeaseDoc{Holder: l.holder, At: srv.UTC(), ExpiresAt: srv.UTC().Add(LeaseTTL), Cursor: cur.Cursor}
@@ -209,7 +233,7 @@ func (l *Lease) Reset(ctx context.Context) (claim LeaseDoc, held bool, err error
 		if !ok {
 			return LeaseDoc{}, false, errors.New("runindex: the database's clock was not seen (no Date header), so a claim cannot be judged fresh or lapsed; nothing was reset")
 		}
-		if found && cur.ExpiresAt.After(srv) {
+		if found && cur.ExpiresAt.After(srv) && !leaseWedged(cur, srv) {
 			return cur, true, nil
 		}
 		claim = LeaseDoc{Holder: l.holder, At: srv.UTC(), ExpiresAt: srv.UTC().Add(-time.Minute)}
