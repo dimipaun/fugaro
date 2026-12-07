@@ -1,9 +1,9 @@
 package cli
 
-// runs_index_state_test.go is the read-count measurement F66 is accepted on:
-// `runs ls --state paused`, `--state running` and `--pr N` must read O(rows
-// returned) objects of the runs bucket and never the window, which is what
-// makes them seconds again on an installation with weeks of history.
+// runs_index_state_test.go is the read-count measurement this change is
+// accepted on: `runs ls --state paused`, `--state running` and `--pr N` must
+// read O(rows returned) objects of the runs bucket and never the window, which
+// is what makes them seconds again on an installation with weeks of history.
 //
 // The fixture is an installation whose bucket holds stateIndexHistory runs
 // across the last week -- stateIndexPaused of them paused, stateIndexRunning
@@ -164,7 +164,7 @@ func stateIndexIDs(rows []runview.Row) []string {
 	return ids
 }
 
-// TestStateAndPRReadTheIndex is F66's claim: --state paused, --state running
+// TestStateAndPRReadTheIndex is the claim: --state paused, --state running
 // and --pr N read O(rows returned) objects of the bucket and no window, and
 // the same rows the window would print.
 func TestStateAndPRReadTheIndex(t *testing.T) {
