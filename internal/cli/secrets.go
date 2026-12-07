@@ -2028,6 +2028,7 @@ func secretsSetWorkflowSecret(run *stepRun, cmd *cobra.Command, env *cloudEnv, o
 	}); err != nil {
 		return "", "", err
 	}
+	intakeWriteWaitsForService(cmd, env.lc)
 	if o.asJSON {
 		// The project-wide store's document, whole: a reader of --json reads
 		// the container and the version, and which command wrote it is the
