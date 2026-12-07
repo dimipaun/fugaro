@@ -118,7 +118,7 @@ func resolvePR(ctx context.Context, env *cloudEnv, repo, slug string, pr int, ex
 	// a cached object is what a listing saw rather than what the bucket
 	// holds. The window is one pull request's runs, so reading them from the
 	// bucket costs little and decides on the bucket.
-	rows, err := loadRows(ctx, env, lsFilter{slugs: []string{slug}, since: now.Add(-followUpLookback), pr: pr, warn: warn, noCache: true}, now)
+	rows, resumers, err := loadRowsResumers(ctx, env, lsFilter{slugs: []string{slug}, since: now.Add(-followUpLookback), pr: pr, warn: warn, noCache: true}, now)
 	if err != nil {
 		return nil, err
 	}
@@ -145,6 +145,12 @@ func resolvePR(ctx context.Context, env *cloudEnv, repo, slug string, pr int, ex
 	// cancelled is one this follow-up may continue, and a chain whose pause
 	// stands is not (F64). It is read only for a row that says paused, so a
 	// pull request whose runs never suspended opens no database at all.
+	//
+	// The other thing that ends a pause is beside the node, and it is not a
+	// read: resumers is the run of this pull request whose own task names the
+	// paused run under `resumes` (loadRowsResumers), which is the orchestrator
+	// having already resumed the chain -- the pause is over and the resumer's
+	// own row is what this guard reads the pull request by.
 	pauses := pauseFactsFor(ctx, env, func(format string, a ...any) { fmt.Fprintf(warn, format, a...) })
 	var runs []runview.Row // the launched runs
 	for _, r := range rows {
@@ -152,11 +158,11 @@ func resolvePR(ctx context.Context, env *cloudEnv, repo, slug string, pr int, ex
 		case runview.StatusError:
 			return nil, userErr("run %s on PR #%d can't be read (%s), so the PR's state is unknown; see fugaro diagnose %s", task.ShortRun(oneLine(r.Run)), pr, oneLine(r.Reason), task.ShortRun(oneLine(r.Run)))
 		case string(runstore.StatusPaused):
-			f, paused := pauseInFlight(r, pauses)
+			f, paused := pauseInFlight(r, resumers, pauses)
 			if !paused {
-				// A cancelled pause is a chain that is over: the run is the
-				// finished run its record says it is, and the reading below
-				// treats it as one.
+				// A cancelled pause, and one a later run of the chain resumed,
+				// are chains that are over: the run is the finished run its
+				// record says it is, and the reading below treats it as one.
 				break
 			}
 			// A suspended chain is in flight exactly as a running one is: the

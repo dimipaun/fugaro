@@ -629,6 +629,10 @@ func runDoctor(cmd *cobra.Command, cloudOpts cloudOptions, dir string, pluginOnl
 	o.Checks = append(o.Checks, doctorConfigVersionChecks(repoViews)...)
 	o.Checks = append(o.Checks, doctorClaudeGateChecks(lc, repoViews)...)
 	o.Checks = append(o.Checks, doctorRepoAccountChecks(lc)...)
+	// And the reach of each account the config names, which is the other half of
+	// the same question: which repositories a profile's account and a pool's
+	// member really serve (R20, D3).
+	o.Checks = append(o.Checks, doctorAccountReachChecks(lc)...)
 	// The pools the published policy serves (DS3.1, MC1): a legacy-open one is
 	// served to whoever asks and D1942 asks doctor to name it. It reads the
 	// published node for itself — the policy checks above read it through
@@ -793,6 +797,93 @@ func doctorRepoAccountChecks(lc *localcfg.Config) []doctorCheck {
 			Problem: fmt.Sprintf("repos.%s.claude_accounts names the account %s, and claude_accounts.%s.allow_data_to does not name the repository, so the next `fugaro update` refuses to publish the policy",
 				pluginwire.Printable(g.repo), pluginwire.Printable(g.account), pluginwire.Printable(g.account)),
 			Fix: g.fix()})
+	}
+	return out
+}
+
+// doctorAccountReachChecks warns of the two settings the incident of 2026-12-06
+// turned on, both of them silent before a run: a profile that names a Claude
+// account whose own allow_data_to does not cover the repositories the profile
+// admits, and a pool member that admits no repository of this project at all.
+//
+// Neither stops a publish on its own in the pool's case — a member is offered to
+// every repository its own account admits and skipped for the rest (R20, D3) —
+// so what a run meets is a pool of one, and the halt that follows names a usage
+// window rather than the setting. A profile's claude_accounts, by contrast, the
+// publish still refuses, and every `fugaro update` after it fails until it is
+// closed.
+func doctorAccountReachChecks(lc *localcfg.Config) []doctorCheck {
+	return append(doctorProfileAccountChecks(lc), doctorPoolMemberChecks(lc)...)
+}
+
+// doctorProfileAccountChecks warns of every profile account whose own
+// allow_data_to does not cover the profile's allow_repos, the state
+// projectpolicy refuses when the policy is published.
+//
+// A profile that writes no allow_repos is left alone: the publish refuses that
+// with a sentence of its own, and there is no list here to compare an account
+// against.
+func doctorProfileAccountChecks(lc *localcfg.Config) []doctorCheck {
+	var out []doctorCheck
+	for _, name := range slices.Sorted(maps.Keys(lc.Profiles)) {
+		pr := lc.Profiles[name]
+		if len(pr.AllowRepos) == 0 {
+			continue
+		}
+		for _, account := range pr.ClaudeAccounts {
+			if account == config.DefaultClaudeAccount || config.AxisNonAccountValue(account) {
+				continue
+			}
+			acct, defined := lc.ClaudeAccounts[account]
+			if !defined {
+				continue
+			}
+			var missing []string
+			for _, repo := range pr.AllowRepos {
+				if !acct.AllowsData(repo) {
+					missing = append(missing, repo)
+				}
+			}
+			if len(missing) == 0 {
+				continue
+			}
+			out = append(out, doctorCheck{ID: "profile-account-covered", Severity: "warning",
+				Problem: fmt.Sprintf("profiles.%s.claude_accounts names the account %s, and claude_accounts.%s.allow_data_to does not cover %s, so `fugaro update` refuses to publish the policy",
+					pluginwire.Printable(name), pluginwire.Printable(account), pluginwire.Printable(account), strings.Join(missing, ", ")),
+				Fix: fmt.Sprintf("`%s` lets the account serve %s; or take %s out of profiles.%s.claude_accounts",
+					accountsAllowCommand(account, missing, true), strings.Join(missing, ", "),
+					pluginwire.Printable(account), pluginwire.Printable(name))})
+		}
+	}
+	return out
+}
+
+// doctorPoolMemberChecks warns of every pool member whose own allow_data_to
+// names no repository of this project: the account is offered to none of them,
+// so the pool is served by its other members alone — which is how a pool of two
+// came to be a pool of one with nothing saying so.
+//
+// A project that enrols no repository answers nothing: there is no repository
+// for a member to be missing from, and doctor has other lines for the empty
+// enrolment.
+func doctorPoolMemberChecks(lc *localcfg.Config) []doctorCheck {
+	repos := slices.Sorted(maps.Keys(lc.Repos))
+	if len(repos) == 0 {
+		return nil
+	}
+	var out []doctorCheck
+	for _, p := range lc.Pools {
+		for _, member := range p.Members {
+			acct, defined := lc.ClaudeAccounts[member]
+			if !defined || slices.ContainsFunc(repos, acct.AllowsData) {
+				continue
+			}
+			out = append(out, doctorCheck{ID: "pool-member-unadmitted", Severity: "warning",
+				Problem: fmt.Sprintf("pools.%s.members names the account %s, and claude_accounts.%s.allow_data_to names no repository of this project, so the pool is never served to any of them",
+					pluginwire.Printable(p.Name), pluginwire.Printable(member), pluginwire.Printable(member)),
+				Fix: fmt.Sprintf("`%s` lets the account serve one; or take %s out of pools.%s.members",
+					accountsAllowCommand(member, repos[:1], true), pluginwire.Printable(member), pluginwire.Printable(p.Name))})
+		}
 	}
 	return out
 }

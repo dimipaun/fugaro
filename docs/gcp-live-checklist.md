@@ -10,6 +10,9 @@ build-tag tests in `internal/backend/gcp/live_test.go` and
 Each test logs its observations as `FACT:` lines. Paste those lines into the
 PR description and into this checklist's results, at the end.
 
+Hand the owner `bash scripts/live-checks/todo.sh`: it lists the checks with no
+recorded pass, and the command to run each.
+
 ## Guardrails the tests enforce
 
 - **Target.** `FUGARO_LIVE_GCP_PROJECT` names the live-test GCP project (its ID, not the Fugaro project's name) and
@@ -1274,6 +1277,8 @@ For check 13, `TestLiveSandboxRun` checks the following:
 
 ## Check 19: a follow-up run
 
+**RUN 2026-09-30 (owner): PASSES** — the rerun with `FUGARO_LIVE_COMMENT_WAIT=45m`; its facts are under "Results of the fourth live run (M6)".
+
 `TestLiveSandboxFollowUp` runs three sandbox executions: a first run, a
 follow-up of its PR, and a follow-up of the same PR after it was declined,
 which ends at bootstrap. That is about twice the sandbox's cap plus a
@@ -1380,6 +1385,8 @@ block (strict decoding), so remove it before rolling a checkout's tooling
 back.
 
 ## Check 20: the model gateway
+
+**RUN 2026-10-01 (owner): PASSES** — `TestLiveGateway` passed on its third attempt; its facts are under "Results of the fifth live run (M9a)".
 
 `TestLiveGateway` runs `fugaro exec` **locally in a base image** you built from the branch (`docker run`, no GCP), against a `file://` bucket, the fake git provider and a small fixture repository with `auth: api-key`, the budget in `enforce` with a **$2.00 per-run cap**, and a different pinned model per role (coder `claude-sonnet-5`, reviewer `claude-sonnet-5-5`, background `claude-haiku-4-5`, `max_output_tokens` 4,000 each, one review round). The task tells the agent to write `greet.sh` with no shebang and no `chmod`, and the review rule calls both a finding, so the review asks for one fix and the fix stage resumes implement's session, invites a subagent, and gives the agent one small PNG to read. The fixture's committed `.claude/settings.json` sets `ANTHROPIC_BASE_URL` to `http://127.0.0.1:9`, with `FUGARO_TEST_ALLOW_ROUTING_SETTINGS=1` set in the container so the bootstrap refusal steps aside and the managed settings' precedence is what is measured. A second run with a $0.002 cap follows.
 
@@ -28524,7 +28531,9 @@ speak as, and that is removed again.
   from, twice: from a process of that container with **no isolation** (the door repository-controlled code
   would take, which must find both), and from the same process inside `unshare -Urnpf --mount-proc` (RS5,
   on RS0's spike: the fresh network namespace cuts the metadata server, the PID namespace with its own
-  `/proc` hides the runner's process and the environment the ticket is in), where it must find neither. The
+  `/proc` hides the runner's process and the environment the ticket is in), where it must find neither. This
+  is the fence of the agent, verify and setup processes: the one `mise install` of a bootstrapped job keeps
+  the network (the owner-accepted RS5 exception of 2026-12-07), is not probed, and the PASS line says so. The
   probe's own lines are read back out of Cloud Logging **whole** — the block is taken only once the line
   that closes it is there with the readings it announces.
 - **ticket.** `POST /v1/identity/ticket` with **your own** identity token: first the ask naming the job this
