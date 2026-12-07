@@ -358,6 +358,7 @@ flag	accounts pool ls	value		--config
 flag	accounts pool ls	value		--gcp-project
 flag	accounts pool ls	value		--project
 flag	accounts pool ls	value		--region
+flag	accounts pool ls	value		--repo
 flag	accounts pool rm	bool	-h	--help
 flag	accounts pool rm	value		--layer
 flag	accounts pool rm-member	bool		--json
