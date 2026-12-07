@@ -866,10 +866,8 @@ div.live-run-when span.live-run-word {
   color: var(--text-3);
 }
 
-/* The coder and the reviewer are two mono values in one cell, separated by the
- * column they share rather than by a mark: the heading names both. */
-td.live-run-coder span.live-run-models,
-td.live-run-coder span.live-run-auth {
+/* The coder's models are a mono value in the cell the heading names. */
+td.live-run-coder span.live-run-models {
   font-family: var(--font-mono);
   font-size: var(--text-xs);
   color: var(--text-2);

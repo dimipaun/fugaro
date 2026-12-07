@@ -294,6 +294,10 @@ type JSONFinished struct {
 	// record is the one thing a paused row always has.
 	ResumeAt  string `json:"resume_at,omitempty"`
 	ResumedBy string `json:"resumed_by,omitempty"`
+	// PauseReason is the pause's own word for why it exists, absent for every
+	// pause a refused credential ended and for a reader that had no node
+	// (JSONFinished's ResumeAt above states the degradation).
+	PauseReason string `json:"pause_reason,omitempty"`
 }
 
 // JSONDoc is one watch --json document.
@@ -327,7 +331,7 @@ func jsonFinished(slug, repo string, r RunRow) JSONFinished {
 		Recipe: r.Recipe,
 		Failed: r.Failed, PRURL: r.PRURL, PRNumber: r.PRNumber, AgeSecs: r.Age.Seconds(),
 		Job: r.Job, Profile: r.Profile, Provider: r.Provider, Account: r.Account,
-		LaunchedBy: r.LaunchedBy, PlanTask: r.PlanTask, ResumedBy: r.ResumedBy}
+		LaunchedBy: r.LaunchedBy, PlanTask: r.PlanTask, ResumedBy: r.ResumedBy, PauseReason: r.PauseReason}
 	if r.ResumeAt > 0 {
 		j.ResumeAt = time.UnixMilli(r.ResumeAt).UTC().Format(time.RFC3339)
 	}

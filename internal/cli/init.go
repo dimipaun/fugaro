@@ -1034,9 +1034,9 @@ type initRun struct {
 	// bundle as this run read it (readCredentialsBundle, init_credentials.go):
 	// the model credentials it holds, by the name each is served under, read
 	// once and judged for the repository entry the run writes. Names rather
-	// than one yes/no answer because the question is per repository — an
-	// `api-key` repository needs the Anthropic key and an `oauth` one every
-	// account its runs may go out on (credentialsBundleServes) — while the
+	// than one yes/no answer because the question is per repository — the
+	// provider entries and the git credential its runs need
+	// (credentialsBundleServes) — while the
 	// READING is one, and the run's two doors (the installation's backfill
 	// and the repository stage) must answer from it rather than read it twice.
 	// A read that FAILED answers nothing at all — the entry keeps the record
@@ -1402,13 +1402,17 @@ func (r *initRun) lockWorkdirs(project string) (func(), error) {
 
 // updateRoots is the Terraform root of every workdir an update may enter: the
 // installation's, the Firebase root's, the compute root's, the workspace's and
-// the repository checkouts' (infra.RootLockPath names them). All five, always:
-// the stages this run applies are decided by what it FINDS — a project that
-// declares no workspace has no workspace stage, and one whose Firebase is
-// another project's skips the workspace root's own — so a door that guessed
-// from the flags would leave a root it then enters unlocked. Taking a lock
-// opens no workdir: the lock file is the root's, beside it, not inside it.
+// the repository workdirs the retirement reads (infra.RootLockPath names them).
+// All of them, always: the stages this run applies are decided by what it FINDS
+// — a project that declares no workspace has no workspace stage, and one whose
+// Firebase is another project's skips the workspace root's own — so a door that
+// guessed from the flags would leave a root it then enters unlocked. Taking a
+// lock opens no workdir: the lock file is the root's, beside it, not inside it.
 // Sorted order is LockRoots' own (F37).
+//
+// The repository root is still one of them after ground-rules UO6: no stage
+// rebuilds a repository workdir any more, but the retirement runs terraform in
+// the one a release behind left behind, so it keeps the lock it always had.
 func updateRoots(*initOptions) []string {
 	return []string{"compute", "firebase", "installation", "repo", "workspace"}
 }
@@ -2212,6 +2216,35 @@ func (r *initRun) terraform(bin, dir, root string) (*infra.Workdir, *tf.TF, erro
 	if err != nil {
 		return nil, nil, userErr("the Terraform workdir: %v", err)
 	}
+	return r.terraformAt(bin, wd)
+}
+
+// repoRootTerraform opens the workdir of a repository's own Terraform root —
+// the root ground-rules UO6 deleted from this binary — and a terraform that
+// runs there.
+//
+// The tree is not rebuilt: it is the copy the release behind left in the
+// workdir (infra.ReuseWorkdir), which is exactly the configuration that
+// repository's state was applied with. Two paths still reach it, both of them
+// about a root that release applied: the retirement of that root
+// (retireSharedRoot), and --forget of a repository no profile admits
+// (forgetRepo). Nothing else touches a repository root any more, and a run
+// with nothing to retire or forget never opens one.
+//
+// A workdir that holds no tree is a machine that never ran that release for
+// this repository, so there is no root of its to retire either: the caller
+// says so in one line rather than failing the update over it (D3457).
+func (r *initRun) repoRootTerraform(bin, dir string) (*infra.Workdir, *tf.TF, error) {
+	wd, err := infra.ReuseWorkdir(dir, "repo")
+	if err != nil {
+		return nil, nil, userErr("the repository's own Terraform root: %w", err)
+	}
+	return r.terraformAt(bin, wd)
+}
+
+// terraformAt is a terraform that runs in the workdir wd, with the allowlisted
+// environment.
+func (r *initRun) terraformAt(bin string, wd *infra.Workdir) (*infra.Workdir, *tf.TF, error) {
 	cache, err := infra.PluginCache(os.Getenv)
 	if err != nil {
 		return nil, nil, userErr("%v", err)
@@ -6327,12 +6360,11 @@ func (r *initRun) repoEngine(ctx context.Context, dir, bin string, embedded bool
 	if err != nil {
 		return err
 	}
-	// The auth the runs of this repository read, which is not necessarily the
-	// one this working tree writes (deploymentConfig): everything below —
-	// the gates, the spec and the record — is judged for the document a run
-	// checks out, so that the root deployed here is the root a launch hands
-	// the credentials service's address to.
-	cfg := deploymentConfig(ctx, root, rf.Cfg)
+	// The engine reads the working tree, which the repository stage has already
+	// held to the default branch's file byte for byte (init_repo_target.go):
+	// everything below — the gates, the spec and the record — is judged for the
+	// document a run checks out.
+	cfg := rf.Cfg
 	repo, err := checkoutRepo(ctx, root)
 	if err != nil {
 		return err
@@ -6449,15 +6481,12 @@ func (r *initRun) repoEngine(ctx context.Context, dir, bin string, embedded bool
 	if err != nil {
 		return userErr("%v", err)
 	}
-	wd, t, err := r.terraform(bin, rdir, "repo")
-	if err != nil {
-		return err
-	}
-	r.res.Workdir = wd.Dir
-	backend, err := wd.WriteBackend(inst.StateBucket, infra.RepoStatePrefix(slug))
-	if err != nil {
-		return userErr("%v", err)
-	}
+	// No repository-level Terraform is prepared here: this run applies no
+	// repository root at all (always-shared AS2), and the only two paths that
+	// still reach one open the workdir where they need it — the retirement of
+	// the root a release behind applied, and --forget of a repository no
+	// profile admits (repoRootTerraform).
+	r.res.Workdir = rdir
 	// The published node, read through the operator's own credentials. It is
 	// the one source of whether this repository is proxied (G15), so it is
 	// what the spec's bitbucket_proxied fact is read from, and what a local
@@ -6509,6 +6538,24 @@ func (r *initRun) repoEngine(ctx context.Context, dir, bin string, embedded bool
 			}
 			return finish()
 		}
+		wd, t, err := r.repoRootTerraform(bin, rdir)
+		if err != nil {
+			if errors.Is(err, infra.ErrNoTree) {
+				// The only tree that declares module.repo is the one the release
+				// behind applied this repository's root from, and this machine
+				// holds no copy of it: an installation that skipped that release
+				// is D3457's by-hand removal, so this names it rather than
+				// stopping on the workdir's own error. Nothing is confirmed and
+				// nothing is read: the rollback did not happen.
+				return userErr("no copy of the tree %s's root was applied with is on this machine, so its state cannot be cleared here; remove gs://%s/%s/ by hand",
+					repo, inst.StateBucket, infra.RepoStatePrefix(slug))
+			}
+			return err
+		}
+		backend, err := wd.WriteBackend(inst.StateBucket, infra.RepoStatePrefix(slug))
+		if err != nil {
+			return userErr("%v", err)
+		}
 		if err := r.forgetRepo(ctx, c, t, backend, repo, inst.StateBucket, slug); err != nil {
 			return err
 		}
@@ -6538,9 +6585,9 @@ func (r *initRun) repoEngine(ctx context.Context, dir, bin string, embedded bool
 		r.warn(w)
 	}
 	// The credentials service's switch, before the spec is built: the record
-	// is condition 2 of infra.CredentialsServiceServes and carries the third
-	// one with it (the auth below, cfg — the document a RUN reads, not this
-	// working tree), and the spec reads it out of the local config. Refreshing
+	// is condition 2 of the switch and carries the third one with it (the
+	// routing table's arm for this repository), and the spec reads it out of
+	// the local config. Refreshing
 	// it afterwards would leave this run planning a held-off root — mounts
 	// kept, no invoker grant — while writing a record that tells the next
 	// launch the service is there to be used, which is the one state the
@@ -6557,11 +6604,7 @@ func (r *initRun) repoEngine(ctx context.Context, dir, bin string, embedded bool
 	// held-off root and only the NEXT run's plan switched on (the review of
 	// 2026-11-07's fourth round). On main one run sufficed, and one run still
 	// does.
-	// The accounts are infra.WorkflowAccounts' own answer for this repository
-	// and not the document's agent.oauth_token alone: they are the accounts its
-	// jobs go out on and the ones the record below names, so a launch on any of
-	// them (`--token`, D2070 (a)) is a run this bundle reading has to cover.
-	r.recordCredentialsServiceReady(ctx, lc, outs, cfg, in.Policy, repo, cfg.Git.Provider, cfg.Agent.Auth, infra.WorkflowAccounts(cfg, lc, repo), policyBudgetMode(in.Policy))
+	r.recordCredentialsServiceReady(ctx, lc, outs, cfg, in.Policy, repo, cfg.Git.Provider, "", infra.WorkflowAccounts(cfg, lc, repo), policyBudgetMode(in.Policy))
 	// Which workflow secrets this installation's record marks copied, read
 	// before the spec so the plan it produces is the one this installation can
 	// serve: a name the record does not hold keeps its mount, its accessors and
@@ -6594,185 +6637,21 @@ func (r *initRun) repoEngine(ctx context.Context, dir, bin string, embedded bool
 	// whole contents rather than a difference between the state and the
 	// configuration.
 	//
-	// The root-apply path after this block is unreachable and leaves with
-	// roots/repo under ground-rules UO6; this always-taken branch keeps it
-	// where it stands until then.
-	if true {
-		if err := r.enrolSharedRepo(ctx, lc, spec, cfg, path, old); err != nil {
-			return err
-		}
-		if err := r.retireSharedRoot(ctx, c, t, wd, lc, in.Policy, policyHoldCause, spec, inst.StateBucket, slug, rootOpts, r.retireByItself()); err != nil {
-			return err
-		}
-		if !embedded {
-			// The converge's repository stage carries this line as its own
-			// outcome (repositoryStage's did); the door has no stage, so the
-			// engine says it here.
-			fmt.Fprintln(r.w, r.enrolmentNote)
-		}
-		return finish()
-	}
-	// The flip's drop, refused here rather than left to the plan: this is the
-	// apply that gives a proxied repository's jobs up their Bitbucket token,
-	// and it runs only while the credentials service's bundle holds one to
-	// fetch instead (update_proxied.go, the owner's ruling O8). Judged on the
-	// spec just built, so exactly the applies that would take the mount away
-	// are judged; and on the run's one bundle reading, taken above by
-	// recordCredentialsServiceReady, never a second one. The place is this
-	// one: past the spec (the fact is in it), past the version gates (they
-	// refuse on the checkout's own config) and before the apply's first cloud
-	// call.
-	if err := r.refuseTheProxiedDrop(ctx, lc, outs, spec); err != nil {
+	// The root-apply path that used to follow this point went with roots/repo
+	// under ground-rules UO6: no repository root is planned, applied or
+	// destroyed from here any more, and the retirement reaches the one a
+	// release behind applied through repoRootTerraform.
+	if err := r.enrolSharedRepo(ctx, lc, spec, cfg, path, old); err != nil {
 		return err
 	}
-	// D3012's stop, beside it and on the same reading: the apply that takes a
-	// repository's model mounts away must not run while the credentials
-	// service's bundle holds nothing to serve its runs with (KS14,
-	// update_mounts_gate.go).
-	if err := r.refuseTheMountsDrop(ctx, lc, outs, in.Policy, spec, repo, cfg.Git.Provider, cfg.Agent.Auth, infra.WorkflowAccounts(cfg, lc, repo)); err != nil {
+	if err := r.retireSharedRoot(ctx, c, bin, rdir, lc, in.Policy, policyHoldCause, spec, inst.StateBucket, slug, rootOpts, r.retireByItself()); err != nil {
 		return err
 	}
-	if err := t.Init(ctx, backend); err != nil {
-		return remote(err)
-	}
-
-	// 3–5. Discover, gate, plan, guard, confirm, apply. ready is what the
-	// apply just wrote, Readiness's own output: the first build below reads
-	// its resolved secret IDs back out of it instead of resolving them
-	// again (B1), since the grants the apply just made were fixed for them.
-	ready, missing, err := r.planRepo(ctx, c, t, wd, spec, lc, rootOpts, true)
-	if err != nil {
-		return err
-	}
-	// ready, not spec: a name Readiness resolved to the project-wide copy
-	// has a version the job mounts, and D2 made that the default store (see
-	// infra.SecretVersions). Passing the pre-Readiness spec would leave
-	// every workflow whose git credential was stored with `fugaro secrets
-	// set github-app-key` unbuildable -- no first image build offered, no
-	// job ever deployed -- and would print the repository-copy command for a
-	// secret that already exists. (github-app-key, not bitbucket-token, is
-	// the example: the App key is the one git credential D2's default sweeps
-	// project-wide, while bitbucket-token has no project-wide default at all
-	// -- config.PerRepositorySecret, the owner's ruling of 2026-10-15. An
-	// operator holding one workspace or project access token stores it
-	// project-wide by hand, through the allow-list; that is the exception,
-	// not the default.)
-	versions, err := infra.SecretVersions(ctx, c, ready)
-	if err != nil {
-		return r.retireLeftover(spec, initErr(err))
-	}
-	if !o.planOnly && !o.noBuild {
-		// 6. The first image builds, then the plan that deploys them.
-		names, err := infra.NeedsBuild(ctx, c, ready, versions)
-		if err != nil {
-			return r.retireLeftover(spec, initErr(err))
-		}
-		// Only re-resolved (a strict, bucket-reading read: resolveForBuild's
-		// own doc comment) when a build is actually about to happen: the
-		// common re-run with nothing left to build must not gain a new
-		// failure mode (an unreachable project layer bucket) for a result
-		// offerBuilds would never use anyway (buildImages returns at once
-		// for an empty names).
-		var buildCfg *config.Config
-		if len(names) > 0 {
-			// A build clones the base branch and renders fugaro.yaml from it,
-			// never from this working tree: a file that is only in the
-			// checkout — the usual first onboarding, before /fugaro:setup's
-			// pull request is merged — fails the build's own render step,
-			// after the build was billed. The build is held on that reason
-			// instead, before the confirmation and before the re-resolution
-			// below, and only when this checkout holds the branch's
-			// remote-tracking ref (baseBranchFugaroYAML; a checkout that
-			// cannot answer says nothing).
-			//
-			// Held, not refused: the apply has already landed, so the run
-			// goes on — the repository joins the local config and the stages
-			// after this one (the plugin pin) run — and only the billable
-			// build waits, as it does when the GitHub App's pre-check holds
-			// one (offerBuilds).
-			if has, known := baseBranchFugaroYAML(ctx, root, spec.BaseBranch); known && !has {
-				r.buildsLeft, r.buildHold = append(r.buildsLeft, names...), fmt.Sprintf("fugaro.yaml is not on %s yet: merge it before the first build", spec.BaseBranch)
-				// Nothing is offered from here: offerBuilds returns at once
-				// for an empty names and buildCfg is never read.
-				names = nil
-			} else if buildCfg, err = resolveForBuild(ctx, root, lc); err != nil {
-				return r.retireLeftover(spec, err)
-			}
-		}
-		built, err := r.offerBuilds(ctx, lc, buildCfg, ready, names)
-		if err != nil {
-			// The first apply already made the repository's resources, so
-			// it joins the local config (and says what it still needs)
-			// before the build's failure ends the run.
-			r.printMissing(spec, versions, missing, needsAnthropicKey(lc, cfg, spec.Name))
-			if cerr := r.writeRepoConfig(ctx, lc, spec, cfg, path, old); cerr != nil {
-				r.warn(fmt.Sprintf("the local config was not updated: %v", cerr))
-			}
-			return r.retireLeftover(spec, err)
-		}
-		if built > 0 {
-			if _, missing, err = r.planRepo(ctx, c, t, wd, spec, lc, rootOpts, false); err != nil {
-				return r.retireLeftover(spec, err)
-			}
-		}
-	}
-
-	// 7. What is still missing.
-	r.printMissing(spec, versions, missing, needsAnthropicKey(lc, cfg, spec.Name))
-	if o.planOnly {
-		return finish()
-	}
-
-	// 7b. The retirement's last step: the jobs the state removal left
-	// unmanaged, deleted through the Cloud Run API after every apply, so the
-	// re-plan that deploys freshly built images cannot race the delete.
-	// A failed delete does not cost the run its local config (M4): the plan
-	// did apply, the state did change, and the config file is the record of
-	// what the deployment now is. The error is returned after step 8, so the
-	// run still exits nonzero and still says what was left behind.
-	// ready, not spec: the retirement was read from Readiness's output, which is
-	// the one spec carrying the containers this run released (KS15/D3005, the
-	// release planRepo made before the discovery). The pre-Readiness spec never
-	// names them, and the API delete asks that list to tell a released
-	// container from a job -- so passing it would leave every released container
-	// out of the state, alive in GCP and unnamed.
-	var deleteErr error
-	if r.retireApplied {
-		deleteErr = r.retireDelete(ctx, c, ready)
-	}
-
-	// 8. The local config.
-	if err := r.writeRepoConfig(ctx, lc, spec, cfg, path, old); err != nil {
-		if deleteErr != nil {
-			return remote(errors.Join(deleteErr, err))
-		}
-		return err
-	}
-	if deleteErr != nil {
-		return deleteErr
-	}
-	if len(r.buildsLeft) > 0 {
-		// Everything else is done; the billable build is the user's to type.
-		// (Step 7b already ran: the API delete is attempted before this, so
-		// there is no residue left to name here.)
-		left := billableBuildLeft(embedded, r.o.doorName())
-		if r.buildHold != "" {
-			// Not offered, and no typing fixes it: the build's own reason is
-			// the whole of the text, and it names what clears it — the GitHub
-			// App's pre-check (appPreCheck), or a base branch that does not
-			// hold fugaro.yaml yet.
-			left = initflow.Left{Stage: initflow.Repository, Kind: initflow.LeftConsole, Text: "the first image build waits: " + r.buildHold + "; then rerun", Commands: []string{selfCommand() + " " + r.o.doorName()}}
-			if !embedded {
-				left.Commands = []string{selfCommand() + " " + r.o.doorName() + " --repo"}
-			}
-		}
-		if embedded {
-			return &initflow.NeedsYouError{Left: left}
-		}
-		if err := finish(); err != nil {
-			return err
-		}
-		return userErr("the first image build of %s is billable and needs a real terminal of its own, where the person running it is the confirmation: %s: %s", strings.Join(r.buildsLeft, ", "), left.Text, left.Commands[0])
+	if !embedded {
+		// The converge's repository stage carries this line as its own
+		// outcome (repositoryStage's did); the door has no stage, so the
+		// engine says it here.
+		fmt.Fprintln(r.w, r.enrolmentNote)
 	}
 	return finish()
 }
@@ -7379,11 +7258,10 @@ func (r *initRun) submitAndWait(ctx context.Context, b cloudBuilder, lc *localcf
 	// secret at all — so it is carried and unused, never looked up here.
 	//
 	// The switch is the SPEC's own answer, which is the document this run is
-	// about to apply and the one modules/repo/build.tf's
-	// local.build_mounts_served reads: the accessor list and this address are
-	// then one answer about one plan, and the build this converge submits
-	// cannot name a secret the same plan's account has just been denied
-	// (D2077).
+	// about to apply and the one internal/infra's buildMountsServed reads: the
+	// accessor list and this address are then one answer about one plan, and
+	// the build this converge submits cannot name a secret the same plan's
+	// account has just been denied (D2077).
 	serviceURL, err := buildServiceURL(lc, spec.Name, spec.BuildMountsServed())
 	if err != nil {
 		return "", false, err

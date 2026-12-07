@@ -40,11 +40,10 @@
 # Cleanup:    it writes NOTHING of its own — no node, no fact, no work item: it
 #             runs your own daemon on your own node and reads what the node
 #             recorded. The one thing it cannot undo is the breaker: the pause a
-#             trip earns is an unanswered decision, and closing one is a
-#             person's own op at a real terminal (`fugaro orchestrator patch`
-#             asks you to type the project name), so the
-#             Restore row says whether the daemon is paused and names the
-#             command that lifts it. That is the register's own wording:
+#             trip earns is an unanswered decision, which a person closes — the
+#             patch that closes it asks nothing — so the Restore row says
+#             whether the daemon is paused and names the command that lifts it.
+#             That is the register's own wording:
 #             "unpause it, or say that it is paused".
 # Output:     progress on stderr, ONE block on stdout headed CHECK 303 RESULT,
 #             to copy back. Exit 0 when every fact passed, 1 when one FAILed, 2
@@ -658,12 +657,12 @@ step_cycle_cost() {
 
 # step_restore: this check writes nothing of its own, so what it has to say is
 # what the node is left as — and the breaker's pause is the one thing it cannot
-# undo, because closing a decision is a person's own op at a terminal.
+# undo, because closing a decision is a person's own call.
 step_restore() {
   if [ "$BREAKER_TRIPPED" = yes ] || paused_reading "$SCRATCH/paused.now"; then
     local paused_id
     paused_id=$(grep -ho 'breaker-tripped-[0-9A-Za-z:_-]*' "$SCRATCH/paused.now" 2>/dev/null | head -n 1 || true)
-    fact restore PASS "this check wrote nothing of its own, so nothing of its is left to undo — but the DAEMON IS PAUSED: the node carries the breaker's question ${paused_id:-breaker-tripped-<stamp>}, and the pause is an unanswered decision, which only a person closes. Lift it at your own terminal: read the id with 'fugaro orchestrator state --project $INSTALLATION', then close it with 'fugaro orchestrator patch -f <a document holding a decision_resolve op for that id>' — the typed confirmation takes the project's name. Answering it is also what re-arms the breaker"
+    fact restore PASS "this check wrote nothing of its own, so nothing of its is left to undo — but the DAEMON IS PAUSED: the node carries the breaker's question ${paused_id:-breaker-tripped-<stamp>}, and the pause is an unanswered decision, which only a person closes. Lift it at your own terminal: read the id with 'fugaro orchestrator state --project $INSTALLATION', then close it with 'fugaro orchestrator patch -f <a document holding a decision_resolve op for that id>' — the patch asks nothing, so read what it prints. Answering it is also what re-arms the breaker"
     return 0
   fi
   fact restore PASS "this check wrote nothing of its own and the daemon is not paused: the node carries no unanswered breaker question, so nothing is left to undo"
@@ -684,7 +683,7 @@ print_plan() {
   say "  [SPENDS] fugaro orchestrator run --decide for at most ${BREAKER_SECONDS}s — the same daemon kept running, so the breaker's own count (three cycles in a row with nothing done) can reach three"
   say "  [read] fugaro orchestrator state --json — the pause, which is the breaker's question on the node"
   say "and its Restore (also from the exit trap) would run:"
-  say "  [yours] nothing of this check's was written, so there is nothing to undo; if the breaker tripped it says the daemon is PAUSED and names the command that lifts it, because closing that decision is a person's own op at a terminal"
+  say "  [yours] nothing of this check's was written, so there is nothing to undo; if the breaker tripped it says the daemon is PAUSED and names the command that lifts it, because closing that decision is a person's own call"
   say "  [local] the scratch directory is removed"
   say "Nothing was created, written or spent: this dry run started no daemon, made no fugaro call that writes and made no model call at all."
 }

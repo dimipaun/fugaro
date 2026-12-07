@@ -518,6 +518,26 @@ func TestTwoRootsLockApart(t *testing.T) {
 	}
 }
 
+// TestTheRepositoryRootLocksButIsNotShipped: ground-rules UO6 took the
+// per-repository root out of the tree this binary writes (terraformRoots), and
+// the repository workdir it left behind is still entered — the retirement
+// reads the tree a release behind wrote there — so its lock is still there to
+// take, which is what keeps two runs out of that workdir at once.
+func TestTheRepositoryRootLocksButIsNotShipped(t *testing.T) {
+	_, getenv := lockState(t)
+	held, err := LockRoots(context.Background(), getenv, "proj-1234", []string{"repo"}, "fugaro update", nil)
+	if err != nil {
+		t.Fatalf("the repository workdir is not lockable: %v", err)
+	}
+	defer func() { _ = held.Release() }()
+	if rootLockFree(t, getenv, "repo") {
+		t.Error("the repository workdir was free while this process held it")
+	}
+	if _, err := PrepareWorkdir(t.TempDir(), "repo"); err == nil {
+		t.Error("PrepareWorkdir wrote a repository root this binary does not ship")
+	}
+}
+
 // TestHeldRootWaits: a root another process holds is waited on, not refused —
 // the run says it is still waiting (D3436) and takes the lock as soon as the
 // holder lets it go.

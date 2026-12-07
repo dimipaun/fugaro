@@ -325,6 +325,11 @@ type RunRow struct {
 	Paused    bool
 	ResumeAt  int64
 	ResumedBy string
+	// PauseReason is why the pause exists at all, stamped by MergePaused from
+	// the service's node (Pause.Reason): runstore.PauseReasonRequested for the
+	// pause a run's launcher asked for, and "" for every pause a refused
+	// credential ended. Display data, like the two members above it.
+	PauseReason string
 }
 
 // prNumberOf is the pull request number a registry entry's prUrl names, or 0
