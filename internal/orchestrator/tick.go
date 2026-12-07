@@ -2310,9 +2310,18 @@ func (c *cycle) triaged(ctx context.Context, target TriageTarget, in TriageInput
 		// input nobody could read.
 	}
 	if len(ops) > 0 {
-		next, err := Apply(c.state, Patch{BaseRev: c.state.Rev, Ops: ops}, Actor{Class: Daemon, Now: c.now})
+		// The triage is a write like the fold's: a node whose size fence refuses
+		// it is compacted and the ops applied once more (applyOrCompact), and a
+		// node that still will not take them is named (Overflow) and the triage
+		// is left for the next cycle — the line below is not written for a move
+		// that did not land, and one write that cannot land must not end the
+		// cycle (requirement 3).
+		next, ok, err := c.applyOrCompact(ctx, c.state, Patch{BaseRev: c.state.Rev, Ops: ops}, Actor{Class: Daemon, Now: c.now})
 		if err != nil {
 			return err
+		}
+		if !ok {
+			return nil
 		}
 		if err := c.commit(ctx, next); err != nil {
 			return err

@@ -10,6 +10,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
+	"github.com/dimipaun/fugaro/internal/rigor"
 	"github.com/dimipaun/fugaro/internal/runstore"
 )
 
@@ -905,5 +906,217 @@ func TestAnUncompactableNodeDoesNotStopAResume(t *testing.T) {
 	}
 	if got := shardState(t, plan); stateBytes(t, got) != before {
 		t.Errorf("the cycle wrote the node it could not compact: %d -> %d bytes", before, stateBytes(t, got))
+	}
+}
+
+// padToCap grows s with blocked filler until it sits exactly at its size cap,
+// and refuses a node a compaction can shrink: blocked work is what a compaction
+// never drops, so a node padded with it is one whose next write is the write
+// that crosses the cap — the case each of the write paths below is tested
+// against. The pad goes on a filler's brief, which is the one place a fixture
+// can add bytes without adding a drop candidate.
+func padToCap(t *testing.T, s orchestrator.State, now time.Time) orchestrator.State {
+	t.Helper()
+	held := workItemOf("wi-cap-000")
+	held.Phase = orchestrator.PhaseBlocked
+	held.Brief = strings.Repeat("blocked filler ", 7)
+	s.WorkItems = append(s.WorkItems, held)
+	first := len(s.WorkItems) - 1
+	for i := 1; stateBytes(t, s) < orchestrator.MaxStateBytes-512; i++ {
+		held := workItemOf(fmt.Sprintf("wi-cap-%03d", i))
+		held.Phase = orchestrator.PhaseBlocked
+		held.Brief = strings.Repeat("blocked filler ", 7)
+		s.WorkItems = append(s.WorkItems, held)
+	}
+	s = s.Clone()
+	// The store reads an empty fact table back as a nil map, which marshals two
+	// bytes wider than the empty one this fixture holds: the node the cycle sees
+	// is the one measured with the nil table.
+	s.Facts = nil
+	pad := orchestrator.MaxStateBytes - stateBytes(t, s)
+	if pad < 0 || pad > orchestrator.MaxBriefRunes-len([]rune(s.WorkItems[first].Brief)) {
+		t.Fatalf("the node is %d bytes with %d of pad, which this fixture cannot place", stateBytes(t, s), pad)
+	}
+	s.WorkItems[first].Brief += strings.Repeat("x", pad)
+	if got := stateBytes(t, s); got != orchestrator.MaxStateBytes {
+		t.Fatalf("the padded node is %d bytes, not the %d cap it was padded to", got, orchestrator.MaxStateBytes)
+	}
+	if _, rep := orchestrator.Compact(s, now); len(rep.Dropped) != 0 {
+		t.Fatalf("the node under test is compactable (%+v), so a write over it is not the case these tests are about", rep.Dropped)
+	}
+	return s
+}
+
+// overflowOf reports whether the cycle named the state node at or over its cap.
+func overflowOf(rep orchestrator.Report) bool {
+	for _, o := range rep.Overflow {
+		if o.Node == orchestrator.StateNode && o.Bytes >= orchestrator.MaxStateBytes {
+			return true
+		}
+	}
+	return false
+}
+
+// TestMergeSkipsAWriteThatWouldCrossTheCap: the merge read is a write like the
+// fold's, and a node at its cap that nothing a compaction may drop still refuses
+// it. The cycle does not exit: the merge is skipped, the node is named on the
+// report (Overflow), and the state node's own turn — the resume and everything
+// after it — runs, which is the whole of what a refused merge write used to cost.
+//
+// Mutation: let merge's Apply return its ErrTooLarge (the defect) and this Step
+// ends as ErrTooLarge instead of the report naming the overflow.
+func TestMergeSkipsAWriteThatWouldCrossTheCap(t *testing.T) {
+	now := o6Now()
+	approvedAt := now.Add(-time.Hour)
+	w, it := mergeReviewItem("wi-1", mergeRepo, mergeRunA, approvedAt)
+	s := padToCap(t, tickState(t, now, []orchestrator.WorkItem{w}, []orchestrator.Intent{it}), now)
+
+	h := newMergeWaitHarness(t, s, now)
+	h.reader.reports = []orchestrator.RunReport{mergeReport(mergeRunA, 12)}
+	// A host this release has no read consumer for records one fact for the
+	// repository, which is a write that grows the node — the one the cap refuses.
+	h.reads.listErr[mergeRepo] = orchestrator.ErrMergeNoReadConsumer
+
+	rep := h.step()
+
+	if !overflowOf(rep) {
+		t.Fatalf("the overflow is %+v, and it names the state node whose merge write would cross its cap", rep.Overflow)
+	}
+	if got := h.mergePhase("wi-1"); got != orchestrator.PhaseReview {
+		t.Errorf("the item is %q, and the merge write that would move it never landed", got)
+	}
+}
+
+// TestStalledStopSkipsAWriteThatWouldCrossTheCap: the stop a stalled pull
+// request records is a write like the fold's. A node at its cap that nothing a
+// compaction may drop refuses it: the cycle does not exit, the node is named
+// (Overflow), and nothing is said and nothing is counted for a stop that did not
+// land.
+//
+// Mutation: let stalledStop's Apply return its ErrTooLarge (the defect) and this
+// Step ends as ErrTooLarge instead of the report naming the overflow.
+func TestStalledStopSkipsAWriteThatWouldCrossTheCap(t *testing.T) {
+	now := o6Now()
+	approvedAt := now.Add(-time.Hour)
+	w := o6Item("wi-1", orchestrator.PhaseReview, approvedAt)
+	w.RunID = "20261107-090000-abcd"
+	w.Attempts = 1
+	it := orchestrator.Intent{
+		ID:         orchestrator.IntentID("wi-1", 1),
+		RunID:      w.RunID,
+		SpecDigest: orchestrator.SpecDigest(w),
+		ApprovalAt: approvedAt.UTC(),
+		At:         now.Add(-30 * time.Minute).UTC(),
+		Outcome:    orchestrator.OutcomeSucceeded,
+	}
+	s := padToCap(t, tickState(t, now, []orchestrator.WorkItem{w}, []orchestrator.Intent{it}), now)
+	h := newHarness(t, s, now)
+	h.tick.Stalled = (&stalledSeams{read: stalledDraft(42)}).seams()
+
+	rep := h.step()
+
+	if rep.Stalled != 0 {
+		t.Errorf("the cycle reports %d stops, and the write that records one never landed", rep.Stalled)
+	}
+	if _, ok := h.state().Decision("wi-1-stalled"); ok {
+		t.Errorf("the stop landed its question, and the write that would have crossed the cap never landed")
+	}
+	if !overflowOf(rep) {
+		t.Errorf("the cycle did not name the node whose stop write would cross its cap: %+v", rep)
+	}
+}
+
+// TestLadderRecordSkipsAWriteThatWouldCrossTheCap: the rung a ladder move writes
+// is a write like the fold's. A node at its cap refuses it after the launch, and
+// the cycle does not exit: the node is named (Overflow), and the line and the
+// comment that follow a move (ladderSay) are not said for a rung that is not on
+// the node.
+//
+// Mutation: let ladderRecord's Apply return its ErrTooLarge (the defect) and this
+// Step ends as ErrTooLarge instead of the report naming the overflow.
+func TestLadderRecordSkipsAWriteThatWouldCrossTheCap(t *testing.T) {
+	now := o6Now()
+	w, its := spentOn(t, "wi-1", now, rebased(now, headA, 1))
+	s := padToCap(t, stack(t, now, []orchestrator.WorkItem{w}, its), now)
+	h, l := ladderTick(t, s, now, "20261107-120000-c0de")
+	l.reads["wi-1"] = reading(rigor.POC, 4*time.Hour, headA)
+	// Every filler's item is one the ladder reads: a run already under way is
+	// what leaves it exactly where it is (ladderItem), so the only move this
+	// cycle makes is the one under test.
+	for _, item := range s.WorkItems {
+		if item.ID != "wi-1" {
+			l.reads[item.ID] = orchestrator.LadderReading{Read: true, Running: "20261107-090000-abcd"}
+		}
+	}
+
+	rep := h.step()
+
+	if len(l.lines) != 0 || len(l.comments) != 0 {
+		t.Errorf("the cycle said %d line(s) and %d comment(s) for a rung that never landed", len(l.lines), len(l.comments))
+	}
+	if !overflowOf(rep) {
+		t.Fatalf("the overflow is %+v, and it names the state node whose rung write would cross its cap", rep.Overflow)
+	}
+}
+
+// TestAskLadderSkipsAWriteThatWouldCrossTheCap: the question the ladder asks is a
+// write like the fold's. A node at its cap refuses it: the cycle does not exit,
+// the node is named (Overflow), and the question is left for the next cycle
+// rather than said for a decision that is not on the node.
+//
+// Mutation: let askLadder's Apply return its ErrTooLarge (the defect) and this
+// Step ends as ErrTooLarge instead of the report naming the overflow.
+func TestAskLadderSkipsAWriteThatWouldCrossTheCap(t *testing.T) {
+	now := o6Now()
+	w, its := spentOn(t, "wi-1", now, rebased(now, headA, 1))
+	s := padToCap(t, stack(t, now, []orchestrator.WorkItem{w}, its), now)
+	h, l := ladderTick(t, s, now)
+	// The item's own reading is the one the rule cannot read, which is the
+	// question the ladder asks; the fillers are runs already under way.
+	l.reads["wi-1"] = orchestrator.LadderReading{}
+	for _, item := range s.WorkItems {
+		if item.ID != "wi-1" {
+			l.reads[item.ID] = orchestrator.LadderReading{Read: true, Running: "20261107-090000-abcd"}
+		}
+	}
+
+	rep := h.step()
+
+	if _, ok := h.state().Decision("wi-1-escalation"); ok {
+		t.Errorf("the ladder's question landed, and the write that would have crossed the cap never landed")
+	}
+	if !overflowOf(rep) {
+		t.Fatalf("the overflow is %+v, and it names the state node whose question write would cross its cap", rep.Overflow)
+	}
+}
+
+// TestTriagedSkipsAWriteThatWouldCrossTheCap: the ops a triage outcome writes are
+// a write like the fold's. A node at its cap refuses them: the cycle does not
+// exit, the node is named (Overflow), and the audit line is not written for a
+// move that did not land.
+//
+// Mutation: let triaged's Apply return its ErrTooLarge (the defect) and this Step
+// ends as ErrTooLarge instead of the report naming the overflow.
+func TestTriagedSkipsAWriteThatWouldCrossTheCap(t *testing.T) {
+	now := o6Now()
+	const oldRun = "20261106-090000-aaaa"
+	old, oldIntent := o6OpenItem("wi-old", oldRun, now.Add(-30*time.Hour), now.Add(-20*time.Hour))
+	s := padToCap(t, tickState(t, now, []orchestrator.WorkItem{old}, []orchestrator.Intent{oldIntent}), now)
+	h := newHarness(t, s, now)
+	h.reader.reports = []orchestrator.RunReport{{RunID: oldRun, Started: true}}
+	// A critical finding is the outcome that raises a question for a person
+	// (escalate), which is the write the cap refuses.
+	in := mergeable()
+	in.Findings = findingsOf(orchestrator.Finding{Severity: orchestrator.SeverityCritical, Path: triageRoutine, Key: "k1"})
+	stub := &triageStub{input: in}
+	h.tick.Triage = orchestrator.TriageSeams{Read: stub, Act: stub, Log: stub}
+
+	rep := h.step()
+
+	if len(stub.logged) != 0 {
+		t.Errorf("the triage wrote %d audit line(s) for a move that never landed", len(stub.logged))
+	}
+	if !overflowOf(rep) {
+		t.Fatalf("the overflow is %+v, and it names the state node whose triage write would cross its cap", rep.Overflow)
 	}
 }
