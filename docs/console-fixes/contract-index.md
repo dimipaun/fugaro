@@ -229,8 +229,8 @@ this list already carries (`slug` ASC, `plan_task` ASC, `updated_at` DESC and
 | Fields (in order) | The query it serves |
 | --- | --- |
 | `slug` ASC, `updated_at` DESC | one repository's runs, newest first: `runs ls`, `runs stats`, and a window's recent-entries read (D3710) |
-| `status` ASC, `updated_at` DESC | the active set across the installation (D3203) |
-| `slug` ASC, `status` ASC, `updated_at` DESC | a repository's runs in one state: `--state` |
+| `status` ASC, `updated_at` DESC | the active set across the installation (D3203), and every repository's runs in one state over a window: `runs ls --state` |
+| `slug` ASC, `status` ASC, `updated_at` DESC | a repository's runs in one state: `--state`, over a window or without one |
 | `plan_task` ASC, `updated_at` DESC | one plan task's runs: `plan status`, `graph` |
 | `slug` ASC, `plan_task` ASC, `updated_at` DESC | a plan's runs in one repository: `plan status` |
 | `pr` ASC, `updated_at` DESC | one pull request's runs, unbounded by repository (D3204) |

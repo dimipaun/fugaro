@@ -1106,7 +1106,9 @@ func loadCheckoutResolved(ctx context.Context, dir string, lc *localcfg.Config, 
 	root = strings.TrimSpace(string(out))
 	data, err := requireFugaroYAML(filepath.Join(root, "fugaro.yaml"))
 	if err != nil {
-		return "", rf, userErr("%v", err)
+		// %w, not %v: the missing-file refusal is a value a caller can carry
+		// past itself (errMissingFugaroYAML, image_build_catalog.go).
+		return "", rf, userErr("%w", err)
 	}
 	if updateLeavesTheRemoval(ctx) {
 		// The update's own read: the file as this run's removal offer leaves it

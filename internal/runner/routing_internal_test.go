@@ -793,16 +793,18 @@ func TestReviewRunIsGatewayOnWhateverItsAuth(t *testing.T) {
 // and the environment the agent is built with carries the gateway's per-run
 // token and no credential of the job's.
 //
-// The pairing is what admits it, never the auth: this run's repository writes
-// the same agent.auth as TestReviewRunIsNeverServedByAnAPIKeyOfItsOwn's, and
-// only the job the run was admitted to tells the two apart.
+// The pairing is what serves it, never the file: the runner's own door on an
+// api-key repository's review is gone (RA10, see
+// TestReviewClassTakesTheServiceUpstream), so the job the run was admitted to
+// — the pairing — is the whole of what tells this run from one the launch
+// never put on a project key's variant (RA4's gate).
 //
 // Mutation (run, restored): admit the repository's own agent.auth as the
-// class's credential — every api-key repository's review is admitted, and the
-// second direction of TestReviewRunIsNeverServedByAnAPIKeyOfItsOwn goes red.
-// Drop the pairing half of providerServedReview (return r.reviewClassRun()) —
-// every OAuth-served review is launched as a provider's, and this test's pins
-// and effort assertions go red: the class alone is not the fact.
+// class's credential — every api-key repository's review would take the file's
+// key as its own, and this test's upstream assertions go red. Drop the pairing
+// half of providerServedReview (return r.reviewClassRun()) — every OAuth-served
+// review is launched as a provider's, and this test's pins and effort
+// assertions go red: the class alone is not the fact.
 func TestReviewRunIsServedByTheProjectsAnthropicKey(t *testing.T) {
 	for _, mode := range []string{policy.ModeEnforce, policy.ModeObserve} {
 		t.Run(mode, func(t *testing.T) {
@@ -888,9 +890,9 @@ func TestReviewRunIsServedByTheProjectsAnthropicKey(t *testing.T) {
 // environment carries no FUGARO_MODEL_PROVIDERS, and the class's credential is
 // the pairing's and not the job's — so the pairing is what says it.
 //
-// The pairing is what admits the run, never the auth: this repository writes
-// the same agent.auth as TestReviewRunIsNeverServedByAnAPIKeyOfItsOwn's, and
-// only the job the run was admitted to tells the two apart.
+// The pairing is what serves the run, never the file: the launch's gate is what
+// keeps a review on a pairing the class is served from (RA4), and the file's
+// own credential is not read for it (RA10).
 //
 // Mutation (run, restored): carry the provider's base URL into the agent's
 // environment, so the runner picks the endpoint instead of the service's
@@ -926,9 +928,8 @@ func TestReviewRunOnAProviderKeyReachesTheProvider(t *testing.T) {
 		},
 	}
 
-	// The pairing, and only the pairing, is what admits this run: the file is
-	// the same api-key file TestReviewRunIsNeverServedByAnAPIKeyOfItsOwn
-	// refuses.
+	// The pairing is what serves this run: its file is an api-key file, and the
+	// class's credential is the variant's account's, never the file's (RA10).
 	if err := r.applyRouting(r.projPolicy.policy, true); err != nil {
 		t.Fatalf("a review whose pairing names the project's provider key was refused: %v", err)
 	}
@@ -1089,25 +1090,20 @@ func TestReviewRunIsStillHeldToTheAllowList(t *testing.T) {
 	}
 }
 
-// TestCodingRunKeepsItsOwnModelPath (CSR13): the second direction of the whole
-// task, and the one a careless accessor breaks. Every auth a coding run has
-// today keeps the gateway state, the upstream and the environment variables it
-// had: the class moves nothing for a run that is not a review, and the
-// configuration is not rewritten — it is an accessor, so the record's cost
-// basis and the account walk read the file the repository wrote.
+// TestCodingRunKeepsItsOwnModelPath (CSR13, RA10): the arms a LOCAL coding run
+// keeps (R8, D3764). A local `fugaro exec` authenticates exactly as it does on
+// main, so each of the four values a local file can write still builds the
+// gateway state and the upstream it built there — oauth has no gateway, api-key
+// is the job's own key and vertex the job's own GCP identity. A cloud coding
+// run reads no auth at all (RA10): its gateway is on whatever its file says and
+// its upstream is the service's or Vertex's, which
+// TestGatewayUpstreamReadsNoAuth pins. The local cascade file's arm (D149's
+// refusal) is TestExecUnchanged's.
 //
 // Mutation (run, restored): make the class a rewrite of r.cfg.Agent.Auth rather
 // than an accessor — the oauth case alone moves (its gateway would come on, and
 // its agent's environment would be the cascade's), and so do the record's
 // basis and the account walk with it.
-//
-// What the rows measure is a run that is not a review AND not on the switch
-// (B2.2): a job carrying the credentials service's URL puts an api-key or
-// oauth run on the switch, so those two rows take the URL out
-// (withoutCredentialsService) and the switched side of the same two runs is
-// pinned below. The cascade and vertex rows keep it — a cascade run is served
-// by the service on every installation that has one (its upstream is the
-// service, so it needs the URL), and a vertex run is not switched at all.
 func TestCodingRunKeepsItsOwnModelPath(t *testing.T) {
 	for _, tc := range []struct {
 		auth              string
@@ -1118,10 +1114,12 @@ func TestCodingRunKeepsItsOwnModelPath(t *testing.T) {
 		{"oauth", false, "", false},
 		{"api-key", true, "anthropic", false},
 		{"vertex", true, "vertex", true},
-		{config.AuthCascade, true, gateway.KindService, true},
 	} {
 		t.Run(tc.auth, func(t *testing.T) {
 			r := codingRun(t, tc.auth, policy.ModeEnforce)
+			// The exec hold: this is a local run, whichever job its execution
+			// names (a local run has no project job at all in production).
+			r.d.Local = true
 			if !tc.carriesServiceURL {
 				r = withoutCredentialsService(r)
 			}
@@ -1471,70 +1469,6 @@ func TestDiagnosisTakesTheReviewModelPath(t *testing.T) {
 	}
 	if got := plain.modelAuth(); got != "oauth" {
 		t.Errorf("a run the class check refuses: modelAuth() = %q, want its own configuration's auth", got)
-	}
-}
-
-// TestReviewRunIsNeverServedByAnAPIKeyOfItsOwn (CSR13, O1, D1420): a
-// repository's own api-key configuration cannot produce a review served by a
-// key of its own. The class's one credential is the pairing's, and the pairing
-// is the job the platform admitted the run to (reviewCandidates, D1417), so a
-// repository whose file writes a credential of its own is refused in bootstrap
-// unless the job it was admitted to is one of the project's two keys' own
-// variant — and the sentence names what the class is served from (the
-// credentials service's review class, the pairing, and the two axis values that
-// pairing is spelled with) rather than the release the path was cut in. vertex
-// is refused the same way: it is a credential of the repository's, and the
-// review variant mounts none of them (CSR7).
-//
-// This is the fail-closed direction the class exists to hold, and its other
-// directions are TestReviewRunIsServedByTheProjectsAnthropicKey and
-// TestReviewRunOnAProviderKeyReachesTheProvider: both of those runs'
-// repositories write the same agent.auth as this one's and are admitted,
-// because their pairings name a project key. So what refuses these two is the pairing
-// and never the auth.
-//
-// The refusal is the auth's and not the budget's, so it is the same sentence
-// whatever the mode says: an api-key review is refused before a mode can be
-// asked about.
-//
-// Mutation (run, restored): let a repository's own agent.auth: api-key give the
-// review run a key — every api-key repository's review is admitted whatever job
-// it was placed in, and the run's first call is served by a credential the
-// class never picked.
-func TestReviewRunIsNeverServedByAnAPIKeyOfItsOwn(t *testing.T) {
-	for _, auth := range []string{"api-key", "vertex"} {
-		for _, mode := range []string{policy.ModeEnforce, "off"} {
-			t.Run(auth+"/"+mode, func(t *testing.T) {
-				r := reviewClassRun(t, auth, mode)
-				err := r.applyRouting(r.projPolicy.policy, true)
-				if err == nil {
-					t.Fatal("a review whose repository writes a credential of its own was admitted")
-				}
-				// Both of the axis's non-account values are named, and not only
-				// the Anthropic one: the sentence is what tells a reader of it
-				// which two pairings an api-key repository's review is served
-				// from, and the provider key's is one of them (AK7, D1418).
-				for _, want := range []string{auth, "credentials service", "review class", "pairing", config.AnthropicKeyAccount, config.ProviderKeyAccount, "oauth"} {
-					if !strings.Contains(err.Error(), want) {
-						t.Errorf("the refusal does not name %q: %v", want, err)
-					}
-				}
-				// D1420's rewrite: the sentence names what the class is served
-				// from, and not the release the path is in — a repository's own
-				// file is refused for a reason of its own, and a reader of the
-				// refusal must be able to act on it in this release.
-				for _, gone := range []string{"later release", "0.20.0"} {
-					if strings.Contains(err.Error(), gone) {
-						t.Errorf("the refusal still names %q: %v", gone, err)
-					}
-				}
-				// The class is an accessor and not a rewrite: the repository's
-				// own file is what the record's basis and the account walk read.
-				if r.cfg.Agent.Auth != auth {
-					t.Errorf("the run's own auth was rewritten to %q", r.cfg.Agent.Auth)
-				}
-			})
-		}
 	}
 }
 

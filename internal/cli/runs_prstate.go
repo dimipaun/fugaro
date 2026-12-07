@@ -189,6 +189,12 @@ func prVerdict(r runview.Row) bool {
 // is the safe direction — the run's own record says it ended paused and the
 // chain is in flight until the service says otherwise (pauseStands).
 //
+// resumers is the run that resumed each paused run of the rows, by the paused
+// run's key (the map loadRowsResumers builds from the rows' own tasks): a chain
+// a run of the window resumed is not suspended any more, whatever its own
+// record still says, and the newest run of the chain decides the pull request
+// (pauseStands).
+//
 // It is the listing's read and not the row's, which is why it is done here and
 // not in runview.Join: whether a run is going on a pull request is a fact about
 // the other runs of that pull request, and one row says nothing about them. The
@@ -196,7 +202,7 @@ func prVerdict(r runview.Row) bool {
 // narrowed it — and it runs before --mine, --batch and --state pick the rows
 // that are printed, so every row of a page carries the state of its pull
 // request and not the state of the page.
-func markPRStates(rows []runview.Row, reviewing map[string]int, pauses pauseLookup) {
+func markPRStates(rows []runview.Row, reviewing map[string]int, resumers map[string]string, pauses pauseLookup) {
 	groups := map[string]*prGroup{}
 	keys := make([]string, len(rows))
 	for i, r := range rows {
@@ -213,7 +219,7 @@ func markPRStates(rows []runview.Row, reviewing map[string]int, pauses pauseLook
 		if prGoing(r.Status) {
 			g.live = true
 		}
-		if r.Status == string(runstore.StatusPaused) && pauseStands(pauses, rowRef(r).Slug, r.RunID) {
+		if r.Status == string(runstore.StatusPaused) && pauseStands(pauses, resumers, rowRef(r).Slug, r.RunID) {
 			g.paused = true
 		}
 		if prVerdict(r) && (!g.said || newerRow(r, g.verdict)) {
@@ -739,18 +745,30 @@ func warnOnce(warn func(string, ...any)) func(string, ...any) {
 }
 
 // pauseStands reports whether the pause a run's `paused` status names is one
-// that still holds the run in flight: the node says it stands, or this reader
-// could not read it at all — which answers as a standing pause does, because
-// the run's own record says it ended paused and a guard that read a pause it
-// could not see as a finished run would admit the second launch the pause is
-// there to stop. Only the service's own cancellation mark (D3197) takes the run
-// out of flight.
+// that still holds the run in flight: nothing resumed it, and the node says it
+// stands — or this reader could not read the node at all, which answers as a
+// standing pause does, because the run's own record says it ended paused and a
+// guard that read a pause it could not see as a finished run would admit the
+// second launch the pause is there to stop. Only two things take the run out of
+// flight: the service's own cancellation mark (D3197), and a later run of the
+// chain whose task names the paused run under `resumes` (task.Spec.Resumes,
+// contract-pause R17) — the orchestrator resumed it, so the pause is over and
+// the resumer's own row is what says what the chain is doing.
+//
+// resumers is the run that resumed each paused run, by the paused run's key
+// (the map loadRowsResumers builds from the rows' own tasks); nil is a caller
+// that holds no window of rows (the daemon's own adoption reads one run), and a
+// resumer it cannot see leaves the pause standing, exactly as a node it could
+// not read does.
 //
 // It is one function because three places ask the same question — the fold
 // above, the duplicate guard and the follow-up guard — and the answer has to be
 // the same one in all three: a pull request that reads paused while a launch on
 // it is admitted is the incoherence F64 named.
-func pauseStands(pauses pauseLookup, slug, run string) bool {
+func pauseStands(pauses pauseLookup, resumers map[string]string, slug, run string) bool {
+	if resumers != nil && resumers[pauseRowKey(slug, run)] != "" {
+		return false
+	}
 	if pauses == nil {
 		// The caller made no lookup at all (a unit test folding rows by hand):
 		// the pause stands, as it does when a read fails.
@@ -762,15 +780,19 @@ func pauseStands(pauses pauseLookup, slug, run string) bool {
 
 // pauseInFlight reports whether a row is a run a pause still holds in flight,
 // and answers the pause's own node beside it: true for a row that ended paused
-// and whose pause the service has not cancelled, false for every other row —
-// including one that ended paused and was cancelled, which is a chain that is
-// over and a run the guards read as the finished run it is (D3197).
+// and whose pause nothing has resumed and the service has not cancelled, false
+// for every other row — including one that ended paused and was cancelled
+// (D3197) and one a later run of the chain resumed, which are chains that are
+// over and runs the guards read as the finished runs they are.
 //
 // It is pauseStands over a row, with the node handed back: a guard that refuses
 // on a standing pause names the instant the chain comes back, and asking twice
 // would read the node twice.
-func pauseInFlight(r runview.Row, pauses pauseLookup) (pauseFact, bool) {
+func pauseInFlight(r runview.Row, resumers map[string]string, pauses pauseLookup) (pauseFact, bool) {
 	if r.Status != string(runstore.StatusPaused) {
+		return pauseFact{}, false
+	}
+	if resumers != nil && resumers[pauseRowKey(rowRef(r).Slug, r.RunID)] != "" {
 		return pauseFact{}, false
 	}
 	if pauses == nil {

@@ -379,8 +379,8 @@ FUGARO_EOF
 }
 # ------------------------------------------------------------------ fixtures
 # Every document a case bends is written here, from one model of the installation:
-# a doctor naming the project and its base image, a config resolving agent.auth
-# and one baked workflow, a profile-less policy admitting the repository to the
+# a doctor naming the project and its base image, a config resolving one baked
+# workflow, a profile-less policy admitting the repository to the
 # project and to the default account, a job list whose only project job is the
 # implicit review-only job, a launch document, a listing with the run's own row,
 # the review artifact of that run, and the credentials service's lines for it.
@@ -461,20 +461,16 @@ out("doctor-no-document.json", [])
 
 # ------------------------------------------------------------------- config
 config = configure(
-                   ("agent.auth", "vertex"),
                    ("agent.model", "claude-sonnet-5"),
                    ("workflows.chk.checkout", "baked"),
                    ("timeouts.total", "3h"))
 out("config.json", config)
-out("config-no-workflow.json", configure(("agent.auth", "vertex")))
-out("config-clone.json", configure(("agent.auth", "vertex"),
+out("config-no-workflow.json", configure(("agent.model", "claude-sonnet-5")))
+out("config-clone.json", configure(("agent.model", "claude-sonnet-5"),
                                    ("workflows.chk.checkout", "clone")))
-out("config-nonbaked-two.json", configure(("agent.auth", "vertex"),
+out("config-nonbaked-two.json", configure(("agent.model", "claude-sonnet-5"),
                                           ("workflows.chk.checkout", "baked"),
                                           ("workflows.other.checkout", "shared")))
-out("config-no-auth.json", configure(("workflows.chk.checkout", "baked")))
-out("config-cascade.json", configure(("agent.auth", "cascade"),
-                                     ("workflows.chk.checkout", "baked")))
 
 # ------------------------------------------------------------------- policy
 policy = {"policy": {"allow_repos": ["github/acme-owner/chk610-sandbox"],
@@ -802,7 +798,7 @@ test_happy_path() {
   expect_status "$status" 0 "the happy path"
   expect_row sandbox "PASS — $dir/sandbox is a Fugaro repository's checkout of the GITHUB repository $repo with a clean working tree, and it belongs to the $install installation ($gcp_project, region $region)" "the happy path: the sandbox row"
   expect_row config "PASS — $repo's own fugaro.yaml carries no \`profiles:\` key and every one of its 1 workflow(s) resolves checkout 'baked' (chk=baked)" "the happy path: the config row"
-  expect_row config "resolves 'vertex' (U3's first reading)" "the happy path: the auth it read"
+  expect_row config "the derived image holding a clone the runner moves into place" "the happy path: what the config row read"
   expect_row policy "PASS — $install's published policy carries NO profiles block and admits $repo to the project (its budget mode is 'observe'), and its accounts block names 1 account(s) (default), the one(s) admitting this repository reading 'default'" "the happy path: the policy row"
   expect_row job "PASS — the installation's implicit review-only job '$job' is deployed and carries FUGARO_CREDENTIALS_SERVICE_URL" "the happy path: the job row"
   expect_row pull "PASS — a throwaway pull request of $repo was opened by this check: #$pr, branch $branch (base $base_branch, one file, CHK610.md), and the checkout $dir/sandbox is back on $base_branch" "the happy path: the pull request row"
@@ -813,7 +809,7 @@ test_happy_path() {
   expect_row u1 "PASS — U1: $repo's workflow is BAKED" "the happy path: U1"
   expect_row u1 "whose container image is the installation's own base image '$base_image'" "the happy path: U1 compares the two images"
   expect_row u2 "PASS — U2: $install's published policy carries no profiles block and its accounts block admits the DEFAULT account" "the happy path: U2"
-  expect_row u3 "PASS — U3: the checkout resolves agent.auth 'vertex' and the review's model calls were served by the installation's credentials service as the credential 'default'" "the happy path: U3"
+  expect_row u3 "PASS — U3: the review's model calls were served by the installation's credentials service as the credential 'default'" "the happy path: U3"
   expect_row u4 "PASS — U4: $install ($gcp_project, region $region) deploys 1 project job(s) and EVERY one of them is an implicit review-only job — $job — with no job of a profile at all" "the happy path: U4"
   expect_row restore "PASS — pull request #$pr of $repo was opened by this check" "the happy path: the restore row"
   expect_row scratch-removed "PASS" "the happy path: the scratch row"
@@ -1463,28 +1459,6 @@ test_a_default_account_that_is_not_admitted_fails_u2() {
   assert_one_launch "$dir" "a default account the policy does not admit"
 }
 
-test_an_auth_that_is_not_an_api_key_or_vertex_leaves_u3_unmeasured() {
-  local dir=$work/u3-cascade
-  prepare "$dir"
-  run_check "$dir" FAKE_CONFIG_FILE=config-cascade.json
-  expect_status "$status" 2 "a checkout authenticating another way"
-  expect_row u3 "FAIL — the checkout resolves agent.auth 'cascade', which is not one of the two U3 is about (an API key or Vertex)" "a checkout authenticating another way: the row"
-  expect_row u3 "Name a sandbox repository whose fugaro.yaml resolves agent.auth 'vertex' or 'api-key'" "a checkout authenticating another way: what to do instead"
-  # The row is not measured, so the service's lines are never read for it.
-  expect_absent "$(cat "$dir/logs/gcloud.calls")" "logging read" "a checkout authenticating another way: no log read is made"
-  assert_one_launch "$dir" "a checkout authenticating another way"
-}
-
-test_a_checkout_that_resolves_no_auth_leaves_u3_unmeasured() {
-  local dir=$work/u3-no-auth
-  prepare "$dir"
-  run_check "$dir" FAKE_CONFIG_FILE=config-no-auth.json
-  expect_status "$status" 2 "a checkout resolving no auth"
-  expect_row u3 "FAIL — the checkout resolves no agent.auth at all" "a checkout resolving no auth: the row"
-  expect_row u3 "Set agent.auth in $repo's fugaro.yaml" "a checkout resolving no auth: what to do instead"
-  assert_one_launch "$dir" "a checkout resolving no auth"
-}
-
 test_an_artifact_naming_another_account_is_a_finding() {
   local dir=$work/u3-artifact-account
   prepare "$dir"
@@ -1500,7 +1474,7 @@ test_a_run_the_service_wrote_no_forward_line_for_is_a_finding() {
   prepare "$dir"
   run_check "$dir" FAKE_LOG_FILE=log-no-forward.json
   expect_status "$status" 1 "a run with no served model line"
-  expect_row u3 "FAIL — U3: the checkout resolves agent.auth 'vertex' and the review run ($run_id) has NO served model line (purpose 'forward', status ok)" "a run with no served model line: the row"
+  expect_row u3 "FAIL — U3: the review run ($run_id) has NO served model line (purpose 'forward', status ok)" "a run with no served model line: the row"
   expect_row u3 "a review-only job mounts nothing and the service is its only route to one" "a run with no served model line: why it is a finding"
   assert_one_launch "$dir" "a run with no served model line"
 }
@@ -1523,7 +1497,7 @@ test_the_first_model_call_is_read_by_its_time() {
   # took that one would fail this row on a review that did nothing wrong.
   run_check "$dir" FAKE_LOG_FILE=log-two-forwards.json
   expect_status "$status" 0 "the earliest served call by its own time"
-  expect_row u3 "PASS — U3: the checkout resolves agent.auth 'vertex' and the review's model calls were served by the installation's credentials service as the credential 'default'" "the earliest served call by its own time: the row"
+  expect_row u3 "PASS — U3: the review's model calls were served by the installation's credentials service as the credential 'default'" "the earliest served call by its own time: the row"
   expect_row u3 "the earliest served line of purpose 'forward' the service wrote for the run $run_id, read by NAME and never by value" "the earliest served call by its own time: how it was read"
 }
 
@@ -1770,8 +1744,6 @@ t test_an_artifact_with_no_verdict_is_a_finding
 t test_an_image_that_is_not_the_base_image_fails_u1
 t test_a_doctor_with_no_base_image_leaves_u1_unmeasured
 t test_a_default_account_that_is_not_admitted_fails_u2
-t test_an_auth_that_is_not_an_api_key_or_vertex_leaves_u3_unmeasured
-t test_a_checkout_that_resolves_no_auth_leaves_u3_unmeasured
 t test_an_artifact_naming_another_account_is_a_finding
 t test_a_run_the_service_wrote_no_forward_line_for_is_a_finding
 t test_a_first_model_call_with_another_credential_is_a_finding

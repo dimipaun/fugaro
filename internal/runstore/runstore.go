@@ -1657,8 +1657,8 @@ type Record struct {
 	RunID    string `json:"run_id"`
 	Repo     string `json:"repo"`
 	Workflow string `json:"workflow,omitempty"`
-	// OAuthAccount is the named Claude OAuth account this run's agent.auth:
-	// oauth workflow used ("" meaning the repository's default account,
+	// OAuthAccount is the named Claude account the credentials service
+	// served this run last ("" meaning the repository's default account,
 	// docs/named-oauth-tokens/spec.md); informational only, never read by
 	// anything that makes a security decision. Absent in records from
 	// before this field existed.
