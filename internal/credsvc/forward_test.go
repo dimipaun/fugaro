@@ -1551,3 +1551,53 @@ func TestServiceRefusesWhenTheKillSwitchesCannotBeRead(t *testing.T) {
 		t.Errorf("the bundle was read %d times, want none: the switch is read first", n)
 	}
 }
+
+// TestProviderRouteTakesTheRepositoryFromTheIdentity pins R3 on the provider
+// route (D3740, D3741): the repository a routed call is admitted for is the one
+// the run's identity names — its signed claim where it carries one, the calling
+// job's table where it does not (ResolveRepo, R1) — and the project's published
+// allow_repos is read against it per call, before the bundle.
+//
+// The claim cannot disagree with the slug here — the verifier holds frp to the
+// run's own slug (ValidateRepoClaim) — so what this pins is the seam: the route
+// reads the identity's repository through the same resolution every other run
+// route uses, and a repository the project's own list drops stops being served
+// within the read's freshness.
+func TestProviderRouteTakesTheRepositoryFromTheIdentity(t *testing.T) {
+	t.Run("a repository the project's list does not admit", func(t *testing.T) {
+		s := routedSvc(t)
+		s.policy.shared.AllowRepos = []string{testOtherRepo}
+		// The run's identity carries its repository's canonical name, and the
+		// installation's table holds the same one: what refuses the call below
+		// is the project's list, read against the name the identity names.
+		run := s.runToken(func(c map[string]any) { c["frp"] = testRepo })
+
+		resp := s.postTokens(t, ProviderRoutePath, routedCallBody(routedModel), run, s.jobToken(), s.job, routedName(routedProvider))
+		defer resp.Body.Close()
+		body, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatalf("reading the answer: %v", err)
+		}
+		if resp.StatusCode != StatusRequestRefused {
+			t.Fatalf("the routed call answered %d, want %d: %s", resp.StatusCode, StatusRequestRefused, body)
+		}
+		if e := refusal(t, resp.StatusCode, body); e.Error != ErrorProviderNotAllowed {
+			t.Errorf("the refusal is %q, want %q", e.Error, ErrorProviderNotAllowed)
+		}
+		if n := s.up.Count(); n != 0 {
+			t.Errorf("the provider saw %d calls, want none: the admission is read before the bundle", n)
+		}
+	})
+
+	t.Run("no claim keeps the table's answer", func(t *testing.T) {
+		s := routedSvc(t)
+		s.policy.shared.AllowRepos = []string{testRepo}
+		resp, body := s.callPath(t, ProviderRoutePath, routedCallBody(routedModel), routedName(routedProvider))
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("the routed call answered %d, want the table's answer to be served: %s", resp.StatusCode, body)
+		}
+		if n := s.up.Count(); n != 1 {
+			t.Errorf("the provider saw %d calls, want the one the route forwards", n)
+		}
+	})
+}

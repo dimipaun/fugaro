@@ -57,9 +57,11 @@ func chainRun(t *testing.T, job, slug string, spec *task.Spec, p *projectpolicy.
 //     red step: the door reads the account) and admitted in the one that is;
 //   - a served job's door, admitted with the memoized policy read cleared, so
 //     an admission is the door having asked nothing of the policy at all;
-//   - a served job whose run reaches no model at all, refused with the fix —
-//     the job holds no credential, so a run whose model path reaches neither
-//     the service nor an identity of its own would die at its first model call;
+//   - a served job's run whose job carries no service address, admitted since
+//     RA10 (R1): the refusal for a run that reaches no model was the arms the
+//     file's own auth took, and the arm a `vertex` file takes admits — the run
+//     reaches its model through the job's own GCP identity or dies at the
+//     upstream (noAuthRefusal), which names the address and the fix itself;
 //   - a served job's vertex run, admitted without the service: Vertex is the
 //     installation's own identity and no mount, so the class never took it;
 //   - an entry that carries anything but the fact's true value is not the fact,
@@ -129,16 +131,19 @@ func TestAProjectJobGoesByTheTable(t *testing.T) {
 		}
 	})
 
-	t.Run("a served run that reaches no model is refused with the fix", func(t *testing.T) {
-		r := chainRun(t, job, slug, spec(), serving, config.AuthOAuth, servedEnv)
-		err := r.checkProjectJobAccount(ctx, config.AuthOAuth)
-		if err == nil {
-			t.Fatal("a run of a job that mounts no model credential and carries no service address was admitted: it would die at its first model call")
-		}
-		for _, want := range []string{job, config.AuthOAuth, credentialsServiceURLEnv, "The run stops"} {
-			if !strings.Contains(err.Error(), want) {
-				t.Errorf("the refusal %q lacks %q", err, want)
-			}
+	t.Run("a served run whose job carries no address is admitted by this door", func(t *testing.T) {
+		// R1 (RA10): the refusal for a run whose model path reached neither the
+		// service nor an identity of its own was the non-vertex arms' — a
+		// `vertex` file was admitted here on main, and a cloud run reads no
+		// file auth at all now. A run that reaches no model is refused upstream
+		// (noAuthRefusal, gatewayUpstream), which names the missing address and
+		// the fix itself. The job is the profile's no-account one, which lists
+		// no `default` account and so holds no token for this door to be about
+		// (`chainRun`'s job carries an account, and the account rule above is
+		// what decides a run in that one).
+		r := chainRun(t, gcp.ProjectJobName("standard", "github", ""), slug, spec(), serving, config.AuthOAuth, servedEnv)
+		if err := r.checkProjectJobAccount(ctx, config.AuthOAuth); err != nil {
+			t.Fatalf("a run of a served job carrying no service address was refused: %v", err)
 		}
 	})
 

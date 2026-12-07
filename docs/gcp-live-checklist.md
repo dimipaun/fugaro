@@ -14022,9 +14022,10 @@ Four things are measured:
 
 - **The record**, read out of the installation's own Realtime Database at `creds/workflowsecrets/<slug>`
   — the node `fugaro update` writes (**D2073 (a)**) — where the `<slug>` is the repository's own
-  task slug (the readable path, a `-` and 16 hex), read off the **`fugaro_repo` label of its jobs** and
-  never spelled out of the repository's name; a repository whose jobs carry no such label leaves the row
-  unmeasured. Four things are one fact: the node is there; its shape is **closed** (`version` and
+  task slug (the readable path, a `-` and 16 hex), read from the installation's own answer about its
+  enrolment (`fugaro project repos status --json`) and never spelled out of the repository's name; the
+  **`fugaro_repo` label of its jobs** cross-checks that slug where a job carries one, and a repository
+  served by the installation's shared profile job carries none. Four things are one fact: the node is there; its shape is **closed** (`version` and
   `workflows`, `env` and `id` per entry — every member of it is a NAME, and a member this release does
   not model is a FAIL rather than a shrug, because a member nobody reads is one that could hold a value,
   **G18**); it names a container for **each** of the two variables the sandbox workflow declares; and

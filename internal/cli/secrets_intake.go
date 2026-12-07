@@ -320,7 +320,11 @@ func secretsIntakeSet(cmd *cobra.Command, o secretsIntakeOptions, scope intake.S
 	if err := secretsIntakeRefusal(os.Getenv, "stored"); err != nil {
 		return err
 	}
-	serviceURL, err := secretsIntakeServiceURL(ctx, o.cloud, "stored")
+	lc, err := intakeConfigOf(ctx, o.cloud, "stored")
+	if err != nil {
+		return err
+	}
+	serviceURL, err := intakeURLOf(lc)
 	if err != nil {
 		return err
 	}
@@ -338,6 +342,7 @@ func secretsIntakeSet(cmd *cobra.Command, o secretsIntakeOptions, scope intake.S
 	if err != nil {
 		return err
 	}
+	intakeWriteWaitsForService(cmd, lc)
 	if o.asJSON {
 		return printIntakeAnswer(cmd, answer)
 	}
@@ -654,15 +659,44 @@ func checkIntakeServiceURL(raw string) error {
 // A test may reach this through the seam alone; the one place to change if the
 // intake is ever given an address of its own elsewhere is intakeURLOf.
 func secretsIntakeServiceURL(ctx context.Context, o cloudOptions, did string) (string, error) {
-	sel, lc, err := selectProject(ctx, o)
+	lc, err := intakeConfigOf(ctx, o, did)
 	if err != nil {
 		return "", err
 	}
+	return intakeURLOf(lc)
+}
+
+// intakeConfigOf is the selected project's own local config, with a selection
+// that fell back to the published shared file refused: every caller reads the
+// address a person's token and value go to out of the project's own config file
+// (secretsIntakeServiceURL's comment). It hands the config itself on as well,
+// so a writer reads once what it judges twice.
+func intakeConfigOf(ctx context.Context, o cloudOptions, did string) (*localcfg.Config, error) {
+	sel, lc, err := selectProject(ctx, o)
+	if err != nil {
+		return nil, err
+	}
 	if sel.From == "shared config" {
-		return "", userErr("nothing was %s: this command sends your own Google ID token, carrying the value, to the address it reads out of %s's own config file (intake.url, or the swap of credentials_service.url for a config that records none), and the config selected here is the one published to its runs bucket — a document anyone who can write that bucket can edit, that address included, and it is the whole of where your token and your value go. Ask the project's owner for its config file (for a workspace's project, the workspace's owner, who has it from that installation's own `fugaro update`) and select it with `--config <file>`",
+		return nil, userErr("nothing was %s: this command sends your own Google ID token, carrying the value, to the address it reads out of %s's own config file (intake.url, or the swap of credentials_service.url for a config that records none), and the config selected here is the one published to its runs bucket — a document anyone who can write that bucket can edit, that address included, and it is the whole of where your token and your value go. Ask the project's owner for its config file (for a workspace's project, the workspace's owner, who has it from that installation's own `fugaro update`) and select it with `--config <file>`",
 			did, pluginwire.Printable(sel.Name))
 	}
-	return intakeURLOf(lc)
+	return lc, nil
+}
+
+// intakeWriteWaitsForService says, after the intake stored a value, that
+// nothing serves it yet: the intake holds the write, and the credentials
+// service is what reads it back into a job (D3771, R10). One line on stderr, so
+// --json's stdout stays the answer, and only where the local config carries no
+// credentials service — the installation whose CredentialsInstallationFacts
+// refuses. The refusal is that function's own, so the line stays right when
+// what the service needs changes.
+func intakeWriteWaitsForService(cmd *cobra.Command, lc *localcfg.Config) {
+	if lc == nil || (lc.CredentialsService != nil && lc.CredentialsService.URL != "") {
+		return
+	}
+	if err := infra.CredentialsInstallationFacts(lc); err != nil {
+		fmt.Fprintf(cmd.ErrOrStderr(), "the value is served once the credentials service is deployed: %v\n", err)
+	}
 }
 
 // intakeURLOf answers the installation's intake address, free of config reading
@@ -901,7 +935,11 @@ func accountsPoolContribute(cmd *cobra.Command, o accountsPoolContributeOptions)
 	if err != nil {
 		return err
 	}
-	serviceURL, err := secretsIntakeServiceURL(ctx, o.cloud, "contributed")
+	lc, err := intakeConfigOf(ctx, o.cloud, "contributed")
+	if err != nil {
+		return err
+	}
+	serviceURL, err := intakeURLOf(lc)
 	if err != nil {
 		return err
 	}
@@ -918,6 +956,7 @@ func accountsPoolContribute(cmd *cobra.Command, o accountsPoolContributeOptions)
 	if err != nil {
 		return err
 	}
+	intakeWriteWaitsForService(cmd, lc)
 	if o.asJSON {
 		return printIntakeAnswer(cmd, answer)
 	}

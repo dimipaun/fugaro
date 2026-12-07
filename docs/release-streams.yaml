@@ -36,9 +36,9 @@ streams:
     # updater refuses a downgrade (docs/release.md, "Console releases"). Apple
     # and Lemon are avoided, and internal/streams refuses them.
     names: [Cherry, Mango, Melon, Nectarine, Orange, Papaya, Peach, Pear, Plum, Pomelo, Quince, Raspberry, Strawberry, Tangerine, Ugli, Watermelon, Yuzu, Zante, Zapote, Ziziphus, Zucchini, Zwetschge]
-    # The last console release, console-v0.129.0 "Ziziphus"; 0.130.0 "Zucchini" is next.
-    current: "0.129.0"
-    next: Zucchini
+    # The last console release, console-v0.130.0 "Zucchini"; 0.131.0 "Zwetschge" is next.
+    current: "0.130.0"
+    next: Zwetschge
     tag_prefix: console-v
 
   - name: mobile

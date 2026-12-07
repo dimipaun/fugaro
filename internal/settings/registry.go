@@ -1061,6 +1061,12 @@ var localRows = []Row{
 	locLocal("locations.log_bucket", "not known yet: no converge has read where the installation's run log bucket is", "setup", docLocations),
 	locLocal("locations.rtdb", "not known yet: no converge has read where the project's Realtime Database is", "setup", docLocations),
 	locLocal("locations.secrets", "not known yet: no converge has read what the installation's own secret containers do", "setup", docLocations),
+	// The orchestrator daemon's opt-in, per machine and never shared with one
+	// (localcfg.Config's own comment): whether this machine's login unit drives
+	// this project. `setup` and `update` write it — the two doors that install
+	// or re-render the unit — and a person may edit the key by hand, which is
+	// the answer the read prints for a project the converge never ran on.
+	locLocal("orchestrator_daemon", "false: this machine's daemon does not drive this project", "setup", docSetup),
 	loc("user", "none", "setup", docSetup),
 	// The keys of the installation a repository's own settings file also holds
 	// say `settings set` where the allowlist carries them (D1178): commit_name,

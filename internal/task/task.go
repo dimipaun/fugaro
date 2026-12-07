@@ -288,8 +288,8 @@ type Spec struct {
 	// at most config.MaxClaudeAccountNameLen characters, never
 	// config.DefaultClaudeAccount itself — "" means that — and never the name
 	// the bundle reserves, config.ReservedClaudeAccountName) this run holds
-	// (docs/named-oauth-tokens/spec.md): the account an agent.auth: oauth
-	// workflow used, and, for a mixed agent.auth: api-key run, the one Claude
+	// (docs/named-oauth-tokens/spec.md): the Claude account the credentials
+	// service served, and, for a mixed-credential run, the one Claude
 	// account its review and adversarial stages are served by, beside the
 	// provider key the gateway holds (docs/mixed-credentials/spec.md §11).
 	// Both are the account whose job variant the run is on, which is the job

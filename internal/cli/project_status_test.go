@@ -155,6 +155,40 @@ func TestReposStatusListingReportsEveryRowEnrolled(t *testing.T) {
 	}
 }
 
+// TestReposStatusCarriesTheSlugEveryReaderWouldHaveToSpell is the red this
+// field exists for.
+//
+// The repository's storage key — the prefix its runs, its caches and its
+// creds/workflowsecrets record are written under — is task.Slug's, and a reader
+// outside this binary cannot derive it from the owner and the repository: the
+// hash over the provider and the canonical name is the whole of what keeps two
+// spellings of one repository, and two providers' same-named repositories,
+// apart. An installation-side check that had to name the record had no way to
+// learn the slug and read a label on a job instead, which a repository served
+// by a shared job does not have.
+//
+// Mutation (verified, run and restored): drop the task.Slug assignment in
+// reposStatusRepoOf and let Slug carry "" — this test fails on the row.
+func TestReposStatusCarriesTheSlugEveryReaderWouldHaveToSpell(t *testing.T) {
+	statusFixture(t)
+	out, _, _ := execute(t, "project", "repos", "status", "--json")
+	doc := statusDocOf(t, out)
+	want := slugOf(t, "github", "acme/app")
+	found := false
+	for _, r := range doc.Repos {
+		if r.Canonical != "github/acme/app" {
+			continue
+		}
+		found = true
+		if r.Slug != want {
+			t.Errorf("github/acme/app carries slug %q, want %q: it is the key the repository's runs and its workflow-secrets record are written under", r.Slug, want)
+		}
+	}
+	if !found {
+		t.Fatalf("the answer is %+v, want a row for github/acme/app", doc.Repos)
+	}
+}
+
 // TestReposStatusEmptyContainerExitIsNonzero: the exit status of the empty
 // container is checksFail's own rule, not a flag — a row that blocks a launch
 // fails the command (D2412), and the warning rows around it never do.

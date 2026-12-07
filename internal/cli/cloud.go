@@ -422,6 +422,35 @@ func openBudgetDB(ctx context.Context, o cloudOptions) (*localcfg.Config, *rtdb.
 	return budgetDBFor(ctx, lc)
 }
 
+// openBudgetFor is openBudgetDB without the selection: the project's own budget
+// database, for a caller that already has one of the machine's configs.
+// `fugaro orchestrator run --all` is that caller — it discovers the projects
+// itself, one config at a time, so the step that refuses several configs and
+// nothing selecting one (selectProject, the failure that crash-looped the unit)
+// is exactly what it must not run.
+func openBudgetFor(ctx context.Context, lc *localcfg.Config) (*rtdb.Client, error) {
+	// Before the database is opened, as openBudgetDB does: this door takes a
+	// config rather than selecting one, so it never passes through the door
+	// that carries the refusal, and GODEBUG=http2debug makes Go print the
+	// OAuth bearer token of the person's own ADC to stderr — which the login
+	// unit's log file now keeps (refuseHTTP2Debug).
+	if err := refuseHTTP2Debug(os.Getenv); err != nil {
+		return nil, err
+	}
+	_, db, err := budgetDBFor(ctx, lc)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkDBProject(ctx, db, lc); err != nil {
+		// The caller gets no client, so this one goes back: this door opens one
+		// per project per cycle for the supervisor, and a refused check that
+		// repeated every interval must not leave a client behind each time.
+		db.Close()
+		return nil, err
+	}
+	return db, nil
+}
+
 // budgetDBFor is openBudgetDB's second half, for a config already selected.
 //
 // D1541's fence is applied here as it is in openCloudFor, and for the same

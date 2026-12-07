@@ -821,3 +821,82 @@ func TestVertexTokenSourceFailureIsRefused(t *testing.T) {
 	}
 	oneRefusal(t, auditLog, sentinel)
 }
+
+// TestVertexRechecksThePublishedAdmission pins R3 on the Vertex path (D3740,
+// D3741): the repository the run's signed claim names is held to the project's
+// published allow_repos on every call, beside the source's own admission
+// (D3182). A source that admits the repository is not enough when the project
+// serves it no longer, and a policy that cannot be read is the service's failure
+// — answered as unavailable rather than as a chain with nothing in it.
+func TestVertexRechecksThePublishedAdmission(t *testing.T) {
+	stage := func(r *http.Request) { r.Header.Set(HeaderStage, "coder") }
+	table := func() routing.Table {
+		return routing.Table{{Match: "google/gemini-*", Chain: []routing.Source{
+			{Kind: routing.KindVertex, Admit: []string{testRepo, testOtherRepo}},
+		}}}
+	}
+	// The project's list with the run's own repository taken out, and the
+	// source's admission left whole: what refuses the call below is then the
+	// project's admission and not the source's.
+	dropTheRunRepo := func(t *testing.T) string {
+		t.Helper()
+		doc := vertexPolicyDoc(t)
+		whole := `"allow_repos": ["` + testRepo + `", "` + testOtherRepo + `"]`
+		out := strings.Replace(doc, whole, `"allow_repos": ["`+testOtherRepo+`"]`, 1)
+		if out == doc {
+			t.Fatal("the chain fixture's policy no longer carries the project's allow_repos, so this helper replaced nothing")
+		}
+		return out
+	}
+
+	t.Run("a source that admits a repository the project does not", func(t *testing.T) {
+		s, _, _ := chainVertexFixture(t, table(), geminiWhole(t, "tool_call"))
+		s.policy.shared = decodeTestPolicy(t, dropTheRunRepo(t))
+
+		resp, body := s.call(t, string(geminiPair(t, "tools", "anthropic")), stage)
+		if resp.StatusCode == http.StatusOK {
+			t.Fatalf("the call is served 200 by a source whose repository the project does not admit: %s", body)
+		}
+		if n := s.up.Count(); n != 0 {
+			t.Errorf("Vertex saw %d requests, want none: the project's own admission is re-checked on this path", n)
+		}
+		// The refusal is the chain's own vocabulary: the source is one of the
+		// credentials this call tried and did not get.
+		e := refusal(t, resp.StatusCode, body)
+		var named bool
+		for _, tr := range e.Tried {
+			if tr.Name == "vertex" && tr.Reason == ReasonNotAdmitted {
+				named = true
+			}
+		}
+		if !named {
+			t.Errorf("the refusal's tried list is %+v, want the Vertex source named as not admitted", e.Tried)
+		}
+	})
+
+	t.Run("a policy that cannot be read is answered as unavailable", func(t *testing.T) {
+		s, _, _ := chainVertexFixture(t, table(), geminiWhole(t, "tool_call"))
+		s.policy.sharedErr = errors.New("the policy database could not be read")
+
+		resp, body := s.call(t, string(geminiPair(t, "tools", "anthropic")), stage)
+		if resp.StatusCode != StatusUnavailable {
+			t.Fatalf("the call answered %d, want %d: %s", resp.StatusCode, StatusUnavailable, body)
+		}
+		if e := refusal(t, resp.StatusCode, body); e.Error != ErrorStateUnavailable {
+			t.Errorf("the refusal is %q, want %q", e.Error, ErrorStateUnavailable)
+		}
+		if n := s.up.Count(); n != 0 {
+			t.Errorf("Vertex saw %d requests under a policy the service could not read", n)
+		}
+		// The service's failure is one audited line, as every refusal past the
+		// verified identity is.
+		line := s.onlyAuditLine(t)
+		for field, want := range map[string]string{
+			"purpose": PurposeForward, "status": ErrorStateUnavailable, "repository": s.slug,
+		} {
+			if got := auditField(line, field); got != want {
+				t.Errorf("the line's %s is %q, want %q: %v", field, got, want, line)
+			}
+		}
+	})
+}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
@@ -303,19 +304,26 @@ func (r *initRun) carryKeptProjectJobs(wd *infra.Workdir, names []string) error 
 }
 
 // forgetRetiredJobAccounts brings the credentials service's two legacy tables
-// up to date with the document this run has just left: on an installation whose
-// switch is on, every row of them whose job the document no longer declares is
-// dropped, and the rows of the jobs a run in flight kept — the ones the carry
-// put back — stay (infra.RefreshCredentialsServiceJobAccounts, J5b).
+// up to date with the document this run has just left: every row of them whose
+// job the document no longer declares is dropped — with the job model's switch
+// off too (R1) — and the rows of the jobs a run in flight kept, the ones the
+// carry put back, stay (infra.ForgetUndeclaredJobRows, J5b).
 //
-// It is the same refresh prepare runs and the same function, asked again at the
-// one moment it can see the retirement's own answer. Calling it twice costs
-// nothing: it is a function of the document and the config, and the second call
-// derives nothing new for a switched installation.
+// With the switch on it is the same refresh prepare runs, asked again at the
+// one moment it can see the retirement's own answer; the refresh returns the
+// document alone, so the filter is run over the bytes it was handed to name the
+// rows it dropped. With the switch off the union is the rule and nothing
+// removes a row there (D3472), so the filter alone is applied, over the
+// document this run has composed: the job a run in flight kept is carried back
+// into it before this runs and keeps its row, and a job newly declared on a
+// door that does not retire keeps its row because this step never runs there
+// (F7). Calling the refresh twice costs nothing: it is a function of the
+// document and the config, and the second call derives nothing new for a
+// switched installation.
+//
+// The drop is said in one line, how many rows left and the profiles they
+// belonged to; nothing is printed when none drop.
 func (r *initRun) forgetRetiredJobAccounts(wd *infra.Workdir) error {
-	if !infra.ProjectJobModelSwitchOn(r.lc) {
-		return nil
-	}
 	vars, err := wd.Vars()
 	if err != nil {
 		return userErr("reading the installation's tfvars: %v", err)
@@ -325,14 +333,49 @@ func (r *initRun) forgetRetiredJobAccounts(wd *infra.Workdir) error {
 		// be admitted by, and nothing to refresh.
 		return nil
 	}
-	next, err := infra.RefreshCredentialsServiceJobAccounts(vars, r.lc)
-	if err != nil {
+	var next []byte
+	var droppedShared []infra.CredentialsSharedJob
+	var droppedReview []infra.CredentialsReviewJob
+	if infra.ProjectJobModelSwitchOn(r.lc) {
+		next, err = infra.RefreshCredentialsServiceJobAccounts(vars, r.lc)
+		if err != nil {
+			return err
+		}
+		// The refresh returns only bytes, so the filter is asked over the same
+		// document to name the rows it dropped.
+		if _, droppedShared, droppedReview, err = infra.ForgetUndeclaredJobRows(vars); err != nil {
+			return err
+		}
+	} else if next, droppedShared, droppedReview, err = infra.ForgetUndeclaredJobRows(vars); err != nil {
 		return err
 	}
+	r.sayForgottenJobRows(droppedShared, droppedReview)
 	if bytes.Equal(next, vars) {
 		return nil
 	}
 	return wd.WriteVars(next)
+}
+
+// sayForgottenJobRows prints the one line a dropped row is reported with: how
+// many rows left the credentials service's two legacy tables, and the profiles
+// they named, each once. Nothing is printed when none dropped, so an update
+// that forgets nothing stays as quiet as it was.
+func (r *initRun) sayForgottenJobRows(shared []infra.CredentialsSharedJob, review []infra.CredentialsReviewJob) {
+	n := len(shared) + len(review)
+	if n == 0 {
+		return
+	}
+	profiles := make([]string, 0, n)
+	for _, row := range shared {
+		profiles = append(profiles, row.Profile)
+	}
+	for _, row := range review {
+		profiles = append(profiles, row.Profile)
+	}
+	slices.Sort(profiles)
+	profiles = slices.Compact(profiles)
+	fmt.Fprintf(r.w, "the credentials service forgot %d %s of retired jobs: %s\n",
+		n, plural(n, "row", "rows"), strings.Join(profiles, ", "))
 }
 
 // jobFamily is one module of the installation root that deploys one job per
