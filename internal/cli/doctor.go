@@ -753,7 +753,7 @@ func runDoctor(cmd *cobra.Command, cloudOpts cloudOptions, dir string, pluginOnl
 						o.Checks = append(o.Checks, *c)
 					}
 					o.Checks = append(o.Checks, doctorSecretScopeChecks(facts, o.Secrets, projSecrets, projOK)...)
-					o.Checks = append(o.Checks, doctorBitbucketDirect(ctx, lc, repo, rf.Cfg.Git.Provider, authOf(rf), facts)...)
+					o.Checks = append(o.Checks, doctorBitbucketDirect(ctx, lc, repo, rf.Cfg.Git.Provider, facts)...)
 				}
 			}
 			o.Checks = append(o.Checks, doctorVisionChecks(ctx, co.Root, lc, rf, repo)...)
@@ -2297,19 +2297,18 @@ func projectAccountReach(j projectAccountJob) string {
 //
 // It exists because that account is the one whose reach is not an account of
 // its own: the profile serves its token (claude-oauth-token) to EVERY run of
-// its shared jobs (D5) — including a run whose agent.auth is not oauth, which
-// authenticates with its own credential and never reads it: a Vertex one, and
-// an api-key one under the gateway, whose Anthropic key is optional there
-// (agent.BuildEnv). Nothing refuses those runs (design §4.3: the non-OAuth ones
-// are legitimate), so the reach is documented rather than gated — and doctor is
-// where an owner reads it. The residual itself is SECURITY.md's (D8).
+// its shared jobs (D5) — including a run that authenticates with its own
+// credential and never reads it. Nothing refuses those runs (design §4.3: the
+// non-OAuth ones are legitimate), so the reach is documented rather than gated
+// — and doctor is where an owner reads it. The residual itself is SECURITY.md's
+// (D8).
 func defaultAccountNote(jobs []projectAccountJob) string {
 	var lines []string
 	for _, j := range jobs {
 		if j.Account != config.DefaultClaudeAccount || !j.NoAccountJob {
 			continue
 		}
-		lines = append(lines, fmt.Sprintf("note: the profile %s lists the default Claude account, whose token %s is served to every run of the profile's jobs, including a run whose agent.auth is not oauth",
+		lines = append(lines, fmt.Sprintf("note: the profile %s lists the default Claude account, whose token %s is served to every run of the profile's jobs, including a run that authenticates with its own credential",
 			pluginwire.Printable(j.Profile), j.Token))
 	}
 	return strings.Join(lines, "; ")
@@ -2401,16 +2400,6 @@ func projectAccountStoredCheck(lc *localcfg.Config, project []gcp.SecretInfo, pr
 		Problem: problem(fmt.Sprintf("the Claude account(s) %s have a token with no stored version in the project's secrets: their runs start without the credential the profile serves them",
 			strings.Join(missing, ", "))),
 		Fix: strings.Join(cmds, "; ")}
-}
-
-// authOf is rf's resolvedFile.Cfg.Agent.Auth, "" when rf is nil: the same
-// "nothing resolved" case oauthTokenOf already treats as having nothing to
-// say.
-func authOf(rf *resolvedFile) string {
-	if rf == nil || rf.Cfg == nil {
-		return ""
-	}
-	return rf.Cfg.Agent.Auth
 }
 
 // pluginDoctorChecks turns a plugin report's states into doctor checks.
@@ -3262,7 +3251,7 @@ func doctorRoutingChecks(lc *localcfg.Config, p *projectpolicy.Policy, why strin
 	// it, so the resolution is not read as a cost the project is paying.
 	inert := ""
 	if reach == routingInert {
-		inert = " (nothing takes it here: " + routingInertWhy(reason, "api-key") + ", so the pins keep Claude's own IDs)"
+		inert = " (nothing takes it here: " + routingInertWhy(reason) + ", so the pins keep Claude's own IDs)"
 	}
 	for _, repo := range repos {
 		// The routes a run of this repository carries: this machine's
@@ -3288,7 +3277,7 @@ func doctorRoutingChecks(lc *localcfg.Config, p *projectpolicy.Policy, why strin
 					// Vertex run. The reason is the runner's own (routingInertWhy
 					// over routingReachOf's answer), which is what this line says
 					// instead of naming a mode that no longer decides it.
-					lines = append(lines, base+", and no run of this repository reaches the switch ("+routingInertWhy(reason, "api-key")+"), so the switch is inert and nothing halts under it"+tail+layer.unknownFor(repo))
+					lines = append(lines, base+", and no run of this repository reaches the switch ("+routingInertWhy(reason)+"), so the switch is inert and nothing halts under it"+tail+layer.unknownFor(repo))
 				}
 			case route == config.RouteDirect:
 				lines = append(lines, fmt.Sprintf("%s: %s -> direct (via: %s)%s", repo, m, c.ViaValue(), inert))

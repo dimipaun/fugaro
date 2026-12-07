@@ -108,59 +108,42 @@ func cascadeOtherProject(t *testing.T, name, policy string) {
 	t.Setenv("FUGARO_CONFIG", path)
 }
 
-// TestValidateReadsTheGatewayModeFromThePolicyNode: the mode the gateway rule
-// is judged over is the *run's*, and the run's ceiling is not the project
-// config's alone. The runner overlays the published policy node's budget.mode
-// onto the environment ceiling before the file is merged over the two
-// (internal/runner/policy.go's policyCeiling, where the node replaces the
-// ceiling's mode and not merely tightens it — "the mode is the key this
-// matters most for"), and this command already reads that same node for O2.
-//
-// So a project whose owner sets the mode in the policy alone — the project
-// config's ceiling names none, which is the state a policy published for its
-// mode leaves behind — is an installation whose every cascade run has the
-// gateway on: reading the ceiling without the node refused the file with
-// "budget.mode is not set", for a run that observes.
-//
-// Mutation (run, restored): judge policy.Merge(ceilingLayer(lc),
-// runner.FileLayer(cfg)) without the node's mode — this fails on that
-// refusal, and the mode the node set is the only thing that changes.
-func TestValidateReadsTheGatewayModeFromThePolicyNode(t *testing.T) {
-	f := newLaunchBudget(t, "off")
-	// The allow-list comes with the mode: what this test is about is the mode
-	// the node overlays, and a node without the list would be refused for that
-	// instead (TestValidateRefusesCascadeWithoutAllowList).
-	publishPolicy(t, f, cascadePolicyAllowList("observe"))
-	out, errOut, err := execute(t, "validate", pinnedFile(t, cascadeCLI))
-	if err != nil {
-		t.Fatalf("a cascade file whose policy sets the mode was refused: %v\nstdout:\n%s\nstderr:\n%s", err, out, errOut)
-	}
-	if strings.Contains(out+errOut, "needs the budget gateway") {
-		t.Errorf("the gateway rule was judged without the policy node's mode:\n%s%s", out, errOut)
-	}
-}
+// The test that stood here — TestValidateReadsTheGatewayModeFromThePolicyNode,
+// which asked validate to judge a cascade file's gateway over the run's
+// effective mode, the published policy node's budget.mode overlaid onto the
+// project config's ceiling — is gone with cascadeProblems (R3, RA6): a
+// repository writes no auth mode, so validate reads no policy node and judges
+// no cascade gateway, and the assertion it made ("a cascade file whose policy
+// sets the mode is admitted") is now true of every cascade file before the
+// node is read. The launch's own half of that rule (cascadeLaunchRefusal)
+// still reads the node, and its tests are where the mode the node overlays is
+// judged now.
 
-// TestValidateOfflineHelpNamesThePolicyRead: --offline's help promised the runs
-// bucket alone ("never read the runs bucket: resolve against the cached project
-// layer, if any") while the flag now keeps the published policy out of reach as
-// well — and for a cascade file that is the difference between O2's switch being
-// read and the file being refused unproven. The usage string is what `fugaro
-// validate --help` prints and what the generated CLI reference's row repeats
-// (website/content/cli-reference.md, rendered by internal/clidoc/cliref and written
-// by `go run ./ee/clidoc`), so both are read here: a
-// reader who takes the old sentence for the whole flag reads --offline as a way
-// to skip the bucket and still get a verdict, not as the state that refuses
-// their cascade workflow.
+// TestValidateOfflineHelpNamesTheBucketRead: --offline's help names the one read
+// the flag keeps out of reach — the runs bucket, where the project layer's
+// canonical copy lives — and nothing else. It used to add "or the project's
+// published policy … a cascade file is refused": validate judged the cascade's
+// O2 switch over the published policy node (cascadeProblems) and refused a
+// cascade file it could not prove enabled. That rule is gone with the retired
+// auth key (R3, RA6) — a repository writes no auth mode, so validate reads no
+// policy node and no cascade file is refused for one — so the sentence named a
+// read and a refusal the command no longer makes. The usage string is what
+// `fugaro validate --help` prints and what the generated CLI reference's row
+// repeats (website/content/cli-reference.md, rendered by internal/clidoc/cliref
+// and written by `go run ./ee/clidoc`), so both are read here.
 //
 // Mutation (run, restored): restore the old usage string — the flag's own arm
 // and the reference's row both fail, the second naming the row it read.
-func TestValidateOfflineHelpNamesThePolicyRead(t *testing.T) {
+func TestValidateOfflineHelpNamesTheBucketRead(t *testing.T) {
 	fl := newValidateCmd().Flags().Lookup("offline")
 	if fl == nil {
 		t.Fatal("validate carries no --offline flag: this scan no longer reads it")
 	}
-	if !strings.Contains(fl.Usage, "policy") {
-		t.Errorf("validate's --offline help does not name the published policy the flag also keeps out of reach: %q", fl.Usage)
+	if !strings.Contains(fl.Usage, "runs bucket") {
+		t.Errorf("validate's --offline help does not name the runs bucket it keeps out of reach: %q", fl.Usage)
+	}
+	if strings.Contains(fl.Usage, "policy") {
+		t.Errorf("validate's --offline help names a published-policy read, and validate reads no policy node (RA6): %q", fl.Usage)
 	}
 
 	ref := readDoc(t, "website/content/cli-reference.md")
@@ -172,8 +155,8 @@ func TestValidateOfflineHelpNamesThePolicyRead(t *testing.T) {
 	if row == section {
 		t.Fatal("the reference's validate section carries no `--offline` row: the row moved and this scan no longer reads it")
 	}
-	if !strings.Contains(row, "policy") {
-		t.Errorf("the generated reference's --offline row does not name the published policy (regenerate with `go run ./ee/clidoc` after the flag's help changes): %q", row)
+	if !strings.Contains(row, "runs bucket") || strings.Contains(row, "policy") {
+		t.Errorf("the generated reference's --offline row does not match the flag's help (regenerate with `go run ./ee/clidoc` after the flag's help changes): %q", row)
 	}
 }
 
