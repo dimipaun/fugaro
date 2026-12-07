@@ -107,6 +107,11 @@ type pauseSettings struct {
 	waitInJob time.Duration
 	minPause  time.Duration
 	maxPause  time.Duration
+	// pauseOff is the project's `pause.mode: off` (PauseOff): a run whose
+	// credential is exhausted beyond the in-job floor halts at once rather than
+	// suspending, so no pause is recorded and nothing resumes it. The in-job
+	// wait is unchanged and still applies when this is true.
+	pauseOff bool
 	// resident is whether anything would resume a pause this service records:
 	// an installation with no resident orchestrator suspends nothing (D3186).
 	resident bool
@@ -133,6 +138,7 @@ func (s *Server) pauseSettingsOf(ctx context.Context) (pauseSettings, error) {
 		waitInJob: p.WaitInJobDuration(),
 		minPause:  p.MinPauseDuration(),
 		maxPause:  p.MaxPauseDuration(),
+		pauseOff:  p.PauseOff(),
 		resident:  resident,
 	}, nil
 }
@@ -202,6 +208,9 @@ type pauseDecision struct {
 //     always has (D3184). A wait needs nothing of this service, which is why it
 //     is asked first and why an installation with no orchestrator still answers
 //     it;
+//   - the project turns pausing off (`pause.mode: off`), so a reset beyond the
+//     in-job floor is the halt at once, with no record and nothing to resume
+//     (the owner's answer of 2026-12-07);
 //   - the chain has no orchestrator to be resumed by, so a pause here would be
 //     a chain nobody continues (D3186);
 //   - the run's launcher is a service account, whose runs are never resumed: a
@@ -221,6 +230,12 @@ func (s *Server) pauseAction(now, reset time.Time, d pauseChain, set pauseSettin
 	away := reset.Sub(now)
 	if away <= set.waitInJob {
 		return pauseDecision{action: runstore.ActionWait, chain: d}
+	}
+	if set.pauseOff {
+		// Pausing is off: a reset beyond the in-job floor is the halt, the
+		// project's own answer rather than a pause nothing would continue. The
+		// wait above is unchanged, so a nearer reset is still waited out.
+		return pauseDecision{action: runstore.ActionHalt, chain: d}
 	}
 	if launcher.Kind == routing.PrincipalServiceAccount {
 		// The launcher the run's own slip records decides this, and not the
