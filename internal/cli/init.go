@@ -3663,17 +3663,23 @@ func (r *initRun) resourceManager(ctx context.Context, c *infra.Clients) error {
 // fact (F38). The fact is read here, from the cloud and never from a plan: a
 // plan cannot know what is running.
 func (r *initRun) guard(ctx context.Context, c *infra.Clients, plan *tf.Plan, own []string) error {
-	if err := infra.RefuseProjectJobDeletes(plan); err != nil {
-		return userErr("%v", err)
-	}
 	judged := tf.WithoutRemovals(plan, own)
 	facts, err := r.removalFacts(ctx, c, judged)
 	if err != nil {
+		// The read answers one question — whether a removal is DEFERRED (D3450)
+		// — so a plan a project-job delete already refuses is refused without
+		// it: the refusal is a definite answer about this plan, and a read that
+		// failed is not.
+		if refuse := infra.RefuseProjectJobDeletes(plan); refuse != nil {
+			return userErr("%v", refuse)
+		}
 		return err
 	}
-	if err := tf.Guard(judged, facts); err != nil {
-		return r.guardRefusal(ctx, c, judged, facts, err)
-	}
+	// The deferral comes before RefuseProjectJobDeletes: a project job an
+	// execution is still running on is DEFERRED, not refused — the same answer
+	// the repository root's own job gets (tf.Deferred), because what the
+	// refusal is about is a plan this run did not retire, and a run this
+	// program may not take off its job is what D3450 leaves for a later update.
 	if deferred := tf.Deferred(judged, facts); len(deferred) > 0 {
 		// One line, and the root's apply is left for the update that runs once
 		// the execution has finished. The job is named rather than the address,
@@ -3681,6 +3687,12 @@ func (r *initRun) guard(ctx context.Context, c *infra.Clients, plan *tf.Plan, ow
 		r.rootDeferred = true
 		r.rootDeferredLine = "nothing was applied: " + tf.InFlightReason(facts.InFlight[0])
 		return errRootDeferred
+	}
+	if err := infra.RefuseProjectJobDeletes(plan); err != nil {
+		return userErr("%v", err)
+	}
+	if err := tf.Guard(judged, facts); err != nil {
+		return r.guardRefusal(ctx, c, judged, facts, err)
 	}
 	return nil
 }
@@ -3699,6 +3711,17 @@ func (r *initRun) guardDeferred(err error) (string, bool) {
 		return "", false
 	}
 	return r.rootDeferredLine, true
+}
+
+// deferredLine is the one line such a root reports to the step, "" for every
+// other root. The engines' own deferral handlers return no line of their own,
+// so this is where the step reads it: the retirement paths set the same flag
+// for a hold they print as a note themselves, and carry no line here.
+func (r *initRun) deferredLine() string {
+	if !r.rootDeferred {
+		return ""
+	}
+	return r.rootDeferredLine
 }
 
 // removalFacts reads the one fact about a removal no plan carries (D3450):
