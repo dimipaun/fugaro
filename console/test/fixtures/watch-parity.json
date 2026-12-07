@@ -23,7 +23,7 @@
         "fast": false
       },
       "kill": null,
-      "runs": 5,
+      "runs": 6,
       "run_hours": 1.7
     },
     "repos": [
@@ -57,7 +57,7 @@
         "round": "-",
         "verify": "",
         "models": "",
-        "auth": "oauth",
+        "auth": "-",
         "mode": "-",
         "from": "-",
         "source": "-",
@@ -80,7 +80,7 @@
         "round": "1",
         "verify": "-",
         "models": "sonnet",
-        "auth": "api",
+        "auth": "-",
         "mode": "-",
         "from": "-",
         "source": "-",
@@ -103,7 +103,7 @@
         "round": "2",
         "verify": "-",
         "models": "opus",
-        "auth": "api",
+        "auth": "-",
         "mode": "-",
         "from": "-",
         "source": "-",
@@ -125,7 +125,7 @@
         "round": "1",
         "verify": "-",
         "models": "opus",
-        "auth": "api",
+        "auth": "-",
         "mode": "-",
         "from": "-",
         "source": "-",
@@ -133,6 +133,31 @@
         "spent_usd": 0.9,
         "age_seconds": 720,
         "health": "ok",
+        "deadline": "ok"
+      },
+      {
+        "run": "20261108-122800-cc03",
+        "slug": "acme-app",
+        "repo": "acme/app",
+        "all_repos": [
+          "o/api",
+          "o/web",
+          "o/db",
+          "o/ui"
+        ],
+        "title": "the run with context repositories",
+        "stage": "implement",
+        "round": "2",
+        "verify": "-",
+        "models": "sonnet",
+        "auth": "-",
+        "mode": "-",
+        "from": "-",
+        "source": "-",
+        "notional": false,
+        "spent_usd": 0.7,
+        "age_seconds": 180,
+        "health": "silent",
         "deadline": "ok"
       },
       {
@@ -147,7 +172,7 @@
         "round": "2",
         "verify": "-",
         "models": "sonnet",
-        "auth": "api",
+        "auth": "-",
         "mode": "critical",
         "from": "area",
         "source": "pool:team",
@@ -162,5 +187,5 @@
     "finished": [],
     "ready": []
   },
-  "plain": "project acme · mode enforce · day 2026-11-08 · live\ntotal  counted $8.65 of $50.00 (17%) · spent $8.65 + $1.50 NOTIONAL (subscription, not capped) · burn $0.01/min\n       5 runs · 1.7 run-hours\n\n  RUN     REPOS  TITLE                           STAGE      ROUND  AGE     SPENT  BY       FLAGS\n  9c3d    app    an artifact run                 -          -      1m30s   -      -        QUEUED\n  aa02    app    the run that stopped reporting  implement  1      14m00s  $1.50  someone  LOST (sweeper pending)\n  1-3bb2  app    a run from yesterday            verify     2      1h11m   $4.25  -        \n  8-3bb2  app    the run beside it               implement  1      12m00s  $0.90  -        \n  aa01    app    the run in review               review     2      6m00s   $2.00  someone  \n"
+  "plain": "project acme · mode enforce · day 2026-11-08 · live\ntotal  counted $8.65 of $50.00 (17%) · spent $8.65 + $1.50 NOTIONAL (subscription, not capped) · burn $0.01/min\n       6 runs · 1.7 run-hours\n\n  RUN     REPOS        TITLE                              STAGE      ROUND  AGE     SPENT  BY       FLAGS\n  9c3d    app          an artifact run                    -          -      1m30s   -      -        QUEUED\n  aa02    app          the run that stopped reporting     implement  1      14m00s  $1.50  someone  LOST (sweeper pending)\n  1-3bb2  app          a run from yesterday               verify     2      1h11m   $4.25  -        \n  8-3bb2  app          the run beside it                  implement  1      12m00s  $0.90  -        \n  cc03    api, web +2  the run with context repositories  implement  2      3m00s   $0.70  -        SILENT\n  aa01    app          the run in review                  review     2      6m00s   $2.00  someone  \n"
 }

@@ -306,6 +306,7 @@ evaluated per catalog entry:
 | --- | --- |
 | `catalog-definition` (**new**) | the entry's definition changed: its `source` (a Dockerfile's blob, or an inline definition's hash), its `tags`, its `base`, or the engine's template salt (`internal/backend/gcp/build.go:106-109`'s `TemplateSalt`) |
 | `base` (**exists**) | the entry's base image digest changed (`docs/design/v1.md` §7.2) |
+| `base-release` (**added 2026-12-05**) | the record's own base image names an earlier Fugaro release than the base a rebuild would be built FROM: a release moves the base even when no file under `images/` changed, and the entry the release behind built holds a runner older than the launcher's stamp, so a run on it halts at the identity claim (the #4771 failure). Owner ruling 2026-12-05, reversing the 2026-12-04 amendment to D3446 ("the nightly job and `image check` are unchanged") for this one trigger; a record or a base naming no release is carried past (unknown is not older) |
 | `lockfiles` (**exists**) | a **baked** repository's dependency files changed — the blobs `imagecheck.KeyFiles` already returns (`internal/imagecheck/record.go:237`) |
 | `max-age` (**exists**) | the image is older than the workflow's `rebuild.max_age` (default 14 days until the published base images land, then 7 — `docs/design/v1.md` §7.2). This is the **scheduled security rebuild** D1148 answers (2026-11-03) |
 

@@ -46,8 +46,12 @@ const (
 	PlanFile = "fugaro.tfplan"
 )
 
-// The roots the embedded tree holds.
-var terraformRoots = map[string]bool{"installation": true, "repo": true, "firebase": true, "compute": true, "workspace": true}
+// The roots the embedded tree holds. The repository root is not one of them
+// since ground-rules UO6: no installation applies a per-repository root any
+// more, and the only thing that still runs one is the retirement of the root a
+// release behind left behind, which reads the tree THAT release wrote into the
+// workdir (ReuseWorkdir) rather than one this binary would have to ship.
+var terraformRoots = map[string]bool{"installation": true, "firebase": true, "compute": true, "workspace": true}
 
 var projectIDRE = regexp.MustCompile(`^[a-z][a-z0-9-]{4,28}[a-z0-9]$`)
 
@@ -280,6 +284,70 @@ func PrepareWorkdir(dir, root string) (*Workdir, error) {
 		return nil, fmt.Errorf("writing the Terraform tree into %s: %w", dir, err)
 	}
 	return &Workdir{Dir: dir, Root: filepath.Join(tree, "roots", root), PrevVars: prev}, nil
+}
+
+// ErrNoTree is ReuseWorkdir's answer when dir holds no copy of the root: the
+// tree a release behind wrote there is not on this machine, which is the
+// manual removal the release notes name (ground-rules UO6, D3457). A caller
+// that must not fail on it — the retirement, whose run goes on — holds;
+// --forget, which was asked for a rollback this machine cannot make, names it.
+var ErrNoTree = errors.New("the workdir holds no copy of the root")
+
+// ReuseWorkdir opens the tree dir ALREADY holds for root, without writing one:
+// the workdir as the release behind left it. It answers an error when dir
+// holds no tree of that root, and it never removes anything.
+//
+// It is what the repository root is left with since ground-rules UO6: the
+// binary ships no repository root any more, so the only run that can still
+// need one is the retirement of the root a release behind applied
+// (retireSharedRoot), and the tree that release wrote into its own workdir is
+// exactly the configuration that state was applied with — a binary of a later
+// release rebuilding it from its own tree could plan something else, and
+// PrepareWorkdir's RemoveAll would delete the one tree there is. What it is
+// NOT is a fence: a workdir this release finds empty is a machine that never
+// ran the release behind's update for this repository, and the caller names
+// the manual removal the release notes describe (D3457). The tree it does open
+// is held to CopyRoot's rule — no symlink under it — because it is a tree this
+// binary did not write and a plan reads the root's own files.
+func ReuseWorkdir(dir, root string) (*Workdir, error) {
+	if !filepath.IsAbs(dir) {
+		return nil, fmt.Errorf("the workdir %s is not an absolute path", dir)
+	}
+	tree := filepath.Join(dir, "gcp", "roots", root)
+	switch st, err := os.Stat(tree); {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil, fmt.Errorf("the workdir %s holds no %s root: %w", dir, root, ErrNoTree)
+	case err != nil:
+		return nil, err
+	case !st.IsDir():
+		return nil, fmt.Errorf("%s is not a directory", tree)
+	}
+	// This tree is one this binary did not write, so it is held to the rule
+	// CopyRoot holds a tree it copies to: a plan reads the root's own files,
+	// and a symlink under it is a file that is somewhere else. The tree is the
+	// workdir's own, owned by the user the run is, so this is a mistake caught
+	// rather than an attack refused.
+	if err := noSymlinksUnder(tree); err != nil {
+		return nil, err
+	}
+	return &Workdir{Dir: dir, Root: tree}, nil
+}
+
+// noSymlinksUnder refuses a symlink anywhere under root, `.terraform` aside
+// (the provider cache an init wrote there, which is no part of the tree).
+func noSymlinksUnder(root string) error {
+	return filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if p != root && d.IsDir() && d.Name() == ".terraform" {
+			return fs.SkipDir
+		}
+		if d.Type()&fs.ModeSymlink != 0 {
+			return fmt.Errorf("%s is a symlink, and a managed apply reads the root's own tree alone", p)
+		}
+		return nil
+	})
 }
 
 // WriteVars writes the root's terraform.tfvars.json.

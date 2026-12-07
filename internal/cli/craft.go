@@ -358,14 +358,12 @@ type craftLsServe struct {
 	routes  map[string]config.ModelProvider
 	prices  *pricing.Table
 	// priced is whether a price row is required of a craft's model at all: a
-	// run prices its calls whenever it has a gateway, and the one shape of a
-	// run without one is agent.auth oauth (D3026, R12). It is validate's own
-	// gate — budgetProblems' caller, on the auth alone — and the auth it reads
-	// is the resolved one: a run's auth is what the project answers with, not
-	// what one document of the two says. The mode was the second condition
-	// here, so a craft under an off mode was never priced (AB4, D3020): every
-	// run is accounted for now, and the price of a craft's model is what says
-	// a run of that craft can be.
+	// run prices its calls whenever it has a gateway, which every run has now
+	// that no auth mode is left (the retired `agent.auth: oauth` was the one
+	// shape of a run without one, D3026, R12). The retired mode was the second
+	// condition here, so a craft under an off mode was never priced (AB4,
+	// D3020): every run is accounted for now, and the price of a craft's model
+	// is what says a run of that craft can be.
 	priced bool
 	// repo is the repository these runs are for: the checkout's origin, "" when
 	// it names none. It is read once, here, because the routes and the chain
@@ -379,9 +377,6 @@ type craftLsServe struct {
 // verdict the remaining checks give rather than a guess at the missing one.
 func craftLsServes(cmd *cobra.Command, f craftLsFiles) craftLsServe {
 	s := craftLsServe{agent: f.agent}
-	if s.agent.Auth == "" {
-		s.agent.Auth = config.DefaultAgentAuth
-	}
 	if f.lc == nil {
 		return s
 	}
@@ -395,10 +390,8 @@ func craftLsServes(cmd *cobra.Command, f craftLsFiles) craftLsServe {
 		if cfg, _, ps := config.Resolve(f.data, f.layer); len(ps) == 0 {
 			ceiling, file = runCeiling(f.lc, cfg), runner.FileLayer(cfg)
 			// And the agent a run reads with it: the resolved one, never the
-			// checkout's own block. The project layer's defaults.agent.auth is
-			// the project's answer, and it is what the price gate below turns
-			// on — a file naming api-key under a project whose auth is oauth
-			// would otherwise price a craft no run charges for.
+			// checkout's own block, which is what the price gate reads the
+			// craft's model from.
 			s.agent = cfg.Agent
 		}
 	}
@@ -419,7 +412,7 @@ func craftLsServes(cmd *cobra.Command, f craftLsFiles) craftLsServe {
 	if ov, err := f.lc.Overrides(); err == nil {
 		if t, err := priceTableFor(f.lc.Providers, ov, budgetNow()); err == nil {
 			s.prices = t
-			s.priced = s.agent.Auth != "oauth"
+			s.priced = true
 		}
 	}
 	return s

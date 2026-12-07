@@ -122,11 +122,11 @@ var forgeKindGoSites = map[string]string{
 
 // forgeKindNonGoSites are the places outside Go where a forge kind is written
 // down, each with a line it must still carry: the plugin's skills, the image
-// build's credential step, Terraform's validation, its secret name and the two
-// conditions only GitHub satisfies, and the schema. No scan finds these (a yaml,
-// a .tf or a .md has no Go identifiers to parse), so this half is checked for
-// staleness alone — each row's needle must still be there, or the row is the
-// to-do list pointing at nothing.
+// build's credential step, Terraform's secret name and the three conditions
+// only GitHub satisfies, and the schema. No scan finds these (a yaml, a .tf or
+// a .md has no Go identifiers to parse), so this half is checked for staleness
+// alone — each row's needle must still be there, or the row is the to-do list
+// pointing at nothing.
 //
 // A new non-Go site is not caught by anything: this list is a reader's to keep,
 // which is why it names every switch a third forge has to visit today.
@@ -148,11 +148,6 @@ var forgeKindNonGoSites = []struct {
 		path:   "images/derived/cloudbuild.yaml",
 		needle: "PROVIDER=bitbucket",
 		what:   "the image build's credential step, Bitbucket form (the GitHub one is build.go's env)",
-	},
-	{
-		path:   "deploy/terraform/gcp/modules/repo/variables.tf",
-		needle: `contains(["bitbucket", "github"], var.repo.provider)`,
-		what:   "the plan's validation of a repository's provider",
 	},
 	{
 		path:   "deploy/terraform/gcp/modules/installation/variables.tf",

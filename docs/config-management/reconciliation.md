@@ -19,7 +19,7 @@ project config** — a sentence it prints and exits on — so the figures below
 are counted from the registry in this tree through the same predicate the write path uses, which is
 what the guard at the end of this section re-runs.
 
-- **F1 — the registry is 546 rows and the generic writer carries 240 of them.** 125 by name
+- **F1 — the registry is 548 rows and the generic writer carries 240 of them.** 125 by name
   (`internal/cli/settings_set.go:117`), made of the thirteen §4.4 names (the four budget scalars,
   `base_branch`, `max_parallel`, `update_check`, `commit_name`, `commit_email`, `layer.default_profile`,
   and D873's three account keys — `default_claude_account`, `claude_account_auto` and the wildcard
@@ -44,7 +44,7 @@ what the guard at the end of this section re-runs.
   13 + 7 + 2 + 1 + 37 + 36 + 1 + 4 + 4 = 105, the last four being the ladder's per-mode override rows
   below, and R1's thirteen named rows (F1's amendment below) bring it to 118, and W3's two named
   wildcard rows to 120.
-  **306 rows have no generic writer**, and the audit's whole subject is which of them are a defect and
+  **308 rows have no generic writer**, and the audit's whole subject is which of them are a defect and
   which are the installation's own plumbing (F13, D1182). The count moved from 390 by the image setup
   skill's two rows: the map (D1906) is the `image map` family's and one row, so it is not carried here,
   and the bake switch above is — and it moved again by the stop rule's two rows,
@@ -139,8 +139,14 @@ what the guard at the end of this section re-runs.
   (`docs/job-model/contract-job-name.md`), one row beside `repo_images`' above, and its owner token is
   `update` — the command that writes it is the update's own step, which no family of
   docs/config-ownership/ names — so no name in the allowlist and no prefix of it reaches the row and
-  the rows without a generic writer are one more for it, 308. The login unit's own opt-in is the last
-  mover this section records, by one row and by none: `orchestrator_daemon` is this machine's statement
+  the rows without a generic writer are one more for it, 308. T13 of
+  docs/credentials-identity-repo/ is the last mover this section records, by one row and by none: the
+  credentials-service block gains `repo_claim_deployed_at`, the time this machine first deployed a
+  service that signs the repository claim, which `fugaro setup` and `fugaro update` write as they
+  converge and which is local-only — a teammate's published copy never carries it — so no name in the
+  allowlist and no prefix of it reaches the row and the rows without a generic writer are one more for
+  it, 309.
+  The login unit's own opt-in is the next mover, by one row and by none: `orchestrator_daemon` is this machine's statement
   that this machine's daemon drives this project — the key `fugaro orchestrator run --all` discovers a
   project by, written by the unit step of `fugaro setup` and `fugaro update` — and it is local-only,
   because whether this machine runs a daemon is a fact about this machine and not about the project, so

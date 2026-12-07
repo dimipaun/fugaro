@@ -178,12 +178,13 @@ func TestLaunchAddressIsThePlanAddressForVertex(t *testing.T) {
 	}
 }
 
-// Once the project publishes a routing table the table, not agent.auth, says
-// which credential reaches which model, and a file that names no agent.auth
-// defaults to vertex: a shared job whose profile serves the repository is
-// handed the address whatever that default says, or every such launch is
-// refused as "handed no credentials service address". Before a table, the
-// default still keeps its App-key mount (TestCredentialsServiceLaunchEnv).
+// A shared job is told on its profile's answer and on nothing else (D3768):
+// the drop its model mounts were taken on is infra.CredentialsServiceServesProfile,
+// which reads the installation, the profile's declaration and the repositories
+// it admits — never the repository's own auth and never the routing table. So
+// a shared job whose profile serves the repository is handed the address
+// whatever the table says, before one is ever published and after, or every
+// such launch is refused as "handed no credentials service address".
 func TestSharedJobLaunchIsHandedTheAddressOnceTheTableGoverns(t *testing.T) {
 	lc := &localcfg.Config{
 		CredentialsService: &localcfg.CredentialsService{URL: launchCredsURL},
@@ -196,15 +197,17 @@ func TestSharedJobLaunchIsHandedTheAddressOnceTheTableGoverns(t *testing.T) {
 			Chain: []routing.Source{{Kind: routing.KindAnthropic, Admit: []string{"acme/app"}}},
 		}},
 	}
+	want := []string{envCredentialsServiceURL + "=" + launchCredsURL, config.ProviderKeysServedEnv + "=" + config.ServedValue}
 	for _, auth := range []string{"vertex", config.DefaultAgentAuth} {
 		env := credentialsServiceLaunchEnv(lc, "standard", "acme/app", auth, "", false)
-		want := []string{envCredentialsServiceURL + "=" + launchCredsURL, config.ProviderKeysServedEnv + "=" + config.ServedValue}
 		if !slices.Equal(env, want) {
 			t.Errorf("auth %q: a shared job's launch is handed %v, want %v: its model mounts are dropped, so the run takes its provider keys from the service", auth, env, want)
 		}
 	}
+	// The table is no part of the question: the profile's answer is the whole
+	// of it, so a project that has published none is handed the same pair.
 	lc.ModelRouting = nil
-	if env := credentialsServiceLaunchEnv(lc, "standard", "acme/app", "vertex", "", false); env != nil {
-		t.Errorf("with no table a vertex shared-job launch is handed %v, want none", env)
+	if env := credentialsServiceLaunchEnv(lc, "standard", "acme/app", "vertex", "", false); !slices.Equal(env, want) {
+		t.Errorf("with no table a vertex shared-job launch is handed %v, want %v: the profile's answer is the whole of the shared job's switch (D3768)", env, want)
 	}
 }

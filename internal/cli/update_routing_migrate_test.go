@@ -79,6 +79,26 @@ repos:
   acme/api: {}
 `
 
+// TestMigrationReadsTheAuthFromTheDocument: the migration's repository answer
+// takes the retired `agent.auth` from the file's own bytes (config.RetiredAuthOf)
+// and not from the resolved config, which drops the key (F25, D3761). The two
+// are made to disagree — Resolve answers the default vertex where the file writes
+// oauth — and the document wins.
+func TestMigrationReadsTheAuthFromTheDocument(t *testing.T) {
+	file := []byte(routingMigrateRepoYAML)
+	if got := config.RetiredAuthOf(file); got != "oauth" {
+		t.Fatalf("the fixture's document does not write oauth: %q", got)
+	}
+	cfg, _, ps := config.Resolve(file, nil)
+	if len(ps) > 0 {
+		t.Fatalf("the fixture's file is refused: %v", ps)
+	}
+	repo := routingRepo(parseLocalConfig(t, routingMigrateLocalYAML), cfg, nil, config.RetiredAuthOf(file), "acme/api")
+	if repo.Auth != "oauth" {
+		t.Errorf("the migration's repository auth is %q, want the document's oauth: it read the resolved config, which drops the key", repo.Auth)
+	}
+}
+
 // TestUpdateMigratesToTheTable: `fugaro update` writes what MG1 answers into
 // the installation's own config — the table for the model the repository
 // calls, with the shared pool in its chain, and the account's credential that
