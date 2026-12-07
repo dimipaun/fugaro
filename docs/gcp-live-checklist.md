@@ -28524,7 +28524,9 @@ speak as, and that is removed again.
   from, twice: from a process of that container with **no isolation** (the door repository-controlled code
   would take, which must find both), and from the same process inside `unshare -Urnpf --mount-proc` (RS5,
   on RS0's spike: the fresh network namespace cuts the metadata server, the PID namespace with its own
-  `/proc` hides the runner's process and the environment the ticket is in), where it must find neither. The
+  `/proc` hides the runner's process and the environment the ticket is in), where it must find neither. This
+  is the fence of the agent, verify and setup processes: the one `mise install` of a bootstrapped job keeps
+  the network (the owner-accepted RS5 exception of 2026-12-07), is not probed, and the PASS line says so. The
   probe's own lines are read back out of Cloud Logging **whole** — the block is taken only once the line
   that closes it is there with the readings it announces.
 - **ticket.** `POST /v1/identity/ticket` with **your own** identity token: first the ask naming the job this
