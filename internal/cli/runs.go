@@ -536,12 +536,33 @@ func runLs(cmd *cobra.Command, o *lsOptions) error {
 		if clear {
 			fmt.Fprint(out, "\x1b[H\x1b[2J")
 		}
+		// An open breaker is why a listing's paused runs are not resuming and
+		// its stalled work is stalled, so the one line that says so is printed
+		// beside the rows: on stderr for a person, in the document's notes for
+		// --json. It reads only this machine's cached brief — the reader adds no
+		// network call — and a cache with no breaker line skips in silence.
+		// When the check could not be read at all, --json's notes name the cause
+		// so a reader can tell "no breaker" from "not checked"; stderr stays
+		// silent, because a person watching a listing is owed no footnote about
+		// a file this machine does not have.
+		warns := warnings
+		if lsStalled(read.rows, now) {
+			line, cause := lsBreakerNotice(env.lc.Name, now)
+			switch {
+			case line != "" && o.asJSON:
+				warns = append(append([]string{}, warnings...), line)
+			case line != "":
+				lsNotef(cmd.ErrOrStderr(), "%s\n", line)
+			case cause != "" && o.asJSON:
+				warns = append(append([]string{}, warnings...), "note: whether a breaker is holding the orchestrator could not be read: "+cause)
+			}
+		}
 		if o.stream {
 			err = streamRows(out, read.page, read.index)
 		} else if o.groupBy != "" {
-			err = printGroupsWithTotals(out, env.lc.Name, read.page, read.tot, warnings, now, o.asJSON)
+			err = printGroupsWithTotals(out, env.lc.Name, read.page, read.tot, warns, now, o.asJSON)
 		} else {
-			err = printRowsWithTotals(out, env.lc.Name, read.page, read.tot, read.index, warnings, now, o.asJSON)
+			err = printRowsWithTotals(out, env.lc.Name, read.page, read.tot, read.index, warns, now, o.asJSON)
 		}
 		if err != nil {
 			return err

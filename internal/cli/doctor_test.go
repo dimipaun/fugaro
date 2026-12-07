@@ -974,14 +974,15 @@ func TestDoctorOfflineImageConfigNamesOnlyComparedWorkflows(t *testing.T) {
 		}
 	}
 	// The count on the screen is the checks that exist: cli-version, the three
-	// policy checks and the two per-repository notice checks are the only other
-	// skips this rig has (base-image answers from the local config).
+	// policy checks, the two per-repository notice checks and the orchestrator
+	// breaker check are the only other skips this rig has (base-image answers
+	// from the local config).
 	view, _, err := execute(t, "doctor", "--offline")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, view)
 	}
-	if !strings.Contains(view, "7 checks not run by `--offline`") {
-		t.Errorf("the default view does not count exactly the seven skipped checks:\n%s", view)
+	if !strings.Contains(view, "8 checks not run by `--offline`") {
+		t.Errorf("the default view does not count exactly the eight skipped checks:\n%s", view)
 	}
 }
 

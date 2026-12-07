@@ -347,6 +347,35 @@ func TestSkillSaysFirestoreIsNotTheStore(t *testing.T) {
 	}
 }
 
+// TestSkillSurfacesAnOpenBreakerAtOnce: an unanswered breaker decision is the
+// pause that holds every launch and the resume pass, and the brief leads with
+// it. The session-start section must say to raise it at once and ask what to
+// do, and the section that says what a session writes must hand the session no
+// way to raise one itself — the write is the daemon's — and must say a session
+// resolves one only on the owner's word, naming the question it closed.
+func TestSkillSurfacesAnOpenBreakerAtOnce(t *testing.T) {
+	skill := orchestratorSkill(t)
+	start := skillSection(t, skill, "At the start of a session")
+	for _, want := range []string{"breaker:", "say so at once", "how old it is", "ask what to do"} {
+		if !strings.Contains(start, want) {
+			t.Errorf("the session-start section never says %q, and an open breaker holds every launch:\n%s", want, start)
+		}
+	}
+	writes := skillSection(t, skill, "What a session writes")
+	for _, want := range []string{
+		"only on the user's word", "decision_resolve", "breaker-tripped-",
+	} {
+		if !strings.Contains(writes, want) {
+			t.Errorf("the write section never says %q, and a session that resolves a breaker on its own word is the failure this rules out:\n%s", want, writes)
+		}
+	}
+	// The skill teaches the session to resolve, never to raise: the write of a
+	// breaker-tripped-* decision is the daemon's, and the skill says so.
+	if !strings.Contains(writes, "the daemon's to raise") {
+		t.Errorf("the write section does not say a breaker-tripped- decision is the daemon's to raise:\n%s", writes)
+	}
+}
+
 // handoffAnchor opens the one section of SKILL.md that says who launches the
 // runs. Every check below is over that section rather than over the file, so a
 // pointer from somewhere else in the skill cannot satisfy them.

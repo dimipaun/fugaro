@@ -605,6 +605,11 @@ func runDoctor(cmd *cobra.Command, cloudOpts cloudOptions, dir string, pluginOnl
 	// this backend, and Task 10 is what turns these into the enable's gate.
 	o.Checks = append(o.Checks, doctorBatchChecks(ctx, lc, crmSvc)...)
 	o.Checks = append(o.Checks, doctorPolicyChecks(ctx, lc, doctorRoutingLayerOf(ctx, rf))...)
+	// The breaker question nobody has answered (the same read `orchestrator
+	// state` makes): the pause that holds the resume pass and every launch, and
+	// which prints nothing anywhere else. It reads the project's own state node
+	// and reaches no other database.
+	o.Checks = append(o.Checks, doctorOrchestratorBreaker(ctx, lc)...)
 	// What this release stops, beside the policy checks: the same lines the
 	// update prints before it changes anything (R8, doctorBudgetStopsChecks).
 	o.Checks = append(o.Checks, doctorBudgetStopsChecks(ctx, sel, lc)...)
@@ -1068,6 +1073,7 @@ func doctorOfflineChecks(ctx context.Context, o cloudOptions, loc pluginwire.Loc
 		out = append(out, skip("image-config-"+name, "whether workflow "+name+"'s job image is the one this checkout resolves to now is recorded in the runs bucket, which --offline does not read"))
 	}
 	out = append(out,
+		skip("orchestrator-breaker", "the orchestrator's state node lives in the project's Realtime Database, and --offline reads no database"),
 		skip("policy-rules-skew", "which generation of the security rules the project's database has deployed is a fact of that database, and --offline reads no database"),
 		skip("policy-vs-jobs", "whether this checkout's jobs are old enough to miss a published policy is a fact of the project's database and of what its jobs last ran, and --offline reads neither"),
 		skip("policy-older-than-binary", "the published policy node lives in the project's Realtime Database, and --offline reads no database"),
