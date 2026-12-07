@@ -1424,9 +1424,12 @@ func (d *orchestratorDaemon) stop(ctx context.Context) error {
 // line about either would be a second answer to a question already answered.
 //
 // What never fails a cycle is still worth a line: the pauses a launcher would
-// not resume (ResumeErr) and the nodes a compaction could not bring under their
-// size target (Capped). Both are read here for the same reason the outcome line
-// is: a daemon that swallowed them is a daemon nobody can see is stuck.
+// not resume (ResumeErr), the nodes a compaction could not bring under their
+// size target (Capped), and the writes a node would not take even after a
+// compaction (Overflow). All are read here for the same reason the outcome line
+// is: a daemon that swallowed them is a daemon nobody can see is stuck. Each
+// names the section holding most of the node's bytes, so the line says where
+// the room has to come from.
 func (d *orchestratorDaemon) report(rep orchestrator.Report, err error) {
 	switch {
 	case err != nil:
@@ -1444,8 +1447,15 @@ func (d *orchestratorDaemon) report(rep orchestrator.Report, err error) {
 		}
 	}
 	for _, c := range rep.Capped {
-		fmt.Fprintf(d.warn, "orchestrator %s: the %s node is %d bytes with nothing droppable left, so its writes are skipped\n",
-			safetext.Field(d.id), safetext.Field(c.Node), c.Bytes)
+		// The section is named so a person knows where the room has to come from
+		// rather than only that there is none: `fugaro orchestrator state --sizes`
+		// prints the same section name and its bytes.
+		fmt.Fprintf(d.warn, "orchestrator %s: the %s node is %d bytes with nothing droppable; most in %s; writes skipped\n",
+			safetext.Field(d.id), safetext.Field(c.Node), c.Bytes, safetext.Field(c.Section))
+	}
+	for _, o := range rep.Overflow {
+		fmt.Fprintf(d.warn, "orchestrator %s: a write to the %s node would pass %d bytes; most in %s; skipped\n",
+			safetext.Field(d.id), safetext.Field(o.Node), o.Bytes, safetext.Field(o.Section))
 	}
 	if rep.ResumeErr != nil {
 		fmt.Fprintf(d.warn, "orchestrator %s: a pause could not be resumed: %s\n", safetext.Field(d.id), safetext.OneLine(rep.ResumeErr.Error()))

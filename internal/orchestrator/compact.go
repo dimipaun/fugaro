@@ -61,6 +61,11 @@ type CompactReport struct {
 	Reached bool          `json:"reached"`
 	Dropped []CompactDrop `json:"dropped,omitempty"`
 	Aged    []AgedItem    `json:"aged,omitempty"`
+	// Section is the section holding the most bytes of a node the compaction
+	// could not bring under target, so `reached: false` comes with where the
+	// room has to come from rather than only that there is none. It is empty
+	// when the node reached the target.
+	Section string `json:"section,omitempty"`
 }
 
 // AgedItem is one item a compaction aged out of the live work list: what it
@@ -170,10 +175,16 @@ func compacted(orig, s State, rep CompactReport, dropped map[string]int) (State,
 		// this is what keeps that fence honest.
 		rep.After = rep.Before
 		rep.Reached = rep.Before <= CompactTarget
+		if !rep.Reached {
+			rep.Section = BiggestSection(orig).Name
+		}
 		return orig, rep
 	}
 	rep.After = stateBytes(s)
 	rep.Reached = rep.After <= CompactTarget
+	if !rep.Reached {
+		rep.Section = BiggestSection(s).Name
+	}
 	for _, kind := range compactKinds {
 		if n := dropped[kind]; n > 0 {
 			rep.Dropped = append(rep.Dropped, CompactDrop{Kind: kind, Count: n})

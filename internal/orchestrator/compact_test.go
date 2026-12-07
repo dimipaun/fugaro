@@ -175,6 +175,50 @@ func TestCompactOverTargetNodeShrinksWithoutAPerson(t *testing.T) {
 	}
 }
 
+// TestCompactForHeadroomUnderTheCap is the stall the daemon met, reproduced
+// under the cap: a node between CompactTarget and MaxStateBytes — the 16369
+// bytes of the incident, over the target and under the cap — is compacted by
+// the tick before the cycle derives anything, so the cycle runs and the node
+// ends back under the compact target with its waiting and live items intact.
+//
+// Mutation: compact only when OverCap, and this node is skipped; the cycle's
+// fold then meets a write that would cross the cap.
+func TestCompactForHeadroomUnderTheCap(t *testing.T) {
+	now := o6Now()
+	s := agedItemsState(t, now, 15)
+	before := stateBytes(t, s)
+	if before > orchestrator.MaxStateBytes {
+		t.Fatalf("the node under test is %d bytes, over the %d cap: this test is about one under it", before, orchestrator.MaxStateBytes)
+	}
+
+	store := &compactStore{state: s, etag: "etag-0"}
+	f := gcpfake.NewRTDB(t)
+	tick := &orchestrator.Tick{
+		Store:    store,
+		Runs:     &tickReader{},
+		Launcher: &o6Launcher{},
+		// wi-held carries a standing approval, so the plan retries it: one run id
+		// is what that retry mints.
+		Mint:     (&o6Mint{t: t, runs: []string{"20261206-233000-abcd"}}).mint,
+		Caps:     o6Caps(),
+		Now:      clockAt(now),
+		Notifier: &tickSink{},
+		Audit:    mustAudit(t, rtdbClient(t, f), clockAt(now)),
+	}
+	if _, err := tick.Step(context.Background()); err != nil {
+		t.Fatalf("the tick over a node between the target and the cap ended as %v", err)
+	}
+	got := store.state
+	if after := stateBytes(t, got); after > orchestrator.CompactTarget {
+		t.Errorf("the node is %d bytes after the tick, over the %d compact target", after, orchestrator.CompactTarget)
+	}
+	for _, id := range []string{"wi-held", "wi-dep", "wi-waiter", "wi-live-run", "wi-fresh", "wi-1"} {
+		if _, ok := got.Item(id); !ok {
+			t.Errorf("the tick's compaction aged out %s, which a person, a plan edge or a run still waits on", id)
+		}
+	}
+}
+
 // TestCompactKeepsAnOpenDecision: the compaction drops history and never a
 // question a person still owes an answer to.
 func TestCompactKeepsAnOpenDecision(t *testing.T) {
