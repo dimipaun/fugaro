@@ -1012,7 +1012,7 @@ boundary test allows to mention a `console/` path (the other is the coordinator
 command's moved copy of that check, `ee/coordinator/cli/console_contract_test.go`),
 reading this file as bytes and importing nothing from it — reads the lists back
 out of the file and compares them with the constants the source writes
-them from: the runs[].stage vocabulary, the config's allowed `agent.auth`, the
+them from: the runs[].stage vocabulary, the config's allowed auth values, the
 budget's modes, the run's rigor modes and layers (`VOCAB.rigorMode`,
 `VOCAB.rigorFrom`, against `internal/rigor`: the resolver's five modes, and its
 layers minus `reached`, which no record's `from` can be), the three verify kinds, the two status words and the rerun flag,

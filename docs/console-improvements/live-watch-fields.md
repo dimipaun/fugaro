@@ -87,7 +87,7 @@ by, with `data-*` where the class is shared and the attribute is what says which
 | `runs[].verify` | not drawn — decoded and carried on the row, and no cell draws it; the pipeline line says the stage and the round |
 | `runs[].models` | `live-run-models` |
 | `runs[].recipe` | not drawn — decoded and carried on the row, and no cell draws it |
-| `runs[].auth` | `live-run-auth` |
+| `runs[].auth` | not drawn — decoded and carried on the row, and no cell draws it (D3763) |
 | `runs[].mode` | not drawn — the decoder does not read the key; the rigor chip (`live-run-mode`) draws the join out of `runs ls --json` (`runs[].rigor.mode`), which is another document's field |
 | `runs[].from` | not drawn — the decoder does not read the key |
 | `runs[].source` | not drawn — the decoder does not read the key; what the run's running stage goes out on, in place of the auth column, is the visibility plan's VS1 |
