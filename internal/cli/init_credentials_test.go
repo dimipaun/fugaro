@@ -1477,20 +1477,23 @@ func TestUpdatePinsTheServiceImageByDigest(t *testing.T) {
 	}
 }
 
-// An installation that cannot carry the service deploys nothing, and the
-// update still converges everything else. The two refusals infra.Credentials
-// makes are the installation's own state: no Firebase backend to read (its
-// budget block names no project or database, so the service would have no
-// database to read and no configuration at all), and no repository job for the
-// service to admit (the service refuses a table that binds no run to a
+// An installation that cannot carry the credentials service still gets the
+// secrets intake, and the update converges everything else. The two refusals
+// infra.Credentials makes are the installation's own state: no Firebase backend
+// to read (its budget block names no project or database, so the service would
+// have no database to read and no configuration at all), and no repository job
+// for the service to admit (the service refuses a table that binds no run to a
 // repository, credsvc/auth.go's NewAuthenticator).
 //
 // This is the HARD RULE read at the deploy: a state that cannot carry the
 // service must not turn the one upgrade command into a failure, and the line
-// the run prints is what tells the owner which half is missing.
-func TestUpdateWithoutAFirebaseBackendDeploysNothing(t *testing.T) {
+// the run prints is what tells the owner which half is missing. The intake is
+// deployed alone here (docs/intake-standalone, T1): it reads no database and
+// admits a caller through no repository job, so the run that finds this state
+// writes its block and fills its audience anyway.
+func TestUpdateWithoutAFirebaseBackendDeploysOnlyTheIntake(t *testing.T) {
 	r := credentialsRig(t)
-	r.setPlanAt(t, "installation", change("module.installation.google_storage_bucket.runs", "update"))
+	r.setPlanAt(t, "installation", installationServicePlan(intakeServiceShape(), "create", r.credentialsRef())...)
 	// The config without the budget block: an installation that has not run
 	// `fugaro update --firebase-project` yet.
 	b, err := os.ReadFile(r.cfg)
@@ -1507,6 +1510,7 @@ func TestUpdateWithoutAFirebaseBackendDeploysNothing(t *testing.T) {
 	if err := os.WriteFile(r.cfg, []byte(strings.Join(kept, "\n")), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	intakeOnlyOutputs(t, r)
 	out, errOut, err := executeStdin(t, "", "update")
 	s := out + errOut
 	if err != nil {
@@ -1517,6 +1521,13 @@ func TestUpdateWithoutAFirebaseBackendDeploysNothing(t *testing.T) {
 	}
 	if _, ok := r.tfvars(t)["credentials_service"]; ok {
 		t.Errorf("an installation with no Firebase backend was given credentials_service: %v", r.tfvars(t)["credentials_service"])
+	}
+	intake := intakeEntry(t, r)
+	if got := intake["image"]; got != r.credentialsRef() {
+		t.Errorf("intake.image = %v, want %s: the intake reads no database, so an installation with no Firebase backend gets it on this release's verified pin all the same\n%s", got, r.credentialsRef(), s)
+	}
+	if got := intake["url"]; got != intakeServiceURL {
+		t.Errorf("intake.url = %v, want %s: the run's own apply created the service, so the audience fill puts the module's own output back on it\n%s", got, intakeServiceURL, s)
 	}
 }
 

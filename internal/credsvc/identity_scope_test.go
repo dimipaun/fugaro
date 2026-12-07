@@ -11,6 +11,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/rtdb"
+	"github.com/dimipaun/fugaro/internal/task"
 )
 
 // identity_scope.go's own behaviour: the launch-scope check the ticket route
@@ -265,5 +266,66 @@ func TestIssuerRefusesARolesNodeThatCannotBeRead(t *testing.T) {
 				t.Error("the fault names no step, so an operator reading the line learns nothing about what could not be read")
 			}
 		})
+	}
+}
+
+// TestLaunchScopeJudgesTheNameTheAskCarries is T7's scope half: the check no
+// longer refuses an unknown slug outright — where the table has no row it
+// judges the name the ask carries, held to the same rules the ticket route
+// holds it to (ValidateRepoClaim: canonical form, no `*`, and the hash), so the
+// two readers of one name agree. A name the table lacks with no policy
+// published cannot be judged and is refused (R5), where the table's own name is
+// admitted exactly as it was before this release (phase 1).
+func TestLaunchScopeJudgesTheNameTheAskCarries(t *testing.T) {
+	ctx := context.Background()
+	named := "github/acme/named"
+	slug, err := task.Slug("github", "acme/named")
+	if err != nil {
+		t.Fatalf("the test's own repository does not name a slug: %v", err)
+	}
+	records := &scopeRecords{found: true, grants: []accesslib.Grant{
+		scopeGrant(t, "user:operator@example.com", accesslib.RoleOperator, named),
+		scopeGrant(t, "user:viewer@example.com", accesslib.RoleViewer, named),
+		scopeGrant(t, "user:operator@example.com", accesslib.RoleOperator, scopeRepo),
+	}}
+	namedAsk := scopeAsk("20261121-120000-abcd")
+	namedAsk.Slug = slug
+	namedAsk.Repo = named
+
+	sc := scopeCheck(LaunchScopeConfig{Records: records, Policy: scopeAllowAll()})
+	if err := sc.Check(ctx, scopeCaller("operator@example.com"), namedAsk); err != nil {
+		t.Fatalf("an operator's ask naming %s itself = %v, want admitted: the table has no row, and the ask's own name is what is judged (T7)", named, err)
+	}
+	if err := sc.Check(ctx, scopeCaller("viewer@example.com"), namedAsk); !errors.Is(err, ErrNoLaunchScope) {
+		t.Fatalf("a viewer's ask naming %s itself = %v, want ErrNoLaunchScope: the name the ask carries is judged exactly like a table's", named, err)
+	}
+
+	// A name whose hash is not the slug is no repository at all, and it is
+	// refused before any scope question, exactly as the route refuses it.
+	bad := namedAsk
+	bad.Repo = scopeRepo
+	if err := sc.Check(ctx, scopeCaller("operator@example.com"), bad); !errors.Is(err, ErrNoLaunchScope) {
+		t.Fatalf("an ask whose name hashes to another slug = %v, want ErrNoLaunchScope", err)
+	}
+
+	// R5: with no policy published there is no allow_repos to admit the ask's
+	// own word, so the name cannot be judged and the launch is refused — while
+	// the table's own name is admitted as before (phase 1).
+	unpublished := scopeCheck(LaunchScopeConfig{Records: records, Policy: &fakePolicy{sharedFound: false}})
+	if err := unpublished.Check(ctx, scopeCaller("operator@example.com"), namedAsk); !errors.Is(err, ErrNoLaunchScope) {
+		t.Fatalf("an ask naming its own repository with no policy published = %v, want ErrNoLaunchScope (R5): nothing published admits the ask's word", err)
+	}
+	if err := unpublished.Check(ctx, scopeCaller("operator@example.com"), scopeAsk("20261121-120000-abcd")); err != nil {
+		t.Fatalf("the table's own name with no policy published = %v, want admitted: phase 1 signs the table's name with no allow_repos (R1)", err)
+	}
+	// And the core path of a new CLI, which names the repository every time:
+	// the table holds the slug AND the ask carries the same name, and the
+	// table's own answer still wins. A scope that answered from the table only
+	// when the ask named nothing would refuse every new-CLI launch of a
+	// policy-less project here.
+	both := scopeAsk("20261121-120000-abcd")
+	both.Repo = scopeRepo
+	if err := unpublished.Check(ctx, scopeCaller("operator@example.com"), both); err != nil {
+		t.Fatalf("an ask naming the table's own repository with no policy published = %v, want admitted: the table answers where it holds the slug, however the ask names it (R1 phase 1)", err)
 	}
 }

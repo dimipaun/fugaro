@@ -123,10 +123,7 @@ func repoPlan(t *testing.T, stdin string, changes func(spec infra.RepoSpec) []pl
 	if err := r.confirmOrdinary("applies an earlier step", "nothing was applied", ""); err != nil {
 		t.Fatal(err)
 	}
-	wd, tfr, err := r.terraform("terraform", t.TempDir(), "repo")
-	if err != nil {
-		t.Fatal(err)
-	}
+	wd, tfr := repoRootFixtureTerraform(t, r, t.TempDir())
 	raw, err := tfr.Output(t.Context()) // the rig's installation outputs
 	if err != nil {
 		t.Fatal(err)

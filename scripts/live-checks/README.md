@@ -13,6 +13,9 @@ measures, and the command an owner runs it with, is in
 check and a row in its register. Running a check for real is owner-run; nothing
 here needs an account.
 
+`todo.sh` is not a check: it reads that checklist and prints the checks with no
+recorded pass, which is the list to hand the owner.
+
 The repo-override-rulings plan's four checks are here too, all owner-run:
 `check-910-lift-snapshot.sh` (Check 910, the lifted values of every enrolled
 repository, read before release A's `fugaro update`), `check-911-lift-compare.sh`
