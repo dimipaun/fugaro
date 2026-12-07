@@ -641,6 +641,7 @@ const FULL_FINISHED_RUN: JSONDoc = Object.freeze({
   // computation, so a row whose reader could see neither carries neither.
   resume_at: '2026-10-15T12:40:00Z',
   resumed_by: '20261015-124000-aa03',
+  pause_reason: 'asked for',
 })
 
 /** LIVE_REAL is the committed fixture's first document carrying those two rows:

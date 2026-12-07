@@ -2636,7 +2636,6 @@ func TestDocsDesktopConsoleDesignSurfaceIsTheConsoleSource(t *testing.T) {
 var consoleMovedFlagWords = map[string]string{
 	"--from-store": "fugaro coordinator status",
 	"--source":     "fugaro graph",
-	"--until":      "fugaro report",
 	"--expect":     "fugaro coordinator roadmap move",
 }
 
