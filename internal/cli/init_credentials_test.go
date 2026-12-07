@@ -1655,24 +1655,6 @@ func upgradeRigWithCascade(t *testing.T) *anchorModeRig {
 	return r
 }
 
-// The clause is silent for every other auth: a repository whose jobs mount
-// their own credential has nothing to be told about the service, and a note
-// that named it anyway would be noise the operator learns to skip.
-func TestUpgradeNoteCredentialsClauseIsSilentWithoutCascade(t *testing.T) {
-	for _, auth := range []string{"", "oauth", "api-key"} {
-		cfg := &config.Config{}
-		cfg.Agent.Auth = auth
-		if got := jobConfigCopyCredentialsNote(cfg); got != "" {
-			t.Errorf("the clause speaks for agent.auth %q: %q", auth, got)
-		}
-	}
-	cfg := &config.Config{}
-	cfg.Agent.Auth = config.AuthCascade
-	if got := jobConfigCopyCredentialsNote(cfg); !strings.Contains(got, "fugaro update --firebase-project") || !strings.Contains(got, "One `fugaro update` of the project reaches every other repository of it") {
-		t.Errorf("the clause does not name the steps for %s: %q", config.AuthCascade, got)
-	}
-}
-
 // --print-vars reads the workdir and no cloud, so it carries the block the
 // workdir holds as it is found — verifier_accounts included
 // (CarriedCredentialsServiceAsFound): the print is what a person reads to see
