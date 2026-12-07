@@ -1241,4 +1241,3 @@
 "a repository's own rigor areas, which no command writes any more: the project states them, and `fugaro rigor set <mode> --area <glob> --name <name> --repo <owner/name>` writes the member area of its own"
 "the project layer's per-repository rigor levels, which a repository's file may not state at all: `fugaro rigor set <mode> --repo <owner/name>` writes one entry, and a person writes the rest of the map in the layer file"
 "`fugaro setup` and `fugaro update` write the record from what the cloud holds as they converge the installation: where one of the installation's located things is"
-"a key of the local config's `model_routing` block: `fugaro update`'s migration writes a project's first table (MG2) and `fugaro routing set` edits one after that (RT5), and no settings command writes an entry"
