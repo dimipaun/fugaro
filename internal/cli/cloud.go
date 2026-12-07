@@ -434,6 +434,10 @@ func openBudgetFor(ctx context.Context, lc *localcfg.Config) (*rtdb.Client, erro
 		return nil, err
 	}
 	if err := checkDBProject(ctx, db, lc); err != nil {
+		// The caller gets no client, so this one goes back: this door opens one
+		// per project per cycle for the supervisor, and a refused check that
+		// repeated every interval must not leave a client behind each time.
+		db.Close()
 		return nil, err
 	}
 	return db, nil

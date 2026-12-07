@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/backend"
+	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/gateway"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
@@ -125,6 +126,25 @@ func (f *daemonFixture) statePath(t *testing.T) string {
 func (f *daemonFixture) setState(t *testing.T, raw string) {
 	t.Helper()
 	f.db.Set(f.statePath(t), json.RawMessage(raw))
+}
+
+// TestOrchestratorDaemonCloseReleasesItsEnvironment: the release a supervisor's
+// loop hands back is the daemon's own close, and what it releases is the cloud
+// environment opening the daemon took — the half the supervisor's rig cannot
+// see, because that rig replaces the whole loop. A daemon with no environment
+// is not a panic either, which is the shape a test that is not about the
+// clients builds.
+func TestOrchestratorDaemonCloseReleasesItsEnvironment(t *testing.T) {
+	ctx := context.Background()
+	b, err := blobx.Open(ctx, "mem://runs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	(&orchestratorDaemon{env: &cloudEnv{bucket: b}}).close()
+	if _, _, err := b.Read(ctx, "anything"); err == nil {
+		t.Error("the daemon's close left the environment's bucket open")
+	}
+	(&orchestratorDaemon{}).close()
 }
 
 // TestMigrateRunsAtDaemonStart: a state node left at the previous

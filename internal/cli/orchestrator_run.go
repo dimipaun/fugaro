@@ -162,7 +162,7 @@ func runOrchestratorRun(cmd *cobra.Command, o *orchestratorRunOptions) error {
 // database, already opened and checked; out and warn are the two streams the
 // command's own writers are, which the supervisor shares across every project's
 // loop.
-func orchestratorDaemonFor(ctx context.Context, o *orchestratorRunOptions, lc *localcfg.Config, db *rtdb.Client, out, warn io.Writer) (*orchestratorDaemon, error) {
+func orchestratorDaemonFor(ctx context.Context, o *orchestratorRunOptions, lc *localcfg.Config, db *rtdb.Client, out, warn io.Writer) (d *orchestratorDaemon, err error) {
 	id, err := orchestratorIDFor(lc, o.name)
 	if err != nil {
 		return nil, err
@@ -171,6 +171,15 @@ func orchestratorDaemonFor(ctx context.Context, o *orchestratorRunOptions, lc *l
 	if err != nil {
 		return nil, err
 	}
+	// A build that fails below returns no daemon, so the environment goes back
+	// here: `orchestrator run --all` builds one per project per cycle, and a
+	// caller that got an error has nothing it could close (drive restarts the
+	// loop the interval after one fails).
+	defer func() {
+		if err != nil {
+			env.Close()
+		}
+	}()
 	holder, err := task.NewRunID(time.Now(), crand.Reader)
 	if err != nil {
 		return nil, userErr("naming this daemon: %v", err)
@@ -192,7 +201,7 @@ func orchestratorDaemonFor(ctx context.Context, o *orchestratorRunOptions, lc *l
 	if err != nil {
 		return nil, userErr("%v", err)
 	}
-	d := &orchestratorDaemon{
+	d = &orchestratorDaemon{
 		lc: lc, id: id, db: db, env: env, node: node, lease: lease, holder: holder,
 		interval: o.interval, beat: orchestrator.LeaseBeat,
 		binary: o.binary, running: Version, once: o.once, decide: o.decide,
@@ -313,6 +322,18 @@ type orchestratorDaemon struct {
 	// it, because two seconds of real time per assertion is not a test's to
 	// spend.
 	debounce time.Duration
+}
+
+// close releases the cloud environment the daemon drives through. It is what a
+// loop that ran for one cycle owes the process: `orchestrator run --all` builds
+// a daemon per project per cycle — a lease another machine holds ends one at
+// once, so a one-cycle daemon is its most common shape — and hands this back
+// when the loop returns. A single-project run skips it: that process exits, and
+// that is what releases the same environment.
+func (d *orchestratorDaemon) close() {
+	if d.env != nil {
+		d.env.Close()
+	}
 }
 
 // sealOutput gives the daemon's two streams one lock, once, for the daemon's

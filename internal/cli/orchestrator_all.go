@@ -48,10 +48,12 @@ type orchestratorSupervisor struct {
 	// getenv is where the project configs are found, a field so a test points
 	// it at a temporary config home rather than the developer's own.
 	getenv func(string) string
-	// start drives one project's orchestrator until it returns. It is the seam
-	// a test replaces with one that records its calls and can panic; production
-	// builds the same daemon a single-project run does.
-	start func(ctx context.Context, lc *localcfg.Config) error
+	// start opens one project's loop for a cycle: how to run it, and how to
+	// release the clients opening it took. It is the seam a test replaces with
+	// one that records its calls and can panic; production builds the same
+	// daemon a single-project run does, and its release closes the project's
+	// budget client and the daemon's cloud environment.
+	start func(ctx context.Context, lc *localcfg.Config) (projectLoop, error)
 	out   io.Writer
 	warn  io.Writer
 	// once is --once: one cycle over every opted-in project, then return.
@@ -91,27 +93,51 @@ func newOrchestratorSupervisor(cmd *cobra.Command, o *orchestratorRunOptions) *o
 		said:     map[string]bool{},
 		moved:    make(chan struct{}),
 	}
-	s.start = func(ctx context.Context, lc *localcfg.Config) error {
+	s.start = func(ctx context.Context, lc *localcfg.Config) (projectLoop, error) {
 		db, err := openBudgetFor(ctx, lc)
 		if err != nil {
-			return err
+			return projectLoop{}, err
 		}
 		d, err := orchestratorDaemonFor(ctx, o, lc, db, s.out, s.warn)
 		if err != nil {
-			return err
+			db.Close()
+			return projectLoop{}, err
 		}
-		if err := d.start(ctx); err != nil {
-			return err
+		loop := projectLoop{
+			run: func(ctx context.Context) error {
+				if err := d.start(ctx); err != nil {
+					return err
+				}
+				if d.handedOver {
+					// A moved binary is not this daemon's clean exit any more: it
+					// is the machine's, because every project's unit is the same
+					// file naming the same program (errBinaryMoved).
+					return errBinaryMoved
+				}
+				return nil
+			},
+			// Both clients the loop opened, closed together and on every path
+			// drive takes: a project whose lease another machine holds is
+			// rebuilt the next cycle, so a loop that returned without closing
+			// them is a client set per project per interval, forever.
+			close: func() {
+				d.close()
+				db.Close()
+			},
 		}
-		if d.handedOver {
-			// A moved binary is not this daemon's clean exit any more: it is
-			// the machine's, because every project's unit is the same file
-			// naming the same program (errBinaryMoved).
-			return errBinaryMoved
-		}
-		return nil
+		return loop, nil
 	}
 	return s
+}
+
+// projectLoop is one project's loop as the supervisor drives it: what runs the
+// daemon, and what releases what opening it took. They are one value because
+// they are one lifetime — every way a loop ends (a clean return, a standby
+// lease, a per-cycle failure, a panic) goes through drive, which takes the
+// release with the loop and runs it on the way out whatever happened.
+type projectLoop struct {
+	run   func(ctx context.Context) error
+	close func()
 }
 
 // run is the supervisor's loop: a cycle now, then one every interval until the
@@ -227,7 +253,14 @@ func (s *orchestratorSupervisor) drive(ctx context.Context, lc *localcfg.Config)
 			s.warnf("project "+lc.Name, "the orchestrator stopped on an internal fault and is starting again: %v", r)
 		}
 	}()
-	err := s.start(ctx, lc)
+	loop, err := s.start(ctx, lc)
+	if err == nil {
+		// Released on every way out of this function, the panic included:
+		// whichever reason below is the one, it is a loop that ended, and the
+		// next cycle opens these clients again.
+		defer loop.close()
+		err = loop.run(ctx)
+	}
 	switch {
 	case err == nil:
 		// A loop that ended cleanly (its lease went to another daemon, or

@@ -211,6 +211,7 @@ func openBudget(ctx context.Context, o cloudOptions) (*localcfg.Config, *rtdb.Cl
 		return nil, nil, err
 	}
 	if err := checkDBProject(ctx, db, lc); err != nil {
+		db.Close() // the caller gets no client; openBudgetFor says why
 		return nil, nil, err
 	}
 	return lc, db, nil

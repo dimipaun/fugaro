@@ -40,18 +40,20 @@ func writeProjectConfig(t *testing.T, name, extra string) string {
 }
 
 // supervisorRig is a supervisor over a temporary config home whose per-project
-// loop is a recorder: ran is the projects a loop was started for, in order, and
-// acts replaces a named project's loop with one that returns an error, panics,
-// or waits for its own context — the last is how a test tells a loop that was
-// stopped from one that is still driving.
+// loop is a recorder: ran is the projects a loop was opened for, in order,
+// closed is the projects whose loop released what it opened, and acts replaces
+// a named project's loop with one that returns an error, panics, or waits for
+// its own context — the last is how a test tells a loop that was stopped from
+// one that is still driving.
 type supervisorRig struct {
 	s    *orchestratorSupervisor
 	out  *syncBuf
 	warn *syncBuf
 
-	mu   sync.Mutex
-	ran  []string
-	acts map[string]func(context.Context, *localcfg.Config) error
+	mu     sync.Mutex
+	ran    []string
+	closed []string
+	acts   map[string]func(context.Context, *localcfg.Config) error
 }
 
 func newSupervisorRig(t *testing.T) *supervisorRig {
@@ -69,18 +71,37 @@ func newSupervisorRig(t *testing.T) *supervisorRig {
 		said:     map[string]bool{},
 		moved:    make(chan struct{}),
 	}
-	s.start = func(ctx context.Context, lc *localcfg.Config) error {
+	s.start = func(ctx context.Context, lc *localcfg.Config) (projectLoop, error) {
 		r.mu.Lock()
 		r.ran = append(r.ran, lc.Name)
 		act := r.acts[lc.Name]
 		r.mu.Unlock()
-		if act != nil {
-			return act(ctx, lc)
-		}
-		return nil
+		return projectLoop{
+			run: func(ctx context.Context) error {
+				if act != nil {
+					return act(ctx, lc)
+				}
+				return nil
+			},
+			close: func() {
+				r.mu.Lock()
+				r.closed = append(r.closed, lc.Name)
+				r.mu.Unlock()
+			},
+		}, nil
 	}
 	r.s = s
 	return r
+}
+
+// closedNames is the projects whose loop released what it opened, sorted and
+// deduplicated.
+func (r *supervisorRig) closedNames() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	names := slices.Clone(r.closed)
+	slices.Sort(names)
+	return slices.Compact(names)
 }
 
 // ranNames is the projects a loop was started for, sorted and deduplicated.
@@ -294,5 +315,28 @@ func TestOrchestratorAllSaysAStandbyOnce(t *testing.T) {
 	}
 	if strings.Contains(r.warn.String(), "stop it") {
 		t.Errorf("the supervisor repeated the daemon's own sentence:\n%s", r.warn.String())
+	}
+}
+
+// TestOrchestratorAllClosesWhatALoopOpened: every way a loop ends releases what
+// opening it took, because the supervisor opens a loop again the next cycle —
+// the standby lease and a per-cycle failure are its two recurring cases, so a
+// loop that returned with its cloud clients still open is a client set per
+// project per interval, held for the life of the process. The release is
+// deferred before the loop is run, so the panic case goes through it too.
+func TestOrchestratorAllClosesWhatALoopOpened(t *testing.T) {
+	r := newSupervisorRig(t)
+	for _, name := range []string{"clean", "standby", "failing", "panicking"} {
+		writeProjectConfig(t, name, "orchestrator_daemon: true\n")
+	}
+	r.acts["standby"] = func(context.Context, *localcfg.Config) error {
+		return leaseHeld("standby", "20261207-090000-abcd", time.Now())
+	}
+	r.acts["failing"] = func(context.Context, *localcfg.Config) error { return errors.New("no budget backend") }
+	r.acts["panicking"] = func(context.Context, *localcfg.Config) error { panic("the loop fell over") }
+	r.run(t)
+	want := []string{"clean", "failing", "panicking", "standby"}
+	if got := r.closedNames(); !slices.Equal(got, want) {
+		t.Errorf("the loops that released what they opened were %v, want every one of %v", got, want)
 	}
 }
