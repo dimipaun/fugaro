@@ -1,0 +1,10 @@
+# A one-line change to .github/workflows/ci.yml's `terraform` job, step
+# `validate and test the roots`. Not a workflow of its own: staged here because
+# a Fugaro run cannot push a `.github/workflows/**` change. See
+# docs/pending-workflows/README.md, `## ci-terraform-root-loop.yml.snippet`.
+#
+# The loop drops `repo`, the per-repository root ground-rules UO6 (D3451)
+# deleted from the tree, so the job stops exiting on a root that is not there.
+# The step's own line becomes:
+#
+#           for r in installation firebase compute workspace; do

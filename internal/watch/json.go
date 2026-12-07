@@ -87,7 +87,11 @@ type JSONRun struct {
 	Verify   string   `json:"verify"`
 	Models   string   `json:"models"`
 	Recipe   string   `json:"recipe,omitempty"`
-	Auth     string   `json:"auth"`
+	// Auth is the run's auth member, always the mark "-": the member stays
+	// required with its D3070 meaning while the auth mode is retired, so a
+	// release-behind console still decodes the document (D3763). Notional,
+	// below, is the one fact an older entry's `auth` still states.
+	Auth string `json:"auth"`
 	// Mode is the rigor mode the run resolved and From is the layer that won
 	// it (runstore.RigorRecord's Mode and From, which the run writes into its
 	// registry entry and this document reads back from there; rigor-modes plan
@@ -290,6 +294,10 @@ type JSONFinished struct {
 	// record is the one thing a paused row always has.
 	ResumeAt  string `json:"resume_at,omitempty"`
 	ResumedBy string `json:"resumed_by,omitempty"`
+	// PauseReason is the pause's own word for why it exists, absent for every
+	// pause a refused credential ended and for a reader that had no node
+	// (JSONFinished's ResumeAt above states the degradation).
+	PauseReason string `json:"pause_reason,omitempty"`
 }
 
 // JSONDoc is one watch --json document.
@@ -323,7 +331,7 @@ func jsonFinished(slug, repo string, r RunRow) JSONFinished {
 		Recipe: r.Recipe,
 		Failed: r.Failed, PRURL: r.PRURL, PRNumber: r.PRNumber, AgeSecs: r.Age.Seconds(),
 		Job: r.Job, Profile: r.Profile, Provider: r.Provider, Account: r.Account,
-		LaunchedBy: r.LaunchedBy, PlanTask: r.PlanTask, ResumedBy: r.ResumedBy}
+		LaunchedBy: r.LaunchedBy, PlanTask: r.PlanTask, ResumedBy: r.ResumedBy, PauseReason: r.PauseReason}
 	if r.ResumeAt > 0 {
 		j.ResumeAt = time.UnixMilli(r.ResumeAt).UTC().Format(time.RFC3339)
 	}
@@ -400,7 +408,7 @@ func BuildJSON(project string, v View) JSONDoc {
 		repo := names[run.Slug]
 		j := JSONRun{Run: run.Run, Slug: safetext.Strip(run.Slug), Repo: repo, AllRepos: rowRepos(run, repo),
 			Title: run.Title, Stage: run.Stage, Round: run.Round,
-			Verify: run.Verify, Models: run.Models, Recipe: run.Recipe, Auth: run.Auth, Notional: run.Notional, Halted: run.Halted,
+			Verify: run.Verify, Models: run.Models, Recipe: run.Recipe, Auth: "-", Notional: run.Notional, Halted: run.Halted,
 			Mode: run.Mode, From: run.From, Source: run.Source,
 			Health:      [...]string{HealthOK: "ok", HealthSilent: "silent", HealthLost: "lost"}[run.Health],
 			Deadline:    [...]string{DeadlineOK: "ok", DeadlineNear: "near", DeadlineOver: "over"}[run.Deadline],

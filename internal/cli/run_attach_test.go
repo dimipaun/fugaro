@@ -1105,19 +1105,17 @@ func TestAttachAllowsAnArtifactRecipeWithNoModeStamped(t *testing.T) {
 // send, config.EffectiveBackground — the coder's own model whenever a
 // provider claims the coder and no background model was pinned — never the
 // raw Models.Background, which is empty there. Judging the raw field would
-// print "Anthropic (direct)" for a run whose every call a provider serves,
-// telling the owner their screenshot goes to Anthropic when it does not.
+// print a destination for a run whose every call a provider serves, telling
+// the owner their screenshot goes somewhere it does not.
 //
 // Mutation (iterate ag.PinnedModels() instead of NeedsAnthropicKey's own
 // models): the empty background pin is read as a model no provider claims,
-// the direct route is added, and this test fails on it.
+// the route is added, and this test fails on it.
 func TestAttachNamesTheBackgroundModelTheRunWillActuallyUse(t *testing.T) {
 	lc := &localcfg.Config{Providers: map[string]config.ModelProvider{
 		"acme-gw": {Models: []string{"coder-*", "reviewer-*"}},
 	}}
-	// api-key is the auth the direct route belongs to (TestAttachNamesThe-
-	// RouteTheAuthModeActuallyTakes covers the other two).
-	ag := config.Agent{Auth: "api-key", Models: config.ModelRoles{Coder: "coder-1", Reviewer: "reviewer-1"}}
+	ag := config.Agent{Models: config.ModelRoles{Coder: "coder-1", Reviewer: "reviewer-1"}}
 	if got := config.EffectiveBackground(ag, lc.Providers); got != "coder-1" {
 		t.Fatalf("EffectiveBackground = %q, want the coder's model", got)
 	}
@@ -1130,13 +1128,13 @@ func TestAttachNamesTheBackgroundModelTheRunWillActuallyUse(t *testing.T) {
 	}
 	var buf bytes.Buffer
 	attachProviderWarning(&buf, got)
-	if strings.Contains(buf.String(), attachDirectAnthropic) {
-		t.Fatalf("the line names Anthropic for a run that makes no Anthropic call: %q", buf.String())
+	if strings.Contains(buf.String(), attachRouteVertex) {
+		t.Fatalf("the line names a route for a run whose every call a provider serves: %q", buf.String())
 	}
 	// A background model the owner pinned explicitly is judged as itself.
 	ag.Models.Background = "bg-1"
-	if got := attachProviders(lc, ag, "acme/app"); strings.Join(got, ",") != "acme-gw,"+attachDirectAnthropic {
-		t.Fatalf("attachProviders with a pinned background = %v, want the direct route too", got)
+	if got := attachProviders(lc, ag, "acme/app"); strings.Join(got, ",") != "acme-gw,"+attachRouteVertex {
+		t.Fatalf("attachProviders with a pinned background = %v, want the route too", got)
 	}
 }
 
@@ -1157,7 +1155,7 @@ func TestAttachNamesTheProviderThatServesTheVisionSlot(t *testing.T) {
 	lc := &localcfg.Config{Providers: map[string]config.ModelProvider{
 		"acme-gw": {Models: []string{"coder-*", "vision-*"}},
 	}}
-	ag := config.Agent{Auth: "api-key", Models: config.ModelRoles{Coder: "coder-1", Reviewer: "coder-1", Vision: "vision-1"}}
+	ag := config.Agent{Models: config.ModelRoles{Coder: "coder-1", Reviewer: "coder-1", Vision: "vision-1"}}
 	if config.NeedsAnthropicKey(ag, lc.Providers, "acme/app", nil) {
 		t.Fatal("this configuration's every model is served by the provider; the test's premise moved")
 	}
@@ -1165,34 +1163,34 @@ func TestAttachNamesTheProviderThatServesTheVisionSlot(t *testing.T) {
 		t.Fatalf("attachProviders = %v, want the provider that claims the vision slot", got)
 	}
 	// The same slot on a Claude ID: the coder's stage runs it, so the run makes
-	// an Anthropic call and the direct route belongs on the line.
+	// a call no provider claims and the route belongs on the line.
 	ag.Models.Vision = "claude-sonnet-5-5"
 	if !config.NeedsAnthropicKey(ag, lc.Providers, "acme/app", nil) {
 		t.Error("NeedsAnthropicKey = false for a Claude vision slot: the coder's stage runs it, so the run needs the key")
 	}
-	if got := attachProviders(lc, ag, "acme/app"); !slices.Contains(got, attachDirectAnthropic) {
-		t.Errorf("attachProviders = %v, want the direct route for the Claude vision slot", got)
+	if got := attachProviders(lc, ag, "acme/app"); !slices.Contains(got, attachRouteVertex) {
+		t.Errorf("attachProviders = %v, want the route for the Claude vision slot", got)
 	}
 }
 
 // TestAttachNamesTheProvidersThatMayReceiveTheFile is D9's set, computed: the
 // destinations are every provider that claims one of the run's models AND may
-// receive this repository's data, plus "Anthropic (direct)" whenever a model
-// is unclaimed — and a provider this repository may NOT send code to is not
-// one of them, so its model's route is the direct one.
+// receive this repository's data, plus the route a model no provider claims
+// takes — and a provider this repository may NOT send code to is not one of
+// them, so its model's route is the unclaimed one.
 //
 // Mutation (read the set from lc.Providers alone): the second case lists a
-// provider the repository is not allowed to use and loses the direct route,
-// and this test fails on both.
+// provider the repository is not allowed to use and loses the route, and this
+// test fails on both.
 func TestAttachNamesTheProvidersThatMayReceiveTheFile(t *testing.T) {
 	lc := &localcfg.Config{Providers: map[string]config.ModelProvider{
 		"acme-gw":  {Models: []string{"coder-*"}},
 		"other-gw": {Models: []string{"reviewer-*"}},
 	}}
-	ag := config.Agent{Auth: "api-key", Models: config.ModelRoles{Coder: "coder-1", Reviewer: "reviewer-1", Background: "coder-2"}}
+	ag := config.Agent{Models: config.ModelRoles{Coder: "coder-1", Reviewer: "reviewer-1", Background: "coder-2"}}
 	got := attachProviders(lc, ag, "acme/app")
 	if strings.Join(got, ",") != "acme-gw,other-gw" {
-		t.Fatalf("attachProviders = %v, want both claiming providers and no direct route", got)
+		t.Fatalf("attachProviders = %v, want both claiming providers and no route", got)
 	}
 	var buf bytes.Buffer
 	attachProviderWarning(&buf, got)
@@ -1206,153 +1204,8 @@ func TestAttachNamesTheProvidersThatMayReceiveTheFile(t *testing.T) {
 	closed := &localcfg.Config{Providers: map[string]config.ModelProvider{
 		"acme-gw": {Models: []string{"coder-*"}, AllowDataTo: []string{"other/repo"}},
 	}}
-	if got := attachProviders(closed, ag, "acme/app"); strings.Join(got, ",") != attachDirectAnthropic {
-		t.Fatalf("attachProviders with a closed provider = %v, want only the direct route", got)
-	}
-}
-
-// TestAttachNamesTheRouteTheAuthModeActuallyTakes: the destination of a model
-// no provider claims is the run's OWN auth route, and agent.auth decides which
-// one it is (design §8 item 8): vertex — config.applyDefaults' default, so an
-// unset Agent.Auth too — sends Claude calls to Google Vertex AI, api-key to
-// Anthropic's own API, oauth to Anthropic on a subscription's token, and
-// cascade to Anthropic with the credential the credentials service attaches
-// (config.AuthCascade, Task C1.1). A default-configuration launch therefore
-// must not be told its screenshot goes straight to Anthropic: the request, and
-// the bytes in it, go to Google.
-//
-// The cascade row is what the round-4 review found missing: the value was
-// legal in a fugaro.yaml and fell through this file's default arm, so a
-// cascade launch was told its bytes go to Google Vertex AI — the one
-// destination a cascade run never takes (docs/credentials-service, D133).
-//
-// Mutation (name the direct route regardless of auth, the way this file did
-// before this test): the vertex and unset cases print "Anthropic (direct)"
-// and fail. Mutation (drop the cascade arm): the cascade row fails.
-func TestAttachNamesTheRouteTheAuthModeActuallyTakes(t *testing.T) {
-	for _, tc := range []struct{ auth, want string }{
-		{"vertex", attachRouteVertex},
-		{"", attachRouteVertex}, // unset: applyDefaults writes vertex
-		{"api-key", attachDirectAnthropic},
-		{"oauth", attachRouteOAuth},
-		{config.AuthCascade, attachRouteCascade},
-	} {
-		ag := config.Agent{Auth: tc.auth}
-		if got := attachProviders(nil, ag, "acme/app"); strings.Join(got, ",") != tc.want {
-			t.Errorf("attachProviders(auth %q) = %v, want %q", tc.auth, got, tc.want)
-		}
-		var buf bytes.Buffer
-		attachProviderWarning(&buf, attachProviders(nil, ag, "acme/app"))
-		if !strings.Contains(buf.String(), tc.want) {
-			t.Errorf("the destination line for auth %q does not name %q:\n%s", tc.auth, tc.want, buf.String())
-		}
-	}
-	// The default route is not Anthropic, and saying so is the whole of this
-	// finding: a vertex launch must not name a destination its bytes miss.
-	if got := attachProviders(nil, config.Agent{Auth: "vertex"}, "acme/app"); slices.Contains(got, attachDirectAnthropic) {
-		t.Fatalf("a vertex launch names %s: %v", attachDirectAnthropic, got)
-	}
-}
-
-// TestAttachOAuthRouteNamesTheReservedSecret: the oauth destination line
-// names the secret the token is stored under — claude-oauth-token — rather
-// than a bare "oauth token". The reserved name is what tells this credential
-// apart from another harness's (codex-oauth-token is reserved for Codex,
-// owner ruling of 2026-10-18), and a line saying only "oauth token" names a
-// credential the owner cannot find and could not tell from the next one.
-//
-// The expected label is written out here rather than compared against
-// attachRouteOAuth: that constant is what the test above uses, so a revert to
-// the old wording would move both sides of that comparison and pass.
-//
-// Mutation (attachRouteOAuth = "Anthropic (oauth token)", the wording before
-// this change): fails, and so does any label that drops the secret's name.
-func TestAttachOAuthRouteNamesTheReservedSecret(t *testing.T) {
-	if want := "Anthropic (claude-oauth-token)"; attachRouteOAuth != want {
-		t.Fatalf("attachRouteOAuth = %q, want %q", attachRouteOAuth, want)
-	}
-	var buf bytes.Buffer
-	attachProviderWarning(&buf, attachProviders(nil, config.Agent{Auth: "oauth"}, "acme/app"))
-	if !strings.Contains(buf.String(), "Anthropic (claude-oauth-token)") {
-		t.Fatalf("the oauth destination line does not name the secret:\n%s", buf.String())
-	}
-}
-
-// TestAttachCascadeRouteNamesTheCredentialsService: a cascade run's calls are
-// carried by the credentials service — tier A's shared subscription token or
-// tier B's API key, chosen and attached inside the service, never a credential
-// of the job's own (docs/credentials-service, D133, D143) — and they still go
-// to Anthropic under Claude's own model IDs, because tier C for Claude is off
-// (config.RouteCascade). So the destination D9's line names for the value is
-// Anthropic with the credentials service's credential, and NOT Google Vertex
-// AI, which is the arm the value fell into before this change.
-//
-// The expected label is written out here rather than compared against
-// attachRouteCascade, on TestAttachOAuthRouteNamesTheReservedSecret's own
-// reason: the table above compares against the constant, so a label that moved
-// would move both sides of that comparison and pass.
-//
-// Mutation (attachRouteFor(config.AuthCascade) -> attachRouteVertex, i.e. the
-// default arm the value used to reach): fails, and so does any wording that
-// names a destination the cascade never takes.
-func TestAttachCascadeRouteNamesTheCredentialsService(t *testing.T) {
-	const want = "Anthropic (via the credentials service)"
-	if attachRouteCascade != want {
-		t.Fatalf("attachRouteCascade = %q, want %q", attachRouteCascade, want)
-	}
-	var buf bytes.Buffer
-	attachProviderWarning(&buf, attachProviders(nil, config.Agent{Auth: config.AuthCascade}, "acme/app"))
-	if !strings.Contains(buf.String(), want) {
-		t.Fatalf("the cascade destination line does not name the credentials service:\n%s", buf.String())
-	}
-	for _, wrong := range []string{attachRouteVertex, "Vertex", "Google"} {
-		if strings.Contains(buf.String(), wrong) {
-			t.Fatalf("a cascade launch names %q, a destination its bytes never reach:\n%s", wrong, buf.String())
-		}
-	}
-}
-
-// TestAttachRouteForCoversEveryAgentAuth: every value config.AgentAuths admits
-// has a destination of its own here, and no value of that list may fall
-// through to the label an unlisted value gets. This is the guard the finding
-// asked for by name: a FIFTH value added to agent.auth fails this test until
-// attachRouteFor names where its bytes go, instead of inheriting the default's
-// destination — the silent Vertex the cascade value was given.
-//
-// The three assertions are the three ways the value list and this file can
-// drift: a listed value with no arm (the unknown label), a listed value
-// answered with the default's own destination, and two listed values sharing
-// one destination (so one of them is being told about the other's bytes).
-//
-// Mutation (drop the cascade arm): the first two assertions fail on cascade.
-// Mutation (add a fifth value to config.AgentAuths, e.g. "codex-oauth"): the
-// first fails on it, naming the value the file has no destination for.
-func TestAttachRouteForCoversEveryAgentAuth(t *testing.T) {
-	seen := map[string]string{}
-	for _, auth := range config.AgentAuths {
-		got := attachRouteFor(auth)
-		if got == "" || strings.Contains(got, attachRouteUnknownMarker) {
-			t.Errorf("attachRouteFor(%q) = %q: agent.auth admits the value and this file has no destination for it", auth, got)
-			continue
-		}
-		if got == attachRouteVertex && auth != config.DefaultAgentAuth {
-			t.Errorf("attachRouteFor(%q) = %q: it falls through to the default's own destination", auth, got)
-		}
-		if prev, dup := seen[got]; dup {
-			t.Errorf("agent.auth %q and %q share the destination %q", prev, auth, got)
-			continue
-		}
-		seen[got] = auth
-	}
-	// An auth outside the list is not sent to Vertex in silence either: the
-	// launcher cannot know where such a value's bytes go, and saying so is the
-	// only honest line. config.AgentAuths is the list every reader reads, so a
-	// value outside it is one no validator admits today.
-	for _, unknown := range []string{"codex-oauth", "openrouter"} {
-		got := attachRouteFor(unknown)
-		if !strings.Contains(got, attachRouteUnknownMarker) {
-			t.Errorf("attachRouteFor(%q) = %q, want the unknown route's own label rather than a destination", unknown, got)
-		}
+	if got := attachProviders(closed, ag, "acme/app"); strings.Join(got, ",") != attachRouteVertex {
+		t.Fatalf("attachProviders with a closed provider = %v, want only the route", got)
 	}
 }
 
@@ -1376,17 +1229,15 @@ func TestAttachProviderWarningIsSilentWithoutAttachments(t *testing.T) {
 	}
 }
 
-// TestAttachProviderWarningNamesTheDefaultAuthRoute is D9 end to end, and it
+// TestAttachProviderWarningNamesTheDefaultRoute is D9 end to end, and it
 // names what a default configuration really does: a workflow with no
-// providers configured at all and no agent.auth of its own — applyDefaults
-// writes vertex — prints the Vertex route, never a line telling the owner
-// their screenshot "routes nowhere" and never one sending it "direct" to
-// Anthropic while the request goes to Google.
+// providers configured at all prints the Vertex route, never a line telling
+// the owner their screenshot "routes nowhere" and never one naming a
+// destination the request does not go to.
 //
-// Mutation (name the direct route whatever the auth says, or build the set
-// from lc.Providers alone): the line names no destination, or names the
-// wrong one, and this test fails on it.
-func TestAttachProviderWarningNamesTheDefaultAuthRoute(t *testing.T) {
+// Mutation (build the set from lc.Providers alone): the line names no
+// destination, or names the wrong one, and this test fails on it.
+func TestAttachProviderWarningNamesTheDefaultRoute(t *testing.T) {
 	f := artifactAttachFixture(t)
 	shot := attachShot(t, "shot.png", "png")
 	_, errOut, err := execute(t, "run", "--repo", "acme/app", "--recipe", "sizzle", "--run-id", "20261015-100000-abcd", "--attach", shot, "Render the nightly bundle")
@@ -1395,9 +1246,6 @@ func TestAttachProviderWarningNamesTheDefaultAuthRoute(t *testing.T) {
 	}
 	if !strings.Contains(errOut, attachRouteVertex) {
 		t.Fatalf("the destination line does not name %s:\n%s", attachRouteVertex, errOut)
-	}
-	if strings.Contains(errOut, attachDirectAnthropic) {
-		t.Fatalf("a default (vertex) launch named %s:\n%s", attachDirectAnthropic, errOut)
 	}
 	if strings.Contains(errOut, "route nowhere") {
 		t.Fatalf("a default Claude workflow was told its file goes nowhere:\n%s", errOut)

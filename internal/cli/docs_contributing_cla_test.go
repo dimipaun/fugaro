@@ -77,7 +77,7 @@ func TestDocsContributingCLA(t *testing.T) {
 		text string
 	}{
 		{25, "CI reaches all five"},
-		{32, "the job's `for r in installation firebase repo compute workspace; do` loop"},
+		{32, "the job's `for r in installation firebase compute workspace; do` loop"},
 	} {
 		if want.line > len(lines) {
 			t.Errorf("%s has %d lines, so :%d no longer exists: docs_compute_backend_test.go cites that line by number", path, len(lines), want.line)

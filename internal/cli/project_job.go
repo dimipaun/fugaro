@@ -60,9 +60,14 @@ import (
 // launchProjectJob is the shared project job a launch runs on, and the things
 // about it a launch needs.
 type launchProjectJob struct {
-	// Name is the job's own name (gcp.ProjectJobName), as Cloud Run deployed
-	// it.
+	// Name is the job's own name, as Cloud Run deployed it: a profile job's
+	// (gcp.ProfileJobName) on a switched workflow, a per-account shared job's
+	// (gcp.ProjectJobName) on one the mapping does not name.
 	Name string
+	// ProfileJob is true when Name is a profile job (gcp.ProfileJobName, J2b):
+	// its runs all claim the one shared account (identitywire.ProfileJobAccount,
+	// spec item 5) rather than a per-account job's own (gcp.ProjectServiceAccountID).
+	ProfileJob bool
 	// Profile is the profile's name, for messages.
 	Profile string
 	// Provider and Account are the two axes beside the profile that the
@@ -505,6 +510,7 @@ func (e *cloudEnv) launchProjectJobFor(ctx context.Context, slug string, spec *t
 		total := w.Timeouts.Total.Duration
 		return &launchProjectJob{
 			Name:       gcp.ProfileJobName(choice.Profile, entry),
+			ProfileJob: true,
 			Profile:    choice.Profile,
 			Provider:   pr.Provider,
 			Account:    account,
