@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/agent"
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/testutil"
@@ -26,14 +25,16 @@ import (
 // invocation (Deps.Local), and a local invocation has no image and so no baked
 // tree: it opens or clones into the work directory it was given, and removes
 // nothing beside it (F24, the separate tests in baked_checkout_test.go).
-func jobHarness(t *testing.T, extra map[string]string) *harness {
+//
+// The cloud run it builds is a served one (attachBackend): since RA10 a cloud
+// run reads no agent.auth (R1), so its model path is the credentials service's
+// and a job that carries no service address has none at all (noAuthRefusal). A
+// job whose image bakes a checkout is a per-repository job of a served
+// repository, so the service's address is what the run is started with.
+func jobHarness(t *testing.T, extra map[string]string) *bk {
 	t.Helper()
-	h := newHarnessFiles(t, "", nil, extra)
-	h.deps.Local = false
-	h.deps.Project = "aurora"
-	h.deps.Execution = cloudRunExecution(gcp.JobName(repoSlug, "app"))
-	h.deps.Env = append(h.deps.Env, "CLOUD_RUN_EXECUTION=exec-1")
-	return h
+	g := newGWFiles(t, "", "observe", "", extra)
+	return attachBackend(t, g, "observe")
 }
 
 // bakedCheckout lays the checkout a run of the image finds, at the path the
@@ -127,9 +128,9 @@ func TestForeignBakeRemovedAndCloned(t *testing.T) {
 	h := jobHarness(t, nil)
 	var logs bytes.Buffer
 	h.deps.Log = runner.NewLogger(&logs)
-	computed := noRemoteJob(t, h)
-	foreign := bakedDir(t, h, repoSlug)
-	otherRepositoryCheckout(t, h, foreign)
+	computed := noRemoteJob(t, h.harness)
+	foreign := bakedDir(t, h.harness, repoSlug)
+	otherRepositoryCheckout(t, h.harness, foreign)
 	mark := filepath.Join(foreign, "secret.txt")
 	writeFileAt(t, mark, "another repository's source\n")
 	readableAtStage := false
@@ -186,8 +187,8 @@ func TestBrokenBakeClonesFresh(t *testing.T) {
 			h := jobHarness(t, nil)
 			var logs bytes.Buffer
 			h.deps.Log = runner.NewLogger(&logs)
-			computed := noRemoteJob(t, h)
-			brokenCheckout(t, tc.at(t, h), h.remote)
+			computed := noRemoteJob(t, h.harness)
+			brokenCheckout(t, tc.at(t, h.harness), h.remote)
 			rec, err := h.run(t, implement("feature"), review("ship", 0))
 			if err != nil || rec.Status != runstore.StatusSucceeded {
 				t.Fatalf("rec = %+v, err = %v: the run did not clone over a tree it could not fetch", rec, err)
@@ -234,7 +235,7 @@ func TestUsableBakeFetches(t *testing.T) {
 			if tc.marker != "" {
 				h.deps.Env = append(h.deps.Env, tc.marker)
 			}
-			baked := bakedCheckout(t, bakedDir(t, h, repoSlug), h.remote)
+			baked := bakedCheckout(t, bakedDir(t, h.harness, repoSlug), h.remote)
 			movedOn(t, h.remote)
 			rec, err := h.run(t, implement("feature"), review("ship", 0))
 			if err != nil || rec.Status != runstore.StatusSucceeded {

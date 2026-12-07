@@ -395,8 +395,12 @@ func (c *cycle) ladderAct(ctx context.Context, w WorkItem, step escalation.Step,
 		if err != nil {
 			return err
 		}
-		if err := c.ladderRecord(ctx, w, step, reason, head, runID, true); err != nil {
+		landed, err := c.ladderRecord(ctx, w, step, reason, head, runID, true)
+		if err != nil {
 			return err
+		}
+		if !landed {
+			return nil
 		}
 		return c.ladderSay(ctx, w, step, reason, runID)
 	case escalation.R1:
@@ -535,8 +539,12 @@ func (c *cycle) ladderOuter(w WorkItem, step escalation.Step, read LadderReading
 func (c *cycle) ladderBeyond(ctx context.Context, w WorkItem, step escalation.Step, reason escalation.Reason, read LadderReading) error {
 	if c.tick.Ladder.Beyond == nil {
 		runID := w.RunID
-		if err := c.ladderRecord(ctx, w, step, reason, "", runID, false); err != nil {
+		landed, err := c.ladderRecord(ctx, w, step, reason, "", runID, false)
+		if err != nil {
 			return err
+		}
+		if !landed {
+			return nil
 		}
 		return c.ladderSay(ctx, w, step, reason, runID)
 	}
@@ -584,7 +592,15 @@ func (c *cycle) ladderStart(ctx context.Context, req LadderRequest) (string, err
 // block and nothing above it needs (E12, F27): the repository says whose report
 // the ledger belongs in, and the run joins to the record that carries the
 // chain's pull request, hours and cost.
-func (c *cycle) ladderRecord(ctx context.Context, w WorkItem, step escalation.Step, reason escalation.Reason, head, runID string, launched bool) error {
+//
+// The write is a write like the fold's: a node whose size fence refuses it is
+// compacted and the move applied once more (applyOrCompact), and a node that
+// still will not take it is named (Overflow) and the move is left for the next
+// cycle. It reports whether the move landed, because the line and the comment
+// that follow it (ladderSay) are about a rung now on the node and must not be
+// said for one that is not — and one write that cannot land must not end the
+// cycle (requirement 3).
+func (c *cycle) ladderRecord(ctx context.Context, w WorkItem, step escalation.Step, reason escalation.Reason, head, runID string, launched bool) (bool, error) {
 	held := Escalation{}
 	if w.Escalation != nil {
 		held = *w.Escalation
@@ -602,11 +618,17 @@ func (c *cycle) ladderRecord(ctx context.Context, w WorkItem, step escalation.St
 		next.OuterAttempts++
 	}
 	op := Op{Op: OpWorkItemUpsert, WorkItem: &WorkItemOp{ID: w.ID, Escalation: &next}}
-	st, err := Apply(c.state, Patch{BaseRev: c.state.Rev, Ops: []Op{op}}, Actor{Class: Daemon, Now: c.now})
+	st, ok, err := c.applyOrCompact(ctx, c.state, Patch{BaseRev: c.state.Rev, Ops: []Op{op}}, Actor{Class: Daemon, Now: c.now})
 	if err != nil {
-		return err
+		return false, err
 	}
-	return c.commit(ctx, st)
+	if !ok {
+		return false, nil
+	}
+	if err := c.commit(ctx, st); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // ladderSay writes the line the log keeps and posts the comment the pull
@@ -636,9 +658,16 @@ func (c *cycle) askLadder(ctx context.Context, w WorkItem, question string) erro
 		return nil
 	}
 	op := Op{Op: OpDecisionAdd, Decision: &DecisionOp{ID: id, Question: question, WaitingOn: OnPerson}}
-	next, err := Apply(c.state, Patch{BaseRev: c.state.Rev, Ops: []Op{op}}, Actor{Class: Daemon, Now: c.now})
+	// A question is a write like the fold's: a node whose size fence refuses it
+	// is compacted and the question applied once more (applyOrCompact), and a
+	// node that still will not take it is left without the question rather than
+	// ending the cycle — the next cycle asks it (requirement 3).
+	next, ok, err := c.applyOrCompact(ctx, c.state, Patch{BaseRev: c.state.Rev, Ops: []Op{op}}, Actor{Class: Daemon, Now: c.now})
 	if err != nil {
 		return err
+	}
+	if !ok {
+		return nil
 	}
 	if err := c.commit(ctx, next); err != nil {
 		return err

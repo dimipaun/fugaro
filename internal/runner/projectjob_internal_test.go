@@ -721,12 +721,15 @@ func accountRun(t *testing.T, job, slug string, spec *task.Spec, p *projectpolic
 }
 
 // TestRunnerRefusesUncoveredAccount is the runner's own half of D3 and D4
-// (plan task 3, design §4.4 rows 8 to 10): a run of an account's job holds
-// that account's token for the whole of its run, and the published policy's
-// accounts block is the only thing that says which repositories may hold it.
+// (plan task 3, design §4.4 rows 8 to 10), in the shape RA10 leaves it (R1):
+// a run's own configuration names no account, so a project job whose name
+// carries one is refused — its container holds that account's token for every
+// run of it — and the profile's no-account job may still carry the default
+// account's token (D5), whose policy list is the only thing that says which
+// repositories may hold it.
 //
 // It calls the check on values rather than through a whole run, and
-// deliberately: the two rules it pins are unreachable through a decoded node.
+// deliberately: the allow-list rule is unreachable through a decoded node.
 // projectpolicy's validProfileAccounts refuses a profile that admits a
 // repository its accounts do not cover, and refuses a profile naming an
 // account the block does not define, so no published node can state either
@@ -741,117 +744,86 @@ func accountRun(t *testing.T, job, slug string, spec *task.Spec, p *projectpolic
 // with write access can edit, so what a run holds must be re-decided from the
 // policy the run read itself, not from the selection it was handed.
 //
-// Mutation (run, restored): drop the AdmitRepo arm (admit once the account's
-// list has been read). The first case is admitted with a token its account's
-// list does not cover. Mutation (run, restored): return nil for a run that is
-// not an OAuth one once the job's account matches (skip the list for the runs
-// that hold the token without asking for it). The default-account case is
-// admitted — a non-OAuth run in a job carrying the default account's token,
-// for a repository the token's own list does not cover — and it is the only
-// case that fails, which is what makes it the one that pins the rule for the
-// runs whose own credential never selects an account.
-// Mutation (run, restored): drop the serves arm for an
-// OAuth run (admit a job that holds no token at all). The last case is
-// admitted as a credential-less OAuth run. Mutation (run, restored): compare
-// nothing but the job's account against the profile (drop the
-// selection/account comparison). The "another account" case passes the check
-// it exists for, and a non-OAuth run in an account job does too.
+// Mutation (run, restored): drop the AdmitRepo arm (admit once the token
+// account's list has been read). The second and third cases are admitted with
+// a token their list does not cover. Mutation (run, restored): drop the
+// account-arm's refusal (admit a job whose name carries an account). The first
+// case is admitted into a container holding a credential its own configuration
+// never chose.
 func TestRunnerRefusesUncoveredAccount(t *testing.T) {
 	slug := identitySlug(t, "github", "acme/app")
 	const (
 		personal = "acme-personal"
-		work     = "acme-work"
 	)
-	// The fixture pair most cases share: the standard profile serves both
-	// accounts, each covering the fixture's repository — the state a publish
-	// leaves when both accounts' allow_data_to list acme/app.
-	serving := servingPolicy([]string{personal, work}, map[string][]string{
+	// The fixture pair the account-job case uses: the standard profile serves
+	// the account, and the accounts block covers the fixture's repository —
+	// the state a publish leaves. The refusal does not read the block at all:
+	// a run's own configuration names no account, so the job's token is
+	// nobody's (RA10, R1).
+	serving := servingPolicy([]string{personal}, map[string][]string{
 		personal: {"github/acme/app"},
-		work:     {"github/acme/app"},
 	})
+	// The profile's no-account job carrying the default account's token (D5),
+	// whose list does not cover this repository, and the same node with the
+	// default account's entry taken out: the two shapes the allow-list rule and
+	// its fail-closed backstop are about (validProfileAccounts refuses both
+	// through the front door).
+	uncovered := servingPolicy([]string{personal, config.DefaultClaudeAccount}, map[string][]string{
+		personal:                    {"github/acme/app"},
+		config.DefaultClaudeAccount: {"github/acme/other"},
+	})
+	undefined := servingPolicy([]string{config.DefaultClaudeAccount}, map[string][]string{
+		config.DefaultClaudeAccount: {"github/acme/app"},
+	})
+	delete(undefined.Accounts, config.DefaultClaudeAccount)
 	// A note on the job's name: it is gcp.ProjectJobName of the triple, so it
-	// carries the account axis the tests below disagree with the run's own
-	// selection. gcp.ProjectJobName spells the default account as "" and so
-	// does the policy's profile; the accounts block spells it "default".
+	// carries the account axis. gcp.ProjectJobName spells the default account
+	// as "" and so does the policy's profile; the accounts block spells it
+	// "default".
 	job := func(account string) string { return gcp.ProjectJobName("standard", "github", account) }
 	for _, tc := range []struct {
 		name    string
 		policy  *projectpolicy.Policy
 		account string // the account axis of the job's name
 		selects string // spec.OAuthToken: the account the run's own task chose
-		auth    string // the run's resolved agent.auth
 		want    []string
 	}{
 		{
-			name: "the account's list does not cover this repository",
-			policy: servingPolicy([]string{personal}, map[string][]string{
-				personal: {"github/acme/other"},
-			}),
-			account: personal, selects: personal, auth: "oauth",
-			want: []string{job(personal), "claude-oauth-token-" + personal, "accounts." + personal + ".allow_repos",
-				"github/acme/other", "github/acme/app", "claude_accounts." + personal + ".allow_data_to"},
+			name:    "a run in a job whose name carries an account",
+			policy:  serving,
+			account: personal, selects: "",
+			want: []string{job(personal), "claude-oauth-token-" + personal, `"acme-personal"`, "The fix is the launcher's"},
 		},
 		{
 			// The default account's token rides the no-account job (D5), so a
-			// profile listing it hands that token to every run of that job —
-			// including one that is not an OAuth run at all. The list is the
-			// token's bound whatever the run's own credential is, which is why
-			// the coverage rule is asked of the job's token account and not of
-			// the run's selection (and why this case is the one a check that
-			// skips non-OAuth runs leaves unrefused).
-			name: "a run that is not an OAuth run in the no-account job of a profile whose default list does not cover this repository",
-			policy: servingPolicy([]string{personal, config.DefaultClaudeAccount}, map[string][]string{
-				personal:                    {"github/acme/app"},
-				config.DefaultClaudeAccount: {"github/acme/other"},
-			}),
-			account: "", selects: "", auth: "api-key",
+			// profile listing it hands that token to every run of that job. The
+			// list is the token's bound whatever the run's own credential is,
+			// which is why the coverage rule is asked of the job's token
+			// account and not of the run's selection.
+			name:    "the default account's list does not cover this repository",
+			policy:  uncovered,
+			account: "", selects: "",
 			want: []string{job(""), config.ClaudeAccountSecret(config.DefaultClaudeAccount),
 				"accounts." + config.DefaultClaudeAccount + ".allow_repos", "github/acme/other", "github/acme/app",
 				"project_secrets." + config.ClaudeAccountSecret(config.DefaultClaudeAccount) + ".allow_data_to"},
 		},
 		{
-			name: "the policy defines no list for the job's account",
-			policy: servingPolicy([]string{personal}, map[string][]string{
-				work: {"github/acme/app"},
-			}),
-			account: personal, selects: personal, auth: "oauth",
-			want: []string{job(personal), "claude-oauth-token-" + personal, "accounts." + personal, "bounded"},
-		},
-		{
-			name:   "the run's own credential is another account",
-			policy: serving, account: personal, selects: work, auth: "oauth",
-			want: []string{job(personal), "claude-oauth-token-" + personal, `"acme-personal"`, `"acme-work"`, "oauth"},
-		},
-		{
-			name: "the run's own credential is the default account",
-			policy: servingPolicy([]string{personal}, map[string][]string{
-				personal:  {"github/acme/app"},
-				"default": {"github/acme/app"},
-			}),
-			account: personal, selects: "default", auth: "oauth",
-			want: []string{job(personal), "claude-oauth-token-" + personal, `"default"`, "oauth"},
-		},
-		{
-			name:   "a run that is not an OAuth run in an account job",
-			policy: serving, account: personal, selects: "", auth: "api-key",
-			want: []string{job(personal), "claude-oauth-token-" + personal, `"acme-personal"`, `"api-key"`},
-		},
-		{
-			name: "an OAuth run in a job that holds no token at all",
-			policy: servingPolicy([]string{personal}, map[string][]string{
-				personal: {"github/acme/app"},
-			}),
-			account: "", selects: personal, auth: "oauth",
-			want: []string{job(""), "no Claude token", `"acme-personal"`, `"default"`, "agent.BuildEnv"},
+			name:    "the policy defines no list for the job's token account",
+			policy:  undefined,
+			account: "", selects: "",
+			want: []string{job(""), config.ClaudeAccountSecret(config.DefaultClaudeAccount),
+				"accounts." + config.DefaultClaudeAccount, "bounded"},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			spec := &task.Spec{Version: 1, RunID: "20261018-101010-abcd", Repo: "acme/app", Ref: "main",
 				Workflow: identityWorkflow, OAuthToken: tc.selects, Task: "Add a feature"}
 			r := accountRun(t, job(tc.account), slug, spec, tc.policy)
-			err := r.checkProjectJobAccount(context.Background(), tc.auth)
+			// The vertex arm's value: the door reads none of it since RA10
+			// (R1), and the parameter goes with RA27.
+			err := r.checkProjectJobAccount(context.Background(), "vertex")
 			if err == nil {
-				t.Fatalf("a run of %s with auth %q selecting %q was admitted", job(tc.account), tc.auth, tc.selects)
+				t.Fatalf("a run of %s selecting %q was admitted", job(tc.account), tc.selects)
 			}
 			for _, want := range append(tc.want, "The run stops") {
 				if !strings.Contains(err.Error(), want) {
@@ -870,19 +842,23 @@ func TestRunnerRefusesUncoveredAccount(t *testing.T) {
 // the refusals above from being a blanket refusal of shared jobs — a check
 // that admitted nothing would pass every one of them.
 //
-// The third case is a decision the design makes rather than one this check
+// What the admission is about since RA10 (R1) is the profile's no-account job:
+// a run's own configuration names no account, so a job whose name carries one
+// has nothing that says the run is that account's (TestRunnerRefusesUncovered
+// Account's first case), while the no-account job's runs are admitted — with
+// the default account's token, where the profile lists it (D5), or with none
+// where it does not.
+//
+// The second case is a decision the design makes rather than one this check
 // takes (design §4.3, D5): a profile that lists "default" mounts that token
-// into its no-account job, and a non-OAuth run of that job is a run the design
-// calls legitimate — "such a profile's runs are OAuth or Vertex runs, never
-// API-key ones" — so it is documented (SECURITY.md, fugaro doctor) and not
-// refused here. It is pinned as a test so the behaviour is a decision and not
-// an accident, and so a later change that DOES refuse it has to come back to
-// this case and to the documents.
+// into its no-account job, and a run of that job is a run the design calls
+// legitimate, so it is documented (SECURITY.md, fugaro doctor) and not refused
+// here. It is pinned as a test so the behaviour is a decision and not an
+// accident, and so a later change that DOES refuse it has to come back to this
+// case and to the documents.
 //
 // Mutation (run, restored): refuse every job whose profile lists any account
-// (the blanket refusal). The first case fails. Mutation (run, restored): drop
-// the selection comparison's default-account arm (treat a "default" selection
-// as a named account). The second case fails.
+// (the blanket refusal). The first two cases fail.
 func TestRunnerAdmitsTheAccountJobItsOwnConfigSelects(t *testing.T) {
 	slug := identitySlug(t, "github", "acme/app")
 	serving := servingPolicy([]string{"acme-personal"}, map[string][]string{
@@ -897,21 +873,18 @@ func TestRunnerAdmitsTheAccountJobItsOwnConfigSelects(t *testing.T) {
 		policy  *projectpolicy.Policy
 		account string
 		selects string
-		auth    string
 	}{
-		{"an OAuth run in its own account's job", serving, "acme-personal", "acme-personal", "oauth"},
-		{"an OAuth run whose own credential is the default account, in the profile's no-account job", withDefault, "", "", "oauth"},
-		{"the same, with the default account spelled out", withDefault, "", "default", "oauth"},
-		{"a run that is not an OAuth run in the no-account job of a profile that serves no token there", serving, "", "", "api-key"},
-		{"a run that is not an OAuth run in the no-account job of a profile that lists the default account", withDefault, "", "", "api-key"},
+		{"the no-account job of a profile that serves no token there", serving, "", ""},
+		{"the no-account job of a profile that lists the default account", withDefault, "", ""},
+		{"the same, with the default account spelled out", withDefault, "", "default"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			spec := &task.Spec{Version: 1, RunID: "20261018-101010-abcd", Repo: "acme/app", Ref: "main",
 				Workflow: identityWorkflow, OAuthToken: tc.selects, Task: "Add a feature"}
 			job := gcp.ProjectJobName("standard", "github", tc.account)
 			r := accountRun(t, job, slug, spec, tc.policy)
-			if err := r.checkProjectJobAccount(context.Background(), tc.auth); err != nil {
-				t.Fatalf("a run of %s with auth %q selecting %q was refused: %v", job, tc.auth, tc.selects, err)
+			if err := r.checkProjectJobAccount(context.Background(), "vertex"); err != nil {
+				t.Fatalf("a run of %s selecting %q was refused: %v", job, tc.selects, err)
 			}
 		})
 	}

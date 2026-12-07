@@ -329,14 +329,6 @@ func jobConfigCopyNoteFor(ctx context.Context, lc *localcfg.Config, repo string,
 		return "", "" // no workflow has a deployed job here yet
 	}
 	mount := jobConfigCopyMountNote(slices.Sorted(maps.Keys(projectScopes)))
-	// The credentials clause (C1.20) is orthogonal to both of the halves
-	// below: it is about the workflow's own auth mode and the two owner-run
-	// steps it needs, not about anything the deployed copy carries. It is
-	// therefore the LAST clause of every shape this note takes, and it is a
-	// reason to speak on its own — a cascade repository whose env copy
-	// matches still has something to be told, which is why the silent branch
-	// below is reached only when all three clauses are "".
-	creds := jobConfigCopyCredentialsNote(cfg)
 	if len(diffs) == 0 {
 		// The mount-only case: nothing the diff can see has drifted, but
 		// the mounts are the half it never sees, so the note is still
@@ -344,15 +336,11 @@ func jobConfigCopyNoteFor(ctx context.Context, lc *localcfg.Config, repo string,
 		// the last update. Nobody holds such a name, though: then
 		// there is nothing this note could tell them and it stays
 		// silent, exactly as it did before the mounts had a clause.
-		if mount == "" && creds == "" {
+		if mount == "" {
 			return "", ""
 		}
-		if mount == "" {
-			return jobConfigCopyCascadeLine,
-				"the deployed job's environment matches the local project config, but " + creds
-		}
 		return jobConfigCopyMountLine,
-			"the deployed job's environment matches the local project config, but the mounts are not in that copy: " + mount + joinClause(creds)
+			"the deployed job's environment matches the local project config, but the mounts are not in that copy: " + mount
 	}
 	// The one line a person reads is the same whichever half of the drift is
 	// the reason to speak: what a person does about it is one command either
@@ -366,10 +354,10 @@ func jobConfigCopyNoteFor(ctx context.Context, lc *localcfg.Config, repo string,
 	// are is the difference between a note the operator acts on and one they
 	// learn to ignore.
 	if p := jobConfigCopyPolicyNote(cctx, lc); p != "" {
-		return jobConfigCopyStaleLine, full + p + joinClause(mount) + joinClause(creds)
+		return jobConfigCopyStaleLine, full + p + joinClause(mount)
 	}
 	tail := fmt.Sprintf("; runs on %s use the old copy until the next fugaro update", pluginwire.Printable(repo))
-	return jobConfigCopyStaleLine, full + tail + joinClause(mount) + joinClause(creds)
+	return jobConfigCopyStaleLine, full + tail + joinClause(mount)
 }
 
 // The one line the drift note puts on a terminal, one per shape of drift. A
@@ -385,9 +373,6 @@ const (
 	// diff can see) may have moved with a project secret created or deleted
 	// since the job was deployed.
 	jobConfigCopyMountLine = "the deployed job's mounts are not in its config copy: fugaro update settles them with the project's shared job"
-	// jobConfigCopyCascadeLine: agent.auth is cascade and its deploy step has
-	// not been taken for this repository yet.
-	jobConfigCopyCascadeLine = "this repository's cascade auth is not deployed yet: fugaro update deploys it on the project's shared job"
 )
 
 // printJobConfigCopyNote puts the note's one line on the terminal and its whole
@@ -444,43 +429,6 @@ func jobConfigCopyMountNote(names []string) string {
 		strings.Join(names, ", "))
 }
 
-// jobConfigCopyCredentialsNote is the drift note's credentials clause (plan
-// task C1.20): the one thing the cloud step has to say about the
-// credentials service, and the reason it has to say it here.
-//
-// `agent.auth: cascade` is a value the config reader accepts (C1.1) from the
-// release that carries the service, and a repository whose file names it is a
-// repository whose jobs must NOT mount a
-// model credential: the run asks the installation's service for one instead.
-// That is not something a version upgrade does: an ordinary `fugaro update`
-// deploys the service on the installation (it is every installation's now) and
-// re-applies the root of the checkout it runs in, which is what drops that
-// repository's jobs' model-secret accessors and grants their accounts an
-// invoker on the service, and one `fugaro update` of the project reaches every
-// other repository of it. Until that has run for a repository, its file
-// says `cascade` while its jobs are unchanged, exactly the half-state this
-// note exists to name. A `fugaro update` is where the
-// operator learns it: the step names both, in the order they have to run.
-//
-// "" for every other auth: nothing of this is about a workflow that mounts
-// its own credential, which is every repository until its file says
-// otherwise. The check is the resolved auth (the same defaulting the config
-// reader does), so a file that names none is judged by the default rather
-// than by the empty string.
-func jobConfigCopyCredentialsNote(cfg *config.Config) string {
-	auth := cfg.Agent.Auth
-	if auth == "" {
-		auth = config.DefaultAgentAuth
-	}
-	if auth != config.AuthCascade {
-		return ""
-	}
-	// --firebase-project is a string flag with no default, so the note names
-	// its value; the repository's own file is the only place this side can
-	// read one from, and a checkout that records none says what to type.
-	return fmt.Sprintf("this repository's workflows run with agent.auth: %s, and that mode's credential comes from the installation's credentials service at call time: a job that is `cascade` must mount no model credential at all, and the step that makes it so is owner-run. An ordinary `fugaro update` deploys the installation's credentials service — it needs the installation's Firebase backend, which `fugaro update --firebase-project %s` supplies — and settles this repository's own root, which is what drops its jobs' model-secret accessors and grants their accounts an invoker on the service. One `fugaro update` of the project reaches every other repository of it. Until that has run for a repository, a %s run of it is refused at launch and the deployed job still mounts the credential it should not", config.AuthCascade, firebaseProjectIDWord(cfg.GCPProject), config.AuthCascade)
-}
-
 // jobConfigCopyPolicyNote is the drift note's policy clause: what a
 // published policy now governs, and what a job's environment still has to be
 // refreshed for. "" when there is nothing to say — no policy published, no
@@ -494,7 +442,7 @@ func jobConfigCopyCredentialsNote(cfg *config.Config) string {
 // still reaches every repository through fugaro update, and the routing switch
 // resolves against the copy the job has), the pointer that makes the policy
 // reachable at all (RTDBURLEnv, FirebaseAPIKeyEnv — task 1.4), the mounts
-// (a workflow's committed secrets and agent.auth, which come from the
+// (a workflow's committed secrets, which come from the
 // repository's own fugaro.yaml), and the platform-side settings
 // (infra.PlatformEnv: the region's compute price, the GitHub App ID).
 func jobConfigCopyPolicyNote(ctx context.Context, lc *localcfg.Config) string {
@@ -502,7 +450,7 @@ func jobConfigCopyPolicyNote(ctx context.Context, lc *localcfg.Config) string {
 	if err != nil || !found {
 		return ""
 	}
-	return fmt.Sprintf("; the policy published at %s now governs model_prices, the budget mode, the per-run ceiling, the allowed models, the token limit, the allow-list and the routing switch, and runs read those from the node: drift in them is not a reason to re-run fugaro update. The providers block is the part the node carries that a run does not read from it — a run routes by the copy in its own job's environment, cut to this repository with the key's mount, so a changed provider (its base URL, models, allow_data_to or route_fee_pct) is still a reason to re-run fugaro update, as are the keys the policy does not carry (%s and %s, without which a run never finds the policy; the repository's mounted secrets and agent.auth; the region's compute price and the GitHub App ID)",
+	return fmt.Sprintf("; the policy published at %s now governs model_prices, the budget mode, the per-run ceiling, the allowed models, the token limit, the allow-list and the routing switch, and runs read those from the node: drift in them is not a reason to re-run fugaro update. The providers block is the part the node carries that a run does not read from it — a run routes by the copy in its own job's environment, cut to this repository with the key's mount, so a changed provider (its base URL, models, allow_data_to or route_fee_pct) is still a reason to re-run fugaro update, as are the keys the policy does not carry (%s and %s, without which a run never finds the policy; the repository's mounted secrets; the region's compute price and the GitHub App ID)",
 		projectpolicy.PathShared(), infra.RTDBURLEnv, infra.FirebaseAPIKeyEnv)
 }
 
@@ -553,8 +501,8 @@ func scalarConfigDiff(job, now map[string]string) string {
 // a job's environment, runner.SecretEnvsVar and runner.IgnoredSecretsVar, from
 // a job's or a spec's env. SecretEnvsVar is a derived list of mounted variable
 // NAMES, not a local-config value in its own right: it also reflects the
-// repository's own fugaro.yaml (its workflow's committed secrets, its
-// agent.auth), which an update refreshes from the repository, not from
+// repository's own fugaro.yaml (its workflow's committed secrets), which an
+// update refreshes from the repository, not from
 // an edited local project config, so comparing it here would flag drift this
 // note is not about. IgnoredSecretsVar is the second list of the same kind
 // (D2313): the repository-level secret NAMES the plan that deployed the job

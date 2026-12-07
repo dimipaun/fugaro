@@ -689,6 +689,9 @@
           "default": "unset = 15m: how long a run waits for an exhausted credential's reset before failing over (projectpolicy.DefaultWaitThreshold)",
           "retired": "the chain's own order replaces it: a run moves to the next source at once rather than waiting for a reset, and `fugaro update` offers its removal, see docs/model-credentials-routing/spec.md"
         },
+        "credentials_service.repo_claim_deployed_at": {
+          "default": "unset = none: no deploy of a service that signs the repository claim is recorded"
+        },
         "credentials_service.url": {
           "default": "unset = none: the credentials service is not deployed"
         },
@@ -1543,6 +1546,9 @@
         },
         "orchestrator.spawn_per_minute": {
           "default": "unset = 2 (policy.DefaultSpawnPerMinute)"
+        },
+        "orchestrator_daemon": {
+          "default": "unset = false: this machine's daemon does not drive this project"
         },
         "orchestrator_enabled": {
           "default": "unset = true: the project's daemon launches runs, and a written false hands orchestration back to the person and their agent"

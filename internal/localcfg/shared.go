@@ -52,7 +52,11 @@ const SharedVersion = 1
 // URL `fugaro run` puts on a job's environment, is the installation's fact and
 // not one machine's — the machine that launches is often not the machine that
 // opted in, and a local-only copy of it is exactly what goes missing (the
-// ledger item of PR #903). **batch: is published**, for the opposite reason: it is the
+// ledger item of PR #903) — its one local fact, the time this machine first
+// deployed a service that signs the repository claim (RepoClaimDeployedAt), is
+// cleared below: it dates one machine's update and not the installation's
+// service, and a published copy of it would stop every teammate whose Fugaro is
+// older than this release over a field it does not know. **batch: is published**, for the opposite reason: it is the
 // installation's own facts (design docs/compute-backend/spec.md §4.4, plan
 // 2026-10-19-compute-backend.md Task 8 step 2) — the image a run's job runs,
 // the machine type, the network and subnetwork its VMs are placed in, the
@@ -353,6 +357,13 @@ func (c *Config) Shared() *Config {
 	// guardrails. ParseShared refuses the key besides, because a shared config
 	// carrying it was not written by the converge.
 	s.Orchestrator = nil
+	// OrchestratorDaemon is dropped for one key over's reason: whether this
+	// machine runs a daemon for the project is this machine's own statement
+	// about its own login, and a launcher who could write it into the runs
+	// bucket's shared file would be turning every teammate's daemon on or off
+	// for the project. ParseShared refuses the key besides, because a shared
+	// config carrying it was not written by the converge.
+	s.OrchestratorDaemon = false
 	// The account-choice keys are local-only for claude_accounts' own reason
 	// (docs/accounts-add/spec.md §11.1): a published layer that could name an
 	// account would be a way around that account's allow_data_to, which is the
@@ -395,6 +406,7 @@ func (c *Config) Shared() *Config {
 	s.WorkspaceShared = nil
 	s.Repos = withoutRepoLocalKeys(c.Repos)
 	s.ModelPrices = withoutCacheSpellings(s.ModelPrices)
+	s.CredentialsService = withoutRepoClaimDeployRecord(s.CredentialsService)
 	return &s
 }
 

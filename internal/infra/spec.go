@@ -809,12 +809,13 @@ type RepoSpec struct {
 	// Terraform input.
 	BudgetConfigured bool `json:"-"`
 
-	// ReachesVertex is whether this repository's runs reach Vertex at all: the
-	// answer is true for every repository, which is what the term reading its
-	// file's Vertex value gave once that value could no longer be written
-	// (A2), or a chain of the project's table that may serve it naming Vertex
+	// ReachesVertex is whether this repository's runs reach Vertex at all: a
+	// chain of the project's table that may serve it naming Vertex
 	// (ChainPlan.Vertex — a repository the service reaches Vertex for, which
-	// names no Vertex in its own file at all).
+	// names no Vertex in its own file at all), or, where the project publishes
+	// no table, its file's own `agent.auth: vertex`. The table's answer is the
+	// whole answer once one governs (reachesVertex): the default auth a file
+	// that names none resolves to implies nothing.
 	// UsesVertex is this, and it is what `fugaro update` records into the local
 	// config as repos.<repo>.vertex and what the installation enables the
 	// Vertex AI API from.

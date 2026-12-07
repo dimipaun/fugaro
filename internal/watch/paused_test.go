@@ -42,7 +42,7 @@ func TestWatchShowsAPausedRun(t *testing.T) {
 	}}, now)
 	facts := Facts{RunKeyOf("acme-app", resumer): {Resumes: paused}}
 	v = MergeFacts(v, facts)
-	v = MergePaused(v, PausesOf(map[RunKey]time.Time{RunKeyOf("acme-app", paused): resumeAt}, facts))
+	v = MergePaused(v, PausesOf(map[RunKey]Pause{RunKeyOf("acme-app", paused): {ResumeAt: resumeAt}}, facts))
 
 	var row RunRow
 	for _, b := range v.Repos {
@@ -182,7 +182,7 @@ func TestPausesOfNamesTheResumerOfAPause(t *testing.T) {
 		RunKeyOf("acme-app", resumer):  {Resumes: paused},
 		RunKeyOf("acme-app", stranger): {Resumes: "20260101-000000-0000"},
 	}
-	p := PausesOf(map[RunKey]time.Time{key: at}, facts)
+	p := PausesOf(map[RunKey]Pause{key: {ResumeAt: at}}, facts)
 	if len(p) != 1 {
 		t.Fatalf("PausesOf made %d pauses, want 1: %v", len(p), p)
 	}

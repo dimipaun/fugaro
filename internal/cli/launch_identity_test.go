@@ -301,6 +301,9 @@ func TestLaunchAsksTheIssuerAndSignsNothing(t *testing.T) {
 	if req.Slug != appSlug || req.Run != r.spec.RunID {
 		t.Fatalf("the ask names %s/%s, want the run this launch is starting (%s/%s)", req.Slug, req.Run, appSlug, r.spec.RunID)
 	}
+	if req.Repo != "github/acme/app" {
+		t.Fatalf("the ask names the repository %q, want the canonical name of the run's own slug (T7: the launcher sends the name so a service whose table has no answer for the slug still signs it)", req.Repo)
+	}
 	if req.Account == "" || !strings.HasSuffix(req.Account, "@proj-1234.iam.gserviceaccount.com") {
 		t.Fatalf("the ask names the account %q, want the job account this run's execution runs as", req.Account)
 	}
@@ -808,13 +811,14 @@ func TestTicketCarriesPurposeAndJob(t *testing.T) {
 	}
 }
 
-// previousTicketAsk is TicketRequest as the release behind declares it (the
-// shape before RS7): the three fields this release adds to the ask are not on
-// it, and its route reads the body strictly, so it refuses an ask that carries
-// them by the name of the first one it does not know. It is spelled here, in
-// the test, and not built from the live type: what is being stated is what a
-// service that was never updated does, and a struct that grew with the live
-// one could not state it.
+// previousTicketAsk is TicketRequest as the release behind declares it: the
+// fields this release adds to the ask are not on it, and its route reads the
+// body strictly, so it refuses an ask that carries them by the name of the
+// first one it does not know — which, with the name the launcher sends (T7)
+// declared after the run, is `repo`. It is spelled here, in the test, and not
+// built from the live type: what is being stated is what a service that was
+// never updated does, and a struct that grew with the live one could not state
+// it.
 type previousTicketAsk struct {
 	Slug              string                 `json:"slug"`
 	Run               string                 `json:"run"`
@@ -874,7 +878,7 @@ func TestLaunchNamesTheUpdateWhenTheServiceDoesNotKnowTheAsk(t *testing.T) {
 	if req.Workflow != r.spec.Workflow || req.Purpose != identitywire.PurposeCode {
 		t.Fatalf("the ask carries %q/%q, want the workflow and the purpose this launch names", req.Workflow, req.Purpose)
 	}
-	for _, want := range []string{"workflow", "newer than the service", "fugaro update"} {
+	for _, want := range []string{"repo", "newer than the service", "fugaro update"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the refusal %q does not name %q", err, want)
 		}

@@ -725,6 +725,11 @@ const (
 	// nowhere else yet, and a document of the daemon's own would take the rows
 	// over the day it is written.
 	docOrchestratorGraph = "docs/orchestrator-graph-estimates/implementation-plan.md"
+	// docIdentityRepo is the document that states the credentials service's
+	// repository claim: the plan names the recorded first deploy (T13) and
+	// nowhere else does yet, so it is the row's document for
+	// docOrchestratorGraph's reason.
+	docIdentityRepo = "docs/credentials-identity-repo/implementation-plan.md"
 )
 
 // layerRow is a row of the project layer's file. The layer is its only store,
@@ -1056,6 +1061,12 @@ var localRows = []Row{
 	locLocal("locations.log_bucket", "not known yet: no converge has read where the installation's run log bucket is", "setup", docLocations),
 	locLocal("locations.rtdb", "not known yet: no converge has read where the project's Realtime Database is", "setup", docLocations),
 	locLocal("locations.secrets", "not known yet: no converge has read what the installation's own secret containers do", "setup", docLocations),
+	// The orchestrator daemon's opt-in, per machine and never shared with one
+	// (localcfg.Config's own comment): whether this machine's login unit drives
+	// this project. `setup` and `update` write it — the two doors that install
+	// or re-render the unit — and a person may edit the key by hand, which is
+	// the answer the read prints for a project the converge never ran on.
+	locLocal("orchestrator_daemon", "false: this machine's daemon does not drive this project", "setup", docSetup),
 	loc("user", "none", "setup", docSetup),
 	// The keys of the installation a repository's own settings file also holds
 	// say `settings set` where the allowlist carries them (D1178): commit_name,
@@ -1343,6 +1354,12 @@ var localRows = []Row{
 	loc("watch.burn_alert_usd_per_hour", "Fugaro's own alert threshold", "settings set", docSetup),
 	loc("mailbox.keychain_item", "the keychain item the subscription design names", "secrets", docSetup),
 	loc("credentials_service.url", "none: the credentials service is not deployed", "setup", docSetup),
+	// The first deploy's time is local-only (T13 of
+	// docs/credentials-identity-repo): it is the age the phase-2 release reads
+	// before it deletes the Terraform-held claim table, so it is a fact of this
+	// machine's own deploy and never travels to a teammate's file. Absent from
+	// an installation whose service does not sign the repository claim.
+	locLocal("credentials_service.repo_claim_deployed_at", "none: no deploy of a service that signs the repository claim is recorded", "setup", docIdentityRepo),
 	// The intake's address is local-only (D3770): it is where a person's token
 	// goes, so the shared file never carries it and no launcher may write it —
 	// `fugaro setup` and `fugaro update` write it from the installation's own
