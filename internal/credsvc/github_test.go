@@ -31,6 +31,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
@@ -1700,4 +1701,160 @@ func TestContextReposFromClaims(t *testing.T) {
 	if len(ans.Tokens) != 1 || !slices.Equal(ans.Tokens[0].Repositories, []string{contextRepo}) {
 		t.Errorf("the answer is %+v, want one token over the claim set's own %s", ans, contextRepo)
 	}
+}
+
+// TestMintRechecksThePublishedAdmission pins R3 on the git mint (D3740,
+// D3741): the repository the run's signed claim names — resolved through the
+// calling job's table — is held to the project's published allow_repos on every
+// call, and a policy that cannot be read is the service's failure and not a
+// verdict about the run. The mint's only gate before this was the installation's
+// table, so a repository an operator took out of the project went on being
+// minted an installation token until its run ended.
+func TestMintRechecksThePublishedAdmission(t *testing.T) {
+	claim := func(c map[string]any) { c["frp"] = testRepo }
+
+	t.Run("a repository the project's own list dropped", func(t *testing.T) {
+		s, gh := mintSvc(t, func(s *svc, _ *Config) {
+			s.policy.shared = decodeTestPolicy(t, testPolicyDocAllowRepos(
+				`["`+testOtherRepo+`"]`,
+				`"default": {"allow_repos": ["`+testRepo+`"]}, "`+testAccount+`": {"allow_repos": ["`+testRepo+`"]}`))
+		})
+		resp, body := s.mintTokens(t, mintBody(testAppID), s.runToken(claim), s.jobToken(), s.job)
+		if resp.StatusCode != StatusUnverified {
+			t.Fatalf("the mint answered %d, want %d: %s", resp.StatusCode, StatusUnverified, body)
+		}
+		if e := refusal(t, resp.StatusCode, body); e.Error != ErrorUnverifiedRunIdentity {
+			t.Errorf("the refusal is %q, want %q", e.Error, ErrorUnverifiedRunIdentity)
+		}
+		if n := gh.count(); n != 0 {
+			t.Errorf("the GitHub API saw %d calls, and the refusal is taken before the bundle is read", n)
+		}
+		line := s.onlyAuditLine(t)
+		if got := auditField(line, "purpose"); got != PurposeMint {
+			t.Errorf("the line's purpose is %q, want %q", got, PurposeMint)
+		}
+	})
+
+	t.Run("a policy that cannot be read is answered as unavailable", func(t *testing.T) {
+		s, gh := mintSvc(t, func(s *svc, _ *Config) {
+			s.policy.sharedErr = errors.New("the policy database could not be read")
+		})
+		resp, body := s.mintTokens(t, mintBody(testAppID), s.runToken(claim), s.jobToken(), s.job)
+		if resp.StatusCode != StatusUnavailable {
+			t.Fatalf("the mint answered %d, want %d: %s", resp.StatusCode, StatusUnavailable, body)
+		}
+		if e := refusal(t, resp.StatusCode, body); e.Error != ErrorStateUnavailable {
+			t.Errorf("the refusal is %q, want %q", e.Error, ErrorStateUnavailable)
+		}
+		if n := gh.count(); n != 0 {
+			t.Errorf("the GitHub API saw %d calls under a policy the service could not read", n)
+		}
+		line := s.onlyAuditLine(t)
+		for field, want := range map[string]string{
+			"purpose": PurposeMint, "status": ErrorStateUnavailable, "repository": s.slug,
+		} {
+			if got := auditField(line, field); got != want {
+				t.Errorf("the line's %s is %q, want %q: %v", field, got, want, line)
+			}
+		}
+	})
+
+	t.Run("a run of the release behind whose repository the project dropped", func(t *testing.T) {
+		// The release-behind path (R1): no claim set and no signed name, so the
+		// table's name is the one there is — and it is held to the project's
+		// published admission on the same footing as a signed one (R3), so a
+		// repository `fugaro project repos rm` took out of allow_repos stops
+		// being minted for a run already in flight at the upgrade.
+		s, gh := mintSvc(t, func(s *svc, _ *Config) {
+			s.policy.shared.AllowRepos = []string{testOtherRepo}
+		})
+		resp, body := s.mintCall(t, mintBody(testAppID))
+		if resp.StatusCode != StatusUnverified {
+			t.Fatalf("the mint answered %d, want %d: %s", resp.StatusCode, StatusUnverified, body)
+		}
+		if e := refusal(t, resp.StatusCode, body); e.Error != ErrorUnverifiedRunIdentity {
+			t.Errorf("the refusal is %q, want %q", e.Error, ErrorUnverifiedRunIdentity)
+		}
+		if n := gh.count(); n != 0 {
+			t.Errorf("the GitHub API saw %d calls, want none: the gate is before the bundle", n)
+		}
+		if line := s.onlyAuditLine(t); auditField(line, "purpose") != PurposeMint {
+			t.Errorf("the line's purpose is %q, want %q", auditField(line, "purpose"), PurposeMint)
+		}
+	})
+}
+
+// TestMintHoldsAProfileJobToThePolicy is R3 on the PROFILE-JOB class of the git
+// mint (D3740, D3741, the acceptance's own item): the class's ONE account names
+// no repository (spec item 5, F25), so a call of it is bound by its claim set
+// and the published policy together — the repository the run's signed name
+// resolves to is held to the project's published mapping and to its allow_repos
+// on every call — and a policy the service cannot read is its own failure,
+// answered unavailable and never as a verdict about the call. No test built an
+// identity of the class before this one, so both answers went unpinned.
+func TestMintHoldsAProfileJobToThePolicy(t *testing.T) {
+	// The class's ONE account, at the address the fixture's own project derives
+	// it to: a call presenting it is verified as ClassProfileJob, which is the
+	// whole point of this fixture.
+	asProfileJob := func(c map[string]any) { c["email"] = profileAccount() }
+	// The run's own signed name (frp), which the class's gate resolves and holds
+	// to the policy.
+	named := func(c map[string]any) { c["frp"] = testRepo }
+	// The claim set of a run on the fixture's repository, naming the one job the
+	// published policy maps it to: present, so the class is bound by it, and on
+	// the mapping, so the admission is what the subtests below are judged on.
+	claimSet := func(t *testing.T, s *svc) {
+		t.Helper()
+		withClaims(t, testClaimSet(s.slug, func(sc *identitywire.RunScope) {
+			sc.Job = gcp.ProfileJobName("standard", testProfileEntry)
+		}))
+	}
+
+	t.Run("a repository the project's own list dropped", func(t *testing.T) {
+		s, gh := mintSvc(t, func(s *svc, cfg *Config) {
+			rs1Policy(t)(s, cfg)
+			// The list `fugaro project repos rm` narrows: the catalog's mapping
+			// and the profiles still name the repository, and the project does
+			// not, which is exactly the gap that command leaves.
+			s.policy.shared.AllowRepos = []string{testOtherRepo}
+		})
+		claimSet(t, s)
+		resp, body := s.mintTokens(t, mintBody(testAppID), s.runToken(named), s.jobToken(asProfileJob), s.job)
+		if resp.StatusCode != StatusUnverified {
+			t.Fatalf("the mint answered %d, want %d: %s", resp.StatusCode, StatusUnverified, body)
+		}
+		if e := refusal(t, resp.StatusCode, body); e.Error != ErrorUnverifiedRunIdentity {
+			t.Errorf("the refusal is %q, want %q", e.Error, ErrorUnverifiedRunIdentity)
+		}
+		if n := gh.count(); n != 0 {
+			t.Errorf("the GitHub API saw %d calls, want none: the gate is before the bundle", n)
+		}
+		if line := s.onlyAuditLine(t); auditField(line, "purpose") != PurposeMint {
+			t.Errorf("the line's purpose is %q, want %q", auditField(line, "purpose"), PurposeMint)
+		}
+	})
+
+	t.Run("a policy that cannot be read is answered as unavailable", func(t *testing.T) {
+		s, gh := mintSvc(t, func(s *svc, cfg *Config) {
+			rs1Policy(t)(s, cfg)
+			s.policy.sharedErr = errors.New("the policy database could not be read")
+		})
+		claimSet(t, s)
+		resp, body := s.mintTokens(t, mintBody(testAppID), s.runToken(named), s.jobToken(asProfileJob), s.job)
+		if resp.StatusCode != StatusUnavailable {
+			t.Fatalf("the mint answered %d, want %d: an unreadable policy is the service's failure and never a verdict about the run: %s", resp.StatusCode, StatusUnavailable, body)
+		}
+		if e := refusal(t, resp.StatusCode, body); e.Error != ErrorStateUnavailable {
+			t.Errorf("the refusal is %q, want %q", e.Error, ErrorStateUnavailable)
+		}
+		if n := gh.count(); n != 0 {
+			t.Errorf("the GitHub API saw %d calls under a policy the service could not read", n)
+		}
+		line := s.onlyAuditLine(t)
+		for field, want := range map[string]string{"purpose": PurposeMint, "status": ErrorStateUnavailable} {
+			if got := auditField(line, field); got != want {
+				t.Errorf("the line's %s is %q, want %q: %v", field, got, want, line)
+			}
+		}
+	})
 }
