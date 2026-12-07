@@ -10,6 +10,9 @@ build-tag tests in `internal/backend/gcp/live_test.go` and
 Each test logs its observations as `FACT:` lines. Paste those lines into the
 PR description and into this checklist's results, at the end.
 
+Hand the owner `bash scripts/live-checks/todo.sh`: it lists the checks with no
+recorded pass, and the command to run each.
+
 ## Guardrails the tests enforce
 
 - **Target.** `FUGARO_LIVE_GCP_PROJECT` names the live-test GCP project (its ID, not the Fugaro project's name) and
@@ -1274,6 +1277,8 @@ For check 13, `TestLiveSandboxRun` checks the following:
 
 ## Check 19: a follow-up run
 
+**RUN 2026-09-30 (owner): PASSES** — the rerun with `FUGARO_LIVE_COMMENT_WAIT=45m`; its facts are under "Results of the fourth live run (M6)".
+
 `TestLiveSandboxFollowUp` runs three sandbox executions: a first run, a
 follow-up of its PR, and a follow-up of the same PR after it was declined,
 which ends at bootstrap. That is about twice the sandbox's cap plus a
@@ -1380,6 +1385,8 @@ block (strict decoding), so remove it before rolling a checkout's tooling
 back.
 
 ## Check 20: the model gateway
+
+**RUN 2026-10-01 (owner): PASSES** — `TestLiveGateway` passed on its third attempt; its facts are under "Results of the fifth live run (M9a)".
 
 `TestLiveGateway` runs `fugaro exec` **locally in a base image** you built from the branch (`docker run`, no GCP), against a `file://` bucket, the fake git provider and a small fixture repository with `auth: api-key`, the budget in `enforce` with a **$2.00 per-run cap**, and a different pinned model per role (coder `claude-sonnet-5`, reviewer `claude-sonnet-5-5`, background `claude-haiku-4-5`, `max_output_tokens` 4,000 each, one review round). The task tells the agent to write `greet.sh` with no shebang and no `chmod`, and the review rule calls both a finding, so the review asks for one fix and the fix stage resumes implement's session, invites a subagent, and gives the agent one small PNG to read. The fixture's committed `.claude/settings.json` sets `ANTHROPIC_BASE_URL` to `http://127.0.0.1:9`, with `FUGARO_TEST_ALLOW_ROUTING_SETTINGS=1` set in the container so the bootstrap refusal steps aside and the managed settings' precedence is what is measured. A second run with a $0.002 cap follows.
 
