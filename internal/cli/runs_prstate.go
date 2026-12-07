@@ -237,6 +237,11 @@ type pauseFact struct {
 	// one short closed line, and is empty for a service of a release behind and
 	// for a node that carries none.
 	why string
+	// reason is why the pause exists at all, for the one pause no credential
+	// decided (the node's own member, runstore.PauseReasonRequested): it is
+	// what a listing draws the word with, and it is empty for every refusal's
+	// pause and for a service of a release behind.
+	reason string
 }
 
 // pauseLookup answers what a run's paused node says, by the repository's slug
@@ -336,9 +341,12 @@ func markPauses(rows []runview.Row, resumers map[string]string, pauses pauseLook
 		if pauses == nil {
 			continue
 		}
-		if f, ok := pauses(slug, rows[i].RunID); ok && !f.resumeAt.IsZero() {
-			at := f.resumeAt
-			rows[i].ResumeAt = &at
+		if f, ok := pauses(slug, rows[i].RunID); ok {
+			if !f.resumeAt.IsZero() {
+				at := f.resumeAt
+				rows[i].ResumeAt = &at
+			}
+			rows[i].PauseReason = f.reason
 		}
 	}
 }
@@ -541,7 +549,8 @@ func pauseNode(ctx context.Context, db *rtdb.Client, slug, run string, warn func
 			safetext.Field(slug), task.ShortRun(oneLine(run)), safetext.OneLine(err.Error()))
 		return pauseFact{}, false
 	}
-	return pauseFact{cancelled: node.Cancelled, resumeAt: time.UnixMilli(node.ResumeAt).UTC(), why: node.Why}, true
+	return pauseFact{cancelled: node.Cancelled, resumeAt: time.UnixMilli(node.ResumeAt).UTC(),
+		why: node.Why, reason: node.Reason}, true
 }
 
 // pauseOverdue is how long past its resume instant a pause may stand before this

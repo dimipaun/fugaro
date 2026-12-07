@@ -321,6 +321,16 @@ type Row struct {
 	// the pause, and is a run id like PreviousRun beside it.
 	ResumeAt  *time.Time `json:"resume_at,omitempty"`
 	ResumedBy string     `json:"resumed_by,omitempty"`
+	// PauseReason is why the pause exists at all, for the runs a launcher
+	// asked to suspend themselves rather than the ones a refused credential
+	// ended: the node's own word for it (runstore.PauseNode.Reason,
+	// runstore.PauseReasonRequested for the launcher's own ask, contract-pause
+	// PR22). It is the read side's like the two above, stamped from the same
+	// node, and it is display data: a reader draws a pause it names as asked
+	// for rather than as a refusal, and nothing decides by it. Absent on every
+	// pause a credential decision wrote and on every node this release cannot
+	// read.
+	PauseReason string `json:"pause_reason,omitempty"`
 	// Pushed means the run updated its branch, and PushedHead is the
 	// commit it pushed; see Pushed.
 	Pushed     bool       `json:"pushed"`

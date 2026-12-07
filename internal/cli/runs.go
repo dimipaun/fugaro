@@ -2216,6 +2216,15 @@ func statusCell(r runview.Row) string {
 	if r.Status == string(runstore.StatusHalted) && r.Halt != nil {
 		return r.Status + " (" + string(r.Halt.Reason) + ")"
 	}
+	// A paused run whose pause a launcher asked for carries the ask in the
+	// same parentheses a derivation does (runview.Row.PauseReason): the word
+	// alone would read as one a refused credential ended, and the two are
+	// different things to do about (a request is waited out or cancelled, a
+	// refusal waits for a reset). Only the reason the service itself wrote is
+	// drawn, so a node this release cannot name leaves the word alone.
+	if r.Status == string(runstore.StatusPaused) && r.PauseReason != "" {
+		return r.Status + " (" + r.PauseReason + ")"
+	}
 	if r.Derived != "" {
 		return r.Status + " (" + r.Derived + ")"
 	}
