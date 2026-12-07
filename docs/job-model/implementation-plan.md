@@ -342,6 +342,7 @@ list at launch. Multi-repository baking already exists (`bake_repos`, `repo_imag
 - Files: `internal/backend/gcp/names.go`, `internal/cli/accounts_add.go`, `internal/cli/accounts_add_converge.go`, `internal/cli/accounts_rm.go`, `internal/cli/updatewarn.go`, `internal/infra/projectjobs.go` (deleted), `deploy/terraform/gcp/modules/project/` (deleted).
 - Tests: `TestNoOldJobNames`. Command: `go build ./... && go test ./internal/backend/gcp/ -run TestNoOldJobNames -count=1`
 - Red step: fails: the functions exist.
+- Gate: the deletion follows the drain by one `fugaro update`, and is not the switch's own release. A job with a run executing on it is never retired (`internal/cli`'s `rootRetireHolds`: deleting it kills a person's work), and a kept job is carried whole — its declaration goes back into the document the plan is made from (`carryKeptProjectJobs`) so the plan produces no address of it. A job declared under a module the release deleted has no declaration to keep it with, so the plan calls for the delete of a protected job and `RefuseProjectJobDeletes` refuses the whole update. The switch's release therefore removes the switch and leaves `modules/project` and the four names standing; this one removes what it left, once every installation has drained.
 - Depends on: JX9 (one file: `names.go`), J5c (behaviour: nothing plans with them). Commit: `job-model J5d: the old job names go`. Reviewer tier: opus, independent review.
 
 #### JX6: no caller derives a job per account (model-credentials-routing X6, handed over)

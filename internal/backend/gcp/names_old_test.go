@@ -6,11 +6,16 @@ package gcp
 // It is a *budget* and not a census like names_variant_test.go, because the
 // property J5d is — no caller left — does not hold yet: all four functions are
 // still reached by code that ships, each for a reason that is deliberate and
-// not a leftover. Deleting them is therefore a behaviour change, and J5d's
-// brief puts that out of scope. What this test does is hold the surface: the
-// file list below is the whole of it, a file that joins it fails the test, and
-// a file that leaves it fails too, so the list can only be made shorter on
-// purpose.
+// not a leftover. The deletion follows the job switch's drain by one release: a
+// job with a run executing on it is never retired (internal/cli's
+// rootRetireHolds), and a kept job is carried whole into the document the plan
+// is made from (carryKeptProjectJobs), so the module that declares it and the
+// names it is declared by have to outlive the switch — a release that removed
+// them would plan the delete of a protected job and refuse the update
+// (internal/infra's RefuseProjectJobDeletes). What this test does is hold the
+// surface: the file list below is the whole of it, a file that joins it fails
+// the test, and a file that leaves it fails too, so the list can only be made
+// shorter on purpose.
 //
 // The plan names TestNoOldJobNames for J5d's own check — that the functions,
 // internal/infra/projectjobs.go and deploy/terraform/gcp/modules/project/ are
