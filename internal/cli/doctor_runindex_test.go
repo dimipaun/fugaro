@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -12,10 +13,19 @@ import (
 	"github.com/dimipaun/fugaro/internal/runindex"
 )
 
+// runIndexBucketSeed is how many runs the rig's runs bucket holds, seeded so
+// the line's own figures are the ones under the test's eye: the summary names
+// 42 (runIndexSummaryDoc), the bucket holds 50, and the seven missing are what
+// the reader is told the index is behind by.
+const runIndexBucketSeed = 50
+
 // runIndexRig is doctorPolicyRig with the installation's own Firestore: the
 // local config names the fake (endpoints.firestore) and the Firebase project
 // the index lives in (budget.firebase_project), and an IAM fake keeps the
-// signers check a named Firebase project switches on off the network.
+// signers check a named Firebase project switches on off the network. Its
+// runs bucket is a file:// under the test's own directory and holds
+// runIndexBucketSeed runs, so the count the line reads is local rather than a
+// real gs:// that would reach the network.
 func runIndexRig(t *testing.T) (*doctorRig, *gcpfake.Firestore) {
 	t.Helper()
 	r, db := doctorPolicyRig(t, doctorPolicy(nil), "")
@@ -27,6 +37,18 @@ func runIndexRig(t *testing.T) (*doctorRig, *gcpfake.Firestore) {
 		t.Fatal(err)
 	}
 	r.cfg = cfg
+	bucket := t.TempDir()
+	addLocalLines(t, r, "bucket_url: file://"+bucket+"\n")
+	for i := range runIndexBucketSeed {
+		id := fmt.Sprintf("20261207-%06d-%04x", i, i)
+		dir := filepath.Join(bucket, "runs", "acme-app", id)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "task.json"), []byte("{}"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	return r, fs
 }
 
@@ -79,13 +101,13 @@ func TestDoctorNamesReindexWhenIncomplete(t *testing.T) {
 	}{
 		{name: "a walk that has not reached the end of history",
 			seed: runIndexSummaryDoc(false, now.Add(-time.Hour)), want: "line",
-			problem: []string{"incomplete", "42 runs"}},
+			problem: []string{"behind", "42 runs", fmt.Sprintf("the runs bucket holds %d", runIndexBucketSeed)}},
 		{name: "a fold older than the database's retention",
 			seed: runIndexSummaryDoc(true, stale), want: "line",
-			problem: []string{stale.Format("2006-01-02"), fmt.Sprintf("older than the %d days", budget.PruneAfter), "42 runs"}},
+			problem: []string{stale.Format("2006-01-02"), fmt.Sprintf("older than the %d days", budget.PruneAfter), "42 runs", fmt.Sprintf("the runs bucket holds %d", runIndexBucketSeed)}},
 		{name: "a summary that is not complete and long stale",
 			seed: runIndexSummaryDoc(false, stale), want: "line",
-			problem: []string{"incomplete", "stopped keeping up"}},
+			problem: []string{"behind", "stopped keeping up", fmt.Sprintf("the runs bucket holds %d", runIndexBucketSeed)}},
 		{name: "a fold the retention still covers",
 			seed: runIndexSummaryDoc(true, now.Add(-budget.PruneAfter*24*time.Hour))},
 		{name: "a summary folded through minutes ago",
@@ -121,6 +143,17 @@ func TestDoctorNamesReindexWhenIncomplete(t *testing.T) {
 			for _, want := range tc.problem {
 				if !strings.Contains(c.Problem, want) {
 					t.Errorf("the line does not name %q: %s", want, c.Problem)
+				}
+			}
+			// The default view prints the first sentence and nothing else, so
+			// that sentence is the line a person reads and it stays inside the
+			// budget every line a person reads is allowed (working principle:
+			// about 140 characters). The unread line is counted rather than
+			// printed (doctorClassOf), so only the finding is measured here.
+			if tc.want == "line" {
+				first, _, _ := strings.Cut(c.Problem, ".")
+				if len(first) > 140 {
+					t.Errorf("the sentence the default view prints is %d characters, want at most 140: %s", len(first), first)
 				}
 			}
 			if tc.want == "unread" {

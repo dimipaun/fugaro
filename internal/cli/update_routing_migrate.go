@@ -124,8 +124,8 @@ func (r *initRun) routingMigrationFor(lc *localcfg.Config) *routingMigrationDone
 	// never reached the write would not have.
 	src := *lc
 	migrateCraftKeys(&src)
-	cfgs, res, written, unseen := projectCheckoutWritten(&src)
-	mig, pools, creds := routingMigration(&src, cfgs, written, res)
+	cfgs, _, written, rawAuth, unseen := projectCheckoutWritten(&src)
+	mig, pools, creds := routingMigration(&src, cfgs, written, rawAuth)
 	// An answer with nothing in it is not a migration, and the one state that
 	// gives it is a machine that holds no checkout of any repository: MG1 is
 	// answered no model at all (buildTable reads Repos alone), so there is no
@@ -161,7 +161,7 @@ func (r *initRun) routingMigrationFor(lc *localcfg.Config) *routingMigrationDone
 		return nil
 	}
 	r.routingMig = &routingMigrationDone{table: mig.Table, pools: pools, creds: creds, cfgs: cfgs, mig: mig}
-	r.printRoutingMigration(&src, cfgs, mig)
+	r.printRoutingMigration(&src, cfgs, rawAuth, mig)
 	return r.routingMig
 }
 
@@ -291,7 +291,7 @@ func (e *initEngine) migrateRouting(res *initflow.Result) {
 // drops (R21), so reading the models off the resolved config alone would answer
 // the project layer's defaults for every repository whose file still chooses one
 // and write a table with no entry for the model the repository calls.
-func routingMigration(lc *localcfg.Config, cfgs, written map[string]*config.Config, res map[string]*config.Resolution) (routing.Migration, []config.Pool, []config.Credential) {
+func routingMigration(lc *localcfg.Config, cfgs, written map[string]*config.Config, rawAuth map[string]string) (routing.Migration, []config.Pool, []config.Credential) {
 	in := routing.Installation{
 		Project:            lc.Name,
 		DefaultAccount:     defaultAccountOf(lc),
@@ -309,7 +309,7 @@ func routingMigration(lc *localcfg.Config, cfgs, written map[string]*config.Conf
 	}
 	for _, name := range slices.Sorted(maps.Keys(lc.Repos)) {
 		if cfg := cfgs[name]; cfg != nil {
-			in.Repos = append(in.Repos, routingRepo(lc, cfg, written[name], res[name], name))
+			in.Repos = append(in.Repos, routingRepo(lc, cfg, written[name], rawAuth[name], name))
 		}
 	}
 	// The models the checked-in map spells for Vertex (D3175): the migration
@@ -376,19 +376,17 @@ func routingProviders(lc *localcfg.Config) []routing.Provider {
 }
 
 // routingRepo is one repository's own file, as MG1 reads it. cfg is the config
-// the file resolves to and written is the file itself, which only the models are
-// read from (routingRepoModels).
-func routingRepo(lc *localcfg.Config, cfg, written *config.Config, res *config.Resolution, name string) routing.Repo {
-	// An auth neither the file nor the project layer writes is the empty value
-	// C1's rule is about (F49), and config.Resolve answers the layer's own
-	// default (config.DefaultAgentAuth) for it: the source says which of the two
-	// it is, and an empty auth must never be read as Vertex — that is the one
+// the file resolves to, written is the file itself, which only the models are
+// read from (routingRepoModels), and rawAuth is the retired `agent.auth` the
+// file writes, read from the document because the resolved field is gone
+// (D3761, F25).
+func routingRepo(lc *localcfg.Config, cfg, written *config.Config, rawAuth, name string) routing.Repo {
+	// An auth the file does not write is the empty value C1's rule is about
+	// (F49): an empty auth must never be read as Vertex — that is the one
 	// reading F49 retires, because it would send a repository to the platform's
-	// own model and bill.
-	auth := ""
-	if res != nil && res.SourceOf("agent.auth") != config.SourceDefault {
-		auth = cfg.Agent.Auth
-	}
+	// own model and bill. The value is the raw `agent.auth` the file writes, not
+	// the resolved one: the field is gone, and the migration reads the document.
+	auth := rawAuth
 	in := legacyInput(lc, cfg, auth)
 	repo := routing.Repo{Name: name, Auth: auth, Models: routingRepoModels(lc, cfg, written, in.Grades)}
 	// The accounts the repository's stages go out on: the retired walk's answer
@@ -659,13 +657,13 @@ func routingConfig(lc *localcfg.Config, specs []routing.PoolSpec) ([]config.Pool
 // always, the log beside it (loggedOut) — and it is silent where stdout is a
 // document (--json, --print-vars), which is what the steps that print before
 // the confirmation above it do.
-func (r *initRun) printRoutingMigration(lc *localcfg.Config, cfgs map[string]*config.Config, mig routing.Migration) {
+func (r *initRun) printRoutingMigration(lc *localcfg.Config, cfgs map[string]*config.Config, rawAuth map[string]string, mig routing.Migration) {
 	if r.o.asJSON || r.o.printVars {
 		return
 	}
 	w := loggedOut(r.w, r.repLog)
 	for _, name := range slices.Sorted(maps.Keys(lc.Repos)) {
-		fmt.Fprintf(w, "routing: %s's runs go out on %s, as they do today\n", name, repoSourceSentence(repoAuthSources(infra.RepoSpec{Name: name}, cfgs[name], lc)))
+		fmt.Fprintf(w, "routing: %s's runs go out on %s, as they do today\n", name, repoSourceSentence(repoAuthSources(infra.RepoSpec{Name: name}, rawAuth[name], cfgs[name], lc)))
 	}
 	for _, move := range mig.Moves {
 		fmt.Fprintf(w, "routing: %s's calls of %s move from %s to %s\n", move.Repo, move.Model, routingSourceSentence(move.From), routingSourceSentence(move.To))

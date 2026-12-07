@@ -403,9 +403,29 @@ const (
 // config's `workflow_images` is the workflow-to-entry map `fugaro update`'s
 // migration writes, and no name in the allowlist and no prefix of it reaches
 // it.
+//
+// The login unit's own opt-in is the one after it, by one row and by none:
+// `orchestrator_daemon` is this machine's statement that the machine's daemon
+// drives this project (the key `fugaro orchestrator run --all` reads), written
+// by the unit step of `fugaro setup` and `fugaro update`, local-only so the
+// published shared config never carries it, and owned by `setup` — no family of
+// docs/config-ownership — so neither a name in the allowlist nor a prefix of it
+// reaches the row.
+//
+// T13 of docs/credentials-identity-repo/ is the last mover, by one row and by
+// none: the credentials-service block gains `repo_claim_deployed_at`, the time
+// this machine first deployed a service that signs the repository claim, which
+// `fugaro setup` and `fugaro update` write as they converge and no name in the
+// allowlist and no prefix of it reaches.
+//
+// The pause switch of docs/model-credentials-routing/ is the last mover, by one
+// row and by one: the pause block's `mode` (R11, the owner's answer of
+// 2026-12-07) is one `pause.` row the generic writer names, so the registry and
+// the named half of the allowlist move together and the rows without a writer
+// stay where they were.
 const (
-	cfmRegistryRows   = 546
-	cfmAllowlistNamed = 125
+	cfmRegistryRows   = 549
+	cfmAllowlistNamed = 126
 )
 
 func TestDocsConfigManagementIsWritten(t *testing.T) {

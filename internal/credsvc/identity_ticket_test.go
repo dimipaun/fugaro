@@ -773,6 +773,20 @@ func TestTicketAdmitsTheInstallationsOtherJobAccounts(t *testing.T) {
 		f.issued(t, rec, body)
 	})
 
+	t.Run("a shared job's account whose profile admits the repository by a glob", func(t *testing.T) {
+		// T7/D3741: a shared row's Repos is an allow-list, and the glob
+		// spelling every other reader admits it by is admitted here too
+		// (AdmitRepo, not a byte comparison): a slices.Contains would refuse
+		// every repository a profile covers by a pattern.
+		f := newTickets(t, func(_ *svc, cfg *Config) {
+			cfg.SharedAccounts = []SharedJobAccount{{Email: testSharedSA, Profile: testSharedProfile, Repos: []string{"github/acme/*"}}}
+		})
+		ask := f.goodAsk()
+		ask.Account = testSharedSA
+		rec, body := f.ask(t, f.person(testLauncherAccount), ask)
+		f.issued(t, rec, body)
+	})
+
 	t.Run("a shared job's account whose profile is another repository", func(t *testing.T) {
 		f := newTickets(t, func(_ *svc, cfg *Config) {
 			// The same account, with the profile bound to another repository:
@@ -1265,12 +1279,83 @@ func TestTicketRefusesARepositoryThePolicyDoesNotAdmit(t *testing.T) {
 // thing from one that published an empty allow-list, and refusing its launches
 // would be a fence this change did not come to add.
 func TestTicketSignsTheTablesNameWithNoPublishedPolicy(t *testing.T) {
-	f := newTickets(t, func(s *svc, _ *Config) { s.policy.sharedFound = false })
-	rec, body := f.ask(t, f.person(testLauncherAccount), f.goodAsk())
+	// The first arm is phase 1's core path and the one every launch of this
+	// release takes: the table holds the slug AND the ask carries the same
+	// name, and the table's answer still wins. A route that treated any ask
+	// carrying a name as table-less would refuse every new-CLI launch of a
+	// policy-less project — the exact case this pins. The second arm is the
+	// launcher of the release behind, which names none.
+	for _, tc := range []struct {
+		name string
+		repo string
+	}{
+		{"a launcher that names the repository", testRepo},
+		{"a launcher of the release behind, which names none", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newTickets(t, func(s *svc, _ *Config) { s.policy.sharedFound = false })
+			ask := f.goodAsk()
+			ask.Repo = tc.repo
+			rec, body := f.ask(t, f.person(testLauncherAccount), ask)
+			f.issued(t, rec, body)
+			if got := f.record(t, f.slug, f.run).Claims.Repo; got != testRepo {
+				t.Errorf("the record's claims carry repository %q, want the installation's own %q (R5: no published policy signs the table's name in phase 1, and the table answers where it holds the slug however the ask names it)", got, testRepo)
+			}
+		})
+	}
+}
+
+// TestTicketSignsTheNameTheAskCarriesWhereTheTableHasNone: T7/D3740. A
+// launcher that carries the run's canonical repository is signed that name
+// where the installation's table has no row for the slug — an allow-list glob
+// the table does not carry, or an installation whose table is gone once phase 2
+// arrives (R1) — held to the same form and hash a table entry is (the route's
+// shape check) and to the project's published allow-list. The table's answer is
+// asked for and not found here: the fixture drops the row, so the name can only
+// come from the ask.
+func TestTicketSignsTheNameTheAskCarriesWhereTheTableHasNone(t *testing.T) {
+	f := newTickets(t, func(s *svc, cfg *Config) { delete(cfg.Repos, s.slug) })
+	ask := f.goodAsk()
+	ask.Repo = testRepo
+	rec, body := f.ask(t, f.person(testLauncherAccount), ask)
 	f.issued(t, rec, body)
 	if got := f.record(t, f.slug, f.run).Claims.Repo; got != testRepo {
-		t.Errorf("the record's claims carry repository %q, want the installation's own %q (R5: no published policy signs the table's name in phase 1)", got, testRepo)
+		t.Errorf("the record's claims carry repository %q, want the name the ask carried, %q: the table has no row, and the ask's own name is what is signed (T7)", got, testRepo)
 	}
+}
+
+// TestTicketRefusesANameTheTableLacksWithNoPublishedPolicy: R5 through T7. The
+// table has no row for the slug and the ask names its own repository, but the
+// project has published no policy — so there is no allow_repos list that could
+// admit the ask's word, and the name cannot be judged. It is refused, where the
+// table's own name is signed with no policy (the test above): a name the
+// installation holds is the installation's own, and a name the ask carries is
+// not.
+func TestTicketRefusesANameTheTableLacksWithNoPublishedPolicy(t *testing.T) {
+	f := newTickets(t, func(s *svc, cfg *Config) {
+		s.policy.sharedFound = false
+		delete(cfg.Repos, s.slug)
+	})
+	ask := f.goodAsk()
+	ask.Repo = testRepo
+	rec, body := f.ask(t, f.person(testLauncherAccount), ask)
+	f.refused(t, rec, body, testLauncherAccount, StatusUnverified, identitywire.RefusalNoLaunchScope, ReasonNotAdmitted)
+	f.nothingWritten(t)
+}
+
+// TestTicketRefusesANameThatIsNotTheSlugsRepository: the ask's own name is held
+// to the same rule a table entry is (ValidateRepoClaim): it must be canonical
+// and hash to the run's slug. testOtherRepo is canonical but hashes to another
+// repository's slug, so the ask names a repository that is not its own and is
+// refused at the shape check — before anything of the installation is read, and
+// long before a name is signed.
+func TestTicketRefusesANameThatIsNotTheSlugsRepository(t *testing.T) {
+	f := newTickets(t)
+	ask := f.goodAsk()
+	ask.Repo = testOtherRepo
+	rec, body := f.ask(t, f.person(testLauncherAccount), ask)
+	f.refused(t, rec, body, testLauncherAccount, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused)
+	f.nothingWritten(t)
 }
 
 // TestTicketAnswersUnavailableWhenThePolicyCannotBeRead: a policy node nobody

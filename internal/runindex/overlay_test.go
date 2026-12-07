@@ -89,6 +89,28 @@ func TestOverlayOnlyAddsRowsTheFilterCanAnswer(t *testing.T) {
 	}
 }
 
+// TestOverlayAnswersAStateWithAWindow: a run that ended after the last fold is
+// the row the overlay carries and the index has not, and `runs ls --state` with
+// a window is answered from it too. The state is what the overlay can account
+// for, and the window is applied by the run's own id -- so the row is listed
+// under the state it ended in, which the fold has not read.
+func TestOverlayAnswersAStateWithAWindow(t *testing.T) {
+	f := folded(t)
+	// The installation has its composite indexes: the state's window is a
+	// range on the sort key beside an equality, which needs the one a state is
+	// read with (`status_updated_at`, contract-index.md).
+	f.fs.BuildIndexes()
+	f.seedOutcome(pageSlug, runFresh, runstore.StatusFailed)
+	page := f.list(Filter{
+		Slugs:        []string{pageSlug},
+		States:       []runstore.Status{runstore.StatusFailed},
+		UpdatedAfter: indexAt(9, 0),
+	})
+	if got, want := ids(page), []string{runFresh}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("a state in the window = %v, want %v", got, want)
+	}
+}
+
 // TestOverlayStatusOnConflict is the merge rule of D3202: the index wins
 // unless its own account is unsettled.
 func TestOverlayStatusOnConflict(t *testing.T) {

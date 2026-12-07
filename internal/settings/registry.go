@@ -725,6 +725,11 @@ const (
 	// nowhere else yet, and a document of the daemon's own would take the rows
 	// over the day it is written.
 	docOrchestratorGraph = "docs/orchestrator-graph-estimates/implementation-plan.md"
+	// docIdentityRepo is the document that states the credentials service's
+	// repository claim: the plan names the recorded first deploy (T13) and
+	// nowhere else does yet, so it is the row's document for
+	// docOrchestratorGraph's reason.
+	docIdentityRepo = "docs/credentials-identity-repo/implementation-plan.md"
 )
 
 // layerRow is a row of the project layer's file. The layer is its only store,
@@ -1056,6 +1061,12 @@ var localRows = []Row{
 	locLocal("locations.log_bucket", "not known yet: no converge has read where the installation's run log bucket is", "setup", docLocations),
 	locLocal("locations.rtdb", "not known yet: no converge has read where the project's Realtime Database is", "setup", docLocations),
 	locLocal("locations.secrets", "not known yet: no converge has read what the installation's own secret containers do", "setup", docLocations),
+	// The orchestrator daemon's opt-in, per machine and never shared with one
+	// (localcfg.Config's own comment): whether this machine's login unit drives
+	// this project. `setup` and `update` write it — the two doors that install
+	// or re-render the unit — and a person may edit the key by hand, which is
+	// the answer the read prints for a project the converge never ran on.
+	locLocal("orchestrator_daemon", "false: this machine's daemon does not drive this project", "setup", docSetup),
 	loc("user", "none", "setup", docSetup),
 	// The keys of the installation a repository's own settings file also holds
 	// say `settings set` where the allowlist carries them (D1178): commit_name,
@@ -1306,22 +1317,25 @@ var localRows = []Row{
 	locLocal("model_routing.*.chain.*.model", "the model the call asked for: a source names a model only for a written downgrade", "update", docRouting),
 	locLocal("model_routing.*.chain.*.admit", "nobody: an absent list and an empty one both admit no repository, and a pool's admission is its members' own allow_data_to", "update", docRouting),
 	// The pause block (R11 of docs/model-credentials-routing, D3184, D3187,
-	// D3190): the in-job floor, the shortest a pause may be and the longest one
-	// chain may stay paused in total. It is one new top-level key of the policy
-	// node — `pause`, beside `credentials` and never inside it, or a
-	// release-behind runner would refuse the whole node (F49) — and the local
-	// config's own block of the same name, which is what `fugaro settings set`
-	// writes and what the publish copies to the node. The credentials service
-	// is the reader that decides between waiting, pausing and halting by them
-	// (PR3); nothing else acts on one.
+	// D3190): whether pausing is on at all, the in-job floor, the shortest a
+	// pause may be and the longest one chain may stay paused in total. It is
+	// one new top-level key of the policy node — `pause`, beside `credentials`
+	// and never inside it, or a release-behind runner would refuse the whole
+	// node (F49) — and the local config's own block of the same name, which is
+	// what `fugaro settings set` writes and what the publish copies to the node.
+	// The credentials service is the reader that decides between waiting,
+	// pausing and halting by them (PR3); nothing else acts on one.
 	//
 	// The rows are local-only, the cascade's carriers' reason one step out: a
 	// launcher who could write them into the runs bucket's shared file would be
 	// deciding how long every teammate's run holds a job open before it
 	// suspends, and how long their chains may sit paused. Each default sentence
 	// names the publisher's own constant rather than restating the figure:
-	// projectpolicy holds the three defaults once, its decode reads a member
-	// written beside them, and a second answer here is how the two drift.
+	// projectpolicy holds the three duration defaults once, its decode reads a
+	// member written beside them, and a second answer here is how the two drift.
+	// mode's default is the word itself, the two values being the block's own
+	// (projectpolicy.PauseModeOn, PauseModeOff).
+	locLocal("pause.mode", "on: a run whose credential is exhausted beyond wait_in_job suspends itself, and a written off makes it halt at once with no_credential instead (projectpolicy.PauseModeOn)", "settings set", docRouting),
 	locLocal("pause.wait_in_job", "5m: a reset nearer than this is waited out inside the job and a farther one suspends the run (projectpolicy.DefaultWaitInJob, D3184)", "settings set", docRouting),
 	locLocal("pause.min_pause", "30m: a pause is never shorter than this (projectpolicy.DefaultMinPause, D3190 as amended)", "settings set", docRouting),
 	locLocal("pause.max_pause", "6h: the longest one chain may stay paused in total, and a reset beyond it halts the run at once (projectpolicy.DefaultMaxPause, D3187)", "settings set", docRouting),
@@ -1343,6 +1357,12 @@ var localRows = []Row{
 	loc("watch.burn_alert_usd_per_hour", "Fugaro's own alert threshold", "settings set", docSetup),
 	loc("mailbox.keychain_item", "the keychain item the subscription design names", "secrets", docSetup),
 	loc("credentials_service.url", "none: the credentials service is not deployed", "setup", docSetup),
+	// The first deploy's time is local-only (T13 of
+	// docs/credentials-identity-repo): it is the age the phase-2 release reads
+	// before it deletes the Terraform-held claim table, so it is a fact of this
+	// machine's own deploy and never travels to a teammate's file. Absent from
+	// an installation whose service does not sign the repository claim.
+	locLocal("credentials_service.repo_claim_deployed_at", "none: no deploy of a service that signs the repository claim is recorded", "setup", docIdentityRepo),
 	// The intake's address is local-only (D3770): it is where a person's token
 	// goes, so the shared file never carries it and no launcher may write it —
 	// `fugaro setup` and `fugaro update` write it from the installation's own

@@ -89,10 +89,9 @@
 #
 # Knobs, all read with a default so an unset shell runs it as written:
 # CHECK920_REPO (REQUIRED in the run mode: `<owner>/<name>` of the sandbox
-#   repository whose own fugaro.yaml declares the two secrets, whose
-#   agent.auth is `vertex`, and whose verify command fails unless the file
-#   secret is a `0400` non-empty file at the path its variable names — the
-#   steps file carries that snippet);
+#   repository whose own fugaro.yaml declares the two secrets and whose
+#   verify command fails unless the file secret is a `0400` non-empty file at
+#   the path its variable names — the steps file carries that snippet);
 # CHECK920_CHECKOUT (REQUIRED in the run mode: a checkout of CHECK920_REPO.
 #   The review half is `fugaro review --pr N`, which resolves the repository
 #   from its own checkout's origin, so the check runs it there — and the origin

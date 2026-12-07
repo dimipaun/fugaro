@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -9,11 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dimipaun/fugaro/internal/budget/rules"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/policy"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
-	"github.com/dimipaun/fugaro/internal/task"
 )
 
 // cascadeCLI is the fugaro.yaml a repository asking for the cascade writes:
@@ -51,9 +48,9 @@ func cascadePolicyWithMode(mode string) string {
 // runs publishes: O3's switch, and the model allow-list the credentials service
 // holds every call of such a run to (the owner's ruling of 2026-10-22 — the
 // service refuses a project that publishes none, `fugaro validate` reports it
-// to the author (cascadeProblems), the launch refuses it before a job starts
-// (cascadeLaunchRefusal) and the run refuses it in bootstrap (runner's
-// applyRouting)). A policy that carries a budget block must
+// to the author (cascadeProblems), and the run refuses it in bootstrap
+// (runner's applyRouting) — the launch's own refusal went with the auth it no
+// longer reads (R1, D3762)). A policy that carries a budget block must
 // name a mode (projectpolicy.validBudget), so the allow-list never arrives
 // alone: the mode is the caller's, because the node's mode is a layer the
 // gateway rule and the run's own merge judge, and a test about either has to
@@ -111,59 +108,42 @@ func cascadeOtherProject(t *testing.T, name, policy string) {
 	t.Setenv("FUGARO_CONFIG", path)
 }
 
-// TestValidateReadsTheGatewayModeFromThePolicyNode: the mode the gateway rule
-// is judged over is the *run's*, and the run's ceiling is not the project
-// config's alone. The runner overlays the published policy node's budget.mode
-// onto the environment ceiling before the file is merged over the two
-// (internal/runner/policy.go's policyCeiling, where the node replaces the
-// ceiling's mode and not merely tightens it — "the mode is the key this
-// matters most for"), and this command already reads that same node for O2.
-//
-// So a project whose owner sets the mode in the policy alone — the project
-// config's ceiling names none, which is the state a policy published for its
-// mode leaves behind — is an installation whose every cascade run has the
-// gateway on: reading the ceiling without the node refused the file with
-// "budget.mode is not set", for a run that observes.
-//
-// Mutation (run, restored): judge policy.Merge(ceilingLayer(lc),
-// runner.FileLayer(cfg)) without the node's mode — this fails on that
-// refusal, and the mode the node set is the only thing that changes.
-func TestValidateReadsTheGatewayModeFromThePolicyNode(t *testing.T) {
-	f := newLaunchBudget(t, "off")
-	// The allow-list comes with the mode: what this test is about is the mode
-	// the node overlays, and a node without the list would be refused for that
-	// instead (TestValidateRefusesCascadeWithoutAllowList).
-	publishPolicy(t, f, cascadePolicyAllowList("observe"))
-	out, errOut, err := execute(t, "validate", pinnedFile(t, cascadeCLI))
-	if err != nil {
-		t.Fatalf("a cascade file whose policy sets the mode was refused: %v\nstdout:\n%s\nstderr:\n%s", err, out, errOut)
-	}
-	if strings.Contains(out+errOut, "needs the budget gateway") {
-		t.Errorf("the gateway rule was judged without the policy node's mode:\n%s%s", out, errOut)
-	}
-}
+// The test that stood here — TestValidateReadsTheGatewayModeFromThePolicyNode,
+// which asked validate to judge a cascade file's gateway over the run's
+// effective mode, the published policy node's budget.mode overlaid onto the
+// project config's ceiling — is gone with cascadeProblems (R3, RA6): a
+// repository writes no auth mode, so validate reads no policy node and judges
+// no cascade gateway, and the assertion it made ("a cascade file whose policy
+// sets the mode is admitted") is now true of every cascade file before the
+// node is read. The launch's own half of that rule (cascadeLaunchRefusal)
+// still reads the node, and its tests are where the mode the node overlays is
+// judged now.
 
-// TestValidateOfflineHelpNamesThePolicyRead: --offline's help promised the runs
-// bucket alone ("never read the runs bucket: resolve against the cached project
-// layer, if any") while the flag now keeps the published policy out of reach as
-// well — and for a cascade file that is the difference between O2's switch being
-// read and the file being refused unproven. The usage string is what `fugaro
-// validate --help` prints and what the generated CLI reference's row repeats
-// (website/content/cli-reference.md, rendered by internal/clidoc/cliref and written
-// by `go run ./ee/clidoc`), so both are read here: a
-// reader who takes the old sentence for the whole flag reads --offline as a way
-// to skip the bucket and still get a verdict, not as the state that refuses
-// their cascade workflow.
+// TestValidateOfflineHelpNamesTheBucketRead: --offline's help names the one read
+// the flag keeps out of reach — the runs bucket, where the project layer's
+// canonical copy lives — and nothing else. It used to add "or the project's
+// published policy … a cascade file is refused": validate judged the cascade's
+// O2 switch over the published policy node (cascadeProblems) and refused a
+// cascade file it could not prove enabled. That rule is gone with the retired
+// auth key (R3, RA6) — a repository writes no auth mode, so validate reads no
+// policy node and no cascade file is refused for one — so the sentence named a
+// read and a refusal the command no longer makes. The usage string is what
+// `fugaro validate --help` prints and what the generated CLI reference's row
+// repeats (website/content/cli-reference.md, rendered by internal/clidoc/cliref
+// and written by `go run ./ee/clidoc`), so both are read here.
 //
 // Mutation (run, restored): restore the old usage string — the flag's own arm
 // and the reference's row both fail, the second naming the row it read.
-func TestValidateOfflineHelpNamesThePolicyRead(t *testing.T) {
+func TestValidateOfflineHelpNamesTheBucketRead(t *testing.T) {
 	fl := newValidateCmd().Flags().Lookup("offline")
 	if fl == nil {
 		t.Fatal("validate carries no --offline flag: this scan no longer reads it")
 	}
-	if !strings.Contains(fl.Usage, "policy") {
-		t.Errorf("validate's --offline help does not name the published policy the flag also keeps out of reach: %q", fl.Usage)
+	if !strings.Contains(fl.Usage, "runs bucket") {
+		t.Errorf("validate's --offline help does not name the runs bucket it keeps out of reach: %q", fl.Usage)
+	}
+	if strings.Contains(fl.Usage, "policy") {
+		t.Errorf("validate's --offline help names a published-policy read, and validate reads no policy node (RA6): %q", fl.Usage)
 	}
 
 	ref := readDoc(t, "website/content/cli-reference.md")
@@ -175,8 +155,8 @@ func TestValidateOfflineHelpNamesThePolicyRead(t *testing.T) {
 	if row == section {
 		t.Fatal("the reference's validate section carries no `--offline` row: the row moved and this scan no longer reads it")
 	}
-	if !strings.Contains(row, "policy") {
-		t.Errorf("the generated reference's --offline row does not name the published policy (regenerate with `go run ./ee/clidoc` after the flag's help changes): %q", row)
+	if !strings.Contains(row, "runs bucket") || strings.Contains(row, "policy") {
+		t.Errorf("the generated reference's --offline row does not match the flag's help (regenerate with `go run ./ee/clidoc` after the flag's help changes): %q", row)
 	}
 }
 
@@ -425,8 +405,9 @@ func TestShiftReleaseMovesThePatchFirst(t *testing.T) {
 
 // cascadeLaunchYAML is cascadeCLI shaped for a launch fixture: the workflow is
 // the one the cloud fixture's repository admits (its config lists `web`), so a
-// launch resolves a spec and reaches the gate this file is about rather than
-// refusing the workflow first.
+// launch resolves a spec rather than refusing the workflow first. It still
+// writes the retired key, deliberately: a launch that carried one is exactly
+// what the address and mount tests need from this fixture.
 const cascadeLaunchYAML = `version: 1
 project: aurora
 git: { provider: github }
@@ -437,164 +418,15 @@ workflows:
   web: { commands: { build: sh build.sh, test: sh test.sh } }
 `
 
-// TestCascadeRefusedWithoutService (C1.19): a repository that asks for the
-// cascade on an installation whose config names no database is refused at
-// launch. Neither the policy switch that turns the cascade on nor the
-// credentials rules marker lives anywhere this launcher can read, and the job
-// of such an installation mounts no model credential at all (C1.20), so the
-// run would have nothing to fall back to (D143). The mutation: reading the
-// database only where a policy was found, which launches the run on an
-// installation that has no service at all.
-func TestCascadeRefusedWithoutService(t *testing.T) {
-	f := newCloudFixture(t)
-	f.noBudget(t)
-	projectJobCheckoutYAML(t, cascadeLaunchYAML)
-	const run = "20261022-090000-ca5c"
-	_, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", run, "Add a feature")
-	if ExitCode(err) != ExitUserError {
-		t.Fatalf("a cascade launch without a service: err = %v, want a refusal", err)
-	}
-	for _, want := range []string{"cascade", "credentials service", "--firebase-project"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal does not name %q: %v", want, err)
-		}
-	}
-	if n := len(f.run.Executions()); n != 0 {
-		t.Errorf("%d executions, want none: nothing of a refused cascade launch may start", n)
-	}
-}
-
-// The four tests that stood here —
-// TestCascadeLaunchRefusedWhenTheFileTurnsTheGatewayOff,
-// TestCascadeLaunchRefusedWhenThePolicyTurnsTheGatewayOff,
-// TestCascadeLaunchJudgesTheRefsModeNotTheWorkingTrees and
-// TestCascadeLaunchMergesTheDefaultBranchesPolicy — are gone with the mode (AB2,
-// D3009). Each of them built one launch state in which the run's effective mode
-// left the gateway off and required cascadeLaunchRefusal's answer to it
-// (config.CheckCascadeGateway, C1.19). D3009 ends every one of those states: a
-// mode left unset is observe, and observe accounts for a cascade run's calls
-// exactly as enforce does (runner.GatewayOn answers true in every mode, AB1b);
-// the word that was a mode is refused where a document is read, so the ref's own
-// file saying it is refused by the run's read and never reaches the launcher's
-// merge at all (D3022); and a policy node that says it is refused by the node's
-// own reader (TestValidateRefusesCascadeWhenThePolicyNodeTurnsTheGatewayOff). No
-// document a launch can read expresses a mode that leaves a cascade run without
-// a gateway, so there is nothing left for that gate to refuse — the rule's own
-// answer is pinned where the rule lives (internal/config's
-// TestCascadeRefusedWithBudgetOff) — and what a launch still refuses
-// about a cascade workflow is the switch, the allow-list and the credentials
-// rules marker, the tests around this note.
-
-// TestCascadeLaunchRefusedWithoutAllowList (the owner's ruling of 2026-10-22):
-// the credentials service holds every call it carries to the project's
-// published budget.allowed_models and refuses a project that publishes none
-// (C1.11's request check, internal/credsvc's requestNoAllowList), so a cascade
-// run of such a project has every call refused and halts on the first (D143).
-// The launch refuses it here, one step earlier and for the same reason the O2
-// switch and the gateway rule are judged on this side: before the claim is
-// taken, before a task is stored and before a budget token is minted, so the
-// person at the terminal hears the fix rather than the job halting call by call.
-//
-// The policy is the state an installation really reaches: the switch published,
-// the budget mode on, and the budget block naming a mode and no allow-list —
-// projectpolicy.validBudget refuses an *empty* list, so "publishes none" is the
-// key left out, which is the node that keeps the allow-list the job's
-// environment was deployed with and is exactly the list the service cannot read
-// (H1).
-//
-// What is judged is that node's list and not the run's merged one, and the
-// third launch below is what says so: the same project with the allow-list in
-// the *installation's* own config (the ceiling) and none in the policy is
-// refused just the same, because the ceiling never reaches the service. A gate
-// reading the run's merged list would admit a run whose every call the service
-// refuses.
-//
-// Mutation (run, restored): drop the refusal and the launch below goes through
-// — the gate answers nil for the same fixture, and the run is left to be refused
-// call by call in the job.
-func TestCascadeLaunchRefusedWithoutAllowList(t *testing.T) {
-	f := newProjectJobFixtureMode(t, "enforce")
-	// The node's mode is the gateway rule's (observe), so the refusal that
-	// answers the cascade launch below is the allow-list's and not the mode's.
-	publishPolicy(t, f.launchBudgetFixture, cascadePolicyWithMode("observe"))
-	f.db.Set(rules.PathCredsRulesMarker(), rules.CredsRulesVersion)
-	projectJobCheckoutYAML(t, cascadeLaunchYAML)
-	const run = "20261022-090000-ca5c"
-	_, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", run, "Add a feature")
-	if ExitCode(err) != ExitUserError {
-		t.Fatalf("a cascade launch whose policy publishes no allow-list: err = %v, want a refusal", err)
-	}
-	for _, want := range []string{
-		"cascade",
-		"budget.allowed_models",
-		"add the allow-list to the project layer",
-		"fugaro project policy publish",
-	} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal does not name %q: %v", want, err)
-		}
-	}
-	if n := len(f.run.Executions()); n != 0 {
-		t.Errorf("%d executions, want none: a refused cascade launch may start nothing", n)
-	}
-	if storedTask(t, f.cloudFixture) {
-		t.Error("a refused cascade launch stored a task")
-	}
-	if n := len(askedTickets(t, f.service)); n != 0 {
-		t.Errorf("a refused launch asked the credentials service for a run's identity %d time(s), want none", n)
-	}
-
-	// The other auth, on the same installation and the same policy: an api-key
-	// workflow is not held to the project's allow-list by this gate, so the
-	// rule is the cascade's and not a launch's.
-	projectJobCheckoutYAML(t, projectJobRepoYAML)
-	if _, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261022-090001-ca5d", "Add a feature"); err != nil {
-		t.Errorf("an api-key launch of an installation whose policy publishes no allow-list: %v", err)
-	}
-
-	// The ceiling's list is not the node's, and it is the node's the service
-	// reads: with the allow-list in the fixture's own config and none in the
-	// policy, the launch is refused for the same reason.
-	ceilingAllowList(t, f.cloudFixture)
-	projectJobCheckoutYAML(t, cascadeLaunchYAML)
-	_, _, err = execute(t, "run", "--repo", "acme/app", "--run-id", "20261022-090002-ca5e", "Add a feature")
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "budget.allowed_models") {
-		t.Errorf("a cascade launch whose ceiling publishes the allow-list and whose policy does not: exit = %d, err = %v, want the allow-list refusal (the ceiling never reaches the credentials service)", ExitCode(err), err)
-	}
-
-	// The way out, and the same cascade admitted: the project publishes the
-	// allow-list the ruling requires, and nothing else about the fixture
-	// changes. What is asserted is the gate's own answer, since the rest of a
-	// launch needs a whole fixture (a claim, an image, a build record) that has
-	// nothing to do with the rule.
-	publishPolicy(t, f.launchBudgetFixture, cascadePolicyAllowList("enforce"))
-	env, err := openCloud(context.Background(), cloudOptions{stderr: discard})
-	if err != nil {
-		t.Fatalf("opening the fixture's cloud environment: %v", err)
-	}
-	if err := cascadeLaunchRefusal(context.Background(), env, &task.Spec{Repo: "acme/app"}); err != nil {
-		t.Errorf("a cascade launch whose policy publishes the allow-list: %v", err)
-	}
-}
-
-// ceilingAllowList adds the model allow-list to the fixture's *local* config —
-// the ceiling a job's environment is deployed with — and leaves the published
-// policy's node as it is. The two are different layers, and the credentials
-// service reads the node alone (internal/credsvc's requestModels), which is what
-// tells a gate that reads the node from one that reads the run's merged list.
-func ceilingAllowList(t *testing.T, f *cloudFixture) {
-	t.Helper()
-	path := os.Getenv("FUGARO_CONFIG")
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	const budget = "budget: { mode: "
-	if !strings.Contains(string(data), budget) {
-		t.Fatalf("the fixture's project config no longer carries %q:\n%s", budget, data)
-	}
-	added := strings.Replace(string(data), budget, "budget: { allowed_models: [claude-sonnet-5-5], mode: ", 1)
-	if err := os.WriteFile(path, []byte(added), 0o600); err != nil {
-		t.Fatal(err)
-	}
-}
+// The launch's own cascade gate (cascadeLaunchRefusal) is gone with the auth it
+// read (R1, D3762): a document's agent.auth no longer reaches the launcher, so
+// the switch's own rules are refused where they are read — `fugaro validate`
+// refuses such a document, and a run that gets past it meets the same rules at
+// bootstrap. What a launch still refuses about a cascade *file* is nothing of
+// the cascade's, and TestALaunchOnABranchFileWritingTheAuthReadsNone
+// (launch_no_auth_test.go) is where that is pinned. The two tests that stood
+// here — TestCascadeRefusedWithoutService (C1.19) and
+// TestCascadeLaunchRefusedWithoutAllowList (the owner's ruling of 2026-10-22) —
+// and the ceilingAllowList helper beside them went with the gate; their
+// fixtures stay, because cascadeLaunchYAML is what the credential-address tests
+// launch.

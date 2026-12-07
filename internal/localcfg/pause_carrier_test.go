@@ -66,6 +66,7 @@ func TestPauseCarrierValidatesAtLoad(t *testing.T) {
 		"a maximum below the default minimum":       "pause: {max_pause: 20m}\n",
 		"a wait and a minimum in the wrong order":   "pause: {wait_in_job: 40m, min_pause: 30m}\n",
 		"a value that is not a duration":            "pause: {min_pause: half an hour}\n",
+		"a mode that is not one of the two words":   "pause: {mode: maybe}\n",
 	} {
 		_, err := Parse([]byte(sample + block))
 		if err == nil {
@@ -81,6 +82,20 @@ func TestPauseCarrierValidatesAtLoad(t *testing.T) {
 	// reset out in the job exactly as long as a pause would have been.
 	if _, err := Parse([]byte(sample + "pause: {wait_in_job: 30m, min_pause: 30m, max_pause: 30m}\n")); err != nil {
 		t.Errorf("a block whose three settings are equal was refused: %v", err)
+	}
+	// The switch is the node's member and the file's alike (the owner's answer
+	// of 2026-12-07): a written `mode: off` is carried, read through the
+	// accessor every reader reads it by, and it takes the ordering rule off the
+	// durations beside it — a halt reads neither.
+	if off, err := Parse([]byte(sample + "pause: {mode: off, min_pause: 8h, max_pause: 20m}\n")); err != nil {
+		t.Errorf("a pause block turning pausing off beside an unordered pair was refused: %v", err)
+	} else if !off.Pause.PauseOff() {
+		t.Errorf("the file wrote pause.mode: off and the config does not read it as off: %+v", off.Pause)
+	}
+	if on, err := Parse([]byte(sample + "pause: {mode: on, wait_in_job: 2m}\n")); err != nil {
+		t.Errorf("a pause block writing mode: on was refused: %v", err)
+	} else if on.Pause.PauseOff() {
+		t.Errorf("the file wrote pause.mode: on and the config reads it as off: %+v", on.Pause)
 	}
 	// The refusal is the node's own rule and not a second copy of it: the two
 	// documents agree on every member but the one the file cannot state.

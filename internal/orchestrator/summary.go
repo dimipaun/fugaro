@@ -103,6 +103,18 @@ type Brief struct {
 	Now time.Time
 }
 
+// now is the clock the brief reads a breaker's age against: the caller's when
+// it set one, and the wall clock otherwise. The daemon's cache writer and
+// Summarize set none (their brief carries a state and no estimate), so a
+// breaker line they render is aged against the wall clock at the moment it is
+// generated — which is the daemon's tick, the moment the brief is about.
+func (br Brief) now() time.Time {
+	if br.Now.IsZero() {
+		return time.Now()
+	}
+	return br.Now
+}
+
 // Summarize is the state node's own brief: Brief{State: s}.String(), which is
 // what every caller that has only the one node — the daemon's cache writer, the
 // front door — reads.
@@ -119,10 +131,54 @@ type Brief struct {
 // brief or a fact is where a stored prompt injection would live.
 func Summarize(s State) string { return Brief{State: s}.String() }
 
+// BreakerBriefPrefix is the start of the line a generated brief leads with
+// when an unanswered breaker question stands on the node. The rest of the line
+// is the question's id, "since" and the RFC 3339 instant it was asked, so that
+// a reader that holds only the cached brief — `fugaro runs ls`, which may make
+// no network read of its own — recovers the decision from the text
+// (ParseBreakerBrief) instead of reading the node.
+const BreakerBriefPrefix = "breaker: "
+
+// ParseBreakerBrief reads the breaker line a generated brief leads with: the
+// decision's id and the instant it was asked, and false when the brief leads
+// with none. It is the reader's half of the line Brief.String writes, here
+// beside that writer so the two cannot drift, and it looks only at the line
+// directly under the fence's opening delimiter — the breaker line is the
+// body's first, and anchoring to the fence keeps a stored question that
+// happens to start a later line from passing for it.
+func ParseBreakerBrief(brief string) (id string, at time.Time, ok bool) {
+	i := strings.Index(brief, summaryOpen+"\n")
+	if i < 0 {
+		return "", time.Time{}, false
+	}
+	line, _, _ := strings.Cut(brief[i+len(summaryOpen)+1:], "\n")
+	if !strings.HasPrefix(line, BreakerBriefPrefix) {
+		return "", time.Time{}, false
+	}
+	fields := strings.Fields(strings.TrimPrefix(line, BreakerBriefPrefix))
+	if len(fields) < 3 || fields[1] != "since" {
+		return "", time.Time{}, false
+	}
+	t, err := time.Parse(time.RFC3339, fields[2])
+	if err != nil {
+		return "", time.Time{}, false
+	}
+	return fields[0], t, true
+}
+
 // String renders the brief.
 func (br Brief) String() string {
 	s := br.State
 	var b strings.Builder
+	// An unanswered breaker question is the loudest thing a brief can carry: it
+	// is what holds the daemon, and the whole point of the surfaces that read
+	// it (doctor, runs ls, this print at the start of a session) is that it is
+	// not silently holding the work. It leads the fenced body, so a session
+	// reads it before anything else the document says.
+	if d, ok := OpenBreaker(s, br.now()); ok {
+		fmt.Fprintf(&b, "%s%s since %s (%s old): %s\n\n",
+			BreakerBriefPrefix, safe(d.ID), d.At.UTC().Format(time.RFC3339), BreakerAgeWords(br.now(), d.At), safe(d.Question))
+	}
 	// A goal nobody has set yet says so rather than printing a colon with
 	// nothing after it: a line ending in ": " is the shape of every prompt this
 	// tree prints, so the summary of a fresh state would be read as one — by a

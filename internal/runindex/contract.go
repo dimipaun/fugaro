@@ -193,9 +193,11 @@ type Entry struct {
 	// record the way runview.Join joins them: the record's value where it has
 	// one, the task's otherwise. The task itself is not here -- its prompt is
 	// the largest thing about a run and no reader of the index shows it.
-	Workflow     string           `json:"workflow,omitempty"`
-	Title        string           `json:"title,omitempty"`
-	Recipe       string           `json:"recipe,omitempty"`
+	Workflow string `json:"workflow,omitempty"`
+	Title    string `json:"title,omitempty"`
+	Recipe   string `json:"recipe,omitempty"`
+	// OAuthAccount is the named Claude account the credentials service
+	// served ("" for the repository's default account).
 	OAuthAccount string           `json:"oauth_account,omitempty"`
 	PreviousRun  string           `json:"previous_run,omitempty"`
 	FollowUp     bool             `json:"follow_up,omitempty"`

@@ -111,6 +111,7 @@ credentials.conformance.type	open:no-writer
 credentials.fallback	open:writer-unproven
 credentials.stop_after_exhaustion_per_window	open:writer-unproven
 credentials.wait_threshold	open:writer-unproven
+credentials_service.repo_claim_deployed_at	label:plumbing
 credentials_service.url	label:plumbing
 endpoints.api_keys	label:fake-endpoint
 endpoints.artifact_registry	label:fake-endpoint
@@ -267,6 +268,7 @@ node_removals.craft_credentials	open:writer-unproven
 node_removals.crafts	open:writer-unproven
 node_removals.pools	open:writer-unproven
 orchestrator.decision_model_per_class	open:writer-unproven
+orchestrator_daemon	label:plumbing
 orchestrator_enabled	open:no-writer
 policy_generation	label:plumbing
 pools.conformance.allowed_users	open:writer-unproven

@@ -29,16 +29,15 @@
 #   * the run's own model path, from `fugaro config show --json` and `fugaro
 #     validate --json` read in the sandbox checkout: the bootstrap judges an
 #     image only where the gateway carries the run's calls (`checkImages` runs
-#     after `if !gatewayOn()`), so a run whose credential is none the gateway
-#     carries — `oauth` is the one — is NEVER refused for the vision gap, it
-#     reaches a stage and spends, which is the one thing this check promises
-#     never to do. `fugaro config show --json` resolves `agent.auth` over the
-#     project layer (the published policy carries none), and the row refuses to
-#     launch (exit 2) unless it is `api-key`, `vertex` or `cascade`. The reads
-#     are the working tree's, and the run reads the file at the ref it checks
-#     out, so the row refuses too (exit 2) when the checkout's `fugaro.yaml`
-#     differs from the default branch's: an edit that is not committed and
-#     pushed passes the reads and the run still resolves `oauth`. Where it is,
+#     after `if !gatewayOn()`), and a cloud run's calls go through the gateway.
+#     `fugaro config show --json` is read for its project layer alone: a layer
+#     that cannot be read resolves a configuration this check may not launch
+#     on, and the row refuses to launch (exit 2) when it cannot be read. The
+#     reads are the working tree's, and the run reads the file at the ref it
+#     checks out, so the row refuses too (exit 2) when the checkout's
+#     `fugaro.yaml` differs from the default branch's: an edit that is not
+#     committed and pushed passes the reads and the run still resolves the
+#     default branch's file. Where it is,
 #     the bootstrap judges the MODELS before it judges an image —
 #     `CheckProviderGateway` refuses a provider-served pin in every mode but
 #     `enforce`, and a run whose calls do not go through the budget gateway
@@ -280,18 +279,10 @@ if what == "doctor":
         print("problem=%s" % flat(found.get("problem")))
         print("fix=%s" % flat(found.get("fix")))
 elif what == "config":
-    # `fugaro config show --json`: the credential the run resolves. The run
-    # judges an image only where its calls go through the budget gateway, and
-    # gatewayOn is the credential's own fact, so this row needs it before
-    # validate's (which reads a mode). layer_unknown is the hook the document
-    # carries for "the project layer could not be read": the resolved auth is
-    # then not one this check may trust.
-    auth = ""
-    for value in doc.get("values") or []:
-        if value.get("path") == "agent.auth":
-            auth = value.get("value") or ""
-            break
-    print("agent_auth=%s" % flat(auth))
+    # `fugaro config show --json`: the project layer the run resolves over.
+    # layer_unknown is the hook the document carries for "the project layer
+    # could not be read": the configuration the run resolves is then not one
+    # this check may trust.
     print("layer_unknown=%s" % yes(doc.get("layer_unknown")))
 elif what == "gateway":
     # `fugaro validate --json`: the run's own model path, read off the one
@@ -605,13 +596,12 @@ step_premise() {
 # checkout whose `fugaro.yaml` differs from the default branch's is a checkout
 # whose reads say nothing about the run — it refuses to launch on it.
 # Then two facts, read in the order the run meets them.
-# First the credential: the bootstrap judges an image only where the gateway
-# carries the run's calls (checkImages runs after `if !gatewayOn()`), so a run
-# whose `agent.auth` is none the gateway carries — oauth — is never refused for
-# the vision gap and spends. Then the models: the run's bootstrap judges the
-# MODELS before it judges an image: `config.CheckProviderGateway` refuses a pin
-# a provider serves in every mode but `enforce`, and a run whose model calls do
-# not go through the budget gateway resolves `observe` whatever the budget says
+# First the project layer: it is what the run's configuration is resolved over,
+# so a layer this check cannot read is a run it cannot predict. Then the models:
+# the run's bootstrap judges the MODELS before it judges an image:
+# `config.CheckProviderGateway` refuses a pin a provider serves in every mode
+# but `enforce`, and a run whose model calls do not go through the budget
+# gateway resolves `observe` whatever the budget says
 # (internal/runner's
 # checkProviderModels substitutes it — the gateway exists in observe and enforce
 # only, C1, R3). `fugaro validate --json` runs that very predicate over this
@@ -651,34 +641,25 @@ step_gateway() {
     unmeasured gateway "${SANDBOX}'s fugaro.yaml differs from ${base}'s, and the run below reads the file at the ref it checks out (the default branch), not this working tree — while this row's reads (config show, validate) are the working tree's, so an edit that is not committed and pushed passes the guard and the run still resolves the default branch's file: with no provider pin it spends, with one it repeats the refusal. Commit and push fugaro.yaml on ${base} (or reset this checkout to it), and run the check again"
     return 0
   fi
-  # The credential first: the run judges an image only where its calls go
-  # through the budget gateway, so a run whose credential carries none is a run
-  # this check may not launch at all — it would reach a stage and spend, not be
-  # refused.
-  say "reading the run's own credential: fugaro config show --json, in ${SANDBOX}"
+  # The project layer first: the run's configuration is read over it, so a
+  # layer that cannot be read is a run this check may not launch at all — it
+  # may resolve something other than what the reads below saw.
+  say "reading the project layer the run resolves over: fugaro config show --json, in ${SANDBOX}"
   run_bounded "$CONFIG_TIMEOUT" config "$SANDBOX" "$FUGARO_BIN" config show --json
   if [ "$BOUNDED_TIMED_OUT" = yes ] || { [ "$BOUNDED_STATUS" != 0 ] && [ "$BOUNDED_STATUS" != 1 ]; }; then
-    unmeasured gateway "fugaro config show --json did not answer in ${SANDBOX} (exit ${BOUNDED_STATUS}): this check cannot read the credential the run below resolves, and it may not launch a run whose own bootstrap judges an image only where the gateway carries its calls. Its output is in $SCRATCH/config.out and $SCRATCH/config.err"
+    unmeasured gateway "fugaro config show --json did not answer in ${SANDBOX} (exit ${BOUNDED_STATUS}): this check cannot read the project layer the run below resolves over, and it may not launch a run whose configuration it cannot read. Its output is in $SCRATCH/config.out and $SCRATCH/config.err"
     return 0
   fi
   if ! read_json config "$SCRATCH/config.out" "$SCRATCH/config.txt"; then
     unmeasured gateway "fugaro config show --json printed a document this check could not read: what it printed is in $SCRATCH/config.out"
     return 0
   fi
-  local auth unknown
-  auth=$(field "$SCRATCH/config.txt" agent_auth)
+  local unknown
   unknown=$(field "$SCRATCH/config.txt" layer_unknown)
   if [ "$unknown" = true ]; then
-    unmeasured gateway "fugaro config show --json could not read ${SANDBOX}'s project layer, so the credential the run below resolves is not one this check can trust: a run with no gateway is never refused for the vision gap and spends, which this check may not risk. Its output is in $SCRATCH/config.out"
+    unmeasured gateway "fugaro config show --json could not read ${SANDBOX}'s project layer, so the configuration the run below resolves is not one this check can trust — it may resolve something other than what the reads here saw. Its output is in $SCRATCH/config.out"
     return 0
   fi
-  case "$auth" in
-  api-key | vertex | cascade) ;;
-  *)
-    unmeasured gateway "the run resolves agent.auth '${auth:-none}', which is not a credential the budget gateway carries: internal/runner judges an image only where the gateway carries the run's calls (checkImages, after gatewayOn), so a run with no gateway is never refused for the vision gap — it reaches a stage and spends, which is the one thing this check promises never to do. Set 'agent.auth: api-key' (or vertex, or cascade) in fugaro.yaml on the sandbox's default branch, committed and pushed — fugaro run reads the file at the ref it checks out, not this working tree (a repository the installation's credentials service serves is switched on by its job's environment instead, which a checkout read cannot see). Settle this and run the check again"
-    return 0
-    ;;
-  esac
   say "reading the run's own model path: fugaro validate --json, in ${SANDBOX}"
   run_bounded "$VALIDATE_TIMEOUT" validate "$SANDBOX" "$FUGARO_BIN" validate --json
   # validate exits 1 with its document whenever the file has any problem, the
@@ -695,7 +676,7 @@ step_gateway() {
   local refusal
   refusal=$(field "$SCRATCH/gateway.txt" provider_refusal)
   if [ -n "$refusal" ]; then
-    unmeasured gateway "fugaro validate --json refuses ${SANDBOX}'s configuration for the reason the run's own bootstrap would refuse it before it ever reached an image: ${refusal} The run's predicate is CheckProviderGateway's: a pin a provider serves is refused in every mode but enforce, and a run whose model calls do not go through the budget gateway resolves observe whatever the budget says (C1, R3). The setting is budget.mode, and it lives in the project config and its published policy: raise it there and run 'fugaro update', or run 'fugaro budget set --global --mode enforce' (it needs the global caps). A run with no gateway needs one beside it — agent.auth api-key, vertex or cascade; oauth is the one that carries none, and the mode alone changes nothing for it. Settle this and run the check again"
+    unmeasured gateway "fugaro validate --json refuses ${SANDBOX}'s configuration for the reason the run's own bootstrap would refuse it before it ever reached an image: ${refusal} The run's predicate is CheckProviderGateway's: a pin a provider serves is refused in every mode but enforce, and a run whose model calls do not go through the budget gateway resolves observe whatever the budget says (C1, R3). The setting is budget.mode, and it lives in the project config and its published policy: raise it there and run 'fugaro update', or run 'fugaro budget set --global --mode enforce' (it needs the global caps). A run with no gateway needs one beside it — a model credential the installation's credentials service serves, and the mode alone changes nothing for it. Settle this and run the check again"
     return 0
   fi
   fact gateway PASS "fugaro validate --json reports no provider-served pin the run's own gateway would refuse: whatever mode this project resolves, the run below reaches its vision refusal rather than ending config_invalid on the models first, which is the state this check measures"
@@ -1021,7 +1002,7 @@ plan() {
   say "CHECK 521 plan (dry run: nothing below is run, and no row in the block was measured)"
   say "  [offline] fugaro version and fugaro models use --help — the release ${RELEASE} gate: the build must carry agent.models.vision"
   say "  [network, read] fugaro doctor --json in ${SANDBOX} — the project this checkout belongs to, and the vision-coder sentence that is the premise (a text-only coder and no slot)"
-  say "  [network, read] git and fugaro config show --json in ${SANDBOX} — the checkout's fugaro.yaml against the default branch's (the run reads the ref's file, not this working tree, so an unpushed edit refuses the launch), and the credential it resolves: the bootstrap judges an image only where the gateway carries its calls, so a run whose agent.auth is none the gateway carries (oauth) is never refused for the vision gap and spends, and the check refuses to launch on it"
+  say "  [network, read] git and fugaro config show --json in ${SANDBOX} — the checkout's fugaro.yaml against the default branch's (the run reads the ref's file, not this working tree, so an unpushed edit refuses the launch), and the project layer it resolves over: a layer this check cannot read is a run it cannot predict, and it refuses to launch on it"
   say "  [network, read] fugaro validate --json in ${SANDBOX} — the run's own model path: a provider-served pin the run's gateway would refuse ends config_invalid on the models before any image, so the check refuses to launch on it and names the setting (budget.mode) and the command"
   say "  [network, FREE] fugaro run --repo ${SANDBOX}${RECIPE:+ --recipe ${RECIPE}} --json \"${TASK}\" — ONE sandbox run, refused at bootstrap before its first stage, followed with fugaro runs ls --json until it is terminal"
   say "  [network] fugaro cancel <run> --now — only if the run has not ended within ${RUN_TIMEOUT}s, and again from the exit trap: nothing this check launches outlives it"

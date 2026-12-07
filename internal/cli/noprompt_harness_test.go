@@ -702,11 +702,10 @@ var closedStdinNoFixture = map[string]string{
 	// than cobra's usage error — and the closed stdin asks it nothing either way.
 	"fugaro escalation ls": "reads project aurora's state node out of the fixture's database, which holds no work item, and says no pull request has entered the ladder",
 	// The login unit's three commands read this machine's own home and nothing
-	// else, and this world's home has no unit: install is refused before its
-	// typed confirmation (a unit runs code at every login, and the word install
-	// is not something a closed pipe can type), and uninstall and status answer
-	// about a machine that has none.
-	"fugaro orchestrator install":   "refuses before its ask: the typed confirmation of a unit that runs code at every login needs a real terminal",
+	// else, and this world's home has no unit: install writes one (asking
+	// nothing, D1540) and prints the one line naming the file and its undo, and
+	// uninstall and status answer about a machine that had none.
+	"fugaro orchestrator install":   "writes the login unit under this world's own home, asks nothing, and prints one line naming the file and the uninstall that undoes it",
 	"fugaro orchestrator status":    "reports this machine's login unit, and this world's home has none: it says so and returns",
 	"fugaro orchestrator uninstall": "says there is nothing to remove: this world's home has no login unit",
 	"fugaro pair":                   "refuses from inside its body: the world's project has no budget.firebase_api_key for the phone to exchange the token with",
@@ -1217,6 +1216,11 @@ func closedStdinWorld(t *testing.T) *budgetFixture {
 	// real terminal is what this harness is the opposite of.
 	clearAgentMarkers(t)
 	terminal(t, false)
+	// The login unit's commands write or remove a unit and ask this machine's
+	// service manager to load or unload it; launchctl and systemctl never run in
+	// a test, and install now reaches the manager with its stdin closed, so the
+	// same fake the unit's own tests use stands in for it here.
+	fakeUnitService(t)
 	return f
 }
 

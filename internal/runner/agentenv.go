@@ -197,11 +197,13 @@ func (r *run) resolveMixedStages(ctx context.Context) (map[string]string, error)
 		// the only ones of the run outside the ledger.
 		return nil, nil
 	}
-	if r.cfg == nil || r.cfg.Agent.Auth != "api-key" {
-		// The mix exists to give an api-key run a Claude review credential it
-		// otherwise has none of. Under oauth the keys keep the meaning the
-		// accounts design gives them, and that chain is not this one: a run
-		// under it holds one account, not a stage's.
+	// The run's model path, never the file's raw auth: the exec hold's value is
+	// read in one place (modelAuth), so no reader here can disagree with it
+	// (R8, D3764). The mix exists to give an api-key run a Claude review
+	// credential it otherwise has none of; under oauth the keys keep the
+	// meaning the accounts design gives them, and that chain is not this one:
+	// a run under it holds one account, not a stage's.
+	if r.modelAuth() != "api-key" {
 		return nil, nil
 	}
 	p, found, err := r.projectPolicy(ctx)

@@ -3273,8 +3273,13 @@ func TestSummaryAbsentFallsBack(t *testing.T) {
 	if !reflect.DeepEqual(a, z) {
 		t.Errorf("the row of a run with no summary:\n%+v\ndiffers from the row of one with:\n%+v", z, a)
 	}
-	if len(got.Warnings) != 0 || strings.Contains(errOut, runstore.SummaryName) {
-		t.Errorf("the listing warned about a run with no %s: %v (%q): a summary is a shortcut, and a run without one is not a fault", runstore.SummaryName, got.Warnings, errOut)
+	for _, w := range got.Warnings {
+		if strings.Contains(w, runstore.SummaryName) {
+			t.Errorf("the listing warned about a run with no %s: %v: a summary is a shortcut, and a run without one is not a fault", runstore.SummaryName, got.Warnings)
+		}
+	}
+	if strings.Contains(errOut, runstore.SummaryName) {
+		t.Errorf("the listing warned about a run with no %s: %q: a summary is a shortcut, and a run without one is not a fault", runstore.SummaryName, errOut)
 	}
 	// The run with no summary was read from its three objects, like every run
 	// before this object existed: the read of the summary itself found nothing

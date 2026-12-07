@@ -130,10 +130,9 @@ const (
 
 	// RT2's block (docs/model-credentials-routing/, D3182): the project's
 	// routing table. `fugaro update`'s migration writes a project's first table
-	// (MG2) and `fugaro routing set` edits one after that (RT5), which then
-	// registers these patterns and is why this label is not a claim that no
-	// command ever will.
-	reasonModelRouting = "a key of the local config's `model_routing` block: `fugaro update`'s migration writes a project's first table (MG2) and `fugaro routing set` edits one after that (RT5), and no settings command writes an entry"
+	// (MG2), `fugaro routing set` edits one after that (RT5), and
+	// `fugaro models add` writes the entry that routes the model it just added.
+	reasonModelRouting = "a key of the local config's `model_routing` block: `fugaro update`'s migration writes a table, and `routing set`/`models add` edit one"
 
 	// IM7 of docs/job-model/: the workflow-to-entry map. `fugaro update`'s
 	// migration writes it, one entry per workflow that carries an image
@@ -165,6 +164,7 @@ var settingsLabelRows = []settingsLabelRow{
 	{"build.service_account", labelPlumbing, "`fugaro setup` clears it as it converges, so a build runs as the installation's own account: no settings command writes it"},
 	{"compute_prices.*.gib_second_usd", labelFile, reasonPrice},
 	{"compute_prices.*.vcpu_second_usd", labelFile, reasonPrice},
+	{"credentials_service.repo_claim_deployed_at", labelPlumbing, "`fugaro setup` and `fugaro update` write it as they converge, once, from the release the installation's own tfvars leave the service on: when this machine first deployed a service that signs the repository claim"},
 	{"credentials_service.url", labelPlumbing, "`fugaro setup` writes it from the apply's outputs, since only the deployment knows the project number: the credentials service's Cloud Run URL"},
 	{"endpoints.api_keys", labelFakeEndpoint, reasonEndpoint},
 	{"endpoints.artifact_registry", labelFakeEndpoint, reasonEndpoint},
@@ -198,6 +198,7 @@ var settingsLabelRows = []settingsLabelRow{
 	{"locations.log_bucket", labelPlumbing, reasonLocations},
 	{"locations.rtdb", labelPlumbing, reasonLocations},
 	{"locations.secrets", labelPlumbing, reasonLocations},
+	{"orchestrator_daemon", labelPlumbing, "`fugaro setup` and `fugaro update` write it as they install or re-render the login unit: this machine's statement that this machine's one daemon drives this project"},
 	{"model_routing.*.chain.*.admit", labelPlumbing, reasonModelRouting},
 	{"model_routing.*.chain.*.kind", labelPlumbing, reasonModelRouting},
 	{"model_routing.*.chain.*.model", labelPlumbing, reasonModelRouting},

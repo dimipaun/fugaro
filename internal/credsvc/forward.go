@@ -1847,7 +1847,18 @@ func (s *Server) providerCall(ctx context.Context, w http.ResponseWriter, r *htt
 	// allow_data_to are what say which repositories may spend it. It is the
 	// same predicate the offering reads (providerRepoAllowed), so the route and
 	// the cascade cannot disagree about who a key serves.
-	canonical := sc.Repos()[id.Slug]
+	//
+	// The repository is the identity's signed claim where it names one and the
+	// scope's table where it does not (ResolveRepo, R1), and providerRepoAllowed
+	// re-checks the project's published admission on it here, per call (D3741,
+	// R3): a repository removed from allow_repos stops being served within the
+	// policy read's freshness.
+	canonical, err := ResolveRepo(id.Repo, id.Slug, sc.Repos(), reposAreAFence(sc))
+	if err != nil || canonical == "" {
+		s.refuseCall(ctx, w, id, purpose, "", "", StatusUnverified, ErrorUnverifiedRunIdentity,
+			"the run identity is not a run of the calling job's repository")
+		return
+	}
 	if _, why := providerRepoAllowed(shared, name, provider, canonical); why != "" {
 		s.refuseCall(ctx, w, id, purpose, "", "", StatusRequestRefused, ErrorProviderNotAllowed, requestRefused+why)
 		return
