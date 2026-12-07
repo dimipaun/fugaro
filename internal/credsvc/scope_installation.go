@@ -192,7 +192,7 @@ func aheadOfTheSharedParse(r *http.Request) bool {
 		return r.Header.Get(HeaderBuild) != ""
 	}
 	switch r.URL.Path {
-	case VerifyPath, BitbucketReadPath, GitHubReadPath, MergeMintPath, LabelPath, BuildTokenPath, BuildCredentialsPath, IssuePath, SlipPath, PoolDesignatePath, PersonalPoolPath, PersonalPoolGetPath, PauseCancelPath:
+	case VerifyPath, BitbucketReadPath, GitHubReadPath, MergeMintPath, LabelPath, BuildTokenPath, BuildCredentialsPath, IssuePath, SlipPath, PoolDesignatePath, PersonalPoolPath, PersonalPoolGetPath, PauseCancelPath, PauseResumePath, PauseRequestPath:
 		return true
 	}
 	if _, isIdentity := identitywire.RouteFor(r.URL.Path); isIdentity {

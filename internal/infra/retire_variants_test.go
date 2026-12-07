@@ -17,13 +17,11 @@ import (
 // token any more, and an installation still holding one converges: the spec
 // stops producing it and update retires it.
 //
-// The named-account axis is unreachable from a repository file, because the
-// retired agent.auth key resolves to vertex (X2), so the fixture sets the auth
-// the axis was planned under on the already-parsed config -- the shape the
-// axis's own tests used.
+// The named-account axis is unreachable from a repository file: the key that
+// named it is gone (X2), so the fixture is an ordinary repository and no job
+// is planned for an account of the allow-list.
 func TestNoJobPerAccount(t *testing.T) {
-	in := repoRootInputs(t, repoRootOAuthAgent)
-	in.Cfg.Agent.Auth = "oauth"
+	in := repoRootInputs(t, "")
 	if !slices.Contains(config.AllowedClaudeAccounts(in.LC.ClaudeAccounts, in.Repo), "bmb") {
 		t.Fatal("fixture bug: the local config names no Claude account this repository may use")
 	}
@@ -57,13 +55,13 @@ func TestNoJobPerAccount(t *testing.T) {
 		}
 	}
 
-	// WorkflowAccounts is NOT the job set, and this narrowing must not reach
+	// WorkflowAccounts is NOT the job set, and Repo's narrowing must not reach
 	// it: the credentials service's bundle readiness gate requires the bundle
 	// to hold a token for every account it names (init_credentials.go's
 	// credentialsBundleServes), because a launch may name another allow-listed
-	// account with --token and the service refuses a run whose account it
-	// holds no credential for -- so the accounts the allow-list admits are
-	// still its answer, and only Repo's jobs are the default account's.
+	// account with --token and the service refuses a run whose account it holds
+	// no credential for — so the accounts the allow-list admits are still its
+	// answer, and only Repo's jobs are the default account's.
 	if got := WorkflowAccounts(in.Cfg, in.LC, in.Repo); !slices.Contains(got, "bmb") {
 		t.Errorf("WorkflowAccounts = %v, want the allow-listed account bmb: the bundle readiness gate reads this list, and a repository whose bundle lacks that account's token would be recorded served", got)
 	}

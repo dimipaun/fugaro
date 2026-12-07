@@ -607,6 +607,10 @@ func runDoctor(cmd *cobra.Command, cloudOpts cloudOptions, dir string, pluginOnl
 	// What this release stops, beside the policy checks: the same lines the
 	// update prints before it changes anything (R8, doctorBudgetStopsChecks).
 	o.Checks = append(o.Checks, doctorBudgetStopsChecks(ctx, sel, lc)...)
+	// And the pause nothing brought back: the same walk the update's own note
+	// makes, from the one reading both take (pauseFigures), so the two lines a
+	// person meets — doctor's here and the update's before it acts — agree.
+	o.Checks = append(o.Checks, doctorPauseChecks(ctx, lc)...)
 	// The two dead values an older release left on a repository's default
 	// branch (U6b, R15) and what this release's credentials service stops, a
 	// Claude model a repository pins through a provider key (KS20, D3000,
@@ -2818,6 +2822,52 @@ func doctorBudgetStopsChecks(ctx context.Context, sel localcfg.Selection, lc *lo
 	return []doctorCheck{{ID: budgetStopsCheckID, Severity: "warning",
 		Problem: "this release is always a budget, and it stops something here: " + strings.Join(lines, "; "),
 		Fix:     "run `fugaro update` in your own terminal: it prints this list before it changes anything, rewrites what it can, and each line names the file, the node or the model that answers it"}}
+}
+
+// pauseOverdueCheckID is doctor's line about a pause nothing came back to: a
+// chain suspended past its resume instant with no run resuming it, which is the
+// state fifteen paused runs sat in on 2026-12-06 with no orchestrator running
+// and no command a person could run to bring one back (contract-pause
+// "Resuming", D3186 revisited).
+//
+// It is info and never a failure: nothing about the installation is broken, and
+// the one thing to do about it is a launch — which is why it is in
+// doctorActionableInfoIDs, where the default view prints it rather than counting
+// it in a pointer line.
+const pauseOverdueCheckID = "pause-overdue"
+
+// doctorPauseChecks is doctor's reading of this project's pauses: the ones past
+// pauseOverdue with nothing resuming them (pauseFigures, runs_prstate.go). It is
+// the walk `fugaro update` makes before it changes anything and `fugaro runs ls`
+// makes row by row, so the three surfaces cannot disagree about which pause is
+// stuck.
+//
+// Every failure here is silence and not a check: no database, no bucket, a
+// project this machine may not read, or a walk that answered nothing all leave
+// no line, because a doctor that failed on a pause it could not read would be
+// worse than one that says nothing — the pause is still there and the next
+// doctor names it.
+func doctorPauseChecks(ctx context.Context, lc *localcfg.Config) []doctorCheck {
+	_, db, err := budgetDBFor(ctx, lc)
+	if err != nil {
+		return nil
+	}
+	url := recordReadURL(lc)
+	if url == "" {
+		return nil
+	}
+	b, err := openRecordBucket(ctx, url)
+	if err != nil {
+		return nil
+	}
+	defer b.Close()
+	_, _, overdue := pauseFigures(ctx, b, db, nil, budgetNow())
+	if problem := pauseOverdueProblem(overdue); problem != "" {
+		return []doctorCheck{{ID: pauseOverdueCheckID, Severity: "info",
+			Problem: problem,
+			Fix:     "run `fugaro resume " + task.ShortRun(overdue[0].run) + "`"}}
+	}
+	return nil
 }
 
 // repoPluginPinCheckID and repoBudgetModeCheckID are the checks U6b adds

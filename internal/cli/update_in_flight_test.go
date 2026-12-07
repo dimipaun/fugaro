@@ -69,6 +69,13 @@ const (
 	inFlightRecipeText = "version: 1\nname: " + inFlightRecipeName + "\nsteps:\n  - review: { max_rounds: 1 }\n"
 )
 
+// pausedRunAt is the instant the service recorded the paused run's resume for,
+// in the pause the two overdue sub-tests plant: the run's own minute, so the
+// window a resumer scan covers (an hour under the instant) holds resumedRunID —
+// and weeks before any run of this suite, so the pause is one nothing brought
+// back in time.
+var pausedRunAt = time.Date(2026, 11, 9, 4, 29, 0, 0, time.UTC)
+
 // TestUpdateLeavesARunInFlightRunning: an installation one release behind,
 // updated while a run of its own repository is in flight. The update converges
 // — `fugaro update` stays the whole upgrade — the runs are named once and the
@@ -436,6 +443,31 @@ func TestUpdateCountsPausedRuns(t *testing.T) {
 		got := line(t, false, false)
 		if !strings.Contains(got, "1 run in flight") || strings.Contains(got, "paused") {
 			t.Errorf("the note says something about a pause over a machine holding none: %q", got)
+		}
+	})
+	// Requirement 5 of the resume work, from the door a person actually meets
+	// before anything changes: a pause past its grace that nothing has resumed
+	// is one line naming the command that brings the chain back, and a pause a
+	// run has already picked up is no line at all — the mark is what tells a
+	// chain the resident orchestrator never reached from one it did.
+	t.Run("a pause past its grace with nothing resuming it names the command", func(t *testing.T) {
+		r := newConvergeRig(t, v7Node())
+		startRunInFlight(t, r)
+		startPausedRunWith(t, r, false, runstore.StatusPaused, pausedRunAt)
+		got := inFlightLine(t, convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"}))
+		want := "1 paused run is past its resume time and nothing has resumed it, so run `fugaro resume " + task.ShortRun(pausedRunID) + "`"
+		if !strings.Contains(got, want) {
+			t.Errorf("the note does not name the pause nothing came back to:\n%q\nwant %q", got, want)
+		}
+	})
+	t.Run("and a pause a run resumed is not named", func(t *testing.T) {
+		r := newConvergeRig(t, v7Node())
+		startRunInFlight(t, r)
+		startPausedRunWith(t, r, false, runstore.StatusPaused, pausedRunAt)
+		startResumer(t, resumedRunID, pausedRunID)
+		got := inFlightLine(t, convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"}))
+		if strings.Contains(got, "fugaro resume") {
+			t.Errorf("the note tells a person to resume a pause a run has already picked up, and the service refuses that ask once the mark stands:\n%q", got)
 		}
 	})
 }
@@ -1292,6 +1324,36 @@ func publishRecord(t *testing.T, store *runstore.Store) {
 		records = map[string]string{}
 	}
 	records[store.Prefix()+"result.json"] = string(data)
+}
+
+// startResumer plants the run that took a pause up: a run of the fixture's
+// repository whose own task names the paused run under `resumes`, published
+// where the door's own bucket opener serves it. That task is the whole of what
+// makes a run a resumer (runstore.PauseMemberResumes, R17) — nothing reads the
+// run's record for it — so the file the scan lists by and the file it reads are
+// one write here.
+func startResumer(t *testing.T, id, paused string) {
+	t.Helper()
+	ctx := context.Background()
+	slug, err := task.Slug("github", "acme/app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := runStoreIn(t, ctx, slug, id)
+	spec := firstRunSpec(id)
+	spec.Branch, spec.PR = "fugaro/"+paused, 7
+	spec.PreviousRun, spec.Resumes = paused, paused
+	if err := store.CreateTask(ctx, spec); err != nil {
+		t.Fatalf("writing the resumer's task: %v", err)
+	}
+	data, err := store.ReadFile(ctx, "task.json")
+	if err != nil {
+		t.Fatalf("reading back the resumer's task to publish it: %v", err)
+	}
+	if records == nil {
+		records = map[string]string{}
+	}
+	records[store.Prefix()+"task.json"] = string(data)
 }
 
 // startPausedRunWith is startPausedRunInFlight over the status the run's own
