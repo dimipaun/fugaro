@@ -130,10 +130,16 @@ func PutResumeIndex(ctx context.Context, b *blob.Bucket, e ResumeIndexEntry) err
 // second JSON value or a value of the wrong type is refused) and then checked
 // against the name and the slug it was asked for. An entry that fails any of
 // those is nil and no error — the same answer as an absent one — and the
-// caller decides what to do about it; the strict decode is what makes a
-// member a newer release wrote fail closed rather than be read as this shape.
-// A read that failed for any other reason is returned: a bucket that refused
-// this one object is not an absent entry.
+// caller decides what to do about it.
+//
+// The writer is a launcher of this installation, and a newer release than this
+// reader is one of its writers, so the strict decode does refuse an entry that
+// release wrote. That is the safe direction here and not the trap CLAUDE.md
+// names: what a refused entry means is the absent one's, which every reader of
+// this index already handles — the pause is asked for again, and the
+// credentials service's once-only grant settles it (ResumeIndexEntry's own
+// note). A read that failed for any other reason is returned: a bucket that
+// refused this one object is not an absent entry.
 func ReadResumeIndex(ctx context.Context, b *blob.Bucket, slug, pausedRun string) (*ResumeIndexEntry, error) {
 	key, err := ResumeIndexPath(slug, pausedRun)
 	if err != nil {
