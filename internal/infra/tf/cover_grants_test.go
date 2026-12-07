@@ -301,6 +301,11 @@ func TestGrantRulesAreTheModules(t *testing.T) {
 	root := filepath.Join("..", "..", "..", "deploy", "terraform", "gcp", "modules")
 	blockRE := regexp.MustCompile(`(?s)\nresource "([a-z0-9_]+_iam_member)" "[a-z0-9_]+" \{(.*?)\n\}`)
 	roleRE := regexp.MustCompile(`"(roles/[A-Za-z0-9.]+)"`)
+	// A custom role granted by its literal path instead of through a variable
+	// (build_identity.tf spells the tag mover so that cover can read which role
+	// the plan grants): the type counts as granting a custom role, and the ID
+	// has to be one the modules create.
+	customRoleRE := regexp.MustCompile(`projects/[^"]*/roles/([A-Za-z0-9.]+)`)
 	used := map[string]map[string]bool{}
 	customUse := map[string]bool{}
 	n := 0
@@ -326,6 +331,12 @@ func TestGrantRulesAreTheModules(t *testing.T) {
 			}
 			if strings.Contains(body, "custom_role") || strings.Contains(body, "role_ids") || strings.Contains(body, "job_runner_role") {
 				customUse[typ] = true
+			}
+			for _, m := range customRoleRE.FindAllStringSubmatch(body, -1) {
+				customUse[typ] = true
+				if !slices.Contains(FugaroRoles, m[1]) {
+					t.Errorf("%s grants the custom role %s through %s, which the modules do not create", path, m[1], typ)
+				}
 			}
 		}
 		return nil

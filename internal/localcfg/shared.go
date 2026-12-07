@@ -52,7 +52,11 @@ const SharedVersion = 1
 // URL `fugaro run` puts on a job's environment, is the installation's fact and
 // not one machine's — the machine that launches is often not the machine that
 // opted in, and a local-only copy of it is exactly what goes missing (the
-// ledger item of PR #903). **batch: is published**, for the opposite reason: it is the
+// ledger item of PR #903) — its one local fact, the time this machine first
+// deployed a service that signs the repository claim (RepoClaimDeployedAt), is
+// cleared below: it dates one machine's update and not the installation's
+// service, and a published copy of it would stop every teammate whose Fugaro is
+// older than this release over a field it does not know. **batch: is published**, for the opposite reason: it is the
 // installation's own facts (design docs/compute-backend/spec.md §4.4, plan
 // 2026-10-19-compute-backend.md Task 8 step 2) — the image a run's job runs,
 // the machine type, the network and subnetwork its VMs are placed in, the
@@ -168,6 +172,14 @@ func (c *Config) Shared() *Config {
 	// and budget session name. ParseShared refuses the key besides, because a
 	// shared config carrying it was not written by the converge.
 	s.CloneURLs = nil
+	// The intake's own address is dropped here, and it is the sharpest of the
+	// local-only keys: it is where a person's token and value are sent (D3770),
+	// so a launcher who could write it into the runs bucket's shared file could
+	// name a host of its own and collect the token, which is replayable at the
+	// real intake for about an hour (SECURITY.md, F7). It is never published
+	// from its first release (R9), so a published file carrying it is not one
+	// this release wrote; ParseShared refuses the key besides.
+	s.Intake = nil
 	// Locations is local-only, and it is the one key here dropped for a
 	// reason that is not about who may write the runs bucket: the published
 	// copy decodes strictly, so a `locations:` key in it stops every teammate
@@ -387,6 +399,7 @@ func (c *Config) Shared() *Config {
 	s.WorkspaceShared = nil
 	s.Repos = withoutRepoLocalKeys(c.Repos)
 	s.ModelPrices = withoutCacheSpellings(s.ModelPrices)
+	s.CredentialsService = withoutRepoClaimDeployRecord(s.CredentialsService)
 	return &s
 }
 

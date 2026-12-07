@@ -8,6 +8,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/credsvc"
@@ -17,6 +18,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/mirror"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/runner"
+	"github.com/dimipaun/fugaro/internal/safetext"
 	"github.com/dimipaun/fugaro/internal/task"
 	"gopkg.in/yaml.v3"
 )
@@ -167,7 +169,7 @@ const stageAccountServedSince = "0.27.0"
 // It answers names rather than one yes/no because the question is each
 // repository's own (credentialsBundleServes, credentialsBundleReady): the
 // bundle holds every model credential of the installation, and which of them a
-// repository's runs may be served is its agent.auth's to say. One reading
+// repository's runs may be served is the routing table's to say. One reading
 // answers all of them, and that is what the memo is for.
 //
 // It is the service's OWN loader and never a second reading of the secret: the
@@ -198,8 +200,8 @@ const stageAccountServedSince = "0.27.0"
 // as the last reading wrote it, warns what failed, and fails no run.
 //
 // Nothing here reads the BUDGET backend or the node: the switch's other half,
-// the repository's agent.auth, is read where the spec is built, from the
-// checkout's own fugaro.yaml (infra.CredentialsServiceServes).
+// the repository's chain in the routing table, is read where the spec is built
+// (infra.CredentialsServiceServesChains).
 //
 // The second answer, record, is whether there is a reading to write down at
 // all, and it is false wherever the bundle was not read: a coding agent's
@@ -571,107 +573,45 @@ func (r *initRun) credentialsBundleReady(ctx context.Context, lc *localcfg.Confi
 }
 
 // credentialsBundleServes is whether the bundle holds what a run of THIS
-// repository needs the service to hand it: the credential its agent.auth calls
-// for, and the git credential its provider needs to open at all. It is the
-// readiness half of the switch (infra.CredentialsServiceServes) for the
-// repository door, which knows both.
+// repository needs the service to hand it: the git credential its provider
+// needs to open at all, the GitHub App key a GitHub run mints with, and every
+// provider entry the repository's config names (credentialsProviderEntries).
+// It is the readiness half of the switch for the repository door, which knows
+// the repository.
 //
-// The auth's own credential, and not "some model credential" (B2.3):
+// The switch is the routing table's arm alone
+// (infra.CredentialsServiceServesChains): a repository some chain of the
+// project's table may serve is one the service serves, and the release-1
+// bridge that read the retired key is gone. A repository no chain admits answers
+// false and keeps its mounts.
 //
-//   - the cascade may settle on any model credential the bundle holds, so one
-//     of them is enough — the run has nothing of its own to fall back on
-//     (D143).
-//   - `api-key` goes out on the project's Anthropic key, which the bundle
-//     serves under config.AnthropicSecret: a bundle holding only an account's
-//     token would serve an `api-key` repository nothing, and its job would
-//     still mount the key it was told to stop using.
-//   - `oauth` goes out on EVERY account its runs may be launched on, which is
-//     infra.WorkflowAccounts' answer for this repository — the accounts its
-//     allow-list admits, which is exactly the list this same run's own
-//     readiness check reads (credentialsBundleServes). All of them and not the
-//     one its fugaro.yaml happens to name: a launch may name another allow-listed
-//     account with `--token` (D2070 (a), the account being per workflow and
-//     per run), and the service refuses a run that declares an account the
-//     bundle holds no credential under — with no fallback to the token the
-//     job still mounts (D143), so a run that went out on its own mount before
-//     this release would halt instead. In the bundle an account IS its
-//     credential's name, resolved through this machine's aliases first: the
-//     bundle is keyed by the account a name stands for, and a name that is an
-//     alias would otherwise be held off for an account the bundle does hold.
-//
-// The git credential is the second half, and it is why the URL is not inert
-// (F29): a job handed the service's address opens its git provider KEYLESS
+// The GitHub App key is why the URL is not inert (F29): a job handed the
+// service's address opens its git provider KEYLESS
 // (internal/gitprov/providers/providers.go), so a GitHub repository whose
 // bundle holds no App key would lose the mint it needs to push and comment at
 // all — its job keeps the App key's mount, and reading the key itself is what
 // the address stops it doing. A Bitbucket repository needs nothing here: its
-// job reads its own token from its own mount, whatever the address says, and
-// the proxied path (B1.8, the node's own fact) is the one that takes the token
-// away.
+// job reads its own token from its own mount, whatever the address says.
 //
-// auth is read from the repository's own document and never from the record,
-// exactly as the switch reads it (CredentialsServiceServes), and accounts is
-// infra.WorkflowAccounts' answer for this repository — the accounts its jobs
-// exist for and its record names, so a launch on any of them is a run this
-// switch has to be able to serve. An auth the switch does not serve answers
-// false, and so does `vertex`: no release hands those a model credential.
-//
-// From KS13 the reading is R12's fact in FULL (R10): the credential the auth
-// calls for AND every provider entry the repository's config names, read
-// through credentialsProviderEntries, whose conditions are the bundle's
-// entries, the deployed service's release, and the allow-list the project
-// publishes. That is what makes `ready` the whole of what dropping a job's
-// model mounts requires — the release that takes a provider key's mount away
-// takes it only where the service already holds an entry for it, so no run is
-// left with neither (R5). Where the fact is false the mounts stay, and the
-// third answer says which condition it was: the caller prints it as R13's one
-// line, so the person reads the cause of the mounts that stayed rather than a
-// repository quietly left behind.
+// The provider entries are R12's first fact in FULL (R10): every provider
+// entry the repository's config names, read through credentialsProviderEntries,
+// whose conditions are the bundle's entries, the deployed service's release,
+// and the allow-list the project publishes. That is what makes `ready` the
+// whole of what dropping a job's provider mount requires. Where the fact is
+// false the mounts stay, and the third answer says which condition it was: the
+// caller prints it as R13's one line, so the person reads the cause of the
+// mounts that stayed rather than a repository quietly left behind.
 //
 // pol is the published node this run read (the repository door's own read,
 // init.go), which is R12's third condition: nil is a machine that read none,
 // and the line tells the two reasons apart (credentialsProviderEntries).
 func (r *initRun) credentialsBundleServes(ctx context.Context, lc *localcfg.Config, pol *projectpolicy.Policy, repo, auth string, accounts []string, provider string) (ready, record bool, why string) {
-	names, record := r.readCredentialsBundle(ctx, lc)
+	_, record = r.readCredentialsBundle(ctx, lc)
 	if !record {
 		return false, false, ""
 	}
-	// The line is about a repository the switch WOULD serve: a `vertex` one
-	// keeps every mount by its auth, as it always has, and a line for it on
-	// every update would be noise about a release that changed nothing for it.
-	served := auth == config.AuthCascade || slices.Contains(config.ServiceServedAuths, auth)
-	if served {
-		switch auth {
-		case config.AuthCascade:
-			if len(names) == 0 {
-				why = "the bundle holds no model credential at all"
-			}
-		case config.AuthAPIKey:
-			if !names[config.AnthropicSecret] {
-				why = fmt.Sprintf("the bundle holds no %s entry", config.AnthropicSecret)
-			}
-		case config.AuthOAuth:
-			// Every account and not any one of them: the record this run writes
-			// names them all, so the service would accept a run on the ones the
-			// bundle cannot serve — and hand it nothing where it holds its own
-			// mounted token (D143). An empty set answers no, which is the one
-			// answer a repository whose jobs name no account deserves.
-			if len(accounts) == 0 {
-				why = "no Claude account of this repository's allow-list is one its runs could be served under"
-			}
-			for _, account := range accounts {
-				resolved := account
-				if r2, _ := lc.ResolveAccount(account); r2 != "" {
-					resolved = r2
-				}
-				if !names[resolved] {
-					why = fmt.Sprintf("the bundle holds no token for account %s", account)
-					break
-				}
-			}
-		}
-	}
-	if why == "" && served && provider == gitprov.KindGitHub && !r.credsAppKey {
+	served := infra.CredentialsServiceServesChains(lc.CredentialsService != nil, infra.ChainPlanFor(lc, repo))
+	if served && provider == gitprov.KindGitHub && !r.credsAppKey {
 		why = "the bundle holds no GitHub App key, and a GitHub run mints its installation token there"
 	}
 	if why == "" && served {
@@ -746,23 +686,23 @@ func (e *initEngine) makeOnboardingRepoEntry() {
 // (docs/credentials-service/default-on.md, DON8's record, amended by the review
 // of 2026-11-07).
 //
-// The value is the SWITCH and not the bundle reading alone: the auth that
-// repository's runs are judged by is folded in, through the one predicate
-// (infra.CredentialsServiceServes), so a repository that is served and a
-// repository whose root was applied with the switch OFF are two different
-// records, which bare bundle readiness could not tell apart. The one state it
-// closes is the natural adoption order — an owner fills the bundle, runs
-// `fugaro update` while the checkout still says `agent.auth: oauth` (the
-// root is planned held off: mounts kept, no roles/run.invoker), and only then
-// commits the cascade. Under bare readiness that run recorded true, and the
-// next launch, reading the cascade live and the record as "ready", handed the
-// job the service's address while its account held no grant to knock with: the
-// provider then opens keyless for a mint Cloud Run refuses, and a `cascade` run
-// has no credential of its own to fall back to (D143). Folded in, the record
-// says what happened — this root's last apply was held off — the launch
-// withholds the address, the job keeps the mounts that apply kept, and the run
-// after the cascade is committed is the one that applies the root with the
-// switch on and records true.
+// The value is the SWITCH and not the bundle reading alone: the routing table's
+// arm that repository's runs are judged by is folded in, through the one
+// predicate (infra.CredentialsServiceServesChains), so a repository that is
+// served and a repository whose root was applied with the switch OFF are two
+// different records, which bare bundle readiness could not tell apart. The one
+// state it closes is the natural adoption order — an owner fills the bundle,
+// runs `fugaro update` while the repository's chain is not yet in the project's
+// routing table (the root is planned held off: mounts kept, no
+// roles/run.invoker), and only then publishes the chain. Under bare readiness
+// that run recorded true, and the next launch, reading the chain live and the
+// record as "ready", handed the job the service's address while its account
+// held no grant to knock with: the provider then opens keyless for a mint Cloud
+// Run refuses, and a served run has no credential of its own to fall back to
+// (D143). Folded in, the record says what happened — this root's last apply was
+// held off — the launch withholds the address, the job keeps the mounts that
+// apply kept, and the run after the chain is published is the one that applies
+// the root with the switch on and records true.
 //
 // It is the repository door's (repoEngine, init.go), and it runs before the
 // repository root's spec is built, so the plan that root makes and the record
@@ -801,7 +741,7 @@ func (e *initEngine) makeOnboardingRepoEntry() {
 // — which is what they are on every later run.
 //
 // The value is written false as well as true: a bundle that is later emptied —
-// or a checkout edited back to an auth the service does not serve — switches
+// or a checkout whose chain the project's table no longer routes — switches
 // the repository off again on the next run, and that is the fail-safe direction
 // (see writeRepoConfig). Recorded and not merely "on": since the review's
 // fourth round the field tells "no record" from a recorded false
@@ -811,19 +751,16 @@ func (e *initEngine) makeOnboardingRepoEntry() {
 // nothing-written case below is what keeps a machine that read nothing from
 // erasing theirs.
 //
-// auth is the repository's agent.auth as the RUN will read it, which is the
-// document the spec below is built from and not this working tree's
-// (deploymentConfig, repoEngine): the record has to be the answer the plan was
-// made with, and a record judged on a working tree the runs never see is the
-// same disagreement one edit away. accounts is infra.WorkflowAccounts' answer
-// for this repository — the accounts its jobs go out on, which is the same
-// list credentialsBundleServes reads, so the bundle has to hold every one of
-// them and not the one the document happens to
-// name: a launch may declare any of them (`--token`, D2070 (a)). mode is the
-// node's own budget mode as B1.8b reads it, and nothing here reads it: the
-// switch stopped taking a mode (AB15, D3009) — a repository whose runs have a
-// gateway is served on its auth and the bundle alone — and the argument stays
-// until I1 drops it with the constants.
+// auth and accounts are the arguments the switch used to take, and the record
+// no longer reads either: the switch is the routing table's arm now
+// (infra.CredentialsServiceServesChains), so what decides it is the repository's
+// chain in the project's published table and not the auth a document names. The
+// two arguments stay until RA27 drops them with the constants, so a caller that
+// still passes them is not a compile error. mode is the node's own budget mode
+// as B1.8b reads it, and nothing here reads it either: the switch stopped
+// taking a mode (AB15, D3009) — a repository whose runs have a gateway is
+// served on its chain and the bundle alone — and the argument stays until I1
+// drops it with the constants.
 //
 // Nothing is written where the bundle was not read (credentialsBundleServes's
 // second answer): in a coding agent's session or in a run's own process, whose
@@ -902,7 +839,7 @@ func (r *initRun) recordCredentialsServiceReady(ctx context.Context, lc *localcf
 			return
 		}
 	}
-	serves := infra.CredentialsServiceServes(installed, auth)
+	serves := infra.CredentialsServiceServesChains(installed, infra.ChainPlanFor(lc, repo))
 	// R12's two facts, recorded beside the switch and read from the same
 	// reading (KS19, F31, F44): the repository's provider keys are served, and
 	// its stage account is served. Each is written as the reading's answer and
@@ -949,56 +886,87 @@ func credentialsServiceProbe(lc *localcfg.Config, outs infra.InstallationOutputs
 	return &withBlock
 }
 
-// deploymentConfig is the checkout's resolved config as this run DEPLOYS the
-// repository root from: the same document with agent.auth taken from the
-// fugaro.yaml at the default branch — the file the runs of this repository
-// read — where the working tree would answer differently.
+// recordRepoClaimDeploy is R1's record (T13 of docs/credentials-identity-repo):
+// the time this machine's converge first found the installation served by a
+// release whose credentials service signs the repository claim, written into
+// the config's own credentials-service block (localcfg's
+// CredentialsService.RepoClaimDeployedAt).
 //
-// The switch (infra.CredentialsServiceServes) is judged on agent.auth, so a
-// plan that reads it from another document than the launch does is a job
-// deployed for one auth and launched for another. `fugaro update` reads
-// the working tree, which an uncommitted edit or a checkout parked on another
-// branch can leave saying oauth over a default branch that says cascade; the
-// launcher reads the file at the ref the run checks out (internal/cli/run.go's
-// launchFileConfig). Worktree oauth over a cascade default branch plans a root
-// that keeps the job's model mounts and grants its account no
-// roles/run.invoker, and the launch hands that job the service's address
-// anyway, which is the halt with no fallback D143 is about. The other
-// direction drops the mount and withholds the address, which leaves the job
-// with no model credential at all. The two answers have to come from one
-// document, and the document is the default branch's: the repository stage
-// already holds the working tree to it, byte for byte (init_repo_target.go's
-// readFugaroYAML comparison, "the engine reads the working tree: it must be
-// the default branch's file"), and it is the ref a run is cut from unless the
-// checkout is parked on another branch origin has (run_ref.go's newRunRef). A
-// run cut with --ref from a third branch whose own fugaro.yaml says something
-// else again is the case this cannot reach: no update can know which branch a
-// future run is cut from, and the default branch is the ref a plan can be held
-// to.
+// Its reader is the release that drops the repository table (T9): it refuses to
+// deploy until this time is older than the longest an identity minted without
+// the claim can live (169 h 5 min, F5), so a run in flight at the upgrade keeps
+// resolving through the table. What that needs of this record is that it is
+// never EARLIER than the truth, and both directions are defects the gate would
+// act on: a value that moved forward on every update would hold the table back
+// for as long as the installation is updated, and one written before the
+// service really carried the claim would let the table go while a run still
+// needs it. So it is written once, by the first converged run that sees the
+// service on a release that signs the claim, and every later run leaves it
+// where it is (writeConfig carries it forward, since the outputs the block is
+// rebuilt from carry no such fact).
 //
-// It is agent.auth alone that moves, and it moves for the whole deployment and
-// not only for the switch: agent.auth is also what decides which model
-// credential a job mounts and whether it is a Vertex one (infra's SecretMounts
-// and WorkflowAccounts), so a deployment planned for one auth and launched for
-// another is incoherent on those axes too. Nothing else is taken from the
-// default branch — the workflows, the secrets and the base branch this engine
-// deploys are the working tree's, as they have always been.
+// It is a tail step and not a line of the deploy that writes the block, for the
+// reason every step beside it is one: the block is written BEFORE the apply
+// that creates the service, so a record made there would date a deploy the
+// apply may never make, and a converge whose apply the person declined leaves
+// the block on disk either way. Both doors reach it, as they do recordLocations:
+// `fugaro setup` creates the installation whose service this dates, and
+// `fugaro update` is the command that keeps it true.
 //
-// A default branch this checkout cannot answer for — no remote-tracking ref,
-// no file at it, a file that does not resolve, or no project layer to resolve
-// it over — leaves the config exactly as it was, which is the fallback the
-// launcher's own read takes (launchFileConfig). In the converge door the two
-// documents are the same file anyway: the repository stage refuses a checkout
-// whose fugaro.yaml is not the default branch's before this engine runs.
-func deploymentConfig(ctx context.Context, root string, cfg *config.Config) *config.Config {
-	if cfg == nil || root == "" {
-		return cfg
+// Every failure is a warning and never a failed upgrade (the HARD RULE): a
+// record that could not be written is one the next `fugaro update` writes.
+func (e *initEngine) recordRepoClaimDeploy() {
+	r, o := e.r, e.r.o
+	// A run that planned applied nothing, and one whose stages left something
+	// for the person has not converged the installation: the record is the
+	// deploy's, and the next run that converges writes it (recordLocations'
+	// own guard).
+	if o.planOnly || len(r.res.LeftForYou) > 0 || r.res.Config == "" || e.lc == nil {
+		return
 	}
-	db := defaultBranchParse(ctx, root)
-	if db.cfg == nil || db.cfg.Agent.Auth == "" || db.cfg.Agent.Auth == cfg.Agent.Auth {
-		return cfg
+	// The service the installation runs, as this run's own tfvars leave it: a
+	// record made while the block still names an older image would date a
+	// service that does not sign the claim yet (moveCredentialsImage re-pins
+	// the block in the stage after the policy stage, so this reads what the
+	// whole run left). "Not known" — no workdir on this machine, no block, a
+	// reference an operator wrote by hand — is answered as no record rather
+	// than as an old one, which is the direction that cannot hurt: the gate
+	// refuses on an absent record, so a machine that cannot show one is a
+	// machine told to update first.
+	ver := releaseVersion()
+	_, image, ok := installationServiceRelease(e.lc)
+	if ver == "" || !ok || credentialsImageStale(ver, image) {
+		return
 	}
-	out := *cfg
-	out.Agent.Auth = db.cfg.Agent.Auth
-	return &out
+	path := r.res.Config
+	old, err := os.ReadFile(path)
+	if err != nil {
+		r.warn(fmt.Sprintf("the credentials service's first deploy was not recorded: %s", safetext.FieldErr(err)))
+		return
+	}
+	cur, err := localcfg.Parse(old)
+	if err != nil {
+		r.warn(fmt.Sprintf("the credentials service's first deploy was not recorded: %s", safetext.FieldErr(err)))
+		return
+	}
+	// An installation with no block has no service to date (writeConfig clears
+	// the block when the outputs carry none), and a block that already carries
+	// the record keeps it: this step is the only writer, and it writes once.
+	if cur.CredentialsService == nil || cur.CredentialsService.RepoClaimDeployedAt != "" {
+		return
+	}
+	stamp := time.Now().UTC().Format(time.RFC3339)
+	next := *cur
+	block := *cur.CredentialsService
+	block.RepoClaimDeployedAt = stamp
+	next.CredentialsService = &block
+	if err := r.writeLocalConfig(&next, path, old, true); err != nil {
+		r.warn(fmt.Sprintf("the credentials service's first deploy was not recorded: %s", safetext.FieldErr(err)))
+		return
+	}
+	// The line is the reason the file a person may open afterwards changed, so
+	// it is said exactly when it did — which is once in the installation's life
+	// (the guard above) — and it goes to the run's own writer, as the locations
+	// record's line beside it does.
+	fmt.Fprintf(r.w, "recorded %s as the first deploy of a service that signs the repository claim\n", stamp)
 }
