@@ -9,6 +9,7 @@ import (
 	"go/token"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"reflect"
 	"runtime"
 	"strconv"
@@ -1145,6 +1146,36 @@ func TestRunOnceTakesOneCycleAndReleasesTheLease(t *testing.T) {
 	}
 	if held.Held || held.Holder != "" {
 		t.Errorf("the lease still names %q after a --once run, and one cycle must not hold the id", held.Holder)
+	}
+}
+
+// TestOrchestratorDaemonRefusesTheSharedConfig: the daemon's own environment,
+// openDaemonEnv, must refuse a selection that fell back to the published shared
+// config by name at its head -- the same class the launch and pairing commands
+// refuse (F15, D3773). The daemon builds its env through openCloudFor, which --
+// unlike openCloud -- makes no selection and never set sel, so before this
+// refusal its launches ran with a zero Selection, every launch guard a no-op,
+// and the operator's own Google ID token went to the address that
+// bucket-editable file names (launch_identity.go, project_job.go).
+//
+// Mutation (run, restore): drop the refuseSharedSelection call from
+// openDaemonEnv -- the daemon opens the database and builds an env whose sel is
+// zero, so its launches do not refuse.
+func TestOrchestratorDaemonRefusesTheSharedConfig(t *testing.T) {
+	f := sharedEnd2End(t)
+	t.Chdir(gitCheckout(t, filepath.Join(f.dir, "app"), "version: 1\nproject: aurora\ngcp_project: proj-1234\n"))
+
+	env, lc, db, err := openDaemonEnv(context.Background(), cloudOptions{})
+	if err == nil {
+		t.Fatalf("the daemon started over a project selected from the shared config: env=%v lc=%v db=%v", env, lc, db)
+	}
+	if ExitCode(err) != ExitUserError {
+		t.Errorf("exit %d, want %d (a refusal, not an outage): %v", ExitCode(err), ExitUserError, err)
+	}
+	for _, want := range []string{"nothing was started", "shared config", "`--config <file>`"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal must carry %q: %v", want, err)
+		}
 	}
 }
 

@@ -67,10 +67,12 @@ func addCloudFlags(cmd *cobra.Command, o *cloudOptions) {
 type cloudEnv struct {
 	lc *localcfg.Config
 	// sel is what selected lc, set by openCloud and left zero by every other
-	// opener (a resident launcher's composed config, a test's own env): a
-	// selection from the published shared config is bucket-editable, and the
-	// launch and pairing paths that send a person's token or an endpoint to an
-	// address read out of it refuse by name (F15, D3773, selection_guard.go).
+	// opener (a resident launcher's composed config, a test's own env, the
+	// orchestrator daemon, which refuses a shared selection at its head rather
+	// than carrying one): a selection from the published shared config is
+	// bucket-editable, and the launch and pairing paths that send a person's
+	// token or an endpoint to an address read out of it refuse by name (F15,
+	// D3773, selection_guard.go).
 	sel    localcfg.Selection
 	bucket *blobx.Bucket
 	be     backend.Backend

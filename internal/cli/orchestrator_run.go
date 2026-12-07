@@ -112,6 +112,40 @@ func newOrchestratorRunCmd() *cobra.Command {
 	return cmd
 }
 
+// openDaemonEnv is the cloud environment the daemon launches through, and the
+// budget database it holds its lease on. It is openBudget (openBudgetDB then
+// checkDBProject) with one refusal in front of the database: the daemon builds
+// its env through openCloudFor, which — unlike openCloud — makes no selection
+// and leaves the env's sel zero, so a launch from a project whose config fell
+// back to the published shared config would send the operator's own token to an
+// address read out of that bucket-editable file, every launch guard a no-op
+// (launch_identity.go, project_job.go, selection_guard.go). The selection is
+// refused by name before anything is opened (F15, D3773).
+func openDaemonEnv(ctx context.Context, o cloudOptions) (*cloudEnv, *localcfg.Config, *rtdb.Client, error) {
+	if err := refuseHTTP2Debug(os.Getenv); err != nil {
+		return nil, nil, nil, err
+	}
+	sel, lc, err := selectProject(ctx, o)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if err := refuseSharedSelection(sel, "started"); err != nil {
+		return nil, nil, nil, err
+	}
+	lc, db, err := budgetDBFor(ctx, lc)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if err := checkDBProject(ctx, db, lc); err != nil {
+		return nil, nil, nil, err
+	}
+	env, err := openCloudFor(ctx, lc)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return env, lc, db, nil
+}
+
 func runOrchestratorRun(cmd *cobra.Command, o *orchestratorRunOptions) error {
 	ctx := cmd.Context()
 	if o.interval <= 0 {
@@ -126,15 +160,11 @@ func runOrchestratorRun(cmd *cobra.Command, o *orchestratorRunOptions) error {
 	if o.interval > orchestrator.LeaseTTL {
 		return userErr("--interval takes a wait no longer than the lease this daemon holds (%s), and %s is longer", orchestrator.LeaseTTL, o.interval)
 	}
-	lc, db, err := openBudget(ctx, o.cloudOptions)
+	env, lc, db, err := openDaemonEnv(ctx, o.cloudOptions)
 	if err != nil {
 		return err
 	}
 	id, err := orchestratorIDFor(lc, o.name)
-	if err != nil {
-		return err
-	}
-	env, err := openCloudFor(ctx, lc)
 	if err != nil {
 		return err
 	}
