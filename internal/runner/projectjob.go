@@ -1281,33 +1281,32 @@ func (r *run) policyCloneURL(ctx context.Context, kind, where string) (string, e
 // environment — CLOUD_RUN_JOB is the platform's and cannot be written, but the
 // selection the run acts on is its own task.json, a bucket object the launcher
 // writes and other things can too — so a run must never hold a credential its
-// own configuration did not choose, nor be a credential-less OAuth run, merely
-// because some other process said so. It is called once the run's own config is
-// resolved (runner.go), since agent.auth is what says which credential this run
-// is; the job identity and the policy come from admissionCheck, which runs
-// before any git credential exists.
+// own configuration did not choose merely because some other process said so.
+// It is called once the run's own config is resolved (runner.go); the job
+// identity and the policy come from admissionCheck, which runs before any git
+// credential exists.
 //
-// Four rules, and each is a way for the job and the run to disagree:
+// auth is the run's own configuration's auth, handed in by runner.go and not
+// read here: this door is the arm a `vertex` file takes (R1), and a cloud run
+// reads no auth at all. RA27 deletes the parameter.
+//
+// Three rules, and each is a way for the job and the run to disagree:
 //
 //   - the job holds one account's token, or none (config.ProjectJobTokenAccount
 //     on the profile the job's name pins — the same join the launcher and the
 //     deployer make). A job holding no token is the no-account job of a profile
-//     that does not list `default`: an OAuth run there would start with no
-//     credential at all, so it is refused rather than left to run against an
-//     API key the job may not even carry — the run's own auth is oauth, and
-//     agent.BuildEnv refuses to write ANTHROPIC_API_KEY for it
-//     (internal/agent), so the alternative to refusing is a run with nothing
-//     to authenticate with;
-//   - a run that is not an OAuth run selects no account, so it may only be in
-//     the profile's no-account job: a non-OAuth run in an account job would
-//     hold that account's token while its own configuration asks for another
-//     credential entirely;
-//   - an OAuth run may only be in the job of the account its own configuration
-//     selected (the default account and no selection are the same selection,
-//     and ride the no-account job, D5);
-//   - and that account's own policy list must cover this repository: the token
-//     is the account's blast radius (§6.1), and accounts.<name>.allow_repos is
-//     the per-repository decision of which runs may use it (D3).
+//     that does not list `default`, which is admitted: the run reaches its
+//     model by the path its own configuration walks, and the job has no
+//     credential for it to disagree with;
+//   - a project job holds one account's token and no other, and a run's own
+//     configuration names no account — so a job whose name carries one (the
+//     account job its own token rides) is refused: the run would hold a
+//     credential its own configuration does not use;
+//   - and the profile's no-account job may still carry the default account's
+//     token (D5), so that token's own policy list must cover this repository:
+//     the token is the account's blast radius (§6.1), and
+//     accounts.<name>.allow_repos is the per-repository decision of which runs
+//     may use it (D3).
 //
 // A run in a per-repository job is not this check's business: the job's name is
 // its workflow and carries no account (JX9), the job mounts exactly the
@@ -1320,7 +1319,7 @@ func (r *run) policyCloneURL(ctx context.Context, kind, where string) (string, e
 // and every credential a run of it uses is the credentials service's, chosen per
 // run from the run's own identity (RS1, F4). Reading the axis anyway would
 // compare the run's own credential against an empty account segment that names
-// no job and admit an OAuth run onto a container that holds no token.
+// no job, and refuse a run of a job that is doing what it was deployed to do.
 //
 // A run in a review-only variant is the review arm's
 // (checkProjectReviewJobAccount), and it is asked before the published policy is
@@ -1370,24 +1369,19 @@ func (r *run) checkProjectJobAccount(ctx context.Context, auth string) error {
 	if err != nil {
 		return fmt.Errorf("this run is in the project job %s: %w", job.name(), err)
 	}
-	account, oauth := "", auth == "oauth"
-	if oauth {
-		account = claudeAccountOf(r.spec.OAuthToken)
-	}
 	tokenAccount, serves := config.ProjectJobTokenAccount(pr.JobProfile, job.Account)
 	if !serves {
-		// The job holds no Claude token at all. A non-OAuth run is the run that
-		// job is for; an OAuth one has nothing to authenticate with.
-		if oauth {
-			return fmt.Errorf("this run's own credential is the Claude OAuth account %q, and this run is in the project job %s, which holds no Claude token: the job profile %q serves no such account on it — the account's token is mounted into the job of that account and no other, and the profile's no-account job mounts one only when the profile lists %q (config.ProjectJobTokenAccount) — so this run would start with no credential at all. The run stops rather than authenticating as something its own configuration did not choose or falling back to an API key: agent.auth is oauth, and this release writes no API key for one (agent.BuildEnv). The fix is the launcher's: an OAuth run is only launched onto the job of the account its own credential selects. This run's job is the no-account job of the profile %s",
-				selectedName(r.spec.OAuthToken), job.name(), job.Profile, config.DefaultClaudeAccount, job.Profile)
-		}
+		// The job holds no Claude token at all: the no-account job of a profile
+		// that does not list `default`, which is the run this door admits.
 		return nil
 	}
-	if account != job.Account {
-		return fmt.Errorf("this run is in the project job %s, whose container holds the Claude account %q's token (%s, mounted as CLAUDE_CODE_OAUTH_TOKEN) for every run of it, and the run's own credential is not that account's: agent.auth is %q and the task selects %q (the default account and no selection are the same selection). A project job holds one account's token and no other, and the platform mounts it before the run starts, so this run would hold a credential its own configuration does not use — and would use the account's token for whatever the run does. The run stops rather than running as an account its own configuration did not choose. The fix is the launcher's: a run is only launched onto the job of the account it selects",
+	if job.Account != "" {
+		// A run's own configuration names no account (R1: the vertex arm), so
+		// nothing it holds says it is the job's account's. The selection in the
+		// refusal is what the launcher acted on, and the fix is the launcher's.
+		return fmt.Errorf("this run is in the project job %s, whose container holds the Claude account %q's token (%s, mounted as CLAUDE_CODE_OAUTH_TOKEN) for every run of it, and the run's own credential is not that account's: the task selects %q (the default account and no selection are the same selection). A project job holds one account's token and no other, and the platform mounts it before the run starts, so this run would hold a credential its own configuration does not use — and would use the account's token for whatever the run does. The run stops rather than running as an account its own configuration did not choose. The fix is the launcher's: a run is only launched onto the job of the account it selects",
 			job.name(), tokenAccount,
-			config.ClaudeAccountSecret(tokenAccount), auth, selectedName(r.spec.OAuthToken))
+			config.ClaudeAccountSecret(tokenAccount), selectedName(r.spec.OAuthToken))
 	}
 	acc, ok := p.Accounts[tokenAccount]
 	if !ok {
@@ -1507,76 +1501,29 @@ func mountedModelEnv(env []string) bool {
 // credential of it is the service's, chosen per run from the run's own identity
 // (RS1, F4), and the account axis names no job for it.
 //
-// auth is the run's own configuration's auth, handed in by the caller
-// (checkProjectJobAccount's own argument) rather than read here: this arm is
-// asked before the run's configuration is resolved, so r.modelAuth answers ""
-// — and the two arms that ask it disagreeing about a run's model path is
-// exactly what this door exists to prevent.
-//
-// The coding arm's three rules are each refused for a reason that does not hold
-// here, and the first is what this arm exists for:
+// The coding arm's rules are each refused for a reason that does not hold here,
+// and the first is what this arm exists for:
 //
 //   - The job holds no Claude token, so the account axis has nothing to be
 //     about. The axis is a statement about the token a job mounts
 //     (config.ProjectJobTokenAccount), and the class's mounts are exactly what
 //     the service took away — so comparing the run's own credential against
 //     the job's account would refuse every run of a job that is doing what it
-//     was deployed to do, and admitting the comparison would be reading an
-//     account name to choose a credential the container does not hold. Which
-//     credential serves a call is the credentials service's answer now, walked
-//     from the project's routing table (R2: the in-job gateway holds no key and
-//     no table), and this door reads neither agent.auth nor an account name to
-//     choose one.
+//     was deployed to do. Which credential serves a call is the credentials
+//     service's answer now, walked from the project's routing table (R2: the
+//     in-job gateway holds no key and no table).
 //   - The account's allow_repos list is not read either, for the same reason:
 //     it is the bound on a token's blast radius (D3), and there is no token
 //     here. Which repositories may reach which credential is the table's
 //     admissions, which the service refuses a call by.
-//   - What is left is the one thing that can still be wrong, and the one thing
-//     this arm refuses over: a run with no way to a model at all. The job holds
-//     no credential, so a run whose model path reaches neither the credentials
-//     service nor a credential that is not a mount would die at its first model
-//     call with nothing to fall back on (G17, D143). The refusal names the job
-//     and the run's own auth and is the launcher's to fix, because what decides
-//     whether a job is served at all is the profile's switch — one repository
-//     cannot take a shared job off it.
-//
-// A run whose auth is vertex is admitted without the service and is not an
-// exception to the rule above: Vertex is the installation's own identity, the
-// job's GCP service account, and it is no mount — the class never took it away
-// and the service serves no such credential (config.IsSharedJobServedModelEnv
-// holds a provider's key back for the same reason, and Vertex is not even a
-// key).
+//   - And the run is admitted, which is the arm a `vertex` file takes (R1): a
+//     run of a served job reaches its model by the path its own configuration
+//     walks — the service's address in the execution's environment, or the
+//     job's own GCP identity — and a run that reaches neither is refused
+//     upstream instead (noAuthRefusal), with the sentence that names the fix
+//     the launcher has.
 func (r *run) checkProjectJobServed(job jobTriple, auth string) error {
-	if r.servedModelPath(auth) || auth == "vertex" {
-		return nil
-	}
-	return fmt.Errorf("this run is in the project job %s, which the credentials service serves: its container mounts none of the model credentials that class covers, so a run of it reaches a model through the service or not at all, and this run's model path reaches neither — agent.auth is %q, and the execution's environment carries no %s for the service. The fix is the launcher's: a run on a served job is handed the service's address, and which profiles are served at all is the deployer's own answer for the profile (B5.7), read from the repositories' records and not from this run. The run stops before the agent starts rather than reaching its first model call with no credential",
-		job.name(), auth, credentialsServiceURLEnv)
-}
-
-// servedModelPath is serviceModelPath asked with the auth given rather than
-// read from the run's configuration: the same arms, at the one point where the
-// configuration is not resolved yet (checkProjectJobAccount is handed
-// cfg.Agent.Auth for that reason, and modelAuth answers "" before r.cfg is set).
-//
-// The two must answer one rule, and the switched half is written once
-// (switchedAuth, which serviceSwitched calls): a run's model calls reach the
-// credentials service when its auth is one the service serves and this job
-// carries the service's URL (B2.2), when its auth is the cascade (the service
-// is the whole of that path), or when the run is a review class run, whose path
-// is spelled cascade (reviewClassRun) — and never in a local invocation, which
-// has no path to a private service (D149).
-//
-// The cascade and the class are admitted without the URL on purpose, exactly as
-// serviceModelPath admits them: a job that carries none is a run the gateway
-// refuses with the refusal that names the missing address and the fix
-// (serviceUpstream), which is a better sentence than this door could write for
-// a run whose credential is not the file's at all.
-func (r *run) servedModelPath(auth string) bool {
-	if r.d.Local {
-		return false
-	}
-	return r.switchedAuth(auth) || auth == config.AuthCascade || r.reviewClassRun()
+	return nil
 }
 
 // allowReposSource is where an account's policy list is derived from at publish

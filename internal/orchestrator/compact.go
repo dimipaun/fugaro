@@ -49,16 +49,34 @@ type CompactDrop struct {
 var compactKinds = []string{"decisions", "items", "intents", "facts", "archived"}
 
 // CompactReport is what one compaction dropped and what it cost: the bytes
-// before and after, whether the node reached CompactTarget, and the drops by
-// kind. Reached is false when even dropping everything droppable left the node
-// over target — a node whose work in flight, open questions and protected
-// intents are themselves past the target — which is the fail-closed answer and
-// not an error: the compaction still drops what it can.
+// before and after, whether the node reached CompactTarget, the drops by kind,
+// and the items it aged out of the live work list. Reached is false when even
+// dropping everything droppable left the node over target — a node whose work
+// in flight, open questions and protected intents are themselves past the
+// target — which is the fail-closed answer and not an error: the compaction
+// still drops what it can.
 type CompactReport struct {
 	Before  int           `json:"before"`
 	After   int           `json:"after"`
 	Reached bool          `json:"reached"`
 	Dropped []CompactDrop `json:"dropped,omitempty"`
+	Aged    []AgedItem    `json:"aged,omitempty"`
+	// Section is the section holding the most bytes of a node the compaction
+	// could not bring under target, so `reached: false` comes with where the
+	// room has to come from rather than only that there is none. It is empty
+	// when the node reached the target.
+	Section string `json:"section,omitempty"`
+}
+
+// AgedItem is one item a compaction aged out of the live work list: what it
+// was, the run that last worked it, and the phase it stopped in. The report
+// keeps it so the daemon can write the one audit line that leaves the item
+// findable in `fugaro orchestrator events` after the work list has forgotten
+// it, which is the promise the aging rule makes a person.
+type AgedItem struct {
+	ID      string `json:"id"`
+	RunID   string `json:"run,omitempty"`
+	Outcome string `json:"outcome"`
 }
 
 // Compact returns s with its history aged out until the node is under
@@ -74,10 +92,12 @@ type CompactReport struct {
 //     should stop at the first state that fits (shrinkOne).
 //
 // Nothing here drops what Retain and shrink never drop: an open decision a
-// person still owes an answer to, a running or approved item, a protected
-// intent, a resolved decision inside the call-count day, and the goal. A node
-// that carries nothing but those stays over target, and Report.Reached says so
-// rather than the loop dropping work a run needs.
+// person still owes an answer to, an item something still waits on — a running
+// or blocked one, one an approval stands on, one a dependent names, one that
+// stopped inside its grace — a protected intent, a resolved decision inside the
+// call-count day, and the goal. A node that carries nothing but those stays
+// over target, and Report.Reached says so rather than the loop dropping work a
+// run needs.
 func Compact(s State, now time.Time) (State, CompactReport) {
 	rep := CompactReport{Before: stateBytes(s)}
 	if rep.Before <= CompactTarget {
@@ -155,16 +175,67 @@ func compacted(orig, s State, rep CompactReport, dropped map[string]int) (State,
 		// this is what keeps that fence honest.
 		rep.After = rep.Before
 		rep.Reached = rep.Before <= CompactTarget
+		if !rep.Reached {
+			rep.Section = BiggestSection(orig).Name
+		}
 		return orig, rep
 	}
 	rep.After = stateBytes(s)
 	rep.Reached = rep.After <= CompactTarget
+	if !rep.Reached {
+		rep.Section = BiggestSection(s).Name
+	}
 	for _, kind := range compactKinds {
 		if n := dropped[kind]; n > 0 {
 			rep.Dropped = append(rep.Dropped, CompactDrop{Kind: kind, Count: n})
 		}
 	}
+	if dropped["items"] > 0 {
+		rep.Aged = agedBetween(orig.WorkItems, s.WorkItems)
+	}
 	return s, rep
+}
+
+// agedBetween is the items the compaction took out of the work list, in the
+// order they stood in it, so the report names them and the audit can record
+// each one. It is a diff rather than a by-product of the passes because both
+// the retention pass and the shrink step drop items, and only the list they
+// left behind says which.
+func agedBetween(before, after []WorkItem) []AgedItem {
+	kept := make(map[string]struct{}, len(after))
+	for _, w := range after {
+		kept[w.ID] = struct{}{}
+	}
+	var aged []AgedItem
+	for _, w := range before {
+		if _, ok := kept[w.ID]; ok {
+			continue
+		}
+		aged = append(aged, AgedItem{ID: w.ID, RunID: w.RunID, Outcome: string(w.Phase)})
+	}
+	return aged
+}
+
+// AgedTransition is the audit log's transition for one item a compaction aged
+// out of the live work list. The item's own name is the subject, so the derived
+// id (EntryID) is one key per item: a person finds the item in
+// `fugaro orchestrator events` after the work list has forgotten it.
+const AgedTransition = "aged-out"
+
+// AgedEntries is the audit entries one compaction's aged-out items leave: one
+// line per item, naming the item, the run that last worked it and the phase it
+// stopped in, so a person reading the log can still account for every item the
+// live list no longer carries.
+func (r CompactReport) AgedEntries() []Entry {
+	entries := make([]Entry, 0, len(r.Aged))
+	for _, a := range r.Aged {
+		text := fmt.Sprintf("%s aged out of the work list: %s, run %s", a.ID, a.Outcome, a.RunID)
+		if a.RunID == "" {
+			text = fmt.Sprintf("%s aged out of the work list: %s", a.ID, a.Outcome)
+		}
+		entries = append(entries, Entry{Subject: a.ID, Transition: AgedTransition, Text: text})
+	}
+	return entries
 }
 
 // compactTransition is the audit line's transition prefix for a compaction; the

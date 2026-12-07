@@ -6587,12 +6587,19 @@ it running (fugaro setup installs it).
 One process drives one orchestrator: the project's own unless --name
 names one of its named ones, whose id is `<project>~<name>`.
 
+--all drives the same id for every project of this machine that opts in
+(orchestrator_daemon in the project config), one loop each: it is what the
+login unit runs, so adding or removing a project is a config edit and never
+a unit, and one project's bad config or panic is a line rather than this
+process's exit.
+
 Usage: `fugaro orchestrator run`
 
 Flags:
 
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
+| `--all` | bool | `false` | no | serve every project of this machine that opts in (its project config's orchestrator_daemon), one loop each, instead of the one project the flags select: this is what the login unit runs |
 | `--binary` | string | "" | no | the stable path of the fugaro binary the login unit names: the daemon exits cleanly when the version there differs from this process |
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
 | `--decide` | bool | `false` | no | wake the decision agent on the judgement cases code cannot decide (a run out of retries, an attempt that never started, a result no phase reads): each judgement is a model call on your own Claude login |
@@ -6681,9 +6688,11 @@ unit takes away code that runs at every login rather than adding it, and
 `fugaro orchestrator install` writes it back after its own typed
 confirmation.
 
-One unit per orchestrator, so --name removes the unit of one of the
-project's named orchestrators and no --name removes the project's own;
-the others are left running either way.
+One unit per name, so --name removes the named one's unit and no --name
+the project's own; a unit of another name is left running. The daemon a
+unit starts serves every project this machine opts in, so removing one
+stops that daemon for all of them; `fugaro orchestrator install` writes
+the unit back.
 
 Nothing else is touched: the project's orchestrator state, its lease and
 its audit log are in the database and not in the unit, `fugaro orchestrator

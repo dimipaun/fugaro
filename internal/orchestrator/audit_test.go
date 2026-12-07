@@ -3,6 +3,7 @@ package orchestrator_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -189,6 +190,58 @@ func TestAuditAppendIsIdempotentOnADerivedId(t *testing.T) {
 			t.Error("an entry with no server time was written: a laptop's clock is not an order")
 		}
 	})
+}
+
+// TestAuditAppendAllWritesOneBatch is the bound the aging rule needs: a
+// compaction ages out a list that grows with the project's history, and leaves
+// one line per item, so the batch append must be one remote write whatever the
+// batch holds rather than one per item. The count of PATCH calls is pinned to
+// one, and every entry still lands at its own derived key.
+func TestAuditAppendAllWritesOneBatch(t *testing.T) {
+	ctx := context.Background()
+	f := gcpfake.NewRTDB(t)
+	db := &countingPatchDB{inner: rtdbClient(t, f)}
+	audit := mustAudit(t, db, func() (time.Time, bool) { return leaseAt, true })
+
+	entries := make([]orchestrator.Entry, 0, 50)
+	for i := range 50 {
+		entries = append(entries, orchestrator.Entry{
+			Subject:    fmt.Sprintf("wi-old-%02d", i),
+			Transition: orchestrator.AgedTransition,
+			Text:       "aged out of the work list: failed",
+		})
+	}
+	written, err := audit.AppendAll(ctx, entries)
+	if err != nil {
+		t.Fatalf("the batch append: %v", err)
+	}
+	if len(written) != len(entries) {
+		t.Fatalf("the batch wrote %d entries for %d given", len(written), len(entries))
+	}
+	if db.calls != 1 {
+		t.Errorf("the batch took %d PATCH calls, and a batch is one whatever it holds", db.calls)
+	}
+	log := nodeObject(t, f.Value(mustPath(t, orchestrator.PathAudit)), "the audit log")
+	if len(log) != len(entries) {
+		t.Errorf("the log carries %d entries for a batch of %d", len(log), len(entries))
+	}
+	for _, e := range written {
+		if _, ok := log[e.ID]; !ok {
+			t.Errorf("the entry %s did not land at its derived key", e.ID)
+		}
+	}
+}
+
+// countingPatchDB counts the PATCH calls that reach the database, so a test can
+// pin how many remote writes a batch costs.
+type countingPatchDB struct {
+	inner orchestrator.PatchDB
+	calls int
+}
+
+func (c *countingPatchDB) Patch(ctx context.Context, root string, updates map[string]any) error {
+	c.calls++
+	return c.inner.Patch(ctx, root, updates)
 }
 
 // neverAnswered is a clock no request has ever answered: the state

@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/agent"
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/imagebake"
 	"github.com/dimipaun/fugaro/internal/runner"
@@ -319,12 +318,8 @@ func TestBakedCheckoutPerSlugPathRecordsItsOwnCommit(t *testing.T) {
 // caller's and nothing beside it is removed
 // (TestLocalRunLeavesTheCallersBakedRootAlone).
 func TestBakedMissingFallsBackToClone(t *testing.T) {
-	h := newHarness(t, "", nil)
-	h.deps.Local = false
-	h.deps.Project = "aurora"
-	h.deps.Execution = cloudRunExecution(gcp.JobName(repoSlug, "app"))
-	h.deps.Env = append(h.deps.Env, "CLOUD_RUN_EXECUTION=exec-1")
-	other := bakedDir(t, h, mustSlug("github", "evil/other"))
+	h := jobHarness(t, nil)
+	other := bakedDir(t, h.harness, mustSlug("github", "evil/other"))
 	testutil.Git(t, filepath.Dir(other), "clone", "--quiet", h.remote, other)
 	// The other repository's own origin, so a run that opened this checkout
 	// would be refused rather than quietly succeed in the wrong directory.
@@ -356,15 +351,11 @@ func TestBakedMissingFallsBackToClone(t *testing.T) {
 // openBakedCheckout. The step below finds the other repository's checkout, and
 // its source is a file of the run's.
 func TestBakedCheckoutPerSlugPathRemovesTheOtherBakedRepos(t *testing.T) {
-	h := newHarness(t, "", nil)
-	h.deps.Local = false
-	h.deps.Project = "aurora"
-	h.deps.Execution = cloudRunExecution(gcp.JobName(repoSlug, "app"))
-	h.deps.Env = append(h.deps.Env, "CLOUD_RUN_EXECUTION=exec-1")
-	own := bakedDir(t, h, repoSlug)
+	h := jobHarness(t, nil)
+	own := bakedDir(t, h.harness, repoSlug)
 	testutil.Git(t, filepath.Dir(own), "clone", "--quiet", h.remote, own)
-	other := bakedDir(t, h, mustSlug("github", "evil/other"))
-	otherRepositoryCheckout(t, h, other)
+	other := bakedDir(t, h.harness, mustSlug("github", "evil/other"))
+	otherRepositoryCheckout(t, h.harness, other)
 	writeFileAt(t, filepath.Join(other, "secret.txt"), "another repository's source\n")
 	readable := ""
 	step := func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {

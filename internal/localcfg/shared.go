@@ -357,6 +357,13 @@ func (c *Config) Shared() *Config {
 	// guardrails. ParseShared refuses the key besides, because a shared config
 	// carrying it was not written by the converge.
 	s.Orchestrator = nil
+	// OrchestratorDaemon is dropped for one key over's reason: whether this
+	// machine runs a daemon for the project is this machine's own statement
+	// about its own login, and a launcher who could write it into the runs
+	// bucket's shared file would be turning every teammate's daemon on or off
+	// for the project. ParseShared refuses the key besides, because a shared
+	// config carrying it was not written by the converge.
+	s.OrchestratorDaemon = false
 	// The account-choice keys are local-only for claude_accounts' own reason
 	// (docs/accounts-add/spec.md §11.1): a published layer that could name an
 	// account would be a way around that account's allow_data_to, which is the
