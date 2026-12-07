@@ -90,7 +90,7 @@
       "sha256": "3e35092e474e43d219320ab869f958cef2c1ef8a816ed6483f75a2f4e5d810ec",
       "applied": true
     },
-    "config_sha256": "ec10acf69e91f48832414adf1222f6cd7e5208294624a8277e36211b655e1883",
+    "config_sha256": "81f5c816ddcae0b4cce79dd5e81880ac764979044832e44d77a18ce2c06d6d18",
     "budget": {
       "day": 20787,
       "granted_micros": 2000000,

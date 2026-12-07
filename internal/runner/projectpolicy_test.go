@@ -7,8 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"golang.org/x/oauth2"
-
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/gateway/anthropicfake"
 	"github.com/dimipaun/fugaro/internal/identitywire"
@@ -176,8 +174,15 @@ func TestRunnerHaltsOnADeniedReadWhenTheMarkerExists(t *testing.T) {
 // what says it now is the launcher's own evidence about this launch: a launcher
 // of this release asks the installation's credentials service for a ticket on
 // every launch it makes (LM6, LM18), so a job carrying none is one it did not
-// launch, and such a run has nothing to read. The three subtests below pin the
+// launch, and such a run has nothing to read. The two subtests below pin the
 // shapes it takes.
+//
+// A cloud job in that shape — a database, no ticket, no live mode — has no
+// model path left to run on: release 2 drops a file's agent.auth on every ref
+// (RA11, D3762), so a cloud run's models are the credentials service's or
+// nothing (X8), and such a job stops at the gateway rather than going on with
+// the environment ceiling. The arm is a local run's, which is what the first
+// subtest drives.
 //
 // "Nothing to read" is read from two facts, and both are needed: the launch
 // carries no ticket, and the job's own environment names no live mode (a
@@ -204,34 +209,6 @@ func TestALaunchThatLeftNoTicketOpensNoSession(t *testing.T) {
 			if strings.HasSuffix(key, "/budget-token") {
 				t.Fatalf("a run with nothing to read left a budget token object: %s", key)
 			}
-		}
-	})
-	t.Run("no ticket, no live mode", func(t *testing.T) {
-		// A database, its key, a job whose mode is not one its installation
-		// accounts for, and no ticket: a launch that left nothing, whether it
-		// was started by hand or by a launcher that was given no identity to
-		// pass on. Nothing to read, so the run holds the environment ceiling,
-		// as it did before AB1a. The job names no credentials service, which
-		// is the shape this arm is left for: a job that names one is a
-		// switched repository's, and its model calls are the service's, so it
-		// has no upstream to run on without the identity the session carried
-		// (gateway.go's serviceUpstream). The file names `vertex`, which is the
-		// one arm a cloud run keeps without a service address (RA10, R1): every
-		// other auth's arm is a local `fugaro exec` run's alone.
-		b := newBK(t, strings.Replace(gwConfig(t, ""), "  auth: api-key\n", "  auth: vertex\n", 1), "off", "")
-		b.deps.VertexTokens = oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "ya29.placeholder"})
-		b.deps.Env = append(b.deps.Env, "ANTHROPIC_VERTEX_PROJECT_ID=aurora-fp", "CLOUD_ML_REGION=europe-west1")
-		b.noTicket()
-		b.unswitched()
-		rec, err := b.run(t, implement("feature"), review("ship", 0))
-		if err != nil || rec.Status != runstore.StatusSucceeded || rec.Budget != nil {
-			t.Fatalf("rec = %+v, err = %v: a launch that left no ticket has nothing to read", rec, err)
-		}
-		if n := len(b.db.Credentials()); n != 0 {
-			t.Fatalf("a run with nothing to read made %d database requests", n)
-		}
-		if b.itk.Exchanges() != 0 || b.claimCount() != 0 {
-			t.Fatal("a run with nothing to read claimed an identity or exchanged a token")
 		}
 	})
 	t.Run("the job carries no web API key", func(t *testing.T) {
