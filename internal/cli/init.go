@@ -5327,7 +5327,7 @@ func (r *initRun) writeConfig(ctx context.Context, lc *localcfg.Config, spec inf
 	if old != nil {
 		if cur, err := os.ReadFile(path); err == nil && !bytes.Equal(cur, old) {
 			if fresh, err := localcfg.Parse(cur); err == nil && fresh.GCPProject == lc.GCPProject {
-				lc, old = fresh, cur
+				*lc, old = *fresh, cur
 			}
 		}
 	}
