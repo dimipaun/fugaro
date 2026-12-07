@@ -210,6 +210,25 @@ type Tick struct {
 // edits the reading the cycle kept, which the next beat hands out again.
 func (t *Tick) Held() []Held { return slices.Clone(t.mine) }
 
+// Capped is one node a cycle found over its size target with nothing left to
+// drop (OverCap, compact.go's CompactReport.Reached): every write to it is refused by
+// the size fence, so the cycle skips that node's own steps and carries on with
+// the nodes that are under target.
+//
+// It is what the daemon's log reads, one line per node, because a node nothing
+// can be dropped from is one a person has to look at. It is deliberately not a
+// failed cycle: a plan node over its target used to end the whole cycle before
+// the pause resume ran, so the project's due pauses stayed paused for as long as
+// the node stayed full and nothing in the loop brought it back.
+type Capped struct {
+	// Node is the node's own name, as a person reads it: `state`, `backlog`, or
+	// a plan's folder name (ShardName). Never a path.
+	Node string
+	// Bytes is what the node stands at after this cycle's compaction, which is
+	// how far over MaxStateBytes it is.
+	Bytes int
+}
+
 // Report is what one cycle did, for the loop's log and for the tests.
 type Report struct {
 	// Outcome is how the cycle ended, in the breaker's vocabulary.
@@ -317,6 +336,13 @@ type Report struct {
 	// takes, where a read that did not happen warns rather than ending the
 	// cadence. It is what the loop's log reads.
 	StalledErr error
+	// Capped is every node this cycle found over its size target with nothing
+	// left to drop, named (Capped). It never fails the cycle: that node's own
+	// writes are skipped and the fold, the pause resume and the launches of the
+	// nodes that are under target carry on, because one full node must not hold
+	// the project's work back. It is what the loop's log reads, one line per
+	// node.
+	Capped []Capped
 }
 
 // Step runs one cycle.
@@ -492,6 +518,22 @@ type cycle struct {
 	// node read it, and it is the reading the cycle's own writes leave alone —
 	// a reference is another orchestrator's item, and nothing here writes one.
 	cross crossPhases
+}
+
+// nodeName is the name a cycle reports one of its nodes under: the state
+// node's `state`, a plan node's plan folder, the backlog's `backlog` — the
+// store's own shard where it has one (Node.Shard, ShardName) and the node's
+// position otherwise, for a store a test hands the cycle whole. It is the audit
+// subject a compaction writes and the name a capped node's line carries, so it
+// is a name and never a path: the audit log refuses a subject carrying `/`.
+func (c *cycle) nodeName(i int) string {
+	if n, ok := c.nodes[i].store.(*Node); ok {
+		return ShardName(n.Shard())
+	}
+	if i == 0 {
+		return StateNode
+	}
+	return fmt.Sprintf("node-%d", i)
 }
 
 // bind makes the node at i the one this cycle is working on.
@@ -1181,10 +1223,13 @@ func (c *cycle) run(ctx context.Context) error {
 
 	// A node over its size target refuses every write, this cycle's fold and
 	// launch included. The compaction is the one write the fence lets through
-	// over target (OpCompact, patch.go), and it comes first so that everything
-	// this cycle derives — the fold, the counts, the plan — is derived from the
-	// node back under its target rather than from one that can take no write.
-	if err := c.compactNode(ctx); err != nil {
+	// over target (OpCompact, patch.go), and it comes first — over every node
+	// this cycle holds, not the state node alone — so that everything this
+	// cycle derives is derived from the nodes back under their targets rather
+	// than from ones that can take no write. A node nothing can be dropped from
+	// stays over target and is named on the report; the cycle carries on with
+	// the nodes that are under target rather than failing over it (Capped).
+	if err := c.compactNodes(ctx); err != nil {
 		return c.settled(err)
 	}
 
@@ -1366,47 +1411,84 @@ func (c *cycle) releaseClaims(ctx context.Context) error {
 	return c.tick.Claims.Refresh(ctx, held)
 }
 
-// compactNode brings the state node back under its size target before anything
-// this cycle derives is derived from it (compact.go, OpCompact). It is only
-// ever a compaction: the node is over MaxStateBytes, so the one write that may
-// land over target is exactly the one this method makes, and it lands first, so
-// that the fold's own patch and every later write of the cycle meet a node back
-// under its target.
+// compactNodes brings every node this cycle holds back under its size target
+// before anything this cycle derives is derived from them (compact.go,
+// OpCompact). It is only ever a compaction: a node over MaxStateBytes, so the
+// one write that may land over target is exactly the one these methods make,
+// and they land first, so that the folds' own patches and every later write of
+// the cycle meet a node back under its target.
 //
-// A cycle that cannot read the node, or that no longer holds it, compacts
-// nothing: the state is not this cycle's to write. A node with nothing
-// droppable left stays over target and the cycle goes on to fail closed as it
-// did before — the compaction is a repair, and one that cannot be made is not a
-// new refusal.
+// Every node and not the state node alone, which is the whole of what a node
+// over target needs: a plan node or the backlog over its own target refuses
+// every write the same way, and a cycle that compacted only the state node left
+// the cycle to fail closed on the one beside it before the pause resume ran —
+// so a project with one full plan node resumed nothing, for as long as the node
+// stayed full.
+//
+// A cycle that cannot read a node, or that no longer holds it, compacts
+// nothing: that state is not this cycle's to write. A node with nothing
+// droppable left stays over target and the cycle does not fail over it: the
+// node's own steps are skipped (fold, planNode, Apply's own fence) and the rest
+// of the cycle carries on, with the node named on the report (Capped).
 //
 // The line in the audit log is evidence of the write and not the write itself:
 // a log this package cannot append fails the cycle with its error, as the
 // refusal's own line does, and the compaction has already landed.
-func (c *cycle) compactNode(ctx context.Context) error {
-	c.bind(0)
+func (c *cycle) compactNodes(ctx context.Context) error {
+	for i := range c.nodes {
+		if err := c.compactAt(ctx, i); err != nil {
+			return err
+		}
+		c.settle()
+	}
+	return nil
+}
+
+// compactAt compacts one node this cycle holds, if it is over its target.
+func (c *cycle) compactAt(ctx context.Context, i int) error {
+	c.bind(i)
 	if !c.fresh || !OverCap(c.state) {
 		return nil
 	}
 	_, rep := Compact(c.state, c.now)
 	if len(rep.Dropped) == 0 {
+		c.capped(i, c.state)
 		return nil
 	}
 	next, err := Apply(c.state, Patch{BaseRev: c.state.Rev, Ops: []Op{{Op: OpCompact}}}, Actor{Class: Daemon, Now: c.now})
 	if err != nil {
+		if errors.Is(err, ErrTooLarge) {
+			// The compaction dropped something and still did not make the node
+			// strictly smaller, so the one write admitted over target refuses
+			// it (patch.go). The node stands as it is and is capped like one
+			// nothing was droppable from.
+			c.capped(i, c.state)
+			return nil
+		}
 		return err
 	}
 	if err := c.commit(ctx, next); err != nil {
 		return err
 	}
-	if c.tick.Audit == nil {
-		return nil
+	if c.tick.Audit != nil {
+		if _, err := c.tick.Audit.Append(ctx, Entry{
+			Subject:    c.nodeName(i),
+			Transition: CompactTransition(next.Rev),
+			Text:       rep.Text(),
+		}); err != nil {
+			return err
+		}
 	}
-	_, err = c.tick.Audit.Append(ctx, Entry{
-		Subject:    StateNode,
-		Transition: CompactTransition(next.Rev),
-		Text:       rep.Text(),
-	})
-	return err
+	if OverCap(next) {
+		c.capped(i, next)
+	}
+	return nil
+}
+
+// capped records one node this cycle could not bring under its size target,
+// under its own name and the bytes it stands at.
+func (c *cycle) capped(i int, s State) {
+	c.rep.Capped = append(c.rep.Capped, Capped{Node: c.nodeName(i), Bytes: stateBytes(s)})
 }
 
 // fold writes what the finished runs mean into the items, and says so once the
@@ -1433,6 +1515,13 @@ func (c *cycle) compactNode(ctx context.Context) error {
 // one this cycle cannot see again, so a question already asked is never asked
 // twice by a fold.
 func (c *cycle) fold(ctx context.Context, reports []RunReport) error {
+	if OverCap(c.state) {
+		// The state node's own fold, skipped for the reason foldNode's is: the
+		// node refuses every write, so the runs it holds stay unfolded for the
+		// cycle that can compact it, and the pause resume and the nodes under
+		// target carry on (Capped).
+		return nil
+	}
 	ops, notes, err := foldOps(c.state, reports)
 	if err != nil {
 		return err
@@ -1776,7 +1865,10 @@ func (c *cycle) ask(ctx context.Context) error {
 		return nil
 	}
 	c.bind(0)
-	if !c.fresh {
+	if !c.fresh || OverCap(c.state) {
+		// A state node over its target refuses the write, and a question is a
+		// write: the streak's question is left for the cycle that can compact
+		// the node rather than attempted into the fence (Capped).
 		return nil
 	}
 	op, ok := c.question()
@@ -1931,7 +2023,7 @@ func TriageAfter(mode rigor.Rigor) time.Duration {
 // act on the world (a merge, a cancel) and file work, and one read from a node
 // this cycle cannot write is not a state to act from.
 func (c *cycle) triage(ctx context.Context) error {
-	if !c.tick.Triage.Set() || !c.fresh {
+	if !c.tick.Triage.Set() || !c.fresh || OverCap(c.state) {
 		return nil
 	}
 	for _, target := range triageDue(c.state, c.now, TriageAfter(rigor.Default)) {
@@ -2521,7 +2613,7 @@ func newestAttempt(s State, itemID string) (Intent, bool) {
 // money — and neither does one whose node is no longer this cycle's to write,
 // because the ops an answer asks for are committed against that node.
 func (c *cycle) decide(ctx context.Context, view RunView) error {
-	if !c.tick.Decide.Set() || !c.fresh || c.tick.Caps.KillSwitch || BreakerOpen(c.state, c.now) {
+	if !c.tick.Decide.Set() || !c.fresh || c.tick.Caps.KillSwitch || OverCap(c.state) || BreakerOpen(c.state, c.now) {
 		return nil
 	}
 	for _, k := range judgementCases(c.state, view, c.now) {

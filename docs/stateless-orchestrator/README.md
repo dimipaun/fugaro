@@ -62,7 +62,7 @@ All of D1220-D1243 were answered on 2026-11-04. Most are the recommendation; **f
   nothing and restarts nothing, and prints what it could not read. Every triage is written to the orchestrator audit log under `<run>:triage` and printed read-only by
   **`fugaro runs watch`**; the findings it reads are the runner's own finalize artifact, written beside the run's record (BF1, U10, `internal/runner/findings.go`), and what fires it is the per-mode ladder table of `docs/outer-loop-escalation` — local-only keys, one set per rigor mode (D2032) — rather than a single age threshold.
 
-D1241 (the person's own credential writes the `orchestrator/` node), D1242 (the terminal Typed confirmation now, a paired-device channel later) and
+D1241 (the person's own credential writes the `orchestrator/` node), D1242 (the terminal Typed confirmation now, a paired-device channel later — **amended 2026-11-29: D1225's amendment removes the Typed confirmation, and no paired-device channel is built**) and
 D1243 (the session-start print reads a local cache the daemon writes) are all the recommendation, and the gates the plan had put on them are lifted.
 
 ## The number block
