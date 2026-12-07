@@ -1,6 +1,8 @@
 package projectpolicy
 
 import (
+	"bytes"
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -213,15 +215,20 @@ func TestPauseModeOff(t *testing.T) {
 	}
 }
 
-// TestAReleaseBehindReaderToleratesPause is the compatibility story the key
-// exists for (R21, F49, contract-pause.md): the release behind this one knows no
-// pause, so it lists the key in UnknownKeys and reads every block it does know —
-// `credentials` above all, which is the block the settings act on and the one a
-// member added inside it would have made that reader refuse whole.
+// TestAReaderThatPredatesThePauseKeyToleratesIt is the compatibility story of an
+// unknown TOP-LEVEL key (R21, F49, contract-pause.md): the reader modelled here
+// is older than the key itself — no release has shipped without `pause` since
+// v0.30, so this is a binary from before the block existed — and it lists the
+// key in UnknownKeys and reads every block it does know, `credentials` above
+// all, which is the block the pause settings act on.
+//
+// It is NOT the release behind this one: that reader knows the key and decodes
+// the block strictly, and the member this release adds inside it is refused by
+// it whole (TestTheReleaseBehindRefusesAMemberInsidePause).
 //
 // The node is the case the acceptance names: this release writes `pause` beside
 // `credentials`, and a reader that predates the key refuses nothing.
-func TestAReleaseBehindReaderToleratesPause(t *testing.T) {
+func TestAReaderThatPredatesThePauseKeyToleratesIt(t *testing.T) {
 	raw := pauseNode(`{"wait_in_job": "2m", "min_pause": "30m", "max_pause": "6h"}`)
 	p, found, err := Decode([]byte(raw))
 	if err != nil || !found || p.Pause == nil {
@@ -261,5 +268,69 @@ func TestAReleaseBehindReaderToleratesPause(t *testing.T) {
 	}
 	if _, _, err := DecodeStrict([]byte(pauseNode(`{"min_pause": "30m", "wait_in_job": "45m"}`))); err == nil {
 		t.Error("the writer would land a node whose settings are out of order")
+	}
+}
+
+// previousPause is the pause block as the release BEHIND this one spells it: the
+// three durations R11 shipped (D3184, D3187, D3190) and no member beside them.
+// It is written out here because no fixture can reach that binary, whose struct
+// predates `mode` — the members are the difference a reader of that age carries
+// and this node cannot state.
+type previousPause struct {
+	WaitInJob string `json:"wait_in_job"`
+	MinPause  string `json:"min_pause"`
+	MaxPause  string `json:"max_pause"`
+}
+
+// previousPauseRead is the reader that release is: it knows the `pause` key, and
+// it decodes the block strictly (both of its sides did), so a member it does not
+// model is an error, and its decodePolicy returns that error for the WHOLE
+// policy — a run of that release meets a node carrying one and halts.
+func previousPauseRead(t *testing.T, node string) error {
+	t.Helper()
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(node), &doc); err != nil {
+		t.Fatalf("the fixture node is not an object: %v", err)
+	}
+	raw, ok := doc["pause"]
+	if !ok {
+		return nil
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	var block previousPause
+	return dec.Decode(&block)
+}
+
+// TestTheReleaseBehindRefusesAMemberInsidePause is the hazard the switch is
+// written under, asked of the reader that carries it rather than the one this
+// release adds: that release knows the key — it shipped with it — and decodes
+// the block strictly, so a member inside the block it does not model is refused
+// whole, and every run of the project halts on a policy it cannot read.
+//
+// The block this release publishes for a project that states nothing is the
+// three members that reader reads; the same node carrying `mode` is refused. So
+// the tolerance added to this release's own reader (Decode skips a member it
+// does not model, the routing table's pair and the ground rule) is a change
+// that reader never had and cannot be had by it, and it is why a publish writes
+// `mode` only when the owner wrote the switch: a member put into the block by
+// anything else would do to a service of the release behind what `mode` would
+// have done to one of the release before this.
+func TestTheReleaseBehindRefusesAMemberInsidePause(t *testing.T) {
+	if err := previousPauseRead(t, pauseNode(`{"wait_in_job": "2m", "min_pause": "30m", "max_pause": "6h"}`)); err != nil {
+		t.Errorf("the release behind refused the block it shipped with: %v", err)
+	}
+	err := previousPauseRead(t, pauseNode(`{"mode": "off", "wait_in_job": "2m", "min_pause": "30m", "max_pause": "6h"}`))
+	if err == nil {
+		t.Fatal("the release behind's reader read a node carrying mode: its decode of the block is strict, and the whole policy is what it answers that error for")
+	}
+	if !strings.Contains(err.Error(), "mode") {
+		t.Errorf("the refusal does not name the member the reader does not know: %v", err)
+	}
+	// This release's reader is the other answer, and it is the one the node is
+	// read by from here on: the same node is read whole and the switch with it.
+	p, _, err := Decode([]byte(pauseNode(`{"mode": "off", "wait_in_job": "2m", "min_pause": "30m", "max_pause": "6h"}`)))
+	if err != nil || p.Pause == nil || !p.Pause.PauseOff() {
+		t.Errorf("this release's reader refused or dropped the switch: (%+v, %v)", p.Pause, err)
 	}
 }
