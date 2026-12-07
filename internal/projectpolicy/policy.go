@@ -1870,16 +1870,15 @@ const MaxPolicyBytes = 64 << 10
 // Unknown JSON keys are ignored; version is not (see VersionError), and the
 // budget block is strict (see the package comment).
 //
-// The routing table and the pause block are read the way an unknown key is:
-// what this release does not model inside either is left alone rather than
-// refused, and a table the checks would refuse is read. Their contents are what
-// a later release grows — a source, a pool or an entry gains a member, a
-// credential kind is added, a pause setting is added — and a run in flight
-// meets a node a later release published before its own `fugaro update` can
-// move it: a reader that refused it would halt every job image on the project
-// over a member that reader was never told about (contract-table.md, F49).
-// DecodeStrict is the other half of the pair, and it is the half the writer
-// reads.
+// The routing table is read the way an unknown key is: what this release does
+// not model inside `model_routing` is left alone rather than refused, and a
+// table the checks would refuse is read. It is the one block whose contents a
+// later release grows — a source, a pool or an entry gains a member, a
+// credential kind is added — and a run in flight meets a node a later release
+// published before its own `fugaro update` can move it: a reader that refused
+// it would halt every job image on the project over a member that reader was
+// never told about (contract-table.md, F49). DecodeStrict is the other half of
+// the pair, and it is the half the writer reads.
 func Decode(raw []byte) (*Policy, bool, error) {
 	return decodeWithKeys(raw, knownTopLevelKeys)
 }
@@ -1890,11 +1889,11 @@ func Decode(raw []byte) (*Policy, bool, error) {
 // than by the run that cannot start (checkPolicyBytes, the publisher's own
 // gate).
 //
-// The two answers differ in two places, `model_routing` and `pause`: their
-// members are read strictly, and a routing table is held to RT3's checks.
-// Everything else is Decode, and the rule the pair states is the one every wire
-// this tree writes is held to — a reader tolerates what it does not know, a
-// writer lands only what it does.
+// The two answers differ in exactly one place, `model_routing`: its members are
+// read strictly and the table is held to RT3's checks. Everything else is
+// Decode, and the rule the pair states is the one every wire this tree writes
+// is held to — a reader tolerates what it does not know, a writer lands only
+// what it does.
 func DecodeStrict(raw []byte) (*Policy, bool, error) {
 	return decodePolicy(raw, knownTopLevelKeys, true)
 }
@@ -1912,9 +1911,9 @@ func decodeWithKeys(raw []byte, keys map[string]bool) (*Policy, bool, error) {
 
 // decodePolicy is the read both of the above are: keys is the top-level key set
 // the reader being modelled knows, and strict is whether it is the writer
-// reading — the answer differs in `model_routing` and `pause`, whose members
-// only a writer refuses when this release does not model them, and a routing
-// table only a writer is held to RT3's checks about.
+// reading — the one place the answer differs is `model_routing`, whose members
+// are refused when this release does not model them only for a writer, and
+// whose table only a writer is held to RT3's checks about.
 func decodePolicy(raw []byte, keys map[string]bool, strict bool) (*Policy, bool, error) {
 	if IsNull(raw) {
 		return nil, false, nil
