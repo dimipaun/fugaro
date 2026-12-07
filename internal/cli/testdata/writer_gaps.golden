@@ -111,6 +111,7 @@ credentials.conformance.type	open:no-writer
 credentials.fallback	open:writer-unproven
 credentials.stop_after_exhaustion_per_window	open:writer-unproven
 credentials.wait_threshold	open:writer-unproven
+credentials_service.repo_claim_deployed_at	label:plumbing
 credentials_service.url	label:plumbing
 endpoints.api_keys	label:fake-endpoint
 endpoints.artifact_registry	label:fake-endpoint
@@ -154,6 +155,7 @@ image_catalog.entries.tools.tags	open:no-writer
 image_map	open:no-writer
 image_source	label:plumbing
 images.retention_days	label:file
+intake.url	label:plumbing
 issue_sync	open:no-writer
 job_profiles.conformance.allow_repos	open:no-writer
 job_profiles.conformance.claude_accounts	open:no-writer

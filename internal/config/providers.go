@@ -787,7 +787,7 @@ const (
 // listed here is served, so a switched repository's build request names none
 // of that class's secrets (internal/backend/gcp's BuildRequest), Cloud Build's
 // request carries no availableSecrets for them, and the build account keeps no
-// secretAccessor (modules/repo/build.tf) — the credential step asks the
+// secretAccessor — the credential step asks the
 // installation's credentials service for the git credential, and for the
 // workflow's own build secrets with it (B4.5's fetch), which is where they come
 // from instead.
@@ -813,16 +813,18 @@ const (
 // accessor, every mount and every requested secret, before and after (G9,
 // G17).
 //
-// Terraform cannot ask Go, so the same classes are a literal in
+// Terraform cannot ask Go, so the same classes used to be a literal in
 // modules/repo/build.tf's build_served_secret_classes, held to this list by
-// deploy/terraform's TestBuildServedClassesMatchTheModule, and the two are
-// filled in one commit.
+// deploy/terraform's TestBuildServedClassesMatchTheModule, and the two were
+// filled in one commit. ground-rules UO6 (D3451) deleted that module with the
+// per-repository root and the test with it, and the classes it drove are Go's
+// own now: no module carries a literal of this list.
 //
 // What keeps the fill from stranding a build is the order `fugaro update`
-// takes: the repository root that drops the accessor and the mount is applied
+// takes: the tfvars answer that drops the accessor and the mount is written
 // only for a repository whose own switch is on (so the build account may
 // invoke the service and the service is deployed), and the request names the
-// service's address in the same tfvars answer.
+// service's address in the same answer.
 var BuildServedSecretClasses = []string{BuildSecretClassGit}
 
 // BuildServesClass reports whether the credentials service serves the secrets

@@ -12,10 +12,15 @@ package cli
 
 import (
 	"context"
+	"net/http"
+	"net/url"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/spf13/cobra"
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/budget"
@@ -136,6 +141,76 @@ func rosterNames(grants []accesslib.Grant, member string) bool {
 		}
 	}
 	return false
+}
+
+// TestOffboardRefusesTheSharedConfigBeforeAnyWrite: a project whose config came
+// from the published shared config is refused right after the selection -- before
+// the database is opened, before the IAM half, before the roster is read and
+// before the intake's sweep (F13, D3772). The published file is a document
+// anyone who can write the runs bucket may edit, credentials_service.url
+// included, and offboarding sends the admin's own Google ID token to the intake
+// address it reads out of the selected config -- so the refusal has to land
+// before anything is written, not after.
+//
+// The fixture is the shared-config world: no local config, a published one, and
+// the fixture's fake database behind the canonical address its budget block
+// names. On main the command proceeds to revoke, write the roster and sweep;
+// here none of the three happens.
+func TestOffboardRefusesTheSharedConfigBeforeAnyWrite(t *testing.T) {
+	f := sharedEnd2End(t)
+	t.Chdir(gitCheckout(t, filepath.Join(f.dir, "app"), "version: 1\nproject: aurora\ngcp_project: proj-1234\n"))
+
+	// The published config names the canonical database, which no test can
+	// reach; carry every request to the fixture's fake, as publishableBudget
+	// does (init_firebase_test.go's carryToFake).
+	base, err := url.Parse(f.budget.DB.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	budgetTransport = carryToFake{base: base, rt: http.DefaultTransport}
+	t.Cleanup(func() { budgetTransport = nil })
+
+	setRosterOn(t, f.budget.DB,
+		rosterGrant(offboardAdmin, "admin", "project"),
+		rosterGrant(offboardMemberAddress, "operator", "project"),
+	)
+	prevCaller := offboardCaller
+	offboardCaller = func(context.Context) (string, error) { return accesslib.Member(offboardAdmin) }
+	t.Cleanup(func() { offboardCaller = prevCaller })
+	iam := 0
+	prevRevoke := revokeMemberGrants
+	revokeMemberGrants = func(context.Context, *localcfg.Config, string) (int, error) { iam++; return 0, nil }
+	t.Cleanup(func() { revokeMemberGrants = prevRevoke })
+	seen := fakeIntakeCalls(t, nil)
+
+	// The command body itself, on a bare context: the fence is a different
+	// question (R4) and this test is about the order inside userOffboard.
+	cmd := &cobra.Command{}
+	cmd.SetContext(context.Background())
+	cmd.SetIn(strings.NewReader(""))
+	var out strings.Builder
+	cmd.SetOut(&out)
+	err = userOffboard(cmd, cloudOptions{}, offboardMemberAddress)
+	if err == nil {
+		t.Fatalf("a project selected from the shared config was offboarded:\n%s", out.String())
+	}
+	if ExitCode(err) != ExitUserError {
+		t.Errorf("exit %d, want %d (a refusal, not an outage): %v", ExitCode(err), ExitUserError, err)
+	}
+	for _, want := range []string{"shared config", "`--config <file>`"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal must carry %q, and it is the shared-config one that comes before any write: %v", want, err)
+		}
+	}
+	if iam != 0 {
+		t.Errorf("the refused command revoked IAM grants (%d calls): the refusal comes before the IAM half", iam)
+	}
+	if len(*seen) != 0 {
+		t.Errorf("the refused command reached the intake (%d calls): the refusal comes before the sweep", len(*seen))
+	}
+	if grants := rosterGrantsOf(t, f.budget.DB); !rosterNames(grants, "user:"+offboardMemberAddress) {
+		t.Errorf("the refused command wrote the roster: %s is gone from it\n%v", offboardMemberAddress, grants)
+	}
 }
 
 // TestOffboardRefusedInAgentSession: the command is refused inside a coding

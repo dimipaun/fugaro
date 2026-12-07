@@ -12,64 +12,27 @@ import (
 	"github.com/dimipaun/fugaro/internal/localcfg"
 )
 
-// SecretMounts is what a job mounts: the git credential always, the one
-// Claude credential agent.auth names (none for vertex), the allowed
-// providers' keys only with api-key, and the workflow's own secrets.
+// SecretMounts is what a job mounts: the git credential always, no model
+// credential and no provider key — a run's model credential is the credentials
+// service's, which is the arm every repository's file resolved to once the key
+// went (A2, F3, R1) — and the workflow's own secrets.
 func TestSecretMounts(t *testing.T) {
 	lc := &localcfg.Config{Providers: map[string]config.ModelProvider{
 		"openrouter": {Secret: "openrouter-api-key", AllowDataTo: []string{"acme/app"}},
 		"elsewhere":  {Secret: "elsewhere-key", AllowDataTo: []string{"acme/other"}},
 	}}
 	w := config.Workflow{Secrets: []config.Secret{{Name: "npm-token", Env: "NPM_TOKEN"}}}
-	names := func(auth string) []string {
-		ms, err := SecretMounts("bitbucket-token", &config.Config{Agent: config.Agent{Auth: auth}}, "app", config.DefaultClaudeAccount, w, lc, "acme/app")
-		if err != nil {
-			t.Fatal(err)
-		}
-		var out []string
-		for _, m := range ms {
-			out = append(out, m.Logical)
-		}
-		return out
-	}
-	for auth, want := range map[string][]string{
-		"vertex":  {"bitbucket-token", "npm-token"},
-		"oauth":   {"bitbucket-token", "claude-oauth-token", "npm-token"},
-		"api-key": {"bitbucket-token", "anthropic-api-key", "openrouter-api-key", "npm-token"},
-	} {
-		if got := names(auth); !slices.Equal(got, want) {
-			t.Errorf("%s: %v, want %v", auth, got, want)
-		}
-	}
-	// A named account's token is mounted under its own derived secret, not
-	// the bare default: config.ClaudeAccountSecret is the one place that
-	// decides the name, so this is the same behavior as calling it directly.
-	ms, err := SecretMounts("bitbucket-token", &config.Config{Agent: config.Agent{Auth: "oauth"}}, "app", "acme-personal", w, lc, "acme/app")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var claude string
-	for _, m := range ms {
-		if m.Env == config.ReservedSecrets["claude-oauth-token"] {
-			claude = m.Logical
-		}
-	}
-	if claude != "claude-oauth-token-acme-personal" {
-		t.Errorf("named account acme-personal mounts logical secret %q, want claude-oauth-token-acme-personal", claude)
-	}
 	// Each mount carries the variable its secret becomes.
-	ms, err = SecretMounts("github-app-key", &config.Config{Agent: config.Agent{Auth: "api-key"}}, "app", config.DefaultClaudeAccount, w, lc, "acme/app")
+	ms, err := SecretMounts("github-app-key", &config.Config{}, "app", config.DefaultClaudeAccount, w, lc, "acme/app")
 	if err != nil {
 		t.Fatal(err)
 	}
 	wantEnv := []SecretMount{
 		{"github-app-key", "FUGARO_GITHUB_APP_PRIVATE_KEY"},
-		{"anthropic-api-key", "ANTHROPIC_API_KEY"},
-		{"openrouter-api-key", lc.Providers["openrouter"].SecretEnv()},
 		{"npm-token", "NPM_TOKEN"},
 	}
 	if !slices.Equal(ms, wantEnv) {
-		t.Errorf("mounts %v, want %v", ms, wantEnv)
+		t.Errorf("mounts %v, want %v: the provider this repository is allowed to send code to mounts no key here", ms, wantEnv)
 	}
 	// A workflow may not declare a provider's key.
 	bad := config.Workflow{Secrets: []config.Secret{{Name: "openrouter-api-key", Env: "X"}}}
@@ -202,56 +165,11 @@ func TestGitSecretScopeIsDecidedPerProvider(t *testing.T) {
 	}
 }
 
-// TestSecretMountsNoListProviderAvailableToAnyRepo proves the automatic
-// consequence of Task 1's AllowsData change: spec.go's per-provider mount
-// condition is unedited, and a provider with no allow_data_to at all is
-// now eligible for every repository (design §3a).
-func TestSecretMountsNoListProviderAvailableToAnyRepo(t *testing.T) {
-	lc := &localcfg.Config{Providers: map[string]config.ModelProvider{
-		"openrouter": {Secret: "openrouter-api-key"}, // no AllowDataTo at all
-	}}
-	w := config.Workflow{}
-	ms, err := SecretMounts("bitbucket-token", &config.Config{Agent: config.Agent{Auth: "api-key"}}, "app", config.DefaultClaudeAccount, w, lc, "acme/never-named")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var found bool
-	for _, m := range ms {
-		if m.Logical == "openrouter-api-key" {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("mounts = %+v, want openrouter-api-key present for a repo the no-list provider never named (design §3a)", ms)
-	}
-}
-
-// TestSecretMountsListedProviderStillRefusesUnlistedRepo is the paired
-// mutation-proof case: P7 must not weaken a real, non-empty, non-wildcard
-// list.
-func TestSecretMountsListedProviderStillRefusesUnlistedRepo(t *testing.T) {
-	lc := &localcfg.Config{Providers: map[string]config.ModelProvider{
-		"openrouter": {Secret: "openrouter-api-key", AllowDataTo: []string{"acme/app"}},
-	}}
-	w := config.Workflow{}
-	ms, err := SecretMounts("bitbucket-token", &config.Config{Agent: config.Agent{Auth: "api-key"}}, "app", config.DefaultClaudeAccount, w, lc, "acme/other")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, m := range ms {
-		if m.Logical == "openrouter-api-key" {
-			t.Fatalf("mounts = %+v, want no openrouter-api-key for a repo an explicit, non-empty list excludes (P7 must not weaken this case)", ms)
-		}
-	}
-}
-
 // TestSecretMountsRequiredSecretsIsTheMountSet: RequiredSecrets (what `fugaro
 // secrets ls` checks for MISSING) is exactly the union of what the jobs of
-// the repository's workflows mount, per provider and per auth, less the
-// optional mounts (OptionalSecret) a job runs without, and never a
-// name no job of it mounts: the other provider's git credential, a model
-// credential another auth names, or the bare default token in place of a
-// named account's.
+// the repository's workflows mount — the git credential and the workflows' own
+// secrets — and never a name no job of it mounts: the other provider's git
+// credential, a model credential, or a provider's key.
 func TestSecretMountsRequiredSecretsIsTheMountSet(t *testing.T) {
 	lc := &localcfg.Config{
 		Providers: map[string]config.ModelProvider{
@@ -263,10 +181,9 @@ func TestSecretMountsRequiredSecretsIsTheMountSet(t *testing.T) {
 			"other": {AllowDataTo: []string{"acme/other"}},
 		},
 	}
-	cfg := func(provider, auth string) *config.Config {
+	cfg := func(provider string) *config.Config {
 		return &config.Config{
-			Git:   config.Git{Provider: provider},
-			Agent: config.Agent{Auth: auth},
+			Git: config.Git{Provider: provider},
 			Workflows: map[string]config.Workflow{
 				"web": {Secrets: []config.Secret{{Name: "npm-token", Env: "NPM_TOKEN"}}},
 				"api": {Secrets: []config.Secret{{Name: "pypi-token", Env: "PYPI_TOKEN"}}},
@@ -274,24 +191,18 @@ func TestSecretMountsRequiredSecretsIsTheMountSet(t *testing.T) {
 		}
 	}
 	for _, c := range []struct {
-		provider, auth string
-		want           []string
+		provider string
+		want     []string
 	}{
-		{"github", "vertex", []string{"github-app-key", "npm-token", "pypi-token"}},
-		{"bitbucket", "vertex", []string{"bitbucket-token", "npm-token", "pypi-token"}},
-		// The named account adds no mount: the infra plans no job of its own
-		// for it (JX7), so its token is the credentials service's to serve.
-		{"github", "oauth", []string{"claude-oauth-token", "github-app-key", "npm-token", "pypi-token"}},
-		// anthropic-api-key is mounted under api-key but optional (OptionalSecret:
-		// the job mounts it only when it has a version), so it is not required.
-		{"github", "api-key", []string{"github-app-key", "npm-token", "openrouter-api-key", "pypi-token"}},
+		{"github", []string{"github-app-key", "npm-token", "pypi-token"}},
+		{"bitbucket", []string{"bitbucket-token", "npm-token", "pypi-token"}},
 	} {
-		got, err := RequiredSecrets(cfg(c.provider, c.auth), lc, "acme/app")
+		got, err := RequiredSecrets(cfg(c.provider), lc, "acme/app")
 		if err != nil {
-			t.Fatalf("%s/%s: %v", c.provider, c.auth, err)
+			t.Fatalf("%s: %v", c.provider, err)
 		}
 		if !slices.Equal(got, c.want) {
-			t.Errorf("%s/%s: %v, want %v", c.provider, c.auth, got, c.want)
+			t.Errorf("%s: %v, want %v", c.provider, got, c.want)
 		}
 		// The same set the deployed jobs mount, workflow by workflow, less the
 		// mounts a job may go without: the one job each workflow has is on the
@@ -299,7 +210,7 @@ func TestSecretMountsRequiredSecretsIsTheMountSet(t *testing.T) {
 		var mounted []string
 		for _, name := range []string{"api", "web"} {
 			git, _ := GitSecret(c.provider)
-			ms, err := SecretMounts(git, cfg(c.provider, c.auth), name, config.DefaultClaudeAccount, cfg(c.provider, c.auth).Workflows[name], lc, "acme/app")
+			ms, err := SecretMounts(git, cfg(c.provider), name, config.DefaultClaudeAccount, cfg(c.provider).Workflows[name], lc, "acme/app")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -311,11 +222,11 @@ func TestSecretMountsRequiredSecretsIsTheMountSet(t *testing.T) {
 		}
 		slices.Sort(mounted)
 		if !slices.Equal(got, mounted) {
-			t.Errorf("%s/%s: required %v, mounted %v", c.provider, c.auth, got, mounted)
+			t.Errorf("%s: required %v, mounted %v", c.provider, got, mounted)
 		}
 	}
 	// A provider that is neither is refused, not guessed at.
-	if _, err := RequiredSecrets(cfg("gitlab", "vertex"), lc, "acme/app"); err == nil {
+	if _, err := RequiredSecrets(cfg("gitlab"), lc, "acme/app"); err == nil {
 		t.Error("an unknown git provider gave a required set")
 	}
 }
@@ -485,129 +396,3 @@ func TestWorkflowSecretEntryCannotWidenAReservedName(t *testing.T) {
 		t.Error("ProjectSecretCandidate(github-app-key) is not a candidate, want D2's sweep: the entry lists the other repository only and is asked last")
 	}
 }
-
-// mixedLC is the local config every mixed-credentials case builds on: two
-// Claude accounts (one this repository may use, one it may not) and the
-// provider whose key the coder's gateway holds. The stage keys are the case's
-// own, appended to it.
-const mixedLC = `version: 1
-name: aurora
-gcp_project: proj-1234
-region: us-east5
-runs_bucket: fugaro-runs-proj-1234
-registry_host: us-east5-docker.pkg.dev/proj-1234
-base_images: {base: us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:dev-0123abc}
-repos:
-  acme/app: { provider: github, base_branch: main, workflows: [app], github_app_id: "123456" }
-claude_accounts:
-  bmb: { allow_data_to: [acme/app] }
-  other: { allow_data_to: [acme/other] }
-providers:
-  openrouter:
-    kind: anthropic-compat
-    base_url: https://openrouter.ai/api
-    auth: bearer
-    secret: openrouter-api-key
-    models: ["deepseek/*"]
-    allow_data_to: ["acme/app"]
-`
-
-// mixedRungFourCfg is an api-key repository whose reviews run on the model the
-// case names: the shape the owner's ruling of 2026-11-05 is about, where the
-// project's default_claude_account and not a stage key is what asks for the
-// mix (docs/mixed-credentials/spec.md §11).
-//
-// The reviewer is the project layer's and not the file's, because since S1
-// (D3237) a repository's file may name no model at all: config.Resolve drops
-// every key config.LiftedKeys lists — agent.models.reviewer among them — before
-// the merge, so a file that wrote one would resolve to a run whose review stage
-// names no model and no case here would reach the mix. The file is anchored to
-// the project and GCP project the layer applies by, which is what an
-// installation's own file carries.
-func mixedRungFourCfg(t *testing.T, reviewer string) *config.Config {
-	t.Helper()
-	const anchor = "proj-1234"
-	layer, ps := config.ParseProjectLayer([]byte(`version: 1
-project: aurora
-gcp_project: `+anchor+`
-defaults:
-  agent:
-    models: { coder: deepseek/chat, reviewer: `+reviewer+` }
-`), config.LayerAnchor{Project: "aurora", GCPProject: anchor})
-	if len(ps) > 0 {
-		t.Fatalf("this fixture's own layer is invalid: %v", ps)
-	}
-	cfg, _, ps := config.Resolve([]byte(`version: 1
-project: aurora
-gcp_project: `+anchor+`
-git: { provider: github, base_branch: main }
-agent: { auth: api-key }
-workflows:
-  app:
-    commands: { build: npm run build, test: npm test }
-`), layer)
-	if len(ps) > 0 {
-		t.Fatalf("fugaro.yaml: %v", ps)
-	}
-	return cfg
-}
-
-// keyCredentialLC is the installation the case below varies: one repository
-// whose workflow builds its own image (a baked workflow, so the spec needs no
-// catalog entry), one account of its own the repository may use, and a second
-// name admitted the same way — the one whose credentials entry the case writes.
-const keyCredentialLC = `version: 1
-name: aurora
-gcp_project: proj-1234
-region: us-east5
-runs_bucket: fugaro-runs-proj-1234
-registry_host: us-east5-docker.pkg.dev/proj-1234
-base_images: {base: us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:dev-0123abc}
-repos:
-  acme/webapp: { provider: github, base_branch: main, workflows: [go], github_app_id: "123456" }
-claude_accounts:
-  bmb: { allow_data_to: [acme/webapp] }
-  team-a: { allow_data_to: [acme/webapp] }
-`
-
-// runnerKeyLC is keyCredentialLC's installation with MC23's runner half in it:
-// a provider of the credential's own name (which is what SecretMounts builds
-// the job's mount for), one credential of each serving path, and the field both
-// are bounded by.
-const runnerKeyLC = `version: 1
-name: aurora
-gcp_project: proj-1234
-region: us-east5
-runs_bucket: fugaro-runs-proj-1234
-registry_host: us-east5-docker.pkg.dev/proj-1234
-base_images: {base: us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:dev-0123abc}
-repos:
-  acme/webapp: { provider: github, base_branch: main, workflows: [web], github_app_id: "123456" }
-providers:
-  team-or:
-    kind: anthropic-compat
-    base_url: https://openrouter.example/api
-    auth: bearer
-    secret: team-or-api-key
-    models: ["deepseek/*"]
-    allow_data_to: [acme/webapp]
-credentials:
-  - { name: team-or, type: openrouter }
-  - { name: team-an, type: anthropic }
-claude_accounts:
-  team-or: { allow_data_to: [acme/webapp] }
-  team-an: { allow_data_to: [acme/webapp] }
-`
-
-// runnerKeyCfg is that installation's repository: one workflow, whose image
-// the test seeds as built (readyJob), so its job's readiness turns on its
-// secrets alone — which is what makes the DeployJob assertion below about the
-// mount and nothing else.
-const runnerKeyCfg = `version: 1
-project: aurora
-git: { provider: github, base_branch: main }
-agent: { auth: api-key }
-workflows:
-  web:
-    commands: { build: npm run build, test: npm test }
-`

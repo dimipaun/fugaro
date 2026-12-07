@@ -29,10 +29,10 @@
     },
     "flags": {
       "type": "array",
-      "maxItems": 2,
+      "maxItems": 3,
       "uniqueItems": true,
-      "items": { "enum": ["now", "wrap_up"] },
-      "description": "What the sender asked for beyond the next coder stage: `now` is the agent's next quiet point inside the stage that is running (D2945), `wrap_up` is commit and stop (D2946). The set is closed and the run advertises the ones its runner honours (F25), so a sender never writes a flag the runner would read as ordinary text."
+      "items": { "enum": ["now", "wrap_up", "pause"] },
+      "description": "What the sender asked for beyond the next coder stage: `now` is the agent's next quiet point inside the stage that is running (D2945), `wrap_up` is commit and stop (D2946), `pause` is suspend the run until the credentials service resumes it (PR22). The set is closed and the run advertises the ones its runner honours (F25), so a sender never writes a flag the runner would read as ordinary text."
     },
     "text": {
       "type": "string",
