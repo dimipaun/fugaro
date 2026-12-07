@@ -2875,3 +2875,83 @@ func TestBitbucketScopeFromClaims(t *testing.T) {
 		}
 	})
 }
+
+// TestBitbucketProxyRechecksThePublishedAdmission pins R3 on this route (D3740,
+// D3741): the repository a call is served for — a run's own, resolved from the
+// signed claim through the installation's table, and a build's, the pairing's
+// answer — is held to the project's published allow_repos per call.
+//
+// Neither half checked that before. A run's gate was the installation's table
+// and nothing else, and a build's was its pairing plus the node's own
+// bitbucket_token.allow_repos (gitproxy.Decide); the member's own policy was
+// read for its token and never for its admission (F9). So a repository an
+// operator took out of the project's list kept being proxied until the block
+// was rewritten, which is the gap R3 closes.
+func TestBitbucketProxyRechecksThePublishedAdmission(t *testing.T) {
+	fetch := proxyPath(proxyGitPath("info/refs") + "?service=git-upload-pack")
+	canonical := testCanonical(t, testBitbucketRepo)
+
+	t.Run("a run's call for a repository the project's own list dropped", func(t *testing.T) {
+		s, up, _ := proxySvc(t, func(s *svc, cfg *Config) {
+			// The table still holds the repository and the node's own block
+			// still admits it with the proxy switch on: the project's top-level
+			// list is the one thing that dropped it, so what refuses the call
+			// below is this check and not another gate of the route.
+			s.policy.shared = decodeTestPolicy(t, `{
+				"version": 9,
+				"budget": `+testBudgetDoc+`,
+				"allow_repos": [],
+				"accounts": {"default": {"allow_repos": ["`+canonical+`"]}},
+				"credentials": {"fallback": "auto"},
+				"bitbucket_token": {"allow_repos": ["`+canonical+`"], "proxy": true}
+			}`)
+		})
+		if got := s.server.cfg.Repos[s.slug]; got != canonical {
+			t.Fatalf("the installation's table holds %q for %q, want %q: the call below would be refused by the table and not by the project's list", got, s.slug, canonical)
+		}
+
+		resp, body := s.proxyCall(t, http.MethodGet, fetch, nil)
+		proxyRefused(t, resp, body, http.StatusBadRequest, ErrorRequestRefused, gitproxy.ReasonNotAdmitted)
+		if n := up.count(); n != 0 {
+			t.Errorf("the upstream saw %d calls, and a repository the project does not admit reaches no forge: %+v", n, up.calls())
+		}
+		line := s.onlyAuditLine(t)
+		if got := auditField(line, "status"); got != ErrorRequestRefused {
+			t.Errorf("the line's status is %q, want %q", got, ErrorRequestRefused)
+		}
+		if got := auditField(line, "repository"); got != s.slug {
+			t.Errorf("the line's repository is %q, want the installation's own key %q for the repository the call was served for", got, s.slug)
+		}
+	})
+
+	t.Run("the same call is served while the project admits the repository", func(t *testing.T) {
+		s, up, _ := proxySvc(t)
+		resp, body := s.proxyCall(t, http.MethodGet, fetch, nil)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("the call answered %d, want the repository the project admits to be served: %s", resp.StatusCode, body)
+		}
+		if n := up.count(); n != 1 {
+			t.Errorf("the upstream saw %d calls, want the one the proxy forwards: %+v", n, up.calls())
+		}
+	})
+
+	t.Run("a build's call for a repository the project's own list dropped", func(t *testing.T) {
+		s, up, _ := buildProxySvc(t)
+		// The grant is made under the whole policy, and the operator removes the
+		// repository from the project's own list afterwards — which is the state
+		// the gap was about: a live pairing, the node still admitting the
+		// repository with the proxy on, and the project serving it no longer.
+		buildGrant(t, s)
+		s.policy.shared = decodeTestPolicy(t, strings.Replace(
+			buildProxyPolicyDoc(t), `"`+canonical+`", `, "", 1))
+
+		resp, body := s.buildProxyCall(t, http.MethodGet, fetch, nil)
+		proxyRefused(t, resp, body, http.StatusBadRequest, ErrorRequestRefused, gitproxy.ReasonNotAdmitted)
+		if n := up.count(); n != 0 {
+			t.Errorf("the upstream saw %d calls, and a repository the project does not admit reaches no forge: %+v", n, up.calls())
+		}
+		if got := auditField(s.onlyAuditLine(t), "caller"); got != testBuildSA {
+			t.Errorf("the line's caller is %q, want the build identity %q", got, testBuildSA)
+		}
+	})
+}
