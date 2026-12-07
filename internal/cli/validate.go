@@ -22,7 +22,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/policy"
-	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/rigor"
 	"github.com/dimipaun/fugaro/internal/routing"
@@ -422,11 +421,9 @@ func budgetProblems(ctx context.Context, cfg *config.Config, lc *localcfg.Config
 	// file's, over the layer cache: the operator's own, since the policy node is
 	// published from it — this resolution reads no node (design §11: offline,
 	// and validate says "unresolved offline" where it cannot see one), which is
-	// the same reading the rest of this function gives the providers. The
-	// command does make one node read, and it is cascadeProblems': the published
-	// policy, for O2's switch alone, which is a refusal of its own where the node
-	// cannot be read (no database, none published, unreadable, or --offline) and
-	// which nothing here waits on. The routes are the run's own table, the
+	// the same reading the rest of this function gives the providers. This
+	// command reads no policy node: the switch it judges is the operator's own
+	// project config, offline. The routes are the run's own table, the
 	// operator's providers filtered by allow_data_to for this repository
 	// (runner.ProvidersFor), the same table routingProblems and providerProblems
 	// read.
@@ -642,138 +639,6 @@ func providerProblems(ctx context.Context, cfg *config.Config, lc *localcfg.Conf
 	return problems, warnings, notes
 }
 
-// cascadeProblems are the rules a `agent.auth: cascade` workflow is held to
-// here, beyond the file's own (config.Validate's auth list, whose
-// followup.allow_public refusal is the file's own business): the gateway its
-// calls are made by, O2 — the project policy's switch — and the model
-// allow-list the credentials service holds every call it carries to (the
-// owner's ruling of 2026-10-22). The last two are facts about the *published
-// policy node* rather than about the file, and each is judged on every surface
-// the cascade is judged on: here, at the launch (cascadeLaunchRefusal) and in
-// the run's own bootstrap (runner's applyRouting).
-//
-// The mode the gateway rule is judged over is the run's effective one: the
-// ceiling this file's project config builds, the published policy node's mode
-// written over it, and the file merged on top (policy.Merge, the runner's own
-// merge). All three matter. The file's own mode is only a lower bound on the
-// run's — a file that writes no budget under a ceiling that enforces has the
-// gateway on — and the node *is* the ceiling for the mode rather than a layer
-// over it: internal/runner/policy.go's policyCeiling writes pp.Budget.Mode over
-// the environment ceiling's ("the mode is the key this matters most for"), so a
-// node that observes gives every run of the project the gateway even where the
-// project config says off, and one that says off takes it away where the config
-// observes. Judging the rule without the node's mode refused files that every
-// run of them admits, for a reason — "budget.mode is not set" — that is false of
-// the project.
-//
-// The ceiling is this file's project's, and a file that belongs to no selected
-// project config has none: another project's config holds another
-// installation's routes, ceiling and policy, so the gateway rule is judged only
-// where that ceiling can be read at all. Judging it without one reads the
-// file's own mode as the run's, which is a problem no run of the configuration
-// necessarily has. Every such state is refused by O2 below anyway, on the
-// reason that is true of it. Those states are not one sentence: nothing
-// selected and a config that is there and unreadable are told apart (the rest
-// of this file already does, and TestValidateReportsAProjectConfigItCouldNotRead
-// holds it), an installation whose config names no database is told that rather
-// than "published no policy" — a statement about the operator's file, which is
-// what sends them to `fugaro update --firebase-project` — and `--offline`, which is this
-// command's promise to read nothing over the network, says so instead of
-// opening the connection the flag exists to prevent.
-//
-// O2 (the owner's ruling of 2026-10-17, reconciliation.md §4) is the reason
-// this function reads the *published* policy: a repository may ask for the
-// cascade, and only the operator-written project policy — routing.claude's
-// via being exactly `cascade`, O3's spelling — turns it on, so a cascade file
-// whose policy does not carry it is a problem naming what to set and that only
-// the operator can set it. A via of any other value is not the switch: `direct`
-// names the direct path and `auto` keeps today's routing meaning (O3), and
-// neither gives any run a credentials cascade. The read fails closed in every
-// direction — no database to read a policy from, no policy published, a policy
-// this Fugaro cannot read or lists keys it does not know, a routing block
-// absent or written with another via, the flag that forbids the read — each
-// refuses the file rather than letting a cascade workflow through that no run
-// would be admitted with. The launch refuses the same pair again on its own
-// side (plan Task C1.19); this is where the repository's author is told before
-// pushing.
-func cascadeProblems(ctx context.Context, cfg *config.Config, lc *localcfg.Config, lcErr error, offline bool) []config.Problem {
-	if cfg.Agent.Auth != config.AuthCascade {
-		return nil
-	}
-	var problems []config.Problem
-	refuse := func(why string) {
-		problems = append(problems, config.Problem{Path: "agent.auth", Message: fmt.Sprintf(
-			"is refused: %s. Set %s in the project policy and publish it (fugaro project policy publish) — a repository asks for the cascade, and only the operator can set it there (O2)",
-			why, "routing.claude: {via: cascade}")})
-	}
-	if lc == nil || lc.Name != cfg.Project {
-		switch {
-		case lcErr != nil:
-			// The config is selected and was refused at load. Its own reason is
-			// the problem the caller prepends for it, printed whole and once.
-			// No project is named here: which project an unreadable config is
-			// for is not a question the file answers.
-			refuse("the project config selected here could not be read (the reason is the problem reported for it above), so the policy this project has published cannot be read either")
-		default:
-			refuse(fmt.Sprintf("no project config for %s is selected here, so the policy this project has published cannot be read", pluginwire.Printable(cfg.Project)))
-		}
-		return problems
-	}
-	if offline {
-		// --offline promises this command reads nothing over the network, and
-		// the published policy is a database read (projectPolicyRead): reading
-		// it here is the connection the flag exists to prevent, and it is the
-		// one a job without Google credentials cannot make anyway. The switch
-		// cannot be seen without it and a cascade file nobody has proven is
-		// enabled is refused, never passed — so this is the refusal, and it
-		// names the flag rather than the network.
-		refuse("--offline was given, so the policy this project has published was not read and whether its switch is set cannot be seen without it")
-		return problems
-	}
-	// The ceiling is readable from here on, so the gateway rule can be judged
-	// over the run's own mode. The node's mode stands in for the ceiling's, as
-	// the runner's policyCeiling does (the doc comment above); the read is the
-	// one O2 needs below in any case, moved up.
-	ceiling := ceilingLayer(lc)
-	p, found, err := projectPolicyRead(ctx, lc)
-	if err == nil && found && p != nil && p.Budget.Mode != "" {
-		ceiling.Mode = p.Budget.Mode
-	}
-	problems = config.CheckCascadeGateway(cfg.Agent, policy.Merge(ceiling, runner.FileLayer(cfg)).Mode)
-	switch {
-	case err != nil:
-		refuse("the project's published policy could not be read (" + oneLineCLI(err.Error()) + ")")
-	case lc.Budget == nil || lc.Budget.RTDBURL == "":
-		// The config names no database, so projectPolicyRead answered "not
-		// found" without a call: "this project has published no policy" would
-		// be a claim about a node nobody can read, and the fix is the
-		// database, not the policy.
-		refuse("this project config names no database, so the policy this project has published cannot be read (fugaro update --firebase-project writes the database's URL into it)")
-	case !found || p == nil:
-		refuse("this project has published no policy")
-	case p.Routing == nil || p.Routing.Claude == nil || p.Routing.Claude.ViaValue() != config.RouteCascade:
-		refuse("this project's published policy does not turn the cascade on")
-	case len(p.Budget.AllowedModels) == 0:
-		// The allow-list the credentials service holds every call it carries to
-		// (the owner's ruling of 2026-10-22, C1.11): the service refuses a
-		// project that publishes none, so no run of this file could make a
-		// call — and the node is the only list the service can read, which is
-		// why this is judged on it and not on the file's own budget block or
-		// the installation's ceiling. It is a case of its own in this switch,
-		// after the switch's: a policy that does not turn the cascade on is
-		// answered with the setting to write, which is the first thing its
-		// author has to fix. The launch refuses the same file before a job
-		// starts (cascadeLaunchRefusal) and the run refuses it in bootstrap
-		// (runner's applyRouting); every other cascade rule is judged on all
-		// three surfaces, and this is the one that tells the author before they
-		// push.
-		problems = append(problems, config.Problem{Path: "agent.auth", Message: fmt.Sprintf(
-			"is refused: this project's published policy (%s) publishes no budget.allowed_models, and the credentials service, which carries every call a cascade run makes, refuses a project that publishes none — so no run of this file could make a call. Add budget.allowed_models to the project policy and publish it (fugaro project policy publish)",
-			projectpolicy.PathShared())})
-	}
-	return problems
-}
-
 // validateCraftLayers are the documents `fugaro validate` resolves the crafts
 // over, narrowest first: the file in hand and the project layer file that file
 // resolved over — the two a run of it resolves over, which are the repository's
@@ -927,8 +792,8 @@ func craftOnly(ps []config.Problem, crafts []config.CraftModel) []config.Problem
 // not make.
 //
 // A configuration that is not this installation's own project judges nothing,
-// the guard budgetProblems, providerProblems and cascadeProblems carry: another
-// project's routes, prices and credentials are not this file's to be refused by.
+// the guard budgetProblems and providerProblems carry: another project's routes,
+// prices and credentials are not this file's to be refused by.
 //
 // fileSubject is what a message calls the file the merge read, whose source the
 // merge labels the default branch (policy.SourceDefaultBranch): `fugaro
@@ -1302,9 +1167,7 @@ func shortPath(path string) string {
 // The resolution is printed only when the switch is readable, and the switch is
 // the operator's own project config: this resolution reads no policy node
 // (design §11: offline), which is the same reading budgetProblems and
-// providerProblems give the providers. The command's one node read is
-// cascadeProblems', for O2's switch alone and never for a route, so nothing
-// here waits on it. With no config for this file's project there is nothing to
+// providerProblems give the providers. With no config for this file's project there is nothing to
 // resolve from, and the line says "unresolved offline" — a resolution this
 // command did not resolve is never printed as if it had been (the resolver's
 // own contract, config.RoutingClaudeFor). A model the switch names and cannot
@@ -1488,7 +1351,7 @@ func routingProblems(ctx context.Context, cfg *config.Config, lc *localcfg.Confi
 					// key is read from below too), and the run's (routes).
 					msg += switchListFilteredClause(sw, m, repo, ownProviders, routes)
 				}
-				verdict, halt := switchVerdict(reach, why, cfg.Agent.Auth)
+				verdict, halt := switchVerdict(reach, why)
 				msg += verdict
 				if halt {
 					problems = append(problems, config.Problem{Path: q.Path, Message: msg})
@@ -1568,7 +1431,7 @@ func routingProblems(ctx context.Context, cfg *config.Config, lc *localcfg.Confi
 			// of one function may not disagree about whether routing reaches
 			// here — and the note, unlike this problem, never turns on the key.
 			msg := fmt.Sprintf("%s is named by routing.claude.models and does not resolve over the routes a run of %s carries: no single provider entry claims it with allow_data_to written, or the entry that claims it does not admit this repository, and a call the switch names has no direct fall-back (D1b, design §6.2)", p.model, repo)
-			verdict, halt := switchVerdict(reach, why, cfg.Agent.Auth)
+			verdict, halt := switchVerdict(reach, why)
 			msg += verdict + "; fix the list, the claim, or the allow_data_to of the entry that claims it"
 			if halt {
 				problems = append(problems, config.Problem{Path: "routing.claude", Message: msg})
@@ -1594,10 +1457,10 @@ func routingProblems(ctx context.Context, cfg *config.Config, lc *localcfg.Confi
 				// the run does and names the licence beside it, rather than
 				// printing as the run's a route no Vertex run takes (the false
 				// resolution doctor's own check stopped giving).
-				notes = append(notes, config.Problem{Path: "routing.claude", Message: fmt.Sprintf("%s -> direct (%s; the switch licenses %s, sent as %s, for a run that does take it)", p.model, routingInertWhy(why, cfg.Agent.Auth), route, sent)})
+				notes = append(notes, config.Problem{Path: "routing.claude", Message: fmt.Sprintf("%s -> direct (%s; the switch licenses %s, sent as %s, for a run that does take it)", p.model, routingInertWhy(why), route, sent)})
 				continue
 			case reach == routingInert:
-				notes = append(notes, config.Problem{Path: "routing.claude", Message: line + " (nothing takes it here: " + routingInertWhy(why, cfg.Agent.Auth) + ", so the pins keep Claude's own IDs)"})
+				notes = append(notes, config.Problem{Path: "routing.claude", Message: line + " (nothing takes it here: " + routingInertWhy(why) + ", so the pins keep Claude's own IDs)"})
 				continue
 			default:
 				notes = append(notes, config.Problem{Path: "routing.claude", Message: line})
@@ -1858,35 +1721,26 @@ func routingReachOf(sw *config.RoutingClaude, auth string) (routingReach, runner
 }
 
 // routingInertWhy words the runner's own reason for a switch that reaches no
-// run of this configuration (runner.RoutingInert), for a caller that holds the
-// credential. why must be a reason RoutingInertReason gave for a run that does
-// not act — the states routingKeyless covers have no single sentence and are
-// worded where they are used.
+// run of this configuration (runner.RoutingInert). why must be a reason
+// RoutingInertReason gave for a run that does not act — the states
+// routingKeyless covers have no single sentence and are worded where they are
+// used.
 //
-// The budget mode is not one of the facts it words (AB1b, D3009): every run has
-// a gateway but the ones whose auth carries no model credential for one to
-// hold, so the one reason that used to name the mode names the auth alone. A
-// mode read here was a mode read wrong, too — an unset one spelled the word
-// that is not a mode any more (C1).
-func routingInertWhy(why runner.RoutingInert, auth string) string {
+// No arm reads an auth, so none takes one (RA6): the budget mode is not one of
+// the facts it words either (AB1b, D3009) — every run has a gateway but the
+// ones whose route carries no model credential for one to hold — so the one
+// reason that used to name a mode names neither it nor the auth any more (R3),
+// and these sentences name the run's route rather than a value it never wrote.
+func routingInertWhy(why runner.RoutingInert) string {
 	switch why {
 	case runner.RoutingInertNoGateway:
-		// The cascade is the one auth whose gateway is not a model API's
-		// credential: a cascade run's calls are carried by the credentials
-		// service (D133, D143). runner.GatewayOn answers true for it (C1.19),
-		// so this arm is a line no configuration reaches for it; the sentence
-		// below says what is true of it rather than reading as "the cascade has
-		// no credential for a gateway to carry", the opposite of the value.
-		if auth == config.AuthCascade {
-			return "no run of this configuration has a gateway (agent.auth is " + config.AuthCascade + ": a cascade run's gateway forwards to the credentials service, which no installation of this project serves it from)"
-		}
-		return "no run of this configuration has a gateway (agent.auth is " + auth + ": the gateway needs a model API's credential, and this auth carries none)"
+		return "no run of this configuration has a gateway (the gateway needs a model API's credential, and this run's route carries none)"
 	case runner.RoutingInertCascadeOtherAuth:
 		// via: cascade names no model and routes no call: it is the switch that
 		// puts the credentials service in front of a run, so it acts on the
 		// workflow that asked for it and nothing else (O3, D133). The default
 		// arm's "via: direct" would be a false reading of the same file.
-		return "via: cascade acts only on the workflow that asked for it (agent.auth is " + auth + ", not " + config.AuthCascade + ")"
+		return "via: cascade acts only on the workflow that asked for it"
 	case runner.RoutingInertAutoVertex:
 		return "via: auto does not route a Vertex run (Vertex serves Claude under the project's own credential, and its jobs carry no Anthropic API key)"
 	case runner.RoutingInertNoSwitch:
@@ -1911,7 +1765,7 @@ func routingInertWhy(why runner.RoutingInert, auth string) string {
 // something else in the next; the review finding on the switch's own list was
 // exactly a halt no line spoke of, and the four-state table in
 // TestValidateDoesNotClaimAHaltWithoutAGateway is the other half of the rule.
-func switchVerdict(reach routingReach, why runner.RoutingInert, auth string) (verdict string, halt bool) {
+func switchVerdict(reach routingReach, why runner.RoutingInert) (verdict string, halt bool) {
 	switch reach {
 	case routingAlways:
 		return ". A run of this repository halts with \"the project's routing switch is not usable\"", true
@@ -1920,7 +1774,7 @@ func switchVerdict(reach routingReach, why runner.RoutingInert, auth string) (ve
 		// sentence names both runs rather than picking one.
 		return ". via: auto is key-presence driven, so which run this halts is a fact this command does not read: a run of this repository with no Anthropic API key stored halts with \"the project's routing switch is not usable\", and one with a key stored keeps the pins direct", false
 	default:
-		return ". The switch reaches no run of this configuration (" + routingInertWhy(why, auth) + "), so nothing halts here and the pins keep their Claude IDs", false
+		return ". The switch reaches no run of this configuration (" + routingInertWhy(why) + "), so nothing halts here and the pins keep their Claude IDs", false
 	}
 }
 
@@ -2398,7 +2252,7 @@ func newValidateCmd() *cobra.Command {
 				// that is not on cloud-batch, and all three judge only the
 				// installation of the project THIS file names -- a config
 				// selected for another project is not one they read, the guard
-				// budgetProblems, providerProblems and cascadeProblems carry.
+				// budgetProblems and providerProblems carry.
 				problems = append(problems, computeCheckoutProblems(cfg, filepath.Dir(path), lc)...)
 				// The project config, and the two route tables the rules below
 				// read: routes, the run's own — the owner's with the checkout
@@ -2476,7 +2330,6 @@ func newValidateCmd() *cobra.Command {
 				problems, warnings, notes = append(problems, pp...), append(warnings, pw...), append(notes, pn...)
 				rtp, rtn := routingProblems(cmd.Context(), ecfg, lc, routes, lcErr)
 				problems, notes = append(problems, rtp...), append(notes, rtn...)
-				problems = append(problems, cascadeProblems(cmd.Context(), ecfg, lc, lcErr, offline)...)
 				// The crafts this file's runs would resolve, over the same two
 				// documents a run of it resolves them over (validateCraftLayers):
 				// the models the two resolutions below are judged on, resolved
@@ -2494,8 +2347,8 @@ func newValidateCmd() *cobra.Command {
 				// project: a selected config for another project holds another
 				// project's table, and judging this file's models against it
 				// would report them unrouted from a table that never answered
-				// for them — the guard budgetProblems, providerProblems and
-				// cascadeProblems carry.
+				// for them — the guard budgetProblems and providerProblems
+				// carry.
 				if lc != nil && lc.Name == cfg.Project {
 					tp, tw := modelRoutingProblems(lc, []string{repo}, craftModels(cr.crafts))
 					problems = append(problems, routingProblemLines(tp)...)
@@ -2596,7 +2449,7 @@ func newValidateCmd() *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print machine-readable output")
 	cmd.Flags().StringVar(&layerFile, "project-layer", "", "resolve against this project layer file instead of the published one (also checks the file; for CI without bucket access, and before fugaro config publish)")
-	cmd.Flags().BoolVar(&offline, "offline", false, "never read the runs bucket or the project's published policy: resolve against the cached project layer, if any; a cascade file is refused, not admitted unproven")
+	cmd.Flags().BoolVar(&offline, "offline", false, "never read the runs bucket: resolve against the cached project layer, if any")
 	return cmd
 }
 

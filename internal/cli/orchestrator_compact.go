@@ -87,13 +87,18 @@ type orchestratorCompactDoc struct {
 	// `state` for the default, `backlog` for --backlog and the plan's own
 	// folder name for --plan (orchestrator.ShardName). A consumer that dropped
 	// it would read a plan node's report as the state node's.
-	Node    string                     `json:"node"`
-	DryRun  bool                       `json:"dry_run,omitempty"`
-	Rev     *int64                     `json:"rev,omitempty"`
-	Before  int                        `json:"before"`
-	After   int                        `json:"after"`
-	Reached bool                       `json:"reached"`
+	Node    string `json:"node"`
+	DryRun  bool   `json:"dry_run,omitempty"`
+	Rev     *int64 `json:"rev,omitempty"`
+	Before  int    `json:"before"`
+	After   int    `json:"after"`
+	Reached bool   `json:"reached"`
+	// Section is the section holding the most bytes of a node the compaction
+	// could not bring under target: `reached: false` alone does not say where
+	// the room has to come from.
+	Section string                     `json:"section,omitempty"`
 	Dropped []orchestrator.CompactDrop `json:"dropped,omitempty"`
+	Aged    []orchestrator.AgedItem    `json:"aged,omitempty"`
 }
 
 func runOrchestratorCompact(cmd *cobra.Command, o *orchestratorCompactOptions) error {
@@ -158,11 +163,16 @@ func runOrchestratorCompact(cmd *cobra.Command, o *orchestratorCompactOptions) e
 	if err != nil {
 		return userErr("%v", err)
 	}
-	if _, err := audit.Append(ctx, orchestrator.Entry{
+	// The compaction's own line and one per item the aging rule took out of the
+	// live list, in one batch (Audit.AppendAll): a long tail costs one remote
+	// write, and `fugaro orchestrator events` still shows an item the work list
+	// has forgotten, with its id, run and outcome.
+	entries := append([]orchestrator.Entry{{
 		Subject:    node,
 		Transition: orchestrator.CompactTransition(next.Rev),
 		Text:       rep.Text(),
-	}); err != nil {
+	}}, rep.AgedEntries()...)
+	if _, err := audit.AppendAll(ctx, entries); err != nil {
 		return dbErr(t.lc, err, true)
 	}
 	return printOrchestratorCompact(cmd, o, t.id, node, rep, &next.Rev, false)
@@ -182,12 +192,18 @@ func printOrchestratorCompact(cmd *cobra.Command, o *orchestratorCompactOptions,
 	if o.json {
 		return writeJSON(w, orchestratorCompactDoc{
 			Version: orchestratorOutputVersion, Kind: "compact", ID: id, Node: node, DryRun: dryRun, Rev: rev,
-			Before: rep.Before, After: rep.After, Reached: rep.Reached, Dropped: rep.Dropped,
+			Before: rep.Before, After: rep.After, Reached: rep.Reached, Section: rep.Section, Dropped: rep.Dropped, Aged: rep.Aged,
 		})
 	}
 	where := "orchestrator " + safetext.Field(id)
 	if node != orchestrator.StateNode {
 		where = fmt.Sprintf("the %s node of orchestrator %s", safetext.Field(node), safetext.Field(id))
+	}
+	// The section that holds the bytes, said whenever the node did not reach the
+	// target: `reached: false` alone is not an answer to "why".
+	stuck := ""
+	if !rep.Reached {
+		stuck = fmt.Sprintf("; most of it is %s", safetext.Field(rep.Section))
 	}
 	switch {
 	case len(rep.Dropped) == 0 && rep.Reached:
@@ -198,12 +214,12 @@ func printOrchestratorCompact(cmd *cobra.Command, o *orchestratorCompactOptions,
 		// flight, the open questions and the protected intents fill it, and a
 		// compaction drops none of those (Compact). Saying "nothing to compact"
 		// here would read as a node already under the target.
-		fmt.Fprintf(w, "%s stays at %d bytes, over the compact target of %d: nothing droppable is left\n",
-			where, rep.After, orchestrator.CompactTarget)
+		fmt.Fprintf(w, "%s stays at %d bytes, over the compact target of %d: nothing droppable is left%s\n",
+			where, rep.After, orchestrator.CompactTarget, stuck)
 	case dryRun:
 		fmt.Fprintf(w, "would compact %s: %s; nothing was written\n", where, rep.Text())
 	default:
-		fmt.Fprintf(w, "compacted %s at rev %d: %s\n", where, *rev, rep.Text())
+		fmt.Fprintf(w, "compacted %s at rev %d: %s%s\n", where, *rev, rep.Text(), stuck)
 	}
 	return nil
 }

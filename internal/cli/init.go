@@ -5327,7 +5327,7 @@ func (r *initRun) writeConfig(ctx context.Context, lc *localcfg.Config, spec inf
 	if old != nil {
 		if cur, err := os.ReadFile(path); err == nil && !bytes.Equal(cur, old) {
 			if fresh, err := localcfg.Parse(cur); err == nil && fresh.GCPProject == lc.GCPProject {
-				lc, old = fresh, cur
+				*lc, old = *fresh, cur
 			}
 		}
 	}
@@ -7485,7 +7485,15 @@ func (r *initRun) writeRepoConfig(ctx context.Context, lc *localcfg.Config, spec
 		next.Repos = map[string]localcfg.Repo{}
 	}
 	key := repoConfigKey(lc, spec.Name)
-	next.Repos[key] = repoEntryFrom(spec, cfg, lc.Repos[key])
+	prev := lc.Repos[key]
+	next.Repos[key] = repoEntryFrom(spec, cfg, prev)
+	if prev.Vertex && !next.Repos[key].Vertex {
+		// The table no longer sends this repository to Vertex: the record a
+		// previous update wrote out of the vertex default a file naming no auth
+		// resolved to (UsesVertex) converges in place, and this line is the whole
+		// of what the operator sees of it.
+		r.note(fmt.Sprintf("%s no longer reaches Vertex: its record is cleared", oneLineCLI(spec.Name)))
+	}
 	if spec.UsesVertex() && !lc.UsesVertex() {
 		// The installation enables the API from the recorded repositories,
 		// and this is the first.

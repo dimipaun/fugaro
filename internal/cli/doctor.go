@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -604,6 +605,11 @@ func runDoctor(cmd *cobra.Command, cloudOpts cloudOptions, dir string, pluginOnl
 	// this backend, and Task 10 is what turns these into the enable's gate.
 	o.Checks = append(o.Checks, doctorBatchChecks(ctx, lc, crmSvc)...)
 	o.Checks = append(o.Checks, doctorPolicyChecks(ctx, lc, doctorRoutingLayerOf(ctx, rf))...)
+	// The breaker question nobody has answered (the same read `orchestrator
+	// state` makes): the pause that holds the resume pass and every launch, and
+	// which prints nothing anywhere else. It reads the project's own state node
+	// and reaches no other database.
+	o.Checks = append(o.Checks, doctorOrchestratorBreaker(ctx, lc)...)
 	// What this release stops, beside the policy checks: the same lines the
 	// update prints before it changes anything (R8, doctorBudgetStopsChecks).
 	o.Checks = append(o.Checks, doctorBudgetStopsChecks(ctx, sel, lc)...)
@@ -675,7 +681,7 @@ func runDoctor(cmd *cobra.Command, cloudOpts cloudOptions, dir string, pluginOnl
 	// `fugaro update` re-renders in place, reported here like every other
 	// version drift so the person is told to update rather than handed a second
 	// command. It reads this machine's own file and reaches nothing.
-	o.Checks = append(o.Checks, doctorOrchestratorUnit())
+	o.Checks = append(o.Checks, doctorOrchestratorUnit(ctx))
 	// The resident orchestrator's own identity (P5.1b): the account exists only
 	// for an installation that opted into one, and when it does, this is the
 	// only place what it actually holds is read back against the design's
@@ -747,7 +753,7 @@ func runDoctor(cmd *cobra.Command, cloudOpts cloudOptions, dir string, pluginOnl
 						o.Checks = append(o.Checks, *c)
 					}
 					o.Checks = append(o.Checks, doctorSecretScopeChecks(facts, o.Secrets, projSecrets, projOK)...)
-					o.Checks = append(o.Checks, doctorBitbucketDirect(ctx, lc, repo, rf.Cfg.Git.Provider, authOf(rf), facts)...)
+					o.Checks = append(o.Checks, doctorBitbucketDirect(ctx, lc, repo, rf.Cfg.Git.Provider, facts)...)
 				}
 			}
 			o.Checks = append(o.Checks, doctorVisionChecks(ctx, co.Root, lc, rf, repo)...)
@@ -1039,7 +1045,7 @@ func doctorOfflineChecks(ctx context.Context, o cloudOptions, loc pluginwire.Loc
 	}
 	out := []doctorCheck{
 		skip("cli-version", "whether a newer Fugaro release is available is the one fact that needs the network, and --offline makes no network call"),
-		doctorOrchestratorUnit(),
+		doctorOrchestratorUnit(ctx),
 	}
 	// The local project config, with no fallback to the shared one: selectFrom
 	// never fetches it (o.sharedOK is set by selectProject alone), and a
@@ -1067,6 +1073,7 @@ func doctorOfflineChecks(ctx context.Context, o cloudOptions, loc pluginwire.Loc
 		out = append(out, skip("image-config-"+name, "whether workflow "+name+"'s job image is the one this checkout resolves to now is recorded in the runs bucket, which --offline does not read"))
 	}
 	out = append(out,
+		skip("orchestrator-breaker", "the orchestrator's state node lives in the project's Realtime Database, and --offline reads no database"),
 		skip("policy-rules-skew", "which generation of the security rules the project's database has deployed is a fact of that database, and --offline reads no database"),
 		skip("policy-vs-jobs", "whether this checkout's jobs are old enough to miss a published policy is a fact of the project's database and of what its jobs last ran, and --offline reads neither"),
 		skip("policy-older-than-binary", "the published policy node lives in the project's Realtime Database, and --offline reads no database"),
@@ -1109,8 +1116,17 @@ func doctorOfflineWorkflows(ctx context.Context, loc pluginwire.Location, inChec
 }
 
 // doctorOrchestratorUnit reports the login unit that runs the orchestrator
-// daemon when the text on disk is not what this release's template renders
-// (O9, T7's ruling of 2026-11-05).
+// daemon: when the text on disk is not what this release's template renders
+// (O9, T7's ruling of 2026-11-05), and when it is exactly that text but the
+// daemon the manager is running under it is not.
+//
+// The second half is the 2026-12-06 incident read back: the unit ran a daemon
+// that exited 1 the moment it started, launchd restarted it 55,282 times, and
+// every file on disk was correct — so drift was silent and the restart loop
+// invisible. The manager's own account of the unit (service.Manager.Status) is
+// the only place that state exists, and this is where it is reported.
+// `fugaro update` re-renders the file and would change nothing here, so this
+// arm carries its own fix instead of the update class's line.
 //
 // The check is what makes the drift visible where the CLI already reports drift:
 // `fugaro update` re-renders an installed unit in place, so the finding belongs
@@ -1128,7 +1144,7 @@ func doctorOfflineWorkflows(ctx context.Context, loc pluginwire.Location, inChec
 // (unread) and carries its own fix (ownFix): a read that failed is not something
 // `fugaro update` repairs, and the class's line would send the reader to a
 // command that fails the same way.
-func doctorOrchestratorUnit() doctorCheck {
+func doctorOrchestratorUnit(ctx context.Context) doctorCheck {
 	const id = "orchestrator-unit"
 	u, err := orchestratorUnit()
 	var un *service.UnsupportedError
@@ -1146,12 +1162,54 @@ func doctorOrchestratorUnit() doctorCheck {
 			Problem: "the login unit at " + safetext.Field(u.Path) + " could not be read: " + oneLineCLI(err.Error()),
 			Fix:     "make " + safetext.Field(u.Path) + " readable, or remove it and run `" + selfCommand() + " orchestrator install`"}
 	}
-	if !ok || was == u.Text {
+	if !ok {
 		return doctorCheck{ID: id, OK: true}
 	}
-	return doctorCheck{ID: id, Severity: "warning",
-		Problem: "the login unit at " + safetext.Field(u.Path) + " was written from an older template or another binary path, so the daemon it starts is not the one this release would write",
-		Fix:     selfCommand() + " update"}
+	if was != u.Text {
+		return doctorCheck{ID: id, Severity: "warning",
+			Problem: "the login unit at " + safetext.Field(u.Path) + " was written from an older template or another binary path, so the daemon it starts is not the one this release would write",
+			Fix:     selfCommand() + " update"}
+	}
+	return doctorOrchestratorDaemon(ctx, id, u)
+}
+
+// doctorOrchestratorDaemon is the check's other half, and the one file drift
+// cannot see: a unit whose text is exactly what this release renders, running a
+// daemon that stops as soon as it starts. The file is right and the manager
+// knows it, so nothing on disk is wrong and `fugaro update` would change
+// nothing — which is why this arm carries its own fix (ownFix) and not the
+// update class's line, and why the fix points at where the daemon's own words
+// went rather than at a command: the log the unit now writes
+// (service.Unit.LogPath), or the journal on a platform that collects it there.
+//
+// A manager that cannot be asked — no unit loaded, no launchctl, no systemctl —
+// is OK, and so is a daemon that is running: this reports a unit that is there
+// and not working, never a machine that has none.
+func doctorOrchestratorDaemon(ctx context.Context, id string, u service.Unit) doctorCheck {
+	m, err := orchestratorService()
+	if err != nil {
+		return doctorCheck{ID: id, OK: true}
+	}
+	st, err := m.Status(ctx, u)
+	if err != nil {
+		return doctorCheck{ID: id, unread: true, ownFix: true, Severity: "warning",
+			Problem: "the service manager could not say whether the login unit at " + safetext.Field(u.Path) + " is running: " + oneLineCLI(err.Error()),
+			Fix:     "run doctor in the person's own login session, or write the unit again with `" + selfCommand() + " orchestrator install`"}
+	}
+	if !st.Loaded || st.Running {
+		return doctorCheck{ID: id, OK: true}
+	}
+	problem := "the login unit at " + safetext.Field(u.Path) + " is loaded but its daemon is not running"
+	if st.ExitKnown && st.LastExit != 0 {
+		problem = "the daemon the login unit at " + safetext.Field(u.Path) + " starts last exited with status " + strconv.Itoa(st.LastExit) + ", so it is stopping as soon as it starts"
+	}
+	where := "`journalctl --user -u " + u.Name + "` has what the daemon said"
+	if u.LogPath != "" {
+		where = safetext.Field(u.LogPath) + " is where the daemon writes what it says"
+	}
+	return doctorCheck{ID: id, Severity: "warning", ownFix: true,
+		Problem: problem,
+		Fix:     where + ", and `" + selfCommand() + " orchestrator install` loads the unit again"}
 }
 
 // doctorPriceCatalog is the built-in provider price catalog's age (design
@@ -2239,19 +2297,18 @@ func projectAccountReach(j projectAccountJob) string {
 //
 // It exists because that account is the one whose reach is not an account of
 // its own: the profile serves its token (claude-oauth-token) to EVERY run of
-// its shared jobs (D5) — including a run whose agent.auth is not oauth, which
-// authenticates with its own credential and never reads it: a Vertex one, and
-// an api-key one under the gateway, whose Anthropic key is optional there
-// (agent.BuildEnv). Nothing refuses those runs (design §4.3: the non-OAuth ones
-// are legitimate), so the reach is documented rather than gated — and doctor is
-// where an owner reads it. The residual itself is SECURITY.md's (D8).
+// its shared jobs (D5) — including a run that authenticates with its own
+// credential and never reads it. Nothing refuses those runs (design §4.3: the
+// non-OAuth ones are legitimate), so the reach is documented rather than gated
+// — and doctor is where an owner reads it. The residual itself is SECURITY.md's
+// (D8).
 func defaultAccountNote(jobs []projectAccountJob) string {
 	var lines []string
 	for _, j := range jobs {
 		if j.Account != config.DefaultClaudeAccount || !j.NoAccountJob {
 			continue
 		}
-		lines = append(lines, fmt.Sprintf("note: the profile %s lists the default Claude account, whose token %s is served to every run of the profile's jobs, including a run whose agent.auth is not oauth",
+		lines = append(lines, fmt.Sprintf("note: the profile %s lists the default Claude account, whose token %s is served to every run of the profile's jobs, including a run that authenticates with its own credential",
 			pluginwire.Printable(j.Profile), j.Token))
 	}
 	return strings.Join(lines, "; ")
@@ -2343,16 +2400,6 @@ func projectAccountStoredCheck(lc *localcfg.Config, project []gcp.SecretInfo, pr
 		Problem: problem(fmt.Sprintf("the Claude account(s) %s have a token with no stored version in the project's secrets: their runs start without the credential the profile serves them",
 			strings.Join(missing, ", "))),
 		Fix: strings.Join(cmds, "; ")}
-}
-
-// authOf is rf's resolvedFile.Cfg.Agent.Auth, "" when rf is nil: the same
-// "nothing resolved" case oauthTokenOf already treats as having nothing to
-// say.
-func authOf(rf *resolvedFile) string {
-	if rf == nil || rf.Cfg == nil {
-		return ""
-	}
-	return rf.Cfg.Agent.Auth
 }
 
 // pluginDoctorChecks turns a plugin report's states into doctor checks.
@@ -2713,6 +2760,10 @@ func doctorPolicyChecks(ctx context.Context, lc *localcfg.Config, layer doctorRo
 	checks = append(checks, doctorBitbucketTokenBroken(ctx, db, lc)...)
 	checks = append(checks, doctorBudgetMode(ctx, db)...)
 	checks = append(checks, doctorBuildBudget(ctx, db)...)
+	// And the orchestrator state node's own size: a node close to its cap is the
+	// state the daemon stalls in, and the one line that says where the room has
+	// to come from is `fugaro orchestrator state --sizes` (doctor_orchestrator_size.go).
+	checks = append(checks, doctorOrchestratorSize(ctx, db, lc.Name))
 	// The node is read through projectpolicy.Read, the reader a run uses
 	// (design §5(3)), not with a plain Get: with no marker, or one below
 	// PolicyRulesVersion, no run reads the policy however the node is written, and a
@@ -3200,7 +3251,7 @@ func doctorRoutingChecks(lc *localcfg.Config, p *projectpolicy.Policy, why strin
 	// it, so the resolution is not read as a cost the project is paying.
 	inert := ""
 	if reach == routingInert {
-		inert = " (nothing takes it here: " + routingInertWhy(reason, "api-key") + ", so the pins keep Claude's own IDs)"
+		inert = " (nothing takes it here: " + routingInertWhy(reason) + ", so the pins keep Claude's own IDs)"
 	}
 	for _, repo := range repos {
 		// The routes a run of this repository carries: this machine's
@@ -3226,7 +3277,7 @@ func doctorRoutingChecks(lc *localcfg.Config, p *projectpolicy.Policy, why strin
 					// Vertex run. The reason is the runner's own (routingInertWhy
 					// over routingReachOf's answer), which is what this line says
 					// instead of naming a mode that no longer decides it.
-					lines = append(lines, base+", and no run of this repository reaches the switch ("+routingInertWhy(reason, "api-key")+"), so the switch is inert and nothing halts under it"+tail+layer.unknownFor(repo))
+					lines = append(lines, base+", and no run of this repository reaches the switch ("+routingInertWhy(reason)+"), so the switch is inert and nothing halts under it"+tail+layer.unknownFor(repo))
 				}
 			case route == config.RouteDirect:
 				lines = append(lines, fmt.Sprintf("%s: %s -> direct (via: %s)%s", repo, m, c.ViaValue(), inert))

@@ -67,6 +67,7 @@ disagree, this file wins.** Decisions D3600–D3614; checks 980–981 are reserv
 - **F30 (Gap).** No task removed the per-repository job planning (`RepoSpec`, `modules/repo/workflows.tf`, `secrets.tf`) or the old name functions and `modules/project` (J5c, J5d).
 - **F26 (Gap).** Nothing carries `workflow`, `purpose` or `job` from the launcher to the service and back (`TicketRequest`, `internal/cli/launch_identity.go`, `internal/budget/token`, `internal/runner/identity_claim.go`), and nothing refuses `purpose: code` to a read-only launcher (RS7).
 - **F27 (Rule).** In release N the old shared accounts keep D4's write on every repository's `runs/` and `locks/` (`docs/bucket-iam/spec.md`), so a hostile run on an old job could rewrite a new run's records until N+1 (D3611).
+- **F31 (Gap, owner 2026-12-06).** P2 kept `provider` because release N's readers require it (`validProfiles`, the credentials service) and job names carried it until JX9, and no task took it out after: the per-forge defaults of D2310 (`standard-<provider>`) would have outlived the spec's item 1. P3 makes every reader ignore it in N+1; P4 removes it in N+2.
 
 ## Decisions
 

@@ -313,10 +313,21 @@ var doctorActionableInfoIDs = map[string]bool{
 	// the pointer line alone would hide a command the reader has to run before a
 	// listing means anything.
 	"run-index-incomplete": true,
+	// The orchestrator state node close to its size cap: the daemon compacts by
+	// itself and the compaction is what clears the ordinary case, so nothing is
+	// broken — but a node whose live work fills it is one every write is refused
+	// on, and the one command that says where the room has to come from is
+	// `fugaro orchestrator state --sizes`.
+	"orchestrator-state-size": true,
 	// A pause past its resume time with nothing resuming it: a chain that is
 	// held for good, whose one fix is `fugaro resume` — a launch, not a repair,
 	// so no part of the installation is wrong and this is never a failure.
 	"pause-overdue": true,
+	// An unanswered breaker question holding the orchestrator, under an hour
+	// old. Its severity is info until the question is older than an hour
+	// (doctorOrchestratorBreaker), but the one thing to do about it is a
+	// command, so it is an item and never a measurement the pointer line hides.
+	"orchestrator-breaker": true,
 }
 
 // doctorClassOf is the classification, and it is the only place a class is

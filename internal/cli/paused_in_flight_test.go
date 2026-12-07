@@ -239,7 +239,7 @@ func TestThePullRequestStateIsPaused(t *testing.T) {
 		prStateRow(slug, "20261112-090000-aa41", at.Add(-time.Hour), runstore.StatusSucceeded, runstore.OutcomeReady, 41),
 		prStateRow(slug, "20261112-090000-bb41", at, runstore.StatusPaused, runstore.OutcomeNone, 41),
 	}
-	markPRStates(rows, nil, standing)
+	markPRStates(rows, nil, nil, standing)
 	for _, r := range rows {
 		if r.PRState != prStatePaused {
 			t.Errorf("row %s of a suspended pull request carries pr_state %q, want %q", r.RunID, r.PRState, prStatePaused)
@@ -252,7 +252,7 @@ func TestThePullRequestStateIsPaused(t *testing.T) {
 	rows = []runview.Row{
 		prStateRow(slug, "20261112-090000-aa42", at, runstore.StatusPaused, runstore.OutcomeNone, 42),
 	}
-	markPRStates(rows, nil, cancelled)
+	markPRStates(rows, nil, nil, cancelled)
 	if rows[0].PRState != prStateStalled {
 		t.Errorf("row %s of a cancelled pause carries pr_state %q, want %q", rows[0].RunID, rows[0].PRState, prStateStalled)
 	}
@@ -265,7 +265,7 @@ func TestThePullRequestStateIsPaused(t *testing.T) {
 		prStateRow(slug, "20261112-090000-aa44", at, runstore.StatusSucceeded, runstore.OutcomeReady, 44),
 		prStateRow(slug, "20261112-090000-aa45", at, runstore.StatusFailed, runstore.OutcomeDraft, 45),
 	}
-	markPRStates(rows, nil, standing)
+	markPRStates(rows, nil, nil, standing)
 	for i, want := range []string{prStateLive, prStateReady, prStateStalled} {
 		if rows[i].PRState != want {
 			t.Errorf("row %s carries pr_state %q, want %q", rows[i].RunID, rows[i].PRState, want)

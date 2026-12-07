@@ -2,6 +2,7 @@ package catalog
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -107,6 +108,28 @@ func TestNoCoveringEntryRefusesBeforeTheJobStarts(t *testing.T) {
 		"add an entry that covers the missing tags (fugaro image add <name> --tags postgres redis firebase-emulator), or add a \"universal\" entry that covers every tag this project uses"
 	if err.Error() != want {
 		t.Fatalf("refusal =\n%s\n\nwant\n%s", err.Error(), want)
+	}
+}
+
+// TestMissingTagsNamesTheTagsNoEntryCarries: MissingTags is the tag-cover
+// rule's own missing set, so a launch refusal or a doctor line cannot disagree
+// with the resolver about which tools a catalog cannot give a workflow. The
+// tags already carried are not reported, the order is the workflow's own, and a
+// nil catalog carries nothing.
+//
+// Mutation (count the tags an entry holds rather than the ones no entry holds):
+// the refusal would name the tools the project HAS and send the person to add
+// an entry they already have.
+func TestMissingTagsNamesTheTagsNoEntryCarries(t *testing.T) {
+	cat := testCatalog()
+	if got := MissingTags(&cat, []string{"node", "postgres", "firebase-emulator"}); !slices.Equal(got, []string{"firebase-emulator"}) {
+		t.Errorf("MissingTags = %v, want [firebase-emulator]: node and postgres are carried by entries, firebase-emulator is not", got)
+	}
+	if got := MissingTags(&cat, []string{"redis", "node"}); len(got) != 0 {
+		t.Errorf("MissingTags = %v, want none: every needed tag is carried by an entry", got)
+	}
+	if got := MissingTags(nil, []string{"node", "docker"}); !slices.Equal(got, []string{"node", "docker"}) {
+		t.Errorf("MissingTags(nil) = %v, want every needed tag: a project with no catalog carries nothing", got)
 	}
 }
 

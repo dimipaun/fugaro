@@ -25,6 +25,13 @@ func readFugaroYAML(path string) ([]byte, error) {
 	return config.ReadRegular(path, maxFugaroYAML)
 }
 
+// errMissingFugaroYAML marks requireFugaroYAML's refusal. It is a value so
+// that a caller which can carry a checkout holding no fugaro.yaml past
+// itself tells it from every other refusal with errors.Is — the images
+// stage's catalog rebuild passes such an entry over rather than failing the
+// whole update (catalogOtherRepoError, image_build_catalog.go).
+var errMissingFugaroYAML = errors.New(missingFugaroYAML)
+
 // requireFugaroYAML is readFugaroYAML for the commands that cannot go on
 // without the file: a missing one is missingFugaroYAML, never the raw
 // os.ErrNotExist, and every other refusal (a link, a device, an oversize
@@ -32,7 +39,7 @@ func readFugaroYAML(path string) ([]byte, error) {
 func requireFugaroYAML(path string) ([]byte, error) {
 	data, err := readFugaroYAML(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, userErr("%s", missingFugaroYAML)
+		return nil, userErr("%w", errMissingFugaroYAML)
 	}
 	return data, err
 }
