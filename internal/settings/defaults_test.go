@@ -68,7 +68,6 @@ func TestRegistryDefaultsMatchApplyDefaults(t *testing.T) {
 		"git.base_branch":    func() string { return plain.Git.BaseBranch },
 		"git.pr.early_draft": func() string { return strconv.FormatBool(*plain.Git.PR.EarlyDraft) },
 
-		"agent.auth": func() string { return plain.Agent.Auth },
 		"agent.max_budget_usd": func() string {
 			return strconv.FormatFloat(plain.Agent.MaxBudgetUSD, 'f', -1, 64)
 		},
@@ -143,6 +142,26 @@ func TestRegistryDefaultsMatchApplyDefaults(t *testing.T) {
 		}
 		if r.Default.Value == "" {
 			t.Errorf("%s: a reader for a row whose default is a sentence", key)
+		}
+	}
+}
+
+// TestRetiredAuthRowsCarryNoDefault: the two retired rows stay (D3766, D3761)
+// and claim no built-in default value: a repository has no auth mode any more,
+// the project's routing table and pools decide a model call's credential, and
+// what each row reads is an "unset means" sentence rather than the `vertex` it
+// used to read from config.DefaultAgentAuth (RA15).
+func TestRetiredAuthRowsCarryNoDefault(t *testing.T) {
+	for _, key := range []string{"agent.auth", "layer.defaults.agent.auth"} {
+		r, ok := Lookup(key)
+		if !ok {
+			t.Fatalf("%s: the retired row is gone, and it stays as a retired key's projection", key)
+		}
+		if r.Default.Value != "" || r.Default.Const != "" {
+			t.Errorf("%s: Default = {%q %q}, want no default value", key, r.Default.Value, r.Default.Const)
+		}
+		if r.RetiredWhy == "" {
+			t.Errorf("%s: the row is not retired any more", key)
 		}
 	}
 }

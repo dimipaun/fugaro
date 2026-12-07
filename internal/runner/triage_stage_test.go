@@ -1106,9 +1106,9 @@ func TestTriageCauseIsOneRedactedBoundedLine(t *testing.T) {
 // budgetedTriageCfg is the startup triage configuration of a run that has a
 // gateway: gwRolesConfig's priced models and the fixture's own switches, with
 // the triage stage on. The reviewer is on opus — a Claude model only Anthropic
-// serves — which is the shape the skip exists for: a run whose gateway holds no
-// Anthropic key can reach such a model through a stage account and through
-// nothing else (config.IsClaudeModel).
+// serves — which is the shape the triage account exists for: a run whose gateway
+// holds no Anthropic key can reach such a model through a stage account
+// (config.IsClaudeModel).
 func budgetedTriageCfg(t *testing.T, rounds int, extra string) string {
 	t.Helper()
 	cfg := gwRolesConfig(t)
@@ -1128,17 +1128,14 @@ func triageAccountNode(account string) string {
 	return fmt.Sprintf(`{"version":%d,"claude_account_stages":{"triage":%q}}`, projectpolicy.Version, account)
 }
 
-// TestTriageOnARoutedClaudeModelStillCalls: the skip is about a call only an
-// Anthropic key can serve, so a Claude model a provider route claims is not one
-// — the model is the route's own ID ("anthropic/<id>", the one spelling a route
-// may claim, config.CheckClaudeClaim), the gateway sends the call to the route
-// on the route's credential, and the judge is asked as it was before the skip
-// existed.
+// TestTriageOnARoutedClaudeModelStillCalls: a Claude model a provider route
+// claims is served by the route — the model is the route's own ID
+// ("anthropic/<id>", the one spelling a route may claim,
+// config.CheckClaudeClaim), the gateway sends the call to the route on the
+// route's credential, and the judge is asked on every round.
 //
-// The run is keyless and names no triage account, which is exactly the shape the
-// case above skips on: the route is the one fact that keeps this call alive.
-// Deleting the route guard in triageUnserved (config.ProviderFor) turns both
-// rounds into skips and fails here.
+// The run is keyless and names no triage account: the route is what serves
+// this call, which is why the judge is asked rather than left unserved.
 func TestTriageOnARoutedClaudeModelStillCalls(t *testing.T) {
 	cfg := budgetedTriageCfg(t, 2, "")
 	// The triage stage runs on the senior reviewer's model, so the claim has to
@@ -1183,16 +1180,12 @@ func TestTriageOnARoutedClaudeModelStillCalls(t *testing.T) {
 	}
 }
 
-// TestTriageOnAVertexRunIsAsked: the key the skip looks for is the api-key
-// auth's own, the one the gateway sends in the call's header. A Vertex run sends
-// the job's Vertex identity instead — agent.BuildEnv's vertex arm sets
+// TestTriageOnAVertexRunIsAsked: a Vertex run sends the job's Vertex identity
+// rather than an API key — agent.BuildEnv's vertex arm sets
 // CLAUDE_CODE_USE_VERTEX, ANTHROPIC_VERTEX_PROJECT_ID and
-// CLAUDE_CODE_SKIP_VERTEX_AUTH and sets no ANTHROPIC_API_KEY — so the key's
-// absence says nothing about whether its judge can be asked: it can, on every
-// round, and no round of it is Skipped. The auth guard in triageUnserved
-// (servedAuth) is what keeps those apart; without it every Vertex — and every
-// cascade or switched — run with the stage on and no stage account would skip
-// its judge on every round.
+// CLAUDE_CODE_SKIP_VERTEX_AUTH and sets no ANTHROPIC_API_KEY — and its judge is
+// asked on every round: the absence of an API key in the environment says
+// nothing about whether the stage's call can be served.
 func TestTriageOnAVertexRunIsAsked(t *testing.T) {
 	cfg := strings.Replace(budgetedTriageCfg(t, 2, ""), "auth: api-key", "auth: vertex", 1)
 	if !strings.Contains(cfg, "auth: vertex") {

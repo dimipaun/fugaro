@@ -20,9 +20,9 @@ import (
 // `escalation.r3_after_hours` and `escalation.cost_ceiling` are *more* than
 // zero, and Meta has no exclusive bound, so the console draws their field
 // unbounded and the dry run is what refuses a zero. An enum is the closed set
-// the loader admits, named by the constant that holds it — config.AgentAuths,
-// config.Efforts, config.Providers and escalation.Grades — so a value added to
-// one of those lists is a value the select offers without a second edit here.
+// the loader admits, named by the constant that holds it — config.Efforts,
+// config.Providers and escalation.Grades — so a value added to one of those
+// lists is a value the select offers without a second edit here.
 // TestSettingsMetaAgentBoundariesAreAccepted (internal/cli) is what holds every
 // one of them to the strict decode.
 var metaAgent = []struct {
@@ -41,8 +41,7 @@ var metaAgent = []struct {
 		Label:       "Model call authentication",
 		Description: "Where a run's model calls are authenticated.",
 		Group:       GroupRuns,
-		Type:        TypeEnum,
-		Enum:        config.AgentAuths,
+		Type:        TypeString,
 	}},
 	{"agent.compression", Meta{
 		Label:       "Context compression",

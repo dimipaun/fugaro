@@ -83,10 +83,10 @@ func RepoRootSpec(spec RepoSpec, o RepoRootOptions) RepoSpec {
 // always written so that a run without --allow-job-delete puts the protection
 // back.
 //
-// modules/repo/workflows.tf instantiates the workflow module with
-// for_each = var.repo.workflows, so an empty set is a root that plans no
-// per-repository job, no job service account and no secret mount. Nothing else
-// of the module reads the workflow set but its two validations.
+// The repository module a release behind applied instantiates the workflow
+// module with for_each = var.repo.workflows, so an empty set is a root that
+// plans no per-repository job, no job service account and no secret mount.
+// Nothing else of the module reads the workflow set but its two validations.
 func RepoRootVars(spec RepoSpec, o RepoRootOptions) ([]byte, error) {
 	data, err := RepoVars(RepoRootSpec(spec, o))
 	if err != nil {

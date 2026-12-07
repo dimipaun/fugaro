@@ -9,13 +9,11 @@ import (
 )
 
 // costBasisSplitters is the lines that may name both the basis and the
-// subscription basis, and why. Each is a place the basis is the right question:
-// the split's own definition, whose fallback a record written before C1.16
-// needs, and the one writer, which records the notional part a run's auth mode
-// implies rather than reading a recorded figure. An entry is a line's own text
-// rather than a whole file, so a *reader* added beside the writer in the same
-// file is still caught; the anchor is asserted present below, so a list entry
-// cannot rot into a permission for a line that is gone.
+// subscription basis, and why. Each is the split's own definition, whose
+// fallback a record written before C1.16 needs. An entry is a line's own text
+// rather than a whole file, so a *reader* added beside one in the same file is
+// still caught; the anchor is asserted present below, so a list entry cannot rot
+// into a permission for a line that is gone.
 var costBasisSplitters = []struct {
 	file, anchor, why string
 }{
@@ -33,11 +31,6 @@ var costBasisSplitters = []struct {
 		file:   "internal/runstore/cost.go",
 		anchor: "return c.ModelBasis == BasisSubscription",
 		why:    "the same fallback in AllNotional, which answers the split as a yes or no",
-	},
-	{
-		file:   "internal/runner/cost.go",
-		anchor: "runstore.ModelBasis(r.cfg.Agent.Auth) == runstore.BasisSubscription",
-		why:    "the writer: a stage of a run with no gateway records the notional part its auth mode implies, never a reading of a recorded run's dollars",
 	},
 }
 

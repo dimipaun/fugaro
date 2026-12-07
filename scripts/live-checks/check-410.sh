@@ -45,6 +45,7 @@
 #             and fugaro (the installed release: the whole point is the build
 #             you have). The diagnosis itself needs a credential and a network,
 #             and it says so itself when it has neither.
+#             Run it with or without FUGARO_PROJECT exported: it makes no difference.
 # Where:      your own machine. No installation is converged, configured or
 #             read: the probe's config, state, cache and workdirs are all inside
 #             one scratch directory. A project, region or account naming belong
@@ -302,7 +303,15 @@ run_bounded() { # run_bounded SECONDS KEY CMD...
 probe_env() { # probe_env CMD...
   # Outside any checkout: an update run from one refuses at once, before a run starts, so there would be no log and no failure line to measure.
   cd "$SCRATCH" || return 1
+  # The project and config selectors are cleared for the child. An owner whose
+  # shell exports FUGARO_PROJECT (Check 740 needs it) would otherwise have the
+  # probe's `fugaro update --name` refuse before a run starts — FUGARO_PROJECT
+  # says another project, and renaming is unsupported — leaving no log and no
+  # failure line for this check to read. FUGARO_CONFIG and FUGARO_GCP_PROJECT
+  # select the same way, so all three go; the probe's own scratch paths (HOME,
+  # the XDG directories, TMPDIR) are set below and are not cleared.
   env \
+    -u FUGARO_PROJECT -u FUGARO_CONFIG -u FUGARO_GCP_PROJECT \
     HOME="$HOME" \
     XDG_STATE_HOME="$SCRATCH/state" \
     XDG_CACHE_HOME="$SCRATCH/cache" \
@@ -312,6 +321,19 @@ probe_env() { # probe_env CMD...
 }
 
 log_dir() { printf '%s' "$SCRATCH/state/fugaro/logs"; }
+
+# probe_excerpt: the probe's own output, first 15 lines of each stream on one
+# line. The scratch directory is removed with the exit trap, so a row that
+# reports a probe failure has to carry what the probe printed itself or the
+# owner has nothing left to read.
+probe_excerpt() {
+  local f text
+  for f in probe.out probe.err; do
+    [ -s "$SCRATCH/$f" ] || continue
+    text=$(sed -n '1,15p' "$SCRATCH/$f" | tr '\n' ' ')
+    printf '%s: %s; ' "$f" "$text"
+  done
+}
 
 # ---------------------------------------------------------------- the guards
 guard_xtrace() {
@@ -391,7 +413,7 @@ step_logged() {
     newest=$(find "$dir" -maxdepth 1 -type f -name '*.log' -print 2>/dev/null | sort | tail -n 1 || true)
   fi
   if [ -z "$newest" ]; then
-    fact run-logged FAIL "the probe's update exited ${UPDATE_STATUS} and left no log under ${dir}: a failed run logs itself, because the line it prints sends the person to 'fugaro troubleshoot <id>' and that command reads this log. If the failure happened before the run itself started there is no line and no log — the failure-line row below says which of the two this was. The probe's own output is in $SCRATCH/probe.out and $SCRATCH/probe.err"
+    fact run-logged FAIL "the probe's update exited ${UPDATE_STATUS} and left no log under ${dir}: a failed run logs itself, because the line it prints sends the person to 'fugaro troubleshoot <id>' and that command reads this log. If the failure happened before the run itself started there is no line and no log — the failure-line row below says which of the two this was. The probe's own output, first 15 lines of each stream: $(probe_excerpt)"
     return 0
   fi
   LOG_PATH=$newest
