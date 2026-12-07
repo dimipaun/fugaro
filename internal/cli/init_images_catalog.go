@@ -945,7 +945,7 @@ func (s *imagesStage) catalogOutcome(ctx context.Context, set catalogStaleSet, o
 	}
 	parts = append(parts, reportCatalogBuilds(w, built, byOther, missed)...)
 	if len(otherRepo) > 0 {
-		parts = append(parts, fmt.Sprintf("%d catalog image(s) built from another repository's Dockerfile not rebuilt here (%s)", len(otherRepo), strings.Join(otherRepo, ", ")))
+		parts = append(parts, fmt.Sprintf("%d catalog image(s) not rebuilt from this directory's checkout (%s)", len(otherRepo), strings.Join(otherRepo, ", ")))
 	}
 	if len(set.notJudged) > 0 {
 		reportNotJudged(w, set.notJudged)

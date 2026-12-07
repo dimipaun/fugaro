@@ -183,21 +183,63 @@ func (a *Audit) Path() string { return a.path }
 // The append is one atomic PATCH of one key: an entry is never half written,
 // and nothing else in the node is touched.
 func (a *Audit) Append(ctx context.Context, e Entry) (Entry, error) {
-	if !idRE.MatchString(e.Subject) {
-		return Entry{}, fmt.Errorf("%w: the audit subject %q is not a name", ErrInvalid, safetext.OneLine(e.Subject))
+	written, err := a.AppendAll(ctx, []Entry{e})
+	if err != nil {
+		return Entry{}, err
 	}
-	if !auditTransitionRE.MatchString(e.Transition) {
-		return Entry{}, fmt.Errorf("%w: the transition %q is not a name", ErrInvalid, safetext.OneLine(e.Transition))
+	return written[0], nil
+}
+
+// AppendAll writes every entry of one batch in a single PATCH of its keys, the
+// way Append writes one: the ids and the stamps are derived here, and the batch
+// is one remote write rather than one per entry.
+//
+// A compaction ages out a list that grows with the project's history — a long
+// tail of failed items — and leaves one line per item. Appending them one at a
+// time would be a write per item on the daemon's cycle, which is the cost a
+// rule over a growing list may not have; one PATCH for the batch pays it once
+// whatever the tail holds.
+//
+// Two entries of the same subject and transition are one key, the last of them,
+// exactly as two Appends of it would be. The batch is atomic: either every key
+// lands or none does.
+func (a *Audit) AppendAll(ctx context.Context, entries []Entry) ([]Entry, error) {
+	if len(entries) == 0 {
+		return nil, nil
+	}
+	for _, e := range entries {
+		if err := a.check(e); err != nil {
+			return nil, err
+		}
 	}
 	at, ok := a.now()
 	if !ok {
-		return Entry{}, ErrNoServerTime
+		return nil, ErrNoServerTime
 	}
-	e.ID = EntryID(e.Subject, e.Transition)
-	e.At = stamp(at)
-	e.Text = cleanLine(e.Text, MaxAuditTextRunes)
-	if err := a.db.Patch(ctx, a.path, map[string]any{e.ID: e}); err != nil {
-		return Entry{}, err
+	written := make([]Entry, 0, len(entries))
+	updates := make(map[string]any, len(entries))
+	for _, e := range entries {
+		e.ID = EntryID(e.Subject, e.Transition)
+		e.At = stamp(at)
+		e.Text = cleanLine(e.Text, MaxAuditTextRunes)
+		updates[e.ID] = e
+		written = append(written, e)
 	}
-	return e, nil
+	if err := a.db.Patch(ctx, a.path, updates); err != nil {
+		return nil, err
+	}
+	return written, nil
+}
+
+// check is the shape both writes hold an entry to before it reaches the log: a
+// subject and a transition that are each a name, so the derived id they build
+// is a key the node can carry.
+func (a *Audit) check(e Entry) error {
+	if !idRE.MatchString(e.Subject) {
+		return fmt.Errorf("%w: the audit subject %q is not a name", ErrInvalid, safetext.OneLine(e.Subject))
+	}
+	if !auditTransitionRE.MatchString(e.Transition) {
+		return fmt.Errorf("%w: the transition %q is not a name", ErrInvalid, safetext.OneLine(e.Transition))
+	}
+	return nil
 }

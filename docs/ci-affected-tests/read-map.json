@@ -23950,6 +23950,7 @@
         "schemas/project-layer.schema.json",
         "schemas/recipe.schema.json",
         "schemas/result.schema.json",
+        "schemas/resume-index.schema.json",
         "schemas/review.schema.json",
         "schemas/run-summary.schema.json",
         "schemas/runs-digest-due.schema.json",

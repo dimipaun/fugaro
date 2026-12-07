@@ -77,10 +77,11 @@ write_fake_fugaro() { # dir
 #!/usr/bin/env python3
 """A stand-in for `fugaro`, for scripts/live-checks/check194.sh's test only.
 
-It answers the four things the check asks it: which installation this is
-(`doctor`), its own version, a launch (`run`, which only RECORDS the run — no
-task, no repository and no cloud is touched) and the listing (`runs ls`) whose
-rows the check polls and reads.
+It answers the five things the check asks it: which installation this is
+(`doctor`), its own version, the repositories' enrolment (`project repos
+status`, which is where the slug a record is keyed by comes from), a launch
+(`run`, which only RECORDS the run — no task, no repository and no cloud is
+touched) and the listing (`runs ls`) whose rows the check polls and reads.
 """
 import json, os, sys
 
@@ -118,17 +119,41 @@ def record_run(repo, rid):
         fh.write("%s %s\n" % (repo, rid))
 
 
+def slug_of(repo):
+    """The repository's storage key as the installation derives it (task.Slug):
+    the readable path, "-" and 16 hex of the hash. One spelling, written once
+    here and read by the fake `curl` as the key its record sits at."""
+    return repo.lower().replace("/", "-") + "-0123456789abcdef"
+
+
 def execution_path(repo, rid):
     """The execution a run's own row names: the resource path
     `projects/<project>/locations/<region>/jobs/<job>/executions/<name>`, which
     is what names the job the run ran on and the spec it was created with. A row
     whose record carries none is the state FAKE_ROW_NO_EXECUTION writes, and the
     one the check must say it could not read the run's own spec off."""
-    return "projects/fugaro-dev/locations/us-east5/jobs/%s-0123456789abcdef/executions/%s" % (
-        repo.lower().replace("/", "-"), rid)
+    return "projects/fugaro-dev/locations/us-east5/jobs/%s/executions/%s" % (
+        slug_of(repo), rid)
 
 
-if args[:1] == ["version"]:
+if args[:3] == ["project", "repos", "status"]:
+    # The enrolment's rows (`fugaro project repos status --json`), which is
+    # where the check reads each repository's slug from: the installation
+    # derives it from the provider and the canonical name, and a reader outside
+    # the binary cannot spell it out of the owner and the repository.
+    if mode == "repos-status-fails":
+        sys.stderr.write("fugaro: the enrolment could not be read (test)\n")
+        sys.exit(2)
+    doc = {"version": 1, "project": "fugaro", "repos": [
+        {"canonical": "github/%s" % r, "slug": slug_of(r), "enrolled": True,
+         "state": "", "rows": []} for r in repos]}
+    print(json.dumps(doc))
+    if mode == "repos-status-nonzero":
+        # A row that blocks a launch fails the command (D2412) and the document
+        # is printed all the same — which is the trap this mode holds the check
+        # to: reading the document must not depend on the exit status.
+        sys.exit(1)
+elif args[:1] == ["version"]:
     # `fugaro version` prints the version and nothing else: `dev` on a checkout
     # build, the release's number on a released one.
     print("dev" if mode == "dev" else "0.13.0")
@@ -291,6 +316,11 @@ def job_envs(repo):
     backend puts it in the execution's container overrides — so a job template
     never carries it, and an execution does (below)."""
     out = [{"name": "FUGARO_REMOTE", "value": "https://bitbucket.org/%s.git" % repo}]
+    if mode == "wrong-label-no-remote":
+        # A job of the repository with no remote to attribute it by: the
+        # `fugaro_repo` label is then the only thing that says which repository
+        # it serves, which is what the cross-check has to read it from.
+        out = []
     one, two = envs_of_interest[0], envs_of_interest[1]
     second = repos[1] if len(repos) > 1 else ""
     if repo == second:
@@ -312,12 +342,58 @@ def job_envs(repo):
 def job_doc(repo):
     name = job_name(repo)
     labels = {} if mode == "no-repo-label" else {"fugaro_repo": name}
+    if mode == "wrong-repo-label":
+        # A job whose label is another repository's slug: the check cross-checks
+        # it against the slug the installation derives and must not prefer either.
+        labels = {"fugaro_repo": "someone-else-0123456789abcdef"}
+    elif mode == "wrong-label-no-remote":
+        # This repository's own readable part and ANOTHER hash, on a job with no
+        # FUGARO_REMOTE: only the label can say the job is the repository's, so a
+        # label that is not the derived slug is the mismatch the cross-check
+        # reaches only by reading it.
+        labels = {"fugaro_repo": "%s-ffffffffffffffff" % repo.lower().replace("/", "-")}
     return {"apiVersion": "run.googleapis.com/v1", "kind": "Job",
             "metadata": {"name": name, "labels": labels, "updateTime": "2026-11-17T09:00:00.000000Z"},
             "spec": {"template": {"spec": {"template": {"spec": {
                 "containers": [{"name": "workflow", "env": job_envs(repo)}],
                 "serviceAccountName": account(repo)}}}}}}
 
+
+def prefix_overlap_job_doc(repo):
+    """A job of ANOTHER repository of the installation whose readable name merely
+    EXTENDS this one's (`edgeappinc/fugarosandbox` and
+    `edgeappinc/fugarosandbox-2`), carrying that repository's slug as its
+    `fugaro_repo` label and no FUGARO_REMOTE: nothing but the label could attach
+    it to a repository, so a reader that matched on the readable prefix alone
+    would read it as this repository's own job."""
+    readable = "%s-2-0123456789abcdef" % repo.lower().replace("/", "-")
+    return {"apiVersion": "run.googleapis.com/v1", "kind": "Job",
+            "metadata": {"name": readable, "labels": {"fugaro_repo": readable},
+                         "updateTime": "2026-11-17T09:00:00.000000Z"},
+            "spec": {"template": {"spec": {"template": {"spec": {
+                "containers": [{"name": "workflow", "env": []}],
+                "serviceAccountName": account(repo)}}}}}}
+
+
+def shared_job_doc():
+    """The installation's shared profile job (docs/job-model/, ProfileJobName):
+    `fugaro-p-<profile>-<entry>-<hash>`, labelled `fugaro_profile`/`fugaro_entry`
+    and carrying NO `fugaro_repo` label and no repository's remote. Every
+    repository of the profile runs on it, so nothing about it names one
+    repository — which is the whole reason a check that read a record's key off
+    a job's `fugaro_repo` label measured nothing here.
+
+    It holds nothing: no workflow secret, no secret of any kind (the module's
+    own `job.tf` deploys the installation's environment and no secret_env)."""
+    return {"apiVersion": "run.googleapis.com/v1", "kind": "Job",
+            "metadata": {"name": "fugaro-p-standard-base-0123456789abcdef",
+                         "labels": {"fugaro": "managed", "fugaro_profile": "standard",
+                                    "fugaro_entry": "base"},
+                         "updateTime": "2026-11-17T09:00:00.000000Z"},
+            "spec": {"template": {"spec": {"template": {"spec": {
+                "containers": [{"name": "workflow", "env": [
+                    {"name": "FUGARO_HOME", "value": "/home/fugaro"}]}],
+                "serviceAccountName": "fugaro-p-standard@fugaro-dev.iam.gserviceaccount.com"}}}}}}
 
 def execution_doc(repo, name):
     """One execution of a repository's job, as `gcloud run jobs executions
@@ -350,7 +426,20 @@ elif sub == ("run", "jobs", "list"):
     if mode == "jobs-list-fails":
         sys.stderr.write("ERROR: (gcloud) run.jobs.list was refused: the session has expired\n")
         sys.exit(1)
-    docs = [] if mode == "no-jobs" else [job_doc(r) for r in repos]
+    if mode == "no-jobs":
+        docs = []
+    elif mode == "shared-job":
+        # A repository served by the shared profile job alone: no job of any
+        # repository is in the list, so no job carries anyone's `fugaro_repo`
+        # label and no job carries a repository's remote.
+        docs = [shared_job_doc()]
+    elif mode == "prefix-overlap-label":
+        # The prefix-overlapping repositories' jobs FIRST, so a reader matching
+        # on the readable prefix alone would read one of them as the job of the
+        # repository under test.
+        docs = [prefix_overlap_job_doc(r) for r in repos] + [job_doc(r) for r in repos]
+    else:
+        docs = [job_doc(r) for r in repos]
     print(json.dumps(docs))
 elif sub == ("run", "jobs", "executions", "describe"):
     if mode == "executions-describe-fails":
@@ -575,6 +664,11 @@ scratch=""
 # an agent's session, which is a row of its own (agent-session) and a case
 # below, and every other case must reach the rows it is about. A case that wants
 # that refusal names the marker with CHECK194_TEST_AGENT.
+#
+# $XDG_CONFIG_HOME goes with them: the check resolves the owner's local config
+# the way the CLI does, an ABSOLUTE $XDG_CONFIG_HOME before $HOME/.config, so a
+# machine that sets one would otherwise have every case read a file outside this
+# suite's own $HOME — and the config it carries decides the rows.
 run_it() {
   local dir=$1 sh=$2
   shift 2
@@ -597,7 +691,7 @@ run_it() {
   done
   status=0
   env -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT -u CLAUDE_CODE_REMOTE \
-    -u CURSOR_AGENT -u AI_AGENT \
+    -u CURSOR_AGENT -u AI_AGENT -u XDG_CONFIG_HOME \
     PATH="$dir/bin:$PATH" HOME="$dir/home" TMPDIR="$dir/tmp" \
     FAKE_LOG_DIR="$dir/logs" FAKE_GCLOUD_STATE="$dir/state" \
     FAKE_REPOS="$REPOS_DEFAULT" FAKE_ENVS="$ENVS_DEFAULT" \
@@ -828,32 +922,89 @@ test_a_development_build_is_a_failure() {
   expect_contains "$out" "a development build is not the release" "development build: the reason"
 }
 
-# A repository whose own jobs could not be read at all: the record is keyed by
-# the slug those jobs carry, so no record is read — and every row that needed it
-# says it could not be measured rather than reading mounts off a list nobody
-# wrote.
-test_a_job_list_that_could_not_be_read_leaves_the_rows_unmeasured() {
+# A job list that could not be read at all is not the record's business: the slug
+# the record is read at comes from the installation's own answer about its
+# enrolment and from no job, so the two records are still read — and the rows that
+# really did need the list (the mounts, and the second repository's own
+# environment) say by name that they could not be, rather than reading mounts off
+# a list nobody wrote.
+test_a_job_list_that_could_not_be_read_leaves_the_rows_that_need_it_unmeasured() {
   local dir=$work/nojobs
   prepare "$dir"
   run194 "$dir" FAKE_GCLOUD_MODE=jobs-list-fails
   expect_status "$status" 2 "no job list: the verdict"
-  expect_contains "$out" "FACT record: INFO" "no job list: the record row could not be measured"
+  expect_contains "$out" "FACT record: PASS" "no job list: the record is read by its slug and not off the list"
+  expect_contains "$out" "FACT slug: PASS" "no job list: the slug row, whose cross-check was skipped"
   expect_contains "$out" "gcloud run jobs list exited non-zero" "no job list: the reason"
-  expect_contains "$out" "FACT no-mounts: INFO" "no job list: the no-mounts row was not measured either"
-  expect_contains "$out" "FACT served: INFO" "no job list: the served row was not measured"
+  expect_contains "$out" "FACT no-mounts: INFO" "no job list: the no-mounts row was not measured"
+  expect_contains "$out" "FACT other: INFO" "no job list: the second repository's jobs were not read either"
   expect_absent "$out" "FAIL" "no job list: nothing FAILed — an unmeasured row is INFO"
   expect_contains "$out" "CHECK 194 RESULT END (exit 2)" "no job list: the end line"
-  if [ -s "$dir/logs/curl.calls" ]; then fail "no job list: a record was read anyway"; fi
+  local curls
+  curls=$(cat "$dir/logs/curl.calls")
+  expect_contains "$curls" "creds/workflowsecrets/edgeappinc-fugarosandbox-0123456789abcdef.json" "no job list: the record under test, at its slug"
+  expect_contains "$curls" "creds/workflowsecrets/dimipaun-fugarosandbox-0123456789abcdef.json" "no job list: the second repository's record, at its slug"
 }
 
-test_a_job_without_the_repo_label_leaves_the_record_unmeasured() {
+# A job of the repository that carries NO `fugaro_repo` label is the state of a
+# repository served by the installation's shared profile job (docs/job-model/),
+# and it is not the record's key: the label is a cross-check of the slug the
+# installation derives, so its absence leaves that row — and every row read off
+# the record — measured.
+test_a_job_carrying_no_repo_label_leaves_every_row_measured() {
   local dir=$work/nolabel
   prepare "$dir"
   run194 "$dir" FAKE_GCLOUD_MODE=no-repo-label
-  expect_status "$status" 2 "no label: the verdict"
-  expect_contains "$out" "FACT record: INFO" "no label: the record row"
-  expect_contains "$out" "carries its 'fugaro_repo' label" "no label: the reason"
-  expect_contains "$out" "run 'fugaro update', then this check again" "no label: the fix"
+  expect_status "$status" 0 "no label: the verdict"
+  expect_contains "$out" "FACT record: PASS" "no label: the record was read by its slug"
+  expect_contains "$out" "FACT other: PASS" "no label: the second repository's record was read too"
+  expect_contains "$out" "FACT slug: PASS" "no label: the slug row passes on the derived slug alone"
+  expect_contains "$out" "No job of the repository carries a 'fugaro_repo' label to cross-check it against" "no label: the row says which cross-check was not made"
+  expect_absent "$out" "FAIL" "no label: nothing FAILed"
+}
+
+# The cross-check itself: a job whose `fugaro_repo` label is NOT the slug the
+# installation derives is two answers about one repository, and neither may be
+# preferred silently — a job carrying another repository's slug is one a run of
+# that repository lands on, which is a finding about the installation.
+test_a_job_label_that_is_not_the_derived_slug_is_a_failure() {
+  local dir=$work/wronglabel
+  prepare "$dir"
+  run194 "$dir" FAKE_GCLOUD_MODE=wrong-repo-label
+  expect_status "$status" 1 "wrong label: the verdict"
+  expect_contains "$out" "FACT slug: FAIL" "wrong label: the row"
+  expect_contains "$out" "writes 'fugaro_repo: someone-else-0123456789abcdef'" "wrong label: the label it read"
+  expect_contains "$out" "task.Slug" "wrong label: the reading the slug comes from"
+}
+
+# The same cross-check where the job's FUGARO_REMOTE is not there at all: the
+# `fugaro_repo` label is then the only thing that says which repository the job
+# serves, so a job whose label carries this repository's readable part and not
+# the slug the installation derives is still two answers about one repository —
+# a mismatch the comparison reaches only by attributing the job by its label.
+test_a_label_that_disagrees_where_the_remote_cannot_be_read_is_a_failure() {
+  local dir=$work/wronglabelnoremote
+  prepare "$dir"
+  run194 "$dir" FAKE_GCLOUD_MODE=wrong-label-no-remote
+  expect_status "$status" 1 "wrong label, no remote: the verdict"
+  expect_contains "$out" "FACT slug: FAIL" "wrong label, no remote: the row"
+  expect_contains "$out" "writes 'fugaro_repo: edgeappinc-fugarosandbox-ffffffffffffffff'" "wrong label, no remote: the label it read"
+}
+
+# A job of ANOTHER repository whose readable name merely EXTENDS this one's is
+# not this repository's job, whatever its label begins with:
+# `edgeappinc/fugarosandbox` and `edgeappinc/fugarosandbox-2` share a prefix, and
+# reading the second's job as the first's would FAIL the first's slug row and
+# read the second repository's jobs as this one's.
+test_a_job_of_a_prefix_overlapping_repository_is_not_this_one() {
+  local dir=$work/prefixoverlap
+  prepare "$dir"
+  run194 "$dir" FAKE_GCLOUD_MODE=prefix-overlap-label
+  expect_status "$status" 0 "prefix overlap: the verdict"
+  expect_contains "$out" "FACT slug: PASS" "prefix overlap: the row"
+  expect_contains "$out" "what a job of the repository writes as its 'fugaro_repo' label" "prefix overlap: the label read is the repository's own"
+  expect_absent "$out" "fugarosandbox-2-0123456789abcdef" "prefix overlap: the other repository's label is in no row"
+  expect_absent "$out" "FAIL" "prefix overlap: the other repository's job was not read as this one's"
 }
 
 # The record is READ and never written, and it is read at the key `fugaro update
@@ -871,6 +1022,63 @@ test_the_record_is_never_read_at_a_name_shaped_path() {
   expect_contains "$curls" "creds/workflowsecrets/acme-sandbox-two-0123456789abcdef.json" "the record: the second repository, at its slug"
   expect_absent "$curls" "creds/workflowsecrets/acme-sandbox-one.json" "the record: never at a name-shaped path"
   expect_absent "$curls" "-X " "the record: nothing was written to the database"
+}
+
+# The red this task exists for: a repository served by the installation's SHARED
+# job and by no job of its own.
+#
+# Every repository runs on the shared job its profile serves (docs/job-model/),
+# and such a job carries `fugaro_profile`/`fugaro_entry` and neither a
+# `fugaro_repo` label nor a repository's remote. A check that read a record's
+# key off that label therefore measured nothing for such a repository: it
+# reported the second repository's row INFO and never read its record, when the
+# record is there and the slug that keys it is exactly what the installation
+# derives from the provider and the canonical name (task.Slug).
+test_a_second_repository_with_no_job_of_its_own_is_read_by_its_slug() {
+  local dir=$work/sharedjob
+  prepare "$dir"
+  run194 "$dir" FAKE_GCLOUD_MODE=shared-job
+  expect_status "$status" 0 "shared job: the verdict"
+  expect_contains "$out" "FACT record: PASS" "shared job: the record was read without a job of the repository's own"
+  expect_contains "$out" "FACT no-mounts: PASS" "shared job: the jobs a run can land on were read"
+  expect_contains "$out" "FACT other: PASS" "shared job: the second repository's record was read"
+  expect_absent "$out" "FACT other: INFO" "shared job: the second repository's row is measured, not unmeasured"
+  expect_absent "$out" "carries its 'fugaro_repo' label" "shared job: no row asks for a label a shared job never carries"
+  expect_absent "$out" "FAIL" "shared job: no row FAILed"
+  local curls
+  curls=$(cat "$dir/logs/curl.calls")
+  expect_contains "$curls" "creds/workflowsecrets/edgeappinc-fugarosandbox-0123456789abcdef.json" "shared job: the repository under test at its slug"
+  expect_contains "$curls" "creds/workflowsecrets/dimipaun-fugarosandbox-0123456789abcdef.json" "shared job: the second repository at its slug"
+}
+
+# The slugs come from `fugaro project repos status --json`, whose exit status is
+# nonzero whenever a row blocking a launch fails — which is a state of the
+# ENROLMENT and not of the read: the document is printed all the same, and a
+# check that took the status for the answer would report every slug unread on an
+# installation with one misconfigured repository.
+test_the_slugs_survive_a_status_that_exits_nonzero() {
+  local dir=$work/statusnonzero
+  prepare "$dir"
+  run194 "$dir" FAKE_FUGARO_MODE=repos-status-nonzero
+  expect_status "$status" 0 "nonzero status: the verdict"
+  expect_contains "$out" "FACT record: PASS" "nonzero status: the record was still read"
+  expect_contains "$out" "FACT other: PASS" "nonzero status: the second record too"
+}
+
+# A `project repos status` that does not answer at all: no slug is known, so the
+# rows that name a record say so and name the command that reads one, rather than
+# spelling a key out of the repository's name.
+test_an_enrolment_that_could_not_be_read_leaves_the_slug_rows_unmeasured() {
+  local dir=$work/norepos
+  prepare "$dir"
+  run194 "$dir" FAKE_FUGARO_MODE=repos-status-fails
+  expect_status "$status" 2 "no enrolment: the verdict"
+  expect_contains "$out" "FACT slug: INFO" "no enrolment: the slug row"
+  expect_contains "$out" "FACT record: INFO" "no enrolment: the record row"
+  expect_contains "$out" "fugaro project repos status --json" "no enrolment: the command that answers it"
+  expect_contains "$out" "FACT other: INFO" "no enrolment: the second repository's row"
+  expect_absent "$out" "FAIL" "no enrolment: nothing FAILed — an unmeasured row is INFO"
+  if [ -s "$dir/logs/curl.calls" ]; then fail "no enrolment: a record was read anyway"; fi
 }
 
 test_a_record_that_is_not_there_is_unmeasured() {
@@ -941,6 +1149,39 @@ test_a_record_naming_no_container_for_one_variable_is_a_failure() {
   expect_contains "$out" "names no container for DEPLOY_TOKEN" "one variable: the variable it lacks"
   expect_contains "$out" "it does name" "one variable: the one it does name"
   expect_contains "$out" "workflow_secrets" "one variable: the allow-list"
+  expect_contains "$out" "workflow_secrets.<NAME>.allow_data_to" "one variable: the exact key the allow-list entry is written as"
+  expect_contains "$out" "home/.config/fugaro/projects/fugaro.yaml" "one variable: the file the allow-list is read from"
+}
+
+# The local config is found the way the CLI finds it (localcfg.UserDir): an
+# absolute $XDG_CONFIG_HOME decides the directory and $HOME/.config is only the
+# fallback. A check that read $HOME/.config alone reports no budget.rtdb_url on a
+# machine that keeps its config under XDG, which is the state every POSIX user
+# who sets the variable is in.
+test_the_config_is_found_the_way_the_cli_finds_it() {
+  local dir=$work/xdg
+  prepare "$dir"
+  mkdir -p "$dir/xdg/fugaro/projects"
+  mv "$dir/home/.config/fugaro/projects/fugaro.yaml" "$dir/xdg/fugaro/projects/fugaro.yaml"
+  run194 "$dir" XDG_CONFIG_HOME="$dir/xdg"
+  expect_status "$status" 0 "xdg config: the verdict"
+  expect_contains "$out" "FACT record: PASS" "xdg config: the installation was read from the XDG config"
+  expect_absent "$out" "no budget.rtdb_url" "xdg config: the guard found the URL"
+
+  # The record's FAIL text names the file the allow-list is read from, and it is
+  # the same file the check found its own values in.
+  mkdir -p "$dir/xdg2/fugaro/projects"
+  cat >"$dir/xdg2/fugaro/projects/fugaro.yaml" <<'CONFIG_EOF'
+name: fugaro
+gcp_project: fugaro-dev
+budget:
+  rtdb_url: https://fugaro-dev-fake.firebaseio.com
+endpoints:
+  no_auth: false
+CONFIG_EOF
+  run194 "$dir" XDG_CONFIG_HOME="$dir/xdg2" FAKE_CURL_MODE=one-env
+  expect_status "$status" 1 "xdg config: the verdict with a record naming one variable"
+  expect_contains "$out" "xdg2/fugaro/projects/fugaro.yaml" "xdg config: the file the allow-list is read from"
 }
 
 test_a_record_naming_one_container_for_both_variables_is_a_failure() {
@@ -1191,9 +1432,15 @@ t test_an_agent_session_is_refused
 t test_the_inputs_guard
 t test_a_config_that_does_not_name_the_installation_is_refused
 t test_a_development_build_is_a_failure
-t test_a_job_list_that_could_not_be_read_leaves_the_rows_unmeasured
-t test_a_job_without_the_repo_label_leaves_the_record_unmeasured
+t test_a_job_list_that_could_not_be_read_leaves_the_rows_that_need_it_unmeasured
+t test_a_job_carrying_no_repo_label_leaves_every_row_measured
+t test_a_job_label_that_is_not_the_derived_slug_is_a_failure
+t test_a_label_that_disagrees_where_the_remote_cannot_be_read_is_a_failure
+t test_a_job_of_a_prefix_overlapping_repository_is_not_this_one
 t test_the_record_is_never_read_at_a_name_shaped_path
+t test_a_second_repository_with_no_job_of_its_own_is_read_by_its_slug
+t test_the_slugs_survive_a_status_that_exits_nonzero
+t test_an_enrolment_that_could_not_be_read_leaves_the_slug_rows_unmeasured
 t test_a_record_that_is_not_there_is_unmeasured
 t test_a_record_that_could_not_be_read_names_the_status_and_the_path
 t test_a_record_with_a_key_this_release_does_not_model_is_a_failure

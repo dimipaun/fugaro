@@ -97,43 +97,6 @@ func TestCascadeRefusedWithBudgetOff(t *testing.T) {
 	}
 }
 
-// TestCascadeRefusedWithAllowPublic is D130's carry-over, from the held
-// OAuth reviewer-stage plan (its P6): a follow-up run on a public repository
-// is one a commenter who can push branches can steer, and the cascade is the
-// auth whose whole point is a shared subscription credential behind it, so
-// `followup.allow_public: true` and `agent.auth: cascade` are refused
-// together, at the key that has to go. The same allow_public under any other
-// auth stays valid: this is a rule about the pair, not about public
-// follow-ups.
-//
-// In release 2 a repository's file may no longer choose its auth (R3), so the
-// pair is built in Go rather than parsed out of a file: the rule is read where
-// a config carries the auth, which today is this package's own construction.
-//
-// Mutation (run, restored): drop validateCascadeFollowup's cascade call — the
-// refusal's key, "allow_public" and "cascade" all disappear with it. Mutation
-// (make it refuse allow_public for every auth instead of only the cascade):
-// the negative rows fail, naming the auth the rule has no business refusing.
-func TestCascadeRefusedWithAllowPublic(t *testing.T) {
-	got := problemsText(validateCascadeFollowup(Agent{Auth: AuthCascade}, Followup{AllowPublic: true}))
-	if !strings.Contains(got, "followup.allow_public") {
-		t.Fatalf("cascade with followup.allow_public was not refused at followup.allow_public: %s", got)
-	}
-	for _, want := range []string{"allow_public", "cascade"} {
-		if !strings.Contains(got, want) {
-			t.Errorf("the refusal does not name %q: %s", want, got)
-		}
-	}
-	for _, auth := range []string{"", "vertex", "api-key", "oauth"} {
-		if got := problemsText(validateCascadeFollowup(Agent{Auth: auth}, Followup{AllowPublic: true})); got != "" {
-			t.Errorf("auth %q with followup.allow_public was refused: %s", auth, got)
-		}
-	}
-	if got := problemsText(validateCascadeFollowup(Agent{Auth: AuthCascade}, Followup{})); got != "" {
-		t.Errorf("the cascade auth with no allow_public was refused: %s", got)
-	}
-}
-
 // TestLayerRefusesTheRetiredCascadeAuth: a project layer's defaults may not
 // set agent.auth either (R3, X2). The key is retired in a layer as it is in a
 // repository's file, so a layer that writes it is refused at the path the

@@ -894,6 +894,59 @@ func stateBytes(s State) int {
 	return len(raw)
 }
 
+// StateBytes is what a state node's document takes, in the same measure as the
+// cap it is compared against (MaxStateBytes): a surface that only reports a
+// node's size — doctor's line about one close to its cap — reads it here rather
+// than marshalling the document again.
+func StateBytes(s State) int { return stateBytes(s) }
+
+// SectionSize is one section of a state node's document and the bytes its JSON
+// takes, in the same measure as the whole node (stateBytes): the name is the
+// section's own, so a reader can find it in the document and in
+// `fugaro orchestrator state --sizes`.
+type SectionSize struct {
+	Name  string `json:"name"`
+	Bytes int    `json:"bytes"`
+}
+
+// sectionSizes is every section of the node's document, largest first, with the
+// whole node last. The names are the document's own field names, so the biggest
+// one a report names is the one a person sees at the top of
+// `fugaro orchestrator state --sizes`.
+func SectionSizes(s State) []SectionSize {
+	sizes := []SectionSize{
+		{Name: "work_items", Bytes: jsonBytes(s.WorkItems)},
+		{Name: "decisions", Bytes: jsonBytes(s.Decisions)},
+		{Name: "facts", Bytes: jsonBytes(s.Facts)},
+		{Name: "intents", Bytes: jsonBytes(s.Intents)},
+		{Name: "archived", Bytes: jsonBytes(s.Archived)},
+		{Name: "counters", Bytes: jsonBytes(s.Counters)},
+	}
+	slices.SortStableFunc(sizes, func(a, b SectionSize) int { return b.Bytes - a.Bytes })
+	return sizes
+}
+
+// BiggestSection is the section holding the most bytes of a node over its
+// target, and what it holds: what a compaction that could not reach its target
+// names so that a person knows where the room has to come from.
+func BiggestSection(s State) SectionSize {
+	sizes := SectionSizes(s)
+	if len(sizes) == 0 {
+		return SectionSize{}
+	}
+	return sizes[0]
+}
+
+// jsonBytes is the JSON one value takes, which is how a section's bytes and the
+// node's are measured the same way.
+func jsonBytes(v any) int {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return 0
+	}
+	return len(raw)
+}
+
 func sortedKeys[V any](m map[string]V) []string {
 	keys := make([]string, 0, len(m))
 	for k := range m {

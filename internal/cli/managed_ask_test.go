@@ -666,15 +666,18 @@ func TestUpdateAskOnAPlanOnlyRunSaysThereWasNothingToRestore(t *testing.T) {
 	r := askUpdateRig(t, askMarkWorlds()[0])
 	fakeTerminal(t)
 	noAgentSession(t)
-	// The unit step is put on disk as this release renders it before either
-	// run: its own line is the one thing --ask moves by itself, because the
-	// step reads a person at the terminal through initflow.PersonAtTheTerminal,
+	// The unit step is put on disk as this release renders it — and the project
+	// opted in, the step's other write (orchestrator_daemon) — before either
+	// run: the step's own line is the one thing --ask moves by itself, because
+	// it reads a person at the terminal through initflow.PersonAtTheTerminal,
 	// whose Ask half counts --ask as nobody being there — so it announces the
 	// write without the flag and skips it with it. That is the step's reading
 	// of the flag and not the flag's rule, and the comparison below is the
-	// flag's: with the unit already current, both runs read it as done.
+	// flag's: with the unit current and the opt-in written, both runs read it
+	// as done.
 	u := currentUnit(t)
 	unitFileAt(t, u.Text, time.Now())
+	optTheRigIn(t, r)
 
 	plain, plainErr := updateRun(t, r, "update", "--plan-only")
 	freeLogName(t)

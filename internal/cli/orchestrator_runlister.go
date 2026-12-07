@@ -173,8 +173,14 @@ func (l *orchestratorRunLister) runInFlight(ctx context.Context, repo, slug, run
 	// it — ending the execution is what a pause is (R12), so the platform's word
 	// would drop every suspended run. A pause its launcher cancelled is the
 	// exception (D3197): the chain is over and there is nothing to adopt.
+	//
+	// A resumer is not asked about here, and the nil map says so: this read is
+	// one run and no window of the chain, so a resumer it cannot see would be
+	// invented rather than read. The daemon's own view folds the chain the same
+	// way (orchestratorRunView.Runs reports a paused record as suspended and
+	// lets the fold place the resumer beside it).
 	if rec != nil && rec.Status == runstore.StatusPaused {
-		if pauseStands(pauseFactsFor(ctx, l.env, func(format string, a ...any) { l.warnf(format, a...) }), slug, runID) {
+		if pauseStands(pauseFactsFor(ctx, l.env, func(format string, a ...any) { l.warnf(format, a...) }), nil, slug, runID) {
 			return runOfRecord(spec, launch, runID), true
 		}
 		return orchestrator.RunInFlight{}, false
