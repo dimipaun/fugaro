@@ -20208,6 +20208,8 @@
         "internal/runner/**",
         "internal/runner/***",
         "internal/runner/*.go",
+        "internal/runner/agentenv.go",
+        "internal/runner/directcall.go",
         "internal/runner/discovered.go",
         "internal/runner/outcome.go",
         "internal/runner/persona.go",

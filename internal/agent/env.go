@@ -232,6 +232,9 @@ func BuildEnv(parent []string, spec EnvSpec) (env, secretValues []string, err er
 			return nil, nil, fmt.Errorf("vertex auth needs CLOUD_ML_REGION and ANTHROPIC_VERTEX_PROJECT_ID in the runner environment")
 		}
 	case "api-key":
+		// Only a local run reaches this arm: a job is built as the chain's or as
+		// the vertex arm, so no job's environment is spelled api-key (R8, D3764).
+		//
 		// An api-key run carries no key of its own: the gateway holds it and
 		// presents its own per-run token to the agent, and this arm no longer
 		// has a branch that mounts the real key for want of a gateway (AB1b,
@@ -253,6 +256,9 @@ func BuildEnv(parent []string, spec EnvSpec) (env, secretValues []string, err er
 			secretValues = append(secretValues, realKey)
 		}
 	case "oauth":
+		// Only a local run reaches this arm: a job is built as the chain's or as
+		// the vertex arm, so no job's environment is spelled oauth, and the
+		// subscription token is a local run's alone (R8, D3764).
 		if spec.Gateway != nil {
 			return nil, nil, fmt.Errorf("auth: oauth never goes through the gateway")
 		}
@@ -433,6 +439,10 @@ func GatewayVars(auth string, g Gateway, parent map[string]string) (map[string]s
 	}
 	switch auth {
 	case "api-key", config.AuthCascade:
+		// The api-key half is a local run's alone: a job is spelled the
+		// cascade's or the vertex arm, so no job is handed this case as api-key
+		// (R8, D3764).
+		//
 		// A cascade run is the api-key case's shape with no key behind it:
 		// Claude Code is pointed at the gateway and presents the gateway's
 		// own per-run token, and the real credential is attached to the call
@@ -453,6 +463,8 @@ func GatewayVars(auth string, g Gateway, parent map[string]string) (map[string]s
 		out["CLOUD_ML_REGION"] = region
 		out["ANTHROPIC_VERTEX_PROJECT_ID"] = project
 	case "oauth":
+		// Only a local run can spell this arm: a job is the cascade's or the
+		// vertex arm, and neither goes through the gateway as oauth (R8, D3764).
 		return nil, fmt.Errorf("auth: oauth never goes through the gateway")
 	default:
 		return nil, fmt.Errorf("unknown agent auth %q", auth)
