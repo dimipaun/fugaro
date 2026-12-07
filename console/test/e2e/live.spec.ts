@@ -129,6 +129,9 @@ const MODULES: readonly string[] = Object.freeze([
   'renderer/screens/reading.js',
   'renderer/section.js',
   'renderer/writes.js',
+  'shared/repos.js',
+  'renderer/clip.js',
+  'renderer/screens/live-filter.js',
   'renderer/screens/live.js',
 ])
 

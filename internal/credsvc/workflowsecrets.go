@@ -142,6 +142,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/gitprov/bitbucket"
 	"github.com/dimipaun/fugaro/internal/gitprov/github"
 	"github.com/dimipaun/fugaro/internal/gitprov/httpjson"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/secretname"
 )
 
@@ -489,6 +490,13 @@ const (
 	// the owner's own act and a run can print it: which repositories ARE listed
 	// is the owner's business and is not in this sentence (G18).
 	workflowSecretNotAllowed = "this repository may not fetch that workflow secret: an operator runs `fugaro secrets allow NAME owner/repo` to admit it"
+	// workflowSecretRepoNotAdmitted answers a repository the project's published
+	// policy no longer admits (D3740, D3741, R3), which is a different gate from
+	// workflowSecretNotAllowed's record: this one is `allow_repos`, re-checked
+	// per call, so a repository an operator removed from the project stops being
+	// served inside the policy read's freshness rather than at the identity's
+	// expiry.
+	workflowSecretRepoNotAdmitted = "the project's published policy does not admit this repository, so it is served no workflow secret"
 	// workflowSecretUnmarked answers a container that is there but is not one
 	// this service serves a workflow secret from (F18, G2): no marker, so it is
 	// the project's own credential of that name rather than a workflow secret's.
@@ -743,6 +751,29 @@ func (s *Server) workflowSecrets(ctx context.Context, w http.ResponseWriter, r *
 		// of two routes and not of the class. What is borrowed is the GATE and
 		// not the answer.
 		if _, ok := s.callScope(ctx, w, id, WorkflowSecretsPath); !ok {
+			return
+		}
+	} else {
+		// The per-repository class's own gate, and the one this route lacked: its
+		// repository is the verified calling job account's own binding — the
+		// pairing has already held the account's slug equal to the run identity's,
+		// so the identity names the same repository and never a field of the call
+		// — and it is held to the project's published admission on that
+		// repository, re-checked per call (D3740, D3741, R3). Until this the class
+		// read no policy at all and the deployed job row was the whole gate, so a
+		// repository an operator removed from allow_repos kept being served its
+		// workflow secrets until the identity expired (F9). A project that
+		// publishes no policy keeps the table's answer — the account's own row,
+		// which a deployment wrote from the same table — and a policy that cannot
+		// be read is the service's own failure, answered as unavailable rather
+		// than as a verdict about the call (R3, R5).
+		allow, published, err := bodyRepoPolicy(ctx, scopeOfCall(ctx, s).Policy())
+		if err != nil {
+			s.refuseCall(ctx, w, id, PurposeWorkflowSecret, "", "", StatusUnavailable, ErrorStateUnavailable, bodyRepoFault(err).Error())
+			return
+		}
+		if published && !projectpolicy.AdmitRepo(allow, ja.Repo) {
+			s.refuseCall(ctx, w, id, PurposeWorkflowSecret, "", "", StatusUnverified, ErrorUnverifiedRunIdentity, workflowSecretRepoNotAdmitted)
 			return
 		}
 	}

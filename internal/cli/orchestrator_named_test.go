@@ -279,7 +279,6 @@ func TestOrchestratorLsNameDriver(t *testing.T) {
 func TestInstallUnitPerName(t *testing.T) {
 	unitHome(t)
 	f := fakeUnitService(t)
-	typed(t)
 
 	def, err := orchestratorUnitNamed("")
 	if err != nil {
@@ -317,7 +316,7 @@ func TestInstallUnitPerName(t *testing.T) {
 	// A name that is not one is refused before anything is written: it becomes
 	// the unit's own file name. The refusal is the name rule's own and not the
 	// guard below — a name the rule refuses is refused as the name it is.
-	out, _, err := executeStdin(t, "install\n", "orchestrator", "install", "--name", "Night")
+	out, _, err := execute(t, "orchestrator", "install", "--name", "Night")
 	if err == nil {
 		t.Fatalf("install --name Night wrote a unit:\n%s", out)
 	}
@@ -336,7 +335,7 @@ func TestInstallUnitPerName(t *testing.T) {
 	// A name the rule admits installs its own unit: a named id is addressable
 	// (CG1a, CG8), so the daemon the unit starts can take its lease. The unit is
 	// removed again so the status and uninstall steps below see no named unit.
-	out, _, err = executeStdin(t, "install\n", "orchestrator", "install", "--name", "night")
+	out, _, err = execute(t, "orchestrator", "install", "--name", "night")
 	if err != nil {
 		t.Fatalf("install --name night: %v\n%s", err, out)
 	}

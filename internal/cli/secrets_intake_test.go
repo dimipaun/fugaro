@@ -1277,3 +1277,128 @@ func TestTheIntakesRefusalNamesTheRoster(t *testing.T) {
 		t.Errorf("a refusal that is not about the caller's identity names a roster: %v", err)
 	}
 }
+
+// intakeWaitLine is the sentence TestIntakeWriteSaysWhatItWaitsFor holds each
+// writer to, and TestIntakeWriteSaysNothingWithTheService holds none of them
+// to.
+const intakeWaitLine = "the value is served once the credentials service is deployed"
+
+// TestIntakeWriteSaysWhatItWaitsFor: a value stored through the intake on an
+// installation whose local config carries no credentials service is held and
+// not served — the service is what reads it back into a job — so every writer
+// F8 lists says so in one line on stderr, naming what
+// CredentialsInstallationFacts still refuses (D3771, R10).
+func TestIntakeWriteSaysWhatItWaitsFor(t *testing.T) {
+	// The two families and a pool contribution reach the intake off the
+	// project's own config alone: a standalone installation, no service block
+	// and no repository job, which is the state that refuses.
+	standalone := func(t *testing.T) {
+		isolateProjects(t, t.TempDir())
+		writeStandaloneIntakeProject(t, "aurora", intakeTestIntakeURL)
+	}
+	t.Run("secrets user set", func(t *testing.T) {
+		standalone(t)
+		fakeIntakeCalls(t, intakeAnswerFor(intake.ScopeUser))
+		out, errOut, err := executeStdin(t, intakeTestValue+"\n", "secrets", "user", "set", "github-token")
+		if err != nil {
+			t.Fatalf("secrets user set: %v\n%s", err, out)
+		}
+		if !strings.Contains(errOut, intakeWaitLine) {
+			t.Errorf("stderr does not say the value waits for the service: %q", errOut)
+		}
+	})
+	t.Run("secrets shared set", func(t *testing.T) {
+		standalone(t)
+		fakeIntakeCalls(t, intakeAnswerFor(intake.ScopeShared))
+		out, errOut, err := executeStdin(t, intakeTestValue+"\n", "secrets", "shared", "set", "github-token")
+		if err != nil {
+			t.Fatalf("secrets shared set: %v\n%s", err, out)
+		}
+		if !strings.Contains(errOut, intakeWaitLine) {
+			t.Errorf("stderr does not say the value waits for the service: %q", errOut)
+		}
+	})
+	t.Run("accounts pool contribute", func(t *testing.T) {
+		standalone(t)
+		fakeIntakeCalls(t, intakeAnswerFor(intake.ScopeShared))
+		out, errOut, err := executeStdin(t, intakeTestValue+"\n", "accounts", "pool", "contribute", "--to", "team", "--member", "alice")
+		if err != nil {
+			t.Fatalf("accounts pool contribute: %v\n%s", err, out)
+		}
+		if !strings.Contains(errOut, intakeWaitLine) {
+			t.Errorf("stderr does not say the value waits for the service: %q", errOut)
+		}
+	})
+	t.Run("a workflow's secrets set", func(t *testing.T) {
+		// The workflow writer runs inside the full cloud path, so its
+		// installation is the fixture's with the service block and the budget
+		// taken out: no credentials service, and CredentialsInstallationFacts
+		// refuses the missing database.
+		secretsFixture(t)
+		appCheckout(t)
+		path := os.Getenv("FUGARO_CONFIG")
+		dropConfigBlock(t, path, "credentials_service:")
+		dropConfigBlock(t, path, "budget:")
+		appendConfig(t, "intake:\n  url: "+intakeTestIntakeURL+"\nworkflow_secrets:\n  npm-token: { allow_data_to: [acme/app] }\n")
+		fakeIntakeCalls(t, intakeAnswerForID(secretname.ProjectPrefix+"npm-token"))
+		out, errOut, err := executeStdin(t, tokenValue, "secrets", "set", "npm-token")
+		if err != nil {
+			t.Fatalf("secrets set of a workflow secret: %v\n%s", err, out)
+		}
+		if !strings.Contains(errOut, intakeWaitLine) {
+			t.Errorf("stderr does not say the value waits for the service: %q", errOut)
+		}
+	})
+}
+
+// TestIntakeWriteSaysNothingWithTheService: on an installation whose local
+// config carries the credentials service, the value is served — no writer says
+// anything about waiting for it (D3771, R10).
+func TestIntakeWriteSaysNothingWithTheService(t *testing.T) {
+	t.Run("secrets user set", func(t *testing.T) {
+		intakeFixture(t)
+		fakeIntakeCalls(t, intakeAnswerFor(intake.ScopeUser))
+		_, errOut, err := executeStdin(t, intakeTestValue+"\n", "secrets", "user", "set", "github-token")
+		if err != nil {
+			t.Fatalf("secrets user set: %v", err)
+		}
+		if strings.Contains(errOut, intakeWaitLine) {
+			t.Errorf("stderr says the value waits for a service that exists: %q", errOut)
+		}
+	})
+	t.Run("secrets shared set", func(t *testing.T) {
+		intakeFixture(t)
+		fakeIntakeCalls(t, intakeAnswerFor(intake.ScopeShared))
+		_, errOut, err := executeStdin(t, intakeTestValue+"\n", "secrets", "shared", "set", "github-token")
+		if err != nil {
+			t.Fatalf("secrets shared set: %v", err)
+		}
+		if strings.Contains(errOut, intakeWaitLine) {
+			t.Errorf("stderr says the value waits for a service that exists: %q", errOut)
+		}
+	})
+	t.Run("accounts pool contribute", func(t *testing.T) {
+		intakeFixture(t)
+		fakeIntakeCalls(t, intakeAnswerFor(intake.ScopeShared))
+		_, errOut, err := executeStdin(t, intakeTestValue+"\n", "accounts", "pool", "contribute", "--to", "team", "--member", "alice")
+		if err != nil {
+			t.Fatalf("accounts pool contribute: %v", err)
+		}
+		if strings.Contains(errOut, intakeWaitLine) {
+			t.Errorf("stderr says the value waits for a service that exists: %q", errOut)
+		}
+	})
+	t.Run("a workflow's secrets set", func(t *testing.T) {
+		secretsFixture(t)
+		appCheckout(t)
+		projectSecretFixture(t, "workflow_secrets:\n  npm-token: { allow_data_to: [acme/app] }\n")
+		fakeIntakeCalls(t, intakeAnswerForID(secretname.ProjectPrefix+"npm-token"))
+		_, errOut, err := executeStdin(t, tokenValue, "secrets", "set", "npm-token")
+		if err != nil {
+			t.Fatalf("secrets set of a workflow secret: %v", err)
+		}
+		if strings.Contains(errOut, intakeWaitLine) {
+			t.Errorf("stderr says the value waits for a service that exists: %q", errOut)
+		}
+	})
+}
