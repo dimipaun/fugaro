@@ -9,6 +9,7 @@
 		<string>/opt/homebrew/opt/fugaro/bin/fugaro</string>
 		<string>orchestrator</string>
 		<string>run</string>
+		<string>--all</string>
 		<string>--binary</string>
 		<string>/opt/homebrew/opt/fugaro/bin/fugaro</string>
 	</array>
@@ -18,5 +19,9 @@
 	<true/>
 	<key>ProcessType</key>
 	<string>Background</string>
+	<key>StandardOutPath</key>
+	<string>/Users/someone/Library/Logs/fugaro/orchestrator.log</string>
+	<key>StandardErrorPath</key>
+	<string>/Users/someone/Library/Logs/fugaro/orchestrator.log</string>
 </dict>
 </plist>

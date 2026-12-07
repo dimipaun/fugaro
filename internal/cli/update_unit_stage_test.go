@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/initflow"
+	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/orchestrator/service"
 )
 
 // The update door's half of the login unit's step (O9, T7's ruling of
@@ -611,3 +613,138 @@ func TestUpdateUnitStepUsesTheInstallersRenderer(t *testing.T) {
 		}
 	}
 }
+
+// TestUpdateSaysTheUnitNowServesEveryProject: the re-render of a one-project
+// unit is the one change a reader has to be told about by name, because it is
+// the release's whole reason for touching their file — the unit that ran
+// `orchestrator run` and made the daemon pick a project is the unit that
+// exited 1 at every start on a machine with several project configs.
+func TestUpdateSaysTheUnitNowServesEveryProject(t *testing.T) {
+	unitHome(t)
+	fakeUnitService(t)
+	typed(t)
+	releaseUpdate(t)
+	e, _ := updateUnitEngine(t, &initOptions{})
+	unitFileAt(t, previousTemplate, time.Now())
+	_, out := runUnitStage(t, e, newUpdateUnitStage(e))
+	if !strings.Contains(out, "orchestrator run --all") || !strings.Contains(out, "one project") {
+		t.Errorf("the run's plan line does not name the conversion:\n%s", out)
+	}
+	// Both platforms' own texts, and not this test machine's alone: the flag is
+	// two words in systemd's ExecStart and its own <string> in launchd's
+	// ProgramArguments, and a predicate that read one spelling would call this
+	// release's own parochial unit a one-project one.
+	for _, goos := range []string{"darwin", "linux"} {
+		u, err := service.Render(os.Getenv, goos, "/usr/local/bin/fugaro")
+		if err != nil {
+			t.Fatalf("rendering the %s unit: %v", goos, err)
+		}
+		if !unitServesEveryProject(u.Text) {
+			t.Errorf("this release's own %s template does not read as `orchestrator run --all`: unitServesEveryProject would call a one-project unit current:\n%s", goos, u.Text)
+		}
+	}
+	if !unitServesEveryProject(currentUnit(t).Text) {
+		t.Error("this release's own template does not run `orchestrator run --all`: unitServesEveryProject would call a one-project unit current")
+	}
+	if unitServesEveryProject(previousTemplate) {
+		t.Error("the unit the release behind wrote reads as this release's shape: the conversion would go unsaid")
+	}
+}
+
+// TestUpdateUnitOptsTheProjectIn: the unit and the opt-in are one act. The
+// template this release writes runs `orchestrator run --all`, which serves only
+// the projects whose config says `orchestrator_daemon: true` — so a re-render
+// that wrote the unit and left the config alone would leave the daemon waiting
+// for a key nobody was told to write, and `fugaro update` would stop being the
+// whole upgrade.
+func TestUpdateUnitOptsTheProjectIn(t *testing.T) {
+	unitHome(t)
+	fakeUnitService(t)
+	typed(t)
+	releaseUpdate(t)
+	e, _ := updateUnitEngine(t, &initOptions{})
+	path := filepath.Join(t.TempDir(), "aurora.yaml")
+	body := "version: 3\nname: aurora\ngcp_project: aurora-prod\nregion: us-east5\nruns_bucket: aurora-runs\n"
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e.path = path
+	unitFileAt(t, previousTemplate, time.Now())
+	res, out := runUnitStage(t, e, newUpdateUnitStage(e))
+	lc, err := localcfg.Load(path)
+	if err != nil {
+		t.Fatalf("the config the step wrote cannot be read back: %v", err)
+	}
+	if !lc.OrchestratorDaemon {
+		t.Errorf("the step re-rendered the unit and left the project out of the daemon's opt-in:\n%s", readFile(t, path))
+	}
+	if !strings.Contains(out, optInKey) {
+		t.Errorf("the plan line of a re-render does not name the opt-in write beside it:\n%s", out)
+	}
+	if !strings.Contains(res.Stages[0].Detail, "opt") {
+		t.Errorf("the step's own line does not say the project was opted in: %q", res.Stages[0].Detail)
+	}
+	// A second run has nothing to write and says nothing about the opt-in,
+	// which is what keeps a repeated `fugaro update` quiet.
+	res, _ = runUnitStage(t, e, newUpdateUnitStage(e))
+	if strings.Contains(res.Stages[0].Detail, "opt") {
+		t.Errorf("a second update says the project was opted in again: %q", res.Stages[0].Detail)
+	}
+}
+
+// optTheRigIn opts a rig's project in for the daemon, the way the unit step
+// writes it (optProjectIn): the key the login unit's daemon reads. A test that
+// compares two runs of one command needs the step to have nothing left to do,
+// and a config that does not carry the key is a line of the step's own.
+func optTheRigIn(t *testing.T, r *initRig) {
+	t.Helper()
+	lc, err := localcfg.Load(r.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lc.OrchestratorDaemon = true
+	data, err := lc.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(r.cfg, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestUpdateOptsAProjectInWhenTheUnitIsAlreadyCurrent: the unit and the opt-in
+// are two writes, and the second does not wait for the first. A machine with
+// three projects has one unit — the first project's update writes it — so every
+// other project's own update finds the file current, and without this it would
+// report "No changes" and never be served: the daemon would wait for a key
+// nobody was told to write.
+func TestUpdateOptsAProjectInWhenTheUnitIsAlreadyCurrent(t *testing.T) {
+	unitHome(t)
+	f := fakeUnitService(t)
+	typed(t)
+	releaseUpdate(t)
+	e, _ := updateUnitEngine(t, &initOptions{})
+	path := filepath.Join(t.TempDir(), "aurora.yaml")
+	if err := os.WriteFile(path, []byte("version: 3\nname: aurora\ngcp_project: aurora-prod\nregion: us-east5\nruns_bucket: aurora-runs\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e.path = path
+	unitFileAt(t, currentUnit(t).Text, time.Now())
+	res, out := runUnitStage(t, e, newUpdateUnitStage(e))
+	if got := stateOf(res, initflow.Unit); got != initflow.Changed {
+		t.Fatalf("the step is %s, want changed: the unit is current and the project is not opted in\n%+v", got, res.Stages)
+	}
+	if !strings.Contains(out, optInKey) {
+		t.Errorf("the plan line does not name the key it writes:\n%s", out)
+	}
+	if lc, err := localcfg.Load(path); err != nil || !lc.OrchestratorDaemon {
+		t.Errorf("the project is not opted in after the step (err %v):\n%s", err, readFileString(t, path))
+	}
+	if len(f.reloads) != 0 {
+		t.Errorf("a current unit was booted out and back in for the opt-in alone: %v", f.reloads)
+	}
+}
+
+// optInKey is the project config's key, written by the unit step and read by
+// `fugaro orchestrator run --all`.
+const optInKey = "orchestrator_daemon"

@@ -20,6 +20,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/imagecheck"
+	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/pricing/catalog"
@@ -3004,10 +3005,10 @@ func TestDoctorProjectAccountStored(t *testing.T) {
 		}
 	}
 	// The default account's reach is the sentence this check owes the owner: its
-	// token is served to every run of the profile's jobs, so a run whose
-	// agent.auth is not oauth still holds it (D5, SECURITY.md's residual), and
-	// doctor states it rather than gating it.
-	if !strings.Contains(c.Problem, "served to every run of the profile's jobs") || !strings.Contains(c.Problem, "agent.auth is not oauth") {
+	// token is served to every run of the profile's jobs, a run that authenticates
+	// with its own credential included (D5, SECURITY.md's residual), and doctor
+	// states it rather than gating it.
+	if !strings.Contains(c.Problem, "served to every run of the profile's jobs") || !strings.Contains(c.Problem, "authenticates with its own credential") {
 		t.Errorf("the problem does not state the default account's reach: %q", c.Problem)
 	}
 	// The named account's fix is the one command that stores it, spelled with
@@ -3241,6 +3242,44 @@ func TestDoctorProjectAccountStoredFailsClosedWhenUnreachable(t *testing.T) {
 	if !strings.Contains(c.Problem, "could not list the project's secrets") ||
 		!strings.Contains(c.Problem, "acme-personal") {
 		t.Fatalf("the warning does not say what could not be checked: %+v", c)
+	}
+}
+
+// TestDoctorPrintsNoAuth: `fugaro doctor` reports no line about the auth a run
+// has (R3, RA6). The check that read `agent.auth` for the Bitbucket line
+// (`authOf`) is gone, and the two checks whose sentences named a mode — the
+// default Claude account's reach (`defaultAccountNote`) and the credentials
+// service's missing grant — now word the same facts without the key, so neither
+// the plain view nor `--json` names `agent.auth`.
+//
+// Two rigs, because the two sentences are printed by different states: the
+// project-account construction (a profile listing the default account, whose
+// token rides the no-account job) and a deployed credentials service that
+// grants this installation's job account nothing.
+func TestDoctorPrintsNoAuth(t *testing.T) {
+	projectAccountRig(t)
+	out, _, _ := execute(t, "doctor")
+	outJSON, _, _ := execute(t, "doctor", "--json")
+	for _, s := range []string{out, outJSON} {
+		if strings.Contains(s, "agent.auth") {
+			t.Errorf("doctor named agent.auth:\n%s", s)
+		}
+	}
+
+	r := newBrokeringRig(t)
+	r.svcs.AddService(infra.CredentialsServiceName)
+	o, _ := r.doctor(t)
+	fired := false
+	for _, c := range o.Checks {
+		if strings.Contains(c.Problem, "grants no roles/run.invoker to") {
+			fired = true
+		}
+		if strings.Contains(c.Problem, "agent.auth") || strings.Contains(c.Fix, "agent.auth") {
+			t.Errorf("check %s named agent.auth: problem %q, fix %q", c.ID, c.Problem, c.Fix)
+		}
+	}
+	if !fired {
+		t.Errorf("the credentials-service check did not fire, so this test read nothing: %+v", o.Checks)
 	}
 }
 
