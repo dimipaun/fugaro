@@ -5610,7 +5610,10 @@ func (r *initRun) updateResolved(ctx context.Context) {
 
 // writeLocalConfig writes next to path, showing the diff first and backing
 // up the file it replaces. A diff is confirmed by an apply's confirmation
-// (confirmed), else it asks on its own. An unchanged file isn't written.
+// (confirmed), else it asks on its own. An unchanged file isn't written, and a
+// file that moved since the run read it is refused rather than overwritten: the
+// swap is what keeps another process's edit — a hand-run `fugaro routing set`
+// among others — from being discarded by a write built on the older copy.
 func (r *initRun) writeLocalConfig(next *localcfg.Config, path string, old []byte, confirmed bool) error {
 	if path == "" {
 		// A shared selection has no file; never write to an empty path.
@@ -5645,6 +5648,24 @@ func (r *initRun) writeLocalConfig(next *localcfg.Config, path string, old []byt
 			fmt.Fprintf(r.stageDetail(), "note: %s\n", note)
 		}
 		return nil
+	}
+	// The compare-and-swap every other writer of these bytes makes
+	// (applySettingsEdit): a file that moved since the bytes this run read it
+	// from is one another process edited, and the whole config below was built
+	// from this run's own copy — so writing it would discard that edit with no
+	// line, which is the loss the owner reported on 2026-12-06 (a
+	// `fugaro routing set` entry gone under a converge's write). The edit is the
+	// person's and the run repeats: the refusal leaves the file as it is and
+	// names the one thing to do. A creation (old == nil) has nothing to compare
+	// against and nothing to lose.
+	if old != nil {
+		current, err := os.ReadFile(path)
+		if err != nil {
+			return userErr("re-reading %s before writing it: %v", path, err)
+		}
+		if !bytes.Equal(current, old) {
+			return userErr("%s changed since this run read it: nothing was written; repeat the command", path)
+		}
 	}
 	// Where the diff goes: it is the account of the write and, where a question
 	// is really asked, the question's own content. A run that asks nothing —

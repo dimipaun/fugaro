@@ -13,6 +13,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/craft"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/routing"
+	"github.com/dimipaun/fugaro/internal/yamledit"
 )
 
 // `fugaro routing` is the project's table, read and edited (RT5 of
@@ -36,10 +37,13 @@ import (
 // **Why the writes are local config and not the policy.** The table reaches a
 // run only through the published policy (RT4), which `fugaro update` publishes;
 // that is the migration's subject and not this command's, so `set` writes the
-// file and says nothing about the cloud. A write here is refused in a coding
-// agent's session exactly as a cloud write is, by the one fence every local
-// config write goes through (applySettingsEdit, SD9), because the file decides
-// how every run of the project spends.
+// file and reaches no cloud. It says the one thing its write owes a person —
+// that the table is saved and is not live until that publish (routingNotLive) —
+// and nothing else about the cloud: silently leaving the entry unpublished is
+// the surprise the owner reported on 2026-12-06. A write here is refused in a
+// coding agent's session exactly as a cloud write is, by the one fence every
+// local config write goes through (applySettingsEdit, SD9), because the file
+// decides how every run of the project spends.
 
 func newRoutingCmd() *cobra.Command {
 	cmd := &cobra.Command{
@@ -609,12 +613,25 @@ func routingWrite(cmd *cobra.Command, command, what string, edit func(routing.Ta
 	if _, err := localcfg.Parse(written); err != nil {
 		return userErr("%s would not read back after the edit: %v", sel.Path, err)
 	}
-	return applySettingsEdit(cmd, lc, settingsEdit{
+	if err := applySettingsEdit(cmd, lc, settingsEdit{
 		Path: sel.Path, Kind: settingsDocLocal,
 		Old: old, New: written,
 		What: what, Command: command,
-	})
+	}); err != nil {
+		return err
+	}
+	if yamledit.Changed(old, written) {
+		fmt.Fprintf(cmd.OutOrStdout(), routingNotLive+"\n", selfCommand())
+	}
+	return nil
 }
+
+// routingNotLive is the one line a routing write ends with: the table is this
+// machine's own key and a run reaches it only through the published policy,
+// which `fugaro update` publishes (RT4). A write that ended at "wrote <file>"
+// read as a change already in force to the owner of 2026-12-06, whose entry the
+// next command then refused.
+const routingNotLive = "the routing table is saved and is not live yet: run `%s update` to publish it"
 
 // routingChecks is the table judged against the project it belongs to: the
 // project's own credentials and pools, its provider entries, its budget and the
