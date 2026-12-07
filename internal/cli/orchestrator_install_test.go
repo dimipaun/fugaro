@@ -135,6 +135,24 @@ func TestOrchestratorUnitCommandsAskNothing(t *testing.T) {
 	if !strings.Contains(out, u.Path) || !strings.Contains(out, "orchestrator uninstall") {
 		t.Errorf("install's line does not name the file and the command that undoes it:\n%s", out)
 	}
+	// The one line's own bound: CLAUDE.md's 140 characters (D3439). It is
+	// measured with what a person has rather than what this test has — a real
+	// home path under a long user name, the named orchestrator's longer undo
+	// command, and `fugaro` rather than the test binary's own path — because the
+	// path is most of the line and this test's temp directory is not.
+	oldSelf := selfCommand
+	selfCommand = func() string { return "fugaro" }
+	t.Cleanup(func() { selfCommand = oldSelf })
+	long := u
+	long.Path = "/home/christopher-anderson/.config/systemd/user/fugaro-orchestrator.service"
+	for _, tc := range []struct {
+		existed bool
+		name    string
+	}{{false, ""}, {true, ""}, {false, "night"}, {true, "night"}} {
+		if line := unitInstallLine(long, tc.existed, tc.name); len(line) > 140 {
+			t.Errorf("the line is %d characters with a real path, over the 140 CLAUDE.md allows:\n%s", len(line), line)
+		}
+	}
 	if len(f.reloads) != 1 {
 		t.Errorf("install reloaded the service manager %d times, want once: %v", len(f.reloads), f.reloads)
 	}
@@ -438,8 +456,8 @@ func TestInstallRerendersAndRestartsAPreviousVersionUnit(t *testing.T) {
 	if len(f.reloads) != 1 {
 		t.Errorf("the service was reloaded %d times, want once: %v", len(f.reloads), f.reloads)
 	}
-	if !strings.Contains(out, "changed") {
-		t.Errorf("the run does not say why it re-rendered:\n%s", out)
+	if !strings.Contains(out, "Re-rendered") {
+		t.Errorf("the run does not say it re-rendered the unit:\n%s", out)
 	}
 }
 
@@ -464,8 +482,8 @@ func TestInstallIsIdempotent(t *testing.T) {
 	if len(f.reloads) != 2 {
 		t.Errorf("two installs reloaded the service %d times, want each to: %v", len(f.reloads), f.reloads)
 	}
-	if !strings.Contains(out, "already this release's template") {
-		t.Errorf("the second install does not report that nothing changed but the restart:\n%s", out)
+	if !strings.Contains(out, "Re-rendered") {
+		t.Errorf("the second install does not report that it re-rendered the unit:\n%s", out)
 	}
 }
 

@@ -52,13 +52,12 @@
 # with `CHECK 301 RESULT ... END (exit <code>)`. The steps only you can take are
 # printed once, with their exact command, and recorded in the block as their own
 # row: the reboot (`human-reboot`), the install of the unit (`human-install`:
-# `fugaro orchestrator install` asks you to type the word `install` and no flag
-# stands in for it, and since D2700 `fugaro update` at your own terminal installs
-# the unit of a machine that is missing one — this script runs neither of them
-# for you), and the brew-style upgrade (`human-upgrade`). Each is verified by a
-# reading rather than by your word: the reboot by the boot identity, the install
-# by the unit's file and the manager, the upgrade by the version at the path the
-# unit names.
+# `fugaro orchestrator install` asks nothing (D1540), and since D2700 `fugaro
+# update` at your own terminal installs the unit of a machine that is missing
+# one — this script runs neither of them for you), and the brew-style upgrade
+# (`human-upgrade`). Each is verified by a reading rather than by your word: the
+# reboot by the boot identity, the install by the unit's file and the manager,
+# the upgrade by the version at the path the unit names.
 #
 # Needs:      bash, mktemp, awk, sed and python3 on PATH. No credential is read,
 #             printed or needed: every reading of the cloud goes through your own
@@ -771,8 +770,9 @@ check301 start — the plan, and nothing of it is run in a dry run:
   7. print the one thing you do: reboot this machine
   You do, before step 4 can pass: nothing — a machine with no unit gets one
   from 'fugaro update' in your own terminal, which since D2700 installs the
-  first one and loads it, or from 'fugaro orchestrator install' (which asks you
-  to type the word install) when the first one is to be written deliberately.
+  first one and loads it, or from 'fugaro orchestrator install' (which asks
+  nothing and writes it at once) when the first one is to be written
+  deliberately.
 PLAN
 }
 
@@ -855,9 +855,9 @@ phase_start() {
   read_unit unit-status
   case "$UNIT_STATE" in
   none)
-    fact unit INFO "the login unit is not installed at $UNIT_PATH, so there is nothing for a reboot to bring back yet. This is the one thing you do here: in this terminal run 'fugaro update' — since D2700 it installs the first unit and loads it — or 'fugaro orchestrator install' (it asks you to type the word install — no flag stands in for it, so this check cannot run it for you) if the first one is to be written deliberately, then run this phase again"
+    fact unit INFO "the login unit is not installed at $UNIT_PATH, so there is nothing for a reboot to bring back yet. This is the one thing you do here: in this terminal run 'fugaro update' — since D2700 it installs the first unit and loads it — or 'fugaro orchestrator install' (it asks nothing) if the first one is to be written deliberately, then run this phase again"
     fact human-install INFO "run in your own terminal, once: fugaro update (it installs the first unit and loads it, D2700), or fugaro orchestrator install to write the first one deliberately"
-    stop "the login unit is not installed on this machine yet: run 'fugaro update' in your own terminal (it installs the first one and loads it, which is D2700), or 'fugaro orchestrator install' (typing the word install), and then '$USAGE'"
+    stop "the login unit is not installed on this machine yet: run 'fugaro update' in your own terminal (it installs the first one and loads it, which is D2700), or 'fugaro orchestrator install' (it asks nothing), and then '$USAGE'"
     ;;
   unknown)
     fact unit FAIL "fugaro orchestrator status did not answer a state this check reads: its first line is '$UNIT_NOTE'"

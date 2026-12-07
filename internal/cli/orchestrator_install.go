@@ -275,24 +275,29 @@ func runOrchestratorInstall(cmd *cobra.Command, o *orchestratorUnitOptions) erro
 	if err != nil {
 		return userErr("%v", err)
 	}
-	out := cmd.OutOrStdout()
-	was, ok, err := unitTextOnDisk(u)
+	_, ok, err := unitTextOnDisk(u)
 	if err != nil {
 		return userErr("reading %s: %v", u.Path, err)
 	}
 	if err := installUnit(cmd.Context(), m, u, o.name); err != nil {
 		return err
 	}
-	undo := orchestratorUnitCommand("uninstall", o.name)
-	switch {
-	case !ok:
-		fmt.Fprintf(out, "Wrote the login unit %s and loaded it with %s. Uninstall it with `%s`.\n", safetext.Field(u.Path), u.Platform, undo)
-	case was == u.Text:
-		fmt.Fprintf(out, "Re-rendered %s (already this release's template), reloaded with %s. Uninstall it with `%s`.\n", safetext.Field(u.Path), u.Platform, undo)
-	default:
-		fmt.Fprintf(out, "Re-rendered %s (the template or the binary path changed), reloaded with %s. Uninstall it with `%s`.\n", safetext.Field(u.Path), u.Platform, undo)
-	}
+	fmt.Fprintln(cmd.OutOrStdout(), unitInstallLine(u, ok, o.name))
 	return nil
+}
+
+// unitInstallLine is the one line `fugaro orchestrator install` prints: the file
+// it wrote — or re-rendered, the same command on a unit already installed — and
+// the command that undoes it. It is built here rather than inline so the test
+// beside it measures the sentence with a real home path in it: CLAUDE.md's bound
+// is 140 characters, and a unit's path under a long user name is most of the
+// line (D3439).
+func unitInstallLine(u service.Unit, existed bool, name string) string {
+	verb := "Installed"
+	if existed {
+		verb = "Re-rendered"
+	}
+	return fmt.Sprintf("%s %s. Undo: `%s`.", verb, safetext.Field(u.Path), orchestratorUnitCommand("uninstall", name))
 }
 
 // orchestratorUnitCommand is `fugaro orchestrator <verb>` about one unit, with
