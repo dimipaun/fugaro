@@ -5321,6 +5321,16 @@ func (r *initRun) writeConfig(ctx context.Context, lc *localcfg.Config, spec inf
 		return userErr("the installation's project name is %s, but the project config names %s; it isn't rewritten (renaming isn't supported, design §2.5)", outs.ProjectName, lc.Name)
 	}
 	r.res.Outputs = &outs
+	// An earlier step of this run (the catalog guard, the default profile) may
+	// have rewritten the file since it was read: build on its bytes, or the
+	// write would drop that edit and the stale-write check would refuse it.
+	if old != nil {
+		if cur, err := os.ReadFile(path); err == nil && !bytes.Equal(cur, old) {
+			if fresh, err := localcfg.Parse(cur); err == nil && fresh.GCPProject == lc.GCPProject {
+				lc, old = fresh, cur
+			}
+		}
+	}
 	next := *lc
 	carried := r.carryBakeAnswer(&next)
 	r.carryRigorAnswer(&next)
