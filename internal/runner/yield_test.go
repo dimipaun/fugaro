@@ -666,8 +666,8 @@ func TestFlagsListedAfterRM4(t *testing.T) {
 	if rec.Messages == nil {
 		t.Fatal("the record carries no messages block at all")
 	}
-	if !eq(rec.Messages.Flags, string(runmsg.FlagNow), string(runmsg.FlagWrapUp)) {
-		t.Fatalf("the record's messages.flags = %v, want both flags this runner honours", rec.Messages.Flags)
+	if !eq(rec.Messages.Flags, string(runmsg.FlagNow), string(runmsg.FlagWrapUp), string(runmsg.FlagPause)) {
+		t.Fatalf("the record's messages.flags = %v, want the flags this runner honours", rec.Messages.Flags)
 	}
 }
 
