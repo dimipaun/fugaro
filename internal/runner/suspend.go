@@ -107,12 +107,24 @@ func suspendRun(ctx context.Context, r *run, stage, session string, ex exhausted
 	if why := r.pauseAsk(ctx); why != "" {
 		return r.pauseNotTaken(ex, why)
 	}
-	r.recordEnd(runstore.StatusPaused, runstore.OutcomeNone, "", withWhy(fmt.Sprintf(
+	// The reason and the log line say which of the two pauses this was, and
+	// that is the whole of what the run knows about the instant: a refusal's
+	// answer carries it, and a launcher's request does not — the service holds
+	// that figure and writes the node from it (R8, D3189).
+	resumeAt := "-"
+	reason := fmt.Sprintf(
 		"the credential service answered that this run should be suspended until %s; the run saved its session and pushed its work at %s, and the service resumes it then",
-		ex.ResumeAt.UTC().Format(time.RFC3339), shortSHA(sha)), ex.Why))
+		ex.ResumeAt.UTC().Format(time.RFC3339), shortSHA(sha))
+	if ex.Requested {
+		resumeAt = "as its launcher asked"
+		reason = fmt.Sprintf(
+			"the run's launcher asked it to pause; the run saved its session and pushed its work at %s, and the credentials service resumes it at the instant the launcher asked for it back at",
+			shortSHA(sha))
+	}
+	r.recordEnd(runstore.StatusPaused, runstore.OutcomeNone, "", withWhy(reason, ex.Why))
 	r.skipPR = true
 	r.d.Log.Info("the run suspended itself", "stage", stage, "session", work, "checkpoint", shortSHA(sha),
-		"resume_at", ex.ResumeAt.UTC().Format(time.RFC3339), "why", whyOrDash(ex.Why))
+		"resume_at", resumeAt, "requested", ex.Requested, "why", whyOrDash(ex.Why))
 	// The ending's own writes, as every ending that does not reach finalize
 	// makes them (gate.go's endWithoutPR). finalize still runs after this and
 	// does nothing more: r.skipPR is what it reads.
@@ -297,6 +309,13 @@ func pauseRefusal(status int, answer []byte) string {
 // the service named is still what would have to pass for the run to go on
 // (HaltNoCredential, halt.go).
 func (r *run) pauseNotTaken(ex exhaustedError, why string) error {
+	if ex.Requested {
+		// A launcher's ask and not a refusal: nothing is left to wait for, so
+		// the words are the halt's without the reset a refusal's sentence
+		// names — what the launcher asked for is what did not happen.
+		return r.haltNoCredential(withWhy(fmt.Sprintf(
+			"the run's launcher asked it to pause, and it was not suspended: %s; the run stops here", why), ex.Why))
+	}
 	return r.haltNoCredential(withWhy(fmt.Sprintf(
 		"the credential service answered that this run should be suspended until %s, and it was not suspended: %s (the earliest reset is %s)",
 		ex.ResumeAt.UTC().Format(time.RFC3339), why, ex.Until.UTC().Format(time.RFC3339)), ex.cause()))

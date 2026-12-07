@@ -90,6 +90,23 @@ func TestRegistryEntryCarriesTheJobTitle(t *testing.T) {
 	}
 }
 
+// The registry entry names no auth (D3763, F8): what a run's calls go out on
+// is the routing table's answer, carried per stage as `source`, and the member
+// was the last place a run's feed carried one. It stays on budget.AgentEntry so
+// an entry an older image wrote still decodes (RA26 reads its oauth mark), and
+// the rules keep its leaf while such an image can run.
+func TestRegistryEntryCarriesNoAuth(t *testing.T) {
+	for _, auth := range []string{config.AuthOAuth, config.AuthAPIKey, config.AuthCascade, config.DefaultAgentAuth} {
+		r := &run{
+			spec: &task.Spec{Repo: "acme/app", Task: "x"},
+			cfg:  &config.Config{Agent: config.Agent{Auth: auth}}, rec: &runstore.Record{},
+		}
+		if got := r.registryEntry().Auth; got != "" {
+			t.Fatalf("a %s run's entry names the auth %q, want none", auth, got)
+		}
+	}
+}
+
 // A long title is clipped to 80 runes and redacted, like every other string
 // the run publishes about itself: the entry is shown in a terminal and sent
 // to the registry.

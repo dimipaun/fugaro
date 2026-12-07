@@ -56,9 +56,15 @@ func validate(t *testing.T, root string, im Imports) (string, error) {
 	return string(out), err
 }
 
-// TestGeneratedRootValidates writes the three roots with every kind of import
-// discovery generates, and has terraform validate them: validate fails on
-// an import whose target block doesn't exist.
+// TestGeneratedRootValidates writes the roots this binary ships with every kind
+// of import discovery generates, and has terraform validate them: validate
+// fails on an import whose target block doesn't exist.
+//
+// The repository root is not among them: ground-rules UO6 (D3451) deleted it
+// from the tree, so the imports DiscoverRepo still generates for one — which
+// the coverage check below keeps exercised, the discovery being the code the
+// retirement's plan is read with — have no root of this tree to be validated
+// in.
 func TestGeneratedRootValidates(t *testing.T) {
 	if _, err := exec.LookPath("terraform"); err != nil {
 		t.Fatalf("this test needs terraform on PATH: %v", err)
@@ -119,7 +125,6 @@ func TestGeneratedRootValidates(t *testing.T) {
 		root string
 		im   Imports
 	}{
-		{filepath.Join(dir, "gcp/roots/repo"), repoIm},
 		{filepath.Join(dir, "gcp/roots/installation"), instIm},
 		// A fresh project imports nothing: the file is then empty.
 		{filepath.Join(dir, "gcp/roots/installation"), Imports{}},
@@ -131,9 +136,9 @@ func TestGeneratedRootValidates(t *testing.T) {
 	}
 
 	// The control: an import of an address with no block fails validate.
-	bad := Imports{List: append(append([]Import{}, repoIm.List...),
-		Import{To: "module.repo.google_service_account.nothing", ID: "projects/proj-1234/serviceAccounts/x@proj-1234.iam.gserviceaccount.com"})}
-	if out, err := validate(t, filepath.Join(dir, "gcp/roots/repo"), bad); err == nil {
+	bad := Imports{List: append(append([]Import{}, instIm.List...),
+		Import{To: "module.installation.google_service_account.nothing", ID: "projects/proj-1234/serviceAccounts/x@proj-1234.iam.gserviceaccount.com"})}
+	if out, err := validate(t, filepath.Join(dir, "gcp/roots/installation"), bad); err == nil {
 		t.Errorf("validate accepted an import with no target block:\n%s", out)
 	}
 }

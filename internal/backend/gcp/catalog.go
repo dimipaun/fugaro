@@ -1010,8 +1010,8 @@ func buildStepCwd(build *cloudbuild.BuildStep) string {
 // catalogTagStep adds the content tag to the digest the build pushed, so
 // the tag a rebuild moves and latest are the same image (D1152). A registry
 // retag by digest, like promote: it needs the build account's tag mover role
-// on the shared registry, which writer alone is not (modules/repo/registry.tf
-// holds both, beside each other).
+// on the shared registry, which writer alone is not
+// (modules/installation/build_identity.tf holds both, beside each other).
 func catalogTagStep(s CatalogBuildSpec) *cloudbuild.BuildStep {
 	return &cloudbuild.BuildStep{
 		Id:         catalogTagStepID,
@@ -1058,9 +1058,10 @@ gcloud artifacts docker tags add "$$IMAGE@$$digest" "$$IMAGE:$$TAG" --quiet`},
 // names the object in its own URL — and never with `gcloud storage cp`: cp
 // lists the destination before it copies, which is a storage.objects.list on
 // the bucket, and the build account's write grant is an objectUser condition
-// on builds/<slug>/ (BucketCondition, modules/repo/build.tf), which covers an
-// object under that prefix and no bucket-level list. objects.create on that
-// same name is exactly what the grant covers, so the write needs no grant
+// on builds/<slug>/catalog/ (BucketCondition, build_identity.tf in the
+// installation module), which covers an object under that prefix and no
+// bucket-level list. objects.create on that same name is exactly what the
+// grant covers, so the write needs no grant
 // change; asking for one instead would widen what a repository's build may
 // list in the installation's bucket, which every other object's record and
 // every run's task lives in.

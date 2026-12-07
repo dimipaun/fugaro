@@ -74,22 +74,22 @@ resource "google_artifact_registry_repository" "base" {
 
 # The shared image registry: one repository per installation, holding the
 # images every repository's builds share (design
-# docs/forge-authorship-images/shared-images.md §2.6). Nobody is granted on it
-# here: its writer and its tag mover are each repository's build account and
-# its readers are each repository's job accounts, granted on it by that
-# repository's own root (modules/repo/registry.tf), so no member of this
-# module can widen it to the whole installation at once.
+# docs/forge-authorship-images/shared-images.md §2.6). Its writer and its tag
+# mover are the installation's build identity and nobody else
+# (build_identity.tf, B6): a per-repository account granted here would reach
+# every repository's shared images at once, so none is granted at all, and a
+# job needs no reader — Cloud Run's own infrastructure pulls a job's image,
+# not the account the container runs as (modules/compute/reaper.tf).
 #
-# It holds the same kind of object a repository's own registry does — a
-# derived image tagged latest or candidate- — so it carries that repository
-# registry's cleanup posture (modules/repo/registry.tf): cleanup deletes
+# It holds the same kind of object the base registry does — a derived image
+# tagged latest or candidate- — so it carries that registry's cleanup
+# posture: cleanup deletes
 # versions, not tags, a keep policy wins over a delete, so no version tagged
 # latest (and none of the 3 newest) is ever deleted. Its policies are declared
 # only while registry cleanup is on, as fugaro-base's are: --registry-cleanup
 # off means this installation declares no cleanup policy at all, and it is the
-# switch the plan and the console read. Its days and keep count stay the
-# repository registry's own, since var.registry_cleanup's two numbers are
-# fugaro-base's.
+# switch the plan and the console read. Its days and keep count are
+# var.registry_cleanup's, the same two numbers fugaro-base's carry.
 resource "google_artifact_registry_repository" "shared" {
   project       = var.project
   location      = var.region

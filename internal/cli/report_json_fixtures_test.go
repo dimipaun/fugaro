@@ -160,6 +160,21 @@ var jsonCases = map[string]jsonCase{
 			return []string{"cancel", "--now", id}
 		},
 	},
+	// pause is the launcher's own ask, on the fixture its own test uses
+	// (pause_test.go): a run working in a stage a resumed run may enter, whose
+	// record advertises the pause flag, the service it asks configured, and the
+	// one seam it goes through stubbed, so no test reaches a network.
+	"pause": {
+		run: func(t *testing.T) []string {
+			f := jsonCloud(t)
+			f.appendConfig(t, "credentials_service: { url: "+intakeTestCredentialsURL+" }\n")
+			id := "20260927-100000-abcd"
+			f.run.SetState(seedRun(t, f, id, "", "someone@example.com", true), backend.StateRunning)
+			writeRecord(t, f, id, pauseRecord(id))
+			fakePauseRequests(t)
+			return []string{"pause", appSlug + "/" + id}
+		},
+	},
 	"config layer": {
 		reads: true,
 		run: func(t *testing.T) []string {
@@ -586,6 +601,19 @@ var jsonCases = map[string]jsonCase{
 		run: func(t *testing.T) []string {
 			path := writeRecipeFile(t, t.TempDir(), "solo.yaml", projectSoloCatalogName)
 			return []string{"recipes", "validate", path}
+		},
+	},
+	"resume": {
+		run: func(t *testing.T) []string {
+			// The command's own rig (resume_test.go): a switched-on
+			// installation whose checkout carries the cascade, a service that
+			// grants one slip, and a run of acme/app suspended with its resume
+			// instant behind it — so the resume reaches its own document with
+			// no service, no identity and no run outside this machine.
+			r := newResumeRig(t)
+			const paused = "20260927-100000-abcd"
+			pausedRunDue(t, r.f, paused, time.Now().UTC().Add(-time.Minute))
+			return []string{"resume", paused}
 		},
 	},
 	"review": {

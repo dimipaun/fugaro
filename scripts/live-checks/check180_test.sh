@@ -86,7 +86,7 @@ GCP_PROJECT_NAME='sandbox-p'
 SECRET_ID='fugaro-project-sandbox-bitbucket-token-9f3c1a'
 
 # Every fact key the run's block must carry, whatever it measured.
-BLOCK_KEYS=(installation inputs xtrace U1 U2 store update run-a run-b author-a author-b
+BLOCK_KEYS=(installation checkouts inputs xtrace U1 U2 store update run-a run-b author-a author-b
   U4-approve-a U4-merge-a U4-approve-b U4-merge-b U3 live-test rotation second-machine
   restore)
 
@@ -161,6 +161,10 @@ update)
     exit 0
     ;;
   esac
+  # The plain installation update: where it ran is the reading the check's
+  # checkout gate and its `fugaro run` launches turn on, so the fake records its
+  # own working directory rather than the check asserting a path it chose.
+  printf 'update-cwd=%s\n' "$PWD" >>"$log"
   [ "$mode" = update-fails ] && { echo "update: the apply failed" >&2; exit 1; }
   if [ "$mode" = update-leaks ]; then
     # A command that says a credential in its own last line, which the check
@@ -180,7 +184,18 @@ update)
 run)
   # The launch result: `fugaro run` RETURNS AT LAUNCH, and what it names is the
   # run the check then waits for. Every launch mints its own run_id and resets
-  # the poll counter the listing below reads.
+  # the poll counter the listing below reads. It also records the working
+  # directory it was launched in and the --repo it was given: `fugaro run`
+  # resolves the repository's provider from the checkout it runs in, so a launch
+  # from anywhere else is refused before a run exists — the regression this log
+  # is here to catch.
+  repo=""
+  prev=""
+  for a in "$@"; do
+    [ "$prev" = "--repo" ] && repo=$a
+    prev=$a
+  done
+  printf 'run-cwd=%s repo=%s\n' "$PWD" "$repo" >>"$log"
   [ "$mode" = run-fails ] && { echo "run: the execution ended before finalizing" >&2; exit 1; }
   n=$(cat "$state/launches" 2>/dev/null || echo 0)
   n=$((n + 1))
@@ -346,6 +361,18 @@ set -u
 case "${1:-}" in
 rev-parse)
   exit 128
+  ;;
+config)
+  # `git config --get remote.origin.url`, run with the working directory set to
+  # the checkout: the check reads a --repo pair's origin from the checkout it is
+  # about to run fugaro in, so this answers from the file the test wrote there —
+  # and answers nothing when the directory is not that checkout, which is how a
+  # command that ran somewhere else reads.
+  if [ "${2:-}" = "--get" ] && [ "${3:-}" = "remote.origin.url" ] && [ -f "$PWD/.git/origin-url" ]; then
+    cat "$PWD/.git/origin-url"
+    exit 0
+  fi
+  exit 1
   ;;
 ls-remote)
   if [ "${FAKE180_GIT_MODE:-ok}" = refused ]; then
@@ -633,8 +660,26 @@ write_token() { # write_token FILE [value]
 # override. Sets $status, $out and $err.
 run180() {
   local dir=$work/$1
-  mkdir -p "$dir/tmp" "$dir/checkout-a/.git" "$dir/checkout-b/.git" "$dir/bin" "$dir/state" "$dir/gcloudconfig"
+  mkdir -p "$dir/tmp" "$dir/bin" "$dir/state" "$dir/gcloudconfig"
   mkdir -p "$dir/source/internal/gitprov/bitbucket"
+  # The two checkouts the --repo pairs name, each the repository it says it is:
+  # a git work tree, fugaro.yaml at its root and an origin naming the pair. The
+  # check runs every `fugaro update` and `fugaro run` in the checkout and reads
+  # fugaro.yaml and the origin BEFORE it stores the token, so a checkout that is
+  # not that repository is a case of its own: RUN180_NO_GIT_A / RUN180_NO_YAML_A
+  # leave the first without a work tree or the file, and RUN180_ORIGIN_A gives it
+  # an origin that names another repository.
+  mkdir -p "$dir/checkout-a" "$dir/checkout-b"
+  [ -n "${RUN180_NO_GIT_A:-}" ] || mkdir -p "$dir/checkout-a/.git"
+  [ -n "${RUN180_NO_GIT_B:-}" ] || mkdir -p "$dir/checkout-b/.git"
+  [ -n "${RUN180_NO_YAML_A:-}" ] || printf 'workflows: {}\n' >"$dir/checkout-a/fugaro.yaml"
+  [ -n "${RUN180_NO_YAML_B:-}" ] || printf 'workflows: {}\n' >"$dir/checkout-b/fugaro.yaml"
+  if [ -d "$dir/checkout-a/.git" ]; then
+    printf '%s\n' "${RUN180_ORIGIN_A:-https://bitbucket.org/${RUN180_NAME_A:-sandbox/one}.git}" >"$dir/checkout-a/.git/origin-url"
+  fi
+  if [ -d "$dir/checkout-b/.git" ]; then
+    printf '%s\n' "${RUN180_ORIGIN_B:-https://bitbucket.org/${RUN180_NAME_B:-sandbox/two}.git}" >"$dir/checkout-b/.git/origin-url"
+  fi
   # What the fakes are agreeing about: the id the project-wide container has
   # (the CLI's own, hash suffix and all) and the GCP project the installation's
   # doctor names. The fake `gcloud` reads the secrets and their versions of that
@@ -675,6 +720,12 @@ run180() {
   RUN180_PROBE=""
   RUN180_WORKSPACE=""
   RUN180_UNSET_HOME=""
+  RUN180_NO_GIT_A=""
+  RUN180_NO_GIT_B=""
+  RUN180_NO_YAML_A=""
+  RUN180_NO_YAML_B=""
+  RUN180_ORIGIN_A=""
+  RUN180_ORIGIN_B=""
 }
 
 # assert_no_secret DIR WHAT — nothing the run printed, and no file it left
@@ -821,6 +872,35 @@ test_happy_path() {
     || fail "happy path: something is still under the run's TMPDIR"
 }
 
+# `fugaro update` and `fugaro run` resolve the repository's provider and read its
+# fugaro.yaml from the directory they run in, so each has to run with the working
+# directory set to the checkout its --repo pair names. The fake `fugaro` records
+# its own $PWD for both, so a command that ran from the directory the check was
+# started in — the scratch one — is read here rather than trusted. This is the
+# regression the check shipped with: `fugaro run` was launched from the scratch
+# directory and refused with "cannot tell the git provider of ..." before any run
+# existed, and `fugaro runs ls` after it would have been refused the same way.
+test_the_commands_run_in_their_checkouts() {
+  local dir=$work/cwd log
+  RUN180_ARGS=(--merge --new-token-file "$dir/token2" --gcloud-config "$dir/gcloudconfig")
+  run180 cwd
+  expect_status "$status" 0 "the commands run in their checkouts"
+  log=$(cat "$dir/fugaro.log")
+  # Each update runs in its own checkout: the file it reads and the provider it
+  # resolves are that repository's.
+  expect_contains "$log" "update-cwd=$dir/checkout-a" "the first update runs in the first checkout"
+  expect_contains "$log" "update-cwd=$dir/checkout-b" "the second update runs in the second checkout"
+  # One run per repository, each launched in its own checkout.
+  expect_contains "$log" "run-cwd=$dir/checkout-a repo=sandbox/one" "the first run is launched in the first checkout"
+  expect_contains "$log" "run-cwd=$dir/checkout-b repo=sandbox/two" "the second run is launched in the second checkout"
+  # The run after the rotation is the first repository's, so it too runs there:
+  # the checkout that pair named is the one both of its launches use.
+  [ "$(grep -cF "run-cwd=$dir/checkout-a repo=sandbox/one" "$dir/fugaro.log")" -eq 2 ] \
+    || fail "the run after the rotation was not launched in the first repository's checkout: $(grep 'run-cwd=' "$dir/fugaro.log" | tr '\n' ';')"
+  # And never from the directory the check was started in: the scratch one.
+  expect_absent "$log" "run-cwd=$(scratch_of "$dir")" "no run is launched from the scratch directory"
+}
+
 # A step that could NOT verify its criterion must not read as a pass. Without
 # --merge and --new-token-file there is nothing that can measure U4's merge or
 # the rotation, and the same run also has to seed the second machine with an ADC
@@ -934,6 +1014,41 @@ test_the_workspace_guard() {
   RUN180_ARGS=(--workspace other)
   run180 ws-override
   expect_absent "$out" "is in the workspace" "a repository in the workspace the flag names"
+}
+
+# A checkout that is not the repository its --repo pair names would make every
+# command below read another repository's fugaro.yaml and provider — and the run
+# would be billed for it. The check reads both BEFORE it stores the token, so a
+# checkout that fails either read stops there, naming the checkout, with nothing
+# stored and nothing sent.
+test_a_checkout_that_is_not_the_repository_stops_it() {
+  # No fugaro.yaml: the file every update and run reads from the working
+  # directory it is run in.
+  RUN180_NO_YAML_A=yes
+  run180 preflight-noyaml
+  expect_status "$status" 2 "a checkout with no fugaro.yaml"
+  expect_contains "$out" "$work/preflight-noyaml/checkout-a" "a checkout with no fugaro.yaml: the checkout it names"
+  expect_contains "$out" "no fugaro.yaml" "a checkout with no fugaro.yaml: the reason"
+  [ ! -s "$work/preflight-noyaml/fugaro.log" ] \
+    || fail "a checkout with no fugaro.yaml: fugaro was called before the gate refused: $(cat "$work/preflight-noyaml/fugaro.log")"
+  expect_no_request "$work/preflight-noyaml" "a checkout with no fugaro.yaml"
+
+  # An origin that names another repository: the provider a run resolves from
+  # the checkout is not this repository's.
+  RUN180_ORIGIN_A="https://bitbucket.org/sandbox/other.git"
+  run180 preflight-origin
+  expect_status "$status" 2 "a checkout whose origin names another repository"
+  expect_contains "$out" "does not name sandbox/one" "a checkout whose origin names another repository: the reason"
+  [ ! -s "$work/preflight-origin/fugaro.log" ] \
+    || fail "a checkout whose origin names another repository: fugaro was called before the gate refused: $(cat "$work/preflight-origin/fugaro.log")"
+  expect_no_request "$work/preflight-origin" "a checkout whose origin names another repository"
+
+  # Not a git work tree at all.
+  RUN180_NO_GIT_A=yes
+  run180 preflight-notgit
+  expect_status "$status" 2 "a checkout that is not a work tree"
+  expect_contains "$out" "not a git work tree" "a checkout that is not a work tree: the reason"
+  expect_no_request "$work/preflight-notgit" "a checkout that is not a work tree"
 }
 
 test_belong_is_refused_everywhere() {
@@ -1249,6 +1364,24 @@ test_second_machine() {
     "config-only-cloudsdk=$work/second-machine-env/gcloudconfig" \
     "the second machine without --gcloud-config: the environment's own CLOUDSDK_CONFIG"
 
+  # The directory the flag names holds gcloud's own ADC file, where `gcloud auth
+  # application-default login` writes it: the check has to hand the CLI the FILE
+  # and not only the directory, because the CLI reads
+  # $GOOGLE_APPLICATION_CREDENTIALS before the directory and a directory with no
+  # ADC file in it leaves the seeded command unable to read the installation —
+  # the "could not find default credentials" failure this case exists for.
+  local adcdir=$work/second-adc/gcloudconfig
+  mkdir -p "$adcdir"
+  printf '{}\n' >"$adcdir/application_default_credentials.json"
+  RUN180_ARGS=(--gcloud-config "$adcdir")
+  RUN180_ENV=("GOOGLE_APPLICATION_CREDENTIALS=" "CLOUDSDK_CONFIG=")
+  run180 second-adc
+  expect_contains "$(cat "$work/second-adc/fugaro.log")" \
+    "config-only-adc=$adcdir/application_default_credentials.json" \
+    "the second machine with an ADC file in the gcloud config directory: the file the CLI is handed"
+  grep -q 'config-only-cloudsdk= ' "$work/second-adc/fugaro.log" \
+    || fail "the second machine with an ADC file in the gcloud config directory: the directory was handed beside the file rather than instead of it, so the CLI's own order would read the file only by luck: $(cat "$work/second-adc/fugaro.log")"
+
   RUN180_MODE=second-plan-hides-the-token
   run180 second-hidden
   expect_status "$status" 1 "a second machine whose plan hides the per-repository token"
@@ -1422,11 +1555,13 @@ t() {
 }
 
 t test_happy_path
+t test_the_commands_run_in_their_checkouts
 t test_doctor_exit_1_is_an_answer
 t test_unmeasured_criteria_are_not_a_pass
 t test_dry_run_touches_nothing
 t test_the_plan_and_the_usage_need_no_cloud_tools
 t test_the_workspace_guard
+t test_a_checkout_that_is_not_the_repository_stops_it
 t test_belong_is_refused_everywhere
 t test_endpoint_override_shapes_are_refused
 t test_token_file_complaints

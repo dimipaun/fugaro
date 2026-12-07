@@ -622,8 +622,8 @@ func (s *Selector) selectCredential(ctx context.Context, run Run, candidates []C
 // something else: it is the rule for moving a CLAUDE call off a shared
 // subscription token onto the project's own paid ANTHROPIC key, and a
 // non-Claude provider model was never on a subscription token to be moved off
-// one. D3007 reads the same way from the owner: a repository's auth mode is
-// there for the models and not the other way round, so a project whose Claude
+// one. D3007 reads the same way from the owner: a repository's credential
+// serves its models and not the other way round, so a project whose Claude
 // calls run on donated tokens (`oauth-only`, the protective default) can still
 // have its DeepSeek calls served by its own OpenRouter key.
 func (s Settings) tiers() []Tier {

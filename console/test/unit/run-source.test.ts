@@ -38,8 +38,8 @@
 // service wrote and the money the gateway settled -- and the fixture's own note
 // in `fixture.test.ts` says what it is for. The four shapes of a switch row,
 // which one hermetic run cannot produce together, are written inline below.
-// The Live half of the task -- `auth` read as `-` draws no auth mode -- is the
-// last describe, over the committed synthetic feed through the real decoder.
+// The Live half of the task -- the console draws no auth -- is the last
+// describe, over the committed synthetic feed through the real decoder.
 
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -47,11 +47,9 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 import { UNAVAILABLE_MARK, measured } from '../../src/shared/availability'
-import { decodeSnapshot, authModeOf, NO_AUTH_MODE } from '../../src/shared/schema'
-import type { LiveDocument } from '../../src/shared/schema'
+import { decodeSnapshot } from '../../src/shared/schema'
 import { loadFixture } from '../../src/source/fixture'
 import type { JSONDoc } from '../../src/source/source'
-import { BurnHistory, buildLiveModel, renderLive } from '../../src/renderer/screens/live'
 import type { LiveFactory, ScreenElement } from '../../src/renderer/screens/live'
 import { buildRunModel, renderRun } from '../../src/renderer/screens/run'
 import type { RunFactory, RunInputs } from '../../src/renderer/screens/run'
@@ -378,22 +376,8 @@ describe('the Run screen: a record with none of the new members', () => {
 })
 
 // ---------------------------------------------------------------------------
-// The Live screen: `auth` read as `-`.
+// The Live screen: the auth key, which no screen draws.
 // ---------------------------------------------------------------------------
-
-/** theFrames is the committed synthetic feed, decoded through the real decoder:
- * the same documents a replayed `watch --json` carries. */
-function theFrames(): readonly LiveDocument[] {
-  const loaded = loadFixture(readFileSync(SYNTHETIC_WHERE, 'utf8'), SYNTHETIC_WHERE)
-  const out: LiveDocument[] = []
-  for (const record of loaded.records) {
-    if (!('document' in record)) continue
-    const decoded = decodeSnapshot(record.document, record.at)
-    if (!decoded.ok) throw new Error(`${record.at}: ${decoded.skew.because}`)
-    out.push(decoded.value)
-  }
-  return out
-}
 
 /** theRawFrames is every document of the synthetic feed as it arrived,
  * undecoded, so a test can take a key out and put the document through the
@@ -407,52 +391,19 @@ function theRawFrames(): readonly JSONDoc[] {
   return out
 }
 
-/** rowFor is the drawn row of one run, found by the id its door carries. */
-function rowFor(tree: ScreenElement, run: string): FakeScreen {
-  const found = all(tree, 'live-run').filter(
-    (row) => all(row, 'live-run-id')[0]?.getAttribute('data-run-id') === run,
-  )
-  const row = found[0]
-  if (row === undefined) throw new Error(`no row for ${run}`)
-  return row
-}
-
-describe('the Live screen: a run with no auth mode', () => {
-  it('answers no auth mode for the CLI’s own mark and for an empty value', () => {
-    // The mark is a **value** the CLI writes, not a mode: `auth` is a required
-    // string on the live run shape, so a run with nothing to say carries `-`.
-    // The empty string is the second way the answer can arrive -- a reader that
-    // did not have the key -- and it is the same answer.
-    expect(authModeOf(NO_AUTH_MODE)).toBeNull()
-    expect(authModeOf('')).toBeNull()
-    expect(authModeOf('oauth')).toBe('oauth')
-  })
-
-  it('draws no auth cell on the row the feed marks with `-`', () => {
-    const frame = theFrames().find((one) => one.runs.some((run) => run.auth === NO_AUTH_MODE))
-    if (frame === undefined) throw new Error('the synthetic fixture has no run with `-` for its auth')
-    const marked = frame.runs.find((run) => run.auth === NO_AUTH_MODE)
-    const served = frame.runs.find((run) => run.auth !== NO_AUTH_MODE)
-    if (marked === undefined || served === undefined) throw new Error('the frame is missing a run')
-    const tree = renderLive(factory, buildLiveModel(frame, new BurnHistory()), 'light')
-    // The row the CLI marked draws no auth cell at all -- not the `-`, and not
-    // the console's `n/a` either, which would report a question the feed
-    // answered -- while the run beside it that does carry a mode still draws it.
-    expect(all(rowFor(tree, marked.run), 'live-run-auth')).toHaveLength(0)
-    expect(texts(rowFor(tree, served.run), 'live-run-auth')).toEqual([served.auth])
-  })
-
-  it('is the only way the wire can say it: a live run with no auth key is refused', () => {
-    // **Why the mark exists and why this console reads it.** `auth` is required
-    // on the live run shape, so a feed that dropped the key would be a document
-    // the decoder refuses rather than one that means "no auth mode" -- which is
-    // what leaves `-` as the wire's one way to say it, and this screen's one
-    // case to answer.
+describe('the Live screen: the auth key', () => {
+  it('decodes a run whose document carries no auth key, and one that carries the mark', () => {
+    // The console draws no auth, so the key is one it accepts in either
+    // form: absent -- a reader that did not have it -- and the CLI's own `-`,
+    // which is a value and not a mode.
     const raw = theRawFrames().find(
       (one) => Array.isArray(one['runs']) && (one['runs'] as readonly unknown[]).length > 0,
     )
     if (raw === undefined) throw new Error('the synthetic fixture has no frame with runs')
-    const runs = (raw['runs'] as readonly Record<string, unknown>[]).map(({ auth: _auth, ...rest }) => rest)
-    expect(decodeSnapshot({ ...raw, runs }, 'a fixture frame without auth').ok).toBe(false)
+    const runs = raw['runs'] as readonly Record<string, unknown>[]
+    const without = runs.map(({ auth: _auth, ...rest }) => rest)
+    expect(decodeSnapshot({ ...raw, runs: without }, 'a fixture frame without auth').ok).toBe(true)
+    const marked = runs.map((run) => ({ ...run, auth: '-' }))
+    expect(decodeSnapshot({ ...raw, runs: marked }, 'a fixture frame with the mark').ok).toBe(true)
   })
 })

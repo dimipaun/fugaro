@@ -81,14 +81,24 @@ Edits the **selected local project config** and nothing else (D780). In order:
    replaces the catalog row, and the command says so.
 4. **Allow.** When `budget.allowed_models` is set, the ID is appended to it (otherwise no run could
    use the model); when it is absent, it stays absent (D786).
-5. **Check, show, back up, write.** The new file must parse with `localcfg.Parse` (strict) and pass
+5. **Route it.** The project's `model_routing` table gains the entry that routes the ID — the edit
+   `fugaro routing set` makes, through the same writer of that block and never a second one: the route
+   the ID was claimed on as the entry's source, carrying that route's own `allow_data_to`, because an
+   entry admitted to no repository serves no call (D3182). An entry that already answers the ID,
+   exactly or by a pattern, is left alone and the command says which entry answers. The table's own
+   checks gate the write: a table they refuse is refused here in the same words, and nothing is
+   written (RT3).
+6. **Check, show, back up, write.** The new file must parse with `localcfg.Parse` (strict) and pass
    the same provider, price and routing checks `fugaro validate` runs. The command prints the line diff,
-   asks for confirmation at a terminal, backs up the old file to
+   backs up the old file to
    `<file>.bak-<UTC timestamp>` (mode 0600) and writes the new one atomically (temporary file, rename,
    mode 0600). Only the keys it changes are rewritten: comments, ordering and every other key are kept
    byte for byte (D790, §9).
-6. **Hand off.** It prints `next: fugaro update` and, when a repository pins nothing that uses the
-   model, `fugaro models use <repo> <role> <id>` as the way to use it.
+7. **Hand off.** One line, and only one, naming what the write cannot do for the owner: `fugaro
+   secrets set openrouter-api-key`, the key's value, when this command wrote the route, and `fugaro
+   update` in a checkout when a claim was appended, since the route's own claim reaches a run through
+   the job's copy of the providers block and not through the policy node the command publishes itself
+   (§7). Nothing else: what the command did, it did.
 
 ## 5. `fugaro models rm <id>`
 
