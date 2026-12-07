@@ -703,13 +703,13 @@ func TestACredentialTheConfigAlreadyDeclaresIsRefusedNotDuplicated(t *testing.T)
 
 // keyCredentialMounts is the job's own mounts for repo, built by internal/infra
 // from a local config: SecretMounts is the one place that decides what a
-// repository's job mounts, and the api-key auth is the shape a runner-path
-// credential is spent under (the run's own gateway reads the provider key out of
-// the job's environment).
+// repository's job mounts. It is the half of the pair below that the bundle is
+// not — a key credential's value belongs to the credentials service's bundle,
+// and what a job mounts is the git credential and the workflows' own secrets
+// (F3, R1).
 func keyCredentialMounts(t *testing.T, lc *localcfg.Config, repo string) []infra.SecretMount {
 	t.Helper()
-	cfg := &config.Config{Agent: config.Agent{Auth: "api-key"}}
-	mounts, err := infra.SecretMounts(config.GitHubAppKeySecret, cfg, "web", "", config.Workflow{}, lc, repo)
+	mounts, err := infra.SecretMounts(config.GitHubAppKeySecret, &config.Config{}, "web", "", config.Workflow{}, lc, repo)
 	if err != nil {
 		t.Fatalf("SecretMounts(%s): %v", repo, err)
 	}
@@ -746,9 +746,10 @@ claude_accounts:
 //
 // The mounts are what KS11 changed for this type: the credential's own derived
 // container is no longer mounted anywhere, because its value belongs to the
-// bundle the service reads, and what a job still carries is the provider
-// entry's own secret under the provider's variable (R1, F29). The assertion
-// below is internal/infra's rule read as it is.
+// bundle the service reads — and the provider entry's own secret went the same
+// way with the `api-key` arm that mounted it (F3, R1), so the bundle is the
+// only place the value lives and the assertions below read internal/infra's
+// rule as it is.
 func TestKeyCredentialReachesItsServingHalf(t *testing.T) {
 	t.Run("a service-served credential is a model entry of the bundle", func(t *testing.T) {
 		// The skew fake with nothing deployed and no pin: this installation has
@@ -844,16 +845,13 @@ func TestKeyCredentialReachesItsServingHalf(t *testing.T) {
 		if got := keyCredentialMounts(t, lc, "acme/app"); slices.Contains(got, self) {
 			t.Errorf("the job mounts %v among %v: a provider key's value is the bundle's since KS11, so no credential's derived container is mounted", self, got)
 		}
-		// What a job still carries is the provider entry's own secret under the
-		// provider's own variable (R1), and the credential's bound decides
-		// whether it does: a repository claude_accounts.team-or.allow_data_to
-		// does not name gets neither.
+		// And the provider entry's own secret is mounted nowhere either: that
+		// mount was the `api-key` arm's, and the arm went with the key that
+		// named it (F3, R1), so the bound the arm read decides nothing a job
+		// carries any more.
 		want := infra.SecretMount{Logical: lc.Providers["team-or"].Secret, Env: lc.Providers["team-or"].SecretEnv()}
-		if got := keyCredentialMounts(t, lc, "acme/app"); !slices.Contains(got, want) {
-			t.Errorf("the job's mounts are %v, want the provider's own secret %v among them", got, want)
-		}
-		if got := keyCredentialMounts(t, lc, "acme/other"); slices.Contains(got, want) {
-			t.Errorf("a repository the credential does not admit mounts the provider's secret: %v", got)
+		if got := keyCredentialMounts(t, lc, "acme/app"); slices.Contains(got, want) {
+			t.Errorf("the job's mounts are %v, want no provider key: the service serves it out of the bundle", got)
 		}
 		// And a service-served credential is never a job's mount: the
 		// credentials service serves it out of the bundle.

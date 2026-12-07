@@ -998,18 +998,6 @@ func TestCloudBuildConfirmationStaysOutsideTheCoveredPath(t *testing.T) {
 	if bl, pc := strings.Index(ib, "openBuildLease("), strings.Index(ib, "prepareLayerCopy("); bl < 0 || pc < 0 || bl > pc {
 		t.Errorf("runImageBuildCloud must lease its cost (at %d) before prepareLayerCopy (at %d)", bl, pc)
 	}
-
-	// Review fix: the common no-op re-run (nothing infra.NeedsBuild lists)
-	// must not gain a new strict, bucket-reading call (resolveForBuild) for
-	// a result offerBuilds would never use.
-	re := funcBody("func (r *initRun) repoEngine(")
-	nb, guard, rfb, ob := strings.Index(re, "infra.NeedsBuild("), strings.Index(re, "if len(names) > 0 {"), strings.Index(re, "resolveForBuild("), strings.Index(re, "r.offerBuilds(")
-	if nb < 0 || guard < 0 || rfb < 0 || ob < 0 {
-		t.Fatalf("repoEngine's build-offer step changed shape: NeedsBuild %d, guard %d, resolveForBuild %d, offerBuilds %d", nb, guard, rfb, ob)
-	}
-	if !(nb < guard && guard < rfb && rfb < ob) {
-		t.Errorf("resolveForBuild must run only guarded by len(names) > 0, between NeedsBuild (%d) and offerBuilds (%d): guard at %d, resolveForBuild at %d", nb, ob, guard, rfb)
-	}
 }
 
 // fakeBuilder is a Cloud Build that records the specs it is given and

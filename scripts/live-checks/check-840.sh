@@ -63,16 +63,16 @@
 # Usage:      bash scripts/live-checks/check-840.sh --project <project> \
 #               --region <region> --job <the installation's job> [--signer <email>] [--dry-run]
 #             --project and --region are the installation's own GCP project and
-#             the Cloud Run region its jobs run in. --job is a job the
-#             installation ALREADY runs (a repository job, a shared job or the
-#             review job): the check reads two things off it and nothing else --
-#             the service account it runs as, which the probe job is created
-#             with, and the Firebase web API key in its environment
-#             (`FUGARO_FIREBASE_API_KEY`, which internal/infra writes as a plain
-#             value), which the U3 exchange is addressed with. It never launches
-#             that job and never changes it. --signer overrides the signing
-#             account U3 mints with; it defaults to
-#             `fugaro-token-signer@<project>.iam.gserviceaccount.com`.
+#             the Cloud Run region its jobs run in. --job is a shared job the
+#             installation ALREADY runs, `fugaro-p-<profile>-<entry>` (for
+#             example `fugaro-p-standard-base-cd48e4276865`): the check reads
+#             two things off it and nothing else — the service account it runs
+#             as, which the probe job is created with, and the Firebase web API
+#             key in its environment (`FUGARO_FIREBASE_API_KEY`, which
+#             internal/infra writes as a plain value), which the U3 exchange is
+#             addressed with. It never launches that job and never changes it.
+#             --signer overrides the signing account U3 mints with; it defaults
+#             to `fugaro-token-signer@<project>.iam.gserviceaccount.com`.
 #             `--dry-run` prints the calls a real run would make and runs
 #             nothing at all.
 # Needs:      bash, mktemp, sed, python3, gcloud and curl on PATH. Nothing is
@@ -453,6 +453,14 @@ write_job_reader() {
 #!/usr/bin/env python3
 """Reads an installation job and prints the two facts this check needs off it.
 
+The document is what `gcloud run jobs describe --format=json` answers, which is
+the v1 API's Job: gcloud forces v1 there, and a v1 Job nests its revision at
+spec.template.spec.template.spec -- spec.template is the ExecutionTemplateSpec,
+.spec the ExecutionSpec, .template the TaskTemplateSpec, .spec the TaskSpec that
+holds serviceAccountName and the containers (docs/gcp-live-checklist.md, "The
+JSON paths here are the v1 API's"). The v2 API's shape (`template.template`) is
+NOT what this document is.
+
 Prints `sa=<email>` (empty when the job names no account), `key=<yes|no>` and
 `rtdb=<yes|no>`; and, when the key is there, writes the 0600 curl config file
 the U3 exchange is addressed with. The key's VALUE is printed nowhere: it goes
@@ -467,8 +475,9 @@ conf = sys.argv[2]
 key_env = sys.argv[3]
 url = sys.argv[4]
 
-template = (doc.get("template") or {}).get("template") or {}
-sa = template.get("serviceAccount") or ""
+spec = ((doc.get("spec") or {}).get("template") or {}).get("spec") or {}
+template = (spec.get("template") or {}).get("spec") or {}
+sa = template.get("serviceAccountName") or ""
 env = {}
 for c in template.get("containers") or []:
     for e in c.get("env") or []:
@@ -730,15 +739,22 @@ PY
 }
 
 # ------------------------------------------------------- U2: the override back
-# The execution's document is a run.v2 Execution: the override the launcher wrote
-# is merged into the execution's own spec, so it shows up as a container's env.
-# The reader prints the env NAMES only, and whether the marker is there with the
-# value this run set — the marker's value is this check's own and names nothing,
-# but the rule this file keeps is that no value is printed at all.
+# The execution's document is a run.v2 Execution, read from
+# `GET $RUN_URL_BASE/<the execution's name>` (the v2 API), so its shape is v2:
+# `template` is the TaskTemplate itself, with `containers` and `serviceAccount`
+# directly under it -- not the v1 Job's `spec.template.spec.template.spec` that
+# read_job's reader is given. The override the launcher wrote is merged into the
+# execution's own spec, so it shows up as a container's env. The reader prints
+# the env NAMES only, and whether the marker is there with the value this run
+# set — the marker's value is this check's own and names nothing, but the rule
+# this file keeps is that no value is printed at all.
 write_execution_reader() {
   cat >"$SCRATCH/execution_reader.py" <<'EXEC_EOF'
 #!/usr/bin/env python3
 """Reads an execution and prints what U2 asks, with no value in it.
+
+The document is a run.v2 Execution from `run.executions.get`, so `template` is
+the v2 TaskTemplate holding `containers` and `serviceAccount` directly.
 
 Prints `names=<comma-separated env names>`, `marker=<yes|no>` (the override's
 variable, with the value this run set) and `sa=<the account the execution ran

@@ -87,7 +87,7 @@ by, with `data-*` where the class is shared and the attribute is what says which
 | `runs[].verify` | not drawn — decoded and carried on the row, and no cell draws it; the pipeline line says the stage and the round |
 | `runs[].models` | `live-run-models` |
 | `runs[].recipe` | not drawn — decoded and carried on the row, and no cell draws it |
-| `runs[].auth` | `live-run-auth` |
+| `runs[].auth` | not drawn — decoded and carried on the row, and no cell draws it (D3763) |
 | `runs[].mode` | not drawn — the decoder does not read the key; the rigor chip (`live-run-mode`) draws the join out of `runs ls --json` (`runs[].rigor.mode`), which is another document's field |
 | `runs[].from` | not drawn — the decoder does not read the key |
 | `runs[].source` | not drawn — the decoder does not read the key; what the run's running stage goes out on, in place of the auth column, is the visibility plan's VS1 |
@@ -138,6 +138,7 @@ by, with `data-*` where the class is shared and the attribute is what says which
 | `finished[].plan_task` | not drawn — the decoder does not read the key |
 | `finished[].resume_at` | `live-paused-resume-at` (or the `n/a` mark and its reason in `title`, when the row carries none) |
 | `finished[].resumed_by` | `live-paused-by-id` (with `data-run-id`, the door onto the run that resumed the pause; the `n/a` mark and no attribute when the row carries none) |
+| `finished[].pause_reason` | not drawn — the decoder does not read the key; it is display data the paused row does not draw yet |
 | `ready[].run` | `live-review-run-id` (with `data-run-id`) |
 | `ready[].slug` | not drawn — the row keeps the repository's display name (`ready[].repo`) and not the slug |
 | `ready[].repo` | `live-review-repo` |
@@ -158,6 +159,7 @@ by, with `data-*` where the class is shared and the attribute is what says which
 | `ready[].plan_task` | not drawn — the decoder does not read the key |
 | `ready[].resume_at` | not drawn — the decoder does not read the key |
 | `ready[].resumed_by` | not drawn — the decoder does not read the key |
+| `ready[].pause_reason` | not drawn — the decoder does not read the key |
 
 ## The gaps this table names
 

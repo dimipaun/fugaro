@@ -13,7 +13,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/policy"
-	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
 // update_budget_off_test.go holds task AB8b of docs/always-a-budget: the two
@@ -191,20 +190,18 @@ func TestTheUpdateNamesWhatWillStopFirst(t *testing.T) {
 			pins: []config.Problem{
 				{Path: "agent.models.coder", Message: "acme-1 has no price: add it under model_prices in the project config"},
 			},
-			modelKey: config.ReservedSecrets[config.AnthropicSecret],
 			localOff: true,
 			dbMode:   budget.ModeEnforce,
 			dbCaps:   "daily $150.00, per run $20.00, repository daily $60.00",
 			batch:    true,
 		}
 		got := budgetStops(f)
-		if len(got) != 5 {
-			t.Fatalf("the listing holds %d lines, want 5 (the repository's three and the installation's two):\n%v", len(got), got)
+		if len(got) != 4 {
+			t.Fatalf("the listing holds %d lines, want 4 (the repository's two and the installation's two):\n%v", len(got), got)
 		}
 		want := []string{
 			"this repository's runs are refused: agent.models.coder acme-1 has no price",
 			f.repoPath + " says budget.mode: off, which is not a mode any more: delete the line",
-			"this repository's model key (" + f.modelKey + ") leaves its job at this apply",
 			"this machine's local config says budget.mode: off, which is removed: the update rewrites it to observe, and this machine's runs come under the database's mode " + budget.ModeEnforce,
 			"this installation launches runs on " + backend.CloudBatch,
 		}
@@ -216,36 +213,14 @@ func TestTheUpdateNamesWhatWillStopFirst(t *testing.T) {
 		// The installation's line names the caps beside the mode: they are what
 		// this machine's runs are compared against once the word is gone
 		// (D3024).
-		if !strings.Contains(got[3].line, f.dbCaps) {
-			t.Errorf("the line about the local config does not name the database's caps: %q", got[3].line)
+		if !strings.Contains(got[2].line, f.dbCaps) {
+			t.Errorf("the line about the local config does not name the database's caps: %q", got[2].line)
 		}
 	})
 
 	t.Run("a release that stops nothing here prints nothing", func(t *testing.T) {
 		if got := budgetStops(budgetStopFacts{repoPath: "/w/app/fugaro.yaml", dbMode: budget.ModeEnforce}); len(got) != 0 {
-			t.Errorf("the listing holds %v, want nothing: every line is answered by a fact, and none of the five is set here", got)
-		}
-	})
-
-	t.Run("the predicate reads the node's mode and the bundle", func(t *testing.T) {
-		apiKey, oauth := config.ReservedSecrets[config.AnthropicSecret], config.ReservedSecrets[config.ClaudeOAuthToken]
-		for name, tc := range map[string]struct {
-			installed, ready bool
-			auth, before     string
-			want             string
-		}{
-			"an api-key repository under the word, over a ready bundle": {true, true, config.AuthAPIKey, "off", apiKey},
-			"an oauth repository under the word, over a ready bundle":   {true, true, config.AuthOAuth, "off", oauth},
-			"a bundle the service cannot serve it from":                 {true, false, config.AuthAPIKey, "off", ""},
-			"an installation with no service":                           {false, true, config.AuthAPIKey, "off", ""},
-			"a node that already says observe":                          {true, true, config.AuthAPIKey, "observe", ""},
-			"a node that already says enforce":                          {true, true, config.AuthOAuth, "enforce", ""},
-			"a node that names no mode at all":                          {true, true, config.AuthAPIKey, "", ""},
-			"a cascade repository":                                      {true, true, config.AuthCascade, "off", ""},
-		} {
-			if got := movedModelKey(tc.installed, tc.ready, tc.auth, tc.before); got != tc.want {
-				t.Errorf("%s: movedModelKey(%v, %v, %q, %q) = %q, want %q", name, tc.installed, tc.ready, tc.auth, tc.before, got, tc.want)
-			}
+			t.Errorf("the listing holds %v, want nothing: every line is answered by a fact, and none of the four is set here", got)
 		}
 	})
 
@@ -274,36 +249,6 @@ func TestTheUpdateNamesWhatWillStopFirst(t *testing.T) {
 			t.Errorf("the listing is not printed before the run changes anything (header %d, the repository's line %d, the rewrite %d):\n%s", at, repo, rewrite, out)
 		}
 	})
-}
-
-// modelMoveRig is the state F26's line is about, which is the state a
-// repository the switch held off is really in: a node whose bytes say the word,
-// a bundle the service can serve the repository from, and a record in the local
-// config that is FALSE — the switch's own past answer, with the word folded
-// into it. A line read from that record could never fire here, which is the
-// point of the fixture: what the line is answered from is the node's mode and
-// the bundle, and this rig makes those the two facts that decide it. mode is
-// the node's own budget mode; an empty doc is a bundle that holds nothing.
-func modelMoveRig(t *testing.T, mode, doc string) (*initEngine, budgetStopFacts) {
-	t.Helper()
-	noAgentSession(t)
-	r := newInitRig(t)
-	r.appendConfig(t, "  acme/app: { provider: github, workflows: [app, api] }\n")
-	r.appendConfig(t, "credentials_service: { url: "+credentialsServiceURL+" }\n")
-	db := gcpfake.NewRTDB(t)
-	r.appendConfig(t, budgetBlock(db))
-	adoptBudgetFake(db)
-	db.Set(projectpolicy.PathRulesMarker(), projectpolicy.PolicyRulesVersion)
-	node := currentNode()
-	node["budget"] = map[string]any{"mode": mode, "per_run_usd": 5, "allowed_models": []string{"claude-sonnet-5-5"}}
-	db.Set(projectpolicy.PathShared(), node)
-	if doc != "" {
-		putSwitchBundle(t, r, []byte(doc))
-	}
-	t.Chdir(repoCheckout(t, githubOrigin, refreshYAML))
-	e := rigEngine(t, r, &initOptions{door: updateDoor.name})
-
-	return e, e.budgetStopFacts(context.Background())
 }
 
 // TestTheUpdateNamesTheDatabasesModeAndCaps: where this machine's local config

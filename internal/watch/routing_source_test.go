@@ -40,16 +40,16 @@ func TestWatchPrintsADashForAuth(t *testing.T) {
 	}
 	// A run the table serves writes no auth, and its source says what it goes
 	// out on. A run that fell back carries the same member with the flag.
-	if rows["r1"].Auth != "-" || rows["r1"].Source != "pool:team" || rows["r1"].Fallback {
-		t.Fatalf("r1 = %+v, want no auth, pool:team and no fallback", rows["r1"])
+	if rows["r1"].Source != "pool:team" || rows["r1"].Fallback {
+		t.Fatalf("r1 = %+v, want pool:team and no fallback", rows["r1"])
 	}
-	if rows["r2"].Auth != "-" || rows["r2"].Source != "anthropic" || !rows["r2"].Fallback {
-		t.Fatalf("r2 = %+v, want no auth, anthropic and the fallback flag", rows["r2"])
+	if rows["r2"].Source != "anthropic" || !rows["r2"].Fallback {
+		t.Fatalf("r2 = %+v, want anthropic and the fallback flag", rows["r2"])
 	}
-	// A run the table does not serve keeps its auth and shows the dash for the
-	// source: absent is "not recorded", never "no source".
-	if rows["r3"].Auth != "api-key" || rows["r3"].Source != "-" || rows["r3"].Fallback {
-		t.Fatalf("r3 = %+v, want api-key and the dash for a run with no source", rows["r3"])
+	// A run the table does not serve shows the dash for the source: absent is
+	// "not recorded", never "no source".
+	if rows["r3"].Source != "-" || rows["r3"].Fallback {
+		t.Fatalf("r3 = %+v, want the dash for a run with no source", rows["r3"])
 	}
 	// The member is text a run wrote: the escape sequence is stripped like
 	// every other database-derived string of the row.
@@ -57,10 +57,10 @@ func TestWatchPrintsADashForAuth(t *testing.T) {
 		t.Fatalf("r4 source = %q, want the escape sequence dropped", rows["r4"].Source)
 	}
 
-	// --json carries the same two: `auth` as the dash, and `source` always
-	// present — a row the table does not serve carries "-", as stage, verify and
-	// mode do, so a reader never has to decide the absence of the member. The
-	// entry's `fallback` flag is the expanded detail's, not this document's: the
+	// --json carries the same two: `auth` always as the mark "-" — the entry's
+	// own value reaches no reader (D3763) — and `source` always present, so a
+	// reader never has to decide the absence of either member. The entry's
+	// `fallback` flag is the expanded detail's, not this document's: the
 	// contract fixes the source here and no other member (contract-table.md).
 	doc := BuildJSON("aurora", v)
 	got := map[string]JSONRun{}
@@ -68,13 +68,13 @@ func TestWatchPrintsADashForAuth(t *testing.T) {
 		got[r.Run] = r
 	}
 	if got["r1"].Auth != "-" || got["r1"].Source != "pool:team" {
-		t.Fatalf("r1 in --json = %+v, want no auth and pool:team", got["r1"])
+		t.Fatalf("r1 in --json = %+v, want the auth mark and pool:team", got["r1"])
 	}
 	if got["r2"].Source != "anthropic" || got["r2"].Auth != "-" {
-		t.Fatalf("r2 in --json = %+v, want no auth and anthropic", got["r2"])
+		t.Fatalf("r2 in --json = %+v, want the auth mark and anthropic", got["r2"])
 	}
-	if got["r3"].Source != "-" || got["r3"].Auth != "api-key" {
-		t.Fatalf("r3 in --json = %+v, want api-key and the dash", got["r3"])
+	if got["r3"].Source != "-" || got["r3"].Auth != "-" {
+		t.Fatalf("r3 in --json = %+v, want the auth mark and the dash", got["r3"])
 	}
 	data, err := json.Marshal(doc)
 	if err != nil {
@@ -87,33 +87,68 @@ func TestWatchPrintsADashForAuth(t *testing.T) {
 	}
 }
 
-// TestAServedOAuthRowStaysNotional (model-credentials-routing CS6): a run the
-// routing table serves writes no auth of its own, with one exception — an
-// `oauth` run keeps it — and this test is why. A live row's notional flag is
-// read off that member and nothing else, so a served subscription run whose
-// member was written as nothing would be drawn as paying billed dollars for
-// every call, with no error and no dash to explain it. The exception goes when
-// the entry's source, which is what the run really goes out on, can say the
-// same thing.
+// TestAServedOAuthRowStaysNotional (model-credentials-routing CS6, D3763): a
+// subscription run's spent dollars are notional, never billed, and a run whose
+// calls are money is not. A new registry entry writes no auth (RA17), so the
+// fact is read off the credential the credentials service served the run with
+// (C1.19): a pool holds OAuth accounts and paid members together (credsvc's
+// poolOfferingOf), so `pool:<name>` alone decides nothing, while the account's
+// own name and the paid families' names do. The source's kind is the same
+// answer from the other side — the three pay-per-token kinds (routing.paidKind)
+// are money whatever credential served them — and it is the stage's own, which
+// the runner clears with the stage's row while the credential stays, so the
+// rows a cascade run has between its stages carry the credential alone and are
+// notional with it. A run that named no credential had no answer of the
+// service's, which is money too. An entry an older image wrote keeps the whole
+// of the old rule: `oauth` is notional and every other auth it took is not.
 //
-// Mutation (the runner writes nothing for a served oauth run): the row below
-// loses its flag and its spent dollars read as billed.
+// Mutation (deriving Notional from the source's kind alone): a pool served by
+// the project's Anthropic key reads as a subscription's list price though the
+// gateway settled it as money. Mutation (deriving it from `e.Auth` alone): a
+// served subscription run with no auth loses its flag. Mutation (requiring the
+// source as well as the credential): the between-stages rows read as billed.
 func TestAServedOAuthRowStaysNotional(t *testing.T) {
-	s := newState(t)
-	put(t, s, SrcAgents, "/", `{"acme%2Fapp":{
-	 "r1":`+agent("acme/app", "a served oauth run", `,"auth":"oauth","source":"anthropic","spent":2000000`)+`,
-	 "r2":`+agent("acme/app", "a served key run", `,"source":"pool:team","spent":2000000`)+`}}`, t0)
-	v := Build(s, t0, Config{})
+	for _, tc := range []struct {
+		name string
+		body string
+		want bool
+	}{
+		{"an older image's oauth entry", `,"auth":"oauth"`, true},
+		{"an older image's api-key entry", `,"auth":"api-key"`, false},
+		{"a pool served by an account", `,"source":"pool:team","credential":"alice"`, true},
+		{"a pool served by the project's Anthropic key", `,"source":"pool:team","credential":"anthropic-api-key"`, false},
+		{"a pool served by Vertex", `,"source":"pool:team","credential":"vertex"`, false},
+		{"a pool served by a repository's provider key", `,"source":"pool:team","credential":"repo-credential--acme--openrouter"`, false},
+		{"a pool served by the project's provider key", `,"source":"pool:team","credential":"provider-key--openrouter"`, false},
+		{"the launcher's pool, served by an account", `,"source":"launcher-pool","credential":"alice"`, true},
+		{"the repository's own Anthropic key", `,"source":"anthropic","credential":"repo-credential--acme--anthropic-api-key"`, false},
+		{"a provider source", `,"source":"provider","credential":"provider-key--openrouter"`, false},
+		{"a Vertex source", `,"source":"vertex","credential":"vertex"`, false},
+		{"a paid kind whose credential names no family", `,"source":"vertex","credential":"alice"`, false},
+		{"an account, between two stages", `,"credential":"alice"`, true},
+		{"the project's key, between two stages", `,"credential":"anthropic-api-key"`, false},
+		{"a source with no credential", `,"source":"pool:team"`, false},
+		{"a run the table does not serve", ``, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newState(t)
+			put(t, s, SrcAgents, "/", `{"acme%2Fapp":{"r1":`+agent("acme/app", tc.name, tc.body+`,"spent":2000000`)+`}}`, t0)
+			v := Build(s, t0, Config{})
 
-	rows := map[string]RunRow{}
-	for _, r := range v.Repos[0].Runs {
-		rows[r.Run] = r
-	}
-	if !rows["r1"].Notional || rows["r1"].Auth != "oauth" || rows["r1"].Source != "anthropic" {
-		t.Fatalf("r1 = %+v, want the oauth member kept beside the source it goes out on", rows["r1"])
-	}
-	if rows["r2"].Notional || rows["r2"].Auth != "-" {
-		t.Fatalf("r2 = %+v, want no auth and no notional for a served run that is not oauth", rows["r2"])
+			row := v.Repos[0].Runs[0]
+			if row.Notional != tc.want {
+				t.Fatalf("Notional = %v, want %v (%+v)", row.Notional, tc.want, row)
+			}
+			doc := BuildJSON("aurora", v)
+			if len(doc.Runs) != 1 {
+				t.Fatalf("runs = %+v, want the one of acme/app", doc.Runs)
+			}
+			// --json carries the same state, and the entry's own auth value
+			// reaches no reader: it is the mark "-" for every row.
+			if doc.Runs[0].Notional != tc.want || doc.Runs[0].Auth != "-" {
+				t.Fatalf("--json row = %+v, want notional %v and the auth mark \"-\"", doc.Runs[0], tc.want)
+			}
+		})
 	}
 }
 

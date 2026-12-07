@@ -440,8 +440,10 @@ func (w *pauseWorld) pauseSpec(t *testing.T, run string, opts ...func(*task.Spec
 // and puts on the execution (LM6), and the slip entry the run's environment
 // carries, granted over the same service by the launcher's own token.
 //
-// A resume's slip is not minted here: it is granted on the orchestrator's own
-// identity by resumeSlip, which is the only class a `resumes` travels on.
+// A resume's slip is minted here too, and on the LAUNCHER's own identity: the
+// run's `resumes` sends the ask to the manual resume route, where the service
+// holds the caller's principal to the launcher it recorded for that run's pause
+// (`fugaro resume`'s own path).
 func (w *pauseWorld) mint(t *testing.T, spec *task.Spec) string {
 	t.Helper()
 	// The launcher stands in the repository's own checkout: the run's document is
@@ -474,7 +476,10 @@ func (w *pauseWorld) mint(t *testing.T, spec *task.Spec) string {
 	launchWarn = &warned
 	t.Cleanup(func() { slipIdentity, launchWarn, slipGrant = prevIdentity, prevWarn, prevGrant })
 
-	env := runSlipEnv(ctx, w.envOf(), spec, slug, chainAppAccount, w.svc.address())
+	env, err := runSlipEnv(ctx, w.envOf(), spec, slug, chainAppAccount, w.svc.address())
+	if err != nil {
+		t.Fatalf("the launch's slip was refused: %v", err)
+	}
 	if len(env) != 1 {
 		t.Fatalf("the launch hands the run the environment %v, want one entry: a run of a migrated installation is served under a slip (%s)", env, warned.String())
 	}
@@ -945,9 +950,6 @@ type pauseLauncher struct {
 	t      *testing.T
 	w      *pauseWorld
 	starts int
-	// slip is the environment entry the resumed run's own grant answered, which
-	// is what the run was served under and what a case reads the pool from.
-	slip string
 }
 
 func (l *pauseLauncher) Resume(ctx context.Context, req orchestrator.ResumeRequest) (string, error) {
@@ -958,11 +960,10 @@ func (l *pauseLauncher) Resume(ctx context.Context, req orchestrator.ResumeReque
 		s.PreviousRun = req.Run
 		s.Resumes = req.Run
 	})
-	l.slip = l.w.resumeSlip(l.t, spec)
 	// The resumed run continues the stage the pause recorded, and it does so in
 	// the session the pause saved: that is what makes it the same piece of work.
 	steps := []sharedJobE2EStep{restoredSession(servedStage("implement", "followup.md")), review("ship", 0), review("ship", 0)}
-	rec, err := l.w.leg(l.t, spec, l.slip, steps...)
+	rec, err := l.w.leg(l.t, spec, steps...)
 	if err != nil {
 		return pauseResumeID, fmt.Errorf("the resumed run %s ended %s: %w", pauseResumeID, statusOf(rec), err)
 	}
@@ -990,46 +991,14 @@ func restoredSession(next sharedJobE2EStep) sharedJobE2EStep {
 	}
 }
 
-// resumeSlip asks the service for the resumed run's grant as the orchestrator,
-// which is the whole of what makes a resume a resume: the service answers with
-// the launcher, the pool and the chain out of its own pause record (D3189,
-// D3191), and nothing here chooses them.
-func (w *pauseWorld) resumeSlip(t *testing.T, spec *task.Spec) string {
-	t.Helper()
-	w.offGitHost(t)
-	defer w.onGitHost(t)
-	ctx := context.Background()
-	prevIdentity, prevGrant := slipIdentity, slipGrant
-	slipIdentity = func(context.Context, string) (personMint, error) { return personMint{Token: w.orbToken()}, nil }
-	// The one member this stands in for is the `resumes` the daemon's launcher
-	// puts on the grant: the CLI's own resume path is a later task's, and the
-	// service refuses an orchestrator's ordinary grant (noGrantForTheOrchestrator),
-	// so without it there is no resumed run to prove anything about.
-	slipGrant = func(ctx context.Context, url string, req credsvc.SlipGrantRequest) (credsvc.SlipGrantResponse, error) {
-		req.Resumes = spec.Resumes
-		return slipGrantOverService(ctx, url, req)
-	}
-	defer func() { slipIdentity, slipGrant = prevIdentity, prevGrant }()
-	var warned strings.Builder
-	prevWarn := launchWarn
-	launchWarn = &warned
-	defer func() { launchWarn = prevWarn }()
-	env := runSlipEnv(ctx, w.envOf(), spec, chainSlug(t, chainProviderA, chainAppRepo), chainAppAccount, w.svc.address())
-	if len(env) != 1 {
-		t.Fatalf("the resume's grant answered %v, want one slip entry: %s", env, warned.String())
-	}
-	return env[0]
-}
-
 // leg is one run of the chain, driven to its end: the task written into the
-// bucket, the slip's environment over it, and the run driven over the fakes.
-func (w *pauseWorld) leg(t *testing.T, spec *task.Spec, slip string, steps ...sharedJobE2EStep) (*runstore.Record, error) {
+// bucket, the slip's environment over it, and the run driven over the fakes. The
+// run's slip is minted by the run's own launch (mint) and never handed in: the
+// resumed run's slip is the one its own `resumes` asks for, which is the same
+// path `fugaro run` and `fugaro resume` take.
+func (w *pauseWorld) leg(t *testing.T, spec *task.Spec, steps ...sharedJobE2EStep) (*runstore.Record, error) {
 	t.Helper()
-	entry := w.mint(t, spec)
-	if slip != "" {
-		entry = slip
-	}
-	return runner.Run(context.Background(), w.deps(t, spec, entry, &pauseAgent{t: t, steps: steps}))
+	return runner.Run(context.Background(), w.deps(t, spec, w.mint(t, spec), &pauseAgent{t: t, steps: steps}))
 }
 
 func statusOf(rec *runstore.Record) string {
@@ -1495,7 +1464,7 @@ func testPauseHaltsAtOnce(t *testing.T) {
 			run: func(t *testing.T, w *pauseWorld) (*runstore.Record, error) {
 				w.markAll(t, time.Hour)
 				spec := w.pauseSpec(t, pauseRunID, func(s *task.Spec) { s.Rigor = rigor.Hotfix })
-				return w.leg(t, spec, "", exhaustingStage(pauseSession))
+				return w.leg(t, spec, exhaustingStage(pauseSession))
 			},
 		},
 		{
@@ -1505,7 +1474,7 @@ func testPauseHaltsAtOnce(t *testing.T) {
 			name: "a reset past the maximum", halted: pauseRunID,
 			run: func(t *testing.T, w *pauseWorld) (*runstore.Record, error) {
 				w.markAll(t, projectpolicy.DefaultMaxPause+2*time.Hour)
-				return w.leg(t, w.pauseSpec(t, pauseRunID), "", exhaustingStage(pauseSession))
+				return w.leg(t, w.pauseSpec(t, pauseRunID), exhaustingStage(pauseSession))
 			},
 		},
 		{
@@ -1517,7 +1486,7 @@ func testPauseHaltsAtOnce(t *testing.T) {
 				w.publish(t)
 				w.pauseAnswers()
 				w.markAll(t, time.Hour)
-				return w.leg(t, w.pauseSpec(t, pauseRunID), "", exhaustingStage(pauseSession))
+				return w.leg(t, w.pauseSpec(t, pauseRunID), exhaustingStage(pauseSession))
 			},
 		},
 		{
@@ -1565,7 +1534,7 @@ func (w *pauseWorld) usedUpChainLeg(t *testing.T) (*runstore.Record, error) {
 	t.Helper()
 	slug := chainSlug(t, chainProviderA, chainAppRepo)
 	w.markAll(t, time.Hour)
-	rec, err := w.leg(t, w.pauseSpec(t, pauseRunID), "", exhaustingStage(pauseSession))
+	rec, err := w.leg(t, w.pauseSpec(t, pauseRunID), exhaustingStage(pauseSession))
 	if err != nil || rec.Status != runstore.StatusPaused {
 		t.Fatalf("the chain's first run ended %s with %v, want a suspended run", statusOf(rec), err)
 	}
@@ -1596,7 +1565,7 @@ func (w *pauseWorld) usedUpChainLeg(t *testing.T) (*runstore.Record, error) {
 		s.PreviousRun = pauseRunID
 		s.Resumes = pauseRunID
 	})
-	return w.leg(t, spec, w.resumeSlip(t, spec), exhaustingStage(pauseSession))
+	return w.leg(t, spec, exhaustingStage(pauseSession))
 }
 
 // testPauseCancelled is D3197's own rule: a cancelled pause is still readable as
@@ -1608,7 +1577,7 @@ func testPauseCancelled(t *testing.T) {
 	w.markAll(t, time.Hour)
 
 	spec := w.pauseSpec(t, pauseRunID)
-	rec, err := w.leg(t, spec, "", exhaustingStage(pauseSession))
+	rec, err := w.leg(t, spec, exhaustingStage(pauseSession))
 	if err != nil || rec.Status != runstore.StatusPaused {
 		t.Fatalf("the run ended %s with %v, want a suspended run", statusOf(rec), err)
 	}

@@ -588,6 +588,27 @@ func TestTheRepoDoorTakesTheWorkdirLock(t *testing.T) {
 	}
 }
 
+// TestTheUpdateLocksEveryWorkdirItEnters: the roots an update locks are the
+// workdirs it may enter, and since ground-rules UO6 the repository workdir is
+// one of them — the retirement runs terraform in the tree a release behind
+// left there — so `repo` is on the list, and every name on it is one infra can
+// lock (RootLockPath is where the two halves meet).
+func TestTheUpdateLocksEveryWorkdirItEnters(t *testing.T) {
+	isolateProjects(t, t.TempDir())
+	found := false
+	for _, root := range updateRoots(&initOptions{}) {
+		if root == "repo" {
+			found = true
+		}
+		if _, err := infra.RootLockPath(os.Getenv, initProject, root); err != nil {
+			t.Errorf("the update locks %q, which no workdir can be locked for: %v", root, err)
+		}
+	}
+	if !found {
+		t.Error("the update does not lock the repository workdir the retirement enters")
+	}
+}
+
 // thief is another machine taking a project over: what the lease that machine
 // writes says its holder is, which is every sentence about a lost lease names.
 var thief = infra.UpdateLeaseHolder{Host: "builder-9", PID: 5150, Command: "fugaro update"}

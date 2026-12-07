@@ -768,3 +768,29 @@ func TestParseSharedRefusesAProjectBaseBranch(t *testing.T) {
 		t.Fatalf("a project base_branch was accepted: %v", err)
 	}
 }
+
+// TestParseSharedRefusesAnIntakeKey: the intake's own address is where a
+// person's token and value are sent, so it is never published from its first
+// release (R9, D3770): a launcher who could write it into the runs bucket's
+// shared file could name a host of its own and collect the token, which is
+// replayable at the real intake for about an hour (SECURITY.md, F7). It is
+// refused by key here and by value in sharedNeverPublished, and
+// localcfg.Config.Shared drops it so the converge never writes it.
+func TestParseSharedRefusesAnIntakeKey(t *testing.T) {
+	data := strings.Replace(validShared(), "repos:", "intake:\n    url: https://fugaro-intake-abcde-uc.a.run.app\nrepos:", 1)
+	_, err := ParseShared([]byte(data), sharedAnchor)
+	if err == nil || !strings.Contains(err.Error(), "intake") {
+		t.Fatalf("a published intake key was accepted: %v", err)
+	}
+	// The decoded-values half: a config that arrived with an intake block some
+	// other way — a merge, a decoder that mapped a key onto the field — is
+	// refused too, so the check is not only the file's own key.
+	c, err := localcfg.Parse([]byte(validShared()))
+	if err != nil {
+		t.Fatalf("the fixture does not read back: %v", err)
+	}
+	c.Intake = &localcfg.IntakeService{URL: "https://fugaro-intake-abcde-uc.a.run.app"}
+	if !sharedNeverPublished(c) {
+		t.Error("sharedNeverPublished accepted a config carrying an intake block")
+	}
+}
