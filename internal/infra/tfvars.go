@@ -999,14 +999,26 @@ func verifierAccountsField(effective []string) *[]string {
 //
 // The rows are sorted (provider, repo, workflow) and carry no duplicates.
 func CredentialsJobAccounts(lc *localcfg.Config) ([]CredentialsJob, error) {
+	switchOn := ProjectJobModelSwitchOn(lc)
 	var out []CredentialsJob
 	for _, repo := range slices.Sorted(maps.Keys(lc.Repos)) {
 		r := lc.Repos[repo]
 		if _, err := task.Slug(r.Provider, repo); err != nil {
 			return nil, userErr("the credentials service binds a caller to its repository through the git provider and the repository name, and the local config does not say which provider %s is on: add repos.%s.provider to it (or fix the repository's name) and run this stage again", repo, repo)
 		}
-		if len(r.Workflows) > 0 {
-			out = append(out, CredentialsJob{Provider: r.Provider, Repo: repo})
+		if switchOn {
+			if len(r.Workflows) > 0 {
+				out = append(out, CredentialsJob{Provider: r.Provider, Repo: repo})
+			}
+			continue
+		}
+		seen := map[string]bool{}
+		for _, w := range r.Workflows {
+			if seen[w] {
+				continue
+			}
+			seen[w] = true
+			out = append(out, CredentialsJob{Provider: r.Provider, Repo: repo, Workflow: w})
 		}
 	}
 	if len(out) == 0 {
@@ -1302,8 +1314,11 @@ func RefreshCredentialsServiceJobAccounts(vars []byte, lc *localcfg.Config) ([]b
 	if err != nil {
 		return nil, err
 	}
-	// The two legacy tables are held to the document's own declared jobs (J5b):
-	// a row for a job the installation no longer declares is dropped.
+	// The union is the rule with the switch off, so only a switched installation
+	// holds the two legacy tables to the document's own declared jobs (J5b).
+	if !ProjectJobModelSwitchOn(lc) {
+		return out, nil
+	}
 	out, _, _, err = ForgetUndeclaredJobRows(out)
 	if err != nil {
 		return nil, err
