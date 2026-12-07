@@ -173,6 +173,7 @@ cmd	recipes show
 cmd	recipes validate
 cmd	report
 cmd	restore
+cmd	resume
 cmd	review
 cmd	review show
 cmd	rigor
@@ -1119,6 +1120,12 @@ flag	restore	value		--gcp-project
 flag	restore	value		--parent
 flag	restore	value		--project
 flag	restore	value		--region
+flag	resume	bool		--json
+flag	resume	bool	-h	--help
+flag	resume	value		--config
+flag	resume	value		--gcp-project
+flag	resume	value		--project
+flag	resume	value		--region
 flag	review	bool		--code-only
 flag	review	bool		--json
 flag	review	bool	-h	--help

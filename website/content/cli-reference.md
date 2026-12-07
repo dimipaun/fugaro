@@ -61,6 +61,7 @@ Subcommands:
 - `fugaro recipes` -- List, show, validate, publish and remove recipes, the task loop a run follows after implement
 - `fugaro report` -- Report what the project spent, by day, week, month, year, repository, model, person or mode
 - `fugaro restore` -- Rebuild a managed project from zero, into a new GCP project ID, and print what is not restored
+- `fugaro resume` -- Resume a paused run yourself, when the orchestrator will not
 - `fugaro review` -- Review a pull request in a job of its own
 - `fugaro rigor` -- Set the rigor mode a project's runs are held to
 - `fugaro routing` -- Show and edit the project's model routing table
@@ -8354,6 +8355,45 @@ Flags:
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
 | `-h`, `--help` | bool | `false` | no | help for restore |
 | `--parent` | string | "" | no | with the creation: organizations/<number> or folders/<number> to create the project under (default: no parent; an organization is never guessed) |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro resume`
+
+Resume a paused run yourself, when the orchestrator will not
+
+Resume RUN (a full run ID, a <repo-slug>/<run-id> pair, or an ending of at
+least 4 characters).
+
+A run suspends itself on a dependency and pauses until its resume time, when
+the resident orchestrator starts the run that continues it. resume does that
+by hand: it starts the same run the orchestrator would, continuing the same
+chain, the same branch and the same pull request, drawing on the credentials
+your own pool resolves.
+
+Only the launcher of the paused run may resume it, and this command presents
+your own identity exactly as fugaro cancel does: the credentials service holds
+it to the launcher it recorded for that run's pause. A pause whose resume time
+has not come yet is refused, and the refusal names the instant. A pause the
+orchestrator has already resumed, or that you cancelled, is refused too.
+
+resume asks for nothing and waits on no input: a RUN that matches several runs
+is refused with the full IDs to paste.
+
+Usage: `fugaro resume RUN`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `-h`, `--help` | bool | `false` | no | help for resume |
+| `--json` | bool | `false` | no | print the new run's id as JSON |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
 
