@@ -328,16 +328,21 @@ describe('the served root npm run build leaves', () => {
     // reason is here beside it. **ED3 (D3536) adds the fourth**, and it is the
     // same argument one write over: the Manage adds' four fields and their OK
     // rule are shared with the main process that re-validates what was typed
-    // (`src/shared/manageadd.ts`), and a renderer cannot reach the main half. A
-    // fifth module, a swap, or a shared module growing a dependency of its own
-    // still fails here.
+    // (`src/shared/manageadd.ts`), and a renderer cannot reach the main half.
+    // **C-HALT (D3530) adds the fifth**: the line the confirmation window draws
+    // for a halt is the contract of the one operation and one argv the halt
+    // adds (`src/shared/halt.ts`), which the main process that runs it names
+    // too, so the sandbox argument is the other four's once more. A sixth
+    // module, a swap, or a shared module growing a dependency of its own still
+    // fails here.
     expect(
       closure.map((module) => module.key),
-      'the confirmation closure is not the entry, the display sanitizer, the shared entry rule and the Manage adds’ fields',
+      'the confirmation closure is not the entry, the display sanitizer, the shared entry rule, the Manage adds’ fields and the halt’s line',
     ).toEqual([
       '/shared/sanitize.js',
       '/shared/settingsentry.js',
       '/shared/manageadd.js',
+      '/shared/halt.js',
       '/renderer/confirm.js',
     ])
     for (const module of closure) {

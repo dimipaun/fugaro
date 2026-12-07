@@ -194,6 +194,8 @@ export const WIRE_TEXT_CLASSES: Readonly<Record<string, TextClass>> = Object.fre
   // class those carry. Its **presence** is the state: a pause nothing has picked
   // up yet leaves the key out, and no screen is built from it yet (VS3).
   resumed_by: 'runId',
+  // The pause's own word for why it exists: display data, free text, so `label`.
+  pause_reason: 'label',
   // `rigor.revision`: the revision the run's mode was read from
   // (`runstore.RigorRecord.Revision`, docs/rigor-modes D25) -- `origin/main`,
   // the same kind of value as `base_branch` above and a string a branch name
@@ -1387,6 +1389,7 @@ export const FINISHED_KEYS = [
   'plan_task',
   'resume_at',
   'resumed_by',
+  'pause_reason',
 ]
 /**
  * RECORD_KEYS is **every** JSON key of `runview.Row`
@@ -1593,6 +1596,7 @@ export const RECORD_KEYS = [
   'pr_state',
   'resume_at',
   'resumed_by',
+  'pause_reason',
   'pushed',
   'pushed_head',
   'started_at',
