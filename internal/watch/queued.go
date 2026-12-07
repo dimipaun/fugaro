@@ -67,7 +67,7 @@ func queuedRow(q QueuedRun, now time.Time) RunRow {
 	}
 	row := RunRow{
 		Run: clean(q.Run), Slug: budget.Key(q.Slug),
-		Title: dash(title), Stage: "queued", Round: "-", Verify: "-", Models: "-", Auth: "-",
+		Title: dash(title), Stage: "queued", Round: "-", Verify: "-", Models: "-",
 		// A queued run has no registry entry yet, so it has no mode either:
 		// the same "-" every other absent value on this row shows. Source goes
 		// with them: the routing table's answer is written by the run into that

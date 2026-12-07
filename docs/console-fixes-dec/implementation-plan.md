@@ -453,8 +453,8 @@ Plus two documents tasks: DK (the new keys in the contract docs) and CK (the own
 - Reviewer tier: standard.
 
 #### FL8: the docs say flat
-- Acceptance: `docs/desktop-console/spec.md`, `docs/generic-tool/spec.md` and `docs/design/v1.md` describe one run list and the filters, with no repository block, fold key or `k`/`r` repo keys.
-- Files: `docs/desktop-console/spec.md`, `docs/generic-tool/spec.md`, `docs/design/v1.md`.
+- Acceptance: `docs/desktop-console/spec.md`, `docs/generic-tool/spec.md`, `docs/design/v1.md` and `docs/console-styling/spec.md` describe one run list and the filters, with no repository block, fold key or `k`/`r` repo keys.
+- Files: `docs/desktop-console/spec.md`, `docs/generic-tool/spec.md`, `docs/design/v1.md`, `docs/console-styling/spec.md`.
 - Tests: `go test ./internal/cli/ -run Docs`.
 - Command: `go test ./internal/cli/ -run Docs -count=1`
 - Red step: none (docs).
@@ -571,6 +571,7 @@ R-plansum, if raised, sits at level 1. The critical path (AM1 → AM2 → OS3 �
 | `console/test/unit/coordinator.test.ts` | CL2, I-MAP |
 | `console/src/renderer/screens/live.ts` | FL6, FL7 |
 | `docs/desktop-console/spec.md` | DK, GF7, FL8 |
+| `docs/console-styling/spec.md` | FL8 |
 | `console/test/fixtures/watch-parity.json` | FL3a, FL3b, I-REPOS |
 | `internal/cli/plan_status.go` | GF3, I-PLANSUM |
 | `internal/watch/testdata/*.golden` | FL4a |

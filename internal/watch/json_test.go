@@ -24,7 +24,7 @@ func TestWatchJSONFlatOrder(t *testing.T) {
 	}
 	run := func(id string, started int) RunRow {
 		return RunRow{Run: id, Title: id, Stage: "implement", Round: "1",
-			Verify: "-", Models: "-", Mode: "-", From: "-", Source: "-", Auth: "api",
+			Verify: "-", Models: "-", Mode: "-", From: "-", Source: "-",
 			Health: HealthOK, Deadline: DeadlineOK, StartedAt: at(started)}
 	}
 	v := View{Now: t0, Repos: []RepoBlock{
@@ -337,5 +337,76 @@ func TestWatchJSONCarriesLeasedUSD(t *testing.T) {
 	}
 	if !strings.Contains(string(data), `"leased_usd":0`) {
 		t.Fatalf("a document with nothing leased does not carry leased_usd:0:\n%s", data)
+	}
+}
+
+// TestWatchJSONKeepsTheAuthMark: `auth` stays a required member on every row and
+// always carries the mark "-" (its D3070 meaning; D3763 keeps it while the auth
+// mode is retired). A registry entry that still names a mode -- an older image's
+// write, here `cascade` -- reaches no reader as a mode, and the console decodes
+// the member as required, so dropping it would break every deployed console.
+//
+// The mark is on every row of `runs[]`, and `runs[]` holds two kinds: a live run
+// and one known only as queued, which reaches the builder that used to write the
+// dash by hand. Both are checked. `finished[]` is another shape (`JSONFinished`)
+// with no `auth` member at all, so there is nothing there to check.
+//
+// Mutation (leaving the member off JSONRun): a release-behind console refuses
+// the document. Mutation (writing a row's entry value): the live row below is
+// "cascade".
+func TestWatchJSONKeepsTheAuthMark(t *testing.T) {
+	s := newState(t)
+	put(t, s, SrcAgents, "/", `{"acme%2Fapp":{"r1":`+agent("acme/app", "an old entry", `,"auth":"cascade"`)+`}}`, t0)
+	v := MergeQueued(Build(s, t0, Config{}), Config{},
+		[]QueuedRun{{Run: "r-queued1", Slug: "acme__app", Workflow: "web", LaunchedAt: t0.Add(-2 * time.Minute)}}, "", t0)
+
+	doc := BuildJSON("aurora", v)
+	if len(doc.Runs) != 2 {
+		t.Fatalf("runs = %+v, want a live row and a queued one", doc.Runs)
+	}
+	for _, r := range doc.Runs {
+		if r.Auth != "-" {
+			t.Fatalf("the run %s carries auth %q, want the mark \"-\" for every row", r.Run, r.Auth)
+		}
+	}
+}
+
+// TestOlderOAuthEntryStaysNotional: retiring the auth mark must not drop the
+// notional state of a run an older image recorded, and a run a new image
+// records must keep it too. `notional` is derived from the registry entry
+// (build.go's notionalRun): an entry that still says `auth: oauth` keeps it
+// while its JSON `auth` member is the mark, and an entry that writes no auth
+// answers with the credential it is being served by and its source's kind — so
+// a subscription run served from an account's token is notional, one served
+// from the project's key is not, and a cascade run's row between two stages,
+// which the runner's chainStage has left the credential alone on, keeps the
+// subscription's flag.
+//
+// Mutation (deriving Notional from the row's JSON auth, now always "-"): r1, r2
+// and r4 lose their flag and their spent dollars read as billed. Mutation
+// (requiring a source beside the credential): r4 does.
+func TestOlderOAuthEntryStaysNotional(t *testing.T) {
+	s := newState(t)
+	put(t, s, SrcAgents, "/", `{"acme%2Fapp":{
+	 "r1":`+agent("acme/app", "an old oauth entry", `,"auth":"oauth","spent":2000000`)+`,
+	 "r2":`+agent("acme/app", "a new subscription entry", `,"source":"pool:team","credential":"alice","spent":2000000`)+`,
+	 "r3":`+agent("acme/app", "a new paid entry", `,"source":"pool:team","credential":"anthropic-api-key","spent":2000000`)+`,
+	 "r4":`+agent("acme/app", "between two stages", `,"credential":"alice","spent":2000000`)+`}}`, t0)
+	doc := BuildJSON("aurora", Build(s, t0, Config{}))
+	rows := map[string]JSONRun{}
+	for _, r := range doc.Runs {
+		rows[r.Run] = r
+	}
+	if !rows["r1"].Notional || rows["r1"].Auth != "-" {
+		t.Fatalf("r1 = %+v, want the mark and the oauth entry's notional state", rows["r1"])
+	}
+	if !rows["r2"].Notional || rows["r2"].Auth != "-" {
+		t.Fatalf("r2 = %+v, want the mark and a subscription's notional state", rows["r2"])
+	}
+	if rows["r3"].Notional || rows["r3"].Auth != "-" {
+		t.Fatalf("r3 = %+v, want the mark and no notional for a run the project pays for", rows["r3"])
+	}
+	if !rows["r4"].Notional || rows["r4"].Auth != "-" {
+		t.Fatalf("r4 = %+v, want the mark and the notional state its credential alone says", rows["r4"])
 	}
 }

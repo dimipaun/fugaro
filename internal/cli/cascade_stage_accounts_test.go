@@ -24,9 +24,9 @@ func cascadeStageAccountProject(t *testing.T, accounts, keys string) *launchBudg
 	return f
 }
 
-// cascadeMixProject is the project above with one account serving both mixed
-// stages, which is the configuration the B0 ruling admits for an api-key run
-// and therefore the one a cascade file must be admitted for too.
+// cascadeMixProject is the project above with one account serving both review
+// stages — the shape the retired mixed-account rule admitted for an api-key run
+// — which is the configuration a cascade file must be admitted for too.
 func cascadeMixProject(t *testing.T) *launchBudgetFixture {
 	t.Helper()
 	return cascadeStageAccountProject(t, stageAccountAccountsYAML,

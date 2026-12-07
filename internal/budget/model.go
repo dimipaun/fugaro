@@ -512,8 +512,14 @@ type AgentEntry struct {
 	// recipes.md §8). Rules deployed before 0.5.0 refuse it; Start then
 	// drops it.
 	Recipe string `json:"recipe,omitempty"`
-	Auth   string `json:"auth,omitempty"`
-	PRURL  string `json:"prUrl,omitempty"`
+	// Auth is what an older image's run wrote here: the credential its model
+	// calls went out on, which `fugaro watch` reads to call a subscription
+	// run's spend notional. Nothing writes it any more (D3763): a run's calls
+	// are the routing table's, and the entry's `source` says what served a
+	// stage. The member stays so an entry an older image wrote still decodes,
+	// and the rules keep its leaf while such an image can run.
+	Auth  string `json:"auth,omitempty"`
+	PRURL string `json:"prUrl,omitempty"`
 	// Action is a safe summary of the agent's last tool call, never the raw
 	// command (design generic-tool §10.2, the owner's 2026-10 tightening of
 	// G24; see agent.Relay.actionSummary). Rules deployed before 0.7.0
@@ -562,9 +568,8 @@ type AgentEntry struct {
 	// Neither is an authority — no policy, admission or budget rule reads
 	// them; the service's own record of the chain is where the routing is
 	// decided. A run the table does not serve writes neither, and the views
-	// print the dash for it: absent is "not recorded", never "no source", as
-	// it is for `auth`, which keeps its member and its meaning and is written
-	// as nothing for a run the table serves (D3070).
+	// print the dash for it: absent is "not recorded", never "no source"
+	// (D3070).
 	//
 	// Rules deployed before the two children have no key for them and refuse
 	// the whole entry with them; Start then drops both and goes on without

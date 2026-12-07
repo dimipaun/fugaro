@@ -36,6 +36,12 @@ type modelsAddPlanJSON struct {
 		Entry     string `json:"entry"`
 		ClaimedBy string `json:"claimed_by"`
 	} `json:"claim"`
+	Routing struct {
+		Key      string   `json:"key"`
+		Match    string   `json:"match"`
+		Chain    []string `json:"chain"`
+		RoutedBy string   `json:"routed_by"`
+	} `json:"routing"`
 	AllowedModels struct {
 		Key     string `json:"key"`
 		Entry   string `json:"entry"`
@@ -130,11 +136,18 @@ func TestModelsAddUnchanged(t *testing.T) {
   +     input_per_m: 1
   +     output_per_m: 2
   +     - vendor/model-z
+  + model_routing:
+  +   - match: vendor/model-z
+  +     chain:
+  +       - kind: provider
+  +         provider: openrouter
+  +         admit:
+  +           - owner/repo-a
 this widens where code may go and raises a limit: the route then serves the model, so a repository of this project may pin it and have its code sent there, and a run of this project may use it
-add vendor/model-z to the project config, on route openrouter; claim it on route openrouter; priced at $1/M in and $2/M out; budget.allowed_models gains it
+add vendor/model-z to the project config, on route openrouter; claim it on route openrouter; priced at $1/M in and $2/M out; budget.allowed_models gains it; the routing entry
 wrote <config> (backup at <config>.bak-<stamp>)
 model_prices.vendor/model-z carries $1/M in and $2/M out; the cache fields are left at their defaults
-no repository pins vendor/model-z yet: fugaro models use owner/repo-a coder vendor/model-z
+still yours: fugaro update in a checkout, so the route's claim reaches runs
 `
 	if got != want {
 		t.Errorf("a plain `models add` no longer prints what it printed (the flags this task adds must change nothing without them):\ngot:\n%s\nwant:\n%s", got, want)
@@ -248,6 +261,14 @@ func TestModelsAddDryRunDocument(t *testing.T) {
 	if doc.Claim.Key != "providers.openrouter.models" || doc.Claim.Entry != "vendor/model-z" || doc.Claim.ClaimedBy != "" {
 		t.Errorf("claim = %+v, want the exact ID appended to providers.openrouter.models", doc.Claim)
 	}
+	// The entry the add writes so the model is one a run can be served on, and
+	// the route's own source with it (R1, R22).
+	if doc.Routing.Key != "model_routing" || doc.Routing.Match != "vendor/model-z" || doc.Routing.RoutedBy != "" {
+		t.Errorf("routing = %+v, want the ID matched by the table's own key", doc.Routing)
+	}
+	if len(doc.Routing.Chain) != 1 || doc.Routing.Chain[0] != "provider:openrouter" {
+		t.Errorf("routing.chain = %v, want the route the model was claimed on, spelled as `fugaro routing set` takes it", doc.Routing.Chain)
+	}
 	if doc.AllowedModels.Key != "budget.allowed_models" || doc.AllowedModels.Entry != "vendor/model-z" || !doc.AllowedModels.Present {
 		t.Errorf("allowed_models = %+v, want the ID appended to a list the fixture sets", doc.AllowedModels)
 	}
@@ -261,15 +282,19 @@ func TestModelsAddDryRunDocument(t *testing.T) {
 		t.Errorf("refusal = %q, and a refusal is this program's own sentence with a non-zero exit and no document at all", doc.Refusal)
 	}
 
-	// A model the route already claims and the file already prices changes
-	// nothing: the document says so, names the entry that covers it, and owes
-	// no step.
+	// A model the file already carries end to end — claimed, priced, allowed
+	// and routed — changes nothing: the document says so, names the entry that
+	// covers each half of it, and owes no step.
+	modelsWriteHomeWith(t, modelsWriteRoutedExtra)
 	unchanged, _ := modelsAddDryRunJSON(t, "models", "add", "vendor/model-x")
 	if unchanged.Changed {
-		t.Errorf("adding a model the file already claims and prices would change the file: %+v", unchanged)
+		t.Errorf("adding a model the file already claims, prices and routes would change the file: %+v", unchanged)
 	}
 	if unchanged.Claim.Entry != "" || unchanged.Claim.ClaimedBy != "vendor/model-x" {
 		t.Errorf("claim = %+v, want no entry appended and the entry that already covers it named", unchanged.Claim)
+	}
+	if unchanged.Routing.Match != "" || len(unchanged.Routing.Chain) != 0 || unchanged.Routing.RoutedBy != "vendor/model-x" {
+		t.Errorf("routing = %+v, want no entry written and the entry that already answers it named", unchanged.Routing)
 	}
 	if len(unchanged.Steps) != 0 {
 		t.Errorf("steps = %+v, want none: a change that writes nothing owes nothing", unchanged.Steps)
@@ -290,6 +315,14 @@ func TestModelsAddDryRunDocument(t *testing.T) {
 	}
 	if catalog.Claim.Entry != "" || catalog.Claim.ClaimedBy != "deepseek/*" {
 		t.Errorf("claim = %+v, want the pattern that already claims it named", catalog.Claim)
+	}
+	// A model the catalog prices is a model a run can use only once the table
+	// routes it, so the document carries the entry the add writes for it.
+	if catalog.Routing.Match != "deepseek/deepseek-v4-pro" || catalog.Routing.RoutedBy != "" {
+		t.Errorf("routing = %+v, want the entry the add writes for the model", catalog.Routing)
+	}
+	if len(catalog.Routing.Chain) != 1 || catalog.Routing.Chain[0] != "provider:openrouter" {
+		t.Errorf("routing.chain = %v, want the route's own source", catalog.Routing.Chain)
 	}
 
 	// --no-apply is the one word that moves the follow-up: the same document

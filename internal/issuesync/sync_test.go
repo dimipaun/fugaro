@@ -629,19 +629,26 @@ func TestIngestLeavesTheCycleOnTheStateNode(t *testing.T) {
 	}
 }
 
-// overCap is a backdrop node past its size target: the shape a document holds
-// when a release stops writing it, and the one the ingest has no room in.
+// overCap is a backlog node past its size target with nothing left a compaction
+// may drop: the shape a document holds when a release stops writing it, and the
+// one the ingest has no room in. Its bulk is work a person approved — an
+// approved item never leaves the list (archivable) — so the node stands over the
+// target whatever the cycle does with it, and the cycle carries on with the
+// state node beside it.
 func overCap(t *testing.T) orchestrator.State {
 	t.Helper()
 	s := backlog()
 	for n := 0; len(s.WorkItems) < 200 && !orchestrator.OverCap(s); n++ {
-		w := item(fmt.Sprintf("done-%d", n))
+		w := item(fmt.Sprintf("held-%d", n))
 		w.Brief = strings.Repeat("b", orchestrator.MaxBriefRunes)
-		w.Phase = orchestrator.PhaseDone
-		s.WorkItems = append(s.WorkItems, w)
+		w.Phase = orchestrator.PhaseFailed
+		s.WorkItems = append(s.WorkItems, approved(w))
 	}
 	if !orchestrator.OverCap(s) {
 		t.Fatalf("the fixture is not over the size target")
+	}
+	if _, rep := orchestrator.Compact(s, at()); len(rep.Dropped) != 0 {
+		t.Fatalf("the fixture is compactable (%+v), so a cycle over it is not the case this test is about", rep.Dropped)
 	}
 	return s
 }

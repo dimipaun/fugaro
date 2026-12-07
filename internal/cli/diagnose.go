@@ -1585,6 +1585,12 @@ func printDiagnosis(w io.Writer, d *Diagnosis, asJSON bool) error {
 	if r.Derived != "" {
 		status += " (" + r.Derived + ")"
 	}
+	// A pause a launcher asked for says so here, in runs ls's own parentheses
+	// (Row.PauseReason): a paused status alone reads as a refusal's, and the
+	// two are different things to do about.
+	if r.Status == string(runstore.StatusPaused) && r.PauseReason != "" {
+		status += " (" + r.PauseReason + ")"
+	}
 	if r.Stage != "" {
 		status += " (stage " + r.Stage + ")"
 	}

@@ -133,6 +133,49 @@ func TestSubAgentEventsIgnored(t *testing.T) {
 	}
 }
 
+// TestQuietPointInTheRealStream pins the shapes rule 2 reads (U3) against a
+// captured stream: testdata/stream-real-tool.jsonl is an assistant frame
+// carrying one tool_use block, the user frame carrying its tool_result, then a
+// text frame, all main-thread with parent_tool_use_id null. The quiet point is
+// the tool_result frame, and the text frame after it is quiet too.
+//
+// Provenance, so the file can be checked or replaced rather than trusted: it
+// was captured from Claude Code 2.1.283 by running the pinned binary with
+// `--output-format stream-json --verbose` against a canned server (its base
+// URL pointed at 127.0.0.1) that answers with one tool call, then keeping the
+// raw stdout. No model was called, by the capture or by this test.
+//
+// This test also passes on the decoder before this change, so it is a
+// regression pin, not the Red test: the shapes it feeds were already read
+// correctly. What the stream of the failed Check 740 run shows is NOT
+// established -- that run kept no stream (scripts/live-checks/check-740-run-
+// messages.sh removes its scratch directory in its exit trap), and the
+// candidates for the 10-minute bound are named in the PR body, not settled
+// here.
+func TestQuietPointInTheRealStream(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("testdata", "stream-real-tool.jsonl"))
+	if err != nil {
+		t.Fatalf("reading the captured stream: %v", err)
+	}
+	lines := bytes.Split(bytes.TrimRight(data, "\n"), []byte("\n"))
+	if len(lines) < 3 {
+		t.Fatalf("the captured stream has %d lines, want the tool_use, its result and a text frame", len(lines))
+	}
+	var q QuietPoint
+	for i, line := range lines {
+		got := q.Observe(line)
+		// The tool_result frame is the one line the stream marks quiet: every
+		// frame before it has the tool in flight, every frame after it is quiet.
+		want := i >= 1
+		if got != want {
+			t.Fatalf("line %d: Observe = %v, want %v\n%s", i, got, want, line)
+		}
+	}
+	if !q.AtQuiet() {
+		t.Fatal("the captured stream did not end at a quiet point")
+	}
+}
+
 // TestQuietAfterEveryToolAnswered: every tool answered brings the stage back
 // to a quiet point, so a long stage has one per tool call and a later --now
 // is not left waiting for the first.
@@ -149,12 +192,13 @@ func TestQuietAfterEveryToolAnswered(t *testing.T) {
 }
 
 // TestPerBlockEventsHandled: the real CLI may split one assistant message
-// into one event per content block (U3). A text block of its own is no quiet
-// point, and each of the message's tool_use blocks is a tool in flight.
+// into one event per content block (U3). Its text block leaves the thread with
+// nothing in flight -- a quiet point -- and each of the message's tool_use
+// blocks is a tool in flight.
 func TestPerBlockEventsHandled(t *testing.T) {
 	var q QuietPoint
-	if q.Observe(assistantLine("", map[string]any{"type": "text", "text": "let me look"})) {
-		t.Fatal("a text block before any tool_use is not a quiet point")
+	if !q.Observe(assistantLine("", map[string]any{"type": "text", "text": "let me look"})) {
+		t.Fatal("a main-thread turn with no tool_use has nothing in flight, which rule 2 reads as a quiet point")
 	}
 	if q.Observe(assistantLine("", toolUse("t1", "Read"))) {
 		t.Fatal("the message's tool_use block left a tool in flight")
@@ -167,6 +211,23 @@ func TestPerBlockEventsHandled(t *testing.T) {
 	}
 	if !q.Observe(userLine("", toolResult("t2"))) {
 		t.Fatal("both of the message's tools answered is a quiet point")
+	}
+}
+
+// TestTurnWithNoToolUseIsAQuietPoint is a Red test for step 2: a main-thread
+// assistant message holding no tool_use -- a text frame with nothing in
+// flight -- satisfies rule 2's quiet point ("every tool_use id has its
+// tool_result") with nothing pending. On the decoder that set `seen` only from
+// a tool_use, this frame was never reported as quiet. It is a fix to the
+// decoder's reading of rule 2; whether it is what Check 740 hit is not
+// established.
+func TestTurnWithNoToolUseIsAQuietPoint(t *testing.T) {
+	var q QuietPoint
+	if !q.Observe(assistantLine("", map[string]any{"type": "text", "text": "done for now"})) {
+		t.Fatal("a turn ending with no tool_use in flight is a quiet point")
+	}
+	if !q.AtQuiet() {
+		t.Fatal("AtQuiet disagrees with Observe at the turn's quiet point")
 	}
 }
 
@@ -259,6 +320,35 @@ func TestYieldParallelToolsAndSubAgent(t *testing.T) {
 	}
 	if elapsed := time.Since(start); elapsed > 15*time.Second {
 		t.Fatalf("stopped after %s, which is the bound and not the quiet point", elapsed)
+	}
+}
+
+// TestYieldAtATurnWithNoToolUse is the Red test end to end: the fake emits a
+// text frame for the turn, then a tool_use frame whose tool runs longer than
+// the yield's bound. The turn's quiet point is the text frame, so a --now
+// yield must stop there; on the decoder that read only a tool_use as a turn,
+// no quiet point was visible until the tool answered, which is past the bound.
+func TestYieldAtATurnWithNoToolUse(t *testing.T) {
+	script := `{"calls":[{"tools":[{"id":"t1","name":"Bash","text":"let me look","sleep_s":30}],"sleep_s":5}]}`
+	bin := testutil.FakeClaude(t, script)
+	var transcript bytes.Buffer
+	start := time.Now()
+	res, err := Claude{Bin: bin, Grace: 100 * time.Millisecond}.Run(context.Background(), Request{
+		Prompt: "work", SessionID: NewSessionID(), Dir: t.TempDir(),
+		Env: []string{"PATH=" + os.Getenv("PATH")}, Transcript: &transcript,
+		Yield: &YieldRequest{Bound: 3 * time.Second},
+	})
+	if err != nil {
+		t.Fatalf("err = %v, want nil: a yield is not a failure", err)
+	}
+	if !res.Yielded || res.YieldReason != YieldAtQuietPoint {
+		t.Fatalf("result = %+v, want a yield at the quiet point", res)
+	}
+	if !strings.Contains(transcript.String(), `"type":"text"`) {
+		t.Fatal("the fake emitted no text frame, so the real split was not exercised")
+	}
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("stopped after %s, which is the bound and not the turn's quiet point", elapsed)
 	}
 }
 

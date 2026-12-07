@@ -82,7 +82,7 @@ func isFailure(status string) bool {
 func finishedRow(f FinishedRun, now time.Time) RunRow {
 	return RunRow{
 		Run: clean(f.Run), Slug: budget.Key(f.Slug), Title: dash(clean(f.Title)), Stage: clean(f.Status),
-		Round: "-", Verify: "-", Models: "-", Auth: "-", Source: "-", Workflow: clean(f.Workflow),
+		Round: "-", Verify: "-", Models: "-", Source: "-", Workflow: clean(f.Workflow),
 		Recipe:     clean(f.Recipe),
 		LaunchedBy: safetext.Field(f.LaunchedBy),
 		Age:        max(now.Sub(f.FinishedAt), 0), HasAge: true,
