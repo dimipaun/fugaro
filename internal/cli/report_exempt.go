@@ -285,6 +285,7 @@ var exemptAnswers = map[string]string{
 	"orchestrator uninstall":     "removes the login unit that runs the daemon, and prints what it dropped",
 	"pair":                       "prints the code a phone types to pair, which is one answer rather than a run's account",
 	"pair revoke":                "revokes one paired device, and prints the device it dropped",
+	"pause":                      "asks a running run to suspend itself and prints the instant it is resumed at, which is the whole answer: what became of the ask is the run's own record",
 	"project binaries allow":     "adds one pattern to the binaries.allow list of this machine's project config, and prints the grant it widened",
 	"project binaries deny":      "removes one pattern from the binaries.allow list of this machine's project config, and prints what it dropped",
 	"project binaries max-bytes": "writes the binaries.max_bytes cap of this machine's project config, and prints the cap it wrote",

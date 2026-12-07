@@ -129,6 +129,7 @@ cmd	orchestrator uninstall
 cmd	pair
 cmd	pair ls
 cmd	pair revoke
+cmd	pause
 cmd	plan
 cmd	plan graph
 cmd	plan status
@@ -950,6 +951,14 @@ flag	pair revoke	value		--name
 flag	pair revoke	value		--project
 flag	pair revoke	value		--region
 flag	pair revoke	value		--uid
+flag	pause	bool		--json
+flag	pause	bool	-h	--help
+flag	pause	value		--config
+flag	pause	value		--for
+flag	pause	value		--gcp-project
+flag	pause	value		--project
+flag	pause	value		--region
+flag	pause	value		--until
 flag	plan	bool	-h	--help
 flag	plan	bool	-v	--verbose
 flag	plan graph	bool		--json
