@@ -16,12 +16,10 @@ package infra
 //     budget mode, while the repository still reaches Vertex (the service calls
 //     it on its own identity, CS11's own role).
 //
-// And two clauses of the key's retirement (docs/retire-agent-auth):
+// And a clause of the key's retirement (docs/retire-agent-auth):
 //
 //   - TestServiceSwitchIsTheChainArm — the repository's switch is the table's
 //     arm alone and its address is what a `vertex` repository gets (F5, D3326).
-//   - TestVertexEnablementUnchanged — the retirement narrows nothing about
-//     Vertex: reachesVertex keeps answering true (D3769(a)).
 //
 // The Terraform halves are deploy/terraform's own (TestTheServiceVertexRoleIsItsOwn,
 // TestCredentialsServiceGrantsAreTheOneBundle, TestCredentialsServiceResourcesAreCounted)
@@ -246,6 +244,40 @@ func TestSpecFromTheTable(t *testing.T) {
 	}
 }
 
+// TestAVertexRecordFollowsTheTableOnceOneGoverns: a repository's ReachesVertex
+// — the fact `fugaro update` records as repos.<repo>.vertex and the installation
+// enables the Vertex AI API from — is the routing table's answer once the
+// project publishes one, and never the vertex default a fugaro.yaml that names
+// no agent.auth resolves to (owner 2026-12-06). Without a table the old rule
+// stands: the file's own auth, the release-1 bridge.
+func TestAVertexRecordFollowsTheTableOnceOneGoverns(t *testing.T) {
+	// An empty agent block is a file naming no auth: it resolves to
+	// config.DefaultAgentAuth (vertex), which is the default this test exists for.
+	const noAuth = ""
+	for _, tc := range []struct {
+		name  string
+		agent string
+		lc    string
+		want  bool
+	}{
+		{"a migrated table naming no vertex, and a file naming no auth", noAuth, chainAnthropicLC, false},
+		{"a migrated table naming vertex for this repository, and a file naming no auth", noAuth, chainTableLC, true},
+		{"no table at all, and a file naming no auth: the default stands", noAuth, repoRootLC, true},
+		{"no table at all, and a vertex file: the file's own answer", repoRootVertexAgent, repoRootLC, true},
+		{"a migrated table naming no vertex, and a vertex file: the table's answer alone", repoRootVertexAgent, chainAnthropicLC, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rs := repoRootServed(t, tc.agent, tc.lc, config.BudgetObserve)
+			if got := rs.ReachesVertex; got != tc.want {
+				t.Errorf("ReachesVertex = %v, want %v", got, tc.want)
+			}
+			if got := rs.UsesVertex(); got != tc.want {
+				t.Errorf("UsesVertex() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 // TestTheServiceIsPlannedVertexWhereNamed is CS11's second clause: the
 // credentials service's own account is planned the Vertex permission wherever a
 // chain names Vertex, which is what the installation's one Vertex fact is for.
@@ -451,43 +483,5 @@ func TestServiceSwitchIsTheChainArm(t *testing.T) {
 		if (got.Installation.CredentialsService == nil) != (want.Installation.CredentialsService == nil) {
 			t.Errorf("auth %q: the address answers %v, and the same repository with auth `vertex` answers %v: it still reads the auth", tc.auth, got.Installation.CredentialsService != nil, want.Installation.CredentialsService != nil)
 		}
-	}
-}
-
-// TestVertexEnablementUnchanged is D3769(a): removing the auth narrows nothing
-// about Vertex. repoCtx.reachesVertex keeps the answer every repository had on
-// main — true, because agent.auth resolved to `vertex` for every file (A2) — so
-// RepoSpec.UsesVertex stays true, and everything planned from it stays where it
-// is: the localcfg.Repo.Vertex record `fugaro update` writes out of that answer,
-// the installation's var.enable_vertex (apis.tf's aiplatform API and
-// credentials.tf's own Vertex role and binding) and local.credentials_vertex_on,
-// which is var.enable_vertex and the switch together.
-//
-// The fixtures are the shapes that would narrow if the term went: a file that
-// names no auth, and a table that names Vertex nowhere.
-func TestVertexEnablementUnchanged(t *testing.T) {
-	for _, tc := range []struct{ name, agent, lc string }{
-		{"a file that names no auth and no table", "", repoRootLC},
-		{"a table that names only the project's own Anthropic key", "", chainAnthropicLC},
-		{"a file that names vertex and a table that names it nowhere", repoRootVertexAgent, chainAnthropicLC},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			rs := repoRootWithoutService(t, tc.agent, tc.lc, config.BudgetObserve)
-			if !rs.ReachesVertex {
-				t.Error("the repository stops reaching Vertex: the installation would disable the API and plan the credentials service no Vertex role, and a run whose chain calls Vertex could not be served (D3174)")
-			}
-			if !rs.UsesVertex() {
-				t.Error("RepoSpec.UsesVertex stops answering true: `fugaro update` writes that answer as localcfg.Repo.Vertex, which is what the installation's own plan reads var.enable_vertex from")
-			}
-		})
-	}
-	// The installation's half: the record written from that answer keeps the API
-	// and the service's Vertex role planned, with no chain naming Vertex.
-	s, err := Installation(parseLC(t, vertexRecordOf(repoRootLC)), InstallOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !s.EnableVertex {
-		t.Error("var.enable_vertex is false for an installation whose recorded repository reaches Vertex: local.credentials_vertex_on hangs off it, so the credentials service loses its own Vertex role")
 	}
 }

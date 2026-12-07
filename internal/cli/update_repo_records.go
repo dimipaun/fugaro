@@ -95,6 +95,18 @@ func (r *initRun) convergeSharedEnrolments(ctx context.Context, lc *localcfg.Con
 		}
 		if b, err := os.ReadFile(path); err == nil {
 			old = b
+			// The next repository's write builds on the FILE, not on the
+			// config this pass started from: writeRepoConfig clones lc.Repos,
+			// so an lc left as it was would write every entry this pass has
+			// already rewritten back as it found it — undoing the records it
+			// cleared (the stale vertex record among them) and making the line
+			// it printed for them a lie, one repository per pass. The file is
+			// this pass's own last write, so its bytes are the state the next
+			// write must carry forward. A file it cannot parse keeps the
+			// config; the write below reports that failure itself.
+			if cur, err := localcfg.Parse(b); err == nil {
+				lc = cur
+			}
 		}
 	}
 }
