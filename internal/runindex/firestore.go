@@ -582,7 +582,17 @@ func mergeEntry(e Entry, o overlayRow) Entry {
 // alternative is a row shown under a filter it may not match at all, and a run
 // the fold has not read yet is in the index within one fold either way.
 func overlayMatches(o overlayRow, f Filter) bool {
-	if f.PlanTask != "" || f.PlanPrefix != "" || !f.UpdatedAfter.IsZero() || f.PR != 0 || f.Mine != "" || f.Batch != "" {
+	if f.PlanTask != "" || f.PlanPrefix != "" || f.PR != 0 || f.Mine != "" || f.Batch != "" {
+		return false
+	}
+	// The sort key's window is the overlay's own business when a state asks for
+	// it: a run that ended in that state after the last fold is exactly the row
+	// the overlay carries and the index has not, and the caller keeps every
+	// entry it gets to the window by the run's own id (readIndex). A window
+	// with no state is the recent-entries read, whose caller drops the rows
+	// carrying no plan task, which the overlay cannot place -- those are the
+	// reads this stays out of.
+	if !f.UpdatedAfter.IsZero() && len(f.States) == 0 {
 		return false
 	}
 	if len(f.Slugs) > 0 && !slices.Contains(f.Slugs, o.Slug) {
@@ -660,7 +670,14 @@ func checkFilter(f Filter) error {
 	if f.Active && len(f.States) > 0 {
 		return errors.New("runindex: the active set and an explicit state are two answers to one question")
 	}
-	if key != "" && (f.Active || len(f.States) > 0) {
+	// A state beside a key is a combination no index of the closed list
+	// serves, with one exception: the sort key's own window. The composite
+	// index a state is read with carries the sort key after the state --
+	// `status_updated_at` and `slug_status_updated_at` (contract-index.md) --
+	// so `runs ls --state` asked for a window is one range query the index
+	// serves, exactly as the same query without the state is. It is a range and
+	// not a key filter, which is why it is the one exemption here.
+	if key != "" && key != "updated_after" && (f.Active || len(f.States) > 0) {
 		return fmt.Errorf("runindex: a state beside %s is not a filter the index serves", key)
 	}
 	return nil

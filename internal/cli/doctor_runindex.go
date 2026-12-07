@@ -7,10 +7,12 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/firestore"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/runindex"
+	"github.com/dimipaun/fugaro/internal/runstore"
 )
 
 // doctor_runindex.go is RI6 (F9): doctor's line about a run index that is not
@@ -95,8 +97,37 @@ func doctorRunIndexChecks(ctx context.Context, lc *localcfg.Config) []doctorChec
 	if s.Complete && !runIndexFoldStale(s, now) {
 		return nil
 	}
+	bucket, counted := runIndexBucketRuns(ctx, lc)
 	return []doctorCheck{{ID: runIndexIncompleteCheckID, Severity: "info",
-		Problem: runIndexProblem(s, now), Fix: runIndexFix}}
+		Problem: runIndexProblem(s, bucket, counted, now), Fix: runIndexFix}}
+}
+
+// runIndexBucketRuns counts the runs the runs bucket holds, so the line can say
+// how far behind the index is: its own count against the bucket's, which is the
+// difference between "short" and "how short". It is a listing walk with no
+// object read, and it is made only once the index is already known to be behind
+// -- the one state the line exists for -- so a current index costs nothing.
+// counted is false when the bucket could not be read at all: the line then says
+// the index is behind without a figure for what it is behind.
+func runIndexBucketRuns(ctx context.Context, lc *localcfg.Config) (int64, bool) {
+	b, err := blobx.Open(ctx, lc.BucketURL())
+	if err != nil {
+		return 0, false
+	}
+	defer b.Close()
+	slugs, err := runstore.ListSlugs(ctx, b.Bucket)
+	if err != nil {
+		return 0, false
+	}
+	var n int64
+	for _, slug := range slugs {
+		ids, err := runstore.ListRunIDs(ctx, b.Bucket, slug, time.Time{})
+		if err != nil {
+			return 0, false
+		}
+		n += int64(len(ids))
+	}
+	return n, true
 }
 
 // runIndexFoldStale reports whether the index's last fold is older than the
@@ -118,19 +149,32 @@ func runIndexFoldStale(s runindex.Summary, now time.Time) bool {
 // fold reached. The first sentence is the one the default view prints, so it
 // carries the consequence -- a listing that reads the index is short -- and the
 // rest stays for --all and --json.
-func runIndexProblem(s runindex.Summary, now time.Time) string {
+func runIndexProblem(s runindex.Summary, bucket int64, counted bool, now time.Time) string {
+	behind := runIndexBehind(s, bucket, counted)
 	if !runIndexFoldStale(s, now) {
-		return fmt.Sprintf("the run index is incomplete, so `fugaro runs ls`, `plan status` and `graph` show fewer runs than the runs bucket holds. "+
-			"It holds %d runs, and the walk that builds it has not reached the end of history", s.Runs)
+		return behind + " The walk that builds it has not reached the end of history."
 	}
 	last := fmt.Sprintf("its last fold reached %s, %s ago, older than the %d days the budget database keeps",
 		s.FoldedThrough.UTC().Format("2006-01-02"), ageDays(now.Sub(*s.FoldedThrough)), budget.PruneAfter)
 	if s.Complete {
-		return fmt.Sprintf("the run index has stopped keeping up with history: %s. "+
-			"It holds %d runs, and the runs that changed since the fold are missing from it", last, s.Runs)
+		return fmt.Sprintf("%s It has stopped keeping up with history: %s.", behind, last)
 	}
-	return fmt.Sprintf("the run index is incomplete and has stopped keeping up with history: %s. "+
-		"It holds %d runs, and the runs that changed since the fold are missing from it", last, s.Runs)
+	return fmt.Sprintf("%s It has stopped keeping up with history: %s, so the runs that changed since the fold are missing from it.",
+		behind, last)
+}
+
+// runIndexBehind is the first sentence the default doctor view prints: what the
+// index holds against what the runs bucket holds, the pair that is what "behind"
+// means, and the consequence for the listings that read it. It stays under the
+// 140 characters a line a person reads is allowed, and it names no figure for
+// the bucket when the bucket could not be counted rather than guessing one.
+func runIndexBehind(s runindex.Summary, bucket int64, counted bool) string {
+	if counted {
+		return fmt.Sprintf("the run index is behind: it holds %d runs and the runs bucket holds %d, so `fugaro runs ls` and `plan status` show fewer runs.",
+			s.Runs, bucket)
+	}
+	return fmt.Sprintf("the run index is behind: it holds %d runs, fewer than the runs bucket holds, so `fugaro runs ls` and `plan status` show fewer runs.",
+		s.Runs)
 }
 
 // runIndexUnread is the check for a summary doctor could not read: an unknown
