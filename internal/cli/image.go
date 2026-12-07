@@ -357,6 +357,14 @@ func runImageBuildCloud(cmd *cobra.Command, o imageBuildOptions) error {
 		return err
 	}
 	defer env.Close()
+	// This build carries the installation's credentials service address in its
+	// spec (buildServiceURL, the configuredCredentialsServiceURL below), and a
+	// repository the service serves clones with a token minted there: a
+	// selection that fell back to the published shared config is refused before
+	// the address is read (F15, D3773).
+	if err := refuseSharedSelection(env.sel, "built"); err != nil {
+		return err
+	}
 	lc := env.lc
 	for _, w := range lc.Warnings() {
 		fmt.Fprintf(cmd.ErrOrStderr(), "fugaro: warning: %s\n", w)

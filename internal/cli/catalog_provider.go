@@ -189,7 +189,16 @@ func repoServiceURL(lc *localcfg.Config, repo string) string {
 // repository: the key the service holds is the one the provider uses, so no key
 // of this command's is read and no notice about reading one is printed
 // (githubProviderEnv's own arm).
-func catalogProviderEnv(ctx context.Context, w io.Writer, lc *localcfg.Config, rs infra.RepoSpec, entries []config.Entry, getenv func(string) string, stdinTerminal bool, node *projectpolicy.Policy) ([]string, string, error) {
+func catalogProviderEnv(ctx context.Context, w io.Writer, lc *localcfg.Config, rs infra.RepoSpec, entries []config.Entry, getenv func(string) string, stdinTerminal bool, node *projectpolicy.Policy, sel localcfg.Selection) ([]string, string, error) {
+	// The catalog read mints a token at the installation's credentials service
+	// (repoServiceURL, inside the provider this environment opens): a selection
+	// that fell back to the published shared config is refused before the
+	// address is read or any credential is touched (F15, D3773). sel is the
+	// selection the caller made; a caller whose selection can never be the
+	// shared config passes the zero Selection and is unchanged.
+	if err := refuseSharedSelection(sel, "read"); err != nil {
+		return nil, "", err
+	}
 	env := os.Environ()
 	if !slices.ContainsFunc(entries, func(e config.Entry) bool {
 		return e.Source.Kind == config.SourceDockerfile

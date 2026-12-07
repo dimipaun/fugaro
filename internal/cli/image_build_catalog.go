@@ -113,6 +113,14 @@ func runImageBuildCatalogOrDerived(cmd *cobra.Command, name string, o imageBuild
 // refusal is scoped to are one reading of the same facts.
 func runImageBuildCatalog(cmd *cobra.Command, o imageBuildOptions, env *cloudEnv, cat *config.Catalog, name string, conds initflow.Conditions) error {
 	ctx := cmd.Context()
+	// This build reads each entry's Dockerfile through the installation's
+	// credentials service and submits the address to Cloud Build (the
+	// configuredCredentialsServiceURL below): a selection that fell back to the
+	// published shared config is refused before the address is read or any
+	// entry is submitted (F15, D3773).
+	if err := refuseSharedSelection(env.sel, "built"); err != nil {
+		return err
+	}
 	lc := env.lc
 	// Building a catalog entry builds the project's own image (F19's catalog),
 	// and the entry it builds is read from this machine's config: the build is
@@ -414,7 +422,7 @@ func runImageBuildCatalog(cmd *cobra.Command, o imageBuildOptions, env *cloudEnv
 	// is about is what needs one. The terminal fact is the command's own
 	// stdin, so the helper's coding-agent refusal asks the same question
 	// openBuildManaged asked above.
-	providerEnv, providerHint, err := catalogProviderEnv(ctx, cmd.ErrOrStderr(), lc, rs, entries, os.Getenv, stdinIsTerminal(cmd.InOrStdin()), nodePolicy(ctx, &env.policy, lc))
+	providerEnv, providerHint, err := catalogProviderEnv(ctx, cmd.ErrOrStderr(), lc, rs, entries, os.Getenv, stdinIsTerminal(cmd.InOrStdin()), nodePolicy(ctx, &env.policy, lc), env.sel)
 	if builds && err != nil {
 		return err
 	}

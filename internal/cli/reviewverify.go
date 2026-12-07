@@ -54,6 +54,13 @@ var reviewVerifierSeam func(ctx context.Context, account, run, repository string
 // service has verified its signature, and a launcher that treated a missing
 // service as "nothing to check" would put an unverified artifact in a brief.
 func reviewVerifier(ctx context.Context, env *cloudEnv, account, run, repository string) (runner.SignatureVerifier, error) {
+	// A fix round's verdict is verified by the installation's service, and the
+	// ID token this launcher mints for it goes to the address the selected
+	// config names: a selection from the published shared config is refused
+	// before anything is read out of it (F15, D3773).
+	if err := refuseSharedSelection(env.sel, "verified"); err != nil {
+		return nil, err
+	}
 	if reviewVerifierSeam != nil {
 		return reviewVerifierSeam(ctx, account, run, repository)
 	}
@@ -324,6 +331,13 @@ func configuredCredentialsServiceURL(lc *localcfg.Config) string {
 // at all is refused rather than opened some other way, which is what keeps the
 // fallback this task removes from coming back through the default branch.
 func serviceReadProvider(ctx context.Context, env *cloudEnv, kind, repo, what string) (gitprov.Provider, error) {
+	// Before the service address is read or a token minted: a selection that
+	// fell back to the published shared config is refused, because this read
+	// sends the person's own ID token to the address that file names (F15,
+	// D3773).
+	if err := refuseSharedSelection(env.sel, "read"); err != nil {
+		return nil, err
+	}
 	serviceURL := configuredCredentialsServiceURL(env.lc)
 	if serviceURL == "" {
 		return nil, userErr("this installation has no credentials service (credentials_service is not published in this project's config), and %s with a token the service mints for you: a person's machine holds no GitHub App key to read one with. Ask the owner to opt this installation in to the credentials service and run fugaro update", what)

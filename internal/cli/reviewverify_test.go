@@ -711,3 +711,38 @@ func TestReviewHeadIgnoresTheEnvironmentsForgeRoot(t *testing.T) {
 		t.Fatalf("%d reads of the package's own root, want 1", forge.calls())
 	}
 }
+
+// TestReviewVerifyRefusesTheSharedConfig: the review-verify reads send the
+// launcher's own ID token to the address the selected config names -- the
+// pull request's head through the read mint, a fix round's verdict through the
+// verifier -- so a project selected from the published shared config is refused
+// by T6's helper before any address is read: the bucket-editable file is the
+// whole of where the token would go (F15, D3773). A selection this machine owns
+// reads as it always did.
+func TestReviewVerifyRefusesTheSharedConfig(t *testing.T) {
+	env := reviewHeadEnv(t, "https://creds.example.invalid")
+	env.sel = localcfg.Selection{Name: "aurora", From: "shared config"}
+
+	_, err := serviceReadProvider(t.Context(), env, gitprov.KindGitHub, "acme/app", reviewHeadRead)
+	if err == nil {
+		t.Fatal("a head read for a project selected from the shared config was not refused")
+	}
+	if ExitCode(err) != ExitUserError {
+		t.Errorf("exit %d, want %d (a refusal, not an outage): %v", ExitCode(err), ExitUserError, err)
+	}
+	for _, want := range []string{"nothing was read", "shared config", "`--config <file>`"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal must carry %q: %v", want, err)
+		}
+	}
+	if strings.ContainsAny(err.Error(), "\r\n") {
+		t.Errorf("the refusal is not one line: %q", err.Error())
+	}
+	if n := len([]rune(err.Error())); n > maxMessageChars {
+		t.Errorf("the refusal is %d characters, over the %d a message gets: %q", n, maxMessageChars, err.Error())
+	}
+
+	if _, err := reviewVerifier(t.Context(), env, "acct", "20260926-221530-a1b2", "acme/app"); err == nil || ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "shared config") {
+		t.Errorf("the verifier was not refused for a project selected from the shared config: %v", err)
+	}
+}
