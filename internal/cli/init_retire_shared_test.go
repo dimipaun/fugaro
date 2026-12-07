@@ -983,9 +983,8 @@ func callsHave(calls [][]string, sub string) bool {
 // the launch scope resolves a run's slug with, and the repository itself is not
 // gone.
 //
-// The switch is the drop's gate, exactly as it is for the root's own workflow
-// set: a switch-off installation still plans those jobs, so a row of them names
-// a job its deployment holds.
+// The drop is unconditional: every repository root plans no per-repository job
+// (J5d-a), so a row of one names a job no deployment holds.
 func TestRetireForgetsTheRetiredReposCredentialsRows(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	vars := []byte(`{"credentials_service":{"url":"https://creds.invalid","job_accounts":[
@@ -1024,9 +1023,6 @@ func TestRetireForgetsTheRetiredReposCredentialsRows(t *testing.T) {
 			"github/acme/webapp/api": "base",
 		},
 	}
-	if !infra.ProjectJobModelSwitchOn(switched) {
-		t.Fatal("the fixture's config does not switch the job model, so the drop this test is about would never run")
-	}
 	var doc struct {
 		CredentialsService struct {
 			URL  string                 `json:"url"`
@@ -1042,18 +1038,5 @@ func TestRetireForgetsTheRetiredReposCredentialsRows(t *testing.T) {
 	}
 	if doc.CredentialsService.URL != "https://creds.invalid" {
 		t.Errorf("the drop lost another member of the block: url is %q", doc.CredentialsService.URL)
-	}
-	// A switch-off installation keeps every row it has: its root still plans
-	// those jobs, so a row of them names a job its deployment holds.
-	off := &localcfg.Config{
-		Name:       "aurora",
-		GCPProject: "proj-1234",
-		Repos:      map[string]localcfg.Repo{"acme/webapp": {Provider: "github", Workflows: []string{"api"}}},
-	}
-	if infra.ProjectJobModelSwitchOn(off) {
-		t.Fatal("the switch-off fixture switches the job model")
-	}
-	if got := run(t, off, "acme/webapp"); !slices.Equal(got, vars) {
-		t.Errorf("a switch-off installation's table changed:\n%s", got)
 	}
 }
