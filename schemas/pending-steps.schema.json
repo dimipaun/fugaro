@@ -80,7 +80,7 @@
               "key": {
                 "type": "string",
                 "minLength": 1,
-                "description": "The setting key as `fugaro settings` spells it (`image_catalog.entries.*.name`, `layer.defaults.agent.auth`), or a resource type (`image`, `repo`, `workspace`). The table in internal/apply/steps.go is what turns it into the steps the entry names."
+                "description": "The setting key as `fugaro settings` spells it (`image_catalog.entries.*.name`, `layer.defaults.agent.model`), or a resource type (`image`, `repo`, `workspace`). The table in internal/apply/steps.go is what turns it into the steps the entry names."
               }
             }
           }
