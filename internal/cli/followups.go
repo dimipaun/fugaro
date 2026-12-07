@@ -421,6 +421,14 @@ func followUpsRepoSpec(lc *localcfg.Config, repo, kind string, getenv func(strin
 // through -- and opens the provider with it. Either way the value reaches the
 // provider opened below and nothing else.
 func followUpsProvider(ctx context.Context, env *cloudEnv, repo, kind string, warn io.Writer, stdinTerminal bool) (gitprov.Provider, error) {
+	// The parent pull request is read with a token minted at the address the
+	// selected config names (repoServiceURL, below): a project selected from
+	// the published shared config is refused before any address is read, so
+	// the person's ID token never goes where a bucket writer pointed it (F15,
+	// D3773).
+	if err := refuseSharedSelection(env.sel, "read"); err != nil {
+		return nil, err
+	}
 	if agentMarker(os.Getenv, stdinTerminal) != "" && configuredCredentialsServiceURL(env.lc) != "" {
 		return openFollowUpsServiceProvider(ctx, env, kind, repo)
 	}

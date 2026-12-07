@@ -83,6 +83,13 @@ type enrolledIn struct {
 	// LC is this machine's local config: the repositories it lists, and the
 	// project it selects.
 	LC *localcfg.Config
+	// Sel is how LC was selected, and the read's share of the shared-config
+	// refusal (F15, D3773): this read mints the operator's own Google ID token
+	// at the address the config publishes, so a caller whose project came from
+	// the published shared config passes that selection here and the read
+	// refuses it. Zero for a caller whose config a machine owns -- update, its
+	// --check and the job-model migration all read an installation checkout.
+	Sel localcfg.Selection
 	// Layer is the project layer the run already read, which every
 	// repository's fugaro.yaml is parsed over so that the parse makes no
 	// bucket read of its own (R13). Nil is no layer, or a caller that read

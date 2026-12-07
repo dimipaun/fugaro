@@ -217,7 +217,7 @@ func readEnrolledRepos(ctx context.Context, in enrolledIn) ([]repoView, []string
 		input.Repos = append(input.Repos, repofiles.Listed{Repo: enrolledRepoName(name), Provider: r.Provider})
 	}
 	slices.SortFunc(input.Repos, func(a, b repofiles.Listed) int { return strings.Compare(repoSortKey(a.Repo), repoSortKey(b.Repo)) })
-	read, patterns, err := repofiles.Read(ctx, input, enrolledReadOpener(&cloudEnv{lc: in.LC}))
+	read, patterns, err := repofiles.Read(ctx, input, enrolledReadOpener(&cloudEnv{lc: in.LC, sel: in.Sel}))
 	if err != nil {
 		// The reader's one error is the caller's own cancellation, and a stage
 		// with no list must not converge on nothing: it is returned as no list
@@ -511,5 +511,5 @@ func borrowedAppID(env *cloudEnv, repo, appID string) *cloudEnv {
 	r := cp.Repos[key]
 	r.GitHubAppID = appID
 	cp.Repos[key] = r
-	return &cloudEnv{lc: &cp}
+	return &cloudEnv{lc: &cp, sel: env.sel}
 }

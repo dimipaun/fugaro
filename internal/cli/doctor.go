@@ -617,7 +617,7 @@ func runDoctor(cmd *cobra.Command, cloudOpts cloudOptions, dir string, pluginOnl
 	// D3013), are all read off C1's enrolled list -- and one read answers all
 	// three: the list is a read of every enrolled repository, and a second one
 	// would read each of them twice for the same facts.
-	repoViews, _ := enrolledRepos(theUpdateLeavesTheRemoval(ctx), enrolledIn{LC: lc, ExtraPaths: repoNoticeExtra})
+	repoViews, _ := enrolledRepos(theUpdateLeavesTheRemoval(ctx), enrolledIn{LC: lc, Sel: sel, ExtraPaths: repoNoticeExtra})
 	o.Checks = append(o.Checks, doctorRepoNoticeChecks(repoViews)...)
 	// And the version a default branch still writes its fugaro.yaml at, while
 	// the window that version is inside is open (CV2, D3423), off the same read.
