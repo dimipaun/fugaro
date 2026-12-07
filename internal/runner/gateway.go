@@ -303,13 +303,16 @@ var metadataClient = &http.Client{Timeout: 10 * time.Second}
 
 // modelAuth is the run's answer to which auth its model path takes: the
 // credentials service's review class when the run is a review class run
-// (reviewClassRun), and its own configuration's auth otherwise (O1, D143,
-// D893 (c)).
+// (reviewClassRun), a local run's own file's auth (the exec hold below), and
+// its own configuration's auth otherwise (O1, D143, D893 (c)).
 //
 // It is an accessor and not a rewrite of r.cfg.Agent.Auth: the configuration is
-// what the repository wrote, and the record's cost basis (runstore.ModelBasis)
-// and the account walk (accountWalkApplies) read the field, so a class that
-// moved it would move those with it.
+// what the repository wrote — and, on every ref a run reads, what the
+// resolution dropped the retired keys from (D3762), so a cloud run's answer is
+// the vertex arm's whatever its file says. The one thing it adds is the exec
+// hold (R8, D3764): a local `fugaro exec` run authenticates exactly as on main,
+// so its own file's auth is read from the document's bytes (rawAuth) rather
+// than from the config the drop left.
 //
 // The class is spelled cascade because every arm it needs already exists for
 // that auth, and none of them is a credential of the job's: a cascade run
@@ -330,6 +333,15 @@ func (r *run) modelAuth() string {
 	}
 	if r.reviewClassRun() {
 		return config.AuthCascade
+	}
+	if r.d.Local && r.rawAuth != "" {
+		// The exec hold (R8, D3764): a local `fugaro exec` run authenticates
+		// exactly as on main, from the auth its file writes — read from the
+		// document's own bytes (rawAuth), because the resolution drops the key
+		// on every ref (D3762). A local file that writes none is a Vertex run
+		// on the developer's own credentials, which is what cfg.Agent.Auth
+		// holds once the drop is done. A cloud run reads neither (RA10, R1).
+		return r.rawAuth
 	}
 	return r.cfg.Agent.Auth
 }
@@ -454,21 +466,16 @@ func (r *run) vertexThroughService() bool {
 }
 
 // vertexNamedByTheFile reports whether the file this run resolved writes
-// agent.auth itself, which is the unmigrated repository whose Vertex calls are
-// the job's own (vertexThroughService). A file that writes none gets X2's
-// default, and its models are the routing table's. A run with no resolution is
-// a fixture built from a configuration directly, read as the file's own, which
-// is what every such fixture means.
+// agent.auth itself, which was the unmigrated repository whose Vertex calls are
+// the job's own (vertexThroughService). Release 2 drops the key on every ref a
+// run reads (D3762), so a real resolution never names it any more: the branch
+// file that still writes it goes the way a file without it goes, to the
+// credentials service (F4, F22), and the note of what it wrote is what a person
+// reads (noteRetired). A run with no resolution is a fixture built from a
+// configuration directly, read as the file's own, which is what every such
+// fixture means.
 func (r *run) vertexNamedByTheFile() bool {
-	if r.cfgRes == nil {
-		return true
-	}
-	for _, n := range r.cfgRes.Retired {
-		if n.Path == "agent.auth" {
-			return true
-		}
-	}
-	return false
+	return r.cfgRes == nil
 }
 
 // vertexServedByTheService reports whether this run's Vertex calls are the
@@ -1643,7 +1650,11 @@ func (r *run) checkBudget(ctx context.Context) error {
 	// serves it — is the one said (noAuthRefusal), rather than here as a Vertex
 	// budget.
 	if r.d.Local {
-		if auth := r.cfg.Agent.Auth; auth == "vertex" && s.Mode == "enforce" && !r.vertexServedByTheService() {
+		// The file's own auth, held by the exec hold (R8, D3764): read through
+		// modelAuth so a local file that writes `oauth` or `api-key` is not
+		// read as a Vertex run just because the resolution dropped the key
+		// (D3762).
+		if auth := r.modelAuth(); auth == "vertex" && s.Mode == "enforce" && !r.vertexServedByTheService() {
 			return errors.New(VertexBudgetRefusal)
 		}
 	} else if s.Mode == "enforce" && r.vertexNamedByTheFile() && !r.vertexServedByTheService() {
