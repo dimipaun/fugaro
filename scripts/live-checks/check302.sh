@@ -476,7 +476,7 @@ guard_release() {
 # your terminal, and a phase that cannot ask for it has nothing to ask about.
 guard_terminal() {
   if [ ! -t 0 ]; then
-    fact terminal FAIL "this check's standard input is not a terminal, and the phase's one confirmation is typed there: a step that starts a daemon or stops one is never taken by a piped answer, and 'fugaro orchestrator import' refuses a run with no person at the terminal for the same reason"
+    fact terminal FAIL "this check's standard input is not a terminal, and the phase's one confirmation is typed there: a step that starts a daemon or stops one is never taken by a piped answer"
     stop "standard input is not a terminal: run '$PROG $PHASE' in your own terminal (the confirmation is one word, typed)"
   fi
   fact terminal PASS "this check's standard input is a real terminal, so the one confirmation each phase asks for reaches a person, and nothing below it happens before you type the word"
