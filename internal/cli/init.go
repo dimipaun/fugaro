@@ -5371,6 +5371,16 @@ func (r *initRun) writeConfig(ctx context.Context, lc *localcfg.Config, spec inf
 	// person to write this value by hand, because there is no way for them to
 	// know it (Cloud Run's URL carries the project number).
 	next.CredentialsService = credentialsServiceBlock(outs.CredentialsService)
+	// And the block's one local fact, which no output carries (T13 of
+	// docs/credentials-identity-repo): the time this machine first deployed a
+	// service that signs the repository claim. The outputs name the service's
+	// address and nothing about when it began signing, so a block rebuilt from
+	// them alone would date the deploy again on every update — and the release
+	// that drops the repository table reads this as the claim's age, where a
+	// value that moves is the one thing it may not do (R1).
+	if next.CredentialsService != nil && lc.CredentialsService != nil {
+		next.CredentialsService.RepoClaimDeployedAt = lc.CredentialsService.RepoClaimDeployedAt
+	}
 	// The intake's own address, from the installation's own record too
 	// (docs/intake-standalone, D3770): the module's `intake` output carries the
 	// URL Cloud Run assigned the service, and this record is where `fugaro
