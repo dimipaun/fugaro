@@ -6689,8 +6689,7 @@ unit takes away code that runs at every login rather than adding it, and
 One unit per name, so --name removes the named one's unit and no --name
 the project's own; a unit of another name is left running. The daemon a
 unit starts serves every project this machine opts in, so removing one
-stops that daemon for all of them; `fugaro orchestrator install` writes
-the unit back.
+stops that daemon for all of them.
 
 Nothing else is touched: the project's orchestrator state, its lease and
 its audit log are in the database and not in the unit, `fugaro orchestrator
