@@ -50,6 +50,33 @@ repos:
   owner/repo-b: {}
 `
 
+// modelsWriteRoutedExtra is modelsWriteExtra plus the routing table the dry
+// run's unchanged case needs: a project that publishes a table reaches its
+// models by that table and by nothing else (R1), so the entry is what makes
+// `vendor/model-x` a model the file carries end to end — claimed, priced,
+// allowed and routed — and the add that names it a change that writes nothing.
+const modelsWriteRoutedExtra = modelsWriteExtra + `
+model_routing:
+  - match: vendor/model-x
+    chain:
+      - {kind: provider, provider: openrouter, admit: [owner/repo-a]}
+`
+
+// modelsWritePinnedExtra is modelsWriteExtra plus the table a project whose own
+// checkout pins models has to carry: R22's rule is that every model a run can
+// call has an entry, so a project that routes by a table carries one for each
+// model modelsWriteRepoYAML pins, and an add of a model beside them is a change
+// the table's own checks pass.
+const modelsWritePinnedExtra = modelsWriteExtra + `
+model_routing:
+  - match: deepseek/deepseek-v4-flash
+    chain:
+      - {kind: provider, provider: openrouter, admit: [owner/repo-a]}
+  - match: claude-sonnet-5-5
+    chain:
+      - {kind: anthropic, admit: [owner/repo-a]}
+`
+
 // modelsWriteNoBudgetExtra is the same route with no budget block at all, for
 // the rule that an absent budget.allowed_models stays absent (D786).
 const modelsWriteNoBudgetExtra = `

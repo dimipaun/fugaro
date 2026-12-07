@@ -1101,7 +1101,7 @@ func TestDocsComputeBackendCIReachMatchesTheTree(t *testing.T) {
 		}
 	}
 	ci := readDoc(t, ".github/workflows/ci.yml")
-	if !strings.Contains(ci, "for r in installation firebase repo compute") {
+	if !strings.Contains(ci, "for r in installation firebase compute") {
 		t.Errorf(".github/workflows/ci.yml's terraform job no longer names compute in its root loop: %s's Global Constraint 3 says it does, and the plan's answer to the design's staged-workflow request rests on it", computeBackendPlan)
 	}
 	// A staged copy is the real file plus one word, so while one exists it is a
@@ -1129,7 +1129,7 @@ func TestDocsComputeBackendCIReachMatchesTheTree(t *testing.T) {
 		text string
 	}{
 		{25, "CI reaches all five"},
-		{32, "the job's `for r in installation firebase repo compute workspace; do` loop"},
+		{32, "the job's `for r in installation firebase compute workspace; do` loop"},
 	} {
 		lines := strings.Split(readDoc(t, "CONTRIBUTING.md"), "\n")
 		if want.line > len(lines) {

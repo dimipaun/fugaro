@@ -60,16 +60,17 @@ import (
 // **Why the repository and not the job.** The question is asked of the same
 // function the launch hands the execution's environment with, and with the
 // repository's own job -- the shape proxiedRepo's last question has, and the
-// same reader pair (repoServiceAuth and policyMode). The two answers are one:
-// an address this gate found is an address the execution is handed, and one it
-// did not is a run this launch would start without a credential. A shared
-// project job is served on the same switch a repository's own job is (B5.2),
-// and the question of which job this launch runs on is launchProjectJobFor's,
-// asked there and by the launch itself rather than a second time here.
+// same policy mode. The two answers are one: an address this gate found is an
+// address the execution is handed, and one it did not is a run this launch
+// would start without a credential. A shared project job is served on the same
+// switch a repository's own job is (B5.2), and the question of which job this
+// launch runs on is launchProjectJobFor's, asked there and by the launch itself
+// rather than a second time here.
 //
-// io.Discard is the reader's warning writer, the way contextReposRefusal's and
-// proxiedRepo's are: the launch reads the same two documents and words the one
-// warning such a read can report (repoServiceAuth).
+// The switch reads the project's routing table, not the repository's file: the
+// table is what tells a run its job mounts nothing and the service carries its
+// calls (R3, D3171), so this gate hands the table's own question the same empty
+// document read an unreadable checkout gets.
 func batchLaunchRefusal(ctx context.Context, env *cloudEnv, spec *task.Spec) error {
 	if launchBackend(env.be) != backend.CloudBatch {
 		return nil
@@ -77,12 +78,11 @@ func batchLaunchRefusal(ctx context.Context, env *cloudEnv, spec *task.Spec) err
 	if err := batchOptInLaunchRefusal(env.lc, spec); err != nil {
 		return err
 	}
-	auth := env.repoServiceAuth(ctx, spec)
-	if len(credentialsServiceLaunchEnv(env.lc, "", spec.Repo, auth, env.policyMode(ctx), false)) > 0 {
+	if len(credentialsServiceLaunchEnv(env.lc, "", spec.Repo, "", env.policyMode(ctx), false)) > 0 {
 		return nil
 	}
-	return userErr("a run of %s cannot be launched on cloud-batch: a Batch job mounts no secret at all, so the model credential this run's calls are made with has to come from the credentials service, and this installation's does not serve it (D3104, D3107). The service serves a repository where the installation carries it, that repository's record says a root of it was applied with the switch on, and its agent.auth is one the service serves -- agent.auth: cascade, or agent.auth: api-key or oauth under a project policy whose budget mode observes or enforces. Run '%s update' in your own terminal to deploy the service where the installation can carry it, then set agent.auth: cascade in %s's fugaro.yaml and run '%s update' in that repository's checkout to apply its root with the switch on -- or launch this repository's runs on the Cloud Run backend, where its job carries its own model credential ('%s backends use cloud-run')",
-		spec.Repo, selfCommand(), spec.Repo, selfCommand(), selfCommand())
+	return userErr("a run of %s on cloud-batch needs the credentials service, and this installation does not serve it: run '%s update' or use cloud-run",
+		spec.Repo, selfCommand())
 }
 
 // batchOptInLaunchRefusal is BR1's half of the gate above: the block's opt-in

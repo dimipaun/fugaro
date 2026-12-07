@@ -388,19 +388,31 @@ func edit(path, value string) LayerEdit {
 	return LayerEdit{Path: strings.Split(path, "."), Value: value}
 }
 
-func TestPlanModelsSetsTheAuthTheRepositoriesWrite(t *testing.T) {
+// TestPlanModelsProposesNoAuth: a repository's file that still writes agent.auth
+// is no vote for one. The key is retired and a layer refuses it (X2, F2), so the
+// plan writes no defaults.agent.auth and names none, whether the repositories
+// write it or the project's layer already carries it (R2).
+func TestPlanModelsProposesNoAuth(t *testing.T) {
 	app := repoAt(t, "acme/app", "agent:\n  auth: cascade\n  models:\n    background: claude-haiku-4-5\n")
 	web := repoAt(t, "acme/web", "agent:\n  auth: cascade\n")
 	c := planModels(t, Project{}, app, web)
-	checkEdits(t, c, []LayerEdit{
+	checkChange(t, c, []LayerEdit{
 		edit("defaults.agent.models.background", "claude-haiku-4-5"),
-		edit("defaults.agent.auth", "cascade"),
+	}, []string{
+		"acme/web: background Fugaro's default -> claude-haiku-4-5 (the project's)",
 	})
 
 	held := planModels(t, Project{Layer: layerOf(t, "defaults:\n  agent:\n    auth: vertex\n")}, app, web)
-	for _, e := range held.LayerEdits {
-		if strings.Join(e.Path, ".") == "defaults.agent.auth" {
-			t.Errorf("the project's own agent.auth was replaced: %+v", e)
+	for _, change := range []Change{c, held} {
+		for _, e := range change.LayerEdits {
+			if strings.Join(e.Path, ".") == "defaults.agent.auth" {
+				t.Errorf("the plan writes agent.auth: %+v", e)
+			}
+		}
+		for _, l := range change.Lines {
+			if strings.Contains(l, "agent.auth") {
+				t.Errorf("a line names agent.auth: %q", l)
+			}
 		}
 	}
 }

@@ -623,7 +623,8 @@
         "paths": [
           "docs/desktop-console/spec.md",
           "docs/generic-tool/spec.md",
-          "docs/design/v1.md"
+          "docs/design/v1.md",
+          "docs/console-styling/spec.md"
         ]
       }
     },

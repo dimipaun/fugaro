@@ -370,7 +370,14 @@ if args[:2] == ["artifacts", "repositories"] and args[2:3] == ["list"]:
             sys.exit(2)
         import re
         full = [n for n in full if re.search(filt[len("name~"):], n)]
-    for n in full:
+    # `artifacts repositories list --format='value(name)'` prints the SHORT id on
+    # the installed SDK: the real run of 2026-12-06 read `fugaro-base` for a
+    # repository whose full path the filter names. A fake that printed the full
+    # path (as this one did) hid a script that compared the two literally. The
+    # short name is the default here; FAKE_GCLOUD_REPO_LIST_FULL=yes keeps the
+    # full-path shape covered.
+    listed = full if os.environ.get("FAKE_GCLOUD_REPO_LIST_FULL") == "yes" else [n.rsplit("/", 1)[1] for n in full]
+    for n in listed:
         print(n)
     sys.exit(0)
 
@@ -1110,6 +1117,35 @@ test_repo_taken() {
   # delete either. Asserting only that nothing was created would stay green for
   # a Restore that deletes a repository the run never made.
   expect_absent "$(cat "$dir/logs/gcloud.calls")" "delete" "repository taken: nothing deleted — the repository is not this check's to remove"
+}
+
+# The repository list prints the SHORT id on the installed SDK (the real run of
+# 2026-12-06 read `fugaro-base`, not the full path its `--filter` regex names).
+# A probe that compared the two literally read a repository this run had just
+# made as "not there" and stopped at "no registry repository ... to build into":
+# this is the Red case for that, and the fake prints the short id by default.
+test_a_repository_answers_by_its_short_name() {
+  local dir=$work/repo-short
+  prepare "$dir"
+  run91 "$dir"
+  expect_status "$status" 0 "short repository name: the run"
+  expect_absent "$err" "no registry repository" "short repository name: the build is not stopped"
+  expect_contains "$out" "FACT restore-counts: PASS — services: 0, images: 0, repository: 0" \
+    "short repository name: the repository it made is gone"
+  expect_contains "$(cat "$dir/logs/gcloud.calls")" "repositories delete fugaro-chk91" \
+    "short repository name: the repository it made is deleted"
+}
+
+# And the full resource path is the same repository, not an unreadable answer:
+# FAKE_GCLOUD_REPO_LIST_FULL=yes keeps that shape covered.
+test_a_repository_answers_by_its_full_path_just_the_same() {
+  local dir=$work/repo-full
+  prepare "$dir"
+  run91 "$dir" FAKE_GCLOUD_REPO_LIST_FULL=yes
+  expect_status "$status" 0 "full repository path: the run"
+  expect_absent "$err" "no registry repository" "full repository path: the build is not stopped"
+  expect_contains "$out" "FACT restore-counts: PASS — services: 0, images: 0, repository: 0" \
+    "full repository path: the repository it made is gone"
 }
 
 test_happy_path() {
@@ -2168,6 +2204,8 @@ t test_doctor_failing_its_own_checks_is_not_a_stop
 t test_doctor_output_after_the_project_line_is_not_a_stop
 t test_service_taken
 t test_repo_taken
+t test_a_repository_answers_by_its_short_name
+t test_a_repository_answers_by_its_full_path_just_the_same
 t test_happy_path
 t test_warm_cold_start
 t test_error_page_is_not_a_cold_start

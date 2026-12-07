@@ -52,11 +52,14 @@ type call struct {
 // the tool_use id of the Task call a sub-agent's events belong to, which is
 // the parent_tool_use_id the stream marks them with; Usage is the assistant
 // event's message.usage, which is where a stage that never reaches its
-// result event (a yielded one) reports its tokens from.
+// result event (a yielded one) reports its tokens from. Text, when set, is a
+// text block the fake emits as its own assistant frame before the tool_use
+// frame, so a test can put the stream at a turn with no tool_use in flight.
 type toolEvent struct {
 	Name    string          `json:"name"`
 	ID      string          `json:"id"`
 	Parent  string          `json:"parent"`
+	Text    string          `json:"text"`
 	SleepS  float64         `json:"sleep_s"`
 	IsError bool            `json:"is_error"`
 	Input   json.RawMessage `json:"input"`
@@ -189,6 +192,18 @@ func main() {
 // carries it as parent_tool_use_id, the mark of a sub-agent's events.
 func emitTools(sid string, tools []toolEvent) {
 	for _, t := range tools {
+		// The fake splits a message that carries text and a tool_use into two
+		// frames -- the text, then the tool_use -- so a test can reach the
+		// turn's quiet point, as the real binary's per-content-block split
+		// does (U3).
+		if t.Text != "" {
+			emit(map[string]any{
+				"type": "assistant", "session_id": sid, "parent_tool_use_id": parentOf(t),
+				"message": map[string]any{"role": "assistant", "content": []any{
+					map[string]any{"type": "text", "text": t.Text},
+				}},
+			})
+		}
 		emit(toolStreamEvent(sid, t, true))
 	}
 	for _, t := range tools {
@@ -197,6 +212,16 @@ func emitTools(sid string, tools []toolEvent) {
 		}
 		emit(toolStreamEvent(sid, t, false))
 	}
+}
+
+// parentOf is an event's parent_tool_use_id: the Task call's id for a
+// sub-agent's events, and null on the main thread's, as the real stream
+// spells both.
+func parentOf(t toolEvent) any {
+	if t.Parent != "" {
+		return t.Parent
+	}
+	return nil
 }
 
 // toolStreamEvent is one tool_use assistant event (use true) or one
@@ -210,10 +235,7 @@ func toolStreamEvent(sid string, t toolEvent, use bool) map[string]any {
 	if id == "" {
 		id = "toolu_" + name
 	}
-	var parent any
-	if t.Parent != "" {
-		parent = t.Parent
-	}
+	parent := parentOf(t)
 	if use {
 		input := t.Input
 		if len(input) == 0 {
