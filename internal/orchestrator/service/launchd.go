@@ -19,12 +19,19 @@ import (
 // is the domain a launch agent is bootstrapped into.
 
 // launchdPlistTemplate is the unit's whole content. It is a fixed template with
-// the binary path substituted twice, the label, and the `--name` pair a named
-// orchestrator's plist carries, and nothing else: the program to run, and the
-// `--binary` argument the daemon compares the version at (O8's
+// the binary path substituted twice, the label, the `--name` pair a named
+// orchestrator's plist carries, and the log path, and nothing else: the program
+// to run, and the `--binary` argument the daemon compares the version at (O8's
 // orchestrator_version.go) — the same path both times, because the path the
 // unit re-runs is the one that survives a package manager's upgrade, and a
 // process's own os.Executable is the versioned path that upgrade deletes.
+//
+// `run --all` and not `run`: one unit serves every project of this machine that
+// opts in (its project config's `orchestrator_daemon`), so adding or removing a
+// project changes no unit — the daemon discovers the configs itself each cycle
+// and runs one loop per opted-in project. A named orchestrator's plist carries
+// `--all --name <name>`: the same daemon, one of the project's other
+// orchestrators on each project that opted in.
 //
 // KeepAlive is a plain true, and deliberately not a SuccessfulExit condition:
 // the daemon exits 0 on purpose when the binary at that path has moved on, and
@@ -34,6 +41,12 @@ import (
 //
 // ProcessType is Background so that the daemon is throttled with the machine's
 // other background work rather than counted as interactive.
+//
+// StandardOutPath and StandardErrorPath put the daemon's output in a file under
+// the person's own ~/Library/Logs: a unit with no log path is a daemon whose
+// lines launchd discards, which is how a restart loop (KeepAlive over a daemon
+// that exits at once) came to restart fifty thousand times with nothing
+// recorded anywhere.
 const launchdPlistTemplate = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -45,6 +58,7 @@ const launchdPlistTemplate = `<?xml version="1.0" encoding="UTF-8"?>
 		<string>{{binary}}</string>
 		<string>orchestrator</string>
 		<string>run</string>
+		<string>--all</string>
 {{name arguments}}		<string>--binary</string>
 		<string>{{binary}}</string>
 	</array>
@@ -54,6 +68,10 @@ const launchdPlistTemplate = `<?xml version="1.0" encoding="UTF-8"?>
 	<true/>
 	<key>ProcessType</key>
 	<string>Background</string>
+	<key>StandardOutPath</key>
+	<string>{{log}}</string>
+	<key>StandardErrorPath</key>
+	<string>{{log}}</string>
 </dict>
 </plist>
 `
@@ -72,14 +90,31 @@ func (launchd) Render(getenv func(string) string, binaryPath, name string) (Unit
 		return Unit{}, errors.New("$HOME is not set to an absolute path, so ~/Library/LaunchAgents cannot be found")
 	}
 	label := launchdLabel(name)
+	log := launchdLogPath(home, name)
 	text := strings.ReplaceAll(launchdPlistTemplate, "{{label}}", label)
 	text = strings.ReplaceAll(text, "{{name arguments}}", launchdNameArguments(name))
+	text = strings.ReplaceAll(text, "{{log}}", xmlText(log))
 	return Unit{
 		Platform: "launchd",
 		Name:     label,
 		Path:     filepath.Join(home, "Library", "LaunchAgents", label+".plist"),
 		Text:     strings.ReplaceAll(text, "{{binary}}", xmlText(binaryPath)),
+		LogPath:  log,
 	}, nil
+}
+
+// launchdLogPath is where one orchestrator's daemon output goes:
+// ~/Library/Logs/fugaro/orchestrator.log for the project's own orchestrator,
+// and orchestrator-<name>.log for a named one — one file per orchestrator, so
+// two units' lines are never interleaved in one file. The path is absolute
+// (launchd does not expand `~`), which is why it is built here from the home
+// Render already checked, and the installer creates the directory under it.
+func launchdLogPath(home, name string) string {
+	base := "orchestrator"
+	if name != "" {
+		base += "-" + name
+	}
+	return filepath.Join(home, "Library", "Logs", "fugaro", base+".log")
 }
 
 // launchdLabel is one orchestrator's launchd label: the project's own
@@ -120,6 +155,44 @@ func launchdNameArguments(name string) string {
 func xmlText(s string) string {
 	r := strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&quot;", "'", "&apos;")
 	return r.Replace(s)
+}
+
+// Status asks launchctl to print the label's service. A print that fails means
+// the label is not loaded — the same ordinary case Reload's bootout ignores —
+// so it is Loaded false and no error, and `fugaro doctor` has nothing to say
+// about a machine that never installed a unit.
+//
+// The two facts are read out of launchctl's own report: `state` says whether
+// the program is going, and `last exit code` is the status the previous run
+// ended with. A report this release cannot parse leaves the facts at their
+// zero values, which is the safe direction — a check that cannot read a line
+// reports nothing rather than a fault it cannot name.
+func (launchd) Status(ctx context.Context, u Unit) (Status, error) {
+	out, err := managerOutput(ctx, "launchctl", "print", launchdTarget(u))
+	if err != nil {
+		return Status{}, nil
+	}
+	return parseLaunchdStatus(out), nil
+}
+
+// parseLaunchdStatus reads the two facts out of one `launchctl print`: the
+// service's own state line, and the status the run before the last ended with.
+// It is a function of the text and not of the machine, so the parsing is
+// testable without a launchd.
+func parseLaunchdStatus(out string) Status {
+	st := Status{Loaded: true}
+	for _, line := range strings.Split(out, "\n") {
+		line = strings.TrimSpace(line)
+		switch {
+		case strings.HasPrefix(line, "state = "):
+			st.Running = strings.TrimPrefix(line, "state = ") == "running"
+		case strings.HasPrefix(line, "last exit code = "):
+			if n, err := strconv.Atoi(strings.TrimPrefix(line, "last exit code = ")); err == nil {
+				st.LastExit, st.ExitKnown = n, true
+			}
+		}
+	}
+	return st
 }
 
 // launchdDomain is the person's own login domain, the one a launch agent is

@@ -198,6 +198,7 @@ var settingsLabelRows = []settingsLabelRow{
 	{"locations.log_bucket", labelPlumbing, reasonLocations},
 	{"locations.rtdb", labelPlumbing, reasonLocations},
 	{"locations.secrets", labelPlumbing, reasonLocations},
+	{"orchestrator_daemon", labelPlumbing, "`fugaro setup` and `fugaro update` write it as they install or re-render the login unit: this machine's statement that this machine's one daemon drives this project"},
 	{"model_routing.*.chain.*.admit", labelPlumbing, reasonModelRouting},
 	{"model_routing.*.chain.*.kind", labelPlumbing, reasonModelRouting},
 	{"model_routing.*.chain.*.model", labelPlumbing, reasonModelRouting},

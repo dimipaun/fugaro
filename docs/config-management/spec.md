@@ -380,6 +380,7 @@ gives it a command — with the converge flag that changes it when the two doors
 | `model_routing.*.chain.*.provider` | — |
 | `model_routing.*.match` | — |
 | `name` | `--name` |
+| `orchestrator_daemon` | — |
 | `policy_generation` | — |
 | `region` | `--region` |
 | `registry` | — |

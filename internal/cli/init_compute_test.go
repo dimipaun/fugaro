@@ -558,6 +558,11 @@ func TestComputeStageGuardsDeletes(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := computeRig(t)
+			// The machine serves this project, so the login unit has nothing to
+			// do and the plan runs past it into the compute stage: an opt-in the
+			// config does not carry is a step of its own, and a step the plan
+			// still has to take is what a later stage's plan waits for.
+			optTheRigIn(t, r)
 			// The installation plans cleanly, so the run reaches the compute
 			// stage: the refusal below can only be that stage's.
 			r.setPlanAt(t, "installation")
@@ -765,6 +770,9 @@ func TestComputeStageHoldsItsGrantsToTheCover(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := computeRig(t)
+			// The opt-in of TestComputeStageGuardsDeletes's rig, for the same
+			// reason: the plan has to reach the compute stage.
+			optTheRigIn(t, r)
 			r.setPlanAt(t, "installation")
 			r.setPlanAt(t, "compute", jobsEditorChange("serviceAccount:"+infra.ReaperAccountID+"@"+initProject+".iam.gserviceaccount.com", []any{}))
 			fakeTerminal(t)
