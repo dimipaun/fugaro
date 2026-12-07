@@ -22251,8 +22251,8 @@ terminal: it reads the state's revision, upserts a docs-only probe item (`chk640
 `dimipaun/fugaro`, recipe `default`, rigor `small`, spec `forge-labels`, a brief asking for exactly one changed line
 in `docs/forge-labels/implementation-plan.md`; no cap is named, the gateway enforces it), computes the
 item's spec digest with `go run ./scripts/orchdigest` (through the state's own `Apply`, so it is the digest
-the daemon computes), and runs `fugaro orchestrator patch -f` on the approve patch, where **you** type the
-project's name: that typed confirmation is the approval, and the script neither types it nor goes around it.
+the daemon computes), and runs `fugaro orchestrator patch -f` on the approve patch: the approval lands at
+**your** terminal with no confirmation, and the script neither types one nor goes around it.
 It takes `--project` (default `fugaro`; `belong` is refused by name), `--suffix <word>` and `--dry-run`, refuses an agent's
 session, writes its patch files mode 0600 into a scratch directory it removes, and ends by printing the
 command above, to run once the daemon has launched the item (a few minutes).
