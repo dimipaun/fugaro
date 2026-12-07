@@ -3,9 +3,13 @@ package watch
 import (
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/budget"
+	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/credsvc"
+	"github.com/dimipaun/fugaro/internal/routing"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/safetext"
 )
@@ -166,7 +170,6 @@ type RunRow struct {
 	Verify     string
 	Models     string
 	Recipe     string // the run's recipe when not default
-	Auth       string
 	// Mode is the rigor mode the run resolved and From is the layer that won
 	// it (rigor-modes plan T1.7): the run writes the two from its own record
 	// (budget.AgentEntry.Mode and .From), so watch shows the same value the
@@ -191,7 +194,12 @@ type RunRow struct {
 	// the same "not recorded" the dash spells for Source.
 	Source   string
 	Fallback bool
-	Notional bool // auth is oauth: Spent is notional dollars
+	// Notional says Spent is a subscription's list price, not billed dollars.
+	// An older registry entry whose `auth` is `oauth` is notional; a new entry
+	// writes no auth, so the credential it is being served by and its source's
+	// kind answer instead (notionalRun). The row's `watch --json` member is
+	// always the mark "-", never this entry value.
+	Notional bool
 	Spent    budget.Micros
 	HasSpent bool
 	Age      time.Duration
@@ -317,6 +325,11 @@ type RunRow struct {
 	Paused    bool
 	ResumeAt  int64
 	ResumedBy string
+	// PauseReason is why the pause exists at all, stamped by MergePaused from
+	// the service's node (Pause.Reason): runstore.PauseReasonRequested for the
+	// pause a run's launcher asked for, and "" for every pause a refused
+	// credential ended. Display data, like the two members above it.
+	PauseReason string
 }
 
 // prNumberOf is the pull request number a registry entry's prUrl names, or 0
@@ -672,6 +685,73 @@ func sortRuns(runs []RunRow) {
 	})
 }
 
+// notionalRun reports whether a registry entry's spent dollars are a
+// subscription's list price rather than money. Only a call the credentials
+// service serves from a Claude OAuth account's token is billed to nobody; the
+// gateway settles every other call as real money, a call the service did not
+// answer included (internal/gateway's ledger, which reads a call as paid for
+// any tier but A) — and that is what a run whose model calls are its own
+// repository's is charged as, its auth taking the default (config.
+// DefaultAgentAuth, vertex).
+//
+// An entry an older image wrote says which it was itself, in the `auth` member
+// RA17 retired: `oauth` is the subscription and every other value it took is
+// not (D3763). A new entry writes none, and the member that answers for it is
+// the credential the credentials service served the run with (C1.19): the
+// service answers an OAuth account under the account's own name and a paid
+// credential under a name of its own family (paidCredential, whose own note has
+// the one that reads otherwise). The source cannot answer alone — a pool holds
+// tier A and tier B members together (credsvc's poolOfferingOf), so
+// `pool:<name>` is the same for both — and it is the stage's own: the runner
+// clears it with the stage's row, while the credential stays for the whole run
+// (runner's chainStage), so between stages a cascade run carries the credential
+// alone and the row would otherwise draw its whole spend as billed. A run whose
+// entry names no credential had no answer of the service's, and its spend is
+// money.
+func notionalRun(e budget.AgentEntry) bool {
+	if e.Auth != "" {
+		return e.Auth == "oauth"
+	}
+	if e.Credential == "" {
+		return false
+	}
+	return !paidSource(e.Source) && !paidCredential(e.Credential)
+}
+
+// paidSource reports whether a source's kind spends money per token: the three
+// kinds that are a key or a project's own GCP identity rather than a
+// subscription's token (routing's paidKind).
+func paidSource(source string) bool {
+	kind, _, _ := strings.Cut(source, ":")
+	switch routing.Kind(kind) {
+	case routing.KindAnthropic, routing.KindProvider, routing.KindVertex:
+		return true
+	}
+	return false
+}
+
+// paidCredential reports whether a credential's name is one the project pays
+// for per token: the project's Anthropic key, its provider key and the built-in
+// Vertex, whose names are their own document keys, and the two provider
+// families, whose names no Claude account may carry — their separator is a
+// doubled dash, which config.ClaudeAccountNameRE refuses.
+//
+// It is not the whole of the answer: a key credential a person declared under a
+// name of their own (config.KeyCredentialSecret, MC22) is served under that
+// bare name, at the tier of a paid key, and the entry carries nothing that
+// tells it from an account of the same name. Such a credential reads notional.
+func paidCredential(name string) bool {
+	switch {
+	case name == config.AnthropicSecret, name == config.ProviderKeySecret, name == config.CredentialVertex:
+		return true
+	case strings.HasPrefix(name, credsvc.RepoCredentialPrefix):
+		return true
+	case strings.HasPrefix(name, credsvc.ProjectProviderPrefix):
+		return true
+	}
+	return false
+}
+
 func runRow(slug, run string, e budget.AgentEntry, now time.Time) RunRow {
 	// The number is read off the URL the row shows, not off the entry's own
 	// text: a URL cleanURL refuses is one this view would not show either, and
@@ -679,9 +759,9 @@ func runRow(slug, run string, e budget.AgentEntry, now time.Time) RunRow {
 	prURL := cleanURL(e.PRURL)
 	r := RunRow{
 		Run: clean(unkey(run)), Slug: slug,
-		Title: dash(e.Title), Stage: dash(e.Stage), Verify: dash(e.Verify), Auth: dash(e.Auth),
+		Title: dash(e.Title), Stage: dash(e.Stage), Verify: dash(e.Verify),
 		Round:      "-",
-		Notional:   e.Auth == "oauth",
+		Notional:   notionalRun(e),
 		Spent:      nonneg(e.Spent),
 		HasSpent:   e.Spent != 0,
 		Halted:     clean(e.Halted),

@@ -169,24 +169,21 @@ func TestSelectionAndFold(t *testing.T) {
 	if !strings.Contains(s, "build the") {
 		t.Fatalf("the run is not listed:\n%s", s)
 	}
-	x.key("down") // onto acme/app's one run
-	if s = x.screen(); !strings.Contains(s, "▸ r1") {
-		t.Fatalf("down onto the run:\n%s", s)
+	if !strings.Contains(s, "▸ r1") { // the first run is selected by default
+		t.Fatalf("the first run is not selected:\n%s", s)
 	}
-	x.key("down") // onto the acme/lib header (not drawn: nothing marked)
-	x.key("down") // onto acme/lib's one run
+	x.key("down") // straight onto the next run, no repository header in between
 	if s = x.screen(); !strings.Contains(s, "▸ r2") {
 		t.Fatalf("down onto the next run:\n%s", s)
 	}
-	x.key("down") // at the end: stays
-	x.key("up")   // back onto the acme/lib header
+	// Space toggles the selected run's detail; nothing folds, so the row stays.
 	x.key("space")
-	if s = x.screen(); strings.Contains(s, "fix the o") {
-		t.Fatalf("fold:\n%s", s)
+	if s = x.screen(); !strings.Contains(s, "fix the o") {
+		t.Fatalf("space hid a row:\n%s", s)
 	}
-	x.key("up")
 	x.key("?")
-	if s = x.screen(); !strings.Contains(s, "kill the WHOLE PROJECT") || strings.Contains(s, "build the") {
+	if s = x.screen(); !strings.Contains(s, "kill the WHOLE PROJECT") ||
+		strings.Contains(s, "kill the selected repository") || strings.Contains(s, "build the") {
 		t.Fatalf("help:\n%s", s)
 	}
 	x.key("?")
@@ -195,40 +192,32 @@ func TestSelectionAndFold(t *testing.T) {
 	}
 }
 
-// Space on a run toggles only that run's detail, not the block's fold, and
-// does nothing while help covers the screen (design generic-tool §10.2).
+// Space on a run toggles only that run's detail, and does nothing while help
+// covers the screen (design generic-tool §10.2).
 func TestSpaceTogglesSelectedRunOnly(t *testing.T) {
 	x := newTM(t)
 	x.seed()
-	x.key("down") // onto acme/app's one run, r1
-	r1 := Cursor{Slug: "acme%2Fapp", Run: "r1"}
+	r1 := Cursor{Slug: "acme%2Fapp", Run: "r1"} // the first run, selected by default
 	if x.m.cur != r1 {
 		t.Fatalf("cursor = %+v, want %+v", x.m.cur, r1)
 	}
 	x.key("space")
-	if !x.m.expanded[r1] || x.m.collapsed["acme%2Fapp"] || len(x.m.expanded) != 1 {
-		t.Fatalf("expanded %v collapsed %v", x.m.expanded, x.m.collapsed)
+	if !x.m.expanded[r1] || len(x.m.expanded) != 1 {
+		t.Fatalf("expanded %v", x.m.expanded)
 	}
 	x.m.help = true
 	x.key("space")
 	if !x.m.expanded[r1] {
 		t.Fatal("space with help open changed the view")
 	}
-	x.m.help = false
-	x.key("up") // back onto the acme/app header
-	x.key("space")
-	if !x.m.collapsed["acme%2Fapp"] {
-		t.Fatal("space on a header did not fold")
-	}
 }
 
-// Space is a toggle: pressing it twice on the same row, run or header,
-// returns to where it started.
+// Space is a toggle: pressing it twice on the same run returns to where it
+// started.
 func TestSpaceTwicePerRowTogglesBack(t *testing.T) {
 	x := newTM(t)
 	x.seed()
-	x.key("down") // onto acme/app's one run, r1
-	r1 := Cursor{Slug: "acme%2Fapp", Run: "r1"}
+	r1 := Cursor{Slug: "acme%2Fapp", Run: "r1"} // the first run, selected by default
 	x.key("space")
 	if !x.m.expanded[r1] {
 		t.Fatal("first space did not expand the run")
@@ -236,15 +225,6 @@ func TestSpaceTwicePerRowTogglesBack(t *testing.T) {
 	x.key("space")
 	if x.m.expanded[r1] {
 		t.Fatal("second space on the same run must collapse its detail again")
-	}
-	x.key("up") // the acme/app header
-	x.key("space")
-	if !x.m.collapsed["acme%2Fapp"] {
-		t.Fatal("first space did not fold the header")
-	}
-	x.key("space")
-	if x.m.collapsed["acme%2Fapp"] {
-		t.Fatal("second space on the same header must unfold it again")
 	}
 }
 
@@ -284,14 +264,12 @@ func TestMoveAndSpaceFollowScroll(t *testing.T) {
 // expanded is keyed by Cursor, independent of the cursor's own position
 // (design: "expanded is the truth"); when a run disappears, its entry must
 // be pruned, not kept forever or resurrected if a later run reuses the id.
-// The cursor itself must fall back cleanly to the header that remains (one
-// row, in this repository, after the run goes) rather than get stuck on a
-// stale Cursor.
+// The cursor itself must fall back cleanly to a row that remains, not get
+// stuck on a stale Cursor.
 func TestExpandedPrunedWhenRunVanishes(t *testing.T) {
 	x := newTM(t)
-	x.seed()      // acme/app has run r1; acme/lib has run r2
-	x.key("down") // acme/app's run, r1
-	r1 := Cursor{Slug: "acme%2Fapp", Run: "r1"}
+	x.seed()                                    // acme/app has run r1; acme/lib has run r2
+	r1 := Cursor{Slug: "acme%2Fapp", Run: "r1"} // the first run, selected by default
 	if x.m.cur != r1 {
 		t.Fatalf("cur = %+v, want %+v", x.m.cur, r1)
 	}
@@ -299,21 +277,21 @@ func TestExpandedPrunedWhenRunVanishes(t *testing.T) {
 	if !x.m.expanded[r1] {
 		t.Fatal("not expanded")
 	}
-	// r1 finishes: the agents tree no longer lists it, but acme/app still
-	// has spend of its own, so its header stays (one row: the header only).
+	// r1 finishes: the agents tree no longer lists it, so the flat list has
+	// one row left (acme/lib's r2) and the cursor falls back to it.
 	x.upd(ev(SrcAgents, "/", `{"acme%2Flib":{"r2":`+agent("acme/lib", "fix the o", "")+`}}`, x.now))
 	if x.m.expanded[r1] {
 		t.Fatal("expanded entry for a vanished run must be pruned")
 	}
-	if x.m.cur.Slug != "acme%2Fapp" || x.m.cur.Run != "" {
-		t.Fatalf("cursor should fall back to the app header, got %+v", x.m.cur)
+	if x.m.cur != (Cursor{Slug: "acme%2Flib", Run: "r2"}) {
+		t.Fatalf("cursor should fall back to the remaining run, got %+v", x.m.cur)
 	}
 }
 
-// A project with no repositories, and one with a single repository that has
-// no runs (the header is the only row), must not panic and must leave the
-// cursor sane: regression coverage for a stale or zero/one-row cursor.
-func TestModelHandlesZeroThenOneRow(t *testing.T) {
+// A project with no runs has no rows: the cursor stays on the zero Cursor and
+// space does nothing, whether the project has no repositories or one with
+// spend but no runs. Regression coverage for a zero-row cursor.
+func TestModelHandlesZeroRows(t *testing.T) {
 	x := newTM(t)
 	x.upd(Update{Kind: UpdDay, Day: budget.Day(x.now), Now: x.now}) // no agents, no repos, no kill: zero rows
 	x.key("down")
@@ -322,59 +300,34 @@ func TestModelHandlesZeroThenOneRow(t *testing.T) {
 	if x.m.cur != (Cursor{}) {
 		t.Fatalf("cur = %+v, want the zero Cursor with no rows", x.m.cur)
 	}
-	x.upd(ev(SrcRepos, "/", `{"acme%2Fapp":{"spent":1000000}}`, x.now)) // one row: the header, no runs yet
-	x.key("down")                                                       // only row: stays
-	if x.m.cur.Slug != "acme%2Fapp" || x.m.cur.Run != "" {
-		t.Fatalf("cur = %+v, want the only header", x.m.cur)
-	}
-	x.key("space")
-	if !x.m.collapsed["acme%2Fapp"] {
-		t.Fatal("space on the only row (a header) must still fold it")
+	x.upd(ev(SrcRepos, "/", `{"acme%2Fapp":{"spent":1000000}}`, x.now)) // spend but still no runs: no row
+	x.key("down")
+	if x.m.cur != (Cursor{}) {
+		t.Fatalf("cur = %+v, want the zero Cursor with no run rows", x.m.cur)
 	}
 }
 
-func TestKillRepoThroughTheModel(t *testing.T) {
-	x := newTM(t)
-	x.seed()
-	x.key("down") // acme/app's run
-	x.key("down") // acme/lib
-	x.key("k")
-	if s := x.screen(); !strings.Contains(s, "kill repository acme/lib? y/Enter = yes") {
-		t.Fatalf("prompt:\n%s", s)
-	}
-	cmd := x.key("y")
-	if cmd == nil || !x.m.flow.InFlight() {
-		t.Fatal("y submits")
-	}
-	if !strings.Contains(x.screen(), "killing…") {
-		t.Fatalf("no killing line:\n%s", x.screen())
-	}
-	msg := cmd()
-	if len(x.execs) != 1 || x.execs[0].Kind != KillRepo || x.execs[0].Target.Slug != "acme%2Flib" || x.execs[0].Project != "aurora" {
-		t.Fatalf("exec %+v", x.execs)
-	}
-	x.m.Update(msg)
-	if x.m.flow.InFlight() {
-		t.Fatal("Done not called")
-	}
-	if s := x.screen(); !strings.Contains(s, "killing…") || !strings.Contains(s, "wrote") {
-		t.Fatalf("killing line stays until the stream shows it:\n%s", s)
-	}
-	// The stream delivers the switch: the line goes, and the killed
-	// repository's run carries the kill on its own row, with no banner.
-	x.upd(ev(SrcConfig, "/kill", `{"repos":{"acme%2Flib":{"on":true,"by":"me","at":1,"reason":"from fugaro watch"}}}`, x.now))
-	s := x.screen()
-	if strings.Contains(s, "killing…") || strings.Contains(s, "KILLED by me") || !strings.Contains(s, "killed") {
-		t.Fatalf("after the stream:\n%s", s)
+// The per-repository kill and resume keys are gone (D3704): k and r open no
+// prompt and write nothing, however many rows are selected. K stays.
+func TestKillRepoKeyIsGone(t *testing.T) {
+	for _, key := range []string{"k", "r"} {
+		x := newTM(t)
+		x.seed()
+		x.key("down")
+		x.key(key)
+		if x.m.flow.Active() || x.m.flow.InFlight() || len(x.execs) != 0 {
+			t.Fatalf("%q opened a prompt or wrote: active=%v execs=%+v", key, x.m.flow.Active(), x.execs)
+		}
 	}
 }
 
 func TestKillingLineTimesOut(t *testing.T) {
 	x := newTM(t)
 	x.seed()
-	x.key("k")
-	_, _ = x.m.Update(x.key("y")())
-	_ = x
+	x.key("K")
+	x.typeStr("aurora")
+	x.key("enter") // the reason prompt
+	_, _ = x.m.Update(x.key("enter")())
 	x.now = x.now.Add(6 * time.Second)
 	x.upd(Update{Kind: UpdTick, Now: x.now})
 	if strings.Contains(x.screen(), "killing…") {
@@ -569,13 +522,13 @@ func TestReadyForReviewSurvivesTheFilter(t *testing.T) {
 	}
 }
 
-func TestKeyMappingLowercaseRepoCapitalProject(t *testing.T) {
+func TestKeyMappingProjectOnly(t *testing.T) {
 	cases := []struct {
 		key  string
 		want string
 	}{
-		{"k", "kill repository acme/app?"}, {"K", "kill the WHOLE PROJECT"},
-		{"r", "resume repository acme/app. Type acme/app"}, {"R", "resume the WHOLE PROJECT aurora. Type aurora"},
+		{"K", "kill the WHOLE PROJECT"},
+		{"R", "resume the WHOLE PROJECT aurora. Type aurora"},
 	}
 	for _, c := range cases {
 		x := newTM(t)
@@ -609,27 +562,24 @@ func TestKillProjectNeedsNameThenReason(t *testing.T) {
 	}
 }
 
-// Blocks keep a stable order by name (design generic-tool G23): a spend
-// change while a prompt is open must not move acme/lib out from under the
-// cursor, the way a spend-ordered dashboard once would have.
+// Repositories keep a stable order by name (design generic-tool G23): a spend
+// change while a prompt is open must not disturb it. The prompt itself is
+// project-wide, so nothing re-targets.
 func TestSelectionSurvivesResortTUI(t *testing.T) {
 	x := newTM(t)
 	x.seed()
-	x.key("down") // acme/app's run
-	x.key("down") // acme/lib
-	x.key("k")
+	x.key("down") // the first run
+	x.key("K")
 	x.upd(ev(SrcRepos, "/", `{"acme%2Fapp":{"spent":6000000},"acme%2Flib":{"spent":90000000}}`, x.now))
 	if x.m.view.Repos[0].Slug != "acme%2Fapp" || x.m.view.Repos[1].Slug != "acme%2Flib" {
 		t.Fatalf("blocks must keep their order by name, not re-sort by spend: %+v", x.m.view.Repos)
 	}
-	cmd := x.key("y")
+	x.typeStr("aurora")
+	x.key("enter") // the reason prompt
+	cmd := x.key("enter")
 	cmd()
-	if len(x.execs) != 1 || x.execs[0].Target.Slug != "acme%2Flib" {
-		t.Fatalf("the key acted on %+v, not the repository selected when it was pressed", x.execs)
-	}
-	// And the cursor itself followed the repository, not the row.
-	if x.m.cur.Slug != "acme%2Flib" || x.m.cur.Run != "" {
-		t.Fatalf("cursor = %+v, want the acme/lib header", x.m.cur)
+	if len(x.execs) != 1 || x.execs[0].Kind != KillAll || x.execs[0].Project != "aurora" {
+		t.Fatalf("the prompt acted on %+v", x.execs)
 	}
 }
 
@@ -646,11 +596,13 @@ func TestKeysDisabledWhenStaleOrOffline(t *testing.T) {
 	// A prompt left open while the data goes stale does not submit.
 	y := newTM(t)
 	y.seed()
-	y.key("k")
+	y.key("K")
+	y.typeStr("aurora")
+	y.key("enter") // the reason prompt
 	y.now = y.now.Add(60 * time.Second)
 	y.upd(Update{Kind: UpdTick, Now: y.now})
-	if cmd := y.key("y"); cmd != nil || len(y.execs) != 0 {
-		t.Fatal("a y on stale data wrote")
+	if cmd := y.key("enter"); cmd != nil || len(y.execs) != 0 {
+		t.Fatal("an Enter on stale data wrote")
 	}
 }
 
@@ -658,8 +610,10 @@ func TestTUIViewerRefusalShown(t *testing.T) {
 	x := newTM(t)
 	x.out = func(Request) Outcome { return Outcome{Denied: true, Notice: budget.AdminDeniedText("aurora")} }
 	x.seed()
-	x.key("k")
-	x.m.Update(x.key("y")())
+	x.key("K")
+	x.typeStr("aurora")
+	x.key("enter") // the reason prompt
+	x.m.Update(x.key("enter")())
 	s := x.screen()
 	if !strings.Contains(s, "you are not a budget admin") || strings.Contains(s, "killing…") {
 		t.Fatalf("%s", s)
@@ -676,13 +630,15 @@ func TestHungOrPanickingExecFreesTheFlow(t *testing.T) {
 	defer close(release)
 	x.m.o.Exec = func(ctx context.Context, r Request) Outcome { <-release; return Outcome{} }
 	x.seed()
-	x.key("k")
-	msg := x.key("y")()
+	x.key("K")
+	x.typeStr("aurora")
+	x.key("enter") // the reason prompt
+	msg := x.key("enter")()
 	x.m.Update(msg)
 	if x.m.flow.InFlight() || !strings.Contains(x.screen(), "did not answer in time") {
 		t.Fatalf("a hung write wedged the flow:\n%s", x.screen())
 	}
-	x.key("k") // keys work again
+	x.key("K") // keys work again
 	if !x.m.flow.Active() {
 		t.Fatal("keys still refused after a hung write")
 	}
@@ -690,8 +646,10 @@ func TestHungOrPanickingExecFreesTheFlow(t *testing.T) {
 	z := newTM(t)
 	z.m.o.Exec = func(context.Context, Request) Outcome { panic("boom") }
 	z.seed()
-	z.key("k")
-	z.m.Update(z.key("y")())
+	z.key("K")
+	z.typeStr("aurora")
+	z.key("enter") // the reason prompt
+	z.m.Update(z.key("enter")())
 	if z.m.flow.InFlight() || !strings.Contains(z.screen(), "failed unexpectedly") {
 		t.Fatalf("a panic wedged the flow:\n%s", z.screen())
 	}
@@ -734,8 +692,7 @@ func TestScreenAppliesRunFacts(t *testing.T) {
 	var facts Facts
 	x.m.o.Facts = func() Facts { return facts }
 	x.seed()
-	x.key("down") // onto acme/app's one run, r1
-	x.key("space")
+	x.key("space") // expand the selected run, r1
 	if got := detailValue(x.screen(), "by"); got != "-" {
 		t.Fatalf("before the scan: by = %q, want the dash a run with nothing recorded shows", got)
 	}
@@ -889,8 +846,8 @@ func (s *syncBuf) Write(p []byte) (int, error) { s.mu.Lock(); defer s.mu.Unlock(
 func (s *syncBuf) String() string              { s.mu.Lock(); defer s.mu.Unlock(); return s.b.String() }
 
 // TestProgramSmoke runs the real tea.Program on a fake terminal against a
-// fake RTDB, a real Supervisor and the real Execute: the scripted keys kill a
-// repository, and q leaves with everything stopped.
+// fake RTDB, a real Supervisor and the real Execute: the scripted keys kill
+// the project, and q leaves with everything stopped.
 func TestProgramSmoke(t *testing.T) {
 	f := gcpfake.NewRTDB(t)
 	seed(f, budget.Day(t0), "r1")
@@ -932,20 +889,17 @@ func TestProgramSmoke(t *testing.T) {
 		}
 	}
 	waitFor("the first data", func() bool { return strings.Contains(out.String(), "t-r1") })
-	pw.Write([]byte("k"))
-	waitFor("the kill prompt", func() bool { return strings.Contains(out.String(), "kill repository lib? y/Enter = yes") })
-	pw.Write([]byte("y"))
+	pw.Write([]byte("K"))
+	pw.Write([]byte("aurora"))
+	waitFor("the kill prompt", func() bool { return strings.Contains(out.String(), "kill the WHOLE PROJECT") })
+	pw.Write([]byte("\r")) // confirm the project name
+	pw.Write([]byte("\r")) // submit the default reason
 	waitFor("the kill switch in the database", func() bool {
-		n, _ := f.Value("config/kill/repos/lib").(map[string]any)
+		n, _ := f.Value("config/kill/global").(map[string]any)
 		return n != nil && n["on"] == true && n["by"] == "tester@x.io"
 	})
-	waitFor("the killed flag from the stream", func() bool {
-		for _, l := range strings.Split(out.String(), "\n") {
-			if strings.Contains(l, "t-r1") && strings.Contains(l, "killed") {
-				return true
-			}
-		}
-		return false
+	waitFor("the PROJECT KILLED banner from the stream", func() bool {
+		return strings.Contains(out.String(), "PROJECT KILLED")
 	})
 	pw.Write([]byte("q"))
 	select {

@@ -118,6 +118,14 @@ type cloudEnv struct {
 	// residentService, and launch_identity.go's serviceConfig, the one place
 	// they are read). nil on every other path, whose config is its own.
 	launchService *localcfg.Config
+	// personResume is set by `fugaro resume` and nowhere else (resume.go): this
+	// launch is the pause's own launcher starting the run that continues it by
+	// hand. It decides two things and nothing more — the slip asks the manual
+	// resume route rather than the grant route, and the identity ticket carries
+	// no resume reference, which the ticket route admits to the orchestrator's
+	// class alone (D3189), because the caller's authority for this resume is
+	// the pause's own launcher rather than the class.
+	personResume bool
 }
 
 // openRecordBucket opens the bucket build records are read from. Tests
@@ -498,6 +506,11 @@ type resolveRunOptions struct {
 	// asJSON is the command's --json: a machine reading is never asked to
 	// choose, whatever the streams are.
 	asJSON bool
+	// noAsk refuses a name that matches several runs instead of asking which
+	// one is meant, whatever the streams are: `resume` asks for nothing and
+	// waits on no input (the no-prompt policy), so the numbered pick list that
+	// a person's terminal otherwise gets is never offered here.
+	noAsk bool
 	// activeOnly is `cancel`'s list-only reading (D1710): the candidates are
 	// the runs of the live feed alone — the seven-day window is not consulted —
 	// and the answer is the list, never a run, so the command that stops a run
@@ -632,7 +645,7 @@ func resolveRun(ctx context.Context, env *cloudEnv, ref string, o resolveRunOpti
 		return matches[0].Slug, matches[0].RunID, nil
 	}
 	cands := env.runCandidates(ctx, matches)
-	if term := stdinIsTerminal(o.in); !o.asJSON && term && writerIsTerminal(o.out) && agentMarker(os.Getenv, term) == "" {
+	if term := stdinIsTerminal(o.in); !o.noAsk && !o.asJSON && term && writerIsTerminal(o.out) && agentMarker(os.Getenv, term) == "" {
 		return o.pickRun(ref, cands)
 	}
 	return "", "", endingRefusal(ref, cands)

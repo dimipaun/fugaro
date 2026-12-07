@@ -11,6 +11,11 @@
 // fresh network namespace takes away — a loopback that is up, and the backing
 // services the entry's image declares, started in a state directory of that
 // fence's own — and then runs the child as the namespace's init.
+//
+// One narrowing exists and it is named: Options.KeepNetwork leaves the network
+// namespace alone for a child that cannot do its job without one, which is
+// provisioning's mise (its own namespace has no route at all, so `mise install`
+// cannot resolve — see the option).
 package fence
 
 import (
@@ -37,6 +42,15 @@ const EntryArg = "__fence"
 // still show the runner's processes.
 var unshareArgs = []string{"-Urnpf", "--mount-proc"}
 
+// keepNetworkArgs is unshareArgs with -n left out: the caller's own network
+// namespace, so the caller's routes, resolver and loopback, and its own PID
+// and mount namespaces all the same. The metadata server that a network
+// namespace of its own would cut is reachable from here — that IS the trade:
+// RS0 measured every unprivileged way to give a child a network of its own
+// that still reaches out and found none (docs/job-model/spike-rs0.md, A1 and
+// A2 need root), so egress and the metadata server come together.
+var keepNetworkArgs = []string{"-Urpf", "--mount-proc"}
+
 // Options is what a fence does for a child besides the namespaces.
 type Options struct {
 	// Services is the services list the entry's image declares
@@ -46,16 +60,37 @@ type Options struct {
 	// own loopback and the runner's services are on the other side of it.
 	// "" starts none.
 	Services string
+	// KeepNetwork runs the child in the caller's network namespace instead of
+	// one of its own. For the one process of a run that has to reach the
+	// network to do its job and reaches it no other way: provisioning's
+	// `mise install` (internal/runner, miseFence), which downloads the tools
+	// the job's image does not carry. Everything else the fence takes away is
+	// taken away still — the child has its own PID and mount namespaces, so
+	// the runner's processes and the environment the ticket lives in are not
+	// readable — and the one thing given back is the route to the metadata
+	// server, which is also the resolver (docs/checkout.md's residual).
+	//
+	// Refused together with Services, by the entry: the caller's network
+	// already carries the services the runner started there, and a second set
+	// started in it would fight them for the same ports.
+	KeepNetwork bool
 }
 
 // Argv returns the argv prefix that runs a child inside a fence; the caller
 // appends the child's own name and arguments, which the entry takes as the
 // program to run.
 func Argv(o Options) []string {
-	out := make([]string, 0, len(unshareArgs)+4)
+	flags := unshareArgs
+	if o.KeepNetwork {
+		flags = keepNetworkArgs
+	}
+	out := make([]string, 0, len(flags)+4)
 	out = append(out, "unshare")
-	out = append(out, unshareArgs...)
+	out = append(out, flags...)
 	out = append(out, self(), EntryArg)
+	if o.KeepNetwork {
+		out = append(out, optionKeepNetwork)
+	}
 	if o.Services != "" {
 		out = append(out, optionServices, o.Services)
 	}
@@ -77,6 +112,10 @@ func Namespaces() []string {
 
 const (
 	optionServices = "--services"
+	// optionKeepNetwork tells the entry that the network namespace it was
+	// given is the caller's, so there is nothing to bring up and no services
+	// of its own to start in it (Options.KeepNetwork).
+	optionKeepNetwork = "--keep-network"
 	// servicesScript is the program the base image ships for the backing
 	// services, the one the runner's own bootstrap start runs (provision.go).
 	servicesScript = "fugaro-services"
@@ -96,7 +135,7 @@ const (
 // Entry is the fence's first process. It never returns: on a successful run it
 // exits with the child's status, and it reports its own failures on stderr.
 func Entry(argv []string) int {
-	services, child, err := parseEntry(argv)
+	services, keepNetwork, child, err := parseEntry(argv)
 	if err != nil {
 		return fail(err)
 	}
@@ -109,8 +148,14 @@ func Entry(argv []string) int {
 	// repository that starts them itself then finds them already up rather
 	// than starting a second set nothing points at.
 	os.Setenv(servicesDirEnv, dir)
-	if err := loopbackUp(); err != nil {
-		return fail(err)
+	if !keepNetwork {
+		// Only a network namespace of this fence's own needs its loopback
+		// raised: under KeepNetwork this is the caller's, and it is up
+		// already — raising it needs CAP_NET_ADMIN in the namespace that owns
+		// it, which this user namespace has no business holding.
+		if err := loopbackUp(); err != nil {
+			return fail(err)
+		}
 	}
 	if services != "" {
 		os.Setenv(servicesEnv, services)
@@ -122,25 +167,30 @@ func Entry(argv []string) int {
 }
 
 // parseEntry splits the entry's own arguments from the child's command.
-func parseEntry(argv []string) (services string, child []string, err error) {
+func parseEntry(argv []string) (services string, keepNetwork bool, child []string, err error) {
 	for len(argv) > 0 && argv[0] != "--" {
 		switch argv[0] {
 		case optionServices:
 			if len(argv) < 2 {
-				return "", nil, fmt.Errorf("fence: %s needs a value", optionServices)
+				return "", false, nil, fmt.Errorf("fence: %s needs a value", optionServices)
 			}
 			services, argv = argv[1], argv[2:]
+		case optionKeepNetwork:
+			keepNetwork, argv = true, argv[1:]
 		default:
-			return "", nil, fmt.Errorf("fence: unknown argument %q", argv[0])
+			return "", false, nil, fmt.Errorf("fence: unknown argument %q", argv[0])
 		}
 	}
 	if len(argv) > 0 {
 		argv = argv[1:] // the -- separator
 	}
 	if len(argv) == 0 {
-		return "", nil, errors.New("fence: no command to run")
+		return "", false, nil, errors.New("fence: no command to run")
 	}
-	return services, argv, nil
+	if services != "" && keepNetwork {
+		return "", false, nil, fmt.Errorf("fence: %s and %s cannot be given together: this network already carries the runner's services", optionServices, optionKeepNetwork)
+	}
+	return services, keepNetwork, argv, nil
 }
 
 // startServices runs the image's own services script inside this fence. The

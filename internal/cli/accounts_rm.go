@@ -1321,7 +1321,7 @@ func accountsRmConverge(ctx context.Context, cmd *cobra.Command, lc *localcfg.Co
 	// block that claimed the node had dropped the account without reading it
 	// would be the one sentence this command may not print.
 	allow, carried, why := accountsRmNode(ctx, lc, plan.name)
-	accountsRmReport(cmd, lc, stages, plan, secret, allow, carried, why)
+	accountsRmReport(cmd, stages, plan, secret, allow, carried, why)
 	return chainSettle(cmd, lc, path, queued, names, stages)
 }
 
@@ -1372,7 +1372,7 @@ func accountsRmNode(ctx context.Context, lc *localcfg.Config, name string) (allo
 // rather than a silent "gone" — and the two states that would mean the removal
 // did not reach the installation (a node that still carries the account, a node
 // the reader could not reach) are named as what they are.
-func accountsRmReport(cmd *cobra.Command, lc *localcfg.Config, stages map[string]initflow.StageResult, plan accountsRmPlan, secret string, allow []string, carried bool, why string) {
+func accountsRmReport(cmd *cobra.Command, stages map[string]initflow.StageResult, plan accountsRmPlan, secret string, allow []string, carried bool, why string) {
 	w := cmd.OutOrStdout()
 	row := func(label, value, rest string) {
 		fmt.Fprintf(w, "%-10s%-18s%s\n", label, pluginwire.Printable(value), rest)
@@ -1399,7 +1399,6 @@ func accountsRmReport(cmd *cobra.Command, lc *localcfg.Config, stages map[string
 		row("secret", plan.name, plan.secretName+" kept, not deleted: "+accountsAddProfiles(plan.rest)+" still serves the account, so its value is untouched")
 	}
 	row("publish", "policy node", accountsRmPublishLine(plan, stages[initflow.Policy], allow, carried, why))
-	row("deploy", "jobs", accountsRmDeployLine(lc, plan, stages[initflow.Installation]))
 	fmt.Fprintln(w, accountsRmLastLine(plan))
 }
 
@@ -1424,30 +1423,6 @@ func accountsRmPublishLine(plan accountsRmPlan, st initflow.StageResult, allow [
 	return "accounts." + pluginwire.Printable(plan.name) + " is gone from the node while " + accountsAddProfiles(plan.rest) + " still lists it: run `fugaro update`"
 }
 
-// accountsRmDeployLine is what the installation stage did, the same way. The
-// job it names is the one this account's own entry in the job set was — one job
-// and one service account per (profile, provider, account) — and it is the job
-// the profile that lost the entry served, because the profiles that still list
-// the account keep theirs.
-func accountsRmDeployLine(lc *localcfg.Config, plan accountsRmPlan, st initflow.StageResult) string {
-	switch st.State {
-	case "":
-		return "not run: the stage reported no result"
-	case initflow.Changed:
-	default:
-		return string(st.State) + ": " + oneLine(st.Detail)
-	}
-	if plan.profile == "" {
-		return "no job: no profile served " + pluginwire.Printable(plan.name)
-	}
-	job := gcp.ProjectJobName(plan.profile, lc.Profiles[plan.profile].Provider, plan.name)
-	line := "- " + pluginwire.Printable(job) + " (and its service account)"
-	if len(plan.rest) > 0 {
-		line += "; " + accountsAddProfiles(plan.rest) + " still serves " + pluginwire.Printable(plan.name) + ", and its job stays"
-	}
-	return line
-}
-
 // accountsRmLastLine is the command's last line: the thing the owner does next,
 // which is nothing. It is a run and never an update, as add's is, and what it
 // says about the token is the half of D866 the owner needs after the fact:
@@ -1455,7 +1430,7 @@ func accountsRmDeployLine(lc *localcfg.Config, plan accountsRmPlan, st initflow.
 // until the token expires or they revoke it there.
 func accountsRmLastLine(plan accountsRmPlan) string {
 	if !plan.drop {
-		return fmt.Sprintf("Nothing else to run: %s no longer serves %s; %s still does, and its job, the account's secret and its allow_data_to are untouched.\n",
+		return fmt.Sprintf("Nothing else to run: %s no longer serves %s; %s still does, and the account's secret and its allow_data_to are untouched.\n",
 			pluginwire.Printable(plan.profile), pluginwire.Printable(plan.name), accountsAddProfiles(plan.rest))
 	}
 	return fmt.Sprintf("Nothing else to run: %s is gone from this installation (the token is not revoked at the provider).\n",

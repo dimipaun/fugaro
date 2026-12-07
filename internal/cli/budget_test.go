@@ -136,6 +136,41 @@ func TestShowSanitizesRegistryText(t *testing.T) {
 	}
 }
 
+// TestBudgetShowJSONCarriesNoAuth (RA17, D3763): the listing writes no `auth` on a
+// run's row, and an entry an older image wrote is still read -- it is listed,
+// with everything else it says. The member is `omitempty`, so a document
+// without it is the one the console already accepts, and an entry that still
+// carries it is not refused: what served a stage is the routing table's answer,
+// carried as `source`.
+func TestBudgetShowJSONCarriesNoAuth(t *testing.T) {
+	f := newBudgetFixture(t, "")
+	f.db.Set(budget.PathAgent(appSlug, "20261109-090000-aaaa"), map[string]any{
+		"repo": "acme/app", "workflow": "web", "title": "a run of an older image", "stage": "implement",
+		"auth": "oauth", "startedAt": time.Now().UnixMilli(), "updatedAt": time.Now().UnixMilli(),
+	})
+	out, _, err := execute(t, "budget", "show", "--all", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The rows are read as raw objects: a struct decode cannot tell an absent
+	// member from an empty one, and absent is what this pins.
+	var doc struct {
+		Running []map[string]any `json:"running"`
+	}
+	if err := json.Unmarshal([]byte(out), &doc); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if len(doc.Running) != 1 {
+		t.Fatalf("the entry an older image wrote was not listed:\n%s", out)
+	}
+	if got, ok := doc.Running[0]["auth"]; ok {
+		t.Errorf("a run's row names the auth %q: nothing writes it (D3763)", got)
+	}
+	if got := doc.Running[0]["stage"]; got != "implement" {
+		t.Errorf("the older entry's own stage reads %v, want the entry accepted whole", got)
+	}
+}
+
 // TestShowEndingsSpanTheRepositories pins the running blocks' ending rule over a
 // collision between two repositories: the blocks are one screen's listing, so
 // two runs that share their last four characters are told apart by the ending
@@ -1162,26 +1197,26 @@ func TestTUIAndCLIShareSetKill(t *testing.T) {
 		return out
 	}
 	// CLI kill, then reset, then the TUI's executor on the same node.
-	if _, _, err := execute(t, "budget", "kill", "--repo", "acme/app", "--reason", "looping"); err != nil {
+	if _, _, err := execute(t, "budget", "kill", "--all", "--reason", "looping"); err != nil {
 		t.Fatal(err)
 	}
-	viaCLI := shape(budget.PathKillRepo(appSlug))
-	f.db.Set(budget.PathKillRepo(appSlug), nil)
-	o := watch.Execute(context.Background(), db, watch.Request{Kind: watch.KillRepo, Project: "aurora", Target: watch.Target{Slug: appSlug, Name: "acme/app"}, Reason: "looping"}, "someone@example.com")
+	viaCLI := shape(budget.PathKillGlobal)
+	f.db.Set(budget.PathKillGlobal, nil)
+	o := watch.Execute(context.Background(), db, watch.Request{Kind: watch.KillAll, Project: "aurora", Reason: "looping"}, "someone@example.com")
 	if !o.Written {
 		t.Fatalf("%+v", o)
 	}
-	if viaTUI := shape(budget.PathKillRepo(appSlug)); !reflect.DeepEqual(viaCLI, viaTUI) {
+	if viaTUI := shape(budget.PathKillGlobal); !reflect.DeepEqual(viaCLI, viaTUI) {
 		t.Fatalf("CLI wrote %v, TUI wrote %v", viaCLI, viaTUI)
 	}
 	// Resume, both ways, ends in the same node too.
-	if _, _, err := execute(t, "budget", "resume", "--repo", "acme/app", "--reason", "ok"); err != nil {
+	if _, _, err := execute(t, "budget", "resume", "--all", "--reason", "ok"); err != nil {
 		t.Fatal(err)
 	}
-	viaCLI = shape(budget.PathKillRepo(appSlug))
-	f.db.Set(budget.PathKillRepo(appSlug), map[string]any{"on": true, "by": "x", "at": 1})
-	watch.Execute(context.Background(), db, watch.Request{Kind: watch.ResumeRepo, Project: "aurora", Target: watch.Target{Slug: appSlug, Name: "acme/app"}, Reason: "ok"}, "someone@example.com")
-	if viaTUI := shape(budget.PathKillRepo(appSlug)); !reflect.DeepEqual(viaCLI, viaTUI) {
+	viaCLI = shape(budget.PathKillGlobal)
+	f.db.Set(budget.PathKillGlobal, map[string]any{"on": true, "by": "x", "at": 1})
+	watch.Execute(context.Background(), db, watch.Request{Kind: watch.ResumeAll, Project: "aurora", Reason: "ok"}, "someone@example.com")
+	if viaTUI := shape(budget.PathKillGlobal); !reflect.DeepEqual(viaCLI, viaTUI) {
 		t.Fatalf("resume: CLI wrote %v, TUI wrote %v", viaCLI, viaTUI)
 	}
 	// And the refusal is the same text.

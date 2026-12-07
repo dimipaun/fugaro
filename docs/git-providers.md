@@ -308,7 +308,7 @@ The full-run steps:
 3. **Run the task:**
    ```bash
    export FUGARO_BITBUCKET_TOKEN=…   # or FUGARO_GITHUB_APP_ID and FUGARO_GITHUB_APP_PRIVATE_KEY_FILE
-   export ANTHROPIC_API_KEY=…        # the sandbox's fugaro.yaml uses agent.auth: api-key
+   export ANTHROPIC_API_KEY=…        # the sandbox's fugaro.yaml runs its model calls on this key
    export FIXTURE_FAILS_FILE=/tmp/fugaro-fails   # the fixture declares it as a workflow secret
    fugaro exec --bucket file:///tmp/fugaro-bucket --task-file /tmp/task.json --provider bitbucket \
      --workdir /tmp/fugaro-work --state-dir /tmp/fugaro-state \

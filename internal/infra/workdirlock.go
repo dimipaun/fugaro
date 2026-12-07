@@ -47,10 +47,17 @@ func WorkdirLockPath(getenv func(string) string, project string) (string, error)
 	return filepath.Join(filepath.Dir(dir), WorkdirLockFile), nil
 }
 
+// repoRootName is the repository root's name in its workdir. Ground-rules UO6
+// took it out of the tree this binary ships (terraformRoots), and it is still
+// locked and still entered: the retirement reads the tree the release behind
+// left in that workdir, so a run that enters it holds its lock like any other.
+const repoRootName = "repo"
+
 // RootLockPath is the lock file of one named root of project: beside the tree
-// that root's run rebuilds, which is what makes two roots lock apart.
+// that root's run rebuilds — or, for the repository root, beside the workdir
+// the retirement enters — which is what makes two roots lock apart.
 func RootLockPath(getenv func(string) string, project, root string) (string, error) {
-	if !terraformRoots[root] {
+	if !terraformRoots[root] && root != repoRootName {
 		return "", fmt.Errorf("no Terraform root %q", root)
 	}
 	dir, err := InstallationWorkdir(getenv, project)

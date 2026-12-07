@@ -1,7 +1,7 @@
 version: 1
 project: sandbox
 git: { provider: bitbucket, base_branch: master }   # no reviewers: the sandbox must never notify a person
-agent: { auth: oauth, review_rounds: 1, max_budget_usd: 2 }
+agent: { review_rounds: 1, max_budget_usd: 2 }
 # The follow-up live check (docs/gcp-live-checklist.md, check 19) needs the
 # Bitbucket account_id of the person who posts its review comments. They add
 # it in the sandbox repository's own copy of this file, on master, with

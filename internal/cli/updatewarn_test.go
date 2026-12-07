@@ -16,7 +16,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/updatecheck"
 )
 
@@ -803,10 +802,9 @@ func updateWarnCmd(t *testing.T) (*cobra.Command, *bytes.Buffer) {
 
 // TestUpdateWarnsOnARepoBoundJob is M3's red step: a repository whose provider
 // the config resolves no shared job for still runs on its per-repository job,
-// and `fugaro update` must say so once, naming the shared project job that
-// replaces it — the profile R8 gives that provider, whose job S5 deploys. A
-// config that carries that profile is the state the warning exists to end, and
-// there it says nothing.
+// and `fugaro update` must say so once, naming the shared profile whose jobs
+// replace it — the profile R8 gives that provider. A config that carries that
+// profile is the state the warning exists to end, and there it says nothing.
 //
 // Mutation: dropping warnRepoBoundJobs from WarnUpdateAvailable leaves stderr
 // empty in the first case; dropping its cmd.Name() check prints the line for
@@ -820,8 +818,7 @@ func TestUpdateWarnsOnARepoBoundJob(t *testing.T) {
 	stderrIsTerminal = func(io.Writer) bool { return true }
 	t.Cleanup(func() { stderrIsTerminal = oldTTY })
 
-	want := repoBoundJobLine(repoBoundJob{Repo: "acme/app", Profile: "standard",
-		Job: gcp.ProjectJobName("standard", "github", "")})
+	want := repoBoundJobLine(repoBoundJob{Repo: "acme/app", Profile: "standard"})
 	cases := []struct {
 		name  string
 		extra string
@@ -858,8 +855,7 @@ func TestUpdateWarnsOnARepoBoundJob(t *testing.T) {
 // code with or without --strict, and nothing is said once the profile's job
 // serves the repository.
 func TestDoctorNamesTheSharedReplacement(t *testing.T) {
-	want := repoBoundJobLine(repoBoundJob{Repo: "acme/app", Profile: "standard",
-		Job: gcp.ProjectJobName("standard", "github", "")})
+	want := repoBoundJobLine(repoBoundJob{Repo: "acme/app", Profile: "standard"})
 	cases := []struct {
 		name  string
 		extra string

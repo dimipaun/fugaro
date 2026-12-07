@@ -76,9 +76,6 @@ type Project struct {
 	// the set not at all and names its drops for every repository whose file
 	// still writes them.
 	Migrated map[string]bool
-	// Auth is the agent.auth the owner chose where the repositories disagree
-	// (update --ask); empty leaves the planner's majority rule.
-	Auth string
 }
 
 // Caps is the budget database's cap nodes as update reads them, the shape the
