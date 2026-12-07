@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -91,6 +92,89 @@ func currentUnit(t *testing.T) service.Unit {
 	return u
 }
 
+// unitStdinNeverRead is a reader no orchestrator unit command may touch. The
+// tests that use it also make stdin a terminal, so a command that would ask a
+// typed word reads here; the read is the failure, because the policy is that
+// nothing asks (D1540).
+type unitStdinNeverRead struct {
+	t    *testing.T
+	read bool
+}
+
+func (r *unitStdinNeverRead) Read([]byte) (int, error) {
+	r.read = true
+	r.t.Errorf("the command read stdin, and no orchestrator unit command asks for input (D1540)")
+	return 0, io.EOF
+}
+
+// TestOrchestratorUnitCommandsAskNothing is O9's half of the no-prompt policy:
+// install, uninstall and status run to the end with a terminal-like stdin that
+// is never read, and install prints one line naming the file it wrote and the
+// command that undoes it — never a "⚠ CONFIRM", a "Type ... to confirm" or any
+// question. A coding agent's session is the same run (D3425): the unit is a
+// file under the person's own home and the session already runs code on that
+// machine, so nothing here is fenced to the owner's session — it just proceeds.
+func TestOrchestratorUnitCommandsAskNothing(t *testing.T) {
+	unitHome(t)
+	f := fakeUnitService(t)
+	terminal(t, true)
+	u := currentUnit(t)
+
+	install := &unitStdinNeverRead{t: t}
+	out, _, err := executeStdinReader(t, install, "orchestrator", "install")
+	if err != nil {
+		t.Fatalf("install at a terminal: %v\n%s", err, out)
+	}
+	if install.read {
+		t.Errorf("install read stdin:\n%s", out)
+	}
+	assertNoPrompt(t, out)
+	if n := strings.Count(out, "\n"); n != 1 {
+		t.Errorf("install printed %d lines, want the one naming the file and its undo:\n%s", n, out)
+	}
+	if !strings.Contains(out, u.Path) || !strings.Contains(out, "orchestrator uninstall") {
+		t.Errorf("install's line does not name the file and the command that undoes it:\n%s", out)
+	}
+	if len(f.reloads) != 1 {
+		t.Errorf("install reloaded the service manager %d times, want once: %v", len(f.reloads), f.reloads)
+	}
+
+	status := &unitStdinNeverRead{t: t}
+	out, _, err = executeStdinReader(t, status, "orchestrator", "status")
+	if err != nil {
+		t.Fatalf("status: %v\n%s", err, out)
+	}
+	if status.read || !strings.Contains(out, "is installed and current") {
+		t.Errorf("status read stdin or did not report the unit (read=%v):\n%s", status.read, out)
+	}
+	assertNoPrompt(t, out)
+
+	uninstall := &unitStdinNeverRead{t: t}
+	out, _, err = executeStdinReader(t, uninstall, "orchestrator", "uninstall")
+	if err != nil {
+		t.Fatalf("uninstall: %v\n%s", err, out)
+	}
+	if uninstall.read {
+		t.Errorf("uninstall read stdin:\n%s", out)
+	}
+	assertNoPrompt(t, out)
+	if !strings.Contains(out, u.Path) || !strings.Contains(out, "orchestrator install") {
+		t.Errorf("uninstall does not name the file it removed and the command that undoes it:\n%s", out)
+	}
+
+	// A coding agent's session (D3425): the same command, the same run.
+	agentSession(t)
+	session := &unitStdinNeverRead{t: t}
+	out, _, err = executeStdinReader(t, session, "orchestrator", "install")
+	if err != nil {
+		t.Fatalf("install in an agent's session: %v\n%s", err, out)
+	}
+	if session.read {
+		t.Errorf("install in an agent's session read stdin:\n%s", out)
+	}
+	assertNoPrompt(t, out)
+}
+
 // TestTheClosedStdinWorldHasNoLoginUnit: the harness's world isolates the XDG
 // directories, which is where Linux puts the unit, and macOS puts it under the
 // person's own home — so a world that isolates only the first would hand the
@@ -130,8 +214,7 @@ func TestTheClosedStdinWorldHasNoLoginUnit(t *testing.T) {
 func TestInstallWritesOnlyUnderTheUserHome(t *testing.T) {
 	dir := unitHome(t)
 	f := fakeUnitService(t)
-	typed(t)
-	out, _, err := executeStdin(t, "install\n", "orchestrator", "install")
+	out, _, err := execute(t, "orchestrator", "install")
 	if err != nil {
 		t.Fatalf("install: %v\n%s", err, out)
 	}
@@ -183,8 +266,7 @@ func TestInstallNamesTheCommandThatLoadsAUnitTheManagerRefused(t *testing.T) {
 	unitHome(t)
 	f := fakeUnitService(t)
 	f.reloadErr = errors.New("the manager refused")
-	typed(t)
-	out, _, err := executeStdin(t, "install\n", "orchestrator", "install")
+	out, _, err := execute(t, "orchestrator", "install")
 	if err == nil {
 		t.Fatalf("install succeeded although the manager refused to load the unit:\n%s", out)
 	}
@@ -227,7 +309,6 @@ func TestInstallUnitNamesANamedUnitInItsRecoveryCommand(t *testing.T) {
 func TestWindowsIsRefusedNamed(t *testing.T) {
 	unitHome(t)
 	f := fakeUnitService(t)
-	typed(t)
 	old := orchestratorGOOS
 	orchestratorGOOS = "windows"
 	t.Cleanup(func() { orchestratorGOOS = old })
@@ -236,7 +317,7 @@ func TestWindowsIsRefusedNamed(t *testing.T) {
 		{"orchestrator", "uninstall"},
 		{"orchestrator", "status"},
 	} {
-		out, _, err := executeStdin(t, "install\n", cmd...)
+		out, _, err := execute(t, cmd...)
 		if err == nil {
 			t.Fatalf("%v on windows succeeded:\n%s", cmd, out)
 		}
@@ -254,8 +335,7 @@ func TestWindowsIsRefusedNamed(t *testing.T) {
 func TestUninstallRemovesWhatInstallWrote(t *testing.T) {
 	unitHome(t)
 	f := fakeUnitService(t)
-	typed(t)
-	if _, _, err := executeStdin(t, "install\n", "orchestrator", "install"); err != nil {
+	if _, _, err := execute(t, "orchestrator", "install"); err != nil {
 		t.Fatal(err)
 	}
 	u := currentUnit(t)
@@ -308,8 +388,7 @@ func TestUninstallRemovesWhatInstallWrote(t *testing.T) {
 func TestUninstallLeavesTheFileWhenTheManagerRefusesToUnload(t *testing.T) {
 	unitHome(t)
 	f := fakeUnitService(t)
-	typed(t)
-	if _, _, err := executeStdin(t, "install\n", "orchestrator", "install"); err != nil {
+	if _, _, err := execute(t, "orchestrator", "install"); err != nil {
 		t.Fatal(err)
 	}
 	u := currentUnit(t)
@@ -337,7 +416,6 @@ func TestUninstallLeavesTheFileWhenTheManagerRefusesToUnload(t *testing.T) {
 func TestInstallRerendersAndRestartsAPreviousVersionUnit(t *testing.T) {
 	unitHome(t)
 	f := fakeUnitService(t)
-	typed(t)
 	u := currentUnit(t)
 	previous := "[Unit]\nDescription=Fugaro orchestrator (0.20.0)\n\n[Service]\nExecStart=/usr/local/bin/fugaro orchestrator run --binary /usr/local/bin/fugaro\n"
 	if err := os.MkdirAll(filepath.Dir(u.Path), 0o755); err != nil {
@@ -346,7 +424,7 @@ func TestInstallRerendersAndRestartsAPreviousVersionUnit(t *testing.T) {
 	if err := os.WriteFile(u.Path, []byte(previous), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	out, _, err := executeStdin(t, "install\n", "orchestrator", "install")
+	out, _, err := execute(t, "orchestrator", "install")
 	if err != nil {
 		t.Fatalf("install: %v", err)
 	}
@@ -368,12 +446,11 @@ func TestInstallRerendersAndRestartsAPreviousVersionUnit(t *testing.T) {
 func TestInstallIsIdempotent(t *testing.T) {
 	unitHome(t)
 	f := fakeUnitService(t)
-	typed(t)
 	u := currentUnit(t)
-	if _, _, err := executeStdin(t, "install\n", "orchestrator", "install"); err != nil {
+	if _, _, err := execute(t, "orchestrator", "install"); err != nil {
 		t.Fatal(err)
 	}
-	out, _, err := executeStdin(t, "install\n", "orchestrator", "install")
+	out, _, err := execute(t, "orchestrator", "install")
 	if err != nil {
 		t.Fatalf("the second install: %v", err)
 	}
@@ -427,8 +504,7 @@ func TestInstallUnitPointsAtTheStableBinaryPath(t *testing.T) {
 
 	unitHome(t)
 	fakeUnitService(t)
-	typed(t)
-	if _, _, err := executeStdin(t, "install\n", "orchestrator", "install"); err != nil {
+	if _, _, err := execute(t, "orchestrator", "install"); err != nil {
 		t.Fatal(err)
 	}
 	u := currentUnit(t)

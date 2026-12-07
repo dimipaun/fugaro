@@ -6418,11 +6418,10 @@ others running, so a machine may keep the project's own orchestrator and
 any number of named ones side by side (D3206, D3207); `fugaro update`
 writes the project's own and never touches a named one.
 
-A unit is code that runs at every login, so this command asks you to type
-the word install at a real terminal, has no flag that stands in for it,
-and refuses in a coding agent's session. Running it yourself, without the
-marker, is the way to do it: whoever can do that can write the file by
-hand anyway.
+It asks nothing. The unit is a file under your own home, and whoever can
+run this can write it by hand, so a typed word would keep nothing out; a
+coding agent's session runs it like any other command. The one line it
+prints names the unit it wrote or re-rendered and how to undo it.
 
 Usage: `fugaro orchestrator install`
 
@@ -6678,8 +6677,7 @@ Remove the login unit that runs the daemon
 Unload the login unit and delete its file, so the daemon stops being
 started at login and stops being restarted. It asks nothing: removing the
 unit takes away code that runs at every login rather than adding it, and
-`fugaro orchestrator install` writes it back after its own typed
-confirmation.
+`fugaro orchestrator install` writes it back, asking nothing too.
 
 One unit per orchestrator, so --name removes the unit of one of the
 project's named orchestrators and no --name removes the project's own;
