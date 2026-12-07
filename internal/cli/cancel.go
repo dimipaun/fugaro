@@ -757,17 +757,15 @@ func cancelPauseServiceURL(ctx context.Context, o cloudOptions) (string, error) 
 // pauseRouteServiceURL answers the installation's credentials service address
 // from the selected project's own config file, the read the designation makes
 // and for the same reason: the address is where a person's own Google ID token
-// goes, and the config published to the runs bucket is one anyone who can write
-// that bucket may edit. A selection that fell back to it is refused by name,
-// and `verb` — "cancelled", "paused" — is what did not happen when there is no
-// address to reach at all.
+// goes. A selection that fell back to the published shared config is not
+// refused for it — selectProject fences the address instead
+// (verifyInstallationServiceAddress, service_fence.go) — and `verb` —
+// "cancelled", "paused" — is what did not happen when there is no address to
+// reach at all.
 func pauseRouteServiceURL(ctx context.Context, o cloudOptions, verb string) (string, error) {
-	sel, lc, err := selectProject(ctx, o)
+	_, lc, err := selectProject(ctx, o)
 	if err != nil {
 		return "", err
-	}
-	if sel.From == "shared config" {
-		return "", userErr("nothing was %s: the shared config is bucket-editable and routes your token; select the owner's config with `--config <file>`", verb)
 	}
 	raw := configuredCredentialsServiceURL(lc)
 	if raw == "" {

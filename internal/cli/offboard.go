@@ -180,19 +180,16 @@ func userOffboard(cmd *cobra.Command, o cloudOptions, email string) error {
 	if err != nil {
 		return err
 	}
-	sel, lc, err := selectProject(ctx, o)
+	_, lc, err := selectProject(ctx, o)
 	if err != nil {
 		return err
 	}
-	// Before the database is opened, the IAM revoked, the roster read or the
-	// intake reached: the shared config is bucket-editable, and this command
-	// sends the admin's own Google ID token to the intake address it reads out
-	// of the selected config (F13, D3772). A selection that fell back to the
-	// published file is refused here, so nothing is written on the way to a
-	// refusal.
-	if err := refuseSharedSelection(sel, "offboarded"); err != nil {
-		return err
-	}
+	// A selection that fell back to the published shared config is not refused:
+	// this command sends the admin's own Google ID token to the intake address
+	// it reads out of the selected config, and selectProject fences that
+	// address against the installation's own service instead
+	// (verifyInstallationServiceAddress, service_fence.go). Who may offboard is
+	// the roster's answer, below, not where the config came from.
 	// Before the database is opened: on a linked member a person is taken off
 	// the workspace, not off this project alone, and the workspace's door is
 	// `fugaro workspace user rm` (WU10, D2813, R11, R12).
