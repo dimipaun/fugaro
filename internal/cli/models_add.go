@@ -322,13 +322,12 @@ func modelsAddOpenRouterRoute(path string, lc *localcfg.Config, id, flag string,
 }
 
 // modelsAddCatalogPrices is whether the built-in catalog carries the model: the
-// fact that makes `fugaro models add <id>` the command a person who wants it
-// runs, with no price flags of its own (modelsAddPrice reads the entry the
-// catalog prices it at), whether the ID is one this command would take
-// (modelsAddRefuseID) and whether the route it needs is one it may write
-// (modelsAddOpenRouterRoute). A project whose table routes nothing reaching the
-// model can be fixed by that one command exactly when all three hold, which is
-// what the no-entry refusal points at.
+// fact that makes `fugaro models add <id>` the command a person who wants that
+// model runs, with no price flags of its own (modelsAddPrice reads the row the
+// catalog prices it at). It is what the no-entry refusal is judged on, beside
+// the ID being one this command takes at all (modelsAddRefuseID), so the refusal
+// points at the add only where the add is the shorter road: a model only
+// `--price-in`/`--price-out` could write keeps RT3's own `fugaro routing set`.
 func modelsAddCatalogPrices(id string) bool {
 	cat, err := loadCatalog()
 	if err != nil {
@@ -574,7 +573,7 @@ func modelsAddAllow(path string, lc *localcfg.Config, id string, next *[]byte) (
 // a run of this project can be served on, because a project that publishes a
 // table reaches its models by that table and by nothing else (R1, R22) — a model
 // with a claim, a price and an allow-list entry but no entry of the table is a
-// model `fugaro models use` refuses and a run cannot start (D3172).
+// model `fugaro models use` refuses and a run cannot start.
 //
 // It is the edit `fugaro routing set` makes (routingSetEdit) written through the
 // one writer of that block (localcfg.SetModelRouting), so this command is not a
@@ -652,7 +651,7 @@ func routingSourcesSpelled(chain []routing.Source) []string {
 }
 
 // modelsAddFollowUp is the one line the command ends with (spec rule 1, §4 step
-// 6): the two things a write cannot do for the owner and names rather than
+// 7): the two things a write cannot do for the owner and names rather than
 // leaving to be discovered. The key's value is the owner's own to type into the
 // secret this command opened the route with, and `fugaro update` is what carries
 // a change of the providers block to a repository's runs — a job holds its own
