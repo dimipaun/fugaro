@@ -299,7 +299,7 @@ test.describe('the fleet halt', () => {
     const outcome = await outcomeWindow(running.app)
     await expect(outcome.locator('#confirm-status')).toHaveText(HALTED_LINE)
     await expect(outcome.getByRole('heading', { name: TITLE_HALT_OUTCOME })).toHaveCount(1)
-    await outcome.getByRole('button', { name: HALT_CLOSE_LABEL }).click()
+    await pressUntilClosed(outcome, HALT_CLOSE_LABEL)
 
     // **The whole of the security claim**: exactly one child, and its argv is the
     // contract's own words -- `--all` is every repository of the installation's
