@@ -9,7 +9,7 @@ switch is a task of its own rather than a sentence inside the deploy.
 
 The independent review of this file found a fact in the tree that contradicts the premise the ruling
 was taken on: **the service's deploy and the jobs' switch to it are two different changes, and the
-second one, as the tree stands, breaks every installation's runs** (§1.4 — the mount drop is auth-blind
+second one, as the tree stands, breaks every installation's runs** (§1.4 — the mount drop is blind to which source serves a repository
 and the GitHub provider opens keyless with no fallback). **The owner's intent is unchanged and this file
 does not weaken it: the service is deployed for every installation.** What changed is that the deploy is
 separated from the switch, and the switch now has a rule rather than a flag.
@@ -42,17 +42,17 @@ that finds every place it is written and every test that pins it.
 | **Date and form** | 2026-11-05, the owner's answer to an `AskUserQuestion` — **the answer taken is not the recommendation the question carried** |
 | **Why, in the owner's words** | the reason for opt-in was **cost**, and a Cloud Run service that **scales to zero costs nothing idle**; so **remove the opt-in complexity** |
 | **Reverses** | the "ships dormant / optional" rulings and the `--provision-credentials` opt-in as the *only* way the service is deployed |
-| **Amended after review** | 2026-11-06 — the **deploy** stands for every installation; the **switch** (the repository roots reading the service back and the run handing the job its URL) is separated from it, because the drop it triggers is auth-blind (§1.4) |
+| **Amended after review** | 2026-11-06 — the **deploy** stands for every installation; the **switch** (the repository roots reading the service back and the run handing the job its URL) is separated from it, because the drop it triggers is blind to which source serves a repository (§1.4) |
 | **Amended after review** | 2026-11-07 — the readiness record is a **per-repository fact written by the door that applies that repository's root**, and it is written as the value that root's **plan was built with**: a record vouches for a grant, only a root's own apply makes one, and the same rule runs the other way (§3 DON8) — and **neither door writes one in a coding agent's session or in a run's own process**, where the bundle is not read at all |
-| **Amended after review** | 2026-11-07 — the record is the **switch itself**, not the reading of the bundle: the auth its plan was built for is **folded into it** (`infra.CredentialsServiceServes`, not a second copy of its conjunction), so a root applied before its owner committed the cascade is recorded held off and no launch is handed an address whose `roles/run.invoker` grant no apply made. The auth stays **read live** at every build and every launch, which is what honours an edit in the other direction |
+| **Amended after review** | 2026-11-07 — the record is the **switch itself**, not the reading of the bundle: the source its plan was built for is **folded into it** (`infra.CredentialsServiceServes`, not a second copy of its conjunction), so a root applied before its owner committed the cascade is recorded held off and no launch is handed an address whose `roles/run.invoker` grant no apply made. The source stays **read live** at every build and every launch, which is what honours an edit in the other direction |
 | **Amended after review** | 2026-11-07 — **the record carries the plan's FIRST condition as well as its third**: `installed` is read from the installation root's **outputs** — the source the spec reads it from — and not from the local config's block, which is what an owner's opt-out leaves behind while the outputs carry no service, so a `fugaro update --repo` can no longer record `true` for a root it applied held off (§3 DON8) |
 | **Amended after review** | 2026-11-07 — **a read that failed is not a reading and therefore not an answer.** The three states that answer are facts about the bundle, true for every reader (no version, a newest version that is `DISABLED`, a document that parses without a `KindModel` entry); an error is a fact about **this machine's identity**, and the record travels in the local config `fugaro update` publishes, so a `false` written from it switches the service off for every machine of the installation — including the jobs whose mounts the last apply dropped. A failed read leaves the record as the last reading wrote it (§3 DON8) |
 | **Amended after review** | 2026-11-07 — **the reading is asked once per run, and BOTH of its answers are memoized together** (the sixth review round): one run asks twice — the installation door's backfill, then the repository stage's record — and memoizing the reading alone left the second door answering "the bundle holds no model credential" out of a memo the first door had written as "there was no reading", which is the same installation-wide `false` the row above refuses, reached through the run's own second door (§3 DON8) |
-| **Amended after review** | 2026-11-07 — **the record is a tri-state, not a boolean, and the upgrade's backfill reads the INSTALLATION's own state** (the seventh review round, three findings, §3 DON8). *No record* and a recorded `false` are two documents (`localcfg.Repo.CredentialsServiceReady` is a pointer): the first means no machine has judged that root, the second is an apply that ran with the switch off, and only the first may be refilled — so `MergeShared` carries a published record over a local entry that has none, or every machine that did not apply that root would publish the absence over the record the machine that did wrote, leaving a `cascade` repository's runs with no address on every machine of the installation. The backfill's evidence is the repository root's **state in the installation's state bucket** (`infra.RepoCredentialsServiceApplied`) and not the tfvars in this machine's workdir, which per-machine — and per-checkout — state would leave an installation whose roots a teammate applied converging one `fugaro update --repo` at a time, the operator step the HARD RULE forbids. And a repository the local config does not hold gets its entry **before** `infra.Repo` reads it, so a first onboarding plans the switched-on root and records it in one run, as it did before this release |
+| **Amended after review** | 2026-11-07 — **the record is a tri-state, not a boolean, and the upgrade's backfill reads the INSTALLATION's own state** (the seventh review round, three findings, §3 DON8). *No record* and a recorded `false` are two documents (`localcfg.Repo.CredentialsServiceReady` is a pointer): the first means no machine has judged that root, the second is an apply that ran with the switch off, and only the first may be refilled — so `MergeShared` carries a published record over a local entry that has none, or every machine that did not apply that root would publish the absence over the record the machine that did wrote, leaving a service-served repository's runs with no address on every machine of the installation. The backfill's evidence is the repository root's **state in the installation's state bucket** (`infra.RepoCredentialsServiceApplied`) and not the tfvars in this machine's workdir, which per-machine — and per-checkout — state would leave an installation whose roots a teammate applied converging one `fugaro update --repo` at a time, the operator step the HARD RULE forbids. And a repository the local config does not hold gets its entry **before** `infra.Repo` reads it, so a first onboarding plans the switched-on root and records it in one run, as it did before this release |
 | **Amended after review** | 2026-11-07 — **the backfill corrects the record in both directions** (the ninth review round, one finding, §3 DON8): it skipped every entry recorded `true`, which left the mirror of the stale `false` — a `true` outliving the apply that re-applied that root held off, so its jobs have their model mounts back and no `roles/run.invoker` grant — and the stale `true` was published over the `false` that apply wrote, handing every console launch's job an address whose mint the service refuses (bootstrap failure, no PR). The state read now runs for every entry the config holds, and a record is written `false` where the state shows no grant |
-| **Amended after review** | 2026-11-07 — **a launch that cannot read its document falls back to the record, and the backfill re-reads a recorded `false`** (the eighth review round, two findings, §3 DON8). The workdir's tfvars are one answer and not the only one: the machine that never applied that root holds none of them, and that is every console launch (`console/src/main/launch.ts` spawns `fugaro run --repo` from a private empty directory), so an empty `agent.auth` is judged on `installed && (record || deployed)` — withholding the address there starts a `cascade` run whose job mounts no model credential (D143). And the upgrade's backfill skips no entry at all (the ninth round completed it): a record carries no stamp, so an earlier apply's answer outranks the one the root's later apply published, installation-wide and with no `fugaro update`-only way back — in both directions, a stale `false` withholding the address from a job with no mounts and a stale `true` handing one to a job with no grant. The backfill reads the installation's own state for every entry the config holds and writes the record the state and this run's bundle agree on: `true` where the state shows the grant, `false` where it shows none, and nothing where there is no record and no grant |
-| **Amended later** | 2026-12-01 — **`model-credentials-routing` retired a repository's auth mode**, so §1.5's third condition and the sentence below it that names "the workflow's `agent.auth`" are read as the key they have been migrated from: the project's **routing table** decides which credential reaches which model, and the switch stays exactly where this file put it. §7 states what now serves a call — the chain, the pools and the pause — and what the switch's third condition reads there |
-| **The Open item, answered** | **2026-11-05: DEPLOY NOW, SWITCH LATER.** The service deploys everywhere; the switch happens **per repository** and only where the service can serve that repository's runs — its auth mode must be one the service serves **and** the bundle must hold what that mode needs. §1.5 states what the switch flips; §3 DON8 is the task |
+| **Amended after review** | 2026-11-07 — **a launch that cannot read its document falls back to the record, and the backfill re-reads a recorded `false`** (the eighth review round, two findings, §3 DON8). The workdir's tfvars are one answer and not the only one: the machine that never applied that root holds none of them, and that is every console launch (`console/src/main/launch.ts` spawns `fugaro run --repo` from a private empty directory), so a launch that reads no source from its document is judged on `installed && (record || deployed)` — withholding the address there starts a service-served run whose job mounts no model credential (D143). And the upgrade's backfill skips no entry at all (the ninth round completed it): a record carries no stamp, so an earlier apply's answer outranks the one the root's later apply published, installation-wide and with no `fugaro update`-only way back — in both directions, a stale `false` withholding the address from a job with no mounts and a stale `true` handing one to a job with no grant. The backfill reads the installation's own state for every entry the config holds and writes the record the state and this run's bundle agree on: `true` where the state shows the grant, `false` where it shows none, and nothing where there is no record and no grant |
+| **Amended later** | 2026-12-01 — **`model-credentials-routing` retired a repository's choice of credential source**, so §1.5's third condition and the sentence below it are read through §7: the project's **routing table** decides which credential reaches which model, and the switch stays exactly where this file put it. §7 states what now serves a call — the chain, the pools and the pause — and what the switch's third condition reads there |
+| **The Open item, answered** | **2026-11-05: DEPLOY NOW, SWITCH LATER.** The service deploys everywhere; the switch happens **per repository** and only where the service can serve that repository's runs — the routing table must name a source for the model the run calls **and** the bundle must hold that source's credential. §1.5 states what the switch flips; §3 DON8 is the task |
 | **Does not touch** | Q6, D143, D145, D146, D147, Global Constraints 6 and 12, Checks 90–99, D130–D159, and every task in [implementation-plan.md](implementation-plan.md) |
 
 ---
@@ -191,7 +191,7 @@ it was put to, and **the owner answered it on 2026-11-05 — the deploy lands an
 its own, §1.5 and DON8.** **It is the reason the status line above reads `amended after review`, and it
 does not change the owner's intent: the service still deploys for every installation.**
 
-**VERIFIED — the mount drop is auth-blind, and it is the whole of what deploying triggers.**
+**VERIFIED — the mount drop is blind to which source serves a repository, and it is the whole of what deploying triggers.**
 `deploy/terraform/gcp/modules/workflow/sa.tf`:
 
 - `:89-90` names the model credentials as literals — `model_secret_env_names =
@@ -202,12 +202,12 @@ does not change the owner's intent: the service still deploys for every installa
 - `:148-151` is the drop itself: `job_secret_names = toset([for env, logical in var.workflow.secret_env
   : logical if var.credentials_service == null || !local.is_service_held[env]])`.
 
-**The gate is `var.credentials_service == null` and nothing else. It never reads `agent.auth`.** An
-`oauth` job and an `api-key` job lose their model credential's accessor exactly as a `cascade` job does.
-**`SECURITY.md` already states this as a limit of the release, in as many words:** "the mount drop is
-auth-blind (an `oauth` or `api-key` repository job of an opted-in installation declares no model
-credential), while only a `cascade` run's calls go through the service" (`SECURITY.md`, the credentials
-service section). So this is a **known, written-down** property of the tree, not a new finding — what is
+**The gate is `var.credentials_service == null` and nothing else. It never reads which source serves the
+repository.** A repository the service does not serve loses its model credential's accessor exactly as
+one it does. **`SECURITY.md` already states this as a limit of the release:** the mount drop is blind to
+which source serves a repository — a repository job the service does not serve declares no model
+credential — while only a run the service serves goes through it (`SECURITY.md`, the credentials service
+section). So this is a **known, written-down** property of the tree, not a new finding — what is
 new is that the ruling makes it reach **every** installation rather than the ones that opted in.
 
 **VERIFIED — writing the installation root's block is what triggers it, so the deploy is not separable
@@ -229,9 +229,10 @@ is ever called**, so there is no path that falls back to the mounted App key. Th
 that fires today is the **model credentials'**, and the keyless-provider half fires from the URL alone.
 
 **The consequence, stated plainly.** An installation that converges on DON1 as it was first written is
-an installation whose `oauth` workflow has lost `CLAUDE_CODE_OAUTH_TOKEN` (or `api-key`'s
-`ANTHROPIC_API_KEY`) while the bundle holds nothing that replaces it — because `creds set` is a person's
-step that has not run, and for an `oauth` job the service has no route that would serve it anyway.
+an installation whose repository has lost its model credential — `CLAUDE_CODE_OAUTH_TOKEN` for one
+served from a subscription, `ANTHROPIC_API_KEY` for one served from an API key — while the bundle holds
+nothing that replaces it: `creds set` is a person's step that has not run, and for a repository served
+from a subscription the service has no route that would serve it anyway.
 **Every run of every repository fails, on every installation, in the release that deploys the service.**
 That is the failure the review caught, and it is why the deploy and the switch are now two changes.
 
@@ -247,12 +248,12 @@ else, on a repository they just converged, and the first symptom is a failed run
 update.
 
 **And the failure is not hypothetical: it is the limit opt-in already has, made universal.** The
-README's own status paragraph states the other half of it in as many words — "the other `agent.auth`
-modes are not wired: a repository job in one has no model credential of its own and nothing yet to
-replace it" — and `SECURITY.md` states the drop as a limit of the release rather than a defect. So an
-installation that opted in today and runs an `oauth` workflow is **already** in the state §1.4
-describes; opt-in is coherent today only for a `cascade` workflow, which is exactly why the opt-in was
-per-installation and deliberate. **The ruling's premise did not miss a bug; it missed that the limit is
+README's own status paragraph states the other half of it in as many words — "a repository job outside
+the cascade is not wired: it has no model credential of its own and nothing yet to replace it" — and
+`SECURITY.md` states the drop as a limit of the release rather than a defect. So an installation that
+opted in today and runs a repository the service does not serve is **already** in the state §1.4
+describes; opt-in is coherent today only for a repository the service serves, which is exactly why the
+opt-in was per-installation and deliberate. **The ruling's premise did not miss a bug; it missed that the limit is
 what becomes universal.** That is the whole of the amendment, and it is why the deploy and the switch
 are now separate: the deploy is cheap and the ruling's own reason holds for it, and the switch is the
 limit.
@@ -266,10 +267,10 @@ limit.
 
 **The owner's answer, in the words §5 item 1 was answered with:** the service is deployed everywhere,
 and the repository roots' `credentials_service` input and the run's `FUGARO_CREDENTIALS_SERVICE_URL`
-**stay off until the bundle holds what that job's auth mode needs**, so an installation that updates
+**stay off until the bundle holds the credential that job's calls need**, so an installation that updates
 keeps every run working with `update` alone. **The owner's one design constraint:** the switch is
 `fugaro update`'s own automatic act — an `update` that switches only when the bundle is ready and the
-workflow's auth mode is covered, with a `doctor` line saying why not, is preferred to any second
+service can serve the repository's calls, with a `doctor` line saying why not, is preferred to any second
 command; if it cannot be done without a second command, that is an Open item and no operator step that
 is another command ships (`CLAUDE.md`'s HARD RULE). **§3 DON8 is that design, and it needs no second
 command.** §5 item 1 records the answer and is closed.
@@ -284,16 +285,16 @@ why one flag could never have been the whole switch.
 
 | # | What flips | Where it is, verified | Condition it needs before it may flip |
 |---|---|---|---|
-| 1 | the job account's **accessor on the model secrets**, and the job's **mount** of them | `deploy/terraform/gcp/modules/workflow/sa.tf:148-151` (`job_secret_names`, gated on `var.credentials_service == null` and `is_service_held` at `:135-137`); the Go spec's `dropModelMounts` (`internal/infra/spec.go:1177-1178`) and `repoCredentialsService` (`:244-248`, called at `:1314`) | **the bundle holds at least one model credential** — the service is the only source left once the mount is gone (D143, fail closed), and a `cascade` run with an empty bundle stops at the service's named refusal |
+| 1 | the job account's **accessor on the model secrets**, and the job's **mount** of them | `deploy/terraform/gcp/modules/workflow/sa.tf:148-151` (`job_secret_names`, gated on `var.credentials_service == null` and `is_service_held` at `:135-137`); the Go spec's `dropModelMounts` (`internal/infra/spec.go:1177-1178`) and `repoCredentialsService` (`:244-248`, called at `:1314`) | **the bundle holds at least one model credential** — the service is the only source left once the mount is gone (D143, fail closed), and a service-served run with an empty bundle stops at the service's named refusal |
 | 2 | the **keyless GitHub provider** | `internal/gitprov/providers/providers.go:93-99` — `FUGARO_CREDENTIALS_SERVICE_URL` set opens the provider with `ServiceHeldKey: true` and returns **before `appKey(vars)`**, so the mounted key is never read | **the installation's service must mint**, which it does from the App key in the bundle: the runner installs the service as the token source (`internal/runner/runner.go:1119`, `serviceTokens` at `:1399-1420`), so this flip is already wired and needs the bundle's App key, not a code change |
-| 3 | the **URL on the execution** | `internal/cli/run.go:3647` (`credentialsServiceLaunchEnv`), which is what sets `FUGARO_CREDENTIALS_SERVICE_URL` at all (`:3553`) | **the workflow's `agent.auth` must be one the service serves** — today `cascade` alone (`config.AuthCascade`, `internal/config/defaults.go:77`); for an `oauth`, `api-key` or `vertex` job the URL buys nothing and flips 1 and 2 against it |
+| 3 | the **URL on the execution** | `internal/cli/run.go:3647` (`credentialsServiceLaunchEnv`), which is what sets `FUGARO_CREDENTIALS_SERVICE_URL` at all (`:3553`) | **the repository must be one the service serves** — a service-served chain alone today; for a repository it does not serve the URL buys nothing and flips 1 and 2 against it |
 
-**The auth-mode condition is not a new rule — it is the tree's own rule, read from the same place.**
-`internal/infra/spec.go`'s `SecretMounts` (`:926`) already branches on `cfg.Agent.Auth`: the `cascade`
-case mounts **no model credential at all** ("the credentials service hands the run one at call time"),
-and every other case mounts its own. So the switch's static half is the same predicate the mount list is
-already built from, and a `cascade` job is the only job for which "the service holds my credential" is
-already true.
+**The service-served condition is not a new rule — it is the tree's own rule, read from the same place.**
+`internal/infra/spec.go`'s `SecretMounts` (`:926`) already branches on which source serves the
+repository: the service-served case mounts **no model credential at all** ("the credentials service
+hands the run one at call time"), and every other case mounts its own. So the switch's static half is the
+same predicate the mount list is already built from, and a service-served job is the only job for which
+"the service holds my credential" is already true.
 
 **The readiness condition has an existing reader, and the switch must use that one and not a new one.**
 `internal/cli/doctor_brokering.go:432` (`doctorBundleChecks`) already reads the bundle with the
@@ -314,8 +315,8 @@ service cannot replace.
 - **the App key's own accessor and mount.** They are C2.3's, held behind the owner's live Check 96
   (§6 V8), and the switch works without them: the runner mints through the service (flip 2), so the key
   is simply an accessor the job holds and no longer reads.
-- **the workflow's `agent.auth`.** A repository the service cannot serve is not switched, and nothing
-  rewrites its mode.
+- **the choice of credential source.** A repository the service cannot serve is not switched, and nothing
+  rewrites the source its routing table names.
 
 **And the finding that makes the switch small, verified: flip 1 needs no Terraform change at all.**
 `sa.tf:148-151` gates the drop on `var.credentials_service == null`, and that variable is not the
@@ -398,11 +399,11 @@ convention exactly: decisions and findings named, an exact file list with its ca
 produced, named tests, a red step, the mutation that holds it, a reviewer tier, whether it is OWNER-RUN,
 its dependencies and its commit message. **No task is approved** — the block §5 item 1 raised is lifted
 (the owner answered it on 2026-11-05, §1.4), but these are still a plan, and **the tasks are held in
-order, not together**: §1.4 verifies that DON1's deploy, as the tree stands, makes every `oauth` and
-`api-key` job lose the model credential its run needs, so **DON8's gate ships in the same release as
-DON1** — it is the one thing here that may not be deferred, because the deploy alone breaks the field.
-**DON8 is new after the answer**, and its whole content is the split the answer makes: the switch turns
-on only where the bundle holds what that job's auth mode needs. **DON3 is the one whose content the
+order, not together**: §1.4 verifies that DON1's deploy, as the tree stands, makes every repository the
+service does not serve lose the model credential its run needs, so **DON8's gate ships in the same
+release as DON1** — it is the one thing here that may not be deferred, because the deploy alone breaks
+the field. **DON8 is new after the answer**, and its whole content is the split the answer makes: the
+switch turns on only where the bundle holds the credential that repository's calls need. **DON3 is the one whose content the
 answer did not change** (a `scaling` block on a resource gated on `credentials_service != null` is right
 either way).
 
@@ -509,10 +510,10 @@ of the bundle and this task's file list, its tests and its SEC flag are as they 
      `--provision-credentials`, no manual repair, and the service's block and image pin both present
      after that one run. **The URL is the one part of that sentence the answer decides, and it decided
      "not yet":** the block carries the URL the module assigned (§2.3 — the service is reachable the
-     moment it exists), and **the launch hands the job none** until the bundle holds what the job's auth
-     mode needs (§1.5, DON8). **The test asserts that state and asserts the other one is *not*
+     moment it exists), and **the launch hands the job none** until the bundle holds the credential that
+     job's calls need (§1.5, DON8). **The test asserts that state and asserts the other one is *not*
      reached** — a convergence that flipped the switch without the bundle being ready is the failure
-     this direction exists to catch, and the `oauth` half of it is DON8's test, not this one's;
+     this direction exists to catch, and the subscription half of it is DON8's test, not this one's;
   2. an installation that **already opted in** under an earlier release **does not change** beyond the
      image moving to this release — same account, same container, same grants, and above all the
      **same recorded URL**, because a rebuild that dropped and re-derived it would re-plan the service.
@@ -531,7 +532,7 @@ of the bundle and this task's file list, its tests and its SEC flag are as they 
 - **Mutation to hold it:** make the update path require the flag → the first test fails; make the
   already-opted-in path re-derive the block from the spec rather than carry it → the second fails.
   **The switch half of this task's mutation is DON8's** (`flip the switch without the bundle being
-  ready` → its `oauth` test fails), because the switch is no longer this task's to get wrong.
+  ready` → its subscription test fails), because the switch is no longer this task's to get wrong.
 - **Reviewer tier:** **B** (a test-only task over a path DON1 owns; it is A only in the sense that what
   it proves is the HARD RULE).
 - **OWNER-RUN:** no.
@@ -732,7 +733,7 @@ no step runs at a terminal.
   >
   > **Note.** Your runs are unchanged by this release. The service is deployed and idle, and no run
   > uses it yet: a repository's runs move onto it only once the service holds what that repository's
-  > auth mode needs, and `fugaro update` does that by itself when it does. `fugaro doctor` says which
+  > calls need, and `fugaro update` does that by itself when it does. `fugaro doctor` says which
   > repositories are on it and, for the others, why not. Nothing to do.
 
   **And the three rules this section is written under, each of which the first draft broke:**
@@ -846,7 +847,7 @@ credentials service). **Verification:** `internal/cli`, `internal/managed`.
 
   | state | the line |
   |---|---|
-  | no block in the local config | the installation has not opted into the service: this release deploys it only behind `fugaro update --provision-credentials` (the flag DON1 removes: until it lands, the credentials stage is registered behind it and nothing else runs it), and every run of an installation that never asked for it fetches its model credential the way it did before the service existed, so nothing here is broken or behind. Taking the opt-in is what moves the credential out of the jobs: every repository root re-applied after it drops its jobs' model credential in **every** `agent.auth` mode (which is why a project that takes it runs its workflows with `agent.auth: cascade`), the stage asks for its own **typed confirmation** (no flag covers it), and a GitHub run of it refuses to mint until the bundle holds the App's key (`fugaro creds set github-app-key`) |
+  | no block in the local config | the installation has not opted into the service: this release deploys it only behind `fugaro update --provision-credentials` (the flag DON1 removes: until it lands, the credentials stage is registered behind it and nothing else runs it), and every run of an installation that never asked for it fetches its model credential the way it did before the service existed, so nothing here is broken or behind. Taking the opt-in is what moves the credential out of the jobs: every repository root re-applied after it drops its jobs' model credential whatever source serves them (which is why a project that takes it runs its workflows through the service), the stage asks for its own **typed confirmation** (no flag covers it), and a GitHub run of it refuses to mint until the bundle holds the App's key (`fugaro creds set github-app-key`) |
   | block present, Cloud Run answers `NOT_FOUND` | the block is written and the service is not deployed; `fugaro update --provision-credentials` re-applies the root (the same flag as the row above, for the same reason) |
   | deployed, the bundle holds no version | deployed and admitting nobody: the bundle is empty, and `fugaro creds set NAME` is the writer. **Warning**: the loader fails closed, so every model call of a run against it is refused |
   | deployed, the bundle's newest version is not `ENABLED` | deployed and admitting nobody: the version and its document are there and Secret Manager will not serve them, so the loader's read fails closed — the same refused model call as the row above, so the same **warning**. The line names the version and its state; `DISABLED` is the one an operator's incident disable leaves, and the fix names the enable (`gcloud secrets versions enable <version> --secret=<id>`) because `creds set` refuses while the newest version is disabled |
@@ -860,14 +861,14 @@ credentials service). **Verification:** `internal/cli`, `internal/managed`.
 
   | repository's state | the line |
   |---|---|
-  | switched on | the repository's runs go through the service; the bundle holds its credential and its auth mode is one the service serves |
-  | held off, `agent.auth` is not `cascade` | held off: the service serves a `cascade` workflow today, and this repository's `agent.auth` is `<mode>` |
+  | switched on | the repository's runs go through the service; the bundle holds its credential and the service serves its calls |
+  | held off, the service does not serve it | held off: the service serves a service-routed chain today, and this repository's calls are served by `<source>` |
   | held off, the bundle holds no model credential | held off: the bundle holds nothing to replace the job's credential; `fugaro creds set NAME` is the writer |
   | held off, never converged since the switch landed | held off: `fugaro update` turns it on once the bundle is ready |
 
   **The line is read, never guessed, and it is the same read the switch itself makes (§1.5, DON8)** —
-  `Bundle.Credentials()` through the service's own loader for the second row, `config.AuthCascade` for
-  the first. A `doctor` that answered this question with its own second implementation would be a
+  `Bundle.Credentials()` through the service's own loader for the second row, the repository's
+  credential source for the first. A `doctor` that answered this question with its own second implementation would be a
   second answer to "is this repository switched on", and the first time the two disagreed `doctor`
   would be the one lying.
 
@@ -890,7 +891,7 @@ credentials service). **Verification:** `internal/cli`, `internal/managed`.
   exactly one check with the expected `ID` and severity), `TestDoctorNamesTheMissingHalfNotNotConfigured`
   (the line never reads "not configured": it names the App key, the verifier account, the bundle or the
   invoker grant), `TestDoctorSaysWhyARepositoryIsHeldOff` (the three held-off rows, each naming its own
-  reason, and an `oauth` repository never reported as switched on), and the existing
+  reason, and a subscription-served repository never reported as switched on), and the existing
   `doctor_brokering_test.go` cases at `:335`, `:1218`, `:1373` move with the `Fix` strings DON1's flag
   removal changes.
 - **Red step:** `TestDoctorReportsTheServiceStateInOneLine` fails on today's tree: a config with no
@@ -911,7 +912,7 @@ credentials service). **Verification:** `internal/cli`, `internal/managed`.
 ### DON8. The switch: `update` turns a repository's runs onto the service, and only when it can serve them — SECURITY-SENSITIVE
 
 **Decisions:** the owner's answer of 2026-11-05 (§5 item 1); `CLAUDE.md`'s HARD RULE. **Findings:**
-§1.4 (the drop is auth-blind) and §1.5 (what the switch flips, and each flip's condition).
+§1.4 (the drop is blind to which source serves a repository) and §1.5 (what the switch flips, and each flip's condition).
 **Verification:** `internal/infra`, `internal/cli`, `internal/localcfg`.
 
 **This task is the SWITCH, and it is new after the answer.** It is the second half of the ruling: DON1
@@ -951,14 +952,13 @@ the field. **It needs no second command**, which is the owner's own constraint: 
      `access` → `credsvc.ParseBundle` → `len(b.Credentials()) > 0`, the read `doctorBundleChecks` at
      `internal/cli/doctor_brokering.go:432` already performs). **This is the condition that makes the
      switch safe**, because the mount it removes is the credential the service must then hand back;
-  3. **the repository's `agent.auth` is one the service serves** — today `config.AuthCascade` alone
-     (`internal/config/defaults.go:77`), and this is the condition the review's finding is about. **It
-     is read live from `c.in.Cfg.Agent.Auth` at every build of the repository root's spec**, not stored:
-     the auth mode is in `fugaro.yaml` in the checkout, and a stored copy could outlive an edit to it,
-     which is the one way this switch could break a run that used to work. The record below carries a
-     copy of the auth **an apply was made for** — a fact about that apply, not a second source for this
-     condition: the launch reads the live auth whatever the record says, in both directions of an edit
-     (the header's third 2026-11-07 row).
+  3. **the repository must be one the service serves** — a service-served chain alone today, and this is
+     the condition the review's finding is about. **It is read live from the checkout at every build of
+     the repository root's spec**, not stored: the source that serves a repository is in `fugaro.yaml` in
+     the checkout, and a stored copy could outlive an edit to it, which is the one way this switch could
+     break a run that used to work. The record below carries a copy of the source **an apply was made
+     for** — a fact about that apply, not a second source for this condition: the launch reads the live
+     source whatever the record says, in both directions of an edit (the header's third 2026-11-07 row).
 - **The record, and why there is one.** Conditions 1 and 3 are readable wherever a spec is built, but
   **condition 2 is not**: the bundle is a Secret Manager secret, `internal/infra` is a hermetic spec
   builder that reads no cloud, and `internal/infra/spec.go`'s whole input is the local config, the
@@ -999,17 +999,17 @@ the field. **It needs no second command**, which is the owner's own constraint: 
   (the eighth review round's first finding): a machine that never applied that root holds no tfvars of
   it, and that machine is *every* console launch, because `console/src/main/launch.ts` spawns
   `fugaro run --repo` from a private empty directory, so the document is never readable there. The
-  empty auth is therefore judged on `installed && (record || deployed)` — either the repository's own
+  empty source is therefore judged on `installed && (record || deployed)` — either the repository's own
   record or this machine's tfvars — since both are written by an apply that dropped the job's mounts
   and granted its account `roles/run.invoker`, and withholding the address from a repository whose
-  mounts are already gone halts its `cascade` run at the service's door (D143). **The backfill revisits
+  mounts are already gone halts its service-served run at the service's door (D143). **The backfill revisits
   every entry, whatever record it carries** (the eighth round's second finding, completed by the ninth):
   a recorded `false` is an apply that ran with the switch off, which is evidence and not an absence, but
   a record carries no stamp, so one left by an *earlier* apply of that root outranks the answer that
   root's *later* apply published — installation-wide, for every machine that reads the published file,
   with no `fugaro update`-only way back. The backfill therefore reads the installation's own state for
   every entry the config holds and writes the record the state and this run's bundle agree on: **true**
-  where the state shows the grant and the bundle **serves that repository's own recorded auth**, **`false`**
+  where the state shows the grant and the bundle **serves that repository's own recorded source**, **`false`**
   where the state shows no grant — the mirror the ninth review round found, and the one that hands an address out: a
   `true` outliving the apply that re-applied the root held off (mounts back, `roles/run.invoker` gone)
   tells every console launch of that repository that the service is ready, so the provider opens keyless
@@ -1020,7 +1020,7 @@ the field. **It needs no second command**, which is the owner's own constraint: 
   (`deploy/terraform/gcp/modules/workflow/sa.tf`'s `google_cloud_run_v2_service_iam_member.credentials`;
   the installation root grants `run.invoker` to the operators, the coordinator and the verifier and to no
   job account), so a record written for a repository whose root was not applied would tell that
-  repository's launch the service is ready while its job accounts hold no grant — and a `cascade` run has
+  repository's launch the service is ready while its job accounts hold no grant — and a service-served run has
   no credential of its own to fall back to (D143). **It is written `false` as well as `true`**, and it is
   written as **the value the plan was built with** and not from a second reading of the bundle, for the
   same reason in the other direction: a record that says ready for a root whose plan was made held off is
@@ -1030,7 +1030,7 @@ the field. **It needs no second command**, which is the owner's own constraint: 
   deployed for the service, and the write after the apply fills the entry in. An entry created only in
   that write, which is where it was first written, left the onboarding `fugaro update --repo` deploying a
   **held-off** root — mounts kept, no `roles/run.invoker` — while recording `false`, so the launch after
-  it withheld the address too and a `cascade` run had no model credential and nothing to swap it for
+  it withheld the address too and a service-served run had no model credential and nothing to swap it for
   until a **second**, unannounced update in the same checkout. **On main one run sufficed for a first
   onboarding, and it still does** — and `fugaro update --repo` is the documented way a repository joins
   the config, so the second run would have been an operator step inside the one documented command.
@@ -1042,36 +1042,38 @@ the field. **It needs no second command**, which is the owner's own constraint: 
   config, and `MergeShared` unions the repository entries with **the local entry winning a key clash**,
   so a machine whose entry carries no record would otherwise publish that absence — as `false`, which is
   what a boolean could only write — over the record another machine wrote from an apply it made: every
-  launch of that installation, on every machine, then withholds the address from a `cascade` repository
+  launch of that installation, on every machine, then withholds the address from a service-served repository
   whose job gave its mounts up to that apply, and halts at the service's door (D143). So the record is
   the one field of a repository entry that is **carried rather than won**: a local entry with no record
   takes the published one, and a local entry that has a record wins in both directions, because only the
   door that applies that root writes one and a recorded `false` is the switch-off travelling to the
   other machines. The same rule keeps `fugaro doctor`'s shared-config diff honest: a published record
   over a local entry that has none is not a difference, since publishing again writes it back unchanged. **The record is the SWITCH, not the bundle
-  reading**, and that means the auth of the plan it was built with is folded into it (the header's third
+  reading**, and that means the source of the plan it was built with is folded into it (the header's third
   2026-11-07 row, which is the round that found the gap): `recordCredentialsServiceReady` writes
   `infra.CredentialsServiceServes`' own answer, and not a second copy of its conjunction.
   The state it closes is the natural adoption order — an owner fills the bundle and runs
-  `fugaro update --repo` while the checkout still says `agent.auth: oauth` (that root is planned held
-  off: mounts kept, no `roles/run.invoker`), and commits the cascade afterwards. A record written from
+  `fugaro update --repo` while the checkout still names a source the service does not serve (that root
+  is planned held off: mounts kept, no `roles/run.invoker`), and commits the service-routed chain
+  afterwards. A record written from
   bare readiness would say ready there; the next launch reads the cascade from the document, sees the
   record vouch for the service and hands the job the address — whose grant no apply ever made — so the
-  provider opens GitHub keyless for a mint the private service refuses and a `cascade` run has nothing
+  provider opens GitHub keyless for a mint the private service refuses and a service-served run has nothing
   of its own to fall back to (D143). Folded in, that run records `false`, the launch withholds the
-  address, the job keeps the mounts that apply kept, and the run after the cascade is committed — the
-  one that applies the root with the switch on — is the one that records `true`. The auth is judged as
+  address, the job keeps the mounts that apply kept, and the run after the service-routed chain is committed — the
+  one that applies the root with the switch on — is the one that records `true`. The source is judged as
   the RUNS read it (`deploymentConfig`: the `fugaro.yaml` at the default branch, else this working
   tree), the same document the plan above is built from, or the record and the plan are one edit apart.
-  **The installation door has no checkout, and it reads the auth from the record instead** (found in
+  **The installation door has no checkout, and it reads the source from the record instead** (found in
   the field on 2026-11-24): the same fold, one door earlier — `backfillCredentialsServiceReady` asks
   the sharp question (`credentialsBundleServes`) wherever `creds.ReadRepoAuth` has an answer for that
   repository, and keeps the weak one ("the bundle holds a model credential") only where there is no
   database, no record or a read that failed. What it fixes is a repository recorded ON over a bundle
-  that serves its auth nothing: `config.ServiceServedAuths` shipped in 0.26.0, so the apply that made
-  the grant was an `api-key` or `oauth` one, and the weak question — right only for the cascade, which
-  settles on any model credential — cannot tell it from one. The installation it was found on is the
-  shape to expect: an `oauth` repository whose record names an account the bundle holds no entry for,
+  that serves its source nothing: the sharp question shipped in 0.26.0, so the apply that made
+  the grant was for a repository the bundle holds no credential for, and the weak question — right only
+  for a service-routed chain, which settles on any model credential — cannot tell it from one. The
+  installation it was found on is the shape to expect: a repository served from a subscription whose
+  record names an account the bundle holds no entry for,
   because an account's OAuth token is a plain scalar the copy may not write (D3015), so it reaches the
   bundle only where the owner entered it with `fugaro creds set`. Recorded off is the fail-safe
   direction: the launch withholds the address and that repository's own `fugaro update --repo`
@@ -1088,7 +1090,7 @@ the field. **It needs no second command**, which is the owner's own constraint: 
   nothing answers, and the run halts at the service's door (D143) while the credential it needed is
   still mounted and unread.
   The backfill needs no such fold: its evidence is the deployed root's own tfvars, which carry the
-  service exactly when that apply dropped the mounts and made the grant, so the auth of that apply is
+  service exactly when that apply dropped the mounts and made the grant, so the source of that apply is
   already in the document it reads. A bundle that is later emptied switches the
   repository back off on the next `update`, which re-adds the mounts, which is the fail-safe direction
   and not a failure. **Both doors leave the record alone in a coding agent's session and in a run's own
@@ -1107,7 +1109,7 @@ the field. **It needs no second command**, which is the owner's own constraint: 
   reading that produced it. The reason is what the record *is*: it is published with the local config
   (`internal/localcfg/shared.go`), so one identity refused the bundle's version list — an operator
   without the accessor role, a listing that failed — would write the switch off for every machine of
-  the installation, and every teammate's `cascade` run would then be handed no service address by
+  the installation, and every teammate's service-served run would then be handed no service address by
   `credentialsServiceLaunchEnv` and stop at the service's door (D143) on the word of a machine that
   read nothing. **One run asks the bundle twice** — the installation door's backfill, then the
   repository stage's record (`init.go`'s `install` and repoEngine) — so the two answers are memoized
@@ -1134,24 +1136,26 @@ the field. **It needs no second command**, which is the owner's own constraint: 
   empty bundle plans a repository root whose `installation.credentials_service` is null and whose jobs
   keep their model mounts — the review's own regression test, moved here from DON2 with its body and its
   fixture: **`TestAnOAuthInstallationStillLaunchesAfterUpdateAlone`**, a 0.19.0 installation whose
-  workflow is `agent.auth: oauth` and whose job mounts the GitHub App key **still launches a run after
-  `update` alone**, asserting the job's `job_secret_names` still carries its model credential's logical
+  repository is served from a subscription and whose job mounts the GitHub App key **still launches a run
+  after `update` alone**, asserting the job's `job_secret_names` still carries its model credential's logical
   name, the App key is still readable by the job's account, and `credentialsServiceLaunchEnv` hands the
   launch no URL — **it is written against the tree's own fixtures and reads the plan, not the prose**,
   the shape `TestServiceHeldSecretsMatchTheCredentialsService` and `dropModelMounts`' own tests use,
   because the failure it catches is a Terraform expression and a Go predicate disagreeing);
-  `TestTheSwitchTurnsOnForACascadeRepositoryWithAReadyBundle` (a `cascade` repository of an installation
+  `TestTheSwitchTurnsOnForACascadeRepositoryWithAReadyBundle` (a service-served repository of an installation
   whose bundle holds a model credential plans the drop, the invoker grant and the URL — all three
   flips, from the one predicate); `TestTheSwitchStaysOffForANonCascadeRepositoryWhereTheBudgetIsOff` (the
-  same installation, `agent.auth: oauth` or `api-key` and a project whose published budget mode is `off`
-  or unpublished, **every one of the three flips still off** — the condition the review's finding is
-  about, and since B2.3 the one that holds those two auths off rather than the auth itself); `TestEditingTheAuthModeTakesEffectWithoutAnotherUpdate` (a record that
-  says on, a `fugaro.yaml` that now says `oauth`, and the spec holds the switch off — the live read of
-  condition 3); `TestTheRecordIsWrittenFalseWhenTheBundleIsEmptied` (the fail-safe direction);
-  `TestTheRecordFollowsTheAuthTheRunsRead` (the record is the switch: one ready bundle, two auths, and
-  the `oauth` one records nothing — the direction the third review round found, with the held-off apply
-  it belongs to) and `TestACascadeRepositoryAppliedHeldOffIsNotHandedTheService` (that same state at the
-  launch: a cascade document, the block present, no record, and the job is handed no address);
+  same installation, a repository served from a subscription or an API key and a project whose published
+  budget mode is `off` or unpublished, **every one of the three flips still off** — the condition the
+  review's finding is about, and since B2.3 the one that holds those two off rather than the source
+  itself); `TestEditingTheAuthModeTakesEffectWithoutAnotherUpdate` (a record that
+  says on, a `fugaro.yaml` that now names a source the service does not serve, and the spec holds the
+  switch off — the live read of condition 3); `TestTheRecordIsWrittenFalseWhenTheBundleIsEmptied` (the
+  fail-safe direction); `TestTheRecordFollowsTheAuthTheRunsRead` (the record is the switch: one ready
+  bundle, two sources, and the one the service does not serve records nothing — the direction the third
+  review round found, with the held-off apply it belongs to) and
+  `TestACascadeRepositoryAppliedHeldOffIsNotHandedTheService` (that same state at the launch: a
+  service-served document, the block present, no record, and the job is handed no address);
   `TestAnUnreadableBundleLeavesTheRecordAlone` (the fourth review round: over a bundle the record was
   written from, the version list starts answering 403, and the record is still `true` in the entry
   **and in the file `fugaro update` publishes** — the write a failed read may not make);
@@ -1191,13 +1195,13 @@ the field. **It needs no second command**, which is the owner's own constraint: 
   is a real failure of a real change rather than of today's tree**, which is exactly why it is a release
   blocker rather than a guard: it fails on the release, not on the plan. **SEC flag:** the reviewer tier
   is **A** and the independent review is **mandatory** — this task is what stands between DON1 and every
-  non-`cascade` repository in the field.
+  repository the service does not serve in the field.
 - **Mutation to hold it:** drop condition 2 and switch on readiness by the block alone → the empty-bundle
-  test fails, and a `cascade` run in the field stops at the service's named refusal;
-  drop condition 3 → the `oauth` test fails, which is the review's finding reintroduced; store the auth
-  mode in the record instead of reading it live → the edit-the-`fugaro.yaml` test fails; record the
-  bundle's reading alone and leave the auth to the launch → `TestTheRecordFollowsTheAuthTheRunsRead`
-  fails, the `oauth` apply recorded ready over a root it planned held off; read `installed` from the
+  test fails, and a service-served run in the field stops at the service's named refusal;
+  drop condition 3 → the subscription test fails, which is the review's finding reintroduced; store the
+  source in the record instead of reading it live → the edit-the-`fugaro.yaml` test fails; record the
+  bundle's reading alone and leave the source to the launch → `TestTheRecordFollowsTheAuthTheRunsRead`
+  fails, the held-off apply recorded ready over a root it planned held off; read `installed` from the
   local config's block instead of the outputs → `TestAnOptedOutInstallationRecordsNoSwitch` fails, the
   record vouching for a service the installation does not have; answer a failed read with
   `false` rather than with no answer → `TestAnUnreadableBundleLeavesTheRecordAlone` fails, and one
@@ -1217,11 +1221,11 @@ the field. **It needs no second command**, which is the owner's own constraint: 
   workdir does not exist, which is the machine that opted in from another checkout), and every root
   applied elsewhere stays unbackfilled until that checkout runs `fugaro update --repo`, an operator step
   inside the one documented command; write a new repository's entry only in the write after the apply →
-  `TestAFirstOnboardingConvergesInOneRun` fails, and the first onboarding of a `cascade` repository
+  `TestAFirstOnboardingConvergesInOneRun` fails, and the first onboarding of a service-served repository
   deploys a held-off root while recording `false`, so its runs keep failing at bootstrap until a second
-  update nobody announced; judge the empty auth on this machine's tfvars alone → the
+  update nobody announced; judge the empty source on this machine's tfvars alone → the
   reads-the-record-or-the-deployed-root test fails on the record-only case, and every console launch of
-  a switched-on `cascade` repository hands its job no address, so its runs fail at bootstrap with no PR;
+  a switched-on service-served repository hands its job no address, so its runs fail at bootstrap with no PR;
   skip a recorded `false` in the backfill again → the stale-false test fails, and the machine that
   applied with the switch off keeps publishing its `false` over the `true` another machine wrote from a
   later apply, an installation-wide outage of the switch that no `fugaro update` repairs; skip the
@@ -1401,7 +1405,7 @@ Items 2–6 are the ones the ruling itself leaves open, and each can be answered
 **1. ANSWERED — 2026-11-05: DEPLOY NOW, SWITCH LATER.** The owner took reading **(a)**: the service is
 deployed for every installation by `fugaro update`, and **the repository roots' `credentials_service`
 input and the run's `FUGARO_CREDENTIALS_SERVICE_URL` stay off until the bundle holds what that job's
-auth mode needs**, so an installation that updates keeps every run working with `update` alone. **The
+calls need**, so an installation that updates keeps every run working with `update` alone. **The
 one-line why:** (a) is the reading under which the deploy is the cheap change the ruling was taken for
 and no run changes at all, and its one real cost — "something has to turn the switch on" — turned out to
 be answerable without the second command (b) was chosen to avoid: **the something is `fugaro update`
@@ -1416,18 +1420,18 @@ starting at the verifier account rather than here.
 this item existed for: **the deploy and the switch are two changes, and the switch, as the tree stands,
 breaks every installation's runs.** Writing the installation root's
 `credentials_service` block triggers `dropModelMounts` on every repository root, the next time each of
-them is applied (`internal/infra/spec.go:1177-1178`, `:1314`), the drop is **auth-blind** (`sa.tf:148-151`, and
+them is applied (`internal/infra/spec.go:1177-1178`, `:1314`), the drop is **blind to which source serves a repository** (`sa.tf:148-151`, and
 `SECURITY.md` states it as a limit of the release), and a run that hands its job
 `FUGARO_CREDENTIALS_SERVICE_URL` opens the GitHub provider **keyless with no fallback**
-(`internal/gitprov/providers/providers.go:93-99`). So an `oauth` or `api-key` job of a converged
-installation declares no model credential while the bundle holds nothing that replaces it. **The owner's
+(`internal/gitprov/providers/providers.go:93-99`). So a job of a converged installation the service does
+not serve declares no model credential while the bundle holds nothing that replaces it. **The owner's
 intent is not in question — the service is deployed for every installation. What this item decides is
 how the second change happens, and the two readings are:**
 
 - **(a) The service is deployed everywhere, and the switch stays off.** The installation root's block
   lands (DON1); the repository roots' read-back (`repoCredentialsService`, `dropModelMounts`) and the
-  run's URL (`credentialsServiceLaunchEnv`) **stay off** until the bundle holds what that job's auth
-  mode needs. The jobs keep their mounts and every run is unchanged; the service is deployed, serving
+  run's URL (`credentialsServiceLaunchEnv`) **stay off** until the bundle holds the credential that
+  job's calls need. The jobs keep their mounts and every run is unchanged; the service is deployed, serving
   and admitting nobody (§2.3) on every installation.
   **Cost, and it is two costs.** *(i)* **The opt-in comes back as a readiness gate.** The ruling existed
   to remove "per-installation choice"; (a) replaces it with a per-installation *readiness* condition,
@@ -1441,10 +1445,10 @@ how the second change happens, and the two readings are:**
   and a new decision in a path that today derives everything from the local config and the policy. **The
   second is the reading that keeps the HARD RULE; it is also the one that needs a design, and this file
   does not write it.**
-- **(b) The credential drop becomes auth-aware, and `fugaro update` migrates the existing secrets in the
-  owner's terminal.** The switch lands **with** the deploy: a job's mounts depend on its own
-  `agent.auth`, and the bundle is filled from what the installation already holds, so the first `update`
-  is also the last step.
+- **(b) The credential drop becomes source-aware, and `fugaro update` migrates the existing secrets in the
+  owner's terminal.** The switch lands **with** the deploy: a job's mounts depend on the source its
+  repository's routing table names, and the bundle is filled from what the installation already holds, so
+  the first `update` is also the last step.
   **Cost, and it is four, and three of them are new code.** *(i)* **`is_service_held` becomes
   per-workflow**, and the Go mirror must move with it in one commit: `sa.tf:135-137`'s expression and
   `internal/infra/spec.go`'s `dropModelMounts` (`:1177-1178`) and `mountsServiceHeldSecret` (`:1720`)
@@ -1538,7 +1542,7 @@ which is the class of decision this file does not make for the owner. **The owne
 
 This section is added, not rewritten: everything above stands as the record of the ruling of 2026-11-05
 and its two review rounds. What changed on 2026-12-01 is one of §1.5's inputs — a repository no longer
-chooses an auth mode — so §1.5's **third flip** and its "**Three things the switch does NOT flip**" list
+chooses a credential source — so §1.5's **third flip** and its "**Three things the switch does NOT flip**" list
 are read through this section. The switch itself is untouched: still one switch, still flipped by
 `fugaro update`, still one Terraform apply over the installation and the repository root (§1.4).
 
@@ -1552,13 +1556,12 @@ never a credential the repository holds. Vertex is called **on the service's own
 what the switch's first flip mounts — so on a switched installation Vertex is admitted to a chain the
 way a key is, and capped as far as a key is by the budget (§5's budget cap, unchanged).
 
-**Flip 3's condition, restated.** §1.5 says the URL flip lands where "the workflow's `agent.auth` must be
-one the service serves", and today that sentence reads: **the project's routing table must name a source
-for the model the run calls.** The retired `agent.auth` key is what `fugaro update` migrates into that
-table — a repository that still writes one is named, and its mode becomes a chain — so an installation
-mid-migration is served by the chain the key was migrated into, not by the key. The consequence §1.5
-drew is unchanged and now truer: **a repository with no source for a model is not switched**, and the URL
-buys it nothing. What the switch does **not** flip, therefore, is still the choice of source: it mounts
+**Flip 3's condition, restated.** §1.5 puts the URL flip where **the repository must be one the service
+serves**, and today that reads: **the project's routing table must name a source for the model the run
+calls.** `fugaro update` migrates the retired source key into that table — a repository that still writes
+one is named, and its choice becomes a chain — so an installation mid-migration is served by the chain the
+key was migrated into, not by the key. The consequence §1.5 drew is unchanged and now truer: **a
+repository with no source for a model is not switched**, and the URL buys it nothing. What the switch does **not** flip, therefore, is still the choice of source: it mounts
 the identity, and the table says which identity answers which model.
 
 **Pools.** A subscription token — a Claude subscription, a provider plan — lives in a **pool**, never on a

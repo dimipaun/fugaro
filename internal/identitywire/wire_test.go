@@ -33,7 +33,7 @@ type request struct {
 // decoding nobody checked.
 func bodies() []body {
 	return []body{
-		{"TicketRequest", identitywire.TicketRequest{}, `{"slug":"acme-sandbox","run":"fb-20261120-041919-8271","account":"fugaro-job@acme.iam.gserviceaccount.com","launcher":"dimi@example.com","branch":"fugaro/fb-20261120-041919-8271","pull_requests":[7],"context_repos":["acme/other"],"max_runtime_seconds":3600,"attempt":"wi-1:2","resumes":"fb-20261119-041919-0000","job":"projects/acme-sandbox/locations/europe-west1/jobs/fb-20261120-041919-8271"}`},
+		{"TicketRequest", identitywire.TicketRequest{}, `{"slug":"acme-sandbox","run":"fb-20261120-041919-8271","repo":"github/acme/aurora","account":"fugaro-job@acme.iam.gserviceaccount.com","launcher":"dimi@example.com","branch":"fugaro/fb-20261120-041919-8271","pull_requests":[7],"context_repos":["acme/other"],"max_runtime_seconds":3600,"attempt":"wi-1:2","resumes":"fb-20261119-041919-0000","job":"projects/acme-sandbox/locations/europe-west1/jobs/fb-20261120-041919-8271"}`},
 		{"TicketResponse", identitywire.TicketResponse{}, `{"ticket":"t-1","expires_at":"2026-11-20T01:00:00Z"}`},
 		{"ClaimRequest", identitywire.ClaimRequest{}, `{"ticket":"t-1","nonce":"n-1","attestation":"h.p.s"}`},
 		{"ClaimResponse", identitywire.ClaimResponse{}, `{"token":"tok-1","expires_at":"2026-11-20T01:00:00Z"}`},
@@ -116,6 +116,54 @@ func TestIdentityWireRecordCarriesTheRepositoryClaim(t *testing.T) {
 	}
 }
 
+// TestIdentityWireTicketCarriesTheRepositoryTheLauncherNames: the ask's own
+// repository rides as `repo` (T7, D3740), and the key is ABSENT — not an empty
+// string — when the launcher names none. That omission is the whole of the
+// older-launcher skew: a launcher of the release behind sends the bytes it
+// always sent, and a service of this release reads it as the table's ask it is
+// (R1 phase 1); an ask that named an empty repository would be a field whose
+// presence means nothing.
+func TestIdentityWireTicketCarriesTheRepositoryTheLauncherNames(t *testing.T) {
+	ask := identitywire.TicketRequest{
+		Slug: "acme-sandbox", Run: "fb-20261120-041919-8271",
+		Account: "fugaro-job@acme.iam.gserviceaccount.com", Launcher: "dimi@example.com",
+		MaxRuntimeSeconds: 3600,
+	}
+	repoKey := func(t *testing.T, ask identitywire.TicketRequest) (any, bool) {
+		t.Helper()
+		raw, err := json.Marshal(ask)
+		if err != nil {
+			t.Fatalf("encoding the ask: %v", err)
+		}
+		var body map[string]any
+		if err := json.Unmarshal(raw, &body); err != nil {
+			t.Fatalf("reading the ask back as JSON: %v", err)
+		}
+		v, ok := body["repo"]
+		return v, ok
+	}
+
+	if v, ok := repoKey(t, ask); ok {
+		t.Errorf("an ask that names no repository writes repo %v: the key must be absent, or a launcher of the release behind sends a field it never sent", v)
+	}
+
+	ask.Repo = "github/acme/aurora"
+	if v, _ := repoKey(t, ask); v != "github/acme/aurora" {
+		t.Errorf("the ask carries %v under repo, want the name the launcher gave", v)
+	}
+	raw, err := json.Marshal(ask)
+	if err != nil {
+		t.Fatalf("encoding the ask: %v", err)
+	}
+	var back identitywire.TicketRequest
+	if err := identitywire.DecodeStrict(raw, &back); err != nil {
+		t.Fatalf("the ask this contract wrote does not decode: %v", err)
+	}
+	if back.Repo != "github/acme/aurora" {
+		t.Errorf("the ask reads back repository %q, want the name that was written", back.Repo)
+	}
+}
+
 // withField is body with one more field of the caller's choosing: `{}` grows a
 // field, and anything else is cut before its closing brace and given one.
 func withField(body, field string) string {
@@ -180,7 +228,7 @@ func TestIdentityWireHasNoCallerChosenIdentity(t *testing.T) {
 	forbidden := map[string]bool{"uid": true, "claims": true}
 
 	for _, r := range []request{
-		{"TicketRequest", identitywire.TicketRequest{}, `{"slug":"acme-sandbox","run":"fb-20261120-041919-8271","account":"fugaro-job@acme.iam.gserviceaccount.com","launcher":"dimi@example.com","max_runtime_seconds":3600}`},
+		{"TicketRequest", identitywire.TicketRequest{}, `{"slug":"acme-sandbox","run":"fb-20261120-041919-8271","repo":"github/acme/aurora","account":"fugaro-job@acme.iam.gserviceaccount.com","launcher":"dimi@example.com","max_runtime_seconds":3600}`},
 		{"ClaimRequest", identitywire.ClaimRequest{}, `{"ticket":"t-1","nonce":"n-1"}`},
 		{"PairingRequest", identitywire.PairingRequest{}, `{}`},
 		{"DeviceRequest", identitywire.DeviceRequest{}, `{}`},

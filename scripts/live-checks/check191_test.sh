@@ -1208,7 +1208,7 @@ SVC_EOF
   expect_status "$status" 1 "the switch off"
   expect_contains "$out" "FACT proxied: FAIL" "the switch off: the row does not pass"
   expect_contains "$out" "the credentials-service switch is OFF for workspace-a/repo-a" "the switch off: the row says what is off"
-  expect_contains "$out" "agent.auth: cascade" "the switch off: the remedy names the auth"
+  expect_contains "$out" "its root was never re-applied with the service's address" "the switch off: the remedy names what is off"
   expect_contains "$out" "run 'fugaro update', and run this check again" "the switch off: the remedy names the apply"
   expect_contains "$out" "the policy grants nothing to: fugaro-b-1@fugaro-dev.iam.gserviceaccount.com" "the switch off: the row names the account the service does not admit"
   # Every row below is read from a run that goes through the service, so none

@@ -398,6 +398,12 @@ const DEGRADED: JSONDoc = Object.freeze({
 const FULL_ROW: JSONDoc = Object.freeze({
   run: '20261015-120000-aa01',
   repo: 'r-4c25cf20/r-f1aa9214',
+  // The run's repositories (`all_repos`, D3705; C-REPOS, FL2b), between `repo`
+  // and `workflow` in the struct: the written repository first, then the
+  // read-only context repositories the task named. Accepted and not read -- no
+  // Runs screen draws it yet -- and carried here so the classification walk
+  // sees its value, which is repository names like `repo`'s.
+  all_repos: ['r-4c25cf20/r-f1aa9214', 'r-4c25cf20/r-f1aa9215'],
   workflow: 'web',
   oauth_account: 'redacted@example.invalid',
   recipe: 'console-text-path',
@@ -641,6 +647,7 @@ const FULL_FINISHED_RUN: JSONDoc = Object.freeze({
   // computation, so a row whose reader could see neither carries neither.
   resume_at: '2026-10-15T12:40:00Z',
   resumed_by: '20261015-124000-aa03',
+  pause_reason: 'asked for',
 })
 
 /** LIVE_REAL is the committed fixture's first document carrying those two rows:

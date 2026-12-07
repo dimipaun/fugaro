@@ -464,25 +464,30 @@ func TestSecretsWithoutFugaroYAMLTakesOnlyTheGitCredential(t *testing.T) {
 	}
 }
 
-// TestInitSecretsSkipsNamedAccountsForApiKeyAuth: the named-account prompts
-// are gated on agent.auth: oauth exactly like the bare default secret is —
-// api-key auth means no Claude OAuth secret is relevant at all, allowed
-// accounts configured or not. Review finding (LOW test gap): a mutation
-// that always runs the gate (auth checked or not) stayed green before this
-// test existed, since every other case here uses oauth.
-func TestInitSecretsSkipsNamedAccountsForApiKeyAuth(t *testing.T) {
+// TestInitSecretsAskNoAuthEntry: the stage asks for no entry because of the
+// auth a file writes. On the tree before this task an `oauth` file got its own
+// entry per allowed named account (the account loop initsecrets gated on
+// agent.auth: oauth); with no auth mode the names a repository's jobs mount
+// are its git credential and the workflows' own, whatever its file says.
+func TestInitSecretsAskNoAuthEntry(t *testing.T) {
 	r := newSecretsRig(t, githubOrigin, strings.NewReader(""))
 	r.e.lc.ClaudeAccounts = map[string]config.ClaudeAccount{
 		"acme-personal": {AllowDataTo: []string{"acme/app"}},
 	}
-	r.writeConfig(t, checkoutYAML("github", "api-key", "aurora", ""))
-	res, err := r.run(t)
-	if err != nil || len(res.Left) != 1 {
-		t.Fatalf("%v, left %v", err, res.Left)
+	cfg, problems := config.Parse([]byte(checkoutYAML("github", "oauth", "aurora", "")))
+	if cfg == nil {
+		t.Fatalf("the fixture's fugaro.yaml does not parse: %v", problems)
 	}
-	cmds := strings.Join(res.Left[0].Commands, "\n")
-	if strings.Contains(cmds, "claude") {
-		t.Errorf("api-key auth prompted for a Claude credential: %q", cmds)
+	// The default branch refuses the retired key and resolves it to vertex, so
+	// the oauth branch is modelled the way a raw document reaches it: the value
+	// the door would have read before this task.
+	cfg.Agent.Auth = "oauth"
+	tg := &secretTarget{}
+	if why := r.stage.fillTarget(tg, "acme/app", localcfg.Repo{Provider: "github"}, cfg); why != "" {
+		t.Fatalf("fillTarget: %s", why)
+	}
+	if slices.Contains(tg.wanted, config.ClaudeAccountSecret("acme-personal")) {
+		t.Errorf("an oauth file gets its own named-account entry: wanted = %v", tg.wanted)
 	}
 }
 

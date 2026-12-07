@@ -122,8 +122,6 @@ gcp_project: sandbox-project
 git:
   provider: github
   base_branch: main
-agent:
-  auth: api-key
 ${1:-}
 workflows:
   app:

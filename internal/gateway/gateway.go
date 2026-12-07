@@ -169,7 +169,7 @@ type Workspace struct {
 // upstream is Workspace as this package serves it: the service kind (C1.15's
 // paths, headers and refusals), at the address the record carries, with the
 // job's identity, the run's own token and the workspace's own slip when the run
-// holds one. The Upstream declares no auth mode or account, which is R18 held
+// holds one. The Upstream declares no credential or account, which is R18 held
 // structurally rather than by a rule a later edit could forget: there is no
 // field here to set one from.
 //
