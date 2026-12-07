@@ -48,11 +48,14 @@ func TestDocsRegistryReaders(t *testing.T) {
 		// The switch that turns the bake on, by the name the policy gives it.
 		"`bake_repos`",
 		// Who reads it. The registry is the installation's one shared one
-		// (deploy/terraform/gcp/modules/installation/registry.tf), and its
-		// readers are the grants modules/repo/registry.tf writes: the build
-		// account and the repository's job accounts.
+		// (deploy/terraform/gcp/modules/installation/registry.tf), and the
+		// only account granted on it is the installation's build identity
+		// (deploy/terraform/gcp/modules/installation/build_identity.tf):
+		// ground-rules UO6 deleted the per-repository root and module, and
+		// with them the per-repository grants this section used to name.
 		"Whoever holds pull on the registry the image sits in reads that source",
-		"each repository's build account and each repository's job accounts",
+		"the installation's own build identity and no one else",
+		"no repository's build account and no repository's job accounts are granted on it at all",
 		"every job that runs the image can read it too",
 		// Not only the run's own repository, and nothing in the run takes the
 		// others away today (docs/shared-jobs-default's D2309 is not built).

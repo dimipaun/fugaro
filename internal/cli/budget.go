@@ -419,7 +419,6 @@ type showRun struct {
 	Title     string  `json:"title,omitempty"`
 	Stage     string  `json:"stage,omitempty"`
 	Round     int     `json:"round,omitempty"`
-	Auth      string  `json:"auth,omitempty"`
 	Coder     string  `json:"coder,omitempty"`
 	Reviewer  string  `json:"reviewer,omitempty"`
 	SpentUSD  float64 `json:"spent_usd"`
@@ -782,7 +781,7 @@ func runBudgetShow(cmd *cobra.Command, o *budgetShowOptions) error {
 				rs.Repo = e.Repo
 			}
 			r := showRun{Slug: slug, Run: run, Repo: e.Repo, Workflow: e.Workflow, Title: e.Title, Stage: e.Stage, Round: e.Round,
-				Auth: e.Auth, Coder: e.Coder, Reviewer: e.Reviewer, SpentUSD: e.Spent.USD(), PRURL: e.PRURL, Halted: e.Halted,
+				Coder: e.Coder, Reviewer: e.Reviewer, SpentUSD: e.Spent.USD(), PRURL: e.PRURL, Halted: e.Halted,
 				StartedAt: ms(e.StartedAt), UpdatedAt: ms(e.UpdatedAt)}
 			r.Stale = e.UpdatedAt > 0 && now.Sub(time.UnixMilli(e.UpdatedAt)) > staleAfter
 			rs.Running = append(rs.Running, r)

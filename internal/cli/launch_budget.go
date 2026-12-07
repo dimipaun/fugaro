@@ -659,12 +659,7 @@ func (e *cloudEnv) budgetPrecheck(ctx context.Context, slug string, spec *task.S
 	if err != nil {
 		return err
 	}
-	// An oauth run has no dollar cap to check; its kill switches still count.
-	capped := true
-	if c := checkoutConfig(ctx, spec.Repo); c != nil && c.Agent.Auth == "oauth" {
-		capped = false
-	}
-	res, err := budget.Precheck(ctx, db, budget.PrecheckInput{Project: e.lc.Name, Slug: slug, Capped: capped, Now: time.Now()})
+	res, err := budget.Precheck(ctx, db, budget.PrecheckInput{Project: e.lc.Name, Slug: slug, Capped: true, Now: time.Now()})
 	if err != nil {
 		return remote(fmt.Errorf("the budget database could not be read, so the launch of %s/%s is refused (fail closed): %w; fugaro run --no-budget-check launches anyway, and the run then halts if the backend stays unreachable", slug, spec.RunID, err))
 	}
@@ -699,12 +694,8 @@ func (e *cloudEnv) batchBudgetPrecheck(ctx context.Context, slug, repo string, n
 	if err != nil {
 		return err
 	}
-	capped := true
-	if c := checkoutConfig(ctx, repo); c != nil && c.Agent.Auth == "oauth" {
-		capped = false
-	}
 	res, err := budget.Precheck(ctx, db, budget.PrecheckInput{
-		Project: e.lc.Name, Slug: slug, Capped: capped, Now: time.Now(), Amount: budget.MinLaunchHeadroom * budget.Micros(n),
+		Project: e.lc.Name, Slug: slug, Capped: true, Now: time.Now(), Amount: budget.MinLaunchHeadroom * budget.Micros(n),
 	})
 	if err != nil {
 		return remote(fmt.Errorf("the budget database could not be read, so the batch of %d on %s is refused (fail closed): %w; fugaro run --no-budget-check launches anyway, and each run then halts if the backend stays unreachable", n, slug, err))
@@ -719,40 +710,15 @@ func (e *cloudEnv) batchBudgetPrecheck(ctx context.Context, slug, repo string, n
 	return nil
 }
 
-// oauthServiceGate refuses a launch of an `oauth` repository the credentials
-// service does not serve (X1, release 2): this release's runner hands a job's
-// agent no subscription token of its own (agentenv's chainServed), and an oauth
-// run the service does not serve has no gateway to reach it through, so the run
-// would stop at bootstrap with nothing to call with. Refused here, before the
-// claim and the task like every gate in this file, with the update that deploys
-// the service.
-//
-// The condition is the launch's own: the document's auth — read through
-// launchFileConfig and checkoutAgentAuth, the two repoServiceAuth reads it with
-// — is `oauth`, and credentialsServiceLaunchEnv, the same call that writes the
-// execution's environment, hands this repository's own job no address.
-// repoServiceAuth is not used, and deliberately: it answers "" when the
-// installation carries no service at all (its first guard), which is exactly
-// the launch this gate is about, and the guard would hide the auth it is asked
-// to judge. A repository this launcher cannot read leaves the auth unknown and
-// is not judged, and a review launch is not judged either: its variant carries
-// the address from its own deployment. `api-key` is deliberately not here: its
-// gateway exists whatever the service says (GatewayOn), so an unserved api-key
-// run still has a gateway to carry its key and holds no credential in the
-// agent's environment.
+// oauthServiceGate is the vertex arm of X1's launcher half, kept for its
+// caller (run.go) until RA27 deletes it: a launch of a repository the
+// credentials service does not serve is admitted here. The gate read the
+// document's auth and refused an `oauth` repository with no address; every
+// repository takes that arm now — no run carries a credential of its own, and
+// the switch that decides what a job mounts is the project's routing table
+// (R1, D3171) — so there is nothing left for this launch-time gate to judge.
 func (e *cloudEnv) oauthServiceGate(ctx context.Context, spec *task.Spec) error {
-	if spec.Mode == recipe.ModeReview || spec.ReviewClass {
-		return nil
-	}
-	auth := checkoutAgentAuth(launchFileConfig(ctx, e, spec))
-	if auth != config.AuthOAuth {
-		return nil
-	}
-	if len(credentialsServiceLaunchEnv(e.lc, "", spec.Repo, auth, e.policyMode(ctx), false)) > 0 {
-		return nil
-	}
-	return userErr("agent.auth: oauth needs the credentials service, which is not deployed: run '%s update' in your own terminal, then launch again",
-		selfCommand())
+	return nil
 }
 
 // chainRoutingGate refuses a launch of a repository whose project publishes a
@@ -1024,11 +990,7 @@ func (e *cloudEnv) pairBudgetPrecheck(ctx context.Context, slug string, spec *ta
 	if err != nil {
 		return oneLine(err.Error())
 	}
-	capped := true
-	if c := checkoutConfig(ctx, spec.Repo); c != nil && c.Agent.Auth == "oauth" {
-		capped = false
-	}
-	h, err := budget.ReadDailyHeadroom(ctx, db, budget.PrecheckInput{Project: e.lc.Name, Slug: slug, Capped: capped, Now: time.Now()})
+	h, err := budget.ReadDailyHeadroom(ctx, db, budget.PrecheckInput{Project: e.lc.Name, Slug: slug, Capped: true, Now: time.Now()})
 	if err != nil {
 		return "the day's headroom could not be read: " + oneLine(err.Error())
 	}

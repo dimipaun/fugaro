@@ -481,8 +481,8 @@ func TestDocsDesktopConsoleContractNamesTheOtherShapesFields(t *testing.T) {
 		// section is a contract the console reads, and a field table is held to
 		// the shape it documents.
 		reflect.TypeOf(modelsAddPlanDoc{}), reflect.TypeOf(modelsAddPlanClaim{}),
-		reflect.TypeOf(modelsAddPlanAllow{}), reflect.TypeOf(modelsAddPlanPrice{}),
-		reflect.TypeOf(modelsAddPlanStep{}),
+		reflect.TypeOf(modelsAddPlanRouting{}), reflect.TypeOf(modelsAddPlanAllow{}),
+		reflect.TypeOf(modelsAddPlanPrice{}), reflect.TypeOf(modelsAddPlanStep{}),
 		reflect.TypeOf(imageAddPlanDoc{}), reflect.TypeOf(imageAddPlanEntry{}),
 		reflect.TypeOf(imageAddPlanStep{}),
 		// §6.35's map document (C-ORCH, D3221): the Coordinator tab's read, and
@@ -898,8 +898,8 @@ func TestDocsDesktopConsoleContractNamesNoInventedField(t *testing.T) {
 		// carries is a field invented rather than read -- and both documents are
 		// read whole by the console's windows, so every member is listed.
 		reflect.TypeOf(modelsAddPlanDoc{}), reflect.TypeOf(modelsAddPlanClaim{}),
-		reflect.TypeOf(modelsAddPlanAllow{}), reflect.TypeOf(modelsAddPlanPrice{}),
-		reflect.TypeOf(modelsAddPlanStep{}),
+		reflect.TypeOf(modelsAddPlanRouting{}), reflect.TypeOf(modelsAddPlanAllow{}),
+		reflect.TypeOf(modelsAddPlanPrice{}), reflect.TypeOf(modelsAddPlanStep{}),
 		reflect.TypeOf(imageAddPlanDoc{}), reflect.TypeOf(imageAddPlanEntry{}),
 		reflect.TypeOf(imageAddPlanStep{}),
 		// §6.35's map document (C-ORCH, D3221), the same four shapes as the test
@@ -2636,7 +2636,6 @@ func TestDocsDesktopConsoleDesignSurfaceIsTheConsoleSource(t *testing.T) {
 var consoleMovedFlagWords = map[string]string{
 	"--from-store": "fugaro coordinator status",
 	"--source":     "fugaro graph",
-	"--until":      "fugaro report",
 	"--expect":     "fugaro coordinator roadmap move",
 }
 

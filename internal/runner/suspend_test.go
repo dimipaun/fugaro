@@ -38,6 +38,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/lock"
 	"github.com/dimipaun/fugaro/internal/pricing"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/runmsg"
 	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/testutil"
@@ -632,6 +633,193 @@ func TestSuspendSavesBeforeItExits(t *testing.T) {
 	if !strings.Contains(rec.Reason, p.Checkpoint[:7]) {
 		t.Errorf("the record's reason does not name the checkpoint %s: %q", p.Checkpoint[:7], rec.Reason)
 	}
+}
+
+// TestALauncherPausesTheRunThroughAMessage: the launcher's own pause reaches a
+// running run the way every message does — the runner picks a pause-flagged
+// message up at a quiet point — and the run then suspends itself exactly as a
+// refusal's pause does: it saves its session, commits and pushes the work in
+// progress, tells the credentials service it has saved, opens no pull request
+// and ends `paused` (PR22, contract-pause "the launcher's own pause").
+//
+// What the launcher's pause does not carry is the instant: the service holds the
+// launcher's own request and writes the node from it when the run reports it has
+// saved (R8, D3189), so the run's record names the checkpoint and says the pause
+// was its launcher's and no time of its own.
+func TestALauncherPausesTheRunThroughAMessage(t *testing.T) {
+	svc := &pauseService{}
+	b := pauseRun(t, svc)
+	b.messagesOn()
+	runner.SetCredsWait(t, noWait(t))
+
+	const text = "the run's launcher asked it to suspend itself"
+	suspend := withSession(b.stoppedAt(runID, text, agent.YieldAtQuietPoint, runmsg.FlagPause), "", pauseSessionBody)
+	rec, err := b.run(t, suspend)
+	if err != nil {
+		t.Fatalf("a suspended run returned %v, want nil so the job exits 0", err)
+	}
+	if rec.Status != runstore.StatusPaused || rec.Outcome != runstore.OutcomeNone || rec.Halt != nil {
+		t.Fatalf("rec = %+v, halt = %+v; want a run that ended %q", rec, rec.Halt, runstore.StatusPaused)
+	}
+	if !strings.Contains(rec.Reason, "launcher asked it to pause") {
+		t.Errorf("the record's reason does not name the launcher's ask: %q", rec.Reason)
+	}
+	// The service was told exactly once that this run has saved, and by the
+	// run's own identity: what it resumes from is its own record of the
+	// launcher's request, and this call is what turns it into the node.
+	if calls := svc.asked(); len(calls) != 1 {
+		t.Fatalf("%d /pause calls; want exactly one", len(calls))
+	}
+	// What the pause left is what a resume reads: the session it saved, the
+	// commit it pushed — on the remote, the one place a resume checks out from —
+	// and a record the reader of the contract can stand behind.
+	p, err := b.store.ReadPause(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Stage != "implement" || !agent.ValidSessionID(p.Session) || !gitops.ValidCommitSHA(p.Checkpoint) {
+		t.Fatalf("the pause it wrote is not one a resume reads: %+v", p)
+	}
+	if tip := remoteTip(t, b.harness); tip != p.Checkpoint {
+		t.Errorf("the remote's %s is %s and the pause names %s: a resume would check out no work", "fugaro/"+runID, tip, p.Checkpoint)
+	}
+	if m, _, err := b.store.ReadSession(context.Background()); err != nil || m.ID != p.Session || !m.Pushed {
+		t.Errorf("the session the pause names is not the one a resume would restore: %+v, %v", m, err)
+	}
+	// A suspended run opens no pull request, and the message it answered is
+	// recorded delivered into the stage it stopped — the ask reached the runner
+	// and the run did what it asked, so rule 5 does not file it undelivered.
+	// The fixture opens its early-draft pull request at the implement stage
+	// (prflow.go), and the pause left it where it found it: a suspended run
+	// finalizes nothing and marks no pull request ready.
+	for _, p := range b.provider.State.PRs {
+		if !p.PR.Draft {
+			t.Errorf("the pause left pull request #%d ready: a suspended run finalizes nothing", p.PR.Number)
+		}
+	}
+	delivered(t, rec, 1, "implement")
+	assertStoredRecordValidates(t, b.store)
+}
+
+// TestALauncherPausesTheRunAtAStageBoundary: an ask that reaches the run while
+// a stage with no yield armed for it is running — a review, which
+// IsResumableStage accepts, so this is the ordinary case and not an edge — is
+// not carried into the next coder stage's prompt as ordinary text: the run
+// suspends itself at the boundary that follows, the stage it records is the one
+// that was running when the ask arrived, and the fix round that would have
+// carried it never runs (PR22, F25, contract-pause).
+func TestALauncherPausesTheRunAtAStageBoundary(t *testing.T) {
+	svc := &pauseService{}
+	b := pauseRun(t, svc)
+	b.messagesOn()
+	runner.SetCredsWait(t, noWait(t))
+
+	const text = "the run's launcher asked it to suspend itself"
+	rec, err := b.run(t,
+		withSession(implement("feature"), "", pauseSessionBody),
+		b.duringFlag(runID, text, []string{runmsg.FlagPause}, review("changes", 1)),
+		fixStep,
+	)
+	if err != nil {
+		t.Fatalf("a suspended run returned %v, want nil so the job exits 0", err)
+	}
+	if rec.Status != runstore.StatusPaused || rec.Outcome != runstore.OutcomeNone || rec.Halt != nil {
+		t.Fatalf("rec = %+v, halt = %+v; want a run that ended %q", rec, rec.Halt, runstore.StatusPaused)
+	}
+	if !strings.Contains(rec.Reason, "launcher asked it to pause") {
+		t.Errorf("the record's reason does not name the launcher's ask: %q", rec.Reason)
+	}
+	// The ask reached the runner and the run did what it asked. It reached no
+	// agent, though — the run ended instead — so the record keeps rule 1's own
+	// word for a message no coder stage carried, undelivered, and the stop's
+	// reason is what tells it from a message the run never reached at all.
+	if d := delivery(t, rec, 1); d.State != runmsg.StateUndelivered || d.Reason != "the run suspended itself" {
+		t.Errorf("the record's message 1 = %+v, want it undelivered with the stop's own reason", d)
+	}
+	// It never rode into a prompt as text, and the fix round that would have
+	// carried it never ran: a stage that had taken it would have run the fix
+	// with the pause among the fixes and ended succeeded.
+	if carried(b.harness, text) {
+		t.Errorf("the pause rode into a prompt as text:\n%s", promptOf(t, b.harness, text))
+	}
+	for _, s := range stageNames(rec) {
+		if s == "fix" {
+			t.Errorf("stages = %v: the fix round ran with the launcher's ask still waiting", stageNames(rec))
+		}
+	}
+	// What the pause left is what a resume reads: the stage that was running,
+	// the work session and the commit it pushed.
+	if calls := svc.asked(); len(calls) != 1 {
+		t.Fatalf("%d /pause calls; want exactly one", len(calls))
+	}
+	p, err := b.store.ReadPause(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Stage != "review" || !agent.ValidSessionID(p.Session) || !gitops.ValidCommitSHA(p.Checkpoint) {
+		t.Fatalf("the pause it wrote is not one a resume reads: %+v", p)
+	}
+	if tip := remoteTip(t, b.harness); tip != p.Checkpoint {
+		t.Errorf("the remote's %s is %s and the pause names %s: a resume would check out no work", "fugaro/"+runID, tip, p.Checkpoint)
+	}
+	// The fixture opens its early-draft pull request at the implement stage
+	// (prflow.go), and the pause left it where it found it: a suspended run
+	// finalizes nothing and marks no pull request ready.
+	for _, p := range b.provider.State.PRs {
+		if !p.PR.Draft {
+			t.Errorf("the pause left pull request #%d ready: a suspended run finalizes nothing", p.PR.Number)
+		}
+	}
+	assertStoredRecordValidates(t, b.store)
+}
+
+// TestALauncherPausesTheRunAtItsLastStage: the same ask arriving during the
+// last stage of a run — the review that ends the loop, after which nothing goes
+// through r.stage — is answered by the run's own last boundary rather than
+// recorded undelivered behind a pull request: the launcher was told the run
+// would suspend, and it does (F25, contract-pause).
+func TestALauncherPausesTheRunAtItsLastStage(t *testing.T) {
+	svc := &pauseService{}
+	b := pauseRun(t, svc)
+	b.messagesOn()
+	runner.SetCredsWait(t, noWait(t))
+
+	const text = "the run's launcher asked it to suspend itself"
+	rec, err := b.run(t,
+		withSession(implement("feature"), "", pauseSessionBody),
+		b.duringFlag(runID, text, []string{runmsg.FlagPause}, review("ship", 0)),
+	)
+	if err != nil {
+		t.Fatalf("a suspended run returned %v, want nil so the job exits 0", err)
+	}
+	if rec.Status != runstore.StatusPaused || rec.Outcome != runstore.OutcomeNone || rec.Halt != nil {
+		t.Fatalf("rec = %+v, halt = %+v; want a run that ended %q", rec, rec.Halt, runstore.StatusPaused)
+	}
+	if carried(b.harness, text) {
+		t.Errorf("the pause rode into a prompt as text:\n%s", promptOf(t, b.harness, text))
+	}
+	if calls := svc.asked(); len(calls) != 1 {
+		t.Fatalf("%d /pause calls; want exactly one", len(calls))
+	}
+	p, err := b.store.ReadPause(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Stage != "review" || !agent.ValidSessionID(p.Session) || !gitops.ValidCommitSHA(p.Checkpoint) {
+		t.Fatalf("the pause it wrote is not one a resume reads: %+v", p)
+	}
+	// The fixture opens its early-draft pull request at the implement stage
+	// (prflow.go), and the pause left it where it found it: a suspended run
+	// finalizes nothing and marks no pull request ready.
+	for _, p := range b.provider.State.PRs {
+		if !p.PR.Draft {
+			t.Errorf("the pause left pull request #%d ready: a suspended run finalizes nothing", p.PR.Number)
+		}
+	}
+	if d := delivery(t, rec, 1); d.State != runmsg.StateUndelivered || d.Reason != "the run suspended itself" {
+		t.Errorf("the record's message 1 = %+v, want it undelivered with the stop's own reason", d)
+	}
+	assertStoredRecordValidates(t, b.store)
 }
 
 // TestSuspendReleasesTheLease: a suspended run stops, and everything it held

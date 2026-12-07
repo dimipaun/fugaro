@@ -130,10 +130,9 @@ const (
 
 	// RT2's block (docs/model-credentials-routing/, D3182): the project's
 	// routing table. `fugaro update`'s migration writes a project's first table
-	// (MG2) and `fugaro routing set` edits one after that (RT5), which then
-	// registers these patterns and is why this label is not a claim that no
-	// command ever will.
-	reasonModelRouting = "a key of the local config's `model_routing` block: `fugaro update`'s migration writes a project's first table (MG2) and `fugaro routing set` edits one after that (RT5), and no settings command writes an entry"
+	// (MG2), `fugaro routing set` edits one after that (RT5), and
+	// `fugaro models add` writes the entry that routes the model it just added.
+	reasonModelRouting = "a key of the local config's `model_routing` block: `fugaro update`'s migration writes a table, and `routing set`/`models add` edit one"
 
 	// IM7 of docs/job-model/: the workflow-to-entry map. `fugaro update`'s
 	// migration writes it, one entry per workflow that carries an image
@@ -190,6 +189,7 @@ var settingsLabelRows = []settingsLabelRow{
 	{"endpoints.storage", labelFakeEndpoint, reasonEndpoint},
 	{"image_source", labelPlumbing, "`fugaro setup` writes it as it installs: where the installation's images are built from"},
 	{"images.retention_days", labelFile, "the days a shared image no job points at is kept: stated in the project layer, which `fugaro update` publishes, and `fugaro image prune` reads it"},
+	{"intake.url", labelPlumbing, "`fugaro setup` and `fugaro update` write it from the installation's own `intake` output as they converge, since only the deployment knows the address: the intake's Cloud Run URL"},
 	{"local.gcp_project", labelPlumbing, "`fugaro setup` writes it when it creates the file: the local config's own GCP project"},
 	{"local.version", labelPlumbing, "`fugaro setup` writes it when it creates the file: the local config's own format version"},
 	{"log_view", labelPlumbing, "`fugaro setup` writes it from the apply's outputs as it installs: the installation's Cloud Logging view"},

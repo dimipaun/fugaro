@@ -2,6 +2,7 @@ package orchestrator
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -133,6 +134,16 @@ type ResumeLauncher interface {
 	Close(ctx context.Context, r ResumeRequest, reason string) error
 }
 
+// ErrPauseAlreadyResumed is what a launcher answers when the credentials
+// service refused a resume because the pause's once-only mark was already
+// taken: another resume — the daemon's own tick a moment ago, or the pause's
+// launcher by hand — got there first. The pass reads it as the resume it is and
+// not as a refusal (resumeDue), and the launcher's own command is told the chain
+// is already on its way. The credentials service answers it with its own status
+// (credsvc.StatusPauseAlreadyResumed), which is what the CLI's grant call turns
+// into this value.
+var ErrPauseAlreadyResumed = errors.New("the pause has already been resumed, and a pause is resumed once")
+
 // ResumeOutcome is one pass over the project's pauses.
 type ResumeOutcome struct {
 	// Due is how many pauses the pass found due: the nodes whose resume time had
@@ -186,6 +197,12 @@ var ResumePauses func(ctx context.Context, pauses PauseReader, launcher ResumeLa
 // paused. A launcher that refuses one pause is not that — it is one entry in
 // the outcome's refusals — because the next tick reads the same node again and
 // the pause is still due.
+//
+// The one answer that is not a refusal is the once-only mark's: a pause another
+// resume took between this pass's read and its ask is resumed already
+// (ErrPauseAlreadyResumed), so the pass counts it as neither progress nor
+// refusal and reports no line for it — the tick and the pause's launcher never
+// both win (contract-pause, "Once"), and the loser is not a failure.
 func resumeDue(ctx context.Context, pauses PauseReader, launcher ResumeLauncher, caps Caps, paused bool, now time.Time) (ResumeOutcome, error) {
 	if caps.KillSwitch || paused {
 		return ResumeOutcome{}, nil
@@ -211,6 +228,15 @@ func resumeDue(ctx context.Context, pauses PauseReader, launcher ResumeLauncher,
 	}
 	for _, p := range due {
 		run, err := launcher.Resume(ctx, ResumeRequest{Slug: p.slug, Run: p.run, Node: p.node})
+		if errors.Is(err, ErrPauseAlreadyResumed) {
+			// The once-only mark was taken between this pass's read and its ask:
+			// the pause was read as nothing having resumed it (duePauses) and
+			// another resume — the launcher's own, or the daemon's on another
+			// tick — got there a moment later. It is the resume it is and not a
+			// refusal this pass reports: no line, and nothing to retry, because
+			// the run that continues the pause is on its way.
+			continue
+		}
 		if err != nil {
 			out.Refused = append(out.Refused, err)
 			continue

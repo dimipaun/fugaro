@@ -17,7 +17,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/localcfg"
-	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/runstore"
@@ -479,82 +478,13 @@ func attachCaps(ctx context.Context, spec *task.Spec) config.Inputs {
 	return config.Inputs{}
 }
 
-// The names D9's line uses for the route a model no provider claims takes.
-// agent.auth decides which one it is: vertex sends the call to Google, the
-// other three to Anthropic, on its own API, on a subscription's token, or with
-// the credential the credentials service attaches.
-const (
-	attachRouteVertex = "Google Vertex AI"
-	// attachDirectAnthropic is Anthropic's own API, which agent.auth api-key
-	// calls with the run's stored key.
-	attachDirectAnthropic = "Anthropic (direct)"
-	// attachRouteOAuth is Anthropic reached with a Claude subscription's
-	// oauth token. The label names the secret the token is stored under
-	// (config.ClaudeOAuthToken) rather than a bare "oauth token": the
-	// reserved name is what tells this credential apart from another
-	// harness's — codex-oauth-token is reserved for Codex
-	// (config.CodexOAuthToken, owner ruling of 2026-10-18), and a harness
-	// added later reuses the shape — so a destination line that said only
-	// "oauth token" would name a credential the owner cannot find and could
-	// not tell from the next one.
-	attachRouteOAuth = "Anthropic (" + config.ClaudeOAuthToken + ")"
-	// attachRouteCascade is Anthropic reached with the credential the
-	// credentials service attaches to the call: tier A's shared subscription
-	// token or tier B's API key, chosen and attached inside the service, and
-	// never a credential the job holds (docs/credentials-service, D133,
-	// D143). Tier C for Claude is off, so the call still goes to Anthropic
-	// under Claude's own model IDs (config.RouteCascade's comment). The label
-	// names the service, not a secret, because there is no one secret to
-	// name: which credential carries a given call is the service's to decide
-	// per call, and the destination the owner is being told about is the
-	// service's own route rather than any credential of this repository's.
-	attachRouteCascade = "Anthropic (via the credentials service)"
-)
-
-// attachRouteUnknownMarker is the phrase attachRouteFor answers a value
-// outside config.AgentAuths with, and it is a phrase rather than a destination
-// on purpose: the launcher cannot know where such a value's bytes go, so the
-// line D9 prints says that instead of naming a destination the bytes may miss.
-// A test reads it by name to tell a value with an arm from one without
-// (TestAttachRouteForCoversEveryAgentAuth), which is why it is a constant.
-const attachRouteUnknownMarker = "an auth route this Fugaro does not know"
-
-// attachRouteFor names the destination of a model no provider claims, which
-// is the run's own auth route and nothing else. agent.auth vertex — and ""
-// with it, since config.applyDefaults writes vertex into every config the
-// launcher reads and a launch made outside the checkout hands this function a
-// zero config.Agent — sends Claude calls to Google Vertex AI; api-key sends
-// them to Anthropic's own API; oauth to Anthropic on a subscription's token;
-// cascade to Anthropic with the credential the credentials service attaches.
-// A single "Anthropic (direct)" for all of them would tell the owner of a
-// default configuration that their screenshot goes straight to Anthropic when
-// the call, and the bytes in it, go to Google.
-//
-// The four values are four arms, and there is no default arm that names a
-// destination. The arm this replaces answered with the one applyDefaults
-// writes, on the premise that config.Validate admits only three values — and
-// `cascade` is what falsified that premise: the value is legal in a
-// fugaro.yaml, so a cascade launch was told its bytes go to Google Vertex AI,
-// the one destination a cascade run never takes (docs/credentials-service,
-// D133). A fifth value therefore inherits no destination: it gets the sentence
-// below, which says the launcher cannot know where its bytes go, and
-// TestAttachRouteForCoversEveryAgentAuth fails until the value has an arm of
-// its own. Naming no destination is the only honest line D9 can print for a
-// value this file cannot read; naming Vertex's would be a false one, which is
-// exactly what happened while this switch had a default.
-func attachRouteFor(auth string) string {
-	switch auth {
-	case "", config.DefaultAgentAuth:
-		return attachRouteVertex
-	case "api-key":
-		return attachDirectAnthropic
-	case "oauth":
-		return attachRouteOAuth
-	case config.AuthCascade:
-		return attachRouteCascade
-	}
-	return attachRouteUnknownMarker + " (" + pluginwire.Printable(auth) + ")"
-}
+// attachRouteVertex is the name D9's line uses for the route a model no
+// provider claims takes. Every such call goes to Google Vertex AI now: no run
+// carries a model credential of its own, and the project's routing table names
+// the source each call is served by (R1, D3171), so a Claude call a provider
+// does not claim is the project's Vertex one. The line named the run's own auth
+// route before, and the auth that picked between Vertex and Anthropic is gone.
+const attachRouteVertex = "Google Vertex AI"
 
 // attachProviders lists, sorted, every destination the attached bytes may
 // reach through the model (design §8 item 8), and it is NOT lc.Providers on
@@ -562,7 +492,7 @@ func attachRouteFor(auth string) string {
 // (internal/localcfg/localcfg.go), so a set read from it alone is EMPTY for
 // a default Claude workflow — exactly the workflow the owner runs — and a
 // line built from it would tell an owner their screenshot stays local while
-// it is on its way to Anthropic. The set is the union of:
+// it is on its way to Vertex. The set is the union of:
 //
 //   - each provider that claims one of the run's models (config.ProviderFor)
 //     AND may receive this repository's data (config.ModelProvider.AllowsData).
@@ -573,46 +503,35 @@ func attachRouteFor(auth string) string {
 //     provider that claims none of these three models is one this file's
 //     bytes cannot reach. The two sets are not the same set, and nothing here
 //     claims they are; and
-//   - the run's own auth route (attachRouteFor) whenever any of those models
-//     is not claimed by one of those providers, which is
-//     config.NeedsAnthropicKey's own rule — a model no allowed provider
-//     claims goes direct — and is the case a default Claude workflow always
-//     takes. The route is named by ag.Auth, because "direct" is Vertex for a
-//     default configuration and Anthropic only under api-key, oauth or
-//     cascade: the models arrive at a destination the auth mode picks, and the
-//     line has to name the one the bytes reach.
+//   - the run's own route (attachRouteVertex) whenever any of those models is
+//     not claimed by one of those providers, which is config.NeedsAnthropicKey's
+//     own rule — a model no allowed provider claims goes direct.
 //
 // The models are NeedsAnthropicKey's own, in its own order (coder, reviewer,
 // EffectiveBackground, the vision slot when it is set) — NOT
 // Agent.PinnedModels, whose third entry is the raw Models.Background.
 // Background is empty whenever the config leaves it unset, and a run whose
-// coder a provider claims never makes an unset-background call to Anthropic at
-// all: config.EffectiveBackground substitutes the coder's own model there, so
-// PinnedModels would print the direct route for a run that makes no such call.
-// The set never under-reports either way — an unclaimed model always names the
-// auth route — and the one line D9 exists for must not name a destination the
-// bytes cannot reach. The vision slot is in the set for that line's own
-// reason: it is a model a stage runs (V7), so the bytes of an attached picture
-// may reach the provider that claims it exactly as they may reach the coder's;
-// whether a stage runs it is the task's answer (an image the task names, and a
-// coder that cannot read one) rather than this launch's.
+// coder a provider claims never makes an unset-background call at all:
+// config.EffectiveBackground substitutes the coder's own model there, so
+// PinnedModels would print an extra destination for a run that makes no such
+// call. The set never under-reports either way — an unclaimed model always
+// names the route — and the one line D9 exists for must not name a
+// destination the bytes cannot reach. The vision slot is in the set for that
+// line's own reason: it is a model a stage runs (V7), so the bytes of an
+// attached picture may reach the provider that claims it exactly as they may
+// reach the coder's; whether a stage runs it is the task's answer (an image
+// the task names, and a coder that cannot read one) rather than this launch's.
 //
 // One case does not get that right, and it is the launcher/checkout
 // approximation the rest of this file already makes: with no checkout of the
 // task's repository there are no agent models to read, and attachLaunch hands
 // this function a ZERO config.Agent (run_attach.go, attachLaunch), so every
-// model read here is "", the direct route is added — correctly, an unclaimable
-// model is a direct-path model in NeedsAnthropicKey's own rule — and that
-// route is then named vertex, the auth applyDefaults gives every config this
-// CLI reads. So a repository whose fugaro.yaml sets agent.auth api-key, and
-// whose every model a gateway serves, is told Vertex AI where the bytes do
-// reach Anthropic. It never claims the bytes stay on the machine, but it can
-// name a destination the bytes do not reach and leave out the one they do.
-// Reading the repository's agent config at the launch's ref is what would fix
-// it, which is the same base-file read this CLI cannot make
-// (checkArtifactLaunch's and recipeForLaunch's own caveat), and it is no
-// worse than the models half of the same approximation, which is silent
-// about a claiming provider for the same reason.
+// model read here is "" and the route is added — correctly, an unclaimable
+// model is a direct-path model in NeedsAnthropicKey's own rule. It never claims
+// the bytes stay on the machine, and the models half of the same approximation
+// is silent about a claiming provider for the same reason: reading the
+// repository's agent config at the launch's ref is a base-file read this CLI
+// cannot make (checkArtifactLaunch's and recipeForLaunch's own caveat).
 //
 // The empty set therefore means "no direct path and no claiming
 // provider". With these three models it cannot actually arise (an unclaimed
@@ -640,7 +559,7 @@ func attachProviders(lc *localcfg.Config, ag config.Agent, repo string) []string
 	}
 	names := slices.Sorted(maps.Keys(claimed))
 	if direct {
-		names = append(names, attachRouteFor(ag.Auth))
+		names = append(names, attachRouteVertex)
 	}
 	return names
 }
@@ -654,12 +573,12 @@ func attachProviders(lc *localcfg.Config, ag config.Agent, repo string) []string
 // governs this, and no launch is refused over it.
 //
 // The local wording is for the empty set alone: nothing claiming the run's
-// models and no direct path — not even the run's own auth route, which every
-// unclaimed model takes. It says the bytes stay on this machine because in
-// that case that is true, and it is the only case where it is.
+// models and no direct path — not even the route every unclaimed model takes.
+// It says the bytes stay on this machine because in that case that is true, and
+// it is the only case where it is.
 func attachProviderWarning(warn io.Writer, providers []string) {
 	if len(providers) == 0 {
-		fmt.Fprintln(warn, "--attach: the attached files reach the model, and the workflow's models route nowhere: no provider claims them and the run's auth route is unset, so the bytes stay on this machine.")
+		fmt.Fprintln(warn, "--attach: the attached files reach the model, and its models route nowhere: nothing claims them, so the bytes stay on this machine.")
 		return
 	}
 	fmt.Fprintf(warn, "--attach: the attached files reach the model, and so reach %s. Attaching a file is sending it there, under the same policy the workflow's own model calls already run under.\n",
