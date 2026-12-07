@@ -194,6 +194,8 @@ export const WIRE_TEXT_CLASSES: Readonly<Record<string, TextClass>> = Object.fre
   // class those carry. Its **presence** is the state: a pause nothing has picked
   // up yet leaves the key out, and no screen is built from it yet (VS3).
   resumed_by: 'runId',
+  // The pause's own word for why it exists: display data, free text, so `label`.
+  pause_reason: 'label',
   // `rigor.revision`: the revision the run's mode was read from
   // (`runstore.RigorRecord.Revision`, docs/rigor-modes D25) -- `origin/main`,
   // the same kind of value as `base_branch` above and a string a branch name
@@ -482,11 +484,10 @@ export const NON_TEXT_STRING_KEYS: readonly string[] = Object.freeze([
   // it decodes instead of reading as the skew state.
   'pr_state',
   'outcome',
-  // `auth` is the run's auth mode, one of the CLI's own words, and since D3070 a
-  // run with nothing to say about it carries `-` under this key rather than
-  // omitting it -- the key is a required string on the live run shape. The mark
-  // is not a mode: `authModeOf` is the one reader of this key and answers `null`
-  // for it, so a screen draws no auth mode rather than the `-` the CLI wrote.
+  // `auth` is the auth a run was launched with, one of the CLI's own words, and
+  // since D3070 a run with nothing to say carries `-` under this key rather than
+  // omitting it. **No screen draws it**: the key is accepted so a document that
+  // carries it decodes, and it is not text a screen writes.
   'auth',
   'deadline',
   'day',
@@ -946,33 +947,6 @@ export interface RunView {
   readonly prNumber: number | null
 }
 
-/**
- * NO_AUTH_MODE is the CLI's own word for a run that has no auth mode to name:
- * since D3070 a document with nothing to say about the run's auth writes `-`
- * under `auth`, because the key is a required string on the live run shape and
- * omitting it would be a document the decoder refuses.
- *
- * It is a **value** the console compares and never text it draws -- `auth` sits
- * in `NON_TEXT_STRING_KEYS` -- so it lives here beside the shape it belongs to
- * rather than in a screen's own vocabulary.
- */
-export const NO_AUTH_MODE = '-'
-
-/**
- * authModeOf is the run's auth mode, or `null` when the document carries none.
- *
- * **A run with no auth mode draws no auth mode**, and the two ways a feed can
- * say so are one answer here: `NO_AUTH_MODE`, which is what this CLI writes, and
- * the empty string, which is what a decoder gives a key that was absent. Drawing
- * either as a mode would put a word the CLI never meant as one on the screen, and
- * drawing the console's `n/a` in its place would be the console reporting a
- * question the feed answered.
- */
-export function authModeOf(auth: string): string | null {
-  if (auth === '' || auth === NO_AUTH_MODE) return null
-  return auth
-}
-
 /** PAUSED_STATUS is the runstore word a run that suspended itself ends with
  * (contract-pause R15, D3185), named because two screens ask for it by name. */
 export const PAUSED_STATUS = 'paused'
@@ -1320,15 +1294,15 @@ export const REPO_KEYS = [
  * (the record keeps the `SourceName` object, this row keeps the one string a
  * cell has room for: the kind, and the name after a colon when the kind names
  * one, `pool:team` or `anthropic`). It is accepted and not read yet -- no
- * Live-screen column draws it, and the screen that replaces the auth column
- * with it is the visibility plan's VS1 -- and classified as a **label**, the
+ * Live-screen column draws it, and the screen that draws it is the visibility
+ * plan's VS1 -- and classified as a **label**, the
  * class `job`, `profile`, `provider` and `credential` carry: an identifier a
  * policy wrote, never a value. It sits after `from` in `JSONRun`, as the struct
  * writes it, and it is always present: `-` is "not recorded" -- a run the
  * project's table does not serve, and a run under rules that predate the member,
  * which the run then goes without (the rules' `$other` refuses the whole entry
  * for a child they do not know). For a run the table serves, `auth` is written
- * as nothing and every view prints `-` for it (D3070): `auth` keeps its member
+ * as nothing and no screen draws it (D3070): `auth` keeps its member
  * and its meaning, and this key is what says what the run goes out on instead.
  *
  * **`all_repos` arrived with the repos contract** (D3705; C-REPOS, FL3b): the
@@ -1415,6 +1389,7 @@ export const FINISHED_KEYS = [
   'plan_task',
   'resume_at',
   'resumed_by',
+  'pause_reason',
 ]
 /**
  * RECORD_KEYS is **every** JSON key of `runview.Row`
@@ -1621,6 +1596,7 @@ export const RECORD_KEYS = [
   'pr_state',
   'resume_at',
   'resumed_by',
+  'pause_reason',
   'pushed',
   'pushed_head',
   'started_at',
@@ -1715,7 +1691,10 @@ function runAt(raw: unknown, index: number, where: string): RunView {
     verify: stringAt(required(run, 'verify', field, where), `${field}.verify`, where),
     models: stringAt(required(run, 'models', field, where), `${field}.models`, where),
     recipe: optionalText(run, 'recipe', field, where),
-    auth: stringAt(required(run, 'auth', field, where), `${field}.auth`, where),
+    // `auth` is `omitempty`-like here: a document that carries the key decodes,
+    // and one that does not is the same document with nothing to say. No screen
+    // draws it, so absent reads as the empty string `optionalText` gives.
+    auth: optionalText(run, 'auth', field, where),
     notional: boolAt(required(run, 'notional', field, where), `${field}.notional`, where),
     spentUsd: readingOf(run, 'spent_usd', `${field}.spent_usd`),
     ageSeconds: readingOf(run, 'age_seconds', `${field}.age_seconds`),
