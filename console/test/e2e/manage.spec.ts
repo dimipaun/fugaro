@@ -467,6 +467,7 @@ const MODULES: readonly string[] = Object.freeze([
   'renderer/gating.js',
   'renderer/manage/command.js',
   'renderer/manage/kinds/budget.js',
+  'shared/manageadd.js',
   'renderer/manage/kinds/images.js',
   'renderer/manage/kinds/index.js',
   'renderer/manage/kinds/keys.js',
