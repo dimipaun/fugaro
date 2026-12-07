@@ -97,8 +97,9 @@ func TestIdentityRepoEndToEnd(t *testing.T) {
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("a run with no repository claim was refused: HTTP %d %s", resp.StatusCode, body)
 		}
-		if n := gh.count(); n != 1 {
-			t.Errorf("the mint reached GitHub %d times, want once: the table's name was resolved and served", n)
+		lookup, _ := gh.both(t)
+		if want := "/repos/" + testRepoPath + "/installation"; lookup.path != want {
+			t.Errorf("the installation lookup was %s, want %s: the table's name was resolved and served", lookup.path, want)
 		}
 	})
 
