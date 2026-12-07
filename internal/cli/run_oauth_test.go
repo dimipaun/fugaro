@@ -102,16 +102,22 @@ func TestFollowUpTokenOverrideRefusedWhenNotAllowed(t *testing.T) {
 	}
 }
 
-// TestFollowUpTokenOverrideRefusedWhenAuthNotOAuth: the override goes
-// through the same agent.auth: oauth rule a first run's --token does, when a
-// checkout is present to read it from.
-func TestFollowUpTokenOverrideRefusedWhenAuthNotOAuth(t *testing.T) {
+// TestFollowUpTokenOverrideRefusedWhenTheRefIsReadable: the override goes
+// through the same resolver a first run's --token does, and a follow-up whose
+// ref this launcher could read is routed by the routing table just the same —
+// so the name is refused, not mounted (R1, D3762).
+func TestFollowUpTokenOverrideRefusedWhenTheRefIsReadable(t *testing.T) {
 	f := newCloudFixture(t)
 	f.appendConfig(t, appClaudeAccountsConfig)
-	appCheckout(t) // acme/app, no agent.auth: oauth
+	appCheckout(t)
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	commitRef(t, dir, "main")
 	seedAppFollowUpRoot(t, f, "")
-	_, _, err := execute(t, "run", "--repo", "acme/app", "--pr", "7", "--run-id", fuID, "--token", "acme-personal", "more work")
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "acme-personal") || !strings.Contains(err.Error(), "agent.auth is") {
+	_, _, err = execute(t, "run", "--repo", "acme/app", "--pr", "7", "--run-id", fuID, "--token", "acme-personal", "more work")
+	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "acme-personal") || !strings.Contains(err.Error(), "the routing table picks it") {
 		t.Fatalf("err = %v", err)
 	}
 	if n := len(f.run.Executions()); n != 0 {

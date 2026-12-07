@@ -116,9 +116,10 @@ func TestRunContextRefusedOnBitbucket(t *testing.T) {
 // TestRunContextRefusedWithoutService: the address a launch hands a job is
 // what makes the credentials service reachable at all, and the in-job mint
 // path is deliberately not extended to context repositories (C5a) — a run on
-// it holds a token for its own repository and nothing else. So a launch of a
-// repository the service does not serve is refused, in the operator's own
-// words, rather than recorded a list the run could never read.
+// it holds a token for its own repository and nothing else. So a launch whose
+// job gets no address is refused, in the operator's own words, rather than
+// recorded a list the run could never read. The refusal reads no agent.auth
+// any more (R1, D3762); the address is the whole of the question.
 func TestRunContextRefusedWithoutService(t *testing.T) {
 	f := newLaunchBudget(t, "enforce")
 	f.noCredentialsService(t)
@@ -126,7 +127,7 @@ func TestRunContextRefusedWithoutService(t *testing.T) {
 	if err == nil || ExitCode(err) != ExitUserError {
 		t.Fatalf("a context repository on an installation with no credentials service = %v, want a user refusal", err)
 	}
-	for _, want := range []string{"credentials service", selfCommand() + " update", "agent.auth: cascade", "drop --context"} {
+	for _, want := range []string{"credentials service", selfCommand() + " update"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the refusal does not say %q: %v", want, err)
 		}
