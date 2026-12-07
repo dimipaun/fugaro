@@ -1533,3 +1533,29 @@ func (s *followUpsForgeStandIn) auth() []string {
 	defer s.mu.Unlock()
 	return append([]string(nil), s.auths...)
 }
+
+// TestFollowUpsProviderRefusesTheSharedConfig: the parent pull request is read
+// with a token minted at the address the selected config names (repoServiceURL),
+// so a project selected from the published shared config is refused before any
+// address is read and the person's ID token never goes where a bucket writer
+// pointed it (F15, D3773). followUpsProvider is the seam every read of the
+// parent goes through.
+func TestFollowUpsProviderRefusesTheSharedConfig(t *testing.T) {
+	catalogClearProviderEnv(t)
+	env := followUpsEnv(t, gitprov.KindGitHub)
+	env.lc.CredentialsService = &localcfg.CredentialsService{URL: catalogServiceURLPlaceholder}
+	env.sel = localcfg.Selection{Name: "aurora", From: "shared config"}
+
+	_, err := followUpsProvider(t.Context(), env, "acme/app", gitprov.KindGitHub, io.Discard, true)
+	if err == nil {
+		t.Fatal("a parent read for a project selected from the shared config was not refused")
+	}
+	if ExitCode(err) != ExitUserError {
+		t.Errorf("exit %d, want %d (a refusal, not an outage): %v", ExitCode(err), ExitUserError, err)
+	}
+	for _, want := range []string{"nothing was read", "shared config", "`--config <file>`"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal must carry %q: %v", want, err)
+		}
+	}
+}

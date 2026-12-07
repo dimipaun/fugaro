@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/blobx"
+	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 )
@@ -205,5 +206,62 @@ func TestDoctorSkipsTheFetchForACustomRunsBucket(t *testing.T) {
 	doctorJSON(t)
 	if calls != 0 {
 		t.Fatalf("doctor fetched from the convention bucket %d times", calls)
+	}
+}
+
+// TestDoctorEnrolledReadRefusesTheSharedConfig: doctor's enrolled read mints
+// the operator's own Google ID token at the address the selected config
+// publishes, so when the project came from the published shared config the read
+// must refuse before any token is minted (F15, D3773). The read's cloudEnv must
+// carry the selection doctor made (doctor's `Sel: sel`); a shared config with a
+// credentials_service and a repository reaches the mint path and must not mint.
+func TestDoctorEnrolledReadRefusesTheSharedConfig(t *testing.T) {
+	// The enrolled read mints nothing in a coding agent's session, before the
+	// selection is even read; this test is about the person's own session, so
+	// the marker is cleared.
+	t.Setenv("CLAUDECODE", "")
+	os.Unsetenv("CLAUDECODE")
+	// The suite's TestMain points the read at a checkout stub; this test is
+	// about the real enrolled read, so it is put back.
+	prevImpl := enrolledReposImpl
+	enrolledReposImpl = readEnrolledRepos
+	t.Cleanup(func() { enrolledReposImpl = prevImpl })
+	r := newDoctorRig(t)
+	noProjectLayerBucket(t)
+	if err := os.Remove(r.cfgPath); err != nil {
+		t.Fatal(err)
+	}
+	publishFor(t, r, auroraShared()+"credentials_service:\n    url: https://creds.example.invalid\n")
+	t.Chdir(gitCheckout(t, filepath.Join(r.dir, "app"), "version: 1\nproject: aurora\ngcp_project: proj-1234\n"))
+
+	var seen *cloudEnv
+	prevOpen := enrolledReadOpener
+	enrolledReadOpener = func(env *cloudEnv) gitprov.Opener {
+		seen = env
+		return prevOpen(env)
+	}
+	t.Cleanup(func() { enrolledReadOpener = prevOpen })
+
+	mints := 0
+	prevIdentity := serviceReadIdentity
+	serviceReadIdentity = func(context.Context, string, string) (personMint, error) {
+		mints++
+		return personMint{Token: "person-token-placeholder"}, nil
+	}
+	t.Cleanup(func() { serviceReadIdentity = prevIdentity })
+
+	doctorJSON(t)
+
+	if seen == nil {
+		t.Fatal("doctor never read the enrolled repositories")
+	}
+	if seen.sel.From != "shared config" {
+		t.Fatalf("the enrolled read's cloudEnv carries sel.From = %q, want the shared selection doctor made", seen.sel.From)
+	}
+	if seen.lc.CredentialsService == nil || seen.lc.CredentialsService.URL == "" {
+		t.Fatalf("the fixture published no credentials service, so the mint path was never reached: %+v", seen.lc.CredentialsService)
+	}
+	if mints != 0 {
+		t.Fatalf("the enrolled read minted the operator's ID token %d time(s) for a project selected from the shared config", mints)
 	}
 }

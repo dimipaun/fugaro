@@ -403,3 +403,26 @@ func TestTheGCPProjectEnvIsTheThirdResortForAContainerJob(t *testing.T) {
 		t.Fatalf("--gcp-project did not win over $FUGARO_GCP_PROJECT: fetched %v", fetched)
 	}
 }
+
+// TestOpenCloudRecordsTheSharedSelection: the selection openCloud makes is the
+// only carrier of "this config came from the published shared config"
+// (cloudEnv.sel), and every token-sending refusal of the class (D3773) is keyed
+// on it. A project with no local config selects through the real path here, so
+// dropping the one assignment in openCloud turns off every refusal with all the
+// other tests still green.
+func TestOpenCloudRecordsTheSharedSelection(t *testing.T) {
+	f := sharedEnd2End(t)
+	t.Chdir(gitCheckout(t, filepath.Join(f.dir, "app"), "version: 1\nproject: aurora\ngcp_project: proj-1234\n"))
+
+	env, err := openCloud(context.Background(), cloudOptions{})
+	if err != nil {
+		t.Fatalf("openCloud over the shared config: %v", err)
+	}
+	defer env.Close()
+	if env.lc == nil || env.lc.Name != "aurora" {
+		t.Fatalf("the shared config was not selected: %+v", env.lc)
+	}
+	if env.sel.From != "shared config" {
+		t.Fatalf("env.sel.From = %q, want %q: openCloud dropped the selection every refusal is keyed on", env.sel.From, "shared config")
+	}
+}
