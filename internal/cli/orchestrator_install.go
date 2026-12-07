@@ -286,11 +286,11 @@ func runOrchestratorInstall(cmd *cobra.Command, o *orchestratorUnitOptions) erro
 	undo := orchestratorUnitCommand("uninstall", o.name)
 	switch {
 	case !ok:
-		fmt.Fprintf(out, "Installed the login unit %s and loaded it with %s. Uninstall it with `%s`.\n", safetext.Field(u.Path), u.Platform, undo)
+		fmt.Fprintf(out, "Wrote the login unit %s and loaded it with %s. Uninstall it with `%s`.\n", safetext.Field(u.Path), u.Platform, undo)
 	case was == u.Text:
-		fmt.Fprintf(out, "Re-rendered the login unit %s (it is already this release's template) and restarted it with %s. Uninstall it with `%s`.\n", safetext.Field(u.Path), u.Platform, undo)
+		fmt.Fprintf(out, "Re-rendered %s (already this release's template), reloaded with %s. Uninstall it with `%s`.\n", safetext.Field(u.Path), u.Platform, undo)
 	default:
-		fmt.Fprintf(out, "Re-rendered the login unit %s (the template or the binary path changed) and restarted it with %s. Uninstall it with `%s`.\n", safetext.Field(u.Path), u.Platform, undo)
+		fmt.Fprintf(out, "Re-rendered %s (the template or the binary path changed), reloaded with %s. Uninstall it with `%s`.\n", safetext.Field(u.Path), u.Platform, undo)
 	}
 	return nil
 }
