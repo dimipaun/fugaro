@@ -329,12 +329,22 @@ type miseRes struct {
 	out    string
 }
 
+// miseRun is procgroup.Run for both of provisioning's mise calls. A var, and
+// only here, because the one thing a hermetic test of these two spawn sites
+// cannot do is execute the fence argv they hand over: the runner's test binary
+// is not the binary that dispatches the fence entry, so a test that let the
+// call run would fail on the fence rather than read it. Swapping it for a
+// recorder is what lets a test assert what `mise install` and `mise ls` are
+// started with — the fence that keeps the run's network, and an environment
+// with no credential in it (misefence_internal_test.go).
+var miseRun = procgroup.Run
+
 // runMise runs `mise install` once in the checkout.
 func (r *run) runMise(mctx context.Context, env []string) miseRes {
 	// Two buffers, never one: procgroup copies each pipe in its own
 	// goroutine, so one writer shared by both would be a data race.
 	var stdout, stderr strings.Builder
-	code, runErr := procgroup.Run(mctx, procgroup.Cmd{
+	code, runErr := miseRun(mctx, procgroup.Cmd{
 		Name:   "mise",
 		Args:   []string{"install"},
 		Fence:  r.miseFence(),
@@ -413,7 +423,7 @@ func (r *run) miseComplete(ctx context.Context, bound time.Duration, env []strin
 	// non-zero status with nothing on stdout (a config mise cannot parse,
 	// say) is a broken check, not a clean bill of health, and the derived
 	// image's own `missing="$(mise ls ...)" && ...` fails on exactly that.
-	code, runErr := procgroup.Run(mctx, procgroup.Cmd{
+	code, runErr := miseRun(mctx, procgroup.Cmd{
 		Name:   "mise",
 		Args:   []string{"ls", "--current", "--missing"},
 		Fence:  r.miseFence(),

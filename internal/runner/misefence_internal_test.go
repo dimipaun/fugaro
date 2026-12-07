@@ -1,11 +1,15 @@
 package runner
 
 import (
+	"context"
+	"io"
 	"slices"
 	"strings"
 	"testing"
 
 	jobfence "github.com/dimipaun/fugaro/internal/fence"
+	"github.com/dimipaun/fugaro/internal/gitprov"
+	"github.com/dimipaun/fugaro/internal/procgroup"
 )
 
 // TestMiseFenceKeepsTheRunsNetwork is the runner's half of the fix for the
@@ -80,5 +84,92 @@ func TestMiseFenceIsNilWhenNotIsolated(t *testing.T) {
 	IsolationOff = true
 	if got := (&run{}).miseFence(); got != nil {
 		t.Errorf("miseFence() with isolation off = %v, want none", got)
+	}
+}
+
+// TestMiseCallsRunUnderMiseFence is the spawn sites' own half: miseFence() can
+// be right while the two calls hand something else to procgroup, so what
+// `mise install` and the `mise ls` that follows it are actually started with is
+// read back here (miseRun) and pinned — the fence that keeps the run's network,
+// and the scrubbed environment provisioning builds (a FUGARO_ prefix rule, so
+// no credential Fugaro has today or adds later reaches repository-chosen code).
+//
+// Mutation (run, restore): put `r.childFence()` back at runMise — the fence
+// assertion fails, and the run loses the network its download needs; hand the
+// spawn site r.d.Env instead of provisionEnv's — the credential assertions
+// fail.
+func TestMiseCallsRunUnderMiseFence(t *testing.T) {
+	IsolationOff = false
+	defer func() { IsolationOff = true }()
+	work := t.TempDir()
+	r := &run{
+		d: Deps{
+			WorkDir: work,
+			Log:     NewLogger(io.Discard),
+			Env: []string{
+				"PATH=/usr/bin:/bin",
+				"HOME=" + work,
+				"ANTHROPIC_API_KEY=model-secret",
+				"FUGARO_PROVIDER_KEY_OPENROUTER=provider-secret",
+				"FUGARO_GIT_TOKEN=derived-git-secret",
+				"GH_TOKEN=planted-gh-secret",
+				"GITHUB_TOKEN=job-environment-token",
+			},
+		},
+		providerKind: gitprov.KindGitHub,
+		auth:         gitprov.GitAuth{Token: "run-git-token"},
+	}
+	var calls []procgroup.Cmd
+	miseRun = func(_ context.Context, c procgroup.Cmd) (int, error) {
+		calls = append(calls, c)
+		return 0, nil
+	}
+	defer func() { miseRun = procgroup.Run }()
+
+	if err := r.miseInstall(context.Background(), []string{"mise.toml"}); err != nil {
+		t.Fatalf("miseInstall = %v, want the recorded calls to be a success", err)
+	}
+	if len(calls) != 2 {
+		t.Fatalf("%d mise call(s), want the install and the check that follows it", len(calls))
+	}
+	for i, want := range [][]string{{"install"}, {"ls", "--current", "--missing"}} {
+		if !slices.Equal(calls[i].Args, want) {
+			t.Errorf("mise call %d args = %v, want %v", i, calls[i].Args, want)
+		}
+		if calls[i].Dir != work {
+			t.Errorf("mise call %d dir = %q, want the checkout %q", i, calls[i].Dir, work)
+		}
+		if !slices.Equal(calls[i].Fence, r.miseFence()) {
+			t.Errorf("mise call %d fence = %v, want miseFence() = %v: mise install downloads, and a fence of its own has no route to resolve over", i, calls[i].Fence, r.miseFence())
+		}
+		if slices.Equal(calls[i].Fence, r.childFence()) {
+			t.Errorf("mise call %d carries the fence every other repository-controlled process gets: its network namespace reaches no resolver", i)
+		}
+		if calls[i].Env == nil {
+			t.Fatalf("mise call %d was handed the runner's own environment", i)
+		}
+		env := map[string]string{}
+		for _, kv := range calls[i].Env {
+			k, v, _ := strings.Cut(kv, "=")
+			env[k] = v
+		}
+		for _, k := range []string{"PATH", "HOME"} {
+			if env[k] == "" {
+				t.Errorf("mise call %d's environment has no %s, which a tool's install script needs", i, k)
+			}
+		}
+		for _, k := range []string{"ANTHROPIC_API_KEY", "FUGARO_PROVIDER_KEY_OPENROUTER", "FUGARO_GIT_TOKEN", "GH_TOKEN"} {
+			if _, ok := env[k]; ok {
+				t.Errorf("mise call %d sees %s", i, k)
+			}
+		}
+		for k := range env {
+			if strings.HasPrefix(k, "FUGARO_") {
+				t.Errorf("mise call %d sees Fugaro's own %s", i, k)
+			}
+		}
+		if got := env["GITHUB_TOKEN"]; got != r.auth.Token {
+			t.Errorf("mise call %d's GITHUB_TOKEN = %q, want the run's git token", i, got)
+		}
 	}
 }
