@@ -5786,12 +5786,12 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	//
 	// The task is what the whole tree reads a resume from: the run that
 	// continues a pause is the run whose task names it under `resumes`
-	// (resumersOf, the daemon's own reader), so a task left by a resume that
-	// never started reads as a resumed pause — the tick skips it for ever
-	// (duePauses) and doctor and update stop naming it, which is exactly the
-	// stranding a resume exists to end. An ORDINARY launch's task stays where a
-	// refusal leaves it, because it is what `fugaro run --retry` reads back, and
-	// it names no pause for anything to be misread from.
+	// (runstore.PauseMemberResumes), so a task left by a resume that never
+	// started reads as a resumed pause to doctor, update and a diagnosis
+	// (resumersOf), which stop naming it — exactly the stranding a resume
+	// exists to end. An ORDINARY launch's task stays where a refusal leaves
+	// it, because it is what `fugaro run --retry` reads back, and it names no
+	// pause for anything to be misread from.
 	atBackend := false
 	// holder is the claim this launch takes, empty until it takes one: the
 	// cleanup below releases it with the task, so that a resume that started
