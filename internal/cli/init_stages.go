@@ -897,6 +897,17 @@ func (e *initEngine) outcome(ctx context.Context, res *initflow.Result, runErr e
 	// both doors — `fugaro setup` creates the installation whose record this
 	// is, and `fugaro update` is the command that keeps it true.
 	e.tailStep("Writing the installation's locations", func() { e.recordLocations(ctx) })
+	// And R1's: the time this installation's credentials service first ran a
+	// release that signs the repository claim, written into this machine's own
+	// config for the release that drops the repository table to read (T13 of
+	// docs/credentials-identity-repo). It is here for the reason the eight
+	// above are — the converge has applied everything it had, so the service
+	// the record dates is the one this run leaves behind — and it is here
+	// rather than where the block is written because that write comes before
+	// the apply: a record made there would date a deploy the apply may never
+	// make. It never moves a value already there, and a record it could not
+	// write is a warning and never a failed upgrade (the HARD RULE).
+	e.tailStep("Recording the credentials service's first deploy", func() { e.recordRepoClaimDeploy() })
 	// And D2966's: the run summaries the runs before this release have none of,
 	// created in place so `runs ls` reads two objects a row instead of three
 	// (update_summary.go). It is here for the reason above — the converge

@@ -1041,6 +1041,12 @@ each craft's access name the one its stages need.
 The table is offline: it reads the selected project's config file and reaches no
 bucket, no database and no host.
 
+The NOT ADMITTED column names, per member, the repositories its own
+claude_accounts entry does not admit: a member is offered to a repository only
+where its allow_data_to lists it, whatever a profile's claude_accounts says, so a
+member listed here is one this project's runs are never served by. --repo
+OWNER/NAME asks about one repository instead of all of them.
+
 --json prints the document the console's pools screen reads
 (docs/model-credentials-routing/contract-pools.md): the project, its pools and
 each pool's members, with the state, the next reset, the usage and the headroom
@@ -1067,6 +1073,7 @@ Flags:
 | `--json` | bool | `false` | no | print the machine-readable document instead of the table: the project, its pools, and each pool's members with their state, next reset, usage and headroom (never a value) |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
+| `--repo` | string | "" | no | ask the admission question about one repository (OWNER/NAME) instead of every repository this project enrols |
 
 Subcommands:
 
@@ -5806,10 +5813,13 @@ Let this project run a model: claim it on a route and price it
 Add a model to this project's own config.
 
 The model ID is appended to a route's models — the exact ID, never a
-pattern — and a model the built-in price catalog does not price needs
---price-in and --price-out (dollars per million tokens), which write a
-model_prices entry. When budget.allowed_models is set the ID is appended to
-it; when it is absent it stays absent.
+pattern — and the project's model_routing table gains the entry that routes
+it: the route that claims it, admitted to the repositories that route
+already admits. A model the table already routes is left alone, and the
+table's own checks gate the write. A model the built-in price catalog does
+not price needs --price-in and --price-out (dollars per million tokens),
+which write a model_prices entry. When budget.allowed_models is set the ID is
+appended to it; when it is absent it stays absent.
 
 A model the built-in catalog prices, in a project with no route of its own
 for it and no openrouter entry, gets the OpenRouter route written as well:
@@ -5821,15 +5831,17 @@ Only the keys it changes are rewritten: every comment and every other key of
 the file is kept.
 
 The change reaches a run when the policy node is published, which this command
-does itself: a model_prices entry and a budget.allowed_models entry are what a
-run reads from there. With --no-apply the change is saved and the publish is
-owed, and `fugaro apply` runs it later. A route's own claim is not published —
-a run routes by the copy of the providers block in its job's environment — so a
-repository routes to the model once `fugaro update` has been run in
-its checkout.
+does itself: the model_prices entry, the budget.allowed_models entry and the
+model_routing entry are what a run reads from there. With --no-apply the change
+is saved and the publish is owed, and `fugaro apply` runs it later. A route's
+own claim is not published — a run routes by the copy of the providers block in
+its job's environment — so a repository routes to the model once `fugaro update`
+has been run in its checkout. The last line names what is still yours: that
+`fugaro update` where a claim was appended, and the key's value where the route
+is new.
 
 --dry-run says what the change would do — the layer and the file it would
-write, the entry it would append to the route's models and to
+write, the entry it would append to the route's models, to the table and to
 budget.allowed_models, the model_prices entry with both rates, and the
 follow-up step it would run or save — and writes nothing: no config file, no
 published policy node and no saved apply step. It is answered with no terminal,

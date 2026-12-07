@@ -435,14 +435,36 @@ func TestUpdatePassesOverAnEntryBuiltFromAnotherRepository(t *testing.T) {
 	if got := strings.Join(*built, ","); got != "server" {
 		t.Errorf("the run rebuilt %q, want this checkout's entry server", got)
 	}
-	want := catalogOtherRepoSkip("worker", "acme/sandbox")
+	want := catalogOtherRepoSkip("worker", "acme/sandbox", false)
 	if !strings.Contains(all, want) {
 		t.Errorf("the run does not pass the entry over in one line:\n%s\nwant %q", all, want)
 	}
-	if n := len([]rune(want)); n > 140 {
-		t.Errorf("the skip line is %d characters, want at most 140: %q", n, want)
+	// The cap is checked on the longest entry the catalog names, not the
+	// fixture's six characters: the entry the task names is what pushed the
+	// line over it.
+	long := catalogOtherRepoSkip("sandbox-web-gh", "acme/sandbox", false)
+	if n := len([]rune(long)); n > 140 {
+		t.Errorf("the skip line for sandbox-web-gh is %d characters, want at most 140: %q", n, long)
 	}
 	if strings.Contains(all, "did not finish") {
 		t.Errorf("the run reports the entry it passed over as a failed rebuild:\n%s", all)
+	}
+}
+
+// TestCatalogOtherRepoSkipNamesTheNightlyCheckOnlyWhenItRebuildsTheEntry: the
+// nightly check has no trigger for an image the shared registry no longer
+// holds, so an entry stale only because the registry was recreated is rebuilt
+// by no automatic step and its line names the command, not the nightly check.
+func TestCatalogOtherRepoSkipNamesTheNightlyCheckOnlyWhenItRebuildsTheEntry(t *testing.T) {
+	baseStale := catalogOtherRepoSkip("worker", "acme/sandbox", false)
+	if !strings.Contains(baseStale, "the nightly check rebuilds it") {
+		t.Errorf("a base-stale entry's line does not say the nightly check rebuilds it: %q", baseStale)
+	}
+	recreated := catalogOtherRepoSkip("worker", "acme/sandbox", true)
+	if strings.Contains(recreated, "the nightly check rebuilds it") {
+		t.Errorf("a registry-recreated entry's line says the nightly check rebuilds it, which has no image-gone trigger: %q", recreated)
+	}
+	if !strings.Contains(recreated, "image build worker") {
+		t.Errorf("a registry-recreated entry's line does not name the command: %q", recreated)
 	}
 }

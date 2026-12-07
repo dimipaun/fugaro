@@ -164,6 +164,12 @@ type Request struct {
 type Identity struct {
 	// Slug is the repository's slug (the fs claim).
 	Slug string
+	// Repo is the canonical "<provider>/<owner>/<name>" the launcher signed
+	// into this identity as the frp claim (D3740), re-validated here
+	// (ValidateRepoClaim) and empty on an identity that carries none — every
+	// launcher of the release behind, whose repository is resolved from the
+	// scope's table instead (ResolveRepo, R1).
+	Repo string
 	// Run is the run id (the fr claim).
 	Run string
 	// Project is the Fugaro project (the fp claim), which must be this
@@ -2042,6 +2048,10 @@ func (a *Authenticator) verifyRun(ctx context.Context, tok string, now time.Time
 	if err != nil {
 		return Identity{}, err
 	}
+	repo, err := repoClaim(claims, slug)
+	if err != nil {
+		return Identity{}, err
+	}
 	workflow, purpose, profileJob, err := runScopeClaims(claims)
 	if err != nil {
 		return Identity{}, err
@@ -2051,6 +2061,7 @@ func (a *Authenticator) verifyRun(ctx context.Context, tok string, now time.Time
 	}
 	return Identity{
 		Slug:         slug,
+		Repo:         repo,
 		Run:          run,
 		Project:      a.cfg.Project,
 		FX:           fx,
@@ -2159,6 +2170,38 @@ func contextRepoClaims(claims map[string]any) ([]string, error) {
 		}
 	}
 	return repos, nil
+}
+
+// repoClaim reads the run identity's repository claim (frp, D3740): the
+// canonical "<provider>/<owner>/<name>" the launcher signed, re-validated here
+// rather than trusted, because this service reads a signature and not the
+// launcher's intent. The name must be canonical and must hash to the run's own
+// slug (ValidateRepoClaim), so a claim naming another run's repository is the
+// refusal the shape check's own.
+//
+// An identity minted without the claim answers empty and no error: every
+// launcher of the release behind minted none, and its repository is resolved
+// from the scope's table instead (ResolveRepo, R1). What is NOT optional is a
+// claim that IS present: an frp that is not a string, or not a canonical name
+// hashing to this slug, is refused rather than read as none, the rule
+// contextRepoClaims and runScopeClaims keep — the two answers differ, and the
+// one a launcher meant is not this service's to guess.
+//
+// No value is repeated in a refusal: the name is caller text, and the rules it
+// broke are the whole of what an operator needs to read.
+func repoClaim(claims map[string]any, slug string) (string, error) {
+	raw, present := claims[token.ClaimRepo]
+	if !present {
+		return "", nil
+	}
+	name, ok := raw.(string)
+	if !ok {
+		return "", fmt.Errorf("%w: the run identity's frp is not a repository name", ErrUnverified)
+	}
+	if err := ValidateRepoClaim(slug, name); err != nil {
+		return "", fmt.Errorf("%w: the run identity's frp is not this run's own repository", ErrUnverified)
+	}
+	return name, nil
 }
 
 // branchClaims reads the branch and pull-request claims (fb and fpr, G6) of a

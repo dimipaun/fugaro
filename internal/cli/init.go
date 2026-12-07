@@ -5321,6 +5321,16 @@ func (r *initRun) writeConfig(ctx context.Context, lc *localcfg.Config, spec inf
 		return userErr("the installation's project name is %s, but the project config names %s; it isn't rewritten (renaming isn't supported, design §2.5)", outs.ProjectName, lc.Name)
 	}
 	r.res.Outputs = &outs
+	// An earlier step of this run (the catalog guard, the default profile) may
+	// have rewritten the file since it was read: build on its bytes, or the
+	// write would drop that edit and the stale-write check would refuse it.
+	if old != nil {
+		if cur, err := os.ReadFile(path); err == nil && !bytes.Equal(cur, old) {
+			if fresh, err := localcfg.Parse(cur); err == nil && fresh.GCPProject == lc.GCPProject {
+				lc, old = fresh, cur
+			}
+		}
+	}
 	next := *lc
 	carried := r.carryBakeAnswer(&next)
 	r.carryRigorAnswer(&next)
@@ -5371,6 +5381,16 @@ func (r *initRun) writeConfig(ctx context.Context, lc *localcfg.Config, spec inf
 	// person to write this value by hand, because there is no way for them to
 	// know it (Cloud Run's URL carries the project number).
 	next.CredentialsService = credentialsServiceBlock(outs.CredentialsService)
+	// And the block's one local fact, which no output carries (T13 of
+	// docs/credentials-identity-repo): the time this machine first deployed a
+	// service that signs the repository claim. The outputs name the service's
+	// address and nothing about when it began signing, so a block rebuilt from
+	// them alone would date the deploy again on every update — and the release
+	// that drops the repository table reads this as the claim's age, where a
+	// value that moves is the one thing it may not do (R1).
+	if next.CredentialsService != nil && lc.CredentialsService != nil {
+		next.CredentialsService.RepoClaimDeployedAt = lc.CredentialsService.RepoClaimDeployedAt
+	}
 	// The intake's own address, from the installation's own record too
 	// (docs/intake-standalone, D3770): the module's `intake` output carries the
 	// URL Cloud Run assigned the service, and this record is where `fugaro
@@ -5610,7 +5630,10 @@ func (r *initRun) updateResolved(ctx context.Context) {
 
 // writeLocalConfig writes next to path, showing the diff first and backing
 // up the file it replaces. A diff is confirmed by an apply's confirmation
-// (confirmed), else it asks on its own. An unchanged file isn't written.
+// (confirmed), else it asks on its own. An unchanged file isn't written, and a
+// file that moved since the run read it is refused rather than overwritten: the
+// swap is what keeps another process's edit — a hand-run `fugaro routing set`
+// among others — from being discarded by a write built on the older copy.
 func (r *initRun) writeLocalConfig(next *localcfg.Config, path string, old []byte, confirmed bool) error {
 	if path == "" {
 		// A shared selection has no file; never write to an empty path.
@@ -5645,6 +5668,24 @@ func (r *initRun) writeLocalConfig(next *localcfg.Config, path string, old []byt
 			fmt.Fprintf(r.stageDetail(), "note: %s\n", note)
 		}
 		return nil
+	}
+	// The compare-and-swap every other writer of these bytes makes
+	// (applySettingsEdit): a file that moved since the bytes this run read it
+	// from is one another process edited, and the whole config below was built
+	// from this run's own copy — so writing it would discard that edit with no
+	// line, which is the loss the owner reported on 2026-12-06 (a
+	// `fugaro routing set` entry gone under a converge's write). The edit is the
+	// person's and the run repeats: the refusal leaves the file as it is and
+	// names the one thing to do. A creation (old == nil) has nothing to compare
+	// against and nothing to lose.
+	if old != nil {
+		current, err := os.ReadFile(path)
+		if err != nil {
+			return userErr("re-reading %s before writing it: %v", path, err)
+		}
+		if !bytes.Equal(current, old) {
+			return userErr("%s changed since this run read it: nothing was written; repeat the command", path)
+		}
 	}
 	// Where the diff goes: it is the account of the write and, where a question
 	// is really asked, the question's own content. A run that asks nothing —

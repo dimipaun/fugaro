@@ -28,10 +28,34 @@ func TestNewCost(t *testing.T) {
 	if m := ModelOnlyCost(4.12, BasisSubscription); m.ComputeEstimated || m.TotalUSD != 0 || m.ModelUSD != 4.12 {
 		t.Fatalf("model only, subscription = %+v", m)
 	}
-	for auth, want := range map[string]string{"vertex": "api-list", "api-key": "api-list", "oauth": "subscription"} {
-		if got := ModelBasis(auth); got != want {
-			t.Errorf("ModelBasis(%s) = %s", auth, got)
-		}
+	if got := ModelBasis(); got != BasisAPIList {
+		t.Errorf("ModelBasis() = %s, want %s", got, BasisAPIList)
+	}
+}
+
+// TestNewRecordBasisIsAPIList (RA14, D3767, F10): a repository has no auth
+// mode, so a new record's model_basis is the list-price one whatever the file
+// it was cut from wrote. The subscription basis stays for records written
+// before this, which TestOldSubscriptionRecordStillReads pins.
+func TestNewRecordBasisIsAPIList(t *testing.T) {
+	if got := ModelBasis(); got != BasisAPIList {
+		t.Errorf("ModelBasis() = %q, want %q", got, BasisAPIList)
+	}
+	if c := NewCost(2, 1, ModelBasis()); c.ModelBasis != BasisAPIList || c.TotalUSD != 3 {
+		t.Errorf("a new record = %+v, want model_basis %q with the model figure billed", c, BasisAPIList)
+	}
+}
+
+// TestOldSubscriptionRecordStillReads (RA14, R4): readers keep both values. A
+// record written before a repository had no auth mode still carries
+// model_basis: subscription, and its whole model figure is the plan's -- the
+// basis is the fallback a record written before C1.16 carried the notional
+// field.
+func TestOldSubscriptionRecordStillReads(t *testing.T) {
+	old := Cost{ModelUSD: 3, ComputeUSD: 0.5, ModelBasis: BasisSubscription}
+	if old.ModelSubscriptionUSD() != 3 || old.ModelMoneyUSD() != 0 || !old.AllNotional() {
+		t.Errorf("an old subscription record = %+v: subscription %v, money %v, all-notional %v",
+			old, old.ModelSubscriptionUSD(), old.ModelMoneyUSD(), old.AllNotional())
 	}
 }
 

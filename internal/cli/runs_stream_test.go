@@ -285,6 +285,9 @@ const runsLsJSON = `{
     {
       "run": "acme-app-dc4d4e59e884fc44/20261109-115900-cccc",
       "repo": "acme/app",
+      "all_repos": [
+        "acme/app"
+      ],
       "workflow": "web",
       "title": "x",
       "run_id": "20261109-115900-cccc",
@@ -307,6 +310,9 @@ const runsLsJSON = `{
     {
       "run": "acme-app-dc4d4e59e884fc44/20261109-115800-bbbb",
       "repo": "acme/app",
+      "all_repos": [
+        "acme/app"
+      ],
       "workflow": "web",
       "title": "x",
       "run_id": "20261109-115800-bbbb",
@@ -332,6 +338,9 @@ const runsLsJSON = `{
     {
       "run": "acme-app-dc4d4e59e884fc44/20261109-115700-aaaa",
       "repo": "acme/app",
+      "all_repos": [
+        "acme/app"
+      ],
       "workflow": "web",
       "title": "x",
       "run_id": "20261109-115700-aaaa",

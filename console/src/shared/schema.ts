@@ -1554,10 +1554,21 @@ export const FINISHED_KEYS = [
  * not settle by itself. It is a flag like `draft_fallback` beside it and not a
  * status: the row's `outcome` stays `draft`, and the key says what the draft is
  * waiting for. No screen draws it yet, so it is accepted and dropped.
+ *
+ * **`all_repos` arrived with the repos contract (D3705; C-REPOS, FL2b)**,
+ * between `repo` and `workflow` in the struct: the run's written repository
+ * first, then its read-only context repositories from the task, the list the
+ * Live table's repos cell shortens (`shortRepos`). It is written on every row
+ * whose task names a repository and is absent otherwise -- an older CLI's row,
+ * or a run whose `task.json` could not be read -- and a screen then falls back
+ * to `repo` alone. No Runs screen draws it yet, so it is accepted and dropped
+ * here; it is classified as repository names in `WIRE_TEXT_CLASSES`, the class
+ * a screen that draws it takes it through.
  */
 export const RECORD_KEYS = [
   'run',
   'repo',
+  'all_repos',
   'workflow',
   'oauth_account',
   'recipe',

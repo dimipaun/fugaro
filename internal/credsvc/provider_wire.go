@@ -156,7 +156,7 @@ const (
 // provider's name at all must be refused as a name this wire does not carry
 // rather than used to derive an entry name and answered "the bundle does not
 // hold it" — a sentence that sends an operator looking for a key where the
-// fault is a name (ValidAuthAccount's own reason, one header over).
+// fault is a name.
 //
 // So the two spellings must not drift, and the test that holds them together
 // is TestAnEntryNameCarriesItsRepository's own table, which builds a name from
