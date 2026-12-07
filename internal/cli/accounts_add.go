@@ -10,7 +10,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
@@ -896,8 +895,7 @@ func accountsAddWhat(lc *localcfg.Config, name, profile string, beyond []string,
 	}
 	switch {
 	case profile != "":
-		what += fmt.Sprintf("; deploy %s (and its service account)",
-			pluginwire.Printable(gcp.ProjectJobName(profile, lc.Profiles[profile].Provider, name)))
+		what += fmt.Sprintf("; deploy no job: profile %s's shared jobs serve it", pluginwire.Printable(profile))
 	case keyType:
 		what += "; deploy no job: a key credential rides no job of its own"
 	default:

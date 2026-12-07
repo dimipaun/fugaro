@@ -14,6 +14,11 @@
 # or a different total (R9); a row claiming more is not flagged, because only
 # the known merges are a lower bound.
 #
+# --diff reads a row's count only inside a table whose header names a Merged
+# column, and only from that column, whose whole value is the count (rule 1):
+# UAT, NT and WIP carry one, while Done (| Spec | Left |) names counts in Left
+# and To do or parked (| Spec | State |) has none, so neither is a count.
+#
 # It reads and prints only: it writes no file, moves no branch and touches no
 # pull request, and it refuses no session.
 #
@@ -99,13 +104,24 @@ awk -v file="$DIFF" -F'|' '
     known_t[id] = $4 + 0
     next
   }
-  /^\|/ {
-    name = $2; cell = $3
+  # A table header: the Merged column is wherever the header names it, and a
+  # table that names none (Done, To do or parked) has merged_col 0.
+  /^\| *Spec *\|/ {
+    merged_col = 0
+    for (i = 1; i <= NF; i++) {
+      h = $i; gsub(/^ +| +$/, "", h)
+      if (h == "Merged") merged_col = i
+    }
+    next
+  }
+  /^\|/ && merged_col > 0 {
+    name = $2; cell = $merged_col
     gsub(/^ +| +$/, "", name)
     gsub(/^ +| +$/, "", cell)
+    sub(/^about +/, "", cell)
     if (!(name in known_m)) next
-    if (match(cell, /[0-9]+\/[0-9]+/) == 0) next
-    split(substr(cell, RSTART, RLENGTH), p, "/")
+    if (cell !~ /^[0-9]+\/[0-9]+$/) next
+    split(cell, p, "/")
     cm = p[1] + 0; ct = p[2] + 0
     if (ct != known_t[name] || cm < known_m[name])
       printf "%s: %s says %d/%d, counts say %d/%d\n", name, file, cm, ct, known_m[name], known_t[name]

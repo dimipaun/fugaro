@@ -164,6 +164,13 @@ func TestUpdateConvergesTheOthersPastOneRefusedRepository(t *testing.T) {
 	skillWarned.Store(false)
 	t.Cleanup(func() { skillWarned.Store(false) })
 	slug := addThirdRepo(t, r)
+	// The tree the release behind wrote into acme/app's own workdir: ground-rules
+	// UO6 deleted gcp/roots/repo and gcp/modules/repo from the binary, so the
+	// retirement of the root the state bucket still holds opens the copy that
+	// release left there (infra.ReuseWorkdir). A workdir with no copy is a
+	// machine that never ran that release, which holds the root rather than
+	// retiring it (D3457) — and this test is about the 403 below.
+	seedRepoRootWorkdir(t, slug, repoRootTreeFiles())
 	// The world the checkout's own engine run reads: the project's shared job carries
 	// every repository, so acme/app — the repository the published profile admits (M7,
 	// D2312) — no longer deploys its workflows from its own root; that root is

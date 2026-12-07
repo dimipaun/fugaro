@@ -352,11 +352,14 @@ func TestBaseImagesRecordedInConfig(t *testing.T) {
 		t.Error("the history image is copied without --firebase-project")
 	}
 	// Idempotent: the entry is already this release's pin, so the rerun
-	// resolves nothing and writes nothing.
+	// resolves nothing for it and writes nothing. The one resolve it does
+	// spend is the installation stage's own: this rig publishes no
+	// credentials pin, so the secrets intake's block is left as it stands and
+	// the next run tries again (T1, docs/intake-standalone).
 	resolves := r.resolveCalls
 	out, _, err = executeStdin(t, "", "setup", "--base", "base")
-	if err != nil || r.resolveCalls != resolves || !strings.Contains(out, "already has") {
-		t.Fatalf("rerun: %v, %d resolve(s)\n%s", err, r.resolveCalls-resolves, out)
+	if err != nil || r.resolveCalls != resolves+1 || !strings.Contains(out, "already has") {
+		t.Fatalf("rerun: %v, %d resolve(s) beyond the installation stage's own\n%s", err, r.resolveCalls-resolves-1, out)
 	}
 }
 
@@ -379,8 +382,12 @@ func TestInitBasePinsTheRemoteRepositoryAtTheVerifiedDigest(t *testing.T) {
 	if r.dst.puts != 0 {
 		t.Errorf("the base kind must not push anything: %d write(s)", r.dst.puts)
 	}
-	if r.resolveCalls != 1 || r.arCalls != 1 {
-		t.Errorf("the pin was recorded without one resolve and one read-back (%d, %d)", r.resolveCalls, r.arCalls)
+	// One resolve and one read-back for the base, plus the installation
+	// stage's own credentials resolve: it runs through the same stub, and
+	// with no credentials pin published here it fails and writes no intake
+	// block (T1, docs/intake-standalone).
+	if r.resolveCalls != 2 || r.arCalls != 1 {
+		t.Errorf("the pin was recorded without its one resolve and one read-back (%d, %d)", r.resolveCalls, r.arCalls)
 	}
 	if !strings.Contains(out, "sha256:") || !strings.Contains(out, "nothing is copied") {
 		t.Errorf("the confirmation does not show the digest or say nothing is copied:\n%s", out)

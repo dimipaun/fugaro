@@ -229,6 +229,17 @@ type TicketRequest struct {
 	// Slug and Run name the run the ticket is for.
 	Slug string `json:"slug"`
 	Run  string `json:"run"`
+	// Repo is the canonical repository the ask's slug is the storage key of
+	// (D3740, T7), and it is OPTIONAL: a launcher of the release behind names
+	// none, and the installation's table answers for it (R1 phase 1). Where the
+	// table has no answer — an allow-list glob the table carries no row for, or
+	// an installation whose table is gone once phase 2 arrives — the ask's own
+	// name is what the issuer signs. The service holds it to the same rules a
+	// table entry is held to (ValidateRepoClaim: the canonical form, no `*`,
+	// and its hash equalling the slug) and to the project's published
+	// allow-list, and it signs no name the table lacks where no policy is
+	// published (R5).
+	Repo string `json:"repo,omitempty"`
 	// Account is the job service account the launch will run as. The service
 	// refuses one that is not this repository's job's account (R4): the claim
 	// must come from it (F12 — for a shared project job it narrows to the
@@ -510,6 +521,11 @@ type Record struct {
 	// the claim set: one type means the record cannot hold a set the signer
 	// would refuse, and the wire names a token ends up carrying (fs, fr, fx and
 	// the rest) are built from it at the signing, by token's own claimSet.
+	//
+	// The repository claim (token.Claims.Repo, D3740) travels here as it will
+	// in the token: written when the issuer validated a name, and ABSENT when it
+	// did not, so a record is the bytes an older release's service reads for
+	// every run whose claim set carries no name (F4).
 	Claims token.Claims `json:"claims"`
 	// ExpectedAccount is the job service account the claim must come from (R4,
 	// F12). It is the account the ask named, checked against the repository's

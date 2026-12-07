@@ -21,25 +21,45 @@ import (
 // nor reach one. The Task call itself is one main-thread tool_use like any
 // other, so the quiet point still waits for its own tool_result.
 //
-// One assistant message may arrive as one event per content block (U3), so
-// every tool_use block of every assistant event is counted, and every
-// tool_result block answers one id by that id.
+// One assistant message arrives as one event per content block (U3), so every
+// tool_use block of every assistant event is counted, and every tool_result
+// block answers one id by that id. The pinned binary was captured emitting
+// exactly this (testdata/stream-real-tool.jsonl): an assistant tool_use frame,
+// the user frame carrying its tool_result, then a text frame — all main-thread
+// (parent_tool_use_id null), each frame carrying the one block. A stage that
+// replays history carries no extra mark; nothing beyond the shapes above is
+// needed for the quiet point to be seen.
+//
+// A main-thread assistant turn counts whether or not it carries a tool_use:
+// rule 2's quiet point is "every tool_use id has its tool_result", which a
+// turn with no tool_use satisfies with nothing in flight, so a --now that
+// lands on such a turn is already at a quiet point. Reading only a turn that
+// carries a tool_use left that case unreported until the segment's first
+// call.
+//
+// What causes Check 740's 10-minute bound is NOT established. Since the
+// reading above only matters before a segment's first tool_use, it does not
+// explain a bound reached mid-implement. Two candidates are left open, in the
+// record and not fixed here: a main-thread tool that runs past the bound
+// (rule 2 calls a running tool not a quiet point), and a tool_result line
+// long enough to be dropped by quietWriter below, which leaves its id pending
+// for the rest of the stage.
 //
 // Observe runs on the goroutine copying the stage's output; AtQuiet and
 // LastUsage are read by the yield's watcher, so the state is behind a mutex.
 type QuietPoint struct {
 	mu      sync.Mutex
 	pending map[string]struct{}
-	seen    bool // a main-thread tool_use has been issued
+	seen    bool // a main-thread assistant turn has been seen
 	usage   Usage
 	haveUse bool
 }
 
 // Observe decodes one stream-json line and reports whether the line leaves
-// the main thread at a quiet point: a tool_use has been issued and every
-// one of them is answered. A sub-agent's event (one with a
-// parent_tool_use_id) is ignored whole, so what is reported is the main
-// thread's own state; a line that does not decode reports false.
+// the main thread at a quiet point: a main-thread assistant turn has been
+// seen and every tool_use that turn issued is answered. A sub-agent's event
+// (one with a parent_tool_use_id) is ignored whole, so what is reported is
+// the main thread's own state; a line that does not decode reports false.
 func (q *QuietPoint) Observe(line []byte) bool {
 	var ev quietEvent
 	if json.Unmarshal(bytes.TrimSpace(line), &ev) != nil {
@@ -50,13 +70,16 @@ func (q *QuietPoint) Observe(line []byte) bool {
 	if ev.ParentToolUseID == "" {
 		switch ev.Type {
 		case "assistant":
+			// Any assistant turn of the main thread counts, whether it asks
+			// for a tool or only speaks: what a turn adds to the state is the
+			// turn, and a tool_use block adds its own call beside it.
+			q.seen = true
 			for _, c := range ev.Message.Content {
 				if c.Type == "tool_use" && c.ID != "" {
 					if q.pending == nil {
 						q.pending = map[string]struct{}{}
 					}
 					q.pending[c.ID] = struct{}{}
-					q.seen = true
 				}
 			}
 			// The assistant message's own usage is the last one a stage
@@ -78,8 +101,8 @@ func (q *QuietPoint) Observe(line []byte) bool {
 	return q.quiet()
 }
 
-// AtQuiet reports the main thread's state now: a tool_use has been issued
-// and none is unanswered.
+// AtQuiet reports the main thread's state now: an assistant turn has been
+// seen and none of its tools is unanswered.
 func (q *QuietPoint) AtQuiet() bool {
 	q.mu.Lock()
 	defer q.mu.Unlock()

@@ -960,6 +960,74 @@ func TestCredentialsServiceURLIsValidated(t *testing.T) {
 	}
 }
 
+// TestLoadRefusesAMalformedIntakeURL: the intake's address is where a person's
+// token and value are sent (D3770), so the loader holds it to R8's shape — the
+// credentials service URL's own rule (https, a host, no path, query, fragment
+// or userinfo) and a host that starts with fugaro-intake-. A value that named
+// any other https host would be a config that aims a person's token somewhere
+// else, and an empty url would be a block that reads as "the intake is on with
+// nothing to call" to one reader and "off" to another.
+func TestLoadRefusesAMalformedIntakeURL(t *testing.T) {
+	for _, bad := range []string{
+		"",                    // the block means the intake is there, so an empty url is not "none"
+		"fugaro-intake-abcde", // no scheme
+		"http://fugaro-intake-abcde-uc.a.run.app",       // not https
+		"https://fugaro-intake-abcde-uc.a.run.app/v1",   // a path is not the intake's audience
+		"https://fugaro-intake-abcde-uc.a.run.app?x=1",  // a query
+		"https://fugaro-intake-abcde-uc.a.run.app#f",    // a fragment
+		"https://user@fugaro-intake-abcde-uc.a.run.app", // userinfo
+		"https://fugaro-credentials-abcde-uc.a.run.app", // the credentials service's host, not the intake's
+		"https://evil.example",                          // any other host
+	} {
+		_, err := Parse([]byte(fullSampleHead + "intake:\n  url: " + yamlString(bad) + "\n"))
+		if err == nil || !strings.Contains(err.Error(), "intake.url") {
+			t.Errorf("intake.url %q: err = %v, want a refusal naming it", bad, err)
+		}
+	}
+	for _, ok := range []string{
+		"https://fugaro-intake-abcde-uc.a.run.app",
+		"https://fugaro-intake-abcde-uc.a.run.app/", // Cloud Run's own trailing slash
+	} {
+		if _, err := Parse([]byte(fullSampleHead + "intake:\n  url: " + yamlString(ok) + "\n")); err != nil {
+			t.Errorf("intake.url %q was refused: %v", ok, err)
+		}
+	}
+}
+
+// TestSharedDropsTheIntake: the intake's address is never published, and it is
+// the sharpest of the local-only keys (R9, F7): it is where a person's token
+// and value are sent (D3770), so a launcher who could write it into the runs
+// bucket's shared file could name a host of its own and collect the token,
+// which is replayable at the real intake for about an hour (SECURITY.md).
+// Shared drops it, and what Shared drops MergeShared never takes from a
+// published copy either.
+func TestSharedDropsTheIntake(t *testing.T) {
+	block := "intake:\n  url: https://fugaro-intake-abcde-uc.a.run.app\n"
+	lc := sharedBase(t, block)
+	if lc.Intake == nil || lc.Intake.URL == "" {
+		t.Fatalf("the fixture carries no intake block: %+v", lc.Intake)
+	}
+	s := lc.Shared()
+	if s.Intake != nil {
+		t.Errorf("Shared published the intake block: %+v", s.Intake)
+	}
+	if lc.Intake == nil || lc.Intake.URL != "https://fugaro-intake-abcde-uc.a.run.app" {
+		t.Errorf("Shared cleared the receiver's own intake block: %+v", lc.Intake)
+	}
+	out, err := s.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(out), "intake") {
+		t.Errorf("the published file carries an intake key:\n%s", out)
+	}
+	// A published object carrying one is not merged back in either: what Shared
+	// drops is never taken from published (MergeShared).
+	if m := MergeShared(sharedBase(t, block), lc); m.Intake != nil {
+		t.Errorf("a published intake was merged back in: %+v", m.Intake)
+	}
+}
+
 // fullSampleHead is the four fields every config must carry, for tests that
 // build their own document around one field of interest.
 const fullSampleHead = "version: 1\nname: aurora\ngcp_project: my-project\nregion: us-central1\nruns_bucket: my-runs\n"

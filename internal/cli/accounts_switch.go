@@ -519,24 +519,19 @@ func accountsSwitchConverge(ctx context.Context, cmd *cobra.Command, after *loca
 	// claiming a member the node does not carry would be the one sentence it may
 	// not print.
 	members, why := accountsAliasNode(ctx, after)
-	accountsSwitchReport(cmd, after, stages, from, to, keys, members, why)
+	accountsSwitchReport(cmd, stages, from, to, keys, members, why)
 	return nil
 }
 
 // accountsSwitchReport is the command's answer: the move and its size, the
-// members the node now carries, what the installation did, and the one line that
-// says what is left — which is nothing.
-func accountsSwitchReport(cmd *cobra.Command, lc *localcfg.Config, stages map[string]initflow.StageResult, from, to string, keys int, members map[string]string, why string) {
+// members the node now carries, and the one line that says what is left — which
+// is nothing.
+func accountsSwitchReport(cmd *cobra.Command, stages map[string]initflow.StageResult, from, to string, keys int, members map[string]string, why string) {
 	w := cmd.OutOrStdout()
 	row := func(label, value, rest string) {
 		fmt.Fprintf(w, "%-10s%-18s%s\n", label, pluginwire.Printable(value), rest)
 	}
 	row("switch", from, fmt.Sprintf("-> %s in %d %s", pluginwire.Printable(to), keys, accountsSwitchKeyWord(keys)))
-	// The jobs are TO's, whichever keys moved: the job set is per
-	// (profile, provider, account), so this is the same job `accounts add` names
-	// for that account, and the type is the config's own reading of it.
-	profile := accountsAddProfileOf(lc, to)
-	row("deploy", "jobs", accountsAddDeployLine(lc, accountsAddCredentialType(lc, to), profile, to, stages[initflow.Installation]))
 	row("publish", "policy node", accountsAliasPublishLine(stages[initflow.Policy], members, why))
 	fmt.Fprintln(w, accountsSwitchLastLine(from, to))
 }

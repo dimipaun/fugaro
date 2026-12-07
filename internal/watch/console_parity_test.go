@@ -130,11 +130,11 @@ func consoleParityBytes(doc consoleParityFixtureDoc) ([]byte, error) {
 }
 
 // consoleParityView is the one frame the fixture is recorded from: one
-// repository, five runs -- a queued one, a lost one, two that share their last
-// four characters (so the fixture carries the collision rule as watch draws it)
-// and one plain run. Every value is invented (the plan's conventions: fake run
-// IDs only) and every field a renderer reads is set, because the console decodes
-// this document strictly.
+// repository, six runs -- a queued one, a lost one, two that share their last
+// four characters (so the fixture carries the collision rule as watch draws it),
+// one plain run and one whose repositories come from its registry entry. Every
+// value is invented (the plan's conventions: fake run IDs only) and every field a
+// renderer reads is set, because the console decodes this document strictly.
 //
 // The runs are ordered by sortRuns rather than by hand, so the fixture's order
 // is watch's own order and not this file's opinion of it.
@@ -142,39 +142,54 @@ func consoleParityView() View {
 	at := func(min int) int64 {
 		return time.Date(2026, 11, 8, 12, 0, 0, 0, time.UTC).Add(time.Duration(min) * time.Minute).UnixMilli()
 	}
+	now := time.Date(2026, 11, 8, 12, 31, 0, 0, time.UTC)
 	runs := []RunRow{
 		{
 			Run: "20261108-113000-9c3d", Slug: "acme-app", Title: "an artifact run", Stage: "-",
-			Round: "-", Mode: "-", From: "-", Source: "-", Auth: "oauth", Notional: true, Queued: true, HasAge: true, Age: 90 * time.Second,
+			Round: "-", Mode: "-", From: "-", Source: "-", Notional: true, Queued: true, HasAge: true, Age: 90 * time.Second,
 			StartedAt: at(0),
 		},
 		{
 			Run: "20261108-114500-aa02", Slug: "acme-app", Title: "the run that stopped reporting",
-			Stage: "implement", Round: "1", Verify: "-", Models: "sonnet", Mode: "-", From: "-", Source: "-", Auth: "api", Spent: budget.Micros(1_500_000),
+			Stage: "implement", Round: "1", Verify: "-", Models: "sonnet", Mode: "-", From: "-", Source: "-", Spent: budget.Micros(1_500_000),
 			HasSpent: true, HasAge: true, Age: 14 * time.Minute, Health: HealthLost, StartedAt: at(15),
 			LaunchedBy: "someone@example.invalid",
 		},
 		{
 			Run: "20261107-010101-3bb2", Slug: "acme-app", Title: "a run from yesterday", Stage: "verify",
-			Round: "2", Verify: "-", Models: "opus", Mode: "-", From: "-", Source: "-", Auth: "api", Spent: budget.Micros(4_250_000),
+			Round: "2", Verify: "-", Models: "opus", Mode: "-", From: "-", Source: "-", Spent: budget.Micros(4_250_000),
 			HasSpent: true, HasAge: true, Age: 71 * time.Minute, StartedAt: at(20),
 		},
 		{
 			Run: "20261108-115248-3bb2", Slug: "acme-app", Title: "the run beside it", Stage: "implement",
-			Round: "1", Verify: "-", Models: "opus", Mode: "-", From: "-", Source: "-", Auth: "api", Spent: budget.Micros(900_000),
+			Round: "1", Verify: "-", Models: "opus", Mode: "-", From: "-", Source: "-", Spent: budget.Micros(900_000),
 			HasSpent: true, HasAge: true, Age: 12 * time.Minute, StartedAt: at(25),
 		},
 		{
 			Run: "20261108-121500-aa01", Slug: "acme-app", Title: "the run in review", Stage: "review",
-			Round: "2", Verify: "-", Models: "sonnet", Auth: "api", Spent: budget.Micros(2_000_000),
+			Round: "2", Verify: "-", Models: "sonnet", Spent: budget.Micros(2_000_000),
 			HasSpent: true, HasAge: true, Age: 6 * time.Minute, StartedAt: at(30),
 			Mode: "critical", From: "area", Source: "pool:team", Fallback: true,
 			LaunchedBy: "someone@example.invalid",
 		},
 	}
+	// The run whose repositories the registry entry names (FL2a, C-REPOS): the
+	// parity chain starts at the budget.AgentEntry the runner writes and runs the
+	// same fields watch reads -- runRow and allRepos -- so the fixture carries the
+	// whole path from the entry to the REPOS cell, both the `all_repos` row field
+	// the console decodes and the shortened `api, web +2` it draws (I-REPOS).
+	context := budget.AgentEntry{
+		Title: "the run with context repositories", Stage: "implement", Round: 2,
+		Auth: "api", Spent: budget.Micros(700_000), Coder: "sonnet",
+		StartedAt: at(28), UpdatedAt: at(28),
+		ContextRepos: []string{"o/web", "o/db", "o/ui"},
+	}
+	row := runRow("acme-app", "20261108-122800-cc03", context, now)
+	row.Repo, row.AllRepos = "o/api", allRepos("o/api", context.ContextRepos)
+	runs = append(runs, row)
 	sortRuns(runs)
 	return View{
-		Now:  time.Date(2026, 11, 8, 12, 31, 0, 0, time.UTC),
+		Now:  now,
 		Day:  "2026-11-08",
 		Mode: "enforce",
 		Conn: Connection{Kind: ConnLive, Age: 2 * time.Second},

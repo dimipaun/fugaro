@@ -147,12 +147,9 @@ func projectCheckoutConfigs(lc *localcfg.Config) (map[string]*config.Config, []s
 }
 
 // projectCheckoutResolved is projectCheckoutConfigs with the resolution each
-// config resolved to: the source of every key a layer set, which the routing
-// migration reads for one question the resolved config cannot answer — whether
-// an `agent.auth` is the file's own answer or the default config.Resolve fills
-// in when nothing wrote one (MG2, F49).
+// config resolved to: the source of every key a layer set (MG2, F49).
 func projectCheckoutResolved(lc *localcfg.Config) (map[string]*config.Config, map[string]*config.Resolution, []string) {
-	out, resolved, _, unseen := readCheckoutConfigs(lc)
+	out, resolved, _, _, unseen := readCheckoutConfigs(lc)
 	return out, resolved, unseen
 }
 
@@ -160,17 +157,19 @@ func projectCheckoutResolved(lc *localcfg.Config) (map[string]*config.Config, ma
 // repository's file as it is written beside it: the routing migration is the one
 // caller that has to see a lifted key, because it is the step that moves those
 // keys into the project's table, and every resolved config drops them (R21).
-// The two maps are keyed alike and hold the same repositories — a file this
-// machine cannot read is in neither.
-func projectCheckoutWritten(lc *localcfg.Config) (map[string]*config.Config, map[string]*config.Resolution, map[string]*config.Config, []string) {
+// The maps are keyed alike and hold the same repositories — a file this machine
+// cannot read is in none of them — and rawAuth is the retired `agent.auth` each
+// file writes, which is the one key the migration reads from the raw document
+// and not from the resolved config (D3761, F25).
+func projectCheckoutWritten(lc *localcfg.Config) (map[string]*config.Config, map[string]*config.Resolution, map[string]*config.Config, map[string]string, []string) {
 	return readCheckoutConfigs(lc)
 }
 
 // readCheckoutConfigs is the one read behind the two above: each of the
 // project's repositories whose own fugaro.yaml this machine can read, resolved
-// over the project layer, as the file writes it, the resolution, and the
-// repositories it cannot read.
-func readCheckoutConfigs(lc *localcfg.Config) (map[string]*config.Config, map[string]*config.Resolution, map[string]*config.Config, []string) {
+// over the project layer, as the file writes it, the resolution, the retired
+// `agent.auth` the file writes, and the repositories it cannot read.
+func readCheckoutConfigs(lc *localcfg.Config) (map[string]*config.Config, map[string]*config.Resolution, map[string]*config.Config, map[string]string, []string) {
 	checkouts, err := localcfg.LoadCheckouts(os.Getenv)
 	if err != nil {
 		checkouts = localcfg.EmptyCheckouts()
@@ -183,6 +182,7 @@ func readCheckoutConfigs(lc *localcfg.Config) (map[string]*config.Config, map[st
 	out := map[string]*config.Config{}
 	resolved := map[string]*config.Resolution{}
 	written := map[string]*config.Config{}
+	rawAuth := map[string]string{}
 	var unseen []string
 	for _, name := range slices.Sorted(maps.Keys(lc.Repos)) {
 		dir := remembered[checkoutKeyFor(name, remembered)]
@@ -203,6 +203,10 @@ func readCheckoutConfigs(lc *localcfg.Config) (map[string]*config.Config, map[st
 		}
 		out[name] = cfg
 		resolved[name] = res
+		// The retired `agent.auth` the file writes, read from the document and
+		// not from the resolved config: the field goes (D3761, F25), so the
+		// migration's old value has to come from the bytes.
+		rawAuth[name] = config.RetiredAuthOf(data)
 		// The file as it is written, beside the resolved config: the strict
 		// decode a resolved config never is. A file this read refuses is one the
 		// read above refuses too, so the two maps hold the same repositories.
@@ -210,7 +214,7 @@ func readCheckoutConfigs(lc *localcfg.Config) (map[string]*config.Config, map[st
 			written[name] = asWritten
 		}
 	}
-	return out, resolved, written, unseen
+	return out, resolved, written, rawAuth, unseen
 }
 
 // modelsModelPinned is the repositories whose fugaro.yaml pins id in one of the
