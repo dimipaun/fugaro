@@ -109,16 +109,16 @@ func TestAPauseARunResumedDoesNotStand(t *testing.T) {
 	standing := func(s, r string) (pauseFact, bool) { return pauseFact{resumeAt: at.Add(time.Hour)}, true }
 
 	t.Run("the fold reads the newest run", func(t *testing.T) {
-		pausedID := "20261207-090000-bb71"
+		pausedID, resumerID := runIDAt(0, "090000", "bb71"), runIDAt(0, "090001", "cc71")
 		// A run of PR 71 that suspended itself, and a newer run of the chain
 		// that resumed it and halted with no word for the pull request: the
 		// pause does not stand, and the pull request falls to what is left --
 		// stalled, because no run of the chain said what it left.
 		rows := []runview.Row{
 			prStateRow(slug, pausedID, at, runstore.StatusPaused, runstore.OutcomeNone, 71),
-			prStateRow(slug, "20261207-090000-cc71", at.Add(time.Minute), runstore.StatusHalted, runstore.OutcomeNone, 71),
+			prStateRow(slug, resumerID, at.Add(time.Minute), runstore.StatusHalted, runstore.OutcomeNone, 71),
 		}
-		markPRStates(rows, nil, map[string]string{pauseRowKey(slug, pausedID): "20261207-090000-cc71"}, standing)
+		markPRStates(rows, nil, map[string]string{pauseRowKey(slug, pausedID): resumerID}, standing)
 		for _, r := range rows {
 			if r.PRState != prStateStalled {
 				t.Errorf("row %s carries pr_state %q, want %q: a run resumed the pause, so the newest run decides", r.RunID, r.PRState, prStateStalled)
@@ -127,11 +127,12 @@ func TestAPauseARunResumedDoesNotStand(t *testing.T) {
 
 		// The same chain with a resumer that left the pull request ready reads
 		// ready: the paused run is not a newer, larger fact about it any more.
+		pausedID, resumerID = runIDAt(0, "090010", "bb72"), runIDAt(0, "090011", "cc72")
 		rows = []runview.Row{
-			prStateRow(slug, "20261207-090000-bb72", at, runstore.StatusPaused, runstore.OutcomeNone, 72),
-			prStateRow(slug, "20261207-090000-cc72", at.Add(time.Minute), runstore.StatusSucceeded, runstore.OutcomeReady, 72),
+			prStateRow(slug, pausedID, at, runstore.StatusPaused, runstore.OutcomeNone, 72),
+			prStateRow(slug, resumerID, at.Add(time.Minute), runstore.StatusSucceeded, runstore.OutcomeReady, 72),
 		}
-		markPRStates(rows, nil, map[string]string{pauseRowKey(slug, "20261207-090000-bb72"): "20261207-090000-cc72"}, standing)
+		markPRStates(rows, nil, map[string]string{pauseRowKey(slug, pausedID): resumerID}, standing)
 		for _, r := range rows {
 			if r.PRState != prStateReady {
 				t.Errorf("row %s carries pr_state %q, want %q", r.RunID, r.PRState, prStateReady)
@@ -238,7 +239,7 @@ func TestAPauseNoRunResumedStillStands(t *testing.T) {
 
 	t.Run("a pause nothing resumed is paused", func(t *testing.T) {
 		rows := []runview.Row{
-			prStateRow(slug, "20261207-090000-aa81", at, runstore.StatusPaused, runstore.OutcomeNone, 81),
+			prStateRow(slug, runIDAt(0, "090020", "aa81"), at, runstore.StatusPaused, runstore.OutcomeNone, 81),
 		}
 		markPRStates(rows, nil, nil, standing)
 		if rows[0].PRState != prStatePaused {
@@ -248,7 +249,7 @@ func TestAPauseNoRunResumedStillStands(t *testing.T) {
 
 	t.Run("a cancelled pause is over", func(t *testing.T) {
 		rows := []runview.Row{
-			prStateRow(slug, "20261207-090000-aa82", at, runstore.StatusPaused, runstore.OutcomeNone, 82),
+			prStateRow(slug, runIDAt(0, "090030", "aa82"), at, runstore.StatusPaused, runstore.OutcomeNone, 82),
 		}
 		markPRStates(rows, nil, nil, cancelled)
 		if rows[0].PRState != prStateStalled {
@@ -257,12 +258,12 @@ func TestAPauseNoRunResumedStillStands(t *testing.T) {
 	})
 
 	t.Run("a resumer still running is in flight", func(t *testing.T) {
-		pausedID := "20261207-090000-bb83"
+		pausedID, resumerID := runIDAt(0, "090040", "bb83"), runIDAt(0, "090041", "cc83")
 		rows := []runview.Row{
 			prStateRow(slug, pausedID, at, runstore.StatusPaused, runstore.OutcomeNone, 83),
-			prStateRow(slug, "20261207-090000-cc83", at.Add(time.Minute), runstore.StatusRunning, runstore.OutcomeNone, 83),
+			prStateRow(slug, resumerID, at.Add(time.Minute), runstore.StatusRunning, runstore.OutcomeNone, 83),
 		}
-		markPRStates(rows, nil, map[string]string{pauseRowKey(slug, pausedID): "20261207-090000-cc83"}, standing)
+		markPRStates(rows, nil, map[string]string{pauseRowKey(slug, pausedID): resumerID}, standing)
 		for _, r := range rows {
 			if r.PRState != prStateLive {
 				t.Errorf("row %s carries pr_state %q, want %q: a run resumed the chain and is still going", r.RunID, r.PRState, prStateLive)
