@@ -205,6 +205,7 @@ var managedFencedCommands = map[string]string{
 	"recipes rm":                  "nothing was removed: a recipe is removed from the project's runs bucket",
 	"reaper":                      "nothing was swept: the reaper deletes the project's leaked jobs and VMs",
 	"restore":                     "nothing was restored: a restore rebuilds a managed project",
+	"resume":                      "no run was resumed: the run that continues the pause spends the project's budget and writes into its runs bucket",
 	"review":                      "no review was launched: it runs as a job of the project",
 	"run":                         "no run was launched: a run spends the project's budget and writes into its runs bucket",
 	"runs digest":                 "nothing was resolved: the digest's issue pass writes the project's own store",
@@ -546,7 +547,7 @@ func newCoreRoot() *cobra.Command {
 	root.PersistentFlags().BoolP(verboseFlag, "v", false, "print the run's full output as it goes, not one line per step")
 	root.AddCommand(
 		newVersionCmd(), newValidateCmd(), newConfigCmd(), newVerifyCmd(), newExecCmd(), newImageCmd(),
-		newRunCmd(), newFollowUpsCmd(), newRecipesCmd(), newRunsCmd(), newEstimateCmd(), newStatsCmd(), newSeatsCmd(), newArtifactsCmd(), newLogsCmd(), newDiagnoseCmd(), newCancelCmd(), newTellCmd(), newPauseCmd(), newSecretsCmd(), newCredsCmd(), newAccountsCmd(), newBackendsCmd(), newSetupCmd(), newUpdateCmd(), newRetiredInitCmd(), newBudgetCmd(), newWatchCmd(), newUpdateSkillsCmd(), newDoctorCmd(), newProjectCmd(), newSettingsCmd(), newWorkflowCmd(), newRigorCmd(), newManagedCmd(), newRestoreCmd(), newPlanCmd(), newReaperCmd(), newBacklogCmd(), newIssueCmd(), newPairCmd(), newMailboxCmd(), newUserCmd(), newModelsCmd(), newCraftCmd(), newWorkspaceCmd(), newRoutingCmd(),
+		newRunCmd(), newFollowUpsCmd(), newRecipesCmd(), newRunsCmd(), newEstimateCmd(), newStatsCmd(), newSeatsCmd(), newArtifactsCmd(), newLogsCmd(), newDiagnoseCmd(), newCancelCmd(), newResumeCmd(), newTellCmd(), newPauseCmd(), newSecretsCmd(), newCredsCmd(), newAccountsCmd(), newBackendsCmd(), newSetupCmd(), newUpdateCmd(), newRetiredInitCmd(), newBudgetCmd(), newWatchCmd(), newUpdateSkillsCmd(), newDoctorCmd(), newProjectCmd(), newSettingsCmd(), newWorkflowCmd(), newRigorCmd(), newManagedCmd(), newRestoreCmd(), newPlanCmd(), newReaperCmd(), newBacklogCmd(), newIssueCmd(), newPairCmd(), newMailboxCmd(), newUserCmd(), newModelsCmd(), newCraftCmd(), newWorkspaceCmd(), newRoutingCmd(),
 		// The independent review's own command. It is registered like any other
 		// core command, and its launch still refuses where one of E7's two
 		// halves is missing — an installation with no credentials service, or a

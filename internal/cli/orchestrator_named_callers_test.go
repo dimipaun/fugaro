@@ -324,10 +324,9 @@ func TestNamedCallersTouchOnlyTheirNode(t *testing.T) {
 		r.saw(t)
 		path := patchFile(t, patchDoc(t, before.Rev, planApprove(t, before, plan, "plan-a")))
 
-		// The approval is the person's own word, so the patch is confirmed at a
-		// terminal the way a real one is: the project's own name, which is what
-		// the confirmation asks for whatever orchestrator the patch is about.
-		out, _, err := runOrchestrator(t, orchestratorTestID+"\n", "orchestrator", "patch", "-f", path, "--name", namedCallerName)
+		// The approval is the person's own word, and the patch asks nothing: it
+		// lands from a session whatever orchestrator it is about.
+		out, _, err := runOrchestrator(t, "", "orchestrator", "patch", "-f", path, "--name", namedCallerName)
 		if err != nil {
 			t.Fatalf("`orchestrator patch --name %s`: %v\n%s", namedCallerName, err, out)
 		}

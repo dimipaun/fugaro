@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"go/parser"
 	"go/token"
@@ -929,6 +930,44 @@ func TestTheCycleLineSaysTheSkips(t *testing.T) {
 	d.report(orchestrator.Report{Outcome: orchestrator.CycleInFlight, Skipped: 2}, nil)
 	if said := out.String(); !strings.Contains(said, "in-flight") || !strings.Contains(said, "2 skipped") {
 		t.Errorf("the cycle line is %q, and a cycle that skipped two items another orchestrator holds says so", said)
+	}
+}
+
+// TestTheDaemonLogsWhatACycleSwallowed: a cycle that failed and a pause that
+// could not be resumed were both swallowed — the error went nowhere and
+// Report.ResumeErr was a field no one printed — so a project whose daemon was
+// failing every cycle looked like one that was simply idle. Each is now one
+// cleaned line where a person watching the daemon reads it.
+func TestTheDaemonLogsWhatACycleSwallowed(t *testing.T) {
+	var out strings.Builder
+	d := &orchestratorDaemon{id: "fugaro~night", out: &out, warn: &out}
+
+	// The error the resident daemon really met: a node over its size target,
+	// wrapped over two lines by the time it reaches the loop.
+	d.report(orchestrator.Report{}, errors.New("the state is over its size target:\n16546 bytes, the target is 16384"))
+	said := out.String()
+	if !strings.Contains(said, "a cycle failed") || !strings.Contains(said, "16546 bytes") {
+		t.Errorf("a failed cycle printed %q, and the daemon says what failed and why", said)
+	}
+	if lines := strings.Count(strings.TrimSuffix(said, "\n"), "\n") + 1; lines != 1 {
+		t.Errorf("a failed cycle printed %d line(s), and one cleaned line is what the log keeps: %q", lines, said)
+	}
+
+	// A node the cycle could not compact: named, with the bytes it stands at,
+	// so the person knows which document to look at.
+	out.Reset()
+	d.report(orchestrator.Report{Capped: []orchestrator.Capped{{Node: "job-model", Bytes: 16546}}}, nil)
+	said = out.String()
+	if !strings.Contains(said, "job-model") || !strings.Contains(said, "16546 bytes") {
+		t.Errorf("a cycle that skipped an over-cap node's writes printed %q, and it names the node and its bytes", said)
+	}
+
+	// A resume the launcher refused: the report carried it and nothing said so.
+	out.Reset()
+	d.report(orchestrator.Report{Outcome: orchestrator.CycleProgress, ResumeErr: errors.New("the run is not paused")}, nil)
+	said = out.String()
+	if !strings.Contains(said, "a pause could not be resumed") || !strings.Contains(said, "is not paused") {
+		t.Errorf("a refused resume printed %q, and the daemon says which pause and why", said)
 	}
 }
 

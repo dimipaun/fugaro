@@ -164,6 +164,15 @@ func routeAct(path string) (purpose, credential string) {
 		// service decided and issues nothing. Its line is written for a job of
 		// this installation (callerWithoutJobPurpose).
 		return PurposePause, ""
+	case PauseResumePath:
+		// A resume's line is a launcher's own act about a run it launched
+		// (the cancel route's mirror, D3197), and it names no credential for
+		// the designation's reason: it asks for the resumed run's grant, and
+		// which of the names that grant holds a call is served is another
+		// route's answer (DS1.6). It is the launcher class's route, answered
+		// ahead of the shared parse, and its line carries the paused run and
+		// the repository it continues and no job (callerWithoutJobPurpose).
+		return PurposePauseResume, ""
 	case PauseCancelPath:
 		// A cancel's line is a launcher's own act about a run it launched
 		// (PR10, D3197), and it names no credential for the designation's
@@ -308,7 +317,7 @@ func servedRoute(r *http.Request) bool {
 		return false
 	}
 	switch r.URL.Path {
-	case MessagesPath, CountTokensPath, ProviderRoutePath, ProviderCountTokensPath, MintPath, ContextTokenPath, SignPath, VerifyPath, BitbucketReadPath, GitHubReadPath, MergeMintPath, LabelPath, IssuePath, SlipPath, SlipClaimPath, PoolDesignatePath, PersonalPoolPath, PersonalPoolGetPath, WorkflowSecretsPath, StorageTokenPath, BuildTokenPath, BuildCredentialsPath, runstore.PausePath, PauseCancelPath, PauseRequestPath:
+	case MessagesPath, CountTokensPath, ProviderRoutePath, ProviderCountTokensPath, MintPath, ContextTokenPath, SignPath, VerifyPath, BitbucketReadPath, GitHubReadPath, MergeMintPath, LabelPath, IssuePath, SlipPath, SlipClaimPath, PoolDesignatePath, PersonalPoolPath, PersonalPoolGetPath, WorkflowSecretsPath, StorageTokenPath, BuildTokenPath, BuildCredentialsPath, runstore.PausePath, PauseCancelPath, PauseResumePath, PauseRequestPath:
 		return true
 	// The six identity routes (C1, R2): a run's identity is issued here, with
 	// every one of them answered ahead of the shared parse below. The
@@ -1387,7 +1396,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// "no admin endpoint" is kept by there being nothing to reach rather
 		// than by a check inside a handler.
 		s.refuse(w, http.StatusNotFound, "not_found",
-			"this service serves POST "+MessagesPath+", "+CountTokensPath+", "+ProviderRoutePath+", "+ProviderCountTokensPath+", "+MintPath+", "+ContextTokenPath+", "+SignPath+", "+VerifyPath+", "+BitbucketReadPath+", "+GitHubReadPath+", "+MergeMintPath+", "+LabelPath+", "+IssuePath+", "+SlipPath+", "+SlipClaimPath+", "+runstore.PausePath+", "+PauseCancelPath+", "+PauseRequestPath+", "+PoolDesignatePath+", "+PersonalPoolPath+", "+PersonalPoolGetPath+", "+WorkflowSecretsPath+", "+StorageTokenPath+", "+BuildTokenPath+", "+BuildCredentialsPath+", "+identitywire.TicketPath+", "+identitywire.ClaimPath+", "+identitywire.PairingPath+", "+identitywire.DevicePath+", "+identitywire.ProbePath+" and "+identitywire.JobPath+", and the run's own Bitbucket traffic under "+BitbucketProxyPrefix)
+			"this service serves POST "+MessagesPath+", "+CountTokensPath+", "+ProviderRoutePath+", "+ProviderCountTokensPath+", "+MintPath+", "+ContextTokenPath+", "+SignPath+", "+VerifyPath+", "+BitbucketReadPath+", "+GitHubReadPath+", "+MergeMintPath+", "+LabelPath+", "+IssuePath+", "+SlipPath+", "+SlipClaimPath+", "+runstore.PausePath+", "+PauseCancelPath+", "+PauseResumePath+", "+PauseRequestPath+", "+PoolDesignatePath+", "+PersonalPoolPath+", "+PersonalPoolGetPath+", "+WorkflowSecretsPath+", "+StorageTokenPath+", "+BuildTokenPath+", "+BuildCredentialsPath+", "+identitywire.TicketPath+", "+identitywire.ClaimPath+", "+identitywire.PairingPath+", "+identitywire.DevicePath+", "+identitywire.ProbePath+" and "+identitywire.JobPath+", and the run's own Bitbucket traffic under "+BitbucketProxyPrefix)
 		return
 	}
 	// The scope this call is served under (R1, C1), asked once and before any
@@ -1607,6 +1616,18 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// launcher asked its run back at: the figure the job may never choose
 		// (R8, D3189), written where the run's own /pause reads it.
 		s.pauseRequest(ctx, w, r)
+		return
+	}
+	if r.URL.Path == PauseResumePath {
+		// The manual resume route, answered ahead of the shared parse for the
+		// cancel route's own reason (its mirror): its caller is the launcher of
+		// the run whose pause it continues — a person or a roster service
+		// account holding its own token, or the resident orchestrator's own
+		// identity — and no run identity at all, because the run it starts is a
+		// new one. The body is the grant reader's own ask, and the launcher it
+		// verifies is held to the launcher the service recorded for that run's
+		// pause.
+		s.pauseResume(ctx, w, r)
 		return
 	}
 	if r.URL.Path == PauseCancelPath {

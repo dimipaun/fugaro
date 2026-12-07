@@ -4,11 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/blobx"
+	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/runview"
@@ -373,7 +377,7 @@ func stampPause(ctx context.Context, env *cloudEnv, row runview.Row, warn func(s
 	ref := rowRef(row)
 	pauses := pauseFactsFor(ctx, env, warn)
 	rows := []runview.Row{row}
-	markPauses(rows, resumersOf(ctx, env, ref, pauses, warn), pauses)
+	markPauses(rows, resumersOf(ctx, env.bucket, ref, pauses, warn), pauses)
 	fact, _ := pauses(ref.Slug, ref.RunID)
 	return rows[0], fact
 }
@@ -417,15 +421,15 @@ const pauseResumerScan = 32
 // A pause whose node this read could not see has no instant to bound the scan
 // by, and no scan is made: the row then carries the word alone, which is what a
 // listing whose window holds no resumer draws.
-func resumersOf(ctx context.Context, env *cloudEnv, ref task.Ref, pauses pauseLookup, warn func(string, ...any)) map[string]string {
-	if pauses == nil {
+func resumersOf(ctx context.Context, b *blobx.Bucket, ref task.Ref, pauses pauseLookup, warn func(string, ...any)) map[string]string {
+	if pauses == nil || b == nil {
 		return nil
 	}
 	f, ok := pauses(ref.Slug, ref.RunID)
 	if !ok || f.resumeAt.IsZero() {
 		return nil
 	}
-	ids, err := runstore.ListRunIDs(ctx, env.bucket.Bucket, ref.Slug, f.resumeAt.Add(-time.Hour))
+	ids, err := runstore.ListRunIDs(ctx, b.Bucket, ref.Slug, f.resumeAt.Add(-time.Hour))
 	if err != nil {
 		if warn != nil {
 			warn("warning: run %s/%s ended paused and the runs that could have resumed it could not be listed (%s); the run that resumed it is not named\n",
@@ -441,7 +445,7 @@ func resumersOf(ctx context.Context, env *cloudEnv, ref task.Ref, pauses pauseLo
 		// A task this scan cannot read is not this diagnosis's failure: the
 		// run is one of the repository's, its own read is where that belongs,
 		// and the row loses only the resumer it might have been.
-		spec, err := runstore.Open(env.bucket.Bucket, ref.Slug, id).ReadTask(ctx)
+		spec, err := runstore.Open(b.Bucket, ref.Slug, id).ReadTask(ctx)
 		if err != nil || spec == nil || spec.Resumes != ref.RunID {
 			continue
 		}
@@ -547,6 +551,148 @@ func pauseNode(ctx context.Context, db *rtdb.Client, slug, run string, warn func
 	}
 	return pauseFact{cancelled: node.Cancelled, resumeAt: time.UnixMilli(node.ResumeAt).UTC(),
 		why: node.Why, reason: node.Reason}, true
+}
+
+// pauseOverdue is how long past its resume instant a pause may stand before this
+// CLI calls it overdue: the grace a tick of the resident orchestrator may take,
+// with room for the clock difference between the launcher that minted the
+// resumed run's id and the service that computed the instant. Past it, a pause
+// nothing resumed is the defect `fugaro resume` exists for (contract-pause
+// "Resuming", D3186 revisited), and it is what `doctor`, `update` and
+// `runs ls` name.
+const pauseOverdue = 15 * time.Minute
+
+// overduePause is one pause standing past its time with nothing resuming it: the
+// repository, the run that suspended itself, and the instant its resume was due
+// at, which is the service's own figure (runstore.PauseNode).
+type overduePause struct {
+	slug string
+	run  string
+	at   time.Time
+}
+
+// pauseFigures is the one walk `fugaro update` and `fugaro doctor` both make of
+// this project's pauses: how many suspended chains are in flight at all, how
+// many of those a pause still holds (the pausedRuns reading, contract-pause C3
+// and R26), and which of them stand past pauseOverdue with nothing resuming
+// them.
+//
+// It is one function because the two readers print one line each off it and the
+// two lines must not disagree: the update's count under its note, and doctor's
+// line naming the pause a person should resume by hand.
+//
+// A node on its own is not a paused run: the service's node records that a pause
+// was asked for, and the run's own record is what says the run ended `paused` —
+// the reading every guard makes of a pause (pauseInFlight) and the one a resume
+// itself reads (a node whose run has not ended paused is resumed no more than a
+// cancelled one). A cancelled node is a chain that is over (D3197) and is in no
+// figure here.
+//
+// Overdue adds the third question, which the node cannot answer: whether
+// anything resumed the pause. The contract puts no resumed mark on the node
+// (C3), so the answer is the chain's own — a run whose task names the paused run
+// under `resumes` (resumersOf, task.Spec.Resumes) — and it is asked only of a
+// pause already past its grace, so a healthy installation pays none of its
+// reads.
+//
+// Every failure is silence: a node this release cannot read, a run record that
+// could not be read and a resumer scan that could not be made each leave their
+// pause out of the figures, because a line that sent a person to resume a chain
+// the orchestrator already brought back is worse than no line.
+func pauseFigures(ctx context.Context, b *blobx.Bucket, db *rtdb.Client, warn func(string, ...any), now time.Time) (paused, standing int, overdue []overduePause) {
+	if b == nil || db == nil {
+		return 0, 0, nil
+	}
+	var nodes map[string]map[string]json.RawMessage
+	if _, err := db.Get(ctx, runstore.PauseNodeRoot, &nodes); err != nil {
+		return 0, 0, nil
+	}
+	if len(nodes) == 0 {
+		return 0, 0, nil
+	}
+	pauses := pauseLookupWith(ctx, db, warn)
+	for slugKey, runs := range nodes {
+		slug, err := budget.Unkey(slugKey)
+		if err != nil {
+			continue
+		}
+		for runKey, raw := range runs {
+			node, err := runstore.ParsePauseNode(raw)
+			if err != nil || node.Cancelled {
+				continue
+			}
+			run, err := budget.Unkey(runKey)
+			if err != nil {
+				continue
+			}
+			rec, err := runstore.Open(b.Bucket, slug, run).ReadRecord(ctx)
+			if err != nil || rec == nil || rec.Status != runstore.StatusPaused {
+				continue
+			}
+			paused++
+			at := time.UnixMilli(node.ResumeAt).UTC()
+			if at.After(now) {
+				// Its time has not come, so the pause still stands: only this
+				// figure is what the paused line under the update's count may
+				// claim.
+				standing++
+				continue
+			}
+			if now.Sub(at) <= pauseOverdue {
+				continue
+			}
+			if r := resumersOf(ctx, b, task.Ref{Slug: slug, RunID: run}, pauses, warn); r[pauseRowKey(slug, run)] != "" {
+				continue
+			}
+			overdue = append(overdue, overduePause{slug: slug, run: run, at: at})
+		}
+	}
+	// Oldest first: the line names the one pause a person should resume, and the
+	// longest-standing one is the one to start with. Two pauses due at the same
+	// instant are ordered by run id, so two readings of one installation print
+	// the same line.
+	slices.SortFunc(overdue, func(a, b overduePause) int {
+		switch {
+		case a.at.Before(b.at):
+			return -1
+		case a.at.After(b.at):
+			return 1
+		}
+		return strings.Compare(a.run, b.run)
+	})
+	return paused, standing, overdue
+}
+
+// pauseOverdueProblem is the fact a person reads about the pauses nothing has
+// resumed: how many of them stand past their resume instant, and, where there is
+// more than one, the longest-standing (which the walk sorts first), so the
+// command that follows names the pause to start with.
+//
+// It is the sentence and not the command, because the two doors that print it
+// carry the command differently: `fugaro update` has one line and joins the two
+// (pauseOverdueLine), while a doctor check has a fix field of its own. Written
+// once here so the two cannot describe the same installation differently.
+func pauseOverdueProblem(overdue []overduePause) string {
+	if len(overdue) == 0 {
+		return ""
+	}
+	if len(overdue) == 1 {
+		return "1 paused run is past its resume time and nothing has resumed it"
+	}
+	return fmt.Sprintf("%d paused runs are past their resume time and nothing has resumed them, the oldest being %s",
+		len(overdue), task.ShortRun(overdue[0].run))
+}
+
+// pauseOverdueLine is that sentence with the command that resumes the oldest by
+// hand (contract-pause "Resuming"): the one line `fugaro update` prints, and it
+// stays under 140 characters — a run id is spelled short (task.ShortRun) and the
+// count is a number.
+func pauseOverdueLine(overdue []overduePause) string {
+	problem := pauseOverdueProblem(overdue)
+	if problem == "" {
+		return ""
+	}
+	return fmt.Sprintf("%s, so run `fugaro resume %s`", problem, task.ShortRun(overdue[0].run))
 }
 
 // pauseStamp is how a pause's resume instant is written wherever a person reads
