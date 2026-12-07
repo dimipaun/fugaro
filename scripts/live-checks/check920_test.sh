@@ -67,7 +67,7 @@ expect_status() { # status want what
   [ "$1" = "$2" ] || fail "$3: expected exit $2, got $1; out: $(printf '%s' "$out" | head -c 1800); err: $(printf '%s' "$err" | head -c 900)"
 }
 expect_row() { # out key state what
-  if printf '%s\n' "$1" | grep -q "^FACT $2: $3"; then return 0; fi
+  if grep -q "^FACT $2: $3" <<<"$1"; then return 0; fi
   fail "$4: expected a row '$2' reading $3; got: $(printf '%s' "$1" | head -c 2400)"
 }
 

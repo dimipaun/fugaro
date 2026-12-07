@@ -1142,7 +1142,7 @@ assert_block_shape() { # what — every row of the block, in order
   [ "$got" = "$want" ] || fail "$1: the block's rows are '$got', want '$want'"
   expect_contains "$out" "CHECK 292 RESULT" "$1: the block's opening line"
   for key in $want; do
-    printf '%s\n' "$out" | grep -q "^FACT $key: " || fail "$1: no row for $key"
+    grep -q "^FACT $key: " <<<"$out" || fail "$1: no row for $key"
   done
 }
 assert_no_live_command() { # dir what
