@@ -2005,7 +2005,7 @@ func secretsSetWorkflowSecret(run *stepRun, cmd *cobra.Command, env *cloudEnv, o
 	if err := secretsIntakeRefusal(os.Getenv, "stored"); err != nil {
 		return "", "", err
 	}
-	serviceURL, err := secretsIntakeServiceURL(ctx, o.cloud, "stored")
+	serviceURL, lc, err := secretsIntakeServiceURLOf(ctx, o.cloud, "stored")
 	if err != nil {
 		return "", "", err
 	}
@@ -2028,6 +2028,7 @@ func secretsSetWorkflowSecret(run *stepRun, cmd *cobra.Command, env *cloudEnv, o
 	}); err != nil {
 		return "", "", err
 	}
+	intakeValueWaitsForService(cmd.ErrOrStderr(), lc)
 	if o.asJSON {
 		// The project-wide store's document, whole: a reader of --json reads
 		// the container and the version, and which command wrote it is the

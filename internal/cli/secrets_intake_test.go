@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/credsvc"
+	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/intake"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/secretname"
@@ -1255,5 +1256,182 @@ func TestTheIntakesRefusalNamesTheRoster(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), "roster") {
 		t.Errorf("a refusal that is not about the caller's identity names a roster: %v", err)
+	}
+}
+
+// intakeWaitsLine is the one sentence a writer says after it stored a value
+// through an intake that stands alone: nothing serves the value until a
+// credentials service is deployed, and the line names what still refuses one
+// (R10, D3771). The refusal below it is CredentialsInstallationFacts' own.
+const intakeWaitsLine = "the value is served once the credentials service is deployed"
+
+// standaloneWorkflowIntakeFixture makes the selected installation one whose
+// intake stands alone and whose checkout declares npm-token: the config records
+// intake.url and no credentials service, and no Firebase backend, so
+// infra.CredentialsInstallationFacts refuses it and nothing serves a value
+// stored through the intake until a service is deployed (R10). It is the cloud
+// fixture's config — a file-backed runs bucket and a fake Secret Manager, which
+// the workflow's own path reads — with the service and the database taken out.
+func standaloneWorkflowIntakeFixture(t *testing.T) {
+	t.Helper()
+	sm := gcpfake.NewSecrets(t)
+	f := newCloudFixture(t, "secret_manager: "+sm.URL+"/")
+	providerKeyEndpoint(t, f.run, newRunServiceSkew(t))
+	f.noBudget(t)
+	dropConfigBlock(t, os.Getenv("FUGARO_CONFIG"), "credentials_service:")
+	appendConfig(t, "workflow_secrets:\n  npm-token: { allow_data_to: [acme/app] }\n"+
+		"intake:\n  url: "+intakeTestIntakeURL+"\n")
+}
+
+// TestIntakeWriteSaysWhatItWaitsFor: a value written through the intake on an
+// installation whose own config names no credentials service is served by
+// nobody until one is deployed, so every writer that can reach the intake —
+// `secrets user set`, `secrets shared set`, a workflow's `secrets set` and
+// `accounts pool contribute` — says so in one line on stderr after the value is
+// stored, naming what still refuses the service (R10, D3771). The line is on
+// stderr so a --json document on stdout stays the answer alone.
+func TestIntakeWriteSaysWhatItWaitsFor(t *testing.T) {
+	answerShared := func(c secretsIntakeCall) {
+		if a, ok := c.Out.(*intake.SecretAnswer); ok {
+			*a = intake.SecretAnswer{ID: intakeTestID(intake.ScopeShared), Version: "2", Created: true}
+		}
+	}
+	cases := []struct {
+		name  string
+		argv  []string
+		fixt  func(t *testing.T) func(secretsIntakeCall)
+		calls int
+	}{
+		{
+			name: "secrets user set",
+			argv: []string{"secrets", "user", "set", "github-token"},
+			fixt: func(t *testing.T) func(secretsIntakeCall) {
+				isolateProjects(t, t.TempDir())
+				writeStandaloneIntakeProject(t, "aurora", intakeTestIntakeURL)
+				return intakeAnswerFor(intake.ScopeUser)
+			},
+			calls: 1,
+		},
+		{
+			name: "secrets shared set",
+			argv: []string{"secrets", "shared", "set", "github-token"},
+			fixt: func(t *testing.T) func(secretsIntakeCall) {
+				isolateProjects(t, t.TempDir())
+				writeStandaloneIntakeProject(t, "aurora", intakeTestIntakeURL)
+				return intakeAnswerFor(intake.ScopeShared)
+			},
+			calls: 1,
+		},
+		{
+			name: "a workflow's secrets set",
+			argv: []string{"secrets", "set", "npm-token"},
+			fixt: func(t *testing.T) func(secretsIntakeCall) {
+				standaloneWorkflowIntakeFixture(t)
+				appCheckout(t)
+				return intakeAnswerForID(secretname.ProjectPrefix + "npm-token")
+			},
+			calls: 1,
+		},
+		{
+			name: "accounts pool contribute",
+			argv: []string{"accounts", "pool", "contribute", "--to", "team", "--member", "alice"},
+			fixt: func(t *testing.T) func(secretsIntakeCall) {
+				isolateProjects(t, t.TempDir())
+				writeStandaloneIntakeProject(t, "aurora", intakeTestIntakeURL)
+				return answerShared
+			},
+			calls: 1,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			answer := tc.fixt(t)
+			seen := fakeIntakeCalls(t, answer)
+			_, errOut, err := executeStdin(t, intakeTestValue+"\n", tc.argv...)
+			if err != nil {
+				t.Fatalf("%s: %v (%s)", tc.name, err, errOut)
+			}
+			if len(*seen) != tc.calls {
+				t.Fatalf("%s made %d intake calls, want the one that stored the value", tc.name, len(*seen))
+			}
+			if !strings.Contains(errOut, intakeWaitsLine) {
+				t.Errorf("%s does not say on stderr what the stored value waits for: %q", tc.name, errOut)
+			}
+			// The line names what CredentialsInstallationFacts still refuses,
+			// derived from it and never a hard-coded reason (R10): the fixture
+			// names no Firebase backend, which is the refusal the line carries.
+			if !strings.Contains(errOut, "Firebase") {
+				t.Errorf("%s does not name what still refuses the credentials service: %q", tc.name, errOut)
+			}
+		})
+	}
+}
+
+// TestIntakeWriteSaysNothingWithTheService: on an installation whose config
+// names a credentials service, the value a writer stored through the intake is
+// served, and no writer says otherwise: the line is for the installation whose
+// intake stands alone, and printing it beside the service would be a false
+// account of what was written (R10).
+func TestIntakeWriteSaysNothingWithTheService(t *testing.T) {
+	answerShared := func(c secretsIntakeCall) {
+		if a, ok := c.Out.(*intake.SecretAnswer); ok {
+			*a = intake.SecretAnswer{ID: intakeTestID(intake.ScopeShared), Version: "2", Created: true}
+		}
+	}
+	cases := []struct {
+		name string
+		argv []string
+		fixt func(t *testing.T) func(secretsIntakeCall)
+	}{
+		{
+			name: "secrets user set",
+			argv: []string{"secrets", "user", "set", "github-token"},
+			fixt: func(t *testing.T) func(secretsIntakeCall) {
+				intakeFixture(t)
+				return intakeAnswerFor(intake.ScopeUser)
+			},
+		},
+		{
+			name: "secrets shared set",
+			argv: []string{"secrets", "shared", "set", "github-token"},
+			fixt: func(t *testing.T) func(secretsIntakeCall) {
+				intakeFixture(t)
+				return intakeAnswerFor(intake.ScopeShared)
+			},
+		},
+		{
+			name: "a workflow's secrets set",
+			argv: []string{"secrets", "set", "npm-token"},
+			fixt: func(t *testing.T) func(secretsIntakeCall) {
+				secretsFixture(t)
+				projectSecretFixture(t, "workflow_secrets:\n  npm-token: { allow_data_to: [acme/app] }\n")
+				appCheckout(t)
+				return intakeAnswerForID(secretname.ProjectPrefix + "npm-token")
+			},
+		},
+		{
+			name: "accounts pool contribute",
+			argv: []string{"accounts", "pool", "contribute", "--to", "team", "--member", "alice"},
+			fixt: func(t *testing.T) func(secretsIntakeCall) {
+				intakeFixture(t)
+				return answerShared
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			answer := tc.fixt(t)
+			seen := fakeIntakeCalls(t, answer)
+			_, errOut, err := executeStdin(t, intakeTestValue+"\n", tc.argv...)
+			if err != nil {
+				t.Fatalf("%s: %v (%s)", tc.name, err, errOut)
+			}
+			if len(*seen) != 1 {
+				t.Fatalf("%s made %d intake calls, want the one that stored the value", tc.name, len(*seen))
+			}
+			if strings.Contains(errOut, intakeWaitsLine) {
+				t.Errorf("%s says a stored value waits for a credentials service that its config already names: %q", tc.name, errOut)
+			}
+		})
 	}
 }
