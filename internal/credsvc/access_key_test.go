@@ -8,7 +8,7 @@ import (
 )
 
 // TestTheRetiredAPIKeyNamesAnEntryTheBundleHolds pins the name the contract
-// answers for the retired `agent.auth: api-key` against the document the
+// answers for the retired `api-key` against the document the
 // service holds. The project's own key is a bundle entry named
 // config.AnthropicSecret — CredentialKey answers it under that name and
 // Bundle.Lookup indexes it by it — and a craft's access names a NAME and not a
@@ -28,7 +28,7 @@ func TestTheRetiredAPIKeyNamesAnEntryTheBundleHolds(t *testing.T) {
 	}
 	entry, ok := craft.LegacyAccess(craft.LegacyInput{Auth: config.AuthAPIKey}, "implement", "")
 	if !ok {
-		t.Fatal("the legacy rule answered nothing for agent.auth: api-key")
+		t.Fatal("the legacy rule answered nothing for the retired api-key")
 	}
 	if _, held := b.Lookup(entry.Name); !held {
 		t.Fatalf("the rule answered %q, which no entry of the bundle holds: the bundle holds the project's key as %q and nothing else (%v)", entry.Name, config.AnthropicSecret, b.Names())

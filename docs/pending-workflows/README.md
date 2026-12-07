@@ -4038,3 +4038,13 @@ dispatch after the copy-in shows.
 **Cost.** The read-map loses the reads of the live legs; they run scripts, not Go package code, so the map's packages are unaffected.
 
 **Copy in.** Apply the edit in `docs/pending-workflows/ci-live-no-trace.yml.snippet` to `.github/workflows/ci.yml` (the `if` before `traced=(strace ...` gains `&& [ "${ONLY:-}" != live ]`), commit, check the next scheduled run, then delete the snippet and this section (a dispatch does not trace, so it cannot confirm).
+
+## `ci-terraform-root-loop.yml.snippet`
+
+**Status: staged and pending (2026-12-06).** A one-line change to `ci.yml`'s `terraform` job, step `validate and test the roots`: its root loop drops `repo`, the per-repository root ground-rules UO6 (D3451) deleted from `deploy/terraform/gcp/roots/`.
+
+**Why it is urgent.** The loop refuses a root that is not there (`[ -d ... ] || exit 1`), so while it names `repo` the `terraform` job fails on every run that reaches it: the nightly `ci (full)`, any `gh workflow run ci --ref main`, and the release gate — which is why this one line has to be copied in with the merge, before the release that ships UO6 is cut. No test fails on it while the snippet is staged: `go test ./images/ -run TestCIWorkflowTestsEveryTerraformRoot` holds the loop to the tree in both directions — every root the tree holds must be named, and no other name may be — and it allows `repo` exactly while this snippet exists, so the check turns strict the moment the snippet is deleted.
+
+**Why a snippet and not a copy of `ci.yml`.** A staged `ci.yml` may differ from the real one only inside the `shard` job (`images/cloudbuild_test.go`'s `TestStagedCIWorkflowIsTheRealOnePlusTheShardTimings`, which exists so an old snapshot cannot revert main's edits), and this change is in the `terraform` job. The two `.snippet` files beside this one are the same case: a change to one line of a workflow a run may not push.
+
+**Copy in.** Apply the edit in `docs/pending-workflows/ci-terraform-root-loop.yml.snippet` to `.github/workflows/ci.yml` (the `for r in installation firebase repo compute workspace; do` of that step becomes `for r in installation firebase compute workspace; do`), commit, then delete the snippet and this section. The `terraform` job passes once the line is in, and `TestCIWorkflowTestsEveryTerraformRoot` turns strict with the snippet gone.

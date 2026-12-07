@@ -6,7 +6,7 @@ The Fugaro console ships files that are not ours: the elkjs layout worker; the s
 Instrument Sans and IBM Plex Mono, both under the SIL Open Font License 1.1 (their versions and
 digests are `src/renderer/fonts/README.md`); and the two runtime dependencies the main process
 runs, `electron-updater` 6.8.11 with the fifteen packages of its tree, and `@sentry/electron`
-8.4.0 with the fourteen packages of its. Every licence text is in this file, one section each:
+8.5.0 with the fourteen packages of its. Every licence text is in this file, one section each:
 elkjs's first, then the two fonts', then the update client's and its tree's, then the crash
 reporter's and its tree's.
 
@@ -43,6 +43,14 @@ still runs: that `require` fails, `debug` catches it and turns colours off, noth
 either package, and the probe below shows the packed app reporting and starting normally without
 them. `scripts/check-packed-notices.mjs` is the check that would have
 caught this: it packs the app, opens the archive and holds this file to what is inside it.
+
+**And one that arrived with a lockfile bump**, the `@sentry/electron` 8.4.0 to 8.5.0 of
+2026-12-06: the `minimatch` inside `@sentry/bundler-plugins` gained
+`@isaacs/nonrecursive-glob-match` as its one dependency, and the packer resolves that edge the
+same way -- the copy is hoisted to the archive's own `node_modules`, where no pattern naming the
+excluded tree can reach it. `build.files` excludes it by name with the rest of that tree, and
+`test/unit/notices.test.ts` derives the shipped set so the next such arrival reddens the suite
+rather than shipping unnoticed.
 
 **The probe.** It is an experiment rather than a script this repository keeps, so it is recorded
 here where the two paragraphs above cite it. Run on Linux against `electron-builder --dir` output
@@ -1360,7 +1368,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## @sentry/electron 8.4.0 -- MIT License
+## @sentry/electron 8.5.0 -- MIT License
 
 The crash reporter the console's main process starts behind a per-user switch that is off by default
 (the owner's rulings D733 and D734 of 2026-10-30), and one of the two runtime dependencies `package.json`
@@ -1370,8 +1378,8 @@ it -- and the fourteen packages of its tree are packed beside it. Its bundler su
 build-time tree that subpath carried, are not: the paragraph above names what fix round A took
 out and why.
 
-Its source is the `@sentry/electron@8.4.0` package from the npm registry
-(https://registry.npmjs.org/@sentry/electron/-/electron-8.4.0.tgz), whose repository is
+Its source is the `@sentry/electron@8.5.0` package from the npm registry
+(https://registry.npmjs.org/@sentry/electron/-/electron-8.5.0.tgz), whose repository is
 https://github.com/getsentry/sentry-electron.git.
 
 The licence text below is copied verbatim from that package's `LICENSE`.
@@ -1401,13 +1409,13 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## @sentry/browser 11.10.0 -- MIT License
+## @sentry/browser 11.16.0 -- MIT License
 
-One of the fourteen packages in `@sentry/electron` 8.4.0's tree, pinned in `package-lock.json`
+One of the fourteen packages in `@sentry/electron` 8.5.0's tree, pinned in `package-lock.json`
 and packed beside it.
 
-Its source is the `@sentry/browser@11.10.0` package from the npm registry
-(https://registry.npmjs.org/@sentry/browser/-/browser-11.10.0.tgz), whose repository is
+Its source is the `@sentry/browser@11.16.0` package from the npm registry
+(https://registry.npmjs.org/@sentry/browser/-/browser-11.16.0.tgz), whose repository is
 https://github.com/getsentry/sentry-javascript.git.
 
 The licence text below is copied verbatim from that package's `LICENSE`.
@@ -1436,13 +1444,13 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## @sentry/browser-utils 11.10.0 -- MIT License
+## @sentry/browser-utils 11.16.0 -- MIT License
 
-One of the fourteen packages in `@sentry/electron` 8.4.0's tree, pinned in `package-lock.json`
+One of the fourteen packages in `@sentry/electron` 8.5.0's tree, pinned in `package-lock.json`
 and packed beside it.
 
-Its source is the `@sentry/browser-utils@11.10.0` package from the npm registry
-(https://registry.npmjs.org/@sentry/browser-utils/-/browser-utils-11.10.0.tgz), whose repository is
+Its source is the `@sentry/browser-utils@11.16.0` package from the npm registry
+(https://registry.npmjs.org/@sentry/browser-utils/-/browser-utils-11.16.0.tgz), whose repository is
 https://github.com/getsentry/sentry-javascript.git.
 
 The licence text below is copied verbatim from that package's `LICENSE`.
@@ -1473,7 +1481,7 @@ SOFTWARE.
 
 ## web-vitals 6.2.3 -- Apache License 2.0
 
-One of the fourteen packages in `@sentry/electron` 8.4.0's tree, pinned in `package-lock.json`
+One of the fourteen packages in `@sentry/electron` 8.5.0's tree, pinned in `package-lock.json`
 and packed beside it.
 
 Its source is the `web-vitals@6.2.3` package from the npm registry
@@ -1687,13 +1695,13 @@ The licence text below is copied verbatim from that package's `LICENSE`.
    limitations under the License.
 ```
 
-## @sentry/feedback 11.10.0 -- MIT License
+## @sentry/feedback 11.16.0 -- MIT License
 
-One of the fourteen packages in `@sentry/electron` 8.4.0's tree, pinned in `package-lock.json`
+One of the fourteen packages in `@sentry/electron` 8.5.0's tree, pinned in `package-lock.json`
 and packed beside it.
 
-Its source is the `@sentry/feedback@11.10.0` package from the npm registry
-(https://registry.npmjs.org/@sentry/feedback/-/feedback-11.10.0.tgz), whose repository is
+Its source is the `@sentry/feedback@11.16.0` package from the npm registry
+(https://registry.npmjs.org/@sentry/feedback/-/feedback-11.16.0.tgz), whose repository is
 https://github.com/getsentry/sentry-javascript.git.
 
 The licence text below is copied verbatim from that package's `LICENSE`.
@@ -1722,13 +1730,13 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## @sentry/replay-canvas 11.10.0 -- MIT License
+## @sentry/replay-canvas 11.16.0 -- MIT License
 
-One of the fourteen packages in `@sentry/electron` 8.4.0's tree, pinned in `package-lock.json`
+One of the fourteen packages in `@sentry/electron` 8.5.0's tree, pinned in `package-lock.json`
 and packed beside it.
 
-Its source is the `@sentry/replay-canvas@11.10.0` package from the npm registry
-(https://registry.npmjs.org/@sentry/replay-canvas/-/replay-canvas-11.10.0.tgz), whose repository is
+Its source is the `@sentry/replay-canvas@11.16.0` package from the npm registry
+(https://registry.npmjs.org/@sentry/replay-canvas/-/replay-canvas-11.16.0.tgz), whose repository is
 https://github.com/getsentry/sentry-javascript.git.
 
 The licence text below is copied verbatim from that package's `LICENSE`.
@@ -1757,13 +1765,13 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## @sentry/replay 11.10.0 -- MIT License
+## @sentry/replay 11.16.0 -- MIT License
 
-One of the fourteen packages in `@sentry/electron` 8.4.0's tree, pinned in `package-lock.json`
+One of the fourteen packages in `@sentry/electron` 8.5.0's tree, pinned in `package-lock.json`
 and packed beside it.
 
-Its source is the `@sentry/replay@11.10.0` package from the npm registry
-(https://registry.npmjs.org/@sentry/replay/-/replay-11.10.0.tgz), whose repository is
+Its source is the `@sentry/replay@11.16.0` package from the npm registry
+(https://registry.npmjs.org/@sentry/replay/-/replay-11.16.0.tgz), whose repository is
 https://github.com/getsentry/sentry-javascript.git.
 
 The licence text below is copied verbatim from that package's `LICENSE`.
@@ -1792,13 +1800,13 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## @sentry/conventions 0.29.0 -- MIT License
+## @sentry/conventions 0.34.0 -- MIT License
 
-One of the fourteen packages in `@sentry/electron` 8.4.0's tree, pinned in `package-lock.json`
+One of the fourteen packages in `@sentry/electron` 8.5.0's tree, pinned in `package-lock.json`
 and packed beside it.
 
-Its source is the `@sentry/conventions@0.29.0` package from the npm registry
-(https://registry.npmjs.org/@sentry/conventions/-/conventions-0.29.0.tgz), whose repository is
+Its source is the `@sentry/conventions@0.34.0` package from the npm registry
+(https://registry.npmjs.org/@sentry/conventions/-/conventions-0.34.0.tgz), whose repository is
 https://github.com/getsentry/sentry-conventions.git.
 
 The licence text below is copied verbatim from that package's `LICENSE`.
@@ -1827,13 +1835,13 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## @sentry/core 11.10.0 -- MIT License
+## @sentry/core 11.16.0 -- MIT License
 
-One of the fourteen packages in `@sentry/electron` 8.4.0's tree, pinned in `package-lock.json`
+One of the fourteen packages in `@sentry/electron` 8.5.0's tree, pinned in `package-lock.json`
 and packed beside it.
 
-Its source is the `@sentry/core@11.10.0` package from the npm registry
-(https://registry.npmjs.org/@sentry/core/-/core-11.10.0.tgz), whose repository is
+Its source is the `@sentry/core@11.16.0` package from the npm registry
+(https://registry.npmjs.org/@sentry/core/-/core-11.16.0.tgz), whose repository is
 https://github.com/getsentry/sentry-javascript.git.
 
 The licence text below is copied verbatim from that package's `LICENSE`.
@@ -1862,13 +1870,13 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## @sentry/node 11.10.0 -- MIT License
+## @sentry/node 11.16.0 -- MIT License
 
-One of the fourteen packages in `@sentry/electron` 8.4.0's tree, pinned in `package-lock.json`
+One of the fourteen packages in `@sentry/electron` 8.5.0's tree, pinned in `package-lock.json`
 and packed beside it.
 
-Its source is the `@sentry/node@11.10.0` package from the npm registry
-(https://registry.npmjs.org/@sentry/node/-/node-11.10.0.tgz), whose repository is
+Its source is the `@sentry/node@11.16.0` package from the npm registry
+(https://registry.npmjs.org/@sentry/node/-/node-11.16.0.tgz), whose repository is
 https://github.com/getsentry/sentry-javascript.git.
 
 The licence text below is copied verbatim from that package's `LICENSE`.
@@ -1908,7 +1916,7 @@ Functional Source License, Version 1.1, Apache 2.0 Future License
 
 ## @opentelemetry/api 1.10.0 -- Apache License 2.0
 
-One of the fourteen packages in `@sentry/electron` 8.4.0's tree, pinned in `package-lock.json`
+One of the fourteen packages in `@sentry/electron` 8.5.0's tree, pinned in `package-lock.json`
 and packed beside it.
 
 Its source is the `@opentelemetry/api@1.10.0` package from the npm registry
@@ -2121,13 +2129,13 @@ The licence text below is copied verbatim from that package's `LICENSE`.
    limitations under the License.
 ```
 
-## @sentry/opentelemetry 11.10.0 -- MIT License
+## @sentry/opentelemetry 11.16.0 -- MIT License
 
-One of the fourteen packages in `@sentry/electron` 8.4.0's tree, pinned in `package-lock.json`
+One of the fourteen packages in `@sentry/electron` 8.5.0's tree, pinned in `package-lock.json`
 and packed beside it.
 
-Its source is the `@sentry/opentelemetry@11.10.0` package from the npm registry
-(https://registry.npmjs.org/@sentry/opentelemetry/-/opentelemetry-11.10.0.tgz), whose repository is
+Its source is the `@sentry/opentelemetry@11.16.0` package from the npm registry
+(https://registry.npmjs.org/@sentry/opentelemetry/-/opentelemetry-11.16.0.tgz), whose repository is
 https://github.com/getsentry/sentry-javascript.git.
 
 The licence text below is copied verbatim from that package's `LICENSE`.
@@ -2156,13 +2164,13 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## @sentry/server-runtime-injection 11.10.0 -- MIT License
+## @sentry/server-runtime-injection 11.16.0 -- MIT License
 
-One of the fourteen packages in `@sentry/electron` 8.4.0's tree, pinned in `package-lock.json`
+One of the fourteen packages in `@sentry/electron` 8.5.0's tree, pinned in `package-lock.json`
 and packed beside it.
 
-Its source is the `@sentry/server-runtime-injection@11.10.0` package from the npm registry
-(https://registry.npmjs.org/@sentry/server-runtime-injection/-/server-runtime-injection-11.10.0.tgz), whose repository is
+Its source is the `@sentry/server-runtime-injection@11.16.0` package from the npm registry
+(https://registry.npmjs.org/@sentry/server-runtime-injection/-/server-runtime-injection-11.16.0.tgz), whose repository is
 https://github.com/getsentry/sentry-javascript.git.
 
 **That package ships no licence file**: its `package.json` declares `"license": "MIT"` and
@@ -2170,13 +2178,13 @@ nothing more, so there is no text to reproduce there.
 
 **And it carries other projects' code besides.** See the section at the end of this file.
 
-## @sentry/server-utils 11.10.0 -- MIT License
+## @sentry/server-utils 11.16.0 -- MIT License
 
-One of the fourteen packages in `@sentry/electron` 8.4.0's tree, pinned in `package-lock.json`
+One of the fourteen packages in `@sentry/electron` 8.5.0's tree, pinned in `package-lock.json`
 and packed beside it.
 
-Its source is the `@sentry/server-utils@11.10.0` package from the npm registry
-(https://registry.npmjs.org/@sentry/server-utils/-/server-utils-11.10.0.tgz), whose repository is
+Its source is the `@sentry/server-utils@11.16.0` package from the npm registry
+(https://registry.npmjs.org/@sentry/server-utils/-/server-utils-11.16.0.tgz), whose repository is
 https://github.com/getsentry/sentry-javascript.git.
 
 **That package ships no licence file**: its `package.json` declares `"license": "MIT"` and
