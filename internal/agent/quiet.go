@@ -30,21 +30,29 @@ import (
 // replays history carries no extra mark; nothing beyond the shapes above is
 // needed for the quiet point to be seen.
 //
+// A main-thread assistant turn is what makes the thread's state readable at
+// all, whether or not it carries a tool_use: rule 2's quiet point is "every
+// tool_use id has its tool_result", which a turn with no tool_use satisfies
+// with nothing in flight. Reading only a turn that carries a tool_use left a
+// --now that landed between turns -- before the first tool call, or on the
+// text frame the binary emits before it -- unable to see the quiet point it
+// asked for, and pushed it to its bound (U3, Check 740).
+//
 // Observe runs on the goroutine copying the stage's output; AtQuiet and
 // LastUsage are read by the yield's watcher, so the state is behind a mutex.
 type QuietPoint struct {
 	mu      sync.Mutex
 	pending map[string]struct{}
-	seen    bool // a main-thread tool_use has been issued
+	seen    bool // a main-thread assistant turn has been seen
 	usage   Usage
 	haveUse bool
 }
 
 // Observe decodes one stream-json line and reports whether the line leaves
-// the main thread at a quiet point: a tool_use has been issued and every
-// one of them is answered. A sub-agent's event (one with a
-// parent_tool_use_id) is ignored whole, so what is reported is the main
-// thread's own state; a line that does not decode reports false.
+// the main thread at a quiet point: a main-thread assistant turn has been
+// seen and every tool_use that turn issued is answered. A sub-agent's event
+// (one with a parent_tool_use_id) is ignored whole, so what is reported is
+// the main thread's own state; a line that does not decode reports false.
 func (q *QuietPoint) Observe(line []byte) bool {
 	var ev quietEvent
 	if json.Unmarshal(bytes.TrimSpace(line), &ev) != nil {
@@ -55,13 +63,16 @@ func (q *QuietPoint) Observe(line []byte) bool {
 	if ev.ParentToolUseID == "" {
 		switch ev.Type {
 		case "assistant":
+			// Any assistant turn of the main thread counts, whether it asks
+			// for a tool or only speaks: what a turn adds to the state is the
+			// turn, and a tool_use block adds its own call beside it.
+			q.seen = true
 			for _, c := range ev.Message.Content {
 				if c.Type == "tool_use" && c.ID != "" {
 					if q.pending == nil {
 						q.pending = map[string]struct{}{}
 					}
 					q.pending[c.ID] = struct{}{}
-					q.seen = true
 				}
 			}
 			// The assistant message's own usage is the last one a stage
@@ -83,8 +94,8 @@ func (q *QuietPoint) Observe(line []byte) bool {
 	return q.quiet()
 }
 
-// AtQuiet reports the main thread's state now: a tool_use has been issued
-// and none is unanswered.
+// AtQuiet reports the main thread's state now: an assistant turn has been
+// seen and none of its tools is unanswered.
 func (q *QuietPoint) AtQuiet() bool {
 	q.mu.Lock()
 	defer q.mu.Unlock()
