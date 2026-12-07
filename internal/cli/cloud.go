@@ -65,7 +65,13 @@ func addCloudFlags(cmd *cobra.Command, o *cloudOptions) {
 // cloudEnv is what a cloud command works against: the local config, the
 // runs bucket and the compute backend.
 type cloudEnv struct {
-	lc     *localcfg.Config
+	lc *localcfg.Config
+	// sel is what selected lc, set by openCloud and left zero by every other
+	// opener (a resident launcher's composed config, a test's own env): a
+	// selection from the published shared config is bucket-editable, and the
+	// launch and pairing paths that send a person's token or an endpoint to an
+	// address read out of it refuse by name (F15, D3773, selection_guard.go).
+	sel    localcfg.Selection
 	bucket *blobx.Bucket
 	be     backend.Backend
 	gcp    gcp.Options
@@ -263,11 +269,18 @@ func openCloud(ctx context.Context, o cloudOptions) (*cloudEnv, error) {
 	if err := refuseHTTP2Debug(os.Getenv); err != nil {
 		return nil, err
 	}
-	_, lc, err := selectProject(ctx, o)
+	sel, lc, err := selectProject(ctx, o)
 	if err != nil {
 		return nil, err
 	}
-	return openCloudFor(ctx, lc)
+	env, err := openCloudFor(ctx, lc)
+	if err != nil {
+		return nil, err
+	}
+	// The selection travels with the env, so a launch or pairing path can refuse
+	// one that fell back to the published shared config (selection_guard.go).
+	env.sel = sel
+	return env, nil
 }
 
 // openCloudFor connects to the backend and the runs bucket of an already

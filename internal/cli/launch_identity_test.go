@@ -331,6 +331,71 @@ func TestLaunchAsksTheIssuerAndSignsNothing(t *testing.T) {
 	}
 }
 
+// sharedConfigSelection is the selection of a launch or pairing whose project
+// came from the published shared config: Path is empty (nothing may write it)
+// and From is the marker selection_guard.go refuses.
+func sharedConfigSelection() localcfg.Selection {
+	return localcfg.Selection{Name: "aurora", From: "shared config"}
+}
+
+// TestLaunchTicketRefusesTheSharedConfig: a Cloud Run launch whose project was
+// selected from the published shared config is refused before the service is
+// asked, so the launcher's own Google ID token never reaches an address read out
+// of a file anyone who can write the runs bucket may edit (F15, D3773). The
+// refusal names the cause and the fix, and nothing of the run is written.
+func TestLaunchTicketRefusesTheSharedConfig(t *testing.T) {
+	r := servedTicketWorld(t, releaseIdentity, ticketAnswers(time.Now().Add(30*time.Minute)))
+	r.env.sel = sharedConfigSelection()
+	executed, err := r.launch(t)
+	if err == nil {
+		t.Fatal("a launch of a project selected from the shared config was launched")
+	}
+	if ExitCode(err) != ExitUserError {
+		t.Errorf("exit %d, want %d (a refusal, not an outage): %v", ExitCode(err), ExitUserError, err)
+	}
+	for _, want := range []string{"nothing was launched", "shared config", "`--config <file>`"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal must carry %q: %v", want, err)
+		}
+	}
+	if n := len(r.svc.asked()); n != 0 {
+		t.Errorf("the refused launch asked the credentials service %d time(s): the refusal comes before the token is sent", n)
+	}
+	if executed != nil {
+		t.Errorf("the refused launch handed an execution an environment: %v", executed)
+	}
+	if _, ok := ticketLaunchRecord(t, r.env, r.spec.RunID); ok {
+		t.Error("the refused launch wrote the run's launch record")
+	}
+}
+
+// TestBatchLaunchRefusesTheSharedConfig: the same refusal on the Batch backend,
+// where the launcher's token would otherwise reach the service in the ticket ask
+// and again in the job registration (BR17). The refusal is before the job is
+// created, so no VM is left behind.
+func TestBatchLaunchRefusesTheSharedConfig(t *testing.T) {
+	w := newBatchLaunchWorld(t, batchAnswers(time.Now().Add(30*time.Minute)))
+	w.env.sel = sharedConfigSelection()
+	creates, err := w.launch(t)
+	if err == nil {
+		t.Fatal("a Batch launch of a project selected from the shared config was launched")
+	}
+	if ExitCode(err) != ExitUserError {
+		t.Errorf("exit %d, want %d (a refusal, not an outage): %v", ExitCode(err), ExitUserError, err)
+	}
+	for _, want := range []string{"nothing was launched", "shared config", "`--config <file>`"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal must carry %q: %v", want, err)
+		}
+	}
+	if len(creates) != 0 {
+		t.Errorf("the refused launch created %d Batch job(s): the refusal comes before the create", len(creates))
+	}
+	if n := len(w.svc.asked()); n != 0 {
+		t.Errorf("the refused launch asked the credentials service %d time(s): the refusal comes before the token is sent", n)
+	}
+}
+
 // TestLaunchAsksBeforeItWritesTheRun is R5: the ask is made before this launch
 // takes its claim, before it writes anything that names the run id where another
 // launcher reads, and before any object of the run exists.

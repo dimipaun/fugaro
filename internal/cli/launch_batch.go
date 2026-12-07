@@ -276,7 +276,10 @@ var errNoBatchJob = errors.New("the platform holds no Batch job of this launch's
 // -- so a lost answer reads as a failure and the job is cancelled, which is the
 // safe side: nothing claims a job nobody registered (R1).
 func (e *cloudEnv) registerJob(ctx context.Context, req identitywire.JobRequest) error {
-	service := e.ticketServiceURL()
+	service, err := e.ticketServiceURL()
+	if err != nil {
+		return err
+	}
 	if service == "" {
 		return userErr("this launch cannot register the Batch job it created: this machine's config names no credentials service to register it with, so no job was created for a reason this launch should have refused first. Run '%s doctor' and '%s update', then launch again", selfCommand(), selfCommand())
 	}

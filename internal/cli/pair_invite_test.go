@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -543,5 +544,37 @@ func TestPairInviteDrawsTheCodeAndNoCredential(t *testing.T) {
 		if strings.Contains(out, absent) {
 			t.Fatalf("the invitation's output carries %q:\n%s", absent, out)
 		}
+	}
+}
+
+// TestPairRefusesTheSharedConfig: an invitation whose project was selected from
+// the published shared config is refused before the database is opened and
+// before the QR's mobile endpoint is derived from the config's credentials
+// service (pairMobileEndpoint). That file is bucket-editable, so anyone who can
+// write the runs bucket could point the endpoint at a host of theirs; the
+// refusal names the cause and the fix (F15, D3773). Nothing is written and no
+// token is minted, because the refusal is at the head of the command.
+func TestPairRefusesTheSharedConfig(t *testing.T) {
+	f := sharedEnd2End(t)
+	t.Chdir(gitCheckout(t, filepath.Join(f.dir, "app"), "version: 1\nproject: aurora\ngcp_project: proj-1234\n"))
+
+	out, _, err := pairRunSession(t, context.Background(), "", false, "--email", pairLauncher, "--role", "viewer", "--json")
+	if err == nil {
+		t.Fatalf("an invitation of a project selected from the shared config was made:\n%s", out)
+	}
+	if ExitCode(err) != ExitUserError {
+		t.Errorf("exit %d, want %d (a refusal, not an outage): %v", ExitCode(err), ExitUserError, err)
+	}
+	for _, want := range []string{"nothing was paired", "shared config", "`--config <file>`"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal must carry %q: %v", want, err)
+		}
+	}
+	events := pairLines(t, out)
+	if len(events) != 1 || events[0].Event != pairEventRefused || events[0].Code != pairRefusedProject {
+		t.Errorf("events = %v, want one refused event with code %q", events, pairRefusedProject)
+	}
+	if v := f.budget.DB.Value(pairInviteRoot); v != nil {
+		t.Errorf("the refused invitation wrote an invite node: %v", v)
 	}
 }

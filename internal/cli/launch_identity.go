@@ -285,7 +285,10 @@ func (e *cloudEnv) launchTicketFor(ctx context.Context, slug string, spec *task.
 		}
 		return noTicketRefusal(bridge, reason, spec)
 	}
-	service := e.ticketServiceURL()
+	service, err := e.ticketServiceURL()
+	if err != nil {
+		return nil, err
+	}
 	if service == "" {
 		// R7's first answer. Nothing here is judged beyond it: an installation
 		// with no service has no ticket route to be a release behind.
@@ -411,8 +414,19 @@ func (e *cloudEnv) executionServesTheService(ctx context.Context, slug string, s
 // reaches it: the block the config it judges the switch on publishes
 // (configuredCredentialsServiceURL, the one place the block is read). "" where
 // there is none, which is R7's first answer.
-func (e *cloudEnv) ticketServiceURL() string {
-	return configuredCredentialsServiceURL(e.serviceConfig())
+//
+// A selection that came from the published shared config is refused here, by
+// name, before the address is read or used: the launcher sends its own Google
+// ID token to this URL, and anyone who can write the runs bucket may edit the
+// file it fell back to (F15, D3773). Every other selection names a config this
+// machine owns, and every caller whose selection can never be the shared one
+// (the resident launcher's composed config) carries the zero Selection, which
+// the guard passes.
+func (e *cloudEnv) ticketServiceURL() (string, error) {
+	if err := refuseSharedSelection(e.sel, "launched"); err != nil {
+		return "", err
+	}
+	return configuredCredentialsServiceURL(e.serviceConfig()), nil
 }
 
 // serviceConfig is the config this launch judges the credentials service's

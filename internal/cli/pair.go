@@ -167,9 +167,18 @@ func runPair(cmd *cobra.Command, o *pairOptions) error {
 	if err := refuseHTTP2Debug(os.Getenv); err != nil {
 		return pairRefuse(ev, o, pairRefusedEnv, err)
 	}
-	_, lc, err := selectProject(ctx, o.cloudOptions)
+	sel, lc, err := selectProject(ctx, o.cloudOptions)
 	if err != nil {
 		return pairRefuse(ev, o, pairRefusalCode(err, pairRefusedProject), err)
+	}
+	// Before the database is opened and before anything is written: an
+	// invitation's QR carries the mobile endpoint derived from the selected
+	// config's credentials service (pairMobileEndpoint), and a bootstrap pairing
+	// sends the operator's own token to that service. A selection that fell back
+	// to the published shared config is bucket-editable, so it is refused here
+	// by name (F15, D3773).
+	if err := refuseSharedSelection(sel, "paired"); err != nil {
+		return pairRefuse(ev, o, pairRefusedProject, err)
 	}
 	ev.project = lc.Name
 	lc, db, err := budgetDBFor(ctx, lc)
