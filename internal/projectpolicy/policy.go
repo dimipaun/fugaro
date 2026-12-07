@@ -1679,10 +1679,21 @@ const (
 	DefaultMaxPause  = 6 * time.Hour
 )
 
-// Pause is the project's pause settings block (R11): the in-job floor, the
-// minimum and the maximum. Every member is optional and every accessor below
-// answers what an absent one means, so the two spellings of "the operator wrote
-// nothing" — an absent block and an empty one — are one policy.
+// PauseModeOn and PauseModeOff are the two words `pause.mode` accepts.
+// PauseModeOn is the behaviour every release has had — the service decides
+// between waiting, pausing and halting — and PauseModeOff turns pausing off, so
+// a run whose credential is exhausted beyond the in-job floor halts at once
+// with no_credential. Any other value is refused (ValidPause).
+const (
+	PauseModeOn  = "on"
+	PauseModeOff = "off"
+)
+
+// Pause is the project's pause settings block (R11): whether pausing is on at
+// all, the in-job floor, the minimum and the maximum. Every member is optional
+// and every accessor below answers what an absent one means, so the two
+// spellings of "the operator wrote nothing" — an absent block and an empty one —
+// are one policy.
 //
 // The yaml tags spell the block the way the json ones do, for the credentials
 // block's reason (D2607, F23): the same block is written in two documents from
@@ -1697,6 +1708,15 @@ const (
 // fugaro.yaml key moves no part of how a project handles an exhausted
 // credential, and internal/config refuses one.
 type Pause struct {
+	// Mode is whether the project pauses at all: absent or PauseModeOn is the
+	// behaviour every release has had, and PauseModeOff makes the credentials
+	// service halt a run at once with no_credential where it would have paused
+	// it, naming the credential's reset — no suspend, no resume, no pause
+	// record (the owner's answer of 2026-12-07). The in-job wait is unchanged
+	// and still applies when pausing is off. Any other value is refused
+	// (ValidPause). A written min_pause or max_pause beside PauseModeOff is
+	// accepted and ignored, because a halt reads neither.
+	Mode string `json:"mode,omitempty" yaml:"mode,omitempty"`
 	// WaitInJob is the in-job floor (D3184): a credential whose reset is nearer
 	// than this is waited out inside the run's own job rather than suspending it.
 	// Absent is DefaultWaitInJob. A written value at or above min_pause is
@@ -1727,7 +1747,16 @@ var pauseMembers = carrierMembers(reflect.TypeOf(Pause{}))
 // rule): a writer that round trips this policy writes no member for such a
 // block.
 func (p *Pause) SetsNothing() bool {
-	return p == nil || (p.WaitInJob == "" && p.MinPause == "" && p.MaxPause == "")
+	return p == nil || (p.Mode == "" && p.WaitInJob == "" && p.MinPause == "" && p.MaxPause == "")
+}
+
+// PauseOff reports whether the project turns pausing off: a written
+// PauseModeOff. An absent member and PauseModeOn are both false — the behaviour
+// every release has had — and every reader asks this rather than the member, so
+// the two spellings of "on" are one answer (the block's own rule for the
+// durations, answered through an accessor).
+func (p *Pause) PauseOff() bool {
+	return p != nil && p.Mode == PauseModeOff
 }
 
 // WaitInJobDuration is the in-job floor in force: the written duration, or
@@ -1759,12 +1788,22 @@ func (p *Pause) MaxPauseDuration() time.Duration {
 	return credentialsDuration(p.MaxPause, DefaultMaxPause)
 }
 
-// ValidPause holds the block's own values to their rules: each member is a
-// positive duration and the three are in order — the in-job floor under the
-// minimum pause under the maximum (R11, D3184, D3190). at is the key the
-// document that writes the block spells it, the credentials block's parameter
-// and for its reason: the block is written in two documents, the node's `pause`
-// and the local config's, and the refusal names the key the operator wrote.
+// ValidPause holds the block's own values to their rules: `mode` is one of its
+// two words, each duration member is a positive duration, and the three
+// durations are in order — the in-job floor under the minimum pause under the
+// maximum (R11, D3184, D3190). at is the key the document that writes the block
+// spells it, the credentials block's parameter and for its reason: the block is
+// written in two documents, the node's `pause` and the local config's, and the
+// refusal names the key the operator wrote.
+//
+// Pausing off changes which of those rules apply. `mode: off` is a halt and not
+// a pause, so min_pause and max_pause decide nothing and are accepted beside it
+// whatever they say, and the order the three are held in is not read: a written
+// pair is ignored (the block's doc). The in-job floor still applies — a reset
+// nearer than it is waited out inside the job either way — so its own value is
+// still a positive duration, as min_pause's and max_pause's are, because a
+// member this document carries is a value the operator typed and a typo is
+// worth refusing wherever it lands.
 //
 // The three are compared as they would be USED — through the accessors, an
 // absent member being its default — and not as they were written, exactly as the
@@ -1781,6 +1820,11 @@ func ValidPause(p *Pause, at string) error {
 	if p == nil {
 		return nil
 	}
+	switch p.Mode {
+	case "", PauseModeOn, PauseModeOff:
+	default:
+		return fmt.Errorf("projectpolicy: %s.mode: %q is not one of %q or %q", at, p.Mode, PauseModeOn, PauseModeOff)
+	}
 	if _, err := validCredentialsDuration("projectpolicy: "+at+".wait_in_job", p.WaitInJob); err != nil {
 		return err
 	}
@@ -1789,6 +1833,13 @@ func ValidPause(p *Pause, at string) error {
 	}
 	if _, err := validCredentialsDuration("projectpolicy: "+at+".max_pause", p.MaxPause); err != nil {
 		return err
+	}
+	if p.PauseOff() {
+		// Pausing is off, so min_pause and max_pause decide nothing and the
+		// order they and the in-job floor are held in is not a rule a halt
+		// reads: a written pair is accepted and ignored (the block's doc). The
+		// in-job floor still applies, so its own shape was checked above.
+		return nil
 	}
 	min, max := p.MinPauseDuration(), p.MaxPauseDuration()
 	if min > max {
@@ -1961,11 +2012,11 @@ func decodePolicy(raw []byte, keys map[string]bool, strict bool) (*Policy, bool,
 
 	// The pause settings are read beside the credentials block they act on and
 	// are judged on their own (R11): no member of the block is read against
-	// another block, so the three are held to their shapes and their order here
-	// (ValidPause) and to nothing else. A block that sets no member is no block,
-	// the orchestrator's rule: the two spellings of "this project states no
-	// pause" are one answer and a writer that round trips this policy writes no
-	// member for it.
+	// another block, so the members are held to their shapes and their order
+	// here (ValidPause) and to nothing else. A block that sets no member is no
+	// block, the orchestrator's rule: the two spellings of "this project states
+	// no pause" are one answer and a writer that round trips this policy writes
+	// no member for it.
 	if zraw, ok := doc["pause"]; ok && !IsNull(zraw) {
 		names, err := objectMemberNames(zraw)
 		if err != nil {
@@ -1975,7 +2026,16 @@ func decodePolicy(raw []byte, keys map[string]bool, strict bool) (*Policy, bool,
 			return nil, true, fmt.Errorf("projectpolicy: %w", err)
 		}
 		dec := json.NewDecoder(bytes.NewReader(zraw))
-		dec.DisallowUnknownFields()
+		// A reader skips a member of this block it does not know and the writer
+		// refuses one, the routing table's own pair (DecodeStrict): the node is
+		// written by the CLI and read by the credentials service, a separately
+		// deployed binary, so a member a later release adds here must not halt
+		// every run of a project whose service predates it — the ground rule
+		// "Independent components ignore what they do not know". A member this
+		// release does know with a bad value is still refused (ValidPause).
+		if strict {
+			dec.DisallowUnknownFields()
+		}
 		var z Pause
 		if err := dec.Decode(&z); err != nil {
 			return nil, true, fmt.Errorf("projectpolicy: pause: %w", err)

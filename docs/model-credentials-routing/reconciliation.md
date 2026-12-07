@@ -435,11 +435,15 @@ One defensible answer each; stated, not asked.
 - **R10 (pause-resume).** A hotfix run never pauses and never waits: when every source is
   exhausted it halts with `HaltNoCredential`. This one rule is the runner's, which knows the
   mode; every other choice between waiting, pausing and halting is the service's (R19).
-- **R11 (pause-resume).** Three new project settings under one new top-level policy key, `pause`
+- **R11 (pause-resume).** Four new project settings under one new top-level policy key, `pause`
   (F49): `pause.wait_in_job` (default 5 minutes; a reset nearer than this is waited out in the
-  job, D3184), `pause.min_pause` (default 30 minutes; a pause is never shorter, D3190) and
-  `pause.max_pause` (default 6 hours, D3187, which also bounds a chain's total paused time). A
-  reset beyond `max_pause` halts at once.
+  job, D3184), `pause.min_pause` (default 30 minutes; a pause is never shorter, D3190),
+  `pause.max_pause` (default 6 hours, D3187, which also bounds a chain's total paused time) and
+  `pause.mode` (default `on`; the owner's answer of 2026-12-07). A reset beyond `max_pause`
+  halts at once. `mode: off` turns pausing off: a run whose credential is exhausted beyond
+  `wait_in_job` halts at once with `no_credential`, naming the reset, with no suspend, no resume
+  and no pause record. The in-job wait is unchanged and still applies, and `min_pause` and
+  `max_pause` written beside `off` are accepted and ignored, because a halt reads neither.
 - **R12 (pause-resume).** Paused time counts against no timeout: each execution has its own
   `timeouts.total`. The budget carries along the chain as it does today (D1045–D1047), and the
   suspended execution releases its lease on exit.

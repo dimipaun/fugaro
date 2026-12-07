@@ -127,11 +127,89 @@ func TestPauseSettingsAreOrdered(t *testing.T) {
 			}
 		})
 	}
-	// The block's member names are the documented ones: a misspelt member is
-	// refused by the strict read rather than left at its default under a node
-	// that appears to state it (checkMemberNames).
-	if _, _, err := Decode([]byte(pauseNode(`{"wait_injob": "10m"}`))); err == nil {
-		t.Error("a node spelling the member wait_injob was read: the name is not one the block is spelled with")
+	// The block's member names are the documented ones, and the two reads split
+	// the way they do for the routing table: the WRITER refuses a member this
+	// release does not model (a misspelt name is not left at its default under
+	// a node that appears to state it), while the READER skips one — the node
+	// is written by the CLI and read by the credentials service, a separately
+	// deployed binary, so a member a later release adds must not halt every run
+	// of a project whose service predates it.
+	if _, _, err := DecodeStrict([]byte(pauseNode(`{"wait_injob": "10m"}`))); err == nil {
+		t.Error("the writer read a node spelling the member wait_injob: the name is not one the block is spelled with")
+	}
+	if _, _, err := Decode([]byte(pauseNode(`{"wait_injob": "10m"}`))); err != nil {
+		t.Errorf("the reader refused a node with a member it does not model: %v", err)
+	}
+	// A member this release does model with a bad value is refused by both: the
+	// tolerance is for the unknown, never for the known-and-wrong.
+	if _, _, err := Decode([]byte(pauseNode(`{"min_pause": "half an hour"}`))); err == nil {
+		t.Error("the reader read a min_pause that is not a duration: a known member with a bad value is refused")
+	}
+}
+
+// TestPauseModeOff: the project's own switch (the owner's answer of
+// 2026-12-07) — a written `pause.mode` turns pausing off, and every other
+// spelling is the behaviour every release has had. An absent member and
+// PauseModeOn are one answer through the accessor, a value the block does not
+// know is refused naming the key and its two words, and min_pause/max_pause
+// written beside `off` are accepted and ignored — a halt reads neither, so
+// their order is not a rule it can break.
+func TestPauseModeOff(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		block string
+		off   bool
+	}{
+		{"an absent member is on", `{"wait_in_job": "2m"}`, false},
+		{"a written on is on", `{"mode": "on"}`, false},
+		{"a written off is off", `{"mode": "off"}`, true},
+		{"off beside the durations is off", `{"mode": "off", "wait_in_job": "2m", "min_pause": "30m", "max_pause": "6h"}`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, _, err := Decode([]byte(pauseNode(tc.block)))
+			if err != nil {
+				t.Fatalf("the node was refused: %v", err)
+			}
+			if got := p.Pause.PauseOff(); got != tc.off {
+				t.Errorf("PauseOff() = %v, want %v for %s", got, tc.off, tc.block)
+			}
+		})
+	}
+
+	// The writer reads the same node: mode is a member this release models.
+	if _, _, err := DecodeStrict([]byte(pauseNode(`{"mode": "off"}`))); err != nil {
+		t.Errorf("the writer refuses a node carrying mode it is about to publish: %v", err)
+	}
+
+	// A value the block does not know is refused by ValidPause, naming the key
+	// and the two words it accepts.
+	_, _, err := Decode([]byte(pauseNode(`{"mode": "maybe"}`)))
+	if err == nil {
+		t.Fatal("a node spelling mode maybe was read")
+	}
+	for _, want := range []string{"pause.mode", `"maybe"`, `"on"`, `"off"`} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal does not name %s: %v", want, err)
+		}
+	}
+
+	// Pausing off makes min_pause and max_pause decide nothing, so a pair the
+	// order rule would refuse on its own is accepted beside it — a halt reads
+	// neither — while the in-job floor still applies and is still a duration.
+	if _, _, err := Decode([]byte(pauseNode(`{"mode": "off", "min_pause": "8h", "max_pause": "6h"}`))); err != nil {
+		t.Errorf("a node turning pausing off refused an out-of-order pair it ignores: %v", err)
+	}
+	if _, _, err := Decode([]byte(pauseNode(`{"mode": "off", "wait_in_job": "half an hour"}`))); err == nil {
+		t.Error("a node turning pausing off read a wait_in_job that is not a duration: the in-job floor still applies")
+	}
+	// A written mode on its own is a block that states a member, so a publish
+	// round-trips it: only a block that sets nothing at all is no block.
+	p, _, err := Decode([]byte(pauseNode(`{"mode": "on"}`)))
+	if err != nil || p.Pause == nil {
+		t.Fatalf("a block carrying only mode = %+v, %v; want a block that states a member", p.Pause, err)
+	}
+	if z, _, err := Decode([]byte(pauseNode(`{}`))); err != nil || z.Pause != nil {
+		t.Errorf("an empty block = %+v, %v; want no block", z.Pause, err)
 	}
 }
 

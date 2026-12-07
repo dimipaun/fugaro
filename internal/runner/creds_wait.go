@@ -223,7 +223,7 @@ func (r *run) followExhaustedAnswer(ctx context.Context, stage, session string, 
 	switch ex.Action {
 	case runstore.ActionHalt:
 		return r.haltNoCredential(withWhy(fmt.Sprintf(
-			"the credential service answered that no credential is usable before %s and that this run should end rather than wait for it", until), ex.cause()))
+			"no credential is usable before %s; the run halts in stage %s rather than wait for it", until, stage), ex.cause()))
 	case runstore.ActionPause:
 		if _, err := resumeStage(stage); err != nil {
 			// A pause records the stage a resumed run must enter, so a pause in
