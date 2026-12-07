@@ -70,7 +70,11 @@ func doctorBreakerAt(t *testing.T, f *budgetFixture, at time.Time) []doctorCheck
 func TestDoctorNamesAnOpenBreaker(t *testing.T) {
 	f := newOrchestratorFixture(t)
 	at := orchestratorTestNow
-	seedBreakerNode(t, f, at.Add(-14*24*time.Hour))
+	s := seedBreakerNode(t, f, at.Add(-14*24*time.Hour))
+	d, ok := orchestrator.OpenBreaker(s, at)
+	if !ok {
+		t.Fatal("the seeded node carries no breaker question")
+	}
 
 	checks := doctorBreakerAt(t, f, at)
 	if len(checks) != 1 {
@@ -80,11 +84,14 @@ func TestDoctorNamesAnOpenBreaker(t *testing.T) {
 	if c.ID != "orchestrator-breaker" || c.Severity != "warning" || c.OK {
 		t.Fatalf("the check is %+v, want a warning, not ok", c)
 	}
+	if !strings.Contains(c.Problem, d.ID) {
+		t.Errorf("the check does not name the decision to answer: %q, want %q", c.Problem, d.ID)
+	}
 	if !strings.Contains(c.Problem, "(14 days)") {
 		t.Errorf("the check does not carry the question's age: %q", c.Problem)
 	}
-	if !strings.Contains(c.Fix, "fugaro orchestrator patch") {
-		t.Errorf("the fix does not name the one command that answers it: %q", c.Fix)
+	if !strings.Contains(c.Fix, "fugaro orchestrator patch -f -") {
+		t.Errorf("the fix does not name the runnable command that answers it: %q", c.Fix)
 	}
 	if !doctorIsFinding(c) {
 		t.Error("an open breaker is not counted as a finding: the pause would pass a clean doctor in silence")
@@ -194,14 +201,45 @@ func doctorCheckByIDOffline(checks []doctorOfflineCheck, id string) (doctorOffli
 }
 
 // seedBreakerBrief writes a cached brief the daemon would have written for a
-// node holding a breaker question, into this machine's cache directory.
-func seedBreakerBrief(t *testing.T, id string, at, asked time.Time) {
+// node holding a breaker question, into this machine's cache directory, and
+// returns the decision's id.
+func seedBreakerBrief(t *testing.T, id string, at, asked time.Time) string {
+	t.Helper()
+	s := breakerStateAt(t, id, asked)
+	d, ok := orchestrator.OpenBreaker(s, at)
+	if !ok {
+		t.Fatal("the seeded node carries no breaker question")
+	}
+	seedBriefText(t, id, at, (orchestrator.Brief{State: s, Now: at}).String())
+	return d.ID
+}
+
+// seedWorkspaceBrief writes a cached brief for a node holding a workspace's
+// question, which lifts itself after WorkspacePauseWindow.
+func seedWorkspaceBrief(t *testing.T, id string, at, asked time.Time) string {
+	t.Helper()
+	s := orchestrator.State{SchemaVersion: orchestrator.SchemaVersion, AgentID: id, Role: orchestrator.RoleOrchestrator}
+	var b orchestrator.Breaker
+	op, ok := b.WorkspaceDecision(s, asked, "the workspace is stopped")
+	if !ok {
+		t.Fatal("the workspace's refusal raised no question")
+	}
+	next, err := orchestrator.Apply(s, orchestrator.Patch{BaseRev: s.Rev, Ops: []orchestrator.Op{op}},
+		orchestrator.Actor{Class: orchestrator.Daemon, Name: "daemon", Now: asked})
+	if err != nil {
+		t.Fatalf("seeding the workspace question: %v", err)
+	}
+	seedBriefText(t, id, at, (orchestrator.Brief{State: next, Now: at}).String())
+	return op.Decision.ID
+}
+
+// seedBriefText writes one brief into this machine's cache directory.
+func seedBriefText(t *testing.T, id string, at time.Time, brief string) {
 	t.Helper()
 	dir := filepath.Join(os.Getenv("XDG_CACHE_HOME"), "fugaro", "orchestrator")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	brief := (orchestrator.Brief{State: breakerStateAt(t, id, asked), Now: at}).String()
 	doc, err := json.Marshal(map[string]any{"schema_version": 1, "brief": brief, "written_at": at.UTC().Format(time.RFC3339)})
 	if err != nil {
 		t.Fatal(err)
@@ -230,17 +268,17 @@ func TestRunsLsPrintsTheBreakerLineBesideAPausedRun(t *testing.T) {
 	lsNow = func() time.Time { return at }
 
 	pausedRunFor(t, f, "20261207-090000-abcd")
-	seedBreakerBrief(t, "aurora", at, at.Add(-14*24*time.Hour))
+	id := seedBreakerBrief(t, "aurora", at, at.Add(-14*24*time.Hour))
 
 	_, errOut, err := execute(t, "runs", "ls")
 	if err != nil {
 		t.Fatalf("runs ls: %v", err)
 	}
-	if !strings.Contains(errOut, "the orchestrator is held by an unanswered breaker decision (14 days)") {
+	if !strings.Contains(errOut, id+" holds the daemon (14 days)") {
 		t.Errorf("runs ls did not print the breaker line on stderr:\n%s", errOut)
 	}
-	if !strings.Contains(errOut, "fugaro orchestrator patch") {
-		t.Errorf("the line does not name the one command that answers it:\n%s", errOut)
+	if !strings.Contains(errOut, "fugaro orchestrator patch -f -") {
+		t.Errorf("the line does not name the runnable command that answers it:\n%s", errOut)
 	}
 
 	out, _, err := execute(t, "runs", "ls", "--json")
@@ -253,12 +291,76 @@ func TestRunsLsPrintsTheBreakerLineBesideAPausedRun(t *testing.T) {
 	}
 	found := false
 	for _, w := range got.Warnings {
-		if strings.Contains(w, "unanswered breaker decision") {
+		if strings.Contains(w, id) && strings.Contains(w, "patch -f -") {
 			found = true
 		}
 	}
 	if !found {
 		t.Errorf("runs ls --json does not carry the breaker line in its notes: %+v", got.Warnings)
+	}
+}
+
+// TestRunsLsLetsAWorkspaceBreakerLiftItself: a workspace's question is the
+// pause only inside its window, so a cached brief the daemon wrote before the
+// window passed must not keep runs ls printing a hold nobody is under — the
+// line is the pause, and it cannot outlive it.
+func TestRunsLsLetsAWorkspaceBreakerLiftItself(t *testing.T) {
+	f := newCloudFixture(t)
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	at := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	defer func(old func() time.Time) { lsNow = old }(lsNow)
+	lsNow = func() time.Time { return at }
+
+	pausedRunFor(t, f, "20261207-090000-abcd")
+	asked := at.Add(-2 * orchestrator.WorkspacePauseWindow)
+	seedWorkspaceBrief(t, "aurora", at, asked)
+
+	_, errOut, err := execute(t, "runs", "ls")
+	if err != nil {
+		t.Fatalf("runs ls: %v", err)
+	}
+	if strings.Contains(errOut, "holds the daemon") {
+		t.Errorf("runs ls printed a workspace breaker past its window:\n%s", errOut)
+	}
+}
+
+// TestRunsLsNotesAnUnreadBreakerCheckInJSON: a stalled listing whose cached
+// brief cannot be read is not the same as one with no breaker, so --json says
+// which it was in its notes — and stderr, for a person watching the rows, stays
+// silent.
+func TestRunsLsNotesAnUnreadBreakerCheckInJSON(t *testing.T) {
+	f := newCloudFixture(t)
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	at := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	defer func(old func() time.Time) { lsNow = old }(lsNow)
+	lsNow = func() time.Time { return at }
+
+	pausedRunFor(t, f, "20261207-090000-abcd")
+
+	out, _, err := execute(t, "runs", "ls", "--json")
+	if err != nil {
+		t.Fatalf("runs ls --json: %v", err)
+	}
+	var got lsOut
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, w := range got.Warnings {
+		if strings.Contains(w, "could not be read") {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("runs ls --json does not note that the breaker check was skipped: %+v", got.Warnings)
+	}
+
+	_, errOut, err := execute(t, "runs", "ls")
+	if err != nil {
+		t.Fatalf("runs ls: %v", err)
+	}
+	if strings.Contains(errOut, "could not be read") {
+		t.Errorf("runs ls printed the skipped-check note on stderr:\n%s", errOut)
 	}
 }
 

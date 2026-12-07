@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/localcfg"
@@ -12,27 +13,27 @@ import (
 	"github.com/dimipaun/fugaro/internal/runview"
 )
 
-// The one line an open breaker prints on doctor and on `fugaro runs ls`: its
-// age and the one command that answers it. Both surfaces build it from this
-// pair so they cannot drift, and it is the sentence a session reads in the
-// brief's own words (internal/orchestrator's BreakerBriefPrefix).
+// The one line an open breaker prints on doctor and on `fugaro runs ls`: which
+// decision is holding the daemon, how long it has stood, and the one command
+// that answers it. Both surfaces build it from these so they cannot drift, and
+// it is the sentence a session reads in the brief's own words
+// (internal/orchestrator's BreakerBriefPrefix).
 //
-// The command is `fugaro orchestrator patch`: the one door a session writes
-// through, with the decision_resolve op the state model accepts from a session
-// (patch.go). A hostile writer is not what the answer loosens — the daemon-only
-// gate is on WRITING a breaker-tripped-* decision, not on resolving one, and a
-// session resolving it is the person's own credential acting for them.
-func breakerProblem(age string) string {
-	return "the orchestrator is held by an unanswered breaker decision (" + age + ")"
-}
+// The question's id is in the line because the answer is a `decision_resolve`
+// op that has to name it: the id is what the owner types back, and a line that
+// left it out would name a command the owner cannot run. The command is
+// `fugaro orchestrator patch -f -`: the one door a session writes through,
+// reading the one-op patch document from stdin. A hostile writer is not what
+// the answer loosens — the daemon-only gate is on WRITING a breaker-tripped-*
+// decision, not on resolving one, and a session resolving it is the person's
+// own credential acting for them.
+func breakerHolds(id, age string) string { return id + " holds the daemon (" + age + ")" }
 
-const breakerFix = "answer it: `fugaro orchestrator patch`"
+const breakerFix = "answer it: `fugaro orchestrator patch -f -`"
 
-// breakerNotice is breakerProblem and breakerFix as the one line runs ls
-// prints: the same sentence doctor's item is made of.
-func breakerNotice(age string) string {
-	return breakerProblem(age) + ": " + breakerFix
-}
+// breakerNotice is breakerHolds and breakerFix as the one line runs ls prints:
+// the same sentence doctor's item is made of.
+func breakerNotice(id, age string) string { return breakerHolds(id, age) + " " + breakerFix }
 
 // doctorOrchestratorBreaker is doctor's line about a breaker question nobody
 // has answered: the pause that holds the resume pass and every launch, which
@@ -79,7 +80,7 @@ func doctorOrchestratorBreaker(ctx context.Context, lc *localcfg.Config) []docto
 	if now.Sub(d.At) >= time.Hour {
 		severity = "warning"
 	}
-	return []doctorCheck{{ID: id, Severity: severity, Problem: breakerProblem(age), Fix: breakerFix}}
+	return []doctorCheck{{ID: id, Severity: severity, Problem: breakerHolds(d.ID, age), Fix: breakerFix}}
 }
 
 // lsStalled reports whether a listing shows work an open breaker could be
@@ -101,15 +102,28 @@ func lsStalled(rows []runview.Row, now time.Time) bool {
 // unanswered breaker question is holding it, and "" when there is none to
 // print. It is the only read runs ls makes for this: the listing already
 // reaches no orchestrator node and this adds none, so a machine with no cache
-// skips in silence rather than reporting a file it does not have.
-func lsBreakerNotice(project string, now time.Time) string {
+// skips the line rather than reporting a file it does not have.
+//
+// The line is the pause, so it cannot outlive it: a workspace's question
+// past WorkspacePauseWindow has lifted itself, and the cached brief the daemon
+// wrote before that still carries it — a daemon that has since stopped would
+// otherwise have runs ls print a pause nobody is under, with an age that grows
+// for good. That is the same skip OpenBreaker makes.
+//
+// cause names why no line could be read, for the caller that prints it in
+// --json's notes: a stalled listing whose breaker check skipped is a fact a
+// reader of the document can tell apart from a listing with no breaker.
+func lsBreakerNotice(project string, now time.Time) (line, cause string) {
 	c, _, err := readOrchestratorBriefCache(os.Getenv, project)
 	if err != nil {
-		return ""
+		return "", oneLine(err.Error())
 	}
-	_, at, ok := orchestrator.ParseBreakerBrief(c.Brief)
+	id, at, ok := orchestrator.ParseBreakerBrief(c.Brief)
 	if !ok {
-		return ""
+		return "", ""
 	}
-	return breakerNotice(orchestrator.BreakerAgeWords(now, at))
+	if strings.HasPrefix(id, orchestrator.WorkspaceDecisionID+"-") && !now.Before(at.Add(orchestrator.WorkspacePauseWindow)) {
+		return "", ""
+	}
+	return breakerNotice(id, orchestrator.BreakerAgeWords(now, at)), ""
 }
