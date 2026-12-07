@@ -1743,7 +1743,7 @@ func CredentialsServicePresent(vars []byte) bool {
 //
 // It is the document the last run that applied this root handed Terraform, and
 // it is read where the run's own fugaro.yaml cannot be: a launch from a
-// directory that holds no checkout of the repository has no agent.auth to
+// directory that holds no checkout of the repository has nothing local to
 // judge the switch on (internal/cli's credentialsServiceLaunchEnv), and the
 // deployed root is then the fact the job's own containers carry.
 func RepoCredentialsServiceDeployed(vars []byte) (bool, error) {
@@ -3181,8 +3181,8 @@ func Installation(lc *localcfg.Config, o InstallOptions) (InstallationSpec, erro
 	// (X8). The review jobs below keep the whole fact: they are planned no
 	// Vertex grant whatever this argument says (reviewVariant's own ruling), so
 	// it reaches only their environment, where the two Vertex names are what an
-	// `agent.auth: vertex` agent refuses to start without — and a variant that
-	// cannot start is not a narrower variant.
+	// agent refuses to start without — and a variant that cannot start is not a
+	// narrower variant.
 	jobs, err := projectJobs(lc, bucket, s.EnableVertex && VertexGrantForJob(lc.BudgetMode()), o.CarriedJobProfiles)
 	if err != nil {
 		return InstallationSpec{}, err

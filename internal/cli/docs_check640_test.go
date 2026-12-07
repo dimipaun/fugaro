@@ -317,16 +317,17 @@ func TestDocsCheck640RecordsTheOwnersRun(t *testing.T) {
 }
 
 // TestDocsCheck640NamesTheQueueStep: Check 640 launches nothing, so the register
-// says which script queues the one approved task it needs, that the approval is
-// the owner's typed confirmation, and that the script, its digest tool and its
-// test are really there. check640.sh's own usage text points at it too.
+// says which script queues the one approved task it needs, that the approval
+// lands at the owner's terminal with no confirmation, and that the script, its
+// digest tool and its test are really there. check640.sh's own usage text points
+// at it too.
 func TestDocsCheck640NamesTheQueueStep(t *testing.T) {
 	flat := strings.ToLower(flattenDoc(check640Section(t, readDoc(t, liveChecksDoc))))
 	for _, want := range []string{
 		"bash scripts/live-checks/check640-queue-probe.sh",
 		"scripts/live-checks/check640-queue-probe_test.sh",
 		"go run ./scripts/orchdigest",
-		"you** type the project's name",
+		"lands at **your** terminal with no confirmation",
 		"`--dry-run`",
 	} {
 		if !strings.Contains(flat, want) {

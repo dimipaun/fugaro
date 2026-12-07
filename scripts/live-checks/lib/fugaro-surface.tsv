@@ -173,6 +173,7 @@ cmd	recipes show
 cmd	recipes validate
 cmd	report
 cmd	restore
+cmd	resume
 cmd	review
 cmd	review show
 cmd	rigor
@@ -857,12 +858,14 @@ flag	models use	bool	-h	--help
 flag	models use	value		--layer
 flag	orchestrator	bool	-h	--help
 flag	orchestrator	bool	-v	--verbose
+flag	orchestrator compact	bool		--backlog
 flag	orchestrator compact	bool		--dry-run
 flag	orchestrator compact	bool		--json
 flag	orchestrator compact	bool	-h	--help
 flag	orchestrator compact	value		--config
 flag	orchestrator compact	value		--gcp-project
 flag	orchestrator compact	value		--name
+flag	orchestrator compact	value		--plan
 flag	orchestrator compact	value		--project
 flag	orchestrator compact	value		--region
 flag	orchestrator events	bool		--json
@@ -1117,6 +1120,12 @@ flag	restore	value		--gcp-project
 flag	restore	value		--parent
 flag	restore	value		--project
 flag	restore	value		--region
+flag	resume	bool		--json
+flag	resume	bool	-h	--help
+flag	resume	value		--config
+flag	resume	value		--gcp-project
+flag	resume	value		--project
+flag	resume	value		--region
 flag	review	bool		--code-only
 flag	review	bool		--json
 flag	review	bool	-h	--help

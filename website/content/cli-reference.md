@@ -61,6 +61,7 @@ Subcommands:
 - `fugaro recipes` -- List, show, validate, publish and remove recipes, the task loop a run follows after implement
 - `fugaro report` -- Report what the project spent, by day, week, month, year, repository, model, person or mode
 - `fugaro restore` -- Rebuild a managed project from zero, into a new GCP project ID, and print what is not restored
+- `fugaro resume` -- Resume a paused run yourself, when the orchestrator will not
 - `fugaro review` -- Review a pull request in a job of its own
 - `fugaro rigor` -- Set the rigor mode a project's runs are held to
 - `fugaro routing` -- Show and edit the project's model routing table
@@ -1710,8 +1711,8 @@ names a file whose contents are the brief the run is launched with; without
 it the brief is the title.
 
 Nothing runs the item: it arrives queued and unapproved (D2717), and
-approving it is the person's own word at a real terminal, over the spec the
-terminal shows them (fugaro orchestrator patch).
+approving it is the person's own word, over the spec the patch shows them
+(fugaro orchestrator patch, which asks nothing).
 
 Usage: `fugaro backlog add`
 
@@ -6201,14 +6202,13 @@ database's own roles decide what it may read and write.
 state prints the generated summary of the live node; --brief prints only
 that summary, and --brief --offline prints the brief the daemon cached at
 session start instead, reaching no network at all. events reads the audit
-log. patch applies one document from -f, and the ops only a person may
-land (approving a work item, setting the goal, closing a decision that
-waits on a person) are confirmed at a real terminal with the project's
-name typed: a session that has none writes nothing.
+log. patch applies one document from -f: a session lands every op of the
+vocabulary — approving a work item or a plan's items, setting the goal,
+closing a decision — on the person's behalf, and it asks nothing.
 import loads one of two documents: a plan's graph, which becomes the
 work items of the plan's own node, or the one-time session dump,
-validated as a patch and refused the person's own ops: no dump approves
-work, and no import approves anything.
+validated as a patch and refused the daemon's own bookkeeping: a plan's
+items arrive unapproved, and a dump lands what a session may land.
 
 A command acts on the project's own orchestrator unless --name names one
 of its named ones: `--name night` is the orchestrator `<project>~night`,
@@ -6254,11 +6254,15 @@ back under its compact target. It is the way out of a node over its size
 target, where every other write is refused: it only ever shrinks, so it lands
 where nothing else can, and it drops nothing a live reader needs.
 
-The daemon runs it by itself, before each tick's fold, so a node corrects
-itself with no person. This command is the same compaction by hand. --dry-run
-prints what it would drop and writes nothing; a node already under the target
-is left alone and no revision is spent. There is no confirmation and nothing
-waits on stdin.
+The daemon runs it by itself, before each tick's fold and over every node it
+works, so a node corrects itself with no person. This command is the same
+compaction by hand. --dry-run prints what it would drop and writes nothing; a
+node already under the target is left alone and no revision is spent. There is
+no confirmation and nothing waits on stdin.
+
+--plan compacts one imported plan's node — `--plan job-model` is the node the
+plan's items live in — and --backlog the standing backlog's, each beside the
+state node and each with its own size target (D2735). Give at most one of them.
 
 --name compacts one of the project's named orchestrators instead of the
 project's own: `--name night` compacts `<project>~night`.
@@ -6269,12 +6273,14 @@ Flags:
 
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
+| `--backlog` | bool | `false` | no | compact the standing backlog's node |
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
 | `--dry-run` | bool | `false` | no | print what a compaction would drop and write nothing |
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
 | `-h`, `--help` | bool | `false` | no | help for compact |
 | `--json` | bool | `false` | no | print machine-readable output |
 | `--name` | string | "" | no | which of the project's orchestrators to act on: `--name night` is the named orchestrator <project>~night, and no --name is the project's own |
+| `--plan` | string | "" | no | compact one imported plan's node, named by the plan's folder under `docs/` |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
 
@@ -8349,6 +8355,45 @@ Flags:
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
 | `-h`, `--help` | bool | `false` | no | help for restore |
 | `--parent` | string | "" | no | with the creation: organizations/<number> or folders/<number> to create the project under (default: no parent; an organization is never guessed) |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro resume`
+
+Resume a paused run yourself, when the orchestrator will not
+
+Resume RUN (a full run ID, a <repo-slug>/<run-id> pair, or an ending of at
+least 4 characters).
+
+A run suspends itself on a dependency and pauses until its resume time, when
+the resident orchestrator starts the run that continues it. resume does that
+by hand: it starts the same run the orchestrator would, continuing the same
+chain, the same branch and the same pull request, drawing on the credentials
+your own pool resolves.
+
+Only the launcher of the paused run may resume it, and this command presents
+your own identity exactly as fugaro cancel does: the credentials service holds
+it to the launcher it recorded for that run's pause. A pause whose resume time
+has not come yet is refused, and the refusal names the instant. A pause the
+orchestrator has already resumed, or that you cancelled, is refused too.
+
+resume asks for nothing and waits on no input: a RUN that matches several runs
+is refused with the full IDs to paste.
+
+Usage: `fugaro resume RUN`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `-h`, `--help` | bool | `false` | no | help for resume |
+| `--json` | bool | `false` | no | print the new run's id as JSON |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
 
