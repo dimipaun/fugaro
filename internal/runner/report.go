@@ -847,6 +847,12 @@ func messagesSection(rec *runstore.Record, mem *ReportMessages) string {
 		if d.State != runmsg.StateUndelivered {
 			continue
 		}
+		if slices.Contains(d.Flags, runmsg.FlagPause) {
+			// The run answered this one: it suspended itself, and the record's
+			// reason says so beside the state. There is nothing to send again
+			// — the ask is being acted on (pauseStopped, yield.go).
+			continue
+		}
 		if mem == nil || mem.PR == 0 {
 			// No pull request was opened, so there is nothing to continue:
 			// the text above is the whole answer, to send in a new run (F19).

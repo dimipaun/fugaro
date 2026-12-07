@@ -16,12 +16,12 @@
 #      item's spec digest (scripts/orchdigest computes it through the state's own
 #      Apply, so it is the digest the daemon computes).
 #
-# THE APPROVAL IS YOURS. The approve op is a person's op: `fugaro orchestrator
-# patch` stops at your terminal and asks you to type the project's name, and it
-# refuses a pipe, --json and a coding agent's session. This script never types
-# that answer and never goes around it: its second `patch` inherits your
-# terminal, and what you type there is the approval. Read the item the script
-# prints before you type.
+# THE APPROVAL IS YOURS. `fugaro orchestrator patch` asks nothing: the approve
+# op lands at your terminal with no confirmation, recorded with the name your
+# own credentials carry. This script refuses a coding agent's session itself —
+# queues a live probe on the dogfood installation, which is your act, not an
+# agent's — runs its second `patch` at your terminal, and never goes around it:
+# read the item the script prints before it is approved.
 #
 # Usage:      bash scripts/live-checks/check640-queue-probe.sh \
 #               [--project <name>] [--suffix <word>] [--dry-run]
@@ -109,7 +109,7 @@ done
 [ "$XTRACE_AT_START" = no ] || die "this shell has tracing on (set -x); it would print every command, so run it again without it"
 
 for name in CLAUDECODE CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_REMOTE CURSOR_AGENT AI_AGENT; do
-  [ -z "${!name:-}" ] || die "${name} is set, so this is a coding agent's session: approving a task is a person's act at a real terminal, and this script is yours to run"
+  [ -z "${!name:-}" ] || die "${name} is set, so this is a coding agent's session: this probe queues a live task on the dogfood installation, and it is yours to run"
 done
 
 case "$(printf '%s' "$PROJECT" | tr '[:upper:]' '[:lower:]')" in
@@ -222,7 +222,7 @@ The item this queues:
 TXT
 
 if [ "$DRY_RUN" = yes ]; then
-  say "--dry-run: nothing was written. A real run would (1) upsert the item at revision $REV, then (2) approve digest $DIGEST at your terminal, where you type the project name."
+  say "--dry-run: nothing was written. A real run would (1) upsert the item at revision $REV, then (2) approve digest $DIGEST at your terminal, asking nothing."
   exit 0
 fi
 
@@ -232,7 +232,7 @@ fugaro orchestrator patch --project "$PROJECT" -f "$UPSERT" || die "the upsert w
 REV=$(read_rev)
 APPROVE=$SCRATCH/approve.json
 write_approve "$REV" "$DIGEST" "$APPROVE"
-say "step 2 of 2: approving the item. Read it above; fugaro will ask you to type the project name ($PROJECT), and what you type is the approval"
+say "step 2 of 2: approving the item. Read it above; the approval lands at your terminal with no confirmation"
 fugaro orchestrator patch --project "$PROJECT" -f "$APPROVE" || die "the approval did not land (its reason is printed above). The item is queued but not approved; run this script again"
 
 cat <<TXT

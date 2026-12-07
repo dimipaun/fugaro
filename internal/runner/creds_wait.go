@@ -60,9 +60,21 @@ type exhaustedError struct {
 	// source. Empty from a service that carries none, which is every release
 	// before this one, and the run then records and prints no cause.
 	Why string
+	// Requested says this suspension is the run's LAUNCHER's own ask rather
+	// than a refused credential's (contract-pause, the message channel's pause
+	// flag, PR22): no credential ran out, nothing was refused, and neither
+	// Until nor ResumeAt is this run's figure — the instant is the service's
+	// own record of the request, and the run never reads it. It is set by the
+	// message channel alone (yield.go) and changes nothing about what the run
+	// does: it suspends itself exactly as it does for a refusal, and only the
+	// sentences it writes say which of the two happened.
+	Requested bool
 }
 
 func (e *exhaustedError) Error() string {
+	if e.Requested {
+		return "the run's launcher asked it to suspend itself"
+	}
 	return "no credential is usable before " + e.Until.UTC().Format(time.RFC3339)
 }
 

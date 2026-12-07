@@ -686,7 +686,10 @@ func TestAResumeIsSingleUse(t *testing.T) {
 
 	other := "20261120-130000-cafe"
 	resp, answer = s.grantAs(t, resumeBody(t, s.slug, other, pausedRun, testSlipCredential), tok)
-	wantRefusal(t, resp, answer, StatusRequestRefused, ErrorRequestRefused)
+	// The once-only refusal has its own status (StatusPauseAlreadyResumed): the
+	// caller that loses the race is the one that must read the answer as the
+	// pause being resumed rather than as a failure to retry.
+	wantRefusal(t, resp, answer, StatusPauseAlreadyResumed, ErrorRequestRefused)
 	// And the second ask wrote no slip of its own: a resume granted twice would
 	// be two runs spending one launcher's tokens for one pause.
 	if _, found := s.slipFound(t, other); found {

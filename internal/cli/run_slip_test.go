@@ -17,6 +17,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/credsvc"
+	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/testutil"
@@ -291,6 +292,18 @@ func TestTheGrantCallAsksTheGrantRoute(t *testing.T) {
 	status = http.StatusForbidden
 	if _, err := slipGrantOverService(context.Background(), srv.URL, req); err == nil || errors.Is(err, errSlipRouteAbsent) {
 		t.Errorf("a service that refuses the launcher answered %v, want a refusal that is not the version skew", err)
+	}
+	// The resume route's once-only refusal (credsvc.StatusPauseAlreadyResumed) is
+	// the one answer of this call that is not a failure: the pause is resumed
+	// already, and the caller that must tell the two apart is the daemon's pass
+	// (orchestrator.ErrPauseAlreadyResumed). A service one release behind answers
+	// the same word with 404, so the status and not the body is what separates
+	// them (DS1.4).
+	status = credsvc.StatusPauseAlreadyResumed
+	if _, err := slipGrantOverService(context.Background(), srv.URL, req); !errors.Is(err, orchestrator.ErrPauseAlreadyResumed) {
+		t.Errorf("a service that answered the resume route's once-only refusal (%d) answered %v, want the pause-already-resumed value the daemon reads as a resume rather than a refusal", credsvc.StatusPauseAlreadyResumed, err)
+	} else if errors.Is(err, errSlipRouteAbsent) {
+		t.Errorf("the once-only refusal was read as the version skew (%v), and a resume would be started a second time", err)
 	}
 }
 

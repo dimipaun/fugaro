@@ -92,6 +92,14 @@ type initEngine struct {
 	pinnedCredentials string
 	credentialsRead   bool
 	credentialsErr    error
+	// intakeSaid is whether this run already said the secrets intake's own
+	// line. The installation stage and the Firebase stage each call the
+	// audience fill, and the intake's line is one per run: the audience where
+	// the fill applied it, "planned" where this run applied nothing
+	// (sayIntakePlanned). The credentials service's line is not held this way:
+	// it is printed by the step that filled it, and a second stage that finds
+	// nothing left to fill prints nothing at all.
+	intakeSaid bool
 
 	// checkoutBehind: this run found the checkout behind this release, which
 	// the plugin stage is where to read (the pin it wires is this release's tag,
@@ -1378,7 +1386,7 @@ func (s *engineStage) Apply(ctx context.Context, env initflow.Env) (initflow.Out
 // own binary does not understand (the owner's ruling of 2026-11-10;
 // initflow.CredentialsService has the order).
 //
-// Two jobs meet here, and which one runs is what the tfvars already carry:
+// Three jobs meet here, and which one runs is what the tfvars already carry:
 //
 //   - An installation whose tfvars carry NO block gets one, built from
 //     infra.Credentials: the service's account and bundle container, the
@@ -1402,6 +1410,14 @@ func (s *engineStage) Apply(ctx context.Context, env initflow.Env) (initflow.Out
 //     the release out of it — credentials.tf's credentials_image_release, which
 //     names the Cloud Run container port h2c at and above the release that
 //     serves HTTP/2 — stay where they were.
+//
+// The secrets intake's block is the third job, and it is the one this function
+// does not gate on the service at all: an installation whose tfvars carry no
+// service block gets the intake whether or not the facts above let the service
+// be deployed (ensureIntakeBlock), because the intake is a subcommand of the
+// same released image and needs neither the job table nor the database. That is
+// what makes `fugaro secrets` work on the installations the service cannot be
+// deployed on at all.
 //
 // Three things it deliberately does not do:
 //
@@ -1437,6 +1453,13 @@ func (e *initEngine) ensureCredentialsService(ctx context.Context) error {
 		return err
 	}
 	if doc == nil { // no credentials_service in the installation's tfvars: this run deploys it
+		// The intake first, and whatever the service's own facts answer below:
+		// the two are one released image, and the intake needs neither a
+		// repository job nor a Firebase database (IntakeSpec), so an
+		// installation that cannot carry the service still gets the intake.
+		if err := e.ensureIntakeBlock(ctx); err != nil {
+			return err
+		}
 		return e.deployCredentialsService(ctx)
 	}
 	// The installation's record says the service is deployed, and this run's spec
@@ -1779,11 +1802,13 @@ func (e *initEngine) moveCredentialsImage(ctx context.Context) error {
 	if err != nil {
 		return userErr("setting the credentials service's image in the installation's %s: %v", infra.VarsFile, err)
 	}
-	// The intake moves with the service it shares the pin with, in one write:
-	// both run the released image, and a run that replaced the service's
-	// process alone would leave the intake serving the release behind's binary
-	// — a binary whose own reader is what decides whether this run's published
-	// node is one it can serve at all.
+	// The intake moves with the block it shares the pin with, in one write: the
+	// two are one released image (`fugaro intake serve` is its other
+	// subcommand), and a run that replaced the credentials service's process
+	// alone would leave the installation's two services running two releases.
+	// Nothing holds the intake back the way the service is held back: it reads
+	// no published node and no database at all, so its move has no order of its
+	// own to respect — this stage is simply where the pin moves.
 	if _, haveIntake, err := infra.IntakeOf(updated); err != nil {
 		return userErr("reading the installation's %s: %v", infra.VarsFile, err)
 	} else if haveIntake {
@@ -1921,25 +1946,133 @@ func servicesImageStale(ver string, doc []byte) (bool, error) {
 	return haveOrch && credentialsImageStale(ver, ospec.Image), nil
 }
 
+// installationVars is the newest installation-root document the workdir holds:
+// the tfvars on disk, else the snapshot PrepareWorkdir took before it rebuilt
+// the tree, else the empty document — which is what the first run on this
+// machine has, and which prepare rewrites from this run's spec a few steps
+// later. It is a read-modify-write's base, so the empty document is the only
+// honest answer when there is nothing else: passing nil would be the EOF the
+// writers refuse, and rebuilding the document from a spec would plan the
+// run's own discovery away.
+func (e *initEngine) installationVars() ([]byte, error) {
+	base, err := e.wd.Vars()
+	if err != nil {
+		return nil, userErr("reading the installation's tfvars: %v", err)
+	}
+	if len(base) == 0 {
+		base = e.wd.PrevVars
+	}
+	if len(base) == 0 {
+		base = []byte("{}")
+	}
+	return base, nil
+}
+
+// ensureIntakeBlock writes the secrets intake's own block into the
+// installation root's tfvars, whatever infra.CredentialsInstallationFacts
+// answers: the intake is a subcommand of the same released image as the
+// credentials service and holds no bundle and no database, so neither the
+// repository job table nor the Firebase backend gates it (IntakeSpec). The run
+// that deploys the service on an installation that has none is the run that
+// deploys the intake beside it, and this is that step — taken before the
+// service's own facts are asked, so an installation that cannot carry the
+// service still gets the intake.
+//
+// It does one of three things, and the first is what keeps a converged
+// installation off the network: a block whose image is already this release's
+// resolves nothing and writes nothing; a block naming a release this binary is
+// past gets this release's image (SetIntakeImage); a document with none gets a
+// whole block (SetIntake), seeded with the address the local config records
+// where this machine has one — a second machine of one installation holds no
+// tfvars for the intake, and the block would otherwise name the module's
+// unassigned placeholder for the apply that creates the revision.
+//
+// The resolve is the run's one (credentialsResolve, memoized): the policy
+// stage's precondition and the credentials-service stage's move read the same
+// answer, and the two services are one pin of one image. A resolve that fails
+// leaves the block as it stands and prints one line, as the deploy path's own
+// resolve does: nothing is left stale — an absent block stays absent — and the
+// rest of the upgrade carries on, so the next run tries again.
+func (e *initEngine) ensureIntakeBlock(ctx context.Context) error {
+	if e.images == nil {
+		// A run whose engine carries no images stage (a converge always builds
+		// one) has no image source, no mirror and no reader grant to resolve
+		// through: the block is left as it stands.
+		return nil
+	}
+	base, err := e.installationVars()
+	if err != nil {
+		return err
+	}
+	spec, have, err := infra.IntakeOf(base)
+	if err != nil {
+		return userErr("reading the installation's %s: %v", infra.VarsFile, err)
+	}
+	if have && !credentialsImageStale(releaseVersion(), spec.Image) {
+		return nil
+	}
+	pinned, err := e.credentialsResolve(ctx)
+	if err != nil {
+		fmt.Fprintf(e.r.w, "the secrets intake is not deployed: %v\n", err)
+		return nil
+	}
+	next := base
+	if have {
+		if next, err = infra.SetIntakeImage(base, pinned); err != nil {
+			return userErr("setting the secrets intake's image in the installation's %s: %v", infra.VarsFile, err)
+		}
+	} else {
+		if next, err = infra.SetIntake(base, e.intakeBlock(pinned)); err != nil {
+			return userErr("setting the secrets intake in the installation's %s: %v", infra.VarsFile, err)
+		}
+	}
+	if err := e.wd.WriteVars(next); err != nil {
+		return userErr("writing the installation's %s: %v", infra.VarsFile, err)
+	}
+	return nil
+}
+
+// intakeBlock is the intake's block for an installation that has none: the
+// module's own names and account on this release's image (infra.Intake), and
+// the address this machine's config records where it has one.
+//
+// The address is a second machine's: the machine that deployed the intake
+// wrote it into this machine's config at the end of the run that read it back
+// from the module's output, and a run that left it out would hand the module's
+// unassigned placeholder to the apply that creates the revision — an audience
+// no caller's ID token is minted for — until the fill of the same run put it
+// back. The field is never published (R9), so it is this installation's own
+// record and not something a project layer could point elsewhere.
+func (e *initEngine) intakeBlock(image string) infra.IntakeSpec {
+	spec := infra.Intake(image)
+	if e.lc != nil && e.lc.Intake != nil {
+		spec.URL = e.lc.Intake.URL
+	}
+	return spec
+}
+
 // deployCredentialsService writes the block an installation that has none gets:
 // the service's own facts, composed from this machine's local config by
 // infra.Credentials, with this release's image resolved and pinned by digest.
 //
-// The document the block is set in is the newest one the workdir holds — the
-// tfvars on disk, else the snapshot PrepareWorkdir took before it rebuilt the
-// tree — and never an empty one: the write is a read-modify-write of the ONE
-// key (infra.SetCredentialsService), so the keys of the document that is about
-// to be carried into prepare's rewrite are there for every reader in between.
-// In an ordinary update that is the previous run's document, which for an
-// installation at the release before this one carries no credentials_service
-// at all: the case this function exists for.
+// The document the block is set in is the newest one the workdir holds
+// (installationVars): the write is a read-modify-write of the ONE key
+// (infra.SetCredentialsService), so the keys of the document that is about to
+// be carried into prepare's rewrite are there for every reader in between —
+// the intake's own block among them, which this run wrote a moment before
+// (ensureIntakeBlock) and this step must not disturb. In an ordinary update
+// that document is the previous run's, which for an installation at the
+// release before this one carries no credentials_service at all: the case this
+// function exists for.
 //
 // A refusal from infra.Credentials is not a failure of the run. It says the
 // installation cannot carry the service — no Firebase backend to read (its
 // budget block names no project or database), or no repository job for the
 // service to admit, which the service refuses to start without
 // (internal/credsvc/auth.go's NewAuthenticator) — and the upgrade converges
-// everything else exactly as it did before this task. The same for a resolve
+// everything else exactly as it did before this task, the intake included: the
+// intake's block is not written here, and never was gated on these facts, but
+// by the step that ran before them (ensureIntakeBlock). The same for a resolve
 // this run cannot make: nothing is left stale, and the next run tries again.
 func (e *initEngine) deployCredentialsService(ctx context.Context) error {
 	// The installation's own facts first, and before the resolve: an
@@ -1950,7 +2083,12 @@ func (e *initEngine) deployCredentialsService(ctx context.Context) error {
 		fmt.Fprintf(e.r.w, "the credentials service is not deployed: %v\n", err)
 		return nil
 	}
-	pinned, err := resolveCredentialsImage(ctx, e)
+	// The run's one resolve (credentialsResolve, memoized) and not a second
+	// read of the same question: the intake's block was written off it a moment
+	// ago, the two services are one pin of one image, and resolveCredentialsImage
+	// here would spend the operator's ADC — cosign and the registry — twice on
+	// an answer this run already has.
+	pinned, err := e.credentialsResolve(ctx)
 	if err != nil {
 		fmt.Fprintf(e.r.w, "the credentials service is not deployed: %v\n", err)
 		return nil
@@ -1980,41 +2118,26 @@ func (e *initEngine) deployCredentialsService(ctx context.Context) error {
 	if lc := e.lc; lc != nil && lc.CredentialsService != nil {
 		svc.URL = lc.CredentialsService.URL
 	}
-	base, err := e.wd.Vars()
+	base, err := e.installationVars()
 	if err != nil {
-		return userErr("reading the installation's tfvars: %v", err)
-	}
-	if len(base) == 0 {
-		base = e.wd.PrevVars
-	}
-	if len(base) == 0 {
-		// A first run on this machine: PrepareWorkdir found no tfvars to
-		// snapshot, so the only document the block can be set in is the empty
-		// one. That is not a loss — prepare rewrites this file from this run's
-		// spec a few steps later and carries the block forward — and the
-		// alternative (an empty read passed to the read-modify-write) is the
-		// EOF this branch exists for.
-		base = []byte("{}")
+		return err
 	}
 	doc, err := infra.SetCredentialsService(base, svc)
 	if err != nil {
 		return userErr("setting the credentials service in the installation's %s: %v", infra.VarsFile, err)
 	}
-	// And the intake, in the same document and off the same resolve: the run
-	// that deploys the service on an installation that has none is the run that
-	// deploys the intake beside it, because the intake is a subcommand of the
-	// very image just pinned (`fugaro intake serve`). Nothing about the
-	// installation has to be read for it: the intake holds no bundle and no
-	// database, so the facts CredentialsInstallationFacts refused above are the
-	// service's alone.
-	doc, err = infra.SetIntake(doc, infra.Intake(pinned))
-	if err != nil {
-		return userErr("setting the secrets intake in the installation's %s: %v", infra.VarsFile, err)
-	}
-	// The voice hop is deliberately NOT written here, and that is its opt-in:
-	// the run that deploys the credentials service on an installation that has
-	// none is the run that deploys the intake beside it, and the hop — a
-	// subcommand of the same image — only for an installation that asked
+	// The intake is NOT written here: the step that ran before this function,
+	// and before these facts were asked, wrote it (ensureIntakeBlock), and an
+	// installation that already carried one keeps every member of it — its URL
+	// and its people — because this write touches the credentials service's key
+	// alone. Writing the block here would wipe them: infra.SetIntake replaces
+	// the whole block, and an installation whose service arrives later than its
+	// intake is exactly the one that has members to lose.
+	//
+	// The voice hop is deliberately NOT written here either, and that is its
+	// opt-in: the run that deploys the credentials service on an installation
+	// that has none is the run that deploys the intake beside it, and the hop —
+	// a subcommand of the same image — only for an installation that asked
 	// for it. The block is the ask (var.voice_service, off unless the
 	// installation turns it on), nothing composes it from the local config the
 	// way the service's own block is composed, and an installation that never
@@ -2171,9 +2294,10 @@ func (e *initEngine) recordedCredentialsImage() ([]byte, string, error) {
 	return nil, "", nil
 }
 
-// fillCredentialsAudience writes the service's own URL into the installation's
-// tfvars from the module's output and applies it, when the two differ. It
-// reports whether it applied anything.
+// fillCredentialsAudience writes the services' own URLs into the installation's
+// tfvars from the module's outputs and applies it, when they differ — the
+// credentials service's and the secrets intake's, each with or without the
+// other. It reports whether it applied anything.
 //
 // This is the second half of the audience (C1.14), and it is a second apply
 // because the first one cannot do it: Cloud Run assigns the URL, Terraform
@@ -2188,12 +2312,20 @@ func (e *initEngine) recordedCredentialsImage() ([]byte, string, error) {
 // one that serves.
 //
 // It needs no confirmation of its own. What the owner confirmed is the
-// installation's own apply, which is what creates the service and the revision
-// this fills in; this changes ONE environment value on a service that is
-// already theirs and already unreachable, so asking again would be asking them
-// to re-approve the same step. A run whose tfvars already carry the output's
-// URL applies nothing at all — that is every run after the first, because
-// prepare carries the URL forward.
+// installation's own apply, which is what creates the services and the
+// revisions this fills in; this changes ONE environment value on a service
+// that is already theirs and already unreachable, so asking again would be
+// asking them to re-approve the same step. A run whose tfvars already carry
+// the output's URL applies nothing at all — that is every run after the first,
+// because prepare carries the URL forward.
+//
+// The two blocks are filled independently, and that is the intake's own half
+// of this task (R2): an installation the credentials service cannot be
+// deployed on carries the intake alone, and this is the only write that puts
+// the URL Cloud Run assigned onto its revision. A run whose tfvars carry the
+// intake and no service writes the intake's URL, refuses a plan that does not
+// carry it (its own sentence, because the value it wrote is its own), and
+// prints the intake's line alone.
 //
 // The intake's SECOND class list rides the same apply (renderIntakePeople,
 // WC3/R5): a workspace's own project renders the roster's people into the
@@ -2211,29 +2343,33 @@ func (e *initEngine) recordedCredentialsImage() ([]byte, string, error) {
 // this write is the only reader of.
 //
 // The tfvars are read BEFORE the outputs, because they answer whether this
-// function has anything to do at all: an installation whose tfvars carry no
-// credentials_service has no service whose audience could be missing, and a
-// terraform call to be told so is one the run does not make.
+// function has anything to do at all: an installation whose tfvars carry
+// neither block has no audience that could be missing, and a terraform call to
+// be told so is one the run does not make.
 //
 // Two runs it does nothing in, and both are the same rule:
 //
-//   - A coding agent's session, where the service is not deployed at all (see
+//   - A coding agent's session, where neither service is deployed (see
 //     ensureCredentialsService): the agent's apply is a plan the owner has not
 //     confirmed, and this one has no confirmation to keep it out.
-//   - --plan-only, which applies nothing by its own definition.
+//   - A run that applied nothing: --plan-only by its own definition, and the
+//     Firebase stage's declined arm (r.declined). The intake has an audience
+//     to have filled there too, and the line it gets instead is the plan's
+//     (sayIntakePlanned) — the fill is the first step that could have said
+//     whether it was deployed.
 func (e *initEngine) fillCredentialsAudience(ctx context.Context) (bool, error) {
 	if agentMarker(os.Getenv, e.r.stdinTerminal()) != "" {
 		return false, nil
 	}
-	if e.r.o.planOnly {
-		return false, nil
-	}
 	r := e.r
 	// The installation's own tfvars answer the question first, and they are
-	// read first on purpose: a run whose tfvars carry no credentials service
-	// has no service to fill the audience of, and the outputs of one are not
-	// worth a terraform call — which is every installation that cannot carry
-	// the service at all, and every repository's own run.
+	// read first on purpose: a run whose tfvars carry neither block has no
+	// audience to fill, and the outputs of one are not worth a terraform call —
+	// which is every installation that could carry neither service, and every
+	// repository's own run. The two blocks are read independently: the intake
+	// is deployed alone on the installations the credentials service cannot be
+	// deployed on, and the fill of its audience is the whole reason this
+	// function is reached there.
 	vars, err := e.wd.Vars()
 	if err != nil {
 		return false, userErr("reading the installation's tfvars: %v", err)
@@ -2242,7 +2378,24 @@ func (e *initEngine) fillCredentialsAudience(ctx context.Context) (bool, error) 
 	if err != nil {
 		return false, userErr("reading the installation's tfvars: %v", err)
 	}
-	if !haveBlock {
+	_, haveIntake, err := infra.IntakeOf(vars)
+	if err != nil {
+		return false, userErr("reading the installation's tfvars: %v", err)
+	}
+	if !haveBlock && !haveIntake {
+		return false, nil
+	}
+	// A run that applied nothing says the intake is planned rather than
+	// filling an audience that is not on any revision: --plan-only by its own
+	// definition, and a Firebase stage whose no-flag arm found this run may
+	// neither adopt nor create the installation's database (r.declined), so
+	// the block is the plan's. The service's own line is the deploy's (it is
+	// the step that knows it was skipped); this is the intake's, and it is
+	// printed once per run, because two stages call this function.
+	if r.o.planOnly || r.declined != "" {
+		if haveIntake {
+			e.sayIntakePlanned()
+		}
 		return false, nil
 	}
 	raw, err := e.t.Output(ctx)
@@ -2253,37 +2406,41 @@ func (e *initEngine) fillCredentialsAudience(ctx context.Context) (bool, error) 
 	if err != nil {
 		return false, remote(err)
 	}
-	if outs.CredentialsService == nil {
-		return false, userErr("the installation's tfvars carry a credentials service and its outputs carry none: the tfvars key is not the variable the installation root reads, so nothing was deployed, and the repository roots read this output to decide whether their jobs mount a model credential at all — a run must not be told the service is there")
-	}
-	url := outs.CredentialsService.URL
-	if url == "" {
-		return false, userErr("the installation's outputs carry the credentials service %s with no URL: the module's output reads the service's own uri, so an empty one means the state holds something other than the service this run's apply created, and a revision whose audience is not its own URL admits no caller", outs.CredentialsService.Name)
-	}
-	current, err := infra.CredentialsServiceURLOf(vars)
-	if err != nil {
-		return false, userErr("reading the installation's tfvars: %v", err)
+	// Each block's URL is read only where the block exists: an installation
+	// whose outputs name the credentials service while its tfvars carry none is
+	// the state the repository roots read as "this installation has the
+	// service", and a run of it must not be told otherwise — and an
+	// installation whose service cannot be deployed publishes no such output at
+	// all, which is every one this task is about.
+	url := ""
+	if haveBlock {
+		if outs.CredentialsService == nil {
+			return false, userErr("the installation's tfvars carry a credentials service and its outputs carry none: the tfvars key is not the variable the installation root reads, so nothing was deployed, and the repository roots read this output to decide whether their jobs mount a model credential at all — a run must not be told the service is there")
+		}
+		if url = outs.CredentialsService.URL; url == "" {
+			return false, userErr("the installation's outputs carry the credentials service %s with no URL: the module's output reads the service's own uri, so an empty one means the state holds something other than the service this run's apply created, and a revision whose audience is not its own URL admits no caller", outs.CredentialsService.Name)
+		}
 	}
 	// The intake's audience is the same write, on the same apply, and for the
 	// same reason: it is a second Cloud Run service with its own URL, its own
 	// unassigned placeholder on the apply that creates it and its own callers
 	// whose ID tokens are minted for that URL — so a run that filled only the
 	// service's would leave an intake that is healthy, reachable by IAM and
-	// admits nobody.
-	//
-	// An installation whose tfvars carry no intake is left alone: the block is
-	// that installation's record of not having the feature, and this function
-	// may not turn it on by inventing one (SetIntakeURL refuses to).
+	// admits nobody. It is filled with or without the service's block: the
+	// intake is deployed on its own, and this is the only write that puts its
+	// real address on the revision.
 	intakeURL := ""
-	if _, haveIntake, err := infra.IntakeOf(vars); err != nil {
-		return false, userErr("reading the installation's tfvars: %v", err)
-	} else if haveIntake {
+	if haveIntake {
 		if outs.Intake == nil {
 			return false, userErr("the installation's tfvars carry a secrets intake and its outputs carry none: the tfvars key is not the variable the installation root reads, so nothing was deployed, and every caller of the intake mints an ID token for a URL that does not exist")
 		}
 		if intakeURL = outs.Intake.URL; intakeURL == "" {
 			return false, userErr("the installation's outputs carry the secrets intake %s with no URL: the module's output reads the service's own uri, so an empty one means the state holds something other than the service this run's apply created, and a revision whose audience is not its own URL admits no caller", outs.Intake.Name)
 		}
+	}
+	current, err := infra.CredentialsServiceURLOf(vars)
+	if err != nil {
+		return false, userErr("reading the installation's tfvars: %v", err)
 	}
 	currentIntake, err := infra.IntakeURLOf(vars)
 	if err != nil {
@@ -2304,11 +2461,13 @@ func (e *initEngine) fillCredentialsAudience(ctx context.Context) (bool, error) 
 	if current == url && currentIntake == intakeURL && !peopleChanged {
 		return false, nil
 	}
-	updated, err := infra.SetCredentialsServiceURL(vars, url)
-	if err != nil {
-		return false, userErr("setting the credentials service's URL in the installation's %s: %v", infra.VarsFile, err)
+	updated := vars
+	if haveBlock {
+		if updated, err = infra.SetCredentialsServiceURL(vars, url); err != nil {
+			return false, userErr("setting the credentials service's URL in the installation's %s: %v", infra.VarsFile, err)
+		}
 	}
-	if intakeURL != "" {
+	if haveIntake {
 		if updated, err = infra.SetIntakeURL(updated, intakeURL); err != nil {
 			return false, userErr("setting the secrets intake's URL in the installation's %s: %v", infra.VarsFile, err)
 		}
@@ -2321,6 +2480,12 @@ func (e *initEngine) fillCredentialsAudience(ctx context.Context) (bool, error) 
 		return false, remote(err)
 	}
 	if !changed {
+		if !haveBlock {
+			// An intake-only installation's plan: the same question about the
+			// other service, and its own sentence, because the value a plan
+			// that does nothing refuses is the one this run wrote.
+			return false, userErr("the installation plans nothing with the secrets intake's url set to its own address: var.intake.url reaches no revision")
+		}
 		return false, userErr("the installation plans nothing with credentials_service.url set to the service's own URL: the module does not carry that value onto the revision, so no revision would ever carry the audience its callers' ID tokens are minted for (the secrets intake's url is written in the same apply, and one that plans nothing is just as wrong for it)")
 	}
 	plan, err := e.t.Show(ctx, infra.PlanFile)
@@ -2347,11 +2512,36 @@ func (e *initEngine) fillCredentialsAudience(ctx context.Context) (bool, error) 
 		return false, remote(err)
 	}
 	r.res.Applied = true
-	fmt.Fprintf(r.w, "the credentials service's audience is its own URL: %s\n", url)
-	if intakeURL != "" {
-		fmt.Fprintf(r.w, "the secrets intake's audience is its own URL: %s\n", intakeURL)
+	if haveBlock {
+		fmt.Fprintf(r.w, "the credentials service's audience is its own URL: %s\n", url)
+	}
+	if haveIntake {
+		e.sayIntakeAudience(intakeURL)
 	}
 	return true, nil
+}
+
+// sayIntakePlanned is the intake's own line on a run that applied nothing
+// (R4): the fill is the first step that could have said whether the intake was
+// deployed, and a run whose apply never happened says it is planned instead.
+// Once per run, because the installation stage and the Firebase stage are one
+// run's two callers of the fill.
+func (e *initEngine) sayIntakePlanned() {
+	if e.intakeSaid {
+		return
+	}
+	e.intakeSaid = true
+	fmt.Fprintf(e.r.w, "the secrets intake is planned\n")
+}
+
+// sayIntakeAudience is the intake's own line after the apply that carried its
+// address onto the revision: the audience, and once per run (intakeSaid).
+func (e *initEngine) sayIntakeAudience(url string) {
+	if e.intakeSaid {
+		return
+	}
+	e.intakeSaid = true
+	fmt.Fprintf(e.r.w, "the secrets intake's audience is its own URL: %s\n", url)
 }
 
 // renderIntakePeople is vars with the intake's second class list rendered from
