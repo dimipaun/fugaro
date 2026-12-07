@@ -25,7 +25,8 @@ recorded; read them for what each row settles. This file is the commands and wha
   `creds/projectsecrets` (IS3) must name the secrets below.
 - **Two sandbox repositories of that installation** — `CHECK920_REPO` (the one under test) and
   `CHECK920_UNLISTED_REPO` (the one the secret's allow-list does **not** admit), both `owner/name`, sandbox
-  repositories only, and they must differ. The first must be a **vertex** repository (`agent.auth: vertex`): U1's
+  repositories only, and they must differ. The first must be a **vertex** repository (one the installation's
+  credentials service does **not** serve, so its runs' model calls go straight to Vertex): U1's
   reading is a run that holds a run identity and still fetches.
 - **A checkout of the first one**, `CHECK920_CHECKOUT`. The review half is `fugaro review --pr N`, which resolves
   the repository from its own checkout's origin, so the check runs it there — and the origin must name the
@@ -34,8 +35,6 @@ recorded; read them for what each row settles. This file is the commands and wha
 - **Two workflow secrets, declared by the first repository.** In its own `fugaro.yaml`:
 
   ```yaml
-  agent:
-    auth: vertex
   workflows:
     go:
       commands:

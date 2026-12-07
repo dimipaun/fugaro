@@ -406,7 +406,7 @@ func TestPatchNeverActsAsTheDaemon(t *testing.T) {
 		ID: "web-fix", Phase: &phase,
 	}})
 	path := patchFile(t, doc)
-	out, _, err := runOrchestrator(t, orchestratorTestID+"\n", "orchestrator", "patch", "-f", path)
+	out, _, err := runOrchestrator(t, "", "orchestrator", "patch", "-f", path)
 	if err == nil {
 		t.Fatalf("a session wrote a work item's phase:\n%s", out)
 	}
@@ -425,7 +425,7 @@ func TestPatchNeverActsAsTheDaemon(t *testing.T) {
 	t.Setenv("FUGARO_ORCHESTRATOR_ROLE", "daemon")
 	path = patchFile(t, patchDoc(t, s.Rev, orchestrator.Op{Op: orchestrator.OpFactSet,
 		Fact: &orchestrator.FactOp{Key: "branch", Value: "main"}}))
-	out, _, err = runOrchestrator(t, orchestratorTestID+"\n", "orchestrator", "patch", "-f", path)
+	out, _, err = runOrchestrator(t, "", "orchestrator", "patch", "-f", path)
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}

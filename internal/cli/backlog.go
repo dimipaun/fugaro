@@ -37,9 +37,9 @@ import (
 //
 // What an item added here is, exactly: queued and unapproved (D2717). It is
 // one node of the graph the daemon launches from, and nothing runs it until a
-// person approves it — the approval is the person's own word at a real
-// terminal, over the spec the terminal shows them (fugaro orchestrator patch
-// today, D1225).
+// person approves it — the approval is the person's own word, over the spec
+// the patch shows them, and `fugaro orchestrator patch` asks nothing (D1225 as
+// amended 2026-11-29).
 
 // backlogFolderOptions are the flags `fugaro backlog index` carries: which
 // folder the history lives in.
@@ -112,8 +112,8 @@ func newBacklogAddCmd() *cobra.Command {
 			"names a file whose contents are the brief the run is launched with; without\n" +
 			"it the brief is the title.\n\n" +
 			"Nothing runs the item: it arrives queued and unapproved (D2717), and\n" +
-			"approving it is the person's own word at a real terminal, over the spec the\n" +
-			"terminal shows them (fugaro orchestrator patch).",
+			"approving it is the person's own word, over the spec the patch shows them\n" +
+			"(fugaro orchestrator patch, which asks nothing).",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error { return runBacklogAdd(cmd, &o) },
 	}

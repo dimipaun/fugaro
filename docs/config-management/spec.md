@@ -338,6 +338,7 @@ gives it a command — with the converge flag that changes it when the two doors
 | `build.service_account` | — |
 | `compute_prices.*.gib_second_usd` | — |
 | `compute_prices.*.vcpu_second_usd` | — |
+| `credentials_service.repo_claim_deployed_at` | — |
 | `credentials_service.url` | — |
 | `endpoints.api_keys` | — |
 | `endpoints.artifact_registry` | — |
@@ -379,6 +380,7 @@ gives it a command — with the converge flag that changes it when the two doors
 | `model_routing.*.chain.*.provider` | — |
 | `model_routing.*.match` | — |
 | `name` | `--name` |
+| `orchestrator_daemon` | — |
 | `policy_generation` | — |
 | `region` | `--region` |
 | `registry` | — |

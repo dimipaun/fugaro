@@ -154,9 +154,21 @@ func (c *cycle) merge(ctx context.Context) error {
 			continue
 		}
 		c.bind(i)
-		next, err := Apply(c.state, Patch{BaseRev: c.state.Rev, Ops: ops}, Actor{Class: Daemon, Now: c.now})
+		// The merge is a write like the fold's: a node whose size fence refuses
+		// it is compacted and the patch applied once more (applyOrCompact), and
+		// a node that still will not take it is named (Overflow) and left for
+		// the next cycle rather than ending this one — the resume below is the
+		// state node's turn and runs whatever this node's merge did (requirement
+		// 3).
+		next, ok, err := c.applyOrCompact(ctx, c.state, Patch{BaseRev: c.state.Rev, Ops: ops}, Actor{Class: Daemon, Now: c.now})
 		if err != nil {
 			return err
+		}
+		if !ok {
+			// The compaction above may still have landed: the node as it now
+			// stands is written back before the cycle moves on.
+			c.settle()
+			continue
 		}
 		if err := c.commit(ctx, next); err != nil {
 			return err

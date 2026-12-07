@@ -268,7 +268,7 @@ func findPlanTaskDuplicate(ctx context.Context, env *cloudEnv, o *runOptions, sl
 	// object is what a listing saw rather than what the bucket holds
 	// (lsFilter's own note). The read is the same one fugaro runs ls --pr and
 	// resolvePR make, over the one repository this launch resolved.
-	rows, err := loadRows(ctx, env, lsFilter{slugs: []string{slug}, since: now.Add(-followUpLookback), warn: warn, noCache: true}, now)
+	rows, resumers, err := loadRowsResumers(ctx, env, lsFilter{slugs: []string{slug}, since: now.Add(-followUpLookback), warn: warn, noCache: true}, now)
 	if err != nil {
 		warnDuplicateLookup(warn, err, o.planTask)
 		return duplicateOf{}, false
@@ -279,9 +279,12 @@ func findPlanTaskDuplicate(ctx context.Context, env *cloudEnv, o *runOptions, sl
 	// makes and asks nothing of the network its environment may not have. The
 	// one read beyond the bucket is the pause node of a run that ended paused
 	// (pauseFactsFor): the cancellation that ends a chain's flight is written
-	// there and nowhere the rows hold.
+	// there and nowhere the rows hold. The resumer map beside it (loadRowsResumers)
+	// ends one too, and it is no read at all: a run of the window whose task
+	// names the paused run under `resumes` is the orchestrator having resumed
+	// the chain, so the paused row is the finished run its record says it is.
 	pauses := pauseFactsFor(ctx, env, func(format string, a ...any) { fmt.Fprintf(warn, format, a...) })
-	markPRStates(rows, nil, pauses)
+	markPRStates(rows, nil, resumers, pauses)
 	var (
 		found  duplicateOf
 		newest time.Time
@@ -298,7 +301,7 @@ func findPlanTaskDuplicate(ctx context.Context, env *cloudEnv, o *runOptions, sl
 		// terminal record the words below read as a finished run, and the
 		// second launch of the task was admitted between the pause and its
 		// resume.
-		if f, paused := pauseInFlight(r, pauses); liveStatus(r.Status) || paused {
+		if f, paused := pauseInFlight(r, resumers, pauses); liveStatus(r.Status) || paused {
 			// The newest one is named, so a task whose runs piled up is
 			// answered with the run a reader would look at.
 			if found.live == "" || r.Created.After(newest) {

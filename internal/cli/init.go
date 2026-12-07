@@ -1034,9 +1034,9 @@ type initRun struct {
 	// bundle as this run read it (readCredentialsBundle, init_credentials.go):
 	// the model credentials it holds, by the name each is served under, read
 	// once and judged for the repository entry the run writes. Names rather
-	// than one yes/no answer because the question is per repository — an
-	// `api-key` repository needs the Anthropic key and an `oauth` one every
-	// account its runs may go out on (credentialsBundleServes) — while the
+	// than one yes/no answer because the question is per repository — the
+	// provider entries and the git credential its runs need
+	// (credentialsBundleServes) — while the
 	// READING is one, and the run's two doors (the installation's backfill
 	// and the repository stage) must answer from it rather than read it twice.
 	// A read that FAILED answers nothing at all — the entry keeps the record
@@ -5321,6 +5321,16 @@ func (r *initRun) writeConfig(ctx context.Context, lc *localcfg.Config, spec inf
 		return userErr("the installation's project name is %s, but the project config names %s; it isn't rewritten (renaming isn't supported, design §2.5)", outs.ProjectName, lc.Name)
 	}
 	r.res.Outputs = &outs
+	// An earlier step of this run (the catalog guard, the default profile) may
+	// have rewritten the file since it was read: build on its bytes, or the
+	// write would drop that edit and the stale-write check would refuse it.
+	if old != nil {
+		if cur, err := os.ReadFile(path); err == nil && !bytes.Equal(cur, old) {
+			if fresh, err := localcfg.Parse(cur); err == nil && fresh.GCPProject == lc.GCPProject {
+				*lc, old = *fresh, cur
+			}
+		}
+	}
 	next := *lc
 	carried := r.carryBakeAnswer(&next)
 	r.carryRigorAnswer(&next)
@@ -5371,6 +5381,26 @@ func (r *initRun) writeConfig(ctx context.Context, lc *localcfg.Config, spec inf
 	// person to write this value by hand, because there is no way for them to
 	// know it (Cloud Run's URL carries the project number).
 	next.CredentialsService = credentialsServiceBlock(outs.CredentialsService)
+	// And the block's one local fact, which no output carries (T13 of
+	// docs/credentials-identity-repo): the time this machine first deployed a
+	// service that signs the repository claim. The outputs name the service's
+	// address and nothing about when it began signing, so a block rebuilt from
+	// them alone would date the deploy again on every update — and the release
+	// that drops the repository table reads this as the claim's age, where a
+	// value that moves is the one thing it may not do (R1).
+	if next.CredentialsService != nil && lc.CredentialsService != nil {
+		next.CredentialsService.RepoClaimDeployedAt = lc.CredentialsService.RepoClaimDeployedAt
+	}
+	// The intake's own address, from the installation's own record too
+	// (docs/intake-standalone, D3770): the module's `intake` output carries the
+	// URL Cloud Run assigned the service, and this record is where `fugaro
+	// secrets` reads it. It is set from the OUTPUTS and not from a flag for the
+	// service's own reason above — only the deployment knows the address — and
+	// unlike the service's block it is never published, so this is the only
+	// place a teammate's callers get it. An installation whose outputs carry no
+	// intake clears the key: an address left for an intake that is gone is one
+	// a person's token would be sent to for nothing.
+	next.Intake = intakeBlock(outs.Intake)
 	// The coordinator's opt-in, from the installation's own record as well:
 	// an account in the outputs is an installation whose owner opted in, and
 	// a config that did not say so would plan its removal on the next run.
@@ -5489,6 +5519,25 @@ func credentialsServiceBlock(s *infra.CredentialsService) *localcfg.CredentialsS
 	return &localcfg.CredentialsService{URL: s.URL}
 }
 
+// intakeBlock is the local config's intake block for an installation whose
+// outputs carry s: nil when they carry none, the way credentialsServiceBlock
+// is for the service beside it (docs/intake-standalone, D3770).
+//
+// The URL is the one field, and the block is nil rather than empty when the
+// installation has no intake, because the loader refuses a block with no url
+// rather than reading it as "no intake" (R8): the block's presence is what
+// says an installation has one, and a caller would otherwise mint a token for
+// an audience that is no address. The value is not held to R8's shape here:
+// the write below parses the config before it writes it, which is the one rule
+// for both this block and the service's, and that refusal is what keeps one
+// bad output from leaving a file every later command would refuse.
+func intakeBlock(s *infra.IntakeService) *localcfg.IntakeService {
+	if s == nil || s.URL == "" {
+		return nil
+	}
+	return &localcfg.IntakeService{URL: s.URL}
+}
+
 // publishSharedConfig publishes the shared config after the local config is
 // written. A failure only warns: the installation works without it.
 func (r *initRun) publishSharedConfig(ctx context.Context, lc *localcfg.Config) {
@@ -5581,7 +5630,10 @@ func (r *initRun) updateResolved(ctx context.Context) {
 
 // writeLocalConfig writes next to path, showing the diff first and backing
 // up the file it replaces. A diff is confirmed by an apply's confirmation
-// (confirmed), else it asks on its own. An unchanged file isn't written.
+// (confirmed), else it asks on its own. An unchanged file isn't written, and a
+// file that moved since the run read it is refused rather than overwritten: the
+// swap is what keeps another process's edit — a hand-run `fugaro routing set`
+// among others — from being discarded by a write built on the older copy.
 func (r *initRun) writeLocalConfig(next *localcfg.Config, path string, old []byte, confirmed bool) error {
 	if path == "" {
 		// A shared selection has no file; never write to an empty path.
@@ -5616,6 +5668,24 @@ func (r *initRun) writeLocalConfig(next *localcfg.Config, path string, old []byt
 			fmt.Fprintf(r.stageDetail(), "note: %s\n", note)
 		}
 		return nil
+	}
+	// The compare-and-swap every other writer of these bytes makes
+	// (applySettingsEdit): a file that moved since the bytes this run read it
+	// from is one another process edited, and the whole config below was built
+	// from this run's own copy — so writing it would discard that edit with no
+	// line, which is the loss the owner reported on 2026-12-06 (a
+	// `fugaro routing set` entry gone under a converge's write). The edit is the
+	// person's and the run repeats: the refusal leaves the file as it is and
+	// names the one thing to do. A creation (old == nil) has nothing to compare
+	// against and nothing to lose.
+	if old != nil {
+		current, err := os.ReadFile(path)
+		if err != nil {
+			return userErr("re-reading %s before writing it: %v", path, err)
+		}
+		if !bytes.Equal(current, old) {
+			return userErr("%s changed since this run read it: nothing was written; repeat the command", path)
+		}
 	}
 	// Where the diff goes: it is the account of the write and, where a question
 	// is really asked, the question's own content. A run that asks nothing —
@@ -6360,12 +6430,11 @@ func (r *initRun) repoEngine(ctx context.Context, dir, bin string, embedded bool
 	if err != nil {
 		return err
 	}
-	// The auth the runs of this repository read, which is not necessarily the
-	// one this working tree writes (deploymentConfig): everything below —
-	// the gates, the spec and the record — is judged for the document a run
-	// checks out, so that the root deployed here is the root a launch hands
-	// the credentials service's address to.
-	cfg := deploymentConfig(ctx, root, rf.Cfg)
+	// The engine reads the working tree, which the repository stage has already
+	// held to the default branch's file byte for byte (init_repo_target.go):
+	// everything below — the gates, the spec and the record — is judged for the
+	// document a run checks out.
+	cfg := rf.Cfg
 	repo, err := checkoutRepo(ctx, root)
 	if err != nil {
 		return err
@@ -6586,9 +6655,9 @@ func (r *initRun) repoEngine(ctx context.Context, dir, bin string, embedded bool
 		r.warn(w)
 	}
 	// The credentials service's switch, before the spec is built: the record
-	// is condition 2 of infra.CredentialsServiceServes and carries the third
-	// one with it (the auth below, cfg — the document a RUN reads, not this
-	// working tree), and the spec reads it out of the local config. Refreshing
+	// is condition 2 of the switch and carries the third one with it (the
+	// routing table's arm for this repository), and the spec reads it out of
+	// the local config. Refreshing
 	// it afterwards would leave this run planning a held-off root — mounts
 	// kept, no invoker grant — while writing a record that tells the next
 	// launch the service is there to be used, which is the one state the
@@ -6605,11 +6674,7 @@ func (r *initRun) repoEngine(ctx context.Context, dir, bin string, embedded bool
 	// held-off root and only the NEXT run's plan switched on (the review of
 	// 2026-11-07's fourth round). On main one run sufficed, and one run still
 	// does.
-	// The accounts are infra.WorkflowAccounts' own answer for this repository
-	// and not the document's agent.oauth_token alone: they are the accounts its
-	// jobs go out on and the ones the record below names, so a launch on any of
-	// them (`--token`, D2070 (a)) is a run this bundle reading has to cover.
-	r.recordCredentialsServiceReady(ctx, lc, outs, cfg, in.Policy, repo, cfg.Git.Provider, cfg.Agent.Auth, infra.WorkflowAccounts(cfg, lc, repo), policyBudgetMode(in.Policy))
+	r.recordCredentialsServiceReady(ctx, lc, outs, cfg, in.Policy, repo, cfg.Git.Provider, "", infra.WorkflowAccounts(cfg, lc, repo), policyBudgetMode(in.Policy))
 	// Which workflow secrets this installation's record marks copied, read
 	// before the spec so the plan it produces is the one this installation can
 	// serve: a name the record does not hold keeps its mount, its accessors and
@@ -7420,7 +7485,15 @@ func (r *initRun) writeRepoConfig(ctx context.Context, lc *localcfg.Config, spec
 		next.Repos = map[string]localcfg.Repo{}
 	}
 	key := repoConfigKey(lc, spec.Name)
-	next.Repos[key] = repoEntryFrom(spec, cfg, lc.Repos[key])
+	prev := lc.Repos[key]
+	next.Repos[key] = repoEntryFrom(spec, cfg, prev)
+	if prev.Vertex && !next.Repos[key].Vertex {
+		// The table no longer sends this repository to Vertex: the record a
+		// previous update wrote out of the vertex default a file naming no auth
+		// resolved to (UsesVertex) converges in place, and this line is the whole
+		// of what the operator sees of it.
+		r.note(fmt.Sprintf("%s no longer reaches Vertex: its record is cleared", oneLineCLI(spec.Name)))
+	}
 	if spec.UsesVertex() && !lc.UsesVertex() {
 		// The installation enables the API from the recorded repositories,
 		// and this is the first.

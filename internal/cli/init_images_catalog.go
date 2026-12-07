@@ -927,7 +927,7 @@ func (s *imagesStage) catalogOutcome(ctx context.Context, set catalogStaleSet, o
 		// it, and that must not stop the stages after this one (the HARD RULE).
 		if errors.As(res.err, new(catalogOtherRepoError)) {
 			name := pluginwire.Printable(eager[i].entry.Name)
-			s.e.r.warn(catalogOtherRepoSkip(name, pluginwire.Printable(eager[i].entry.Source.Repo)))
+			s.e.r.warn(catalogOtherRepoSkip(name, pluginwire.Printable(eager[i].entry.Source.Repo), eager[i].recreated))
 			otherRepo = append(otherRepo, name)
 			continue
 		}
@@ -962,13 +962,17 @@ func (s *imagesStage) catalogOutcome(ctx context.Context, set catalogStaleSet, o
 	return initflow.Outcome{Changed: changed, Detail: detail, Left: catalogLeftFor(missed)}, nil
 }
 
-// catalogOtherRepoSkip is the one line for a stale entry this directory cannot
-// rebuild — its Dockerfile is another checkout's, or update was run from a
-// directory that holds no fugaro.yaml (the 2026-12-06 failure) — naming the
-// entry, its repository and the real fix: run update from that checkout, or
-// let the nightly rebuild cover it.
-func catalogOtherRepoSkip(entry, repo string) string {
-	return fmt.Sprintf("%s: not rebuilt, its Dockerfile is %s's: run update from %s's checkout, or the nightly rebuild covers it", entry, repo, repo)
+// catalogOtherRepoSkip is the one line for a stale entry this checkout cannot
+// rebuild. An entry stale by its base or epoch is rebuilt by the nightly check,
+// which builds it under whichever repository's Dockerfile it reads, so no hand
+// step is left. One stale only because the shared registry was recreated is
+// not — the nightly check has no trigger for a missing image — so that line
+// names the command from the checkout that can instead.
+func catalogOtherRepoSkip(entry, repo string, recreated bool) string {
+	if recreated {
+		return fmt.Sprintf("%s: not rebuilt here, its Dockerfile is %s's: run %s there", entry, repo, catalogBuildCommand(entry))
+	}
+	return fmt.Sprintf("%s: not rebuilt here, its Dockerfile is %s's: the nightly check rebuilds it", entry, repo)
 }
 
 // reportCatalogBuilds prints what a run's catalog rebuilds came to — the ones

@@ -156,11 +156,7 @@ reviewverify.go	run fugaro update
 rigor.go	next: fugaro update
 rigor_floor.go	next: fugaro update
 rigor_security.go	next: fugaro update
-run.go	re-run fugaro update
 run.go	run fugaro update
-run.go	run records would be refused (C1.17); re-run fugaro update
-run.go	run would halt instead of running (C1.17). Re-run fugaro update
-run.go	run would have nothing to fall back to (D143). Run fugaro update
 run_image_floor.go	run fugaro update
 runs_reports.go	run fugaro update
 secrets.go	next: fugaro update
@@ -184,11 +180,9 @@ update_check.go	run fugaro update
 update_marker_version.go	next fugaro update
 update_repos_read.go	run fugaro update
 update_selfflag.go	Run fugaro update
-upgrade_cloud.go	fugaro update deploys it
 upgrade_cloud.go	next fugaro update
 upgrade_cloud.go	re-run fugaro update
 upgrade_cloud.go	run picks a mount change up at the next fugaro update
-upgrade_cloud.go	run. An ordinary fugaro update
 user.go	next fugaro update
 user_grant.go	next fugaro update
 user_grant.go	run fugaro update

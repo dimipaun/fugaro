@@ -682,6 +682,22 @@ func entryNamed(c config.Catalog, name string) (config.Entry, bool) {
 	return config.Entry{}, false
 }
 
+// MissingTags is the tags of needed that no entry of cat carries: the tools a
+// workflow names that this project's catalog cannot give it. It is the
+// resolver's own test — missingTags over the union of every entry's tags — so a
+// caller that has to NAME the missing tools, a launch refusal or a doctor line,
+// cannot disagree with the tag-cover rule about which they are. A nil catalog
+// carries nothing, so every needed tag is missing.
+func MissingTags(cat *config.Catalog, needed []string) []string {
+	var have []string
+	if cat != nil {
+		for _, e := range cat.Entries {
+			have = append(have, e.Tags...)
+		}
+	}
+	return missingTags(have, needed)
+}
+
 // missingTags are the tags of needed that tags does not hold, in needed's
 // order. Membership is the whole test, so a tag either list holds twice is
 // reported once: needed is jobNeeds' union, which holds each tag once, and

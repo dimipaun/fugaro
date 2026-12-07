@@ -536,12 +536,33 @@ func runLs(cmd *cobra.Command, o *lsOptions) error {
 		if clear {
 			fmt.Fprint(out, "\x1b[H\x1b[2J")
 		}
+		// An open breaker is why a listing's paused runs are not resuming and
+		// its stalled work is stalled, so the one line that says so is printed
+		// beside the rows: on stderr for a person, in the document's notes for
+		// --json. It reads only this machine's cached brief — the reader adds no
+		// network call — and a cache with no breaker line skips in silence.
+		// When the check could not be read at all, --json's notes name the cause
+		// so a reader can tell "no breaker" from "not checked"; stderr stays
+		// silent, because a person watching a listing is owed no footnote about
+		// a file this machine does not have.
+		warns := warnings
+		if lsStalled(read.rows, now) {
+			line, cause := lsBreakerNotice(env.lc.Name, now)
+			switch {
+			case line != "" && o.asJSON:
+				warns = append(append([]string{}, warnings...), line)
+			case line != "":
+				lsNotef(cmd.ErrOrStderr(), "%s\n", line)
+			case cause != "" && o.asJSON:
+				warns = append(append([]string{}, warnings...), "note: whether a breaker is holding the orchestrator could not be read: "+cause)
+			}
+		}
 		if o.stream {
 			err = streamRows(out, read.page, read.index)
 		} else if o.groupBy != "" {
-			err = printGroupsWithTotals(out, env.lc.Name, read.page, read.tot, warnings, now, o.asJSON)
+			err = printGroupsWithTotals(out, env.lc.Name, read.page, read.tot, warns, now, o.asJSON)
 		} else {
-			err = printRowsWithTotals(out, env.lc.Name, read.page, read.tot, read.index, warnings, now, o.asJSON)
+			err = printRowsWithTotals(out, env.lc.Name, read.page, read.tot, read.index, warns, now, o.asJSON)
 		}
 		if err != nil {
 			return err
@@ -675,10 +696,27 @@ func windowRefs(ctx context.Context, env *cloudEnv, f lsFilter) ([]lsRef, error)
 // listing read, so the rows they print carry the state their pull request has
 // and not the state of the selection.
 func loadRows(ctx context.Context, env *cloudEnv, f lsFilter, now time.Time) ([]runview.Row, error) {
+	rows, _, err := loadRowsResumers(ctx, env, f, now)
+	return rows, err
+}
+
+// loadRowsResumers is loadRows and the resumer map its rows give: the run that
+// resumed each paused run of the window, by the paused run's key (pauseRowKey),
+// which is the run whose own task names the paused one under `resumes`
+// (task.Spec.Resumes, contract-pause R17).
+//
+// It is loadRows' read and one pass more over the rows it already holds: a
+// paused run's chain is walked backwards and never names the run the
+// orchestrator launched to continue it, so a guard that asks whether a pause
+// still stands needs this beside the rows (pauseStands). It is a separate
+// entry point rather than a second return value of loadRows because most
+// callers never ask the question, and the ones that do are the launch guards --
+// a follow-up gate and the duplicate guard -- which decide rather than display.
+func loadRowsResumers(ctx context.Context, env *cloudEnv, f lsFilter, now time.Time) ([]runview.Row, map[string]string, error) {
 	warnf := lsWarnf(f.warn)
 	refs, live, err := selectRefs(ctx, env, f, now, warnf)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	return readRefRows(ctx, env, f, refs, live, nil, now, warnf)
 }
@@ -769,7 +807,7 @@ func selectRefs(ctx context.Context, env *cloudEnv, f lsFilter, now time.Time, w
 // the rows in the order they came in: --after resolves a run id to that index
 // sort key, and rows printed in another order would drop the runs between two
 // pages.
-func readRefRows(ctx context.Context, env *cloudEnv, f lsFilter, refs []lsRef, live *liveSet, stale map[lsRef]bool, now time.Time, warnf func(string, ...any)) ([]runview.Row, error) {
+func readRefRows(ctx context.Context, env *cloudEnv, f lsFilter, refs []lsRef, live *liveSet, stale map[lsRef]bool, now time.Time, warnf func(string, ...any)) ([]runview.Row, map[string]string, error) {
 	// The bucket's objects, for every run, through the run cache when this
 	// listing asked for it. One flat listing per repository carries every
 	// run's cached objects' generations, so the runs the previous listing
@@ -798,7 +836,7 @@ func readRefRows(ctx context.Context, env *cloudEnv, f lsFilter, refs []lsRef, l
 		runs[i].in.StaleActive = stale[refs[i]]
 	})
 	if err := errors.Join(errs...); err != nil {
-		return nil, remote(err)
+		return nil, nil, remote(err)
 	}
 	// A run left out warns only when it might be on the PR: its record
 	// is unreadable and its task doesn't place it on another one.
@@ -831,7 +869,7 @@ func readRefRows(ctx context.Context, env *cloudEnv, f lsFilter, refs []lsRef, l
 		runs = kept
 	}
 	if len(runs) == 0 {
-		return []runview.Row{}, nil
+		return []runview.Row{}, nil, nil
 	}
 
 	// One listing covers most runs' executions; it reaches an hour further
@@ -868,7 +906,7 @@ func readRefRows(ctx context.Context, env *cloudEnv, f lsFilter, refs []lsRef, l
 		lf.Since = executionsSince(runs)
 		list, err := env.be.List(ctx, lf)
 		if err != nil {
-			return nil, remote(fmt.Errorf("listing executions: %w", err))
+			return nil, nil, remote(fmt.Errorf("listing executions: %w", err))
 		}
 		for _, e := range list {
 			if id, ok := backend.ParseExecution(e.Name); ok {
@@ -891,7 +929,7 @@ func readRefRows(ctx context.Context, env *cloudEnv, f lsFilter, refs []lsRef, l
 		}
 	})
 	if err := errors.Join(errs...); err != nil {
-		return nil, remote(err)
+		return nil, nil, remote(err)
 	}
 
 	// The pull request each review run of the window is on, by run id: a
@@ -916,7 +954,9 @@ func readRefRows(ctx context.Context, env *cloudEnv, f lsFilter, refs []lsRef, l
 	// names still reads who resumed it. The first in the listing's own order
 	// wins, which is the newest launch (newerRow) — two runs naming one pause
 	// is a state the resume guards exist to prevent, and the listing must not
-	// flip between two answers on consecutive reads.
+	// flip between two answers on consecutive reads. It travels back to
+	// loadRowsResumers' caller, because a pause a run of the window resumed
+	// does not stand and the launch guards ask the same question (pauseStands).
 	resumers := map[string]string{}
 	for i := range rows {
 		if t := runs[i].in.Task; t != nil && t.Resumes != "" {
@@ -932,9 +972,11 @@ func readRefRows(ctx context.Context, env *cloudEnv, f lsFilter, refs []lsRef, l
 	// the rows the filters below dropped. The pause of a paused row is stamped
 	// here too, and from the same lookup: the state of its pull request and the
 	// instant its own row shows are two questions about one node, and the
-	// lookup reads it once (pauseFactsFor).
+	// lookup reads it once (pauseFactsFor). The resumer map beside them is what
+	// takes a resumed pause out of the pull request's state and is returned to
+	// the launch guards that ask the same question (pauseStands).
 	pauses := pauseFactsFor(ctx, env, warnf)
-	markPRStates(rows, reviewing, pauses)
+	markPRStates(rows, reviewing, resumers, pauses)
 	markPauses(rows, resumers, pauses)
 	// A review run --pr kept for the fold alone is not a row it prints: the
 	// state every row of the pull request carries is read from it, and the
@@ -980,7 +1022,7 @@ func readRefRows(ctx context.Context, env *cloudEnv, f lsFilter, refs []lsRef, l
 		}
 		return strings.Compare(b.Run, a.Run)
 	})
-	return rows, nil
+	return rows, resumers, nil
 }
 
 // pageRows is the page a listing prints out of the rows it read: the rows
@@ -1251,7 +1293,7 @@ func readIndex(ctx context.Context, env *cloudEnv, idx runindex.Reader, f lsFilt
 	// listing and no execution of them is followed (F27).
 	f.noCache = true
 	warnf := lsWarnf(f.warn)
-	rows, err := readRefRows(ctx, env, f, refs, nil, staleActiveEntries(ctx, env, entries, now, warnf), now, warnf)
+	rows, _, err := readRefRows(ctx, env, f, refs, nil, staleActiveEntries(ctx, env, entries, now, warnf), now, warnf)
 	if err != nil {
 		return lsRead{}, false
 	}
@@ -2216,6 +2258,15 @@ func statusCell(r runview.Row) string {
 	if r.Status == string(runstore.StatusHalted) && r.Halt != nil {
 		return r.Status + " (" + string(r.Halt.Reason) + ")"
 	}
+	// A paused run whose pause a launcher asked for carries the ask in the
+	// same parentheses a derivation does (runview.Row.PauseReason): the word
+	// alone would read as one a refused credential ended, and the two are
+	// different things to do about (a request is waited out or cancelled, a
+	// refusal waits for a reset). Only the reason the service itself wrote is
+	// drawn, so a node this release cannot name leaves the word alone.
+	if r.Status == string(runstore.StatusPaused) && r.PauseReason != "" {
+		return r.Status + " (" + r.PauseReason + ")"
+	}
 	if r.Derived != "" {
 		return r.Status + " (" + r.Derived + ")"
 	}
@@ -2250,11 +2301,36 @@ func pauseCell(r runview.Row) string {
 		if r.ResumedBy != "" {
 			parts = append(parts, "by "+task.ShortRun(r.ResumedBy))
 		}
+		// And the one state the two facts above do not spell: an instant past its
+		// grace with nothing resuming it is a chain the orchestrator never picked
+		// up, which is the pause `fugaro resume` exists for (contract-pause
+		// "Resuming", D3186 revisited). The mark is what tells a row that is
+		// merely waiting from one that is stuck.
+		if pauseOverdueUnresumed(r) {
+			parts = append(parts, "overdue")
+		}
 		if len(parts) > 0 {
 			return cellOneLine(strings.Join(parts, " "))
 		}
 	}
 	return "-"
+}
+
+// pauseOverdueUnresumed reports whether a row is a pause that was due more than
+// pauseOverdue ago and that no run has resumed: the same reading `doctor` and
+// `update` print a line for, over the two facts this listing already holds —
+// the service's own instant and the resumer the chain scan found (markPauses).
+//
+// A row whose resumer the listing could not see reads as overdue, which is the
+// direction the whole file errs in: a chain a person resumes by hand and that
+// was already resumed is refused by the service with the once-only reason, while
+// a stuck chain nobody is told about stands for ever.
+//
+// The clock is the listing's own (lsNow), the one --since's window is measured
+// from, so a row's age and its window are read off one instant.
+func pauseOverdueUnresumed(r runview.Row) bool {
+	return r.Status == string(runstore.StatusPaused) && r.ResumeAt != nil &&
+		r.ResumedBy == "" && lsNow().Sub(*r.ResumeAt) > pauseOverdue
 }
 
 // count of paths the record holds, and "N/M" when the record was truncated at
