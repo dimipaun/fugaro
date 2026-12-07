@@ -52,7 +52,11 @@ const SharedVersion = 1
 // URL `fugaro run` puts on a job's environment, is the installation's fact and
 // not one machine's — the machine that launches is often not the machine that
 // opted in, and a local-only copy of it is exactly what goes missing (the
-// ledger item of PR #903). **batch: is published**, for the opposite reason: it is the
+// ledger item of PR #903) — its one local fact, the time this machine first
+// deployed a service that signs the repository claim (RepoClaimDeployedAt), is
+// cleared below: it dates one machine's update and not the installation's
+// service, and a published copy of it would stop every teammate whose Fugaro is
+// older than this release over a field it does not know. **batch: is published**, for the opposite reason: it is the
 // installation's own facts (design docs/compute-backend/spec.md §4.4, plan
 // 2026-10-19-compute-backend.md Task 8 step 2) — the image a run's job runs,
 // the machine type, the network and subnetwork its VMs are placed in, the
@@ -395,6 +399,7 @@ func (c *Config) Shared() *Config {
 	s.WorkspaceShared = nil
 	s.Repos = withoutRepoLocalKeys(c.Repos)
 	s.ModelPrices = withoutCacheSpellings(s.ModelPrices)
+	s.CredentialsService = withoutRepoClaimDeployRecord(s.CredentialsService)
 	return &s
 }
 

@@ -180,8 +180,17 @@ func userOffboard(cmd *cobra.Command, o cloudOptions, email string) error {
 	if err != nil {
 		return err
 	}
-	_, lc, err := selectProject(ctx, o)
+	sel, lc, err := selectProject(ctx, o)
 	if err != nil {
+		return err
+	}
+	// Before the database is opened, the IAM revoked, the roster read or the
+	// intake reached: the shared config is bucket-editable, and this command
+	// sends the admin's own Google ID token to the intake address it reads out
+	// of the selected config (F13, D3772). A selection that fell back to the
+	// published file is refused here, so nothing is written on the way to a
+	// refusal.
+	if err := refuseSharedSelection(sel, "offboarded"); err != nil {
 		return err
 	}
 	// Before the database is opened: on a linked member a person is taken off

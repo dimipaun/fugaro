@@ -59,6 +59,25 @@ const (
 // (NewNode), which is the rule the agent id and the role already follow.
 func PlanShard(plan string) Shard { return Shard(PlansNode + "/" + plan) }
 
+// ShardName is a shard as a person and the audit log read it: the state node's
+// `state`, the standing backlog's `backlog`, and a plan node's the plan's own
+// folder name, folded the way the plan's path is (specName). It is the audit
+// subject a compaction of that node writes and the name a cycle's log line
+// about the node carries, so it is a name and never a path: the audit log
+// refuses a subject carrying `/` (idRE), and a plan node's path is
+// `plans/<plan>`.
+func ShardName(shard Shard) string {
+	if plan, ok := strings.CutPrefix(string(shard), PlansNode+"/"); ok {
+		if name, ok := specName(plan); ok {
+			return name
+		}
+	}
+	if shard == ShardBacklog {
+		return BacklogNode
+	}
+	return StateNode
+}
+
 // PathPlan is one imported plan's node and PathBacklog is the standing
 // backlog's. Each is a sibling of the state node, so the one write neither a
 // daemon nor a person makes is a PUT of their parent (PathNode), which would

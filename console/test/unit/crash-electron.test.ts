@@ -632,10 +632,10 @@ describe('what the client is told', () => {
     expect(uncaught).not.toContain('process.exit')
     expect(uncaught).not.toContain('exitEvenIfOtherHandlersAreRegistered')
 
-    const rejection = installed('node_modules/@sentry/node/build/cjs/integrations/onunhandledrejection.js')
+    const rejection = installed('node_modules/@sentry/node/build/cjs/index.js')
     expect(rejection).toContain('mode === "warn"')
     expect(rejection).toContain('mode === "strict"')
-    expect(rejection).toContain('errorhandling.logAndExitProcess(reason)')
+    expect(rejection).toContain('logAndExitProcess(reason)')
     // The `'none'` the wiring passes is the mode `handleRejection` answers with
     // nothing at all: the function is the two branches above and no third.
     expect(rejection.slice(rejection.indexOf('function handleRejection'))).not.toMatch(/mode === "none"/)
@@ -665,11 +665,10 @@ describe('what the client is told', () => {
     // uncaught exception, whose event has no release, reaches the wire naming the
     // build its maps were filed under.
     const prepareEvent = readFileSync(
-      join(fileURLToPath(new URL('../..', import.meta.url)), 'node_modules/@sentry/core/build/cjs/utils/prepareEvent.js'),
+      join(fileURLToPath(new URL('../..', import.meta.url)), 'node_modules/@sentry/core/build/cjs/chunks/cacheOrigin.js'),
       'utf8',
     )
-    expect(prepareEvent).toContain('if (!event.release && release) {')
-    expect(prepareEvent).toContain('event.release = release;')
+    expect(prepareEvent).toContain('if (!event.release && release) event.release = release;')
     // ...and the scrubber keeps it, so what reaches the wire names the build its
     // maps were filed under. The event handed to `beforeSend` is the hostile one
     // with the option's release stamped onto it, which is that pinned line and
@@ -727,7 +726,7 @@ describe('what the client is told', () => {
     const nodeTypes = types('node_modules/@sentry/node/build/types/types.d.ts')
     expect(nodeTypes).toMatch(/enableRuntimeChannelInjection\?: boolean/)
     expect(types('node_modules/@sentry/electron/main/sdk.d.ts')).toMatch(/NodeOptions/)
-    expect(types('node_modules/@sentry/node/build/cjs/sdk/client.js')).toContain(
+    expect(types('node_modules/@sentry/node/build/cjs/index.js')).toContain(
       'options.enableRuntimeChannelInjection !== false',
     )
     // A name existing is not a name working, and the round that asked for

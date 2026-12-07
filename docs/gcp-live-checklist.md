@@ -10,6 +10,9 @@ build-tag tests in `internal/backend/gcp/live_test.go` and
 Each test logs its observations as `FACT:` lines. Paste those lines into the
 PR description and into this checklist's results, at the end.
 
+Hand the owner `bash scripts/live-checks/todo.sh`: it lists the checks with no
+recorded pass, and the command to run each.
+
 ## Guardrails the tests enforce
 
 - **Target.** `FUGARO_LIVE_GCP_PROJECT` names the live-test GCP project (its ID, not the Fugaro project's name) and
@@ -1274,6 +1277,8 @@ For check 13, `TestLiveSandboxRun` checks the following:
 
 ## Check 19: a follow-up run
 
+**RUN 2026-09-30 (owner): PASSES** — the rerun with `FUGARO_LIVE_COMMENT_WAIT=45m`; its facts are under "Results of the fourth live run (M6)".
+
 `TestLiveSandboxFollowUp` runs three sandbox executions: a first run, a
 follow-up of its PR, and a follow-up of the same PR after it was declined,
 which ends at bootstrap. That is about twice the sandbox's cap plus a
@@ -1380,6 +1385,8 @@ block (strict decoding), so remove it before rolling a checkout's tooling
 back.
 
 ## Check 20: the model gateway
+
+**RUN 2026-10-01 (owner): PASSES** — `TestLiveGateway` passed on its third attempt; its facts are under "Results of the fifth live run (M9a)".
 
 `TestLiveGateway` runs `fugaro exec` **locally in a base image** you built from the branch (`docker run`, no GCP), against a `file://` bucket, the fake git provider and a small fixture repository with `auth: api-key`, the budget in `enforce` with a **$2.00 per-run cap**, and a different pinned model per role (coder `claude-sonnet-5`, reviewer `claude-sonnet-5-5`, background `claude-haiku-4-5`, `max_output_tokens` 4,000 each, one review round). The task tells the agent to write `greet.sh` with no shebang and no `chmod`, and the review rule calls both a finding, so the review asks for one fix and the fix stage resumes implement's session, invites a subagent, and gives the agent one small PNG to read. The fixture's committed `.claude/settings.json` sets `ANTHROPIC_BASE_URL` to `http://127.0.0.1:9`, with `FUGARO_TEST_ALLOW_ROUTING_SETTINGS=1` set in the container so the bootstrap refusal steps aside and the managed settings' precedence is what is measured. A second run with a $0.002 cap follows.
 
@@ -22251,8 +22258,8 @@ terminal: it reads the state's revision, upserts a docs-only probe item (`chk640
 `dimipaun/fugaro`, recipe `default`, rigor `small`, spec `forge-labels`, a brief asking for exactly one changed line
 in `docs/forge-labels/implementation-plan.md`; no cap is named, the gateway enforces it), computes the
 item's spec digest with `go run ./scripts/orchdigest` (through the state's own `Apply`, so it is the digest
-the daemon computes), and runs `fugaro orchestrator patch -f` on the approve patch, where **you** type the
-project's name: that typed confirmation is the approval, and the script neither types it nor goes around it.
+the daemon computes), and runs `fugaro orchestrator patch -f` on the approve patch: the approval lands at
+**your** terminal with no confirmation, and the script neither types one nor goes around it.
 It takes `--project` (default `fugaro`; `belong` is refused by name), `--suffix <word>` and `--dry-run`, refuses an agent's
 session, writes its patch files mode 0600 into a scratch directory it removes, and ends by printing the
 command above, to run once the daemon has launched the item (a few minutes).
@@ -25418,14 +25425,15 @@ public Cloud SDK image, and the check needs only `bash`, `gcloud`, `curl`, `pyth
 bash scripts/live-checks/check-840.sh --project <project> --region <region> --job <a job the installation already runs>
 ```
 
-`--job` is a job the installation already runs — a repository job, a shared job or the review job. The
-check reads exactly two things off it and changes nothing on it: the service account it runs as (which the
-probe job is created with, so that the identity token U1 reads names the account the installation's own jobs
-use) and the Firebase web API key in its environment (`FUGARO_FIREBASE_API_KEY`, a plain value, not a secret
-reference), which is what the U3 exchange is addressed with. `--signer <email>` overrides the signing
-account, and `--dry-run` prints every call it would make and makes none. **Any typed value containing
-`belong` is refused before any call** — the project, the region and the job alike — because the owner's own
-installation is never the subject of a check that creates a Cloud Run job.
+`--job` is a shared job the installation already runs, `fugaro-p-<profile>-<entry>` (for example
+`fugaro-p-standard-base-cd48e4276865`). The check reads exactly two things off it and changes nothing on
+it: the service account it runs as (which the probe job is created with, so that the identity token U1 reads
+names the account the installation's own jobs use) and the Firebase web API key in its environment
+(`FUGARO_FIREBASE_API_KEY`, a plain value, not a secret reference), which is what the U3 exchange is
+addressed with. `--signer <email>` overrides the signing account, and `--dry-run` prints every call it would
+make and makes none. **Any typed value containing `belong` is refused before any call** — the project, the
+region and the job alike — because the owner's own installation is never the subject of a check that creates
+a Cloud Run job.
 
 **What it reads, and what it never prints.** The access token this check carries is minted into a **0600
 curl config file** inside a 0700 scratch directory and curl reads it with `--config`; the Firebase web API
@@ -25884,7 +25892,11 @@ calling nothing, and `--help` prints the script's header. **Prerequisites.** `fu
 `mktemp` and `python3` on PATH (a missing one stops the run with one line naming it); a `gcloud` login that
 may read Cloud Run jobs on the installation's project (`roles/run.viewer` or better), the runs bucket's
 metadata (`roles/storage.objectViewer` on it, or the bucket's own describe permission) and the IAM Policy
-Troubleshooter; and the installation at the release or later. `fugaro version` and `fugaro tell --help` are
+Troubleshooter; and the installation at the release or later. `fugaro doctor --json` reads every check the
+installation has and takes about a minute online, so it gets a bound of its own —
+`CHECK740_DOCTOR_SECONDS`, 300 s by default — while every other call keeps `CHECK740_CALL_SECONDS`, 60 s
+by default; a doctor that outlives even its own bound stops the run naming the bound and that variable.
+`fugaro version` and `fugaro tell --help` are
 probed **first**: a build carrying no run-messages channel is stopped before anything is launched, because
 the messages below could not be sent at all, and the `release` row says so rather than failing every row
 after it. The repository you name is a **real** launch of it: the run pushes a branch and opens a pull
@@ -25927,9 +25939,9 @@ from the exit trap, on a failed assertion and on a Ctrl-C as well.
 
 **The knobs.** `CHECK740_INSTALLATION`, `CHECK740_REPO`, `CHECK740_RECIPE` and `CHECK740_DRY_RUN` are the
 inputs, beside the bindings this check's own test and an owner's own patience use:
-`CHECK740_CALL_SECONDS`, `CHECK740_LAUNCH_SECONDS`, `CHECK740_RUN_SECONDS`, `CHECK740_POLL_SECONDS`,
-`CHECK740_IMPLEMENT_SECONDS`, `CHECK740_SEND_GAP_SECONDS`, `CHECK740_RUNS_LIMIT` and
-`CHECK740_JOBS_LIMIT`. None of them can point a call at another project or another host, and none is
+`CHECK740_CALL_SECONDS`, `CHECK740_DOCTOR_SECONDS`, `CHECK740_LAUNCH_SECONDS`, `CHECK740_RUN_SECONDS`,
+`CHECK740_POLL_SECONDS`, `CHECK740_IMPLEMENT_SECONDS`, `CHECK740_SEND_GAP_SECONDS`, `CHECK740_RUNS_LIMIT`
+and `CHECK740_JOBS_LIMIT`. None of them can point a call at another project or another host, and none is
 needed to run the check as the register writes it.
 
 **OWNER-RUN, NOT RUN: no agent runs any step of it.** Its own automated proof is
@@ -28519,7 +28531,9 @@ speak as, and that is removed again.
   from, twice: from a process of that container with **no isolation** (the door repository-controlled code
   would take, which must find both), and from the same process inside `unshare -Urnpf --mount-proc` (RS5,
   on RS0's spike: the fresh network namespace cuts the metadata server, the PID namespace with its own
-  `/proc` hides the runner's process and the environment the ticket is in), where it must find neither. The
+  `/proc` hides the runner's process and the environment the ticket is in), where it must find neither. This
+  is the fence of the agent, verify and setup processes: the one `mise install` of a bootstrapped job keeps
+  the network (the owner-accepted RS5 exception of 2026-12-07), is not probed, and the PASS line says so. The
   probe's own lines are read back out of Cloud Logging **whole** — the block is taken only once the line
   that closes it is there with the readings it announces.
 - **ticket.** `POST /v1/identity/ticket` with **your own** identity token: first the ask naming the job this
@@ -28962,7 +28976,9 @@ and the run is left to end on its own.
 **OWNER-RUN, NOT RUN: no agent runs any step of it.** Its own automated proof is
 `scripts/live-checks/check-886-gemini-on-vertex_test.sh`, run by `go test ./scripts`.
 
-## Check 800: the selected run is measured, and a broken pin breaks it (this repository's own Actions; run by you; NOT RUN)
+## Check 800: the selected run is measured, and a broken pin breaks it (this repository's own Actions; run by you; RUN 2026-12-06: every row PASS except the nightly strace cost, not measured: no successful nightly `ci (full)` yet; owner accepted)
+
+**RUN 2026-12-06 (owner, 0.34.4): every row PASSES except the nightly strace cost, not measured** (no successful nightly `ci (full)` run exists yet; name one with `CHECK800_NIGHTLY_RUN` to measure only that row; the owner accepted it unmeasured). Selected run 321 s against 1240 s for the full one; the broken pin was caught by `TestCIDocsSayASelectedRunIsTheDefaultAndAFullRunPrecedesATag`; the branch was deleted from the checkout and origin.
 
 Written by task **CS9** of
 [docs/ci-affected-tests/implementation-plan.md](ci-affected-tests/implementation-plan.md), the one

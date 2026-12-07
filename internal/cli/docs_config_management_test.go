@@ -403,8 +403,14 @@ const (
 // config's `workflow_images` is the workflow-to-entry map `fugaro update`'s
 // migration writes, and no name in the allowlist and no prefix of it reaches
 // it.
+//
+// T13 of docs/credentials-identity-repo/ is the last mover, by one row and by
+// none: the credentials-service block gains `repo_claim_deployed_at`, the time
+// this machine first deployed a service that signs the repository claim, which
+// `fugaro setup` and `fugaro update` write as they converge and no name in the
+// allowlist and no prefix of it reaches.
 const (
-	cfmRegistryRows   = 546
+	cfmRegistryRows   = 547
 	cfmAllowlistNamed = 125
 )
 

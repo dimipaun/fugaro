@@ -155,6 +155,7 @@ type Node struct {
 	agentID string
 	role    string
 	lease   LeaseGuard
+	shard   Shard
 	path    string
 }
 
@@ -181,12 +182,24 @@ func NewNode(opts NodeOptions) (*Node, error) {
 	if !roleRE.MatchString(opts.Role) {
 		return nil, fmt.Errorf("%w: the role %q is not a loop's name", ErrInvalid, safetext.OneLine(opts.Role))
 	}
-	return &Node{db: opts.DB, agentID: opts.AgentID, role: opts.Role, lease: opts.Lease, path: path}, nil
+	return &Node{db: opts.DB, agentID: opts.AgentID, role: opts.Role, lease: opts.Lease, shard: opts.Shard, path: path}, nil
 }
 
 // Path returns the node's path: `orchestrator/<id>/state` for a state node,
 // and the shard's own path for a plan's or the backlog's.
 func (n *Node) Path() string { return n.path }
+
+// Shard returns which node of the subtree this store is: the zero Shard for
+// the state node, ShardBacklog for the standing backlog's and PlanShard(plan)
+// for one imported plan's (D2735).
+//
+// A cycle names the node it is working from this: the audit line a compaction
+// writes and the line the log keeps of a node it could not bring under its
+// target both name the node they are about, and a node's own name is its shard
+// and never its path (ShardName). A store built without a shard is the state
+// node, which is what every caller of this package had before there were
+// shards.
+func (n *Node) Shard() Shard { return n.shard }
 
 // Load reads the node and returns it with the ETag the next save must
 // carry.
