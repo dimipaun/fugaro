@@ -238,18 +238,16 @@ func checkDesignateServiceURL(raw string) error {
 // accountsPoolDesignateServiceURL answers the installation's credentials service
 // address from the selected project's own config file.
 //
-// It is secretsIntakeServiceURL's source and secretsIntakeServiceURL's refusal,
-// for the same reason: the address is where a person's own Google ID token goes,
-// and the config published to the runs bucket is one anyone who can write that
-// bucket may edit. A selection that fell back to it is refused by name.
+// It is secretsIntakeServiceURL's source, for the same reason: the address is
+// where a person's own Google ID token goes. A selection that fell back to the
+// published shared config is not refused for it — selectProject fences the
+// address instead (verifyInstallationServiceAddress, service_fence.go) — so an
+// administrator can designate from any machine, and a non-admin is refused by
+// the role's own check where it is enforced.
 func accountsPoolDesignateServiceURL(ctx context.Context, o cloudOptions) (string, error) {
-	sel, lc, err := selectProject(ctx, o)
+	_, lc, err := selectProject(ctx, o)
 	if err != nil {
 		return "", err
-	}
-	if sel.From == "shared config" {
-		return "", userErr("nothing was recorded: this command sends your own Google ID token to the address it reads out of %s's own config file, and the config selected here is the one published to its runs bucket — a document anyone who can write that bucket can edit, credentials_service.url included, and that key is the whole of where your token goes. Ask the project's owner for its config file (for a workspace's project, the workspace's owner, who has it from that installation's own `fugaro update`) and select it with `--config <file>`",
-			pluginwire.Printable(sel.Name))
 	}
 	return designateServiceURLOf(lc)
 }

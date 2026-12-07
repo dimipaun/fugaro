@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/credsvc"
+	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/intake"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/secretname"
@@ -1116,13 +1117,13 @@ func TestSecretsUserSetReachesTheWorkspacesIntake(t *testing.T) {
 }
 
 // TestTheIntakeAddressIsNeverAMembers: the intake's address is the workspace's
-// own, and the two sources that are not the project's own config file are
-// refused by name — a member's pin, which carries the workspace's service
-// address as the member's own value and never as the intake's (R13), and the
-// config an installation publishes to its runs bucket, which anyone who can
-// write that bucket can edit (the owner's answer to the threat model's finding
-// 3). Nothing resolves a workspace's name to a project either: --workspace is
-// not a flag of this family (D3148).
+// own. A member's pin carries the workspace's service address as the member's
+// own value and never as the intake's (R13), and the config an installation
+// publishes to its runs bucket is accepted for what it is — the way a teammate
+// reaches the installation — with the address it names fenced against the
+// installation's own service instead of refused for its origin (D3774). Nothing
+// resolves a workspace's name to a project either: --workspace is not a flag of
+// this family (D3148).
 func TestTheIntakeAddressIsNeverAMembers(t *testing.T) {
 	t.Run("a member's pin is not the address", func(t *testing.T) {
 		// The member's own project config carries both candidate addresses:
@@ -1160,22 +1161,41 @@ func TestTheIntakeAddressIsNeverAMembers(t *testing.T) {
 		}
 	})
 
-	t.Run("the published config is not the address", func(t *testing.T) {
-		// Anyone who can write the runs bucket writes the published config,
-		// credentials_service.url included. Its host is Cloud Run's own and
-		// carries the project number, so nothing in this tree can check it —
-		// which localcfg's own shape check says — so a person with no config of
-		// their own for the project is refused rather than aimed at whatever
-		// that file names.
+	t.Run("the published config's address is the installation's own", func(t *testing.T) {
+		// The config an installation publishes to its runs bucket is how a
+		// teammate with no local file reaches it, so a person with no config
+		// of their own for the project reads it and the command runs: what
+		// keeps the token off a host a bucket writer chose is the address
+		// fence in selectProject (D3774), not a refusal of the file's origin.
 		f := sharedEnd2EndWith(t, auroraShared()+"credentials_service:\n  url: "+intakeTestCredentialsURL+"\n")
+		f.run.AddServiceURI(infra.CredentialsServiceName, intakeTestCredentialsURL)
+		seen := fakeIntakeCalls(t, intakeAnswerFor(intake.ScopeUser))
+		t.Chdir(gitCheckout(t, filepath.Join(f.dir, "app"), "version: 1\nproject: aurora\ngcp_project: proj-1234\n"))
+
+		if _, _, err := execute(t, "secrets", "user", "ls"); err != nil {
+			t.Fatalf("a config taken from the published file was refused: %v", err)
+		}
+		if len(*seen) != 1 || (*seen)[0].URL != intakeTestIntakeURL {
+			t.Errorf("the listing asked %v, want one call to %s: the address is the swap of the service the installation published", seen, intakeTestIntakeURL)
+		}
+	})
+
+	t.Run("a forged published address is refused and reached by nobody", func(t *testing.T) {
+		// Anyone who can write the runs bucket writes the published config,
+		// credentials_service.url included, and that key is the whole of where
+		// a token goes. The installation's own Cloud Run service is not the
+		// host such a file names, so the fence refuses before any call.
+		live := "https://fugaro-credentials-zzzzz-uc.a.run.app"
+		f := sharedEnd2EndWith(t, auroraShared()+"credentials_service:\n  url: "+intakeTestDecoyCredentialsURL+"\n")
+		f.run.AddServiceURI(infra.CredentialsServiceName, live)
 		seen := fakeIntakeCalls(t, intakeAnswerFor(intake.ScopeUser))
 		t.Chdir(gitCheckout(t, filepath.Join(f.dir, "app"), "version: 1\nproject: aurora\ngcp_project: proj-1234\n"))
 
 		_, _, err := execute(t, "secrets", "user", "ls")
 		if err == nil || ExitCode(err) != ExitUserError {
-			t.Fatalf("a config taken from the published file answered %v (exit %d), want a refusal", err, ExitCode(err))
+			t.Fatalf("a forged published address answered %v (exit %d), want a refusal", err, ExitCode(err))
 		}
-		for _, want := range []string{"credentials_service.url", "--config"} {
+		for _, want := range []string{"shared config", "klmno", "zzzzz"} {
 			if !strings.Contains(err.Error(), want) {
 				t.Errorf("the refusal must say %q: %v", want, err)
 			}
