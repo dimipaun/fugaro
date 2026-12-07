@@ -871,6 +871,55 @@ func TestIntakeAddressIsTheServicesOwnLabelOver(t *testing.T) {
 	}
 }
 
+// TestIntakeURLReadsTheRecordedKey: the intake's address is the one `fugaro
+// update` recorded in the project's own config (intake.url, D3770), and it is
+// read first: the swap below it is only for a config an older release wrote,
+// where the key does not exist yet. An installation whose intake was deployed
+// on its own records one and has no credentials service at all, and that one
+// key is the whole of its address (docs/intake-standalone §5).
+func TestIntakeURLReadsTheRecordedKey(t *testing.T) {
+	// A host the swap would not answer with, so a reader can tell which source
+	// was read.
+	const recorded = "https://fugaro-intake-zxwvu-uc.a.run.app"
+	t.Run("preferred over the swap", func(t *testing.T) {
+		got, err := intakeURLOf(&localcfg.Config{
+			Intake:             &localcfg.IntakeService{URL: recorded},
+			CredentialsService: &localcfg.CredentialsService{URL: intakeTestCredentialsURL},
+		})
+		if err != nil || got != recorded {
+			t.Errorf("the intake's address = %q, %v; want the recorded %q and never the swap's %q", got, err, recorded, intakeTestIntakeURL)
+		}
+	})
+	t.Run("with no credentials service", func(t *testing.T) {
+		got, err := intakeURLOf(&localcfg.Config{Intake: &localcfg.IntakeService{URL: recorded}})
+		if err != nil || got != recorded {
+			t.Errorf("the intake's address = %q, %v; want the recorded %q: an installation whose intake stands alone records one", got, err, recorded)
+		}
+	})
+	// An absent block and one with an empty url are not the same thing (R8),
+	// but neither is a source: an empty url does not win over the swap.
+	t.Run("an empty url is not a source", func(t *testing.T) {
+		got, err := intakeURLOf(&localcfg.Config{
+			Intake:             &localcfg.IntakeService{},
+			CredentialsService: &localcfg.CredentialsService{URL: intakeTestCredentialsURL},
+		})
+		if err != nil || got != intakeTestIntakeURL {
+			t.Errorf("the intake's address = %q, %v; want the swap's %q: an empty url is not a recorded address", got, err, intakeTestIntakeURL)
+		}
+	})
+}
+
+// TestIntakeURLFallsBackToTheSwap: a config an older release wrote carries no
+// intake block, and the address is still the swap of the credentials service's
+// own label (D3770) — the fallback that keeps a teammate's existing config
+// working until their next `fugaro update`.
+func TestIntakeURLFallsBackToTheSwap(t *testing.T) {
+	got, err := intakeURLOf(&localcfg.Config{CredentialsService: &localcfg.CredentialsService{URL: intakeTestCredentialsURL}})
+	if err != nil || got != intakeTestIntakeURL {
+		t.Errorf("the intake's address = %q, %v; want the swap %q: a config with no recorded intake url falls back to it", got, err, intakeTestIntakeURL)
+	}
+}
+
 // The installations a test's machine holds beside the fixture's own: a second
 // project's, which a call must never be answered at, and the decoy a member's
 // pin names as the workspace's service — the address whose own label swap would
@@ -903,6 +952,58 @@ func writeIntakeProject(t *testing.T, name, creds string) {
 	}
 	if err := os.WriteFile(path, []byte(cfg), 0o600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// writeStandaloneIntakeProject writes one project config whose installation
+// records an intake address and has no credentials service: the state
+// docs/intake-standalone gives an installation whose intake was deployed on its
+// own. It sets FUGARO_CONFIG to the file, so a command with no --project reads
+// this one installation.
+func writeStandaloneIntakeProject(t *testing.T, name, intakeURL string) {
+	t.Helper()
+	path, err := localcfg.ProjectPath(os.Getenv, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	gcp := name + "-1234"
+	cfg := "version: 1\nname: " + name + "\ngcp_project: " + gcp + "\nregion: us-east5\nruns_bucket: fugaro-runs-" + gcp + "\n" +
+		"intake:\n  url: " + intakeURL + "\n"
+	if err := os.WriteFile(path, []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("FUGARO_CONFIG", path)
+}
+
+// TestSecretsSetReachesAStandaloneIntake: on an installation whose intake was
+// deployed on its own — the project's config records intake.url and no
+// credentials service — `fugaro secrets set` reads the recorded address and
+// reaches the intake there (spec §5). The value comes from stdin and the call
+// carries the caller's own scope, exactly as it does beside a service.
+func TestSecretsSetReachesAStandaloneIntake(t *testing.T) {
+	isolateProjects(t, t.TempDir())
+	writeStandaloneIntakeProject(t, "aurora", intakeTestIntakeURL)
+	seen := fakeIntakeCalls(t, intakeAnswerFor(intake.ScopeUser))
+
+	out, _, err := executeStdin(t, intakeTestValue+"\n", "secrets", "user", "set", "github-token")
+	if err != nil {
+		t.Fatalf("secrets user set on a standalone intake: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "stored github-token") {
+		t.Errorf("the store printed %q, want the line that names what was written", out)
+	}
+	if len(*seen) != 1 {
+		t.Fatalf("the store made %d calls, want one", len(*seen))
+	}
+	got := (*seen)[0]
+	if got.URL != intakeTestIntakeURL {
+		t.Errorf("the store asked %s, want the recorded address %s", got.URL, intakeTestIntakeURL)
+	}
+	if req, ok := got.Call.Body.(intake.CreateRequest); !ok || req.Scope != intake.ScopeUser || req.Name != "github-token" {
+		t.Errorf("the store sent %#v, want the caller's own scope and the name that was typed", got.Call.Body)
 	}
 }
 
@@ -1051,7 +1152,7 @@ func TestTheIntakeAddressIsNeverAMembers(t *testing.T) {
 		if err == nil || ExitCode(err) != ExitUserError {
 			t.Fatalf("a config with no credentials service answered %v (exit %d), want a refusal: there is no address to read", err, ExitCode(err))
 		}
-		if !strings.Contains(err.Error(), "no credentials service") {
+		if !strings.Contains(err.Error(), "no secrets intake address") {
 			t.Errorf("the refusal does not name what is missing: %v", err)
 		}
 		if len(*seen) != 0 {

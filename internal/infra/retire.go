@@ -205,10 +205,10 @@ func rootRetired(r *Retirement) {
 	}
 }
 
-// The registry module's prevent_destroy block, byte for byte as
-// deploy/terraform/gcp/modules/repo/registry.tf carried it before ground-rules
-// DG3: the one thing LiftRegistryPreventDestroy takes out, and the thing it
-// refuses to find more than once.
+// The registry module's prevent_destroy block, byte for byte as the
+// repository module carried it before ground-rules DG3: the one thing
+// LiftRegistryPreventDestroy takes out, and the thing it refuses to find more
+// than once.
 const registryPreventDestroy = "\n  lifecycle {\n    prevent_destroy = true\n  }\n"
 
 // LiftRegistryPreventDestroy takes that block out of the workdir's copy of the
@@ -229,14 +229,16 @@ const registryPreventDestroy = "\n  lifecycle {\n    prevent_destroy = true\n  }
 // not a file fugaro may rewrite into a different configuration. So the block
 // goes, in the workdir's copy, for the length of one apply.
 //
-// Why the workdir's copy is enough, and why nothing here is a permanent
-// change to fugaro's own tree: PrepareWorkdir rewrites the whole embedded tree
-// from the binary on every run, so the next plan of this workdir (the next
-// `fugaro update`) reads the module back as the binary carries it. The workdir
-// is the repository root's own ($XDG_STATE_HOME/fugaro/terraform/<project>/repo),
-// whose module tree no other root's apply reads, and this runs only in the
-// whole-root retirement's own flow -- a run that is destroying the registry and
-// nothing else.
+// Why the workdir's copy is enough, and why nothing here is a permanent change
+// to anything: since ground-rules UO6 the repository module is the release
+// behind's own, left in the repository root's workdir
+// ($XDG_STATE_HOME/fugaro/terraform/<project>/repo, whose tree no other root's
+// apply reads) and opened by the retirement rather than rebuilt from the
+// binary (ReuseWorkdir). The copy is therefore the very configuration the
+// state being destroyed was applied with, and it can be older than DG3 -- which
+// is exactly the case this function is for. This runs only in the whole-root
+// retirement's own flow: a run that is destroying the registry and nothing
+// else.
 //
 // It refuses rather than guesses: a copy that carries the block more than once
 // is not the tree this function knows, and dropping "whichever lifecycle block

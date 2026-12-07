@@ -106,6 +106,177 @@ func rawStateNode(t *testing.T, f *budgetFixture) []byte {
 	return raw
 }
 
+// shardPathOf is one of the nodes beside the state node, built by the package
+// that owns the path rather than spelled here.
+func shardPathOf(t *testing.T, shard orchestrator.Shard) string {
+	t.Helper()
+	if shard == orchestrator.ShardBacklog {
+		return orchestratorPath(t, orchestrator.BacklogNode)
+	}
+	plan, ok := strings.CutPrefix(string(shard), orchestrator.PlansNode+"/")
+	if !ok {
+		t.Fatalf("%q is not one of the nodes beside the state node", shard)
+	}
+	return planImportPath(t, plan)
+}
+
+// seedShardOverTarget writes a document this release would refuse to publish at
+// one of the nodes beside the state node, under the path that node's own reader
+// uses: the same corner a plan node really grew into on the live project.
+func seedShardOverTarget(t *testing.T, f *budgetFixture, shard orchestrator.Shard, s orchestrator.State) orchestrator.State {
+	t.Helper()
+	raw, err := json.Marshal(s.Clone())
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.db.Set(shardPathOf(t, shard), json.RawMessage(raw))
+	return s
+}
+
+// storedShardState reads one of the nodes beside the state node back the way
+// the CLI reads it.
+func storedShardState(t *testing.T, f *budgetFixture, shard orchestrator.Shard) orchestrator.State {
+	t.Helper()
+	v := f.db.Value(shardPathOf(t, shard))
+	if v == nil {
+		t.Fatalf("the %q node is not written", shard)
+	}
+	raw, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := orchestrator.DecodeState(raw)
+	if err != nil {
+		t.Fatalf("reading the %q node back: %v", shard, err)
+	}
+	return s
+}
+
+// TestOrchestratorCompactAPlanNodeByName: --plan compacts the plan's own node —
+// the node a plan's items live in and the one a full project really fills — and
+// names it in the line, because a person reading the state node's bytes would
+// look at the wrong document.
+func TestOrchestratorCompactAPlanNodeByName(t *testing.T) {
+	const plan = "job-model"
+	f := newOrchestratorFixture(t)
+	seedShardOverTarget(t, f, orchestrator.PlanShard(plan), overTargetState(t, 100))
+
+	out, _, err := runOrchestrator(t, "", "orchestrator", "compact", "--plan", plan)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if !strings.Contains(out, plan) {
+		t.Errorf("the compaction does not name the node it compacted:\n%s", out)
+	}
+	after := storedShardState(t, f, orchestrator.PlanShard(plan))
+	if orchestrator.OverCap(after) {
+		t.Errorf("the plan node is still over its target after the compaction")
+	}
+	if len(after.Decisions) != 0 {
+		t.Errorf("the lapsed questions survived the plan node's compaction: %d decision(s)", len(after.Decisions))
+	}
+	if v := f.db.Value(orchestratorPath(t, orchestrator.StateNode)); v != nil {
+		t.Errorf("compacting the plan node wrote the state node too")
+	}
+	// The audit line's subject is the plan's own name: the log refuses a subject
+	// carrying `/`, so the path would have been refused and the write would have
+	// been reported as unaudited.
+	events, _, err := runOrchestrator(t, "", "orchestrator", "events", "--json")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, events)
+	}
+	var log struct {
+		Events []orchestrator.Entry `json:"events"`
+	}
+	if err := json.Unmarshal([]byte(events), &log); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, e := range log.Events {
+		if e.Subject == plan && strings.HasPrefix(e.Transition, "compacted-") {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("the plan node's compaction left no audit line under the plan's name; the log is %+v", log.Events)
+	}
+}
+
+// TestOrchestratorCompactTheBacklogNode: --backlog compacts the standing
+// backlog's node and names it `backlog`.
+func TestOrchestratorCompactTheBacklogNode(t *testing.T) {
+	f := newOrchestratorFixture(t)
+	seedShardOverTarget(t, f, orchestrator.ShardBacklog, overTargetState(t, 100))
+
+	out, _, err := runOrchestrator(t, "", "orchestrator", "compact", "--backlog")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if !strings.Contains(out, "backlog") {
+		t.Errorf("the compaction does not name the backlog node:\n%s", out)
+	}
+	if after := storedShardState(t, f, orchestrator.ShardBacklog); orchestrator.OverCap(after) {
+		t.Errorf("the backlog node is still over its target after the compaction")
+	}
+	if v := f.db.Value(orchestratorPath(t, orchestrator.StateNode)); v != nil {
+		t.Errorf("compacting the backlog node wrote the state node too")
+	}
+}
+
+// TestOrchestratorCompactRefusesTwoNodes: --plan and --backlog name two
+// different nodes, so giving both is refused rather than silently resolved to
+// one of them — and the refusal comes before the write, so it costs nothing.
+func TestOrchestratorCompactRefusesTwoNodes(t *testing.T) {
+	const plan = "job-model"
+	f := newOrchestratorFixture(t)
+	seedShardOverTarget(t, f, orchestrator.PlanShard(plan), overTargetState(t, 100))
+
+	out, _, err := runOrchestrator(t, "", "orchestrator", "compact", "--plan", plan, "--backlog")
+	if err == nil {
+		t.Fatalf("a compaction naming two nodes was accepted:\n%s", out)
+	}
+	if !strings.Contains(err.Error(), "--plan and --backlog") || !strings.Contains(err.Error(), "give one of them") {
+		t.Errorf("the refusal does not name the two flags and what to do: %v", err)
+	}
+	// The node is over its target and so has no reader in this package, so the
+	// revision is read off the document the database holds.
+	var got struct {
+		Rev int64 `json:"rev"`
+	}
+	raw, err := json.Marshal(f.db.Value(shardPathOf(t, orchestrator.PlanShard(plan))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Rev != 7 {
+		t.Errorf("a refused compaction moved the plan node to revision %d", got.Rev)
+	}
+}
+
+// TestOrchestratorCompactJsonNamesTheNode: a consumer that dropped the node
+// would read a plan node's report as the state node's, so the document carries
+// it.
+func TestOrchestratorCompactJsonNamesTheNode(t *testing.T) {
+	const plan = "job-model"
+	f := newOrchestratorFixture(t)
+	seedShardOverTarget(t, f, orchestrator.PlanShard(plan), overTargetState(t, 100))
+
+	out, _, err := runOrchestrator(t, "", "orchestrator", "compact", "--plan", plan, "--json")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	orchestratorDocMatchesSchema(t, out)
+	var doc orchestratorCompactDoc
+	if err := json.Unmarshal([]byte(out), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc.Node != plan || doc.Kind != "compact" || doc.Rev == nil {
+		t.Errorf("the document is %+v, and it names the node it acted on", doc)
+	}
+}
+
 // TestOrchestratorCompactDryRunWritesNothing: --dry-run reports what a
 // compaction would drop and leaves the node exactly as it read it, revision
 // included.

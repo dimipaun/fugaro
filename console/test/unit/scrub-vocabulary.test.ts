@@ -555,7 +555,7 @@ describe('the scrub: the keys the live run shapes write', () => {
     // the instant the orchestrator resumes the chain at (`JSONFinished`'s own
     // key, a stamp like `waiting_until` above) and the run that did resume it
     // (a run id, invented as this fixture's other run ids are).
-    resume_at: RESUMED_AT, resumed_by: '20260301-140000-ee09',
+    resume_at: RESUMED_AT, resumed_by: '20260301-140000-ee09', pause_reason: 'x-reason',
     // CLI 0.23.0 (rigor-modes plan T1.7): the mode a live run resolved and
     // the layer that decided it, both words of the CLI's own tables.
     mode: 'pro', from: 'repo',

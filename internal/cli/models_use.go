@@ -633,10 +633,11 @@ func modelsUseModelCheck(lc *localcfg.Config, launch modelsUseLaunch, target set
 // modelsUseTableCheck is the project's routing table's own answer about one pin:
 // the model must be one the resolver reaches, because a model no entry of the
 // table matches is one no run can send (R1, R2, R22) and a pattern written twice
-// is the resolver's own refusal (D3172). The sentence is RT3's, so it names the
-// fix `fugaro routing set` writes, and it is the same one `fugaro validate`
-// prints and the run's own gate refuses at (chainRoutingGate makes the same
-// call).
+// is the resolver's own refusal (D3172). The sentence is RT3's — the same one
+// `fugaro validate` prints and the run's own gate refuses at (chainRoutingGate
+// makes the same call) — and the fix it names is the one command that writes the
+// entry: `fugaro models add <id>` where the built-in catalog prices the model,
+// otherwise `fugaro routing set` (modelsUseRoutingFix).
 //
 // Only the model's own answer is refused here. The chain problems of an entry —
 // an empty chain, a source naming a pool the project does not declare — are the
@@ -653,10 +654,29 @@ func modelsUseTableCheck(lc *localcfg.Config, scope modelsUseScope, id string) e
 	problems, _ := modelRoutingProblems(lc, scope.repos, []string{id})
 	for _, p := range problems {
 		if p.Code == routing.CodeNoEntry || p.Code == routing.CodeTwinPattern {
-			return userErr("model_routing: %s", oneLine(p.Message))
+			return userErr("model_routing: %s", modelsUseRoutingFix(oneLine(p.Message), id))
 		}
 	}
 	return nil
+}
+
+// modelsUseRoutingFix points a no-entry refusal at the one command that writes
+// the entry it asks for. Where the built-in catalog prices the model, that
+// command is `fugaro models add <id>`: it is the one a person who wants the
+// model runs, and it writes the route, the claim, the price, the allow-list
+// entry and the entry together — the four-command detour R22 was written about.
+// Everywhere else RT3's own sentence stands: `fugaro routing set` writes an
+// entry, and nothing else does.
+//
+// The sentence is RT3's and the fix is not worded twice, so the substitution is
+// guarded on the words it carries: a message that no longer ends with the
+// `routing set` pointer is returned as it came rather than half-rewritten.
+func modelsUseRoutingFix(msg, id string) string {
+	if modelsAddRefuseID(id) != nil || !modelsAddCatalogPrices(id) {
+		return msg
+	}
+	from := fmt.Sprintf("(`fugaro routing set %s <source>...`)", id)
+	return strings.Replace(msg, from, fmt.Sprintf("(`fugaro models add %s`)", id), 1)
 }
 
 // modelsUseAgent is the agent block the checks are asked about: a copy with the

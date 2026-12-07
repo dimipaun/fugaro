@@ -53,16 +53,18 @@ var secretReaderExceptions = []struct {
 	{
 		id: "E3",
 		keys: []string{
-			"deploy/terraform/gcp/modules/repo/build.tf google_secret_manager_secret_iam_member.build",
-			"deploy/terraform/gcp/modules/repo/check.tf google_cloud_run_v2_job.check",
 			// B6 moved the catalog build onto the project's build identity,
 			// and the identity then held one secretAccessor per repository
 			// whose catalog entries this project builds, exactly the reach the
-			// per-repository build account's row above carries and nothing
+			// per-repository build account's row carried and nothing
 			// wider (never the project). IS8 took that accessor out again
 			// (D3330): a catalog entry's build mounts no secret of its own and
 			// asks the credentials service for the git credential it clones
 			// with, so the identity reads none.
+			//
+			// The per-repository build account's own two keys
+			// (modules/repo/build.tf's build accessor and modules/repo/check.tf's
+			// check job) went with ground-rules UO6, which deleted the module.
 			"images/derived/cloudbuild.yaml",
 		},
 	},
@@ -101,7 +103,9 @@ var secretReaderExceptions = []struct {
 	{
 		id: "E9",
 		keys: []string{
-			"deploy/terraform/gcp/modules/repo/secrets.tf google_secret_manager_secret_iam_member.operator",
+			// The repository module's own operator grant went with ground-rules
+			// UO6, which deleted modules/repo/secrets.tf: the installation's
+			// project-wide containers are the only ones left to grant on.
 			"deploy/terraform/gcp/modules/installation/secrets.tf google_secret_manager_secret_iam_member.operator",
 		},
 	},
@@ -1059,15 +1063,15 @@ func scanGoFile(rel, src string) []string {
 // still mount).
 
 // runJobModules are the module directories a RUN JOB is defined in (D3321): a
-// repository's workflow job, a shared project job, and the repository's own
-// build and check jobs. An installation SERVICE — the coordinator, the licence
-// renewal, the orchestrator, the voice hop — is not a run job: it is long-lived
-// infrastructure of the installation's own, and the classes it reads are its
-// own rows in secret-readers.md.
+// repository's workflow job and a shared project job. An installation SERVICE —
+// the coordinator, the licence renewal, the orchestrator, the voice hop — is not
+// a run job: it is long-lived infrastructure of the installation's own, and the
+// classes it reads are its own rows in secret-readers.md. The repository's own
+// build and check jobs were the third entry until ground-rules UO6 deleted
+// modules/repo with the repository root that defined them.
 var runJobModules = []string{
 	"deploy/terraform/gcp/modules/workflow",
 	"deploy/terraform/gcp/modules/project",
-	"deploy/terraform/gcp/modules/repo",
 }
 
 // runJobWorkflowModule is the module the flip emptied: its job's mounts are
@@ -1079,10 +1083,12 @@ var runJobWorkflowModule = "deploy/terraform/gcp/modules/workflow"
 // runJobMountClassTokens are T3's two classes in the tree's own spelling. The
 // workflow-secret class is the one IS6's flip took off every job spec, which
 // modules/workflow/sa.tf reads as local.vault_secret_names; the build-secret
-// class is the one modules/repo/build.tf drops as local.build_mounts_served
-// over var.repo.build_secrets (D2077). A mount may reach either only to EXCLUDE
-// it — every drop in this tree is written as `!( ... )`, see ungatedClassRef —
-// so a reference outside an exclusion is a mount that admits the class.
+// class was the one modules/repo/build.tf dropped as local.build_mounts_served
+// over var.repo.build_secrets (D2077), and ground-rules UO6 deleted that module
+// — the name is kept because Go's own spec still carries the tfvars key. A
+// mount may reach either only to EXCLUDE it — every drop in this tree is
+// written as `!( ... )`, see ungatedClassRef — so a reference outside an
+// exclusion is a mount that admits the class.
 var runJobMountClassTokens = []string{"vault_secret_names", "build_secrets"}
 
 // runJobMountUntilRows are T1's until-rows, and the whole of what this rule

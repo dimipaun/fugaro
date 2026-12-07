@@ -497,6 +497,59 @@ func TestWaitBeyondTimeoutHalts(t *testing.T) {
 	assertStoredRecordValidates(t, h.store)
 }
 
+// TestNoCredentialHaltNamesTheMembersThePoolSkipped is the 2026-12-06
+// incident's red step on the runner's side. The service answered that the
+// chain was spent and that the run should end; the halt's cause named only the
+// credential whose usage window was spent, so the operator waited on that
+// window — while the pool member that had been dropped for the repository,
+// which no reset frees, was named nowhere a person reads.
+//
+// The answer's tried list is what names it, and the halt carries every member
+// the service dropped for a reason exhaustion does not explain, one clause
+// each, beside the cause the service gave for the call's own exhaustion.
+func TestNoCredentialHaltNamesTheMembersThePoolSkipped(t *testing.T) {
+	h := newHarness(t, "", nil)
+	handle := watchRun(t)
+	runner.SetCredsWait(t, func(ctx context.Context, d time.Duration) error {
+		t.Errorf("the runner waited %s; the answer said to end the run rather than wait", d)
+		return nil
+	})
+	halted := func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
+		handle().ServiceAnswer(gateway.ServiceAnswer{Exhausted: &gateway.Exhausted{
+			ResetAt: time.Now().Add(3 * time.Hour),
+			Action:  string(runstore.ActionHalt),
+			Why:     "bmb: the subscription's usage limit (429, reset from the mark)",
+			Tried: []gateway.Tried{
+				{Name: "belong", Tier: gateway.TierA, Reason: "not_admitted"},
+				{Name: "bmb", Tier: gateway.TierA, Reason: "exhausted"},
+			},
+		}})
+		<-ctx.Done() // the answer ends the stage
+		return initOnly(t, req.SessionID), ctx.Err()
+	}
+	rec, err := h.run(t, halted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.Status != runstore.StatusHalted || rec.Halt == nil || rec.Halt.Reason != runstore.HaltNoCredential {
+		t.Fatalf("rec = %+v, halt = %+v; want a halted run with reason %q", rec, rec.Halt, runstore.HaltNoCredential)
+	}
+	for _, want := range []string{
+		"belong: not admitted: the account's allow_repos does not list this repository",
+		"bmb: the subscription's usage limit",
+	} {
+		if !strings.Contains(rec.Halt.Detail, want) {
+			t.Errorf("the halt's detail lacks %q: %q", want, rec.Halt.Detail)
+		}
+	}
+	// The exhausted member's own reason is the service's cause and is named
+	// once: repeating it as a skipped member would say the same thing twice.
+	if n := strings.Count(rec.Halt.Detail, "bmb"); n != 1 {
+		t.Errorf("the halt's detail names bmb %d times, want once: %q", n, rec.Halt.Detail)
+	}
+	assertStoredRecordValidates(t, h.store)
+}
+
 // TestHaltDuringTheInterruptedStageStopsTheWaitBeforeItStarts: a halt
 // recorded between the stage's own halt check and the wait — a kill switch,
 // a cap or the backend's grace, all of them other goroutines — must end the

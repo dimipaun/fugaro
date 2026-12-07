@@ -5485,12 +5485,51 @@ func unservedProfileFix(ctx context.Context, env *cloudEnv, spec *task.Spec) str
 //   - Launch. Only a definitive refusal (backend.ErrRejected) releases our
 //     claim; after an ambiguous error the execution may exist, so the claim
 //     stays until it goes stale, by which time the runner's result.json says
-//     whether it started.
+//     whether it started. A RESUME that failed before the backend started
+//     nothing at all, and releases both its claim and the task it wrote: see
+//     the defer at the head of the function.
 //
 // file:// buckets are single-user: fileblob's IfNotExist is not atomic.
-func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec, now time.Time) (launchResult, error) {
+func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec, now time.Time) (res launchResult, err error) {
 	s := runstore.Open(env.bucket.Bucket, slug, spec.RunID)
-	res := launchResult{Run: slug + "/" + spec.RunID, Repo: spec.Repo, RunID: spec.RunID, Branch: "fugaro/" + spec.RunID,
+	// Whether this launch reached the backend at all, which is set at the one
+	// call that can leave an execution behind (below). Everything before it
+	// started nothing — the claim was not won, a gate refused, the slip the
+	// resume asked for was not granted — and the defer below reads it: a
+	// RESUME that started nothing leaves no task behind.
+	//
+	// The task is what the whole tree reads a resume from: the run that
+	// continues a pause is the run whose task names it under `resumes`
+	// (resumersOf, the daemon's own reader), so a task left by a resume that
+	// never started reads as a resumed pause — the tick skips it for ever
+	// (duePauses) and doctor and update stop naming it, which is exactly the
+	// stranding a resume exists to end. An ORDINARY launch's task stays where a
+	// refusal leaves it, because it is what `fugaro run --retry` reads back, and
+	// it names no pause for anything to be misread from.
+	atBackend := false
+	// holder is the claim this launch takes, empty until it takes one: the
+	// cleanup below releases it with the task, so that a resume that started
+	// nothing leaves no run of the tree at all — the claim alone would be a
+	// row in `runs ls` for a run nobody will ever launch.
+	holder := ""
+	defer func() {
+		if err == nil || atBackend || spec.Resumes == "" {
+			return
+		}
+		// DeleteFile detaches the context itself: the launch's own may already
+		// be cancelled by the failure this is cleaning up after.
+		if derr := s.DeleteFile(ctx, "task.json"); derr != nil {
+			fmt.Fprintf(launchWarn, "warning: the resume of %s started no run and its task could not be removed, so the pause reads as resumed until it is resumed again: %s\n",
+				task.ShortRun(oneLine(spec.Resumes)), oneLine(derr.Error()))
+		}
+		// The claim goes with the task, and only one this launch still holds:
+		// releaseClaim reads the holder back out of the object, so a claim
+		// somebody else took over in the meantime is left to them.
+		rctx, rcancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		releaseClaim(rctx, env, s, holder)
+		rcancel()
+	}()
+	res = launchResult{Run: slug + "/" + spec.RunID, Repo: spec.Repo, RunID: spec.RunID, Branch: "fugaro/" + spec.RunID,
 		PR: spec.PR, PreviousRun: spec.PreviousRun}
 	if spec.Branch != "" {
 		res.Branch = spec.Branch
@@ -5618,7 +5657,7 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 		return res, err
 	}
 	hook(launchHooks.beforeClaim)
-	holder := claimHolder()
+	holder = claimHolder()
 	for round := 0; ; round++ {
 		won, other, err := takeClaim(ctx, env, s, holder, now)
 		if err != nil {
@@ -5782,7 +5821,12 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 		// account the grant named (slipIsThisRuns, D1937), so a slip naming
 		// another account is one the run can never claim.
 		if url, ok := credentialsServiceURLOf(lspec.Env); ok {
-			lspec.Env = append(lspec.Env, runSlipEnv(hctx, env, spec, slug, account, url)...)
+			slipEnv, err := runSlipEnv(hctx, env, spec, slug, account, url)
+			if err != nil {
+				cancel()
+				return res, err
+			}
+			lspec.Env = append(lspec.Env, slipEnv...)
 		}
 		// The person's own token at the workspace (D3141, D3142, R8): asked for
 		// where this repository's own route record says the workspace serves its
@@ -5820,6 +5864,10 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	// (envSlip), and the runner registers it with its redactor at bootstrap
 	// (internal/runner's BackendFromEnv).
 	lspec.Env = append(lspec.Env, identitywire.TicketEnv+"="+ticket.value)
+	// From here an execution may exist even where the call fails (the unknown
+	// answers below), so a task this launch wrote is the run's own from now on:
+	// the defer at the head of this function reads this flag.
+	atBackend = true
 	ref, err := env.be.Launch(lctx, lspec)
 	cancel()
 	// A backend error may quote the request it was given, and this launch's
@@ -6200,7 +6248,7 @@ func slipGrantOverService(ctx context.Context, serviceURL string, req credsvc.Sl
 		return credsvc.SlipGrantResponse{}, errors.New("the grant call's request could not be built")
 	}
 	resp, err := personMintDo(ctx, identity, func(ctx context.Context, token string) (*http.Response, error) {
-		hreq, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(serviceURL, "/")+credsvc.SlipPath, bytes.NewReader(body))
+		hreq, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(serviceURL, "/")+runSlipRoute(req), bytes.NewReader(body))
 		if err != nil {
 			return nil, errors.New("the grant call's request could not be built")
 		}
@@ -6217,6 +6265,16 @@ func slipGrantOverService(ctx context.Context, serviceURL string, req credsvc.Sl
 	if slipRouteAbsent(resp.StatusCode) {
 		return credsvc.SlipGrantResponse{}, fmt.Errorf("%w: the service answered %d", errSlipRouteAbsent, resp.StatusCode)
 	}
+	if resp.StatusCode == credsvc.StatusPauseAlreadyResumed {
+		// The resume route's answer to a pause that is already resumed: a
+		// resume — the daemon's tick, or this launcher's own a moment ago — took
+		// the once-only mark first. It is the one refusal of that route a caller
+		// acts on differently, and the value the daemon's pass reads as the
+		// pause being on its way (orchestrator.ErrPauseAlreadyResumed), so it is
+		// not read as the refusal below. It reaches a person through the fatal
+		// sentence the resume's own launch wraps it in (runSlipEnv).
+		return credsvc.SlipGrantResponse{}, fmt.Errorf("%w: the installation's credentials service answered %d", orchestrator.ErrPauseAlreadyResumed, resp.StatusCode)
+	}
 	if resp.StatusCode != http.StatusOK {
 		return credsvc.SlipGrantResponse{}, fmt.Errorf("the installation's credentials service refused the grant call (%d)", resp.StatusCode)
 	}
@@ -6232,6 +6290,23 @@ func slipGrantOverService(ctx context.Context, serviceURL string, req credsvc.Sl
 		return credsvc.SlipGrantResponse{}, errors.New("the credentials service's answer is not a grant's")
 	}
 	return ans, nil
+}
+
+// runSlipRoute is the route one grant ask goes to: a resume's ask knocks on the
+// manual resume route, which is the launcher classes' own door for continuing a
+// pause, and every other ask on the grant route it has always used.
+//
+// The daemon's resume and a launcher's hand resume both name `resumes` and both
+// reach the same route, where the service tells the two apart by the class of the
+// identity each presents (resumeGrant): the daemon is judged by its class and the
+// record, a launcher by the record's own launcher and nothing else. Splitting the
+// path here rather than at the service keeps the grant route's shape unchanged
+// for every launch that is not a resume.
+func runSlipRoute(req credsvc.SlipGrantRequest) string {
+	if req.Resumes != "" {
+		return credsvc.PauseResumePath
+	}
+	return credsvc.SlipPath
 }
 
 // slipClient is the client the grant call is made with: it never follows a
@@ -6290,7 +6365,7 @@ func checkSlipServiceURL(raw string) error {
 // JOB's own account and not the repository's, because the claim is checked
 // against it and a slip named for any other account is one this run can never
 // claim.
-func runSlipEnv(ctx context.Context, env *cloudEnv, spec *task.Spec, slug, account, serviceURL string) []string {
+func runSlipEnv(ctx context.Context, env *cloudEnv, spec *task.Spec, slug, account, serviceURL string) ([]string, error) {
 	names, why := slipCredentialNames(ctx, env, spec)
 	if why != "" {
 		// No slip rather than a slip that names less than the run will ask
@@ -6299,7 +6374,7 @@ func runSlipEnv(ctx context.Context, env *cloudEnv, spec *task.Spec, slug, accou
 		// call with no way back, where no slip at all is exactly the run this
 		// launcher started before the slip existed.
 		fmt.Fprintf(launchWarn, "warning: this run starts without a slip, because %s: a slip must name every credential the run will ask for, and one that named fewer would be a call refused with no way back (R9)\n", oneLine(why))
-		return nil
+		return nil, nil
 	}
 	req := credsvc.SlipGrantRequest{
 		Slug: slug,
@@ -6310,6 +6385,10 @@ func runSlipEnv(ctx context.Context, env *cloudEnv, spec *task.Spec, slug, accou
 		Account:           account,
 		Credentials:       names,
 		MaxRuntimeSeconds: int64(slipRunTime(spec) / time.Second),
+		// The pause this run continues, for the run that continues one and for
+		// no other: the slip route's own member (runSlipRoute), and what makes
+		// the grant a resume's rather than an ordinary launch's.
+		Resumes: spec.Resumes,
 	}
 	// The sources the run's models can reach by the project's table (R4, D3171):
 	// what the walk serves this run from, and a positive list — a grant that
@@ -6329,22 +6408,39 @@ func runSlipEnv(ctx context.Context, env *cloudEnv, spec *task.Spec, slug, accou
 	sctx, cancel := context.WithTimeout(ctx, slipGrantTimeout)
 	defer cancel()
 	ans, err := slipGrant(sctx, serviceURL, req)
-	switch {
-	case errors.Is(err, errSlipRouteAbsent):
-		return nil
-	case err != nil:
-		fmt.Fprintf(launchWarn, "warning: this run's slip was not granted, so the run starts without one and a credential that only a slip serves is refused at the call: %s\n", oneLine(err.Error()))
-		return nil
-	}
-	if !slipIDUsable(ans.Slip) {
-		fmt.Fprintf(launchWarn, "warning: the installation's credentials service answered the grant call with no usable slip id, so this run starts without a slip and a credential that only a slip serves is refused at the call\n")
-		return nil
+	if spec.Resumes == "" {
+		// An ordinary launch's slip is never fatal: the run is the one this
+		// launcher started before the slip existed, and every way this call can
+		// go wrong is a warning that names its own cause.
+		switch {
+		case errors.Is(err, errSlipRouteAbsent):
+			return nil, nil
+		case err != nil:
+			fmt.Fprintf(launchWarn, "warning: this run's slip was not granted, so the run starts without one and a credential that only a slip serves is refused at the call: %s\n", oneLine(err.Error()))
+			return nil, nil
+		case !slipIDUsable(ans.Slip):
+			fmt.Fprintf(launchWarn, "warning: the installation's credentials service answered the grant call with no usable slip id, so this run starts without a slip and a credential that only a slip serves is refused at the call\n")
+			return nil, nil
+		}
+	} else {
+		// A RESUME'S slip is not quiet, and the difference is the whole point:
+		// the once-only mark the service takes before it writes the slip is what
+		// keeps the orchestrator's tick and a manual resume from both winning,
+		// so a refusal here means this run must NOT start. Starting it without a
+		// slip would be a second run of one chain, drawing no credential the
+		// chain pays for.
+		switch {
+		case err != nil:
+			return nil, fmt.Errorf("the slip that continues the pause %s was not granted, so this run is not started: %w", task.ShortRun(oneLine(spec.Resumes)), err)
+		case !slipIDUsable(ans.Slip):
+			return nil, fmt.Errorf("the credentials service answered the resume's grant call with no usable slip id, so the run that continues the pause %s is not started", task.ShortRun(oneLine(spec.Resumes)))
+		}
 	}
 	if ans.MaxRuntimeSeconds < req.MaxRuntimeSeconds {
 		fmt.Fprintf(launchWarn, "warning: the slip this run was granted is served for %s and the run may live for %s: the service stops issuing at the slip's end, and a credential the run still needs after it is refused\n",
 			(time.Duration(ans.MaxRuntimeSeconds) * time.Second).String(), slipRunTime(spec).String())
 	}
-	return []string{envSlip + "=" + ans.Slip}
+	return []string{envSlip + "=" + ans.Slip}, nil
 }
 
 // slipCredentialNames are the credentials the run's slip asks the service to
