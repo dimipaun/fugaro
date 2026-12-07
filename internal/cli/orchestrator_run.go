@@ -348,6 +348,37 @@ func (s syncWriter) Write(p []byte) (int, error) {
 	return s.w.Write(p)
 }
 
+// errLeaseHeld is "another daemon holds this project's lease", as a caller can
+// match it with errors.Is. The sentence a person reads carries the holder and
+// when it last beat — the two facts a person who started a second daemon by hand
+// needs — and the beat is exactly what a supervisor must not keep in a dedup key:
+// it moves every cycle, so keying on the sentence would print the line every
+// cycle (orchestrator_all.go's warnf, and the standby case it names).
+var errLeaseHeld = errors.New("another daemon holds this project's lease")
+
+// leaseHeld is that condition as the daemon reports it: exit 1 with the sentence
+// a person at a terminal needs, which is the advice to stop one of the two. The
+// supervisor says its own line for the condition instead (drive), because on
+// that door the second daemon is a standby machine rather than a mistake.
+func leaseHeld(id, holder string, at time.Time) error {
+	return &ExitError{Code: ExitUserError, Err: leaseHeldError{id: id, holder: holder, at: at}}
+}
+
+type leaseHeldError struct {
+	id     string
+	holder string
+	at     time.Time
+}
+
+func (e leaseHeldError) Error() string {
+	return fmt.Sprintf("orchestrator %s is driven by another daemon right now (holder %s, last beat %s): stop it, or wait for its lease to expire, before running this one",
+		safetext.Field(e.id), safetext.Field(e.holder), e.at.UTC().Format(time.RFC3339))
+}
+
+// Unwrap is what makes every spelling of this condition match errLeaseHeld,
+// through the ExitError above.
+func (e leaseHeldError) Unwrap() error { return errLeaseHeld }
+
 // start is the whole life of the daemon: converge nothing, learn whether an
 // update is due, take the lease, and then tick until something stops it.
 func (d *orchestratorDaemon) start(ctx context.Context) error {
@@ -370,8 +401,7 @@ func (d *orchestratorDaemon) start(ctx context.Context) error {
 		return dbErr(d.lc, err, false)
 	}
 	if !state.Held {
-		return userErr("orchestrator %s is driven by another daemon right now (holder %s, last beat %s): stop it, or wait for its lease to expire, before running this one",
-			safetext.Field(d.id), safetext.Field(state.Holder), state.At.UTC().Format(time.RFC3339))
+		return leaseHeld(d.id, state.Holder, state.At)
 	}
 	if err := d.migrate(ctx); err != nil {
 		return d.abandon(ctx, err)

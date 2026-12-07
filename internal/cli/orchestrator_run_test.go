@@ -956,6 +956,31 @@ func TestRunRefusesAnIntervalLongerThanTheLease(t *testing.T) {
 	}
 }
 
+// TestRunAllRefusesASelectedProject: --all selects no project — it discovers the
+// machine's own configs, one at a time — so the four flags that name one are
+// refused rather than ignored: a run that took `--all --config other.yaml` and
+// drove every project would be pointing this one at a config and driving
+// another, which is the selection that crash-looped the unit.
+func TestRunAllRefusesASelectedProject(t *testing.T) {
+	for _, f := range []struct{ name, value string }{
+		{"config", "/tmp/other.yaml"},
+		{"project", "acme"},
+		{"gcp-project", "acme-prod"},
+		{"region", "us-east5"},
+	} {
+		_, _, err := execute(t, "orchestrator", "run", "--all", "--"+f.name, f.value)
+		if err == nil {
+			t.Errorf("--all --%s %s was accepted", f.name, f.value)
+			continue
+		}
+		for _, want := range []string{"--all", "--" + f.name} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("--all --%s: the refusal does not name %s: %v", f.name, want, err)
+			}
+		}
+	}
+}
+
 // TestRunHoldsWhileAnUpdateIsDue: a daemon the unit runs does not exit over an
 // update being due. The unit starts it again after any exit (KeepAlive on
 // launchd, Restart=always on systemd, O9), so exiting would be the same old

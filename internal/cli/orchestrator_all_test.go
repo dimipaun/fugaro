@@ -266,3 +266,33 @@ func TestOpenBudgetForRefusesHTTP2Debug(t *testing.T) {
 		t.Fatalf("openBudgetFor err = %v, want the GODEBUG refusal before the database is opened", err)
 	}
 }
+
+// TestOrchestratorAllSaysAStandbyOnce: the lease another daemon holds is the
+// recurring per-project failure — a project two machines work on is the topology
+// the release documents — and the daemon's own sentence carries the last beat,
+// which moves every cycle. The supervisor matches the condition and says one
+// stable line, so a standby machine's log is one line rather than one per
+// interval, and it prints none of the sentence's advice, which is for a person
+// who started a second daemon by hand.
+func TestOrchestratorAllSaysAStandbyOnce(t *testing.T) {
+	r := newSupervisorRig(t)
+	r.s.once = false
+	writeProjectConfig(t, "alpha", "orchestrator_daemon: true\n")
+	beats := 0
+	r.acts["alpha"] = func(context.Context, *localcfg.Config) error {
+		beats++
+		return leaseHeld("alpha", "20261207-090000-abcd", time.Now().Add(time.Duration(beats)*time.Second))
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Millisecond)
+	defer cancel()
+	_ = r.s.run(ctx)
+	if beats < 2 {
+		t.Fatalf("the loop ran %d time(s): the test needs a second cycle to tell a stable line from the beat that moves", beats)
+	}
+	if n := strings.Count(r.warn.String(), "standing by"); n != 1 {
+		t.Errorf("the standby was said %d times in %d cycles, want once:\n%s", n, beats, r.warn.String())
+	}
+	if strings.Contains(r.warn.String(), "stop it") {
+		t.Errorf("the supervisor repeated the daemon's own sentence:\n%s", r.warn.String())
+	}
+}

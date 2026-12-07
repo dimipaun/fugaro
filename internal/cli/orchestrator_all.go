@@ -208,6 +208,13 @@ func (s *orchestratorSupervisor) stopDropped(serving map[string]bool) {
 	}
 }
 
+// standbyLine is what the supervisor says when another daemon holds a project's
+// lease. It carries no last beat and gives no advice: the beat moves every cycle,
+// and the line is deduped by its own text (warnf); and the reader is a machine
+// standing by for an id another machine's daemon is driving, not a person who
+// started a second daemon by hand.
+const standbyLine = "another daemon holds this project's lease: standing by, and the next cycle tries again"
+
 // drive runs one project's loop and contains whatever it does: a returned
 // error, a panic, or the binary moving on. It never returns an error to the
 // caller — the supervisor has no exit of its own for a project's fault, and the
@@ -227,6 +234,14 @@ func (s *orchestratorSupervisor) drive(ctx context.Context, lc *localcfg.Config)
 		// --once) is not a fault: the next cycle starts it again.
 	case errors.Is(err, errBinaryMoved):
 		s.movedOnce.Do(func() { close(s.moved) })
+	case errors.Is(err, errLeaseHeld):
+		// The standby case: another machine's daemon holds this id, which is the
+		// documented topology on a project two machines work on, and it is one
+		// cause whose line is one — so it is said here rather than by the daemon's
+		// own sentence, which carries the last beat and would be a new line every
+		// cycle. Nothing is wrong and nothing needs doing: the next cycle tries
+		// the lease again.
+		s.warnf("project "+lc.Name, "%s", standbyLine)
 	case ctx.Err() != nil:
 		// The process is stopping: the loop's own line already said why.
 	default:
