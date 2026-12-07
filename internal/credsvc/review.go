@@ -520,8 +520,8 @@ func (s *Server) pairReview(ctx context.Context, id Identity) (string, error) {
 		// refusal rather than an account name guessed from the email.
 		return "", fmt.Errorf("%w: the calling account is not one of this service's review job accounts", ErrUnverified)
 	}
-	canonical, ok := s.cfg.Repos[id.Slug]
-	if !ok || canonical == "" {
+	canonical, err := ResolveRepo(id.Repo, id.Slug, s.cfg.Repos, false)
+	if err != nil {
 		return "", fmt.Errorf("%w: the run identity's repository is not one this installation's jobs serve", ErrUnverified)
 	}
 	admitted, err := s.admittedAccounts(ctx, id, canonical)
@@ -557,8 +557,8 @@ func (s *Server) pairReview(ctx context.Context, id Identity) (string, error) {
 // nothing, which is the fail-closed answer for the class whose account proves
 // only that a profile job called.
 func (s *Server) pairProfileJob(id Identity) (string, error) {
-	canonical, ok := installationRepos(s)[id.Slug]
-	if !ok || canonical == "" {
+	canonical, err := ResolveRepo(id.Repo, id.Slug, installationRepos(s), false)
+	if err != nil {
 		return "", fmt.Errorf("%w: the run identity's repository is not one this installation's jobs serve", ErrUnverified)
 	}
 	return canonical, nil
@@ -599,8 +599,8 @@ func (s *Server) pairShared(ctx context.Context, id Identity) (string, error) {
 		// rather than a profile guessed from the email.
 		return "", fmt.Errorf("%w: the calling account is not one of this service's shared project job accounts", ErrUnverified)
 	}
-	canonical, ok := s.cfg.Repos[id.Slug]
-	if !ok || canonical == "" {
+	canonical, err := ResolveRepo(id.Repo, id.Slug, s.cfg.Repos, false)
+	if err != nil {
 		return "", fmt.Errorf("%w: the run identity's repository is not one this installation's jobs serve", ErrUnverified)
 	}
 	if !projectpolicy.AdmitRepo(sa.Repos, canonical) {

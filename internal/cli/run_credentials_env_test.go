@@ -339,10 +339,10 @@ func TestCredentialsServiceLaunchEnv(t *testing.T) {
 		want bool
 	}{
 		"a served profile, the document read": {lc: sharedJob(appOn), auth: config.AuthCascade, want: true},
-		"a served profile, an auth the service cannot serve": {
-			lc:   sharedJob(appOn),
-			auth: config.DefaultAgentAuth,
-		},
+		// A shared job is told on its profile's answer and on nothing else
+		// (D3768): the repository's own auth is no part of the question, so a
+		// `vertex` repository on a served profile is handed the address too.
+		"a served profile, a vertex repository":  {lc: sharedJob(appOn), auth: config.DefaultAgentAuth, want: true},
 		"a profile this config does not declare": {lc: optedIn, auth: config.AuthCascade},
 		"no service to hand":                     {lc: &localcfg.Config{}, auth: config.AuthCascade},
 	} {

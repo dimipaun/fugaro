@@ -29,6 +29,10 @@
 #     (`mobile/src/jobs/heartbeat.js`). Switching, the wake word, pairing and the roles are
 #     mobile plan Phase 6, approved and unbuilt — `fugaro pair` does not exist, and the roles
 #     are a field on a device node nothing mints yet (`docs/mobile-auth/` is plan-only).
+#   - **planned** — identity sign-in and the synced paired list, the two rows the mobile
+#     identity plan adds (D2798, F2 and F15). The identity project is a runtime dependency of
+#     pairing and new-device restore, and the synced list — opaque ids and endpoints — is what
+#     a new phone restores from; both are the plan's, approved and unbuilt.
 #
 # **The voice rows are on-device only** (D242): the wake word's own row says where the
 # listening and the recognition happen, and it names no speech service — the local/remote
@@ -54,3 +58,7 @@ claims:
     text: "Pairing with a QR scan instead of a typed project id."
   - state: planned
     text: "Three roles — viewer, operator and admin — so a phone can hold less than the whole installation."
+  - state: planned
+    text: "Sign in with your own identity: pairing and restore depend on the app's identity project."
+  - state: planned
+    text: "A synced list of your paired projects — opaque ids and endpoints — so a new phone restores them."

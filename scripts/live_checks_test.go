@@ -936,8 +936,6 @@ var liveCheckScripts = []struct {
 	{"check-760-runs-ls-speed.sh", "check-760-runs-ls-speed_test.sh"},
 	{"check790.sh", "check790_test.sh"},
 	{"check791.sh", "check791_test.sh"},
-	{"check810.sh", "check810_test.sh"},
-	{"check811.sh", "check811_test.sh"},
 	{"check-830.sh", "check-830_test.sh"},
 	{"check-831.sh", "check-831_test.sh"},
 	{"check-840.sh", "check-840_test.sh"},

@@ -736,6 +736,12 @@ func (r *rend) finishedRow(run RunRow, selected bool, ending string) string {
 		cur = r.g.cur
 	}
 	word, c := strings.ToUpper(run.Stage), ""
+	// A pause a launcher asked for is drawn as one: the word PAUSED alone is
+	// the one a refused credential ended, and the two are different things for
+	// an owner to do about (PauseReason).
+	if run.Paused && run.PauseReason != "" {
+		word += " (" + strings.ToUpper(run.PauseReason) + ")"
+	}
 	if run.Failed {
 		c = cBad
 	}

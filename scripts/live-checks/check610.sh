@@ -29,9 +29,8 @@
 #     EVERY workflow's `checkout` is `baked` (config.CheckoutBaked; a `clone` or
 #     `shared` workflow clones at launch and is a different job), the file carries
 #     no `profiles:` key at all (a project's profiles are the owner's, written in
-#     the project's config and published, never in a repository's file), and the
-#     `agent.auth` the review's model calls are authenticated with is read here for
-#     U3. A baked, profile-less repository is the case this check exists for: it
+#     the project's config and published, never in a repository's file). A baked,
+#     profile-less repository is the case this check exists for: it
 #     resolves no shared coding job, so the launch has to reach the review-only job
 #     instead of refusing;
 #   * the published policy (`fugaro project policy show --json`): it carries NO
@@ -240,7 +239,6 @@ REGION=""
 ACCOUNT=""
 REPO=""
 BASE_IMAGE=""
-AUTH=""
 # IMPLICIT_JOB and IMPLICIT_BITBUCKET_JOB are the two derived constants assigned in
 # the inputs block below (nothing here computes them); IMPLICIT_IMAGE is what the job
 # list answers for the one of them that is deployed.
@@ -415,9 +413,8 @@ doctor  argv: a `fugaro doctor --json` document. Prints the installation's name,
         GCP project, its region and the base image its local config records
         (project.base_images.base, localcfg.BaseImages[config.BaseKind] — the image
         a review-only job is deployed with).
-config  argv: a `fugaro config show --json` document. Prints the `agent.auth` the
-        checkout resolves (U3's first reading) and, for every workflow, the
-        `checkout` kind it resolves to — `checkout=` as a sorted `name=kind` list
+config  argv: a `fugaro config show --json` document. Prints, for every workflow,
+        the `checkout` kind it resolves to — `checkout=` as a sorted `name=kind` list
         and `nonbaked=` naming the workflows that are NOT `baked` (an absent key is
         the baked default, config's own defaulting).
 policy  argv: the `fugaro project policy show --json` document, a repository and its
@@ -630,18 +627,14 @@ elif cmd == "doctor":
 elif cmd == "config":
     doc = load(sys.argv[2]) or {}
     values = doc.get("values") or []
-    auth = ""
     checkouts = {}
     if isinstance(values, list):
         for v in values:
             if not isinstance(v, dict):
                 continue
             p = v.get("path") or ""
-            if p == "agent.auth":
-                auth = v.get("value")
             if p.startswith("workflows.") and p.endswith(".checkout"):
                 checkouts[p[len("workflows."):-len(".checkout")]] = v.get("value")
-    print("auth=%s" % word(auth, 40))
     print("workflows=%d" % len(checkouts))
     print("checkout=%s" % text(",".join(
         "%s=%s" % (n, w if isinstance(w, str) and w else "(default)")
@@ -1021,7 +1014,6 @@ step_config() {
     CONFIG_STOP=yes
     return 0
   fi
-  AUTH=$(field "$SCRATCH/config.txt" auth)
   local n nonbaked workflows
   n=$(field "$SCRATCH/config.txt" workflows)
   nonbaked=$(field "$SCRATCH/config.txt" nonbaked)
@@ -1036,10 +1028,7 @@ step_config() {
     CONFIG_STOP=yes
     return 0
   fi
-  case "$AUTH" in
-  - | '') AUTH="" ;;
-  esac
-  fact config PASS "${REPO}'s own fugaro.yaml carries no \`profiles:\` key and every one of its ${n} workflow(s) resolves checkout 'baked' (${workflows}) — config.CheckoutBaked, the derived image holding a clone the runner moves into place — and agent.auth resolves '${AUTH:-<none>}' (U3's first reading). A baked, profile-less repository is the case this check exists for: it resolves NO shared coding job, so a review of it has to reach the installation's implicit review-only job instead of being refused. A clone or shared workflow would be a different path, which is why one is not measured here"
+  fact config PASS "${REPO}'s own fugaro.yaml carries no \`profiles:\` key and every one of its ${n} workflow(s) resolves checkout 'baked' (${workflows}) — config.CheckoutBaked, the derived image holding a clone the runner moves into place. A baked, profile-less repository is the case this check exists for: it resolves NO shared coding job, so a review of it has to reach the installation's implicit review-only job instead of being refused. A clone or shared workflow would be a different path, which is why one is not measured here"
 }
 
 # step_policy: the project half of the premise, and U2's own evidence. The project
@@ -1504,22 +1493,9 @@ answer_u2() {
   fi
 }
 
-# answer_u3: the default account when the project's auth is an API key or Vertex —
-# the checkout's auth, the service's own credential name and the artifact's reviewer
-# account, all three read.
+# answer_u3: the default account a review runs as — the service's own credential
+# name and the artifact's reviewer account, both read.
 answer_u3() {
-  case "$AUTH" in
-  vertex | api-key) ;;
-  # The reader prints `-` for an auth the checkout does not resolve at all.
-  "" | -)
-    unmeasured u3 "the checkout resolves no agent.auth at all, so the authentication this installation's model calls are made under is not one U3 is about ('an API key or Vertex'): the row cannot say which authentication the default account was used under. Set agent.auth in ${REPO}'s fugaro.yaml ('vertex', or 'api-key') and run this check again"
-    return 0
-    ;;
-  *)
-    unmeasured u3 "the checkout resolves agent.auth '${AUTH}', which is not one of the two U3 is about (an API key or Vertex): this row is about the default account when the project's auth is one of those, and an installation authenticating another way answers a different question. Name a sandbox repository whose fugaro.yaml resolves agent.auth 'vertex' or 'api-key' and run this check again"
-    return 0
-    ;;
-  esac
   if [ "$RUN_ROW" != yes ]; then
     unmeasured u3 "the review run's own row was not read, so the credential the service served its model calls with is not read either: the row above says why"
     return 0
@@ -1538,7 +1514,7 @@ answer_u3() {
   purposes=$(printf '%s\n' "$got" | sed -n 's/^audit=[^|]*|[^|]*|[^|]*|\([^|]*\)|.*/\1/p' | sort -u | tr '\n' ' ' | sed 's/ *$//')
   triples=$(printf '%s\n' "$got" | sed -n 's/^audit=ok|\([^|]*\)|\([^|]*\)|\([^|]*\)|.*/\1|\2|\3/p' | sort -u | tr '\n' ' ' | sed 's/ *$//')
   if [ -z "$first_forward" ]; then
-    fact u3 FAIL "U3: the checkout resolves agent.auth '${AUTH}' and the review run (${RUN_ID}) has NO served model line (purpose 'forward', status ok) in the credentials service's own audit, so nothing shows which credential answered the review's model calls — while a review-only job mounts nothing and the service is its only route to one. The credential|tier|purpose the service's lines for this run name: ${triples:-<none>}. Check the job's own environment ('gcloud run jobs describe ${IMPLICIT_JOB} --project=${PROJECT} --region=${REGION}') and the service ('fugaro creds set')"
+    fact u3 FAIL "U3: the review run (${RUN_ID}) has NO served model line (purpose 'forward', status ok) in the credentials service's own audit, so nothing shows which credential answered the review's model calls — while a review-only job mounts nothing and the service is its only route to one. The credential|tier|purpose the service's lines for this run name: ${triples:-<none>}. Check the job's own environment ('gcloud run jobs describe ${IMPLICIT_JOB} --project=${PROJECT} --region=${REGION}') and the service ('fugaro creds set')"
     return 0
   fi
   if [ "$first_forward" != default ]; then
@@ -1549,7 +1525,7 @@ answer_u3() {
     fact u3 FAIL "U3: the review's model calls were served as the default account ('${first_forward}' in the credentials service's own audit for the run ${RUN_ID}) and the artifact the review wrote names the reviewer account '${REVIEW_ARTIFACT_ACCOUNT:-<none>}': the account the review states it ran as and the account the service really served are two readings of one fact, and they disagree. The artifact's own bytes are the review; read 'fugaro review show ${RUN_SLUG} --json'"
     return 0
   fi
-  fact u3 PASS "U3: the checkout resolves agent.auth '${AUTH}' and the review's model calls were served by the installation's credentials service as the credential 'default' — the earliest served line of purpose 'forward' the service wrote for the run ${RUN_ID}, read by NAME and never by value — with the artifact naming the reviewer account '${REVIEW_ARTIFACT_ACCOUNT}': on an installation whose repositories authenticate with ${AUTH}, the default account is the one a review runs as, and it reaches the model through the service rather than through anything the review job holds. The purposes the service's lines for this run carry: ${purposes:-<none>}"
+  fact u3 PASS "U3: the review's model calls were served by the installation's credentials service as the credential 'default' — the earliest served line of purpose 'forward' the service wrote for the run ${RUN_ID}, read by NAME and never by value — with the artifact naming the reviewer account '${REVIEW_ARTIFACT_ACCOUNT}': the default account is the one a review runs as, and it reaches the model through the service rather than through anything the review job holds. The purposes the service's lines for this run carry: ${purposes:-<none>}"
 }
 
 # answer_u4: a live terraform apply with no project jobs. Read off the job list: the
@@ -1573,7 +1549,7 @@ answer_u4() {
 plan() {
   say "CHECK 610 plan (dry run: nothing below is run, and no row in the block was measured)"
   say "  [read] fugaro doctor --json in ${SANDBOX} — the installation, the project, the region and the base image the checkout belongs to"
-  say "  [read] fugaro config show --json — the checkout's workflows (every one has to resolve checkout: baked), the absence of a profiles: key and agent.auth"
+  say "  [read] fugaro config show --json — the checkout's workflows (every one has to resolve checkout: baked) and the absence of a profiles: key"
   say "  [read] fugaro project policy show --json — no profiles block, the project's admission, the accounts block's admission of the default account (U2) and the gateway's mode"
   say "  [network, read-only] gcloud run jobs list — the implicit review-only job, what it carries and what it mounts, and every fugaro-p-… job the installation deploys (U4)"
   say "  [network, WRITE] one throwaway pull request of the sandbox repository: a branch chk610-<timestamp> cut from its default branch, one file, pushed and opened with gh — LEFT BEHIND"

@@ -92,8 +92,8 @@
 #             request that is refused. No write is made to the installation: no
 #             `creds set`, no policy publish, no `fugaro update`. Both runs go
 #             through the credentials service, which requires both repositories
-#             to be on the credentials-service switch (agent.auth: cascade) —
-#             the audit rows are where that is read.
+#             to be on the credentials-service switch — the audit rows are
+#             where that is read.
 # Runs:       by YOU. No agent runs any step of it; its own test
 #             (scripts/live-checks/check591_test.sh) runs it against fakes and
 #             never touches Bitbucket, gcloud or a Fugaro installation.
@@ -1204,7 +1204,7 @@ step_audit() { # step_audit LABEL RUNID EXPECTED
   esac
   local audit_note="${lines} line(s) in total for this run, purposes ${purposes:-none}, statuses ${statuses:-none}, ${refusals} refusal line(s)${classes:+, classes ${classes}}, read with gcloud logging read$([ "$refusals" = 0 ] && echo ", and no refusal line, which is what a run whose traffic the service served writes")"
   if [ "${git_lines:-0}" -lt 1 ]; then
-    fact "$label" UNVERIFIED "the service's own lines for ${rid} carry NO git or Bitbucket-API line, so which token served ${repo} was NOT measured (${audit_note}). A run whose git traffic the credentials service served writes one line per git request naming the token that served it; none written means the traffic did not go through the service — the repository is not on the credentials-service switch (agent.auth: cascade for ${repo} in its own fugaro.yaml, with the image republished by 'fugaro update'), or this run pushed before its lines were ingested. That switch is Check 191's own reading (its proxied row), and this row is the one that would have shown the swap"
+    fact "$label" UNVERIFIED "the service's own lines for ${rid} carry NO git or Bitbucket-API line, so which token served ${repo} was NOT measured (${audit_note}). A run whose git traffic the credentials service served writes one line per git request naming the token that served it; none written means the traffic did not go through the service — the repository is not on the credentials-service switch (the service's address is not on ${repo}'s job: run 'fugaro update' in its checkout), or this run pushed before its lines were ingested. That switch is Check 191's own reading (its proxied row), and this row is the one that would have shown the swap"
     return 0
   fi
   case " $named " in

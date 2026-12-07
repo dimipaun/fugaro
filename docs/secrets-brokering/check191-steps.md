@@ -155,8 +155,8 @@ header or a URL: each answer is the HTTP status or one plain word, with any URL 
   `fugaro-dev` installation: the script refuses to run against anything else. Never `belong`, and a
   repository whose workspace is `belong` is refused by name.
 - **The credentials service on for this installation, the sandbox repository on the
-  credentials-service switch (`agent.auth: cascade` for it, with a model credential in the service's
-  bundle, its root re-applied), the sandbox repository published with `proxy: true`** (the plan's
+  credentials-service switch (its root re-applied with the service's address, with a model credential
+  in the service's bundle), the sandbox repository published with `proxy: true`** (the plan's
   B1.7/B1.8, `fugaro project policy publish` from the project's
   `project_secrets.bitbucket-token.allow_data_to`), **and a Claude account whose own `allow_repos`
   names that repository** (an `accounts` entry of the same published node: the service offers a run
@@ -189,8 +189,8 @@ header or a URL: each answer is the HTTP status or one plain word, with any URL 
   before it launches anything — when the repository is not admitted, is admitted without `proxy: true`,
   or is off the switch: the published half alone is **inert**, a repository off the switch holds its own
   token and is served by nothing, so the check stops rather than launch three runs at a path the proxy
-  is not on. Its remedy is to set `agent.auth: cascade` for that repository, run `fugaro update
-  --repo` for it and run the check again. It stops the same way — unmeasured, nothing launched — when
+  is not on. Its remedy is to re-apply that repository's root with the service's address (a model
+  credential in the service's bundle), `fugaro update --repo` for it, and run the check again. It stops the same way — unmeasured, nothing launched — when
   `fugaro doctor --project fugaro --json` says the service is not there at all or has nothing to serve
   a run's model credential out of: every model call of a run against such a service is refused, so the
   three runs would fail at their first call rather than measure the proxy. Where doctor's row is about
@@ -450,10 +450,10 @@ knowing by name:
   at `run-launch`, not here. The check stops here, and no run was launched.
 - **The repository is off the credentials-service switch** (`proxied: FAIL`) — the published policy
   admits it with `proxy: true`, and the credentials service's OWN IAM policy does not grant
-  `roles/run.invoker` to every account the repository's jobs run as, so its own `agent.auth` is not
-  `cascade` (or its root was never re-applied with it): the job mounts the token and the runs push
-  straight to Bitbucket. Set `agent.auth: cascade` for that repository (with a model credential in the
-  service's bundle, `fugaro creds set`), run `fugaro update --repo` for it and run the check again.
+  `roles/run.invoker` to every account the repository's jobs run as, so the repository is not on the
+  switch (its root was never re-applied with the service's address): the job mounts the token and the runs push
+  straight to Bitbucket. Re-apply that repository's root with the service's address (with a model credential in the
+  service's bundle, `fugaro creds set`), `fugaro update --repo` for it, and run the check again.
   The check stops here, and no run was launched — the rows below would have measured the direct path,
   not the proxy. An installation with no credentials service at all fails this row with that reason
   instead: `proxy: true` is inert without one, and neither the policy nor a grant can even be read.

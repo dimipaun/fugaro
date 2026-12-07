@@ -604,9 +604,18 @@ func runDoctor(cmd *cobra.Command, cloudOpts cloudOptions, dir string, pluginOnl
 	// this backend, and Task 10 is what turns these into the enable's gate.
 	o.Checks = append(o.Checks, doctorBatchChecks(ctx, lc, crmSvc)...)
 	o.Checks = append(o.Checks, doctorPolicyChecks(ctx, lc, doctorRoutingLayerOf(ctx, rf))...)
+	// The breaker question nobody has answered (the same read `orchestrator
+	// state` makes): the pause that holds the resume pass and every launch, and
+	// which prints nothing anywhere else. It reads the project's own state node
+	// and reaches no other database.
+	o.Checks = append(o.Checks, doctorOrchestratorBreaker(ctx, lc)...)
 	// What this release stops, beside the policy checks: the same lines the
 	// update prints before it changes anything (R8, doctorBudgetStopsChecks).
 	o.Checks = append(o.Checks, doctorBudgetStopsChecks(ctx, sel, lc)...)
+	// And the pause nothing brought back: the same walk the update's own note
+	// makes, from the one reading both take (pauseFigures), so the two lines a
+	// person meets — doctor's here and the update's before it acts — agree.
+	o.Checks = append(o.Checks, doctorPauseChecks(ctx, lc)...)
 	// The two dead values an older release left on a repository's default
 	// branch (U6b, R15) and what this release's credentials service stops, a
 	// Claude model a repository pins through a provider key (KS20, D3000,
@@ -620,6 +629,10 @@ func runDoctor(cmd *cobra.Command, cloudOpts cloudOptions, dir string, pluginOnl
 	o.Checks = append(o.Checks, doctorConfigVersionChecks(repoViews)...)
 	o.Checks = append(o.Checks, doctorClaudeGateChecks(lc, repoViews)...)
 	o.Checks = append(o.Checks, doctorRepoAccountChecks(lc)...)
+	// And the reach of each account the config names, which is the other half of
+	// the same question: which repositories a profile's account and a pool's
+	// member really serve (R20, D3).
+	o.Checks = append(o.Checks, doctorAccountReachChecks(lc)...)
 	// The pools the published policy serves (DS3.1, MC1): a legacy-open one is
 	// served to whoever asks and D1942 asks doctor to name it. It reads the
 	// published node for itself — the policy checks above read it through
@@ -784,6 +797,93 @@ func doctorRepoAccountChecks(lc *localcfg.Config) []doctorCheck {
 			Problem: fmt.Sprintf("repos.%s.claude_accounts names the account %s, and claude_accounts.%s.allow_data_to does not name the repository, so the next `fugaro update` refuses to publish the policy",
 				pluginwire.Printable(g.repo), pluginwire.Printable(g.account), pluginwire.Printable(g.account)),
 			Fix: g.fix()})
+	}
+	return out
+}
+
+// doctorAccountReachChecks warns of the two settings the incident of 2026-12-06
+// turned on, both of them silent before a run: a profile that names a Claude
+// account whose own allow_data_to does not cover the repositories the profile
+// admits, and a pool member that admits no repository of this project at all.
+//
+// Neither stops a publish on its own in the pool's case — a member is offered to
+// every repository its own account admits and skipped for the rest (R20, D3) —
+// so what a run meets is a pool of one, and the halt that follows names a usage
+// window rather than the setting. A profile's claude_accounts, by contrast, the
+// publish still refuses, and every `fugaro update` after it fails until it is
+// closed.
+func doctorAccountReachChecks(lc *localcfg.Config) []doctorCheck {
+	return append(doctorProfileAccountChecks(lc), doctorPoolMemberChecks(lc)...)
+}
+
+// doctorProfileAccountChecks warns of every profile account whose own
+// allow_data_to does not cover the profile's allow_repos, the state
+// projectpolicy refuses when the policy is published.
+//
+// A profile that writes no allow_repos is left alone: the publish refuses that
+// with a sentence of its own, and there is no list here to compare an account
+// against.
+func doctorProfileAccountChecks(lc *localcfg.Config) []doctorCheck {
+	var out []doctorCheck
+	for _, name := range slices.Sorted(maps.Keys(lc.Profiles)) {
+		pr := lc.Profiles[name]
+		if len(pr.AllowRepos) == 0 {
+			continue
+		}
+		for _, account := range pr.ClaudeAccounts {
+			if account == config.DefaultClaudeAccount || config.AxisNonAccountValue(account) {
+				continue
+			}
+			acct, defined := lc.ClaudeAccounts[account]
+			if !defined {
+				continue
+			}
+			var missing []string
+			for _, repo := range pr.AllowRepos {
+				if !acct.AllowsData(repo) {
+					missing = append(missing, repo)
+				}
+			}
+			if len(missing) == 0 {
+				continue
+			}
+			out = append(out, doctorCheck{ID: "profile-account-covered", Severity: "warning",
+				Problem: fmt.Sprintf("profiles.%s.claude_accounts names the account %s, and claude_accounts.%s.allow_data_to does not cover %s, so `fugaro update` refuses to publish the policy",
+					pluginwire.Printable(name), pluginwire.Printable(account), pluginwire.Printable(account), strings.Join(missing, ", ")),
+				Fix: fmt.Sprintf("`%s` lets the account serve %s; or take %s out of profiles.%s.claude_accounts",
+					accountsAllowCommand(account, missing, true), strings.Join(missing, ", "),
+					pluginwire.Printable(account), pluginwire.Printable(name))})
+		}
+	}
+	return out
+}
+
+// doctorPoolMemberChecks warns of every pool member whose own allow_data_to
+// names no repository of this project: the account is offered to none of them,
+// so the pool is served by its other members alone — which is how a pool of two
+// came to be a pool of one with nothing saying so.
+//
+// A project that enrols no repository answers nothing: there is no repository
+// for a member to be missing from, and doctor has other lines for the empty
+// enrolment.
+func doctorPoolMemberChecks(lc *localcfg.Config) []doctorCheck {
+	repos := slices.Sorted(maps.Keys(lc.Repos))
+	if len(repos) == 0 {
+		return nil
+	}
+	var out []doctorCheck
+	for _, p := range lc.Pools {
+		for _, member := range p.Members {
+			acct, defined := lc.ClaudeAccounts[member]
+			if !defined || slices.ContainsFunc(repos, acct.AllowsData) {
+				continue
+			}
+			out = append(out, doctorCheck{ID: "pool-member-unadmitted", Severity: "warning",
+				Problem: fmt.Sprintf("pools.%s.members names the account %s, and claude_accounts.%s.allow_data_to names no repository of this project, so the pool is never served to any of them",
+					pluginwire.Printable(p.Name), pluginwire.Printable(member), pluginwire.Printable(member)),
+				Fix: fmt.Sprintf("`%s` lets the account serve one; or take %s out of pools.%s.members",
+					accountsAllowCommand(member, repos[:1], true), pluginwire.Printable(member), pluginwire.Printable(p.Name))})
+		}
 	}
 	return out
 }
@@ -972,6 +1072,7 @@ func doctorOfflineChecks(ctx context.Context, o cloudOptions, loc pluginwire.Loc
 		out = append(out, skip("image-config-"+name, "whether workflow "+name+"'s job image is the one this checkout resolves to now is recorded in the runs bucket, which --offline does not read"))
 	}
 	out = append(out,
+		skip("orchestrator-breaker", "the orchestrator's state node lives in the project's Realtime Database, and --offline reads no database"),
 		skip("policy-rules-skew", "which generation of the security rules the project's database has deployed is a fact of that database, and --offline reads no database"),
 		skip("policy-vs-jobs", "whether this checkout's jobs are old enough to miss a published policy is a fact of the project's database and of what its jobs last ran, and --offline reads neither"),
 		skip("policy-older-than-binary", "the published policy node lives in the project's Realtime Database, and --offline reads no database"),
@@ -2822,6 +2923,52 @@ func doctorBudgetStopsChecks(ctx context.Context, sel localcfg.Selection, lc *lo
 	return []doctorCheck{{ID: budgetStopsCheckID, Severity: "warning",
 		Problem: "this release is always a budget, and it stops something here: " + strings.Join(lines, "; "),
 		Fix:     "run `fugaro update` in your own terminal: it prints this list before it changes anything, rewrites what it can, and each line names the file, the node or the model that answers it"}}
+}
+
+// pauseOverdueCheckID is doctor's line about a pause nothing came back to: a
+// chain suspended past its resume instant with no run resuming it, which is the
+// state fifteen paused runs sat in on 2026-12-06 with no orchestrator running
+// and no command a person could run to bring one back (contract-pause
+// "Resuming", D3186 revisited).
+//
+// It is info and never a failure: nothing about the installation is broken, and
+// the one thing to do about it is a launch — which is why it is in
+// doctorActionableInfoIDs, where the default view prints it rather than counting
+// it in a pointer line.
+const pauseOverdueCheckID = "pause-overdue"
+
+// doctorPauseChecks is doctor's reading of this project's pauses: the ones past
+// pauseOverdue with nothing resuming them (pauseFigures, runs_prstate.go). It is
+// the walk `fugaro update` makes before it changes anything and `fugaro runs ls`
+// makes row by row, so the three surfaces cannot disagree about which pause is
+// stuck.
+//
+// Every failure here is silence and not a check: no database, no bucket, a
+// project this machine may not read, or a walk that answered nothing all leave
+// no line, because a doctor that failed on a pause it could not read would be
+// worse than one that says nothing — the pause is still there and the next
+// doctor names it.
+func doctorPauseChecks(ctx context.Context, lc *localcfg.Config) []doctorCheck {
+	_, db, err := budgetDBFor(ctx, lc)
+	if err != nil {
+		return nil
+	}
+	url := recordReadURL(lc)
+	if url == "" {
+		return nil
+	}
+	b, err := openRecordBucket(ctx, url)
+	if err != nil {
+		return nil
+	}
+	defer b.Close()
+	_, _, overdue := pauseFigures(ctx, b, db, nil, budgetNow())
+	if problem := pauseOverdueProblem(overdue); problem != "" {
+		return []doctorCheck{{ID: pauseOverdueCheckID, Severity: "info",
+			Problem: problem,
+			Fix:     "run `fugaro resume " + task.ShortRun(overdue[0].run) + "`"}}
+	}
+	return nil
 }
 
 // repoPluginPinCheckID and repoBudgetModeCheckID are the checks U6b adds

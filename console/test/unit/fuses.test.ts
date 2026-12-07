@@ -685,6 +685,10 @@ describe('the packaging configuration the fuses belong to', () => {
       // `@sentry/node` carries `@sentry/bundler-plugins` for *other people's*
       // bundler builds, and the console, which bundles nothing at run time, was
       // packing that subpath's whole dependency tree into the asar.
+      // `@isaacs/nonrecursive-glob-match` is the dependency of the `minimatch`
+      // inside it that the `@sentry/electron` 8.5.0 bump added, and the packer
+      // hoists it into the archive's own `node_modules` the same way.
+      '!node_modules/@isaacs/nonrecursive-glob-match/**',
       '!node_modules/@jridgewell/sourcemap-codec/**',
       '!node_modules/@oxc-parser/**',
       '!node_modules/@oxc-project/**',

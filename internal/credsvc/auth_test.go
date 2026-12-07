@@ -540,6 +540,50 @@ func TestAuthIdentityCarriesTheContextRepos(t *testing.T) {
 	}
 }
 
+// TestVerifyReadsTheRepositoryClaim: a run identity that carries the launcher's
+// signed repository name is read into the identity, and the name is
+// re-validated on read (D3740, R1) — this service reads a signature and not the
+// launcher's intent, so a claim that names another run's repository is the
+// refusal its own shape check is.
+//
+// An absent claim is the identity of a launcher of the release behind: it reads
+// empty, and its repository is resolved from the scope's table instead.
+func TestVerifyReadsTheRepositoryClaim(t *testing.T) {
+	f := newFixture(t)
+	f.slug = testSlug(t, testRepoPath)
+
+	t.Run("a signed claim is read into the identity", func(t *testing.T) {
+		id := f.verifyOK(func(c map[string]any) { c["frp"] = testRepo })
+		if id.Repo != testRepo {
+			t.Errorf("the identity's repository claim is %q, want %q", id.Repo, testRepo)
+		}
+	})
+	t.Run("an absent claim reads as empty", func(t *testing.T) {
+		if id := f.verifyOK(); id.Repo != "" {
+			t.Errorf("the identity carries the repository claim %q, want none", id.Repo)
+		}
+	})
+	for name, claim := range map[string]any{
+		"another run's repository": testOtherRepo,
+		"not a canonical name":     "git/acme/aurora",
+		"not a string":             7,
+	} {
+		t.Run(name+" is refused", func(t *testing.T) {
+			_, err := f.verify(f.runToken(func(c map[string]any) { c["frp"] = claim }), f.jobToken(), f.job)
+			if !errors.Is(err, ErrUnverified) {
+				t.Errorf("err = %v, want ErrUnverified", err)
+			}
+		})
+	}
+	// The refusal names the rule and never the name: a claim is a caller's text,
+	// and one refused for being unreadable must not be echoed into a halt
+	// message.
+	_, err := f.verify(f.runToken(func(c map[string]any) { c["frp"] = testOtherRepo }), f.jobToken(), f.job)
+	if err == nil || strings.Contains(err.Error(), testOtherRepo) {
+		t.Errorf("the refusal is %v, want a sentence that names no part of the claim", err)
+	}
+}
+
 // An outcome present means the run has ended, whatever its own registry entry
 // says — and the scan covers every day from the launch day to today, because
 // the outcome is written on the day the run ended.

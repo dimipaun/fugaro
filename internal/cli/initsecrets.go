@@ -49,8 +49,8 @@ import (
 //     value (their forbidden-instruction lint) and that the user types it.
 //   - the secrets asked for are the ones the repository's jobs mount
 //     (infra.SecretMounts, the function that mounts them), read from the
-//     checkout's fugaro.yaml: the git credential, the Claude credential the
-//     agent.auth names (none for vertex) and the workflows' own. A model
+//     checkout's fugaro.yaml: the git credential, the Claude credential its
+//     jobs mount (none for vertex) and the workflows' own. A model
 //     provider's key is not one of them: since 0.27.0 it is entered in the
 //     credentials service's bundle, once for the whole project (KS2, D1670
 //     reversed), and what the stage says about it is where it is entered
@@ -606,32 +606,6 @@ func (s *secretsStage) fillTarget(tg *secretTarget, repo string, local localcfg.
 				}
 				if !slices.Contains(tg.wanted, m.Logical) {
 					tg.wanted = append(tg.wanted, m.Logical)
-				}
-			}
-		}
-		// Every named Claude account this repository may choose (beyond the
-		// bare default, which SecretMounts above already asked for when
-		// agent.auth is oauth) gets its own entry, so init asks for every
-		// account the owner has allowed, not just the one SecretMounts
-		// already knows about per workflow; the line it leaves for one of
-		// them is that account's own `fugaro accounts add` command (Left),
-		// not the default's mint-then-store pair (design
-		// docs/named-oauth-tokens/spec.md §3 T3, §4). A name the credentials
-		// block declares a key credential is no such account
-		// (config.ClaudeAccountTokenNames): it has no
-		// claude-oauth-token-<name>, and the command the entry would leave the
-		// owner is one `accounts add` refuses for it — a stage waiting on a
-		// value nothing could store, under a name no command of the line
-		// writes.
-		if cfg.Agent.Auth == "oauth" {
-			accounts := config.ClaudeAccountTokenNames(lc.Credentials,
-				config.AllowedClaudeAccounts(lc.ClaudeAccounts, repo))
-			for _, n := range accounts {
-				if n == config.DefaultClaudeAccount {
-					continue
-				}
-				if secret := config.ClaudeAccountSecret(n); !slices.Contains(tg.wanted, secret) {
-					tg.wanted = append(tg.wanted, secret)
 				}
 			}
 		}

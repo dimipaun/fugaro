@@ -974,14 +974,15 @@ func TestDoctorOfflineImageConfigNamesOnlyComparedWorkflows(t *testing.T) {
 		}
 	}
 	// The count on the screen is the checks that exist: cli-version, the three
-	// policy checks and the two per-repository notice checks are the only other
-	// skips this rig has (base-image answers from the local config).
+	// policy checks, the two per-repository notice checks and the orchestrator
+	// breaker check are the only other skips this rig has (base-image answers
+	// from the local config).
 	view, _, err := execute(t, "doctor", "--offline")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, view)
 	}
-	if !strings.Contains(view, "7 checks not run by `--offline`") {
-		t.Errorf("the default view does not count exactly the seven skipped checks:\n%s", view)
+	if !strings.Contains(view, "8 checks not run by `--offline`") {
+		t.Errorf("the default view does not count exactly the eight skipped checks:\n%s", view)
 	}
 }
 
@@ -3240,5 +3241,95 @@ func TestDoctorProjectAccountStoredFailsClosedWhenUnreachable(t *testing.T) {
 	if !strings.Contains(c.Problem, "could not list the project's secrets") ||
 		!strings.Contains(c.Problem, "acme-personal") {
 		t.Fatalf("the warning does not say what could not be checked: %+v", c)
+	}
+}
+
+// doctorReachConfig is the local config the two reach checks read: two
+// repositories enrolled, two named accounts, and one profile and one pool that
+// each name one of them.
+func doctorReachConfig() *localcfg.Config {
+	return &localcfg.Config{
+		Repos: map[string]localcfg.Repo{"acme/aurora": {}, "acme/other": {}},
+		ClaudeAccounts: map[string]config.ClaudeAccount{
+			"belong": {AllowDataTo: []string{"acme/aurora"}},
+			"bmb":    {AllowDataTo: []string{"acme/other"}},
+		},
+		Profiles: map[string]config.JobProfile{
+			"standard": {AllowRepos: []string{"acme/aurora", "acme/other"}, ClaudeAccounts: []string{"bmb"}},
+		},
+		Pools: []config.Pool{{Name: "cascade", Members: []string{"belong", "bmb"}}},
+	}
+}
+
+func TestDoctorNamesAProfileAccountItsAllowListDoesNotCover(t *testing.T) {
+	lc := doctorReachConfig()
+	lc.Pools = nil // the pool check's own line, tested below
+	checks := doctorAccountReachChecks(lc)
+	if len(checks) != 1 {
+		t.Fatalf("want the one profile line, got %+v", checks)
+	}
+	c := checks[0]
+	if c.ID != "profile-account-covered" || c.Severity != "warning" {
+		t.Fatalf("check = %+v", c)
+	}
+	for _, want := range []string{"profiles.standard.claude_accounts", "bmb", "claude_accounts.bmb.allow_data_to", "acme/aurora"} {
+		if !strings.Contains(c.Problem, want) {
+			t.Fatalf("the problem does not name %q: %s", want, c.Problem)
+		}
+	}
+	if !strings.Contains(c.Fix, "accounts allow bmb acme/aurora") {
+		t.Fatalf("the fix is not the one command: %s", c.Fix)
+	}
+}
+
+func TestDoctorNamesAPoolMemberThatAdmitsNoRepository(t *testing.T) {
+	lc := doctorReachConfig()
+	lc.Profiles = nil // the profile check's own line, tested above
+	lc.ClaudeAccounts["belong"] = config.ClaudeAccount{AllowDataTo: []string{"acme/nowhere"}}
+	checks := doctorAccountReachChecks(lc)
+	if len(checks) != 1 {
+		t.Fatalf("want the one pool line, got %+v", checks)
+	}
+	c := checks[0]
+	if c.ID != "pool-member-unadmitted" || c.Severity != "warning" {
+		t.Fatalf("check = %+v", c)
+	}
+	for _, want := range []string{"pools.cascade.members", "belong", "claude_accounts.belong.allow_data_to"} {
+		if !strings.Contains(c.Problem, want) {
+			t.Fatalf("the problem does not name %q: %s", want, c.Problem)
+		}
+	}
+	if !strings.Contains(c.Fix, "accounts allow belong acme/aurora") {
+		t.Fatalf("the fix is not the one command: %s", c.Fix)
+	}
+}
+
+func TestDoctorSaysNothingWhenEveryAccountReaches(t *testing.T) {
+	lc := doctorReachConfig()
+	lc.ClaudeAccounts["bmb"] = config.ClaudeAccount{AllowDataTo: []string{"acme/aurora", "acme/other"}}
+	if checks := doctorAccountReachChecks(lc); len(checks) != 0 {
+		t.Fatalf("a covered config answers nothing: %+v", checks)
+	}
+}
+
+func TestDoctorReachChecksSkipTheAccountsNoBlockDefines(t *testing.T) {
+	lc := doctorReachConfig()
+	// "default" and the axis's non-account values name no claude_accounts entry
+	// of their own (the platform's and the credentials service's credentials),
+	// and an undefined name is the local file's own refusal, not this one's.
+	lc.Profiles["standard"] = config.JobProfile{AllowRepos: []string{"acme/aurora"},
+		ClaudeAccounts: []string{config.DefaultClaudeAccount, config.ProviderKeyAccount, "ghost"}}
+	lc.Pools = nil
+	if checks := doctorAccountReachChecks(lc); len(checks) != 0 {
+		t.Fatalf("want no line, got %+v", checks)
+	}
+}
+
+func TestDoctorReachChecksStaySilentWithNoRepositoryEnrolled(t *testing.T) {
+	lc := doctorReachConfig()
+	lc.Repos = nil
+	lc.Profiles = nil
+	if checks := doctorAccountReachChecks(lc); len(checks) != 0 {
+		t.Fatalf("an empty enrolment answers no pool line: %+v", checks)
 	}
 }

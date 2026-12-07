@@ -19,8 +19,8 @@ import (
 // (generic-tool plan Task 24; the cost preview reads it). The cost is the
 // gateway's figure for the stage, which endGatewayStage has already taken
 // into r.lastStage, or, without a gateway, what the agent's own result
-// event reported (an oauth run). Read this right after the stage's agent
-// returned, before anything else closes a stage in the gateway.
+// event reported (a run whose budget mode is off). Read this right after the
+// stage's agent returned, before anything else closes a stage in the gateway.
 //
 // A stage the run's stage-scoped Claude OAuth account served is the third
 // case and the one that is about the stage rather than about the run (P11):
@@ -64,13 +64,14 @@ func (r *run) stageTiming(name string, started time.Time, claudeUSD float64, sub
 		DurationS: r.d.Now().Sub(started).Seconds(),
 		Model:     r.stageModel(name),
 		// The credential that served this stage, which for every stage but an
-		// account's is the run's own: the auth its model path takes, "" for
-		// the auths that name no single credential class (F18, D1415). The
-		// account arm below overrides it, because the credential that served
-		// that stage is the account's and not the run's.
-		ServedBy: runstore.CredentialForAuth(r.servedAuth()),
+		// account's is the run's own: the routing table and the credentials
+		// service choose it per call, so no single class is the run's own and
+		// this is "" (F18, RA14, D1415). The account arm below overrides it,
+		// because the credential that served that stage is the account's and
+		// not the run's.
+		ServedBy: runstore.CredentialForAuth(),
 		// The stage's sub-agent tool calls, counted by the relay from its
-		// own stream for every auth mode. Always set: the relay counts even
+		// own stream for every stage. Always set: the relay counts even
 		// a stage that spawned none, and 0 sub-agents is a figure, unlike an
 		// absent call count (G5).
 		Agents: &subAgents,
@@ -84,8 +85,9 @@ func (r *run) stageTiming(name string, started time.Time, claudeUSD float64, sub
 		st.ModelNotionalUSD = claudeUSD
 		st.Credential = runstore.CredentialOAuth
 		// The account's credential is not the run's own, so this is the one
-		// stage whose ServedBy is not the auth above -- and the field carries
-		// it for every stage, where Credential carries it for this one alone.
+		// stage whose ServedBy is not the empty run-own answer above -- and the
+		// field carries it for every stage, where Credential carries it for this
+		// one alone.
 		st.ServedBy = runstore.CredentialOAuth
 		return st
 	}
@@ -94,20 +96,19 @@ func (r *run) stageTiming(name string, started time.Time, claudeUSD float64, sub
 	r.mu.Unlock()
 	if !gateway {
 		st.ModelUSD = claudeUSD
-		// Without a gateway the figure is Claude Code's own, and a
-		// subscription run's every dollar of it is notional (C1.16, P12):
-		// that is the same statement cost.ModelNotionalUSD makes for the
-		// run, and a stage's own split is the only place a mixed run's
-		// notional dollars can be told from its money.
-		if runstore.ModelBasis(r.cfg.Agent.Auth) == runstore.BasisSubscription {
-			st.ModelNotionalUSD = claudeUSD
-		}
+		// With no gateway the figure is Claude Code's own, and its stages are
+		// the ones Claude Code served itself: every dollar of it is notional
+		// (C1.16, P12). That is the same statement cost.ModelNotionalUSD makes
+		// for the run, and a stage's own split is the only place a mixed run's
+		// notional dollars can be told from its money. RA14: it is the absence
+		// of a gateway, not an auth, that says a stage was served this way.
+		st.ModelNotionalUSD = claudeUSD
 		return st
 	}
 	if rep != nil {
 		// How many model calls the stage made, as the gateway counted the
-		// calls it forwarded. It is absent without a gateway: an oauth run
-		// has no call count, and that is not the same fact as zero (G5).
+		// calls it forwarded. It is absent without a gateway: such a run has no
+		// call count, and that is not the same fact as zero (G5).
 		calls := rep.Calls
 		st.Calls = &calls
 		// The stage's whole model figure and the notional part of it, as
@@ -201,7 +202,7 @@ func (r *run) updateCost() {
 	if r.cfg == nil {
 		return
 	}
-	basis := runstore.ModelBasis(r.cfg.Agent.Auth)
+	basis := runstore.ModelBasis()
 	c := runstore.ModelOnlyCost(r.rec.CostUSD, basis)
 	if r.d.Prices != nil && r.wf.Resources.CPU > 0 {
 		if gib, err := backend.MemoryGiB(r.wf.Resources.Memory); err == nil {
@@ -272,16 +273,12 @@ func (r *run) updateCost() {
 		// a model the run never called, or priced by hand, over-counted
 		// nothing (design §7, P7).
 		c.CatalogStale = catalogStale(r.spend.Prices, chargedModels(r.modelBy))
-	} else if basis == runstore.BasisSubscription {
-		// No gateway and a subscription: Claude Code's own figure is the
-		// run's model spend and all of it is notional (C1.16, P12).
-		notional = c.ModelUSD
 	} else {
-		// No gateway and a list-price basis: every stage's figure is Claude
-		// Code's own, and the account stage's is still notional -- its calls
-		// were carried by the subscription whoever else was paying, so it is
-		// in no cap and in no bill (P12, P15).
-		notional = r.direct.USD()
+		// No gateway: every stage's figure is Claude Code's own, so the whole of
+		// the model spend was a subscription's and none of it is a bill (C1.16,
+		// P12, P15). RA14: the absence of a gateway says this, not an auth -- a
+		// run whose stages Claude Code serves itself is the one with no gateway.
+		notional = c.ModelUSD
 	}
 	r.mu.Unlock()
 	// The notional part is what tells the run's money from what its
@@ -330,9 +327,9 @@ func (r *run) recordAccountStageCost(stage string, claudeUSD float64) {
 }
 
 // recordAgentModelTokens takes a stage's own per-model usage into the run's
-// counts. It is the arm of a run with no gateway: an oauth run and an api-key
-// or Vertex run whose budget mode is off send every call straight to the
-// model, so the agent's own result event is the only account of them (F8).
+// counts. It is the arm of a run with no gateway: a run whose budget mode is
+// off sends every call straight to the model, so the agent's own result event
+// is the only account of them (F8).
 //
 // A run whose gateway is on takes its counts from the gateway's ledger, in
 // closeGateway, and never from here: the record's contract is that such a

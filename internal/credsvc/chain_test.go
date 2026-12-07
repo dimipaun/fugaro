@@ -22,6 +22,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -109,6 +110,41 @@ func chainAdmits() string {
 	return testChildDoc(config.DefaultClaudeAccount, testAccount, testPoolCredential, testSecondPoolCredential)
 }
 
+// chainProfileDoc is chainPolicyDoc with a profiles block whose standard
+// profile lists these Claude accounts: the shape the incident's published node
+// had (a `standard` profile naming one of the pool's two accounts) and the
+// shape a release behind this one still writes. The profile writes its own
+// allow_repos because a profile that lists accounts must (D3's subset rule,
+// validProfileAccounts), and it is the two repositories this file's accounts
+// cover.
+func chainProfileDoc(t *testing.T, accounts []string, pools ...config.Pool) string {
+	t.Helper()
+	var node map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(chainPolicyDoc(t, pools...)), &node); err != nil {
+		t.Fatalf("the fixture's own policy document does not decode: %v", err)
+	}
+	names, err := json.Marshal(accounts)
+	if err != nil {
+		t.Fatalf("the test's own account names do not marshal: %v", err)
+	}
+	repos, err := json.Marshal([]string{testRepo, testOtherRepo})
+	if err != nil {
+		t.Fatalf("the test's own repositories do not marshal: %v", err)
+	}
+	profile := `{"provider": "github", "cpu": 2, "memory": "8Gi", "timeout_class": "6h", "allow_repos": ` +
+		string(repos) + `, "claude_accounts": ` + string(names) + `}`
+	profiles, err := json.Marshal(map[string]json.RawMessage{config.DefaultJobProfile: json.RawMessage(profile)})
+	if err != nil {
+		t.Fatalf("the test's own profiles block does not marshal: %v", err)
+	}
+	node["profiles"] = profiles
+	doc, err := json.Marshal(node)
+	if err != nil {
+		t.Fatalf("the test's own policy document does not marshal: %v", err)
+	}
+	return string(doc)
+}
+
 // installTable puts a routing table behind the seam RT4 will fill, for the
 // duration of one test. It is a seam and not a member of the fixture because
 // that is what the service reads: an installation that has not been migrated
@@ -193,13 +229,20 @@ func (s *svc) walk(t *testing.T, body string, binding *slipBinding) *chainWalk {
 // only reachable with the scope on the context (withScope).
 func (s *svc) walkIn(t *testing.T, ctx context.Context, body string, binding *slipBinding) *chainWalk {
 	t.Helper()
+	return s.walkIdent(t, ctx, Identity{Slug: s.slug, Run: s.run, Project: testProject}, body, binding)
+}
+
+// walkIdent is walkIn under a caller's own identity: what a test needs when the
+// CLASS of the calling job is part of what it is about, because admission is
+// read per class (admittedAccounts).
+func (s *svc) walkIdent(t *testing.T, ctx context.Context, id Identity, body string, binding *slipBinding) *chainWalk {
+	t.Helper()
 	b, err := s.server.cfg.Bundles.Load(ctx)
 	if err != nil {
 		t.Fatalf("loading the fixture's bundle: %v", err)
 	}
 	shared := s.policy.shared
 	cl := &call{body: []byte(body), header: http.Header{}}
-	id := Identity{Slug: s.slug, Run: s.run, Project: testProject}
 	plan, byChain, err := s.server.chainFor(ctx, cl, id, testRepo, shared, b, binding)
 	if err != nil {
 		t.Fatalf("resolving the fixture's chain: %v", err)
@@ -350,6 +393,59 @@ func TestChainSkipsAMemberThatDoesNotAdmitTheRepository(t *testing.T) {
 			got.Name, testPoolCredential, testRepo)
 	}
 	wantChainSkipped(t, w.plan, ReasonNotAdmitted)
+}
+
+// TestAPoolMemberIsAdmittedByItsOwnAllowList is the 2026-12-06 incident's red
+// step. A pool lists two accounts whose own allow_repos both cover the
+// repository, and the project's node carries a profile that names only the
+// first. The profile is CPU and memory and nothing else (docs/job-model/spec.md,
+// model 1): admission is the account's own allow-list intersected with the
+// project's, so BOTH members are offered and the walk fails over to the second
+// when the first is exhausted.
+//
+// Before the fix the class narrowing read the profile's claude_accounts and
+// dropped the second member as not_admitted — which is how four pull requests
+// halted with no_credential and fifteen stayed paused, with nothing telling the
+// owner why.
+func TestAPoolMemberIsAdmittedByItsOwnAllowList(t *testing.T) {
+	pool := teamPool("")
+	table := routing.Table{{Match: testModel, Chain: []routing.Source{{Kind: routing.KindPool, Pool: pool.Name}}}}
+	s := chainFixture(t, table, pool)
+	s.policy.shared = decodeTestPolicy(t, chainProfileDoc(t, []string{testPoolCredential}, pool))
+	// The old key is READ and not refused: the node decoded, and the profile
+	// still carries the list the fixture wrote.
+	if got := s.policy.shared.Profiles[config.DefaultJobProfile].ClaudeAccounts; !slices.Equal(got, []string{testPoolCredential}) {
+		t.Fatalf("the fixture's node does not carry the profile key it is about: %v", got)
+	}
+
+	ctx := context.Background()
+	id := Identity{Slug: s.slug, Run: s.run, Project: testProject,
+		JobClass: ClassShared, Profile: config.DefaultJobProfile}
+	slip := chainBinding(coverage(table[0].Chain...), "")
+
+	w := s.walkIdent(t, ctx, id, callBody("profile"), slip)
+	if len(w.plan.skipped) != 0 {
+		t.Fatalf("the walk dropped %+v, want none: a pool member the account's own allow_repos covers is offered "+
+			"to the repository, whatever a profile lists (D3)", w.plan.skipped)
+	}
+	first := w.picked(t)
+	if first.Name != testPoolCredential {
+		t.Fatalf("the call was served by %q, want %q: the pool's first member", first.Name, testPoolCredential)
+	}
+
+	// The first member spent, the walk fails over to the second — the member
+	// the profile does not name.
+	if _, err := s.state.UpdateMark(ctx, first.Name, func(creds.Mark, bool) (creds.Mark, error) {
+		return creds.Mark{State: creds.StateExhausted, Until: s.now.Add(time.Hour)}, nil
+	}); err != nil {
+		t.Fatalf("writing the first member's mark: %v", err)
+	}
+	second := s.walkIdent(t, ctx, id, callBody("profile"), slip).picked(t)
+	if second.Name != testSecondPoolCredential {
+		t.Errorf("the first member is exhausted and the call was served by %q, want %q: the pool fails over to every "+
+			"member its own allow_repos admits, and a profile's claude_accounts never took one away (R20)",
+			second.Name, testSecondPoolCredential)
+	}
 }
 
 // ---------------------------------------------------------------------------
