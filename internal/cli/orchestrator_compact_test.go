@@ -76,6 +76,43 @@ func queuedOverTargetState(t *testing.T) orchestrator.State {
 	return s
 }
 
+// abandonedItemsState is a node past its size target whose bulk is a long tail
+// of failed items nothing waits on: the shape the live node grew into, and the
+// one a compaction could not shrink while a failed item was never droppable.
+// The failed items carry no intent, so they are past the grace the aging rule
+// keeps and are exactly what a compaction may take; the queued item is work
+// still in flight and must survive it.
+func abandonedItemsState(t *testing.T, n int) orchestrator.State {
+	t.Helper()
+	s := orchestrator.State{
+		SchemaVersion: orchestrator.SchemaVersion,
+		Rev:           7,
+		AgentID:       orchestratorTestID,
+		Role:          orchestrator.RoleOrchestrator,
+		Goal:          "keep the repository's pull requests moving without a person watching",
+		WorkItems: []orchestrator.WorkItem{{
+			ID: "wi-1", Title: "queued work still to do", Repo: "owner/repo", Recipe: "standard",
+			RigorTier: "medium", Brief: "Work still queued, and nothing a compaction may drop.", Phase: orchestrator.PhaseQueued,
+		}},
+		Decisions: []orchestrator.Decision{},
+		Facts:     map[string]orchestrator.Fact{},
+		Archived:  []orchestrator.Archived{},
+		Intents:   []orchestrator.Intent{},
+	}
+	for i := range n {
+		s.WorkItems = append(s.WorkItems, orchestrator.WorkItem{
+			ID: fmt.Sprintf("wi-old-%02d", i), Title: "work a run abandoned", Repo: "owner/repo",
+			Recipe: "standard", RigorTier: "medium", Phase: orchestrator.PhaseFailed,
+			RunID: fmt.Sprintf("20261107-%06d-abcd", i), Attempts: 1,
+			Brief: strings.Repeat("finished long ago ", 30),
+		})
+	}
+	if !orchestrator.OverCap(s) {
+		t.Fatalf("the node under test is over its target as it must be")
+	}
+	return s
+}
+
 // seedOverTargetState writes a document this release would refuse to publish,
 // which is what a node that grew under an older release or through a path this
 // one does not have looks like: it goes in through the fake database's own
@@ -386,6 +423,11 @@ func TestOrchestratorCompactSaysWhenNothingDroppableIsLeft(t *testing.T) {
 	if !strings.Contains(out, "over the compact target") {
 		t.Errorf("the command did not report the node staying over its target:\n%s", out)
 	}
+	// `reached: false` alone is not an answer: the command names the section
+	// holding the bytes, so a person knows where the room has to come from.
+	if !strings.Contains(out, "most of it is work_items") {
+		t.Errorf("the command did not name the section holding the bytes:\n%s", out)
+	}
 	// The node stays over its target, so it is read as the database's own bytes:
 	// DecodeState refuses the size a compaction could not get under.
 	var got struct {
@@ -422,6 +464,82 @@ func TestOrchestratorCompactJsonReportsTheDrops(t *testing.T) {
 	}
 	if len(doc.Dropped) != 1 || doc.Dropped[0].Kind != "decisions" || doc.Dropped[0].Count != 100 {
 		t.Errorf("the report names %+v, and the hundred lapsed questions are what left", doc.Dropped)
+	}
+}
+
+// TestOrchestratorCompactAgesOutFinishedItems: a node whose bulk is a long tail
+// of failed items nothing waits on is one a compaction must be able to bring
+// under its target. The command ages them out of the live list, says so by
+// section in both the report and the --json document, keeps the work still in
+// flight, and leaves one `aged-out` line per item in the audit log so
+// `fugaro orchestrator events` still accounts for it. The document is the
+// contract, so it is held to the schema with the new fields present.
+func TestOrchestratorCompactAgesOutFinishedItems(t *testing.T) {
+	f := newOrchestratorFixture(t)
+	seedOverTargetState(t, f, abandonedItemsState(t, 25))
+
+	out, _, err := runOrchestrator(t, "", "orchestrator", "compact", "--json")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	orchestratorDocMatchesSchema(t, out)
+	var doc orchestratorCompactDoc
+	if err := json.Unmarshal([]byte(out), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if !doc.Reached {
+		t.Errorf("the compaction did not bring the node under its target: %+v", doc)
+	}
+	droppedItems := false
+	for _, d := range doc.Dropped {
+		if d.Kind == "items" {
+			droppedItems = true
+		}
+	}
+	if !droppedItems {
+		t.Errorf("the report names no items drop: %+v", doc.Dropped)
+	}
+	if len(doc.Aged) == 0 {
+		t.Fatalf("the report names no aged item: %+v", doc)
+	}
+	for _, a := range doc.Aged {
+		if !strings.HasPrefix(a.ID, "wi-old-") || a.Outcome != "failed" || a.RunID == "" {
+			t.Errorf("an aged item is %+v, and it names the item, its run and its outcome", a)
+		}
+	}
+
+	after := storedOrchestratorState(t, f)
+	if _, ok := after.Item("wi-1"); !ok {
+		t.Errorf("the queued work did not survive the aging")
+	}
+	for _, a := range doc.Aged {
+		if _, ok := after.Item(a.ID); ok {
+			t.Errorf("the aged item %s is still in the live work list", a.ID)
+		}
+	}
+
+	// One audit line per aged item, so `fugaro orchestrator events` shows an
+	// item the work list has forgotten.
+	events, _, err := runOrchestrator(t, "", "orchestrator", "events", "--json")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, events)
+	}
+	var log struct {
+		Events []orchestrator.Entry `json:"events"`
+	}
+	if err := json.Unmarshal([]byte(events), &log); err != nil {
+		t.Fatal(err)
+	}
+	audited := map[string]bool{}
+	for _, e := range log.Events {
+		if e.Transition == orchestrator.AgedTransition {
+			audited[e.Subject] = true
+		}
+	}
+	for _, a := range doc.Aged {
+		if !audited[a.ID] {
+			t.Errorf("the aged item %s left no audit line; the log is %+v", a.ID, log.Events)
+		}
 	}
 }
 

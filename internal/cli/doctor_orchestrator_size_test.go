@@ -64,6 +64,15 @@ func TestDoctorNamesAStateNodeCloseToItsCap(t *testing.T) {
 	if head := doctorSeverityWord(c) + " " + c.ID + ": " + doctorShortProblem(c); len([]rune(head)) >= 140 {
 		t.Errorf("the sentence doctor prints is %d characters, over the 140 a warning may take: %q", len([]rune(head)), head)
 	}
+	// Doctor prints the sentence and the fix on one line when they fit, and
+	// `fugaro update` always does: both stay under the 140 characters a warning
+	// may take.
+	if line := doctorSeverityWord(c) + " " + c.ID + ": " + doctorShortProblem(c) + " " + doctorShortFix(c); len([]rune(line)) >= 140 {
+		t.Errorf("the line doctor prints is %d characters, over the 140 a warning may take: %q", len([]rune(line)), line)
+	}
+	if line := orchestratorSizeProblem(orchestrator.StateBytes(full)) + ": " + orchestratorSizeFix; len([]rune(line)) >= 140 {
+		t.Errorf("the line `fugaro update` prints is %d characters, over the 140 a warning may take: %q", len([]rune(line)), line)
+	}
 
 	// A node with room: nothing to report.
 	roomy := orchestratorSizeNode(t, orchestrator.MaxStateBytes*10/100)

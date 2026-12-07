@@ -163,20 +163,17 @@ func runOrchestratorCompact(cmd *cobra.Command, o *orchestratorCompactOptions) e
 	if err != nil {
 		return userErr("%v", err)
 	}
-	if _, err := audit.Append(ctx, orchestrator.Entry{
+	// The compaction's own line and one per item the aging rule took out of the
+	// live list, in one batch (Audit.AppendAll): a long tail costs one remote
+	// write, and `fugaro orchestrator events` still shows an item the work list
+	// has forgotten, with its id, run and outcome.
+	entries := append([]orchestrator.Entry{{
 		Subject:    node,
 		Transition: orchestrator.CompactTransition(next.Rev),
 		Text:       rep.Text(),
-	}); err != nil {
+	}}, rep.AgedEntries()...)
+	if _, err := audit.AppendAll(ctx, entries); err != nil {
 		return dbErr(t.lc, err, true)
-	}
-	// One line per item the aging rule took out of the live list, the same the
-	// daemon appends: `fugaro orchestrator events` still shows an item the work
-	// list has forgotten, with its id, run and outcome.
-	for _, e := range rep.AgedEntries() {
-		if _, err := audit.Append(ctx, e); err != nil {
-			return dbErr(t.lc, err, true)
-		}
 	}
 	return printOrchestratorCompact(cmd, o, t.id, node, rep, &next.Rev, false)
 }

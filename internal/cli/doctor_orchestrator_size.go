@@ -48,14 +48,16 @@ func doctorOrchestratorSize(ctx context.Context, db orchestrator.Reader, id stri
 
 // orchestratorSizeFix is the one command both commands name for a node close to
 // its cap: it prints the node's bytes per section and its biggest entries, which
-// is where the room has to come from.
-const orchestratorSizeFix = "run `fugaro orchestrator state --sizes` to see which section holds the bytes"
+// is where the room has to come from. It is short so that the sentence and the
+// fix fit one line under the 140 characters a warning may take (doctor prints
+// the two together when they fit, and `fugaro update` always does).
+const orchestratorSizeFix = "run `fugaro orchestrator state --sizes`"
 
 // orchestratorSizeProblem is the one line `fugaro update` prints for a node
-// above the threshold (doctor prints the same sentence with its own fix line).
-// It is short on purpose: one line a person reads, under the 140 characters a
-// warning may take.
+// above the threshold (doctor prints the same sentence with its own fix). It is
+// short on purpose: with the fix beside it the line stays under the 140
+// characters a warning may take.
 func orchestratorSizeProblem(bytes int) string {
-	return fmt.Sprintf("the orchestrator state node is %d bytes, %d%% of its %d-byte cap; the rest is work in flight",
+	return fmt.Sprintf("the orchestrator state node is %d bytes, %d%% of its %d-byte cap",
 		bytes, bytes*100/orchestrator.MaxStateBytes, orchestrator.MaxStateBytes)
 }
