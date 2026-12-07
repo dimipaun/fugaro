@@ -492,8 +492,16 @@ func (e *cloudEnv) launchTicketRequest(ctx context.Context, slug string, spec *t
 	if err != nil {
 		return identitywire.TicketRequest{}, err
 	}
+	// T7/D3740: the canonical repository the run's slug is the storage key of,
+	// so a service whose table has no answer for the slug still signs the
+	// repository claim. accessRunRepo is the CLI's own derivation of the pair
+	// (runner.ProviderForSlug and projectpolicy.Canonical), the same one the
+	// access gate resolves a run's repository by; a run nothing names a
+	// repository for leaves it empty, and the table answers as before (R1
+	// phase 1).
+	repoClaim, _ := accessRunRepo(slug, spec.Repo)
 	req := identitywire.TicketRequest{
-		Slug: slug, Run: spec.RunID, Account: account, Launcher: me,
+		Slug: slug, Run: spec.RunID, Repo: repoClaim, Account: account, Launcher: me,
 		Branch: branch, PullRequests: budgetPRs(spec), ContextRepos: spec.ContextRepos,
 		MaxRuntimeSeconds: int(window / time.Second), Attempt: e.issuerAttempt,
 		// RS7: the workflow the run implements, and whether it codes or
