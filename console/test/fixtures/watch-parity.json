@@ -150,7 +150,7 @@
         "round": "2",
         "verify": "-",
         "models": "sonnet",
-        "auth": "api",
+        "auth": "-",
         "mode": "-",
         "from": "-",
         "source": "-",
