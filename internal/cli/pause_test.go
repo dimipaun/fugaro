@@ -20,6 +20,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -176,7 +177,10 @@ func TestPauseAsksARunningRun(t *testing.T) {
 	if err != nil {
 		t.Fatalf("pause: %v (%s)", err, human)
 	}
-	if !strings.Contains(human, task.ShortRun(pauseRef(id))) || !strings.Contains(human, at.Format(time.RFC3339)) {
+	// The second command takes its own instant, a second or so after the first,
+	// so the line is compared within two seconds, never for equal text.
+	humanAt, perr := time.Parse(time.RFC3339, regexp.MustCompile(`\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ`).FindString(human))
+	if !strings.Contains(human, task.ShortRun(pauseRef(id))) || perr != nil || humanAt.Sub(at).Abs() > 2*time.Second {
 		t.Errorf("the line does not name the run and the instant it comes back at:\n%s", human)
 	}
 }
