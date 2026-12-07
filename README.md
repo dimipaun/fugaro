@@ -104,7 +104,7 @@ The model budget (below) can cap what one run spends on the model. A run halts w
 - **Secrets never pass through an argument or the plugin.** `fugaro secrets set` reads a value from stdin or a hidden prompt, and `fugaro setup` asks only at hidden prompts in a real terminal; the plugin's skills tell the agent never to ask for, read or print one (a lint checks the skills). Secrets are never baked into images or kept in Terraform state, and run logs and transcripts are redacted, best effort.
 - **Typed confirmations for money and permanent steps.** `fugaro setup` shows each plan before applying it; creating a project, linking billing, a secret and the first billable build are typed at a real terminal, and no flag stands in for them. It applies nothing when a coding agent's environment variable is set: a mitigation, not a barrier. `CLAUDE_CODE_SSE_PORT` is the one exception, and only where standard input is a real terminal: the Claude Code IDE extension sets it in a person's own terminal too, so that terminal is a person's and types the same confirmations, told in one line which terminal it was accepted from.
 - **Spend caps, on by default:** a stage on Claude's own models passes Claude Code a dollar limit (`agent.max_budget_usd`, default 25); a stage on a model a provider serves carries none, since Claude Code prices a non-Anthropic model about twenty-five times too high, and the gateway below is what stops it.
-- **Spend caps, always counting:** with `agent.auth: api-key`, a gateway (a local proxy every model call goes through) prices each call and, in `enforce` mode, halts the run at its dollar cap; `oauth` runs can get a token cap. `fugaro update` creates the budget database, and a mode left unset is `observe`, which counts and logs would-be cap refusals but refuses no call until you switch to `enforce` (kill switches still work). Runs also share daily caps per repository and project, and kill switches (`fugaro budget kill`, or `k`/`K` in `fugaro watch`) halt running runs within seconds. The caps guard against mistakes and expensive tasks, not against a hostile agent. An optional GCP billing budget alert (`--budget`) is the backstop.
+- **Spend caps, always counting:** a gateway (a local proxy every model call goes through) prices each call and, in `enforce` mode, halts the run at its dollar cap, and a run's total tokens can be capped (`agent.max_run_tokens`). `fugaro update` creates the budget database, and a mode left unset is `observe`, which counts and logs would-be cap refusals but refuses no call until you switch to `enforce` (kill switches still work). Runs also share daily caps per repository and project, and kill switches (`fugaro budget kill`, or `k`/`K` in `fugaro watch`) halt running runs within seconds. The caps guard against mistakes and expensive tasks, not against a hostile agent. An optional GCP billing budget alert (`--budget`) is the backstop.
 - **Log isolation.** Run logs carry agent output, so by default they go to Fugaro's own log bucket, which only operators and admins (and the project's owners and editors) can read.
 - **Pinned releases.** Release checksums are signed with cosign; `fugaro setup` resolves the base image's release tag on ghcr.io, verifies the cosign signature the release attached to that exact digest, and pins the digest through the installation's own Artifact Registry remote repository — nothing is copied and nothing is pushed; `--expect-digest` cross-checks the verified digest. It pins the plugin to the binary's release.
 
@@ -122,7 +122,6 @@ git:
   provider: github            # github | bitbucket
   base_branch: main
 agent:
-  auth: oauth                 # oauth | api-key | vertex | cascade
   review_rounds: 2            # review and fix rounds before the PR is marked ready
   max_budget_usd: 25          # per stage
 workflows:
@@ -179,7 +178,6 @@ A run's coder can be a non-Anthropic model served by OpenRouter — one key for 
 
    ```yaml
    agent:
-     auth: api-key                     # the model path's credential; the project's routing carries a provider's calls
      models:
        coder: deepseek/deepseek-v4.1-flash
        reviewer: deepseek/deepseek-v4-pro

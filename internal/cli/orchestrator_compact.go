@@ -15,9 +15,15 @@ type orchestratorCompactOptions struct {
 	cloudOptions
 	// name is --name: which of the project's orchestrators is compacted
 	// (D3206, D3207). Empty is the project's own.
-	name   string
-	dryRun bool
-	json   bool
+	name string
+	// plan is --plan: one imported plan's node instead of the state node
+	// (D2735), named by the plan's folder under docs/.
+	plan string
+	// backlog is --backlog: the standing backlog's node instead of the state
+	// node.
+	backlog bool
+	dryRun  bool
+	json    bool
 }
 
 func newOrchestratorCompactCmd() *cobra.Command {
@@ -31,11 +37,14 @@ func newOrchestratorCompactCmd() *cobra.Command {
 			"back under its compact target. It is the way out of a node over its size\n" +
 			"target, where every other write is refused: it only ever shrinks, so it lands\n" +
 			"where nothing else can, and it drops nothing a live reader needs.\n\n" +
-			"The daemon runs it by itself, before each tick's fold, so a node corrects\n" +
-			"itself with no person. This command is the same compaction by hand. --dry-run\n" +
-			"prints what it would drop and writes nothing; a node already under the target\n" +
-			"is left alone and no revision is spent. There is no confirmation and nothing\n" +
-			"waits on stdin.\n\n" +
+			"The daemon runs it by itself, before each tick's fold and over every node it\n" +
+			"works, so a node corrects itself with no person. This command is the same\n" +
+			"compaction by hand. --dry-run prints what it would drop and writes nothing; a\n" +
+			"node already under the target is left alone and no revision is spent. There is\n" +
+			"no confirmation and nothing waits on stdin.\n\n" +
+			"--plan compacts one imported plan's node — `--plan job-model` is the node the\n" +
+			"plan's items live in — and --backlog the standing backlog's, each beside the\n" +
+			"state node and each with its own size target (D2735). Give at most one of them.\n\n" +
 			"--name compacts one of the project's named orchestrators instead of the\n" +
 			"project's own: `--name night` compacts `<project>~night`.",
 		Args: cobra.NoArgs,
@@ -43,10 +52,28 @@ func newOrchestratorCompactCmd() *cobra.Command {
 	}
 	f := cmd.Flags()
 	addOrchestratorNameFlag(cmd, &o.name)
+	f.StringVar(&o.plan, "plan", "", "compact one imported plan's node, named by the plan's folder under `docs/`")
+	f.BoolVar(&o.backlog, "backlog", false, "compact the standing backlog's node")
 	f.BoolVar(&o.dryRun, "dry-run", false, "print what a compaction would drop and write nothing")
 	f.BoolVar(&o.json, "json", false, "print machine-readable output")
 	addCloudFlags(cmd, &o.cloudOptions)
 	return cmd
+}
+
+// compactShard is the node a compaction acts on: the state node when neither
+// flag was given, the plan's or the backlog's otherwise (D2735). The two flags
+// name two different nodes, so giving both is refused rather than resolved to
+// one of them.
+func compactShard(o *orchestratorCompactOptions) (orchestrator.Shard, error) {
+	switch {
+	case o.plan != "" && o.backlog:
+		return "", userErr("--plan and --backlog name two different nodes: give one of them")
+	case o.plan != "":
+		return orchestrator.PlanShard(o.plan), nil
+	case o.backlog:
+		return orchestrator.ShardBacklog, nil
+	}
+	return orchestrator.ShardState, nil
 }
 
 // orchestratorCompactDoc is the document `compact --json` prints. rev is absent
@@ -56,11 +83,12 @@ type orchestratorCompactDoc struct {
 	Version int    `json:"version"`
 	Kind    string `json:"kind"`
 	ID      string `json:"id"`
-	DryRun  bool   `json:"dry_run,omitempty"`
-	// Rev is a pointer for the same reason the state document's is: a real
-	// compaction of a fresh node lands at revision 1, and a writer that dropped
-	// the field as an empty value would fail the contract. Absent means a dry
-	// run.
+	// Node is which of the orchestrator's nodes the compaction acted on:
+	// `state` for the default, `backlog` for --backlog and the plan's own
+	// folder name for --plan (orchestrator.ShardName). A consumer that dropped
+	// it would read a plan node's report as the state node's.
+	Node    string                     `json:"node"`
+	DryRun  bool                       `json:"dry_run,omitempty"`
 	Rev     *int64                     `json:"rev,omitempty"`
 	Before  int                        `json:"before"`
 	After   int                        `json:"after"`
@@ -70,10 +98,18 @@ type orchestratorCompactDoc struct {
 
 func runOrchestratorCompact(cmd *cobra.Command, o *orchestratorCompactOptions) error {
 	ctx := cmd.Context()
-	t, err := openOrchestrator(ctx, o.cloudOptions, o.name)
+	shard, err := compactShard(o)
 	if err != nil {
 		return err
 	}
+	t, err := openOrchestratorShard(ctx, o.cloudOptions, shard, o.name)
+	if err != nil {
+		return err
+	}
+	// The node's own name, for the audit line and the printed report: a plan
+	// node is named by its plan and never by its path, because the audit log
+	// refuses a subject carrying `/` (ShardName).
+	node := orchestrator.ShardName(shard)
 	s, etag, err := t.node.Load(ctx)
 	if err != nil {
 		return dbErr(t.lc, err, false)
@@ -87,10 +123,10 @@ func runOrchestratorCompact(cmd *cobra.Command, o *orchestratorCompactOptions) e
 	}
 	_, rep := orchestrator.Compact(s, now)
 	if len(rep.Dropped) == 0 {
-		return printOrchestratorCompact(cmd, o, t.id, rep, nil, o.dryRun)
+		return printOrchestratorCompact(cmd, o, t.id, node, rep, nil, o.dryRun)
 	}
 	if o.dryRun {
-		return printOrchestratorCompact(cmd, o, t.id, rep, nil, true)
+		return printOrchestratorCompact(cmd, o, t.id, node, rep, nil, true)
 	}
 	// The write goes into the budget database, so it asks the one ownership
 	// question every writer into it asks, before anything is read as a change.
@@ -123,42 +159,51 @@ func runOrchestratorCompact(cmd *cobra.Command, o *orchestratorCompactOptions) e
 		return userErr("%v", err)
 	}
 	if _, err := audit.Append(ctx, orchestrator.Entry{
-		Subject:    orchestrator.StateNode,
+		Subject:    node,
 		Transition: orchestrator.CompactTransition(next.Rev),
 		Text:       rep.Text(),
 	}); err != nil {
 		return dbErr(t.lc, err, true)
 	}
-	return printOrchestratorCompact(cmd, o, t.id, rep, &next.Rev, false)
+	return printOrchestratorCompact(cmd, o, t.id, node, rep, &next.Rev, false)
 }
 
 // printOrchestratorCompact prints one compaction's report: the drops by kind,
 // the bytes before and after, and — for a write — the revision it landed at. A
 // report with no drop is the node already under its target, which the command
 // prints and leaves alone.
-func printOrchestratorCompact(cmd *cobra.Command, o *orchestratorCompactOptions, id string, rep orchestrator.CompactReport, rev *int64, dryRun bool) error {
+//
+// node is which of the orchestrator's nodes was compacted, and it is named in
+// the line wherever it is not the state node: `--plan job-model` reads as the
+// plan node of that name, and a line about the state node's bytes would be a
+// lie about which node the person has to look at.
+func printOrchestratorCompact(cmd *cobra.Command, o *orchestratorCompactOptions, id, node string, rep orchestrator.CompactReport, rev *int64, dryRun bool) error {
 	w := cmd.OutOrStdout()
 	if o.json {
 		return writeJSON(w, orchestratorCompactDoc{
-			Version: orchestratorOutputVersion, Kind: "compact", ID: id, DryRun: dryRun, Rev: rev,
+			Version: orchestratorOutputVersion, Kind: "compact", ID: id, Node: node, DryRun: dryRun, Rev: rev,
 			Before: rep.Before, After: rep.After, Reached: rep.Reached, Dropped: rep.Dropped,
 		})
 	}
+	where := "orchestrator " + safetext.Field(id)
+	if node != orchestrator.StateNode {
+		where = fmt.Sprintf("the %s node of orchestrator %s", safetext.Field(node), safetext.Field(id))
+	}
 	switch {
 	case len(rep.Dropped) == 0 && rep.Reached:
-		fmt.Fprintf(w, "nothing to compact: orchestrator %s is at %d bytes, under the compact target of %d\n",
-			safetext.Field(id), rep.After, orchestrator.CompactTarget)
+		fmt.Fprintf(w, "nothing to compact: %s is at %d bytes, under the compact target of %d\n",
+			where, rep.After, orchestrator.CompactTarget)
 	case len(rep.Dropped) == 0:
 		// The node is over its target and nothing droppable is left: the work in
 		// flight, the open questions and the protected intents fill it, and a
 		// compaction drops none of those (Compact). Saying "nothing to compact"
 		// here would read as a node already under the target.
-		fmt.Fprintf(w, "orchestrator %s stays at %d bytes, over the compact target of %d: nothing droppable is left\n",
-			safetext.Field(id), rep.After, orchestrator.CompactTarget)
+		fmt.Fprintf(w, "%s stays at %d bytes, over the compact target of %d: nothing droppable is left\n",
+			where, rep.After, orchestrator.CompactTarget)
 	case dryRun:
-		fmt.Fprintf(w, "would compact orchestrator %s: %s; nothing was written\n", safetext.Field(id), rep.Text())
+		fmt.Fprintf(w, "would compact %s: %s; nothing was written\n", where, rep.Text())
 	default:
-		fmt.Fprintf(w, "compacted orchestrator %s at rev %d: %s\n", safetext.Field(id), *rev, rep.Text())
+		fmt.Fprintf(w, "compacted %s at rev %d: %s\n", where, *rev, rep.Text())
 	}
 	return nil
 }

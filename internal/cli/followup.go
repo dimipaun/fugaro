@@ -705,9 +705,9 @@ func storedRepeat(ctx context.Context, env *cloudEnv, slug string, o *runOptions
 	// before any build-record read or the launch itself. It goes through the
 	// same resolver a fresh launch's account does (claudeAccountFor) rather
 	// than through the allow-list check alone, so this path is held to the
-	// whole rule every other launch is: the allow-list, the auth clause, the
-	// mix a config may not declare (the retired stage-account mix rule) and the
-	// budget mode that mix needs (config.CheckMixBudget).
+	// whole rule every other launch is: the allow-list, the mix a config may not
+	// declare (the retired stage-account mix rule) and the budget mode that mix
+	// needs (config.CheckMixBudget).
 	if _, err := claudeAccountFor(ctx, env, have.Repo, cmp.Or(have.OAuthToken, config.DefaultClaudeAccount), "", have.Ref, checkoutOf(ctx, have.Repo)(), nameRecorded); err != nil {
 		return nil, err
 	}
@@ -815,7 +815,7 @@ func newFollowUpSpec(ctx context.Context, env *cloudEnv, o *runOptions, repo str
 	// a fresh run — the override is resolved exactly like claudeAccountFor
 	// resolves a first run's (§6b), and goes through the identical resolution
 	// immediately below (claudeAccountFor, holding the flag as its top rung):
-	// the allow-list, the agent.auth rule and the mix rule, and (via
+	// the allow-list and the mix rule, and (via
 	// spec.OAuthToken below, the same field a first run sets) the
 	// job-variant-must-exist rule at launch. --token default is not
 	// special-cased: like a first run's empty default, it simply makes

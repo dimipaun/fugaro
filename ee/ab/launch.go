@@ -110,21 +110,16 @@ func Plan(ctx context.Context, run fcli.PlannedRun) (*fcli.Pair, error) {
 // holds a checkout of the repository, and otherwise — a launch from outside one,
 // which is what a --repo from anywhere is — the layer the task carries, a
 // configuration whose agent block is the layer's defaults alone. The two are
-// the same answer for the two fields an admission reads, and reading cfg.Agent
-// alone is what makes them differ: an empty auth refuses every provider
-// challenger as needs-api-key, so a launch from outside a checkout would never
-// sample, and an empty coder would hide a challenger that is the champion's own
-// model (ReasonChampionModel). Every other field of the block is the champion's
-// to carry and no check here reads it.
+// the same answer for the field an admission reads: an empty coder would hide a
+// challenger that is the champion's own model (ReasonChampionModel). Every other
+// field of the block is the champion's to carry, and none of the file is read
+// here beyond the coder model (F19, RA19).
 func launchAgent(cfg config.Config) config.Agent {
 	a := cfg.Agent
 	if cfg.Layer == nil {
 		return a
 	}
 	d := cfg.Layer.Defaults.Agent
-	if a.Auth == "" {
-		a.Auth = d.Auth
-	}
 	if a.Models.Coder == "" {
 		a.Models.Coder = d.Models.Coder
 	}

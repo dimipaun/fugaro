@@ -401,7 +401,6 @@ func TestAllowedTypesCoverTheModules(tt *testing.T) {
 	pins := map[string][]string{
 		"modules/installation/history.tf":      {`"/usr/local/bin/fugaro"`, `["budget", "history", "--sweep"]`, `https://run.googleapis.com/v2/projects/${var.project}/locations/`, `service_account_email = google_service_account.scheduler.email`},
 		"modules/installation/catalogcheck.tf": {`command = ["fugaro"]`, `["image", "check", "--job", "--catalog"]`},
-		"modules/repo/check.tf":                {`command = ["fugaro"]`, `["image", "check", "--job"]`, `https://run.googleapis.com/v2/projects/${var.project}/locations/`},
 		"modules/installation/logging.tf":      {`destination            = "logging.googleapis.com/${local.log_bucket_path}"`, `projects/${var.project}/`},
 		"modules/installation/bucket.tf":       {`uniform_bucket_level_access = true`, `public_access_prevention    = "enforced"`},
 		"modules/firebase/firebase.tf":         {`identitytoolkit.googleapis.com`, `securetoken.googleapis.com`},

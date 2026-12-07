@@ -7,8 +7,8 @@ paths:
 # Terraform and the cloud side
 
 - Run `terraform fmt -check -recursive deploy/terraform` before pushing. A missed `fmt` turned main's `terraform` job red after #951.
-- In each root under `deploy/terraform/gcp/roots` (`installation`, `firebase`, `repo`, `compute`, `workspace`), run `init -backend=false -lockfile=readonly`, `validate` and `terraform test`, as the `terraform` job in `.github/workflows/ci.yml` does.
-- That job's root loop is what CI reaches, and it runs every root under `deploy/terraform/gcp/roots` — `installation firebase repo compute workspace` — so a change to any root is validated where you run it and in CI. `go test ./images/ -run TestCIWorkflowTestsEveryTerraformRoot` holds the workflow to every root in the tree.
+- In each root under `deploy/terraform/gcp/roots` (`installation`, `firebase`, `compute`, `workspace`), run `init -backend=false -lockfile=readonly`, `validate` and `terraform test`, as the `terraform` job in `.github/workflows/ci.yml` does.
+- That job's root loop is what CI reaches, and it runs every root under `deploy/terraform/gcp/roots` — `installation firebase repo compute workspace`. ground-rules UO6 (D3451) deleted `repo` from the tree, and the loop's own line still names it: the workflow edit is the owner's to make, and until it lands CI's `terraform` job exits on the missing root. `go test ./images/ -run TestCIWorkflowTestsEveryTerraformRoot` holds the workflow to every root in the tree.
 - Set `TF_DATA_DIR` outside the tree. `deploy/terraform` is embedded in the Go binary, so a root's `.terraform/` would end up inside it.
 - A change to a module under `deploy/terraform/gcp/modules` changes every root that uses it. `installation` uses both `installation` and `project`. Test every affected root, not just the one you meant to change.
 - When a module's plan changes, regenerate the golden plans in `internal/infra/tf/testdata/golden` with `scripts/gen-golden-plans.sh`. Never edit them by hand.

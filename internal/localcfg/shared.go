@@ -168,6 +168,14 @@ func (c *Config) Shared() *Config {
 	// and budget session name. ParseShared refuses the key besides, because a
 	// shared config carrying it was not written by the converge.
 	s.CloneURLs = nil
+	// The intake's own address is dropped here, and it is the sharpest of the
+	// local-only keys: it is where a person's token and value are sent (D3770),
+	// so a launcher who could write it into the runs bucket's shared file could
+	// name a host of its own and collect the token, which is replayable at the
+	// real intake for about an hour (SECURITY.md, F7). It is never published
+	// from its first release (R9), so a published file carrying it is not one
+	// this release wrote; ParseShared refuses the key besides.
+	s.Intake = nil
 	// Locations is local-only, and it is the one key here dropped for a
 	// reason that is not about who may write the runs bucket: the published
 	// copy decodes strictly, so a `locations:` key in it stops every teammate

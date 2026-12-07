@@ -1,10 +1,13 @@
 package identitywire_test
 
 import (
+	"encoding/json"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 )
 
@@ -46,11 +49,70 @@ func bodies() []body {
 		{"JobRequest", identitywire.JobRequest{}, `{"slug":"acme-sandbox","run":"fb-20261120-041919-8271","job":"projects/acme-sandbox/locations/europe-west1/jobs/fb-20261120-041919-8271","job_id":"job-8271"}`},
 		{"JobResponse", identitywire.JobResponse{}, `{}`},
 		// The record's claims are the signer's own type (token.Claims), which
-		// carries no json tags of its own: encoding/json spells its fields by
-		// their Go names, and the wire names a token ends up carrying are built
-		// from it at the signing. The record is read back by this same type and
-		// by no reader outside the service.
-		{"Record", identitywire.Record{}, `{"caller":"dimi@example.com","class":"person","at":"2026-11-20T00:00:00Z","claims":{"Slug":"acme-sandbox","Run":"fb-20261120-041919-8271","FX":"2026-11-20T01:00:00Z","FP":"acme","RB":"dimi@example.com"},"expected_account":"fugaro-job@acme.iam.gserviceaccount.com","ticket_hash":"aa11","claimed":{"account":"fugaro-job@acme.iam.gserviceaccount.com","at":"2026-11-20T00:00:00Z","nonce_hash":"bb22"},"attempt":"wi-1:2","job":"projects/acme-sandbox/locations/europe-west1/jobs/fb-20261120-041919-8271","job_id":"job-8271"}`},
+		// carries almost no json tags of its own: encoding/json spells its
+		// fields by their Go names, and the wire names a token ends up carrying
+		// are built from it at the signing. The record is read back by this same
+		// type and by no reader outside the service, and the one tag it does
+		// carry is Repo's omitempty, so a record that signs no name is the bytes
+		// every release behind wrote (the test named for the repository claim
+		// below).
+		{"Record", identitywire.Record{}, `{"caller":"dimi@example.com","class":"person","at":"2026-11-20T00:00:00Z","claims":{"Slug":"acme-sandbox","Run":"fb-20261120-041919-8271","FX":"2026-11-20T01:00:00Z","FP":"acme","RB":"dimi@example.com","Repo":"github/acme/aurora"},"expected_account":"fugaro-job@acme.iam.gserviceaccount.com","ticket_hash":"aa11","claimed":{"account":"fugaro-job@acme.iam.gserviceaccount.com","at":"2026-11-20T00:00:00Z","nonce_hash":"bb22"},"attempt":"wi-1:2","job":"projects/acme-sandbox/locations/europe-west1/jobs/fb-20261120-041919-8271","job_id":"job-8271"}`},
+	}
+}
+
+// TestIdentityWireRecordCarriesTheRepositoryClaim: the record's claims carry the
+// canonical repository the issuer signed (D3740), under the signer's own field,
+// and the key is ABSENT when it signed none — which is the whole of F4's skew.
+// The record is decoded strictly, so a service of the release behind this one
+// refuses a record that carries a name; omitting an empty one is what keeps
+// every other record the bytes that release reads.
+func TestIdentityWireRecordCarriesTheRepositoryClaim(t *testing.T) {
+	rec := identitywire.Record{
+		Caller: "dimi@example.com",
+		Class:  identitywire.ClassPerson,
+		At:     time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC),
+		Claims: token.Claims{
+			Slug: "acme-sandbox", Run: "fb-20261120-041919-8271",
+			FX: time.Date(2026, 11, 20, 1, 0, 0, 0, time.UTC),
+			FP: "acme", RB: "dimi@example.com",
+		},
+		ExpectedAccount: "fugaro-job@acme.iam.gserviceaccount.com",
+		TicketHash:      "aa11",
+	}
+
+	claimsOf := func(t *testing.T, rec identitywire.Record) map[string]any {
+		t.Helper()
+		raw, err := json.Marshal(rec)
+		if err != nil {
+			t.Fatalf("encoding the record: %v", err)
+		}
+		var body struct {
+			Claims map[string]any `json:"claims"`
+		}
+		if err := json.Unmarshal(raw, &body); err != nil {
+			t.Fatalf("reading the record back as JSON: %v", err)
+		}
+		return body.Claims
+	}
+
+	if claims := claimsOf(t, rec); claims["Repo"] != nil {
+		t.Errorf("a record whose claims sign no repository writes Repo %v: an empty name must be omitted, or a release behind this one refuses every record this one writes (F4)", claims["Repo"])
+	}
+
+	rec.Claims.Repo = "github/acme/aurora"
+	if claims := claimsOf(t, rec); claims["Repo"] != "github/acme/aurora" {
+		t.Errorf("the record's claims carry %v under Repo, want the name the issuer signed", claims["Repo"])
+	}
+	raw, err := json.Marshal(rec)
+	if err != nil {
+		t.Fatalf("encoding the record: %v", err)
+	}
+	var back identitywire.Record
+	if err := identitywire.DecodeStrict(raw, &back); err != nil {
+		t.Fatalf("the record this contract wrote does not decode: %v", err)
+	}
+	if back.Claims.Repo != "github/acme/aurora" {
+		t.Errorf("the record reads back repository %q, want the name that was written", back.Claims.Repo)
 	}
 }
 
