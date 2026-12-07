@@ -28,7 +28,6 @@ As of 2026-12-06 (US Eastern), read from `main` at `d6c9805ab`, the pull request
 | bitbucket-workspace-token | 11/12 | owner-run T1.4 (Checks 180 and 181) |
 | c39-review-identity | not counted | owner Check 601 (this spec's check, numbered 530 until renumbered); step 8 cannot pass while open item 5 is open |
 | catalog-build-context | not counted | owner Check 292 (waits on a release that carries `agent.auth`'s removal), on the sandbox installation only (issue #1738) |
-| ci-affected-tests | 12/12 | owner-run Check 800 (its script and `check-800.md` merged, #4712; the read map's walkers merged, #4687) |
 | cli-output-console-graph | not counted | owner Check 310 (its `--scratch` run passed 2026-12-03: every measured row PASS; the converged-run reading, which `--scratch` cannot measure, is not measured), Checks 311 and 313, and Check 314 (run 2026-12-03, incomplete: T2 needs a viewer-only account) |
 | compute-backend | not counted | owner Checks 57b and 124a; 124b to 124d cannot pass because every Batch launch is refused (AB9, D3021), so they want a waiver or a re-plan |
 | console-dependency-graph | not counted | owner Check 123 (the graph in the packed, signed macOS app, GV2.6) |
@@ -49,7 +48,7 @@ As of 2026-12-06 (US Eastern), read from `main` at `d6c9805ab`, the pull request
 | licence-key-v2 | 22/24 | owner-run K0.1 (counsel and the privacy text: the packet is drafted for the owner to send), K0.2 (the production signing keys, the same step as subscriptions S3.8 and portal P0.4; the services half of P0.4 is not applied) and K5.2 (the Paddle account); owner Checks 560–564 |
 | licensing | 23/24 | owner-run L0.2 (confirm the CLA bot's allow-list); the next Terms version is a redline with counsel |
 | location-preference | 18/18 | owner-run Checks 820 and 821; the owner redeploys the key service with LP15 |
-| managed-flag-ergonomics | 12/12 | owner Checks 860 and 861 (docs/managed-flag-ergonomics); D2211-D2219 and D3160 answered |
+| managed-flag-ergonomics | 12/12 | owner Check 860 (docs/managed-flag-ergonomics; 861 passed 2026-12-06); D2211-D2219 and D3160 answered |
 | mobile | 73/75 | owner P2.3 and P4.4 and their owner-run checks 81, 82 and 89. Not counted in the 75: the voice-session plan (6/26), which has no row here and waits on D207 and the approval of VS2 |
 | mobile-auth | not counted | owner Checks 620 to 627; P5's D231 gap (revoking the last device empties the node, so the next publish re-seeds the revoked entry), a follow-up awaiting the owner's decision |
 | model-ab-testing | not counted | owner Checks 210 to 212 |
@@ -125,6 +124,7 @@ As of 2026-12-06 (US Eastern), read from `main` at `d6c9805ab`, the pull request
 | budget-token-channel | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
 | central-orchestrator | superseded by stateless-orchestrator |
 | checkpoint-pushes | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
+| ci-affected-tests | none (12/12; Check 800 passed 2026-12-06, its nightly strace-cost row unmeasured and accepted) |
 | cloud-senior-review | CSR17 and CSR18 moved to api-key-review |
 | compatibility-matrix | none (CM4, the owner's read of the copy, done 2026-11-30) |
 | composite-commands | owner Checks 390 to 392 (scripts on main; 390 failed on 2026-11-24 in a catalog build: a GitHub Dockerfile entry has no git credential, fix in run 7129); no-prompt-policy is Done and blocks nothing here |

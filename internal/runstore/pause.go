@@ -189,6 +189,15 @@ func validPauseWhy(why string) bool {
 	return true
 }
 
+// PauseReasonRequested is the reason of a pause the run's LAUNCHER asked for —
+// `fugaro pause RUN` — as opposed to the pauses a refused credential decided
+// (D3186), which carry no reason at all. The launcher's request reaches the
+// service's own record, and the service writes this word on the node it writes
+// when the run reports it has saved; a view prints it as "paused (requested)"
+// so a person can tell the two apart. It is display data: nothing resumes,
+// refuses or measures anything by it.
+const PauseReasonRequested = "requested"
+
 // PauseNodeRoot is the database subtree the paused marks live under. Every
 // launcher of a project can read it and it is never an authorization input to
 // anything but the service and the orchestrator (R26).
@@ -284,6 +293,13 @@ type PauseNode struct {
 	// suspended run in `fugaro diagnose` or `runs show` sees why without the
 	// service's logs. Absent when the answering call carried no cause.
 	Why string `json:"why,omitempty"`
+	// Reason says why the pause exists at all, for the pauses that are not a
+	// refused credential's: PauseReasonRequested when the run's launcher asked
+	// for it (PauseMemberReason). It is absent on every pause a credential
+	// decision wrote — those are why the word exists (D3186) — and a reader
+	// that does not know a value draws the pause without it rather than
+	// refusing the node: the reason is display data and nothing decides by it.
+	Reason string `json:"reason,omitempty"`
 }
 
 // Validate is the node's one rule, asked by the writer before it stores the
@@ -300,6 +316,11 @@ func (n PauseNode) Validate() error {
 		return fmt.Errorf("%w: its paused time is negative", ErrInvalidPauseNode)
 	case n.Why != "" && !validPauseWhy(n.Why):
 		return fmt.Errorf("%w: its why is not one short line", ErrInvalidPauseNode)
+	case n.Reason != "" && !validPauseWhy(n.Reason):
+		// A value this release does not know is held to the shape and not
+		// refused: a reason is display data, and a later service's word for a
+		// pause this release cannot name is still a pause it may draw.
+		return fmt.Errorf("%w: its reason is not one short line", ErrInvalidPauseNode)
 	}
 	return nil
 }
@@ -417,6 +438,13 @@ const (
 	// diagnose` and `runs show` print on a paused run. It is one short line
 	// naming a credential and never a value (credsvc.usageLimitWhy).
 	PauseMemberWhy = "why"
+	// PauseMemberReason is the member a node carries why the pause exists
+	// under, for the pauses whose reason is not a refused credential:
+	// PauseReasonRequested for one the run's launcher asked for. It is the
+	// node's member alone — the record and the answer carry no reason, since
+	// both are about a credential decision — and a reader that does not know a
+	// value draws the pause as it always did.
+	PauseMemberReason = "reason"
 	// PauseMemberResumes is the task member a resumed run is launched with: the
 	// id of the paused run whose pause.json it picks up. The orchestrator
 	// writes it (D3185), the run reads it, and it is the whole of what a

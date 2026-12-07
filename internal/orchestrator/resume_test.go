@@ -19,6 +19,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -499,5 +500,66 @@ func TestAPauseBeforeItsTimeIsLeftAloneWhateverItsPullRequest(t *testing.T) {
 	}
 	if len(launcher.asked) != 0 || len(launcher.closed) != 0 {
 		t.Errorf("a pause that is not due reached the launcher: resumed %+v, closed %+v", launcher.asked, launcher.closed)
+	}
+}
+
+// TestAPauseSomebodyResumedByHandIsNotResumedAgain is the tick's half of "the
+// manual resume and the daemon never both win" (D3186 revisited): a pause a
+// its launcher resumed by hand carries that run in its own record, and the
+// reader answers it — so the tick finds nothing due, reports no error and asks
+// no launcher for anything. A refusal would be a retry, and a retry is what the
+// once-only mark exists to prevent.
+func TestAPauseSomebodyResumedByHandIsNotResumedAgain(t *testing.T) {
+	now := o6Now()
+	const (
+		slug      = "acme/web"
+		pausedRun = "20261107-090000-abcd"
+		handRun   = "20261107-110000-f00d"
+	)
+	h, pauses, launcher := pauseHarness(t, now,
+		[]orchestrator.PausedRun{pauseOf(t, slug, pausedRun, dueNode(now), runstore.StatusPaused, handRun)}, "20261107-120500-beef")
+
+	rep := h.step()
+	if rep.Resumed != 0 || rep.Closed != 0 {
+		t.Errorf("a pause a launcher resumed by hand was acted on again: %+v", rep)
+	}
+	if rep.ResumeErr != nil {
+		t.Errorf("the tick reported the hand resume as an error, which is a retry: %v", rep.ResumeErr)
+	}
+	if len(launcher.asked) != 0 {
+		t.Errorf("the launcher was asked about a pause already resumed by hand: %+v", launcher.asked)
+	}
+	if pauses.reads != 1 {
+		t.Errorf("the reader was asked %d time(s), want the one read a tick makes", pauses.reads)
+	}
+}
+
+// TestAPauseAnotherResumeTookFirstIsNotRefused is the race itself rather than
+// its outcome: the pass read the pause as nothing having resumed it and asked
+// its launcher, and the once-only mark was taken in between — by the pause's own
+// launcher, by hand. The launcher's answer is the credentials service's own
+// (ErrPauseAlreadyResumed, which the CLI's grant call turns the service's status
+// into), and the pass reads it as the resume it is: no line, nothing counted as
+// refused and nothing retried, because the run that continues the pause is on
+// its way (contract-pause, "Once").
+//
+// The reader-reported case above is the slower half of the same rule — a pass
+// that reads the resumer — and this is the half a read cannot see.
+func TestAPauseAnotherResumeTookFirstIsNotRefused(t *testing.T) {
+	now := o6Now()
+	const slug = "acme/web"
+	h, _, launcher := pauseHarness(t, now,
+		[]orchestrator.PausedRun{pauseOf(t, slug, "20261107-090000-abcd", dueNode(now), runstore.StatusPaused, "")}, "20261107-120500-beef")
+	launcher.refuse = fmt.Errorf("%w: the installation's credentials service answered 409", orchestrator.ErrPauseAlreadyResumed)
+
+	rep := h.step()
+	if rep.ResumeErr != nil {
+		t.Errorf("the loser of the race was reported as a refusal (%v), which the loop prints as an error line: the pause is resumed, and there is nothing to retry", rep.ResumeErr)
+	}
+	if rep.Resumed != 0 || rep.Closed != 0 {
+		t.Errorf("the pass counted the loser of the race as progress: %+v", rep)
+	}
+	if len(launcher.asked) != 1 {
+		t.Errorf("the launcher was asked about %d pause(s), want the one due pause asked once", len(launcher.asked))
 	}
 }
