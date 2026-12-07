@@ -61,7 +61,7 @@ expect_absent() {
   esac
 }
 expect_matches() { # haystack regex what
-  printf '%s\n' "$1" | grep -Eq "$2" || fail "$3: expected to match /$2/; got: $(printf '%s' "$1" | head -c "${CHECK601_TEST_HEAD:-900}")"
+  grep -Eq "$2" <<<"$1" || fail "$3: expected to match /$2/; got: $(printf '%s' "$1" | head -c "${CHECK601_TEST_HEAD:-900}")"
 }
 expect_status() { # status want what
   [ "$1" = "$2" ] || fail "$3: expected exit $2, got $1"
