@@ -5165,6 +5165,8 @@
         "internal/access/**",
         "internal/agent/**",
         "internal/agent/fakeclaude/**",
+        "internal/agent/testdata/**",
+        "internal/agent/testdata/stream-real-tool.jsonl",
         "internal/agent/testdata/stream-success.jsonl",
         "internal/agentenv/**",
         "internal/apply/**",
@@ -5292,6 +5294,7 @@
         "internal/watch/**",
         "internal/workspace/**",
         "internal/yamledit/**",
+        "testdata/**",
         "testdata/fixture-repo/**"
       ],
       "any": true
