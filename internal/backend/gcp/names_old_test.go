@@ -1,8 +1,7 @@
 package gcp
 
-// names_old_test.go is job-model J5d's census of the names J5d deletes:
-// JobName, ServiceAccountID and ProjectJobName's triple, with
-// internal/infra/projectjobs.go and deploy/terraform/gcp/modules/project/.
+// names_old_test.go is job-model J5d's ratchet over the names J5d deletes:
+// JobName, ServiceAccountID and ProjectJobName's triple.
 //
 // It is a *budget* and not a census like names_variant_test.go, because the
 // property J5d is — no caller left — does not hold yet: all four functions are
@@ -11,7 +10,12 @@ package gcp
 // brief puts that out of scope. What this test does is hold the surface: the
 // file list below is the whole of it, a file that joins it fails the test, and
 // a file that leaves it fails too, so the list can only be made shorter on
-// purpose. J5d is done when the lists are empty and the two files are gone.
+// purpose.
+//
+// The plan names TestNoOldJobNames for J5d's own check — that the functions,
+// internal/infra/projectjobs.go and deploy/terraform/gcp/modules/project/ are
+// gone — and that check is J5d's to write when the deletion lands. This file
+// reads the names alone, and is the red step J5d can have today.
 //
 // The callers, and why each one is live:
 //
@@ -138,7 +142,7 @@ func oldJobNameBareRE(name string) *regexp.Regexp {
 	return regexp.MustCompile(`\b` + name + `\(`)
 }
 
-func TestNoOldJobNames(t *testing.T) {
+func TestOldJobNamesOnlyShrink(t *testing.T) {
 	root, err := filepath.Abs(filepath.Join("..", "..", ".."))
 	if err != nil {
 		t.Fatal(err)
@@ -213,7 +217,7 @@ func TestNoOldJobNames(t *testing.T) {
 		}
 	}
 	if len(offences) > 0 {
-		t.Fatalf("the old job names leave with their last callers (job-model J5d, F1, F11, F30: a job is a profile and a catalog entry, and a Claude account is a run's identity, not a job axis). JobName, ServiceAccountID and ProjectJobName's triple are still reached, on purpose, until every installation has run the job model's migration; the list in oldJobNameFiles is the whole of that surface and may only shrink. internal/infra/projectjobs.go and deploy/terraform/gcp/modules/project/ are the two files the deletion ends with, and they are not gone:\n  %s",
+		t.Fatalf("the old job names leave with their last callers (job-model J5d, F1, F11, F30: a job is a profile and a catalog entry, and a Claude account is a run's identity, not a job axis). JobName, ServiceAccountID and ProjectJobName's triple are still reached, on purpose, until every installation has run the job model's migration; the list in oldJobNameFiles is the whole of that surface and may only shrink:\n  %s",
 			strings.Join(offences, "\n  "))
 	}
 }
