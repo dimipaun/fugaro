@@ -1792,7 +1792,7 @@ func plannedRun(ctx context.Context, env *cloudEnv, o *runOptions, slug string, 
 		Providers:      mixRoutes(env, spec.Repo, cfg),
 		Prices:         prices,
 		ModelRouting:   table,
-		ServiceHeldKey: serviceHoldsAppKey(env.lc, spec.Repo, len(credentialsServiceLaunchEnv(env.lc, "", spec.Repo, "", env.policyMode(ctx), false)) > 0),
+		ServiceHeldKey: serviceHoldsAppKey(env.lc, spec.Repo, len(credentialsServiceLaunchEnv(env.lc, "", spec.Repo, env.policyMode(ctx), false)) > 0),
 	}
 	eff, _ := chainLimitPolicyOf(ctx, env, spec, cfg).merge(o.limits.layer())
 	run.Policy = eff
@@ -3663,17 +3663,6 @@ func defaultBranchPolicyLayer(ctx context.Context, repo string) policy.Layer {
 		AllowedModels: p.AllowedModels, MaxOutputCoder: p.MaxOutputTokens.Coder, MaxOutputReviewer: p.MaxOutputTokens.Reviewer}
 }
 
-// checkoutAgentAuth answers the pair credentialsServiceLaunchEnv judges the
-// service switch with. The launch reads no auth (R1, D3762), so every document
-// takes the arm a documentless launch takes — the address on a repository's own
-// job wherever the installation carries the service, which is the answer a
-// `vertex` one took (F5) — and the helper answers that arm for every caller.
-// The signature stays because launch_budget.go, launch_batch.go and
-// launch_identity.go still call it; RA27 deletes it with the parameter.
-func checkoutAgentAuth(co *config.Config) string {
-	return ""
-}
-
 // claudeAccountAllowed refuses name (already resolved: flag, agent.oauth_token
 // or an inherited follow-up value) unless it is the repository's default
 // account. Checked before any network call, build-record read or task.json
@@ -4058,7 +4047,7 @@ func contextReposRefusal(ctx context.Context, env *cloudEnv, slug string, spec *
 	if job != nil && spec.Mode != recipe.ModeReview {
 		jobName, jobProfile = job.Name, job.Profile
 	}
-	if len(credentialsServiceLaunchEnv(env.lc, jobProfile, spec.Repo, "", env.policyMode(ctx), false)) == 0 {
+	if len(credentialsServiceLaunchEnv(env.lc, jobProfile, spec.Repo, env.policyMode(ctx), false)) == 0 {
 		if jobName != "" {
 			// The shared job's refusal answers the two things that can leave
 			// such a job without an address now that its profile's own answer is
@@ -5808,7 +5797,7 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	if job != nil {
 		jobProfile = job.Profile
 	}
-	lspec.Env = credentialsServiceLaunchEnv(env.serviceConfig(), jobProfile, spec.Repo, "", env.policyMode(ctx), reviewJob)
+	lspec.Env = credentialsServiceLaunchEnv(env.serviceConfig(), jobProfile, spec.Repo, env.policyMode(ctx), reviewJob)
 	// A launch on a shared project job writes no model environment: the job is
 	// shared by every repository of its profile, so the routes, the prices and
 	// the allow-list a run goes by are the owner's published policy node's, and
@@ -5964,17 +5953,6 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	return done(l, "launched") // the claim stays in place for good
 }
 
-// repoServiceAuth answers the pair credentialsServiceLaunchEnv judges the
-// switch's third condition with. The launch reads no auth (R1, D3762), so the
-// arm it takes is the documentless one — a repository's own job is handed the
-// address wherever the installation carries the service, which is the answer a
-// `vertex` repository took (F5, F21) — and this helper answers that arm for
-// every caller. The signature stays because launch_identity.go, launch_budget.go
-// and launch_batch.go still call it; RA27 deletes it with the parameter.
-func (e *cloudEnv) repoServiceAuth(ctx context.Context, spec *task.Spec) string {
-	return ""
-}
-
 // servicesLaunchEnv is the launch entry that stamps the services the job's
 // own catalog entry declares: backend.ServicesEnv set to the entry's list,
 // space separated, which is exactly the value `fugaro-services` reads.
@@ -5999,30 +5977,24 @@ func servicesLaunchEnv(entry config.Entry) string {
 // service's URL, under the one name the runner and the keyless GitHub path
 // both read, or nothing at all. sharedProfile is the PROFILE of the shared
 // project job this launch resolved, or "" for a repository's own job, and repo
-// is the repository the run works on. auth is kept for the signature alone
-// (RA27 deletes it with the parameter): the launch reads no agent.auth (R1,
-// D3762), so every caller passes "" and both arms take the arm a documentless
-// launch takes.
+// is the repository the run works on.
 //
 // THE ADDRESS DECIDES, and it is the same function the plan decides with
-// (infra.CredentialsServiceAddress, which is infra.CredentialsServiceServes for
-// every auth and the installation's own block for a `vertex` one, D3326/F17):
-// the installation has the block — and this repository's own record and this
-// machine's tfvars of its root stand in where the document could not be read
-// (deployed, below). The URL is not a hint: the same variable is what opens the
-// git provider keyless (internal/gitprov/providers/providers.go), which reads no
-// App key at all once it is set, and what makes a Bitbucket repository a
-// proxied one (proxiedRepo). A job that still mounts its own model credential
-// and is handed the address of a service that cannot serve it would lose the
-// credential it has and get nothing in its place.
+// (infra.CredentialsServiceAddress): the installation has the block, and the
+// URL is what opens the git provider keyless
+// (internal/gitprov/providers/providers.go), which reads no App key at all once
+// it is set, and what makes a Bitbucket repository a proxied one (proxiedRepo).
+// A job that still mounts its own model credential and is handed the address of
+// a service that cannot serve it would lose the credential it has and get
+// nothing in its place.
 //
 // The launch reads no agent.auth (R1, D3762), so the arm every document takes is
 // the one A VERTEX REPOSITORY always took (D3326): the address is what its
 // runner fetches its workflow secrets through (internal/runner's
 // fetchWorkflowSecrets), and an installation that carries the block hands it to
-// every repository's own job. A `vertex` repository is told without being served
-// — the service holds no credential of its — and the F21 arm below is what tells
-// a documentless launch apart from it.
+// every repository's own job — a repository the switch serves no credential of
+// is told without being served, because the address is the installation's own
+// block and not the switch (D3326, F17).
 //
 // That is the answer for a repository's OWN job. A launch on a shared project
 // job is judged on its PROFILE (below), because that is the switch its mounts
@@ -6133,7 +6105,7 @@ func servicesLaunchEnv(entry config.Entry) string {
 // review says this launch runs on a shared job's review-only variant
 // (spec.Mode's review mode), which the caller resolves before it calls this:
 // such a launch is told nothing, whatever the job and the config say.
-func credentialsServiceLaunchEnv(lc *localcfg.Config, sharedProfile, repo, auth, mode string, review bool) []string {
+func credentialsServiceLaunchEnv(lc *localcfg.Config, sharedProfile, repo, mode string, review bool) []string {
 	if lc == nil || review {
 		return nil
 	}
@@ -6164,21 +6136,12 @@ func credentialsServiceLaunchEnv(lc *localcfg.Config, sharedProfile, repo, auth,
 			config.ProviderKeysServedEnv + "=" + config.ServedValue,
 		}
 	}
-	// Two arms, one answer, exactly as the repository root's plan reads them
-	// (internal/infra's resolve): the address, which is the release-1 bridge
-	// with the vertex arm beside it, and the table, which does not read
-	// agent.auth at all. A repository the table serves is told about the
-	// service whatever its file names — whose chain the service serves on its
-	// own identity (D3174) — and a repository the bridge would serve, or a
-	// `vertex` one of an installation that has the block, keeps its answer.
-	serves := infra.CredentialsServiceAddress(installed, auth) ||
-		infra.CredentialsServiceServesChains(installed, infra.ChainPlanFor(lc, repo))
-	if auth == "" && !serves {
-		// No document this launcher could read: the service is on wherever the
-		// installation has it, so the address goes out (D143).
-		serves = installed
-	}
-	if !serves {
+	// A repository's own job is handed the address wherever the installation
+	// carries the block, and on nothing else (D3326, F17): the address is the
+	// installation's own block, so a repository the switch serves no credential
+	// of is told without being served, and a repository the switch holds off is
+	// still told where the service is.
+	if !installed {
 		return nil
 	}
 	return []string{envCredentialsServiceURL + "=" + lc.CredentialsService.URL}

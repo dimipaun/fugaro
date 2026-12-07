@@ -139,10 +139,10 @@ func (r *run) applyRouting(pp *projectpolicy.Policy, found bool) error {
 		return nil // absent means direct (D1b)
 	}
 	block, sw := pp.Routing, pp.Routing.Claude
-	why := RoutingInertReason(sw, auth, r.gatewayOn(), envLookup(r.d.Env, "ANTHROPIC_API_KEY") != "")
+	why := RoutingInertReason(sw, auth == config.AuthCascade, r.gatewayOn())
 	if why != RoutingActs {
 		if why == RoutingInertAutoVertex {
-			r.d.Log.Info("routing.claude: via auto does not route a Vertex run: Vertex serves Claude under this project's own credential, so the pins keep Claude's own IDs (a provider route needs agent.auth: api-key)",
+			r.d.Log.Info("routing.claude: via auto does not route a Vertex run: Vertex serves Claude under this project's own credential, so the pins keep Claude's own IDs",
 				"code", "routing_auto_vertex")
 		}
 		// Every skip lands here, before CheckRouting, for one reason: a switch
@@ -415,48 +415,6 @@ func (r *run) pairingNamesTheProjectsProviderKey() bool {
 	return r.job.Account == reviewVariantAccount(config.ProviderKeyAccount)
 }
 
-// GatewayOn reports whether a configuration routes its calls through the
-// gateway: the credential is one the gateway can carry — api-key or vertex, and
-// the cascade too, whose calls the gateway forwards to the credentials service
-// (C1.19). An oauth run's own token never goes through it. It is run.gatewayOn,
-// the run's own predicate, spelled for the readers that hold an auth rather
-// than a run (validate, doctor): the gateway is what decides whether the switch
-// has anything to act on at all (design §6.2, D11).
-//
-// The mode is not one of the facts (AB1b, I1, D3009): the budget mode is
-// observe or enforce and there is always a gateway, so every credential the
-// gateway can carry has one in every mode, and there is no argument left for a
-// caller to pass.
-func GatewayOn(auth string) bool {
-	switch auth {
-	case "api-key", "vertex", config.AuthCascade:
-		return true
-	}
-	return false
-}
-
-// ServiceSwitchedAuth reports whether an auth is one the credentials service
-// serves once the installation's switch is on: api-key and oauth (B2.2, F30).
-//
-// It is not GatewayOn, because the two are different questions. GatewayOn
-// answers whether a run's gateway exists at all — a fact about the auth and
-// nothing else — while whether a repository is *switched* is a fact about its
-// job's environment (credentialsServiceURLEnv, B2.3), which the readers that
-// hold a configuration and no run (validate, doctor) cannot see. A reader that
-// asked this predicate in GatewayOn's place would answer "switched" for every
-// api-key repository there is, and read a mount that is not there.
-//
-// cascade is deliberately not here: it is served by the service on every
-// installation that has one, and reaches it through GatewayOn's own arm
-// whatever this answers.
-func ServiceSwitchedAuth(auth string) bool {
-	switch auth {
-	case "api-key", "oauth":
-		return true
-	}
-	return false
-}
-
 // RoutingInert is why the project's routing switch reaches no run of a
 // configuration; the zero value, RoutingActs, means it does. applyRouting
 // branches on this answer — it is the one place a run applies the switch — and
@@ -489,40 +447,36 @@ const (
 	// GCP project, and its jobs carry no Anthropic API key — so auto leaves its
 	// pins alone rather than reading the absent key as "no route but the
 	// provider" and sending the prompt to a third party the switch never chose
-	// for this credential. That is a skip, not a refusal: the same policy
-	// serves a project's api-key jobs too, and the owner wrote auto to follow
-	// the credential. via: openrouter still routes a Vertex run: the switch
-	// names the route outright, and the routing table's chain is what decides
-	// whether the call may go out.
+	// for this credential. That is a skip, not a refusal: the owner wrote auto
+	// to follow the credential, and every run of a configuration is the vertex
+	// arm (R1). via: openrouter still routes a Vertex run: the switch names the
+	// route outright, and the routing table's chain is what decides whether the
+	// call may go out.
 	RoutingInertAutoVertex RoutingInert = "auto-vertex"
-	// RoutingInertAutoKey: via: auto is key-presence driven, as the design
-	// spells it. With an Anthropic key stored in the job the direct route is
-	// taken and the pins are left alone (D1b); with none the provider route is
-	// taken.
-	RoutingInertAutoKey RoutingInert = "auto-key"
-	// RoutingInertCascadeOtherAuth: the switch is via: cascade and this run's
-	// agent.auth is not cascade. The cascade decides which credential carries
-	// a call inside the credentials service (D133, D150) and names no model,
-	// so it routes nothing for a run that did not ask for it: an installation
-	// switches it on for its cascade workflows alone, and every other auth of
-	// the same project keeps the direct route it had.
+	// RoutingInertCascadeOtherAuth: the switch is via: cascade and this run did
+	// not ask for the cascade. The cascade decides which credential carries a
+	// call inside the credentials service (D133, D150) and names no model, so
+	// it routes nothing for a run that did not ask for it: an installation
+	// switches it on for its cascade workflows alone, and every other workflow
+	// of the same project keeps the direct route it had.
 	RoutingInertCascadeOtherAuth RoutingInert = "cascade-other-auth"
 )
 
 // RoutingInertReason is the run's own decision about the switch: whether it
 // acts, and which of the states above it is in. applyRouting returns on
 // RoutingInertReason != RoutingActs before it reaches config.CheckRouting or
-// rewrites a pin, and the readers that cannot run a run ask the same function,
-// so all of them answer one question one way.
+// rewrites a pin, and the readers that cannot run a run (fugaro validate,
+// fugaro doctor) ask the same function, so all of them answer one question one
+// way — a second reading of the ladder is how validate came to report a halt no
+// run makes.
 //
-// The facts it takes are the run's own: the credential, whether the gateway is
-// on (GatewayOn, and run.gatewayOn for a run), and whether the job has an
-// Anthropic API key stored. A reader that is not the run does not know the last
-// one — the key is a secret version in the cloud, and neither validate nor
-// doctor reads the job's environment — so it asks this twice, with the key
-// stored and without, and says which of the two states its answer is about
-// rather than picking one.
-func RoutingInertReason(sw *config.RoutingClaude, auth string, gatewayOn, anthropicKeyStored bool) RoutingInert {
+// The facts it takes are the two the ladder still branches on: whether this run
+// asked for the cascade (its model path is spelled cascade — a cascade workflow,
+// or a review class run), and whether its gateway is on (run.gatewayOn). The
+// credential is not one of them any more: every run of a configuration is the
+// vertex arm (R1), and the auth-keyed branches — the api-key and oauth arms, and
+// via: auto's key-presence arm — are gone with the key.
+func RoutingInertReason(sw *config.RoutingClaude, cascade, gatewayOn bool) RoutingInert {
 	if sw == nil {
 		return RoutingInertNoSwitch
 	}
@@ -532,21 +486,16 @@ func RoutingInertReason(sw *config.RoutingClaude, auth string, gatewayOn, anthro
 	if sw.ViaValue() == config.RouteDirect {
 		return RoutingInertViaDirect
 	}
-	if sw.ViaValue() == config.RouteCascade && auth != config.AuthCascade {
+	if sw.ViaValue() == config.RouteCascade && !cascade {
 		// The cascade is a credential switch (D133, D150): it names no model
 		// and routes no call, so it acts only on the workflow that asked for
-		// the cascade. For every other auth it is inert, exactly as via:
-		// direct is — nothing changes for a run that did not opt in, which is
-		// the whole reason O3 chose a spelling of its own over via: auto.
+		// the cascade. For every other one it is inert, exactly as via: direct
+		// is — nothing changes for a run that did not opt in, which is the
+		// whole reason O3 chose a spelling of its own over via: auto.
 		return RoutingInertCascadeOtherAuth
 	}
 	if sw.ViaValue() == config.RouteAuto {
-		if auth == "vertex" {
-			return RoutingInertAutoVertex
-		}
-		if anthropicKeyStored {
-			return RoutingInertAutoKey
-		}
+		return RoutingInertAutoVertex
 	}
 	return RoutingActs
 }

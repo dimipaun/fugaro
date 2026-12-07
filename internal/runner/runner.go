@@ -3862,10 +3862,9 @@ func (r *run) bootstrap(ctx context.Context) error {
 	}
 	// And the credential the job holds, against the one this run's own
 	// configuration resolved to (plan task 3, design §4.4 rows 6 to 9): the
-	// runner's own half of the launch gate, here because agent.auth is a fact
-	// of the resolved config and the job identity is a fact of admissionCheck,
-	// which ran before any git credential existed.
-	if err := r.checkProjectJobAccount(ctx, cfg.Agent.Auth); err != nil {
+	// runner's own half of the launch gate, here because the job identity is a
+	// fact of admissionCheck, which ran before any git credential existed.
+	if err := r.checkProjectJobAccount(ctx); err != nil {
 		return err
 	}
 	// The shared job's own task timeout is the run's ceiling (clampTotalToJob):
@@ -4439,7 +4438,7 @@ func (r *run) bootstrap(ctx context.Context) error {
 	// generic-tool §3.6, G12): it runs a reviewed pull request's own,
 	// untrusted checkout and prompt (a hook, an auto-loaded CLAUDE.md), so
 	// a workflow secret in its environment would be reachable by that
-	// code. The model credential it still needs (cfg.Agent.Auth, below)
+	// code. The model credential it still needs (the gateway's own, below)
 	// is the one exception, and stays reachable by a trusted author's own
 	// prompt injection: that is the residual risk the design accepts.
 	declared := r.declaredSecrets(wf)
