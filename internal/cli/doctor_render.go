@@ -313,6 +313,15 @@ var doctorActionableInfoIDs = map[string]bool{
 	// the pointer line alone would hide a command the reader has to run before a
 	// listing means anything.
 	"run-index-incomplete": true,
+	// A pause past its resume time with nothing resuming it: a chain that is
+	// held for good, whose one fix is `fugaro resume` — a launch, not a repair,
+	// so no part of the installation is wrong and this is never a failure.
+	"pause-overdue": true,
+	// An unanswered breaker question holding the orchestrator, under an hour
+	// old. Its severity is info until the question is older than an hour
+	// (doctorOrchestratorBreaker), but the one thing to do about it is a
+	// command, so it is an item and never a measurement the pointer line hides.
+	"orchestrator-breaker": true,
 }
 
 // doctorClassOf is the classification, and it is the only place a class is

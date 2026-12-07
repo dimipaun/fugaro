@@ -10,6 +10,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
+	"github.com/dimipaun/fugaro/internal/runstore"
 )
 
 // compactStore is a Store holding one state in memory, so a test can drive the
@@ -82,6 +83,42 @@ func runningProtectedState(t *testing.T, now time.Time, n int) orchestrator.Stat
 	// Clone normalizes are the ones a byte count would otherwise move under a
 	// compaction that drops nothing.
 	return s.Clone()
+}
+
+// fullNode is a node over its size cap that no compaction brings back: its bulk
+// is work a person approved and nothing has launched, and a compaction drops no
+// approved item (archivable). The cycle meets it through the reading OverCap
+// exists for and leaves it exactly where it stands, which is the case a node
+// that must not hold the rest of the project back is about. Its last item is
+// the one a plan starts from, so a cycle that launched nothing from this node
+// is one that read the cap and not the item.
+func fullNode(t *testing.T, now, approvedAt time.Time) orchestrator.State {
+	t.Helper()
+	s := stateWithAQueuedItem(t, now)
+	s.WorkItems = nil
+	s.Intents = nil
+	for i := range 19 {
+		s.WorkItems = append(s.WorkItems, approvedFiller("wi-filler-"+twoDigits(i), approvedAt))
+	}
+	s.WorkItems = append(s.WorkItems, approvedFiller("wi-approved", approvedAt))
+	s = s.Clone()
+	if !orchestrator.OverCap(s) {
+		t.Fatalf("the node under test is %d bytes, under the %d cap it is meant to be over", stateBytes(t, s), orchestrator.MaxStateBytes)
+	}
+	if _, rep := orchestrator.Compact(s, now); len(rep.Dropped) != 0 {
+		t.Fatalf("the node under test is compactable (%+v), so a cycle over it is not the case this test is about", rep.Dropped)
+	}
+	return s
+}
+
+// approvedFiller is one item a person approved over a brief long enough to fill
+// a node on its own, and which nothing has launched: the approval stands, so a
+// compaction drops none of it.
+func approvedFiller(id string, approvedAt time.Time) orchestrator.WorkItem {
+	w := workItemOf(id)
+	w.Phase = orchestrator.PhaseFailed
+	w.Brief = strings.Repeat("approved and never dropped ", 30)
+	return o6ApprovedBy(w, approvedAt)
 }
 
 func compactOpPatch(baseRev int64) orchestrator.Patch {
@@ -413,5 +450,92 @@ func TestCompactDropsAnArchiveOnlyNode(t *testing.T) {
 	}
 	if !rep.Reached || orchestrator.OverCap(got) {
 		t.Errorf("the compaction did not bring the node under target: %+v, %d bytes", rep, stateBytes(t, got))
+	}
+}
+
+// TestCompactEveryNodeResumesThePauses is the resident daemon's own defect. A
+// plan node over its size target is compacted by the cycle that meets it — the
+// state node is not the only node a cycle holds (D2735) — and the cycle goes on
+// to resume the project's due pause. Before, the plan node's size failed the
+// whole cycle before the resume ran, so a project with one full plan node
+// resumed nothing, for as long as the node stayed full.
+//
+// Mutation: compact the state node alone (the defect) and this cycle ends with
+// the plan node's ErrTooLarge and resumes nothing.
+func TestCompactEveryNodeResumesThePauses(t *testing.T) {
+	now := o6Now()
+	h := newHarness(t, stateWithAQueuedItem(t, now), now)
+	h.tick.Audit = mustAudit(t, rtdbClient(t, h.db), clockAt(now))
+	seeded := lapsedWorkspaceState(t, now, 100)
+	before := stateBytes(t, seeded)
+	plan := h.withShard(t, orchestrator.PlanShard(planFolder), seeded)
+	pauses := &pauseStub{paused: []orchestrator.PausedRun{
+		pauseOf(t, "acme/web", "20261107-090000-abcd", dueNode(now), runstore.StatusPaused, ""),
+	}}
+	h.tick.Pauses, h.tick.Resume = pauses, &resumeStub{answer: "20261107-120500-beef"}
+
+	rep := h.step()
+	if rep.Resumed != 1 {
+		t.Fatalf("the cycle resumed %d pause(s) beside a plan node over its target, want the one that is due: %+v", rep.Resumed, rep)
+	}
+	if len(rep.Capped) != 0 {
+		t.Errorf("the cycle reported %+v capped, and every byte the plan node carries is droppable", rep.Capped)
+	}
+	got := shardState(t, plan)
+	if orchestrator.OverCap(got) {
+		t.Errorf("the plan node is %d bytes after the cycle and still over the %d target", stateBytes(t, got), orchestrator.MaxStateBytes)
+	}
+	if stateBytes(t, got) >= before {
+		t.Errorf("the plan node went from %d to %d bytes, and the cycle's compaction only shrinks it", before, stateBytes(t, got))
+	}
+	// The compaction's line is the plan node's own: its subject is the plan and
+	// never the state node, so a reader of the log sees which node was rewritten.
+	entries := auditEntries(t, h.db, daemonID)
+	found := false
+	for _, e := range entries {
+		if e.Subject == planFolder && strings.HasPrefix(e.Transition, "compacted-") {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("the plan node's compaction left no audit line under the plan's own name; the log is %+v", entries)
+	}
+}
+
+// TestAnUncompactableNodeDoesNotStopAResume is the acceptance's second half: a
+// node whose work in flight is itself over its target has nothing droppable, so
+// the cycle skips that node's writes and says so — and the pause resume and the
+// work of the nodes under target carry on. One full node must not hold the
+// project back.
+//
+// Mutation: return the compaction's ErrTooLarge from the cycle (the defect) and
+// this cycle fails before the resume, so the pause stays paused.
+func TestAnUncompactableNodeDoesNotStopAResume(t *testing.T) {
+	now := o6Now()
+	h := newHarness(t, stateWithAQueuedItem(t, now), now)
+	seeded := runningProtectedState(t, now, 40)
+	plan := h.withShard(t, orchestrator.PlanShard(planFolder), seeded)
+	// The bytes the node really carries, read back through its store: the
+	// in-memory state and the document a save and a load leave are two bytes
+	// apart (a nil slice written as []), and the capped node's own figure is
+	// the document's.
+	before := stateBytes(t, shardState(t, plan))
+	pauses := &pauseStub{paused: []orchestrator.PausedRun{
+		pauseOf(t, "acme/web", "20261107-090000-abcd", dueNode(now), runstore.StatusPaused, ""),
+	}}
+	h.tick.Pauses, h.tick.Resume = pauses, &resumeStub{answer: "20261107-120500-beef"}
+
+	rep := h.step()
+	if rep.Resumed != 1 {
+		t.Fatalf("the cycle resumed %d pause(s) beside a node it could not compact, want the one that is due: %+v", rep.Resumed, rep)
+	}
+	if len(rep.Capped) != 1 || rep.Capped[0].Node != planFolder {
+		t.Fatalf("the cycle reported %+v capped, want the plan node %q and nothing else", rep.Capped, planFolder)
+	}
+	if rep.Capped[0].Bytes != before {
+		t.Errorf("the capped node is reported at %d bytes and stands at %d", rep.Capped[0].Bytes, before)
+	}
+	if got := shardState(t, plan); stateBytes(t, got) != before {
+		t.Errorf("the cycle wrote the node it could not compact: %d -> %d bytes", before, stateBytes(t, got))
 	}
 }

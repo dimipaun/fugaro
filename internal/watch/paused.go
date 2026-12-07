@@ -23,6 +23,11 @@ type Pause struct {
 	ResumeAt time.Time
 	// ResumedBy is the run that resumed this pause, "" while none has.
 	ResumedBy string
+	// Reason is why the pause exists at all, for the runs a launcher asked to
+	// suspend themselves rather than the ones a refused credential ended
+	// (runstore.PauseNode.Reason): display data, so a frame draws the word
+	// beside the run's own PAUSED rather than reading it as a decision.
+	Reason string
 }
 
 // Pauses is the pause of each paused run a reader knows of, by the run's key
@@ -47,10 +52,11 @@ func PauseKeyOf(slug, run string) RunKey { return RunKey{Slug: slug, Run: clean(
 // A key only one of the two knows is still a pause: a node with no resumer is
 // a pause still standing, and a resumer whose paused run the frame does not
 // list costs nothing. A key both know gets both halves.
-func PausesOf(resumeAt map[RunKey]time.Time, facts Facts) Pauses {
+func PausesOf(nodes map[RunKey]Pause, facts Facts) Pauses {
 	out := Pauses{}
-	for key, at := range resumeAt {
-		out[key] = Pause{ResumeAt: at}
+	for key, p := range nodes {
+		p.ResumedBy = ""
+		out[key] = p
 	}
 	for key, f := range facts {
 		if f.Resumes == "" {
@@ -105,6 +111,10 @@ func MergePaused(v View, p Pauses) View {
 				if !f.ResumeAt.IsZero() {
 					rows[j].ResumeAt = f.ResumeAt.UnixMilli()
 				}
+				// The pause's own word for why it exists, cleaned like every
+				// other string a frame may draw (the row's Run beside it is
+				// cleaned the same way).
+				rows[j].PauseReason = clean(f.Reason)
 				// A run id a scan read, cleaned like every other string that
 				// reaches the view (the row's own Run beside it is cleaned the
 				// same way): it is a bucket-derived name, and a frame never

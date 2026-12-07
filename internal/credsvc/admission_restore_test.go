@@ -189,11 +189,18 @@ func TestSharedCallerIsServedWhereItsProfileListsNoAccount(t *testing.T) {
 	}
 }
 
-// TestSharedProfileThatListsAnAccountStillNarrows: the other side of the rule.
-// A profile that lists an account narrows to it, so a shared caller whose
-// repository admits an account the profile does not name loses it — the profile
-// axis is a narrowing and not decoration.
-func TestSharedProfileThatListsAnAccountStillNarrows(t *testing.T) {
+// TestSharedProfileThatListsAnAccountDoesNotNarrow: a profile is CPU and memory
+// and nothing else (docs/job-model/spec.md, model 1), so a claude_accounts list
+// a profile still carries narrows nothing. The account the repository's own node
+// admits is served whatever the profile names, and the list is read and ignored
+// rather than refused — a document a separately deployed binary wrote is read,
+// not rejected.
+//
+// This is the incident of 2026-12-06, one class over: a pool listed two accounts
+// whose own allow_repos both covered the repository, the profile named one of
+// them, and the other was dropped as not_admitted, so a pool of two was served
+// as a pool of one and nothing said so.
+func TestSharedProfileThatListsAnAccountDoesNotNarrow(t *testing.T) {
 	s := newSharedCodingSvc(t, func(s *svc, _ *Config) {
 		s.policy.shared = decodeTestPolicy(t, testPolicyDocOneProfile(sharedCodingProfile, config.DefaultClaudeAccount))
 		s.policy.admissions[s.slug] = decodeTestChild(t, testChildDoc(testAccount))
@@ -207,10 +214,10 @@ func TestSharedProfileThatListsAnAccountStillNarrows(t *testing.T) {
 	if err != nil {
 		t.Fatalf("candidatesFor: %v", err)
 	}
-	if slices.ContainsFunc(out, func(c creds.Credential) bool { return c.Name == testAccount }) {
-		t.Errorf("the narrowed list still holds %q: the profile lists the default account alone", testAccount)
+	if !slices.ContainsFunc(out, func(c creds.Credential) bool { return c.Name == testAccount }) {
+		t.Errorf("the admitted account %q is missing from %v: the profile's claude_accounts narrows nothing", testAccount, out)
 	}
-	if got, ok := reportedNotAdmitted(t, skipped)[testAccount]; !ok || got.Tier != wireTier(creds.TierA) {
-		t.Errorf("the account was reported as %+v (present %v), want it not admitted at tier A: the profile's list does not name it", got, ok)
+	if got, ok := reportedNotAdmitted(t, skipped)[testAccount]; ok {
+		t.Errorf("the account was reported as %+v, want it admitted: the profile's list is read and ignored", got)
 	}
 }

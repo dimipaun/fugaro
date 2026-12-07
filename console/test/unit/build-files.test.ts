@@ -114,11 +114,14 @@ const NEVER_SHIPPED: readonly string[] = ['dist/main/fuses.js', 'dist/source/fix
  * `@oxc-project/types` and `magic-string` are that parser's types and code
  * generator; `@jridgewell/sourcemap-codec` is what maps its output back;
  * `sentry` is the newer bundler-side SDK it pulls in beside itself;
- * `lru-cache`, `minipass`, `path-scurry` and `dotenv` are its own dependencies.
+ * `lru-cache`, `minipass`, `path-scurry` and `dotenv` are its own dependencies;
+ * `@isaacs/nonrecursive-glob-match` is the one dependency of the `minimatch`
+ * copy inside it, and it arrived with `@sentry/electron` 8.5.0's tree.
  * A scope with no package name (`@oxc-parser`, `@oxc-project`) is excluded as a
  * whole directory, which is what the packed tree holds.
  */
 const BUILD_ONLY: readonly string[] = [
+  '@isaacs/nonrecursive-glob-match',
   '@jridgewell/sourcemap-codec',
   '@oxc-parser',
   '@oxc-project',

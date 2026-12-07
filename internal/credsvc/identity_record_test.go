@@ -116,6 +116,57 @@ func TestTicketRecordWrittenOncePerRun(t *testing.T) {
 	}
 }
 
+// TestTicketRecordWritesTheRepositoryClaimOmitempty: the node omits the
+// repository claim when the issuer signed none and carries it when it signed
+// one (D3740, F4).
+//
+// It is the NODE that has to be asked, not the type: the record is written by
+// encoding the whole struct, so a name field without omitempty would put an
+// empty Repo on every record the installation writes, and a service of the
+// release behind this one — which decodes the record strictly — would refuse
+// every one of them.
+func TestTicketRecordWritesTheRepositoryClaimOmitempty(t *testing.T) {
+	_, db, store := ticketStore(t)
+	ctx := context.Background()
+	run := ticketTestRun()
+
+	claimsOf := func(t *testing.T) map[string]any {
+		t.Helper()
+		node, _ := db.Value(identitywire.PathRecord(ticketTestSlug, run)).(map[string]any)
+		if node == nil {
+			t.Fatalf("the record is not at its own path")
+		}
+		claims, _ := node["claims"].(map[string]any)
+		if claims == nil {
+			t.Fatalf("the record carries no claims object: %v", node)
+		}
+		return claims
+	}
+
+	rec := ticketRecord(testLauncherAccount)
+	if err := store.Put(ctx, ticketTestSlug, run, rec); err != nil {
+		t.Fatalf("writing the record: %v", err)
+	}
+	if got, ok := claimsOf(t)["Repo"]; ok {
+		t.Errorf("a record whose claims sign no repository writes Repo %v, want the key absent: a release behind this one refuses a record that carries one (F4)", got)
+	}
+
+	rec.Claims.Repo = testRepo
+	if err := store.Put(ctx, ticketTestSlug, run, rec); err != nil {
+		t.Fatalf("re-writing the record with a name: %v", err)
+	}
+	if got := claimsOf(t)["Repo"]; got != testRepo {
+		t.Errorf("the record's claims carry %v under Repo, want %q", got, testRepo)
+	}
+	back, found, err := store.Get(ctx, ticketTestSlug, run)
+	if err != nil || !found {
+		t.Fatalf("reading the record back: found=%v err=%v", found, err)
+	}
+	if back.Claims.Repo != testRepo {
+		t.Errorf("the record reads back repository %q, want %q", back.Claims.Repo, testRepo)
+	}
+}
+
 // TestTicketRecordRefusesAnotherCallersRecord is the red step's subject: a
 // record written by one caller may not be replaced by another's ask for the
 // same run (R5). The store refuses it from the value it read, inside the same

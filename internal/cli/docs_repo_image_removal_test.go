@@ -350,6 +350,14 @@ func TestDocsRepoImageRemovalCitationsResolve(t *testing.T) {
 				path, census, len(matches))
 		}
 		for _, m := range matches {
+			if why, gone := uo6DeletedPaths[m[1]]; gone {
+				// A document written while the per-repository root was there
+				// keeps its citations; the line it carries cannot be checked
+				// against a file ground-rules UO6 deleted, and the record is
+				// the point of the document.
+				t.Logf("%s cites %q, which ground-rules UO6 deleted: %s", path, m[1], why)
+				continue
+			}
 			file, ok := csrResolveCitation(m[1], bare)
 			if !ok {
 				t.Errorf("%s cites %q, which is not a file in this tree: a reconciliation whose citations have moved is a reconciliation nobody can check", path, m[1])
@@ -399,6 +407,12 @@ func TestDocsRepoImageRemovalRelativeCitationsResolve(t *testing.T) {
 					continue
 				}
 				cut := strings.LastIndex(anchor, ":")
+				if _, gone := uo6DeletedPaths[anchor[:cut]]; gone {
+					// The anchor is a file ground-rules UO6 deleted, so the
+					// reference resolves to a line of a document's own record
+					// rather than to a line in this tree.
+					continue
+				}
 				file, ok := csrResolveCitation(anchor[:cut], bare)
 				if !ok {
 					t.Errorf("%s holds %s anchored to %q, which is not a file in this tree", path, block[loc[0]:loc[1]], anchor[:cut])
@@ -615,9 +629,9 @@ func TestDocsRepoImageRemovalKeepsTheRetirementOwnerRun(t *testing.T) {
 			"the workflow job carries the guard the check job carries today, so the flag's meaning outlives the job the removal takes out of the configuration; the check job's own line leaves with the job and is not pinned here, because pinning a line a planned task deletes is a pin that breaks on the task",
 		},
 		{
-			"deploy/terraform/gcp/modules/repo/registry.tf",
-			`resource "google_artifact_registry_repository" "images" {`,
-			"the repository's Artifact Registry repository stays in the configuration (D1201), and R4 does not touch the file; what left it is its prevent_destroy, which ground-rules DG3 took off every registry of the tree (D3430), and the spec states that in the same breath",
+			"deploy/terraform/gcp/modules/installation/registry.tf",
+			`resource "google_artifact_registry_repository" "shared" {`,
+			"a registry the configuration keeps (D1201) carries no prevent_destroy (DG3, D3430), and the spec states that in the same breath; the repository's own registry and the module that declared it went with ground-rules UO6 (D3451), so the registry this repository's images live in now is the installation's shared one",
 		},
 		{
 			"internal/infra/retire.go",

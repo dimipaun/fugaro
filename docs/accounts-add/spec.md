@@ -227,7 +227,7 @@ This will, for account team-a:
   profile   profiles.standard.claude_accounts += team-a
   secret    write a new version of claude-oauth-token-team-a (project-wide)
   publish   policy node: accounts.team-a.allow_repos = [github/owner/repo-a, github/owner/repo-b]
-  deploy    + standard/github/team-a (and its service account)
+  deploy    no job — profile standard's shared jobs serve team-a
   allow     a launcher that may start a run on owner/repo-b can have that run print team-a's token
 Write these changes? [y/N]
 ```
@@ -243,7 +243,6 @@ repos     owner/repo-a      claude_accounts.team-a.allow_data_to
 profile   standard          profiles.standard.claude_accounts += team-a
 mark      team-a            cleared (was broken)
 publish   policy node       accounts.team-a.allow_repos = [github/owner/repo-a]
-deploy    jobs              + standard/github/team-a (and its service account)
 check     accounts ls       owner/repo-a may use: default, team-a
 Nothing else to run: fugaro run --token team-a is ready.
 ```

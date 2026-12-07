@@ -93,6 +93,26 @@ function nameAt(path: string): string {
   return path.slice(path.lastIndexOf('node_modules/') + 'node_modules/'.length)
 }
 
+/** copiesOf is every `name version` the lockfile holds for one package name, in
+ * the form a heading and the derivation both use. A name can appear more than
+ * once -- a second copy nested under the package that needs it -- and an
+ * exclusion is by name, so every copy is asked about separately. */
+function copiesOf(name: string): readonly string[] {
+  return Object.keys(lock.packages)
+    .filter((path) => nameAt(path) === name)
+    .map((path) => `${name} ${lock.packages[path]?.version ?? '?'}`)
+}
+
+/** pinned is the `name version` of a top-level lockfile entry -- read from the
+ * lockfile rather than written into the assertion, so a version bump moves the
+ * check with the package instead of reddening the suite (the set comparison
+ * below is what catches a bump that was not carried into this file). */
+function pinned(name: string): string {
+  const entry = lock.packages[`node_modules/${name}`]
+  if (entry?.version === undefined) throw new Error(`package-lock.json has no ${name}`)
+  return `${name} ${entry.version}`
+}
+
 /** resolveWithin answers the lockfile path `dependency` resolves to as seen from
  * the package at `from`, the way `require` does: the nearest `node_modules`
  * walking up from the requiring package, then the tree root. */
@@ -208,8 +228,8 @@ describe('the notices file lists what ships, for every platform', () => {
     // true and mean nothing.
     const shipped = shippedOn(['darwin', 'arm64'])
     expect(shipped.length).toBeGreaterThan(25)
-    expect(shipped).toContain('electron-updater 6.8.11')
-    expect(shipped).toContain('@sentry/electron 8.4.0')
+    expect(shipped).toContain(pinned('electron-updater'))
+    expect(shipped).toContain(pinned('@sentry/electron'))
     // `semver` is the case that says the walk **resolves** rather than lists:
     // the copy that ships is the one nested under `electron-updater` (7.7.4),
     // not the tree root's (7.8.5) which only a development dependency needs, and
@@ -229,20 +249,28 @@ describe('the notices file lists what ships, for every platform', () => {
       )
       expect(holders, `no lockfile package is named ${tree}`).not.toEqual([])
     }
-    // And the other way: nothing that loads is excluded by accident -- the four
-    // below are build-time, and the two the packer used to hoist out of that
-    // tree (`supports-color` and `has-flag`) are excluded with it, because the
-    // `require` that reaches them is optional and `debug` runs without them.
+    // And the other way: nothing that loads is excluded by accident. Every copy
+    // of every name below is build-time -- the two the packer used to hoist out
+    // of that tree (`supports-color` and `has-flag`) are excluded with it,
+    // because the `require` that reaches them is optional and `debug` runs
+    // without them, and `@isaacs/nonrecursive-glob-match` is the one the
+    // `@sentry/electron` 8.5.0 bump hoisted the same way. The versions come
+    // from the lockfile, so a bump moves this check with the package.
     const shipped = shippedOn(['linux', 'x64'])
-    for (const gone of [
-      'sentry 0.45.0',
-      'oxc-parser 0.152.0',
-      '@sentry/bundler-plugins 11.8.0',
-      'glob 13.0.6',
-      'supports-color 8.1.1',
-      'has-flag 4.0.0',
+    for (const name of [
+      'sentry',
+      'oxc-parser',
+      '@sentry/bundler-plugins',
+      'glob',
+      'supports-color',
+      'has-flag',
+      '@isaacs/nonrecursive-glob-match',
     ]) {
-      expect(shipped, `${gone} is build-time and must not ship`).not.toContain(gone)
+      const copies = copiesOf(name)
+      expect(copies, `the lockfile holds no ${name}, so this check is vacuous`).not.toEqual([])
+      for (const copy of copies) {
+        expect(shipped, `${copy} is build-time and must not ship`).not.toContain(copy)
+      }
     }
   })
 

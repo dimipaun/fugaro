@@ -107,9 +107,10 @@ func (r *run) triageOn() bool {
 //     claude_account_stages key, spelled and held back
 //     (config.AccountStageHeldBack), or the project's default_claude_account
 //     (resolveMixedStages).
-//   - The run's model path is the gateway's own api-key credential
-//     (servedAuth): a switched or cascade run's upstream is the credentials
-//     service, which holds a key this run does not.
+//   - The gateway's upstream for this call is Anthropic's own: a run with no
+//     gateway has none to refuse the call, and a switched, cascade or Vertex
+//     run's upstream is the credentials service's or Vertex's, neither of which
+//     the run's key answers for (gatewayOn, serviceModelPath).
 //   - The stage's model is a Claude one (config.IsClaudeModel) that no
 //     provider route claims (config.ProviderFor over the same providers
 //     gatewayRoutes builds the gateway's routes from). Such a call is the one
@@ -119,9 +120,10 @@ func (r *run) triageOn() bool {
 //     the condition internal/gateway refuses such a call on
 //     (forward.go's missingAnthropicKey).
 //
-// All four together are the shape of a keyless api-key run whose triage model
-// nothing routes: the gateway refuses the call itself, before it reaches any
-// service, and a refused call is a failed stage. So the round this clause stops
+// All four together are the shape of a keyless run whose gateway holds no
+// Anthropic key and whose triage model nothing routes: the gateway refuses the
+// call itself, before it reaches any service, and a refused call is a failed
+// stage. So the round this clause stops
 // was never a round with a verdict in it — asking buys no verdict and loses the
 // rest of the loop, which is why the run does not ask.
 //
@@ -133,15 +135,13 @@ func (r *run) triageOn() bool {
 //
 // The case deliberately outside the clause is outside for its own reason: a
 // stage the run's own account serves goes to Anthropic on that account's token,
-// where the run's key is nothing. The other one — a run with no gateway, whose
-// calls went straight to Anthropic on the run's own key — is gone with the mode
-// (AB1b, F15): an api-key run has a gateway in every mode, and agent.BuildEnv
-// refuses a run whose credential the gateway carries and which has none.
+// where the run's key is nothing, and a run whose upstream is the service's or
+// Vertex's is answered by a credential this run's key is not.
 func (r *run) triageUnserved() bool {
 	if r.stageAccount(stageTriage) != "" {
 		return false
 	}
-	if r.servedAuth() != "api-key" {
+	if !r.gatewayOn() || r.serviceModelPath() || envLookup(r.d.Env, "ANTHROPIC_VERTEX_PROJECT_ID") != "" {
 		return false
 	}
 	model := r.stageModel(stageTriage)
@@ -395,7 +395,7 @@ func (r *run) recordTriage(ctx context.Context, ordinal int, round int, level po
 			Name:      stageTriage,
 			StartedAt: r.d.Now().UTC(),
 			Model:     r.stageModel(stageTriage),
-			ServedBy:  runstore.CredentialForAuth(r.servedAuth()),
+			ServedBy:  runstore.CredentialForAuth(),
 			Ordinal:   ordinal,
 			Round:     round,
 			Level:     level,

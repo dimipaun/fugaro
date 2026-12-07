@@ -1028,18 +1028,18 @@ func TestResultJSONCacheTokenTotals(t *testing.T) {
 	}
 }
 
-// TestAPIKeyReviewRecordsItsCredential is plan AK3's red step: the api-key
-// review -- an api-key run whose coder is the provider's model and whose
-// reviewer is a Claude ID, the configuration docs/mixed-credentials/spec.md
-// §3 Path A describes -- has to say on the review stage's own record which
-// credential served it. Before this task the stage carried nothing: no
-// `credential`, whose case is the account's, and no other field either (F18).
+// TestReviewStageNamesNoRunCredential is plan AK3's red step as RA14 leaves it:
+// the review stage of an api-key run whose coder is the provider's model and
+// whose reviewer is a Claude ID -- the configuration docs/mixed-credentials
+// /spec.md §3 Path A describes -- has no credential of the run's own to name
+// (RA14, D3767). The routing table and the credentials service choose the
+// credential per call, so StageTiming.ServedBy is "", and the account field
+// stays the one that is not the run's own (F18).
 //
-// The two upstreams are what make the credential readable from outside: the
-// coder's call reaches the provider's fake and the review's reaches
-// Anthropic's, on the run's own key. The stage's figure is the gateway's and
-// all of it money, which is what the field now lets a reader say in one place.
-func TestAPIKeyReviewRecordsItsCredential(t *testing.T) {
+// The two upstreams are what make the split readable from outside: the coder's
+// call reaches the provider's fake and the review's reaches Anthropic's. The
+// stage's figure is the gateway's and all of it money.
+func TestReviewStageNamesNoRunCredential(t *testing.T) {
 	use := pricing.Usage{Input: 1000, Output: 500}
 	g := providerRun(t, providerPinned(t), "enforce", "50",
 		[]anthropicfake.Reply{anthropicfake.Compat{}.MessageOK(deepseek, use)}, "acme/app")
@@ -1063,9 +1063,9 @@ func TestAPIKeyReviewRecordsItsCredential(t *testing.T) {
 	if senior.Name != "review" {
 		t.Fatalf("the second stage is %q", senior.Name)
 	}
-	if senior.ServedBy != runstore.CredentialAPIKey {
-		t.Errorf("the review stage's served_by = %q, want %q: the run's own api-key credential served it (F18)",
-			senior.ServedBy, runstore.CredentialAPIKey)
+	if senior.ServedBy != "" {
+		t.Errorf("the review stage's served_by = %q, want \"\": no single credential class is the run's own (RA14, D3767)",
+			senior.ServedBy)
 	}
 	if senior.Credential != "" {
 		t.Errorf("the review stage's credential = %q: that field's meaning is a credential that is not the run's own",

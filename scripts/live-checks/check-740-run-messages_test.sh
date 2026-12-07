@@ -100,6 +100,10 @@ set -euo pipefail
 printf 'fugaro %s\n' "$*" >>"$FAKE740_DIR/calls"
 case "${1:-}" in
 doctor)
+  # doctor.sleep makes doctor the one call that outlives the others' bound: a
+  # case can show that doctor is answered on its own bound while every other
+  # call would have been killed at the shared one.
+  [ ! -f "$FAKE740_DIR/doctor.sleep" ] || sleep "$(cat "$FAKE740_DIR/doctor.sleep")"
   cat "$FAKE740_DIR/doctor.json"
   [ ! -f "$FAKE740_DIR/doctor.exit" ] || exit "$(cat "$FAKE740_DIR/doctor.exit")"
   ;;
@@ -1031,6 +1035,38 @@ case_doctor_refused() {
   expect_no_calls "fugaro run" "doctor-refused"
 }
 
+case_doctor_slow() {
+  setup_case doctor-slow
+  # doctor takes about a minute on a real installation, so it gets a bound of
+  # its own (CHECK740_DOCTOR_SECONDS, default 300) while every other call keeps
+  # CHECK740_CALL_SECONDS (default 60). Both are scaled down here by the same
+  # factor, 10: the fake sleeps 10 s, past the 6 s the other calls get and
+  # inside the 30 s doctor gets. On a script without that bound the call is
+  # killed at 6 s, the run stops before it launches anything, and this case is
+  # red.
+  printf '10\n' >"$dir/state/doctor.sleep"
+  RUN740_ENV=(CHECK740_CALL_SECONDS=6 CHECK740_DOCTOR_SECONDS=30)
+  run740 --installation "$INSTALLATION" --repo "$REPO"
+  expect_status "$status" 0 "doctor-slow: a doctor that outlives every other call's bound is still answered"
+  expect_fact installation PASS "doctor-slow"
+  expect_contains "$out" "CHECK 740 RESULT: PASS (exit 0)" "doctor-slow: the verdict line"
+  expect_calls "fugaro doctor --json" "doctor-slow: doctor really was called"
+}
+
+case_doctor_bound() {
+  setup_case doctor-bound
+  # A doctor that outlives even its own bound stops the run, and the stop says
+  # the bound and the variable that raises it -- not 'run it yourself'.
+  printf '30\n' >"$dir/state/doctor.sleep"
+  RUN740_ENV=(CHECK740_CALL_SECONDS=6 CHECK740_DOCTOR_SECONDS=3)
+  run740 --installation "$INSTALLATION" --repo "$REPO"
+  expect_status "$status" 2 "doctor-bound"
+  expect_contains "$out" "did not answer within 3s" "doctor-bound: the stop says the bound"
+  expect_contains "$out" "CHECK740_DOCTOR_SECONDS" "doctor-bound: the stop names the variable that raises it"
+  expect_absent "$out" "Run it yourself and fix what it reports" "doctor-bound: the timeout stop must not send the owner at the command"
+  expect_no_calls "fugaro run" "doctor-bound: nothing is launched after doctor did not answer"
+}
+
 case_no_implement() {
   setup_case no-implement
   # A run that never reaches a coder stage this check can see: neither message
@@ -1298,6 +1334,8 @@ t case_belong_repo
 t case_belong_project
 t case_name_mismatch
 t case_doctor_refused
+t case_doctor_slow
+t case_doctor_bound
 t case_no_implement
 t case_send_refused
 t case_second_send_refused

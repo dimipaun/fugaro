@@ -206,7 +206,7 @@
           "items": {
             "type": "string"
           },
-          "description": "The flags the launch wrote for the run's channel, each a name of runmsg's closed vocabulary (`now`, `wrap_up`) — the directives that hold for every message of the run, such as a run told to wrap up after the message it reads. Absent when the record names none. Not an enum, for the reason `source` is not one: a consumer that refused a name this schema has never heard of would refuse a newer CLI's document."
+          "description": "The flags the launch wrote for the run's channel, each a name of runmsg's closed vocabulary (`now`, `wrap_up`, `pause`) — the directives that hold for every message of the run, such as a run told to wrap up after the message it reads. Absent when the record names none. Not an enum, for the reason `source` is not one: a consumer that refused a name this schema has never heard of would refuse a newer CLI's document."
         },
         "messages": {
           "type": "array",
