@@ -206,6 +206,43 @@ func TestRunsLsListsAPausedRunWithOnlyTheWordItHas(t *testing.T) {
 	}
 }
 
+// TestRunsLsMarksThePauseNothingHasResumed is the listing's half of the overdue
+// reading `fugaro doctor` and `fugaro update` print a line for: a row whose
+// resume instant passed more than pauseOverdue ago and that no run has taken up
+// says so, and the two rows the mark must not reach — one still inside its
+// grace, and one a run has resumed — are the difference between a chain that is
+// waiting and one that is stuck.
+func TestRunsLsMarksThePauseNothingHasResumed(t *testing.T) {
+	f := newCloudFixture(t)
+	at := lsNow().UTC().Truncate(time.Second)
+	stuck := wallRunIDAt(0, "164000", "5a5a")
+	waiting := wallRunIDAt(0, "164500", "6b6b")
+	taken := wallRunIDAt(0, "165000", "7c7c")
+	resumer := wallRunIDAt(0, "165500", "8d8d")
+
+	pausedRun(t, f, stuck, "", 0, at)
+	pausedNode(t, f, stuck, stuck, at.Add(-pauseOverdue-time.Minute), false)
+	pausedRun(t, f, waiting, "", 0, at)
+	pausedNode(t, f, waiting, waiting, at.Add(time.Minute), false)
+	pausedRun(t, f, taken, "", 0, at)
+	pausedNode(t, f, taken, taken, at.Add(-pauseOverdue-time.Minute), false)
+	seedResumer(t, f, resumer, taken, at.Add(time.Minute))
+
+	out, _, err := execute(t, "runs", "ls", "--since", "0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if line := rowLine(t, out, stuck); !strings.Contains(line, "overdue") {
+		t.Errorf("the row of a pause nothing resumed and that is past its grace does not say so:\n%s", line)
+	}
+	if line := rowLine(t, out, waiting); strings.Contains(line, "overdue") {
+		t.Errorf("a pause still inside its grace is marked overdue:\n%s", line)
+	}
+	if line := rowLine(t, out, taken); strings.Contains(line, "overdue") {
+		t.Errorf("a pause a run has resumed is marked overdue:\n%s", line)
+	}
+}
+
 // TestRunsLsHasNoResumeColumnWithoutAPausedRun: the column is the page's, and a
 // listing whose window holds no paused run is the listing it always was — no
 // widened row, and no cell left `-` down the side of it.

@@ -345,6 +345,15 @@ CURL_EOF
 # describe` answers it. It carries the Firebase web API key and the runtime
 # database URL in its env, exactly as internal/infra writes them, and the
 # service account the check reads off it and gives the job it creates.
+#
+# The shape is the v1 API's, not v2: gcloud forces v1 for `run jobs
+# describe` and a v1 Job nests the revision at spec.template.spec.template.spec
+# (spec.template is the ExecutionTemplateSpec, .spec the ExecutionSpec,
+# .template the TaskTemplateSpec, .spec the TaskSpec that holds
+# serviceAccountName and the containers) -- docs/gcp-live-checklist.md, "The
+# JSON paths here are the v1 API's". A fixture in the v2 shape would let a
+# reader of the v2 shape pass while the real command's document reads as no
+# account at all.
 write_job() {
   local key=1 sa=1
   for arg in "$@"; do
@@ -361,10 +370,11 @@ out, key, sa, api_key, account = sys.argv[1:6]
 env = [{"name": "FUGARO_RTDB_URL", "value": "https://dev-installation.firebaseio.com"}]
 if key == "1":
     env.append({"name": "FUGARO_FIREBASE_API_KEY", "value": api_key})
-template = {"containers": [{"image": "gcr.io/example/fugaro:dev", "env": env}]}
+spec = {"containers": [{"image": "gcr.io/example/fugaro:dev", "env": env}]}
 if sa == "1":
-    template["serviceAccount"] = account
-json.dump({"template": {"template": template}}, open(out, "w", encoding="utf-8"))
+    spec["serviceAccountName"] = account
+doc = {"spec": {"template": {"spec": {"template": {"spec": spec}}}}}
+json.dump(doc, open(out, "w", encoding="utf-8"))
 PY
 }
 

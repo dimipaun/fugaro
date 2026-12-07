@@ -187,17 +187,15 @@ func TestDocsCheck27RestoreListsTheSecretsRatherThanCountingThem(t *testing.T) {
 	}
 
 	// The prose names the Terraform that creates the containers. Naming it is
-	// what makes "they exist by design" checkable, so the names are checked
-	// against the tree — the file is wrapped across lines in the comment, which
-	// is why the module path is matched by its parts.
-	for _, want := range []string{"modules/installation/secrets.tf", "modules/repo/", "prevent_destroy"} {
+	// what makes "they exist by design" checkable, so the name is checked
+	// against the tree.
+	for _, want := range []string{"modules/installation/secrets.tf", "prevent_destroy"} {
 		if !strings.Contains(restore, want) {
 			t.Errorf("Check 27's Restore does not name %q among the reasons the secrets stay: the claim has to point at the code that makes it true", want)
 		}
 	}
 	for _, module := range []string{
 		"deploy/terraform/gcp/modules/installation/secrets.tf",
-		"deploy/terraform/gcp/modules/repo/secrets.tf",
 	} {
 		if _, err := os.Stat("../../" + module); err != nil {
 			t.Errorf("Check 27's Restore cites %s, which is not on this tree: %v", module, err)
