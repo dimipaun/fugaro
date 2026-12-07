@@ -219,6 +219,80 @@ func TestCompactForHeadroomUnderTheCap(t *testing.T) {
 	}
 }
 
+// TestCompactOverflowSkipsAWriteThatWouldCrossTheCap is the second line of
+// defence behind the compaction at the top of the cycle: a node at its cap with
+// nothing a compaction may drop — work in flight, the one thing the aging rule
+// never takes — meets the fold as a write that would cross it. The cycle does
+// not exit: the write is skipped, the node is named on the report with the
+// section holding its bytes, and the cycle carries on.
+//
+// Mutation: let the fold's ErrTooLarge end the cycle (the stall the daemon met),
+// or retry it in a loop, and this test fails.
+func TestCompactOverflowSkipsAWriteThatWouldCrossTheCap(t *testing.T) {
+	now := o6Now()
+	const runID = "20261107-090000-abcd"
+	s := stateWithAQueuedItem(t, now)
+	s.WorkItems = nil
+	s.Intents = nil
+	w, it := o6OpenItem("wi-run", runID, now.Add(-time.Hour), now.Add(-30*time.Minute))
+	w.Brief = strings.Repeat("work in flight ", 30)
+	s.WorkItems = append(s.WorkItems, w)
+	s.Intents = append(s.Intents, it)
+	// Fill with work in flight until one more item would cross the cap, then pad
+	// a filler's brief to exactly the cap: a node a compaction cannot shrink, so
+	// the fold's own write is the one that would cross it.
+	for i := 0; ; i++ {
+		filler := workItemOf(fmt.Sprintf("wi-q-%03d", i))
+		filler.Brief = strings.Repeat("work in flight ", 30)
+		s.WorkItems = append(s.WorkItems, filler)
+		if stateBytes(t, s) > orchestrator.MaxStateBytes {
+			s.WorkItems = s.WorkItems[:len(s.WorkItems)-1]
+			break
+		}
+	}
+	s = s.Clone()
+	pad := orchestrator.MaxStateBytes - stateBytes(t, s)
+	if pad < 0 || pad > orchestrator.MaxBriefRunes-len([]rune(s.WorkItems[1].Brief)) {
+		t.Fatalf("the node is %d bytes with %d of pad to the cap, which this fixture cannot pad", stateBytes(t, s), pad)
+	}
+	s.WorkItems[1].Brief += strings.Repeat("x", pad)
+	if got := stateBytes(t, s); got != orchestrator.MaxStateBytes {
+		t.Fatalf("the padded node is %d bytes, not the %d cap it was padded to", got, orchestrator.MaxStateBytes)
+	}
+
+	store := &compactStore{state: s, etag: "etag-0"}
+	tick := &orchestrator.Tick{
+		Store:    store,
+		Runs:     &tickReader{reports: []orchestrator.RunReport{{RunID: runID, Started: true, Finished: true, Outcome: orchestrator.OutcomeFailed}}},
+		Launcher: &o6Launcher{},
+		Mint:     (&o6Mint{t: t}).mint,
+		Caps:     o6Caps(),
+		Now:      clockAt(now),
+		Notifier: &tickSink{},
+	}
+	rep, err := tick.Step(context.Background())
+	if err != nil {
+		t.Fatalf("a cycle whose fold would cross the cap ended as %v", err)
+	}
+	if len(rep.Capped) == 0 {
+		t.Errorf("the compaction that could not shrink the node was not reported as capped: %+v", rep)
+	}
+	found := false
+	for _, o := range rep.Overflow {
+		if o.Node == orchestrator.StateNode && o.Section == "work_items" && o.Bytes >= orchestrator.MaxStateBytes {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("the overflow is %+v, and it names the state node, its bytes and the section holding them", rep.Overflow)
+	}
+	// The outcome was not folded: the attempt still reads open, which is the
+	// state that re-reads the same report next cycle rather than looping on it.
+	if it1 := intentByID(t, store.state, orchestrator.IntentID("wi-run", 1)); it1.Outcome != "" {
+		t.Errorf("the refused fold landed its outcome: %+v", it1)
+	}
+}
+
 // TestCompactKeepsAnOpenDecision: the compaction drops history and never a
 // question a person still owes an answer to.
 func TestCompactKeepsAnOpenDecision(t *testing.T) {

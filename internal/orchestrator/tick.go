@@ -1098,9 +1098,15 @@ func (c *cycle) blockCycles(ctx context.Context, g *crossGraph) error {
 			blocked, note := PhaseBlocked, n.note
 			ops = append(ops, Op{Op: OpWorkItemUpsert, WorkItem: &WorkItemOp{ID: n.id, Phase: &blocked, Note: &note}})
 		}
-		next, err := Apply(c.state, Patch{BaseRev: c.state.Rev, Ops: ops}, Actor{Class: Daemon, Now: c.now})
+		next, ok, err := c.applyOrCompact(ctx, c.state, Patch{BaseRev: c.state.Rev, Ops: ops}, Actor{Class: Daemon, Now: c.now})
 		if err != nil {
 			return c.settled(err)
+		}
+		if !ok {
+			// The node would not take the write even after a compaction: it is
+			// named on the report and this node's blocks wait for the cycle that
+			// can write them, rather than ending the cycle over one node (X4).
+			continue
 		}
 		if err := c.commit(ctx, next); err != nil {
 			return c.settled(err)
@@ -1519,17 +1525,15 @@ func (c *cycle) compactNode(ctx context.Context, i int) (bool, error) {
 		return false, err
 	}
 	if c.tick.Audit != nil {
-		if _, err := c.tick.Audit.Append(ctx, Entry{
+		// One batch: the compaction's own line and one per aged item, so a long
+		// tail costs one remote write rather than one per item (Audit.AppendAll).
+		entries := append([]Entry{{
 			Subject:    c.nodeName(i),
 			Transition: CompactTransition(next.Rev),
 			Text:       rep.Text(),
-		}); err != nil {
+		}}, rep.AgedEntries()...)
+		if _, err := c.tick.Audit.AppendAll(ctx, entries); err != nil {
 			return false, err
-		}
-		for _, e := range rep.AgedEntries() {
-			if _, err := c.tick.Audit.Append(ctx, e); err != nil {
-				return false, err
-			}
 		}
 	}
 	return true, nil
@@ -1977,9 +1981,17 @@ func (c *cycle) ask(ctx context.Context) error {
 	if !ok {
 		return nil
 	}
-	next, err := Apply(c.state, Patch{BaseRev: c.state.Rev, Ops: []Op{op}}, Actor{Class: Daemon, Now: c.now})
+	// A question is a write like the fold's: when the size fence refuses it, the
+	// node is compacted and the question applied once more (applyOrCompact), and
+	// a node that still will not take it is left without the question rather than
+	// ending the cycle — the next cycle asks it, and one question that could not
+	// land must not stall the daemon (the resident pass's rule).
+	next, ok, err := c.applyOrCompact(ctx, c.state, Patch{BaseRev: c.state.Rev, Ops: []Op{op}}, Actor{Class: Daemon, Now: c.now})
 	if err != nil {
 		return err
+	}
+	if !ok {
+		return nil
 	}
 	if err := c.commit(ctx, next); err != nil {
 		return err
