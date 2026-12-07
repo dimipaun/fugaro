@@ -121,6 +121,38 @@ func approvedFiller(id string, approvedAt time.Time) orchestrator.WorkItem {
 	return o6ApprovedBy(w, approvedAt)
 }
 
+// nearCapLaunchState is the state node a cycle meets just under its size cap
+// with a launch ready to go: its bytes are work a person approved and nothing
+// has launched, so no compaction brings it back (fullNode's bulk), and the item
+// the plan starts from is at the head of the list. It is the node whose own
+// launch write is the write that would cross the cap, which is the case carry's
+// compaction exists for.
+func nearCapLaunchState(t *testing.T, now, approvedAt time.Time) orchestrator.State {
+	t.Helper()
+	s := stateWithAQueuedItem(t, now)
+	s.WorkItems = nil
+	s.Intents = nil
+	s.WorkItems = append(s.WorkItems, o6Item("wi-main", orchestrator.PhaseQueued, approvedAt))
+	for i := 0; stateBytes(t, s) < orchestrator.MaxStateBytes-1024; i++ {
+		s.WorkItems = append(s.WorkItems, approvedFiller("wi-filler-"+twoDigits(i), approvedAt))
+	}
+	s = s.Clone()
+	// Pad one filler's brief to leave the node a hair under the cap, so the
+	// launch's own write — an intent and a run id — is the one that crosses it.
+	pad := orchestrator.MaxStateBytes - 64 - stateBytes(t, s)
+	if pad < 0 || pad > orchestrator.MaxBriefRunes-len([]rune(s.WorkItems[1].Brief)) {
+		t.Fatalf("the node is %d bytes with %d of pad, which this fixture cannot place", stateBytes(t, s), pad)
+	}
+	s.WorkItems[1].Brief += strings.Repeat("x", pad)
+	if got := stateBytes(t, s); got >= orchestrator.MaxStateBytes {
+		t.Fatalf("the padded node is %d bytes, at or over the %d cap it must sit under", got, orchestrator.MaxStateBytes)
+	}
+	if _, rep := orchestrator.Compact(s, now); len(rep.Dropped) != 0 {
+		t.Fatalf("the node under test is compactable (%+v), so a launch over it is not the case this test is about", rep.Dropped)
+	}
+	return s
+}
+
 func compactOpPatch(baseRev int64) orchestrator.Patch {
 	return orchestrator.Patch{BaseRev: baseRev, Ops: []orchestrator.Op{{Op: orchestrator.OpCompact}}}
 }
@@ -293,6 +325,28 @@ func TestCompactOverflowSkipsAWriteThatWouldCrossTheCap(t *testing.T) {
 	}
 }
 
+// TestCarrySkipsALaunchThatWouldCrossTheCap is requirement 3 at the launch path:
+// the state node sits just under its cap with a launch ready to go, so the
+// launch's own write is the one that would cross it. The cycle compacts, the
+// launch cannot land, and the cycle carries on with the node named on the report
+// (Overflow) rather than ending as the size fence's error.
+//
+// Mutation: let carry's Apply return its ErrTooLarge (the defect) and this Step
+// ends as ErrTooLarge instead of the report naming the overflow.
+func TestCarrySkipsALaunchThatWouldCrossTheCap(t *testing.T) {
+	now := o6Now()
+	s := nearCapLaunchState(t, now, now.Add(-time.Hour))
+
+	h := newHarness(t, s, now, "20261107-120000-aaaa")
+	rep := h.step()
+	if len(rep.Overflow) != 1 || rep.Overflow[0].Node != orchestrator.StateNode {
+		t.Fatalf("the cycle reported overflow %+v, want the state node whose launch write would cross its cap", rep.Overflow)
+	}
+	if len(h.launcher.started) != 0 {
+		t.Errorf("the cycle started %v, and the write that records the launch never landed", h.launcher.started)
+	}
+}
+
 // TestCompactKeepsAnOpenDecision: the compaction drops history and never a
 // question a person still owes an answer to.
 func TestCompactKeepsAnOpenDecision(t *testing.T) {
@@ -412,6 +466,63 @@ func TestCompactAgesOutFinishedItems(t *testing.T) {
 		}
 		if e.Transition != orchestrator.AgedTransition {
 			t.Errorf("the audit entry for %s has transition %q", e.Subject, e.Transition)
+		}
+	}
+}
+
+// freshFailuresState is a node whose work list is over the compact target and
+// holds nothing the aging rule may take: every terminal item failed inside its
+// grace, so a person can still re-open it and a compaction must not. It is the
+// shape TestCompactKeepsAnItemInsideItsGrace needs — the node is over the target
+// and the only items a compaction could drop are the ones the grace protects.
+func freshFailuresState(t *testing.T, now time.Time, n int) orchestrator.State {
+	t.Helper()
+	s := stateWithAQueuedItem(t, now)
+	for i := range n {
+		id := "wi-fresh-" + twoDigits(i)
+		w := workItemOf(id)
+		w.Phase = orchestrator.PhaseFailed
+		w.Brief = strings.Repeat("failed a moment ago ", 90)
+		w.RunID = fmt.Sprintf("20261206-2330%02d-abcd", i)
+		w.Attempts = 1
+		s.WorkItems = append(s.WorkItems, w)
+		s.Intents = append(s.Intents, orchestrator.Intent{
+			ID: orchestrator.IntentID(id, 1), RunID: w.RunID,
+			SpecDigest: orchestrator.SpecDigest(w),
+			ApprovalAt: now.Add(-time.Minute), At: now.Add(-time.Minute),
+			Outcome: orchestrator.OutcomeFailed,
+		})
+	}
+	s = s.Clone()
+	if stateBytes(t, s) <= orchestrator.CompactTarget {
+		t.Fatalf("the node under test is %d bytes, not over the %d-byte compact target it is meant to be over", stateBytes(t, s), orchestrator.CompactTarget)
+	}
+	return s
+}
+
+// TestCompactKeepsAnItemInsideItsGrace pins the grace the aging rule keeps a
+// terminal item for (TerminalGrace): a node whose only droppable-looking items
+// failed a moment ago stays over its target and keeps every one of them, rather
+// than the compaction taking a failure a person has not seen yet.
+//
+// Mutation: delete the grace block in agedOut (state.go) and the compaction
+// takes the fresh items, reaches the target, and this test's survival assertion
+// fails — the case the rest of the suite reaches its target before ever needing.
+func TestCompactKeepsAnItemInsideItsGrace(t *testing.T) {
+	now := o6Now()
+	s := freshFailuresState(t, now, 12)
+
+	got, rep := orchestrator.Compact(s, now)
+	if rep.Reached {
+		t.Errorf("the compaction reached the %d-byte target by taking items inside their grace: %+v", orchestrator.CompactTarget, rep)
+	}
+	if len(rep.Aged) != 0 {
+		t.Errorf("the compaction reports aged items, and every terminal item here failed a moment ago: %+v", rep.Aged)
+	}
+	for i := range 12 {
+		id := "wi-fresh-" + twoDigits(i)
+		if _, ok := got.Item(id); !ok {
+			t.Errorf("the compaction aged out %s, which failed inside the grace a person still has to see it", id)
 		}
 	}
 }
@@ -719,6 +830,43 @@ func TestCompactEveryNodeResumesThePauses(t *testing.T) {
 	}
 	if !found {
 		t.Errorf("the plan node's compaction left no audit line under the plan's own name; the log is %+v", entries)
+	}
+}
+
+// TestCompactAtNamesNoNodeUnderItsCap is requirement 3's boundary: a node over
+// its compact target but under its cap, with nothing a compaction may drop,
+// still takes its writes — so the cycle names nothing capped for it. The line is
+// for a node at or over its cap, and one for a node with room would be a warning
+// every beat for a healthy node.
+//
+// Mutation: record Capped for any node the compaction could not shrink
+// (compactAt) and this cycle warns about a node whose writes land.
+func TestCompactAtNamesNoNodeUnderItsCap(t *testing.T) {
+	now := o6Now()
+	s := stateWithAQueuedItem(t, now)
+	s.WorkItems = nil
+	s.Intents = nil
+	for i := 0; stateBytes(t, s) < orchestrator.CompactTarget+1024; i++ {
+		w, it := o6OpenItem(fmt.Sprintf("wi-run-%02d", i), fmt.Sprintf("20261107-0900%02d-abcd", i), now.Add(-10*time.Minute), now.Add(-5*time.Minute))
+		w.Brief = strings.Repeat("protected ", 180)
+		s.WorkItems = append(s.WorkItems, w)
+		s.Intents = append(s.Intents, it)
+	}
+	s = s.Clone()
+	if got := stateBytes(t, s); got <= orchestrator.CompactTarget || got >= orchestrator.MaxStateBytes {
+		t.Fatalf("the node under test is %d bytes, not between the %d target and the %d cap", got, orchestrator.CompactTarget, orchestrator.MaxStateBytes)
+	}
+	if _, rep := orchestrator.Compact(s, now); len(rep.Dropped) != 0 {
+		t.Fatalf("the node under test is compactable (%+v), so a cycle over it is not the case this test is about", rep.Dropped)
+	}
+
+	h := newHarness(t, s, now)
+	rep := h.step()
+	if len(rep.Capped) != 0 {
+		t.Errorf("the cycle named %+v capped, and the node is under its cap and takes its writes", rep.Capped)
+	}
+	if len(rep.Overflow) != 0 {
+		t.Errorf("the cycle reported overflow %+v for a node under its cap", rep.Overflow)
 	}
 }
 

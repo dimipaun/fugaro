@@ -1480,19 +1480,23 @@ func (c *cycle) compactNodes(ctx context.Context) error {
 // reach, which is the stall the daemon met as `the state is over its size
 // target` — so the cycle compacts for headroom, before the write that would
 // cross the cap, rather than only once it is already over it.
+//
+// The line the report carries (Capped) is for a node whose writes are skipped,
+// which is one at or over its cap; a node that took a compaction and came back
+// under the cap, or one between the target and the cap with nothing droppable,
+// has room and its writes land, so it is not named.
 func (c *cycle) compactAt(ctx context.Context, i int) error {
 	c.bind(i)
 	if !c.fresh || stateBytes(c.state) <= CompactTarget {
 		return nil
 	}
-	moved, err := c.compactNode(ctx, i)
-	if err != nil {
+	if _, err := c.compactNode(ctx, i); err != nil {
 		return err
 	}
-	if !moved || OverCap(c.state) {
-		// Nothing droppable, or a compaction that still left the node over its
-		// cap: it is named on the report and the cycle carries on with the nodes
-		// it can write, rather than failing over this one.
+	if stateBytes(c.state) >= MaxStateBytes {
+		// A compaction that still left the node at or over its cap: it is named on
+		// the report and the cycle carries on with the nodes it can write, rather
+		// than failing over this one.
 		c.capped(i, c.state)
 	}
 	return nil
@@ -1792,6 +1796,26 @@ func (c *cycle) carry(ctx context.Context, view RunView) error {
 				}
 				skipped = true
 				continue
+			}
+			if errors.Is(err, ErrTooLarge) {
+				// The write this action carries would cross the node's size cap: the
+				// same compaction the cycle runs at its top is tried once, the action
+				// is offered again against the node it left, and a node that still
+				// will not take the write is named (Overflow) and the carry stops —
+				// one action that cannot land must not end the cycle, and a node
+				// nothing more is droppable from takes no further write either
+				// (requirement 3).
+				moved, cerr := c.compactNode(ctx, c.at)
+				if cerr != nil {
+					return cerr
+				}
+				if moved {
+					next, err = starter.Start(ctx, c.state, a, c.now)
+				}
+				if errors.Is(err, ErrTooLarge) {
+					c.overflow()
+					return nil
+				}
 			}
 			if err != nil {
 				return err
