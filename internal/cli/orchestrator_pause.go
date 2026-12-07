@@ -339,7 +339,7 @@ func (r *orchestratorPauseReader) resumedBy(ctx context.Context, slug, run strin
 	e, err := runstore.ReadResumeIndex(ctx, r.b.env.bucket.Bucket, slug, run)
 	r.pass.readObject()
 	if err != nil {
-		r.pass.warn("warning: run %s/%s ended paused and the index entry of its resume could not be read (%s); the pause is resumed as one nothing has resumed\n",
+		r.pass.warn("warning: %s/%s ended paused and its resume index entry could not be read (%s); the pause is resumed as one nothing has resumed\n",
 			safetext.Field(slug), task.ShortRun(oneLine(run)), safetext.OneLine(err.Error()))
 		return ""
 	}
@@ -352,12 +352,12 @@ func (r *orchestratorPauseReader) resumedBy(ctx context.Context, slug, run strin
 		// The resumer's own task is the record the entry is checked against; a
 		// run whose task cannot be read answers nothing, exactly as a run that
 		// does not name the pause does.
-		r.pass.warn("warning: run %s/%s ended paused and the task of the run its index entry names (%s) could not be read (%s); the pause is resumed as one nothing has resumed\n",
+		r.pass.warn("warning: %s/%s ended paused and the task of its resumer (%s) could not be read (%s); the pause is resumed as one nothing has resumed\n",
 			safetext.Field(slug), task.ShortRun(oneLine(run)), task.ShortRun(oneLine(e.Resumer)), safetext.OneLine(err.Error()))
 		return ""
 	}
 	if spec == nil || spec.RunID != e.Resumer || spec.Resumes != run {
-		r.pass.warn("warning: run %s/%s ended paused and the run its index entry names (%s) does not name the pause; the pause is resumed as one nothing has resumed\n",
+		r.pass.warn("warning: %s/%s ended paused and the task of its resumer (%s) does not name the pause; the pause is resumed as one nothing has resumed\n",
 			safetext.Field(slug), task.ShortRun(oneLine(run)), task.ShortRun(oneLine(e.Resumer)))
 		return ""
 	}
