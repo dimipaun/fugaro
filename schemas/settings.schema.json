@@ -1547,6 +1547,9 @@
         "orchestrator.spawn_per_minute": {
           "default": "unset = 2 (policy.DefaultSpawnPerMinute)"
         },
+        "orchestrator_daemon": {
+          "default": "unset = false: this machine's daemon does not drive this project"
+        },
         "orchestrator_enabled": {
           "default": "unset = true: the project's daemon launches runs, and a written false hands orchestration back to the person and their agent"
         },
@@ -1555,6 +1558,9 @@
         },
         "pause.min_pause": {
           "default": "unset = 30m: a pause is never shorter than this (projectpolicy.DefaultMinPause, D3190 as amended)"
+        },
+        "pause.mode": {
+          "default": "unset = on: a run whose credential is exhausted beyond wait_in_job suspends itself, and a written off makes it halt at once with no_credential instead (projectpolicy.PauseModeOn)"
         },
         "pause.wait_in_job": {
           "default": "unset = 5m: a reset nearer than this is waited out inside the job and a farther one suspends the run (projectpolicy.DefaultWaitInJob, D3184)"

@@ -32,6 +32,12 @@ type unitFake struct {
 	// removeErr is the manager refusing to unload it: the one answer that has
 	// to stop the file's deletion.
 	removeErr error
+	// status is what the manager answers about the running unit. It is never
+	// reached by the calls that write a file; `fugaro doctor` is its caller,
+	// and it answers healthy by default — loaded, running, no exit to report —
+	// so a doctor check that is not about the daemon's health never warns. The
+	// tests that are set it.
+	status func() (service.Status, error)
 }
 
 func (f *unitFake) Platform() string { return f.platform }
@@ -48,6 +54,17 @@ func (f *unitFake) Reload(_ context.Context, u service.Unit) error {
 func (f *unitFake) Remove(_ context.Context, u service.Unit) error {
 	f.removes = append(f.removes, u)
 	return f.removeErr
+}
+
+// Status is the healthy answer unless a test says otherwise: a unit that is
+// loaded, running and without an exit to report is the machine `fugaro doctor`
+// says nothing about, and every test that is not about the daemon's health
+// gets that one.
+func (f *unitFake) Status(context.Context, service.Unit) (service.Status, error) {
+	if f.status != nil {
+		return f.status()
+	}
+	return service.Status{Loaded: true, Running: true}, nil
 }
 
 // fakeUnitService puts the fake behind the command family's own seam.

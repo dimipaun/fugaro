@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"maps"
 	"net/http"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
+	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/testutil"
@@ -590,4 +592,82 @@ func TestAccountsAddDoesNotWriteAJobForAHeldDefaultProfile(t *testing.T) {
 	if _, ok := r.addLocal(t).ClaudeAccounts["team-b"]; !ok {
 		t.Errorf("the door added no team-b declaration to the local config: %v", slices.Sorted(maps.Keys(r.addLocal(t).ClaudeAccounts)))
 	}
+}
+
+// TestAccountsAddKeepsTheNewSharedJobsRow is the non-retiring door's half of
+// T2: `accounts add` declares a new job and converges the installation through
+// the prepare-time refresh, which only ever unions the job tables (D3472, F7).
+// The filter that drops a retired job's row runs in forgetRetiredJobAccounts,
+// which this door never reaches (retiresProjectJobs names the update and the
+// account switch alone), so the row of the job the command just declared must
+// be in the table when it is done: a row dropped here would leave a live job
+// the credentials service refuses until the next update.
+func TestAccountsAddKeepsTheNewSharedJobsRow(t *testing.T) {
+	// The fake terraform is built with go, which the hermetic rig's environment
+	// no longer reaches (mise, whose config the rig's own HOME makes untrusted),
+	// so it is built here, before withVersion and newAddRig install that
+	// environment.
+	fakeTerraform(t)
+	withVersion(t, convergeRelease)
+	r := newAddRig(t)
+	seedAddSharedRows(t, r)
+
+	out, errOut := r.add(t, "team-a", "--repos", "owner/repo-a")
+
+	shared := credentialsTable(t, r, "shared_job_accounts")
+	if !credentialRow(shared, "team-a") {
+		t.Errorf("the shared job table has no row for team-a, the account this command just declared: %v\n%s%s", shared, out, errOut)
+	}
+	if strings.Contains(out+errOut, "of retired jobs:") {
+		t.Errorf("the add reported a forgotten row: nothing on this door retires a job\n%s%s", out, errOut)
+	}
+}
+
+// seedAddSharedRows plants the credentials service's block, and the secrets
+// intake's beside it, on an `accounts add` rig whose job model switch is OFF:
+// the record a release before this one leaves behind, and the state the door's
+// prepare-time refresh unions into. The block is written on a pinned image so
+// the run carries it as it is found rather than redeploying it from the config
+// (a block with no image is rebuilt, and the table would then be the config's
+// own). Both audiences are written to the values the installation root's
+// outputs report, so the audience fill finds nothing to write
+// (fillCredentialsAudience) and the door converges the installation with one
+// apply, not two.
+func seedAddSharedRows(t *testing.T, r *addRig) {
+	t.Helper()
+	image := oldCredentialsRef(convergeRelease)
+	doc := map[string]any{"credentials_service": map[string]any{
+		"account_id":       infra.CredentialsAccountID,
+		"service":          infra.CredentialsServiceName,
+		"image":            image,
+		"bundle_secret":    "fugaro-project-aurora-creds-bundle-6b0e9a4c7d21f358",
+		"firebase_project": fpID,
+		"rtdb_url":         r.db.URL,
+		"job_accounts": []any{map[string]any{
+			"provider": "bitbucket", "repo": "acme/sandbox", "workflow": "web"}},
+		"url": credentialsServiceURL,
+	}}
+	b, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	vars, err := infra.SetIntake(b, infra.Intake(image))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if vars, err = infra.SetIntakeURL(vars, intakeServiceURL); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(r.root(), infra.VarsFile)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, vars, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{
+		"credentials_service": credentialsServiceOutput(),
+		"intake":              intakeServiceOutput(),
+	})}
+	r.save(t)
 }

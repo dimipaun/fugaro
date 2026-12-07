@@ -27,7 +27,7 @@ const (
 	runsLsSpeedUpdateInFlight = "docs/design/update-in-flight.md"
 	// The working skill, and the reference that owns the listing's own words:
 	// the SKILL.md is at its byte budget (plugin/skills_lint_test.go's
-	// maxSkillBytes), so its line names the two fast queries and the detail
+	// maxSkillBytes), so its line names the fast queries and the detail
 	// sits in the page a reader of "what is running" is sent to.
 	runsLsSpeedWorkingSkill = "plugin/skills/working/SKILL.md"
 	runsLsSpeedWorkingRef   = "plugin/skills/working/reference/status.md"
@@ -140,7 +140,7 @@ func TestDocsUpdateInFlightSummaryRowIsCurrent(t *testing.T) {
 func TestDocsWorkingSkillNamesTheFastQueries(t *testing.T) {
 	skill := flattenDoc(readDoc(t, runsLsSpeedWorkingSkill))
 	for _, want := range []struct{ phrase, why string }{
-		{"`--state running` and `--pr N` are the fast queries", "the skill's listing line does not say which listings are cheap, so an agent reads the slow sweep as the only one there is"},
+		{"`--pr N` and the recorded states are the fast queries", "the skill's listing line does not say which listings are cheap, so an agent reads the slow sweep as the only one there is"},
 		{"reference/status.md", "the listing line does not send the reader to the page that carries the detail"},
 	} {
 		if !strings.Contains(skill, want.phrase) {
@@ -151,6 +151,7 @@ func TestDocsWorkingSkillNamesTheFastQueries(t *testing.T) {
 	ref := flattenDoc(readDoc(t, runsLsSpeedWorkingRef))
 	for _, want := range []struct{ phrase, why string }{
 		{"`--state <state>` for one state", "the reference no longer has the bullet the state words are read out of (plugin/routing_skill_test.go's pin)"},
+		{"is answered from the run index by its status", "the reference does not say a recorded state is served from the index, so an agent reads `--state paused` as a window sweep"},
 		{"those two are answered from the live set", "the reference still says a state filter reads every run of the window first, which the two live states no longer do (RL1, D2960)"},
 		{"it is the other fast query: it reads the index the runs keep for that pull request, plus the runs of the last day", "the `--pr N` bullet does not say what the listing reads, so a reader cannot tell why it is fast or what the fallback costs (RL3, D2964)"},
 		{"the listing prints one line on stderr and scans the window instead", "the fallback is not stated where the flag is documented (F9)"},
@@ -178,9 +179,9 @@ func TestDocsWorkingSkillNamesTheFastQueries(t *testing.T) {
 func TestDocsLandingSkillNamesTheFastQuery(t *testing.T) {
 	skill := flattenDoc(readDoc(t, runsLsSpeedLanding))
 	for _, want := range []struct{ phrase, why string }{
-		{"`--pr N` and `--state running` are the two listings that do not walk the window",
+		{"`--pr N` and `--state` for a state a run recorded do not walk the window",
 			"the landing skill does not say which listings are cheap, and its sweep is the one a person waits on"},
-		{"the first reads the pull request's own index of runs, the second the runs that are going",
+		{"the first reads the pull request's own index of runs, the second the run index's own answer for that state",
 			"the skill does not say what makes the two fast, so a reader cannot judge the fallback below"},
 		{"it says so on stderr", "the fallback is not stated"},
 		{runsLsSpeedFallbackNote, "the skill does not name the line the CLI prints, so an agent that saw it cannot recognise it"},

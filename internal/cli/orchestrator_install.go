@@ -175,6 +175,14 @@ func writeUnit(u service.Unit) error {
 	if err := os.MkdirAll(filepath.Dir(u.Path), 0o755); err != nil {
 		return fmt.Errorf("creating %s: %w", filepath.Dir(u.Path), err)
 	}
+	// The log path's directory is made here because launchd opens the file but
+	// never creates a directory for it: a unit whose StandardOutPath names a
+	// directory that is not there starts with nowhere to write.
+	if u.LogPath != "" {
+		if err := os.MkdirAll(filepath.Dir(u.LogPath), 0o755); err != nil {
+			return fmt.Errorf("creating %s: %w", filepath.Dir(u.LogPath), err)
+		}
+	}
 	if err := os.WriteFile(u.Path, []byte(u.Text), 0o644); err != nil {
 		return fmt.Errorf("writing the login unit at %s: %w", u.Path, err)
 	}
@@ -321,9 +329,10 @@ func newOrchestratorUninstallCmd() *cobra.Command {
 			"started at login and stops being restarted. It asks nothing: removing the\n" +
 			"unit takes away code that runs at every login rather than adding it, and\n" +
 			"`fugaro orchestrator install` writes it back, asking nothing too.\n\n" +
-			"One unit per orchestrator, so --name removes the unit of one of the\n" +
-			"project's named orchestrators and no --name removes the project's own;\n" +
-			"the others are left running either way.\n\n" +
+			"One unit per name, so --name removes the named one's unit and no --name\n" +
+			"the project's own; a unit of another name is left running. The daemon a\n" +
+			"unit starts serves every project this machine opts in, so removing one\n" +
+			"stops that daemon for all of them.\n\n" +
 			"Nothing else is touched: the project's orchestrator state, its lease and\n" +
 			"its audit log are in the database and not in the unit, `fugaro orchestrator\n" +
 			"run` still runs in the foreground without a unit, and a machine with no\n" +

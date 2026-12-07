@@ -30,6 +30,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/budget"
@@ -60,6 +64,148 @@ type orchestratorPauseReader struct {
 	b     *orchestratorRunBucket
 	merge orchestrator.MergeWaitReader
 	warn  func(string, ...any)
+	// pass is what one Pauses call carries between its own calls: the warning
+	// sink, deduplicated to one line an installation's cycle, and the count of
+	// the bucket's objects the read reached. Pauses sets it before it starts any
+	// of its goroutines and those goroutines only read it, so the field itself
+	// is written by one goroutine and the count inside it is atomic.
+	pass pausePass
+}
+
+// pauseReadSlow is how long a read of the whole project's pauses may take
+// before the daemon says so: a cycle is meant to take about 30 s, and a pause
+// read that eats most of one holds the resume pass, so the runs that suspended
+// themselves sit untouched for it. The line names the two figures that say
+// where the time went (Pauses).
+//
+// It is a variable so that a test can pin the line without waiting twenty
+// seconds for it; nothing in the daemon writes it.
+var pauseReadSlow = 20 * time.Second
+
+// pauseReadConcurrency is how many calls one Pauses read keeps in flight at
+// once: the bucket's object reads and the credentials service's pull-request
+// reads are one round trip each and independent of one another, and a project
+// with dozens of pauses read one after another is the 12 s a due pause cost
+// before this bound.
+const pauseReadConcurrency = 8
+
+// pauseForgeTimeout bounds one pull-request state read. It is not a decision
+// anyone makes on the answer: a read that timed out is the unknown state every
+// failed read is (Pauses), so the pause is resumed rather than closed on a
+// merge nobody read, and the cycle is never held by one forge that stopped
+// answering.
+const pauseForgeTimeout = 15 * time.Second
+
+// pausePass is the state one read of the project's pauses carries between its
+// calls: where its warnings go, and how many of the bucket's objects it
+// reached.
+type pausePass struct {
+	warn    func(string, ...any)
+	objects atomic.Int64
+}
+
+// readObject counts one object the read asked the bucket for, an object that
+// was not there included: an ask the bucket answered "no" to is a round trip
+// all the same, and it is the round trips that a slow pause read is made of.
+func (p *pausePass) readObject() { p.objects.Add(1) }
+
+// pauseNodes is every node the service wrote, in a fixed order: the repository
+// then the run id. The read fans out and writes each answer back at its own
+// index, so the order is the read's own choice and the pause reader's output
+// does not depend on map iteration.
+func pauseNodes(nodes map[string]map[string]json.RawMessage) []pauseNodeRef {
+	var out []pauseNodeRef
+	for slugKey, runs := range nodes {
+		slug, err := budget.Unkey(slugKey)
+		if err != nil {
+			continue
+		}
+		for runKey, raw := range runs {
+			run, err := budget.Unkey(runKey)
+			if err != nil {
+				continue
+			}
+			out = append(out, pauseNodeRef{slug: slug, run: run, raw: raw})
+		}
+	}
+	slices.SortFunc(out, func(a, b pauseNodeRef) int {
+		if c := strings.Compare(a.slug, b.slug); c != 0 {
+			return c
+		}
+		return strings.Compare(a.run, b.run)
+	})
+	return out
+}
+
+// pauseNodeRef is one node under the pause root: the pair its path spells and
+// the bytes the service wrote there.
+type pauseNodeRef struct {
+	slug string
+	run  string
+	raw  json.RawMessage
+}
+
+// pausedOne is one pause as the read has built it so far, with the two facts
+// the pull-request read needs and nothing else keeps.
+type pausedOne struct {
+	p orchestrator.PausedRun
+	// repo is the paused run's own record's repository, the half of the pull
+	// request the pull-request read is keyed by that the pause itself does not
+	// carry; the number is beside it in p.PRNumber (once per distinct pull
+	// request below).
+	repo string
+	// hasRecord is whether the run's own record could be read at all, and due
+	// whether this pause is one the two expensive readings are worth making
+	// for.
+	hasRecord bool
+	due       bool
+}
+
+// pauseFanOut runs fn(i) for every i under n, at most pauseReadConcurrency of
+// them at once. It is a worker pool and not a package: the calls are the same
+// two clients the daemon already holds, and a read of 40 pauses must not wait
+// on 40 round trips one after another.
+func pauseFanOut(n int, fn func(int)) {
+	if n <= 0 {
+		return
+	}
+	next := make(chan int)
+	var wg sync.WaitGroup
+	workers := min(n, pauseReadConcurrency)
+	for range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range next {
+				fn(i)
+			}
+		}()
+	}
+	for i := range n {
+		next <- i
+	}
+	close(next)
+	wg.Wait()
+}
+
+// pauseWarnOnce is warnOnce for a read that fans out: the same one line per
+// read, with the lock its concurrent callers need (warnOnce's own `said` is a
+// plain bool and its callers here are goroutines).
+func pauseWarnOnce(warn func(string, ...any)) func(string, ...any) {
+	if warn == nil {
+		return func(string, ...any) {}
+	}
+	var mu sync.Mutex
+	said := false
+	return func(format string, a ...any) {
+		mu.Lock()
+		defer mu.Unlock()
+		if said {
+			return
+		}
+		said = true
+		warn(format, a...)
+	}
 }
 
 // pauseWarn is the one line a reader of a pause writes, over the daemon's own
@@ -78,20 +224,40 @@ var _ orchestrator.PauseReader = (*orchestratorPauseReader)(nil)
 // Pauses reads every node under runstore.PauseNodeRoot, with the paused run's
 // own record beside it.
 //
-// The three expensive readings — the chain the run that resumed it belongs to,
-// and the pull request's state — are made only for a pause that is otherwise
-// due: one whose node is readable and uncancelled, whose resume time has passed
-// and whose record really ended `paused`. That is the only set the two facts can
-// decide anything about (duePauses), and it is what keeps a tick from listing
-// every run of a repository whose pause is not due yet and from asking the
+// The two expensive readings — the run that has already resumed the pause, and
+// the pull request's state — are made only for a pause that is otherwise due:
+// one whose node is readable and uncancelled, whose resume time has passed and
+// whose record really ended `paused`. That is the only set the two facts can
+// decide anything about (duePauses), and it is what keeps a tick from asking the
 // credentials service about a pull request the pass will not act on.
 //
-// A node, a record or a chain this read cannot make sense of is not an error of
-// the pass: the pause is handed on with what could be read, and duePauses
-// refuses it in its own words. Only a read that failed whole — the database, or
-// the bucket — is returned: a daemon whose pauses could not be read must not
-// carry on as though nothing were paused (resume.go).
+// The resumer is answered from the pause's own index entry
+// (runstore.ResumeIndexEntry), one read of one object name — never a listing of
+// the repository and never a scan of the window since the pause's resume
+// instant, which is what a due pause cost before the index existed. A pause
+// nothing has resumed has no entry and answers in the one read it takes to find
+// that out; a pause resumed before this index existed has none either, and what
+// settles it is the credentials service's once-only grant: the pass asks for the
+// resume, the service refuses the ask of a pause that is already resumed
+// (orchestrator.ErrPauseAlreadyResumed), and no second run is ever started on
+// the chain (contract-pause, "Once").
+//
+// The pull request is read once per distinct pull request of the due pauses that
+// nothing has resumed, eight calls in flight at once and fifteen seconds each
+// (pauseForgeTimeout): an installation whose pauses are all on one pull request
+// pays one read for all of them, and a read that failed or timed out is the
+// unknown state a failed read has always been — the pause is resumed, never
+// closed on a merge nobody read.
+//
+// A node, a record or an index entry this read cannot make sense of is not an
+// error of the pass: the pause is handed on with what could be read, and
+// duePauses refuses it in its own words. Only a read that failed whole — the
+// database — is returned: a daemon whose pauses could not be read must not carry
+// on as though nothing were paused (resume.go). A bucket read that failed is not
+// that: it answers the pause as though the fact it carried were absent, which is
+// the direction both facts fail in here, and the pass resumes the chain.
 func (r *orchestratorPauseReader) Pauses(ctx context.Context) ([]orchestrator.PausedRun, error) {
+	start := time.Now()
 	var nodes map[string]map[string]json.RawMessage
 	found, err := r.db.Get(ctx, runstore.PauseNodeRoot, &nodes)
 	if err != nil {
@@ -100,43 +266,50 @@ func (r *orchestratorPauseReader) Pauses(ctx context.Context) ([]orchestrator.Pa
 	if !found || len(nodes) == 0 {
 		return nil, nil
 	}
+	// The pass is set before any goroutine starts and only read by them after,
+	// so the field itself is one goroutine's write and the count inside it is
+	// atomic.
+	r.pass = pausePass{warn: pauseWarnOnce(r.warn)}
+	refs := pauseNodes(nodes)
 	now := time.Now()
-	var out []orchestrator.PausedRun
-	for slugKey, runs := range nodes {
-		slug, err := budget.Unkey(slugKey)
-		if err != nil {
-			continue
-		}
-		for runKey, raw := range runs {
-			run, err := budget.Unkey(runKey)
-			if err != nil {
-				continue
-			}
-			out = append(out, r.pause(ctx, slug, run, raw, now))
-		}
+	ones := make([]pausedOne, len(refs))
+	pauseFanOut(len(ones), func(i int) { ones[i] = r.pause(ctx, refs[i], now) })
+	r.readPRStates(ctx, ones)
+	out := make([]orchestrator.PausedRun, len(ones))
+	for i := range ones {
+		out[i] = ones[i].p
+	}
+	if took := time.Since(start); took > pauseReadSlow {
+		r.pass.warn("warning: the project's pauses took %s to read (%d pauses, %d objects); a slow pause read holds the resume pass\n",
+			took.Round(time.Second), len(out), r.pass.objects.Load())
 	}
 	return out, nil
 }
 
 // pause reads one paused run's own record beside the node the service wrote for
-// it.
-func (r *orchestratorPauseReader) pause(ctx context.Context, slug, run string, raw json.RawMessage, now time.Time) orchestrator.PausedRun {
-	p := orchestrator.PausedRun{Slug: slug, Run: run, Node: raw}
-	rec, err := r.b.store(slug, run).ReadRecord(ctx)
+// it, and — for a pause that is due — the run that has already resumed it.
+func (r *orchestratorPauseReader) pause(ctx context.Context, n pauseNodeRef, now time.Time) pausedOne {
+	o := pausedOne{p: orchestrator.PausedRun{Slug: n.slug, Run: n.run, Node: n.raw}}
+	rec, err := r.b.store(n.slug, n.run).ReadRecord(ctx)
+	r.pass.readObject()
+	// A record this read could not make sense of is the pause with no status,
+	// which duePauses refuses in its own words: the error is not the pass's,
+	// and a run of a repository this daemon can see is a fact only its own
+	// record carries.
 	if err == nil && rec != nil {
-		p.Status = rec.Status
+		o.hasRecord = true
+		o.p.Status = rec.Status
+		o.repo = rec.Repo
 		if rec.PR != nil {
-			p.PRNumber = rec.PR.Number
+			o.p.PRNumber = rec.PR.Number
 		}
 	}
-	if !r.due(raw, p.Status, now) {
-		return p
+	if !r.due(n.raw, o.p.Status, now) {
+		return o
 	}
-	p.ResumedBy = r.resumedBy(ctx, slug, run)
-	if p.ResumedBy == "" {
-		p.PRState = r.prState(ctx, rec, p.PRNumber)
-	}
-	return p
+	o.due = true
+	o.p.ResumedBy = r.resumedBy(ctx, n.slug, n.run)
+	return o
 }
 
 // due is the cheap half of duePauses's decision, asked here only to decide
@@ -153,40 +326,91 @@ func (r *orchestratorPauseReader) due(raw json.RawMessage, status runstore.Statu
 }
 
 // resumedBy is the run that has already resumed this pause, empty while nothing
-// has: the repository's runs whose own task names the paused run under `resumes`
-// (runstore.PauseMemberResumes, R17).
+// has: the resumer the pause's own index entry names, checked against that run's
+// own task (runstore.ResumeIndexEntry, task.Spec.Resumes).
 //
-// It is the listing's own scan (resumersOf), narrowed to the window a resumer of
-// this pause can be in and bounded by pauseResumerScan, so a diagnosis of one
-// paused run and a tick of the daemon answer this question the same way. A scan
-// that finds nothing — a pause nothing resumed, and one whose resumer is older
-// than the window — leaves the pause to be resumed, which is the direction a
-// resume that was never launched fails in.
+// The check is what keeps the index a hint: the entry sits where the
+// repository's job account can write, so an entry naming a run whose task does
+// not name the pause answers nothing, and the pause is asked for again — which
+// the credentials service's once-only grant settles, never a second run. An
+// entry that cannot be read at all is the same answer, with one line naming the
+// cause.
 func (r *orchestratorPauseReader) resumedBy(ctx context.Context, slug, run string) string {
-	// The lookup is the listing's own over the client this daemon already holds
-	// (pauseLookupWith): it reads the same node again for the instant the scan
-	// is bounded by, which is one read on a pause that is due and no read at all
-	// on one that is not.
-	m := resumersOf(ctx, r.b.env.bucket, task.Ref{Slug: slug, RunID: run}, pauseLookupWith(ctx, r.db, r.warn), r.warn)
-	return m[pauseRowKey(slug, run)]
+	e, err := runstore.ReadResumeIndex(ctx, r.b.env.bucket.Bucket, slug, run)
+	r.pass.readObject()
+	if err != nil {
+		r.pass.warn("warning: %s/%s ended paused and its resume index entry could not be read (%s); the pause is resumed as one nothing has resumed\n",
+			safetext.Field(slug), task.ShortRun(oneLine(run)), safetext.OneLine(err.Error()))
+		return ""
+	}
+	if e == nil {
+		return ""
+	}
+	spec, err := r.b.store(slug, e.Resumer).ReadTask(ctx)
+	r.pass.readObject()
+	if err != nil {
+		// The resumer's own task is the record the entry is checked against; a
+		// run whose task cannot be read answers nothing, exactly as a run that
+		// does not name the pause does.
+		r.pass.warn("warning: %s/%s ended paused and the task of its resumer (%s) could not be read (%s); the pause is resumed as one nothing has resumed\n",
+			safetext.Field(slug), task.ShortRun(oneLine(run)), task.ShortRun(oneLine(e.Resumer)), safetext.OneLine(err.Error()))
+		return ""
+	}
+	if spec == nil || spec.RunID != e.Resumer || spec.Resumes != run {
+		r.pass.warn("warning: %s/%s ended paused and the task of its resumer (%s) does not name the pause; the pause is resumed as one nothing has resumed\n",
+			safetext.Field(slug), task.ShortRun(oneLine(run)), task.ShortRun(oneLine(e.Resumer)))
+		return ""
+	}
+	return e.Resumer
 }
 
-// prState is the paused run's pull request as the merge wait reads it, empty
-// where the record names none, where this installation has no service to read a
-// forge through, or where the read failed.
+// readPRStates fills every due pause that nothing has resumed with its pull
+// request's state, reading each distinct pull request once (Pauses).
 //
-// A read that failed is empty and not an error: the pass resumes the pause,
+// A read that failed or timed out is left empty: the pass resumes the pause,
 // which is the direction a fact nobody could read fails in, and the read's own
 // line is the merge wait's to say once per cause.
-func (r *orchestratorPauseReader) prState(ctx context.Context, rec *runstore.Record, number int) orchestrator.MergeState {
-	if r.merge == nil || rec == nil || number <= 0 || rec.Repo == "" {
-		return ""
+func (r *orchestratorPauseReader) readPRStates(ctx context.Context, ones []pausedOne) {
+	if r.merge == nil {
+		return
 	}
-	state, err := r.merge.State(ctx, rec.Repo, number)
-	if err != nil {
-		return ""
+	type prKey struct {
+		repo   string
+		number int
 	}
-	return state
+	index := map[prKey]int{}
+	var keys []prKey
+	var holders [][]int
+	for i := range ones {
+		o := &ones[i]
+		if !o.due || o.p.ResumedBy != "" || !o.hasRecord || o.p.PRNumber <= 0 || o.repo == "" {
+			continue
+		}
+		k := prKey{repo: o.repo, number: o.p.PRNumber}
+		at, ok := index[k]
+		if !ok {
+			at = len(keys)
+			index[k] = at
+			keys = append(keys, k)
+			holders = append(holders, nil)
+		}
+		holders[at] = append(holders[at], i)
+	}
+	states := make([]orchestrator.MergeState, len(keys))
+	pauseFanOut(len(keys), func(i int) {
+		one, cancel := context.WithTimeout(ctx, pauseForgeTimeout)
+		defer cancel()
+		state, err := r.merge.State(one, keys[i].repo, keys[i].number)
+		if err != nil {
+			return
+		}
+		states[i] = state
+	})
+	for i, idxs := range holders {
+		for _, j := range idxs {
+			ones[j].p.PRState = states[i]
+		}
+	}
 }
 
 // orchestratorPauseLauncher is the daemon's resume (orchestrator.ResumeLauncher):
@@ -265,6 +489,23 @@ func (l *orchestratorPauseLauncher) Resume(ctx context.Context, req orchestrator
 	res, err := launchRun(ctx, l.resumeEnv(), slug, &next, l.now())
 	if err != nil {
 		return "", err
+	}
+	// The index entry is written after the run really started and never before:
+	// an entry naming a run whose launch failed would name a run whose task
+	// launchRun has just deleted, and every later tick would warn about it. The
+	// window this leaves — a daemon that dies between the launch and this write
+	// — is the window every pause resumed before the index existed is in, and
+	// the once-only grant settles it.
+	//
+	// A write that failed is a warning and not a failed resume: the run is on
+	// its way, which is what the caller counts, and the next tick asks the
+	// credentials service for the pause once more and is refused because it was
+	// already resumed (resumeDue).
+	if err := runstore.PutResumeIndex(ctx, l.env.bucket.Bucket, runstore.ResumeIndexEntry{
+		Slug: slug, PausedRun: req.Run, Resumer: res.RunID, At: l.now(),
+	}); err != nil {
+		pauseWarn(l.warn)("warning: run %s/%s was resumed by %s and that resume is not indexed (%s); the next tick asks for the pause again\n",
+			safetext.Field(slug), task.ShortRun(req.Run), task.ShortRun(res.RunID), safetext.OneLine(err.Error()))
 	}
 	return res.RunID, nil
 }

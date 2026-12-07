@@ -219,19 +219,28 @@ var singleMeta = map[string]Meta{
 		Type:        TypeString,
 	},
 	// The pause block (R11 of docs/model-credentials-routing, D3184, D3187,
-	// D3190): the three settings the credentials service decides between
-	// waiting, pausing and halting by, once every source a chain can reach is
-	// exhausted. They are the project's own and local-only (LayerLocal), and
-	// the group is Runs because what they change is what a run does rather
-	// than what it spends: a pause holds no container open and pays for
-	// nothing (D138).
+	// D3190): whether pausing is on at all, and the three settings the
+	// credentials service decides between waiting, pausing and halting by, once
+	// every source a chain can reach is exhausted. They are the project's own
+	// and local-only (LayerLocal), and the group is Runs because what they
+	// change is what a run does rather than what it spends: a pause holds no
+	// container open and pays for nothing (D138).
 	//
-	// No entry states a bound, and that is deliberate: the rule holding the
-	// three to each other is about the block (projectpolicy.ValidPause — the
-	// in-job floor under the shortest pause under the longest), so a Min or a
-	// Max beside one of them would be a second and weaker copy of a rule the
-	// write already refuses by. A value left out is its default, which is the
-	// description's own word.
+	// mode is the block's one enum: on is a written spelling of the default and
+	// off makes a run halt at once with no_credential where it would have
+	// paused. No entry states a bound, and that is deliberate: the rule holding
+	// the three durations to each other is about the block
+	// (projectpolicy.ValidPause — the in-job floor under the shortest pause
+	// under the longest), so a Min or a Max beside one of them would be a
+	// second and weaker copy of a rule the write already refuses by. A value
+	// left out is its default, which is the description's own word.
+	"pause.mode": {
+		Label:       "Pausing",
+		Description: "Whether a run suspends itself on an exhausted credential (on) or halts at once with no_credential (off).",
+		Group:       GroupRuns,
+		Type:        TypeEnum,
+		Enum:        []string{"on", "off"},
+	},
 	"pause.wait_in_job": {
 		Label:       "Wait in the job",
 		Description: "How long a run waits inside its own job for an exhausted credential's reset before it pauses.",

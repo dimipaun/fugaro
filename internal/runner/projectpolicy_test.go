@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/oauth2"
+
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/gateway/anthropicfake"
 	"github.com/dimipaun/fugaro/internal/identitywire"
@@ -213,8 +215,12 @@ func TestALaunchThatLeftNoTicketOpensNoSession(t *testing.T) {
 		// is the shape this arm is left for: a job that names one is a
 		// switched repository's, and its model calls are the service's, so it
 		// has no upstream to run on without the identity the session carried
-		// (gateway.go's serviceUpstream).
-		b := newBK(t, gwConfig(t, ""), "off", "")
+		// (gateway.go's serviceUpstream). The file names `vertex`, which is the
+		// one arm a cloud run keeps without a service address (RA10, R1): every
+		// other auth's arm is a local `fugaro exec` run's alone.
+		b := newBK(t, strings.Replace(gwConfig(t, ""), "  auth: api-key\n", "  auth: vertex\n", 1), "off", "")
+		b.deps.VertexTokens = oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "ya29.placeholder"})
+		b.deps.Env = append(b.deps.Env, "ANTHROPIC_VERTEX_PROJECT_ID=aurora-fp", "CLOUD_ML_REGION=europe-west1")
 		b.noTicket()
 		b.unswitched()
 		rec, err := b.run(t, implement("feature"), review("ship", 0))

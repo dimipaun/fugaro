@@ -876,6 +876,13 @@ func (e *initEngine) outcome(ctx context.Context, res *initflow.Result, runErr e
 	// this run leaves behind — and it returns no error either: the list is a derived
 	// object, and failing an upgrade over one is what the HARD RULE forbids.
 	e.tailStep("Publishing the project's admins", func() { e.writeAdminList(ctx) })
+	// And the orchestrator state node's own size (update_orchestrator_size.go):
+	// a node above 90% of its cap is the state the daemon stalls in, and the
+	// update is the one run every installation has, so the line a person reads
+	// before it stalls belongs here. It only reads, and like the step above it
+	// returns no error — a node that could not be read is silence, and the
+	// daemon's own compaction clears the ordinary case (the HARD RULE).
+	e.tailStep("Checking the orchestrator state's size", func() { e.reportOrchestratorSize(ctx) })
 	// And D3325's: every workflow secret's project copy moves into the
 	// `fugaro_p_` grammar the intake writes and the credentials service serves,
 	// as the operator (update_workflowsecrets.go's copyWorkflowSecretsToGrammar).
