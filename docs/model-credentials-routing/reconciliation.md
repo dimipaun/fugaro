@@ -444,6 +444,10 @@ One defensible answer each; stated, not asked.
   `wait_in_job` halts at once with `no_credential`, naming the reset, with no suspend, no resume
   and no pause record. The in-job wait is unchanged and still applies, and `min_pause` and
   `max_pause` written beside `off` are accepted and ignored, because a halt reads neither.
+  Unlike the credentials block and a pool (F49), this block's reader skips a member it does not
+  know and its writer refuses one: the ground rule "Independent components ignore what they do
+  not know", so a member a later release adds under `pause` does not make a release-behind
+  credentials service refuse the whole policy and halt every run of the project.
 - **R12 (pause-resume).** Paused time counts against no timeout: each execution has its own
   `timeouts.total`. The budget carries along the chain as it does today (D1045–D1047), and the
   suspended execution releases its lease on exit.

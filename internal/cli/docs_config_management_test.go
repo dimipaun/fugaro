@@ -409,9 +409,15 @@ const (
 // this machine first deployed a service that signs the repository claim, which
 // `fugaro setup` and `fugaro update` write as they converge and no name in the
 // allowlist and no prefix of it reaches.
+//
+// The pause switch of docs/model-credentials-routing/ is the last mover, by one
+// row and by one: the pause block's `mode` (R11, the owner's answer of
+// 2026-12-07) is one `pause.` row the generic writer names, so the registry and
+// the named half of the allowlist move together and the rows without a writer
+// stay where they were.
 const (
-	cfmRegistryRows   = 547
-	cfmAllowlistNamed = 125
+	cfmRegistryRows   = 548
+	cfmAllowlistNamed = 126
 )
 
 func TestDocsConfigManagementIsWritten(t *testing.T) {
