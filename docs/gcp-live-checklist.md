@@ -1891,9 +1891,9 @@ gcloud storage rm --recursive "gs://fugaro-tfstate-${P:?}" 2>/dev/null || true
 echo "jobs left:    $(gcloud run jobs list --project="${P:?}" --region=us-east5 --format='value(name)' | wc -l)"
 echo "buckets left: $(gcloud storage buckets list --project="${P:?}" --format='value(name)' | wc -l)"
 # 3a. the secrets are NOT in that block, and must not be: the converge created
-#     the installation's and the repository's secret CONTAINERS in P by design
-#     (deploy/terraform/gcp/modules/installation/secrets.tf, modules/repo/
-#     secrets.tf — with prevent_destroy, since dropping a key is a hard failure),
+#     the installation's secret CONTAINERS in P by design
+#     (deploy/terraform/gcp/modules/installation/secrets.tf — with
+#     prevent_destroy, since dropping a key is a hard failure),
 #     and the secrets stage this check's `fugaro setup`/`fugaro update` runs
 #     stored the App key and claude-oauth-token into them. So they are the
 #     installation's own, they die with the project, and a "must read 0" line
@@ -14562,8 +14562,8 @@ it.**
 
 2. **The configuration, its publish, and the refusals the mix depends on.** In the sandbox checkout: `agent.auth: api-key`; the coder on a provider-routed model of your choosing; the senior review's model an **Anthropic Opus** model; and the account named for that stage alone — `stages.review.claude_account: <name>` in your local project config, or the project's `default_claude_account` there, which a review stage on an Anthropic model picks up on its own. **Commit the `fugaro.yaml` change and push it to the branch the run will read**: the run fetches the ref from the remote (`CheckoutNewBranch` → `git fetch origin <ref>`), so an edit sitting uncommitted in your checkout is not the configuration it runs under. Then **publish the policy**: the runner reads the stage keys from the **published policy node** (`resolveMixedStages` and `mixedDefaultAccount` read `p.ClaudeAccountStages` / `p.DefaultClaudeAccount`, `internal/runner/agentenv.go`), and `fugaro update`'s policy stage compares both keys (`policyConfigDrift`, `internal/cli/init_policy_publish.go`, B7) and publishes them: setting or changing an account is a widening, so the publish asks for the project's typed name and no flag stands in for it. **Check this first: whether that stage will publish from your file at all.** Where your local file records a `policy_generation` the node has moved past, it refuses to publish from the file (D854), offers to re-seed the file from the node instead, and the re-seed **refuses the account keys by name** — so running the update again does not publish them either; the command that does is **`fugaro project policy publish`, run at your own terminal**, which builds the node from the file and never consults the generation — and, because it builds the node **from the file**, it goes only after the file states the node's own values: the re-seed has already written every member it could splice, its refusal names the members it could not, and those go in by hand first — or the publish writes this file's older values for them over the newer node's (the overwrite D854 refuses). `fugaro settings get default_claude_account` reading `unpublished` after an update is that state. Then `fugaro validate`, whose stage-account judgement is `config.CheckStageAccountMix` alone (`stageAccountProblems`, `internal/cli/validate.go`): the stage vocabulary, the one-account rule and the auth. **FACT:** the clean result verbatim. Then, one at a time and restoring each, **with the command that refuses it named**:
    - **the review stage's model on a provider model, the account named by a stage key** — `fugaro validate` passes (it judges no model at all), and the refusal is the **runner's**, at bootstrap, so it is a log line of the run itself and not a launch refusal: `the review stage is served by the Claude account <name> and its model <id> is served by the provider route <route>`. **FACT:** that line from the log. **And the other reading of the same edit, which is the ruling's:** with the account named by `default_claude_account` instead, the stage's own model being a provider's is **no mix and no error** at all — rung 4 applies only where that stage's model is an Anthropic one (the owner's ruling of 2026-11-05) — so the run reviews on the gateway exactly as it did before. Say which of the two you saw;
-   - **a different account named on the other mixed stage while the project default names one** — refused by **`fugaro run`**, before anything is launched (`mixedStageAccount`, `internal/cli/run.go`), and again by the runner at bootstrap: `default_claude_account is <a> and stages.<stage>.claude_account is <b>: an api-key run holds one Claude account beside the provider key the gateway holds`. **FACT:** the launch's message verbatim, and that nothing was launched;
-   - **`budget.mode: observe` with the account still declared** — also refused by **`fugaro run`** (`config.CheckMixBudget`): the account exists because the gateway holds the provider key and routes the coder's calls to it, and only `enforce` routes a call to a provider at all. (`off` is not a mode any more — **D3009** — so it is refused as a word rather than as this mix; Check 791 is that refusal.) **FACT:** that message verbatim.
+   - **a different account named on the other mixed stage while the project default names one** — **retired by RA3** (`docs/retire-agent-auth`): `mixedStageAccount` is deleted with the mixed-account rule, so **`fugaro run`** no longer refuses this and the launch goes through; the refusal is now the **runner's** alone, at bootstrap: `the project's default_claude_account is <a> and the <stage> stage's own claude_account is <b>: an api-key run holds one Claude account beside the provider key the gateway holds, and <b> is already this run's`. **FACT:** that line from the run's log;
+   - **`budget.mode: observe` with the account still declared** — **retired by RA3** (`docs/retire-agent-auth`): `config.CheckMixBudget` is deleted with the mixed-account rule, so **`fugaro run`** no longer refuses this as a mix; the coder's provider pin under `observe` is still refused by the runner's provider-pin rule (`CheckProviderGateway`), not as a mix. (`off` is not a mode any more — **D3009** — so it is refused as a word; Check 791 is that refusal.) **FACT:** the runner's refusal verbatim.
 
    Then `fugaro update`, which publishes the two keys to the policy node (type the project's name when it asks) and puts the account's token on this repository's job — or, where the check above found your file's recorded generation behind the node, `fugaro project policy publish` is the one that publishes them (once the file states the node's own values, as step 2 says: it builds the node from the file), and the update behind it has nothing left to change. **FACT:** the output of whichever of the two published them, naming the account keys, the job variant's name, and that the job's container carries the account's token as a **mount** — `gcloud run jobs describe` prints the variable's name and its secret reference and never a value. **Never paste a value.**
 
@@ -22251,8 +22251,8 @@ terminal: it reads the state's revision, upserts a docs-only probe item (`chk640
 `dimipaun/fugaro`, recipe `default`, rigor `small`, spec `forge-labels`, a brief asking for exactly one changed line
 in `docs/forge-labels/implementation-plan.md`; no cap is named, the gateway enforces it), computes the
 item's spec digest with `go run ./scripts/orchdigest` (through the state's own `Apply`, so it is the digest
-the daemon computes), and runs `fugaro orchestrator patch -f` on the approve patch, where **you** type the
-project's name: that typed confirmation is the approval, and the script neither types it nor goes around it.
+the daemon computes), and runs `fugaro orchestrator patch -f` on the approve patch: the approval lands at
+**your** terminal with no confirmation, and the script neither types one nor goes around it.
 It takes `--project` (default `fugaro`; `belong` is refused by name), `--suffix <word>` and `--dry-run`, refuses an agent's
 session, writes its patch files mode 0600 into a scratch directory it removes, and ends by printing the
 command above, to run once the daemon has launched the item (a few minutes).
@@ -25418,14 +25418,15 @@ public Cloud SDK image, and the check needs only `bash`, `gcloud`, `curl`, `pyth
 bash scripts/live-checks/check-840.sh --project <project> --region <region> --job <a job the installation already runs>
 ```
 
-`--job` is a job the installation already runs — a repository job, a shared job or the review job. The
-check reads exactly two things off it and changes nothing on it: the service account it runs as (which the
-probe job is created with, so that the identity token U1 reads names the account the installation's own jobs
-use) and the Firebase web API key in its environment (`FUGARO_FIREBASE_API_KEY`, a plain value, not a secret
-reference), which is what the U3 exchange is addressed with. `--signer <email>` overrides the signing
-account, and `--dry-run` prints every call it would make and makes none. **Any typed value containing
-`belong` is refused before any call** — the project, the region and the job alike — because the owner's own
-installation is never the subject of a check that creates a Cloud Run job.
+`--job` is a shared job the installation already runs, `fugaro-p-<profile>-<entry>` (for example
+`fugaro-p-standard-base-cd48e4276865`). The check reads exactly two things off it and changes nothing on
+it: the service account it runs as (which the probe job is created with, so that the identity token U1 reads
+names the account the installation's own jobs use) and the Firebase web API key in its environment
+(`FUGARO_FIREBASE_API_KEY`, a plain value, not a secret reference), which is what the U3 exchange is
+addressed with. `--signer <email>` overrides the signing account, and `--dry-run` prints every call it would
+make and makes none. **Any typed value containing `belong` is refused before any call** — the project, the
+region and the job alike — because the owner's own installation is never the subject of a check that creates
+a Cloud Run job.
 
 **What it reads, and what it never prints.** The access token this check carries is minted into a **0600
 curl config file** inside a 0700 scratch directory and curl reads it with `--config`; the Firebase web API
@@ -25884,7 +25885,11 @@ calling nothing, and `--help` prints the script's header. **Prerequisites.** `fu
 `mktemp` and `python3` on PATH (a missing one stops the run with one line naming it); a `gcloud` login that
 may read Cloud Run jobs on the installation's project (`roles/run.viewer` or better), the runs bucket's
 metadata (`roles/storage.objectViewer` on it, or the bucket's own describe permission) and the IAM Policy
-Troubleshooter; and the installation at the release or later. `fugaro version` and `fugaro tell --help` are
+Troubleshooter; and the installation at the release or later. `fugaro doctor --json` reads every check the
+installation has and takes about a minute online, so it gets a bound of its own —
+`CHECK740_DOCTOR_SECONDS`, 300 s by default — while every other call keeps `CHECK740_CALL_SECONDS`, 60 s
+by default; a doctor that outlives even its own bound stops the run naming the bound and that variable.
+`fugaro version` and `fugaro tell --help` are
 probed **first**: a build carrying no run-messages channel is stopped before anything is launched, because
 the messages below could not be sent at all, and the `release` row says so rather than failing every row
 after it. The repository you name is a **real** launch of it: the run pushes a branch and opens a pull
@@ -25927,9 +25932,9 @@ from the exit trap, on a failed assertion and on a Ctrl-C as well.
 
 **The knobs.** `CHECK740_INSTALLATION`, `CHECK740_REPO`, `CHECK740_RECIPE` and `CHECK740_DRY_RUN` are the
 inputs, beside the bindings this check's own test and an owner's own patience use:
-`CHECK740_CALL_SECONDS`, `CHECK740_LAUNCH_SECONDS`, `CHECK740_RUN_SECONDS`, `CHECK740_POLL_SECONDS`,
-`CHECK740_IMPLEMENT_SECONDS`, `CHECK740_SEND_GAP_SECONDS`, `CHECK740_RUNS_LIMIT` and
-`CHECK740_JOBS_LIMIT`. None of them can point a call at another project or another host, and none is
+`CHECK740_CALL_SECONDS`, `CHECK740_DOCTOR_SECONDS`, `CHECK740_LAUNCH_SECONDS`, `CHECK740_RUN_SECONDS`,
+`CHECK740_POLL_SECONDS`, `CHECK740_IMPLEMENT_SECONDS`, `CHECK740_SEND_GAP_SECONDS`, `CHECK740_RUNS_LIMIT`
+and `CHECK740_JOBS_LIMIT`. None of them can point a call at another project or another host, and none is
 needed to run the check as the register writes it.
 
 **OWNER-RUN, NOT RUN: no agent runs any step of it.** Its own automated proof is
@@ -28962,7 +28967,9 @@ and the run is left to end on its own.
 **OWNER-RUN, NOT RUN: no agent runs any step of it.** Its own automated proof is
 `scripts/live-checks/check-886-gemini-on-vertex_test.sh`, run by `go test ./scripts`.
 
-## Check 800: the selected run is measured, and a broken pin breaks it (this repository's own Actions; run by you; NOT RUN)
+## Check 800: the selected run is measured, and a broken pin breaks it (this repository's own Actions; run by you; RUN 2026-12-06: every row PASS except the nightly strace cost, not measured: no successful nightly `ci (full)` yet; owner accepted)
+
+**RUN 2026-12-06 (owner, 0.34.4): every row PASSES except the nightly strace cost, not measured** (no successful nightly `ci (full)` run exists yet; name one with `CHECK800_NIGHTLY_RUN` to measure only that row; the owner accepted it unmeasured). Selected run 321 s against 1240 s for the full one; the broken pin was caught by `TestCIDocsSayASelectedRunIsTheDefaultAndAFullRunPrecedesATag`; the branch was deleted from the checkout and origin.
 
 Written by task **CS9** of
 [docs/ci-affected-tests/implementation-plan.md](ci-affected-tests/implementation-plan.md), the one

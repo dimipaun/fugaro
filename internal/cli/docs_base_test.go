@@ -2,6 +2,7 @@ package cli
 
 import (
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -29,6 +30,44 @@ func readDoc(t *testing.T, path string) string {
 func flattenDoc(s string) string {
 	s = strings.ReplaceAll(s, "//", " ")
 	return strings.Join(strings.Fields(s), " ")
+}
+
+// uo6DeletedPaths are the files ground-rules UO6 (D3451) deleted from this
+// repository -- the per-repository Terraform root and the module it instantiated
+// -- each with why a document still cites it. A design, plan or reconciliation
+// written while they were there keeps its citations: it records what the tree
+// held then, and re-pointing them would rewrite the record rather than fix it.
+// So the citation checks that scan those documents excuse these names here.
+//
+// The table may hold only paths that are really gone: TestUO6DeletedPathsAreGone
+// is the fence, so a name cannot be added here to excuse a file that is still
+// there, and one that comes back fails until its row is deleted.
+var uo6DeletedPaths = map[string]string{
+	"deploy/terraform/gcp/roots/repo/main.tf":               uo6DeletedWhy,
+	"deploy/terraform/gcp/roots/repo/outputs.tf":            uo6DeletedWhy,
+	"deploy/terraform/gcp/roots/repo/variables.tf":          uo6DeletedWhy,
+	"deploy/terraform/gcp/roots/repo/tests/repo.tftest.hcl": uo6DeletedWhy,
+	"deploy/terraform/gcp/modules/repo/build.tf":            uo6DeletedWhy,
+	"deploy/terraform/gcp/modules/repo/check.tf":            uo6DeletedWhy,
+	"deploy/terraform/gcp/modules/repo/registry.tf":         uo6DeletedWhy,
+	"deploy/terraform/gcp/modules/repo/secrets.tf":          uo6DeletedWhy,
+	"deploy/terraform/gcp/modules/repo/workflows.tf":        uo6DeletedWhy,
+}
+
+// uo6DeletedWhy is the one reason every row of uo6DeletedPaths carries: it is
+// the same fact about all of them, and a per-row paraphrase would only give a
+// reader ten ways to say it.
+const uo6DeletedWhy = "ground-rules UO6 (D3451) deleted the per-repository Terraform: no installation applies a root of its own any more, and the documents that cite it are records of the tree as it was"
+
+// TestUO6DeletedPathsAreGone: every path uo6DeletedPaths excuses is really
+// absent, so the table cannot be grown to excuse a file that is still in the
+// tree, and a file that comes back is named rather than silently excused.
+func TestUO6DeletedPathsAreGone(t *testing.T) {
+	for path := range uo6DeletedPaths {
+		if _, err := os.Stat("../../" + filepath.FromSlash(path)); err == nil {
+			t.Errorf("uo6DeletedPaths excuses %q, which is in this tree: an exception for a file that is here is a citation check nothing is watching", path)
+		}
+	}
 }
 
 // TestMigrationDocCoversEveryKind: the doc every refusal names exists and

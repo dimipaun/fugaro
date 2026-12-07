@@ -2250,11 +2250,36 @@ func pauseCell(r runview.Row) string {
 		if r.ResumedBy != "" {
 			parts = append(parts, "by "+task.ShortRun(r.ResumedBy))
 		}
+		// And the one state the two facts above do not spell: an instant past its
+		// grace with nothing resuming it is a chain the orchestrator never picked
+		// up, which is the pause `fugaro resume` exists for (contract-pause
+		// "Resuming", D3186 revisited). The mark is what tells a row that is
+		// merely waiting from one that is stuck.
+		if pauseOverdueUnresumed(r) {
+			parts = append(parts, "overdue")
+		}
 		if len(parts) > 0 {
 			return cellOneLine(strings.Join(parts, " "))
 		}
 	}
 	return "-"
+}
+
+// pauseOverdueUnresumed reports whether a row is a pause that was due more than
+// pauseOverdue ago and that no run has resumed: the same reading `doctor` and
+// `update` print a line for, over the two facts this listing already holds —
+// the service's own instant and the resumer the chain scan found (markPauses).
+//
+// A row whose resumer the listing could not see reads as overdue, which is the
+// direction the whole file errs in: a chain a person resumes by hand and that
+// was already resumed is refused by the service with the once-only reason, while
+// a stuck chain nobody is told about stands for ever.
+//
+// The clock is the listing's own (lsNow), the one --since's window is measured
+// from, so a row's age and its window are read off one instant.
+func pauseOverdueUnresumed(r runview.Row) bool {
+	return r.Status == string(runstore.StatusPaused) && r.ResumeAt != nil &&
+		r.ResumedBy == "" && lsNow().Sub(*r.ResumeAt) > pauseOverdue
 }
 
 // count of paths the record holds, and "N/M" when the record was truncated at
