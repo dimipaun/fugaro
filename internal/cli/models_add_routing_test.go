@@ -112,3 +112,34 @@ func TestModelsUseSendsACatalogModelToModelsAdd(t *testing.T) {
 		t.Errorf("the refusal of a model the catalog does not price lost the entry it names:\n%v", err)
 	}
 }
+
+// TestModelsAddRefusesToPublishATableThatLeavesAPinUnrouted: the entry the add
+// writes turns a project that routes by nothing into one that routes by that
+// table (the node's table is replaced by the locally stated one,
+// modelRoutingForPublish), and a table only one model has an entry in refuses
+// every other model a run of the project can call (R22) — here the two the
+// checkout's own file pins. The table's own checks are what `fugaro routing set`
+// gates on, and this write gates on the same list: the add is refused, nothing
+// is written and the refusal names the entry each pin needs.
+func TestModelsAddRefusesToPublishATableThatLeavesAPinUnrouted(t *testing.T) {
+	_, path := modelsWriteHome(t)
+	modelsWriteCheckout(t, modelsWriteHomeDir(t, path), "owner/repo-b", modelsWriteRepoYAML)
+	before := readFileString(t, path)
+
+	out, _, err := execute(t, "models", "add", "vendor/model-z", "--price-in", "1", "--price-out", "2")
+	if err == nil {
+		t.Fatalf("the add published a table that leaves the project's pins unrouted:\n%s", out)
+	}
+	for _, pin := range []string{"deepseek/deepseek-v4-flash", "claude-sonnet-5-5"} {
+		if !strings.Contains(err.Error(), "no entry of the table matches \""+pin+"\"") {
+			t.Errorf("the refusal does not name the pin that would be left unrouted (%s):\n%v", pin, err)
+		}
+	}
+	if !strings.Contains(err.Error(), "fugaro routing set ") {
+		t.Errorf("the refusal names no fix for the pins:\n%v", err)
+	}
+	if got := readFileString(t, path); got != before {
+		t.Errorf("the refused add wrote the file:\n%s", got)
+	}
+	settingsNoBackup(t, path)
+}

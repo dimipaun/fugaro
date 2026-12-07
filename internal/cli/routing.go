@@ -637,10 +637,7 @@ func routingChecks(cmd *cobra.Command, lc *localcfg.Config, table routing.Table)
 }
 
 // routingCheckInput is routingChecks without the model list, for a caller that
-// judges the table against models of its own — `models add` judges the one model
-// it is adding, because an entry it writes for that model is not an answer for a
-// model another pin names, and an add is not the place a project's every other
-// unrouted pin is reported.
+// supplies its own (routingRefuse, which takes the list the caller already read).
 func routingCheckInput(lc *localcfg.Config, table routing.Table) routing.Checks {
 	in := routing.Checks{
 		Table:       table,

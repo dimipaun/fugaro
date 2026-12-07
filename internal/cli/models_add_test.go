@@ -456,7 +456,7 @@ func modelsAddLastLine(out string) string {
 // one thing a write cannot do for the owner: the claim reaches a run through
 // the checkout's own deploy (D1574), and that is `fugaro update`.
 func TestModelsAddNamesNoSecondCommand(t *testing.T) {
-	_, path := modelsWriteHome(t)
+	_, path := modelsWriteHomeWith(t, modelsWritePinnedExtra)
 	modelsWriteCheckout(t, modelsWriteHomeDir(t, path), "owner/repo-b", modelsWriteRepoYAML)
 
 	out, _, err := execute(t, "models", "add", "vendor/model-z", "--price-in", "1", "--price-out", "2")
@@ -489,7 +489,7 @@ func TestModelsAddNamesNoSecondCommand(t *testing.T) {
 // the change reaches a run through `fugaro update`, so the answer carries no
 // follow-up line at all: the command that did everything names nothing.
 func TestModelsAddNamesNoSecondCommandWhenTheRouteAlreadyClaimedIt(t *testing.T) {
-	_, path := modelsWriteHome(t)
+	_, path := modelsWriteHomeWith(t, modelsWritePinnedExtra)
 	modelsWriteCheckout(t, modelsWriteHomeDir(t, path), "owner/repo-b", modelsWriteRepoYAML)
 
 	out, _, err := execute(t, "models", "add", "deepseek/deepseek-v4-pro", "--price-in", "1", "--price-out", "2")

@@ -579,8 +579,16 @@ func modelsAddAllow(path string, lc *localcfg.Config, id string, next *[]byte) (
 // It is the edit `fugaro routing set` makes (routingSetEdit) written through the
 // one writer of that block (localcfg.SetModelRouting), so this command is not a
 // second writer of `model_routing` with a second idea of what an entry is, and
-// the table's own checks gate it: a table the checks refuse is refused here in
-// the same words, with nothing written (routingRefuse).
+// the table's own checks gate it in the same words, with nothing written
+// (routingRefuse).
+//
+// The checks judge the table against every model a run of this project can call,
+// not only the one being added (routingModels, R22): the entry written here is
+// the project's first table where it had none, and the node's table is replaced
+// wholesale by a locally stated one (modelRoutingForPublish), so a table carrying
+// this model's entry alone would turn every other pin the project writes into a
+// model no run can start. That is the refusal `fugaro routing set` already gives,
+// and it leaves the project exactly as it was.
 //
 // The entry is the model's exact ID and the route's own source — the provider
 // key this model is claimed on — carrying the repositories that route already
@@ -609,7 +617,15 @@ func modelsAddRouting(cmd *cobra.Command, sel localcfg.Selection, next *[]byte, 
 	if err != nil {
 		return modelsAddNote{}, nil, err
 	}
-	if err := routingRefuse(cmd, lc, table, []string{id}); err != nil {
+	full, err := routingModels(cmd, lc)
+	if err != nil {
+		return modelsAddNote{}, nil, err
+	}
+	names := make([]string, 0, len(full)+1)
+	for _, m := range full {
+		names = append(names, m.model)
+	}
+	if err := routingRefuse(cmd, lc, table, names); err != nil {
 		return modelsAddNote{}, nil, err
 	}
 	written, err := localcfg.SetModelRouting(*next, table)
