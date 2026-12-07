@@ -667,15 +667,29 @@ const (
 // one answer that is neither: 404, the status the daemon's issue client tells a
 // ticket that is gone from an outage by (D2720), spelled as that client spells
 // it (creds.IssueGoneStatus) and held there by TestIssueRouteGoneMatchesClient.
+// The resume route's answer to a pause that is already resumed is the other
+// one, for the same reason: the daemon's launcher tells the race it lost from
+// every other refusal of that route by this status and starts nothing on it
+// (internal/orchestrator's ErrPauseAlreadyResumed), where a caller that is told
+// to try again is told the wrong thing.
 const (
-	StatusUnverified       = http.StatusForbidden
-	StatusUnavailable      = http.StatusServiceUnavailable
-	StatusExhaustedUntil   = http.StatusServiceUnavailable
-	StatusRequestRefused   = http.StatusBadRequest
-	StatusIssueGone        = http.StatusNotFound
-	contentTypeJSON        = "application/json"
-	maxCredentialNameBytes = 200
-	maxHeaderTokenBytes    = 512
+	StatusUnverified     = http.StatusForbidden
+	StatusUnavailable    = http.StatusServiceUnavailable
+	StatusExhaustedUntil = http.StatusServiceUnavailable
+	StatusRequestRefused = http.StatusBadRequest
+	StatusIssueGone      = http.StatusNotFound
+	// StatusPauseAlreadyResumed is the resume route's answer to a resume of a
+	// pause the once-only mark has already taken — by the orchestrator's tick or
+	// by a hand resume, whichever asked first (contract-pause, "Once"). It is
+	// 409 and not the 400 of the refusals beside it because the loser of that
+	// race is the one caller that must NOT read the answer as a failure: the
+	// daemon's pass counts the pause as resumed and reports nothing
+	// (internal/orchestrator/resume.go), and the launcher's own command is told
+	// the chain is already on its way rather than to ask again.
+	StatusPauseAlreadyResumed = http.StatusConflict
+	contentTypeJSON           = "application/json"
+	maxCredentialNameBytes    = 200
+	maxHeaderTokenBytes       = 512
 	// maxJobNameBytes is internal/backend/gcp's maxJobName: Cloud Run's own 63
 	// less room for the execution token the execute page adds.
 	maxJobNameBytes = 49

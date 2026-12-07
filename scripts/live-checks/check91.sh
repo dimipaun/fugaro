@@ -494,9 +494,10 @@ guard_project() {
 }
 
 # list_state EXPECTED CMD... — run a `gcloud ... list` that is filtered to ONE
-# resource and print WHICH of three things happened: `there` (a line equal to
-# EXPECTED was printed), `not-there` (exit 0 and nothing printed) or
-# `unreadable` (a non-zero exit, or output that is not EXPECTED).
+# resource and print WHICH of three things happened: `there` (the one line the
+# list printed is EXPECTED, or EXPECTED's own last path segment), `not-there`
+# (exit 0 and nothing printed) or `unreadable` (a non-zero exit, or output that
+# is neither).
 #
 # ABSENCE IS AN EMPTY LIST, never an error string. The first version read the
 # message of a `describe` for the word NOT_FOUND, and the real gcloud says
@@ -529,7 +530,14 @@ list_state() {
     printf 'unreadable'
   elif [ -z "$out" ]; then
     printf 'not-there'
-  elif [ "$out" = "$want" ]; then
+  elif [ "$out" = "$want" ] || [ "$out" = "${want##*/}" ]; then
+    # One resource answers two ways, and both are the same resource (the real
+    # run of 2026-12-06 read `fugaro-base` from `artifacts repositories list
+    # --format='value(name)'`): the SHORT id, or the full resource path the
+    # `--filter` regex names — repo_probe passes the full path, so either answer
+    # is `there`. A name with no `/` (run services' metadata.name, a service
+    # account's email) is its own last segment, which leaves those callers the
+    # plain equality they had.
     printf 'there'
   else
     printf 'unreadable'

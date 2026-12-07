@@ -55,12 +55,14 @@ Subcommands:
 - `fugaro models` -- Show the models this project can run, and where each is served
 - `fugaro orchestrator` -- Read and patch the project's orchestrator state
 - `fugaro pair` -- Pair a phone with this installation
+- `fugaro pause` -- Ask a running run to suspend itself
 - `fugaro plan` -- Read a plan's graph artifact
 - `fugaro project` -- The project's policy, its allow-list and the repositories enrolled
 - `fugaro reaper` -- Sweep the Batch jobs and VMs a run has leaked
 - `fugaro recipes` -- List, show, validate, publish and remove recipes, the task loop a run follows after implement
 - `fugaro report` -- Report what the project spent, by day, week, month, year, repository, model, person or mode
 - `fugaro restore` -- Rebuild a managed project from zero, into a new GCP project ID, and print what is not restored
+- `fugaro resume` -- Resume a paused run yourself, when the orchestrator will not
 - `fugaro review` -- Review a pull request in a job of its own
 - `fugaro rigor` -- Set the rigor mode a project's runs are held to
 - `fugaro routing` -- Show and edit the project's model routing table
@@ -1710,8 +1712,8 @@ names a file whose contents are the brief the run is launched with; without
 it the brief is the title.
 
 Nothing runs the item: it arrives queued and unapproved (D2717), and
-approving it is the person's own word at a real terminal, over the spec the
-terminal shows them (fugaro orchestrator patch).
+approving it is the person's own word, over the spec the patch shows them
+(fugaro orchestrator patch, which asks nothing).
 
 Usage: `fugaro backlog add`
 
@@ -6201,14 +6203,13 @@ database's own roles decide what it may read and write.
 state prints the generated summary of the live node; --brief prints only
 that summary, and --brief --offline prints the brief the daemon cached at
 session start instead, reaching no network at all. events reads the audit
-log. patch applies one document from -f, and the ops only a person may
-land (approving a work item, setting the goal, closing a decision that
-waits on a person) are confirmed at a real terminal with the project's
-name typed: a session that has none writes nothing.
+log. patch applies one document from -f: a session lands every op of the
+vocabulary — approving a work item or a plan's items, setting the goal,
+closing a decision — on the person's behalf, and it asks nothing.
 import loads one of two documents: a plan's graph, which becomes the
 work items of the plan's own node, or the one-time session dump,
-validated as a patch and refused the person's own ops: no dump approves
-work, and no import approves anything.
+validated as a patch and refused the daemon's own bookkeeping: a plan's
+items arrive unapproved, and a dump lands what a session may land.
 
 A command acts on the project's own orchestrator unless --name names one
 of its named ones: `--name night` is the orchestrator `<project>~night`,
@@ -6864,6 +6865,52 @@ Flags:
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
 | `--uid` | string | "" | no | the uid of the device to revoke (m~…), which is the node's key |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro pause`
+
+Ask a running run to suspend itself
+
+Ask RUN (a full run ID, or <repo-slug>/<run-id>) to suspend itself.
+
+The run reads the ask at its next quiet point and then suspends exactly as
+it does when a credential is exhausted: it saves its session, commits and
+pushes the work in progress, tells the installation's credentials service
+that it has saved, and ends paused. The resident orchestrator resumes it at
+the instant this command records — one hour from now unless --until or --for
+names another — as a new run that carries the paused one's session on.
+
+Only the run's own launcher may ask: the credentials service holds the
+caller it verifies to the launcher its launch recorded, and a stranger's ask
+is refused. A run in a stage a resumed run cannot enter (finalize, writeback)
+is refused with the stage named, and so are a run that has already ended and
+one that is already paused, which its own instant resumes.
+
+Given an ending (the last four or more characters of a run ID), pause asks
+nothing: as cancel does, it looks the ending up among the active runs and
+refuses with the full run IDs it names.
+
+pause prints the instant the run is recorded to come back at and returns at
+once; it never waits for the run to suspend, and what became of the ask is in
+the run's own record.
+
+Usage: `fugaro pause RUN`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--for` | string | "" | no | how long the run should stay paused, as a duration such as 90m or 4h |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `-h`, `--help` | bool | `false` | no | help for pause |
+| `--json` | bool | `false` | no | print the request's record as JSON |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
+| `--until` | string | "" | no | the instant the run should come back at, as an RFC 3339 time (default: one hour from now) |
 
 Subcommands:
 
@@ -8355,6 +8402,45 @@ Flags:
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
 | `-h`, `--help` | bool | `false` | no | help for restore |
 | `--parent` | string | "" | no | with the creation: organizations/<number> or folders/<number> to create the project under (default: no parent; an organization is never guessed) |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro resume`
+
+Resume a paused run yourself, when the orchestrator will not
+
+Resume RUN (a full run ID, a <repo-slug>/<run-id> pair, or an ending of at
+least 4 characters).
+
+A run suspends itself on a dependency and pauses until its resume time, when
+the resident orchestrator starts the run that continues it. resume does that
+by hand: it starts the same run the orchestrator would, continuing the same
+chain, the same branch and the same pull request, drawing on the credentials
+your own pool resolves.
+
+Only the launcher of the paused run may resume it, and this command presents
+your own identity exactly as fugaro cancel does: the credentials service holds
+it to the launcher it recorded for that run's pause. A pause whose resume time
+has not come yet is refused, and the refusal names the instant. A pause the
+orchestrator has already resumed, or that you cancelled, is refused too.
+
+resume asks for nothing and waits on no input: a RUN that matches several runs
+is refused with the full IDs to paste.
+
+Usage: `fugaro resume RUN`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `-h`, `--help` | bool | `false` | no | help for resume |
+| `--json` | bool | `false` | no | print the new run's id as JSON |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
 
@@ -9963,10 +10049,8 @@ In a --repo listing, MISSING marks a name a job of that repository needs
 and no enabled version resolves for: the answer to "which required secret
 is gone" after a restore. "Required" is what the jobs of the repository's workflows mount and
 cannot run without, worked out from the checkout's fugaro.yaml the way a
-deploy works it out: the git credential of its provider, the model
-credentials its agent.auth names (claude-oauth-token and each allowed
-claude_accounts token for oauth; each allowed model provider's key for
-api-key; none for vertex), and each workflows.<w>.secrets name.
+deploy works it out: the git credential of its provider, the Claude
+credential its jobs mount, and each workflows.<w>.secrets name.
 anthropic-api-key is never marked: the job mounts it only when it has a
 version and runs without it, and fugaro validate says when a pinned model
 needs it. A required name with nothing behind it gets a row of its own — a
@@ -10991,8 +11075,8 @@ at user scope are all it writes).
 
 In a checkout of a repository of this project, the converge's secrets stage
 asks, at hidden prompts, for the secrets its jobs mount (the git credential,
-the Claude credential agent.auth names, none for vertex, the workflows' own),
-and skips what is already stored. A model provider's key is not one of them:
+the Claude credential its jobs mount, the workflows' own), and skips what is
+already stored. A model provider's key is not one of them:
 since 0.27.0 it is entered in the credentials service's bundle, one entry per
 repository, and the stage names the command that writes this repository's
 entry (fugaro secrets set NAME --repo owner/name) instead of prompting for a
