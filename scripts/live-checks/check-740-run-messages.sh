@@ -68,7 +68,9 @@
 #             requests you do not mind seeing.
 # Needs:      bash, mktemp, python3, gcloud and fugaro on PATH. Nothing is
 #             installed and nothing is fetched; a missing tool stops the run
-#             with one line naming it.
+#             with one line naming it. Every call gets CHECK740_CALL_SECONDS
+#             (60 by default), except `fugaro doctor`, which takes about a
+#             minute online and gets CHECK740_DOCTOR_SECONDS (300 by default).
 # Where:      YOUR OWN installation, and never `belong`: the name is refused,
 #             whether you typed it as the installation, as the repository or as
 #             the GCP project, and doctor's own answer is refused the same way.
@@ -122,11 +124,11 @@
 # REFUSES a run whose shell arrived with tracing on.
 #
 # CHECK740_INSTALLATION, CHECK740_REPO, CHECK740_RECIPE, CHECK740_DRY_RUN,
-# CHECK740_CALL_SECONDS, CHECK740_LAUNCH_SECONDS, CHECK740_RUN_SECONDS,
-# CHECK740_POLL_SECONDS, CHECK740_IMPLEMENT_SECONDS, CHECK740_SEND_GAP_SECONDS,
-# CHECK740_RUNS_LIMIT and CHECK740_JOBS_LIMIT exist for this script's own test
-# and for an owner's own patience; none of them can point a call at another
-# project or another host.
+# CHECK740_CALL_SECONDS, CHECK740_DOCTOR_SECONDS, CHECK740_LAUNCH_SECONDS,
+# CHECK740_RUN_SECONDS, CHECK740_POLL_SECONDS, CHECK740_IMPLEMENT_SECONDS,
+# CHECK740_SEND_GAP_SECONDS, CHECK740_RUNS_LIMIT and CHECK740_JOBS_LIMIT exist
+# for this script's own test and for an owner's own patience; none of them can
+# point a call at another project or another host.
 set -Eeuo pipefail
 
 # No xtrace, whatever the shell it was started from had.
@@ -1041,10 +1043,18 @@ READER_EOF
 step_installation() {
   # doctor exits 1 whenever any of its checks is not ok, warnings included, and
   # still prints its document; only a timeout or another status is no answer.
+  #
+  # doctor is the ONE call with a bound of its own: it reads every check the
+  # installation has and takes about a minute online, so CALL_SECONDS would end
+  # the run on a slow but healthy installation.
   local status=0
-  run_call "$CALL_SECONDS" "$SCRATCH/doctor.out" "$SCRATCH/doctor.err" \
+  run_call "$DOCTOR_SECONDS" "$SCRATCH/doctor.out" "$SCRATCH/doctor.err" \
     "$FUGARO_BIN" doctor --json || status=$?
-  if [ "$status" = 124 ] || { [ "$status" != 0 ] && [ "$status" != 1 ]; }; then
+  if [ "$status" = 124 ]; then
+    sed -n '1,5p' "$SCRATCH/doctor.err" >&4 || true
+    stop "fugaro doctor --json did not answer within ${DOCTOR_SECONDS}s, so this run cannot tell which installation it is looking at. Give it longer with CHECK740_DOCTOR_SECONDS=<seconds>; it needs your own credentials and a local config for the installation"
+  fi
+  if [ "$status" != 0 ] && [ "$status" != 1 ]; then
     sed -n '1,5p' "$SCRATCH/doctor.err" >&4 || true
     stop "fugaro doctor --json did not answer (exit ${status}), so this run cannot tell which installation it is looking at. Run it yourself and fix what it reports: the check needs your own credentials and a local config for the installation"
   fi
@@ -2014,6 +2024,7 @@ parse_args() {
 main() {
   parse_args "$@"
   CALL_SECONDS=${CHECK740_CALL_SECONDS:-60}
+  DOCTOR_SECONDS=${CHECK740_DOCTOR_SECONDS:-300}
   LAUNCH_SECONDS=${CHECK740_LAUNCH_SECONDS:-1800}
   RUN_SECONDS=${CHECK740_RUN_SECONDS:-5400}
   POLL_SECONDS=${CHECK740_POLL_SECONDS:-20}

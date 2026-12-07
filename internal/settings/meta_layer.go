@@ -140,8 +140,7 @@ func registerLayerMeta() {
 		Label:       "Model access",
 		Description: "How the project's model calls authenticate.",
 		Group:       GroupProfiles,
-		Type:        TypeEnum,
-		Enum:        []string{"vertex", "api-key", "oauth", "cascade"},
+		Type:        TypeString,
 	})
 	each("layer.defaults.agent.model", Meta{
 		Label:       "Default model",

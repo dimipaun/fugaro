@@ -27,6 +27,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/gitprov/github"
 	"github.com/dimipaun/fugaro/internal/gitprov/providers"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
@@ -493,6 +494,43 @@ func TestTimeoutFromWorkflow(t *testing.T) {
 	// profile's six hours, which a run of this workflow cannot reach.
 	if got := askedWindow(t, f.launchBudgetFixture, start); !got.Before(start.Add(projectJobTimeout)) {
 		t.Errorf("the asked window ends at %s, which reaches the profile's own %s: the window is the workflow's clock (%s) plus the ask's allowances", got, projectJobTimeout, want)
+	}
+}
+
+// TestProfileJobLaunchNamesTheSharedAccount is J5d's identity half of spec
+// items 4 and 5: a launch that lands on a profile job asks the credentials
+// service for the one shared account every profile job's runs claim
+// (identitywire.ProfileJobAccountID) and never for a per-account service
+// account derived from the job — a named Claude account is never a job axis. The
+// launch is the mapped-profile-job one (the world of TestTimeoutFromWorkflow), so
+// the job the run lands on is gcp.ProfileJobName(profile, entry) and the account
+// the ticket ask names is read back out of the ask itself.
+//
+// Mutation (run, restore): drop the `job.ProfileJob` arm from runAccount's
+// switch (launch_identity.go) and the ask names
+// gcp.ProjectServiceAccountID(profile, provider, "") — an account no switched
+// installation deploys — rather than the shared one.
+func TestProfileJobLaunchNamesTheSharedAccount(t *testing.T) {
+	f := newMappedProjectJobFixture(t)
+	f.appendConfig(t, "workflow_images:\n  github/acme/app/web: "+projectJobMappedEntry+"\n")
+	projectJobCheckout(t)
+	job := mappedProjectJob(t, f)
+
+	const run = "20261206-090000-eeee"
+	if _, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", run, "Add a feature"); err != nil {
+		t.Fatalf("launch: %v", err)
+	}
+	calls := f.run.RunRequests()
+	if len(calls) != 1 {
+		t.Fatalf("the launch made %d jobs.run calls (%+v), want one", len(calls), calls)
+	}
+	if calls[0].Job != job {
+		t.Fatalf("the launch ran on %q, want the profile job %q: the identity this test reads is a profile job's run's", calls[0].Job, job)
+	}
+	want := identitywire.ProfileJobAccount("proj-1234")
+	got := oneAskedTicket(t, f.cloudFixture).Account
+	if got != want {
+		t.Errorf("the ticket ask names the account %q, want the profile jobs' one shared account %q (spec item 5): a named account is never a job axis, so no per-account account is derived", got, want)
 	}
 }
 

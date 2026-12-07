@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/initflow"
+	"github.com/dimipaun/fugaro/internal/routing"
 )
 
 // modelsAddCloudExtra is what the offline test appends to the cloud fixture's
@@ -439,23 +440,43 @@ func TestModelsAddBacksUpAndWritesAtomically(t *testing.T) {
 	}
 }
 
+// modelsAddLastLine is the answer's closing line: the last thing the command
+// says, which is either the write's own price note or the one line of what is
+// still the owner's (spec rule 1).
+func modelsAddLastLine(out string) string {
+	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
+	return lines[len(lines)-1]
+}
+
 // TestModelsAddNamesNoSecondCommand: the write is the whole of what the person
 // is told to do (AP6, spec rule 1). The command runs the steps its own change
-// owes — the publish, here — and never names `fugaro update` or
-// `project policy publish` as the next thing to run; `fugaro apply` is named
-// only where a step did not finish, and nothing here left one owed.
+// owes — the publish, here — and its answer never carries a `next:` list, a
+// `project policy publish` to run by hand, or a `fugaro apply` for a step it
+// did not leave owed. What it does carry, and only as its closing line, is the
+// one thing a write cannot do for the owner: the claim reaches a run through
+// the checkout's own deploy (D1574), and that is `fugaro update`.
 func TestModelsAddNamesNoSecondCommand(t *testing.T) {
-	_, path := modelsWriteHome(t)
+	_, path := modelsWriteHomeWith(t, modelsWritePinnedExtra)
 	modelsWriteCheckout(t, modelsWriteHomeDir(t, path), "owner/repo-b", modelsWriteRepoYAML)
 
 	out, _, err := execute(t, "models", "add", "vendor/model-z", "--price-in", "1", "--price-out", "2")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	for _, forbidden := range []string{"next:", "fugaro update", "policy publish", "fugaro apply"} {
+	for _, forbidden := range []string{"next:", "policy publish", "fugaro apply"} {
 		if strings.Contains(out, forbidden) {
 			t.Errorf("the command sends the person to run something else (%q):\n%s", forbidden, out)
 		}
+	}
+	last := modelsAddLastLine(out)
+	if last != "still yours: fugaro update in a checkout, so the route's claim reaches runs" {
+		t.Errorf("the answer's closing line is %q, want the one thing still the owner's", last)
+	}
+	if len(last) >= 140 {
+		t.Errorf("the closing line is %d characters, and a line a person reads is under 140: %q", len(last), last)
+	}
+	if n := strings.Count(out, "still yours:"); n != 1 {
+		t.Errorf("the answer carries %d follow-up lines, want one:\n%s", n, out)
 	}
 	if steps := pendingSteps(record(t)); len(steps) != 0 {
 		t.Errorf("the run left %v owed, want nothing: the publish is the command's own step", steps)
@@ -464,18 +485,20 @@ func TestModelsAddNamesNoSecondCommand(t *testing.T) {
 
 // TestModelsAddNamesNoSecondCommandWhenTheRouteAlreadyClaimedIt: the same rule
 // for the write that leaves the providers block alone — a model the route
-// already claims still owes the publish, which this command runs.
+// already claims still owes the publish, which this command runs. Nothing of
+// the change reaches a run through `fugaro update`, so the answer carries no
+// follow-up line at all: the command that did everything names nothing.
 func TestModelsAddNamesNoSecondCommandWhenTheRouteAlreadyClaimedIt(t *testing.T) {
-	_, path := modelsWriteHome(t)
+	_, path := modelsWriteHomeWith(t, modelsWritePinnedExtra)
 	modelsWriteCheckout(t, modelsWriteHomeDir(t, path), "owner/repo-b", modelsWriteRepoYAML)
 
 	out, _, err := execute(t, "models", "add", "deepseek/deepseek-v4-pro", "--price-in", "1", "--price-out", "2")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	for _, forbidden := range []string{"next:", "fugaro update", "fugaro apply"} {
+	for _, forbidden := range []string{"next:", "fugaro update", "fugaro apply", "still yours:"} {
 		if strings.Contains(out, forbidden) {
-			t.Errorf("the command sends the person to run something else (%q):\n%s", forbidden, out)
+			t.Errorf("the command tells the person to do more (%q):\n%s", forbidden, out)
 		}
 	}
 }
@@ -557,5 +580,25 @@ func TestModelsAddCreatesTheOpenRouterRouteForACatalogModel(t *testing.T) {
 	}
 	if !strings.Contains(out, "fugaro secrets set openrouter-api-key") {
 		t.Errorf("the add does not name the key to store:\n%s", out)
+	}
+	// The one entry that makes the model one a run of this project can be served
+	// on, with the route's own admission written into it: a source admitted to
+	// nobody serves no call (D3182), so an entry the add wrote without it would
+	// leave the model exactly as unroutable as it was.
+	table := modelsWriteLocalConfig(t, path).ModelRouting
+	entry, err := routing.Resolve(table, id)
+	if err != nil {
+		t.Fatalf("the model the add just priced and claimed is routed by no entry of the table: %v\n%s", err, readFileString(t, path))
+	}
+	if len(entry.Chain) != 1 || entry.Chain[0].Kind != routing.KindProvider || entry.Chain[0].Provider != "openrouter" {
+		t.Errorf("the entry's chain is %+v, want the route the model was claimed on", entry.Chain)
+	}
+	if !slices.Equal(entry.Chain[0].Admit, []string{"*"}) {
+		t.Errorf("the entry admits %v, want the route's own allow_data_to, which here is every repository", entry.Chain[0].Admit)
+	}
+	// The key's value is the owner's own to store, and the claim reaches a run
+	// through the checkout's deploy: the two things this write cannot do.
+	if !strings.Contains(modelsAddLastLine(out), "fugaro update in a checkout") {
+		t.Errorf("the add does not end with what is still the owner's:\n%s", out)
 	}
 }

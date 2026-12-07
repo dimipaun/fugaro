@@ -813,6 +813,43 @@ func TestRemovingASharedRepoIsAConfigChange(t *testing.T) {
 	}
 }
 
+// TestForgettingARepoWithoutTheReleaseBehindNamesTheByHandRemoval: the tree
+// that declares module.repo is the one the release behind applied this
+// repository's root from, so a machine that holds no copy of it — an
+// installation that skipped that release (ground-rules UO6, D3457) — cannot
+// clear the state here. The refusal names the prefix to remove by hand rather
+// than stopping on the workdir's own error, and nothing is confirmed, planned
+// or removed: the rollback did not happen.
+//
+// The mutation is the errors.Is arm of repoEngine's forget branch: drop it and
+// this test fails on the message, which is then the workdir's own.
+func TestForgettingARepoWithoutTheReleaseBehindNamesTheByHandRemoval(t *testing.T) {
+	r := repoBuildRig(t, "")
+	t.Chdir(sharedRepoCheckout(t))
+	e := rigEngine(t, r, &initOptions{yes: true, forget: true})
+	out := atTerminal(t, e, "")
+	err := e.r.repoEngine(t.Context(), ".", "", true)
+	if err == nil {
+		t.Fatalf("--forget reported success with no copy of the tree its root was applied with:\n%s", out.String())
+	}
+	if got := ExitCode(err); got != ExitUserError {
+		t.Errorf("ExitCode = %d, want %d: %v", got, ExitUserError, err)
+	}
+	for _, want := range []string{"by hand", "gs://" + initStateBucket + "/" + infra.RepoStatePrefix(mustSlug("bitbucket", "acme/sandbox")) + "/"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal does not carry %q, so it names no fix: %v", want, err)
+		}
+	}
+	for _, sub := range []string{"plan", "apply", "state rm"} {
+		if got := r.ran(t, sub); len(got) != 0 {
+			t.Errorf("terraform %s ran for a rollback this machine cannot make: %q", sub, got)
+		}
+	}
+	if e.r.res.Forgotten {
+		t.Error("the result says the repository was forgotten")
+	}
+}
+
 // A checkout on another branch must not stop the walk: the walk reads every
 // repository at its default branch, so one machine's working tree left the
 // stages behind it (the images' rebuild among them) unrun for the whole

@@ -1059,8 +1059,9 @@ describe('the entry point puts the surface on ipcMain, and only when it may', ()
     // call written over four lines: what the pin is about is the two wrappers
     // and their order, not the wrap.
     expect(indexSource.replace(/\s+/g, ' ')).toContain(
-      'registerConsoleHandlers( ipcMain, lapseHandlers(reducedModeHandlers(gated, storedCompatibility), licenceReplyFor), )',
+      'const surface: ConsoleHandlers = lapseHandlers( reducedModeHandlers(gated, storedCompatibility), licenceReplyFor, )',
     )
+    expect(indexSource).toContain('registerConsoleHandlers(ipcMain, surface)')
     // One registration site, because `ipcMain.handle` throws on a second
     // listener for a channel it already has: a second call anywhere would be a
     // startup failure rather than a no-op.

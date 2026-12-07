@@ -46,7 +46,7 @@ func TestTheTicketNamesAJobAndTheClaimCarriesAnAttestation(t *testing.T) {
 		want []string
 	}{
 		{"TicketRequest", identitywire.TicketRequest{}, []string{
-			"slug", "run", "account", "launcher", "branch", "pull_requests",
+			"slug", "run", "repo", "account", "launcher", "branch", "pull_requests",
 			"context_repos", "max_runtime_seconds", "attempt", "resumes", "job",
 			"workflow", "purpose", "profile_job",
 		}},

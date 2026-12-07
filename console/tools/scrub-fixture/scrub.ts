@@ -851,6 +851,7 @@ function scrubFinished(
     // otherwise be unusable.
     resume_at: instant(shiftMs),
     resumed_by: invent(`${runStamp(now, typeof age === 'number' ? age : 0)}-ee${String(i + 1).padStart(2, '0')}`),
+    pause_reason: invent('example-reason'),
     ...JOB_RULES,
   })
 }
