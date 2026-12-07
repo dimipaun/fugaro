@@ -43,6 +43,9 @@ const (
 	// stateIndexPR is the pull request a dozen of the window's runs are on.
 	stateIndexPR     = 7
 	stateIndexPRRuns = 12
+	// stateIndexGap is how far apart the window's runs are, so the day a --pr
+	// read unions with its index is a known slice of the window.
+	stateIndexGap = 13 * time.Minute
 	// stateIndexObjectReads caps what an index-answered listing may spend on
 	// the bucket: three objects a row (task, launch, record), with room to
 	// spare. A window read of the same listing spends three times the history.
@@ -54,15 +57,35 @@ const (
 	stateIndexListings = 4
 )
 
+// stateIndexDayReads caps what a --pr read may spend on the bucket: the pull
+// request's own runs from the index, beside the last day's window, which
+// prIndexRecent bounds and the window's history does not (D2964 keeps that
+// union: the index is written by the folds, and the reader refuses overlay rows
+// for a pull-request filter, so a run that changed since the last fold reaches
+// the listing only through the day). Five objects a run, the same room the
+// state cap leaves, and the whole of the window is six times the day.
+func stateIndexDayReads(dayRuns int) int { return dayRuns * 5 }
+
 // stateIndexRig is the installation the three reads are measured against.
 type stateIndexRig struct {
 	f  *cloudFixture
 	fs *gcpfake.Firestore
 	b  *lsWidthDriver
+	// history, paused and running are the shape the rig seeded, so a test that
+	// needs another one (more paused runs than the index answers with) asks for
+	// it rather than reading the defaults.
+	history, paused, running int
 }
 
 // newStateIndexRig seeds the history, the index and the counting bucket.
 func newStateIndexRig(t *testing.T, at time.Time) *stateIndexRig {
+	t.Helper()
+	return newStateIndexRigShape(t, at, stateIndexHistory, stateIndexPaused, stateIndexRunning)
+}
+
+// newStateIndexRigShape is newStateIndexRig with the window's shape chosen by
+// the caller.
+func newStateIndexRigShape(t *testing.T, at time.Time, history, paused, running int) *stateIndexRig {
 	t.Helper()
 	f := newCloudFixture(t)
 	fs := gcpfake.NewFirestore(t)
@@ -71,7 +94,7 @@ func newStateIndexRig(t *testing.T, at time.Time) *stateIndexRig {
 	// (openRunIndex, runindex_wire.go).
 	rewriteConfig(t, "endpoints: { ", "endpoints: { firestore: "+fs.URL+"/, ")
 	rewriteConfig(t, "budget: { ", "budget: { firebase_project: proj-1234, ")
-	r := &stateIndexRig{f: f, fs: fs}
+	r := &stateIndexRig{f: f, fs: fs, history: history, paused: paused, running: running}
 	r.seed(t, at)
 	// The counting bucket goes over the objects the seeding wrote, after every
 	// seed, so the reads the commands make are what it counts.
@@ -89,19 +112,19 @@ func (r *stateIndexRig) seed(t *testing.T, at time.Time) {
 		t.Fatal(err)
 	}
 	defer b.Close()
-	for i := range stateIndexHistory {
-		// Newest first, thirteen minutes apart, so every run of the fixture is
+	for i := range r.history {
+		// Newest first, stateIndexGap apart, so every run of the fixture is
 		// inside the seven-day window a default listing reads and the ids are
 		// unique.
-		when := at.Add(-time.Duration(i) * 13 * time.Minute)
-		id := mintRunID(func() time.Time { return at }, time.Duration(i)*13*time.Minute, fmt.Sprintf("%04x", i))
+		when := at.Add(-time.Duration(i) * stateIndexGap)
+		id := mintRunID(func() time.Time { return at }, time.Duration(i)*stateIndexGap, fmt.Sprintf("%04x", i))
 		status, pr := runstore.StatusSucceeded, 0
 		switch {
-		case i < stateIndexPaused:
+		case i < r.paused:
 			status = runstore.StatusPaused
-		case i < stateIndexPaused+stateIndexRunning:
+		case i < r.paused+r.running:
 			status = runstore.StatusRunning
-		case i < stateIndexPaused+stateIndexRunning+stateIndexPRRuns:
+		case i < r.paused+r.running+stateIndexPRRuns:
 			pr = stateIndexPR
 		}
 		finished := when.Add(time.Minute)
@@ -141,7 +164,7 @@ func (r *stateIndexRig) seed(t *testing.T, at time.Time) {
 			Launch: &runstore.Launch{Version: 1, RunID: id, LaunchedAt: when},
 		}))
 	}
-	r.fs.Set(runindex.SummaryCollection, runindex.SummaryDocument, indexSummaryDoc(t, at, stateIndexHistory))
+	r.fs.Set(runindex.SummaryCollection, runindex.SummaryDocument, indexSummaryDoc(t, at, r.history))
 }
 
 // run executes one listing and answers its rows with what the bucket served:
@@ -164,23 +187,31 @@ func stateIndexIDs(rows []runview.Row) []string {
 	return ids
 }
 
-// TestStateAndPRReadTheIndex is the claim: --state paused, --state running
-// and --pr N read O(rows returned) objects of the bucket and no window, and
-// the same rows the window would print.
+// TestStateAndPRReadTheIndex is the claim: --state paused, --state running and
+// --pr N read O(rows returned) objects of the bucket and never the whole
+// window, and the same rows the window would print. --pr N reads the index
+// plus the last day, so its bound is a day and not the window (D2964).
 func TestStateAndPRReadTheIndex(t *testing.T) {
 	defer func(old func() time.Time) { lsNow = old }(lsNow)
 	at := time.Now().UTC().Truncate(time.Second)
 	lsNow = func() time.Time { return at }
 	rig := newStateIndexRig(t, at)
+	// A day of the window, the bound a --pr read is held to beside its index.
+	dayRuns := int(24*time.Hour/stateIndexGap) + 1
 
 	for _, c := range []struct {
 		name string
 		args []string
 		want int
+		cap  int
+		why  string
 	}{
-		{"--state paused", []string{"--state", string(runstore.StatusPaused)}, stateIndexPaused},
-		{"--state running", []string{"--state", string(runstore.StatusRunning)}, stateIndexRunning},
-		{"--pr 7", []string{"--pr", fmt.Sprint(stateIndexPR), "--repo", "acme/app"}, stateIndexPRRuns},
+		{"--state paused", []string{"--state", string(runstore.StatusPaused)}, stateIndexPaused, stateIndexObjectReads,
+			"a listing the index answers reads the runs it names, three objects each, never the " + fmt.Sprint(stateIndexHistory) + "-run window"},
+		{"--state running", []string{"--state", string(runstore.StatusRunning)}, stateIndexRunning, stateIndexObjectReads,
+			"the live set names the runs that are going, three objects each, never the " + fmt.Sprint(stateIndexHistory) + "-run window"},
+		{"--pr 7", []string{"--pr", fmt.Sprint(stateIndexPR), "--repo", "acme/app"}, stateIndexPRRuns, stateIndexDayReads(dayRuns),
+			"a --pr read is the index's own runs plus the last day, which prIndexRecent bounds and the window's history does not"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			got, reads, listings := rig.run(t, c.args...)
@@ -189,9 +220,9 @@ func TestStateAndPRReadTheIndex(t *testing.T) {
 			if len(got.Runs) != c.want {
 				t.Errorf("%s listed %d rows, want %d", c.name, len(got.Runs), c.want)
 			}
-			if reads > stateIndexObjectReads {
-				t.Errorf("%s read %d objects of the runs bucket for %d rows: a listing the index answers reads the runs it names, three objects each, never the %d-run window",
-					c.name, reads, len(got.Runs), stateIndexHistory)
+			if reads > c.cap {
+				t.Errorf("%s read %d objects of the runs bucket for %d rows (cap %d): %s",
+					c.name, reads, len(got.Runs), c.cap, c.why)
 			}
 			if listings > stateIndexListings {
 				t.Errorf("%s walked the runs bucket %d times: an index-answered listing lists the bucket only for the bounded recent and claim windows, never the window",
@@ -208,5 +239,35 @@ func TestStateAndPRReadTheIndex(t *testing.T) {
 		if scan := scanState(t, rig.f, state); jsonRows(t, got.Runs) != jsonRows(t, scan) {
 			t.Errorf("--state %s = %s, the scan's rows are %s", state, jsonRows(t, got.Runs), jsonRows(t, scan))
 		}
+	}
+}
+
+// TestStateListingIsBoundedToAPage: a state is served by its composite index
+// in the index's sort order and not the window's, so the question carries the
+// page's own bound (lsIndexPage). A question with no limit would walk every
+// entry of that state over all of history -- the read this path exists to
+// remove -- so a window holding more paused runs than a page must answer with a
+// page and not with all of them.
+//
+// The rows are the newest lsIndexPage by the index's key, and the assertion is
+// the count: the whole window's paused runs would be the stateIndexBoundedPaused
+// the rig seeded.
+func TestStateListingIsBoundedToAPage(t *testing.T) {
+	defer func(old func() time.Time) { lsNow = old }(lsNow)
+	at := time.Now().UTC().Truncate(time.Second)
+	lsNow = func() time.Time { return at }
+	const paused = lsIndexPage * 2
+	rig := newStateIndexRigShape(t, at, paused+stateIndexRunning, paused, stateIndexRunning)
+
+	got, reads, _ := rig.run(t, "--state", string(runstore.StatusPaused))
+	t.Logf("--state paused: %d rows for %d paused runs in the window, %d objects read",
+		len(got.Runs), paused, reads)
+	if len(got.Runs) != lsIndexPage {
+		t.Errorf("--state paused listed %d rows of %d paused runs, want the page's %d: a state query with no limit walks every entry of that state over all of history",
+			len(got.Runs), paused, lsIndexPage)
+	}
+	if reads > lsIndexPage*5 {
+		t.Errorf("--state paused read %d objects for a page of %d rows: the index answers with the page it names, three objects a run",
+			reads, lsIndexPage)
 	}
 }

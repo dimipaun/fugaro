@@ -1234,6 +1234,13 @@ func readIndex(ctx context.Context, env *cloudEnv, idx runindex.Reader, f lsFilt
 	// run id, which no state row the index keeps is sorted by, so the window
 	// is applied to the entries below, by the run's own id. That is what makes
 	// --state paused read the paused runs and not every run of the window.
+	//
+	// The page is bounded the way the default listing bounds its own: a
+	// composite index serves a state in the index's sort order and not the
+	// window's, so a question with no limit would walk every entry of that
+	// state over all of history -- which is the read this path exists to
+	// remove. lsIndexPage entries is the newest of them by updated_at, the
+	// same newest-N a listing that bounds nothing asks for (D3203).
 	byState := indexState(o.state)
 	bounded := sinceSet || f.mine != "" || f.batch != "" || byState
 	filter := runindex.Filter{Slugs: f.slugs, Since: f.since, Mine: f.mine, Batch: f.batch, After: o.after}
@@ -1241,6 +1248,7 @@ func readIndex(ctx context.Context, env *cloudEnv, idx runindex.Reader, f lsFilt
 		filter.States = []runstore.Status{runstore.Status(o.state)}
 		filter.Since = time.Time{}
 		filter.After = ""
+		filter.Limit = lsIndexPage
 	}
 	if !bounded {
 		// The listing that bounds nothing is the newest lsIndexPage by the

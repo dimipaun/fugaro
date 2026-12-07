@@ -70,17 +70,9 @@ func prRefs(ctx context.Context, env *cloudEnv, f lsFilter, now time.Time, warnf
 	// request a follow-up was launched onto -- its index is non-empty, which
 	// stops the window fallback below, and the one run that pushed is not in it.
 	indexed := false
-	// complete is set when the index that answered has folded the whole of
-	// history: the recent window below is then redundant. The run index carries
-	// every folded run and the overlay carries every run that changed since the
-	// fold (D3202), so a pull request the two do not name is one with no run --
-	// and the day-long listing that would have caught a run the index missed
-	// would read the window for nothing. An index that is still building keeps
-	// the window: it is exactly the installation the union exists for.
-	complete := false
 	if idx, err := runIndexReader(ctx, env); err == nil && idx != nil {
 		if page, err := idx.List(ctx, runindex.Filter{Slugs: []string{slug}, PR: f.pr, Since: f.since}); err == nil && indexAnswers(page) {
-			indexed, complete = true, page.IndexComplete
+			indexed = true
 			for _, e := range page.Entries {
 				if r := (lsRef{e.Slug, e.RunID}); r.slug != "" && inWindow(r, f.since) {
 					add(r)
@@ -129,22 +121,23 @@ func prRefs(ctx context.Context, env *cloudEnv, f lsFilter, now time.Time, warnf
 	}
 	// The recent window is the later of the last day and the user's own
 	// --since, so the union never reaches back past the window the listing was
-	// asked for. It is read only when the run index did not answer for the
-	// whole of history: an index that has folded through every run carries the
-	// pull request already, and the day-long listing would read the window for
-	// nothing (complete, above).
-	if !complete {
-		from := now.Add(-prIndexRecent)
-		if !f.since.IsZero() && f.since.After(from) {
-			from = f.since
-		}
-		ids, err := runstore.ListRunIDs(ctx, env.bucket.Bucket, slug, from)
-		if err != nil {
-			return nil, remote(err)
-		}
-		for _, id := range ids {
-			add(lsRef{slug, id})
-		}
+	// asked for. It is read whatever the index says of the pull request: the
+	// index is written by the folds, so a run that opened or followed the pull
+	// request after the last fold is not in it, and the reader refuses overlay
+	// rows for a pull-request filter (overlayMatches), so such a run reaches
+	// this listing only through the day-long window. It is the D2964 bound: an
+	// entry erased, or one the index has not folded yet, hides only a run older
+	// than this union.
+	from := now.Add(-prIndexRecent)
+	if !f.since.IsZero() && f.since.After(from) {
+		from = f.since
+	}
+	ids, err := runstore.ListRunIDs(ctx, env.bucket.Bucket, slug, from)
+	if err != nil {
+		return nil, remote(err)
+	}
+	for _, id := range ids {
+		add(lsRef{slug, id})
 	}
 	// A review of the pull request that is going is the one run of it the
 	// index cannot name -- a review neither opens nor follows a pull request --

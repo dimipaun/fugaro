@@ -68,7 +68,7 @@ On a retargeted pull request, check the base its runs recorded before a fix roun
 ## Monitor
 
 - **With the project's daemon live, the `orchestrator` skill governs launching**: queue the work as items and never launch, sweep or watch runs yourself; without one, the rest is yours.
-- `fugaro runs ls` lists runs (`--repo`, `--mine`, `--since`, `--batch`, `--pr`) and its `BY` column says who started each; `--state running` and `--pr N` are the fast queries; `--watch` redraws until every run settles, and `fugaro runs stats` aggregates them by launcher. `--stream` (with `--json`) writes one line per record as it is read, a count or the totals last: `fugaro runs ls --stream`, `fugaro report --stream`, `fugaro budget show --stream`.
+- `fugaro runs ls` lists runs (`--repo`, `--mine`, `--since`, `--batch`, `--pr`) and its `BY` column says who started each; `--pr N` and the recorded states are the fast queries; `--watch` redraws until every run settles, and `fugaro runs stats` aggregates them by launcher. `--stream` (with `--json`) writes one line per record as it is read, a count or the totals last: `fugaro runs ls --stream`, `fugaro report --stream`, `fugaro budget show --stream`.
 - `fugaro watch` is the live screen of spend, repositories and running agents — a screen only the user can read; for one you can read, `fugaro watch --once`.
 - `fugaro logs <run>` prints its logs, `-f` follows them.
 - `fugaro diagnose <run>` explains one run: its stage, reason, tests, review findings, the agent's last word, cost and pull request.
