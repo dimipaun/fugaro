@@ -1057,7 +1057,7 @@ func retainItems(s State, now time.Time) ([]WorkItem, []Archived, int) {
 		dropped := false
 		kept := make([]WorkItem, 0, len(work))
 		for _, w := range work {
-			if finished > keptTerminal && agedOut(work, s.Intents, w, now) == nil {
+			if finished > keptTerminal && agedOut(work, s.Intents, s.Decisions, w, now) == nil {
 				archived = append(archived, Archived{ID: w.ID, Outcome: string(w.Phase), At: now})
 				finished--
 				dropped = true
@@ -1224,7 +1224,7 @@ func shrinkOne(s *State, now time.Time) (string, bool) {
 		}
 	}
 	for i, w := range s.WorkItems {
-		if agedOut(s.WorkItems, s.Intents, w, now) == nil {
+		if agedOut(s.WorkItems, s.Intents, s.Decisions, w, now) == nil {
 			s.WorkItems = append(s.WorkItems[:i], s.WorkItems[i+1:]...)
 			return "items", true
 		}
@@ -1282,10 +1282,11 @@ func archivable(work []WorkItem, intents []Intent, w WorkItem) error {
 // that is the rule this function exists to state: an item an approval still
 // stands on (a spec a person may still edit), an item with an attempt in flight
 // (a run that has not reported, live or paused), an item a dependent still
-// names (a plan edge that is not done), and an item blocked on anything at all
-// (a phase that waits by definition). Only a person or a plan edge can hold an
-// item open; nothing else does.
-func agedOut(work []WorkItem, intents []Intent, w WorkItem, now time.Time) error {
+// names (a plan edge that is not done), an item blocked on anything at all
+// (a phase that waits by definition), and an item a question on the node still
+// waits on a person for (heldByAQuestion). Only a person or a plan edge can
+// hold an item open; nothing else does.
+func agedOut(work []WorkItem, intents []Intent, decisions []Decision, w WorkItem, now time.Time) error {
 	if w.Approved != nil {
 		return approvalRefusal(w)
 	}
@@ -1297,7 +1298,36 @@ func agedOut(work []WorkItem, intents []Intent, w WorkItem, now time.Time) error
 			return fmt.Errorf("%w: %q stopped %s ago, inside the %s an item is kept after its last attempt", ErrInvalid, safetext.OneLine(w.ID), waited.Truncate(time.Minute), TerminalGrace)
 		}
 	}
+	if err := heldByAQuestion(decisions, w); err != nil {
+		return err
+	}
 	return heldByOthers(work, intents, w)
+}
+
+// heldByAQuestion reports the refusal for the item a question on the node still
+// waits on a person's answer to: the stop the stalled rule recorded and the rung
+// the ladder asked about, each named after the item, and the ladder's own ledger
+// while it still owns the item.
+//
+// A question about an item the work list no longer holds is one nobody can
+// answer, and the item it names is the only thing that says which pull request
+// or which rung the question is about, so the item outlives its own grace for as
+// long as the question stands. The ledger is the same rule from the other side:
+// an item the ladder is still walking is one a person's answer or a further rung
+// is still coming for, and a failed item the ladder has not finished with is not
+// the abandoned tail the grace exists to clear.
+func heldByAQuestion(decisions []Decision, w WorkItem) error {
+	for _, id := range []string{stalledQuestionID(w.ID), ladderQuestionID(w.ID)} {
+		for _, d := range decisions {
+			if d.ID == id && !d.Resolved() {
+				return fmt.Errorf("%w: %q waits on the open question %q, and an item a person still owes an answer to does not leave the list", ErrInvalid, safetext.OneLine(w.ID), safetext.OneLine(d.ID))
+			}
+		}
+	}
+	if w.Escalation != nil {
+		return fmt.Errorf("%w: %q carries an escalation ledger, and an item the ladder still owns does not leave the list", ErrInvalid, safetext.OneLine(w.ID))
+	}
+	return nil
 }
 
 // approvalRefusal is the one refusal both rules give an item a person's

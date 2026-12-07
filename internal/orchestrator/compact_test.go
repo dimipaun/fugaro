@@ -528,6 +528,97 @@ func TestCompactKeepsAnItemInsideItsGrace(t *testing.T) {
 	}
 }
 
+// questionHeldState is a node over the compact target whose work list is the
+// abandoned tail agedItemsState builds, plus the items a question on the node
+// still waits on a person for: one the stalled rule stopped, one the ladder
+// asked about, one the ladder is still walking — each long past TerminalGrace,
+// so the grace is not what keeps them — and one whose question a person has
+// already answered, which is the only one of the four a compaction may take.
+func questionHeldState(t *testing.T, now time.Time) orchestrator.State {
+	t.Helper()
+	s := agedItemsState(t, now, 15)
+	var held []orchestrator.WorkItem
+	for i, tc := range []struct {
+		id       string
+		question string
+		ledger   bool
+		answered bool
+	}{
+		{id: "wi-stopped", question: "wi-stopped-stalled"},
+		{id: "wi-asked", question: "wi-asked-escalation"},
+		{id: "wi-walking", ledger: true},
+		{id: "wi-answered", question: "wi-answered-stalled", answered: true},
+	} {
+		w := workItemOf(tc.id)
+		w.Phase = orchestrator.PhaseFailed
+		w.Brief = strings.Repeat("stopped and waiting on a person ", 20)
+		w.RunID = fmt.Sprintf("20261105-%06d-abcd", i)
+		w.Attempts = 1
+		if tc.ledger {
+			w.Escalation = rebased(now.Add(-48*time.Hour), headA, 1)
+		}
+		held = append(held, w)
+		s.Intents = append(s.Intents, orchestrator.Intent{
+			ID: orchestrator.IntentID(tc.id, 1), RunID: w.RunID,
+			SpecDigest: orchestrator.SpecDigest(w),
+			ApprovalAt: now.Add(-48 * time.Hour), At: now.Add(-48 * time.Hour),
+			Outcome: orchestrator.OutcomeFailed,
+		})
+		if tc.question == "" {
+			continue
+		}
+		d := orchestrator.Decision{
+			ID: tc.question, Question: "what should happen to this item",
+			WaitingOn: orchestrator.OnPerson, At: now.Add(-47 * time.Hour),
+		}
+		if tc.answered {
+			at := now.Add(-46 * time.Hour)
+			d.ResolvedAt, d.Answer, d.By = &at, "leave it", orchestrator.Person
+		}
+		s.Decisions = append(s.Decisions, d)
+	}
+	// The four go at the head of the list, ahead of the abandoned tail: the
+	// retention pass reads the list in order and stops once the terminal items
+	// are down to keptTerminal, so only items the pass reaches while it is still
+	// dropping are the ones a refusal can be read on.
+	s.WorkItems = append(held, s.WorkItems...)
+	s = s.Clone()
+	if stateBytes(t, s) <= orchestrator.CompactTarget {
+		t.Fatalf("the node under test is %d bytes, not over the %d-byte compact target it is meant to be over", stateBytes(t, s), orchestrator.CompactTarget)
+	}
+	return s
+}
+
+// TestCompactKeepsAnItemAQuestionWaitsOn pins the rule that an item a person
+// still owes an answer about is never aged out, whatever its age: a node whose
+// bulk is the abandoned tail keeps every item a question on the node names —
+// the stalled rule's and the ladder's, and an item the ladder is still walking —
+// while the one whose question a person has already answered goes with the tail.
+//
+// Mutation: drop the heldByAQuestion check from agedOut (state.go) and the
+// compaction takes all four, leaving a question about an item the list no longer
+// holds.
+func TestCompactKeepsAnItemAQuestionWaitsOn(t *testing.T) {
+	now := o6Now()
+	s := questionHeldState(t, now)
+
+	got, rep := orchestrator.Compact(s, now)
+	if len(rep.Aged) == 0 {
+		t.Fatal("the compaction aged nothing out of a list that was mostly abandoned items")
+	}
+	for _, id := range []string{"wi-stopped", "wi-asked", "wi-walking"} {
+		if _, ok := got.Item(id); !ok {
+			t.Errorf("the compaction aged out %s, which a question on the node still waits on a person for", id)
+		}
+	}
+	if _, ok := got.Item("wi-answered"); ok {
+		t.Errorf("the compaction kept wi-answered, and the question about it has been answered")
+	}
+	if _, err := orchestrator.EncodeState(got); err != nil {
+		t.Fatalf("the state the compaction produced is not one this release reads back: %v", err)
+	}
+}
+
 // TestCompactRefusesToDropWhatARunningItemNeeds: a node whose only content is
 // work in flight has nothing droppable, so the compaction leaves it as it
 // stands and reports that it did not reach the target.
