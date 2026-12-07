@@ -145,15 +145,13 @@ func TestSubAgentEventsIgnored(t *testing.T) {
 // URL pointed at 127.0.0.1) that answers with one tool call, then keeping the
 // raw stdout. No model was called, by the capture or by this test.
 //
-// The stream of the failed Check 740 run is NOT available and is not this
-// file: scripts/live-checks/check-740-run-messages.sh removes its scratch
-// directory in its exit trap, and no other real stream is in testdata. What
-// the owner must still capture, if the bound case is to be settled end to end,
-// is (a) a stream in which one main-thread tool runs longer than the 10-minute
-// window, which is where `no quiet point in 10m` is still reachable, and (b) a
-// `--resume` of a compacted session, to confirm it replays nothing into the
-// stream. Both are owner steps against the real binary; Check 740 is where
-// they belong.
+// This test also passes on the decoder before this change, so it is a
+// regression pin, not the Red test: the shapes it feeds were already read
+// correctly. What the stream of the failed Check 740 run shows is NOT
+// established -- that run kept no stream (scripts/live-checks/check-740-run-
+// messages.sh removes its scratch directory in its exit trap), and the
+// candidates for the 10-minute bound are named in the PR body, not settled
+// here.
 func TestQuietPointInTheRealStream(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join("testdata", "stream-real-tool.jsonl"))
 	if err != nil {
@@ -216,12 +214,13 @@ func TestPerBlockEventsHandled(t *testing.T) {
 	}
 }
 
-// TestTurnWithNoToolUseIsAQuietPoint is the Red test for step 2: the real
-// binary's turn may end with a final assistant message holding no tool_use --
-// a text frame with nothing in flight -- which rule 2's quiet point ("every
-// tool_use id has its tool_result") satisfies with nothing pending. On the
-// decoder that set `seen` only from a tool_use, this frame was never reported
-// as quiet, so a --now that landed on it waited out its bound (U3, Check 740).
+// TestTurnWithNoToolUseIsAQuietPoint is a Red test for step 2: a main-thread
+// assistant message holding no tool_use -- a text frame with nothing in
+// flight -- satisfies rule 2's quiet point ("every tool_use id has its
+// tool_result") with nothing pending. On the decoder that set `seen` only from
+// a tool_use, this frame was never reported as quiet. It is a fix to the
+// decoder's reading of rule 2; whether it is what Check 740 hit is not
+// established.
 func TestTurnWithNoToolUseIsAQuietPoint(t *testing.T) {
 	var q QuietPoint
 	if !q.Observe(assistantLine("", map[string]any{"type": "text", "text": "done for now"})) {
@@ -324,13 +323,12 @@ func TestYieldParallelToolsAndSubAgent(t *testing.T) {
 	}
 }
 
-// TestYieldStopsInTheRealShape is the Red test end to end: the fake emits the
-// real binary's own split -- a text frame for the turn, then a tool_use frame
-// whose tool runs longer than the yield's bound. The turn's quiet point is the
-// text frame, so a --now yield must stop there (U3, Check 740); on the decoder
-// that read only a tool_use as a turn, no quiet point was visible until the
-// tool answered, which is past the bound.
-func TestYieldStopsInTheRealShape(t *testing.T) {
+// TestYieldAtATurnWithNoToolUse is the Red test end to end: the fake emits a
+// text frame for the turn, then a tool_use frame whose tool runs longer than
+// the yield's bound. The turn's quiet point is the text frame, so a --now
+// yield must stop there; on the decoder that read only a tool_use as a turn,
+// no quiet point was visible until the tool answered, which is past the bound.
+func TestYieldAtATurnWithNoToolUse(t *testing.T) {
 	script := `{"calls":[{"tools":[{"id":"t1","name":"Bash","text":"let me look","sleep_s":30}],"sleep_s":5}]}`
 	bin := testutil.FakeClaude(t, script)
 	var transcript bytes.Buffer

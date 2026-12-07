@@ -53,8 +53,8 @@ type call struct {
 // the parent_tool_use_id the stream marks them with; Usage is the assistant
 // event's message.usage, which is where a stage that never reaches its
 // result event (a yielded one) reports its tokens from. Text, when set, is a
-// text block the assistant message carries before the tool_use, which the
-// real binary emits as its own frame (one per content block, U3).
+// text block the fake emits as its own assistant frame before the tool_use
+// frame, so a test can put the stream at a turn with no tool_use in flight.
 type toolEvent struct {
 	Name    string          `json:"name"`
 	ID      string          `json:"id"`
@@ -192,9 +192,10 @@ func main() {
 // carries it as parent_tool_use_id, the mark of a sub-agent's events.
 func emitTools(sid string, tools []toolEvent) {
 	for _, t := range tools {
-		// The real binary splits one assistant message into one frame per
-		// content block, so a message that carries text before its tool_use
-		// arrives as a text frame and then the tool_use frame (U3).
+		// The fake splits a message that carries text and a tool_use into two
+		// frames -- the text, then the tool_use -- so a test can reach the
+		// turn's quiet point, as the real binary's per-content-block split
+		// does (U3).
 		if t.Text != "" {
 			emit(map[string]any{
 				"type": "assistant", "session_id": sid, "parent_tool_use_id": parentOf(t),

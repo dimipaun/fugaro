@@ -30,13 +30,20 @@ import (
 // replays history carries no extra mark; nothing beyond the shapes above is
 // needed for the quiet point to be seen.
 //
-// A main-thread assistant turn is what makes the thread's state readable at
-// all, whether or not it carries a tool_use: rule 2's quiet point is "every
-// tool_use id has its tool_result", which a turn with no tool_use satisfies
-// with nothing in flight. Reading only a turn that carries a tool_use left a
-// --now that landed between turns -- before the first tool call, or on the
-// text frame the binary emits before it -- unable to see the quiet point it
-// asked for, and pushed it to its bound (U3, Check 740).
+// A main-thread assistant turn counts whether or not it carries a tool_use:
+// rule 2's quiet point is "every tool_use id has its tool_result", which a
+// turn with no tool_use satisfies with nothing in flight, so a --now that
+// lands on such a turn is already at a quiet point. Reading only a turn that
+// carries a tool_use left that case unreported until the segment's first
+// call.
+//
+// What causes Check 740's 10-minute bound is NOT established. Since the
+// reading above only matters before a segment's first tool_use, it does not
+// explain a bound reached mid-implement. Two candidates are left open, in the
+// record and not fixed here: a main-thread tool that runs past the bound
+// (rule 2 calls a running tool not a quiet point), and a tool_result line
+// long enough to be dropped by quietWriter below, which leaves its id pending
+// for the rest of the stage.
 //
 // Observe runs on the goroutine copying the stage's output; AtQuiet and
 // LastUsage are read by the yield's watcher, so the state is behind a mutex.
