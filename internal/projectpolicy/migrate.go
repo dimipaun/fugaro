@@ -51,6 +51,7 @@ var migrators = map[int]migrator{
 	8:  migrateV8ToV9,
 	9:  migrateV9ToV10,
 	10: migrateV10ToV11,
+	11: migrateV11ToV12,
 }
 
 // tooOld names the versions this Fugaro reads but has no migrator for. The
@@ -140,6 +141,15 @@ func Migratable(v int) bool {
 // but the number. The counter-examples above are why that has to be argued and
 // not assumed, and it is: no reader of this release enforces anything by
 // version 11, so there is nothing for the step to write beside the number.
+// Version 11 is the sixth shape-free step (the pause switch, the owner's answer
+// of 2026-12-07; R11): version 12 adds the `pause` block's `mode` member, and a
+// node that states none is a version-12 node in everything but the number — a
+// project whose block carries no switch pauses exactly as every release has,
+// which is what makes the bump safe for the node an installation already holds.
+// version.go's paragraph on version 12 has the argument the bump rests on: what
+// it is about is the node a CLI of this release publishes and the release-behind
+// credentials service that refuses it, not the shape of the older node.
+//
 // TestShapeFreeStepsOnlyMoveTheNumber holds every entry here to the first
 // sentence, over a node carrying a member of every kind.
 var shapeFreeSteps = map[int]bool{
@@ -148,6 +158,7 @@ var shapeFreeSteps = map[int]bool{
 	7:  true,
 	9:  true,
 	10: true,
+	11: true,
 }
 
 // ReadsVersion reports whether a node written in version v is one this reader
@@ -1248,6 +1259,43 @@ func migrateV10ToV11(raw json.RawMessage) (json.RawMessage, Change, error) {
 		From:    10,
 		To:      11,
 		Changed: "the version field: 10 to 11",
+		Kept:    keptKeys(doc, "version"),
+	}, nil
+}
+
+// migrateV11ToV12 writes the version field version 12 reads, and nothing else.
+//
+// Version 12 adds the `pause` block's `mode` member — the switch a project
+// turns pausing off with (the owner's answer of 2026-12-07, R11) — and a node
+// that carries no such member is a project that pauses exactly as every release
+// has, so a version-11 node is a version-12 node in everything but the number.
+// The step writes the number and leaves `pause` alone: what a project states
+// inside the block is the project's, and this release reads a block with no
+// `mode` as pausing on.
+//
+// The bump itself is about the node this release PUBLISHES rather than the one
+// a step meets: a release-behind credentials service refuses the whole policy
+// once it carries the switch, because the `pause` block decodes strictly in
+// every release that shipped it, and version.go's paragraph on version 12 has
+// the whole argument. The step is shape-free for that reason and for version
+// 11's: `fugaro update`'s own window — the policy stage behind the image builds
+// — cannot leave a reader of this release meeting a node it refuses.
+//
+// It carries no Note: there is nothing for the operator to republish for, and
+// nothing to republish *with* that the node does not already hold.
+func migrateV11ToV12(raw json.RawMessage) (json.RawMessage, Change, error) {
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return nil, Change{}, fmt.Errorf("projectpolicy: the version-11 node is not a JSON object: %w", err)
+	}
+	out, err := writeVersionField(raw, 11, 12)
+	if err != nil {
+		return nil, Change{}, err
+	}
+	return out, Change{
+		From:    11,
+		To:      12,
+		Changed: "the version field: 11 to 12",
 		Kept:    keptKeys(doc, "version"),
 	}, nil
 }
