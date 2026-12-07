@@ -134,14 +134,13 @@ type model struct {
 	filter Filter
 	acks   *Acks
 
-	w, h      int
-	cur       Cursor
-	rows      []Cursor // the rows cur was last resolved against, for the next rebuild
-	expanded  map[Cursor]bool
-	collapsed map[string]bool
-	scroll    int
-	follow    bool
-	help      bool
+	w, h     int
+	cur      Cursor
+	rows     []Cursor // the rows cur was last resolved against, for the next rebuild
+	expanded map[Cursor]bool
+	scroll   int
+	follow   bool
+	help     bool
 
 	view   View
 	dirty  bool
@@ -171,7 +170,7 @@ func newModel(ctx context.Context, o TUIOptions) *model {
 	if ackPath == "" {
 		ackPath = AckPath(os.Getenv)
 	}
-	m := &model{o: o, ctx: ctx, st: NewState(), flow: NewFlow(o.Project), expanded: map[Cursor]bool{}, collapsed: map[string]bool{}, w: o.Width, h: o.Height, dirty: true,
+	m := &model{o: o, ctx: ctx, st: NewState(), flow: NewFlow(o.Project), expanded: map[Cursor]bool{}, w: o.Width, h: o.Height, dirty: true,
 		filter: Filter{All: o.All, Keep: keep, KeepCount: keepCount, FailedKeep: FinishedKeep}, acks: LoadAcks(ackPath)}
 	if m.w <= 0 {
 		m.w = 80
@@ -357,7 +356,7 @@ func (m *model) rebuild() {
 	v = DropEmptyFinishedBlocks(v)
 	m.view = v
 	pruneExpanded(m.expanded, v)
-	rows := Rows(v, m.collapsed)
+	rows := Rows(v)
 	m.cur = Resolve(rows, m.rows, m.cur)
 	m.rows = rows
 	m.settle()
@@ -365,7 +364,7 @@ func (m *model) rebuild() {
 	foot := m.footer()
 	fr := Render(v, RenderOptions{
 		Width: m.w, Height: m.h, Project: m.o.Project, ASCII: m.o.ASCII, Color: !m.o.NoColor,
-		Selected: m.cur, Expanded: m.expanded, Collapsed: m.collapsed, Scroll: m.scroll, Follow: m.follow, Help: m.help,
+		Selected: m.cur, Expanded: m.expanded, Scroll: m.scroll, Follow: m.follow, Help: m.help,
 		Footer: foot, Keys: m.o.Exec != nil, Repo: m.o.Repo, FilterAll: m.filter.All, Ready: ready,
 		PRNote: m.o.PRState.Note(),
 	})
@@ -406,17 +405,7 @@ func (m *model) settle() {
 		return
 	}
 	p := m.pend
-	shown := false
-	if p.req.Kind.all() {
-		shown = m.view.Project.Kill.On == p.req.Kind.kill()
-	} else {
-		shown = !p.req.Kind.kill() // a resumed repository may vanish from the view
-		for _, r := range m.view.Repos {
-			if r.Slug == p.req.Target.Slug {
-				shown = r.Kill.On == p.req.Kind.kill()
-			}
-		}
-	}
+	shown := m.view.Project.Kill.On == p.req.Kind.kill()
 	if shown || m.clock().After(p.until) {
 		m.pend = nil
 	}
@@ -493,12 +482,8 @@ func (m *model) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.filter.All = !m.filter.All
 		case "x":
 			m.dismissSelected()
-		case "k":
-			return m, m.start(KillRepo)
 		case "K":
 			return m, m.start(KillAll)
-		case "r":
-			return m, m.start(ResumeRepo)
 		case "R":
 			return m, m.start(ResumeAll)
 		}
@@ -523,9 +508,8 @@ func (m *model) move(d int) {
 
 // pruneExpanded drops expanded's entries for runs no longer in v (finished,
 // or their block gone): expanded must not grow forever, and a stale entry
-// must not resurrect a vanished run's detail should a later run reuse its
-// id. It is based on v's runs directly, not Rows(v, collapsed): folding a
-// block must not forget which of its runs were expanded.
+// must not resurrect a vanished run's detail should a later run reuse its id.
+// It is based on v's runs directly, not Rows(v).
 func pruneExpanded(expanded map[Cursor]bool, v View) {
 	if len(expanded) == 0 {
 		return
@@ -543,36 +527,23 @@ func pruneExpanded(expanded map[Cursor]bool, v View) {
 	}
 }
 
-// space is ignored while help covers the screen (today's "folds a hidden
-// block" bug, design generic-tool §10.2); otherwise it toggles the selected
-// run's detail, or folds the selected header's block.
+// space is ignored while help covers the screen (design generic-tool §10.2);
+// otherwise it toggles the selected run's detail. Nothing folds (D3704).
 func (m *model) space() {
-	if m.help {
+	if m.help || m.cur.Run == "" {
 		return
 	}
-	if m.cur.Run == "" {
-		m.collapsed[m.cur.Slug] = !m.collapsed[m.cur.Slug]
-	} else {
-		m.expanded[m.cur] = !m.expanded[m.cur]
-	}
+	m.expanded[m.cur] = !m.expanded[m.cur]
 	m.follow = true
 }
 
-// start opens a prompt on the repository selected NOW (the Flow captures the
-// target; blocks keep a stable order, so a later rebuild cannot retarget it).
+// start opens the project-wide kill or resume prompt.
 func (m *model) start(kind Kind) tea.Cmd {
 	m.notice = ""
 	if m.o.Exec == nil {
 		return nil
 	}
-	var t Target
-	for _, b := range m.view.Repos {
-		if b.Slug == m.cur.Slug {
-			t = Target{Slug: b.Slug, Name: b.Name}
-			break
-		}
-	}
-	m.flow.Start(kind, t, m.live())
+	m.flow.Start(kind, m.live())
 	return nil
 }
 
@@ -589,12 +560,7 @@ func (m *model) promptKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case tea.KeySpace:
 		req = m.flow.Type(" ", live)
 	case tea.KeyRunes:
-		s := string(k.Runes)
-		// A pasted lone y is not a keystroke answering the y/n prompt.
-		if k.Paste && (s == "y" || s == "Y") {
-			break
-		}
-		req = m.flow.Type(s, live)
+		req = m.flow.Type(string(k.Runes), live)
 	}
 	if req == nil {
 		return m, nil

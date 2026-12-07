@@ -493,8 +493,8 @@ var NewWorkspaceScopeResolver WorkspaceScopeResolverFunc
 const WorkspaceKeepWarmPath = "/v1/workspace/keep-warm"
 
 // claimedRepository answers the canonical repository a run's claim set names,
-// resolved through this call's own table (Repos) and never guessed from the
-// slug's own text (D1066).
+// resolved through the caller's own identity and this call's table (Repos) and
+// never guessed from the slug's own text (D1066).
 //
 // It is the one resolution of C-RS's `repo` claim, and it is here because the
 // table is here: the claim names a SLUG (task.Slug's form, the identity's own
@@ -506,7 +506,31 @@ const WorkspaceKeepWarmPath = "/v1/workspace/keep-warm"
 // A slug the table does not hold, and a row naming no repository, are both
 // false: a claim set this deployment cannot resolve is one no route serves, and
 // the refusal a caller reads is that route's own rather than a name built here.
+//
+// The claim the CALLER's identity carries is preferred and the table is the
+// phase-1 fallback (ResolveRepo, R1): a launcher of this release signs the name
+// into the identity, and the table answers for one that signed none. Where the
+// scope's table is its owner's own FENCE rather than a lookup, a claim that
+// disagrees with it is refused rather than allowed to widen it (R7).
 func claimedRepository(sc Scope, claims identitywire.RunScope) (string, bool) {
-	canonical, ok := sc.Repos()[claims.Repo]
-	return canonical, ok && canonical != ""
+	canonical, err := ResolveRepo(sc.Caller().Repo, claims.Repo, sc.Repos(), reposAreAFence(sc))
+	return canonical, err == nil && canonical != ""
+}
+
+// repoTableIsALookup is implemented by a scope whose Repos table is a LOOKUP
+// rather than the owner's fence: an installation maps every repository it
+// serves, and a claim naming one covered only by an allow_repos glob has no row
+// — which is exactly what the claim answers and the table cannot (R7's other
+// side). A workspace's table IS its owner's fence, and its scope does not
+// declare this, so reposAreAFence answers there. The capability-assertion
+// pattern is personScopeOf's.
+type repoTableIsALookup interface{ repoTableIsALookup() }
+
+// reposAreAFence says whether sc's table BOUNDS a claim rather than merely
+// answering an absent one. A scope that does not declare its table a lookup is
+// read as a fence, which is the fail-closed reading: a claim is held to a table
+// whose nature this file does not know.
+func reposAreAFence(sc Scope) bool {
+	_, lookup := sc.(repoTableIsALookup)
+	return !lookup
 }

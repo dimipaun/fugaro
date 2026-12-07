@@ -12,22 +12,24 @@ import (
 // (config.AuthCascade, plan Task C1.1), and the sweep that updated the code's
 // copies of the list left prose copies behind — the credentials bundle's own
 // reconciliation, whose §1.2 declared the list "three values, not four"; the
-// README's fugaro.yaml example; the setup skill's decisions and its reference's
-// §2 table; and the CLI's own printed template (internal/config/example.yaml).
-// Each is a place a reader meets the list, and each contradicted the validator
-// after this branch: a reader following them would not know the value exists at
-// all, or would read the document that wins over spec.md and believe a cascade
-// file is refused. The template has since stopped writing `agent.auth` at all —
-// it is a retired key (R3, CM3 of docs/credentials-belong-to-models), and the
-// fourth section below reads it for the fact CM3 owes instead, until CM25's own
-// rewrite of this test lands.
+// setup skill's decisions and its reference's §2 table; and the CLI's own
+// printed template (internal/config/example.yaml). Each is a place a reader
+// meets the list, and each contradicted the validator after this branch: a
+// reader following them would not know the value exists at all, or would read
+// the document that wins over spec.md and believe a cascade file is refused.
+// The template has since stopped writing `agent.auth` at all — it is a retired
+// key (R3, CM3 of docs/credentials-belong-to-models), and the third section
+// below reads it for the fact CM3 owes instead, until CM25's own rewrite of
+// this test lands. What the README's own example carried went with RA1 of
+// docs/retire-agent-auth (its own pin is
+// TestDocsExamplesResolveOnTheDefaultBranch).
 //
 // The setup skill's own copy of the list moved with DOC4 of
-// docs/model-credentials-routing: the second decision no longer offers an auth
-// mode but a routing chain, so sections 2 and 5 below read that vocabulary
+// docs/model-credentials-routing: the first decision no longer offers an auth
+// mode but a routing chain, so sections 1 and 4 below read that vocabulary
 // (routing.Kinds, the closed source set) instead of config.AgentAuths. What the
-// README and the reconciliation still carry is the retired list, and the pin on
-// it stands until DOC2/DOC3 rewrite those documents.
+// reconciliation still carries is the retired list, and the pin on it stands
+// until DOC2/DOC3 rewrite that document.
 //
 // The list is read from config.AgentAuths (internal/config/defaults.go) — the
 // one list the validator, the layer's own defaults.agent.auth key and the
@@ -36,12 +38,12 @@ import (
 // rather than leaving them to be found by eye. The sources are read from
 // routing.Kinds for the same reason.
 //
-// Mutation (run, restored): drop "cascade" from README.md's auth comment or
-// from the reference's §2 table, restore §1.2's "has three values, not four"
-// heading, or drop a source from the skill's routing decision or the
-// reference's source table — each fails, naming the document it reads. Write
-// `auth:` back into internal/config/example.yaml's agent block and the fourth
-// section fails on the retired key it offers.
+// Mutation (run, restored): drop a value from the reconciliation's §1.2
+// sentence, restore §1.2's "has three values, not four" heading, or drop a
+// source from the skill's routing decision or the reference's source table —
+// each fails, naming the document it reads. Write `auth:` back into
+// internal/config/example.yaml's agent block and the third section fails on the
+// retired key it offers.
 func TestDocsCredentialsAuthListNamesCascade(t *testing.T) {
 	auths := quoted(sourceValues(t, "internal/config/defaults.go", readDoc(t, "internal/config/defaults.go"),
 		`AgentAuths = \[\]string\{([^}]*)\}`)[0])
@@ -49,22 +51,7 @@ func TestDocsCredentialsAuthListNamesCascade(t *testing.T) {
 		t.Fatalf("config.AgentAuths parsed as %v; this scan is no longer reading defaults.go", auths)
 	}
 
-	// 1. README.md's fugaro.yaml example: the comment after `auth:` is the list
-	// a reader copying the example reads.
-	readme := readDoc(t, "README.md")
-	var readmeLine string
-	for _, line := range strings.Split(readme, "\n") {
-		if strings.Contains(line, "auth: oauth") && strings.Contains(line, "#") {
-			readmeLine = line
-			break
-		}
-	}
-	if readmeLine == "" {
-		t.Fatal("README.md's fugaro.yaml example carries no `auth: oauth` comment line: the list moved and this scan no longer reads it")
-	}
-	namesEveryAuth(t, "README.md's fugaro.yaml example", readmeLine, auths)
-
-	// 2. The setup skill's own decision list, which is what the skill asks the
+	// 1. The setup skill's own decision list, which is what the skill asks the
 	// user to choose between. Since DOC4 of docs/model-credentials-routing it
 	// offers the routing chain's sources, one per value of routing.Kinds.
 	skill := readDoc(t, "plugin/skills/setup/SKILL.md")
@@ -80,7 +67,7 @@ func TestDocsCredentialsAuthListNamesCascade(t *testing.T) {
 	}
 	namesEverySource(t, "plugin/skills/setup/SKILL.md's routing decision", decision)
 
-	// 3. The credentials bundle's reconciliation §1.2, which is the document
+	// 2. The credentials bundle's reconciliation §1.2, which is the document
 	// that wins over spec.md and which counted the values out loud.
 	recon := readDoc(t, "docs/credentials-service/reconciliation.md")
 	var heading, body string
@@ -103,7 +90,7 @@ func TestDocsCredentialsAuthListNamesCascade(t *testing.T) {
 	}
 	namesEveryAuth(t, "docs/credentials-service/reconciliation.md's §1.2", body, auths)
 
-	// 4. The CLI's own printed template, internal/config/example.yaml (embedded
+	// 3. The CLI's own printed template, internal/config/example.yaml (embedded
 	// as config.Example and printed by `fugaro config example`). It is the copy
 	// of the list a reader meets when they create a config at all: error
 	// messages send them here ("create it with /fugaro:setup or fugaro config
@@ -118,7 +105,7 @@ func TestDocsCredentialsAuthListNamesCascade(t *testing.T) {
 		t.Errorf("internal/config/example.yaml writes the retired key %s (%s): `fugaro config example` prints the template a repository starts from, and it may not offer a key no release honours", notes[0].Path, notes[0].Why)
 	}
 
-	// 5. The setup skill's reference on the decision — §2's own table, which is
+	// 4. The setup skill's reference on the decision — §2's own table, which is
 	// the one place the per-source facts (where it comes from, when to
 	// recommend it) are stated, and the place SKILL.md's decision line sends
 	// the agent to ("this reference" for each topic's options and what to
@@ -195,9 +182,8 @@ func between(s, after, before string) string {
 
 // namesEveryAuth requires text to carry every value of the auth list. It is a
 // contains check per value rather than a parse of the enumeration: the
-// documents spell the list four ways (a YAML comment in two files, a decision
-// line, a sentence), and what this guard is for is the value left OUT, which
-// it names.
+// reconciliation spells the list as a sentence, and what this guard is for is
+// the value left OUT, which it names.
 func namesEveryAuth(t *testing.T, where, text string, auths []string) {
 	t.Helper()
 	for _, auth := range auths {
@@ -222,7 +208,7 @@ func TestDocsMultiModelDocumentsTheCascadeSwitch(t *testing.T) {
 	section := docSection(t, path, readDoc(t, path), "## The cascade, and the project policy switch")
 	flat := flattenDoc(section)
 	for _, want := range []string{
-		"agent.auth: cascade",
+		"**The `cascade` switch**",
 		"routing.claude: {via: cascade}",
 		"fugaro project policy publish",
 		"the project policy",
@@ -273,8 +259,10 @@ func TestDocsMultiModelDocumentsTheCascadeSwitch(t *testing.T) {
 		// exactly as a cascade's are. From B2.7 the mounts follow: such a job
 		// gives up the two Claude mounts and keeps its provider keys (R6,
 		// D1634), so the advice to run cascade-only is gone with the half it
-		// named.
-		"**no `agent.auth` mode is left out**",
+		// named. And with no repository naming a credential any more, the
+		// switch serves every workflow of the repository; the sentence that
+		// said "no agent.auth mode is left out" now says no workflow is.
+		"**no workflow of a switched-on repository is left out**",
 		"every provider key it mounts stays its own because the service forwards a provider's key rather than attaching it",
 		// What the opt-in does to the job's mounts. The section said an
 		// `oauth` workflow of the same repository "keeps its own mount

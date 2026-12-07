@@ -19,6 +19,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/policy"
 	"github.com/dimipaun/fugaro/internal/pricing"
 	"github.com/dimipaun/fugaro/internal/pricing/catalog"
+	"github.com/dimipaun/fugaro/internal/routing"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
 )
@@ -137,10 +138,10 @@ func (f *armFixture) champion() fcli.RunRecord {
 }
 
 // plannedRun is the launch's own facts: the project layer's challenger list,
-// the route that serves it opened to this repository, the budget mode a
-// provider-served challenger needs (F18), and the workflow's own ask for a
-// reviewer arm at level — which is the only way a launch asks for one, so a
-// test that wants another level writes it there rather than passing it in.
+// the route that serves it opened to this repository, the project's routing
+// table that reaches it, and the workflow's own ask for a reviewer arm at level
+// — which is the only way a launch asks for one, so a test that wants another
+// level writes it there rather than passing it in.
 func (f *armFixture) plannedRun(level task.ABSlot) fcli.PlannedRun {
 	return fcli.PlannedRun{
 		Cloud: f.cloud, Slug: f.slug, Repo: armRepo, Spec: armChampionTask(),
@@ -156,10 +157,23 @@ func (f *armFixture) plannedRun(level task.ABSlot) fcli.PlannedRun {
 				armWorkflow: {AB: &config.WorkflowAB{ReviewerArm: string(level)}},
 			},
 		},
-		Policy:    policy.Effective{Mode: policy.ModeEnforce},
-		Providers: armProviders(),
-		Prices:    armPrices(f.t),
+		Policy:       policy.Effective{Mode: policy.ModeEnforce},
+		Providers:    armProviders(),
+		Prices:       armPrices(f.t),
+		ModelRouting: armTable(),
 	}
+}
+
+// armTable is the project's routing table for this fixture: the entry that
+// matches the challenger's model reaches it by the route this repository is
+// admitted to (R1, R2). A provider-served challenger needs one: on the
+// release-1 bridge the arm every run from the default branch takes refuses it
+// (RA19), whatever credential the file writes.
+func armTable() routing.Table {
+	return routing.Table{{
+		Match: "deepseek/*",
+		Chain: []routing.Source{{Kind: routing.KindProvider, Provider: "openrouter", Admit: []string{armRepo}}},
+	}}
 }
 
 // armLevels is the configuration's own levels block with the reviewed level
