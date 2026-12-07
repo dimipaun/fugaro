@@ -67,7 +67,7 @@ func TestRunnerRecordsTheLayer(t *testing.T) {
 	if pl == nil || !pl.Applied || pl.SHA256 != config.LayerSum([]byte(runnerLayer)) || pl.Generation != 3 {
 		t.Fatalf("project_layer = %+v", pl)
 	}
-	want, _, ps := config.ResolveKeepingRetired([]byte(layeredRepo), mustRunnerLayer(t))
+	want, _, ps := config.Resolve([]byte(layeredRepo), mustRunnerLayer(t))
 	if len(ps) > 0 || rec.ConfigSHA256 != want.SHA256() || rec.Workflow != "app" {
 		t.Fatalf("config_sha256 = %s, want %s (workflow %s)", rec.ConfigSHA256, want.SHA256(), rec.Workflow)
 	}
@@ -216,7 +216,7 @@ func TestFollowUpResolvesOverItsOwnLayer(t *testing.T) {
 	if len(ps) > 0 {
 		t.Fatal(ps)
 	}
-	want, _, ps := config.ResolveKeepingRetired([]byte(layeredRepo), layer)
+	want, _, ps := config.Resolve([]byte(layeredRepo), layer)
 	if len(ps) > 0 {
 		t.Fatal(ps)
 	}

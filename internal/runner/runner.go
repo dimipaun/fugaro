@@ -204,6 +204,14 @@ type run struct {
 	// (bootstrap, verify.Settings.ReportsDeclared); it is nil only for a run
 	// that resolved no config.
 	cfgRes *config.Resolution
+	// rawAuth is the retired agent.auth the document a local run resolved still
+	// writes, read from the document's own bytes (config.RetiredAuthOf) because
+	// config.Resolve drops the key on every ref (D3762). It is the exec hold
+	// (R8, D3764): a local `fugaro exec` run authenticates exactly as it does
+	// on main, so modelAuth answers this where a cloud run reads no auth at
+	// all. It is empty for a cloud run and for a local file that writes none,
+	// which is a Vertex run on the developer's own credentials.
+	rawAuth string
 	// providers are r.d.Providers with the project layer's claude_models
 	// merged in (config.ApplyClaudeClaims), set once in resolveConfig --
 	// the one place both entry points (bootstrap and readBaseConfig)
@@ -4734,7 +4742,14 @@ func resolveConfigData(data []byte, pl *task.ProjectLayer, project, base string,
 	if refuseLifted {
 		out.Cfg, out.Res, out.Problems = config.ResolveDefaultBranch(data, layer)
 	} else {
-		out.Cfg, out.Res, out.Problems = config.ResolveKeepingRetired(data, layer)
+		// config.Resolve and not ResolveKeepingRetired (D3762): every ref a run
+		// reads drops the retired keys — agent.auth, agent.oauth_token, a
+		// craft's or a grade's access — and names them, and no runner file
+		// reads one. The one exception is the exec hold, which reads the
+		// document's own bytes instead (resolveConfig, modelAuth). The
+		// migration is what still keeps the keys, and it is not a runner
+		// (RA8, F25).
+		out.Cfg, out.Res, out.Problems = config.Resolve(data, layer)
 	}
 	if base != "" && out.Cfg != nil && out.Res.SourceOf("git.base_branch") != config.SourceRepo {
 		// The file's own value is asked for by its source, never by comparing
@@ -4758,11 +4773,20 @@ func resolveConfigData(data []byte, pl *task.ProjectLayer, project, base string,
 //
 // It is the naming mode: every ref's file a run reads this way — a follow-up's
 // and a review's base (readBaseConfig), the ref a first run works on, a --ref
-// branch included — drops a lifted key and names it (R2, noteLifted). The one
-// file release B refuses rather than drops is the repository's default branch's,
-// and it is not read here: the run's own level read resolves it
+// branch included — drops a lifted key and names it (R2, noteLifted), and drops
+// the retired model-credential keys and names them too (X2, D3762, noteRetired).
+// The one file release B refuses rather than drops is the repository's default
+// branch's, and it is not read here: the run's own level read resolves it
 // (baseRigorConfig, ResolveConfigAtDefaultBranch).
 func (r *run) resolveConfig(data []byte) (*config.Config, error) {
+	// The exec hold (R8, D3764): a local run's own auth is read from the
+	// document itself, because the resolution below drops the key on every ref
+	// (D3762). It is what feeds the arms a local run's own auth builds
+	// (gatewayUpstream), and a cloud run never reads it.
+	r.rawAuth = ""
+	if r.d.Local {
+		r.rawAuth = config.RetiredAuthOf(data)
+	}
 	pl := r.spec.ProjectLayer
 	out := ResolveConfig(data, pl, r.d.Project, r.spec.BaseBranch)
 	if pl != nil {
@@ -7145,7 +7169,7 @@ func (r *run) stageOnce(ctx context.Context, name string, req agent.Request, opt
 	// so the reason and the class are written together and the class
 	// describes the sentence the record carries.
 	case res.IsError:
-		r.failWithClass(r.stageFailureClass(r.cfg.Agent.Auth, res), r.stageErrorReason(name, res))
+		r.failWithClass(r.stageFailureClass(r.modelAuth(), res), r.stageErrorReason(name, res))
 		r.keepTail(fmt.Sprintf("%s-%d", name, n), stderrTail, transcriptTail)
 		return res, false, nil
 	}
@@ -7175,7 +7199,7 @@ func (r *run) stageErrorReason(stage string, res agent.Result) string {
 	if res.Subtype != "" && res.Subtype != "success" {
 		what += " (" + res.Subtype + ")"
 	}
-	if subscriptionUsageLimit(r.cfg.Agent.Auth, res.Text) {
+	if subscriptionUsageLimit(r.modelAuth(), res.Text) {
 		what = "the OAuth account's subscription usage limit was reached, so the run stops here: " +
 			"the account's allowance is shared with the owner's own Claude Code use and resets on its own schedule"
 	}

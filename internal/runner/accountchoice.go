@@ -168,7 +168,7 @@ func (r *run) accountWalkApplies() bool {
 	if claudeAccountOf(r.spec.OAuthToken) != "" {
 		return false
 	}
-	if r.cfg == nil || r.cfg.Agent.Auth != "oauth" {
+	if r.cfg == nil || r.modelAuth() != "oauth" {
 		return false
 	}
 	return claudeAccountOf(r.cfg.Agent.OAuthToken) == ""
@@ -218,7 +218,7 @@ func (e *accountLimitedError) Error() string {
 // is about usage limits puts them in its own result text, and a successful
 // stage is nothing for the walk to move.
 func (r *run) accountEndedTheAttempt(res agent.Result) bool {
-	return res.IsError && subscriptionUsageLimit(r.cfg.Agent.Auth, res.Text)
+	return res.IsError && subscriptionUsageLimit(r.modelAuth(), res.Text)
 }
 
 // checkStageAccount is the walk's stage-start decision, and it returns the
