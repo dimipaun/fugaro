@@ -4,6 +4,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/dimipaun/fugaro/internal/backend/gcp"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // TestRunTokenOutsideACheckoutRefusesDisallowedName is review finding #2:
@@ -27,17 +30,30 @@ func TestRunTokenOutsideACheckoutRefusesDisallowedName(t *testing.T) {
 	}
 }
 
-// TestRunTokenRefusesWhenAuthIsNotOAuth is review finding #2's second rule:
-// when the checkout IS known and its workflow's agent.auth is not oauth,
-// naming an account is refused outright, even one the local config does
-// allow for this repository — no secret is ever mounted for a non-oauth
-// auth, so letting the name through would silently do nothing.
-func TestRunTokenRefusesWhenAuthIsNotOAuth(t *testing.T) {
+// TestRunTokenRefusedWhenTheRefIsReadable: a launch that could read the
+// repository's document at its ref is routed by the routing table, so naming
+// an account with --token is refused outright — the name is not the thing
+// that picks the run's credential any more (R1, D3762). This used to be the
+// rule for an `agent.auth: oauth` file alone; the launch reads no auth now, so
+// every readable ref is judged the same way, and a name the local config does
+// allow for this repository is refused all the same.
+func TestRunTokenRefusedWhenTheRefIsReadable(t *testing.T) {
 	f := newCloudFixture(t)
 	f.appendConfig(t, claudeAccountsConfig) // allows acme-personal for acme/other
-	recipeCheckout(t, f, "", nil)           // agent.auth: api-key
-	_, _, err := execute(t, "run", "--run-id", "20261012-100000-b3b3", "--token", "acme-personal", "A task")
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "acme-personal") || !strings.Contains(err.Error(), "agent.auth is oauth") {
+	testutil.IsolateGit(t)
+	f.run.AddJob(gcp.JobName(mustSlug("github", "acme/other"), "svc"), "2", "4Gi")
+	dir := t.TempDir()
+	testutil.Git(t, dir, "init", "-q")
+	testutil.Git(t, dir, "remote", "add", "origin", "git@github.com:acme/other.git")
+	body := "version: 1\nproject: aurora\ngit: { provider: github, base_branch: main }\n" +
+		"workflows:\n  svc: { commands: { build: sh build.sh, test: sh test.sh } }\n"
+	testutil.WriteFiles(t, dir, map[string]string{
+		"fugaro.yaml": publishFilePins(t, f, body), "build.sh": "true\n", "test.sh": "true\n",
+	})
+	commitRef(t, dir, "main")
+	t.Chdir(dir)
+	_, _, err := execute(t, "run", "--ref", "main", "--run-id", "20261012-100000-b3b3", "--token", "acme-personal", "A task")
+	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "acme-personal") || !strings.Contains(err.Error(), "the routing table picks it") {
 		t.Fatalf("err = %v", err)
 	}
 	if n := len(f.run.Executions()); n != 0 {

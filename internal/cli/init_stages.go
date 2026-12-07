@@ -876,6 +876,13 @@ func (e *initEngine) outcome(ctx context.Context, res *initflow.Result, runErr e
 	// this run leaves behind — and it returns no error either: the list is a derived
 	// object, and failing an upgrade over one is what the HARD RULE forbids.
 	e.tailStep("Publishing the project's admins", func() { e.writeAdminList(ctx) })
+	// And the orchestrator state node's own size (update_orchestrator_size.go):
+	// a node above 90% of its cap is the state the daemon stalls in, and the
+	// update is the one run every installation has, so the line a person reads
+	// before it stalls belongs here. It only reads, and like the step above it
+	// returns no error — a node that could not be read is silence, and the
+	// daemon's own compaction clears the ordinary case (the HARD RULE).
+	e.tailStep("Checking the orchestrator state's size", func() { e.reportOrchestratorSize(ctx) })
 	// And D3325's: every workflow secret's project copy moves into the
 	// `fugaro_p_` grammar the intake writes and the credentials service serves,
 	// as the operator (update_workflowsecrets.go's copyWorkflowSecretsToGrammar).
@@ -897,6 +904,17 @@ func (e *initEngine) outcome(ctx context.Context, res *initflow.Result, runErr e
 	// both doors — `fugaro setup` creates the installation whose record this
 	// is, and `fugaro update` is the command that keeps it true.
 	e.tailStep("Writing the installation's locations", func() { e.recordLocations(ctx) })
+	// And R1's: the time this installation's credentials service first ran a
+	// release that signs the repository claim, written into this machine's own
+	// config for the release that drops the repository table to read (T13 of
+	// docs/credentials-identity-repo). It is here for the reason the eight
+	// above are — the converge has applied everything it had, so the service
+	// the record dates is the one this run leaves behind — and it is here
+	// rather than where the block is written because that write comes before
+	// the apply: a record made there would date a deploy the apply may never
+	// make. It never moves a value already there, and a record it could not
+	// write is a warning and never a failed upgrade (the HARD RULE).
+	e.tailStep("Recording the credentials service's first deploy", func() { e.recordRepoClaimDeploy() })
 	// And D2966's: the run summaries the runs before this release have none of,
 	// created in place so `runs ls` reads two objects a row instead of three
 	// (update_summary.go). It is here for the reason above — the converge

@@ -21,6 +21,14 @@
   },
   "refusal": "",
   "route": "openrouter",
+  "routing": {
+    "chain": [
+      "provider:openrouter"
+    ],
+    "key": "model_routing",
+    "match": "vendor/model-z",
+    "routed_by": ""
+  },
   "steps": [
     {
       "name": "policy",

@@ -291,13 +291,12 @@ func doctorCredentialsServiceDeployed(ctx context.Context, lc *localcfg.Config) 
 	// who reads the command alone would run it at a repository the switch is
 	// held off for and get no grant: the grant is written by a repository's own
 	// root and only where CredentialsServiceServes says the switch is on, so a
-	// repository has to hold both conditions the switch adds for its own auth
-	// first — the mode, for the two auths the service serves besides the
-	// cascade, and the bundle entry that auth's runs are served under. That
-	// state is worth saying in the problem too, and it is the one where the
-	// published policy's proxy: true reads as a promise the installation
-	// keeps: nothing about such a repository is brokered, and its runs hold the
-	// Bitbucket token on their own job.
+	// repository has to hold the switch first — a record saying its root was
+	// applied with the service on, and a bundle entry the service can serve its
+	// runs under. That state is worth saying in the problem too, and it is the
+	// one where the published policy's proxy: true reads as a promise the
+	// installation keeps: nothing about such a repository is brokered, and its
+	// runs hold the Bitbucket token on their own job.
 	// The fix names the repositories rather than a placeholder, and the sentence
 	// above it names them too, because both are the check's own and the one
 	// screen prints only these two lines: a fix saying "each repository named
@@ -326,10 +325,10 @@ func doctorCredentialsServiceDeployed(ctx context.Context, lc *localcfg.Config) 
 		sentence = "the credentials service does not admit job accounts of " + strings.Join(names, ", ") + "."
 	}
 	return []doctorCheck{{ID: id, Severity: "warning",
-		Problem: fmt.Sprintf("%s The credentials service %s is deployed and grants no %s to %s: a run of %s that is on the switch would fail to fetch a model credential%s. The grant follows the switch, and the switch follows the repository's own agent.auth: a repository that runs with agent.auth: cascade reaches the service wherever the installation has one, and one that runs with agent.auth api-key or oauth reaches it only where its budget mode is observe or enforce AND the service's bundle holds the credential its auth needs — %s for api-key, and the token of every account its workflows may run under for oauth. So a repository of that list that is held off has no grant: the published policy's proxy: true is inert for it — it brokers nothing, and its runs hold their own Bitbucket token instead of being served one",
+		Problem: fmt.Sprintf("%s The credentials service %s is deployed and grants no %s to %s: a run of %s that is on the switch would fail to fetch a model credential%s. The grant follows the switch, and the switch follows a repository's own root: a repository whose root was applied with the service on reaches the service, and one that has not has no grant: the published policy's proxy: true is inert for it — it brokers nothing, and its runs hold their own Bitbucket token instead of being served one",
 			sentence, infra.CredentialsServiceName, runInvokeRoles[0], strings.Join(missing, ", "), strings.Join(missing, ", "),
-			noteIfAny("; not read: "+strings.Join(unread, ", "), len(unread) > 0), config.AnthropicSecret),
-		Fix: where + ". The command grants each repository's job accounts " + runInvokeRoles[0] + " on the service. For one of them the switch is held off until it holds: an api-key or oauth repository needs its budget mode at observe or enforce and the service's bundle to hold the credential its auth needs (" + selfCommand() + " creds set " + config.AnthropicSecret + " for api-key; " + selfCommand() + " creds set " + config.ClaudeOAuthTokenPrefix + "<account> for oauth), and a repository of any other agent.auth has to run with agent.auth: cascade first (with a model credential in the service's bundle, " + selfCommand() + " creds set). Until then the switch is off for that repository, proxy: true is inert, and its runs hold their own Bitbucket token"}}
+			noteIfAny("; not read: "+strings.Join(unread, ", "), len(unread) > 0)),
+		Fix: where + ". The command grants each repository's job accounts " + runInvokeRoles[0] + " on the service. For one of them the switch is held off until it holds: the service on for that repository's own root (" + selfCommand() + " update in its checkout) and a model credential in the service's bundle (" + selfCommand() + " creds set). Until then the switch is off for that repository, proxy: true is inert, and its runs hold their own Bitbucket token"}}
 }
 
 // doctorCredentialsServiceServing is the rest of
@@ -1352,18 +1351,17 @@ func isBitbucketNotFound(err error) bool {
 //
 // A repository the owner DID proxy is only half the answer, because the flip
 // that takes the mount and the accessor away fires where the whole switch is
-// on (CredentialsServiceServes): the installation's block, this repository's
-// own record of a root applied with the service on, and its agent.auth being
-// the cascade. A proxied repository the switch holds off — no record, or an
-// auth the service does not serve — keeps its mount and its accessor by
-// design, exactly as a repository the node does not admit, and its line is
+// on (CredentialsServiceServes): the installation's block and this repository's
+// own record of a root applied with the service on. A proxied repository the
+// switch holds off — no record — keeps its mount and its accessor by design,
+// exactly as a repository the node does not admit, and its line is
 // information for the same reason.
 //
 // Only where the switch is on is a job still mounting bitbucket-token a job
 // applied before the flip: the next deploy of it would fail on a mount whose
 // accessor is gone, and the run would keep reaching the token the service is
 // supposed to hold. That is the warning.
-func doctorBitbucketDirect(ctx context.Context, lc *localcfg.Config, repo, provider, auth string, facts doctorRepoSecrets) []doctorCheck {
+func doctorBitbucketDirect(ctx context.Context, lc *localcfg.Config, repo, provider string, facts doctorRepoSecrets) []doctorCheck {
 	if provider != gitprov.KindBitbucket || lc.CredentialsService == nil {
 		return nil
 	}

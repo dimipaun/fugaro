@@ -197,22 +197,23 @@ func Validate(c *Config) []Problem {
 	// ships: every value but "" is refused here, naming itself, so a repository
 	// that tries the key gets this message and not a strict-parse unknown-field
 	// error. Nothing reads the field, so no value may reach a run. The lift
-	// replaces this branch with the closed-set shape check and leaves the auth
-	// rule below standing (docs/headroom-compression/spec.md §4).
+	// replaces this branch with the closed-set shape check and leaves the rule
+	// below standing (docs/headroom-compression/spec.md §4).
 	if c.Agent.Compression != "" {
 		add("agent.compression", "is not yet implemented: this Fugaro accepts only the empty value (off), and the context-compression proxy the key will name is refused until it ships")
 	}
-	// The proxy sits in front of api-key model calls only. oauth and vertex
-	// route their own way and are refused outright rather than run without the
-	// compression the repository asked for (design §4).
-	if c.Agent.Compression != "" && (c.Agent.Auth == "oauth" || c.Agent.Auth == "vertex") {
-		add("agent.compression", "cannot be combined with agent.auth: %s: the proxy is refused for that auth (docs/headroom-compression/spec.md §4)", c.Agent.Auth)
+	// The proxy sits in front of api-key model calls only; a Vertex run routes
+	// its calls its own way and is refused outright rather than run without the
+	// compression the repository asked for (design §4). A repository's auth is
+	// retired and a run from the default branch resolves to vertex, so this is
+	// the one mode left (R1).
+	if c.Agent.Compression != "" && c.Agent.Auth == DefaultAgentAuth {
+		add("agent.compression", "cannot be combined with a vertex run: the proxy is refused for a run that routes its calls that way (docs/headroom-compression/spec.md §4)")
 	}
 	ps = append(ps, validateAgentModels(c.Agent)...)
 	if c.ModelGrades != nil {
 		ps = append(ps, ValidateModelGrades(*c.ModelGrades, "model_grades")...)
 	}
-	ps = append(ps, validateCascadeFollowup(c.Agent, c.Followup)...)
 	ps = append(ps, validateBudget(c.Budget)...)
 	ps = append(ps, validateFollowup(c.Git.Provider, c.Followup)...)
 	if c.Rigor != nil {
@@ -751,27 +752,6 @@ func validateGovernance(p string, g *Governance) []Problem {
 	return ps
 }
 
-// validateCascadeFollowup reports the one thing followup.allow_public cannot
-// be beside: a cascade credential. AllowPublic lets a follow-up run on a
-// public repository (config.go's Followup.AllowPublic, read at
-// internal/runner/followup.go), where a commenter who can push branches can
-// steer the run's prompts — and what the cascade puts behind those prompts is
-// a shared subscription credential (docs/credentials-service, D130: the
-// refusal the held OAuth reviewer-stage plan carried over, its P6), so a run
-// there may be steered by someone who was never trusted with it. It is a
-// refusal rather than a warning for that reason: the whole point of an
-// opt-in for a residual risk this size is that the dangerous combinations are
-// hard refusals. The message names both ways out — the key to remove, and the
-// auths a run that needs public follow-ups may use.
-func validateCascadeFollowup(a Agent, f Followup) []Problem {
-	if a.Auth != AuthCascade || !f.AllowPublic {
-		return nil
-	}
-	return []Problem{{Path: "followup.allow_public", Message: fmt.Sprintf(
-		"cannot be true with agent.auth: %s: a follow-up on a public repository can be steered by anyone who can push a branch, and a cascade run's prompts are carried by a shared subscription credential, which only trusted work may reach (D130). Remove followup.allow_public (follow-ups stay on private repositories), or run this repository with agent.auth: api-key or vertex",
-		AuthCascade)}}
-}
-
 // CheckCascadeGateway refuses a cascade workflow whose budget leaves the
 // gateway off. A cascade run has no credential of its own — the gateway is
 // what carries its calls to the credentials service and accounts for them
@@ -797,13 +777,13 @@ func validateCascadeFollowup(a Agent, f Followup) []Problem {
 // ceiling enforces is a cascade workflow whose gateway is on, and refusing it
 // here would refuse a valid repository.
 //
-// Its callers hold the merge, because Validate holds one file and the run's
-// mode is a function of the layers above it: `fugaro validate`
-// (internal/cli/validate.go, cascadeProblems) is the author's side, and the
-// launch (internal/cli/run.go, cascadeLaunchRefusal) is the operator's — a
-// launch refuses a cascade run whose effective mode leaves the gateway off,
-// before the claim is taken and before anything is written, rather than
-// letting the job fail on it.
+// Its caller holds the merge, because Validate holds one file and the run's
+// mode is a function of the layers above it: the launch (internal/cli/run.go,
+// cascadeLaunchRefusal) refuses a cascade run whose effective mode leaves the
+// gateway off, before the claim is taken and before anything is written, rather
+// than letting the job fail on it. `fugaro validate` no longer asks this rule —
+// a repository has no auth mode to write, so a reader here has no cascade to
+// judge (R3).
 func CheckCascadeGateway(a Agent, mode string) []Problem {
 	if a.Auth != AuthCascade || mode == "" || policy.ValidMode(mode) {
 		return nil

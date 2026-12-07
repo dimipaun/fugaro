@@ -326,15 +326,13 @@ JSON
 }
 
 # write_config DIR STATE: `fugaro config show --json` in the states the check
-# has to tell apart. The default is a credential the gateway carries (the check
-# may launch); `no-gateway` is `agent.auth: oauth`, a run the bootstrap never
-# refuses for the vision gap; `unknown-layer` is the document saying the project
-# layer could not be read, so the resolved auth is not one the check may trust;
-# `unreadable` is a document the check cannot parse.
+# has to tell apart. The default is a document whose project layer was read (the
+# check may launch); `unknown-layer` is the document saying the project layer
+# could not be read, so the configuration the run resolves is not one the check
+# may trust; `unreadable` is a document the check cannot parse.
 write_config() { # write_config DIR STATE
-  local state=$2 auth=api-key unknown=false
+  local state=$2 unknown=false
   case "$state" in
-  no-gateway) auth=oauth ;;
   unknown-layer) unknown=true ;;
   esac
   if [ "$state" = "unreadable" ]; then
@@ -342,7 +340,7 @@ write_config() { # write_config DIR STATE
     return 0
   fi
   cat >"$1/json/config.json" <<JSON
-{"project_layer":null,"layer_unknown":$unknown,"values":[{"path":"agent.auth","value":"$auth","source":"repo"}],"notes":[]}
+{"project_layer":null,"layer_unknown":$unknown,"values":[{"path":"budget.mode","value":"enforce","source":"repo"}],"notes":[]}
 JSON
 }
 
@@ -706,11 +704,11 @@ test_a_coder_that_reads_images_itself_is_a_finding() {
 test_a_configuration_the_runs_gateway_refuses_is_not_measured() {
   # The failure the owner met: the run's own bootstrap refuses the MODELS before
   # it judges an image — a provider-served pin under a mode that does not
-  # enforce, or a run with no gateway (oauth) resolving observe whatever the
-  # budget says. `fugaro validate --json` runs that very predicate, so the check
-  # refuses to launch at once (exit 2), names the setting (budget.mode), where it
-  # lives and the one command that raises it, and never reads the run's refusal
-  # as the vision refusal.
+  # enforce, or a run whose calls do not go through the budget gateway, which
+  # resolves observe whatever the budget says. `fugaro validate --json` runs that
+  # very predicate, so the check refuses to launch at once (exit 2), names the
+  # setting (budget.mode), where it lives and the one command that raises it, and
+  # never reads the run's refusal as the vision refusal.
   local dir=$work/gateway
   prepare "$dir"
   write_validate "$dir" gateway-refused
@@ -719,7 +717,7 @@ test_a_configuration_the_runs_gateway_refuses_is_not_measured() {
   expect_contains "$out" "FACT gateway: FAIL" "a configuration the run's gateway refuses: the row"
   expect_contains "$out" "which needs budget.mode enforce" "a configuration the run's gateway refuses: the refusal it read"
   expect_contains "$out" "budget set --global --mode enforce" "a configuration the run's gateway refuses: the one command"
-  expect_contains "$out" "oauth is the one that carries none" "a configuration the run's gateway refuses: the gateway the mode cannot replace"
+  expect_contains "$out" "a model credential the installation's credentials service serves" "a configuration the run's gateway refuses: the gateway the mode cannot replace"
   expect_contains "$out" "FACT run-launched: FAIL" "a configuration the run's gateway refuses: the launch row is not reached"
   expect_contains "$err" "could NOT measure gateway" "a configuration the run's gateway refuses: the exit names the row"
   assert_no_run "$dir" "a configuration the run's gateway refuses"
@@ -759,27 +757,8 @@ test_a_validate_that_prints_an_unreadable_document_is_not_measured() {
   assert_no_cancel "$dir" "a validate document this check cannot read"
 }
 
-test_an_oauth_sandbox_the_vision_gap_never_reaches_is_not_measured() {
-  # The run's bootstrap judges an image only where the gateway carries its calls
-  # (checkImages runs after `if !gatewayOn()`): an `agent.auth: oauth`
-  # configuration has no gateway, so the run is never refused for the vision gap
-  # — it reaches a stage and spends, which is the one thing this check promises
-  # never to do. The credential is read first and the row refuses to launch.
-  local dir=$work/oauth
-  prepare "$dir"
-  write_config "$dir" no-gateway
-  run_check "$dir"
-  expect_status "$status" 2 "an oauth sandbox"
-  expect_contains "$out" "FACT gateway: FAIL" "an oauth sandbox: the row"
-  expect_contains "$out" "not a credential the budget gateway carries" "an oauth sandbox: what it found"
-  expect_contains "$out" "never refused for the vision gap" "an oauth sandbox: why it may not launch"
-  expect_contains "$err" "could NOT measure gateway" "an oauth sandbox: the exit names the row"
-  assert_no_run "$dir" "an oauth sandbox"
-  assert_no_cancel "$dir" "an oauth sandbox"
-}
-
 test_a_config_document_this_check_cannot_read_is_not_measured() {
-  # The credential decides whether the vision refusal is reachable at all, so a
+  # The project layer decides what configuration the run resolves, so a
   # `fugaro config show --json` document this check cannot read is a row it could
   # not measure: it may not launch a run whose ending it cannot place.
   local dir=$work/badconfig
@@ -795,9 +774,10 @@ test_a_config_document_this_check_cannot_read_is_not_measured() {
 }
 
 test_an_unreadable_project_layer_is_not_measured() {
-  # `config show --json` resolves `agent.auth` over the project layer, and its
-  # `layer_unknown` says the layer could not be read: the resolved credential is
-  # then not one the check may trust, and a wrong guess is a run that spends.
+  # `config show --json` resolves the run's configuration over the project layer,
+  # and its `layer_unknown` says the layer could not be read: the configuration
+  # the run resolves is then not one the check may trust, and a wrong guess is a
+  # run it cannot place.
   local dir=$work/unknownlayer
   prepare "$dir"
   write_config "$dir" unknown-layer
@@ -1247,7 +1227,6 @@ t test_a_coder_that_reads_images_itself_is_a_finding
 t test_a_configuration_the_runs_gateway_refuses_is_not_measured
 t test_a_validate_that_does_not_answer_is_not_measured
 t test_a_validate_that_prints_an_unreadable_document_is_not_measured
-t test_an_oauth_sandbox_the_vision_gap_never_reaches_is_not_measured
 t test_a_config_document_this_check_cannot_read_is_not_measured
 t test_an_unreadable_project_layer_is_not_measured
 t test_an_unpushed_fugaro_yaml_is_not_measured

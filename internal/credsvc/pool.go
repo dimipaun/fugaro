@@ -94,22 +94,20 @@ const craftNodeKeyPrefix = "crafts"
 // from the record the repository's own update wrote, and from the names of the
 // bundle's entries, which is all this service ever says about them (F27,
 // C1.13). The personal half's two name no credential at all — a class and the
-// command that fixes it (personal_workspace.go). The auth and the
-// account a call DECLARED are the caller's own text, so they reach this
-// sentence only through the closed set of agent auths and the shape an account
-// name has (ValidAuthMode, ValidAuthAccount): what is printed is a value this
-// contract already admitted, never an arbitrary string.
+// command that fixes it (personal_workspace.go). So what this sentence prints
+// is always a name one of those documents holds: a value this contract already
+// admitted, never an arbitrary string.
 type poolRefusal struct {
 	message string
 	// class is the wire error this refusal is answered as (server.go's cascade
 	// step). Empty is ErrorStateUnavailable, the class of a refusal about the
-	// CALL or about a document — the auth a call declared against the record,
-	// the crafts' own gaps, the personal half's switch — whose cause a run's
-	// halt cannot be told apart from a state that could not be read.
+	// CALL or about a document — the crafts' own gaps, the personal half's
+	// switch — whose cause a run's halt cannot be told apart from a state that
+	// could not be read.
 	//
 	// ErrorNoCandidateCredentials is set by the walks that narrowed a candidate
-	// LIST to nothing (the repository's own recorded auth): there the state WAS
-	// read, and what it says is that this call has no candidate at all. That is
+	// LIST to nothing: there the state WAS read, and what it says is that this
+	// call has no candidate at all. That is
 	// the answer the class exists for (wire.go's own words), and the tried list
 	// beside it is what names the credentials that were considered — the
 	// owner's installation of 2026-11-14 read a state_unavailable instead and

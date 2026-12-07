@@ -140,8 +140,8 @@ func TestRunFillsModelTokensSubscription(t *testing.T) {
 	if rec.Cost == nil {
 		t.Fatal("the run recorded no cost")
 	}
-	if rec.Cost.ModelBasis != runstore.BasisSubscription {
-		t.Fatalf("model_basis = %q, want the subscription's", rec.Cost.ModelBasis)
+	if rec.Cost.ModelBasis != runstore.BasisAPIList {
+		t.Fatalf("model_basis = %q, want the list-price one every new record takes (RA14)", rec.Cost.ModelBasis)
 	}
 	want := map[string]runstore.ModelTokenCounts{
 		sonnet: {Input: 1000, Output: 300, CacheRead: 250, CacheWrite5m: 700},

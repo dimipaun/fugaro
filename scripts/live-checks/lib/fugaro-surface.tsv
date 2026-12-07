@@ -358,6 +358,7 @@ flag	accounts pool ls	value		--config
 flag	accounts pool ls	value		--gcp-project
 flag	accounts pool ls	value		--project
 flag	accounts pool ls	value		--region
+flag	accounts pool ls	value		--repo
 flag	accounts pool rm	bool	-h	--help
 flag	accounts pool rm	value		--layer
 flag	accounts pool rm-member	bool		--json
@@ -902,6 +903,7 @@ flag	orchestrator patch	value		--name
 flag	orchestrator patch	value		--project
 flag	orchestrator patch	value		--region
 flag	orchestrator patch	value	-f	--file
+flag	orchestrator run	bool		--all
 flag	orchestrator run	bool		--decide
 flag	orchestrator run	bool		--once
 flag	orchestrator run	bool	-h	--help

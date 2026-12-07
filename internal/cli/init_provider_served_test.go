@@ -10,6 +10,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/routing"
 	"github.com/dimipaun/fugaro/internal/task"
 )
 
@@ -329,3 +330,96 @@ func TestProviderEntriesSinceIsTheLoaderThisTreeBuilds(t *testing.T) {
 // D3009). It is spelled once, here, and every arm below asks the vocabulary
 // about it rather than comparing to a literal.
 const providerServedOffWord = "off"
+
+// TestTheRecordFollowsTheRoutingTableChain pins the door's switch after RA7:
+// the record and the bundle's readiness decide on the routing table's chain arm
+// (infra.CredentialsServiceServesChains), where the release-1 bridge they
+// replaced answered false for every resolved checkout — the retired key is
+// dropped by the time a document is read, so no repository was ever recorded
+// served and a provider-key mount was never dropped. A chain-served repository
+// now records the fact true and its provider key leaves the job, so the three
+// arms below hold that: a table that admits the repository records true, one
+// that admits none records false, and a bundle without the App key answers the
+// readiness reading false with the reason that names it.
+//
+// Mutation (make the record the installed fact alone — line 840 as
+// `serves := installed`, or line 611 as `served := lc.CredentialsService !=
+// nil`): arm 1 records true where no chain admits the repository, or arm 2
+// records true where the table admits a different one, and both fail here.
+func TestTheRecordFollowsTheRoutingTableChain(t *testing.T) {
+	theLoaderReadsProviderEntries(t)
+	admits := routing.Table{{Match: "*", Chain: []routing.Source{
+		{Kind: routing.KindAnthropic, Admit: []string{providerServedRepo}},
+	}}}
+	admitsAnother := routing.Table{{Match: "*", Chain: []routing.Source{
+		{Kind: routing.KindAnthropic, Admit: []string{"acme/other"}},
+	}}}
+	cfg, problems := config.Parse([]byte(checkoutYAML("github", config.DefaultAgentAuth, "aurora", "")))
+	if cfg == nil {
+		t.Fatalf("the fixture's fugaro.yaml does not parse: %v", problems)
+	}
+	// The bundle's own key for this repository's provider entry: keyed by the
+	// repository's digest AT ITS GIT PROVIDER (task.Slug), which is github here
+	// and not the bitbucket slug providerEntry builds.
+	ghSlug, err := task.Slug(cfg.Git.Provider, providerServedRepo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ghEntry, err := credsvc.RepoCredentialKey(ghSlug, providerServedProvider)
+	if err != nil {
+		t.Fatalf("credsvc.RepoCredentialKey(%s, %s): %v", ghSlug, providerServedProvider, err)
+	}
+
+	// Arm 1: a chain admits the repository and the bundle holds what its run
+	// would ask the service for — the App key a GitHub run mints with and the
+	// provider entry the reading counts — so the fact is recorded true.
+	r := providerServedRig(t, "", providerServedProviders,
+		providerServedBundle(t, config.GitHubAppKeySecret, ghEntry))
+	credentialsGitHubRepo(t, r)
+	e := rigEngine(t, r.initRig, &initOptions{yes: true})
+	e.lc.ModelRouting = admits
+	if got := providerServedDoor(t, e, cfg, providerServedPolicy(), config.BudgetObserve); got.ProviderKeysServed == nil || !*got.ProviderKeysServed {
+		t.Errorf("a chain the table admits the repository to recorded ProviderKeysServed %v, want true: the switch is the chain arm now (infra.CredentialsServiceServesChains) and the bundle holds the key and the entry, so the job's provider key leaves it (R12)", got.ProviderKeysServed)
+	}
+
+	// Arm 2: the table admits another repository, so the service serves this one
+	// nothing and the fact is false — the value the record always wrote before
+	// RA7, which must stay the answer for a repository no chain admits.
+	r2 := providerServedRig(t, "", providerServedProviders,
+		providerServedBundle(t, config.GitHubAppKeySecret, ghEntry))
+	credentialsGitHubRepo(t, r2)
+	e2 := rigEngine(t, r2.initRig, &initOptions{yes: true})
+	e2.lc.ModelRouting = admitsAnother
+	if got := providerServedDoor(t, e2, cfg, providerServedPolicy(), config.BudgetObserve); got.ProviderKeysServed == nil || *got.ProviderKeysServed {
+		t.Errorf("a table that admits no chain of the repository recorded ProviderKeysServed %v, want false: no chain of it serves this repository, so its job keeps the key it mounts", got.ProviderKeysServed)
+	}
+	// Arm 2b: the bundle's own readiness takes the chain's answer too — the same
+	// repository, whose bundle holds everything a run would ask for, is still
+	// not ready, because no chain of the table serves it.
+	readyNoChain, _, _ := e2.r.credentialsBundleServes(t.Context(),
+		credentialsServiceProbe(e2.lc, switchOutputs()), providerServedPolicy(),
+		providerServedRepo, "", nil, cfg.Git.Provider)
+	if readyNoChain {
+		t.Errorf("the reading answered ready for a repository no chain of the table admits: its served arm is the chain's (infra.CredentialsServiceServesChains), so a repository the table does not serve is never reported ready")
+	}
+
+	// Arm 3: the App key the readiness half needs is absent, so the reading is
+	// not ready and its third answer names what is missing.
+	r3 := providerServedRig(t, "", providerServedProviders,
+		providerServedBundle(t, ghEntry))
+	credentialsGitHubRepo(t, r3)
+	e3 := rigEngine(t, r3.initRig, &initOptions{yes: true})
+	e3.lc.ModelRouting = admits
+	ready, record, why := e3.r.credentialsBundleServes(t.Context(),
+		credentialsServiceProbe(e3.lc, switchOutputs()), providerServedPolicy(),
+		providerServedRepo, "", nil, cfg.Git.Provider)
+	if !record {
+		t.Fatalf("the bundle was read but the reading answered record=false: %q", why)
+	}
+	if ready {
+		t.Errorf("a bundle holding no App key answered ready, want false: a GitHub run mints its installation token there and opens the provider keyless, so its job keeps the App key's mount (F29)")
+	}
+	if !strings.Contains(why, "GitHub App key") {
+		t.Errorf("the reading answered why = %q, want the App key named: the person reads the cause of the mount that stayed", why)
+	}
+}
