@@ -359,6 +359,22 @@ def job_doc(repo):
                 "serviceAccountName": account(repo)}}}}}}
 
 
+def prefix_overlap_job_doc(repo):
+    """A job of ANOTHER repository of the installation whose readable name merely
+    EXTENDS this one's (`edgeappinc/fugarosandbox` and
+    `edgeappinc/fugarosandbox-2`), carrying that repository's slug as its
+    `fugaro_repo` label and no FUGARO_REMOTE: nothing but the label could attach
+    it to a repository, so a reader that matched on the readable prefix alone
+    would read it as this repository's own job."""
+    readable = "%s-2-0123456789abcdef" % repo.lower().replace("/", "-")
+    return {"apiVersion": "run.googleapis.com/v1", "kind": "Job",
+            "metadata": {"name": readable, "labels": {"fugaro_repo": readable},
+                         "updateTime": "2026-11-17T09:00:00.000000Z"},
+            "spec": {"template": {"spec": {"template": {"spec": {
+                "containers": [{"name": "workflow", "env": []}],
+                "serviceAccountName": account(repo)}}}}}}
+
+
 def shared_job_doc():
     """The installation's shared profile job (docs/job-model/, ProfileJobName):
     `fugaro-p-<profile>-<entry>-<hash>`, labelled `fugaro_profile`/`fugaro_entry`
@@ -417,6 +433,11 @@ elif sub == ("run", "jobs", "list"):
         # repository is in the list, so no job carries anyone's `fugaro_repo`
         # label and no job carries a repository's remote.
         docs = [shared_job_doc()]
+    elif mode == "prefix-overlap-label":
+        # The prefix-overlapping repositories' jobs FIRST, so a reader matching
+        # on the readable prefix alone would read one of them as the job of the
+        # repository under test.
+        docs = [prefix_overlap_job_doc(r) for r in repos] + [job_doc(r) for r in repos]
     else:
         docs = [job_doc(r) for r in repos]
     print(json.dumps(docs))
@@ -970,6 +991,22 @@ test_a_label_that_disagrees_where_the_remote_cannot_be_read_is_a_failure() {
   expect_contains "$out" "writes 'fugaro_repo: edgeappinc-fugarosandbox-ffffffffffffffff'" "wrong label, no remote: the label it read"
 }
 
+# A job of ANOTHER repository whose readable name merely EXTENDS this one's is
+# not this repository's job, whatever its label begins with:
+# `edgeappinc/fugarosandbox` and `edgeappinc/fugarosandbox-2` share a prefix, and
+# reading the second's job as the first's would FAIL the first's slug row and
+# read the second repository's jobs as this one's.
+test_a_job_of_a_prefix_overlapping_repository_is_not_this_one() {
+  local dir=$work/prefixoverlap
+  prepare "$dir"
+  run194 "$dir" FAKE_GCLOUD_MODE=prefix-overlap-label
+  expect_status "$status" 0 "prefix overlap: the verdict"
+  expect_contains "$out" "FACT slug: PASS" "prefix overlap: the row"
+  expect_contains "$out" "what a job of the repository writes as its 'fugaro_repo' label" "prefix overlap: the label read is the repository's own"
+  expect_absent "$out" "fugarosandbox-2-0123456789abcdef" "prefix overlap: the other repository's label is in no row"
+  expect_absent "$out" "FAIL" "prefix overlap: the other repository's job was not read as this one's"
+}
+
 # The record is READ and never written, and it is read at the key `fugaro update
 # --repo` wrote it under — the repository's own SLUG, which is the `fugaro_repo`
 # label of its jobs — never at a path spelled out of the repository's name. (The
@@ -1399,6 +1436,7 @@ t test_a_job_list_that_could_not_be_read_leaves_the_rows_that_need_it_unmeasured
 t test_a_job_carrying_no_repo_label_leaves_every_row_measured
 t test_a_job_label_that_is_not_the_derived_slug_is_a_failure
 t test_a_label_that_disagrees_where_the_remote_cannot_be_read_is_a_failure
+t test_a_job_of_a_prefix_overlapping_repository_is_not_this_one
 t test_the_record_is_never_read_at_a_name_shaped_path
 t test_a_second_repository_with_no_job_of_its_own_is_read_by_its_slug
 t test_the_slugs_survive_a_status_that_exits_nonzero

@@ -510,14 +510,16 @@ def jobs_of(path, repo, slug=""):
     could not read — matches nothing by label: the repository's own jobs are the
     ones whose FUGARO_REMOTE names it.
 
-    A job whose label carries the READABLE PART of that slug is the repository's
-    own even where its FUGARO_REMOTE is missing or written in a form this reader
-    does not match: the label is the installation's own statement about which
-    repository a job serves, and a job of the repository whose remote cannot be
-    read is the one job the slug row's cross-check could otherwise never reach —
-    a mismatch on it would go unreported. The readable part is cut out of the
-    slug the installation answered with, not spelled out of the repository's
-    name, so a job of ANOTHER repository in the list is still not matched."""
+    A job whose label is the readable part of that slug, a `-` and exactly 16 hex
+    is the repository's own even where its FUGARO_REMOTE is missing or written in
+    a form this reader does not match: the label is the installation's own
+    statement about which repository a job serves, and a job of the repository
+    whose remote cannot be read is the one job the slug row's cross-check could
+    otherwise never reach — a mismatch on it would go unreported. The readable
+    part is cut out of the slug the installation answered with, not spelled out of
+    the repository's name, and the tail must be exactly the 16 hex: a readable
+    part that merely EXTENDS this one (`acme-app` and `acme-app-web`) is another
+    repository, and its job is not matched here."""
     stem = slug.rsplit("-", 1)[0] if re.fullmatch(r"[a-z0-9][a-z0-9-]*-[0-9a-f]{16}", slug or "") else ""
     out = []
     for job in load(path) or []:
@@ -531,7 +533,9 @@ def jobs_of(path, repo, slug=""):
         account = (spec.get("serviceAccountName") if isinstance(spec, dict) else "") or ""
         labels = (job.get("metadata") or {}).get("labels") or {}
         label = labels.get("fugaro_repo") or ""
-        owns = bool(slug) and (label == slug or (bool(stem) and label.startswith(stem + "-")))
+        by_label = bool(stem) and label.startswith(stem + "-") \
+            and re.fullmatch(r"[0-9a-f]{16}", label[len(stem) + 1:]) is not None
+        owns = bool(slug) and (label == slug or by_label)
         shared = bool(labels.get("fugaro_profile")) and not label
         remote = ""
         for c in containers:
