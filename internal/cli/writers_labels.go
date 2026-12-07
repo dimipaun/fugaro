@@ -132,7 +132,7 @@ const (
 	// routing table. `fugaro update`'s migration writes a project's first table
 	// (MG2), `fugaro routing set` edits one after that (RT5), and
 	// `fugaro models add` writes the entry that routes the model it just added.
-	reasonModelRouting = "a key of the local config's `model_routing` block: `fugaro update`'s migration writes a project's first table (MG2), `fugaro routing set` edits one after that (RT5), and `fugaro models add` writes the entry that routes the model it added"
+	reasonModelRouting = "a key of the local config's `model_routing` block: `fugaro update`'s migration writes a table, and `routing set`/`models add` edit one"
 
 	// IM7 of docs/job-model/: the workflow-to-entry map. `fugaro update`'s
 	// migration writes it, one entry per workflow that carries an image
