@@ -483,6 +483,46 @@ func TestListByUpdatedAfter(t *testing.T) {
 	}
 }
 
+// TestListByStateAndUpdatedAfter: `runs ls --state` asked for a window is one
+// range query, the same shape the window read has without the state. The
+// composite index a state is read with carries the sort key after the state
+// (`status_updated_at`, `slug_status_updated_at`, contract-index.md), so the
+// pair is a filter the index serves: the state keeps the query to the runs that
+// ended in it and the window to the entries updated since a moment, so a long
+// history older than either is not read at all.
+func TestListByStateAndUpdatedAfter(t *testing.T) {
+	f := newIndexFixture(t)
+	f.fs.BuildIndexes()
+	// Four hundred runs of the state, all older than the window: no read of it
+	// may touch them.
+	old := indexAt(0, 0).Add(-time.Hour)
+	for i := 0; i < 400; i++ {
+		at := old.Add(-time.Duration(i+1) * time.Minute)
+		f.seed(Entry{
+			RunID: at.Format("20060102-150405") + "-aaaa", Slug: pageSlug,
+			UpdatedAt: at, Status: runstore.StatusFailed,
+		})
+	}
+	f.seed(Entry{RunID: runMid, Slug: pageSlug, UpdatedAt: indexAt(9, 0), Status: runstore.StatusSucceeded})
+	f.seed(Entry{RunID: runTieLow, Slug: pageSlug, UpdatedAt: indexAt(10, 0), Status: runstore.StatusFailed})
+	f.seed(Entry{RunID: runNewest, Slug: pageSlug, UpdatedAt: indexAt(11, 0), Status: runstore.StatusSucceeded})
+	f.seed(Entry{RunID: runOldest, Slug: otherSlug, UpdatedAt: indexAt(8, 0), Status: runstore.StatusCancelled})
+
+	bound := indexAt(8, 0)
+	before := planIndexCount(f)
+	page := f.list(Filter{Slugs: []string{pageSlug}, States: []runstore.Status{runstore.StatusFailed}, UpdatedAfter: bound})
+	if got, want := ids(page), []string{runTieLow}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("a repository's failed runs in the window = %v, want %v", got, want)
+	}
+	if n := planIndexCount(f) - before; n != 1 {
+		t.Fatalf("the state's window cost %d queries over 400 older runs, want 1", n)
+	}
+	if got, want := ids(f.list(Filter{States: []runstore.Status{runstore.StatusCancelled}, UpdatedAfter: bound})),
+		[]string{runOldest}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("every repository's cancelled runs in the window = %v, want %v", got, want)
+	}
+}
+
 // TestPlanPrefixExcludesSiblingPlan: a plan whose id begins with another's
 // ("plan-ab" against "plan-a") is not that plan's, and the range never reaches
 // it -- its tasks are "plan-ab/<task>", above the range's upper bound.

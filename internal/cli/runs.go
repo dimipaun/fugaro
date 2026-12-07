@@ -148,6 +148,11 @@ type lsFilter struct {
 	// note is a note, never a different set of runs (RL3's acceptance, which
 	// keeps those callers on the index).
 	indexNote bool
+	// prIndexed is where a --pr read reports that a pull request's index
+	// answered it, so the slow-listing note says what the listing read rather
+	// than naming the window it did not walk (runs_pr.go). It is the listing's
+	// own and nil for every other reader.
+	prIndexed *bool
 }
 
 // lsRef names one run a listing means to read.
@@ -484,6 +489,12 @@ func runLs(cmd *cobra.Command, o *lsOptions) error {
 	defer env.Close()
 
 	f := lsFilter{batch: o.batch, state: o.state, debt: o.debt, pr: o.pr, warn: cmd.ErrOrStderr(), noCache: o.noCache, indexNote: true}
+	// A --pr listing reports back whether a pull request's index answered it,
+	// for the slow-listing note below (lsFilter.prIndexed).
+	var prIndexed bool
+	if o.pr != 0 {
+		f.prIndexed = &prIndexed
+	}
 	if prSet && o.repo == "" && len(env.lc.Repos) != 1 {
 		return userErr("runs ls --pr needs --repo: the local config lists %d repositories", len(env.lc.Repos))
 	}
@@ -547,7 +558,7 @@ func runLs(cmd *cobra.Command, o *lsOptions) error {
 		if err != nil {
 			return err
 		}
-		noteSlowListing(cmd.ErrOrStderr(), read, time.Since(started))
+		noteSlowListing(cmd.ErrOrStderr(), read, o, prIndexed, time.Since(started))
 		if !o.watch || allSettled(read.rows) {
 			return nil
 		}
@@ -1036,23 +1047,30 @@ func indexAnswers(p runindex.Page) bool {
 // (D3203) -- a listing bounded by --since, --mine or --batch, and every listing
 // that prints a page of one of them (--limit, --after, --stream).
 //
-// The flags below keep the window read, and each for its own reason: --state
-// and --debt filter on facts no entry carries (the state a pull request has,
-// which is read from every run of it, and the debt mark, which is in the task),
+// The flags below keep the window read, and each for its own reason: --debt
+// filters on a fact no entry carries (the debt mark, which is in the task),
 // --group-by reads a whole window rather than a page of one, and --watch
 // redraws until every run it read has settled, which a page of an index is not
-// a reading of. Their rows are the rows they always were.
+// a reading of. A --state listing is the index's only for the words an entry
+// carries and when nothing else narrows it (below); every other state -- the
+// state a pull request has, which is read from every run of it, and the words a
+// run derived rather than recorded -- reads the window. Their rows are the rows
+// they always were.
 func indexListing(o *lsOptions) bool {
 	if o.watch || o.debt || o.groupBy != "" || o.pr != 0 {
 		return false
 	}
 	if o.state != "" {
-		// A state listing is a page of the index only when the word names a
-		// run's own status and nothing asks for a page of it: --limit and
-		// --after order by the window's key (the run id), and a page of a
-		// state the index serves is ordered by the index's sort key, so the
-		// two would print different runs (readIndex).
-		return indexState(o.state) && o.after == "" && o.limit == 0
+		// A state listing is the index's only when the word names a run's own
+		// status, nothing asks for a page of it, and nothing else narrows it:
+		// --limit and --after order by the window's key (the run id), and the
+		// index serves a state by its sort key, so the two would print
+		// different runs (readIndex); --mine and --batch are a second equality
+		// the index refuses beside a state (checkFilter), and a listing that
+		// sent it would print a line blaming a healthy index for a question it
+		// does not serve. Those read the window, and their rows are the rows
+		// they always were.
+		return indexState(o.state) && o.after == "" && o.limit == 0 && !o.mine && o.batch == ""
 	}
 	return true
 }
@@ -1153,15 +1171,25 @@ func readListing(ctx context.Context, env *cloudEnv, gate accessRowGate, f lsFil
 const lsSlowNote = 10 * time.Second
 
 // noteSlowListing says, in one line and only when a listing took longer than
-// lsSlowNote, what it read -- the run index or the runs bucket's window -- and
-// how many runs, so a slow answer explains itself rather than just being slow.
-func noteSlowListing(w io.Writer, read lsRead, took time.Duration) {
+// lsSlowNote, what it read and how many runs, so a slow answer explains itself
+// rather than just being slow.
+//
+// What it read is the listing's own and not a guess: the run index, when the
+// page came from it (read.index); the pull request's index and the last day's
+// runs, when a --pr read had an index to read (prIndexed); and the runs
+// bucket's window for everything else, a --pr read with no index for the pull
+// request among them, which scans the window exactly as it did before an index
+// existed (runs_pr.go).
+func noteSlowListing(w io.Writer, read lsRead, o *lsOptions, prIndexed bool, took time.Duration) {
 	if took <= lsSlowNote {
 		return
 	}
 	where := "the runs bucket's window"
-	if read.index != nil {
+	switch {
+	case read.index != nil:
 		where = "the run index"
+	case o.pr != 0 && prIndexed:
+		where = "the pull request's index and the last day's runs"
 	}
 	lsNotef(w, "note: runs ls read %s: %d runs in %s\n", where, len(read.rows), took.Round(time.Second))
 }
@@ -1230,25 +1258,27 @@ func lsNotef(w io.Writer, format string, args ...any) {
 func readIndex(ctx context.Context, env *cloudEnv, idx runindex.Reader, f lsFilter, o *lsOptions, sinceSet, limitSet bool, now time.Time) (lsRead, bool) {
 	// A state listing the index serves (indexListing) is asked for by the
 	// state, one equality the index's own composite index carries
-	// (contract-index.md), and never by a window: the window's order is the
-	// run id, which no state row the index keeps is sorted by, so the window
-	// is applied to the entries below, by the run's own id. That is what makes
-	// --state paused read the paused runs and not every run of the window.
+	// (contract-index.md), and by the window the listing was asked for.
 	//
-	// The page is bounded the way the default listing bounds its own: a
-	// composite index serves a state in the index's sort order and not the
-	// window's, so a question with no limit would walk every entry of that
-	// state over all of history -- which is the read this path exists to
-	// remove. lsIndexPage entries is the newest of them by updated_at, the
-	// same newest-N a listing that bounds nothing asks for (D3203).
+	// The window is the run's own start and no composite index the index
+	// carries orders a state by the run id, so it is asked for as the sort
+	// key's own range: every run of that state updated since the window began.
+	// That is a superset of the window and never a subset -- a run that started
+	// inside it was updated inside it too (a record is written when the run
+	// ends) -- so the listing holds every run of the state the window does, and
+	// the older runs the range still reaches are dropped below, by the run's
+	// own id. The figure beside the page is those rows, which is what a window
+	// scan of the same question totals (D818): a state listing is every run of
+	// that state in the window, never a page of them (a page would answer 50 of
+	// a week's thousand successes and call its own a total).
 	byState := indexState(o.state)
 	bounded := sinceSet || f.mine != "" || f.batch != "" || byState
 	filter := runindex.Filter{Slugs: f.slugs, Since: f.since, Mine: f.mine, Batch: f.batch, After: o.after}
 	if byState {
 		filter.States = []runstore.Status{runstore.Status(o.state)}
 		filter.Since = time.Time{}
+		filter.UpdatedAfter = f.since
 		filter.After = ""
-		filter.Limit = lsIndexPage
 	}
 	if !bounded {
 		// The listing that bounds nothing is the newest lsIndexPage by the
@@ -1275,10 +1305,11 @@ func readIndex(ctx context.Context, env *cloudEnv, idx runindex.Reader, f lsFilt
 		return lsRead{}, false
 	}
 	if byState {
-		// The window is the run's own id, which is where a windowed read stops
-		// (runstore.ListRunIDs), and the index serves a state by its sort key
-		// and not by that id, so the window is applied here: the listing then
-		// holds the same runs a scan of the window holds.
+		// The range above reaches every run of the state updated since the
+		// window began, which holds an older run whose record a fold touched
+		// and the run's start is what --since means (runstore.ListRunIDs), so
+		// the window is applied here too: the listing then holds the same runs
+		// a scan of the window holds.
 		entries = slices.DeleteFunc(entries, func(e runindex.Entry) bool {
 			return !inWindow(lsRef{e.Slug, e.RunID}, f.since)
 		})

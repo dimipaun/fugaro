@@ -89,6 +89,11 @@ func newStateIndexRigShape(t *testing.T, at time.Time, history, paused, running 
 	t.Helper()
 	f := newCloudFixture(t)
 	fs := gcpfake.NewFirestore(t)
+	// The installation has been through `fugaro update`, so its composite
+	// indexes are there: a state's window is a range beside an equality, and
+	// Firestore refuses that query until the index a state is read with exists
+	// (status_updated_at, contract-index.md).
+	fs.BuildIndexes()
 	// The installation's own index: a Firestore at endpoints.firestore and the
 	// Firebase project it lives in, as every read of the index is opened
 	// (openRunIndex, runindex_wire.go).
@@ -242,32 +247,37 @@ func TestStateAndPRReadTheIndex(t *testing.T) {
 	}
 }
 
-// TestStateListingIsBoundedToAPage: a state is served by its composite index
-// in the index's sort order and not the window's, so the question carries the
-// page's own bound (lsIndexPage). A question with no limit would walk every
-// entry of that state over all of history -- the read this path exists to
-// remove -- so a window holding more paused runs than a page must answer with a
-// page and not with all of them.
+// TestStateListingHoldsTheWholeWindow: a state listing the index answers is
+// every run of that state in the window and not a page of them. The index
+// serves a state by its sort key and not the window's run id, so the window
+// comes in as the sort key's own range (UpdatedAfter) -- a superset of the
+// window -- and the listing holds the same runs a scan does, however many.
 //
-// The rows are the newest lsIndexPage by the index's key, and the assertion is
-// the count: the whole window's paused runs would be the stateIndexBoundedPaused
-// the rig seeded.
-func TestStateListingIsBoundedToAPage(t *testing.T) {
+// The rig seeds more paused runs than one page of the default listing
+// (lsIndexPage), and the assertion is that all of them are listed: a state
+// listing that answered with the newest page would silently under-report every
+// state a week holds more than 50 of, and its total would be that page's.
+func TestStateListingHoldsTheWholeWindow(t *testing.T) {
 	defer func(old func() time.Time) { lsNow = old }(lsNow)
 	at := time.Now().UTC().Truncate(time.Second)
 	lsNow = func() time.Time { return at }
 	const paused = lsIndexPage * 2
-	rig := newStateIndexRigShape(t, at, paused+stateIndexRunning, paused, stateIndexRunning)
+	rig := newStateIndexRigShape(t, at, stateIndexHistory, paused, stateIndexRunning)
 
 	got, reads, _ := rig.run(t, "--state", string(runstore.StatusPaused))
 	t.Logf("--state paused: %d rows for %d paused runs in the window, %d objects read",
 		len(got.Runs), paused, reads)
-	if len(got.Runs) != lsIndexPage {
-		t.Errorf("--state paused listed %d rows of %d paused runs, want the page's %d: a state query with no limit walks every entry of that state over all of history",
-			len(got.Runs), paused, lsIndexPage)
+	if len(got.Runs) != paused {
+		t.Errorf("--state paused listed %d rows of %d paused runs in the window, want all of them: a state listing is every run of that state the window holds, never a page",
+			len(got.Runs), paused)
 	}
-	if reads > lsIndexPage*5 {
-		t.Errorf("--state paused read %d objects for a page of %d rows: the index answers with the page it names, three objects a run",
-			reads, lsIndexPage)
+	// The read is bounded by the runs of that state, not by the window: the
+	// window's 600 runs would be three times this cap.
+	if reads > paused*5 {
+		t.Errorf("--state paused read %d objects for %d rows: the index names the runs of the state, three objects a run, never the %d-run window",
+			reads, paused, stateIndexHistory)
+	}
+	if scan := scanState(t, rig.f, string(runstore.StatusPaused)); jsonRows(t, got.Runs) != jsonRows(t, scan) {
+		t.Errorf("--state paused = %s, the scan's rows are %s", jsonRows(t, got.Runs), jsonRows(t, scan))
 	}
 }
