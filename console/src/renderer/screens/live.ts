@@ -62,7 +62,7 @@ import type { RigorView } from '../../shared/rigor'
 import { isMarkerText, sanitizeText } from '../../shared/sanitize'
 import { displayRuns, shortRun } from '../../shared/shortid'
 import type { RunRef } from '../../shared/shortid'
-import { PAUSED_STATUS, authModeOf } from '../../shared/schema'
+import { PAUSED_STATUS } from '../../shared/schema'
 import type { BurnView, FinishedView, KillView, LiveDocument, RunsListRow, RunView, TotalsView } from '../../shared/schema'
 import { putReading, putText } from '../app'
 import type { ElementLike } from '../app'
@@ -1990,8 +1990,8 @@ function killBanner(factory: ScreenFactory, kill: KillView): ScreenElement {
  * **`n/a` and never an empty cell.** A missing model is not a model that ran for
  * nothing: the cell says the question was asked and could not be answered -- the
  * mark, with the reason in the `title` -- where an empty span would say nothing
- * at all (design section 6.1 rule 1). Nothing here is invented: `models` and
- * `auth` are the two fields the frame carries. */
+ * at all (design section 6.1 rule 1). Nothing here is invented: `models` is the
+ * field the frame carries. */
 function putActor(element: ScreenElement, raw: string, field: string): void {
   if (raw === '') {
     // **The mark and its reason are written by `putAbsent` rather than through
@@ -2264,13 +2264,6 @@ function runRow(factory: ScreenFactory, row: LiveRunRow, ending: string): Screen
 
   const actors = cell(element, factory, 'td', 'live-run-coder')
   putActor(cell(actors, factory, 'span', 'live-run-models'), row.models, 'runs[].models')
-  // **A run with no auth mode draws no auth mode.** Since D3070 the CLI writes
-  // `-` under `auth` for one, and the mark is not a mode: `n/a` here would be the
-  // console reporting a question the feed answered, and drawing the `-` itself
-  // would put the CLI's placeholder on the screen as if it were a word about the
-  // run. So the cell is not drawn at all (`authModeOf`).
-  const auth = authModeOf(row.auth)
-  if (auth !== null) putActor(cell(actors, factory, 'span', 'live-run-auth'), auth, 'runs[].auth')
 
   numberCell(element, factory, 'td', row.spend, 'usd', 'live-run-spend')
   // The age is a **span**, not a count of seconds: `duration` is the unit a
