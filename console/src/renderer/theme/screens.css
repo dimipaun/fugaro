@@ -464,7 +464,6 @@ tr.live-run-stuck .live-run-flag {
 span.live-run-stage,
 span.live-run-round,
 span.live-run-models,
-span.live-run-auth,
 span.live-run-contradiction {
   color: var(--text-muted);
   font-size: var(--font-size-xs);
@@ -2147,7 +2146,6 @@ p.graph-empty {
   span.live-run-stage,
   span.live-run-round,
   span.live-run-models,
-  span.live-run-auth,
   span.live-run-contradiction,
   span.live-run-mode,
   div.run-rigor,
