@@ -13,6 +13,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/followup"
 	"github.com/dimipaun/fugaro/internal/policy"
 	"github.com/dimipaun/fugaro/internal/runmsg"
+	"github.com/dimipaun/fugaro/internal/runstore"
 )
 
 // This file is the runner's side of a message that stops a coder stage where
@@ -270,20 +271,36 @@ func (r *run) wrapUpLimit() time.Duration {
 	return wrapUpBound
 }
 
-// flaggedPending reports the first message waiting for a coder stage that asks
-// to stop one, and whether there is one.
-func (r *run) flaggedPending() (runmsg.Message, bool) {
+// pendingMessage is the first message waiting for a coder stage that match
+// accepts, and whether there is one.
+func (r *run) pendingMessage(match func(runmsg.Message) bool) (runmsg.Message, bool) {
 	if !r.msgs.on {
 		return runmsg.Message{}, false
 	}
 	r.msgs.mu.Lock()
 	defer r.msgs.mu.Unlock()
 	for _, m := range r.msgs.pending {
-		if yieldFlag(m) != "" {
+		if match(m) {
 			return m, true
 		}
 	}
 	return runmsg.Message{}, false
+}
+
+// flaggedPending reports the first message waiting for a coder stage that asks
+// to stop one, and whether there is one.
+func (r *run) flaggedPending() (runmsg.Message, bool) {
+	return r.pendingMessage(func(m runmsg.Message) bool { return yieldFlag(m) != "" })
+}
+
+// pausePending reports whether a message asking the run to suspend itself is
+// waiting for an answer. It is asked of the queue itself and not of the first
+// flagged message: a `now` sent before the pause must not hide the ask.
+func (r *run) pausePending() bool {
+	_, ok := r.pendingMessage(func(m runmsg.Message) bool {
+		return slices.Contains(m.Flags, runmsg.FlagPause)
+	})
+	return ok
 }
 
 // yieldFlag is the flag of a message that asks to stop a coder stage: wrap_up
@@ -291,6 +308,11 @@ func (r *run) flaggedPending() (runmsg.Message, bool) {
 // the two readings — else now, else "".
 func yieldFlag(m runmsg.Message) string {
 	switch {
+	case slices.Contains(m.Flags, runmsg.FlagPause):
+		// The launcher's own ask comes first: a pause suspends the run, so a
+		// message that carries it beside a wrap-up or a now is read as the
+		// pause, which is the strongest of the three (runmsg.FlagPause).
+		return runmsg.FlagPause
 	case slices.Contains(m.Flags, runmsg.FlagWrapUp):
 		return runmsg.FlagWrapUp
 	case slices.Contains(m.Flags, runmsg.FlagNow):
@@ -513,9 +535,118 @@ func yieldRecoverable(prev func(error) bool) func(error) bool {
 // request the stage is resumed with, or reports that the coder stage ends here
 // — rule 3's wrap-up turn, whose ending is the stage's own success (D2946), or
 // a stop the stage has no budget left to resume under (yieldBudgetFloor).
-func (r *run) yieldStopped(name string, res agent.Result, req *agent.Request, opts stageOpts, ys *yieldStage) (agent.Request, bool) {
+// yieldPauseStop is what the record says about a message that asked the run to
+// pause: the ask reached the runner and did its whole work, which is the run
+// suspending itself. It is the stop's own reason and not a failure.
+const yieldPauseStop = "the run suspended itself"
+
+// pauseStopped reports whether a message asking the run to suspend itself is
+// waiting, and takes those messages out of the queue with the stop's reason.
+// The launcher's own pause (contract-pause, the message channel's third flag):
+// unlike a wrap-up it resumes no turn — the run saves, pushes and ends — so
+// every OTHER pending message stays where it is and the run's ending records it
+// undelivered, rule 5's own word for a message no coder stage was left to carry.
+// A message the run answers is not lost that way: it reached the runner and the
+// run did what it asked.
+//
+// The stage it names is a message's own only when the stop happened inside a
+// coder segment: that is one of rule 1's delivery points and the record says
+// the message reached it (deliverReason). An ask answered at a boundary — the
+// stage before it a review, a triage — reached no agent at all, because the run
+// ended instead: the record keeps rule 1's own word for that, undelivered, and
+// the stop's reason is what tells it from a message the run never reached.
+func (r *run) pauseStopped(stage string) bool {
+	r.msgs.mu.Lock()
+	defer r.msgs.mu.Unlock()
+	asked := false
+	keep := r.msgs.pending[:0]
+	for _, m := range r.msgs.pending {
+		if !slices.Contains(m.Flags, runmsg.FlagPause) {
+			keep = append(keep, m)
+			continue
+		}
+		asked = true
+		if messageStage(stage) {
+			r.deliverReason(m.Seq, stage, yieldPauseStop, r.d.Now().UTC())
+			continue
+		}
+		r.stopUndelivered(m.Seq, yieldPauseStop)
+	}
+	if !asked {
+		return false
+	}
+	r.msgs.pending = keep
+	r.publishMessages()
+	return true
+}
+
+// pauseAtStageBoundary answers a launcher's pause ask that is waiting when a
+// stage begins, and is the one place a stage with no yield armed for it is
+// answered. A pause that arrives while such a stage runs — a review, the
+// triage that follows one, either of which IsResumableStage accepts, so this
+// is the ordinary case and not an edge — is left in the queue by that stage's
+// own boundary and by takeMessages, and every stage after it is a boundary:
+// the run suspends here rather than carrying the ask to an agent as ordinary
+// prompt text while the launcher has been told the run would suspend (F25,
+// contract-pause).
+//
+// The stage it records is the record's own, which is the stage that was
+// running when the ask arrived and the one a resumed run re-enters. The ask is
+// left where it is, and the run left to carry on, when Suspend itself would
+// refuse the pause (pauseSession: a stage a resumed run cannot enter, a run
+// with no branch of its own to push, a stage with no session saved yet):
+// ending a run for an ask that could not be honoured is worse for the launcher
+// than the ask waiting, and the message is recorded undelivered at the end the
+// way rule 5 records any message no coder stage was left to carry. A run
+// already cancelled or halted keeps its own ending, which is what the caller
+// would reach a line later anyway (stageOnce).
+func (r *run) pauseAtStageBoundary(ctx context.Context) error {
+	if ctx.Err() != nil || r.haltValue() != nil {
+		return nil
+	}
+	// The read first: the ask was written while the stage before this one ran,
+	// and something has to read it. takeMessages' own read belongs to a coder
+	// boundary, and the poll is on a ticker, so a boundary that only asked the
+	// queue would answer the ask or miss it depending on where the tick landed.
+	r.readMessages(ctx)
+	if !r.pausePending() {
+		return nil
+	}
+	stage := r.rec.Stage
+	r.mu.Lock()
+	work := r.sessionID
+	r.mu.Unlock()
+	if _, why := r.pauseSession(stage, work); why != "" {
+		return nil
+	}
+	if !r.pauseStopped(stage) {
+		return nil
+	}
+	return Suspend(ctx, r, stage, work, exhaustedError{Action: runstore.ActionPause, Requested: true})
+}
+
+func (r *run) yieldStopped(ctx context.Context, name string, res agent.Result, req *agent.Request, opts stageOpts, ys *yieldStage) (agent.Request, bool, error) {
+	// The launcher's own ask, before every other reading of this stop: a pause
+	// suspends the run rather than resuming the stage, so neither the stage's
+	// budget nor a wrap-up beside it decides anything here. A stage this image
+	// cannot resume is the one place the pause cannot be taken (R18), and the
+	// ask is left where it is: the stage goes on, and the next coder stage that
+	// can suspend is the one that answers it.
+	if _, rerr := resumeStage(name); rerr == nil && r.pauseStopped(name) {
+		session := res.SessionID
+		if !agent.ValidSessionID(session) {
+			session = req.SessionID
+		}
+		// The instant the run is resumed at is not the job's to choose and is
+		// not in this answer either: the service holds the launcher's own
+		// request and writes the node from it when the run reports that it has
+		// saved (contract-pause, R8, D3189).
+		return *req, false, Suspend(ctx, r, name, session, exhaustedError{
+			Action: runstore.ActionPause, Requested: true,
+		})
+	}
 	if ys.wrapUp {
-		return *req, true
+		return *req, true, nil
 	}
 	reason := ""
 	if res.YieldReason == agent.YieldAtBound {
@@ -538,14 +669,14 @@ func (r *run) yieldStopped(name string, res agent.Result, req *agent.Request, op
 	if remaining < yieldBudgetFloor && !r.gatewayPricesStage(name) {
 		r.d.Log.Info("the coder stage's budget is spent; a message cannot resume it", "stage", name,
 			"remaining", remaining)
-		return *req, true
+		return *req, true, nil
 	}
 	ys.msgs = r.claimYield(name, reason)
 	if len(ys.msgs) == 0 {
 		// No message asked for this stop — one was delivered at a boundary
 		// while the segment ran, or the sender withdrew nothing the runner
 		// can see — so there is nothing to resume with.
-		return *req, true
+		return *req, true, nil
 	}
 	ys.wrapUp = wrapUpAsked(ys.msgs)
 	ys.forced = reason != ""
@@ -566,7 +697,7 @@ func (r *run) yieldStopped(name string, res agent.Result, req *agent.Request, op
 	// get.
 	r.countTokens(res)
 	ys.remaining = &remaining
-	return next, false
+	return next, false, nil
 }
 
 // wrapUpAsked reports whether any of the messages that stopped a stage asked
@@ -609,5 +740,5 @@ func (r *run) messageFlags() []string {
 	if !r.msgs.on {
 		return nil
 	}
-	return []string{runmsg.FlagNow, runmsg.FlagWrapUp}
+	return []string{runmsg.FlagNow, runmsg.FlagWrapUp, runmsg.FlagPause}
 }

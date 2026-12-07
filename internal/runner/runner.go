@@ -1333,6 +1333,16 @@ func Run(ctx context.Context, d Deps) (rec *runstore.Record, err error) {
 	// final writes — must not have another goroutine publishing the record
 	// beside it.
 	stopMessages()
+	// The run's own last boundary (yield.go): a launcher's ask that arrived
+	// while the stage just ended ran — the last review, the triage after it —
+	// is answered here, because nothing after this runs through r.stage and
+	// what follows is finalize, which cannot suspend: a launcher told its run
+	// would suspend is not handed a pull request instead. A run that suspended
+	// itself here carries on into the tail a suspended stage already leaves:
+	// skipPR is set and the record is ended.
+	if err := r.pauseAtStageBoundary(runCtx); err != nil && !errors.Is(err, errSuspended) {
+		return nil, err
+	}
 	// The run's last verify, and the whole run's selection (TV2,
 	// docs/in-run-targeted-verify): the stages' verifies measured the change
 	// since the last passing one, and the outcome rule asks for a whole-run
@@ -6330,6 +6340,13 @@ func (r *run) stage(ctx context.Context, name string, req agent.Request, opts st
 		ys = &yieldStage{before: r.stageSpend()}
 	}
 	for {
+		// The launcher's own pause, at this stage's boundary (yield.go): an ask
+		// that arrived while a stage with no yield armed for it ran — a review,
+		// a triage — is answered here, before this stage's prompt carries
+		// anything, and never handed to an agent as ordinary text.
+		if err := r.pauseAtStageBoundary(ctx); err != nil {
+			return agent.Result{}, false, err
+		}
 		once := opts
 		once.RetryTransient = !retried && r.transientRetryLeft()
 		if y != nil {
@@ -6365,7 +6382,13 @@ func (r *run) stage(ctx context.Context, name string, req agent.Request, opts st
 		// counts against the run's caps and deadlines exactly as a transient
 		// retry's does.
 		if y != nil && err == nil && res.Yielded {
-			next, done := r.yieldStopped(name, res, &req, opts, ys)
+			next, done, yerr := r.yieldStopped(ctx, name, res, &req, opts, ys)
+			if yerr != nil {
+				// The launcher's own pause: the stage ends here and the run
+				// suspends itself (yield.go, suspend.go), which is the ending
+				// its record already carries.
+				return res, false, yerr
+			}
 			if done {
 				// Rule 3: the wrap-up turn ended, or reached its own bound,
 				// and the coder stage ends here as succeeded (D2946). The
