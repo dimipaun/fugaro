@@ -101,7 +101,6 @@
       "model": "claude-sonnet-5-5",
       "name": "implement",
       "repeats": 0,
-      "served_by": "api-key",
       "started_at": "<time>"
     },
     {
@@ -111,7 +110,6 @@
       "model": "claude-opus-5",
       "name": "review",
       "repeats": 0,
-      "served_by": "api-key",
       "started_at": "<time>"
     }
   ],

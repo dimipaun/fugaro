@@ -393,6 +393,12 @@ func TestDocsBitbucketCredentialsEveryCitedPathExists(t *testing.T) {
 			}
 			continue
 		}
+		if why, gone := uo6DeletedPaths[p]; gone {
+			// A plan written while the per-repository root was there keeps its
+			// citations; the record is the point of the document.
+			t.Logf("docs/bitbucket-credentials/ cites %s, which ground-rules UO6 deleted: %s", p, why)
+			continue
+		}
 		if !pathExists(p) {
 			t.Errorf("docs/bitbucket-credentials/ cites %s, which is not in the tree: a path the plan names and cannot be found is a later implementer's dead end", p)
 		}

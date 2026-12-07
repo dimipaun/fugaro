@@ -1616,20 +1616,13 @@ const CredentialOAuth = "oauth"
 // case is the credential that is not the run's own.
 const CredentialAPIKey = "api-key"
 
-// CredentialForAuth is the credential a run whose agent.auth is auth ran its
-// stages on, as StageTiming.ServedBy names it: the two auths that are one
-// credential class, and "" for the auths that are none -- vertex's service
-// account, and cascade, whose calls the credentials service answers one at a
-// time so no single credential is the stage's.
-func CredentialForAuth(auth string) string {
-	switch auth {
-	case "oauth":
-		return CredentialOAuth
-	case "api-key":
-		return CredentialAPIKey
-	}
-	return ""
-}
+// CredentialForAuth is the credential a run's own model path serves its stages
+// on, as StageTiming.ServedBy names it. A repository has no auth mode (RA14,
+// D3767): the routing table and the credentials service choose the credential
+// per call, so no single class is the run's own and the answer is "". A stage a
+// stage-scoped Claude OAuth account served is named by StageTiming.Credential
+// instead, which is the credential that is not the run's own.
+func CredentialForAuth() string { return "" }
 
 // Switch is one entry of a run's switch log (D140, C1.16): the run's cascade
 // moved its calls from one credential to another, and the credentials

@@ -753,6 +753,11 @@ type RepoRoleIDs struct {
 }
 
 // RepoSpec is one repository. The tagged fields are the tfvars' repo.
+//
+// The modules this type's comments name — modules/repo, roots/repo — went with
+// ground-rules UO6 (D3451): the fields and their addresses survive because
+// retirement reads them to delete what the tree the release behind wrote
+// still holds (retire.go), not because this binary applies any of it.
 type RepoSpec struct {
 	Name     string            `json:"name"`
 	Provider string            `json:"provider"`
@@ -804,12 +809,13 @@ type RepoSpec struct {
 	// Terraform input.
 	BudgetConfigured bool `json:"-"`
 
-	// ReachesVertex is whether this repository's runs reach Vertex at all: the
-	// answer is true for every repository, which is what the term reading its
-	// file's Vertex value gave once that value could no longer be written
-	// (A2), or a chain of the project's table that may serve it naming Vertex
+	// ReachesVertex is whether this repository's runs reach Vertex at all: a
+	// chain of the project's table that may serve it naming Vertex
 	// (ChainPlan.Vertex — a repository the service reaches Vertex for, which
-	// names no Vertex in its own file at all).
+	// names no Vertex in its own file at all), or, where the project publishes
+	// no table, its file's own `agent.auth: vertex`. The table's answer is the
+	// whole answer once one governs (reachesVertex): the default auth a file
+	// that names none resolves to implies nothing.
 	// UsesVertex is this, and it is what `fugaro update` records into the local
 	// config as repos.<repo>.vertex and what the installation enables the
 	// Vertex AI API from.
@@ -2569,7 +2575,9 @@ func (c *repoCtx) check(rs RepoSpec, checked []string) (*CheckSpec, error) {
 // of a real `terraform plan` of the real root, and
 // TestRepoAddressesMatchTheRealPlanGolden fails when a module gains a
 // resource this function does not name (Review Focus 8 of
-// docs/config-transitions/implementation-plan.md).
+// docs/config-transitions/implementation-plan.md). Ground-rules UO6 (D3451)
+// deleted the root, so that golden is frozen evidence of the tree the release
+// behind wrote and cannot be regenerated from this tree.
 func (rs RepoSpec) Addresses() []string {
 	const root = "module.repo."
 	q := strconv.Quote

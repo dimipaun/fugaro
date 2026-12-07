@@ -18,9 +18,9 @@
 # Usage:      bash scripts/live-checks/check181.sh \
 #               --installation <sandbox> \
 #               --token-file <path> \
-#               --repo <owner/name> \
-#               --repo <owner/name> \
-#               --third-repo <owner/name> \
+#               --repo <owner/name>=<checkout> \
+#               --repo <owner/name>=<checkout> \
+#               --third-repo <owner/name>=<checkout> \
 #               [--workspace <workspace>] [--profile <name>]
 #             --dry-run  prints the plan and touches nothing.
 #             --workspace is the sandbox Bitbucket workspace the three
@@ -49,14 +49,20 @@
 #             `fugaro secrets set` on stdin, and that is the only command that
 #             ever sees it.
 #             The two --repo values are the repositories the token's block is
-#             allow-listed for, given as owner/name: one run of each is what
-#             makes the shared job a reading of two repositories rather than of
-#             one. No checkout is needed — every command this check runs takes
-#             the repository by name.
+#             allow-listed for, given as owner/name=<checkout>: one run of each
+#             is what makes the shared job a reading of two repositories rather
+#             than of one. Every command that names a repository — the two runs,
+#             the listing each waits on, and the updates — runs with the working
+#             directory set to that repository's checkout (a subshell cd, never a
+#             global one), because `fugaro run` and `fugaro runs ls --repo`
+#             resolve the repository's provider from the checkout they run in.
+#             A checkout with no fugaro.yaml, or whose origin does not name the
+#             pair's owner/name, stops the check before the token is stored.
 #             --third-repo is the sandbox repository of the SAME workspace the
-#             block does NOT name: added to the profile it is refused at the
-#             publish and at the deploy, and launched by hand against the shared
-#             job it is refused by the run before any git credential exists.
+#             block does NOT name, given as owner/name=<checkout>: added to the
+#             profile it is refused at the publish and at the deploy, and
+#             launched by hand against the shared job it is refused by the run
+#             before any git credential exists.
 # Needs:      bash, mktemp, python3 (every `--json` document is read with it),
 #             gcloud (the job the deploy leaves is read with your credentials)
 #             and fugaro. Nothing is installed and nothing is fetched.
@@ -354,6 +360,56 @@ guard_workspace() {
   fact workspace PASS "all three repositories (${REPO_A}, ${REPO_B}, ${THIRD_REPO}) are in the sandbox Bitbucket workspace '${WORKSPACE}', which is where the token's block, the profile and the shared job all live"
 }
 
+# ---------------------------------------------------------- the checkout gate
+# origin_slug URL — the owner/name a checkout's origin names, or nothing. The
+# same shape the CLI reads (internal/cli's repoFromOrigin): https, ssh and the
+# scp-like `git@host:owner/name` all answer owner/name, and a nested path
+# answers nothing.
+origin_slug() {
+  local url=$1 slug
+  url=${url%.git}
+  url=${url%/}
+  case "$url" in
+  *://*) url=${url#*://} ;;
+  esac
+  case "$url" in
+  *:*) url=${url#*:} ;;
+  esac
+  slug=$(printf '%s' "$url" | awk -F/ 'NF >= 2 { print $(NF-1) "/" $NF }')
+  printf '%s' "$slug"
+}
+
+# checkout_check NAME PATH — the checkout a --repo or --third-repo pair names
+# has to be that repository: a git work tree, with fugaro.yaml at its root, and
+# an origin that names the pair's owner/name. Every `fugaro run`, `fugaro runs
+# ls --repo` and `fugaro update` below runs with its working directory set to
+# this checkout, so the provider a run resolves and the fugaro.yaml an update
+# reads come from here — a checkout that is not the repository would make the
+# whole block a reading of another repository, on runs that are billed. It
+# stops rather than measure that.
+checkout_check() { # checkout_check NAME PATH
+  local name=$1 path=$2 origin slug
+  [ -d "$path/.git" ] || [ -f "$path/.git" ] \
+    || stop "the checkout ${path} for ${name} is not a git work tree: pass --repo ${name}=<path to the checkout> and run again. Nothing was stored and nothing was launched"
+  [ -f "$path/fugaro.yaml" ] \
+    || stop "the checkout ${path} for ${name} has no fugaro.yaml, and every command that names ${name} runs with the working directory set to that checkout, so it reads the file from there: write one in ${path} (fugaro config example) and run again. Nothing was stored and nothing was launched"
+  origin=$( cd "$path" && git config --get remote.origin.url 2>/dev/null || true )
+  slug=$(origin_slug "$origin")
+  if [ "$slug" != "$name" ]; then
+    stop "the checkout ${path} for ${name} has origin '${origin:-none}', which does not name ${name}: every command that names ${name} runs with the working directory set to that checkout, so it reads the repository's provider from its origin, and an origin naming another repository would measure something else. Pass --repo ${name}=<the checkout of ${name}> and run again. Nothing was stored and nothing was launched"
+  fi
+}
+
+# step_checkouts: the gate above, for all three repositories, BEFORE the token
+# is stored and before any run is launched. Its PASS row is the reading that the
+# commands below ran in the right repository.
+step_checkouts() {
+  checkout_check "$REPO_A" "$PATH_A"
+  checkout_check "$REPO_B" "$PATH_B"
+  checkout_check "$THIRD_REPO" "$PATH_THIRD"
+  fact checkouts PASS "each repository's checkout is the repository its --repo pair names: fugaro.yaml present at the root and origin naming the pair (${REPO_A} in ${PATH_A}, ${REPO_B} in ${PATH_B}, ${THIRD_REPO} in ${PATH_THIRD}). Every command below that names a repository runs with the working directory set to its own checkout, so the repository's provider and its fugaro.yaml are read from there"
+}
+
 # --------------------------------------------------------------- the calls
 # last_line FILE: one bounded, redacted line of a command's own output, for a
 # block that has to say why a step failed without pasting a log.
@@ -390,6 +446,20 @@ first_error() {
 # call site because a redirection there would be undone by the child's own —
 # which is how the store would read an empty token and store nothing.
 CALL_PID=""
+
+# in_dir DIR cmd... — run cmd with its working directory set to DIR, in a
+# subshell so the cd never reaches this shell. `fugaro run --repo` and `fugaro
+# runs ls --repo` (and the update that converges a repository) resolve the
+# repository's provider from the checkout they run in when the local config
+# names none, so a command run from anywhere else is refused before a run
+# exists. It is passed as the command to run_call, so the call keeps its own
+# deadline and its own process group.
+in_dir() { # in_dir DIR cmd...
+  local dir=$1
+  shift
+  ( cd "$dir" && exec "$@" )
+}
+
 run_call() { # run_call SECONDS OUT LOG STDIN cmd...
   local secs=$1 out=$2 log=$3 in=$4
   shift 4
@@ -943,7 +1013,7 @@ step_mount_refusal() {
     fact mount-publish FAIL "the publish was refused (exit ${rc}) but its sentence does not name the credential, so the refusal cannot be read as the shared-job rule: $said"
   fi
   rc=0
-  call_q "$UPDATE_SECONDS" "$SCRATCH/update-mount.out" "$SCRATCH/update-mount.err" \
+  call_q "$UPDATE_SECONDS" "$SCRATCH/update-mount.out" "$SCRATCH/update-mount.err" in_dir "$PATH_A" \
     fugaro update --project "$INSTALLATION" || rc=$?
   said=$(first_error "$SCRATCH/update-mount.err")
   if [ "$rc" -eq 0 ]; then
@@ -987,7 +1057,7 @@ step_open_publish() {
 # anywhere in it.
 step_deploy() {
   local rc=0
-  call_q "$UPDATE_SECONDS" "$SCRATCH/update.out" "$SCRATCH/update.err" \
+  call_q "$UPDATE_SECONDS" "$SCRATCH/update.out" "$SCRATCH/update.err" in_dir "$PATH_A" \
     fugaro update --project "$INSTALLATION" || rc=$?
   if [ "$rc" -ne 0 ]; then
     fact deploy FAIL "fugaro update did not converge (exit ${rc}): $(last_line "$SCRATCH/update.err"). The deploy is what puts the one shared job in the deployer's hands, and without it nothing below has a job to read. A step the run left for you at your own terminal is the likely reason: run fugaro update --project ${INSTALLATION} yourself, then run this check again"
@@ -1043,8 +1113,8 @@ step_deploy() {
 # execution path names has to be the ONE job the deploy left: a run on a
 # per-repository job, or on another profile's, is a launch that did not select
 # this profile's shared job, and nothing about the shared job would be read.
-step_run() { # step_run LABEL REPO
-  local label=$1 repo=$2 rc=0
+step_run() { # step_run LABEL REPO PATH
+  local label=$1 repo=$2 path=$3 rc=0
   local task="$SCRATCH/task-${label}.md" json="$SCRATCH/run-${label}.json" log="$SCRATCH/run-${label}.log"
   cat >"$task" <<TASK_EOF
 Add a line to the repository's README.md that says the repository was used for Fugaro's Check 181
@@ -1053,14 +1123,14 @@ clones, pushes and opens a pull request on the shared job that holds no Bitbucke
 181 reads what that run recorded.
 TASK_EOF
   say "launching one run in ${repo} on the shared job (this is the long step: a run clones, implements, reviews and opens its pull request)"
-  call_q "$RUN_SECONDS" "$json" "$log" \
+  call_q "$RUN_SECONDS" "$json" "$log" in_dir "$path" \
     fugaro run --repo "$repo" --project "$INSTALLATION" \
     --title "Check 181: one shared job, no token (${repo})" \
     --task-file "$task" --json || rc=$?
   local run_id row
   run_id=$(field_of run_id "$(reader runid "$json" 2>/dev/null || true)")
   say "the run in ${repo} is launched and now goes on in the cloud; waiting up to ${RUN_SECONDS}s for that run to finish"
-  row=$(wait_for_run "$label" "$repo" "$run_id" "$log")
+  row=$(wait_for_run "$label" "$repo" "$path" "$run_id" "$log")
   set_run_result "$label" "$run_id" "$row" "$rc" "$repo" "$log"
 }
 
@@ -1073,12 +1143,12 @@ TASK_EOF
 # the listing's own word for a run in a final status, and reads the push and the
 # pull request only then. The row is picked out by run_id and never by position:
 # the listing is newest-first and holds other runs.
-wait_for_run() { # wait_for_run LABEL REPO RUNID LOG
-  local label=$1 repo=$2 run_id=$3 log=$4 waited=0 polls=0 row=""
+wait_for_run() { # wait_for_run LABEL REPO PATH RUNID LOG
+  local label=$1 repo=$2 path=$3 run_id=$4 log=$5 waited=0 polls=0 row=""
   [ -n "$run_id" ] || { printf 'poll=norunid\n'; return 0; }
   while :; do
     row=""
-    if call_q "$CLI_SECONDS" "$SCRATCH/rows-${label}.json" "$log" \
+    if call_q "$CLI_SECONDS" "$SCRATCH/rows-${label}.json" "$log" in_dir "$path" \
       fugaro runs ls --repo "$repo" --project "$INSTALLATION" --json; then
       row=$(reader run "$SCRATCH/rows-${label}.json" "$run_id" 2>>"$log" || true)
     fi
@@ -1154,13 +1224,13 @@ repository the token's block does NOT name, against the same shared job: the run
 before any git credential exists, and the refusal must name this repository.
 TASK_EOF
   say "launching one run in ${repo}, which the token's block does not name, against the same shared job (it must be refused before any git credential)"
-  call_q "$RUN_SECONDS" "$json" "$log" \
+  call_q "$RUN_SECONDS" "$json" "$log" in_dir "$PATH_THIRD" \
     fugaro run --repo "$repo" --project "$INSTALLATION" \
     --title "Check 181: the third repository, refused" \
     --task-file "$task" --json || rc=$?
   local run_id row
   run_id=$(field_of run_id "$(reader runid "$json" 2>/dev/null || true)")
-  row=$(wait_for_run third "$repo" "$run_id" "$log")
+  row=$(wait_for_run third "$repo" "$PATH_THIRD" "$run_id" "$log")
   local found terminal pushed pr job halted detail reason
   found=$(field_of found "$row")
   terminal=$(field_of terminal "$row")
@@ -1192,7 +1262,7 @@ TASK_EOF
 # ------------------------------------------------------------------ the block
 # BLOCK_KEYS is the criteria, in the order the owner reads them: one row each,
 # whatever the run measured.
-BLOCK_KEYS=(installation agent-session belong workspace xtrace config token allow-list store
+BLOCK_KEYS=(installation agent-session belong checkouts workspace xtrace config token allow-list store
   profile subset-refusal mount-publish mount-deploy open-publish deploy job
   run-a run-b run-third restore)
 
@@ -1255,16 +1325,18 @@ secret is stored, no run is launched and no job is read.
   installation   ${INSTALLATION}
   workspace      ${WORKSPACE}   (the sandbox Bitbucket workspace; every repository below is checked against it)
   profile        ${PROFILE}   (the Bitbucket profile the shared job is deployed for)
-  repositories   ${REPO_A}
-                 ${REPO_B}
-  third repo     ${THIRD_REPO}   (NOT in the token's block: refused at the publish, the deploy and the run)
+  repositories   ${REPO_A}  (checkout ${PATH_A})
+                 ${REPO_B}  (checkout ${PATH_B})
+  third repo     ${THIRD_REPO}  (checkout ${PATH_THIRD}; NOT in the token's block: refused at the
+                 publish, the deploy and the run)
   token file     ${TOKEN_FILE}
   run cap        ${RUN_SECONDS}s per run, polled every ${RUN_POLL_SECONDS}s up to ${RUN_POLL_MAX} polls
   cli cap        ${CLI_SECONDS}s per command, ${UPDATE_SECONDS}s for a converge
 
 What the run will do, in this order:
-  1. read the installation with 'fugaro doctor --project ${INSTALLATION} --json', and refuse 'belong'
-     and a coding agent's session;
+  1. check that each checkout is the repository its --repo pair names (fugaro.yaml at its root,
+     origin naming the pair), then read the installation with 'fugaro doctor --project
+     ${INSTALLATION} --json', and refuse 'belong' and a coding agent's session;
   2. read the config it is about to edit with 'fugaro project profile ls --json', aimed at the
      installation with FUGARO_PROJECT=${INSTALLATION} — the commands that edit a project's own config
      ('fugaro project profile', 'fugaro secrets allow') take no --project, and this proves the aim
@@ -1277,16 +1349,17 @@ What the run will do, in this order:
      entry names a provider, an owner and a repository), and take any Bitbucket credential off it;
   5. put bitbucket-token ON the profile and add ${THIRD_REPO} to its allow_repos: 'fugaro project
      profile set' must REFUSE, naming the repository (projectpolicy.CheckBitbucketProfileRepos);
-  6. put bitbucket-token ON the profile: 'fugaro project policy publish' and 'fugaro update' must
-     each REFUSE (projectpolicy.CheckSharedJobProfile);
+  6. put bitbucket-token ON the profile: 'fugaro project policy publish' and 'fugaro update' (in
+     ${PATH_A}) must each REFUSE (projectpolicy.CheckSharedJobProfile);
   7. take the entry off, add ${THIRD_REPO} to the tokenless profile's allow_repos, and publish:
      NOTHING must refuse — that is the D2302 rule read from the other side;
-  8. 'fugaro update': one fugaro-p-… job for the profile, with FUGARO_CREDENTIALS_SERVICE_URL on it
-     and no FUGARO_BITBUCKET_TOKEN anywhere (read with 'gcloud run jobs list/describe');
-  9. one run of ${REPO_A} and one of ${REPO_B}: each must land on THAT job, push and open its pull
-     request (polled until its row is terminal, then read by run id);
- 10. one run of ${THIRD_REPO}: it must be REFUSED before any git credential, and the refusal's own
-     words must name the repository.
+  8. 'fugaro update' in ${PATH_A}: one fugaro-p-… job for the profile, with
+     FUGARO_CREDENTIALS_SERVICE_URL on it and no FUGARO_BITBUCKET_TOKEN anywhere (read with
+     'gcloud run jobs list/describe');
+  9. one run of ${REPO_A} (in ${PATH_A}) and one of ${REPO_B} (in ${PATH_B}): each must land on THAT
+     job, push and open its pull request (polled until its row is terminal, then read by run id);
+ 10. one run of ${THIRD_REPO} in ${PATH_THIRD}: it must be REFUSED before any git credential, and
+     the refusal's own words must name the repository.
 It removes its scratch directory on the way out, however it ends, and says so in the block's restore
 row. It leaves behind what the register's Restore names: the profile, its job, the two pull requests
 and the project-wide secret.
@@ -1294,7 +1367,9 @@ PLAN_EOF
 }
 
 # ----------------------------------------------------------------------- main
-USAGE="check181.sh --installation <sandbox> --token-file <path> --repo <owner/name> --repo <owner/name> --third-repo <owner/name> [--workspace <workspace>] [--profile <name>] [--dry-run]"
+USAGE="check181.sh --installation <sandbox> --token-file <path> --repo <owner/name>=<checkout> --repo <owner/name>=<checkout> --third-repo <owner/name>=<checkout> [--workspace <workspace>] [--profile <name>] [--dry-run]"
+HELP="usage: $USAGE
+Every command that names a repository runs with the working directory set to that repository's checkout, so the repository's provider and fugaro.yaml are read from it. A checkout with no fugaro.yaml, or whose origin does not name the pair's owner/name, stops the check before the token is stored."
 
 parse_args() {
   INSTALLATION=""
@@ -1304,6 +1379,9 @@ parse_args() {
   REPO_A=""
   REPO_B=""
   THIRD_REPO=""
+  PATH_A=""
+  PATH_B=""
+  PATH_THIRD=""
   DRY_RUN=no
   PROJECT_NAME=""
   GCP_PROJECT=""
@@ -1332,8 +1410,11 @@ parse_args() {
       shift 2
       ;;
     --repo)
-      [ $# -ge 2 ] || die "--repo needs owner/name. usage: $USAGE"
-      local name=$2
+      [ $# -ge 2 ] || die "--repo needs owner/name=<checkout>. usage: $USAGE"
+      local pair=$2 name=${2%%=*} path=${2#*=}
+      if [ "$name" = "$pair" ] || [ -z "$name" ] || [ -z "$path" ]; then
+        die "--repo takes owner/name=<checkout>, and '${pair}' is not that: the checkout is where the repository's provider and fugaro.yaml are read from. usage: $USAGE"
+      fi
       case "$name" in
       */*/*) die "--repo's repository '$name' is not owner/name. usage: $USAGE" ;;
       */?*) ;;
@@ -1341,16 +1422,23 @@ parse_args() {
       esac
       if [ -z "$REPO_A" ]; then
         REPO_A=$name
+        PATH_A=$path
       elif [ -z "$REPO_B" ]; then
         REPO_B=$name
+        PATH_B=$path
       else
         die "--repo was given three times: this check runs for TWO allow-listed repositories. usage: $USAGE"
       fi
       shift 2
       ;;
     --third-repo)
-      [ $# -ge 2 ] || die "--third-repo needs owner/name. usage: $USAGE"
-      THIRD_REPO=$2
+      [ $# -ge 2 ] || die "--third-repo needs owner/name=<checkout>. usage: $USAGE"
+      local tpair=$2 tname=${2%%=*} tpath=${2#*=}
+      if [ "$tname" = "$tpair" ] || [ -z "$tname" ] || [ -z "$tpath" ]; then
+        die "--third-repo takes owner/name=<checkout>, and '${tpair}' is not that: the checkout is where the repository's provider and fugaro.yaml are read from. usage: $USAGE"
+      fi
+      THIRD_REPO=$tname
+      PATH_THIRD=$tpath
       shift 2
       ;;
     --dry-run)
@@ -1361,7 +1449,7 @@ parse_args() {
       # An intentional ending, not an abort: REACHED_END says so, and PRINTED
       # keeps the EXIT trap from printing a block of "not reached" rows for a run
       # that never started.
-      printf 'usage: %s\n' "$USAGE"
+      printf '%s\n' "$HELP"
       REACHED_END=yes
       PRINTED=1
       trap - ERR
@@ -1415,6 +1503,7 @@ main() {
   guard_xtrace
   guard_agent_session
 
+  step_checkouts
   step_installation
   step_config
   step_token
@@ -1423,8 +1512,8 @@ main() {
   step_mount_refusal
   step_open_publish
   step_deploy
-  step_run run-a "$REPO_A"
-  step_run run-b "$REPO_B"
+  step_run run-a "$REPO_A" "$PATH_A"
+  step_run run-b "$REPO_B" "$PATH_B"
   step_third_run
 
   REACHED_END=yes

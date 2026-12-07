@@ -90,7 +90,7 @@ THIRD_REPO_NAME='dimi_bmb/third'
 unmark=(env -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT -u CLAUDE_CODE_REMOTE -u CURSOR_AGENT -u AI_AGENT)
 
 # Every fact key the run's block must carry, whatever it measured.
-BLOCK_KEYS=(installation agent-session belong workspace xtrace config token allow-list store
+BLOCK_KEYS=(installation agent-session belong checkouts workspace xtrace config token allow-list store
   profile subset-refusal mount-publish mount-deploy open-publish deploy job
   run-a run-b run-third restore)
 
@@ -281,6 +281,10 @@ project)
   exit 2
   ;;
 update)
+  # Where it ran is the reading the check's checkout gate and its fugaro commands
+  # turn on, so the fake records its own working directory rather than the check
+  # asserting a path it chose.
+  printf 'update-cwd=%s\n' "$PWD" >>"$log"
   [ "$mode" = update-fails ] && { echo "update: the apply failed: Error 403: the caller does not have permission" >&2; exit 1; }
   case ",$secrets," in
   *,bitbucket-token,*)
@@ -305,6 +309,11 @@ run)
     [ "$prev" = "--repo" ] && repo=$a
     prev=$a
   done
+  # `fugaro run` resolves the repository's provider from the checkout it runs in,
+  # so a launch from anywhere else is refused before a run exists: the check has
+  # to launch each run with the working directory set to its own --repo
+  # checkout, and this records where it really ran.
+  printf 'run-cwd=%s repo=%s\n' "$PWD" "$repo" >>"$log"
   n=$(state_get launches)
   n=$((n + 1))
   state_put launches "$n"
@@ -330,6 +339,11 @@ runs)
     prev=$a
   done
   slug=$(slug_of "$repo")
+  # `fugaro runs ls --repo` resolves the repository's provider the way a run
+  # does, so the listing is read with the working directory set to the same
+  # checkout the launch was given: from anywhere else it is refused and the row
+  # this waits for is never read.
+  printf 'runs-cwd=%s repo=%s\n' "$PWD" "$repo" >>"$log"
   ours=$(state_get "last-run-$slug")
   n=$(state_get "polls-$slug")
   n=$((n + 1))
@@ -465,7 +479,20 @@ GCLOUD_EOF
 #!/usr/bin/env bash
 # A fake `git`, for check181.sh's test only: the scratch directory has to be
 # shown NOT to be a work tree, and this answers the one question the check asks
-# it. Nothing else in the check runs git.
+# it. Nothing else in the check runs git except the checkout gate, which reads
+# the origin of the checkout it is about to run fugaro in — so `config --get
+# remote.origin.url` answers from the file the test wrote there, and answers
+# nothing when the working directory is not that checkout, which is how a
+# command that ran somewhere else reads.
+case "${1:-}" in
+config)
+  if [ "${2:-}" = "--get" ] && [ "${3:-}" = "remote.origin.url" ] && [ -f "$PWD/.git/origin-url" ]; then
+    cat "$PWD/.git/origin-url"
+    exit 0
+  fi
+  exit 1
+  ;;
+esac
 case "$*" in
 *rev-parse*) exit 128 ;;
 esac
@@ -511,6 +538,28 @@ seed_state() { # dir
   printf '%s' "$TOKEN_SENTINEL" >"$dir/state/token-echo"
 }
 
+# make_checkouts DIR — the three checkouts the --repo pairs name, each the
+# repository it says it is: a git work tree, fugaro.yaml at its root, and an
+# origin naming the pair. The check runs every command that names a repository
+# in its checkout and reads fugaro.yaml and the origin BEFORE it stores the
+# token, so a checkout that is not that repository is a case of its own:
+# RUN181_NO_GIT_A / RUN181_NO_YAML_A leave the first without a work tree or the
+# file, and RUN181_ORIGIN_A gives it an origin that names another repository.
+make_checkouts() { # dir
+  local dir=$1
+  mkdir -p "$dir/checkout-a" "$dir/checkout-b" "$dir/checkout-c"
+  [ -n "${RUN181_NO_GIT_A:-}" ] || mkdir -p "$dir/checkout-a/.git"
+  mkdir -p "$dir/checkout-b/.git" "$dir/checkout-c/.git"
+  [ -n "${RUN181_NO_YAML_A:-}" ] || printf 'workflows: {}\n' >"$dir/checkout-a/fugaro.yaml"
+  printf 'workflows: {}\n' >"$dir/checkout-b/fugaro.yaml"
+  printf 'workflows: {}\n' >"$dir/checkout-c/fugaro.yaml"
+  if [ -d "$dir/checkout-a/.git" ]; then
+    printf '%s\n' "${RUN181_ORIGIN_A:-https://bitbucket.org/${RUN181_NAME_A:-dimi_bmb/one}.git}" >"$dir/checkout-a/.git/origin-url"
+  fi
+  printf 'https://bitbucket.org/%s.git\n' "${RUN181_NAME_B:-dimi_bmb/two}" >"$dir/checkout-b/.git/origin-url"
+  printf 'https://bitbucket.org/%s.git\n' "${RUN181_THIRD:-dimi_bmb/third}" >"$dir/checkout-c/.git/origin-url"
+}
+
 # run181 DIR — runs the check once against the fakes. RUN181_ARGS appends
 # arguments, RUN181_MODE picks the fake fugaro's behaviour, RUN181_NAME_A /
 # RUN181_NAME_B / RUN181_THIRD replace the repository names the check is pointed
@@ -521,6 +570,7 @@ run181() {
   local dir=$work/$1
   mkdir -p "$dir/tmp" "$dir/bin"
   seed_state "$dir"
+  make_checkouts "$dir"
   write_token "$dir/token"
   write_fakes "$dir/bin"
   status=0
@@ -532,9 +582,9 @@ run181() {
     ${RUN181_ENV[@]+"${RUN181_ENV[@]}"} \
     bash "$script" \
     --installation sandbox --token-file "$dir/token" \
-    --repo "${RUN181_NAME_A:-dimi_bmb/one}" \
-    --repo "${RUN181_NAME_B:-dimi_bmb/two}" \
-    --third-repo "${RUN181_THIRD:-dimi_bmb/third}" \
+    --repo "${RUN181_NAME_A:-dimi_bmb/one}=$dir/checkout-a" \
+    --repo "${RUN181_NAME_B:-dimi_bmb/two}=$dir/checkout-b" \
+    --third-repo "${RUN181_THIRD:-dimi_bmb/third}=$dir/checkout-c" \
     ${RUN181_WORKSPACE:+--workspace "$RUN181_WORKSPACE"} \
     ${RUN181_ARGS[@]+"${RUN181_ARGS[@]}"} \
     >"$dir/out" 2>"$dir/err" || status=$?
@@ -549,6 +599,9 @@ run181() {
   RUN181_PROFILE_DEFINED=""
   RUN181_PROFILE_SECRETS=""
   RUN181_CONFIG_PATH=""
+  RUN181_NO_GIT_A=""
+  RUN181_NO_YAML_A=""
+  RUN181_ORIGIN_A=""
 }
 
 # assert_no_secret DIR WHAT — nothing the run printed, no file it left behind
@@ -726,7 +779,7 @@ test_the_plan_and_the_usage_need_no_cloud_tools() {
   local status2=0 out2=""
   out2=$("${unmark[@]}" PATH="$base_path" HOME="${HOME:-}" TMPDIR="$work/notools" \
     bash "$script" --dry-run --installation sandbox --token-file "$work/token" \
-    --repo dimi_bmb/one --repo dimi_bmb/two --third-repo dimi_bmb/third 2>&1) || status2=$?
+    --repo dimi_bmb/one=$work/co-a --repo dimi_bmb/two=$work/co-b --third-repo dimi_bmb/third=$work/co-c 2>&1) || status2=$?
   expect_status "$status2" 0 "the plan without cloud tools"
   expect_contains "$out2" "This is the PLAN" "the plan without cloud tools"
   status2=0
@@ -743,11 +796,11 @@ test_belong_is_refused_everywhere() {
   for what in installation workspace repo-a repo-b third-repo; do
     local status2=0 out2=""
     case "$what" in
-    installation) set -- --installation belong --token-file "$work/token" --repo dimi_bmb/one --repo dimi_bmb/two --third-repo dimi_bmb/third ;;
-    workspace) set -- --installation sandbox --token-file "$work/token" --repo belong/one --repo dimi_bmb/two --third-repo dimi_bmb/third ;;
-    repo-a) set -- --installation sandbox --token-file "$work/token" --repo dimi_bmb/one --repo belong/two --third-repo dimi_bmb/third ;;
-    repo-b) set -- --installation sandbox --token-file "$work/token" --repo dimi_bmb/one --repo dimi_bmb/two --third-repo belong/third ;;
-    third-repo) set -- --installation sandbox --token-file "$work/token" --repo belong/one --repo dimi_bmb/two --third-repo dimi_bmb/third ;;
+    installation) set -- --installation belong --token-file "$work/token" --repo dimi_bmb/one=$work/co-a --repo dimi_bmb/two=$work/co-b --third-repo dimi_bmb/third=$work/co-c ;;
+    workspace) set -- --installation sandbox --token-file "$work/token" --repo belong/one=$work/co-a --repo dimi_bmb/two=$work/co-b --third-repo dimi_bmb/third=$work/co-c ;;
+    repo-a) set -- --installation sandbox --token-file "$work/token" --repo dimi_bmb/one=$work/co-a --repo belong/two=$work/co-b --third-repo dimi_bmb/third=$work/co-c ;;
+    repo-b) set -- --installation sandbox --token-file "$work/token" --repo dimi_bmb/one=$work/co-a --repo dimi_bmb/two=$work/co-b --third-repo belong/third=$work/co-c ;;
+    third-repo) set -- --installation sandbox --token-file "$work/token" --repo belong/one=$work/co-a --repo dimi_bmb/two=$work/co-b --third-repo dimi_bmb/third=$work/co-c ;;
     esac
     mkdir -p "$work/belong-$what/bin"
     write_fakes "$work/belong-$what/bin"
@@ -768,14 +821,14 @@ test_a_repository_outside_the_workspace_is_refused() {
   local status2=0 out2=""
   out2=$("${unmark[@]}" PATH="$base_path" TMPDIR="$work" \
     bash "$script" --dry-run --installation sandbox --token-file "$work/token" \
-    --repo other/one --repo dimi_bmb/two --third-repo dimi_bmb/third 2>&1) || status2=$?
+    --repo other/one=$work/co-a --repo dimi_bmb/two=$work/co-b --third-repo dimi_bmb/third=$work/co-c 2>&1) || status2=$?
   expect_status "$status2" 2 "a repository outside the workspace"
   expect_contains "$out2" "is not in the workspace 'dimi_bmb'" "a repository outside the workspace: the refusal"
   # The owner may override the workspace, and then the same repository is fine.
   status2=0
   out2=$("${unmark[@]}" PATH="$base_path" TMPDIR="$work" \
     bash "$script" --dry-run --installation sandbox --token-file "$work/token" --workspace other \
-    --repo other/one --repo dimi_bmb/two --third-repo dimi_bmb/third 2>&1) || status2=$?
+    --repo other/one=$work/co-a --repo dimi_bmb/two=$work/co-b --third-repo dimi_bmb/third=$work/co-c 2>&1) || status2=$?
   expect_status "$status2" 2 "an override that leaves one repository out"
 }
 
@@ -848,7 +901,7 @@ test_xtrace_is_refused() {
   out=$("${unmark[@]}" PATH="$dir/bin:$PATH" TMPDIR="$dir/tmp" FAKE181_STATE="$dir/state" \
     FAKE181_LOG="$dir/fugaro.log" bash -x "$script" \
     --installation sandbox --token-file "$dir/token" \
-    --repo dimi_bmb/one --repo dimi_bmb/two --third-repo dimi_bmb/third 2>&1) || status2=$?
+    --repo dimi_bmb/one=$work/co-a --repo dimi_bmb/two=$work/co-b --third-repo dimi_bmb/third=$work/co-c 2>&1) || status2=$?
   expect_status "$status2" 2 "xtrace"
   expect_contains "$out" "FACT xtrace: FAIL — " "xtrace: the row"
   expect_contains "$out" "this shell is tracing" "xtrace: the refusal"
@@ -862,13 +915,14 @@ test_token_file_complaints() {
   local dir=$work/tokenfile
   mkdir -p "$dir/tmp" "$dir/bin"
   seed_state "$dir"
+  make_checkouts "$dir"
   write_fakes "$dir/bin"
   local status2=0
   # missing
   out=$("${unmark[@]}" PATH="$dir/bin:$PATH" TMPDIR="$dir/tmp" FAKE181_STATE="$dir/state" \
     FAKE181_LOG="$dir/fugaro.log" bash "$script" \
     --installation sandbox --token-file "$dir/absent" \
-    --repo dimi_bmb/one --repo dimi_bmb/two --third-repo dimi_bmb/third 2>&1) || status2=$?
+    --repo dimi_bmb/one=$dir/checkout-a --repo dimi_bmb/two=$dir/checkout-b --third-repo dimi_bmb/third=$dir/checkout-c 2>&1) || status2=$?
   expect_status "$status2" 2 "a missing token file"
   expect_contains "$out" "could not be read" "a missing token file: the refusal"
   # too permissive
@@ -878,7 +932,7 @@ test_token_file_complaints() {
   out=$("${unmark[@]}" PATH="$dir/bin:$PATH" TMPDIR="$dir/tmp" FAKE181_STATE="$dir/state" \
     FAKE181_LOG="$dir/fugaro.log" bash "$script" \
     --installation sandbox --token-file "$dir/loose" \
-    --repo dimi_bmb/one --repo dimi_bmb/two --third-repo dimi_bmb/third 2>&1) || status2=$?
+    --repo dimi_bmb/one=$dir/checkout-a --repo dimi_bmb/two=$dir/checkout-b --third-repo dimi_bmb/third=$dir/checkout-c 2>&1) || status2=$?
   expect_status "$status2" 2 "a token file anybody can read"
   expect_contains "$out" "mode 644" "a token file anybody can read: the refusal"
   expect_absent "$out" "$TOKEN_SENTINEL" "a token file anybody can read: the token in the refusal"
@@ -889,7 +943,7 @@ test_token_file_complaints() {
   out=$("${unmark[@]}" PATH="$dir/bin:$PATH" TMPDIR="$dir/tmp" FAKE181_STATE="$dir/state" \
     FAKE181_LOG="$dir/fugaro.log" bash "$script" \
     --installation sandbox --token-file "$dir/empty" \
-    --repo dimi_bmb/one --repo dimi_bmb/two --third-repo dimi_bmb/third 2>&1) || status2=$?
+    --repo dimi_bmb/one=$dir/checkout-a --repo dimi_bmb/two=$dir/checkout-b --third-repo dimi_bmb/third=$dir/checkout-c 2>&1) || status2=$?
   expect_status "$status2" 2 "an empty token file"
   expect_contains "$out" "is empty (0 bytes)" "an empty token file: the refusal"
 }
@@ -1044,6 +1098,7 @@ test_cleanup_survives_an_unset_home() {
   local dir=$work/nohome
   mkdir -p "$dir/tmp" "$dir/bin"
   seed_state "$dir"
+  make_checkouts "$dir"
   write_token "$dir/token"
   write_fakes "$dir/bin"
   local status2=0 scratch
@@ -1051,7 +1106,7 @@ test_cleanup_survives_an_unset_home() {
     FAKE181_LOG="$dir/fugaro.log" CHECK181_RUN_SECONDS=30 CHECK181_RUN_POLL_SECONDS=1 \
     CHECK181_RUN_POLL_MAX=4 bash "$script" \
     --installation sandbox --token-file "$dir/token" \
-    --repo dimi_bmb/one --repo dimi_bmb/two --third-repo dimi_bmb/third 2>&1) || status2=$?
+    --repo dimi_bmb/one=$dir/checkout-a --repo dimi_bmb/two=$dir/checkout-b --third-repo dimi_bmb/third=$dir/checkout-c 2>&1) || status2=$?
   expect_status "$status2" 0 "an unset HOME"
   expect_contains "$out" "FACT restore: PASS — " "an unset HOME: the cleanup"
   scratch=$(printf '%s\n' "$out" | sed -n 's/^.*scratch directory: \([^ ]*\).*/\1/p' | head -n 1)
@@ -1063,45 +1118,51 @@ test_cleanup_survives_an_unset_home() {
 test_the_argument_shapes_that_are_refused() {
   local status2=0 out2=""
   out2=$("${unmark[@]}" PATH="$base_path" TMPDIR="$work" bash "$script" --dry-run --installation sandbox \
-    --token-file "$work/token" --repo dimi_bmb/one --repo dimi_bmb/one --third-repo dimi_bmb/third 2>&1) || status2=$?
+    --token-file "$work/token" --repo dimi_bmb/one=$work/co-a --repo dimi_bmb/one=$work/co-b --third-repo dimi_bmb/third=$work/co-c 2>&1) || status2=$?
   expect_status "$status2" 2 "the same repository twice"
   expect_contains "$out2" "the same repository" "the same repository twice: the refusal"
 
   status2=0
   out2=$("${unmark[@]}" PATH="$base_path" TMPDIR="$work" bash "$script" --dry-run --installation sandbox \
-    --token-file "$work/token" --repo dimi_bmb/one --repo dimi_bmb/two --third-repo dimi_bmb/two 2>&1) || status2=$?
+    --token-file "$work/token" --repo dimi_bmb/one=$work/co-a --repo dimi_bmb/two=$work/co-b --third-repo dimi_bmb/two=$work/co-c 2>&1) || status2=$?
   expect_status "$status2" 2 "the third repository on the allow-list"
   expect_contains "$out2" "has to be one the token's block does NOT name" "the third repository on the allow-list: the refusal"
 
   status2=0
   out2=$("${unmark[@]}" PATH="$base_path" TMPDIR="$work" bash "$script" --dry-run --installation sandbox \
-    --token-file "$work/token" --repo dimi_bmb/one --repo dimi_bmb/two --repo dimi_bmb/three --third-repo dimi_bmb/four 2>&1) || status2=$?
+    --token-file "$work/token" --repo dimi_bmb/one=$work/co-a --repo dimi_bmb/two=$work/co-b --repo dimi_bmb/three=$work/co-c --third-repo dimi_bmb/four=$work/co-d 2>&1) || status2=$?
   expect_status "$status2" 2 "three --repo pairs"
   expect_contains "$out2" "given three times" "three --repo pairs: the refusal"
 
   status2=0
   out2=$("${unmark[@]}" PATH="$base_path" TMPDIR="$work" bash "$script" --dry-run --installation sandbox \
-    --repo dimi_bmb/one --repo dimi_bmb/two --third-repo dimi_bmb/third 2>&1) || status2=$?
+    --repo dimi_bmb/one=$work/co-a --repo dimi_bmb/two=$work/co-b --third-repo dimi_bmb/third=$work/co-c 2>&1) || status2=$?
   expect_status "$status2" 2 "no token file"
   expect_contains "$out2" "--token-file is required" "no token file: the refusal"
 
   status2=0
   out2=$("${unmark[@]}" PATH="$base_path" TMPDIR="$work" bash "$script" --dry-run --installation sandbox \
-    --token-file "$work/token" --repo dimi_bmb/one --repo dimi_bmb/two 2>&1) || status2=$?
+    --token-file "$work/token" --repo dimi_bmb/one=$work/co-a --repo dimi_bmb/two=$work/co-b 2>&1) || status2=$?
   expect_status "$status2" 2 "no third repository"
   expect_contains "$out2" "--third-repo is required" "no third repository: the refusal"
 
   status2=0
   out2=$("${unmark[@]}" PATH="$base_path" TMPDIR="$work" bash "$script" --dry-run --installation sandbox \
-    --token-file "$work/token" --repo dimi_bmb/one --repo dimi_bmb/two --third-repo dimi_bmb/third --nope 2>&1) || status2=$?
+    --token-file "$work/token" --repo dimi_bmb/one=$work/co-a --repo dimi_bmb/two=$work/co-b --third-repo dimi_bmb/third=$work/co-c --nope 2>&1) || status2=$?
   expect_status "$status2" 2 "an unknown argument"
   expect_contains "$out2" "unknown argument" "an unknown argument: the refusal"
 
   status2=0
   out2=$("${unmark[@]}" PATH="$base_path" TMPDIR="$work" bash "$script" --dry-run --installation sandbox \
-    --token-file "$work/token" --repo dimi_bmb/one --repo "not a name" --third-repo dimi_bmb/third 2>&1) || status2=$?
+    --token-file "$work/token" --repo dimi_bmb/one=$work/co-a --repo "not a name=$work/co-a" --third-repo dimi_bmb/third=$work/co-c 2>&1) || status2=$?
   expect_status "$status2" 2 "a --repo that is not owner/name"
   expect_contains "$out2" "is not owner/name" "a --repo that is not owner/name: the refusal"
+
+  status2=0
+  out2=$("${unmark[@]}" PATH="$base_path" TMPDIR="$work" bash "$script" --dry-run --installation sandbox \
+    --token-file "$work/token" --repo dimi_bmb/one --repo dimi_bmb/two=$work/co-b --third-repo dimi_bmb/third=$work/co-c 2>&1) || status2=$?
+  expect_status "$status2" 2 "a --repo with no checkout"
+  expect_contains "$out2" "takes owner/name=<checkout>" "a --repo with no checkout: the refusal"
 }
 
 # A block that ran to the end with a criterion nothing wrote is INCOMPLETE, and
@@ -1145,6 +1206,64 @@ test_the_secret_assertions_catch_an_echoing_script() {
   expect_status "$status" 0 "the detector run that leaks into a file"
 }
 
+# `fugaro run --repo` and `fugaro runs ls --repo` resolve a repository's git
+# provider from the checkout they run in, and so does the `fugaro update` that
+# converges one: from anywhere else they are refused with `cannot tell the git
+# provider of owner/name`, which is what a check that ran them from its scratch
+# directory hit. Every command that names a repository runs with the working
+# directory set to that repository's --repo checkout — the fake records its own
+# $PWD, so this reads where the commands really ran rather than a path the check
+# chose for itself.
+test_the_commands_run_in_their_checkouts() {
+  run181 cwd
+  expect_status "$status" 0 "the checkout working directories"
+  local bad
+  bad=$(grep '^update-cwd=' "$work/cwd/fugaro.log" | grep -v -x "update-cwd=$work/cwd/checkout-a" || true)
+  [ -z "$bad" ] || fail "the checkout working directories: an update ran outside its checkout: $bad"
+  grep -q "^update-cwd=$work/cwd/checkout-a\$" "$work/cwd/fugaro.log" \
+    || fail "the checkout working directories: no update ran in checkout-a, so the update's own working directory was not read"
+  for pair in "a dimi_bmb/one" "b dimi_bmb/two" "c dimi_bmb/third"; do
+    set -- $pair
+    grep -q "^run-cwd=$work/cwd/checkout-$1 repo=$2\$" "$work/cwd/fugaro.log" \
+      || fail "the checkout working directories: the run of $2 did not run in checkout-$1: $(grep '^run-cwd=' "$work/cwd/fugaro.log" | tr '\n' ' ')"
+    grep -q "^runs-cwd=$work/cwd/checkout-$1 repo=$2\$" "$work/cwd/fugaro.log" \
+      || fail "the checkout working directories: the listing for $2 did not run in checkout-$1: $(grep '^runs-cwd=' "$work/cwd/fugaro.log" | tr '\n' ' ')"
+  done
+  # Never the directory the check was started in: that is the defect this reads.
+  bad=$(grep -E "^(update|run|runs)-cwd=$work/cwd( |\$)" "$work/cwd/fugaro.log" || true)
+  [ -z "$bad" ] || fail "the checkout working directories: a fugaro command ran in the directory the check was started in: $bad"
+}
+
+# The checkout gate runs before the token is stored: a --repo whose checkout is
+# not the repository it names stops the check naming the checkout, with no fugaro
+# command run and nothing stored.
+test_a_checkout_that_is_not_the_repository_stops_it() {
+  local what
+  for what in not-a-work-tree no-fugaro-yaml wrong-origin; do
+    local dir=$work/badco-$what status2=0 out2=""
+    mkdir -p "$dir/tmp" "$dir/bin"
+    seed_state "$dir"
+    case "$what" in
+    not-a-work-tree) RUN181_NO_GIT_A=yes ;;
+    no-fugaro-yaml) RUN181_NO_YAML_A=yes ;;
+    wrong-origin) RUN181_ORIGIN_A=https://bitbucket.org/dimi_bmb/other.git ;;
+    esac
+    make_checkouts "$dir"
+    RUN181_NO_GIT_A=""
+    RUN181_NO_YAML_A=""
+    RUN181_ORIGIN_A=""
+    write_fakes "$dir/bin"
+    out2=$("${unmark[@]}" PATH="$dir/bin:$PATH" TMPDIR="$dir/tmp" FAKE181_STATE="$dir/state" \
+      FAKE181_LOG="$dir/fugaro.log" bash "$script" \
+      --installation sandbox --token-file "$dir/token" \
+      --repo dimi_bmb/one=$dir/checkout-a --repo dimi_bmb/two=$dir/checkout-b --third-repo dimi_bmb/third=$dir/checkout-c 2>&1) || status2=$?
+    expect_status "$status2" 2 "a checkout that is not the repository ($what)"
+    expect_contains "$out2" "$dir/checkout-a" "a checkout that is not the repository ($what): the checkout is named"
+    expect_absent "$out2" "CHECK 181 RESULT: PASS" "a checkout that is not the repository ($what): it must never be a pass"
+    [ ! -s "$dir/fugaro.log" ] || fail "a checkout that is not the repository ($what): a fugaro command ran before the refusal"
+  done
+}
+
 # Sharding, so the package's Go test can run the tests of this file side by
 # side: CHECK_TEST_SHARD="i/n" runs every n-th test starting at i (each test
 # works in its own directory under $work), CHECK_TEST_ONLY=name runs that one
@@ -1179,6 +1298,8 @@ t test_the_job_readings
 t test_the_run_readings
 t test_a_run_that_never_launched_is_a_fail
 t test_the_earlier_doors_that_stop_the_run
+t test_the_commands_run_in_their_checkouts
+t test_a_checkout_that_is_not_the_repository_stops_it
 t test_cleanup_survives_an_unset_home
 t test_the_argument_shapes_that_are_refused
 t test_the_block_always_carries_every_criterion

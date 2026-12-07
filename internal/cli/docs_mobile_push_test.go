@@ -1414,6 +1414,13 @@ func TestDocsMobilePushBranchOnlyCitationsAreAttributed(t *testing.T) {
 		if _, err := os.Stat("../../" + cited); err == nil {
 			continue
 		}
+		if why, gone := uo6DeletedPaths[cited]; gone {
+			// The design was written while the per-repository root was there and
+			// keeps its citations; ground-rules UO6 deleted the file, and the
+			// record of what the tree held then is the point.
+			t.Logf("%s cites %q, which ground-rules UO6 deleted: %s", docPath, cited, why)
+			continue
+		}
 		if basenames[filepath.Base(cited)] {
 			continue
 		}

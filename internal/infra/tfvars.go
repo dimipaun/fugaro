@@ -536,11 +536,15 @@ type CredentialsServiceSpec struct {
 //
 // The block is written by `fugaro update`'s own installation stage
 // (internal/cli's ensureIntakeBlock), never composed from the local config the
-// way CredentialsServiceSpec is: the intake reads no bundle and no database —
-// its account holds two conditioned roles and one object read — so the
-// installation facts the credentials service refuses over are not its, and
-// every run of init rewrites the root's tfvars from a spec that carries this
-// key none, which is why prepare carries it forward (CarriedIntake).
+// way CredentialsServiceSpec is: the account, the service and the image are
+// the module's own facts and this release's pin, and the only member any
+// config contributes — the address, where the machine doing the write records
+// one — is the installation's own record of what its earlier apply created.
+// The intake reads no bundle and no database — its account holds two
+// conditioned roles and one object read — so the installation facts the
+// credentials service refuses over are not its, and every run of init rewrites
+// the root's tfvars from a spec that carries this key none, which is why
+// prepare carries it forward (CarriedIntake).
 type IntakeSpec struct {
 	AccountID string `json:"account_id"`
 	Service   string `json:"service"`
@@ -1143,13 +1147,9 @@ func RefreshCredentialsServiceJobAccounts(vars []byte, lc *localcfg.Config) ([]b
 	// and its rows are the union below: the jobs of them are retired with the
 	// repository's own ROOT, held whole while a run is executing on its jobs, so
 	// the document and the config cannot say which of them this run retires —
-	// the retirement itself says it, and drops them there.
-	var declared map[string]map[string]bool
-	if ProjectJobModelSwitchOn(lc) {
-		if declared, err = DeclaredProjectJobs(vars); err != nil {
-			return nil, err
-		}
-	}
+	// the retirement itself says it, and drops them there. The drop of the two
+	// legacy tables is ForgetUndeclaredJobRows, applied to the composed document
+	// at the end of this function.
 	var found []CredentialsJob
 	if raw, ok := svc["job_accounts"]; ok && raw != nil {
 		b, err := json.Marshal(raw)
@@ -1214,22 +1214,13 @@ func RefreshCredentialsServiceJobAccounts(vars []byte, lc *localcfg.Config) ([]b
 	// absent included: the module renders no entry for an empty list, so writing
 	// one would change a carried block — and the plan of an installation whose
 	// config names no profile — for no fact at all. A union with a row in it is
-	// always written, so nothing found is ever dropped.
-	if declared != nil {
-		mergedReview = slices.DeleteFunc(mergedReview, func(r CredentialsReviewJob) bool {
-			return !declared[ProjectReviewJobAxis][credsvc.ReviewJobName(r.Profile, r.Provider, r.Account)]
-		})
-	}
+	// always written, so the union drops nothing; the switch-on drop is
+	// ForgetUndeclaredJobRows, over the composed document at the end.
 	if len(mergedReview) > 0 {
 		slices.SortFunc(mergedReview, func(a, b CredentialsReviewJob) int {
 			return strings.Compare(credentialsReviewJobKey(a), credentialsReviewJobKey(b))
 		})
 		svc["review_job_accounts"] = mergedReview
-	} else if declared != nil {
-		// Every row named a job the record does not hold: the class is the empty
-		// set, and leaving the member behind would leave the deployment's
-		// environment, and the service's admission, on the rows this run dropped.
-		delete(svc, "review_job_accounts")
 	}
 	// The shared table, read and unioned by the same rules, with the two
 	// differences its own row shape gives. The first is that the repositories a
@@ -1312,21 +1303,127 @@ func RefreshCredentialsServiceJobAccounts(vars []byte, lc *localcfg.Config) ([]b
 		at[credentialsSharedJobKey(r)] = len(mergedShared)
 		mergedShared = append(mergedShared, r)
 	}
-	if declared != nil {
-		mergedShared = slices.DeleteFunc(mergedShared, func(r CredentialsSharedJob) bool {
-			return !declared[ProjectJobAxis][gcp.ProjectJobName(r.Profile, r.Provider, r.Account)]
-		})
-	}
 	if len(mergedShared) > 0 {
 		slices.SortFunc(mergedShared, func(a, b CredentialsSharedJob) int {
 			return strings.Compare(credentialsSharedJobKey(a), credentialsSharedJobKey(b))
 		})
 		svc["shared_job_accounts"] = mergedShared
-	} else if declared != nil {
-		delete(svc, "shared_job_accounts")
 	}
 	doc["credentials_service"] = svc
-	return sortedJSON(doc)
+	out, err := sortedJSON(doc)
+	if err != nil {
+		return nil, err
+	}
+	// The union is the rule with the switch off, so only a switched installation
+	// holds the two legacy tables to the document's own declared jobs (J5b).
+	if !ProjectJobModelSwitchOn(lc) {
+		return out, nil
+	}
+	out, _, _, err = ForgetUndeclaredJobRows(out)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// ForgetUndeclaredJobRows returns vars with every row of the credentials
+// service's two legacy tables — shared_job_accounts and review_job_accounts —
+// whose job the document does not declare removed, and the rows it removed.
+// A row's job is the Cloud Run name the service derives it from: the coding
+// job's (gcp.ProjectJobName) for a shared row, the review variant's
+// (credsvc.ReviewJobName) for a review row, each held to its own axis of
+// DeclaredProjectJobs. The per-repository table is not touched: its rows are
+// retired with a repository's own root (ForgetRetiredRepoJobAccounts).
+//
+// It is the rule the credentials refresh applies to the two tables once the job
+// model's switch is on (J5b), and the rule the retirement applies to the
+// document it has just composed (R1): a row for a job the installation no
+// longer declares binds an account the service would admit while the job it
+// names is gone, and the job a run in flight kept — carried back into the
+// document before this runs — stays declared and keeps its row. It is NOT the
+// refresh's rule with the switch off, where the tables are UNIONED and a
+// shorter config removes nothing (D3472): this function is the removal, and a
+// caller applies it only where the document really is the installation's record
+// of what it deploys.
+//
+// An empty table is written as the member's absence, exactly as the refresh
+// writes it, so a plan carries no empty list and the service's environment no
+// entry for a class with no row; a document with no credentials_service is
+// answered unchanged. A table this program cannot read is refused rather than
+// emptied, because the table it cannot read is the table it would drop.
+func ForgetUndeclaredJobRows(vars []byte) ([]byte, []CredentialsSharedJob, []CredentialsReviewJob, error) {
+	doc, err := varsDoc(vars)
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("the installation's terraform.tfvars.json is not readable: %w", err)
+	}
+	svc, _ := doc["credentials_service"].(map[string]any)
+	if svc == nil {
+		return vars, nil, nil, nil
+	}
+	declared, err := DeclaredProjectJobs(vars)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	var foundShared []CredentialsSharedJob
+	if raw, ok := svc["shared_job_accounts"]; ok && raw != nil {
+		b, err := json.Marshal(raw)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		if err := json.Unmarshal(b, &foundShared); err != nil {
+			return nil, nil, nil, fmt.Errorf("the installation's credentials_service.shared_job_accounts is not a list of profile, provider, account and repos rows: %w", err)
+		}
+	}
+	var foundReview []CredentialsReviewJob
+	if raw, ok := svc["review_job_accounts"]; ok && raw != nil {
+		b, err := json.Marshal(raw)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		if err := json.Unmarshal(b, &foundReview); err != nil {
+			return nil, nil, nil, fmt.Errorf("the installation's credentials_service.review_job_accounts is not a list of profile, provider and account rows: %w", err)
+		}
+	}
+	var droppedShared []CredentialsSharedJob
+	keptShared := make([]CredentialsSharedJob, 0, len(foundShared))
+	for _, r := range foundShared {
+		if declared[ProjectJobAxis][gcp.ProjectJobName(r.Profile, r.Provider, r.Account)] {
+			keptShared = append(keptShared, r)
+			continue
+		}
+		droppedShared = append(droppedShared, r)
+	}
+	if len(keptShared) > 0 {
+		slices.SortFunc(keptShared, func(a, b CredentialsSharedJob) int {
+			return strings.Compare(credentialsSharedJobKey(a), credentialsSharedJobKey(b))
+		})
+		svc["shared_job_accounts"] = keptShared
+	} else {
+		delete(svc, "shared_job_accounts")
+	}
+	var droppedReview []CredentialsReviewJob
+	keptReview := make([]CredentialsReviewJob, 0, len(foundReview))
+	for _, r := range foundReview {
+		if declared[ProjectReviewJobAxis][credsvc.ReviewJobName(r.Profile, r.Provider, r.Account)] {
+			keptReview = append(keptReview, r)
+			continue
+		}
+		droppedReview = append(droppedReview, r)
+	}
+	if len(keptReview) > 0 {
+		slices.SortFunc(keptReview, func(a, b CredentialsReviewJob) int {
+			return strings.Compare(credentialsReviewJobKey(a), credentialsReviewJobKey(b))
+		})
+		svc["review_job_accounts"] = keptReview
+	} else {
+		delete(svc, "review_job_accounts")
+	}
+	doc["credentials_service"] = svc
+	out, err := sortedJSON(doc)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return out, droppedShared, droppedReview, nil
 }
 
 // ForgetRetiredRepoJobAccounts returns vars with every row of the credentials

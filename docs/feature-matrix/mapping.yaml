@@ -496,4 +496,14 @@ excluded:
     reason: "A spec from before the folder layout, carried into the status page with no task count: there is nothing to read a status from, so it is not a row of its own."
   - spec: watch-queued
     reason: "A spec from before the folder layout, carried into the status page with no task count: there is nothing to read a status from, so it is not a row of its own."
+  - spec: credentials-identity-repo
+    reason: "Plumbing in the credentials service: which repository a request names, with no user-facing surface of its own."
+  - spec: intake-standalone
+    reason: "Plumbing under the intake already mapped: where its address is recorded, with nothing a user configures beyond it."
+  - spec: retire-agent-auth
+    reason: "Removes a configuration key and the readers of it; a retirement, not a capability."
+  - spec: shared-table-removal
+    reason: "Makes update drop stale rows of a retired job: plumbing under the update already mapped."
+  - spec: coupling-rigidity-audit
+    reason: "Internal: an audit of the code's own structure, with nothing a user runs."
 retired: []

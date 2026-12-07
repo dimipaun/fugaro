@@ -122,7 +122,8 @@
       "format": 1,
       "flags": [
         "now",
-        "wrap_up"
+        "wrap_up",
+        "pause"
       ]
     }
   }

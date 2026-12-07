@@ -65,8 +65,7 @@
       "agents": 0,
       "repeats": 0,
       "model_usd": 0.004906,
-      "model": "deepseek/deepseek-v4-flash",
-      "served_by": "api-key"
+      "model": "deepseek/deepseek-v4-flash"
     },
     {
       "name": "review",
@@ -75,8 +74,7 @@
       "calls": 0,
       "agents": 0,
       "repeats": 0,
-      "model": "claude-sonnet-5-5",
-      "served_by": "api-key"
+      "model": "claude-sonnet-5-5"
     }
   ],
   "started_at": "2026-01-01T00:00:00Z",

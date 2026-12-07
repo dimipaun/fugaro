@@ -305,12 +305,13 @@
     "compact": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["version", "kind", "id", "before", "after", "reached"],
-      "description": "One compaction's report, what `fugaro orchestrator compact --json` prints: the drops by kind and count, the bytes before and after, and whether the node reached its compact target. A dry run reports the same drops and writes nothing, so `rev` is absent; a write reports the revision it landed at, and a node already under the target reports no drop at all and writes nothing either.",
+      "required": ["version", "kind", "id", "node", "before", "after", "reached"],
+      "description": "One compaction's report, what `fugaro orchestrator compact --json` prints: the drops by kind and count, the bytes before and after, and whether the node reached its compact target. A dry run reports the same drops and writes nothing, so `rev` is absent; a write reports the revision it landed at, and a node already under the target reports no drop at all and writes nothing either. `node` is which of the orchestrator's nodes the report is about — the state node, the standing backlog, or one imported plan's (D2735) — because `id` alone does not say it.",
       "properties": {
         "version": { "$ref": "#/$defs/version" },
         "kind": { "const": "compact" },
         "id": { "$ref": "#/$defs/id" },
+        "node": { "type": "string", "minLength": 1, "description": "Which of the orchestrator's nodes was compacted: `state` for the default, `backlog` for --backlog, and the plan's own folder name for --plan (internal/orchestrator.ShardName)." },
         "dry_run": { "type": "boolean", "description": "True for `--dry-run`: nothing was written. Absent on a write." },
         "rev": {
           "type": "integer",
