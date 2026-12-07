@@ -11,9 +11,10 @@
 # its environment, the schedule's state and the account Scheduler calls it as,
 # and the alert's filter. One of the five is in the Firebase project and not
 # this one: the job's own database role, whose build leases are written there
-# (D1554). The sixth grant, the actAs that lets a build of an entry run as the
-# entry's own repository's account, is the repository root's
-# (roots/repo/tests/catalog_check.tftest.hcl).
+# (D1554). The sixth grant, the actAs that let a build of an entry run as the
+# entry's own repository's account, went with the per-repository root
+# (ground-rules UO6, D3451): a catalog build runs as the installation's build
+# identity now, and no repository root is applied at all.
 #
 # The exact-set half is NOT here, and cannot be: a tftest cannot enumerate a
 # module's resources, so an extra grant resource beside these five is

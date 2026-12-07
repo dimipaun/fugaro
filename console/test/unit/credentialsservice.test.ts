@@ -317,14 +317,14 @@ const HELD_OFF: readonly Record<string, unknown>[] = [
   check({
     ok: true,
     severity: 'info',
-    problem: 'example-one/alpha goes through the credentials service: the bundle holds its credential and its agent.auth is cascade',
+    problem: 'example-one/alpha goes through the credentials service: the bundle holds its credential',
     fix: '',
   }),
   check({
     ok: true,
     severity: 'info',
-    problem: 'example-one/beta is held off: the service serves a cascade workflow today, and this repository’s agent.auth is oauth',
-    fix: 'set agent.auth: cascade on this repository and re-apply its root',
+    problem: 'example-one/beta is held off: the bundle holds no credential its runs may be served',
+    fix: 'fugaro creds set NAME',
   }),
   check({
     ok: true,
@@ -439,14 +439,14 @@ describe('the credentials service state, drawn from doctor’s own line', () => 
     const rows = all(root, 'projects-credentials-service-row')
     expect(rows).toHaveLength(HELD_OFF.length + 1)
     // The held-off rows are drawn as the CLI wrote them, each with its own
-    // reason -- the two an operator acts on name a credential and an auth mode.
+    // reason -- the two an operator acts on name a credential.
     const problems = texts(root, 'projects-credentials-service-check-id')
     expect(problems).toHaveLength(HELD_OFF.length + 1)
     // The service's own line is first (the healthy one carries no problem), and
     // the four repository lines follow it in the document's order.
     const drawnProblems = rows.map((row) => fact(row, CREDENTIALS_SERVICE_PROBLEM_TERM))
     expect(drawnProblems[0]).toBe(UNAVAILABLE_MARK)
-    expect(drawnProblems[2]).toContain('agent.auth is oauth')
+    expect(drawnProblems[2]).toContain('the bundle holds no credential')
     expect(drawnProblems[3]).toContain('the bundle holds nothing')
     expect(drawnProblems[4]).toContain('not been converged')
   })

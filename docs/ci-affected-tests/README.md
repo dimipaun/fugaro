@@ -49,7 +49,7 @@ CI runs the whole suite on every dispatch: 27 shards, about 175 runner-minutes, 
 | `./internal/gitprov` | Walks the repository through a helper handed `testutil.ModuleRoot()`. |
 | `./internal/image` | Lists or walks a directory named at run time. |
 | `./internal/imagecheck` | Walks a git tree under `<module root>/images/` built at run time. |
-| `./internal/infra` | Reads a golden file under `deploy/terraform/gcp/roots/repo/tests/testdata/` named at run time. |
+| `./internal/infra` | Reads a golden file under `internal/infra/testdata/` named at run time. |
 | `./internal/infra/tf` | Reads files under `deploy/terraform/gcp/modules/` named at run time. |
 | `./internal/issues` | Lists or walks a directory named at run time. |
 | `./internal/localcfg` | Lists or walks a directory named at run time. |

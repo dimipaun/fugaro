@@ -292,7 +292,7 @@ func servedURL(s BuildSpec) string {
 // secret in its secretEnv. Its credential step fetches the git credential from
 // the service with the build account's own identity, and the workflow's build
 // secrets with it (B4.5), which is where they come from instead; the account
-// keeps no accessor on any of them (modules/repo/build.tf). What stays is the
+// keeps no accessor on any of them. What stays is the
 // address and the list of variables to fetch: _SECRET_ENVS is the same list of
 // names either way, and a name is not a value.
 //
@@ -341,8 +341,8 @@ func BuildRequest(project string, s BuildSpec) (*cloudbuild.Build, error) {
 	// goes — the provider credential's availableSecrets entry, the build
 	// step's own secretEnv and the workflow secrets' entries with it — because
 	// the build account holds no accessor on any of them once the class list
-	// carries the build's classes (modules/repo/build.tf), and Cloud Build
-	// fails a build that names a secret its account cannot read.
+	// carries the build's classes (config.BuildServedSecretClasses), and Cloud
+	// Build fails a build that names a secret its account cannot read.
 	if s.served() {
 		b.AvailableSecrets = nil
 		cred.SecretEnv = nil

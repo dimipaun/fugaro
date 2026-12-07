@@ -14,7 +14,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
-	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/testutil"
@@ -412,12 +411,12 @@ repos:
 `
 
 // TestAccountsAddReportNamesTheProfileTheRunResolved is F5: --profile is what
-// decides whose claude_accounts gains the name and whose job the confirmation
-// names, and every line of the block has to be about that profile. Reading the
-// served profile back off the file instead answers a different question — "which
-// profile lists this account" — and it has no single answer once two profiles
-// list it: the block then names the alphabetically first of them, a profile this
-// run's confirmation never mentioned and whose job this run did not deploy.
+// decides whose claude_accounts gains the name, and every line of the block has
+// to be about that profile. Reading the served profile back off the file instead
+// answers a different question — "which profile lists this account" — and it has
+// no single answer once two profiles list it: the block then names the
+// alphabetically first of them, a profile this run's confirmation never
+// mentioned.
 func TestAccountsAddReportNamesTheProfileTheRunResolved(t *testing.T) {
 	r := newAddRigWith(t, twoProfilesLocal)
 	out, _ := r.add(t, "team-a", "--repos", "owner/repo-a", "--profile", "zeta")
@@ -434,14 +433,12 @@ func TestAccountsAddReportNamesTheProfileTheRunResolved(t *testing.T) {
 	if line := accountsAddRow(t, out, "profile"); !strings.Contains(line, "zeta") || strings.Contains(line, "standard") {
 		t.Errorf("the profile line is %q, want the --profile this run was about (zeta)", line)
 	}
-	// The deploy line is the same profile's, for the same reason: the job this
-	// run wrote is zeta's, and standard's job was not deployed by this run.
-	job := gcp.ProjectJobName("zeta", "github", "team-a")
-	if line := accountsAddRow(t, out, "deploy"); !strings.Contains(line, job) {
-		t.Errorf("the deploy line is %q, want the job of the profile this run was about (%s)", line, job)
-	}
-	if other := gcp.ProjectJobName("standard", "github", "team-a"); strings.Contains(out, other) {
-		t.Errorf("the block names %s, and this run's --profile was zeta:\n%s", other, out)
+	// The block names no per-account job at all: an account deploys none of its
+	// own (spec item 4), so neither profile's derived job may appear.
+	for _, p := range []string{"standard", "zeta"} {
+		if job := gcp.ProjectJobName(p, "github", "team-a"); strings.Contains(out, job) {
+			t.Errorf("the block names the per-account job %s, and the job model retired it:\n%s", job, out)
+		}
 	}
 }
 
@@ -519,48 +516,6 @@ func TestAccountsAddKeepsTheStagesOffItsStdout(t *testing.T) {
 	}
 	if !strings.Contains(out, "Nothing else to run") {
 		t.Errorf("the command's stdout carries no answer:\n%s", out)
-	}
-}
-
-// TestAccountsAddDeployLineOnlyClaimsADeploymentForChanged is F2: the deploy row
-// names the job this run wrote, so it says `+ <job>` for the one state that
-// applied — Changed — and for no other. Every other state is the stage's own
-// answer, in its own words: a job named over needs-you or blocked claims a
-// deployment that did not happen, and the last line of the command then invites
-// the owner to start a run on a job that is not there.
-func TestAccountsAddDeployLineOnlyClaimsADeploymentForChanged(t *testing.T) {
-	lc := &localcfg.Config{Profiles: map[string]config.JobProfile{"standard": {Provider: "github"}}}
-	job := gcp.ProjectJobName("standard", "github", "team-a")
-	line := func(state initflow.State, detail string) string {
-		return accountsAddDeployLine(lc, "", "standard", "team-a", initflow.StageResult{Name: initflow.Installation, State: state, Detail: detail})
-	}
-
-	got := line(initflow.Changed, "deployed the job set")
-	if !strings.HasPrefix(got, "+ ") || !strings.Contains(got, job) {
-		t.Errorf("changed: %q, want the + <job> line naming %s", got, job)
-	}
-	for _, tc := range []struct {
-		state  initflow.State
-		detail string
-	}{
-		{initflow.NeedsYou, "type the project's name at each apply"},
-		{initflow.Blocked, "waits for Repository"},
-		{initflow.BillingPending, "the billing account is not active yet"},
-		{initflow.Done, "the job set is current"},
-		{initflow.Skipped, "no budget backend: the stage does not apply"},
-	} {
-		t.Run(string(tc.state), func(t *testing.T) {
-			got := line(tc.state, tc.detail)
-			if contains := strings.Contains(got, job); contains {
-				t.Errorf("%s: %q names the job, and the stage did not deploy it", tc.state, got)
-			}
-			if !strings.HasPrefix(got, string(tc.state)+": ") {
-				t.Errorf("%s: %q, want the stage's own state and reason", tc.state, got)
-			}
-			if !strings.Contains(got, tc.detail) {
-				t.Errorf("%s: %q does not carry the stage's reason %q", tc.state, got, tc.detail)
-			}
-		})
 	}
 }
 

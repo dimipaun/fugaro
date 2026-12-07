@@ -53,11 +53,16 @@ func TestWatchJSONCurrentCredential(t *testing.T) {
 // a credential, expected resume T" — from the entry's waiting_until, and the
 // wait ends by itself: an instant already past is not a run that is waiting
 // (D152's "waiting, expected resume time", task C1.21).
+//
+// The waiting run's entry names no credential, as the sentence-width test
+// below has its own: a subscription's notional flag is another flag of this
+// column (build.go's notionalRun) and would stand in front of the sentence
+// these rows measure.
 func TestWatchShowsWaitingUntil(t *testing.T) {
 	resume := t0.Add(15 * time.Minute)
 	s := newState(t)
 	put(t, s, SrcAgents, "/", `{"acme%2Fapp":{
-	 "r1":`+agent("acme/app", "waiting for a turn", fmt.Sprintf(`,"credential":"acme-personal","waiting_until":%d`, ms(resume)))+`,
+	 "r1":`+agent("acme/app", "waiting for a turn", fmt.Sprintf(`,"waiting_until":%d`, ms(resume)))+`,
 	 "r2":`+agent("acme/app", "its wait has passed", fmt.Sprintf(`,"waiting_until":%d`, ms(t0.Add(-time.Minute))))+`,
 	 "r3":`+agent("acme/app", "nothing pending", "")+`,
 	 "r4":`+agent("acme/app", "waiting and halted", fmt.Sprintf(`,"waiting_until":%d,"halted":"budget"`, ms(resume)))+`}}`, t0)

@@ -13,6 +13,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/craft"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/routing"
+	"github.com/dimipaun/fugaro/internal/yamledit"
 )
 
 // `fugaro routing` is the project's table, read and edited (RT5 of
@@ -36,10 +37,13 @@ import (
 // **Why the writes are local config and not the policy.** The table reaches a
 // run only through the published policy (RT4), which `fugaro update` publishes;
 // that is the migration's subject and not this command's, so `set` writes the
-// file and says nothing about the cloud. A write here is refused in a coding
-// agent's session exactly as a cloud write is, by the one fence every local
-// config write goes through (applySettingsEdit, SD9), because the file decides
-// how every run of the project spends.
+// file and reaches no cloud. It says the one thing its write owes a person —
+// that the table is saved and is not live until that publish (routingNotLive) —
+// and nothing else about the cloud: silently leaving the entry unpublished is
+// the surprise the owner reported on 2026-12-06. A write here is refused in a
+// coding agent's session exactly as a cloud write is, by the one fence every
+// local config write goes through (applySettingsEdit, SD9), because the file
+// decides how every run of the project spends.
 
 func newRoutingCmd() *cobra.Command {
 	cmd := &cobra.Command{
@@ -483,7 +487,17 @@ func runRoutingSet(cmd *cobra.Command, pattern string, args []string) error {
 	what := fmt.Sprintf("set the routing entry %s", config.CodeSpan(pattern))
 	// The command a refused write prints is the whole of what a person runs at
 	// their own terminal, so it carries the arguments this run was given.
-	return routingWrite(cmd, "fugaro routing set "+pattern+" "+strings.Join(args, " "), what, func(table routing.Table) (routing.Table, error) {
+	return routingWrite(cmd, "fugaro routing set "+pattern+" "+strings.Join(args, " "), what, routingSetEdit(pattern, chain))
+}
+
+// routingSetEdit is the one edit `fugaro routing set` makes, and the edit every
+// other command that writes an entry for a model it is adding makes too: the
+// entry replaces the one this pattern already answers, where it stands, and a
+// new pattern is appended to the table. It is one function so a second writer
+// of `model_routing` cannot come to disagree with this command about what
+// writing an entry means.
+func routingSetEdit(pattern string, chain []routing.Source) func(routing.Table) (routing.Table, error) {
+	return func(table routing.Table) (routing.Table, error) {
 		next := make(routing.Table, 0, len(table)+1)
 		replaced := false
 		for _, e := range table {
@@ -498,7 +512,7 @@ func runRoutingSet(cmd *cobra.Command, pattern string, args []string) error {
 			next = append(next, routing.Entry{Match: pattern, Chain: chain})
 		}
 		return next, nil
-	})
+	}
 }
 
 func newRoutingRmCmd() *cobra.Command {
@@ -574,20 +588,16 @@ func routingWrite(cmd *cobra.Command, command, what string, edit func(routing.Ta
 	if err != nil {
 		return err
 	}
-	in, err := routingChecks(cmd, lc, next)
+	models, err := routingModels(cmd, lc)
 	if err != nil {
 		return err
 	}
-	problems, warnings := routing.Problems(in)
-	for _, w := range warnings {
-		fmt.Fprintf(cmd.ErrOrStderr(), "fugaro: warning: %s\n", oneLine(w.Message))
+	names := make([]string, 0, len(models))
+	for _, m := range models {
+		names = append(names, m.model)
 	}
-	if len(problems) > 0 {
-		var b strings.Builder
-		for _, p := range problems {
-			fmt.Fprintf(&b, "\n  %s: %s", p.Path, oneLine(p.Message))
-		}
-		return userErr("nothing was written: the table this would leave is refused by %d rule(s):%s", len(problems), b.String())
+	if err := routingRefuse(cmd, lc, next, names); err != nil {
+		return err
 	}
 	old, err := settingsReadDocument(settingsTarget{kind: settingsDocLocal, path: sel.Path})
 	if err != nil {
@@ -603,12 +613,25 @@ func routingWrite(cmd *cobra.Command, command, what string, edit func(routing.Ta
 	if _, err := localcfg.Parse(written); err != nil {
 		return userErr("%s would not read back after the edit: %v", sel.Path, err)
 	}
-	return applySettingsEdit(cmd, lc, settingsEdit{
+	if err := applySettingsEdit(cmd, lc, settingsEdit{
 		Path: sel.Path, Kind: settingsDocLocal,
 		Old: old, New: written,
 		What: what, Command: command,
-	})
+	}); err != nil {
+		return err
+	}
+	if yamledit.Changed(old, written) {
+		fmt.Fprintf(cmd.OutOrStdout(), routingNotLive+"\n", selfCommand())
+	}
+	return nil
 }
+
+// routingNotLive is the one line a routing write ends with: the table is this
+// machine's own key and a run reaches it only through the published policy,
+// which `fugaro update` publishes (RT4). A write that ended at "wrote <file>"
+// read as a change already in force to the owner of 2026-12-06, whose entry the
+// next command then refused.
+const routingNotLive = "the routing table is saved and is not live yet: run `%s update` to publish it"
 
 // routingChecks is the table judged against the project it belongs to: the
 // project's own credentials and pools, its provider entries, its budget and the
@@ -619,6 +642,20 @@ func routingWrite(cmd *cobra.Command, command, what string, edit func(routing.Ta
 // release records Check 50 as run (reconciliation O3), and the fail-closed
 // answer is the one a table carrying a routed Claude must meet.
 func routingChecks(cmd *cobra.Command, lc *localcfg.Config, table routing.Table) (routing.Checks, error) {
+	in := routingCheckInput(lc, table)
+	models, err := routingModels(cmd, lc)
+	if err != nil {
+		return routing.Checks{}, err
+	}
+	for _, m := range models {
+		in.Models = append(in.Models, m.model)
+	}
+	return in, nil
+}
+
+// routingCheckInput is routingChecks without the model list, for a caller that
+// supplies its own (routingRefuse, which takes the list the caller already read).
+func routingCheckInput(lc *localcfg.Config, table routing.Table) routing.Checks {
 	in := routing.Checks{
 		Table:       table,
 		Credentials: lc.Credentials,
@@ -628,12 +665,27 @@ func routingChecks(cmd *cobra.Command, lc *localcfg.Config, table routing.Table)
 	if lc.Budget != nil {
 		in.BudgetMode, in.BudgetPerRunUSD = lc.Budget.Mode, lc.Budget.PerRunUSD
 	}
-	models, err := routingModels(cmd, lc)
-	if err != nil {
-		return routing.Checks{}, err
+	return in
+}
+
+// routingRefuse is the table's own gate over the table an edit would leave: the
+// warnings it prints, and the refusal a table the checks refuse gives — one
+// sentence, every rule it breaks, and nothing written. It is the one place the
+// refusal is spelled, so `routing set`, `routing rm` and `models add` refuse a
+// table in the same words.
+func routingRefuse(cmd *cobra.Command, lc *localcfg.Config, table routing.Table, models []string) error {
+	in := routingCheckInput(lc, table)
+	in.Models = models
+	problems, warnings := routing.Problems(in)
+	for _, w := range warnings {
+		fmt.Fprintf(cmd.ErrOrStderr(), "fugaro: warning: %s\n", oneLine(w.Message))
 	}
-	for _, m := range models {
-		in.Models = append(in.Models, m.model)
+	if len(problems) > 0 {
+		var b strings.Builder
+		for _, p := range problems {
+			fmt.Fprintf(&b, "\n  %s: %s", p.Path, oneLine(p.Message))
+		}
+		return userErr("nothing was written: the table this would leave is refused by %d rule(s):%s", len(problems), b.String())
 	}
-	return in, nil
+	return nil
 }

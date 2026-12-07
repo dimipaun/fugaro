@@ -244,12 +244,13 @@ func TestCapsCountedAcrossNodes(t *testing.T) {
 // outside, so a backlog at its bound is a state the daemon must survive rather
 // than one it writes).
 //
-// The backlog under test is over MaxStateBytes, and the cycle meets it through
-// the reading OverCap exists for: a frozenStore hands it back as it stands, and
-// the compaction (compact.go) is the state node's alone, so a node beside it is
-// never rewritten to fit. What the cycle does with it is the whole assertion —
-// the item beside it starts, the blocked node is planned from for nothing and
-// is not written to at all.
+// The node under test is one the cycle cannot compact: its bulk is work in
+// flight, which a compaction drops none of, so it stands over MaxStateBytes
+// whatever the cycle does. The cycle meets it through the reading OverCap
+// exists for — a frozenStore hands it back as it stands — and the compaction
+// the cycle makes over it (compact.go) leaves it where it was. What the cycle
+// does with it is the whole assertion: the item beside it starts, the full node
+// is planned from for nothing and is not written to at all.
 //
 // Mutation: read OverCap over the project rather than over the node being
 // planned (or drop it from planNode) and the state node starts nothing because
@@ -262,23 +263,10 @@ func TestMainNodeUnaffectedByFullBacklog(t *testing.T) {
 	// the fold's own op on the node beside the state node.
 	const overCapRun = "20261107-090000-abcd"
 
-	// B4's ingest stops 20 items below the backlog's caps, and this is the node
-	// past them: the fixture's long tail of history and its long briefs, with one
-	// item a person approved and nothing has launched — the item a plan starts
-	// from, so a cycle that launched nothing from this node is one that read the
-	// cap and not the item.
-	full := bloatedState(t, now)
-	i := slices.IndexFunc(full.WorkItems, func(w orchestrator.WorkItem) bool { return w.ID == "wi-approved" })
-	if i < 0 {
-		t.Fatal("the fixture carries no approved item")
-	}
-	full.WorkItems[i] = approvedItem(t, "wi-approved", now, approvedAt)
-	if w := full.WorkItems[i]; w.Approved == nil || w.Approved.SpecDigest != orchestrator.SpecDigest(w) {
-		t.Fatalf("the item under test %+v is not approved over the spec it has", w.Approved)
-	}
-	if !orchestrator.OverCap(full) {
-		t.Fatalf("the node under test is %d bytes and the cap is %d", stateBytes(t, full), orchestrator.MaxStateBytes)
-	}
+	// The node past its cap, with nothing left in it a compaction may drop
+	// (fullNode): whatever the cycle does with it, it stands over the cap.
+	full := fullNode(t, now, approvedAt)
+	i := len(full.WorkItems) - 1
 
 	t.Run("a backlog over its cap stops its own launches only", func(t *testing.T) {
 		h := newHarness(t, readyNode(t, now, "wi-main", approvedAt), now, "20261107-120000-aaaa")
@@ -315,7 +303,7 @@ func TestMainNodeUnaffectedByFullBacklog(t *testing.T) {
 		held := full
 		held.WorkItems = slices.Clone(full.WorkItems)
 		held.WorkItems[i] = spent
-		held.Intents = []orchestrator.Intent{attempt}
+		held.Intents = append(slices.Clone(full.Intents), attempt)
 		if !orchestrator.OverCap(held) {
 			t.Fatalf("the node under test is %d bytes and the cap is %d", stateBytes(t, held), orchestrator.MaxStateBytes)
 		}
