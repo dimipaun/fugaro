@@ -1052,25 +1052,20 @@ func TestOldConfigParserRefusesCompressionKey(t *testing.T) {
 	}
 }
 
-// TestValidateRefusesCompressionWithOAuth and its vertex twin pin decision P9's
-// Validate rule. Both cases are also refused as "not yet implemented" while the
-// key is reserved (P11), so each asserts the auth reason specifically: the rule
-// must already be there for the lift (Task 10) to leave it standing alone.
-func TestValidateRefusesCompressionWithOAuth(t *testing.T) {
-	base := "version: 1\nproject: example\ngit: { provider: github, base_branch: main }\nagent:\n  auth: oauth\n  compression: headroom\n" +
-		"workflows:\n  app: { commands: { build: go build ./..., test: go test ./... } }\n"
-	_, ps := Parse([]byte(base))
-	if !slices.ContainsFunc(ps, func(p Problem) bool { return p.Path == "agent.compression" && strings.Contains(p.Message, "oauth") }) {
-		t.Fatalf("compression + oauth was not refused for the auth reason: %+v", ps)
-	}
-}
-
+// TestValidateRefusesCompressionWithVertex pins decision P9's Validate rule for
+// the one auth left: a Vertex run routes its calls its own way, so the
+// compression proxy is refused for it. The case is also refused as "not yet
+// implemented" while the key is reserved (P11), so the test asserts the route
+// reason specifically: the rule must already be there for the lift (Task 10) to
+// leave it standing alone. A file's agent.auth is retired and resolves to
+// vertex, so a file that writes another value is refused or dropped elsewhere
+// (R1, X2).
 func TestValidateRefusesCompressionWithVertex(t *testing.T) {
-	base := "version: 1\nproject: example\ngit: { provider: github, base_branch: main }\nagent:\n  auth: vertex\n  compression: headroom\n" +
+	base := "version: 1\nproject: example\ngit: { provider: github, base_branch: main }\nagent:\n  compression: headroom\n" +
 		"workflows:\n  app: { commands: { build: go build ./..., test: go test ./... } }\n"
 	_, ps := Parse([]byte(base))
 	if !slices.ContainsFunc(ps, func(p Problem) bool { return p.Path == "agent.compression" && strings.Contains(p.Message, "vertex") }) {
-		t.Fatalf("compression + vertex was not refused for the auth reason: %+v", ps)
+		t.Fatalf("compression under the vertex route was not refused for that reason: %+v", ps)
 	}
 }
 
