@@ -1732,6 +1732,15 @@ const dockerTagDroppedCatalogYAML = `image_catalog:
       source: { kind: image, image: ghcr.io/acme/dind:1 }
 `
 
+// noNodeCatalogYAML is a project catalog with no entry carrying node: the state
+// a workflow whose needs: name a tool the project cannot give it is in.
+const noNodeCatalogYAML = `image_catalog:
+  entries:
+    - name: go
+      tags: [go]
+      source: { kind: image, image: ghcr.io/acme/go:1 }
+`
+
 // builtCatalogYAML is a catalog whose images the catalog builds itself, so
 // the deploy gives their jobs the shared registry's catalog-<entry>:latest
 // (D1152) rather than the entry's own reference.
@@ -2119,6 +2128,42 @@ func TestALaunchTheResolverRefusesIsRefused(t *testing.T) {
 			t.Fatal("a job was started for a run whose workflow pins an entry its deployed job does not run")
 		}
 	})
+}
+
+// TestALaunchWhoseNeedsNoEntryCoversIsRefused: a workflow that names a tool no
+// catalog entry carries is refused at launch, naming the repository, the tag
+// the catalog is missing and the one command that adds an entry for it. The
+// deploy-time arm refuses the same configuration before any job exists (F7),
+// and `fugaro update`'s migration leaves such a workflow on the image it runs
+// today, so the job this launch reads keeps an image that never carried the
+// tool: going on would start the run on it and fail at its first node command,
+// which is the state this refusal replaces.
+//
+// Mutation (drop the ErrNoCoveringEntry arm at deployedCatalogEntry): the
+// launch goes on and starts a job on an image the workflow's needs: say it
+// cannot run, and the person sees `node: command not found` at the verify step
+// instead of the entry the project is missing.
+func TestALaunchWhoseNeedsNoEntryCoversIsRefused(t *testing.T) {
+	f := newCloudFixture(t)
+	f.appendConfig(t, noNodeCatalogYAML)
+	dockerCheckout(t, needsNode)
+	f.run.SetJob(gcp.JobName(appSlug, "web"), nil, "ghcr.io/acme/go:1")
+	_, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261103-100000-a1b2", "Add a feature")
+	if err == nil || !strings.Contains(err.Error(), "node") || !strings.Contains(err.Error(), "fugaro image add") {
+		t.Fatalf("err = %v, want a refusal naming node and fugaro image add", err)
+	}
+	if !strings.Contains(err.Error(), "acme/app") {
+		t.Errorf("err = %v: the refusal does not name the repository whose workflow needs the tool", err)
+	}
+	if strings.Contains(err.Error(), "fugaro update") {
+		t.Errorf("err = %v: the refusal names fugaro update, which publishes the catalog and leaves this workflow on the image it runs today", err)
+	}
+	if ExitCode(err) != ExitUserError {
+		t.Errorf("the refusal is not a user error: %v", err)
+	}
+	if startedAny(f) {
+		t.Fatal("a job was started for a run whose workflow needs a tag no catalog entry carries")
+	}
 }
 
 // TestADeployedImageTheLauncherCannotReadIsNeverSwallowed: the read of the

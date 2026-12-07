@@ -18,16 +18,15 @@ import (
 // returns through Execute. It flips the project's kill switch, so its rules
 // are deliberately plain:
 //
-//   - all-project actions (K kill project, R resume project) need the PROJECT
-//     NAME typed, exactly like `fugaro budget kill|resume --all`;
-//   - killing one repository needs one y or Enter (as the CLI's one-repo kill
-//     needs nothing);
-//   - resuming one repository needs the repository's name typed;
+//   - both actions (K kill project, R resume project) need the PROJECT NAME
+//     typed, exactly like `fugaro budget kill|resume --all`;
 //   - the typed word is compared as the CLI does: trimmed, exact, case
 //     sensitive. Empty never matches;
-//   - the target is captured when the key is pressed, never re-read from the
-//     cursor, and the prompt names it;
 //   - one write at a time, and keys are off while the view is offline or stale.
+//
+// The per-repository kill and resume keys are gone (D3704): the screen lists
+// runs flat, so there is no repository row to aim one at. `budget kill|resume
+// --repo` is unchanged.
 
 // DefaultReason is recorded when the user gives none.
 const DefaultReason = "from fugaro watch"
@@ -40,24 +39,15 @@ type Kind int
 
 const (
 	KillAll Kind = iota + 1
-	KillRepo
 	ResumeAll
-	ResumeRepo
 )
 
-func (k Kind) kill() bool { return k == KillAll || k == KillRepo }
-func (k Kind) all() bool  { return k == KillAll || k == ResumeAll }
+func (k Kind) kill() bool { return k == KillAll }
 
-// Target is the repository a repo action was started on: Slug keys the node,
-// Name is what the user knows it by.
-type Target struct{ Slug, Name string }
-
-// Request is a confirmed action, ready for Execute. A value copy of what was
-// captured at the key press.
+// Request is a confirmed action, ready for Execute.
 type Request struct {
 	Kind    Kind
 	Project string
-	Target  Target // zero for the all-project kinds
 	Reason  string
 }
 
@@ -65,8 +55,7 @@ type flowPhase int
 
 const (
 	idle    flowPhase = iota
-	askYes            // kill one repository: y or Enter
-	askWord           // type the project's or repository's name
+	askWord           // type the project's name
 	askReason
 )
 
@@ -75,7 +64,6 @@ type Flow struct {
 	project  string
 	ph       flowPhase
 	kind     Kind
-	target   Target
 	input    string
 	inflight bool
 	notice   string
@@ -85,7 +73,7 @@ type Flow struct {
 func NewFlow(project string) *Flow { return &Flow{project: project} }
 
 // Active is true while a prompt is showing, so the model sends keystrokes
-// here instead of treating them as commands (k and K are kill, not movement).
+// here instead of treating them as commands (K is kill, not movement).
 func (f *Flow) Active() bool { return f.ph != idle }
 
 // InFlight is true between a confirmed Request and Done.
@@ -95,14 +83,13 @@ func (f *Flow) InFlight() bool { return f.inflight }
 // next Start.
 func (f *Flow) Notice() string { return f.notice }
 
-// Start opens the prompt for kind on t (ignored for the all-project kinds).
-// live is false while the view is offline or stale: the write would race a
-// state nobody sees, so nothing starts. It returns the refusal, "" when the
-// prompt opened.
-func (f *Flow) Start(kind Kind, t Target, live bool) string {
+// Start opens the prompt for kind. live is false while the view is offline or
+// stale: the write would race a state nobody sees, so nothing starts. It
+// returns the refusal, "" when the prompt opened.
+func (f *Flow) Start(kind Kind, live bool) string {
 	f.notice = ""
 	switch {
-	case kind < KillAll || kind > ResumeRepo:
+	case kind != KillAll && kind != ResumeAll:
 		return f.refuse("unknown action")
 	case f.ph != idle:
 		return f.refuse("finish or cancel (Esc) the open prompt first")
@@ -112,43 +99,29 @@ func (f *Flow) Start(kind Kind, t Target, live bool) string {
 		return f.refuse("keys are off while the data is offline or stale")
 	case f.project == "":
 		return f.refuse("the project's name is unknown")
-	case !kind.all() && (t.Slug == "" || t.Name == ""):
-		return f.refuse("no repository is selected")
 	}
 	// The name compared is the name shown: one with unprintable characters
 	// would be compared as something other than what the user reads.
-	if CleanLine(f.project, 0) != f.project || (!kind.all() && CleanLine(t.Name, 0) != t.Name) {
+	if CleanLine(f.project, 0) != f.project {
 		return f.refuse("the name contains unprintable characters; use fugaro budget kill|resume instead")
 	}
-	f.kind, f.target, f.input = kind, Target{}, ""
-	if !kind.all() {
-		f.target = t
-	}
-	switch kind {
-	case KillRepo:
-		f.ph = askYes
-	default:
-		f.ph = askWord
-	}
+	f.kind, f.input = kind, ""
+	f.ph = askWord
 	return ""
 }
 
 func (f *Flow) refuse(s string) string { f.notice = s; return s }
 
 // Prompt is the line to show while a prompt is active, "" otherwise. Names
-// are sanitized, so a hostile repository name cannot inject escapes.
+// are sanitized, so a hostile project name cannot inject escapes.
 func (f *Flow) Prompt() string {
 	switch f.ph {
-	case askYes:
-		return fmt.Sprintf("kill repository %s? y/Enter = yes, n/Esc = no", CleanLine(f.target.Name, 80))
 	case askWord:
 		switch f.kind {
 		case KillAll:
 			return fmt.Sprintf("kill the WHOLE PROJECT: halts every run of %s and refuses new ones. Type %s to confirm (Esc cancels): %s", CleanLine(f.project, 80), CleanLine(f.project, 80), f.input)
 		case ResumeAll:
 			return fmt.Sprintf("resume the WHOLE PROJECT %s. Type %s to confirm (Esc cancels): %s", CleanLine(f.project, 80), CleanLine(f.project, 80), f.input)
-		default:
-			return fmt.Sprintf("resume repository %s. Type %s to confirm (Esc cancels): %s", CleanLine(f.target.Name, 80), CleanLine(f.target.Name, 80), f.input)
 		}
 	case askReason:
 		return fmt.Sprintf("reason (Enter = %q, Esc cancels): %s", DefaultReason, f.input)
@@ -156,25 +129,11 @@ func (f *Flow) Prompt() string {
 	return ""
 }
 
-// Type adds typed (live as for Enter: a y while the view is not live cancels) or pasted text to the open prompt. Control characters,
+// Type adds typed or pasted text to the open prompt. Control characters,
 // newlines and invisible format characters are dropped, so a paste cannot
-// submit or smuggle. In the y/n prompt it answers: y confirms (returned as a
-// Request), n cancels, anything else is ignored.
+// submit or smuggle.
 func (f *Flow) Type(s string, live bool) *Request {
-	if f.ph == askYes && !live && (s == "y" || s == "Y") {
-		f.Esc()
-		f.notice = "cancelled: the data went offline or stale; nothing changed"
-		return nil
-	}
 	switch f.ph {
-	case askYes:
-		// One keystroke only: a paste that happens to contain a y answers nothing.
-		switch s {
-		case "y", "Y":
-			return f.submit(DefaultReason)
-		case "n", "N":
-			f.Esc()
-		}
 	case askWord, askReason:
 		f.input += CleanLine(s, 0)
 		if f.ph == askReason {
@@ -216,14 +175,8 @@ func (f *Flow) Enter(live bool) *Request {
 		return nil
 	}
 	switch f.ph {
-	case askYes:
-		return f.submit(DefaultReason)
 	case askWord:
-		want := f.project
-		if !f.kind.all() {
-			want = f.target.Name
-		}
-		if want == "" || strings.TrimSpace(f.input) != want {
+		if f.project == "" || strings.TrimSpace(f.input) != f.project {
 			f.input = ""
 			f.notice = "not confirmed: that is not the name; nothing changed (Esc cancels)"
 			return nil
@@ -232,8 +185,7 @@ func (f *Flow) Enter(live bool) *Request {
 			f.ph, f.input, f.notice = askReason, "", ""
 			return nil
 		}
-		reason := DefaultReason
-		return f.submit(reason)
+		return f.submit(DefaultReason)
 	case askReason:
 		reason := strings.TrimSpace(f.input)
 		if reason == "" {
@@ -248,7 +200,7 @@ func (f *Flow) submit(reason string) *Request {
 	if f.inflight {
 		return nil
 	}
-	req := &Request{Kind: f.kind, Project: f.project, Target: f.target, Reason: safetext.Clip(CleanLine(reason, 0), MaxReason)}
+	req := &Request{Kind: f.kind, Project: f.project, Reason: safetext.Clip(CleanLine(reason, 0), MaxReason)}
 	f.ph, f.input, f.notice, f.inflight = idle, "", "", true
 	return req
 }
@@ -281,9 +233,6 @@ func Execute(ctx context.Context, db interface {
 	ctx, cancel := context.WithTimeout(ctx, ExecuteTimeout)
 	defer cancel()
 	path, what := budget.PathKillGlobal, "project "+CleanLine(req.Project, 80)
-	if !req.Kind.all() {
-		path, what = budget.PathKillRepo(req.Target.Slug), "repository "+CleanLine(req.Target.Name, 80)
-	}
 	res, err := budget.SetKill(ctx, db, path, req.Kind.kill(), by, req.Reason, budget.KillHooks{})
 	var ke *budget.KillError
 	switch {
@@ -307,12 +256,6 @@ func Execute(ctx context.Context, db interface {
 		o.Notice = "killed " + what + " (by " + CleanLine(by, 80) + "); waiting for the stream"
 	} else {
 		o.Notice = "resumed " + what + " (by " + CleanLine(by, 80) + "); waiting for the stream"
-		if req.Kind == ResumeRepo {
-			var g budget.Kill
-			if _, err := db.Get(ctx, budget.PathKillGlobal, &g); err == nil && g.On {
-				o.Notice += fmt.Sprintf("; warning: the project-wide kill switch is still on (by %s): %s stays halted until the project is resumed", CleanLine(g.By, 80), what)
-			}
-		}
 	}
 	return o
 }

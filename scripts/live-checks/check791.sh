@@ -491,7 +491,7 @@ step_unpriced() {
     local status=0
     file="$dir/fugaro-${mode}.yaml"
     {
-      printf 'version: 1\nproject: %s\ngcp_project: %s\ngit: { provider: github, base_branch: main }\nagent: { auth: api-key }\n' "$SUBJECT_PROJECT" "$SUBJECT_PROJECT"
+      printf 'version: 1\nproject: %s\ngcp_project: %s\ngit: { provider: github, base_branch: main }\n' "$SUBJECT_PROJECT" "$SUBJECT_PROJECT"
       [ "$mode" = observe ] || printf 'budget: { mode: %s }\n' "$mode"
       printf 'workflows:\n  app: { commands: { build: "true", test: "true" } }\n'
     } >"$file"

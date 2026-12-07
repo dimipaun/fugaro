@@ -8,9 +8,12 @@
 // record beyond the twentieth in a second is dropped, a file past 1 MB rotates
 // and only three generations are kept, and a line is exactly the record.
 
+import { join, sep, win32 } from 'node:path'
+
 import { afterEach, describe, expect, it } from 'vitest'
 
 import {
+  PERF_LOG_FILE,
   PERF_LOG_FILES,
   PERF_LOG_MAX_BYTES,
   PERF_LOG_RATE,
@@ -24,7 +27,10 @@ import { stageTimer } from '../../src/renderer/perf'
 import type { PerfRecord } from '../../src/shared/perf'
 
 const LOG_DIRECTORY = '/logs'
-const LIVE = `${LOG_DIRECTORY}/perf.jsonl`
+// LIVE is the writer's own path for its folder, not a POSIX literal: the writer
+// builds it with `node:path`, so on Windows it is `\logs\perf.jsonl` and a test
+// that spelled the separator itself would only ever pass on Linux.
+const LIVE = join(LOG_DIRECTORY, PERF_LOG_FILE)
 const ROTATED = (generation: number): string => `${LIVE}.${String(generation)}`
 
 /** FakeFs is the slice of `node:fs` the writer uses, in memory, so a test can
@@ -114,6 +120,21 @@ describe('the writer appends one line per record', () => {
     const fs = new FakeFs()
     createPerfLog(LOG_DIRECTORY, fs, () => 0)
     expect(fs.directories).toEqual([LOG_DIRECTORY])
+  })
+
+  it('joins the folder and the file name with the host’s own separator', () => {
+    // The red step for the Windows run, and it runs on Linux. The writer's path
+    // is `join(directory, PERF_LOG_FILE)`: the two parts are joined rather than
+    // concatenated (a folder that already ends in the separator is not doubled)
+    // and the separator is the host's. A test that spelled `/logs/perf.jsonl`
+    // itself passed on Linux and could never pass on Windows, where the same
+    // two parts join to `\logs\perf.jsonl`.
+    const fs = new FakeFs()
+    const log = createPerfLog(`${LOG_DIRECTORY}${sep}`, fs, () => 0)
+    log.record(record())
+    expect(log.path).toBe(LIVE)
+    expect([...fs.files.keys()]).toEqual([LIVE])
+    expect(win32.join(LOG_DIRECTORY, PERF_LOG_FILE)).not.toBe(`${LOG_DIRECTORY}/${PERF_LOG_FILE}`)
   })
 
   it('writes exactly the record, as one JSON line', () => {

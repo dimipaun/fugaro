@@ -30,7 +30,13 @@
 #             `fugaro secrets set` on stdin, and to the two requests and the git
 #             call below through 0600 config FILES a python3 reader writes.
 #             The two --repo pairs are the repositories the allow-list entry
-#             covers (owner/name) and their checkouts, one pair each. The
+#             covers (owner/name) and their checkouts, one pair each. Every
+#             `fugaro update` and `fugaro run` below runs with the working
+#             directory set to that pair's checkout (a subshell cd, never a
+#             global one), so the repository's fugaro.yaml and the provider of
+#             its origin are what the command reads. A checkout with no
+#             fugaro.yaml, or whose origin does not name the pair's
+#             owner/name, stops the check before the token is stored. The
 #             --probe-repo is the sandbox repository the check adds to the same
 #             Bitbucket PROJECT afterwards, which is what makes U3 a reading of
 #             the token rather than of a list of names: create it before the
@@ -68,8 +74,14 @@
 #             else `~/.config/gcloud`. The flag is the one that wins, and the
 #             check clears the inherited $GOOGLE_APPLICATION_CREDENTIALS for the
 #             two commands it is about, which the CLI would otherwise read first
-#             (internal/cli/adcpath.go). Pass the flag only if your ADC is
-#             somewhere else than those name.
+#             (internal/cli/adcpath.go). When the directory named holds gcloud's
+#             own `application_default_credentials.json` — where `gcloud auth
+#             application-default login` writes it — the check names that FILE,
+#             because the CLI reads $GOOGLE_APPLICATION_CREDENTIALS before the
+#             directory: a directory without the file is a machine with no ADC,
+#             so run the login or pass --gcloud-config at the directory that has
+#             it. Pass the flag only if your ADC is somewhere else than those
+#             name.
 # Needs:      bash, mktemp, python3 (the reader), curl, git, gcloud, fugaro,
 #             and `go` with a Fugaro checkout for the live test. Nothing is
 #             installed and nothing is fetched.
@@ -411,6 +423,54 @@ guard_workspace() {
   done
 }
 
+# ---------------------------------------------------------- the checkout gate
+# origin_slug URL — the owner/name a checkout's origin names, or nothing. The
+# same shape the CLI reads (internal/cli's repoFromOrigin): https, ssh and the
+# scp-like `git@host:owner/name` all answer owner/name, and a nested path
+# answers nothing.
+origin_slug() {
+  local url=$1 slug
+  url=${url%.git}
+  url=${url%/}
+  case "$url" in
+  *://*) url=${url#*://} ;;
+  esac
+  case "$url" in
+  *:*) url=${url#*:} ;;
+  esac
+  slug=$(printf '%s' "$url" | awk -F/ 'NF >= 2 { print $(NF-1) "/" $NF }')
+  printf '%s' "$slug"
+}
+
+# checkout_check NAME PATH — the checkout a --repo pair names has to be that
+# repository: a git work tree, with fugaro.yaml at its root, and an origin that
+# names the pair's owner/name. Every `fugaro update` and `fugaro run` below runs
+# with its working directory set to this checkout, so the provider a run
+# resolves and the fugaro.yaml an update reads come from here — a checkout that
+# is not the repository would make the whole block a reading of another
+# repository, on a run that is billed. It stops rather than measure that.
+checkout_check() { # checkout_check NAME PATH
+  local name=$1 path=$2 origin slug
+  [ -d "$path/.git" ] || [ -f "$path/.git" ] \
+    || stop "the checkout ${path} for ${name} is not a git work tree: pass --repo ${name}=<path to the checkout> and run again. Nothing was stored and nothing was launched"
+  [ -f "$path/fugaro.yaml" ] \
+    || stop "the checkout ${path} for ${name} has no fugaro.yaml, and every fugaro update and fugaro run below runs with the working directory set to that checkout, so it reads the file from there: write one in ${path} (fugaro config example) and run again. Nothing was stored and nothing was launched"
+  origin=$( cd "$path" && git config --get remote.origin.url 2>/dev/null || true )
+  slug=$(origin_slug "$origin")
+  if [ "$slug" != "$name" ]; then
+    stop "the checkout ${path} for ${name} has origin '${origin:-none}', which does not name ${name}: every fugaro update and fugaro run below runs with the working directory set to that checkout, so it reads the repository's provider from its origin, and an origin naming another repository would measure something else. Pass --repo ${name}=<the checkout of ${name}> and run again. Nothing was stored and nothing was launched"
+  fi
+}
+
+# step_checkouts: the gate above, for both pairs, BEFORE the token is stored and
+# before any run is launched. Its PASS row is the reading that the two commands
+# below ran in the right repository.
+step_checkouts() {
+  checkout_check "$REPO_A" "$PATH_A"
+  checkout_check "$REPO_B" "$PATH_B"
+  fact checkouts PASS "both checkouts are the repositories their --repo pairs name: fugaro.yaml present at the root and origin naming the pair (${REPO_A} in ${PATH_A}, ${REPO_B} in ${PATH_B}). Every fugaro update and fugaro run below runs with the working directory set to its own checkout, so the repository's provider and its fugaro.yaml are read from there"
+}
+
 # --------------------------------------------------------------- the requests
 # request OUT METHOD PATH [curl args...] — one API request, its body in OUT, its
 # status on stdout. Everything curl says goes to the scratch log: its messages
@@ -447,16 +507,20 @@ last_line() {
   printf '%s' "$(redact_secrets "$text")"
 }
 
-# run_call SECONDS OUT LOG cmd... — one long command (a run) with a deadline of
-# its own, in a process group of its own so the deadline reaches whatever the
-# call started. `timeout(1)` is not used: it is not on macOS, where this check is
-# also run, and a run left behind after a failure is a job someone else pays for.
+# run_call SECONDS OUT LOG DIR cmd... — one long command (a run) with a deadline
+# of its own, in a process group of its own so the deadline reaches whatever the
+# call started. The command runs with its working directory set to DIR (a
+# subshell cd, never a global one): `fugaro run` resolves the repository's
+# provider from the checkout it is run in, so a launch from anywhere else is
+# refused before it starts. `timeout(1)` is not used: it is not on macOS, where
+# this check is also run, and a run left behind after a failure is a job someone
+# else pays for.
 CALL_PID=""
-run_call() { # run_call SECONDS OUT LOG cmd...
-  local secs=$1 out=$2 log=$3
-  shift 3
+run_call() { # run_call SECONDS OUT LOG DIR cmd...
+  local secs=$1 out=$2 log=$3 dir=$4
+  shift 4
   set -m
-  "$@" </dev/null >"$out" 2>"$log" &
+  ( cd "$dir" && exec "$@" ) </dev/null >"$out" 2>"$log" &
   CALL_PID=$!
   local waited=0
   while kill -0 "$CALL_PID" 2>/dev/null; do
@@ -952,7 +1016,7 @@ what that run recorded.
 TASK_EOF
   CREDENTIAL_FILES+=("$log")
   say "launching one run in ${repo} (this is the long step: a run clones, implements, reviews and opens its pull request)"
-  run_call "$RUN_SECONDS" "$json" "$log" fugaro run --repo "$repo" --project "$INSTALLATION" \
+  run_call "$RUN_SECONDS" "$json" "$log" "$path" fugaro run --repo "$repo" --project "$INSTALLATION" \
     --title "Check 180: one token for many repositories (${repo})" \
     --task-file "$task" --json || rc=$?
   local run_id row
@@ -961,7 +1025,7 @@ TASK_EOF
   # run_id and never by position.
   run_id=$(field_of run_id "$(reader runid "$json" 2>/dev/null || true)")
   say "the run in ${repo} is launched and now goes on in the cloud; waiting up to ${RUN_SECONDS}s for that run to finish"
-  row=$(wait_for_run "$label" "$repo" "$run_id" "$log")
+  row=$(wait_for_run "$label" "$repo" "$path" "$run_id" "$log")
   set_run_result "$label" "$run_id" "$row" "$rc" "$repo" "$log"
 }
 
@@ -974,8 +1038,8 @@ run_pr() {
   esac
 }
 
-# wait_for_run LABEL REPO RUNID LOG — the final row of one run, as the reader
-# prints it, with a `poll=` word saying how the wait ended.
+# wait_for_run LABEL REPO PATH RUNID LOG — the final row of one run, as the
+# reader prints it, with a `poll=` word saying how the wait ended.
 #
 # `fugaro run` returns AT LAUNCH: the listing read straight after a launch holds
 # an in-flight row for that run — status=running, no push, no pull request,
@@ -987,16 +1051,21 @@ run_pr() {
 # CHECK180_RUN_POLL_SECONDS (20s outside this check's test): one poll reads the
 # runs bucket and the backend of every run in the window, so a second-by-second
 # poll would be a load of its own.
-wait_for_run() { # wait_for_run LABEL REPO RUNID LOG
-  local label=$1 repo=$2 run_id=$3 log=$4 waited=0 row=""
+#
+# `fugaro runs ls --repo` resolves the repository's provider the way a run does,
+# so the listing is read with the working directory set to the same checkout the
+# launch was given: from anywhere else it is refused and the row this waits for
+# is never read.
+wait_for_run() { # wait_for_run LABEL REPO PATH RUNID LOG
+  local label=$1 repo=$2 path=$3 run_id=$4 log=$5 waited=0 row=""
   [ -n "$run_id" ] || { printf 'poll=norunid\n'; return 0; }
   while :; do
     row=""
     # No --limit: the row being waited for is one run out of the window, so the
     # listing read is the window's own and the row is picked out of it by
     # run_id. A --limit 1 listing is one this run's row may not be in at all.
-    if fugaro runs ls --repo "$repo" --project "$INSTALLATION" --json \
-      >"$SCRATCH/rows-${label}.json" 2>>"$log"; then
+    if ( cd "$path" && fugaro runs ls --repo "$repo" --project "$INSTALLATION" --json \
+      >"$SCRATCH/rows-${label}.json" 2>>"$log" ); then
       row=$(reader row "$SCRATCH/rows-${label}.json" "$run_id" 2>>"$log" || true)
     fi
     if [ "$(field_of found "$row")" = yes ] && [ "$(field_of terminal "$row")" = yes ]; then
@@ -1259,7 +1328,7 @@ run launched AFTER the rotation still clones, pushes and opens its pull request.
 TASK_EOF
   CREDENTIAL_FILES+=("$SCRATCH/rotation.log")
   local run_rc=0
-  run_call "$RUN_SECONDS" "$SCRATCH/rotation.json" "$SCRATCH/rotation.log" fugaro run --repo "$REPO_A" --project "$INSTALLATION" \
+  run_call "$RUN_SECONDS" "$SCRATCH/rotation.json" "$SCRATCH/rotation.log" "$PATH_A" fugaro run --repo "$REPO_A" --project "$INSTALLATION" \
     --title "Check 180: the run after the rotation (${REPO_A})" \
     --task-file "$task" --json || run_rc=$?
   # The run after the rotation is read exactly the way step_run's two are: the
@@ -1268,7 +1337,7 @@ TASK_EOF
   local row pushed pr status run_id poll
   run_id=$(field_of run_id "$(reader runid "$SCRATCH/rotation.json" 2>/dev/null || true)")
   say "the run after the rotation is launched; waiting up to ${RUN_SECONDS}s for that run to finish"
-  row=$(wait_for_run rotation "$REPO_A" "$run_id" "$SCRATCH/rotation.log")
+  row=$(wait_for_run rotation "$REPO_A" "$PATH_A" "$run_id" "$SCRATCH/rotation.log")
   pushed=$(field_of pushed "$row")
   pr=$(field_of pr "$row")
   pr=${pr#pr=}
@@ -1294,19 +1363,35 @@ TASK_EOF
 # except that it reads $GOOGLE_APPLICATION_CREDENTIALS BEFORE the gcloud config
 # directory, so the flag only decides anything with that variable cleared, which
 # is what step_second_machine does for the one command the flag is about.
-# Nothing is copied into the scratch home, so no credential of the owner's is
-# left lying in a directory this check created.
+#
+# A directory is not a credential: the CLI looks inside it for gcloud's own
+# application_default_credentials.json, where `gcloud auth application-default
+# login` writes it, and a directory without that file is a machine the seeded
+# command cannot read the installation from — the "could not find default
+# credentials" failure this helper exists to avoid. So when the chosen directory
+# holds the file, the FILE is named (as $GOOGLE_APPLICATION_CREDENTIALS, which
+# the CLI reads first and from anywhere); only a directory that has no file in
+# it is handed as $CLOUDSDK_CONFIG, unchanged, because that is still where the
+# CLI would look. Nothing is copied into the scratch home, so no credential of
+# the owner's is left lying in a directory this check created.
 second_machine_adc() {
+  local dir=""
   if [ -n "$GCLOUD_CONFIG" ]; then
-    printf 'CLOUDSDK_CONFIG=%s\n' "$GCLOUD_CONFIG"
-    return 0
-  fi
-  if [ -n "${GOOGLE_APPLICATION_CREDENTIALS:-}" ]; then
+    dir=$GCLOUD_CONFIG
+  elif [ -n "${GOOGLE_APPLICATION_CREDENTIALS:-}" ]; then
     printf 'GOOGLE_APPLICATION_CREDENTIALS=%s\n' "$GOOGLE_APPLICATION_CREDENTIALS"
     return 0
+  elif [ -n "${CLOUDSDK_CONFIG:-}" ]; then
+    dir=$CLOUDSDK_CONFIG
+  elif [ -n "${HOME:-}" ]; then
+    dir=$HOME/.config/gcloud
   fi
-  [ -n "${HOME:-}" ] || return 0
-  printf 'CLOUDSDK_CONFIG=%s\n' "${CLOUDSDK_CONFIG:-$HOME/.config/gcloud}"
+  [ -n "$dir" ] || return 0
+  if [ -f "$dir/application_default_credentials.json" ]; then
+    printf 'GOOGLE_APPLICATION_CREDENTIALS=%s\n' "$dir/application_default_credentials.json"
+    return 0
+  fi
+  printf 'CLOUDSDK_CONFIG=%s\n' "$dir"
 }
 
 # U5 and D467: a second machine, seeded from the shared config, has no
@@ -1343,7 +1428,7 @@ step_second_machine() {
   env "${env[@]}" fugaro update --gcp-project "$GCP_PROJECT" --region "$REGION" --name "$INSTALLATION" --config-only \
     >"$SCRATCH/second-seed.log" 2>&1 || rc=$?
   if [ "$rc" -ne 0 ]; then
-    fact second-machine UNVERIFIED "the second machine was NOT seeded (fugaro update --gcp-project ... --config-only exited ${rc}): $(last_line "$SCRATCH/second-seed.log"). U5 is NOT measured by this run, and the block's last line says so, so this settles nothing about the token either way. The seed is both a READ and a WRITE. The read takes the installation's outputs, and it needs the owner's own Application Default Credentials: this step hands them to it by path (${adc:-none was found in this environment}), and if yours are somewhere else, pass --gcloud-config <dir> or set CLOUDSDK_CONFIG or GOOGLE_APPLICATION_CREDENTIALS. The write is the scratch home's local config, which the CLI confirms at a real terminal: run the check in your own terminal window, and a refusal naming credentials or the state bucket is the read. Nothing was copied into the scratch home either way"
+    fact second-machine UNVERIFIED "the second machine was NOT seeded (fugaro update --gcp-project ... --config-only exited ${rc}): $(last_line "$SCRATCH/second-seed.log"). U5 is NOT measured by this run, and the block's last line says so, so this settles nothing about the token either way. The seed is both a READ and a WRITE. The read takes the installation's outputs, and it needs the owner's own Application Default Credentials: this step hands them to it by path (${adc:-none was found in this environment}), and if yours are somewhere else, pass --gcloud-config <dir> or set CLOUDSDK_CONFIG or GOOGLE_APPLICATION_CREDENTIALS. A 'could not find default credentials' here means the directory named holds no application_default_credentials.json: run gcloud auth application-default login, or pass the directory that has the file. The write is the scratch home's local config, which the CLI confirms at a real terminal: run the check in your own terminal window, and a refusal naming credentials or the state bucket is the read. Nothing was copied into the scratch home either way"
     return 0
   fi
   # The path the seeded machine is asked about is one of the checkouts this run
@@ -1367,7 +1452,7 @@ step_second_machine() {
 # printed in this order whatever happened, and one that was never reached reads
 # FAIL — not reached, the loud way of saying nothing measured it. Any other
 # recorded key follows in the order the run recorded it.
-BLOCK_KEYS=(installation inputs xtrace U1 U2 store update run-a run-b author-a author-b
+BLOCK_KEYS=(installation checkouts inputs xtrace U1 U2 store update run-a run-b author-a author-b
   U4-approve-a U4-merge-a U4-approve-b U4-merge-b U3 live-test rotation second-machine
   restore)
 
@@ -1462,29 +1547,36 @@ stored, no run is launched, no request is made and no credential is written.
   rotation wait  ${ROTATION_WAIT_SECONDS}s for the revoked old token (polled every ${ROTATION_POLL_SECONDS}s)
 
 What the run will do, in this order:
-  1. read the installation with 'fugaro doctor --project ${INSTALLATION} --json', and refuse 'belong';
+  1. check that each checkout is the repository its --repo pair names (fugaro.yaml at its root,
+     origin naming the pair), then read the installation with 'fugaro doctor --project
+     ${INSTALLATION} --json' and refuse 'belong';
   2. read the token file (mode 0600, one line), write the 0600 curl and git configs inside a
      scratch directory, and read the two repositories and the probe with the token;
   3. git ls-remote ${REPO_A} as 'x-token-auth' with the token (U1, a read that changes nothing);
   4. GET /2.0/user with the token (U2, U7);
   5. 'fugaro secrets set bitbucket-token --project-wide' with the token on stdin (the store, and
      the allow-list entry behind it) — a value write, which takes no --yes (D1171);
-  6. 'fugaro update' in ${PATH_A} and ${PATH_B} at your terminal, expecting NO token line;
-  7. one run in ${REPO_A} and one in ${REPO_B} — each launch returns at once, so the check then
-     polls 'fugaro runs ls' until that run reached a final status (up to ${RUN_SECONDS}s) rather
-     than reading an in-flight row — then each pull request's author and an approve
+  6. 'fugaro update' in ${PATH_A} and ${PATH_B} at your terminal, each with the working directory
+     set to its own checkout (so it reads that repository's provider and fugaro.yaml), expecting
+     NO token line;
+  7. one run in ${REPO_A} and one in ${REPO_B}, each launched with the working directory set to
+     its checkout — each launch returns at once, so the check then polls 'fugaro runs ls' (also in
+     that checkout) until that run reached a final status (up to ${RUN_SECONDS}s) rather than
+     reading an in-flight row — then each pull request's author and an approve
      (and, with --merge, a merge) on the sandbox repositories;
   8. the probe repository, for U3;
   9. TestLiveBitbucket in ${SOURCE} with the token in that one command's environment;
  10. with --new-token-file: the new version of the same secret, its version list, then a WAIT for you
      to revoke the OLD token in the workspace's settings — the check re-reads ${REPO_A} with the old
      value every ${ROTATION_POLL_SECONDS}s until Bitbucket refuses it (up to ${ROTATION_WAIT_SECONDS}s,
-     then the rotation's row reads UNVERIFIED and no run is launched) — and one more run;
+     then the rotation's row reads UNVERIFIED and no run is launched) — and one more run, in the
+     first repository's checkout;
  11. a scratch home seeded with 'fugaro update --gcp-project ... --config-only', then
      'fugaro update --plan-only' there, expecting a per-repository token (U5, D467).
      Both commands are given the owner's own Application Default Credentials by path
      (--gcloud-config, else GOOGLE_APPLICATION_CREDENTIALS, else CLOUDSDK_CONFIG, else
-     $HOME/.config/gcloud); no credential is copied into the scratch home.
+     $HOME/.config/gcloud); when the directory holds gcloud's application_default_credentials.json
+     that FILE is named, and no credential is copied into the scratch home.
 It removes its scratch directory and every file a credential was written into on the way out,
 however it ends, and says so in the block's restore row.
 PLAN_EOF
@@ -1492,6 +1584,8 @@ PLAN_EOF
 
 # ----------------------------------------------------------------------- main
 USAGE="check180.sh --installation <sandbox> --token-file <path> --repo <owner/name>=<checkout> --repo <owner/name>=<checkout> --probe-repo <owner/name> [--workspace <workspace>] [--new-token-file <path>] [--source <path>] [--gcloud-config <dir>] [--merge] [--dry-run]"
+HELP="usage: $USAGE
+Every --repo pair's fugaro update and fugaro run run with the working directory set to that pair's checkout, so the repository's provider and fugaro.yaml are read from it. A checkout with no fugaro.yaml, or whose origin does not name the pair's owner/name, stops the check before the token is stored."
 
 parse_args() {
   INSTALLATION=""
@@ -1589,7 +1683,7 @@ parse_args() {
       # An intentional ending, not an abort: REACHED_END says so, and PRINTED
       # keeps the EXIT trap from printing a block of "not reached" rows for a run
       # that never started.
-      printf 'usage: %s\n' "$USAGE"
+      printf '%s\n' "$HELP"
       REACHED_END=yes
       PRINTED=1
       trap - ERR
@@ -1650,6 +1744,7 @@ main() {
   write_reader
   guard_xtrace
 
+  step_checkouts
   step_installation
   step_inputs
   step_git_reach

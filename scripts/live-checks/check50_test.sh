@@ -1014,7 +1014,6 @@ test_happy_path() {
   # The premise this check was rewritten for: NO job mounts a model key any
   # more, and this check moves no secret version to prove anything.
   expect_absent "$gcloud_calls" "secrets" "the happy path: no secret is read or moved"
-  expect_absent "$fugaro_calls" "agent.auth" "the happy path: nothing about a mounted key is asked for"
   assert_config_restored "$dir" "the happy path"
   assert_scratch_removed "the happy path"
 }

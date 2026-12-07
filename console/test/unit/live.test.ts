@@ -1089,13 +1089,10 @@ describe('the one write button the redesign draws', () => {
 // ---------------------------------------------------------------------------
 
 /**
- * The screen's size and its contrast are the stylesheets' facts and not this
- * file's: `screens.css` draws the burn line and the runs box's scrolling, and
- * `flight-deck.css` the hour line beside it and the table's own floor. Two
- * questions below are asked of the rules themselves -- how big a sparkline's box
- * is, and what a text colour is read against -- because neither can be answered
- * from the markup: a bar carries no width and no colour, and a rule's pair is
- * two declarations a browser resolves.
+ * The screen's contrast is the stylesheets' fact and not this file's. The
+ * question below is asked of the rules themselves -- what a text colour is read
+ * against -- because it cannot be answered from the markup: a rule's pair is two
+ * declarations a browser resolves.
  */
 
 /** themeSheet reads one stylesheet of the theme, failing by name rather than
@@ -1305,26 +1302,6 @@ describe('the Live stylesheets', () => {
     // the fleet's full warning are Live rules that paint their own pair.
     expect(pairs, 'no Live rule paints a text colour and a background together').toBeGreaterThanOrEqual(3)
     expect(failures, 'text below 4.5:1 in the Live stylesheets').toEqual([])
-  })
-
-  it('is one fixed-size box per sparkline, so a window of samples cannot widen the pane', () => {
-    // The burn line's own rules are `screens.css`'s (the file OS3 owns): the
-    // line is a single element with a fixed size that clips and packs to its
-    // end, and its ticks are capped, so the newest samples are the ones kept and
-    // a window of a thousand is the same box as a window of three. The flat
-    // Live table draws no sparkline (D3704), so these are pinned here as the
-    // shape that file still carries until its own task removes it.
-    const burn = liveRule('screens.css', 'ol.live-burn')
-    expect(burn.get('display')).toBe('flex')
-    expect(burn.get('width')).toBe('calc(8 * var(--row-height))')
-    expect(burn.get('height')).toBe('var(--row-height)')
-    expect(burn.get('overflow')).toBe('hidden')
-    expect(burn.get('justify-content')).toBe('flex-end')
-    const burnBar = liveRule('screens.css', 'li.live-burn-bar')
-    expect(burnBar.get('height')).toBe('100%')
-    expect(burnBar.get('min-width')).toBe('1px')
-    expect(burnBar.get('max-width')).toBe('12px')
-    expect(burnBar.get('overflow')).toBe('hidden')
   })
 
 })

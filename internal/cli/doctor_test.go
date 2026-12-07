@@ -18,10 +18,8 @@ import (
 	"github.com/dimipaun/fugaro/internal/basepin"
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/config"
-	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/imagecheck"
-	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/pricing/catalog"
@@ -976,14 +974,15 @@ func TestDoctorOfflineImageConfigNamesOnlyComparedWorkflows(t *testing.T) {
 		}
 	}
 	// The count on the screen is the checks that exist: cli-version, the three
-	// policy checks and the two per-repository notice checks are the only other
-	// skips this rig has (base-image answers from the local config).
+	// policy checks, the two per-repository notice checks and the orchestrator
+	// breaker check are the only other skips this rig has (base-image answers
+	// from the local config).
 	view, _, err := execute(t, "doctor", "--offline")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, view)
 	}
-	if !strings.Contains(view, "7 checks not run by `--offline`") {
-		t.Errorf("the default view does not count exactly the seven skipped checks:\n%s", view)
+	if !strings.Contains(view, "8 checks not run by `--offline`") {
+		t.Errorf("the default view does not count exactly the eight skipped checks:\n%s", view)
 	}
 }
 
@@ -2965,13 +2964,13 @@ func doctorProjectAccounts(t *testing.T, r *doctorRig) (string, []doctorCheck) {
 	return out, o.Checks
 }
 
-// TestDoctorProjectAccountStored: every shared job a profile serves for a
-// Claude account mounts that account's token by a static secret_env entry, so
-// the project-wide container the job names must have a stored version —
-// otherwise every run of that job starts with a credential that is not
-// there. doctor fails, names the job, the account and the container of each
-// one, states the default account's reach, and hands over the commands that
-// store them; no secret value is ever read.
+// TestDoctorProjectAccountStored: a profile serves each Claude account it
+// lists, so the project-wide container the profile stores the token in must
+// have a stored version — otherwise every run the account serves starts with a
+// credential that is not there. doctor fails, names the profile, the account and
+// the container of each one, states the default account's reach, and hands over
+// the commands that store them; no secret value is ever read, and no per-account
+// job is named (spec item 4: an account is not a job axis).
 //
 // Mutation (run, restored): read the version out of the array instead of the
 // label (treat a stored secret as missing) or skip the default account's
@@ -2981,7 +2980,7 @@ func TestDoctorProjectAccountStored(t *testing.T) {
 	r := projectAccountRig(t)
 	out, _, err := execute(t, "doctor", "--json")
 	if err == nil {
-		t.Fatal("want doctor to fail: no account job's token is stored")
+		t.Fatal("want doctor to fail: no account's token is stored")
 	}
 	var o doctorOutput
 	if jerr := json.Unmarshal([]byte(out), &o); jerr != nil {
@@ -2991,17 +2990,24 @@ func TestDoctorProjectAccountStored(t *testing.T) {
 	if !ok || c.OK || c.Severity != "" {
 		t.Fatalf("project-account-stored = %+v", c)
 	}
-	accountJob, defaultJob := gcp.ProjectJobName("standard", "github", "acme-personal"), gcp.ProjectJobName("standard", "github", "")
-	for _, want := range []string{accountJob, defaultJob, "acme-personal", "default",
+	for _, want := range []string{"acme-personal", "default",
 		"claude-oauth-token-acme-personal", "claude-oauth-token"} {
 		if !strings.Contains(c.Problem, want) {
 			t.Errorf("the problem %q lacks %q", c.Problem, want)
 		}
 	}
-	// The default account's reach is the sentence this check owes the owner:
-	// its token rides the no-account job, so every run of that job holds it
-	// (D5, SECURITY.md's residual), and doctor states it rather than gating it.
-	if !strings.Contains(c.Problem, "every run of that job holds it") || !strings.Contains(c.Problem, "agent.auth is not oauth") {
+	// No per-account job is named: the account is served by the profile's shared
+	// jobs, and the job model retired the derived name (spec item 4).
+	for _, p := range []string{"acme-personal", ""} {
+		if job := gcp.ProjectJobName("standard", "github", p); strings.Contains(c.Problem, job) {
+			t.Errorf("the problem %q names the per-account job %s, and the job model retired it", c.Problem, job)
+		}
+	}
+	// The default account's reach is the sentence this check owes the owner: its
+	// token is served to every run of the profile's jobs, so a run whose
+	// agent.auth is not oauth still holds it (D5, SECURITY.md's residual), and
+	// doctor states it rather than gating it.
+	if !strings.Contains(c.Problem, "served to every run of the profile's jobs") || !strings.Contains(c.Problem, "agent.auth is not oauth") {
 		t.Errorf("the problem does not state the default account's reach: %q", c.Problem)
 	}
 	// The named account's fix is the one command that stores it, spelled with
@@ -3149,12 +3155,13 @@ func TestDoctorProjectAccountFixNamesTheJobsOwnProfile(t *testing.T) {
 	}
 }
 
-// TestDoctorProjectAccountStoredPresent: with both containers stored the
-// check passes, and it reports each account job's reach — the job, the
-// account, the container it mounts and the repositories that token may be
-// used by — since that list is what the token's blast radius is (design
-// §6.1). A repository's own copy does not satisfy it: a shared job mounts
-// the project-wide container its secret_env names.
+// TestDoctorProjectAccountStoredPresent: with both containers stored the check
+// passes, and it reports each account's reach — the profile and the account, the
+// container that holds the token and the repositories that token may be used by
+// — since that list is what the token's blast radius is (design §6.1). It names
+// no per-account job: the account is served by the profile's shared jobs, and a
+// named account is not a job axis (spec item 4). A repository's own copy does
+// not satisfy it: the project-wide container is what the profile serves.
 func TestDoctorProjectAccountStoredPresent(t *testing.T) {
 	r := projectAccountRig(t)
 	putProjectSecret(t, r.sm, "aurora", "claude-oauth-token-acme-personal", []byte("fake-token-0123456789"))
@@ -3165,81 +3172,23 @@ func TestDoctorProjectAccountStoredPresent(t *testing.T) {
 		t.Fatalf("project-account-stored = %+v", c)
 	}
 	for _, want := range []string{
-		gcp.ProjectJobName("standard", "github", "acme-personal"), "account acme-personal",
+		"account acme-personal",
 		"token claude-oauth-token-acme-personal", "repositories acme/app in claude_accounts.acme-personal.allow_data_to",
-		gcp.ProjectJobName("standard", "github", ""), "account default",
+		"account default",
 		"token claude-oauth-token", "in project_secrets.claude-oauth-token.allow_data_to",
-		"every run of that job holds it",
+		"served to every run of the profile's jobs",
 	} {
 		if !strings.Contains(c.Problem, want) {
 			t.Errorf("the reach line %q lacks %q", c.Problem, want)
 		}
 	}
-	if !strings.Contains(c.Fix, "launcher-jobs") {
-		t.Errorf("the check does not point at the launcher's own reach: %q", c.Fix)
+	for _, p := range []string{"acme-personal", ""} {
+		if job := gcp.ProjectJobName("standard", "github", p); strings.Contains(c.Problem, job) {
+			t.Errorf("the reach line %q names the per-account job %s, and the job model retired it", c.Problem, job)
+		}
 	}
 	if strings.Contains(out, "fake-token") {
 		t.Fatalf("a value leaked into doctor's output:\n%s", out)
-	}
-}
-
-// TestDoctorCensusNamesTheVariant: the account-job census names the review-only
-// variant of every job it reports — the second job the same axis deploys
-// (CSR7, internal/infra's ProjectReviewJobs, whose names are credsvc's) — and
-// it asks it for nothing. An installation that has converged to the review job
-// set has those jobs in the project, so a census that stopped at the coding
-// jobs would report a job set that is not the one deployed; and because the
-// variant mounts no secret at all (O1), it must never be counted among the
-// jobs whose token has to be stored, which is the container the failing line
-// sends the owner after.
-//
-// The variant's line says it mounts no secret, which is what makes the
-// difference from the shared job it is derived from readable: both names are
-// on the line, one with a token and one without.
-//
-// Mutation (run, restore): name the variant as another token job (an entry of
-// its own, with config.ClaudeAccountSecret's container) — this test finds it
-// in the failing line's missing jobs; drop the review clause from
-// projectAccountReach — the two Contains below fail.
-func TestDoctorCensusNamesTheVariant(t *testing.T) {
-	r := projectAccountRig(t)
-	variants := map[string]string{}
-	for _, account := range []string{"acme-personal", ""} {
-		variants[account] = credsvc.ReviewJobName("standard", "github", infra.ReviewVariantAccount(account))
-	}
-	// No container stored: the check fails, and no review variant is one of
-	// the jobs it says mount a token with no stored version.
-	out, _, err := execute(t, "doctor", "--json")
-	if err == nil {
-		t.Fatal("want doctor to fail: no account job's token is stored")
-	}
-	var o doctorOutput
-	if jerr := json.Unmarshal([]byte(out), &o); jerr != nil {
-		t.Fatalf("json: %v\n%s", jerr, out)
-	}
-	c, ok := doctorCheckByID(o.Checks, "project-account-stored")
-	if !ok || c.OK {
-		t.Fatalf("project-account-stored = %+v", c)
-	}
-	for account, variant := range variants {
-		if strings.Contains(c.Problem, variant) {
-			t.Errorf("the failing line names the review variant %s of the account %q among the jobs whose token is missing: the variant mounts no secret, so there is no container for the owner to store", variant, account)
-		}
-	}
-	putProjectSecret(t, r.sm, "aurora", "claude-oauth-token-acme-personal", []byte("fake-token-0123456789"))
-	putProjectSecret(t, r.sm, "aurora", "claude-oauth-token", []byte("fake-token-9876543210"))
-	_, checks := doctorProjectAccounts(t, r)
-	c, ok = doctorCheckByID(checks, "project-account-stored")
-	if !ok || !c.OK || c.Severity != "info" {
-		t.Fatalf("project-account-stored = %+v", c)
-	}
-	for account, variant := range variants {
-		if !strings.Contains(c.Problem, variant) {
-			t.Errorf("the census %q does not name the review variant %s of the account %q: a converged installation deploys it, and the line reports the installation's job set", c.Problem, variant, account)
-		}
-		if want := credsvc.ReviewJobName("standard", "github", infra.ReviewVariantAccount(account)) + " mounts no secret"; !strings.Contains(c.Problem, want) {
-			t.Errorf("the census %q does not say that the review variant of the account %q mounts no secret: %s is the job that runs a test from the head under review, and its line has to say it holds nothing", c.Problem, account, variant)
-		}
 	}
 }
 
@@ -3290,7 +3239,97 @@ func TestDoctorProjectAccountStoredFailsClosedWhenUnreachable(t *testing.T) {
 		t.Fatalf("project-account-stored = %+v", c)
 	}
 	if !strings.Contains(c.Problem, "could not list the project's secrets") ||
-		!strings.Contains(c.Problem, gcp.ProjectJobName("standard", "github", "acme-personal")) {
+		!strings.Contains(c.Problem, "acme-personal") {
 		t.Fatalf("the warning does not say what could not be checked: %+v", c)
+	}
+}
+
+// doctorReachConfig is the local config the two reach checks read: two
+// repositories enrolled, two named accounts, and one profile and one pool that
+// each name one of them.
+func doctorReachConfig() *localcfg.Config {
+	return &localcfg.Config{
+		Repos: map[string]localcfg.Repo{"acme/aurora": {}, "acme/other": {}},
+		ClaudeAccounts: map[string]config.ClaudeAccount{
+			"belong": {AllowDataTo: []string{"acme/aurora"}},
+			"bmb":    {AllowDataTo: []string{"acme/other"}},
+		},
+		Profiles: map[string]config.JobProfile{
+			"standard": {AllowRepos: []string{"acme/aurora", "acme/other"}, ClaudeAccounts: []string{"bmb"}},
+		},
+		Pools: []config.Pool{{Name: "cascade", Members: []string{"belong", "bmb"}}},
+	}
+}
+
+func TestDoctorNamesAProfileAccountItsAllowListDoesNotCover(t *testing.T) {
+	lc := doctorReachConfig()
+	lc.Pools = nil // the pool check's own line, tested below
+	checks := doctorAccountReachChecks(lc)
+	if len(checks) != 1 {
+		t.Fatalf("want the one profile line, got %+v", checks)
+	}
+	c := checks[0]
+	if c.ID != "profile-account-covered" || c.Severity != "warning" {
+		t.Fatalf("check = %+v", c)
+	}
+	for _, want := range []string{"profiles.standard.claude_accounts", "bmb", "claude_accounts.bmb.allow_data_to", "acme/aurora"} {
+		if !strings.Contains(c.Problem, want) {
+			t.Fatalf("the problem does not name %q: %s", want, c.Problem)
+		}
+	}
+	if !strings.Contains(c.Fix, "accounts allow bmb acme/aurora") {
+		t.Fatalf("the fix is not the one command: %s", c.Fix)
+	}
+}
+
+func TestDoctorNamesAPoolMemberThatAdmitsNoRepository(t *testing.T) {
+	lc := doctorReachConfig()
+	lc.Profiles = nil // the profile check's own line, tested above
+	lc.ClaudeAccounts["belong"] = config.ClaudeAccount{AllowDataTo: []string{"acme/nowhere"}}
+	checks := doctorAccountReachChecks(lc)
+	if len(checks) != 1 {
+		t.Fatalf("want the one pool line, got %+v", checks)
+	}
+	c := checks[0]
+	if c.ID != "pool-member-unadmitted" || c.Severity != "warning" {
+		t.Fatalf("check = %+v", c)
+	}
+	for _, want := range []string{"pools.cascade.members", "belong", "claude_accounts.belong.allow_data_to"} {
+		if !strings.Contains(c.Problem, want) {
+			t.Fatalf("the problem does not name %q: %s", want, c.Problem)
+		}
+	}
+	if !strings.Contains(c.Fix, "accounts allow belong acme/aurora") {
+		t.Fatalf("the fix is not the one command: %s", c.Fix)
+	}
+}
+
+func TestDoctorSaysNothingWhenEveryAccountReaches(t *testing.T) {
+	lc := doctorReachConfig()
+	lc.ClaudeAccounts["bmb"] = config.ClaudeAccount{AllowDataTo: []string{"acme/aurora", "acme/other"}}
+	if checks := doctorAccountReachChecks(lc); len(checks) != 0 {
+		t.Fatalf("a covered config answers nothing: %+v", checks)
+	}
+}
+
+func TestDoctorReachChecksSkipTheAccountsNoBlockDefines(t *testing.T) {
+	lc := doctorReachConfig()
+	// "default" and the axis's non-account values name no claude_accounts entry
+	// of their own (the platform's and the credentials service's credentials),
+	// and an undefined name is the local file's own refusal, not this one's.
+	lc.Profiles["standard"] = config.JobProfile{AllowRepos: []string{"acme/aurora"},
+		ClaudeAccounts: []string{config.DefaultClaudeAccount, config.ProviderKeyAccount, "ghost"}}
+	lc.Pools = nil
+	if checks := doctorAccountReachChecks(lc); len(checks) != 0 {
+		t.Fatalf("want no line, got %+v", checks)
+	}
+}
+
+func TestDoctorReachChecksStaySilentWithNoRepositoryEnrolled(t *testing.T) {
+	lc := doctorReachConfig()
+	lc.Repos = nil
+	lc.Profiles = nil
+	if checks := doctorAccountReachChecks(lc); len(checks) != 0 {
+		t.Fatalf("an empty enrolment answers no pool line: %+v", checks)
 	}
 }

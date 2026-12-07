@@ -129,6 +129,7 @@ cmd	orchestrator uninstall
 cmd	pair
 cmd	pair ls
 cmd	pair revoke
+cmd	pause
 cmd	plan
 cmd	plan graph
 cmd	plan status
@@ -173,6 +174,7 @@ cmd	recipes show
 cmd	recipes validate
 cmd	report
 cmd	restore
+cmd	resume
 cmd	review
 cmd	review show
 cmd	rigor
@@ -356,6 +358,7 @@ flag	accounts pool ls	value		--config
 flag	accounts pool ls	value		--gcp-project
 flag	accounts pool ls	value		--project
 flag	accounts pool ls	value		--region
+flag	accounts pool ls	value		--repo
 flag	accounts pool rm	bool	-h	--help
 flag	accounts pool rm	value		--layer
 flag	accounts pool rm-member	bool		--json
@@ -857,12 +860,14 @@ flag	models use	bool	-h	--help
 flag	models use	value		--layer
 flag	orchestrator	bool	-h	--help
 flag	orchestrator	bool	-v	--verbose
+flag	orchestrator compact	bool		--backlog
 flag	orchestrator compact	bool		--dry-run
 flag	orchestrator compact	bool		--json
 flag	orchestrator compact	bool	-h	--help
 flag	orchestrator compact	value		--config
 flag	orchestrator compact	value		--gcp-project
 flag	orchestrator compact	value		--name
+flag	orchestrator compact	value		--plan
 flag	orchestrator compact	value		--project
 flag	orchestrator compact	value		--region
 flag	orchestrator events	bool		--json
@@ -898,6 +903,7 @@ flag	orchestrator patch	value		--name
 flag	orchestrator patch	value		--project
 flag	orchestrator patch	value		--region
 flag	orchestrator patch	value	-f	--file
+flag	orchestrator run	bool		--all
 flag	orchestrator run	bool		--decide
 flag	orchestrator run	bool		--once
 flag	orchestrator run	bool	-h	--help
@@ -947,6 +953,14 @@ flag	pair revoke	value		--name
 flag	pair revoke	value		--project
 flag	pair revoke	value		--region
 flag	pair revoke	value		--uid
+flag	pause	bool		--json
+flag	pause	bool	-h	--help
+flag	pause	value		--config
+flag	pause	value		--for
+flag	pause	value		--gcp-project
+flag	pause	value		--project
+flag	pause	value		--region
+flag	pause	value		--until
 flag	plan	bool	-h	--help
 flag	plan	bool	-v	--verbose
 flag	plan graph	bool		--json
@@ -1117,6 +1131,12 @@ flag	restore	value		--gcp-project
 flag	restore	value		--parent
 flag	restore	value		--project
 flag	restore	value		--region
+flag	resume	bool		--json
+flag	resume	bool	-h	--help
+flag	resume	value		--config
+flag	resume	value		--gcp-project
+flag	resume	value		--project
+flag	resume	value		--region
 flag	review	bool		--code-only
 flag	review	bool		--json
 flag	review	bool	-h	--help

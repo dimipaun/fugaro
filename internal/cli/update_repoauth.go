@@ -16,7 +16,8 @@ const authVertex = "vertex"
 // repoAuthSources is the sources one repository's runs go out on, in the table's
 // vocabulary.
 //
-// It is derived from the repository's own configuration — its agent.auth, and
+// It is derived from the repository's own configuration — the retired
+// `agent.auth` its file writes (auth, read from the raw document, D3761) and
 // under oauth the accounts its own jobs go out on — which is what the migration
 // reads to write the table, so the words an operator is shown and the table are
 // two projections of ONE answer rather than two answers that can drift.
@@ -29,8 +30,8 @@ const authVertex = "vertex"
 // The cascade's answer is the launcher's own credentials first and the project's
 // key after them, which is the cascade's two tiers as the ordinary configuration
 // writes them (R4: `fallback: auto` is the key in the chain).
-func repoAuthSources(ready infra.RepoSpec, cfg *config.Config, lc *localcfg.Config) []routing.Source {
-	switch cfg.Agent.Auth {
+func repoAuthSources(ready infra.RepoSpec, auth string, cfg *config.Config, lc *localcfg.Config) []routing.Source {
+	switch auth {
 	case config.AuthOAuth:
 		accounts := infra.WorkflowAccounts(cfg, lc, ready.Name)
 		out := make([]routing.Source, 0, len(accounts))

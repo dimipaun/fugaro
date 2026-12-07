@@ -14,7 +14,6 @@ import (
 	"golang.org/x/term"
 
 	"github.com/dimipaun/fugaro/internal/backend"
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
@@ -326,8 +325,6 @@ type repoBoundJob struct {
 	Repo string
 	// Profile is the shared profile the replacement job serves.
 	Profile string
-	// Job is the replacement job's Cloud Run name.
-	Job string
 }
 
 // repoBoundJobs are the repositories whose workflows the launcher still sends to
@@ -394,8 +391,7 @@ func repoBoundJobs(lc *localcfg.Config) []repoBoundJob {
 		if provider != first {
 			profile = projectpolicy.DefaultProfileName + "-" + provider
 		}
-		out = append(out, repoBoundJob{Repo: name, Profile: profile,
-			Job: gcp.ProjectJobName(profile, provider, "")})
+		out = append(out, repoBoundJob{Repo: name, Profile: profile})
 	}
 	return out
 }
@@ -416,10 +412,10 @@ func firstRepoProvider(lc *localcfg.Config) string {
 
 // repoBoundJobLine is the one sentence both surfaces print for a repository
 // still on its per-repository job: what it runs on, that the model is being
-// retired, and the shared job that replaces it.
+// retired, and the shared profile whose jobs replace it.
 func repoBoundJobLine(j repoBoundJob) string {
-	return fmt.Sprintf("%s still runs its workflows on a per-repository job, which is being retired: the shared project job %s (profile %s) replaces it",
-		pluginwire.Printable(j.Repo), pluginwire.Printable(j.Job), pluginwire.Printable(j.Profile))
+	return fmt.Sprintf("%s still runs its workflows on a per-repository job, which is being retired: the shared jobs of profile %s replace it",
+		pluginwire.Printable(j.Repo), pluginwire.Printable(j.Profile))
 }
 
 // warnRepoBoundJobs prints the deprecation line for every repository still on

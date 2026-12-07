@@ -203,20 +203,14 @@ func TestEveryStageGoesThroughTheChain(t *testing.T) {
 				}
 			}
 
-			// And the entry the run registers with writes no auth of its own:
-			// the table is what says where its calls go, and every view prints
-			// the dash for an absent member (CS9, D3070). An oauth run is the
-			// one exception, and it is the view that makes it: the notional
-			// flag of a live row is read off this member alone, so zeroing it
-			// would book a subscription's list price as billed dollars until
-			// the entry's source can say the same thing (watch's
-			// TestAServedOAuthRowStaysNotional holds the other half).
-			wantAuth := ""
-			if auth == config.AuthOAuth {
-				wantAuth = config.AuthOAuth
-			}
-			if got := r.registryEntry().Auth; got != wantAuth {
-				t.Errorf("a %s run the service serves registers the auth %q, want %q", auth, got, wantAuth)
+			// And the entry the run registers with writes no auth of its own
+			// (D3763): the table is what says where its calls go, and every
+			// view prints the dash for an absent member (CS9, D3070). An
+			// `oauth` entry an older image wrote still carries one, which
+			// `fugaro watch` reads for its notional flag; nothing this runner
+			// registers writes it, oauth included.
+			if got := r.registryEntry().Auth; got != "" {
+				t.Errorf("a %s run the service serves registers the auth %q, want none", auth, got)
 			}
 		})
 	}
@@ -250,7 +244,8 @@ func TestTheLiveEntryCarriesTheSource(t *testing.T) {
 // LOCAL `fugaro exec` run runs exactly as its file says — its model path is its
 // own credential's, its upstream is built from the auth the file names, a
 // `vertex` file's run is the developer's own GCP identity and is refused under
-// `enforce` as it always was, and its live entry keeps the auth the file names.
+// `enforce` as it always was, and its live entry names no auth, retired with
+// the rest of the run feed (D3763).
 //
 // The cloud run this test was written for is no longer the same run (RA10, R1):
 // a cloud run reads no agent.auth at all, so a repository the service does not
@@ -330,9 +325,11 @@ func TestAnUnmigratedRepositoryRunsAsItsFileSays(t *testing.T) {
 					t.Fatalf("a local vertex run was not refused under enforce: %v", err)
 				}
 			}
-			// And the entry says so: a local run keeps the auth its file names.
-			if got := r.registryEntry().Auth; got != tc.auth {
-				t.Errorf("a local %s run registers the auth %q, want its file's own", tc.auth, got)
+			// And the entry writes no auth, whatever the file names: the
+			// member is retired (D3763), and the entry's `source` is what says
+			// what served a stage.
+			if got := r.registryEntry().Auth; got != "" {
+				t.Errorf("a local %s run registers the auth %q, want none", tc.auth, got)
 			}
 		})
 	}

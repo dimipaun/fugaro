@@ -1461,9 +1461,9 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 	// are held to the node's own rules by the decode checkPolicyBytes runs on
 	// the document this function returns: the stage segment's vocabulary and the
 	// account name's shape. What a stage may *serve* is not judged here and
-	// cannot be: the node carries no agent.auth, so the retired stage-account mix rule
-	// fires at the launch and in `fugaro validate`, where the run's auth is
-	// known. An empty entry names nothing and is dropped, and a config that
+	// cannot be: the node does not carry the run's own configuration, so the
+	// stage-account mix rule fires at the launch and in `fugaro validate`,
+	// where that configuration is known. An empty entry names nothing and is dropped, and a config that
 	// names no stage account publishes no member at all, so the node of such a
 	// project is byte for byte what it was before the key existed.
 	//

@@ -651,7 +651,9 @@ func TestOAuthReportsNotional(t *testing.T) {
 	if got := b.num(budget.PathByModel(b.day(), repoSlug, sonnet) + "/micros"); got <= 0 {
 		t.Fatalf("byModel micros = %d, want the model's usage priced", got)
 	}
-	if rec.Cost == nil || rec.Cost.ModelBasis != runstore.BasisSubscription {
+	// A new record's basis is the list-price one whatever served its calls
+	// (RA14, D3767); the notional part is what says the subscription paid.
+	if rec.Cost == nil || rec.Cost.ModelBasis != runstore.BasisAPIList {
 		t.Fatalf("cost = %+v", rec.Cost)
 	}
 	if rec.Budget == nil || rec.Budget.GrantedMicros != rec.Budget.ReleasedMicros {

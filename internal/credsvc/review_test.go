@@ -2049,18 +2049,20 @@ func TestSharedCodingCallerRefusedWhenThePolicyIsUnreadable(t *testing.T) {
 	}
 }
 
-// TestSharedCodingCallerAdmittedOnlyTheProfilesAccounts: a shared job is
-// deployed for ONE account axis value of its profile, so the account its run
-// may be served is one its profile is deployed for AND one the repository's own
-// node and the project's shared node both admit.
+// TestSharedCodingCallerServedTheAccountTheRepositoryAdmits: a shared caller is
+// served the account its repository's own node admits, intersected with the
+// account's own allow-list and the project's — never one its calling job's
+// profile happens to list. A profile is CPU and memory and nothing else
+// (docs/job-model/spec.md, model 1), and its claude_accounts stopped being an
+// input to admission on 2026-12-06.
 //
 // The fixture is built to tell the two legs apart: the repository's node admits
 // the fixture's second Claude account, and the profile serves the project's key
-// alone (the axis's other spelling). A service that read the admission alone —
-// which is exactly what a per-repository job's class does — would answer with
-// that account; the class's own binding answers with the key instead, because
-// the account is not one the calling job's profile deploys.
-func TestSharedCodingCallerAdmittedOnlyTheProfilesAccounts(t *testing.T) {
+// alone (the axis's other spelling). The answer is that account, because the
+// profile's list is read and ignored; a service that still narrowed by it would
+// answer with the key, which is the one credential this repository never
+// admitted.
+func TestSharedCodingCallerServedTheAccountTheRepositoryAdmits(t *testing.T) {
 	s := newSharedCodingSvc(t, func(s *svc, cfg *Config) {
 		s.policy.shared = decodeTestPolicy(t, testPolicyDocOneProfile(sharedCodingProfile, config.AnthropicKeyAccount))
 		s.policy.admissions[s.slug] = decodeTestChild(t, testChildDoc(testAccount))
@@ -2069,21 +2071,21 @@ func TestSharedCodingCallerAdmittedOnlyTheProfilesAccounts(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("the answer is %d, want the upstream's 200: %s", resp.StatusCode, body)
 	}
-	if got := resp.Header.Get(HeaderCredential); got != config.AnthropicSecret {
-		t.Errorf("%s = %q, want the project's own key %q: the profile serves that value and not the account the repository admits", HeaderCredential, got, config.AnthropicSecret)
+	if got := resp.Header.Get(HeaderCredential); got != testAccount {
+		t.Errorf("%s = %q, want the account the repository's node admits %q: the profile's claude_accounts is read and ignored", HeaderCredential, got, testAccount)
 	}
-	if got := resp.Header.Get(HeaderTier); got != TierB {
-		t.Errorf("%s = %q, want %q: the project's key is real money", HeaderTier, got, TierB)
+	if got := resp.Header.Get(HeaderTier); got != TierA {
+		t.Errorf("%s = %q, want %q", HeaderTier, got, TierA)
 	}
 	if n := s.up.Count(); n != 1 {
 		t.Fatalf("the upstream saw %d requests, want 1", n)
 	}
 	req := s.up.Seen()[0]
-	if got := req.Header.Get("x-api-key"); got != fakeCred(t, "paid") {
-		t.Error("the call did not carry the project's key")
+	if auth := req.Header.Get("Authorization"); !strings.Contains(auth, fakeCred(t, testAccount)) {
+		t.Errorf("the call carried %q, want the admitted account's own token", auth)
 	}
-	if auth := req.Header.Get("Authorization"); auth != "" {
-		t.Errorf("the call carried an Authorization header %q, want none: the account the repository admits is not one this job's profile deploys", auth)
+	if got := req.Header.Get("x-api-key"); got != "" {
+		t.Errorf("the call carried the project's key %q, want none: this repository admits no such credential", got)
 	}
 }
 
@@ -2202,4 +2204,65 @@ func TestTheReviewJobGoesByTheTable(t *testing.T) {
 			t.Errorf("ReviewJobAccountFor(…, \"\", …).Account = %q, want %q: the axis spells the default account as the empty string and the admissions spell it config.DefaultClaudeAccount", row.Account, config.DefaultClaudeAccount)
 		}
 	})
+}
+
+// TestReviewPairingResolvesTheSignedRepositoryClaim: the profile-job and review
+// pairings resolve a run identity's repository from its signed claim, with the
+// installation's table as the phase-1 fallback (ResolveRepo, R1). A name the
+// table has no row for is exactly what the claim answers, and an identity
+// carrying neither is refused as it was.
+func TestReviewPairingResolvesTheSignedRepositoryClaim(t *testing.T) {
+	ctx := context.Background()
+	// The table holds the installation's OTHER repository, so the run's own slug
+	// has no row: what resolves it is the signed claim alone.
+	s := newReviewSvcSpelled(t, testReviewSA, testReviewSA, func(_ *svc, cfg *Config) {
+		cfg.Repos = map[string]string{testSlug(t, testOtherRepoPath): testOtherRepo}
+	})
+
+	if canonical, err := s.server.pairProfileJob(Identity{Slug: s.slug, Repo: testRepo}); err != nil || canonical != testRepo {
+		t.Errorf("the profile-job pairing answered %q/%v for a signed claim, want %q", canonical, err, testRepo)
+	}
+	review := Identity{Slug: s.slug, Repo: testRepo, JobAccount: testReviewSA, JobClass: ClassReview}
+	if canonical, err := s.server.pairReview(ctx, review); err != nil || canonical != testRepo {
+		t.Errorf("the review pairing answered %q/%v for a signed claim, want %q", canonical, err, testRepo)
+	}
+
+	// An identity of the release behind: no claim, and a table that holds no row
+	// for its slug. Both classes refuse it as they did before the claim existed.
+	if _, err := s.server.pairProfileJob(Identity{Slug: s.slug}); !errors.Is(err, ErrUnverified) {
+		t.Errorf("the profile-job pairing answered %v for an identity with no claim and no table row, want ErrUnverified", err)
+	}
+	unclaimed := Identity{Slug: s.slug, JobAccount: testReviewSA, JobClass: ClassReview}
+	if _, err := s.server.pairReview(ctx, unclaimed); !errors.Is(err, ErrUnverified) {
+		t.Errorf("the review pairing answered %v for an identity with no claim and no table row, want ErrUnverified", err)
+	}
+}
+
+// TestSharedPairingResolvesTheSignedRepositoryClaim: the shared class's pairing
+// resolves the repository through ResolveRepo off the run identity's signed
+// claim (T3's acceptance), so a shared run whose claim names a repository the
+// deployment's table has no row for is still paired on it. A pairing that
+// ignored id.Repo would refuse this call as unresolved.
+func TestSharedPairingResolvesTheSignedRepositoryClaim(t *testing.T) {
+	ctx := context.Background()
+	// The table holds no row for the run's slug — the run's repository is one
+	// the installation serves by its signed claim alone (F9) — so only the
+	// claim can resolve it, and the calling job's profile already admits it.
+	s := newSharedCodingSvc(t, func(_ *svc, cfg *Config) {
+		cfg.Repos = map[string]string{testSlug(t, testOtherRepoPath): testOtherRepo}
+	})
+	claimed := Identity{Slug: s.slug, Repo: testRepo, JobAccount: testSharedSA}
+	canonical, err := s.server.pairShared(ctx, claimed)
+	if err != nil {
+		t.Fatalf("the shared pairing answered %v for a signed claim the table has no row for, want the claim's repository", err)
+	}
+	if canonical != testRepo {
+		t.Errorf("the shared pairing resolved %q, want the claim's %q", canonical, testRepo)
+	}
+	// An identity that signed no claim and has no table row is refused, as it
+	// was before the claim existed.
+	unclaimed := Identity{Slug: s.slug, JobAccount: testSharedSA}
+	if _, err := s.server.pairShared(ctx, unclaimed); !errors.Is(err, ErrUnverified) {
+		t.Errorf("the shared pairing answered %v for an identity with no claim and no table row, want ErrUnverified", err)
+	}
 }

@@ -5,14 +5,14 @@ package infra
 // whether a job's account is planned the Vertex permission, and whether the
 // installation has to plan Vertex for the service's own identity.
 //
-// It reads the table, the pools and nothing of agent.auth, and that is the
-// point of the migration (docs/model-credentials-routing): the switch is the
-// release-1 bridge, and a table replaces it one repository at a time. The two
-// answers are separate functions rather than one branch of the switch because
-// they come apart — a repository with a table is the table's answer whatever
-// its file still names, and a repository without one is still the file's — and
-// because only the first is the owner's to change (O7: retiring the flip list
-// is not this release's).
+// It reads the table and the pools and nothing of a repository's own file, and
+// that is the point of the migration (docs/model-credentials-routing): the
+// table is the switch now, the release-1 bridge that read the file's value
+// being the thing it replaced one repository at a time. The two answers are
+// separate functions rather than one branch of the switch because they come
+// apart — a repository with a table is the table's answer, and a repository
+// without one is the file's no longer — and because only the first is the
+// owner's to change (O7: retiring the flip list is not this release's).
 
 import (
 	"slices"
@@ -146,11 +146,11 @@ func ChainsNameVertex(lc *localcfg.Config) bool {
 // recorded a bundle for is one whose runs C1.19's slip has no admission to), so
 // a table on such an installation plans no job to reach anything.
 //
-// What it does NOT read is agent.auth, which is the whole of this arm: a table
-// serves a repository the switch never would — a `vertex` repository above
-// all, which has no credential to hand over and is told about the service only
-// because its chain names Vertex, the service calling Vertex on its own
-// identity (D3174).
+// What it does NOT read is a repository's file, which is the whole of this
+// arm: a table serves a repository the bridge never would — a `vertex`
+// repository above all, which has no credential to hand over and is told about
+// the service only because its chain names Vertex, the service calling Vertex
+// on its own identity (D3174).
 func CredentialsServiceServesChains(installed bool, plan ChainPlan) bool {
 	return installed && plan.Serves
 }
@@ -178,14 +178,24 @@ func VertexGrantForJob(mode string) bool {
 	return false
 }
 
-// reachesVertex reports whether this repository's runs reach Vertex at all:
-// its file's own agent block, or a chain of the table that may serve it naming
-// Vertex. It is RepoSpec.ReachesVertex and RepoSpec.UsesVertex, and it is read
-// where the INSTALLATION is planned — the API and the credentials service's own
+// reachesVertex reports whether this repository's runs reach Vertex at all.
+// Where the project publishes a table the answer is the table's alone
+// (ChainPlan.Vertex): a repository the table routes nowhere near Vertex reaches
+// it nowhere, whatever its file says — a file that names no `agent.auth` above
+// all, which resolves to the vertex default and would otherwise record a
+// repository the project's chains never send to Vertex, enabling the API for a
+// project that routes nowhere through it. Without a table the old rule stands:
+// the file's own `agent.auth: vertex`, the release-1 bridge.
+//
+// It is RepoSpec.ReachesVertex and RepoSpec.UsesVertex, and it is read where
+// the INSTALLATION is planned — the API and the credentials service's own
 // permission — never where a job's grant is (that is VertexGrantForJob's
 // question, and the two answers come apart under `enforce`).
 func (c *repoCtx) reachesVertex() bool {
-	return c.in.Cfg.Agent.Auth == "vertex" || c.chain.Vertex
+	if c.chain.Migrated {
+		return c.chain.Vertex
+	}
+	return c.in.Cfg.Agent.Auth == "vertex"
 }
 
 // ChainSourceServes reports whether a source may serve repo: its own admit list

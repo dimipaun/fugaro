@@ -647,9 +647,13 @@ describe('the handlers behind the contract are the real ones', () => {
     expect(spread, 'the rows are not spread into the gated table').toBeGreaterThan(table)
     expect(register, 'the surface is registered before the rows are in it').toBeGreaterThan(spread)
     // And the gates are still in the order the module documents: reduced mode
-    // inside the lapse, both of them around the table.
-    expect(index).toContain(
-      'lapseHandlers(reducedModeHandlers(gated, storedCompatibility), licenceReplyFor)',
+    // inside the lapse, both of them around the table. The call is matched
+    // through its own whitespace, because `index.ts` wraps it over three lines
+    // now: a needle that spelled the whole call on one line passed only while
+    // the source did too, and this reads the same call whatever the formatter
+    // does to it.
+    expect(index, 'the two gates no longer wrap the table in that order').toMatch(
+      /lapseHandlers\(\s*reducedModeHandlers\(\s*gated\s*,\s*storedCompatibility\s*\)\s*,\s*licenceReplyFor\s*,?\s*\)/,
     )
   })
 

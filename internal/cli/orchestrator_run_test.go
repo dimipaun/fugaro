@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"go/parser"
 	"go/token"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/backend"
+	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/gateway"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
@@ -125,6 +127,25 @@ func (f *daemonFixture) statePath(t *testing.T) string {
 func (f *daemonFixture) setState(t *testing.T, raw string) {
 	t.Helper()
 	f.db.Set(f.statePath(t), json.RawMessage(raw))
+}
+
+// TestOrchestratorDaemonCloseReleasesItsEnvironment: the release a supervisor's
+// loop hands back is the daemon's own close, and what it releases is the cloud
+// environment opening the daemon took — the half the supervisor's rig cannot
+// see, because that rig replaces the whole loop. A daemon with no environment
+// is not a panic either, which is the shape a test that is not about the
+// clients builds.
+func TestOrchestratorDaemonCloseReleasesItsEnvironment(t *testing.T) {
+	ctx := context.Background()
+	b, err := blobx.Open(ctx, "mem://runs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	(&orchestratorDaemon{env: &cloudEnv{bucket: b}}).close()
+	if _, _, err := b.Read(ctx, "anything"); err == nil {
+		t.Error("the daemon's close left the environment's bucket open")
+	}
+	(&orchestratorDaemon{}).close()
 }
 
 // TestMigrateRunsAtDaemonStart: a state node left at the previous
@@ -932,6 +953,44 @@ func TestTheCycleLineSaysTheSkips(t *testing.T) {
 	}
 }
 
+// TestTheDaemonLogsWhatACycleSwallowed: a cycle that failed and a pause that
+// could not be resumed were both swallowed — the error went nowhere and
+// Report.ResumeErr was a field no one printed — so a project whose daemon was
+// failing every cycle looked like one that was simply idle. Each is now one
+// cleaned line where a person watching the daemon reads it.
+func TestTheDaemonLogsWhatACycleSwallowed(t *testing.T) {
+	var out strings.Builder
+	d := &orchestratorDaemon{id: "fugaro~night", out: &out, warn: &out}
+
+	// The error the resident daemon really met: a node over its size target,
+	// wrapped over two lines by the time it reaches the loop.
+	d.report(orchestrator.Report{}, errors.New("the state is over its size target:\n16546 bytes, the target is 16384"))
+	said := out.String()
+	if !strings.Contains(said, "a cycle failed") || !strings.Contains(said, "16546 bytes") {
+		t.Errorf("a failed cycle printed %q, and the daemon says what failed and why", said)
+	}
+	if lines := strings.Count(strings.TrimSuffix(said, "\n"), "\n") + 1; lines != 1 {
+		t.Errorf("a failed cycle printed %d line(s), and one cleaned line is what the log keeps: %q", lines, said)
+	}
+
+	// A node the cycle could not compact: named, with the bytes it stands at,
+	// so the person knows which document to look at.
+	out.Reset()
+	d.report(orchestrator.Report{Capped: []orchestrator.Capped{{Node: "job-model", Bytes: 16546}}}, nil)
+	said = out.String()
+	if !strings.Contains(said, "job-model") || !strings.Contains(said, "16546 bytes") {
+		t.Errorf("a cycle that skipped an over-cap node's writes printed %q, and it names the node and its bytes", said)
+	}
+
+	// A resume the launcher refused: the report carried it and nothing said so.
+	out.Reset()
+	d.report(orchestrator.Report{Outcome: orchestrator.CycleProgress, ResumeErr: errors.New("the run is not paused")}, nil)
+	said = out.String()
+	if !strings.Contains(said, "a pause could not be resumed") || !strings.Contains(said, "is not paused") {
+		t.Errorf("a refused resume printed %q, and the daemon says which pause and why", said)
+	}
+}
+
 // claimPathOf is one claim node's path, through the package's own builder: a
 // path a test spelled itself could name a node the package never writes.
 func claimPathOf(t *testing.T, ref orchestrator.ItemRef) string {
@@ -953,6 +1012,31 @@ func TestRunRefusesAnIntervalLongerThanTheLease(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "no longer than the lease") {
 		t.Errorf("the refusal is not the interval's own bound: %v", err)
+	}
+}
+
+// TestRunAllRefusesASelectedProject: --all selects no project — it discovers the
+// machine's own configs, one at a time — so the four flags that name one are
+// refused rather than ignored: a run that took `--all --config other.yaml` and
+// drove every project would be pointing this one at a config and driving
+// another, which is the selection that crash-looped the unit.
+func TestRunAllRefusesASelectedProject(t *testing.T) {
+	for _, f := range []struct{ name, value string }{
+		{"config", "/tmp/other.yaml"},
+		{"project", "acme"},
+		{"gcp-project", "acme-prod"},
+		{"region", "us-east5"},
+	} {
+		_, _, err := execute(t, "orchestrator", "run", "--all", "--"+f.name, f.value)
+		if err == nil {
+			t.Errorf("--all --%s %s was accepted", f.name, f.value)
+			continue
+		}
+		for _, want := range []string{"--all", "--" + f.name} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("--all --%s: the refusal does not name %s: %v", f.name, want, err)
+			}
+		}
 	}
 }
 

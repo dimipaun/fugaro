@@ -74,11 +74,12 @@ type claudeGatePin struct {
 // A pin reaches a provider when all four of these hold, and each is read from
 // the document that decides it rather than restated here:
 //
-//   - the repository runs under a gateway and an enforcing budget. Without the
-//     first a run routes nothing, and without the second CheckProviderGateway
-//     refuses the file outright — a repository in either state is stopped by a
-//     rule of its own, and the gate is not what stops it (the reading
-//     config.NeedsAnthropicKey makes of the same two);
+//   - the repository runs under an enforcing budget. Under any other mode
+//     CheckProviderGateway refuses the file outright — a repository in that
+//     state is stopped by a rule of its own, and the gate is not what stops it
+//     (the reading config.NeedsAnthropicKey makes of the same fact). The
+//     gateway half of this test is gone with the key it read (R1, D3762):
+//     every run routes through the gateway now, so it admitted every file;
 //   - the model is Claude's by config.IsClaudeModel, the vocabulary every
 //     other reader of a pin already shares (R3), never a list of this file's;
 //   - a provider of the owner's table claims it. Only an explicit
@@ -97,11 +98,7 @@ func claudeGatePins(lc *localcfg.Config, cfg *config.Config, repo string) []clau
 	if lc == nil || cfg == nil {
 		return nil
 	}
-	auth := cfg.Agent.Auth
-	if auth == "" {
-		auth = config.DefaultAgentAuth
-	}
-	if !runner.GatewayOn(auth) || policy.Merge(ceilingLayer(lc), runner.FileLayer(cfg)).Mode != policy.ModeEnforce {
+	if policy.Merge(ceilingLayer(lc), runner.FileLayer(cfg)).Mode != policy.ModeEnforce {
 		return nil
 	}
 	_, claimed, _ := layerRoutes(lc, cfg.Layer, repo)
