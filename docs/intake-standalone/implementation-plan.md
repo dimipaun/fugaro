@@ -1,6 +1,6 @@
 # The secrets intake deploys on its own: implementation plan
 
-Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). **Nothing is implemented, and no task is approved:** each needs the owner's explicit go. Shaped by R1–R10, D3770 (`intake.url`, swap as fallback, never published), D3771 (store before the service exists, and say what it still needs), D3772 and D3773 (every command that sends a token or endpoint to a configured address refuses the published shared config).
+Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). **Nothing is implemented, and no task is approved:** each needs the owner's explicit go. Shaped by R1–R11, D3770 (`intake.url`, swap as fallback, never published), D3771 (store before the service exists, and say what it still needs) and D3774 (**the owner's ruling of 2026-12-07**, reversing D3772 and D3773: no command refuses a shared-config selection; `selectProject` fences the address instead).
 
 ## Conventions
 
@@ -15,7 +15,7 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 
 - An intake deployed alone gets its audience and people (F4), moves its image on the next release (F3), and keeps its block when the service arrives (F5): T1.
 - `intake.url` is never published, from its first release (R9): T4 before T2.
-- No command sends a token or an endpoint to an address read from the shared config (D3772, D3773): T6–T8.
+- No command sends a token or an endpoint to an address read from the shared config, whatever the config's origin (D3774): T6, which closes the class at `selectProject`, so T7 and T8 need no code.
 - A teammate's older config reaches the intake by the swap (D3770): T3.
 
 ## Tasks
@@ -80,41 +80,31 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 - Commit: `secrets: say what a stored value waits for (D3771)`
 - Reviewer tier: standard.
 
-### T6: one refusal of a shared-config selection, and offboard uses it
+### T6: the address fence at `selectProject`, and no origin-keyed refusal
 
-- Acceptance: one helper in a new file refuses a selection that came from the published shared config, in one line naming `--config`; `offboard` calls it right after `selectProject`, before any IAM or roster write. `secretsIntakeServiceURL`'s own refusal is left as it is (T3 and T5 own that file).
-- Files: `internal/cli/selection_guard.go` (new), `internal/cli/selection_guard_test.go` (new), `internal/cli/offboard.go`, `internal/cli/offboard_test.go`.
-- Interfaces: produces the helper.
-- Tests (new): `TestSharedSelectionIsRefused`, `TestOffboardRefusesTheSharedConfigBeforeAnyWrite` (asserts no IAM, roster or intake call); existing `TestOffboard*`.
-- Command: `go test ./internal/cli/ -run 'TestSharedSelectionIsRefused|TestOffboard' -count=1`
-- Red step: `TestOffboardRefusesTheSharedConfigBeforeAnyWrite` fails on `main`.
+- Acceptance (rewritten by D3774, the owner's ruling of 2026-12-07): nothing refuses a selection for coming from the published shared config -- `refuseSharedSelection` and the inline copies in the intake family, the designation and `offboard` are gone. `verifyInstallationServiceAddress` (new file) resolves `infra.CredentialsServiceName` in the project and region the selection names through the caller's own ADC (`run.googleapis.com` services.get, IAM-controlled) and refuses by name, printing the two hosts and the cause, when the address a *shared* selection names is not that service's. It runs in `selectProject` for a selection that fell back to the shared config alone and only for a command the CLI fence already fences, so a console read (`runs ls`, `watch`) meets no Cloud Run read. A service that cannot be read is one stderr note and the command goes on (a bucket writer cannot make the read fail). `secretsIntakeServiceURL`'s own refusal is deleted with the rest.
+- Files: `internal/cli/service_fence.go` (new), `internal/cli/service_fence_test.go` (new), `internal/cli/project.go`, `internal/cli/secrets_intake.go`, `internal/cli/accounts_pool_designate.go`, `internal/cli/cancel.go`, `internal/cli/offboard.go`, `internal/cli/offboard_test.go`, `internal/cli/gcpfake/run.go` (`AddServiceURI` and services.get).
+- Interfaces: produces the fence; T7's and T8's callers are covered by it as they select through `selectProject`.
+- Tests (new): `TestServiceFenceRefusesAnAddressThatIsNotTheInstallations`, `TestServiceFencePassesTheInstallationsOwnAddress`, `TestServiceFenceReadsNothingForAConfigThatNamesNoService`, `TestServiceFenceNotesAServiceItCannotRead`, `TestSharedSelectionFencesAForgedCredentialsService`, `TestSharedSelectionPassesTheInstallationsOwnService`, `TestAConsoleReadIsNotFenced`, `TestOffboardRunsForAnAdminFromTheSharedConfig`, `TestOffboardRefusalFromTheSharedConfigIsTheRosters`; existing `TestOffboard*`.
+- Command: `go test ./internal/cli/ -run 'ServiceFence|SharedSelection|ConsoleReadIsNotFenced|Offboard' -count=1`
+- Red step: `TestSharedSelectionFencesAForgedCredentialsService` fails on `main` (the forged address is selected).
 - Depends on: none.
-- Commit: `offboard: refuse a project selected from the shared config (D3772)`
+- Commit: `cli: fence the shared config's credentials address, not its origin (D3774)`
 - Reviewer tier: opus, with an independent review (where an admin's token goes).
 
-### T7: the launch ticket and mobile pairing use the refusal
+### T7: the launch ticket and mobile pairing (no code, covered by T6)
 
-- Acceptance: the launch paths that call `ticketServiceURL` (`launch_identity.go`, `launch_batch.go`) and `pairMobileEndpoint` refuse a project selected from the shared config, through T6's helper. A caller whose selection can never be the shared config is recorded in the pull request, not changed.
-- Files: `internal/cli/launch_identity.go`, `internal/cli/launch_batch.go`, `internal/cli/pair_invite.go`, `internal/cli/launch_identity_test.go`, `internal/cli/pair_invite_test.go`.
-- Interfaces: consumes T6's helper.
-- Tests (new): `TestLaunchTicketRefusesTheSharedConfig`, `TestBatchLaunchRefusesTheSharedConfig`, `TestPairRefusesTheSharedConfig`.
-- Command: `go test ./internal/cli/ -run 'TestLaunchTicketRefusesTheSharedConfig|TestBatchLaunchRefusesTheSharedConfig|TestPairRefusesTheSharedConfig' -count=1`
-- Red step: `TestLaunchTicketRefusesTheSharedConfig` fails on `main`.
-- Depends on: T6 (interface: the helper).
-- Commit: `launch, pair: refuse a project selected from the shared config (D3773)`
-- Reviewer tier: opus, with an independent review.
+- Acceptance: `ticketServiceURL` (`launch_identity.go`, `launch_batch.go`) and `pairMobileEndpoint` (`pair_invite.go`) read `configuredCredentialsServiceURL` or the swap from a selection that `selectProject` already fenced, so D3774 leaves them unchanged. This task is kept for the record and needs no work.
+- Files: none.
+- Depends on: T6 (the fence at the call site both use).
+- Commit: none.
 
-### T8: review-verify and the catalog reads use the refusal
+### T8: review-verify and the catalog reads (no code, covered by T6)
 
-- Acceptance: `reviewverify.go`, `catalog_provider.go`, `image_build_catalog.go` and `image.go`, where they send a token to `configuredCredentialsServiceURL`, refuse a project selected from the shared config through T6's helper. A caller whose selection can never be the shared config is recorded, not changed.
-- Files: `internal/cli/reviewverify.go`, `internal/cli/catalog_provider.go`, `internal/cli/image_build_catalog.go`, `internal/cli/image.go`, `internal/cli/reviewverify_test.go`, `internal/cli/catalog_provider_test.go`.
-- Interfaces: consumes T6's helper.
-- Tests (new): `TestReviewVerifyRefusesTheSharedConfig`, `TestCatalogReadRefusesTheSharedConfig`.
-- Command: `go test ./internal/cli/ -run 'TestReviewVerifyRefusesTheSharedConfig|TestCatalogReadRefusesTheSharedConfig' -count=1`
-- Red step: `TestReviewVerifyRefusesTheSharedConfig` fails on `main`.
-- Depends on: T6 (interface: the helper).
-- Commit: `review, catalog: refuse a project selected from the shared config (D3773)`
-- Reviewer tier: opus, with an independent review.
+- Acceptance: `reviewverify.go`, `catalog_provider.go`, `image_build_catalog.go` and `image.go` read their address from a selection `selectProject` already fenced, so D3774 leaves them unchanged. This task is kept for the record and needs no work.
+- Files: none.
+- Depends on: T6 (the fence at the call site all four use).
+- Commit: none.
 
 ## Parallel execution
 
@@ -128,7 +118,7 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 
 **Edges kept:**
 - T1 → T4, T2 → T4, T3 → T4: all need only T4's interface (the field). T4 is already that small contract: the field, its shape check and its never-published rule, with no writer and no reader. Ordering T4 first is what closes the publication window (R9).
-- T7 → T6, T8 → T6: the same, for the helper. T6 is the contract and also fixes `offboard`.
+- T7 → T6, T8 → T6: T6's fence at `selectProject` is the call site both reach, so both need no code (D3774).
 - T5 → T3: one file (`secrets_intake.go` and its test).
 
 **Edges broken:** none beyond making T4 and T6 the contracts. The pass is on (`planning.decoupling`, rigor startup).
@@ -137,15 +127,15 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 | --- | --- |
 | `internal/cli/init_stages.go`, `init_intake_test.go`, `init_credentials_test.go`, `internal/infra/tfvars.go` | T1 |
 | `internal/localcfg/localcfg.go`, `shared.go`, `shared_test.go`, `internal/cli/sharedcfg.go`, `sharedcfg_validate_test.go` | T4 |
-| `internal/cli/selection_guard.go`, `selection_guard_test.go`, `offboard.go`, `offboard_test.go` | T6 |
+| `internal/cli/service_fence.go`, `service_fence_test.go`, `project.go`, `secrets_intake.go`, `accounts_pool_designate.go`, `cancel.go`, `offboard.go`, `offboard_test.go`, `internal/gcpfake/run.go` | T6 |
 | `internal/cli/init.go`, `internal/settings/registry.go`, `schemas/settings.schema.json`, `internal/cli/writers_labels.go`, `writer_gaps.golden`, `init_intake_config_test.go` | T2 |
 | `internal/cli/secrets_intake.go`, `secrets_intake_test.go` | T3 (level 1), T5 (level 2) |
 | `internal/cli/testdata/laconic_allowlist.txt` | T3 |
-| `internal/cli/launch_identity.go`, `launch_batch.go`, `pair_invite.go`, `launch_identity_test.go`, `pair_invite_test.go` | T7 |
-| `internal/cli/reviewverify.go`, `catalog_provider.go`, `image_build_catalog.go`, `image.go`, `reviewverify_test.go`, `catalog_provider_test.go` | T8 |
+| `internal/cli/launch_identity.go`, `launch_batch.go`, `pair_invite.go`, `launch_identity_test.go`, `pair_invite_test.go` | T7 (no writer, D3774) |
+| `internal/cli/reviewverify.go`, `catalog_provider.go`, `image_build_catalog.go`, `image.go`, `reviewverify_test.go`, `catalog_provider_test.go` | T8 (no writer, D3774) |
 | `internal/cli/secrets.go` | T5 |
 
-No level holds two writers of one file.
+No level holds two writers of one file, except `internal/cli/secrets_intake.go`: T6 deletes the origin-keyed refusal there and T3/T5 later own its address lookups, so T6 must land first or T3 rebases over it (D3774).
 
 ## Estimate
 
