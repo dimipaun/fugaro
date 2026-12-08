@@ -142,23 +142,6 @@ var providerEntriesLoaderShipped = true
 // the switch is read from, and not a read that failed at a store.
 var errProviderEntriesUnreadable = fmt.Errorf("the document holds an entry of %s (C1's named-provider family) and the loader this release's service is built with knows no key of that family, so that service answers the whole document with credsvc.ErrBundleUnknownKey rather than serving the entries around it", credsvc.RepoCredentialPrefix)
 
-// stageAccountServedSince is the first fugaro release whose credentials
-// service serves a mixed stage account — the release KS9 lands in — and it is
-// the third condition of R12's second fact: a record naming a stage account is
-// a fact about the repository, and whether the deployed service selects that
-// account "like any named account" (R9) is a fact about the service, so a
-// service older than this one must not be told the stage account is served —
-// the runner would hold no token for an account whose calls the service
-// refuses.
-//
-// It is a constant of its own and not providerEntriesSince, although the two
-// releases are the same one today: they are two capabilities of the service
-// (reading a named-provider entry; admitting a stage account for its stage),
-// and a release that slips or moves takes one of them with it. It names
-// 0.27.0, this work's release, not tagged yet, on providerEntriesSince's
-// reasoning.
-const stageAccountServedSince = "0.27.0"
-
 // readCredentialsBundle is the installation's credentials service's bundle as
 // this run read it: the NAME of every model credential it holds, or record
 // false where there was no reading at all. It is the readiness half of the
@@ -526,33 +509,6 @@ func heldProviderEntry(held map[string]bool, slug, provider string) bool {
 	return err == nil && held[key]
 }
 
-// credentialsStageAccount is R12's second fact for this repository: the mixed
-// variant's second account is selected by the service like any named account,
-// so the runner holds no token for it (R9, F44; KS10 reads this one where the
-// runner picks the account its stages go out on).
-//
-// Its three conditions are the switch's own — the caller writes the fact only
-// where the record says the service serves this repository — plus:
-//
-//   - the record names a stage account at all: infra.MixedStageAccounts is the
-//     set the repository's jobs are built from, and it is empty for every
-//     repository that mixes nothing (a cascade repository, an oauth one, an
-//     api-key one whose stages name no account), which is the whole of "there
-//     is nothing here for the service to serve".
-//   - the deployed service is at or after the release that serves one
-//     (stageAccountServedSince): a service older than that refuses the stage
-//     account's calls, and the runner would then hold no token for an account
-//     it must use. "Not known" is the same answer as "older", on
-//     credentialsProviderEntries' reasoning, and the direction is again the one
-//     that changes nothing: the run keeps the token the job mounts.
-func credentialsStageAccount(lc *localcfg.Config, cfg *config.Config, repo string) bool {
-	if len(infra.MixedStageAccounts(cfg, lc, repo)) == 0 {
-		return false
-	}
-	rel, _, ok := installationServiceRelease(lc)
-	return ok && !imagePredates(rel, stageAccountServedSince)
-}
-
 // credentialsBundleReady is whether the bundle holds at least one MODEL
 // credential: the readiness half of the switch as the installation door's
 // backfill reads it (backfillCredentialsServiceReady), for the entries whose
@@ -852,13 +808,18 @@ func (r *initRun) recordCredentialsServiceReady(ctx context.Context, lc *localcf
 	// They are written false as well as true, exactly as the switch is: the
 	// conditions move in both directions — a provider is added to the config
 	// and its key has not been copied into the bundle yet, the bundle is
-	// emptied, the project stops publishing an allow-list, a stage account is
-	// removed — and the next `fugaro update` has to be able to take the fact
-	// away again, or a run would keep sending calls to a service that refuses
-	// them while its job still mounts the key that works.
+	// emptied, the project stops publishing an allow-list — and the next
+	// `fugaro update` has to be able to take the fact away again, or a run would
+	// keep sending calls to a service that refuses them while its job still
+	// mounts the key that works.
+	//
+	// The stage-account fact has no condition left to read: the mix was the arm
+	// for a named provider key's, and that arm went with the key that named it
+	// (F3, R1) — a repository's file may no longer write one, so no run mixes a
+	// stage account and the service is asked for none.
 	providerEntries, _ := credentialsProviderEntries(lc, pol, r.credsRepoCredentials, repo, provider)
 	entry.ProviderKeysServed = localcfg.RecordSwitch(serves && providerEntries)
-	entry.StageAccountServed = localcfg.RecordSwitch(serves && credentialsStageAccount(lc, cfg, repo))
+	entry.StageAccountServed = localcfg.RecordSwitch(false)
 	if lc.Repos == nil {
 		lc.Repos = map[string]localcfg.Repo{}
 	}
