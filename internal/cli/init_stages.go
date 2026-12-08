@@ -1335,8 +1335,13 @@ func (s *engineStage) with(ctx context.Context, env initflow.Env, planOnly bool)
 	// The installation root's own answer, cleared before this stage's run: a
 	// stage that never reaches that root has nothing to repeat, and the value
 	// the stage before it left would make it say "unchanged" about a root it
-	// never planned (D3464).
+	// never planned (D3464). The guard's deferral is the same kind of answer
+	// and is cleared with it (D3450): a stage whose run returns before the
+	// installation root — the Firebase stage's no-flag decline, which never
+	// plans one — would otherwise report the previous root's deferral line in
+	// place of the reason it declined.
 	s.e.r.rootSkipped = false
+	s.e.r.rootDeferred, s.e.r.rootDeferredLine = false, ""
 	if !s.isolate {
 		err := s.run(ctx)
 		s.applied, s.changes, s.unchanged = res.Applied, res.Changes, s.e.r.rootSkipped
