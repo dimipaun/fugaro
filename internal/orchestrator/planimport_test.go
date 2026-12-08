@@ -512,14 +512,14 @@ func TestPlanImportLeavesLaunchedItems(t *testing.T) {
 	}
 }
 
-// TestPlanImportSkipsContractChangePlaceholder: a node of kind contract_change
-// is the plan's placeholder — a change request raised only when a task needs it
-// (D1812) — so it has no section and stands for no work item. The import writes
-// an item for every other task and none for the placeholder, and an edge
-// incident to it is dropped rather than refused: the node stands for no item, so
-// there is nothing for the edge to name and nothing for a dependent to wait on.
-// The section rule for an ordinary task is untouched: a task the plan does not
-// describe is still refused (D2737).
+// TestPlanImportSkipsContractChangePlaceholder: a contract_change node the plan
+// describes in no section is the plan's placeholder — a change request raised
+// only when a task needs it (D1812) — so it stands for no work item. The import
+// writes an item for every other task and none for the placeholder, and an edge
+// out of the placeholder (it needs its contract, or the task that raises it) is
+// dropped rather than refused: the node stands for no item, so there is nothing
+// for the edge to name. An edge onto the placeholder is a different matter, and
+// is refused (TestPlanImportRefusesADependencyOnASectionlessPlaceholder).
 func TestPlanImportSkipsContractChangePlaceholder(t *testing.T) {
 	now := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
 	in := planImportInput()
@@ -531,9 +531,8 @@ func TestPlanImportSkipsContractChangePlaceholder(t *testing.T) {
 	}
 	in.Edges = []orchestrator.PlanImportEdge{
 		{Task: "B", Needs: "A"},
-		{Task: "B", Needs: "R"},
-		{Task: "R", Needs: "A"},
 		{Task: "C", Needs: "A"},
+		{Task: "R", Needs: "A"},
 	}
 
 	p, ids, err := orchestrator.PlanImportPatch(planImportState(), in)
@@ -546,11 +545,10 @@ func TestPlanImportSkipsContractChangePlaceholder(t *testing.T) {
 	if _, ok := planImportOp(p, "R"); ok {
 		t.Error("the import wrote an item for the contract_change placeholder, which is no task until it is raised")
 	}
-	if op, ok := planImportOp(p, "B"); !ok || op.DependsOn == nil || !slices.Equal(*op.DependsOn, []string{"A"}) {
-		t.Errorf("B depends on %v, want only A: the edge onto the placeholder is dropped", op.DependsOn)
-	}
-	if op, ok := planImportOp(p, "C"); !ok || op.DependsOn == nil || !slices.Equal(*op.DependsOn, []string{"A"}) {
-		t.Errorf("C depends on %v, want only A: the placeholder is no item to wait on", op.DependsOn)
+	for _, id := range []string{"B", "C"} {
+		if op, ok := planImportOp(p, id); !ok || op.DependsOn == nil || !slices.Equal(*op.DependsOn, []string{"A"}) {
+			t.Errorf("%s depends on %v, want only A: nothing waits on the placeholder", id, op.DependsOn)
+		}
 	}
 	next := applyPlanImport(t, planImportState(), p, now)
 	if _, ok := next.Item("R"); ok {
@@ -561,15 +559,81 @@ func TestPlanImportSkipsContractChangePlaceholder(t *testing.T) {
 			t.Errorf("the import wrote no item %q, and the placeholder is not the task it may skip", id)
 		}
 	}
+}
 
-	// And the skip is the kind's alone: an ordinary task the plan does not
-	// describe is refused exactly as before (D2737).
-	undescribed := planImportInput()
-	undescribed.Nodes = append(undescribed.Nodes, orchestrator.PlanImportNode{ID: "D", Title: "no section", Tier: "small"})
-	if _, _, err := orchestrator.PlanImportPatch(planImportState(), undescribed); err == nil {
-		t.Error("a task the plan does not describe was imported")
-	} else if !strings.Contains(err.Error(), "describes no section") {
-		t.Errorf("the refusal is %v, and it should say the plan describes no section for the task", err)
+// TestPlanImportImportsADescribedContractChange: a contract_change node the plan
+// describes in a section carries the change (D1812) and is imported as an
+// ordinary item, exactly as it was before the placeholder case was handled. A
+// dependent waits on it, and that edge is kept: the change it stands for is real
+// work, and a task that needs it must wait for it.
+func TestPlanImportImportsADescribedContractChange(t *testing.T) {
+	now := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
+	in := planImportInput()
+	in.PlanText = planImportDoc + "\n### R: amend the contract\n\nAmend the contract for B.\n"
+	in.Nodes = []orchestrator.PlanImportNode{
+		{ID: "A", Title: "build the thing", Tier: "trivial"},
+		{ID: "R", Title: "amend the contract", Kind: "contract_change", Tier: "small"},
+		{ID: "B", Title: "use the thing", Tier: "large"},
+	}
+	in.Edges = []orchestrator.PlanImportEdge{
+		{Task: "B", Needs: "A"},
+		{Task: "B", Needs: "R"},
+	}
+
+	p, ids, err := orchestrator.PlanImportPatch(planImportState(), in)
+	if err != nil {
+		t.Fatalf("the import refused a described contract_change node: %v", err)
+	}
+	if !slices.Equal(ids, []string{"A", "R", "B"}) {
+		t.Fatalf("the import names the items %v, and a described contract_change is an ordinary item", ids)
+	}
+	op, ok := planImportOp(p, "R")
+	if !ok || op.PlanTask == nil || *op.PlanTask != "demo/R" {
+		t.Fatalf("the import wrote no ordinary item for the described contract_change: %+v", op)
+	}
+	if op.Brief == nil || !strings.Contains(*op.Brief, `section "### R:"`) {
+		t.Errorf("the described contract_change carries no brief pinning its own section: %+v", op.Brief)
+	}
+	if b, ok := planImportOp(p, "B"); !ok || b.DependsOn == nil || !slices.Equal(*b.DependsOn, []string{"A", "R"}) {
+		t.Errorf("B depends on %v, want [A R]: a task that needs the change waits on it", b.DependsOn)
+	}
+	next := applyPlanImport(t, planImportState(), p, now)
+	if _, ok := next.Item("R"); !ok {
+		t.Error("the node holds no item for the described contract_change, and it is work the plan carries")
+	}
+}
+
+// TestPlanImportRefusesADependencyOnASectionlessPlaceholder: a task waiting on a
+// contract_change the plan describes in no section waits on a change that was
+// never raised. Dropping the edge would launch it at once against the unamended
+// contract (D1812), so the import refuses instead, with the task the plan
+// describes in no section named (D2737).
+func TestPlanImportRefusesADependencyOnASectionlessPlaceholder(t *testing.T) {
+	in := planImportInput()
+	in.Nodes = []orchestrator.PlanImportNode{
+		{ID: "A", Title: "build the thing", Tier: "trivial"},
+		{ID: "R", Title: "a change request nobody raised", Kind: "contract_change"},
+		{ID: "B", Title: "use the thing", Tier: "large"},
+	}
+	in.Edges = []orchestrator.PlanImportEdge{
+		{Task: "B", Needs: "A"},
+		{Task: "B", Needs: "R"},
+	}
+
+	p, ids, err := orchestrator.PlanImportPatch(planImportState(), in)
+	if err == nil {
+		t.Fatalf("a task waiting on a sectionless placeholder was imported, building %d ops", len(p.Ops))
+	}
+	for _, want := range []string{"describes no section", "R", "B"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal is %v, and it should name %q", err, want)
+		}
+	}
+	if !errors.Is(err, orchestrator.ErrInvalid) {
+		t.Errorf("the refusal is %v, and a graph this shape is invalid input", err)
+	}
+	if len(p.Ops) != 0 || p.BaseRev != 0 || ids != nil {
+		t.Errorf("the refusal returned a patch of %d ops at revision %d and the ids %v, and a refused graph writes nothing", len(p.Ops), p.BaseRev, ids)
 	}
 }
 
