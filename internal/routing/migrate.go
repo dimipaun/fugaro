@@ -99,12 +99,11 @@ import (
 // spellings to each other, because it is the only side that can see both.
 const SharedPool = "cascade"
 
-// The retired vocabulary, as this package reads it. Each is one value of
-// config.AgentAuths, config.Route* or config.DefaultAgentAuth, spelled here for
-// the same reason as SharedPool: the caller passes the config's own string and
-// the migration compares it with these.
+// The retired vocabulary, as this package reads it. Each is one retired value
+// -- one of the auths the migration moves, one of the route kinds -- spelled
+// here for the same reason as SharedPool: the caller passes the config's own
+// string and the migration compares it with these.
 const (
-	authVertex  = "vertex"
 	authAPIKey  = "api-key"
 	authOAuth   = "oauth"
 	authCascade = "cascade"
@@ -281,9 +280,9 @@ type Repo struct {
 	// an account's own allow_data_to carry.
 	Name string
 	// Auth is the repository's `agent.auth` as the layers in force resolve it,
-	// one of config.AgentAuths: a repository that authenticates with Vertex says
-	// `vertex` here, whether the file wrote it or the config layer's own default
-	// (config.DefaultAgentAuth) did. An empty value is the state C1's rule is
+	// one of the retired auth values: a repository that authenticates with
+	// Vertex says `vertex` here, whether the file wrote it or the config layer's
+	// own default did. An empty value is the state C1's rule is
 	// written for — neither the file nor the project layer gives an auth, so
 	// nothing answers and the run is refused (F49) — and it is never Vertex: the
 	// default an empty value must not be read as is exactly the one F49 retires,
@@ -661,7 +660,7 @@ func (m *migrator) addAuthSource(c *chain, repo Repo, model Model, name string) 
 	// call on the release-1 bridge: nothing of it reaches the table, the pool
 	// below included — a chain carrying that pool would send a Vertex model out
 	// on a Claude subscription.
-	if repo.Auth == authVertex && !slices.Contains(m.in.VertexSpelled, model.ID) {
+	if repo.Auth == "vertex" && !slices.Contains(m.in.VertexSpelled, model.ID) {
 		m.bridgeCall(name, model.ID, BridgeVertexUnspelled)
 		return
 	}
@@ -708,7 +707,7 @@ func (m *migrator) addAuthSource(c *chain, repo Repo, model Model, name string) 
 		// pool does with the call is a move the migration reports.
 		c.anthropic = appendUnique(c.anthropic, name)
 		m.ownSource(name, model.ID, SourceName{Kind: KindAnthropic})
-	case authVertex:
+	case "vertex":
 		// The map spells this model for Vertex, or the guard above would have
 		// bridged the call.
 		c.vertex = appendUnique(c.vertex, name)

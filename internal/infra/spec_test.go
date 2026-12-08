@@ -2041,7 +2041,7 @@ const repoRootMixedLC = repoRootAPIKeyLC + `stages:
 `
 
 // repoRootCascadeAgent is the one agent block the credentials service serves
-// (config.AuthCascade): the repository a switch-on
+// ("cascade"): the repository a switch-on
 // installation may turn onto the service at all.
 const repoRootCascadeAgent = `agent: { auth: cascade }`
 

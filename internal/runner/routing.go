@@ -76,7 +76,7 @@ func (r *run) applyRouting(pp *projectpolicy.Policy, found bool) error {
 			return err
 		}
 	}
-	if auth == config.AuthCascade {
+	if auth == "cascade" {
 		if r.d.Local {
 			// D149 first, before the switch is judged: `fugaro exec` is
 			// unchanged by the cascade, so the O2 refusal below — whose remedy
@@ -467,7 +467,7 @@ func RoutingInertReason(sw *config.RoutingClaude, modelPath string, gatewayOn, a
 	if sw.ViaValue() == config.RouteDirect {
 		return RoutingInertViaDirect
 	}
-	if sw.ViaValue() == config.RouteCascade && modelPath != config.AuthCascade {
+	if sw.ViaValue() == config.RouteCascade && modelPath != "cascade" {
 		// The cascade is a credential switch (D133, D150): it names no model
 		// and routes no call, so it acts only on the workflow that asked for
 		// the cascade. For every other one it is inert, exactly as via: direct
@@ -476,7 +476,7 @@ func RoutingInertReason(sw *config.RoutingClaude, modelPath string, gatewayOn, a
 		return RoutingInertCascadeOtherAuth
 	}
 	if sw.ViaValue() == config.RouteAuto {
-		if modelPath == config.DefaultAgentAuth {
+		if modelPath == "vertex" {
 			return RoutingInertAutoVertex
 		}
 		// Not the vertex arm: the run has a credential of its own — the served

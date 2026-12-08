@@ -123,15 +123,13 @@ func TestProviderFor(t *testing.T) {
 // refused it is gone.
 func TestAProviderModelIsNotJudgedByTheAuth(t *testing.T) {
 	ps := map[string]ModelProvider{"openrouter": okProvider()}
-	for _, auth := range []string{"", "vertex", "oauth", AuthCascade, "api-key"} {
-		a := Agent{Auth: auth, Models: ModelRoles{Coder: "deepseek/deepseek-v4-flash", Reviewer: "claude-opus-5-5", Background: "claude-haiku-4-5"}}
-		if got := problemsText(CheckProviderPolicy(a, nil, "dimipaun/fugaro", ps, providerPrices(t))); got != "" {
-			t.Errorf("auth %q: a provider-served pin was refused by the policy: %s", auth, got)
-		}
-		a.Models.Vision = "deepseek/deepseek-v4.1-flash"
-		if got := problemsText(CheckProviderPolicy(a, nil, "dimipaun/fugaro", ps, providerPrices(t))); got != "" {
-			t.Errorf("auth %q: a provider-served vision pin was refused by the policy: %s", auth, got)
-		}
+	a := Agent{Models: ModelRoles{Coder: "deepseek/deepseek-v4-flash", Reviewer: "claude-opus-5-5", Background: "claude-haiku-4-5"}}
+	if got := problemsText(CheckProviderPolicy(a, nil, "dimipaun/fugaro", ps, providerPrices(t))); got != "" {
+		t.Errorf("a provider-served pin was refused by the policy: %s", got)
+	}
+	a.Models.Vision = "deepseek/deepseek-v4.1-flash"
+	if got := problemsText(CheckProviderPolicy(a, nil, "dimipaun/fugaro", ps, providerPrices(t))); got != "" {
+		t.Errorf("a provider-served vision pin was refused by the policy: %s", got)
 	}
 }
 
@@ -215,7 +213,7 @@ func TestRepoCannotAddProvider(t *testing.T) {
 
 func TestAllowDataToRequired(t *testing.T) {
 	ps := map[string]ModelProvider{"openrouter": okProvider()}
-	a := Agent{Auth: "api-key", Models: ModelRoles{Coder: "deepseek/deepseek-v4-flash", Reviewer: "claude-opus-5-5", Background: "claude-haiku-4-5"}}
+	a := Agent{Models: ModelRoles{Coder: "deepseek/deepseek-v4-flash", Reviewer: "claude-opus-5-5", Background: "claude-haiku-4-5"}}
 	prices := providerPrices(t)
 	if got := CheckProviderPolicy(a, nil, "dimipaun/fugaro", ps, prices); len(got) != 0 {
 		t.Errorf("an allowed repository refused: %v", got)
@@ -247,7 +245,7 @@ func TestProviderPolicyUnclaimedAndUnpriced(t *testing.T) {
 		{"deepseek/deepseek-v4-flash:free", "variant"},
 		{"deepseek/unpriced-model", "no price"},
 	} {
-		a := Agent{Auth: "api-key", Model: tc.model}
+		a := Agent{Model: tc.model}
 		got := problemsText(CheckProviderPolicy(a, nil, "dimipaun/fugaro", ps, prices))
 		if !strings.Contains(got, tc.want) {
 			t.Errorf("%s: problems = %q, want %q", tc.model, got, tc.want)
@@ -273,7 +271,7 @@ func TestProviderPolicySaysWhyTheCatalogRefused(t *testing.T) {
 	}
 	ps := providers(func(p *ModelProvider) { p.Models = []string{"qwen/*"} })
 	tbl := mustTable(t, ps, nil, cat)
-	got := problemsText(CheckProviderPolicy(Agent{Auth: "api-key", Model: "qwen/qwen3.8-flash"}, nil, "dimipaun/fugaro", ps, tbl))
+	got := problemsText(CheckProviderPolicy(Agent{Model: "qwen/qwen3.8-flash"}, nil, "dimipaun/fugaro", ps, tbl))
 	for _, want := range []string{"require_zdr: false", "model_prices"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the refusal does not name %q: %q", want, got)
@@ -281,7 +279,7 @@ func TestProviderPolicySaysWhyTheCatalogRefused(t *testing.T) {
 	}
 	// A model no catalog row exists for at all has no recorded reason, and
 	// keeps the generic answer: the refusal is not the only path.
-	got = problemsText(CheckProviderPolicy(Agent{Auth: "api-key", Model: "qwen/qwen-nothing"}, nil, "dimipaun/fugaro", ps, tbl))
+	got = problemsText(CheckProviderPolicy(Agent{Model: "qwen/qwen-nothing"}, nil, "dimipaun/fugaro", ps, tbl))
 	if !strings.Contains(got, "no price") || !strings.Contains(got, "model_prices") {
 		t.Errorf("an unpriced model without a recorded refusal: %q", got)
 	}
@@ -289,7 +287,7 @@ func TestProviderPolicySaysWhyTheCatalogRefused(t *testing.T) {
 
 func TestProviderPolicyAllowedModelsEntries(t *testing.T) {
 	ps := map[string]ModelProvider{"openrouter": okProvider()}
-	a := Agent{Auth: "api-key", Model: "claude-sonnet-5-5"}
+	a := Agent{Model: "claude-sonnet-5-5"}
 	got := problemsText(CheckProviderPolicy(a, []string{"claude-sonnet-5-5", "deepseek/deepseek-v4-flash"}, "edgeappinc/edgeweb", ps, providerPrices(t)))
 	if !strings.Contains(got, "budget.allowed_models[1]") || !strings.Contains(got, "allow_data_to") {
 		t.Errorf("problems = %q", got)
@@ -330,7 +328,7 @@ func claimPrices(t *testing.T, ps map[string]ModelProvider) *pricing.Table {
 // served, priced and allowed.
 func TestUnclaimedClaudeIDStillRefused(t *testing.T) {
 	const repo = "dimipaun/fugaro"
-	a := Agent{Auth: "api-key", Models: ModelRoles{Coder: "deepseek/deepseek-v4-flash", Reviewer: claimID}}
+	a := Agent{Models: ModelRoles{Coder: "deepseek/deepseek-v4-flash", Reviewer: claimID}}
 	ps := map[string]ModelProvider{"openrouter": okProvider()}
 	got := problemsText(CheckProviderPolicy(a, nil, repo, ps, claimPrices(t, ps)))
 	for _, want := range []string{
@@ -384,7 +382,7 @@ func TestUnclaimedClaudePriceKeyRefused(t *testing.T) {
 		}
 	}
 	ps := map[string]ModelProvider{"openrouter": okProvider()}
-	a := Agent{Auth: "api-key", Model: claimID}
+	a := Agent{Model: claimID}
 	got := problemsText(CheckProviderPolicy(a, nil, "dimipaun/fugaro", ps, claimPrices(t, ps)))
 	if !strings.Contains(got, "no provider serves it") || !strings.Contains(got, claimID) {
 		t.Errorf("a priced but unclaimed ID was not refused with no price problem: %q", got)
@@ -475,7 +473,7 @@ defaults:
 // direction is caught.
 func TestClaimedClaudeRouteKeepsEveryOtherRefusal(t *testing.T) {
 	const repo, blocked = "dimipaun/fugaro", "edgeappinc/edgeweb"
-	claiming := Agent{Auth: "api-key", Models: ModelRoles{Coder: "deepseek/deepseek-v4-flash", Reviewer: claimID}}
+	claiming := Agent{Models: ModelRoles{Coder: "deepseek/deepseek-v4-flash", Reviewer: claimID}}
 	ps := providers(func(p *ModelProvider) { p.Models = []string{"deepseek/*", claimID} })
 	prices := claimPrices(t, ps)
 

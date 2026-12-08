@@ -125,7 +125,7 @@ func TestCommitIdentityWithTheService(t *testing.T) {
 // this test fails on the identity or on the log.
 func TestCommitIdentityKeepsTheDefaultWhenTheBotCannotBeRead(t *testing.T) {
 	var logs bytes.Buffer
-	r := svcRun(t, "api-key", func(r *run) {
+	r := svcRun(t, func(r *run) {
 		r.d.Log = slog.New(slog.NewTextHandler(&logs, nil))
 	})
 	r.provider = botAccountProvider{err: errors.New("reading the App's bot account (GET /app): GET /app: HTTP 403")}
@@ -159,7 +159,7 @@ func TestCommitIdentityKeepsTheDefaultWhenTheBotCannotBeRead(t *testing.T) {
 // fake provider's identity or on the log.
 func TestCommitIdentityUntouchedForAProviderWithoutABotAccount(t *testing.T) {
 	var logs bytes.Buffer
-	r := svcRun(t, "api-key", func(r *run) {
+	r := svcRun(t, func(r *run) {
 		r.d.Log = slog.New(slog.NewTextHandler(&logs, nil))
 	})
 	r.provider, r.providerKind = &fake.Provider{}, gitprov.KindBitbucket

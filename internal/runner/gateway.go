@@ -329,7 +329,7 @@ func (r *run) modelAuth() string {
 		return ""
 	}
 	if r.reviewClassRun() {
-		return config.AuthCascade
+		return "cascade"
 	}
 	if r.d.Local && r.rawAuth != "" {
 		// The exec hold (R8, D3764): a local `fugaro exec` run authenticates
@@ -339,7 +339,7 @@ func (r *run) modelAuth() string {
 		// on the developer's own credentials, which is the vertex default.
 		return r.rawAuth
 	}
-	return config.DefaultAgentAuth
+	return "vertex"
 }
 
 // reviewClassRun reports whether this run's model path is the credentials
@@ -393,7 +393,7 @@ func (r *run) reviewClassRun() bool {
 // every run (Spend.On), so what is left here is the credential alone.
 func (r *run) gatewayOn() bool {
 	switch r.modelAuth() {
-	case "api-key", "vertex", config.AuthCascade:
+	case "api-key", "vertex", "cascade":
 		return true
 	}
 	return false
@@ -411,7 +411,7 @@ func (r *run) gatewayOn() bool {
 // fact decides a run's routed calls are the service's only where the service is
 // reached at all (providerKeysThroughService).
 func (r *run) serviceModelPath() bool {
-	return r.vertexThroughService() || (!r.d.Local && r.modelAuth() == config.AuthCascade)
+	return r.vertexThroughService() || (!r.d.Local && r.modelAuth() == "cascade")
 }
 
 // vertexThroughService reports whether this job's `vertex` run is the
@@ -464,7 +464,7 @@ func (r *run) vertexServedByTheService() bool {
 // per-run token Claude Code presents.
 func (r *run) servedAuth() string {
 	if r.vertexThroughService() {
-		return config.AuthCascade
+		return "cascade"
 	}
 	return r.modelAuth()
 }
@@ -656,7 +656,7 @@ func (r *run) gatewayUpstream(ctx context.Context) (gateway.Upstream, error) {
 		return up, nil
 	case "vertex":
 		return r.vertexUpstream(ctx)
-	case config.AuthCascade:
+	case "cascade":
 		// Reached only to be refused: `fugaro exec` never cascades (D149).
 		return r.serviceUpstream()
 	default:
@@ -704,7 +704,7 @@ func (r *run) vertexUpstream(ctx context.Context) (gateway.Upstream, error) {
 // api-key or oauth locally — so applyRouting says this before it judges the
 // switch at all.
 func cascadeLocalRefusal() error {
-	return fmt.Errorf("agent.auth is %s and this is a local run: %s runs on the developer's own credentials and never through the credentials service (D149). Use agent.auth api-key or oauth locally", config.AuthCascade, execName)
+	return fmt.Errorf("agent.auth is %s and this is a local run: %s runs on the developer's own credentials and never through the credentials service (D149). Use agent.auth api-key or oauth locally", "cascade", execName)
 }
 
 // serviceUpstream is the credentials service's upstream (C1.15, D135): the

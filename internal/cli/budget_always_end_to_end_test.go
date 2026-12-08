@@ -6,7 +6,6 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/agent"
 	"github.com/dimipaun/fugaro/internal/budget"
-	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/policy"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
@@ -114,7 +113,7 @@ func TestUpdateConvergesAnInstallationThatHadNoBudget(t *testing.T) {
 	// token of the gateway this run's database minted for it.
 	const jobCredential = "planted-job-credential-not-a-key"
 	env, _, err := agent.BuildEnv([]string{"ANTHROPIC_API_KEY=" + jobCredential}, agent.EnvSpec{
-		Auth:    config.AuthAPIKey,
+		Auth:    "api-key",
 		Gateway: &agent.Gateway{BaseURL: "http://127.0.0.1:1", Token: "per-run-token"},
 	})
 	if err != nil {

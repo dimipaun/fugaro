@@ -32,14 +32,52 @@ func TestRetiredAuthOfReadsTheRawKey(t *testing.T) {
 	// so the raw read is the migration's only source of the old value.
 	file := []byte("version: 1\nproject: aurora\ngit: { provider: github }\n" +
 		"agent: { auth: oauth }\nworkflows:\n  app: { commands: { build: sh build.sh, test: sh test.sh } }\n")
-	cfg, _, ps := Resolve(file, nil)
+	_, _, ps := Resolve(file, nil)
 	if len(ps) > 0 {
 		t.Fatalf("the fixture's file is refused: %v", ps)
 	}
-	if cfg.Agent.Auth == "oauth" {
-		t.Fatalf("Resolve kept the retired auth, so this read is not the migration's only source")
-	}
 	if got := RetiredAuthOf(file); got != "oauth" {
 		t.Errorf("RetiredAuthOf on the same file = %q, want the raw oauth", got)
+	}
+}
+
+// TestRetiredAuthIsDroppedOnEveryRef: the field is gone (RA20), so a document
+// that still writes the retired `agent.auth` is dropped before every strict
+// decode rather than refused as an unknown key (F12). A branch file that writes
+// it is dropped and named on every reader — resolve, AgentOf, RepoOf,
+// SecurityOf — and a default-branch file is refused with the fix; the key is
+// still one row of the retired-key table (D3761).
+func TestRetiredAuthIsDroppedOnEveryRef(t *testing.T) {
+	file := []byte("version: 1\nproject: aurora\ngit: { provider: github }\n" +
+		"agent: { auth: api-key }\nworkflows:\n  app: { commands: { build: sh build.sh, test: sh test.sh } }\n")
+
+	// A non-default ref drops the key and names it.
+	if _, res, ps := Resolve(file, nil); len(ps) > 0 {
+		t.Fatalf("Resolve refused a file that writes the retired key: %v", ps)
+	} else if !namedInNotes(res.Retired, "agent.auth") {
+		t.Errorf("Resolve dropped the key without naming it: %+v", res.Retired)
+	}
+	// The migration's own reader drops it too, or the files it migrates are the
+	// ones it cannot read.
+	if _, _, ps := ResolveKeepingRetired(file, nil); len(ps) > 0 {
+		t.Fatalf("ResolveKeepingRetired refused a file that writes the retired key: %v", ps)
+	}
+	// The default branch still refuses it, with the fix.
+	if _, _, ps := ResolveDefaultBranch(file, nil); !RefusesRetiredKeys(ps) {
+		t.Fatalf("ResolveDefaultBranch did not refuse the retired key: %v", ps)
+	}
+	// Every reader that strict-decodes a file's own bytes reads it.
+	if _, ok := AgentOf(file); !ok {
+		t.Errorf("AgentOf refused a file that writes the retired key")
+	}
+	if _, ok := RepoOf(file); !ok {
+		t.Errorf("RepoOf refused a file that writes the retired key")
+	}
+	if _, ok := SecurityOf(file); !ok {
+		t.Errorf("SecurityOf refused a file that writes the retired key")
+	}
+	// The key is still retired: the table names it.
+	if _, ok := scopeRow("agent.auth"); !ok {
+		t.Errorf("agent.auth left the retired-key table (D3761)")
 	}
 }

@@ -50,10 +50,6 @@ const legacyBaseMessage = "was removed in 0.7.0: every workflow builds on the on
 const (
 	rigorBudgetFloorFirstRounds  = 1
 	rigorBudgetFloorReviewRounds = 2
-	// DefaultAgentAuth is agent.auth's default: a fugaro.yaml that names none
-	// authenticates with a Vertex key. applyDefaults applies it, and
-	// AgentOf is the other reader of the rule.
-	DefaultAgentAuth = "vertex"
 	// DefaultMaxBudgetUSD is agent.max_budget_usd's default: a repository
 	// that names none starts under the $25 ceiling. applyDefaults applies it
 	// and the settings registry's row for the key reads this constant rather
@@ -77,22 +73,6 @@ const (
 	// local loader reads it (Config.UpdateCheckEnabled) and the settings
 	// registry's row for the key cites it.
 	DefaultUpdateCheck = true
-	// AuthCascade is agent.auth's cascade value (docs/credentials-service,
-	// D133): the run's calls are made with whatever credential the project's
-	// credentials cascade settled on, through the gateway, instead of with a
-	// credential of the job's own. It is a value of the one list below, so
-	// every reader that places an auth places this one the same way.
-	AuthCascade = "cascade"
-	// AuthAPIKey and AuthOAuth are agent.auth's two job-credentials values:
-	// the run's calls are made with the Anthropic API key the workflow's own
-	// job mounts, or with a Claude subscription account's OAuth token. They
-	// are named here for the readers that tell them from the other two by
-	// value — the migration readers that still tell the four apart
-	// (internal/routing's migrate, internal/craft's legacy) — rather than
-	// restated as literals where a misspelling would be a second, silently
-	// different answer.
-	AuthAPIKey = "api-key"
-	AuthOAuth  = "oauth"
 	// DefaultDiagnoseModel is the model a local diagnosis runs on when neither
 	// the repository nor the project layer names one (D1607): Sonnet, because
 	// diagnosing means reading real code and real logs and a diagnosis is rare.
@@ -268,29 +248,6 @@ func RigorBudgetCap(m rigor.Rigor, deployed pricing.Micros) pricing.Micros {
 	return min(scaled, deployed)
 }
 
-// AgentAuths are the values agent.auth may take: validate's check and every
-// reader that has to tell "an auth this Fugaro knows" from an arbitrary string
-// read one list, so a value the validator accepts is never one a reader
-// refuses as unknown. The values are spelled out here rather than named by
-// their constants because this literal is the list a reader reads: the desktop
-// console's scrub vocabulary is compared with it by name
-// (TestDocsDesktopConsoleScrubVocabularyMatchesTheGoSource, which parses
-// exactly this assignment), and TestValidateAcceptsCascade pins that every
-// constant above — AuthCascade today — is one of them.
-var AgentAuths = []string{"vertex", "api-key", "oauth", "cascade"}
-
-// KnownAgentAuth reports whether auth is one of AgentAuths.
-//
-// The distinction matters where the value did not come through validation:
-// config.AgentOf reads a repository's own bytes with the strict decode and
-// validates nothing (it exists so a launcher can judge a launch on the
-// fugaro.yaml at the ref the run checks out, without resolving that run's whole
-// config), so an arbitrary string — a newline, an escape sequence — can arrive
-// from a committed file at a gate that both decides on the value and prints it.
-// A gate that cannot place the value says so rather than reading it as one of
-// them.
-func KnownAgentAuth(auth string) bool { return slices.Contains(AgentAuths, auth) }
-
 // applyDefaults fills in every field fugaro.yaml may omit. The per-base cache
 // default depends on the checkout's lockfile, so it is not applied here:
 // DefaultCache computes it, and M4's cache restore applies it.
@@ -308,9 +265,6 @@ func applyDefaults(c *Config) {
 	if c.Git.PR.EarlyDraft == nil {
 		t := true
 		c.Git.PR.EarlyDraft = &t
-	}
-	if c.Agent.Auth == "" {
-		c.Agent.Auth = DefaultAgentAuth
 	}
 	if c.Agent.FirstLineReview == "" {
 		c.Agent.FirstLineReview = FirstLineAuto

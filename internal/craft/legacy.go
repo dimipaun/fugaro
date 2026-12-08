@@ -32,7 +32,7 @@ import (
 //     the unsuffixed default, nothing chose it, and a run may walk away from
 //     that one when it is exhausted (CM11 walks only that one). An account a
 //     key spells, the unsuffixed default's own spelling included, was named.
-//   - agent.auth names the four values of config.AgentAuths. vertex is the
+//   - agent.auth names one of the four values the migration reads. vertex is the
 //     built-in credential, named explicitly and only here; api-key is the
 //     project's own Anthropic key (config.CredentialAnthropicKey) — for the
 //     mix's stages it is the account instead, because an api-key run holds one
@@ -169,9 +169,9 @@ func LegacyAccess(in LegacyInput, stage, grade string) (Access, bool) {
 		return in.resolve(written)
 	}
 	switch in.Auth {
-	case config.DefaultAgentAuth:
+	case "vertex":
 		return in.credential(config.CredentialVertex, config.CredentialTypeVertex, true), true
-	case config.AuthAPIKey:
+	case "api-key":
 		// An api-key run holds the provider key for its coder's stages and, at
 		// most, ONE Claude account beside it, and that account is the mix's
 		// (docs/design/mixed-credentials.md §11, D1848, D1851): stageAccountOf
@@ -183,10 +183,10 @@ func LegacyAccess(in LegacyInput, stage, grade string) (Access, bool) {
 			return in.account(account, true), true
 		}
 		return in.credential(config.CredentialAnthropicKey, config.CredentialTypeAnthropic, true), true
-	case config.AuthOAuth:
+	case "oauth":
 		account, chosen := in.stageAccount(stage)
 		return in.account(account, chosen), true
-	case config.AuthCascade:
+	case "cascade":
 		return in.pool(in.CascadePool)
 	}
 	return Access{}, false

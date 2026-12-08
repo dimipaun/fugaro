@@ -148,7 +148,6 @@ func (f *armFixture) plannedRun(level task.ABSlot) fcli.PlannedRun {
 		Config: &config.Config{
 			Git: config.Git{Provider: gitprov.KindGitHub},
 			Agent: config.Agent{
-				Auth:   "api-key",
 				Models: config.ModelRoles{Coder: abLaunchChampion},
 				Levels: armLevels(level, armLevelModel),
 			},

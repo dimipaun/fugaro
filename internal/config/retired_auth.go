@@ -33,3 +33,52 @@ func RetiredAuthOf(data []byte) string {
 	}
 	return scalarText(agent["auth"])
 }
+
+// dropRetiredAuthBytes is data with the retired `agent.auth` key removed, for
+// the strict decodes that read a document's own bytes (RA20, F12): the field is
+// gone, so a document that still writes the key — a branch file the migration
+// has not yet rewritten, an installation at the previous release — would be
+// refused as an unknown field, and `fugaro update` and the credentials service's
+// read of a repository's workflow secrets both read such a document.
+//
+// It answers data unchanged when the key is absent, so a file's own problems —
+// a duplicate key, a line number — are judged on the bytes as written. What it
+// hands back when it drops is a marshalled copy of the tree, the form the
+// lift's own drop gives its decode (decodeTree); the key is named where a
+// document still writes it (RetiredKeyNotes), never here.
+func dropRetiredAuthBytes(data []byte) ([]byte, []Problem) {
+	var doc yaml.Node
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		return nil, yamlProblems(err)
+	}
+	tree, ps := docTree(&doc)
+	if len(ps) > 0 {
+		return nil, ps
+	}
+	dropped, ok := dropRetiredAuth(tree)
+	if !ok {
+		return data, nil
+	}
+	out, err := yaml.Marshal(dropped)
+	if err != nil {
+		return nil, []Problem{{Message: "resolving: " + err.Error()}}
+	}
+	return out, nil
+}
+
+// dropRetiredAuth is tree with the retired `agent.auth` removed, a copy, and
+// says whether the key was there. An agent: block the drop empties is left
+// standing: a file that wrote nothing but the key resolves as one that wrote an
+// empty block, which is the same configuration.
+func dropRetiredAuth(tree map[string]any) (map[string]any, bool) {
+	agent, ok := tree["agent"].(map[string]any)
+	if !ok {
+		return tree, false
+	}
+	if _, ok := agent["auth"]; !ok {
+		return tree, false
+	}
+	out := copyTree(tree)
+	delete(out["agent"].(map[string]any), "auth")
+	return out, true
+}

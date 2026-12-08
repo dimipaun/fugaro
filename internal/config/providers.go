@@ -1224,8 +1224,9 @@ func checkProviderURL(s string) error {
 // The credential is not read here, and no rule of this package refuses a
 // provider-served pin for one (the owner's ruling of 2026-11-28; the check that
 // did, CheckProviderAuth, is gone — credentials belong to models' CM16, D3007).
-// A repository's own agent.auth names the credential its other calls go out on;
-// which credential carries a provider's call is the project's routing's to say.
+// The retired key a repository's file wrote named the credential its other
+// calls went out on; which credential carries a provider's call is the
+// project's routing's to say.
 //
 // mode is the run's effective budget mode, and the answer is the vocabulary's
 // (AB2, R3): an unset mode is observe, not the off it was read as, so a run
@@ -1406,19 +1407,18 @@ func NeedsAnthropicKey(a Agent, providers map[string]ModelProvider, repo string,
 }
 
 // AnthropicKeyNeeded is the whole rule, and the one both callers ask: does a
-// run on this configuration need the Anthropic API key stored? Only an
-// api-key run ever does (oauth has its own token, Vertex the job's account),
-// and only when a call actually goes to Anthropic: only enforce routes a call
-// to a provider (CheckProviderGateway refuses a provider model in any other
-// mode), so under any other mode every call goes to Anthropic whatever the
-// pins are -- and under enforce it is the pins, exactly as NeedsAnthropicKey
-// reads them. mode is the effective one (the project's ceiling merged with the
-// file), the same value the runner and validate compute, and onAccount is
-// NeedsAnthropicKey's own list of the mix stages a Claude OAuth account serves.
+// run on this configuration need the Anthropic API key stored? Only when a
+// call actually goes to Anthropic: only enforce routes a call to a provider
+// (CheckProviderGateway refuses a provider model in any other mode), so under
+// any other mode every call goes to Anthropic whatever the pins are -- and
+// under enforce it is the pins, exactly as NeedsAnthropicKey reads them. mode
+// is the effective one (the project's ceiling merged with the file), the same
+// value the runner and validate compute, and onAccount is NeedsAnthropicKey's
+// own list of the mix stages a Claude OAuth account serves.
+//
+// The gate this rule opened with read the run's own auth, and that field is
+// gone (RA20): the mode and the pins are what is left to read.
 func AnthropicKeyNeeded(a Agent, providers map[string]ModelProvider, repo, mode string, onAccount []string) bool {
-	if a.Auth != "api-key" {
-		return false
-	}
 	return mode != policy.ModeEnforce || NeedsAnthropicKey(a, providers, repo, onAccount)
 }
 

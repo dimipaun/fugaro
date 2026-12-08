@@ -43,7 +43,7 @@ import (
 // reads it, and the record is where the two agree.
 func servedFactsInputs(t *testing.T, facts func(*localcfg.Repo)) Inputs {
 	t.Helper()
-	in := repoRootInputs(t, `agent: { auth: `+config.AuthAPIKey+` }`)
+	in := repoRootInputs(t, `agent: { auth: `+"api-key"+` }`)
 	in.LC = parseLC(t, repoRootAPIKeyLC)
 	serviceReady(t, in.LC, in.Repo)
 	entry := in.LC.Repos[in.Repo]

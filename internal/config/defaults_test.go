@@ -22,7 +22,6 @@ func TestDefaultConstantsAreThePromisedValues(t *testing.T) {
 	}{
 		{"git.base_branch", DefaultBaseBranch, "main"},
 		{"agent.first_line_review", FirstLineAuto, "auto"},
-		{"agent.auth", DefaultAgentAuth, "vertex"},
 		{"agent.max_budget_usd", strconv.Itoa(DefaultMaxBudgetUSD), "25"},
 		{"workflows.*.resources.cpu", strconv.Itoa(DefaultCPU), "4"},
 		{"workflows.*.resources.memory", DefaultMemory, "8Gi"},

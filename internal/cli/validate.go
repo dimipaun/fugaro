@@ -1626,7 +1626,7 @@ const (
 // auto's key-presence arm, so the answer is the same whether the job holds a
 // key or not.
 func routingReachOf(sw *config.RoutingClaude) (routingReach, runner.RoutingInert) {
-	why := runner.RoutingInertReason(sw, config.DefaultAgentAuth, true, false)
+	why := runner.RoutingInertReason(sw, "vertex", true, false)
 	if why == runner.RoutingActs {
 		return routingAlways, why
 	}

@@ -2425,9 +2425,8 @@ type Repo struct {
 	// repositories. It is not a secret.
 	GitHubAppID string `yaml:"github_app_id,omitempty"`
 	// Vertex records that the repository's runs reach Vertex AI at all —
-	// its file's agent.auth: vertex, or a chain of the project's own
-	// routing table that may serve it naming Vertex — so fugaro update
-	// enables the Vertex AI API. fugaro update sets it, from
+	// a chain of the project's own routing table that may serve it naming
+	// Vertex — so fugaro update enables the Vertex AI API. fugaro update sets it, from
 	// infra.RepoSpec.UsesVertex.
 	Vertex bool `yaml:"vertex,omitempty"`
 	// ClaudeAccounts are the accounts this repository's OWN runs may be served

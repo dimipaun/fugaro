@@ -541,7 +541,7 @@ func TestBudgetProblemsSkipPinsWhenPricesAreUnreadable(t *testing.T) {
 		Budget:      &localcfg.Budget{Mode: localcfg.BudgetObserve},
 		ModelPrices: map[string]localcfg.ModelPrice{"sonnet": {InputPerM: one(1), OutputPerM: one(5)}},
 	}
-	cfg := &config.Config{Project: "aurora", Agent: config.Agent{Auth: "api-key", Model: "claude-acme-1", Models: config.ModelRoles{Background: "claude-haiku-4-5"}}}
+	cfg := &config.Config{Project: "aurora", Agent: config.Agent{Model: "claude-acme-1", Models: config.ModelRoles{Background: "claude-haiku-4-5"}}}
 	ps, _, _ := budgetProblems(context.Background(), cfg, lc, lc.Providers)
 	if len(ps) != 1 || ps[0].Path != "model_prices" {
 		t.Fatalf("problems = %v, want only the model_prices one", ps)
@@ -697,7 +697,7 @@ func TestValidateWarnsPerDayIsClientEnforced(t *testing.T) {
 		t.Fatalf("err %v out %q stderr %q", err, out, errOut)
 	}
 	// With no project config the warning stays.
-	cfg := &config.Config{Project: "aurora", Agent: config.Agent{Auth: "api-key"}, Budget: &config.Budget{PerDayUSD: 10}}
+	cfg := &config.Config{Project: "aurora", Agent: config.Agent{}, Budget: &config.Budget{PerDayUSD: 10}}
 	if _, ws, _ := budgetProblems(context.Background(), cfg, nil, nil); len(ws) != 1 || ws[0].Path != "budget.per_day_usd" {
 		t.Fatalf("warnings = %v", ws)
 	}
@@ -1172,7 +1172,7 @@ func TestNeedsAnthropicKeySeesTheLayerClaim(t *testing.T) {
 			Secret: "openrouter-api-key", Models: []string{"deepseek/*"}, AllowDataTo: []string{"acme/other"}},
 	}}
 	cfg := &config.Config{Project: "aurora", Budget: &config.Budget{Mode: "enforce", PerRunUSD: 2},
-		Agent: config.Agent{Auth: "api-key", Model: "claude-sonnet-5-5",
+		Agent: config.Agent{Model: "claude-sonnet-5-5",
 			Models: config.ModelRoles{Coder: id, Reviewer: id}}}
 	if !needsAnthropicKey(lc, cfg, "acme/other") {
 		t.Error("no layer: the pins name Claude models no route claims, so the run calls Anthropic")
@@ -1346,7 +1346,6 @@ func TestValidateLevelsSameModel(t *testing.T) {
 func TestValidateLevelsRefusalIsSanitised(t *testing.T) {
 	const esc = "a\x1b[31mb"
 	cfg := &config.Config{Project: "aurora"}
-	cfg.Agent.Auth = "api-key"
 	cfg.Agent.FirstLineReview = "on"
 	cfg.Agent.Models = config.ModelRoles{Coder: esc, Reviewer: esc}
 	ps, _ := reviewLevelProblems("", cfg, nil, nil, nil, nil)
@@ -1765,7 +1764,7 @@ func TestValidateNotesTheCredentialsServicePrecondition(t *testing.T) {
 // The plan's red step — this test failing on the cascade-gateway line before the
 // change — was unsatisfiable, and is recorded here rather than shown. That rule
 // was already unreachable on main: `cascadeProblems` guards on
-// `cfg.Agent.Auth != config.AuthCascade`, and `config.Resolve` already dropped
+// `cfg.Agent.Auth != "cascade"`, and `config.Resolve` already dropped
 // the retired key while `applyDefaults` gave the run `vertex`, so validate
 // printed no cascade-gateway line on main either. This test therefore passes
 // before and after the deletion, which is what makes the deletion safe; what it

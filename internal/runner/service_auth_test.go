@@ -80,7 +80,7 @@ func switchedJob(t *testing.T) (env []string, seen func() []*http.Request) {
 // answered from the service anyway.
 func TestSwitchedAPIKeyRunGoesThroughTheService(t *testing.T) {
 	env, _ := switchedJob(t)
-	r := svcRun(t, "api-key", func(r *run) {
+	r := svcRun(t, func(r *run) {
 		r.cfgRes = noAuthResolution()
 		r.d.Env = append(env, "ANTHROPIC_API_KEY="+plantedKey)
 		r.spend = Spend{Mode: policy.ModeObserve, Prices: pricing.Embedded()}
@@ -110,7 +110,7 @@ func TestSwitchedAPIKeyRunGoesThroughTheService(t *testing.T) {
 // environment the switch's shape rather than the mounted token's.
 func TestSwitchedOAuthRunStartsTheGateway(t *testing.T) {
 	env, seen := switchedJob(t)
-	r := svcRun(t, "oauth", func(r *run) {
+	r := svcRun(t, func(r *run) {
 		r.cfgRes = noAuthResolution()
 		r.d.Env = append(env, "CLAUDE_CODE_OAUTH_TOKEN="+plantedOAuthToken)
 		r.spend = Spend{Mode: policy.ModeObserve, Prices: pricing.Embedded()}
@@ -120,8 +120,8 @@ func TestSwitchedOAuthRunStartsTheGateway(t *testing.T) {
 	if !r.gatewayOn() {
 		t.Fatal("the gateway is off for a switched oauth run in observe")
 	}
-	if got := r.servedAuth(); got != config.AuthCascade {
-		t.Fatalf("the agent's environment is built as auth %q, want %s: the oauth arm refuses a gateway, and a switched run has one", got, config.AuthCascade)
+	if got := r.servedAuth(); got != "cascade" {
+		t.Fatalf("the agent's environment is built as auth %q, want %s: the oauth arm refuses a gateway, and a switched run has one", got, "cascade")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -163,7 +163,7 @@ func TestSwitchedOAuthRunStartsTheGateway(t *testing.T) {
 // exec` run's alone, which is what TestGatewayUpstreamReadsNoAuth pins from the
 // other side.
 func TestUnswitchedAPIKeyRunUnchanged(t *testing.T) {
-	r := svcRun(t, "api-key", func(r *run) {
+	r := svcRun(t, func(r *run) {
 		r.d.Local = true
 		r.rawAuth = "api-key"
 		r.d.Env = []string{"ANTHROPIC_API_KEY=" + plantedKey}
@@ -186,7 +186,7 @@ func TestUnswitchedAPIKeyRunUnchanged(t *testing.T) {
 // credentials service (R8, D3764). An oauth run has no gateway, and only a
 // local run still has that credential.
 func TestUnswitchedOAuthRunHasNoGateway(t *testing.T) {
-	r := svcRun(t, "oauth", func(r *run) {
+	r := svcRun(t, func(r *run) {
 		r.d.Local = true
 		r.rawAuth = "oauth"
 		r.d.Env = []string{"CLAUDE_CODE_OAUTH_TOKEN=" + plantedOAuthToken}
@@ -218,7 +218,7 @@ func TestUnswitchedOAuthRunHasNoGateway(t *testing.T) {
 // planted key reaches the upstream.
 func TestGatewayUpstreamReadsNoAuth(t *testing.T) {
 	t.Run("an api-key file's cloud run takes the job's own identity", func(t *testing.T) {
-		r := svcRun(t, "api-key", func(r *run) {
+		r := svcRun(t, func(r *run) {
 			r.d.Env = []string{"ANTHROPIC_API_KEY=" + plantedKey}
 			// A test token source: nothing here dials Google, and a fixture's
 			// Vertex identity must never be paired with real credentials.
@@ -241,7 +241,7 @@ func TestGatewayUpstreamReadsNoAuth(t *testing.T) {
 	})
 
 	t.Run("a file that names no auth and a job with no service is refused", func(t *testing.T) {
-		r := svcRun(t, "vertex", func(r *run) {
+		r := svcRun(t, func(r *run) {
 			r.cfgRes = &config.Resolution{Sources: map[string]string{}}
 			r.spend = Spend{Mode: policy.ModeObserve, Prices: pricing.Embedded()}
 		})
@@ -305,7 +305,7 @@ func TestSwitchedRunKeepsItsProviderRoute(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := svcRun(t, "api-key", func(r *run) {
+	r := svcRun(t, func(r *run) {
 		r.cfgRes = noAuthResolution()
 		r.cfg.Agent.Models = config.ModelRoles{Coder: routedModel, Reviewer: "claude-opus-5"}
 		r.d.Env = append(env, config.ProviderKeyEnv("openrouter-api-key")+"="+routedProviderKey)
@@ -364,7 +364,7 @@ func TestASwitchedRunIsAdmittedWhateverTheMode(t *testing.T) {
 		{"enforce", "oauth", policy.ModeEnforce},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			r := svcRun(t, tc.auth, func(r *run) {
+			r := svcRun(t, func(r *run) {
 				r.d.Env = []string{url}
 				r.spend = Spend{Mode: tc.mode, Prices: pricing.Embedded()}
 			})
@@ -378,7 +378,7 @@ func TestASwitchedRunIsAdmittedWhateverTheMode(t *testing.T) {
 	}
 
 	t.Run("a local run is not on the switch", func(t *testing.T) {
-		r := svcRun(t, "api-key", func(r *run) {
+		r := svcRun(t, func(r *run) {
 			r.d.Local = true
 			r.d.Env = []string{url, "ANTHROPIC_API_KEY=" + plantedKey}
 			r.spend = Spend{Mode: "off"}

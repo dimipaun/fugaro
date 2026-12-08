@@ -55,7 +55,7 @@ const proxyToken = "bitbucket-proxy-fixture-token-1"
 // the environment that decision was made from.
 func proxiedRun(t *testing.T, id *token.Session, edit func(*run)) *run {
 	t.Helper()
-	return svcRun(t, config.AuthCascade, func(r *run) {
+	return svcRun(t, func(r *run) {
 		r.d.Env = []string{
 			providers.EnvCredentialsServiceURL + "=" + proxyService,
 			// A metadata server nothing listens on: the forwarder mints the
@@ -389,7 +389,7 @@ func TestProxyFalseUnchanged(t *testing.T) {
 	// git environment, and the provider Deps hands over.
 	t.Run("the run itself", func(t *testing.T) {
 		env := []string{providers.EnvBitbucketToken + "=" + proxyToken}
-		r := svcRun(t, "api-key", func(r *run) {
+		r := svcRun(t, func(r *run) {
 			r.d.Env = env
 			r.d.OpenProvider = providers.FromEnv(env, nil, nil)
 			r.spec = &task.Spec{Version: 1, RunID: svcRunID, Repo: "acme/app", Ref: "main", Workflow: "app", Task: "Add a feature"}

@@ -467,8 +467,9 @@ func TestSecretsWithoutFugaroYAMLTakesOnlyTheGitCredential(t *testing.T) {
 // TestInitSecretsAskNoAuthEntry: the stage asks for no entry because of the
 // auth a file writes. On the tree before this task an `oauth` file got its own
 // entry per allowed named account (the account loop initsecrets gated on
-// agent.auth: oauth); with no auth mode the names a repository's jobs mount
-// are its git credential and the workflows' own, whatever its file says.
+// agent.auth: oauth); the key is retired and the field is gone (RA20), so the
+// names a repository's jobs mount are its git credential and the workflows'
+// own, whatever its file says.
 func TestInitSecretsAskNoAuthEntry(t *testing.T) {
 	r := newSecretsRig(t, githubOrigin, strings.NewReader(""))
 	r.e.lc.ClaudeAccounts = map[string]config.ClaudeAccount{
@@ -478,10 +479,6 @@ func TestInitSecretsAskNoAuthEntry(t *testing.T) {
 	if cfg == nil {
 		t.Fatalf("the fixture's fugaro.yaml does not parse: %v", problems)
 	}
-	// The default branch refuses the retired key and resolves it to vertex, so
-	// the oauth branch is modelled the way a raw document reaches it: the value
-	// the door would have read before this task.
-	cfg.Agent.Auth = "oauth"
 	tg := &secretTarget{}
 	if why := r.stage.fillTarget(tg, "acme/app", localcfg.Repo{Provider: "github"}, cfg); why != "" {
 		t.Fatalf("fillTarget: %s", why)
