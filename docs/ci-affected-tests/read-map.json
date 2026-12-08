@@ -24251,6 +24251,13 @@
       "any": true
     },
     {
+      "package": "./scripts/ci-affected",
+      "reads": [
+        "docs/ci-affected-tests/read-map.json",
+        "docs/test-labels/map.json"
+      ]
+    },
+    {
       "package": "./scripts/orchdigest",
       "reads": [
         "cmd/fugaro/**",
