@@ -544,6 +544,17 @@ func (e jobEnv) repoSpec(cfg *config.Config) (infra.RepoSpec, *localcfg.Config, 
 	return rs, lc, err
 }
 
+// checkJobServedLine is why a served repository's check job holds no mounted
+// credential: the service serves it, and reading the credential from the
+// service is E3's work (D3817). The break ships with this release and is
+// recorded as a deferral tied to E3.
+const checkJobServedLine = "this repository's check job is served by the credentials service and reads no mounted secret until E3 (D3817)"
+
+// checkJobServed reports whether this check job is one the credentials service
+// serves: a switched repository's job is launched with the service's address
+// and mounts no credential at all (B4.9, D2076).
+func checkJobServed() bool { return os.Getenv(providers.EnvCredentialsServiceURL) != "" }
+
 // jobGitEnv is git's environment in the check job: the job's own, less
 // the provider secret, plus a credential for the repository's host only.
 // A GitHub App mints a token that can only read the repository.
@@ -556,12 +567,18 @@ func jobGitEnv(ctx context.Context, s infra.CheckJobSpec) ([]string, error) {
 	case gitprov.KindBitbucket:
 		user, token = bitbucket.GitUsername, os.Getenv(providers.EnvBitbucketToken)
 		if token == "" {
+			if checkJobServed() {
+				return nil, errors.New(checkJobServedLine)
+			}
 			return nil, fmt.Errorf("%s is not set: the job's bitbucket-token secret isn't mounted (does it have a version?)", providers.EnvBitbucketToken)
 		}
 	case gitprov.KindGitHub:
 		owner, repo, ok := gitprov.SplitRepo(s.Repo)
 		appID, pemKey := os.Getenv(providers.EnvGitHubAppID), os.Getenv(providers.EnvGitHubAppKey)
 		if !ok || appID == "" || pemKey == "" {
+			if checkJobServed() {
+				return nil, errors.New(checkJobServedLine)
+			}
 			return nil, fmt.Errorf("%s and %s must both be set: the job's github-app-key secret isn't mounted (does it have a version?)", providers.EnvGitHubAppID, providers.EnvGitHubAppKey)
 		}
 		key, err := github.ParsePrivateKey([]byte(pemKey))
