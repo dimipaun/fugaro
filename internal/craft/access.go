@@ -78,11 +78,12 @@ type Access struct {
 // IsPool is whether the access is a pool.
 func (a Access) IsPool() bool { return a.Kind == AccessPool }
 
-// Resolver answers the contract's question. It is what every reader of the auth
-// mode is moved onto (R1), and its real implementation is CM1's (craft.ByReach,
-// internal/craft/reach.go, which judges an unset access by what reaches the
-// craft's model); until that lands, the stub in access_stub.go answers the
-// migration's rule alone, so every side compiles and behaves as today.
+// Resolver answers the contract's question. It is what every reader of the
+// retired key is moved onto (R1), and its real implementation is CM1's
+// (craft.ByReach, internal/craft/reach.go, which judges an unset access by what
+// reaches the craft's model); until that lands, the stub in access_stub.go
+// answers the migration's rule alone, so every side compiles and behaves as
+// today.
 //
 // ok=false is the contract's "nothing here answers": a stage this vocabulary
 // has no craft for, or a file that writes none of the retired keys. It is never

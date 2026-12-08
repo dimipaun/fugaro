@@ -22,9 +22,9 @@ import "gopkg.in/yaml.v3"
 //
 // **A lifted key is not a ScopeRow.Retired row** (R1, amended after review).
 // "Retired" here means named and still honoured (`RetiredKeyNotes`, D3063), and
-// model-credentials-routing's own retired rows — the agent's auth, a craft's
-// `access`, a grade's `access`, `agent.oauth_token` — are still honoured on
-// purpose until its release 2 (its X2). Marking the lifted rows Retired would
+// model-credentials-routing's own retired rows — a craft's `access`, a grade's
+// `access`, `agent.oauth_token` — are still honoured on purpose until its
+// release 2 (its X2). Marking the lifted rows Retired would
 // break TestEveryRetiredKeyIsNamedWhereItIsWritten, which holds RetiredKeys to
 // that plan's R3 list exactly, and would tell a person a key had moved before
 // `update` has moved it. So the lifted keys are a list of their own and the two

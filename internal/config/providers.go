@@ -815,11 +815,11 @@ const SharedJobClassModel = "model"
 //
 // The carrying class is the model credentials, and it is the WHOLE class on a
 // shared job: a profile's repositories are served as a profile rather than one
-// by one (B5.1, B5.2), so there is no per-repository auth arm here as
-// ModelSecretServedAll/Anthropic/None is for a repository's own job, and no
-// stage-account exception either — the stages that reach Anthropic on their own
-// job's token are a repository's, and a shared job mounts the token of the
-// ACCOUNT its name carries, which is the run's own credential on every stage.
+// by one (B5.1, B5.2), so no per-repository arm stands here as one does for a
+// repository's own job, and no stage-account exception either — the stages that
+// reach Anthropic on their own job's token are a repository's, and a shared job
+// mounts the token of the ACCOUNT its name carries, which is the run's own
+// credential on every stage.
 //
 // The App key is deliberately not here, and that is G22 rather than an
 // oversight: it is ServiceHeldSecretNames' own name, its drop is that list's

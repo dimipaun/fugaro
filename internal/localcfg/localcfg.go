@@ -3783,12 +3783,11 @@ func (c *Config) validate() error {
 	// for the stages that spend a model call: `stages.<anything>.claude_account`
 	// would otherwise be accepted whatever the segment is and silently never
 	// apply, which is the state the design refuses rather than the one it
-	// admits (docs/accounts-add/spec.md §11.1). What the segment may *name* is
-	// the auth's business and not this file's: under an api-key run only the
-	// senior review and the adversarial review take an account
-	// (the retired stage-account mix rule), and this loader holds no repository and so
-	// no auth. That rule fires at the launch and in `fugaro validate`, where
-	// the auth is known.
+	// admits (docs/accounts-add/spec.md §11.1). Which stages take an account at
+	// all is the launch's business and not this file's — only some do (the
+	// retired stage-account mix rule) — and this loader holds no repository to
+	// judge them by. That rule fires at the launch and in `fugaro validate`,
+	// where the repository is known.
 	if c.DefaultClaudeAccount != "" {
 		if msg := c.choiceRefProblem(c.DefaultClaudeAccount); msg != "" {
 			bad("default_claude_account: %s", msg)
