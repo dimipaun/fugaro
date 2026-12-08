@@ -759,6 +759,9 @@ func validateOp(op Op) error {
 		if cleanLine(op.Cancel.Reason, MaxOutcomeRunes) == "" {
 			return fmt.Errorf("%w: a cancelled work item carries why it was stopped", ErrInvalid)
 		}
+		if over(op.Cancel.Reason, MaxOutcomeRunes) {
+			return fmt.Errorf("%w: a cancel reason is over %d runes", ErrTooLarge, MaxOutcomeRunes)
+		}
 	case OpWorkItemArchive:
 		if !idRE.MatchString(op.Archive.ID) {
 			return fmt.Errorf("%w: the archived item id %q is not a name", ErrInvalid, safetext.OneLine(op.Archive.ID))

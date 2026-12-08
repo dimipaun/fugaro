@@ -6,14 +6,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
+	"github.com/dimipaun/fugaro/internal/escalation"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/rigor"
+	"github.com/dimipaun/fugaro/internal/runstore"
 )
 
 // TestASessionCancelsAnItemNothingIsRunning is the stop direction a session
@@ -122,6 +125,27 @@ func TestCancelStopsNothingThatIsRunningOrAlreadyOver(t *testing.T) {
 	}
 	if _, err := applyAs(t, s, orchestrator.Session, "session:20261208-090000-abcd", now, cancelOp("wi-1", "")); !errors.Is(err, orchestrator.ErrInvalid) {
 		t.Errorf("cancelling with no reason: err = %v, want %v", err, orchestrator.ErrInvalid)
+	}
+
+	// A reason over the bound an archive's outcome has is refused rather than
+	// clipped: cleanLine truncates as it writes, so a reason over the bound would
+	// otherwise lose its end with no word to the session that sent it, and only
+	// the wire schema would have said no.
+	if _, err := applyAs(t, s, orchestrator.Session, "session:20261208-090000-abcd", now,
+		cancelOp("wi-1", strings.Repeat("s", orchestrator.MaxOutcomeRunes+1))); !errors.Is(err, orchestrator.ErrTooLarge) {
+		t.Errorf("cancelling with an over-long reason: err = %v, want %v", err, orchestrator.ErrTooLarge)
+	}
+	// The bound is runes, not bytes: a reason of exactly the bound in a multi-byte
+	// script is one the fence takes, which is what tells a rune count from a byte
+	// one (compare over, not len).
+	s2 := stateWithAnItemAt(t, orchestrator.PhaseQueued, now)
+	want := strings.Repeat("é", orchestrator.MaxOutcomeRunes)
+	got, err := applyAs(t, s2, orchestrator.Session, "session:20261208-090000-abcd", now, cancelOp("wi-1", want))
+	if err != nil {
+		t.Fatalf("cancelling with a reason of exactly %d runes: err = %v", orchestrator.MaxOutcomeRunes, err)
+	}
+	if w, _ := got.Item("wi-1"); w.Note != want {
+		t.Errorf("the recorded reason is %q, and the one sent was %q", w.Note, want)
 	}
 }
 
@@ -429,6 +453,135 @@ func TestACompactionNeverDropsAHold(t *testing.T) {
 	}
 }
 
+// TestAShrinkNeverDropsAHold: the passes above the size target's own shrink
+// leave this node over it — the items are ones nothing may age out (a standing
+// approval), and the node carries no decision or intent to drop first — so what
+// runs is the shrink itself, one piece of history at a time and the facts last.
+// A hold is not history: the key the loop would take is the pause, which sorts
+// after every filler, and a node that started the work a person stopped is what
+// the compaction was there to prevent.
+//
+// Mutation: drop the hold exemption from shrinkOne's facts branch and the very
+// key the loop takes is the hold.
+func TestAShrinkNeverDropsAHold(t *testing.T) {
+	now := o6Now()
+	items := make([]orchestrator.WorkItem, 0, 9)
+	for i := range 9 {
+		w := workItemOf(fmt.Sprintf("wi-%d", i))
+		w.Brief = strings.Repeat("b", orchestrator.MaxBriefRunes)
+		items = append(items, o6ApprovedBy(w, now.Add(-time.Hour)))
+	}
+	// The pause first, on a node the fence would take, and the size after it:
+	// Apply refuses a node over the target, and this test's own point is a node
+	// the store wrote over it (encodeStateForStore leaves the target to Apply).
+	held := mustApply(t, o6Node(t, now, workItemOf("wi-8")), orchestrator.Session,
+		"session:20261208-090000-abcd", now, holdOp("wi-8", true))
+	held.WorkItems = items
+	facts := map[string]orchestrator.Fact{}
+	for i := range 31 {
+		facts[fmt.Sprintf("a%02d", i)] = orchestrator.Fact{
+			Value: strings.Repeat("f", orchestrator.MaxFactValueRunes),
+			By:    orchestrator.Daemon,
+		}
+	}
+	for k, f := range held.Facts {
+		facts[k] = f
+	}
+	held.Facts = facts
+	if !orchestrator.OverCap(held) {
+		t.Fatalf("the node is %d bytes and this test needs one over the %d target",
+			orchestrator.StateBytes(held), orchestrator.MaxStateBytes)
+	}
+	if orchestrator.HoldFactKey("wi-8") <= "a30" {
+		t.Fatalf("the hold's key %q does not sort after the fillers, so this test cannot tell the exemption from the shrink",
+			orchestrator.HoldFactKey("wi-8"))
+	}
+
+	kept := orchestrator.Retain(held, now)
+	if !kept.Holds("wi-8") {
+		t.Fatalf("the shrink dropped the hold, and the daemon starts what a session paused: %v", kept.Facts)
+	}
+	if len(kept.Facts) != 1 {
+		keys := make([]string, 0, len(kept.Facts))
+		for k := range kept.Facts {
+			keys = append(keys, k)
+		}
+		slices.Sort(keys)
+		t.Errorf("the node still carries %d facts, and this test needs the shrink to have taken every fact it may: %v", len(kept.Facts), keys)
+	}
+}
+
+// TestTheHoldGoesWhenItsItemAgesOut: an item the list ages out takes its pause
+// with it. A hold names one item, and the key left behind is one a later item
+// handed that id would read as a pause nobody placed.
+//
+// Mutation: let the aging pass drop the item without forgetting its hold and the
+// fact outlives the only thing that named it.
+func TestTheHoldGoesWhenItsItemAgesOut(t *testing.T) {
+	now := o6Now()
+	items := make([]orchestrator.WorkItem, 0, 10)
+	for i := range 10 {
+		w := workItemOf(fmt.Sprintf("wi-%02d", i))
+		w.Phase = orchestrator.PhaseCancelled
+		items = append(items, w)
+	}
+	held := mustApply(t, o6Node(t, now, items...), orchestrator.Session,
+		"session:20261208-090000-abcd", now, holdOp("wi-00", true))
+	if !held.Holds("wi-00") {
+		t.Fatalf("the hold did not land on wi-00: %v", held.Facts)
+	}
+
+	kept := orchestrator.Retain(held, now)
+	if _, ok := kept.Item("wi-00"); ok {
+		t.Fatalf("the item is still in the list, and this test needs the aging to have taken it (keptTerminal): %+v", kept.WorkItems)
+	}
+	if kept.Holds("wi-00") {
+		t.Errorf("the hold outlived the item it paused: %v", kept.Facts)
+	}
+	if _, ok := kept.Facts[orchestrator.HoldFactKey("wi-00")]; ok {
+		t.Errorf("the fact %q is still on the node", orchestrator.HoldFactKey("wi-00"))
+	}
+}
+
+// TestTheHoldGoesWhenTheShrinkTakesItsItem: the cap's own shrink takes an item
+// the aging rule left — the list is at keptTerminal and the node is still over
+// the target — and that drop forgets the pause too.
+//
+// Mutation: drop the orphan prune from shrinkOne's items branch and the hold
+// outlives the item the shrink took.
+func TestTheHoldGoesWhenTheShrinkTakesItsItem(t *testing.T) {
+	now := o6Now()
+	items := make([]orchestrator.WorkItem, 0, 8)
+	for i := range 8 {
+		w := workItemOf(fmt.Sprintf("wi-%02d", i))
+		w.Phase = orchestrator.PhaseCancelled
+		w.Brief = strings.Repeat("b", orchestrator.MaxBriefRunes)
+		items = append(items, w)
+	}
+	// The pause before the size, as above: Apply refuses a node over the target.
+	held := mustApply(t, o6Node(t, now, workItemOf("wi-00")), orchestrator.Session,
+		"session:20261208-090000-abcd", now, holdOp("wi-00", true))
+	held.WorkItems = items
+	for i := range 32 {
+		held.Facts[fmt.Sprintf("f%02d", i)] = orchestrator.Fact{
+			Value: strings.Repeat("f", orchestrator.MaxFactValueRunes),
+			By:    orchestrator.Daemon,
+		}
+	}
+	if !orchestrator.OverCap(held) {
+		t.Fatalf("the node is %d bytes and this test needs one over the %d target",
+			orchestrator.StateBytes(held), orchestrator.MaxStateBytes)
+	}
+
+	kept := orchestrator.Retain(held, now)
+	if _, ok := kept.Item("wi-00"); ok {
+		t.Fatalf("the shrink kept the item, and this test needs the cap's own drop: %+v", kept.WorkItems)
+	}
+	if kept.Holds("wi-00") {
+		t.Errorf("the hold outlived the item the shrink took: %v", kept.Facts)
+	}
+}
+
 // TestTheSchemasReadTheCancelOpAndTheHold (G1 at the wire): the two shapes a
 // session sends are the ones the published documents describe — the cancel op
 // with its id and reason, the hold flag on the upsert — and the shapes that
@@ -582,6 +735,119 @@ func TestAHeldItemIsNotMergedByTheStalledStep(t *testing.T) {
 	if rep.Stalled != 0 {
 		t.Fatalf("the held cycle reports %d act(s), and a hold stops every one", rep.Stalled)
 	}
+}
+
+// TestAHeldItemIsNotMergedByTheRungThatMerges: the hold has to cover the rung
+// that merges, and the gate reads it nowhere — a launch the item may not be
+// given is what stops the two runs of the sequence, and a head whose review and
+// judge have already answered passes every clause below it. So the item held
+// while its judge was scoring would land under the pause, and a landing is the
+// one act of the ladder nobody can take back.
+//
+// Mutation: drop the Holds check from merge and the held item's pull request is
+// merged under the pause — and the cycle reaches the breaker instead of reading
+// as one waiting on a person's own release.
+func TestAHeldItemIsNotMergedByTheRungThatMerges(t *testing.T) {
+	now := o6Now()
+
+	// The same head under the same reading lands an unheld item, so the held
+	// case below is told apart by the hold and nothing else.
+	open := landable(t, now)
+	open.act("wi-1", r3Step(escalation.CeilingAutoMergeNotify), escalation.ReasonR2Clean, r3Read(headA))
+	if !slices.Equal(open.host.merged, []string{headA}) {
+		t.Fatalf("the unheld rung merged %v, and this test needs that landing to tell the hold from it", open.host.merged)
+	}
+
+	m := landable(t, now)
+	holdIn(t, m, "wi-1", true)
+	act, err := m.seams.Beyond()(context.Background(), itemAt(t, m.state(), "wi-1"),
+		r3Step(escalation.CeilingAutoMergeNotify), escalation.ReasonR2Clean, r3Read(headA))
+	if err != nil {
+		t.Fatalf("the held rung ended as %v", err)
+	}
+	if len(m.host.merged) != 0 {
+		t.Fatalf("the ladder merged %v for an item a session held: %v", m.host.merged, m.state().Facts)
+	}
+	if act != orchestrator.LadderWaiting {
+		t.Errorf("the held rung answers %v, and a pause is a wait rather than a cycle that did nothing (Report.Waited)", act)
+	}
+	if _, ok := m.state().Decision("wi-1-escalation"); ok {
+		t.Errorf("the held rung asked a person about the pause they placed themselves")
+	}
+	if e := m.item("wi-1").Escalation; e == nil || e.Rung != escalation.R2 || len(e.Transitions) != 2 {
+		t.Errorf("the held rung moved the ledger: %+v", e)
+	}
+
+	// The release is the whole of it: the same reading on the cycle after it
+	// lands the head, with nothing else written in between.
+	holdIn(t, m, "wi-1", false)
+	m.act("wi-1", r3Step(escalation.CeilingAutoMergeNotify), escalation.ReasonR2Clean, r3Read(headA))
+	if !slices.Equal(m.host.merged, []string{headA}) {
+		t.Errorf("the cycle after the release merged %v, and the hold was the only thing that stopped it", m.host.merged)
+	}
+}
+
+// TestAHeldItemIsNotSplitByTheRungThatStopsIt: rung 4 stops the item, so it is
+// the one rung of the ladder that moves a phase — and a hold says the item
+// stays in the phase the loop left it in, with the scope the split would file
+// filed when the person releases it.
+//
+// Mutation: drop the Holds check from split and a held item is cancelled and its
+// scope filed under the pause.
+func TestAHeldItemIsNotSplitByTheRungThatStopsIt(t *testing.T) {
+	now := o6Now()
+	blocked := func(t *testing.T) *beyondHarness {
+		t.Helper()
+		m := newBeyondHarness(t, now, nil, beyondItem("wi-1", r3Ledger(now, headA, 2)))
+		read := mergePass(headA)
+		read.Verdict = runstore.MergeJudge{
+			Verdict: runstore.MergeJudgeBlocked,
+			Reason:  "the split is the fundamental issue and not the rest",
+			Blocker: "the retry loop has no bound and no test covers it",
+			Model:   "test-judge",
+		}
+		m.reader.reads["wi-1"] = read
+		return m
+	}
+
+	m := blocked(t)
+	holdIn(t, m, "wi-1", true)
+	act, err := m.seams.Beyond()(context.Background(), itemAt(t, m.state(), "wi-1"),
+		r4Step(), escalation.ReasonChurnSame, r3Read(headA))
+	if err != nil {
+		t.Fatalf("the held rung ended as %v", err)
+	}
+	if act != orchestrator.LadderWaiting {
+		t.Errorf("the held rung answers %v, and a pause is a wait rather than a cycle that did nothing (Report.Waited)", act)
+	}
+	if w := m.item("wi-1"); w.Phase != orchestrator.PhaseFailed {
+		t.Errorf("the held item is %s, and rung 4 is a stop the hold keeps off", w.Phase)
+	}
+	if _, ok := m.state().Item("wi-1-split"); ok {
+		t.Errorf("a scope was filed under the pause: %+v", m.state().WorkItems)
+	}
+	if _, ok := m.state().Decision("wi-1-escalation"); ok {
+		t.Errorf("the held rung asked a person about the pause they placed themselves")
+	}
+
+	holdIn(t, m, "wi-1", false)
+	m.act("wi-1", r4Step(), escalation.ReasonChurnSame, r3Read(headA))
+	if w := m.item("wi-1"); w.Phase != orchestrator.PhaseCancelled {
+		t.Errorf("the item is %s after the release, and rung 4 stops it", w.Phase)
+	}
+	if _, ok := m.state().Item("wi-1-split"); !ok {
+		t.Errorf("the cycle after the release filed no scope: %+v", m.state().WorkItems)
+	}
+}
+
+// holdIn places or clears the hold on one item of a merge harness's node through
+// the write fence, so what the rung reads is a pause a session really placed:
+// a fact typed straight into the map would leave the class fence out of it.
+func holdIn(t *testing.T, m *beyondHarness, id string, hold bool) {
+	t.Helper()
+	m.edit(func(s *orchestrator.State) {
+		*s = mustApply(t, *s, orchestrator.Session, "session:20261208-090000-abcd", m.now, holdOp(id, hold))
+	})
 }
 
 func cancelOp(id, reason string) orchestrator.Op {

@@ -1040,6 +1040,11 @@ const (
 // An item that has left the work list protects nothing: nothing relaunches
 // under its approval, so its intents age out with the window like any other.
 //
+// A hold is a control rather than history, so the trim never drops one
+// (retainFacts, shrinkOne); what it forgets is the hold of an item that has
+// left the list, because a hold naming no item is a key a later item handed
+// that id would come back paused by (pruneOrphanHolds).
+//
 // A session that inflates facts, items or decisions therefore cannot push an
 // in-window intent out; it can only spend the room the node has. If the node
 // is still over the target once everything droppable is gone, Retain leaves
@@ -1052,6 +1057,7 @@ func Retain(s State, now time.Time) State {
 	// longer matches what is stored, down to a digest it hands a launcher.
 	s = s.Clone()
 	s.WorkItems, s.Archived, _ = retainItems(s, now)
+	pruneOrphanHolds(&s)
 	s.Decisions = retainDecisions(s.Decisions, now)
 	s.Facts = retainFacts(s.Facts)
 	s.Intents = retainIntents(s, now)
@@ -1185,6 +1191,24 @@ func retainFacts(facts map[string]Fact) map[string]Fact {
 	return kept
 }
 
+// pruneOrphanHolds forgets the pauses of items the work list no longer carries.
+// An item leaves on purpose through an archive or a cancel, and both forget its
+// hold where they take it (dropHold); aging and the cap shrink are the two that
+// take a batch of items without naming them, so the pause is cleared here over
+// whatever the list is left holding. A hold naming no item is not a pause: it is
+// a key a later item handed that id would inherit, and one nobody placed.
+func pruneOrphanHolds(s *State) {
+	for k := range s.Facts {
+		id, ok := strings.CutPrefix(k, HoldFactPrefix)
+		if !ok {
+			continue
+		}
+		if _, exists := s.Item(id); !exists {
+			delete(s.Facts, k)
+		}
+	}
+}
+
 // retainIntents drops the oldest intents that may be dropped — the ones the
 // three rules on Retain leave free — down to MaxIntents.
 func retainIntents(s State, now time.Time) []Intent {
@@ -1241,8 +1265,9 @@ func protectedIntent(s State, it Intent, now time.Time) bool {
 //
 // It stops at what the node is for: an open decision, a resolved one inside
 // the window a call count is derived over, an item something still waits on
-// (agedOut), a protected intent and the goal are never dropped, so a node over
-// the target with nothing but those left stays over it and OverCap says so.
+// (agedOut), a protected intent, a hold and the goal are never dropped, so a
+// node over the target with nothing but those left stays over it and OverCap
+// says so.
 // That is the fail closed direction: the daemon stops spawning rather than a
 // count moving.
 //
@@ -1271,6 +1296,7 @@ func shrinkOne(s *State, now time.Time) (string, bool) {
 	for i, w := range s.WorkItems {
 		if agedOut(s.WorkItems, s.Intents, s.Decisions, w, now) == nil {
 			s.WorkItems = append(s.WorkItems[:i], s.WorkItems[i+1:]...)
+			pruneOrphanHolds(s)
 			return "items", true
 		}
 	}
@@ -1282,8 +1308,13 @@ func shrinkOne(s *State, now time.Time) (string, bool) {
 	}
 	if len(s.Facts) > 0 {
 		keys := sortedKeys(s.Facts)
-		delete(s.Facts, keys[len(keys)-1])
-		return "facts", true
+		for i := len(keys) - 1; i >= 0; i-- {
+			if strings.HasPrefix(keys[i], HoldFactPrefix) {
+				continue
+			}
+			delete(s.Facts, keys[i])
+			return "facts", true
+		}
 	}
 	return "", false
 }

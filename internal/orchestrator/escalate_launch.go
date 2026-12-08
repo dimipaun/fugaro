@@ -208,9 +208,10 @@ const (
 	// Report.Escalated counts.
 	LadderMoved
 	// LadderWaiting is a hook that found the reading still moving and retried
-	// the wait (MergeOutcome.Retry). It moves nothing and asks nobody, and it
-	// is not a cycle that did nothing: the daemon is waiting on something the
-	// reading says is going, and what bounds the wait is the hook's own clock
+	// the wait (MergeOutcome.Retry) — or one that found the item held, where the
+	// person's own release is what the daemon waits on. It moves nothing and
+	// asks nobody, and it is not a cycle that did nothing: the daemon is
+	// waiting, and what bounds a wait on a reading is the hook's own clock
 	// rather than the breaker. It is what Report.Waited counts.
 	LadderWaiting
 )

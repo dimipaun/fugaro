@@ -905,6 +905,18 @@ func (s BeyondSeams) merge(ctx context.Context, item WorkItem, step escalation.S
 	if cur, ok := st.Item(item.ID); ok {
 		item = cur
 	}
+	if st.Holds(item.ID) {
+		// The gate reads the hold nowhere, and it has to: a landing is the one
+		// act the ladder takes that nobody can take back, and a launch it may not
+		// make is not the refusal that covers it — the judge a held item had
+		// already been asked for scores, the review is scored, and every clause
+		// below passes (launch_uncovered is only read for the two launches). So
+		// the pause is read here, at the head of the rung that merges, and the
+		// cycle asks nobody about a stop the person placed themselves: it is a
+		// wait and not a cycle that did nothing, which is what keeps a hold from
+		// reaching the breaker (outcome, Report.Waited).
+		return LadderWaiting, nil
+	}
 	launches, err := s.launches(ctx, item.ID, read.HeadSHA)
 	if err != nil {
 		return LadderIdle, err
