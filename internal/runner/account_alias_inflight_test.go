@@ -49,6 +49,10 @@ import (
 // accounts is the node's accounts block, which is what holds the launch's
 // account to its own allow_repos — nil is a node that describes no account at
 // all, which is what a project whose profiles name none publishes.
+//
+// The run is a local `fugaro exec` one (d.Local, rawAuth): the mix's api-key
+// gate is the exec hold's alone after RA27 (R8, D3764), a cloud run's model
+// path being the vertex arm whatever its file says.
 func inflightRun(t *testing.T, launch, node string, accounts map[string]projectpolicy.Account, job jobTriple, log io.Writer) *run {
 	t.Helper()
 	return inflightRunHolding(t, launch, node, accounts, job, mixedToken, log)
@@ -75,12 +79,13 @@ func inflightRunHolding(t *testing.T, launch, node string, accounts map[string]p
 		t.Fatal(err)
 	}
 	return &run{
-		cfg: &config.Config{Agent: config.Agent{Auth: "api-key",
+		cfg: &config.Config{Agent: config.Agent{
 			Models: config.ModelRoles{Coder: "vendor/model-a", Reviewer: "claude-opus-5"}}},
-		spend: Spend{Mode: "enforce"},
-		job:   job,
-		spec:  &task.Spec{Version: 1, RunID: "20261111-090000-abcd", Repo: "acme/app", Ref: "main", OAuthToken: launch},
-		d: Deps{Env: parent, Log: slog.New(slog.NewTextHandler(log, nil)),
+		rawAuth: "api-key",
+		spend:   Spend{Mode: "enforce"},
+		job:     job,
+		spec:    &task.Spec{Version: 1, RunID: "20261111-090000-abcd", Repo: "acme/app", Ref: "main", OAuthToken: launch},
+		d: Deps{Local: true, Env: parent, Log: slog.New(slog.NewTextHandler(log, nil)),
 			Store:               inflightStore(t, slug),
 			ManagedSettingsPath: filepath.Join(t.TempDir(), "managed-settings.json")},
 		rec: &runstore.Record{Version: 1, RunID: "20261111-090000-abcd"},

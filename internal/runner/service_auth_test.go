@@ -81,6 +81,7 @@ func switchedJob(t *testing.T) (env []string, seen func() []*http.Request) {
 func TestSwitchedAPIKeyRunGoesThroughTheService(t *testing.T) {
 	env, _ := switchedJob(t)
 	r := svcRun(t, "api-key", func(r *run) {
+		r.cfgRes = noAuthResolution()
 		r.d.Env = append(env, "ANTHROPIC_API_KEY="+plantedKey)
 		r.spend = Spend{Mode: policy.ModeObserve, Prices: pricing.Embedded()}
 	})
@@ -110,6 +111,7 @@ func TestSwitchedAPIKeyRunGoesThroughTheService(t *testing.T) {
 func TestSwitchedOAuthRunStartsTheGateway(t *testing.T) {
 	env, seen := switchedJob(t)
 	r := svcRun(t, "oauth", func(r *run) {
+		r.cfgRes = noAuthResolution()
 		r.d.Env = append(env, "CLAUDE_CODE_OAUTH_TOKEN="+plantedOAuthToken)
 		r.spend = Spend{Mode: policy.ModeObserve, Prices: pricing.Embedded()}
 	})
@@ -163,6 +165,7 @@ func TestSwitchedOAuthRunStartsTheGateway(t *testing.T) {
 func TestUnswitchedAPIKeyRunUnchanged(t *testing.T) {
 	r := svcRun(t, "api-key", func(r *run) {
 		r.d.Local = true
+		r.rawAuth = "api-key"
 		r.d.Env = []string{"ANTHROPIC_API_KEY=" + plantedKey}
 		r.spend = Spend{Mode: policy.ModeObserve, Prices: pricing.Embedded()}
 	})
@@ -185,6 +188,7 @@ func TestUnswitchedAPIKeyRunUnchanged(t *testing.T) {
 func TestUnswitchedOAuthRunHasNoGateway(t *testing.T) {
 	r := svcRun(t, "oauth", func(r *run) {
 		r.d.Local = true
+		r.rawAuth = "oauth"
 		r.d.Env = []string{"CLAUDE_CODE_OAUTH_TOKEN=" + plantedOAuthToken}
 		r.spend = Spend{Mode: policy.ModeObserve, Prices: pricing.Embedded()}
 	})
@@ -302,6 +306,7 @@ func TestSwitchedRunKeepsItsProviderRoute(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := svcRun(t, "api-key", func(r *run) {
+		r.cfgRes = noAuthResolution()
 		r.cfg.Agent.Models = config.ModelRoles{Coder: routedModel, Reviewer: "claude-opus-5"}
 		r.d.Env = append(env, config.ProviderKeyEnv("openrouter-api-key")+"="+routedProviderKey)
 		r.d.Providers = map[string]config.ModelProvider{

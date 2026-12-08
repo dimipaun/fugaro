@@ -54,18 +54,17 @@ import (
 // one, and then via: auto under a Vertex credential — and a resolution no run
 // takes.
 //
-// A `cascade` run — and, through the same arm, a review class run, whose model
-// path is the service's and whose class is spelled cascade (modelAuth) — is
-// judged here for more things, all of them facts about the credentials service
-// rather than about routing, and all refused in bootstrap before anything is
-// opened: the switch the operator publishes (O2, which the class
-// does not need) and the model allow-list that service holds every call it
-// carries to (the owner's ruling of 2026-10-22, C1.11, which the class is held
-// to exactly as a cascade run is). A local run is answered first and separately
-// (D149). The class's own refusal, which read the repository's file for an auth
-// the variant does not mount, is gone (RA10, R1): a cloud review reads no
-// agent.auth, and the launch's own gate is what admits a review to the pairing
-// the class is served from (checkReviewClassModelPath).
+// A `cascade` run is a review class run and nothing else (RA27, R1): a cloud
+// run's model path is the service's and its class is spelled cascade
+// (modelAuth), and no repository asks for the cascade any more, so the switch
+// O2 used to judge a coding run by is gone with the key. What the class is
+// judged here for is the model allow-list the credentials service holds every
+// call it carries to (the owner's ruling of 2026-10-22, C1.11), refused in
+// bootstrap before anything is opened. A local run is answered first and
+// separately (D149). The class's own refusal, which read the repository's file
+// for an auth the variant does not mount, is gone (RA10, R1): a cloud review
+// reads no agent.auth, and the launch's own gate is what admits a review to the
+// pairing the class is served from (checkReviewClassModelPath).
 func (r *run) applyRouting(pp *projectpolicy.Policy, found bool) error {
 	auth, class := "", false
 	if r.cfg != nil {
@@ -88,51 +87,22 @@ func (r *run) applyRouting(pp *projectpolicy.Policy, found bool) error {
 			// or unset never reaches it (agent.BuildEnv answers instead).
 			return cascadeLocalRefusal()
 		}
-		if !class {
-			// O2 (the owner's ruling of 2026-10-17): a repository may ask for
-			// the cascade, and only the operator-written project policy enables
-			// it. A cascade workflow whose policy does not carry the switch is
-			// refused here, in bootstrap, before any model call and before a pin
-			// moves, naming exactly what to set —
-			// `fugaro validate` refuses the same file on the author's own machine
-			// (C1.1's cascadeProblems), and this is the run's own side of it.
-			//
-			// A review class run skips this arm and only this one
-			// (spec.md §2): the switch is the operator's consent for a *coding*
-			// run's cascade, while a review job's credential is decided by its
-			// own class, so a review needs no `routing.claude: {via: cascade}`
-			// to be admitted. The allow-list arm below is not skipped with it:
-			// what the switch enables is a credential, and the allow-list is
-			// what the service holds every call it carries to.
-			var via string
-			if found && pp != nil && pp.Routing != nil && pp.Routing.Claude != nil {
-				via = pp.Routing.Claude.ViaValue()
-			}
-			if via != config.RouteCascade {
-				return fmt.Errorf("agent.auth is %s and this project's policy does not turn the cascade on: set routing.claude: {via: %s} in the project policy (%s) and publish it (fugaro project policy publish) — a repository asks for the cascade, and only the operator can set it there (O2)", config.AuthCascade, config.RouteCascade, projectpolicy.PathShared())
-			}
-		}
-		// The allow-list the credentials service holds this run's calls to (the
-		// owner's ruling of 2026-10-22): the service carries every call of a
-		// cascade run and refuses a project that publishes no
-		// budget.allowed_models (C1.11), so a run of such a project could make
-		// no call at all. It is refused here, in bootstrap, rather than left to
-		// halt on its first forwarded call — and judged on the *node's* list,
-		// which is the only one the service can read: the job environment's
-		// ceiling and the repository's file never reach it (H1). `fugaro
-		// validate` refuses the same file (cascadeProblems), the launch refuses
-		// it before a job starts at all (cascadeLaunchRefusal), and this is the
-		// run's own side of it, for a job that started some other way.
+		// A cloud run spelled cascade is a review class run and nothing else
+		// (modelAuth, R1): no repository asks for the cascade any more, so the
+		// switch O2 used to judge a coding run by is gone with the key, and the
+		// class's own admission is the launch's (RA10, RA4's gate).
 		//
-		// Reaching here means the switch is on (a coding run) or the class does
-		// not need it (a review), so for a coding run the node was found: the
-		// arm above refuses every state without it, including the node that is
-		// not there.
+		// What is left is the allow-list the credentials service holds this
+		// run's calls to (the owner's ruling of 2026-10-22): the service
+		// carries every call of a cascade run and refuses a project that
+		// publishes no budget.allowed_models (C1.11), so a run of such a
+		// project could make no call at all. It is refused here, in bootstrap,
+		// rather than left to halt on its first forwarded call — and judged on
+		// the *node's* list, which is the only one the service can read: the
+		// job environment's ceiling and the repository's file never reach it
+		// (H1).
 		if pp == nil || len(pp.Budget.AllowedModels) == 0 {
-			if class {
-				return fmt.Errorf("this run is a review and the credentials service carries every call it makes: the project's policy (%s) publishes no budget.allowed_models, and the service refuses a project that publishes none, so this review could make no call at all — add the allow-list to the project policy and publish it (fugaro project policy publish)", projectpolicy.PathShared())
-			}
-			return fmt.Errorf("agent.auth is %s and this project's policy (%s) publishes no budget.allowed_models: the credentials service, which carries every call of a cascade run, refuses a project that publishes none, so this run could make no call — add the allow-list to the project policy and publish it (fugaro project policy publish)", config.AuthCascade, projectpolicy.PathShared())
+			return fmt.Errorf("this run is a review and the credentials service carries every call it makes: the project's policy (%s) publishes no budget.allowed_models, and the service refuses a project that publishes none, so this review could make no call at all — add the allow-list to the project policy and publish it (fugaro project policy publish)", projectpolicy.PathShared())
 		}
 	}
 	if !found || pp == nil || pp.Routing == nil || pp.Routing.Claude == nil {
