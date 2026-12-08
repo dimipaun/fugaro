@@ -330,36 +330,32 @@ func TestConvergesFromReleaseN(t *testing.T) {
 	}
 }
 
-// TestUpdateKeepsOldJobsWhenAWorkflowIsUnmapped is the one workflow short of a
-// switch: the mapping names acme/app's app workflow and leaves its api one
-// alone, so the launcher still sends api to the repository's per-account job
-// (project_job.go) and the plan declines mixing the two job models inside one
-// repository (D3604). Nothing is retired, no state row leaves, and the run says
-// why — the alternative is deleting a job a launch still needs, which no later
-// update could undo.
-func TestUpdateKeepsOldJobsWhenAWorkflowIsUnmapped(t *testing.T) {
+// TestUpdateRetiresOldJobsWhenAWorkflowIsUnmapped: the mapping names acme/app's
+// app workflow and leaves its api one alone, which used to hold the retirement
+// back (D3604: the launcher still sent api to the per-account job). J5d-a
+// removed that path — nothing launches on a per-account job any more, and a
+// launch of the unmapped workflow is refused naming the migration — so the old
+// jobs are retired whatever the mapping names, exactly as with a whole one.
+func TestUpdateRetiresOldJobsWhenAWorkflowIsUnmapped(t *testing.T) {
 	j := switchedJobsWithMapping(t, "workflow_images: {github/acme/app/app: base}\n")
 	r := j.rig
 
 	out := convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
 
 	for _, name := range []string{j.gone, j.kept, j.goneReview, j.keptReview} {
-		if !r.run.HasJob(name) {
-			t.Errorf("the %s job is gone: an unmapped workflow still launches on the per-account jobs", name)
+		if r.run.HasJob(name) {
+			t.Errorf("the %s job survives: nothing launches on a per-account job any more, whatever the mapping names", name)
 		}
 	}
-	if deletes := r.run.JobDeletes(); len(deletes) > 0 {
-		t.Errorf("deleted jobs = %v; want none: a switch one workflow short is not a switch", deletes)
+	if deletes := r.run.JobDeletes(); len(deletes) != 4 {
+		t.Errorf("deleted jobs = %v; want all four: an unmapped workflow no longer holds the retirement back", deletes)
 	}
-	if removed := stateRemovals(t, r); len(removed) > 0 {
-		t.Errorf("terraform state rm was handed %v; want nothing: no instance is retired", removed)
-	}
-	if !strings.Contains(out, "the job switch does not name every workflow") {
-		t.Errorf("the run did not say why the old jobs stay:\n%s", out)
+	if !strings.Contains(out, "retired project jobs: 4 deleted, 0 left for a later update") {
+		t.Errorf("the run did not retire the old jobs:\n%s", out)
 	}
 	for _, key := range []string{infra.ProjectJobsKey, infra.ProjectReviewJobsKey} {
-		if _, ok := r.tfvars(t)[key]; !ok {
-			t.Errorf("the document this run planned lost %s, which still has launchable instances: %v", key, r.tfvars(t))
+		if _, ok := r.tfvars(t)[key]; ok {
+			t.Errorf("the document this run planned still declares %s: %v", key, r.tfvars(t)[key])
 		}
 	}
 }

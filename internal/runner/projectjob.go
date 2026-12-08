@@ -362,8 +362,10 @@ func (r *run) jobIdentity(ctx context.Context) (profile, provider, account strin
 		return "", "", "", err
 	}
 	if !project {
-		// The per-repository path, unchanged: nothing is adopted, and
-		// admissionCheck derives the provider as it does today.
+		// A matched name with no identity. Nothing reaches this today —
+		// matchJobName halts every name it does not compute a job triple for
+		// (J5d-a) — and it is here so that a candidate set that ever admits a
+		// name without a triple returns without adopting one.
 		return "", "", "", nil
 	}
 	if err := r.checkJobClass(id); err != nil {
@@ -518,22 +520,21 @@ func (r *run) batchDeployedJob() (string, error) {
 // matchJobName decides which job job is, on values alone: the triple of the
 // project job whose computed name it is (project = true), or a halt.
 //
-// The order is the plan's: the profile jobs first, then the per-account review
-// variants. A profile job is the model's own and the only kind of project job
-// that survives J5 (spec item 2), and matching it first is what lets a run in
-// one be placed: the name it carries is (profile, catalog entry) and nothing
-// else (F13). The per-account names that remain are the review variants — the
-// job a review launched before J5d-a is still in flight on, whose own class is
-// what keeps it from being taken for a coding job — and the installation's
-// implicit review-only job of this run's provider, which is in the set whether
-// or not a policy is published (implicitReviewCandidates). The two namespaces
-// cannot collide — ProfileJobName hashes the pair under its own "profile\0"
-// domain and ProjectJobName the triple under joined NULs — so the order
-// decides nothing about a name either could compute.
+// The order is the plan's: the profile jobs first, then the per-account ones.
+// A profile job is the model's own and the only kind of project job that
+// survives J5 (spec item 2), and matching it first is what lets a run in one be
+// placed: the name it carries is (profile, catalog entry) and nothing else
+// (F13). The two namespaces cannot collide — ProfileJobName hashes the pair
+// under its own "profile\0" domain and ProjectJobName the triple under joined
+// NULs — so the order decides nothing about a name either could compute. Then
+// the per-account names: a profile's coding job and its review twin, and the
+// installation's implicit review-only job of this run's provider, which is in
+// the set whether or not a policy is published (implicitReviewCandidates).
 //
-// Nothing is placed in a per-repository job any more (J5d-a): no installation
-// deploys one, so a name that is neither a profile job nor a review variant is
-// a halt rather than a job the run is told it is in.
+// The per-repository branch is gone (J5d-a): nothing launches on one any more —
+// the launcher's fallback for a workflow its project's mapping does not name
+// was the last caller — so a name that is neither a profile job nor one of the
+// per-account ones is a halt rather than a job the run is told it is in.
 func matchJobName(job string, p *projectpolicy.Policy, found bool, slug, workflow string) (jobTriple, bool, error) {
 	if found {
 		if profile, entry, ok := ProfileJobOfPolicy(p, job); ok {
@@ -635,6 +636,7 @@ func projectJobCandidates(p *projectpolicy.Policy) []jobTriple {
 	for _, name := range names {
 		pr := p.Profiles[name]
 		for _, account := range config.ProjectJobAccounts(pr.JobProfile) {
+			out = append(out, jobTriple{Profile: name, Provider: pr.Provider, Account: account, Class: classCoding})
 			out = append(out, jobTriple{Profile: name, Provider: pr.Provider, Account: reviewVariantAccount(account), Class: classReview})
 		}
 	}
