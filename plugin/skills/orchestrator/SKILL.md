@@ -93,7 +93,7 @@ An open breaker decision is the user's to settle, not the session's. A session r
 ## Reading more than the brief
 
 - `fugaro orchestrator state --brief` reads the live node and prints the same summary, for when the user asks for the state as it stands now.
-- `fugaro orchestrator state` adds the node's revision and the schema version above the summary; `fugaro orchestrator state --json` prints it as a versioned document, which is where `rev` for a patch comes from and where every item's spec digest is, for an approval op to carry.
+- `fugaro orchestrator state` adds the node's revision and the schema version above the summary; `fugaro orchestrator state --json` prints it as a versioned document, which is where `rev` for a patch comes from and where every item's spec digest is, for an approval op to carry — and each item's `held`, when a pause stands on it.
 - `fugaro orchestrator events --since 1h` reads the audit log in the order the server stamped it. The log is the daemon's to write, so a project whose daemon has not ticked has an empty one: an empty log is not evidence that nothing happened.
 - `fugaro orchestrator state --sizes` prints the node's bytes per section, against the size target, and the biggest entries of each, for when a node has grown and you want to see what fills it.
 - `fugaro orchestrator compact` drops a node's aged-out history until it is back under its compact target. The daemon runs it itself before each tick, over every node it works, so a session rarely needs it; `--dry-run` prints what it would drop and writes nothing. A node beside the state node is compacted with `--plan NAME` (the plan's folder under `docs/`) or `--backlog`.
