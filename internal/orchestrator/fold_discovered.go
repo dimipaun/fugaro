@@ -70,7 +70,7 @@ import (
 // footprint is written into the plan's own graph in the operator's checkout
 // (plan.ReadFile), it is a prediction about a tree the daemon does not have
 // (F33), and no node of the orchestrator subtree carries one: PlanImportNode is
-// the id, the title and the tier of a task and nothing else. A daemon handed
+// the id, the title, the kind and the tier of a task and nothing else. A daemon handed
 // none — which is every daemon of this release — resolves the plan-task half of
 // D2709 and no entry that names a path, and the wiring that reads an operator's
 // graph and hands the footprints here is the daemon's own.
