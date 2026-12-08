@@ -187,9 +187,14 @@ function judgeAccount(value, where) {
   for (const field of ACCOUNT_FIELDS) {
     if (!Object.hasOwn(value, field)) return refuse(USAGE_CODES.MISSING_ACCOUNT_FIELD, `${where}.${field}`);
   }
-  if (!isAccountId(value.id)) return refuse(USAGE_CODES.BAD_ACCOUNT_ID, `${where}.id`);
-  if (!isAccountLabel(value.label)) return refuse(USAGE_CODES.BAD_ACCOUNT_LABEL, `${where}.label`);
-  return Object.freeze({ ok: true, id: value.id, label: value.label });
+  // Read each field once, into a local, before judging it: a getter that answers
+  // a clean value to the check and another to the copy would otherwise let an
+  // unsafe label reach the meter past `isAccountLabel`.
+  const id = value.id;
+  const label = value.label;
+  if (!isAccountId(id)) return refuse(USAGE_CODES.BAD_ACCOUNT_ID, `${where}.id`);
+  if (!isAccountLabel(label)) return refuse(USAGE_CODES.BAD_ACCOUNT_LABEL, `${where}.label`);
+  return Object.freeze({ ok: true, id, label });
 }
 
 /**

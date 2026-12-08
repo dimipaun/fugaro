@@ -120,6 +120,32 @@ test('accounts this app did not build are refused, one code and one field per wa
   }
 });
 
+test('an account is read once, so a getter cannot answer the check and the meter differently', () => {
+  // Each field lies on its second read: the first value is clean, the second
+  // carries what the check refuses (a space in the id, a control character in
+  // the label). Read twice, the meter would answer `ok` with a value
+  // `isAccountId` or `isAccountLabel` turned away, and `isMeter` would then
+  // reject the very meter this module built.
+  const reads = { id: 0, label: 0 };
+  const shifting = {
+    get id() {
+      reads.id += 1;
+      return reads.id === 1 ? 'personal' : 'personal ';
+    },
+    get label() {
+      reads.label += 1;
+      return reads.label === 1 ? 'Personal' : 'Per\u0000sonal';
+    },
+  };
+  const answer = usageMeter({ accounts: [shifting], active: 'personal' });
+  assert.equal(reads.id, 1);
+  assert.equal(reads.label, 1);
+  assert.equal(answer.ok, true);
+  assert.equal(answer.meter.accounts[0].id, 'personal');
+  assert.equal(answer.meter.accounts[0].label, 'Personal');
+  assert.ok(isMeter(answer.meter));
+});
+
 test('the active account must be one of the accounts', () => {
   // Not a name at all: a caller that has not read which account is active
   // hands none, and absence is never a default one.
