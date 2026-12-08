@@ -55,14 +55,14 @@ func (rs *catalogResubmitter) Resubmit(ctx context.Context, e config.Entry) (str
 		return "", err
 	}
 	if !ok {
-		return "", fmt.Errorf("the catalog entry %s is built in %s, and this installation's config names no repository it can build with: the entry is the nightly check's to rebuild, and it is passed over until the repository's key names a provider and a credential", pluginwire.Printable(e.Name), pluginwire.Printable(e.Source.Repo))
+		return "", fmt.Errorf("the entry %s is built in %s, and this installation cannot build there: the nightly check rebuilds it once its key names a credential", pluginwire.Printable(e.Name), pluginwire.Printable(e.Source.Repo))
 	}
 	// The address is the installation's published one and never a variable of
 	// this process's environment: the resubmitter runs in a person's update and
 	// not in the job, whose own environment is where checkServiceURL reads it.
 	service := configuredCredentialsServiceURL(rs.lc)
 	if service == "" {
-		return "", fmt.Errorf("this installation records no credentials service address (credentials_service.url), and a catalog build clones its source through it: the entry %s is the nightly check's to rebuild once the address is recorded", pluginwire.Printable(e.Name))
+		return "", fmt.Errorf("no credentials_service.url is recorded, and a catalog build clones through it: %s is the nightly check's to rebuild", pluginwire.Printable(e.Name))
 	}
 	bucket, err := openRecordBucket(ctx, recordReadURL(rs.lc))
 	if err != nil {
