@@ -46,8 +46,9 @@ var runManager = func(ctx context.Context, name string, args ...string) error {
 	return err
 }
 
-// managerOutput is runManager for the one read that needs what the command
-// printed: Status reads the unit back out of the manager's own report.
+// managerOutput is the default runManager plus the command's output, for the
+// one read that needs it: Status reads the unit back out of the manager's own
+// report.
 func managerOutput(ctx context.Context, name string, args ...string) (string, error) {
 	out, err := exec.CommandContext(ctx, name, args...).CombinedOutput()
 	if err == nil {
