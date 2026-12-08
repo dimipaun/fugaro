@@ -98,7 +98,7 @@ func fullNode(t *testing.T, now, approvedAt time.Time) orchestrator.State {
 	s := stateWithAQueuedItem(t, now)
 	s.WorkItems = nil
 	s.Intents = nil
-	for i := range 19 {
+	for i := range 35 {
 		s.WorkItems = append(s.WorkItems, approvedFiller("wi-filler-"+twoDigits(i), approvedAt))
 	}
 	s.WorkItems = append(s.WorkItems, approvedFiller("wi-approved", approvedAt))
@@ -134,19 +134,24 @@ func nearCapLaunchState(t *testing.T, now, approvedAt time.Time) orchestrator.St
 	s.WorkItems = nil
 	s.Intents = nil
 	s.WorkItems = append(s.WorkItems, o6Item("wi-main", orchestrator.PhaseQueued, approvedAt))
+	// A tail of approved fillers, one byte of brief each, until the node sits
+	// just under the cap; then the last filler's brief is grown to land it
+	// exactly 64 bytes under the cap, so the launch's own write — an intent and
+	// a run id — is the one that crosses it.
 	for i := 0; stateBytes(t, s) < orchestrator.MaxStateBytes-1024; i++ {
-		s.WorkItems = append(s.WorkItems, approvedFiller("wi-filler-"+twoDigits(i), approvedAt))
+		w := approvedFiller("wi-filler-"+twoDigits(i), approvedAt)
+		w.Brief = "x"
+		s.WorkItems = append(s.WorkItems, w)
 	}
 	s = s.Clone()
-	// Pad one filler's brief to leave the node a hair under the cap, so the
-	// launch's own write — an intent and a run id — is the one that crosses it.
-	pad := orchestrator.MaxStateBytes - 64 - stateBytes(t, s)
-	if pad < 0 || pad > orchestrator.MaxBriefRunes-len([]rune(s.WorkItems[1].Brief)) {
-		t.Fatalf("the node is %d bytes with %d of pad, which this fixture cannot place", stateBytes(t, s), pad)
+	tail := len(s.WorkItems) - 1
+	add := orchestrator.MaxStateBytes - 64 - stateBytes(t, s)
+	if add < 0 || len([]rune(s.WorkItems[tail].Brief))+add > orchestrator.MaxBriefRunes {
+		t.Fatalf("the node is %d bytes with %d of brief to add, which this fixture cannot place", stateBytes(t, s), add)
 	}
-	s.WorkItems[1].Brief += strings.Repeat("x", pad)
-	if got := stateBytes(t, s); got >= orchestrator.MaxStateBytes {
-		t.Fatalf("the padded node is %d bytes, at or over the %d cap it must sit under", got, orchestrator.MaxStateBytes)
+	s.WorkItems[tail].Brief += strings.Repeat("x", add)
+	if got := stateBytes(t, s); got != orchestrator.MaxStateBytes-64 {
+		t.Fatalf("the padded node is %d bytes, not the %d it must sit at", got, orchestrator.MaxStateBytes-64)
 	}
 	if _, rep := orchestrator.Compact(s, now); len(rep.Dropped) != 0 {
 		t.Fatalf("the node under test is compactable (%+v), so a launch over it is not the case this test is about", rep.Dropped)
@@ -218,7 +223,7 @@ func TestCompactOverTargetNodeShrinksWithoutAPerson(t *testing.T) {
 // fold then meets a write that would cross the cap.
 func TestCompactForHeadroomUnderTheCap(t *testing.T) {
 	now := o6Now()
-	s := agedItemsState(t, now, 15)
+	s := agedItemsState(t, now, 30)
 	before := stateBytes(t, s)
 	if before > orchestrator.MaxStateBytes {
 		t.Fatalf("the node under test is %d bytes, over the %d cap: this test is about one under it", before, orchestrator.MaxStateBytes)
@@ -428,7 +433,7 @@ func agedItemsState(t *testing.T, now time.Time, n int) orchestrator.State {
 // the target with nothing droppable, which is the stall the daemon met.
 func TestCompactAgesOutFinishedItems(t *testing.T) {
 	now := o6Now()
-	s := agedItemsState(t, now, 15)
+	s := agedItemsState(t, now, 30)
 	before := stateBytes(t, s)
 
 	got, rep := orchestrator.Compact(s, now)
@@ -536,7 +541,7 @@ func TestCompactKeepsAnItemInsideItsGrace(t *testing.T) {
 // already answered, which is the only one of the four a compaction may take.
 func questionHeldState(t *testing.T, now time.Time) orchestrator.State {
 	t.Helper()
-	s := agedItemsState(t, now, 15)
+	s := agedItemsState(t, now, 30)
 	var held []orchestrator.WorkItem
 	for i, tc := range []struct {
 		id       string
@@ -854,7 +859,7 @@ func TestCompactAuditNamesWhatItDropped(t *testing.T) {
 func TestCompactDropsAnArchiveOnlyNode(t *testing.T) {
 	now := o6Now()
 	s := orchestrator.State{Rev: 1}
-	for i := range 400 {
+	for i := range 700 {
 		s.Archived = append(s.Archived, orchestrator.Archived{
 			ID:      fmt.Sprintf("wi-%03d", i),
 			Outcome: "done",
@@ -1010,13 +1015,13 @@ func padToCap(t *testing.T, s orchestrator.State, now time.Time) orchestrator.St
 	t.Helper()
 	held := workItemOf("wi-cap-000")
 	held.Phase = orchestrator.PhaseBlocked
-	held.Brief = strings.Repeat("blocked filler ", 7)
+	held.Brief = strings.Repeat("blocked filler ", 20)
 	s.WorkItems = append(s.WorkItems, held)
 	first := len(s.WorkItems) - 1
 	for i := 1; stateBytes(t, s) < orchestrator.MaxStateBytes-512; i++ {
 		held := workItemOf(fmt.Sprintf("wi-cap-%03d", i))
 		held.Phase = orchestrator.PhaseBlocked
-		held.Brief = strings.Repeat("blocked filler ", 7)
+		held.Brief = strings.Repeat("blocked filler ", 20)
 		s.WorkItems = append(s.WorkItems, held)
 	}
 	s = s.Clone()

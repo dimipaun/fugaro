@@ -123,7 +123,12 @@ func TestSystemPromptIsUnchangedWithAnImageRate(t *testing.T) {
 			spend: Spend{Mode: mode},
 		}
 		r.cfg.Git.BaseBranch = "main"
-		r.cfg.Agent.Auth = auth
+		// The exec hold (R8, D3764): a local `fugaro exec` run is the one that
+		// reaches oauth — a cloud run is the vertex arm whatever its file says
+		// (RA27, R1).
+		if auth == "oauth" {
+			r.d.Local, r.rawAuth = true, "oauth"
+		}
 		r.cfg.Agent.Models.Coder = model
 		pd := r.systemPromptData()
 		return pd, SystemPrompt(pd, "", "")

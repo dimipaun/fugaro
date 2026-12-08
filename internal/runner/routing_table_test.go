@@ -35,7 +35,6 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/budget"
-	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gateway"
 	"github.com/dimipaun/fugaro/internal/gateway/anthropicfake"
 	"github.com/dimipaun/fugaro/internal/policy"
@@ -124,6 +123,7 @@ func tableRun(t *testing.T, auth string) (*run, func() []*http.Request) {
 	t.Helper()
 	env, seen := chainJob(t)
 	r := svcRun(t, auth, func(r *run) {
+		r.cfgRes = noAuthResolution()
 		r.d.Env = env
 		r.spend = Spend{Mode: policy.ModeObserve, Prices: pricing.Embedded(), Cap: 5}
 		r.rec = &runstore.Record{Version: 1, RunID: svcRunID, Status: runstore.StatusRunning}
@@ -139,80 +139,73 @@ func tableRun(t *testing.T, auth string) (*run, func() []*http.Request) {
 // chain's own answer about each call reaches the run — the stage's row in its
 // record, and the live registry entry a watcher reads.
 //
-// The auths are the ones a file can name and the release-1 bridge serves, and
-// they all take the same path: the job carries the launch's own entry for a
-// repository the table serves (CS10) and from there the runner chooses no
-// upstream of its own. `vertex` is not among them: what serves a chain's Vertex
-// source is CS4's work, so a `vertex` file's run keeps its own GCP identity
-// (D1626, D3174) — the developer's for a local `fugaro exec` run, which
-// TestAnUnmigratedRepositoryRunsAsItsFileSays pins.
+// A cloud run reads no agent.auth (R1): every run takes this path whatever its
+// file says, so the job carries the launch's own entry for a repository the
+// table serves (CS10) and from there the runner chooses no upstream of its own.
+// A local `fugaro exec` run is the one that keeps its own credential's path,
+// which TestAnUnmigratedRepositoryRunsAsItsFileSays pins.
 //
-// What the run declares to the service is the repository's own auth; what
-// served the call is the table's answer, and the two are different facts.
+// What the run declares to the service is the served arm; what served the call
+// is the table's answer, and the two are different facts.
 func TestEveryStageGoesThroughTheChain(t *testing.T) {
-	for _, auth := range []string{"api-key", "oauth", config.AuthCascade} {
-		t.Run(auth, func(t *testing.T) {
-			r, seen := tableRun(t, auth)
-			if !r.serviceModelPath() {
-				t.Fatalf("a %s run whose job carries %s is not read as one the credentials service serves", auth, credentialsServiceURLEnv)
-			}
-			up, err := r.gatewayUpstream(context.Background())
-			if err != nil {
-				t.Fatalf("the upstream of a %s run the service serves: %v", auth, err)
-			}
-			if up.Kind != gateway.KindService || up.Service == nil {
-				t.Fatalf("the upstream of a %s run the service serves is %+v, want the credentials service", auth, up)
-			}
-			ctx, cancel := context.WithCancel(context.Background())
-			defer cancel()
-			if err := r.startGateway(ctx); err != nil {
-				t.Fatalf("the gateway of a %s run the service serves: %v", auth, err)
-			}
-			defer func() {
-				c, stop := context.WithTimeout(context.Background(), 10*time.Second)
-				defer stop()
-				_ = r.gw.Close(c)
-			}()
+	r, seen := tableRun(t, "")
+	if !r.serviceModelPath() {
+		t.Fatalf("a run whose job carries %s is not read as one the credentials service serves", credentialsServiceURLEnv)
+	}
+	up, err := r.gatewayUpstream(context.Background())
+	if err != nil {
+		t.Fatalf("the upstream of a run the service serves: %v", err)
+	}
+	if up.Kind != gateway.KindService || up.Service == nil {
+		t.Fatalf("the upstream of a run the service serves is %+v, want the credentials service", up)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if err := r.startGateway(ctx); err != nil {
+		t.Fatalf("the gateway of a run the service serves: %v", err)
+	}
+	defer func() {
+		c, stop := context.WithTimeout(context.Background(), 10*time.Second)
+		defer stop()
+		_ = r.gw.Close(c)
+	}()
 
-			for i, stage := range []string{"implement", "review"} {
-				chainPost(t, r, stage)
-				// The service was told which stage the call belongs to: the
-				// gateway's own header, set from the run's stage and never from
-				// anything the agent wrote (C1's R24 guard).
-				calls := seen()
-				if len(calls) != i+1 {
-					t.Fatalf("the credentials service received %d calls by the %s stage, want %d", len(calls), stage, i+1)
-				}
-				if got := calls[len(calls)-1].Header.Get(gateway.HeaderStage); got != stage {
-					t.Errorf("the %s stage's call declares the stage %q", stage, got)
-				}
-				// And the answer reached the run: the stage's row carries the
-				// source that served its calls.
-				r.rec.Stages = append(r.rec.Stages, r.stageTiming(stage, r.d.Now(), 0, 0, 0))
-				st := r.rec.Stages[len(r.rec.Stages)-1]
-				if st.Source == nil || *st.Source != chainPool {
-					t.Fatalf("the %s stage's row names the source %+v, want the service's answer %+v", stage, st.Source, chainPool)
-				}
-				if st.Fallback {
-					t.Errorf("the %s stage's row is flagged a fallback: the answer said the chain's first source served it", stage)
-				}
-				// The live entry is cleared with the row, so the next stage is
-				// never drawn on this one's source.
-				if e := liveEntry(t, r.sess); e.Source != "" || e.Fallback {
-					t.Errorf("the live entry is %q/%v once the %s stage's row was taken, want nothing recorded", e.Source, e.Fallback, stage)
-				}
-			}
+	for i, stage := range []string{"implement", "review"} {
+		chainPost(t, r, stage)
+		// The service was told which stage the call belongs to: the gateway's
+		// own header, set from the run's stage and never from anything the
+		// agent wrote (C1's R24 guard).
+		calls := seen()
+		if len(calls) != i+1 {
+			t.Fatalf("the credentials service received %d calls by the %s stage, want %d", len(calls), stage, i+1)
+		}
+		if got := calls[len(calls)-1].Header.Get(gateway.HeaderStage); got != stage {
+			t.Errorf("the %s stage's call declares the stage %q", stage, got)
+		}
+		// And the answer reached the run: the stage's row carries the source
+		// that served its calls.
+		r.rec.Stages = append(r.rec.Stages, r.stageTiming(stage, r.d.Now(), 0, 0, 0))
+		st := r.rec.Stages[len(r.rec.Stages)-1]
+		if st.Source == nil || *st.Source != chainPool {
+			t.Fatalf("the %s stage's row names the source %+v, want the service's answer %+v", stage, st.Source, chainPool)
+		}
+		if st.Fallback {
+			t.Errorf("the %s stage's row is flagged a fallback: the answer said the chain's first source served it", stage)
+		}
+		// The live entry is cleared with the row, so the next stage is never
+		// drawn on this one's source.
+		if e := liveEntry(t, r.sess); e.Source != "" || e.Fallback {
+			t.Errorf("the live entry is %q/%v once the %s stage's row was taken, want nothing recorded", e.Source, e.Fallback, stage)
+		}
+	}
 
-			// And the entry the run registers with writes no auth of its own
-			// (D3763): the table is what says where its calls go, and every
-			// view prints the dash for an absent member (CS9, D3070). An
-			// `oauth` entry an older image wrote still carries one, which
-			// `fugaro watch` reads for its notional flag; nothing this runner
-			// registers writes it, oauth included.
-			if got := r.registryEntry().Auth; got != "" {
-				t.Errorf("a %s run the service serves registers the auth %q, want none", auth, got)
-			}
-		})
+	// And the entry the run registers with writes no auth of its own (D3763):
+	// the table is what says where its calls go, and every view prints the dash
+	// for an absent member (CS9, D3070). An `oauth` entry an older image wrote
+	// still carries one, which `fugaro watch` reads for its notional flag;
+	// nothing this runner registers writes it, oauth included.
+	if got := r.registryEntry().Auth; got != "" {
+		t.Errorf("a run the service serves registers the auth %q, want none", got)
 	}
 }
 
@@ -270,15 +263,16 @@ func TestAnUnmigratedRepositoryRunsAsItsFileSays(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := codingRun(t, tc.auth, policy.ModeEnforce)
-			// R8, D3764: the arms below are a local run's alone.
-			r.d.Local = true
+			// R8, D3764: the arms below are a local run's alone, and the file's
+			// raw auth is what feeds them (rawAuth).
+			r.d.Local, r.rawAuth = true, tc.auth
 			r = withoutCredentialsService(r)
 			if got := envLookup(r.d.Env, credentialsServiceURLEnv); got != "" {
 				t.Fatalf("this row's job carries the service's address %q, want none: a local invocation claims nothing of the installation's", got)
 			}
 			r.d.Env = append(r.d.Env, "ANTHROPIC_API_KEY="+plantedKey)
 			r.rec = &runstore.Record{Version: 1, RunID: r.spec.RunID, Status: runstore.StatusRunning}
-			if r.serviceModelPath() || r.serviceSwitched() {
+			if r.serviceModelPath() {
 				t.Fatalf("a local %s run is read as one the credentials service serves", tc.auth)
 			}
 			if got, want := r.gatewayOn(), !tc.refusedPath; got != want {

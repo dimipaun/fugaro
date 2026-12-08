@@ -24,16 +24,14 @@ import (
 // fixture database, both sides reading it) and through a fake here, where the
 // point is which arm refuses and not which bytes are on a node.
 
-// The scope fixtures' repository, its storage slug and a second repository the
-// installation has a job for: the slug is a hash of the pair and names nothing
-// back, which is why the check reads the installation's table rather than
-// deriving anything from the ask.
-const (
-	scopeSlug  = "6f1c0f0a2b8e"
-	scopeOther = "b41d9c77a0f3"
+// The scope fixtures' repository and its storage slug: the slug is a hash of
+// the pair and names nothing back, which is why the ask carries the name (R2,
+// T8) and nothing is derived from the slug. It is DERIVED from the name so the
+// two agree, which the check holds an ask to (ValidateRepoClaim).
+var (
+	scopeRepo = "github/acme/app"
+	scopeSlug = mustSlug(scopeRepo)
 )
-
-var scopeRepo = "github/acme/app"
 
 // scopeRecords is the roles-and-scopes records as a test hands them over: one
 // node's answer, and the marker's, each replaceable by a failure.
@@ -86,10 +84,11 @@ func scopeAllow(allow ...string) *fakePolicy {
 // projectpolicy's own — and every repository a row here names is a github one.
 func scopeAllowAll() *fakePolicy { return scopeAllow("github/*/*") }
 
-// scopeAsk is the ask the ticket route is handed for a run of scopeSlug.
+// scopeAsk is the ask the ticket route is handed for a run of scopeSlug, naming
+// the repository the launcher sends (R2, T8).
 func scopeAsk(run string, contextRepos ...string) identitywire.TicketRequest {
 	return identitywire.TicketRequest{
-		Slug: scopeSlug, Run: run, Account: "run@example.iam.gserviceaccount.com",
+		Slug: scopeSlug, Repo: scopeRepo, Run: run, Account: "run@example.iam.gserviceaccount.com",
 		Launcher: "boss@example.com", Branch: "main", MaxRuntimeSeconds: 3600,
 		ContextRepos: contextRepos,
 	}
@@ -103,9 +102,6 @@ func scopeCaller(address string) IdentityCaller {
 
 // scopeCheck is the check under test over one installation.
 func scopeCheck(cfg LaunchScopeConfig) ScopeCheck {
-	if cfg.Repos == nil {
-		cfg.Repos = map[string]string{scopeSlug: scopeRepo, scopeOther: "github/acme/other"}
-	}
 	return NewLaunchScope(cfg)
 }
 
@@ -148,15 +144,15 @@ func TestIssuerRefusesACallerWithoutTheLaunchScope(t *testing.T) {
 		t.Fatalf("the same viewer's second ask = %v, want ErrNoLaunchScope", err)
 	}
 
-	// A slug the installation's table does not hold: the ask names a repository
-	// nothing here can name back (a slug is a hash), and a scope is never
-	// judged for one. It is refused rather than guessed at, and the refusal
-	// says which fact it is.
+	// A slug the ask's own name does not hash to: a slug names its repository
+	// back only against a table, and the installation's is gone (T8), so the
+	// name is no repository at all and no scope is judged for one. It is
+	// refused rather than guessed at, and the refusal says which fact it is.
 	unknown := scopeAsk("20261121-120000-abcd")
 	unknown.Slug = "0123456789ab"
 	err = sc.Check(ctx, scopeCaller("operator@example.com"), unknown)
 	if !errors.Is(err, ErrNoLaunchScope) || !strings.Contains(err.Error(), "0123456789ab") {
-		t.Fatalf("an ask for a slug the installation does not hold = %v, want a refusal naming it", err)
+		t.Fatalf("an ask whose name does not hash to its slug = %v, want a refusal naming it", err)
 	}
 }
 
@@ -269,13 +265,12 @@ func TestIssuerRefusesARolesNodeThatCannotBeRead(t *testing.T) {
 	}
 }
 
-// TestLaunchScopeJudgesTheNameTheAskCarries is T7's scope half: the check no
-// longer refuses an unknown slug outright — where the table has no row it
-// judges the name the ask carries, held to the same rules the ticket route
-// holds it to (ValidateRepoClaim: canonical form, no `*`, and the hash), so the
-// two readers of one name agree. A name the table lacks with no policy
-// published cannot be judged and is refused (R5), where the table's own name is
-// admitted exactly as it was before this release (phase 1).
+// TestLaunchScopeJudgesTheNameTheAskCarries is R2's scope half: the check
+// judges the name the ask carries, held to the same rules the ticket route holds
+// it to (ValidateRepoClaim: canonical form, no `*`, and the hash), so the two
+// readers of one name agree. The installation's table is gone (T8), so an ask
+// that names none is refused, and a name no published policy admits cannot be
+// judged (R5).
 func TestLaunchScopeJudgesTheNameTheAskCarries(t *testing.T) {
 	ctx := context.Background()
 	named := "github/acme/named"
@@ -294,10 +289,10 @@ func TestLaunchScopeJudgesTheNameTheAskCarries(t *testing.T) {
 
 	sc := scopeCheck(LaunchScopeConfig{Records: records, Policy: scopeAllowAll()})
 	if err := sc.Check(ctx, scopeCaller("operator@example.com"), namedAsk); err != nil {
-		t.Fatalf("an operator's ask naming %s itself = %v, want admitted: the table has no row, and the ask's own name is what is judged (T7)", named, err)
+		t.Fatalf("an operator's ask naming %s = %v, want admitted", named, err)
 	}
 	if err := sc.Check(ctx, scopeCaller("viewer@example.com"), namedAsk); !errors.Is(err, ErrNoLaunchScope) {
-		t.Fatalf("a viewer's ask naming %s itself = %v, want ErrNoLaunchScope: the name the ask carries is judged exactly like a table's", named, err)
+		t.Fatalf("a viewer's ask naming %s = %v, want ErrNoLaunchScope", named, err)
 	}
 
 	// A name whose hash is not the slug is no repository at all, and it is
@@ -308,24 +303,21 @@ func TestLaunchScopeJudgesTheNameTheAskCarries(t *testing.T) {
 		t.Fatalf("an ask whose name hashes to another slug = %v, want ErrNoLaunchScope", err)
 	}
 
-	// R5: with no policy published there is no allow_repos to admit the ask's
-	// own word, so the name cannot be judged and the launch is refused — while
-	// the table's own name is admitted as before (phase 1).
+	// An ask that names no repository at all: the table that answered one in
+	// phase 1 is gone (T8), so there is nothing to judge.
+	unnamed := scopeAsk("20261121-120000-abcd")
+	unnamed.Repo = ""
+	if err := sc.Check(ctx, scopeCaller("operator@example.com"), unnamed); !errors.Is(err, ErrNoLaunchScope) {
+		t.Fatalf("an ask that names no repository = %v, want ErrNoLaunchScope (R2)", err)
+	}
+
+	// R5 in phase 2: with no policy published there is no allow_repos to admit
+	// the ask's name, so it cannot be judged and the launch is refused.
 	unpublished := scopeCheck(LaunchScopeConfig{Records: records, Policy: &fakePolicy{sharedFound: false}})
 	if err := unpublished.Check(ctx, scopeCaller("operator@example.com"), namedAsk); !errors.Is(err, ErrNoLaunchScope) {
-		t.Fatalf("an ask naming its own repository with no policy published = %v, want ErrNoLaunchScope (R5): nothing published admits the ask's word", err)
+		t.Fatalf("an ask naming its own repository with no policy published = %v, want ErrNoLaunchScope (R5)", err)
 	}
-	if err := unpublished.Check(ctx, scopeCaller("operator@example.com"), scopeAsk("20261121-120000-abcd")); err != nil {
-		t.Fatalf("the table's own name with no policy published = %v, want admitted: phase 1 signs the table's name with no allow_repos (R1)", err)
-	}
-	// And the core path of a new CLI, which names the repository every time:
-	// the table holds the slug AND the ask carries the same name, and the
-	// table's own answer still wins. A scope that answered from the table only
-	// when the ask named nothing would refuse every new-CLI launch of a
-	// policy-less project here.
-	both := scopeAsk("20261121-120000-abcd")
-	both.Repo = scopeRepo
-	if err := unpublished.Check(ctx, scopeCaller("operator@example.com"), both); err != nil {
-		t.Fatalf("an ask naming the table's own repository with no policy published = %v, want admitted: the table answers where it holds the slug, however the ask names it (R1 phase 1)", err)
+	if err := unpublished.Check(ctx, scopeCaller("operator@example.com"), scopeAsk("20261121-120000-abcd")); !errors.Is(err, ErrNoLaunchScope) {
+		t.Fatalf("the fixture's own repository with no policy published = %v, want ErrNoLaunchScope (R5, T8)", err)
 	}
 }

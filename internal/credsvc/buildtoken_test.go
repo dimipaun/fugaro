@@ -204,14 +204,6 @@ func buildSvc(t *testing.T, mutate func(*svc, *Config)) (*svc, *ghFake) {
 			t.Fatalf("the build class cannot be configured beside the other classes: %v", err)
 		}
 		cfg.Auth, s.auth = auth, auth
-		cfg.Repos = map[string]string{
-			githubSlug(t, testRepoPath):              testRepo,
-			githubSlug(t, testOtherRepoPath):         testOtherRepo,
-			githubSlug(t, buildElsewhereRepo):        "github/" + buildElsewhereRepo,
-			githubSlug(t, buildSecondOwnerRepo):      "github/" + buildSecondOwnerRepo,
-			githubSlug(t, buildSecondOwnerOtherRepo): "github/" + buildSecondOwnerOtherRepo,
-			bitbucketSlug(t, testBitbucketRepo):      testCanonical(t, testBitbucketRepo),
-		}
 		// The service's own URL: what a Bitbucket grant's proxy URL is built
 		// from, and never the request's Host header. It is the audience the
 		// fixture's tokens carry, because a deployment has one spelling of its
@@ -299,12 +291,11 @@ func buildProxySvc(t *testing.T, mutate ...func(*svc, *Config)) (*svc, *proxyUps
 	doc, token := proxyBundleDoc(t)
 	s, _ := buildSvc(t, func(s *svc, cfg *Config) {
 		s.slug = bitbucketSlug(t, testBitbucketRepo)
+		s.repo = testCanonical(t, testBitbucketRepo)
 		cfg.Client = up.client()
-		// The sibling is in the installation's own table as well as in the
-		// block, and it is on another catalog entry (buildProxyPolicyDoc): the
-		// pairing is then the only thing that keeps a build paired to the store
+		// The sibling is on another catalog entry (buildProxyPolicyDoc): the
+		// pairing is the only thing that keeps a build paired to the store
 		// entry out of it.
-		cfg.Repos[bitbucketSlug(t, proxySiblingRepo)] = testCanonical(t, proxySiblingRepo)
 		s.policy.shared = decodeTestPolicy(t, buildProxyPolicyDoc(t))
 		s.src.docs = [][]byte{doc}
 		for _, m := range mutate {
@@ -992,32 +983,27 @@ func TestBitbucketBuildGrantRecordsThePairing(t *testing.T) {
 	}
 }
 
-// TestBuildProxyPairingReadsTheScopesTable is the installation's half of the
-// table a build's pairing is resolved through (WS16, D2992): the route reads
-// the table the SCOPE answers and not the configuration field behind it, so an
-// installation whose deployer set no table — the service derives it from the
-// job rows instead — still serves a build paired to one of its repositories.
+// TestBuildProxyPairingResolvesTheRepositoryTheGrantRecorded is the build
+// pairing's whole resolution since T8: an installation has no repository table,
+// so the slug a build's git is keyed by is derived from the repository name the
+// grant recorded (pairingCovers, task.Slug) and from nothing the deployment
+// configured.
 //
-// The mutation this test is written against is the one that reads Config.Repos
-// at the pairing: with no configured table every pairing would resolve to no
-// slug and the build's own fetch would be refused as another repository, on a
-// deployment whose scope had just answered the table that holds it.
+// The mutation this test is written against is one that reads a table at the
+// pairing: with no table to read every pairing would resolve to no slug and the
+// build's own fetch would be refused as another repository.
 //
 // The pairing is written by hand rather than by asking for a grant, because the
-// GRANT's own narrowing reads Config.Repos (buildtoken.go's buildEntryRepos, a
-// read WS16 deliberately did not move) and would refuse before the proxy half
-// was reached — which is a statement about this installation answering no
-// grant, and not the question here.
-func TestBuildProxyPairingReadsTheScopesTable(t *testing.T) {
+// GRANT's own narrowing is the published allow_repos (buildtoken.go's
+// buildEntryRepos, T6) and a call for a repository the policy admits is the
+// question here, not the grant's own.
+func TestBuildProxyPairingResolvesTheRepositoryTheGrantRecorded(t *testing.T) {
 	s, up, token := buildProxySvc(t, func(_ *svc, cfg *Config) {
-		// An installation that configured no table: the same rows, and the
-		// scope derives the table from them (installationRepos,
-		// scope_installation.go) — the derivation the configured table itself
-		// comes from, and so not a second answer to the same question.
+		// The rows a deployment configures: the pairing resolves the slug from
+		// the repository the grant recorded and reads none of them.
 		cfg.JobAccounts = append(cfg.JobAccounts, JobAccount{
 			Email: testBuildSA, Slug: bitbucketSlug(t, testBitbucketRepo), Repo: testCanonical(t, testBitbucketRepo),
 		})
-		cfg.Repos = nil
 	})
 	if err := s.pairs.PutBuildPair(context.Background(), creds.BuildPair{
 		Identity:     testBuildSA,
@@ -1042,9 +1028,9 @@ func TestBuildProxyPairingReadsTheScopesTable(t *testing.T) {
 	if got.auth != wantAuth {
 		t.Errorf("the upstream was shown %q as its credential, want the bundle's token as git's own x-token-auth Basic", got.auth)
 	}
-	// The slug the pairing resolved is the derived table's own key, which is
-	// what the line records and what every other line of this log is grepped
-	// by: a pairing read off a nil configuration would resolve none.
+	// The slug the pairing resolved is derived from the recorded repository
+	// name, which is what the line records and what every other line of this
+	// log is grepped by: a pairing that read a table would resolve none.
 	line := s.onlyAuditLine(t)
 	if line["status"] != StatusOK || auditField(line, "repository") != bitbucketSlug(t, testBitbucketRepo) {
 		t.Errorf("the audit line = %v, want the served call recorded under the installation's own key for the repository the pairing covers", line)
@@ -1089,14 +1075,10 @@ func TestBuildProxyServesOnlyThePairing(t *testing.T) {
 		// The sibling is a repository this installation SERVES, this operator
 		// PROXIES and this project puts on ANOTHER catalog entry, and the
 		// assertions below are what makes this case a case about the pairing:
-		// where the table does not hold the sibling, or the block does not admit
-		// it, or the map puts it on the entry this build is paired for, the call
-		// is refused by something else and a route that never read the pairing
-		// would pass this case.
-		sibling, siblingCanonical := bitbucketSlug(t, proxySiblingRepo), testCanonical(t, proxySiblingRepo)
-		if got := s.server.cfg.Repos[sibling]; got != siblingCanonical {
-			t.Fatalf("the installation's table holds %q for %q, want %q: the call below is refused by the pairing and not by the table", got, sibling, siblingCanonical)
-		}
+		// where the block does not admit it, or the map puts it on the entry
+		// this build is paired for, the call is refused by something else and a
+		// route that never read the pairing would pass this case.
+		siblingCanonical := testCanonical(t, proxySiblingRepo)
 		admitted := false
 		for _, pattern := range s.policy.shared.BitbucketToken.AllowRepos {
 			admitted = admitted || projectpolicy.MatchRepo(pattern, siblingCanonical)
@@ -1637,17 +1619,13 @@ func buildProviderPolicyDoc(t *testing.T, keys ...string) string {
 }
 
 // providerPolicy wires the fixture to a repo_images node and, on top of the
-// installation's own table, to the Bitbucket spelling of a GitHub repository:
-// the refusal a call naming the other provider meets has to be the MAP's and not
-// the table's, and a table without it would refuse the same call for the other
-// reason.
-func providerPolicy(t *testing.T, doc string, repos ...string) func(*svc, *Config) {
+// published policy, to the Bitbucket spelling of a GitHub repository: the
+// refusal a call naming the other provider meets has to be the MAP's and not
+// the policy's, and a policy without it would refuse the same call for the
+// other reason.
+func providerPolicy(t *testing.T, doc string) func(*svc, *Config) {
 	t.Helper()
-	return func(s *svc, cfg *Config) {
-		cfg.Repos[bitbucketSlug(t, testRepoPath)] = testCanonical(t, testRepoPath)
-		for _, r := range repos {
-			cfg.Repos[bitbucketSlug(t, r)] = testCanonical(t, r)
-		}
+	return func(s *svc, _ *Config) {
 		s.policy.shared = decodeTestPolicy(t, doc)
 	}
 }
@@ -1749,35 +1727,30 @@ func TestBuildTokenSkipsUnservedKey(t *testing.T) {
 	})
 }
 
-// TestBuildEntryReposCheckThePolicyAndNotTheTable is T6's red step at the build
-// class (D3741, R3): the set a build's credential may reach is the project's
-// published allow_repos, and no longer the installation's own table. The two
-// subtests move one repository out of one of the two sources in opposite
-// directions, so the one is served only because the policy admitted it and the
-// other is refused only because the policy did not — a service still reading
-// the table answers both the other way, which is what makes this a red step and
-// not a restatement.
-func TestBuildEntryReposCheckThePolicyAndNotTheTable(t *testing.T) {
-	t.Run("a repository the policy admits and the table lacks is served", func(t *testing.T) {
-		s, gh := buildSvc(t, func(_ *svc, cfg *Config) {
-			// The table's own answer is gone; the published allow_repos still
-			// names the repository the entry's map puts it on.
-			delete(cfg.Repos, githubSlug(t, testRepoPath))
-		})
+// TestBuildEntryReposAreThePublishedPolicy is T6's red step at the build class
+// (D3741, R3), and since T8 it is the whole of what the set is: the set a
+// build's credential may reach is the project's published allow_repos, and the
+// installation's own table no longer exists. The two subtests move one
+// repository out of the allow-list in opposite directions, so the one is served
+// only because the policy admitted it and the other is refused only because the
+// policy did not.
+func TestBuildEntryReposAreThePublishedPolicy(t *testing.T) {
+	t.Run("a repository the policy admits is served", func(t *testing.T) {
+		s, gh := buildSvc(t, nil)
 		resp, body := s.buildCall(t, buildBody(t, buildRequestBody{
 			Entry: buildEntry, BuildID: buildBuildID, Provider: gitprov.KindGitHub,
 			Repositories: []string{testRepoPath}, TTLSeconds: 600, AppID: testAppID,
 		}), s.buildToken())
 		if resp.StatusCode != http.StatusOK {
-			t.Fatalf("a repository the published allow_repos admits was refused because the table lacked it: HTTP %d %s", resp.StatusCode, body)
+			t.Fatalf("a repository the published allow_repos admits was refused: HTTP %d %s", resp.StatusCode, body)
 		}
 		gh.both(t)
 	})
 
-	t.Run("a repository the table holds and the policy does not is refused", func(t *testing.T) {
+	t.Run("a repository the policy does not admit is refused", func(t *testing.T) {
 		s, gh := buildSvc(t, func(s *svc, _ *Config) {
-			// The allow-list loses the entry's second repository, and the table
-			// keeps it: the policy is the only thing that moved.
+			// The allow-list loses the entry's second repository: the policy is
+			// the only thing that moved.
 			doc := strings.Replace(buildPolicyDoc(),
 				`"`+testOtherRepo+`", "bitbucket/`, `"bitbucket/`, 1)
 			if !strings.Contains(doc, `"allow_repos": ["`+testRepo+`", "bitbucket/`) {
@@ -1790,7 +1763,7 @@ func TestBuildEntryReposCheckThePolicyAndNotTheTable(t *testing.T) {
 			Repositories: []string{testOtherRepoPath}, TTLSeconds: 600, AppID: testAppID,
 		}), s.buildToken())
 		if resp.StatusCode == http.StatusOK {
-			t.Fatalf("a repository the published allow_repos does not admit was served because the table held it: %s", body)
+			t.Fatalf("a repository the published allow_repos does not admit was served: %s", body)
 		}
 		if n := gh.count(); n != 0 {
 			t.Errorf("the fake GitHub saw %d requests for a refused call, want none: a refusal mints nothing", n)

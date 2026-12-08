@@ -7,11 +7,11 @@
 // The service's class is a list of accounts AND an audience (credsvc's
 // VerifyOrchestrator): the token has to be minted for the service's own URL and
 // has to say, in its email claim, that the daemon's account is the one it was
-// minted as. A plain `gcloud auth print-identity-token` gives neither — it is
-// the operator's own token, for gcloud's client id — so the daemon mints an
-// IMPERSONATED token: `--impersonate-service-account` for the account,
-// `--audiences` for the URL, and `--include-email` because an impersonated
-// service-account token carries no email claim without it (the flag
+// minted as. The operator's own credential gives neither, so the daemon mints
+// an IMPERSONATED token — impersonate.IDTokenSource over the operator's
+// application-default credentials, with the account as the target principal,
+// the URL as the audience, and IncludeEmail because an impersonated
+// service-account token carries no email claim without it (the claim
 // personid.go's mint names for the same reason).
 //
 // The account is the installation module's own (orchestrator.tf, through
@@ -41,9 +41,17 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
 	"os"
 	"strings"
 	"time"
+
+	"golang.org/x/oauth2"
+	"golang.org/x/oauth2/google"
+	"google.golang.org/api/impersonate"
+	"google.golang.org/api/option"
 
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/gitprov"
@@ -163,38 +171,181 @@ func orchestratorIdentityToken(id orchestratorIdentity) func(context.Context) (s
 // orchestratorIDToken is that mint: the daemon's own Google ID token for the
 // installation's credentials service, minted as the daemon's account.
 //
-// It runs gcloud rather than a client library for personid.go's reason: the
-// Google libraries mint an ID token from a service account's own key, an
-// impersonated account or the metadata server, and what the daemon holds on the
-// operator's machine is none of those — it is the operator's own credential,
-// which has to be exchanged for the daemon's account first. print-identity-token
-// is the supported way to make that exchange, and the impersonation flags are
-// what make it the daemon's identity rather than the operator's.
+// It mints in-process from the operator's own application-default credentials,
+// through impersonate.IDTokenSource: that library exchanges the person's
+// credential for the daemon's account at iamcredentials generateIdToken, with
+// the audience and the email claim the service's class requires. No gcloud
+// binary, no PATH and no gcloud login is involved — the one credential it reads
+// is the operator's own `gcloud auth application-default login`, the same one
+// every other Google call the CLI makes uses.
 //
 // It is a package variable so a test replaces it: no test mints a real
 // credential, and no value this returns or refuses with reaches an error, a log
 // line or an output.
 var orchestratorIDToken = func(ctx context.Context, id orchestratorIdentity) (string, error) {
-	if _, err := reviewGcloudLookPath(reviewGcloudBin); err != nil {
-		return "", userErr("the daemon presents its own Google ID token at the installation's credentials service, and the %s command that mints one is not on PATH: install the Google Cloud CLI (https://cloud.google.com/sdk/docs/install) on the machine the daemon runs on, and run `%s auth login`", reviewGcloudBin, reviewGcloudBin)
-	}
 	cctx, cancel := context.WithTimeout(ctx, reviewIdentityTimeout)
 	defer cancel()
-	out, err := reviewGcloudRun(cctx, "auth", "print-identity-token",
-		"--impersonate-service-account="+id.account,
-		"--audiences="+id.url,
-		"--include-email",
-		"--quiet",
-	)
+	src, err := orchestratorIDTokenSource(cctx, id)
 	if err != nil {
-		return "", userErr("the daemon's own Google ID token could not be minted as %s for the installation's credentials service at %s, and the service admits that identity and no other: run `%s auth login` on the machine the daemon runs on, and, if the impersonation itself is what was refused, your Google account is not one of the installation's operators, who are the only members `fugaro update` grants roles/iam.serviceAccountTokenCreator on that account: add it to the operators and run `fugaro update`",
-			pluginwire.Printable(id.account), safetext.Field(id.url), reviewGcloudBin)
+		// One refusal names the one login that answers both a machine with no
+		// application-default credentials and a source that could not be built
+		// from them; the impersonation's own refusal is the other, below.
+		if errors.Is(err, errOrchestratorNoADC) {
+			return "", userErr("the daemon needs Google application-default credentials and this machine has none: run `gcloud auth application-default login`")
+		}
+		return "", userErr("the daemon could not build its identity mint from this machine's Google credentials: run `gcloud auth application-default login`")
 	}
-	tok := strings.TrimSpace(string(out))
-	if tok == "" || len(tok) > reviewIdentityMaxBytes || !reviewPrintableToken(tok) {
-		return "", userErr("`%s auth print-identity-token --impersonate-service-account` answered with no usable identity token: run `%s auth login` on the machine the daemon runs on, and try again", reviewGcloudBin, reviewGcloudBin)
+	tok, err := src.Token()
+	if err != nil {
+		return "", userErr("the daemon's own Google ID token could not be minted as %s for the installation's credentials service at %s, and the service admits that identity and no other: run `gcloud auth application-default login` on the machine the daemon runs on, and, if the impersonation itself is what was refused, your Google account is not one of the installation's operators, who are the only members `fugaro update` grants roles/iam.serviceAccountTokenCreator on that account: add it to the operators and run `fugaro update`",
+			pluginwire.Printable(id.account), safetext.Field(id.url))
 	}
-	return tok, nil
+	t := strings.TrimSpace(tok.AccessToken)
+	if t == "" || len(t) > reviewIdentityMaxBytes || !reviewPrintableToken(t) {
+		return "", userErr("the daemon's own Google ID token could not be minted as %s: no usable token was answered, so run `gcloud auth application-default login`", pluginwire.Printable(id.account))
+	}
+	return t, nil
+}
+
+// orchestratorADCScope is the scope the base credentials are looked up with: the
+// cloud-platform scope impersonate's own default client is built with, because
+// all this credential does is call iamcredentials to mint the daemon's token.
+const orchestratorADCScope = "https://www.googleapis.com/auth/cloud-platform"
+
+// errOrchestratorNoADC is the answer when the machine holds no
+// application-default credentials at all. It is one named refusal (the login to
+// run) and is distinct from a mint the impersonation refused, which is the
+// operators' grant rather than the login.
+var errOrchestratorNoADC = errors.New("the machine holds no Google application-default credentials")
+
+// orchestratorDefaultCredentials and orchestratorImpersonatedIDToken are the two
+// seams the token source is built through, so that a test drives the real
+// composition with no credential and no network: the first is
+// golang.org/x/oauth2/google's own lookup — the same order as the rest of the
+// CLI — and the second is impersonate.IDTokenSource.
+var (
+	orchestratorDefaultCredentials  = google.FindDefaultCredentials
+	orchestratorImpersonatedIDToken = impersonate.IDTokenSource
+)
+
+// orchestratorIDTokenSource builds the impersonated ID token source the mint
+// reads a token from: impersonate.IDTokenSource over the operator's own
+// application-default credentials, for the daemon's account and the service's
+// URL. The client is orchestratorBaseClient's, so the iamcredentials call is
+// bounded exactly as the gcloud child it replaces was.
+//
+// A machine with no application-default credentials is errOrchestratorNoADC,
+// and it is the only error this distinguishes: everything else is the
+// impersonation's own refusal, which the caller writes its own sentence for.
+func orchestratorIDTokenSource(ctx context.Context, id orchestratorIdentity) (oauth2.TokenSource, error) {
+	creds, err := orchestratorDefaultCredentials(ctx, orchestratorADCScope)
+	if err != nil {
+		return nil, errOrchestratorNoADC
+	}
+	return orchestratorImpersonatedIDToken(ctx, impersonate.IDTokenConfig{
+		Audience:        id.url,
+		TargetPrincipal: id.account,
+		IncludeEmail:    true,
+	}, option.WithHTTPClient(orchestratorBaseClient(ctx, creds.TokenSource, orchestratorQuotaProject(id, creds))))
+}
+
+// orchestratorQuotaProjectHeader is the header a Google API call carries to
+// name the project billed for it.
+const orchestratorQuotaProjectHeader = "X-Goog-User-Project"
+
+// orchestratorQuotaProjectEnv is the environment variable that names a quota
+// project, read in the same order the Google transport reads it.
+const orchestratorQuotaProjectEnv = "GOOGLE_CLOUD_QUOTA_PROJECT"
+
+// orchestratorQuotaProject is the project the mint's iamcredentials call is
+// billed against: the installation's own project first — the one the daemon's
+// account lives in, and the same precedence internal/backend/gcp gives the rest
+// of the CLI with option.WithQuotaProject — then GOOGLE_CLOUD_QUOTA_PROJECT,
+// then the application-default credentials file's own `quota_project_id`.
+//
+// It has to be set by hand because impersonate's client is handed in through
+// option.WithHTTPClient, which htransport returns unchanged: the header its own
+// transport would have filled from those three sources never leaves, and an
+// end-user credential with no quota project is a call iamcredentials refuses —
+// in words that read like the operators' TokenCreator grant being missing,
+// which is a different fault with a different fix.
+func orchestratorQuotaProject(id orchestratorIdentity, creds *google.Credentials) string {
+	if project := orchestratorInstallationProject(id.account); project != "" {
+		return project
+	}
+	if project := os.Getenv(orchestratorQuotaProjectEnv); project != "" {
+		return project
+	}
+	if creds == nil {
+		return ""
+	}
+	var v struct {
+		QuotaProject string `json:"quota_project_id"`
+	}
+	if err := json.Unmarshal(creds.JSON, &v); err != nil {
+		return ""
+	}
+	return v.QuotaProject
+}
+
+// orchestratorInstallationProject is the project the daemon's account lives in,
+// read from the one address the installation module creates it at
+// (`<account-id>@<project>.iam.gserviceaccount.com`): the identity carries the
+// account and not the project, because the account is the record the service's
+// class holds and the project is only ever a part of it.
+func orchestratorInstallationProject(account string) string {
+	at := strings.IndexByte(account, '@')
+	if at < 0 {
+		return ""
+	}
+	project, ok := strings.CutSuffix(account[at+1:], ".iam.gserviceaccount.com")
+	if !ok {
+		return ""
+	}
+	return project
+}
+
+// orchestratorTransportBase is the transport the mint's client carries under
+// the credential and the context stamp. nil is the network; a test replaces it
+// with one that never answers, to drive the real impersonate.IDTokenSource to
+// its deadline with no Google call.
+var orchestratorTransportBase http.RoundTripper
+
+// orchestratorBaseClient is the client the impersonation call runs on, and both
+// halves of its bound live here: the request's context, and the client's
+// Timeout. impersonate builds its request with http.NewRequest and never
+// applies the context it was handed (idtoken.go), so a context the daemon
+// cancelled — a shutdown — would not stop the call unless the transport stamps
+// it onto each request; Timeout is the backstop under that, for a transport
+// that ignores the request's context. The transport also carries the quota
+// project, which the client option that handed us the credentials cannot.
+func orchestratorBaseClient(ctx context.Context, ts oauth2.TokenSource, quotaProject string) *http.Client {
+	return &http.Client{
+		Transport: orchestratorRequestContext{
+			ctx:          ctx,
+			quotaProject: quotaProject,
+			base:         &oauth2.Transport{Source: ts, Base: orchestratorTransportBase},
+		},
+		Timeout: reviewIdentityTimeout,
+	}
+}
+
+// orchestratorRequestContext is the transport that gives the impersonation
+// library's request the context its own http.NewRequest threw away, so the
+// daemon's deadline and cancellation reach the call, and stamps the quota
+// project the header the client option would have set.
+type orchestratorRequestContext struct {
+	ctx          context.Context
+	quotaProject string
+	base         http.RoundTripper
+}
+
+func (t orchestratorRequestContext) RoundTrip(req *http.Request) (*http.Response, error) {
+	req = req.Clone(t.ctx)
+	if t.quotaProject != "" {
+		req.Header.Set(orchestratorQuotaProjectHeader, t.quotaProject)
+	}
+	return t.base.RoundTrip(req)
 }
 
 // credsMergeMint adapts the credentials service's merge mint to the shape a

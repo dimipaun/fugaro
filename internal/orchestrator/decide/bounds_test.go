@@ -351,6 +351,12 @@ func TestACallTheDocumentCannotHoldIsRefused(t *testing.T) {
 			Value: strings.Repeat("v", orchestrator.MaxFactValueRunes), By: orchestrator.Daemon,
 		}
 	}
+	for i := range 6 {
+		w := full.WorkItems[0]
+		w.ID = fmt.Sprintf("wi-pad-%02d", i)
+		w.Brief = strings.Repeat("b", orchestrator.MaxBriefRunes)
+		full.WorkItems = append(full.WorkItems, w)
+	}
 	if !orchestrator.OverCap(full) {
 		t.Fatalf("the state this test built is %d bytes and inside the cap, so nothing here is full", len(mustEncode(t, full)))
 	}

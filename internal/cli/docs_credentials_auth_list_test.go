@@ -252,7 +252,7 @@ func TestDocsMultiModelDocumentsTheCascadeSwitch(t *testing.T) {
 		// does not carry is the other agent.auth modes'" and told the operator
 		// to run such a project's workflows with `agent.auth: cascade`, on the
 		// ground that only a cascade run's calls go through the service. That
-		// was false when it was written: CredentialsServiceServes admits
+		// was false when it was written: the switch admits
 		// api-key and oauth under a live budget mode (B2.3, D2071) and the
 		// launch hands them the address (credentialsServiceLaunchEnv), and
 		// SECURITY.md's own section says their runs' calls are the service's

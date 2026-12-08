@@ -558,6 +558,7 @@ func TestClaimOfATicketTheTicketRouteMinted(t *testing.T) {
 	f := newClaimFixture(t)
 	ask := identitywire.TicketRequest{
 		Slug:              f.slug,
+		Repo:              testRepo,
 		Run:               f.run,
 		Account:           testJobSA,
 		Launcher:          testLauncherAccount,
@@ -641,6 +642,7 @@ func TestClaimOfATicketThatNamedTheAccountInAnotherCase(t *testing.T) {
 	f := newClaimFixture(t)
 	ask := identitywire.TicketRequest{
 		Slug:              f.slug,
+		Repo:              testRepo,
 		Run:               f.run,
 		Account:           strings.ToUpper(testJobSA),
 		Launcher:          testLauncherAccount,

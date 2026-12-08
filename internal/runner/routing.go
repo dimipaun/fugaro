@@ -54,18 +54,17 @@ import (
 // one, and then via: auto under a Vertex credential — and a resolution no run
 // takes.
 //
-// A `cascade` run — and, through the same arm, a review class run, whose model
-// path is the service's and whose class is spelled cascade (modelAuth) — is
-// judged here for more things, all of them facts about the credentials service
-// rather than about routing, and all refused in bootstrap before anything is
-// opened: the switch the operator publishes (O2, which the class
-// does not need) and the model allow-list that service holds every call it
-// carries to (the owner's ruling of 2026-10-22, C1.11, which the class is held
-// to exactly as a cascade run is). A local run is answered first and separately
-// (D149). The class's own refusal, which read the repository's file for an auth
-// the variant does not mount, is gone (RA10, R1): a cloud review reads no
-// agent.auth, and the launch's own gate is what admits a review to the pairing
-// the class is served from (checkReviewClassModelPath).
+// A `cascade` run is a review class run and nothing else (RA27, R1): a cloud
+// run's model path is the service's and its class is spelled cascade
+// (modelAuth), and no repository asks for the cascade any more, so the switch
+// O2 used to judge a coding run by is gone with the key. What the class is
+// judged here for is the model allow-list the credentials service holds every
+// call it carries to (the owner's ruling of 2026-10-22, C1.11), refused in
+// bootstrap before anything is opened. A local run is answered first and
+// separately (D149). The class's own refusal, which read the repository's file
+// for an auth the variant does not mount, is gone (RA10, R1): a cloud review
+// reads no agent.auth, and the launch's own gate is what admits a review to the
+// pairing the class is served from (checkReviewClassModelPath).
 func (r *run) applyRouting(pp *projectpolicy.Policy, found bool) error {
 	auth, class := "", false
 	if r.cfg != nil {
@@ -88,51 +87,22 @@ func (r *run) applyRouting(pp *projectpolicy.Policy, found bool) error {
 			// or unset never reaches it (agent.BuildEnv answers instead).
 			return cascadeLocalRefusal()
 		}
-		if !class {
-			// O2 (the owner's ruling of 2026-10-17): a repository may ask for
-			// the cascade, and only the operator-written project policy enables
-			// it. A cascade workflow whose policy does not carry the switch is
-			// refused here, in bootstrap, before any model call and before a pin
-			// moves, naming exactly what to set —
-			// `fugaro validate` refuses the same file on the author's own machine
-			// (C1.1's cascadeProblems), and this is the run's own side of it.
-			//
-			// A review class run skips this arm and only this one
-			// (spec.md §2): the switch is the operator's consent for a *coding*
-			// run's cascade, while a review job's credential is decided by its
-			// own class, so a review needs no `routing.claude: {via: cascade}`
-			// to be admitted. The allow-list arm below is not skipped with it:
-			// what the switch enables is a credential, and the allow-list is
-			// what the service holds every call it carries to.
-			var via string
-			if found && pp != nil && pp.Routing != nil && pp.Routing.Claude != nil {
-				via = pp.Routing.Claude.ViaValue()
-			}
-			if via != config.RouteCascade {
-				return fmt.Errorf("agent.auth is %s and this project's policy does not turn the cascade on: set routing.claude: {via: %s} in the project policy (%s) and publish it (fugaro project policy publish) — a repository asks for the cascade, and only the operator can set it there (O2)", config.AuthCascade, config.RouteCascade, projectpolicy.PathShared())
-			}
-		}
-		// The allow-list the credentials service holds this run's calls to (the
-		// owner's ruling of 2026-10-22): the service carries every call of a
-		// cascade run and refuses a project that publishes no
-		// budget.allowed_models (C1.11), so a run of such a project could make
-		// no call at all. It is refused here, in bootstrap, rather than left to
-		// halt on its first forwarded call — and judged on the *node's* list,
-		// which is the only one the service can read: the job environment's
-		// ceiling and the repository's file never reach it (H1). `fugaro
-		// validate` refuses the same file (cascadeProblems), the launch refuses
-		// it before a job starts at all (cascadeLaunchRefusal), and this is the
-		// run's own side of it, for a job that started some other way.
+		// A cloud run spelled cascade is a review class run and nothing else
+		// (modelAuth, R1): no repository asks for the cascade any more, so the
+		// switch O2 used to judge a coding run by is gone with the key, and the
+		// class's own admission is the launch's (RA10, RA4's gate).
 		//
-		// Reaching here means the switch is on (a coding run) or the class does
-		// not need it (a review), so for a coding run the node was found: the
-		// arm above refuses every state without it, including the node that is
-		// not there.
+		// What is left is the allow-list the credentials service holds this
+		// run's calls to (the owner's ruling of 2026-10-22): the service
+		// carries every call of a cascade run and refuses a project that
+		// publishes no budget.allowed_models (C1.11), so a run of such a
+		// project could make no call at all. It is refused here, in bootstrap,
+		// rather than left to halt on its first forwarded call — and judged on
+		// the *node's* list, which is the only one the service can read: the
+		// job environment's ceiling and the repository's file never reach it
+		// (H1).
 		if pp == nil || len(pp.Budget.AllowedModels) == 0 {
-			if class {
-				return fmt.Errorf("this run is a review and the credentials service carries every call it makes: the project's policy (%s) publishes no budget.allowed_models, and the service refuses a project that publishes none, so this review could make no call at all — add the allow-list to the project policy and publish it (fugaro project policy publish)", projectpolicy.PathShared())
-			}
-			return fmt.Errorf("agent.auth is %s and this project's policy (%s) publishes no budget.allowed_models: the credentials service, which carries every call of a cascade run, refuses a project that publishes none, so this run could make no call — add the allow-list to the project policy and publish it (fugaro project policy publish)", config.AuthCascade, projectpolicy.PathShared())
+			return fmt.Errorf("this run is a review and the credentials service carries every call it makes: the project's policy (%s) publishes no budget.allowed_models, and the service refuses a project that publishes none, so this review could make no call at all — add the allow-list to the project policy and publish it (fugaro project policy publish)", projectpolicy.PathShared())
 		}
 	}
 	if !found || pp == nil || pp.Routing == nil || pp.Routing.Claude == nil {
@@ -142,7 +112,7 @@ func (r *run) applyRouting(pp *projectpolicy.Policy, found bool) error {
 	why := RoutingInertReason(sw, auth, r.gatewayOn(), envLookup(r.d.Env, "ANTHROPIC_API_KEY") != "")
 	if why != RoutingActs {
 		if why == RoutingInertAutoVertex {
-			r.d.Log.Info("routing.claude: via auto does not route a Vertex run: Vertex serves Claude under this project's own credential, so the pins keep Claude's own IDs (a provider route needs agent.auth: api-key)",
+			r.d.Log.Info("routing.claude: via auto does not route a Vertex run: Vertex serves Claude under this project's own credential, so the pins keep Claude's own IDs",
 				"code", "routing_auto_vertex")
 		}
 		// Every skip lands here, before CheckRouting, for one reason: a switch
@@ -415,48 +385,6 @@ func (r *run) pairingNamesTheProjectsProviderKey() bool {
 	return r.job.Account == reviewVariantAccount(config.ProviderKeyAccount)
 }
 
-// GatewayOn reports whether a configuration routes its calls through the
-// gateway: the credential is one the gateway can carry — api-key or vertex, and
-// the cascade too, whose calls the gateway forwards to the credentials service
-// (C1.19). An oauth run's own token never goes through it. It is run.gatewayOn,
-// the run's own predicate, spelled for the readers that hold an auth rather
-// than a run (validate, doctor): the gateway is what decides whether the switch
-// has anything to act on at all (design §6.2, D11).
-//
-// The mode is not one of the facts (AB1b, I1, D3009): the budget mode is
-// observe or enforce and there is always a gateway, so every credential the
-// gateway can carry has one in every mode, and there is no argument left for a
-// caller to pass.
-func GatewayOn(auth string) bool {
-	switch auth {
-	case "api-key", "vertex", config.AuthCascade:
-		return true
-	}
-	return false
-}
-
-// ServiceSwitchedAuth reports whether an auth is one the credentials service
-// serves once the installation's switch is on: api-key and oauth (B2.2, F30).
-//
-// It is not GatewayOn, because the two are different questions. GatewayOn
-// answers whether a run's gateway exists at all — a fact about the auth and
-// nothing else — while whether a repository is *switched* is a fact about its
-// job's environment (credentialsServiceURLEnv, B2.3), which the readers that
-// hold a configuration and no run (validate, doctor) cannot see. A reader that
-// asked this predicate in GatewayOn's place would answer "switched" for every
-// api-key repository there is, and read a mount that is not there.
-//
-// cascade is deliberately not here: it is served by the service on every
-// installation that has one, and reaches it through GatewayOn's own arm
-// whatever this answers.
-func ServiceSwitchedAuth(auth string) bool {
-	switch auth {
-	case "api-key", "oauth":
-		return true
-	}
-	return false
-}
-
 // RoutingInert is why the project's routing switch reaches no run of a
 // configuration; the zero value, RoutingActs, means it does. applyRouting
 // branches on this answer — it is the one place a run applies the switch — and
@@ -489,40 +417,47 @@ const (
 	// GCP project, and its jobs carry no Anthropic API key — so auto leaves its
 	// pins alone rather than reading the absent key as "no route but the
 	// provider" and sending the prompt to a third party the switch never chose
-	// for this credential. That is a skip, not a refusal: the same policy
-	// serves a project's api-key jobs too, and the owner wrote auto to follow
-	// the credential. via: openrouter still routes a Vertex run: the switch
-	// names the route outright, and the routing table's chain is what decides
-	// whether the call may go out.
+	// for this credential. That is a skip, not a refusal: the owner wrote auto
+	// to follow the credential, and a credential that is not the vertex one —
+	// the served arm a review runs on, a local run's own file's auth — takes
+	// the arm below instead. via: openrouter still routes a Vertex run: the
+	// switch names the route outright, and the routing table's chain is what
+	// decides whether the call may go out.
 	RoutingInertAutoVertex RoutingInert = "auto-vertex"
 	// RoutingInertAutoKey: via: auto is key-presence driven, as the design
 	// spells it. With an Anthropic key stored in the job the direct route is
 	// taken and the pins are left alone (D1b); with none the provider route is
-	// taken.
+	// taken. A cloud run reaches neither arm — the key in a job's environment
+	// is the api-key arm's, and a cloud run is the vertex arm or the served
+	// one — so
+	// this is the exec hold's, kept as on main (R8, D3764).
 	RoutingInertAutoKey RoutingInert = "auto-key"
-	// RoutingInertCascadeOtherAuth: the switch is via: cascade and this run's
-	// agent.auth is not cascade. The cascade decides which credential carries
-	// a call inside the credentials service (D133, D150) and names no model,
-	// so it routes nothing for a run that did not ask for it: an installation
-	// switches it on for its cascade workflows alone, and every other auth of
-	// the same project keeps the direct route it had.
+	// RoutingInertCascadeOtherAuth: the switch is via: cascade and this run did
+	// not ask for the cascade. The cascade decides which credential carries a
+	// call inside the credentials service (D133, D150) and names no model, so
+	// it routes nothing for a run that did not ask for it: an installation
+	// switches it on for its cascade workflows alone, and every other workflow
+	// of the same project keeps the direct route it had.
 	RoutingInertCascadeOtherAuth RoutingInert = "cascade-other-auth"
 )
 
 // RoutingInertReason is the run's own decision about the switch: whether it
 // acts, and which of the states above it is in. applyRouting returns on
 // RoutingInertReason != RoutingActs before it reaches config.CheckRouting or
-// rewrites a pin, and the readers that cannot run a run ask the same function,
-// so all of them answer one question one way.
+// rewrites a pin, and the readers that cannot run a run (fugaro validate,
+// fugaro doctor) ask the same function, so all of them answer one question one
+// way — a second reading of the ladder is how validate came to report a halt no
+// run makes.
 //
-// The facts it takes are the run's own: the credential, whether the gateway is
-// on (GatewayOn, and run.gatewayOn for a run), and whether the job has an
-// Anthropic API key stored. A reader that is not the run does not know the last
-// one — the key is a secret version in the cloud, and neither validate nor
-// doctor reads the job's environment — so it asks this twice, with the key
-// stored and without, and says which of the two states its answer is about
-// rather than picking one.
-func RoutingInertReason(sw *config.RoutingClaude, auth string, gatewayOn, anthropicKeyStored bool) RoutingInert {
+// The facts it takes are the two the ladder branches on and the one the exec
+// hold needs: this run's model path (modelAuth — the vertex arm, the served
+// arm's cascade, or a local run's own file's value), whether its gateway is on
+// (run.gatewayOn), and whether its job carries an Anthropic API key. The model
+// path is not the retired agent.auth field, which no reader outside
+// internal/config reads any more (RA27, R1): a cloud run's answer is the arm
+// modelAuth gives it, so a `vertex` run and a `cascade` one are told apart
+// exactly as they were, while the key-presence arm holds for a local run alone.
+func RoutingInertReason(sw *config.RoutingClaude, modelPath string, gatewayOn, anthropicKeyStored bool) RoutingInert {
 	if sw == nil {
 		return RoutingInertNoSwitch
 	}
@@ -532,18 +467,21 @@ func RoutingInertReason(sw *config.RoutingClaude, auth string, gatewayOn, anthro
 	if sw.ViaValue() == config.RouteDirect {
 		return RoutingInertViaDirect
 	}
-	if sw.ViaValue() == config.RouteCascade && auth != config.AuthCascade {
+	if sw.ViaValue() == config.RouteCascade && modelPath != config.AuthCascade {
 		// The cascade is a credential switch (D133, D150): it names no model
 		// and routes no call, so it acts only on the workflow that asked for
-		// the cascade. For every other auth it is inert, exactly as via:
-		// direct is — nothing changes for a run that did not opt in, which is
-		// the whole reason O3 chose a spelling of its own over via: auto.
+		// the cascade. For every other one it is inert, exactly as via: direct
+		// is — nothing changes for a run that did not opt in, which is the
+		// whole reason O3 chose a spelling of its own over via: auto.
 		return RoutingInertCascadeOtherAuth
 	}
 	if sw.ViaValue() == config.RouteAuto {
-		if auth == "vertex" {
+		if modelPath == config.DefaultAgentAuth {
 			return RoutingInertAutoVertex
 		}
+		// Not the vertex arm: the run has a credential of its own — the served
+		// arm a review runs on, or a local run's file's auth — and auto follows
+		// it, so the key's presence is what decides (D1b).
 		if anthropicKeyStored {
 			return RoutingInertAutoKey
 		}
