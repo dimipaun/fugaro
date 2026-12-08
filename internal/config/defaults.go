@@ -87,11 +87,10 @@ const (
 	// the run's calls are made with the Anthropic API key the workflow's own
 	// job mounts, or with a Claude subscription account's OAuth token. They
 	// are named here for the readers that tell them from the other two by
-	// value — the credentials service's switch, which serves these two only
-	// under a gateway mode (infra.CredentialsServiceServes), and the flip
-	// list that will hand the service their model calls
-	// (config.ServiceServedAuths) — rather than restated as literals where a
-	// misspelling would be a second, silently different answer.
+	// value — the migration readers that still tell the four apart
+	// (internal/routing's migrate, internal/craft's legacy) — rather than
+	// restated as literals where a misspelling would be a second, silently
+	// different answer.
 	AuthAPIKey = "api-key"
 	AuthOAuth  = "oauth"
 	// DefaultDiagnoseModel is the model a local diagnosis runs on when neither

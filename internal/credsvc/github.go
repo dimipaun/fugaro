@@ -417,9 +417,8 @@ func (s *Server) callScope(ctx context.Context, w http.ResponseWriter, id Identi
 
 // runRepoAdmission re-checks the project's published admission on the
 // repository a RUN route acts on, per call (D3741, R3): the verdict is the
-// published allow_repos' where a policy is published, and the installation's
-// table's where none is (R5, phase 1 — a project that publishes no policy keeps
-// the table's answer, and one whose table holds no row serves nothing).
+// published allow_repos', and a project that published no policy admits
+// nothing (T8, R5 — the table was phase 1's fallback and is gone).
 //
 // It answers (fault, admitted): fault is a *ScopeFault for a policy that could
 // not be read, which the route answers as unavailable rather than as a verdict
@@ -432,7 +431,7 @@ func runRepoAdmission(ctx context.Context, sc Scope, canonical, slug string) (*S
 	if err != nil {
 		return bodyRepoFault(err), false
 	}
-	return nil, bodyRepoAdmitted(allow, published, sc.Repos(), bodyRepo{canonical: canonical, slug: slug})
+	return nil, bodyRepoAdmitted(allow, published, bodyRepo{canonical: canonical, slug: slug})
 }
 
 // profileJobScope is the profile-job class's gate on the claim set, and it is
@@ -464,7 +463,7 @@ func (s *Server) profileJobScope(ctx context.Context, id Identity, scope identit
 	if !claimed {
 		return fmt.Errorf("%w: a run on a profile job is served by its claim set alone, and this identity carries none", ErrUnverified)
 	}
-	canonical, err := ResolveRepo(id.Repo, scope.Repo, installationRepos(s), false)
+	canonical, err := ResolveRepo(id.Repo, scope.Repo, nil, false)
 	if err != nil || canonical == "" {
 		return fmt.Errorf("%w: the run identity's repository is not one this installation's jobs serve", ErrUnverified)
 	}

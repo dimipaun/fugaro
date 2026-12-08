@@ -589,49 +589,6 @@ const GitHubAppKeySecret = "github-app-key"
 // per job (F7, D461).
 var ServiceHeldSecretNames = []string{}
 
-// ServiceServedAuths are the agent.auth values whose repositories reach the
-// credentials service besides the cascade (B2.1–B2.7, D498): the auths the
-// service's own cascade serves a run's model calls for, once the installation
-// has opted in, the repository's root has been re-applied with the switch on
-// and its budget mode is a gateway one.
-//
-// It is the FLIP LIST of D2072's second step, not a condition of the switch:
-// the switch admits `api-key` and `oauth` from the release that hands them the
-// service's address (B2.3), and this list is what decides whether their jobs
-// still MOUNT the model credential the service now serves them
-// (infra's dropModelMounts, which takes every model mount of a repository this
-// list serves — R10, KS13).
-//
-// IT IS FILLED BY B2.7'S FLIP — the owner's go of 2026-11-18, with Check 193's
-// before-flip half and its PASS waived and the check's own runs moved after
-// this release (implementation-plan.md, B2.7/B2.8). A switched `api-key` or
-// `oauth` repository's job therefore mounts no `ANTHROPIC_API_KEY` and no
-// `CLAUDE_CODE_OAUTH_TOKEN` from the release that carries this value, and
-// reaches the service for both; the mounts come back for a repository the
-// switch does not serve, and a provider's key (`FUGARO_PROVIDER_KEY_*`) is a
-// mount no arm of this list ever takes away (R6, D1634: the route that spends
-// it forwards the value rather than attaching it). G17's rule is the order
-// that made this a list rather than a condition of the switch: a job never
-// loses a mount before the service serves that credential to the image it
-// runs, which the address hand-out (B2.3) and the launcher's image gate
-// (internal/cli's serviceAuthSince) are the two halves of.
-//
-// A name in it is a name the credentials service can serve a model call under,
-// and the two that belong here — "api-key" and "oauth" — are the two whose
-// runs the service's cascade and pool serve. `vertex` is not one of them: a
-// Vertex workflow's calls go to Vertex AI on the job's own service account,
-// which is not a credential this service holds. `cascade` is not one either,
-// and never will be: a cascade job has no model mount at all (the cascade is
-// served at every credentialsServiceOn, before this list is asked), so there is
-// no mount for a flip to take away.
-//
-// deploy/terraform's mirror tests hold the module's own lists to this package;
-// the model mounts are no longer one of them (KS14 removed the module's
-// model_secrets_served input and the clauses that read it), so this list is
-// read by Go alone: dropModelMounts takes every model mount of a repository the
-// service serves, which is the same answer the switch gives.
-var ServiceServedAuths = []string{"api-key", "oauth"}
-
 // IsServiceHeldModelSecret is the model half of the drop asked of a LOGICAL
 // secret name rather than of the variable a job mounts it as: whether the
 // credentials service serves the model credential to a repository the service
@@ -717,13 +674,12 @@ const VaultSecretClassWorkflow = "workflow"
 // G22's shape, one list at a time: this is a class list of its own, and it says
 // nothing about ServiceHeldSecretNames (the App key, held for every job of an
 // opted-in installation), ProxiedGitSecretNames (one repository's git
-// credential, held for that repository alone) or ServiceServedAuths (which
-// auths get an arm of the MODEL flip) — three switches that keep their own
+// credential, held for that repository alone) — switches that keep their own
 // values and their own conditions whatever this one says. The CLASS is what
 // this one decides, and a class is a property of the secret rather than of a
-// repository: which repositories are switched at all is
-// infra.CredentialsServiceServes' answer, read where the drop happens, and the
-// same answer the runner reads off its own environment.
+// repository: which repositories are switched at all is the table's answer,
+// read where the drop happens, and the same answer the runner reads off its
+// own environment.
 //
 // It is a list rather than a boolean so that a class can be added or held back
 // one at a time, and it carries VaultSecretClassWorkflow alone since the flip's
@@ -793,9 +749,9 @@ const (
 // from instead.
 //
 // G22's shape, one list at a time, exactly as VaultFetchedSecretClasses is: it
-// says nothing about ServiceHeldSecretNames, ProxiedGitSecretNames,
-// ServiceServedAuths or VaultFetchedSecretClasses, and which repositories are
-// switched at all is infra.CredentialsServiceServes' answer, read where the
+// says nothing about ServiceHeldSecretNames, ProxiedGitSecretNames or
+// VaultFetchedSecretClasses, and which repositories are switched at all is
+// the table's answer, read where the
 // drop happens (internal/infra's spec, and the build paths in internal/cli
 // that hand a build its service address).
 //
@@ -853,8 +809,8 @@ const SharedJobClassModel = "model"
 // G22's shape, one list at a time, exactly as VaultFetchedSecretClasses and
 // BuildServedSecretClasses are: it says nothing about ServiceHeldSecretNames
 // (the GitHub App's key, whose drop is its own flip, #907), ProxiedGitSecretNames
-// (a proxied repository's git credential), ServiceServedAuths or the two lists
-// above, and which profiles are switched at all is
+// (a proxied repository's git credential) or the two lists above, and which
+// profiles are switched at all is
 // projectJobServesTheCredentialsService' answer, read where the drop happens.
 //
 // The carrying class is the model credentials, and it is the WHOLE class on a

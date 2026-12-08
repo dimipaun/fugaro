@@ -315,10 +315,6 @@ func (w *rsE2EWorld) answer() {
 				TokenType:   "Bearer", Expiry: w.now.Add(time.Hour),
 			}), nil
 		},
-		Repos: map[string]string{
-			w.appSlug():                            w.appCanonical(),
-			w.slug(rsE2EOtherProv, rsE2EOtherRepo): w.canonical(rsE2EOtherProv, rsE2EOtherRepo),
-		},
 	})
 	if err != nil {
 		t.Fatalf("the fixture's credentials service could not be built: %v", err)
@@ -399,8 +395,12 @@ func (w *rsE2EWorld) jobToken() string {
 // rsE2ERun is one run's identity: the repository it belongs to, the run id, and
 // the claim set its launcher named.
 type rsE2ERun struct {
-	slug, run string
-	claims    map[string]any
+	// slug and repo are the repository's two spellings, and a run identity
+	// carries both (T8, R1): the slug is the storage key and the canonical name
+	// is the claim every route reads the repository from.
+	slug, repo string
+	run        string
+	claims     map[string]any
 }
 
 // rsE2ECodeClaims is a coding run's claim set on one repository: the workflow it
@@ -432,6 +432,7 @@ func (w *rsE2EWorld) runToken(r rsE2ERun) string {
 		"firebase":  map[string]any{"identities": map[string]any{}, "sign_in_provider": "custom"},
 		"fs":        r.slug,
 		"fr":        r.run,
+		"frp":       r.repo,
 		"fp":        "aurora",
 		"fx":        w.now.Add(time.Hour).UnixMilli(),
 		"rb":        "operator@example.invalid",
@@ -499,7 +500,7 @@ func TestRunScopeEndToEnd(t *testing.T) {
 	otherSlug := w.slug(rsE2EOtherProv, rsE2EOtherRepo)
 	appJob := gcp.ProfileJobName(rsE2EAppProfile, rsE2EEntry)
 	otherJob := gcp.ProfileJobName(rsE2EOtherProfile, rsE2EEntry)
-	app := rsE2ERun{slug: w.appSlug(), run: "20261130-051158-aa11", claims: rsE2ECodeClaims(rsE2EWorkflow, appJob)}
+	app := rsE2ERun{slug: w.appSlug(), repo: w.appCanonical(), run: "20261130-051158-aa11", claims: rsE2ECodeClaims(rsE2EWorkflow, appJob)}
 	appWeb := w.value(rsE2EAppProv, rsE2EAppRepo, rsE2EWorkflow)
 	appNightly := w.value(rsE2EAppProv, rsE2EAppRepo, rsE2EOtherWorkflow)
 	otherWeb := w.value(rsE2EOtherProv, rsE2EOtherRepo, rsE2EWorkflow)
@@ -558,7 +559,7 @@ func TestRunScopeEndToEnd(t *testing.T) {
 		}
 		// And the claim really decides: the same run claiming the OTHER workflow
 		// is served that one's variable, out of that workflow's container.
-		other := rsE2ERun{slug: app.slug, run: app.run, claims: rsE2ECodeClaims(rsE2EOtherWorkflow, appJob)}
+		other := rsE2ERun{slug: app.slug, repo: app.repo, run: app.run, claims: rsE2ECodeClaims(rsE2EOtherWorkflow, appJob)}
 		resp, body = w.call(t, credsvc.WorkflowSecretsPath, `{"env":"`+rsE2EOtherEnv+`"}`, other)
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("the run claiming %s was refused its own workflow's secret: HTTP %d %s", rsE2EOtherWorkflow, resp.StatusCode, body)
@@ -572,7 +573,7 @@ func TestRunScopeEndToEnd(t *testing.T) {
 		}
 		// And the repository is the RUN's: the sibling repository's run on its
 		// own job is served its own record's value and never this one's.
-		otherRun := rsE2ERun{slug: otherSlug, run: "20261130-051158-cc33", claims: rsE2ECodeClaims(rsE2EWorkflow, otherJob)}
+		otherRun := rsE2ERun{slug: otherSlug, repo: w.canonical(rsE2EOtherProv, rsE2EOtherRepo), run: "20261130-051158-cc33", claims: rsE2ECodeClaims(rsE2EWorkflow, otherJob)}
 		resp, body = w.call(t, credsvc.WorkflowSecretsPath, `{"env":"`+rsE2EEnv+`"}`, otherRun)
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("the sibling repository's own run was refused its own workflow's secret: HTTP %d %s", resp.StatusCode, body)
@@ -628,7 +629,7 @@ func TestRunScopeEndToEnd(t *testing.T) {
 		// is signed, and the mapping is what refuses it (profileJobScope).
 		before := len(w.side.outside.answered())
 		exchanges := w.sts.exchanges()
-		stray := rsE2ERun{slug: otherSlug, run: "20261130-051158-bb22", claims: rsE2ECodeClaims(rsE2EWorkflow, appJob)}
+		stray := rsE2ERun{slug: otherSlug, repo: w.canonical(rsE2EOtherProv, rsE2EOtherRepo), run: "20261130-051158-bb22", claims: rsE2ECodeClaims(rsE2EWorkflow, appJob)}
 		for _, route := range []struct{ path, body string }{
 			{credsvc.MintPath, `{"app_id":"4242"}`},
 			{credsvc.WorkflowSecretsPath, `{"env":"` + rsE2EEnv + `"}`},
@@ -655,8 +656,12 @@ func TestRunScopeEndToEnd(t *testing.T) {
 	})
 
 	t.Run("a profile job with no claim set is served nothing", func(t *testing.T) {
+		// The repository is carried as every launcher of this release carries
+		// it (T8, R2) and the claim set alone is what is missing: a launcher of
+		// the release behind minted no fw/fpu/fpj, which is exactly this
+		// identity.
 		resp, body := w.call(t, credsvc.MintPath, `{"app_id":"4242"}`, rsE2ERun{
-			slug: w.appSlug(), run: app.run,
+			slug: w.appSlug(), repo: w.appCanonical(), run: app.run,
 		})
 		if resp.StatusCode == http.StatusOK {
 			t.Fatalf("a profile-job caller with no claim set was served: %s", body)

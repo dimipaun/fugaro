@@ -1003,7 +1003,7 @@ func TestTickAsksAboutAnItemWithALongID(t *testing.T) {
 
 // overCap is a node past the size cap the state refuses: the item under test
 // with the attempts that put it where it is, and a tail of blocked work a node
-// grows past 16 KiB with. The tail is blocked rather than finished so the node
+// grows past 32 KiB with. The tail is blocked rather than finished so the node
 // stays over its cap even after the cycle's own compaction (compact.go): a
 // finished tail is archivable and would be dropped, which is the guard this
 // fixture exists to hold — a node over its cap after everything droppable has
@@ -1011,7 +1011,7 @@ func TestTickAsksAboutAnItemWithALongID(t *testing.T) {
 func overCap(t *testing.T, now time.Time, w orchestrator.WorkItem, its []orchestrator.Intent) orchestrator.State {
 	t.Helper()
 	s := stack(t, now, []orchestrator.WorkItem{w}, its)
-	for i := range 12 {
+	for i := range 24 {
 		held := workItemOf("wi-old-" + twoDigits(i))
 		held.Phase = orchestrator.PhaseBlocked
 		held.Brief = strings.Repeat("filler ", 250)

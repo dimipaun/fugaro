@@ -138,7 +138,7 @@ func writeJobModelBuildRecord(t *testing.T, f *projectFixture, provider, repo, e
 	if err != nil {
 		t.Fatal(err)
 	}
-	key, err := gcp.CatalogRecordKey(slug, entry)
+	key, err := gcp.CatalogLegacyRecordKey(slug, entry)
 	if err != nil {
 		t.Fatal(err)
 	}

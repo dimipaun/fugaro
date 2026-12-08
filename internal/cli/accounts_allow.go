@@ -2,7 +2,6 @@ package cli
 
 import (
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 
@@ -89,13 +88,6 @@ A repository the list does not name is not an error and not a write: the
 command says there is no change, because the state it was asked for is the
 state the file is in.
 
-An account a profile lists must cover every repository that profile admits —
-the profile's repositories are the intersection of the two lists — so a
-removal that would leave the profile admitting a repository the account no
-longer covers is refused, naming the repository and the profile, with nothing
-written. The remedy is to narrow the profile's own allow_repos, or to leave
-the entry where it is.
-
 This is a local file edit. It ends on one line: next: fugaro update — the
 published policy's accounts block is derived from this list, so the change
 reaches the project's runs in that run and not before it.`,
@@ -109,9 +101,8 @@ reaches the project's runs in that run and not before it.`,
 
 // runAccountsAllowList is both forms: allow appends each repository to the
 // account's allow_data_to, deny removes each one, and the rest — the name's own
-// rule, the repository shapes, the subset rule, the sentence and the write —
-// is one path, so the two directions cannot come to ask differently for the
-// same list.
+// rule, the repository shapes, the sentence and the write — is one path, so the
+// two directions cannot come to ask differently for the same list.
 func runAccountsAllowList(cmd *cobra.Command, name string, repos []string, allow bool, o accountsAllowOptions) error {
 	// The name is a DEFINITION and not a reference, so the loader's own rule
 	// judges it (config.ValidateClaudeAccounts, the same sentence `accounts
@@ -196,11 +187,6 @@ func runAccountsAllowList(cmd *cobra.Command, name string, repos []string, allow
 	if err != nil {
 		return userErr("the local config this would write does not read back: %v", err)
 	}
-	if !allow {
-		if err := accountsDenySubsetRule(after, name, repos); err != nil {
-			return err
-		}
-	}
 
 	what := accountsAllowWhat(after, name, repos, allow)
 	command := accountsAllowCommand(name, repos, allow)
@@ -237,60 +223,6 @@ func accountsAllowEdit(old []byte, name string, repos []string, allow bool) ([]b
 		}
 	}
 	return next, nil
-}
-
-// accountsDenySubsetRule is the rule a removal can break and an addition
-// cannot: an account a profile lists must cover every repository that profile
-// admits, because the profile's repositories are the intersection of the two
-// lists and never their union (accountsAddSubsetRule, whose rule this is —
-// read here on the account's own list after the edit, with the remedy the
-// denial direction has).
-//
-// The rule's two preconditions are the same two accountsAddSubsetRule states
-// and for the same reason: a profile that lists accounts writes its own
-// allow_repos, exactly. A profile that writes none or writes a wildcard is a
-// state the owner's own publish refuses, and a removal cannot be judged
-// against it.
-func accountsDenySubsetRule(after *localcfg.Config, name string, repos []string) error {
-	for _, profile := range slices.Sorted(maps.Keys(after.Profiles)) {
-		p := after.Profiles[profile]
-		if !slices.Contains(p.ClaudeAccounts, name) {
-			continue
-		}
-		if len(p.AllowRepos) == 0 {
-			return userErr("profiles.%s.claude_accounts lists %s and profiles.%s writes no allow_repos: a profile that lists accounts must write its own list, and without one which repositories it admits is undecidable — add allow_repos to profiles.%s, naming the repositories it admits, then run this again; nothing was written",
-				pluginwire.Printable(profile), pluginwire.Printable(name), pluginwire.Printable(profile), pluginwire.Printable(profile))
-		}
-		for _, pattern := range p.AllowRepos {
-			if strings.Contains(pattern, "*") {
-				return userErr("profiles.%s.allow_repos carries the wildcard %s, and a profile that lists accounts must name exact repositories: whether the account still covers it is decided repository by repository, and a wildcard makes that undecidable — write the repositories themselves, then run this again; nothing was written",
-					pluginwire.Printable(profile), pluginwire.Printable(pattern))
-			}
-		}
-		covered := after.ClaudeAccounts[name].AllowDataTo
-		var missing []string
-		for _, r := range p.AllowRepos {
-			if !accountsAddCovers(covered, p.Provider, r) {
-				missing = append(missing, r)
-			}
-		}
-		if len(missing) == 0 {
-			continue
-		}
-		// The remedy writes the account's own list, which is the repository as
-		// owner/name, and a profile's allow_repos is the canonical spelling the
-		// profile's provider qualifies ("github/acme/app"): printing the
-		// pattern it was read from would name a command this program's own
-		// validator refuses, and quoting the list whole would make it one word.
-		keep := make([]string, 0, len(missing))
-		for _, r := range missing {
-			keep = append(keep, strings.TrimPrefix(r, p.Provider+"/"))
-		}
-		return userErr("profiles.%s.allow_repos lists %s and claude_accounts.%s.allow_data_to would no longer cover %s: an account a profile lists covers every repository that profile admits, and the profile's repositories are the intersection of the two and never their union — leave %s on the account's list with '%s', or take it out of profiles.%s.allow_repos; nothing was written",
-			pluginwire.Printable(profile), strings.Join(missing, ", "), pluginwire.Printable(name), strings.Join(missing, ", "),
-			strings.Join(missing, ", "), accountsAllowCommand(name, keep, true), pluginwire.Printable(profile))
-	}
-	return nil
 }
 
 // accountsAllowWhat is the sentence the write prints. The list it names is the

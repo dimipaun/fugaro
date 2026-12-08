@@ -208,10 +208,10 @@ func TestSpecFromTheTable(t *testing.T) {
 		t.Errorf("a table that admits this repository nowhere leaves it mounting %v, and the same repository with no table mounts %v: nothing about the job is planned from a chain that does not reach it", got, want)
 	}
 
-	// A `vertex` repository is the case agent.auth cannot answer at all: the
+	// A `vertex` repository is the case the switch cannot serve at all: the
 	// service is not a credential Vertex is held in — the service calls Vertex
-	// on its own identity (D3174) — so CredentialsServiceServes answers false
-	// for that auth. The address still reaches such a repository, and it reads
+	// on its own identity (D3174) — so the switch serves no vertex repository.
+	// The address still reaches such a repository, and it reads
 	// the installation's own block alone, with no table and no switch's vouch
 	// (D3326, IS9): it is what the run fetches its workflow secrets through and
 	// what its git path reads. Its model path does not move with it, which is

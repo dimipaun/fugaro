@@ -354,7 +354,7 @@ func recordUploadArg(t *testing.T, args []string, flag string) string {
 // exactly as it fails the build.
 func TestCatalogRecordStepWritesOneObjectAndListsNothing(t *testing.T) {
 	spec := recordSpec(t)
-	key, err := gcp.CatalogRecordKey(spec.Slug, spec.Entry)
+	key, err := gcp.CatalogLegacyRecordKey(spec.Slug, spec.Entry)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -437,7 +437,7 @@ func TestCatalogRecordStepEncodesTheKeyInTheUploadURL(t *testing.T) {
 // step's (curl --fail under set -eu), so a build never reports a record it
 // did not write — the whole of what the daily check reads is that object.
 func TestCatalogRecordStepFailsWhenTheUploadFails(t *testing.T) {
-	key, err := gcp.CatalogRecordKey(recordSpec(t).Slug, "agent")
+	key, err := gcp.CatalogLegacyRecordKey(recordSpec(t).Slug, "agent")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -615,7 +615,7 @@ func TestCatalogRecordStepWritesAPrebuiltEntrysRecord(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	key, err := gcp.CatalogRecordKey(spec.Slug, spec.Entry)
+	key, err := gcp.CatalogLegacyRecordKey(spec.Slug, spec.Entry)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -638,5 +638,102 @@ func TestCatalogRecordStepWritesAPrebuiltEntrysRecord(t *testing.T) {
 	}
 	if !strings.Contains(out, "recorded "+key) {
 		t.Errorf("the step did not report the record it wrote:\n%s", out)
+	}
+}
+
+// TestCatalogRecordKey: a catalog entry's record lives under the project's own
+// prefix, builds/catalog/<entry>/image.json, with no repository in the key
+// (D3812), the same area the entry's copied Dockerfile sits in. The
+// per-repository key a release behind wrote is derived by
+// CatalogLegacyRecordKey, and both refuse a name outside its grammar rather
+// than move a key out of its prefix.
+func TestCatalogRecordKey(t *testing.T) {
+	key, err := gcp.CatalogRecordKey("agent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "builds/catalog/agent/image.json"; key != want {
+		t.Fatalf("CatalogRecordKey = %q, want %q", key, want)
+	}
+	if !strings.HasPrefix(key, gcp.CatalogBucketPrefix+"/") {
+		t.Fatalf("the record key %q is outside the catalog's own prefix", key)
+	}
+	for _, bad := range []string{"", "a/b", "..", "Agent", strings.Repeat("a", 41)} {
+		if _, err := gcp.CatalogRecordKey(bad); err == nil {
+			t.Errorf("CatalogRecordKey(%q) = no error, want a refusal", bad)
+		}
+	}
+
+	slug := recordSpec(t).Slug
+	legacy, err := gcp.CatalogLegacyRecordKey(slug, "agent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "builds/" + slug + "/catalog/agent/image.json"; legacy != want {
+		t.Fatalf("CatalogLegacyRecordKey = %q, want %q", legacy, want)
+	}
+	if _, err := gcp.CatalogLegacyRecordKey("not a slug", "agent"); err == nil {
+		t.Error("CatalogLegacyRecordKey with a bad slug = no error, want a refusal")
+	}
+	if _, err := gcp.CatalogLegacyRecordKey(slug, "a/b"); err == nil {
+		t.Error("CatalogLegacyRecordKey with a bad entry = no error, want a refusal")
+	}
+}
+
+// TestCatalogRecordReadFallsBack: a reader tries the project's key first and
+// falls back to the per-repository key a release behind wrote (D3812), so an
+// installation that has not yet run update's migration still reads the record
+// its previous release left, and a record at the project's key wins once one
+// is written.
+func TestCatalogRecordReadFallsBack(t *testing.T) {
+	slug := recordSpec(t).Slug
+	keys, err := gcp.CatalogRecordReadKeys([]string{slug}, "agent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	newKey, err := gcp.CatalogRecordKey("agent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy, err := gcp.CatalogLegacyRecordKey(slug, "agent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{newKey, legacy}; !slices.Equal(keys, want) {
+		t.Fatalf("CatalogRecordReadKeys = %v, want %v", keys, want)
+	}
+	// The order is the fallback: a reader stops at the first key that holds a
+	// record.
+	read := func(objects map[string]string) (string, bool) {
+		for _, k := range keys {
+			if _, ok := objects[k]; ok {
+				return k, true
+			}
+		}
+		return "", false
+	}
+	if got, ok := read(map[string]string{legacy: "old"}); !ok || got != legacy {
+		t.Errorf("with only the legacy record the read found %q (%v), want %q", got, ok, legacy)
+	}
+	if got, ok := read(map[string]string{newKey: "new", legacy: "old"}); !ok || got != newKey {
+		t.Errorf("with both records the read found %q (%v), want the project's key %q", got, ok, newKey)
+	}
+	if _, ok := read(nil); ok {
+		t.Error("with no record at either key the read found one")
+	}
+
+	// An entry with no repository to fall back to tries the project's key
+	// alone; an entry outside the grammar is refused rather than spelled into
+	// a key.
+	if got, err := gcp.CatalogRecordReadKeys(nil, "agent"); err != nil || !slices.Equal(got, []string{newKey}) {
+		t.Errorf("CatalogRecordReadKeys(nil, agent) = %v, %v, want [%s]", got, err, newKey)
+	}
+	if _, err := gcp.CatalogRecordReadKeys([]string{slug}, "a/b"); err == nil {
+		t.Error("CatalogRecordReadKeys with a bad entry = no error, want a refusal")
+	}
+	// A slug that is not a storage slug contributes no fallback key; the
+	// project's key is still tried, so the read is not lost over one.
+	if got, err := gcp.CatalogRecordReadKeys([]string{"../etc", slug}, "agent"); err != nil || !slices.Equal(got, []string{newKey, legacy}) {
+		t.Errorf("CatalogRecordReadKeys with a bad slug = %v, %v, want [%s %s]", got, err, newKey, legacy)
 	}
 }

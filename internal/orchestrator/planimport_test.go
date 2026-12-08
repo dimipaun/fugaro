@@ -512,6 +512,131 @@ func TestPlanImportLeavesLaunchedItems(t *testing.T) {
 	}
 }
 
+// TestPlanImportSkipsContractChangePlaceholder: a contract_change node the plan
+// describes in no section is the plan's placeholder — a change request raised
+// only when a task needs it (D1812) — so it stands for no work item. The import
+// writes an item for every other task and none for the placeholder, and an edge
+// out of the placeholder (it needs its contract, or the task that raises it) is
+// dropped rather than refused: the node stands for no item, so there is nothing
+// for the edge to name. An edge onto the placeholder is a different matter, and
+// is refused (TestPlanImportRefusesADependencyOnASectionlessPlaceholder).
+func TestPlanImportSkipsContractChangePlaceholder(t *testing.T) {
+	now := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
+	in := planImportInput()
+	in.Nodes = []orchestrator.PlanImportNode{
+		{ID: "A", Title: "build the thing", Tier: "trivial"},
+		{ID: "R", Title: "a change request nobody raised", Kind: "contract_change"},
+		{ID: "B", Title: "use the thing", Tier: "large"},
+		{ID: "C", Title: "describe the thing"},
+	}
+	in.Edges = []orchestrator.PlanImportEdge{
+		{Task: "B", Needs: "A"},
+		{Task: "C", Needs: "A"},
+		{Task: "R", Needs: "A"},
+	}
+
+	p, ids, err := orchestrator.PlanImportPatch(planImportState(), in)
+	if err != nil {
+		t.Fatalf("the import refused a plan with a contract_change placeholder: %v", err)
+	}
+	if !slices.Equal(ids, []string{"A", "B", "C"}) {
+		t.Fatalf("the import names the items %v, and the placeholder stands for no item", ids)
+	}
+	if _, ok := planImportOp(p, "R"); ok {
+		t.Error("the import wrote an item for the contract_change placeholder, which is no task until it is raised")
+	}
+	for _, id := range []string{"B", "C"} {
+		if op, ok := planImportOp(p, id); !ok || op.DependsOn == nil || !slices.Equal(*op.DependsOn, []string{"A"}) {
+			t.Errorf("%s depends on %v, want only A: nothing waits on the placeholder", id, op.DependsOn)
+		}
+	}
+	next := applyPlanImport(t, planImportState(), p, now)
+	if _, ok := next.Item("R"); ok {
+		t.Error("the node holds an item for the placeholder")
+	}
+	for _, id := range []string{"A", "B", "C"} {
+		if _, ok := next.Item(id); !ok {
+			t.Errorf("the import wrote no item %q, and the placeholder is not the task it may skip", id)
+		}
+	}
+}
+
+// TestPlanImportImportsADescribedContractChange: a contract_change node the plan
+// describes in a section carries the change (D1812) and is imported as an
+// ordinary item, exactly as it was before the placeholder case was handled. A
+// dependent waits on it, and that edge is kept: the change it stands for is real
+// work, and a task that needs it must wait for it.
+func TestPlanImportImportsADescribedContractChange(t *testing.T) {
+	now := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
+	in := planImportInput()
+	in.PlanText = planImportDoc + "\n### R: amend the contract\n\nAmend the contract for B.\n"
+	in.Nodes = []orchestrator.PlanImportNode{
+		{ID: "A", Title: "build the thing", Tier: "trivial"},
+		{ID: "R", Title: "amend the contract", Kind: "contract_change", Tier: "small"},
+		{ID: "B", Title: "use the thing", Tier: "large"},
+	}
+	in.Edges = []orchestrator.PlanImportEdge{
+		{Task: "B", Needs: "A"},
+		{Task: "B", Needs: "R"},
+	}
+
+	p, ids, err := orchestrator.PlanImportPatch(planImportState(), in)
+	if err != nil {
+		t.Fatalf("the import refused a described contract_change node: %v", err)
+	}
+	if !slices.Equal(ids, []string{"A", "R", "B"}) {
+		t.Fatalf("the import names the items %v, and a described contract_change is an ordinary item", ids)
+	}
+	op, ok := planImportOp(p, "R")
+	if !ok || op.PlanTask == nil || *op.PlanTask != "demo/R" {
+		t.Fatalf("the import wrote no ordinary item for the described contract_change: %+v", op)
+	}
+	if op.Brief == nil || !strings.Contains(*op.Brief, `section "### R:"`) {
+		t.Errorf("the described contract_change carries no brief pinning its own section: %+v", op.Brief)
+	}
+	if b, ok := planImportOp(p, "B"); !ok || b.DependsOn == nil || !slices.Equal(*b.DependsOn, []string{"A", "R"}) {
+		t.Errorf("B depends on %v, want [A R]: a task that needs the change waits on it", b.DependsOn)
+	}
+	next := applyPlanImport(t, planImportState(), p, now)
+	if _, ok := next.Item("R"); !ok {
+		t.Error("the node holds no item for the described contract_change, and it is work the plan carries")
+	}
+}
+
+// TestPlanImportRefusesADependencyOnASectionlessPlaceholder: a task waiting on a
+// contract_change the plan describes in no section waits on a change that was
+// never raised. Dropping the edge would launch it at once against the unamended
+// contract (D1812), so the import refuses instead, with the task the plan
+// describes in no section named (D2737).
+func TestPlanImportRefusesADependencyOnASectionlessPlaceholder(t *testing.T) {
+	in := planImportInput()
+	in.Nodes = []orchestrator.PlanImportNode{
+		{ID: "A", Title: "build the thing", Tier: "trivial"},
+		{ID: "R", Title: "a change request nobody raised", Kind: "contract_change"},
+		{ID: "B", Title: "use the thing", Tier: "large"},
+	}
+	in.Edges = []orchestrator.PlanImportEdge{
+		{Task: "B", Needs: "A"},
+		{Task: "B", Needs: "R"},
+	}
+
+	p, ids, err := orchestrator.PlanImportPatch(planImportState(), in)
+	if err == nil {
+		t.Fatalf("a task waiting on a sectionless placeholder was imported, building %d ops", len(p.Ops))
+	}
+	for _, want := range []string{"describes no section", "R", "B"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal is %v, and it should name %q", err, want)
+		}
+	}
+	if !errors.Is(err, orchestrator.ErrInvalid) {
+		t.Errorf("the refusal is %v, and a graph this shape is invalid input", err)
+	}
+	if len(p.Ops) != 0 || p.BaseRev != 0 || ids != nil {
+		t.Errorf("the refusal returned a patch of %d ops at revision %d and the ids %v, and a refused graph writes nothing", len(p.Ops), p.BaseRev, ids)
+	}
+}
+
 // TestPlanImportRefusedGraphWritesNothing: every refusal is made before a patch
 // exists, and the patch a refusal returns is empty — so a caller that writes
 // what it was handed writes exactly nothing, which is the whole of what "a

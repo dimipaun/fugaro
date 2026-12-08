@@ -18,13 +18,16 @@ import (
 // docs/keys-through-service/reconciliation.md F31 and F32).
 //
 // The owner's own `fugaro update --repo` is the one command that can read what
-// each fact is about — the bundle's entries, the release the deployed service
-// is on, the project's published allow-list, and the stage accounts this
-// repository mixes — so it decides both and records them on that repository's
-// entry in the local config, beside the switch that was already there. The
-// repository root's plan then hands each fact to the job from that record
-// (internal/infra's TestTheJobCarriesTheFactFromTheRecord), and the run reads
-// it out of its own job (C1's names, internal/config/provider_served.go).
+// a fact is about — the bundle's entries, the release the deployed service is
+// on, the project's published allow-list — so it decides it and records it on
+// that repository's entry in the local config, beside the switch that was
+// already there. The repository root's plan then hands the fact to the job from
+// that record (internal/infra's TestTheJobCarriesTheFactFromTheRecord), and the
+// run reads it out of its own job (C1's names, internal/config/provider_served.go).
+//
+// The second fact, the stage account, has no condition left to read and is
+// written false for every repository (RA27, F3): the mix was the arm for a named
+// provider key's, and that arm went with the key that named it.
 //
 // Every test here drives the door's own call, as the switch's tests do
 // (update_switch_test.go): the repository door is `fugaro update --repo`, and
@@ -56,17 +59,6 @@ const providerServedProviders = `providers:
     secret: openrouter-api-key
     models: ["deepseek/*"]
     allow_data_to: [acme/sandbox]
-`
-
-// providerServedStageAccount is the local config's one mix (B0,
-// docs/mixed-credentials/spec.md §11): an account this repository's review
-// stage goes out on instead of its provider key, admitted to this repository by
-// its own allow_data_to — the account infra.MixedStageAccounts answers with,
-// which is the whole of R12's "the record names a stage account".
-const providerServedStageAccount = `claude_accounts:
-  bmb: { allow_data_to: [acme/sandbox] }
-stages:
-  review: { claude_account: bmb }
 `
 
 // providerServedPolicy is the published node R12's third condition reads: a

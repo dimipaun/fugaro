@@ -1,11 +1,12 @@
 package cli
 
 import (
-	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 )
 
 // TestAccountsAddRefusesAName is the name rule as a table (spec §2.4): the two
@@ -59,169 +60,34 @@ func TestAccountsAddRefusesAName(t *testing.T) {
 	}
 }
 
-// TestAccountsAddRefusesASubsetViolation is the subset rule (spec §2.2 step 2,
-// D3): the profile admits a repository the new account does not cover, so the
-// command refuses and says which one and how to include it. The alternative —
-// silently widening the account — is the one thing the rule exists to prevent.
-func TestAccountsAddRefusesASubsetViolation(t *testing.T) {
-	accountsAddFixture(t, accountsAddLocalTwoRepos)
-
-	_, _, err := execute(t, "accounts", "add", "team-a", "--repos", "acme/app")
-	if err == nil {
-		t.Fatal("the subset rule was not applied")
-	}
-	if ExitCode(err) != ExitUserError {
-		t.Errorf("exit %d, want a user error: %v", ExitCode(err), err)
-	}
-	for _, want := range []string{"acme/lib", "--repos", "profiles.standard"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal does not name %q: %v", want, err)
-		}
-	}
-}
-
-// TestAccountsAddSubsetRuleIsCheckedBeforeAnyWrite: the refusal above happens
-// before the local file is touched, so a rerun after fixing --repos is the
-// same command and not a repair. The bytes are identical and no backup was
-// taken, which is the whole of what "before any write" means.
-func TestAccountsAddSubsetRuleIsCheckedBeforeAnyWrite(t *testing.T) {
+// TestAccountsAddIgnoresTheProfileList: a profile's own allow_repos no longer
+// decides anything about an account, so this command reaches its write for an
+// account narrower than the profile it is added to. The fixture's profile
+// admits acme/lib and --repos names only acme/app, which the removed rule
+// refused before the file was opened; the declaration is written now, and the
+// write's own sentence is printed.
+//
+// What follows the write — the converge's publish — is the project's own
+// decision about the node it publishes, not this command's about the account,
+// and it is asserted here only for what it is not: a refusal of this command's
+// making. An account's reach is its own allow_data_to (spec §2.1).
+func TestAccountsAddIgnoresTheProfileList(t *testing.T) {
 	path := accountsAddFixture(t, accountsAddLocalTwoRepos)
-	before := readFileString(t, path)
+	ownerAtTheTerminal(t)
 
-	if _, _, err := execute(t, "accounts", "add", "team-a", "--repos", "acme/app"); err == nil {
-		t.Fatal("the subset rule was not applied")
+	out, _, _ := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a", "--repos", "acme/app")
+	if !strings.Contains(out, "declare claude_accounts.team-a.allow_data_to = [acme/app]") {
+		t.Fatalf("the command did not reach its write for an account narrower than the profile:\n%s", out)
 	}
-	if after := readFileString(t, path); after != before {
-		t.Errorf("a refused subset check wrote the file:\n%s", after)
-	}
-	backups, err := filepath.Glob(path + ".bak-*")
+	lc, err := localcfg.Parse([]byte(readFileString(t, path)))
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("the config this command wrote is one its own loader refuses: %v", err)
 	}
-	if len(backups) != 0 {
-		t.Errorf("a refused subset check backed the file up: %v", backups)
+	if got := lc.ClaudeAccounts["team-a"].AllowDataTo; !slices.Equal(got, []string{"acme/app"}) {
+		t.Errorf("claude_accounts.team-a.allow_data_to = %v, want [acme/app]", got)
 	}
-}
-
-// accountsAddLocalStaleAccount is a profile that already lists an account
-// covering less than the profile admits: the subset rule's second reader, and
-// the one the command does not touch — the account that fails the rule is not
-// the account being added.
-const accountsAddLocalStaleAccount = `version: 1
-name: aurora
-gcp_project: aurora-gcp
-region: us-east5
-runs_bucket: fugaro-runs-aurora-gcp
-
-claude_accounts:
-  legacy:
-    allow_data_to:
-      - acme/app
-
-profiles:
-  standard:
-    provider: github
-    allow_repos:
-      - acme/app
-      - acme/lib
-    claude_accounts:
-      - legacy
-`
-
-// TestAccountsAddRefusesAPreExistingAccountMissingARepository: the rule reads
-// every account a profile lists, not only the one being added. When the account
-// that fails it is one this command does not touch, the refusal must say so —
-// --repos writes the allow_data_to of the account named on the command line, so
-// offering it here would send the person to widen the wrong account.
-func TestAccountsAddRefusesAPreExistingAccountMissingARepository(t *testing.T) {
-	path := accountsAddFixture(t, accountsAddLocalStaleAccount)
-	before := readFileString(t, path)
-
-	_, _, err := execute(t, "accounts", "add", "team-a", "--repos", "acme/app,acme/lib", "--profile", "standard")
-	if err == nil {
-		t.Fatal("an account that covered less than the profile admits was left in place")
-	}
-	if ExitCode(err) != ExitUserError {
-		t.Errorf("exit %d, want a user error: %v", ExitCode(err), err)
-	}
-	for _, want := range []string{"claude_accounts.legacy", "acme/lib", "not the account this command is adding", "nothing was written"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal does not say %q: %v", want, err)
-		}
-	}
-	if strings.Contains(err.Error(), "--repos") {
-		t.Errorf("the refusal tells the person to pass --repos, which widens the account being added and not the one that failed: %v", err)
-	}
-	if after := readFileString(t, path); after != before {
-		t.Errorf("a refused subset check wrote the file:\n%s", after)
-	}
-}
-
-// accountsAddLocalNoAllowRepos is the profile the subset rule cannot be asked
-// about: it would list an account and it writes no allow_repos of its own, so
-// the repositories it admits are the project's enrollment and no account is
-// required to cover them.
-const accountsAddLocalNoAllowRepos = `version: 1
-name: aurora
-gcp_project: aurora-gcp
-region: us-east5
-runs_bucket: fugaro-runs-aurora-gcp
-
-profiles:
-  standard:
-    provider: github
-`
-
-// accountsAddLocalWildcard is the same profile with the wildcard instead of a
-// list, which leaves the same question undecidable one repository at a time.
-const accountsAddLocalWildcard = `version: 1
-name: aurora
-gcp_project: aurora-gcp
-region: us-east5
-runs_bucket: fugaro-runs-aurora-gcp
-
-profiles:
-  standard:
-    provider: github
-    allow_repos:
-      - "*"
-`
-
-// TestAccountsAddRefusesAProfileTheRuleCannotBeAskedAbout: the subset rule is
-// decided repository by repository, so a profile that lists accounts must write
-// its own exact list (D3, projectpolicy.validProfileAccounts). Both states that
-// make that impossible are refused here, before the file is touched, rather
-// than written and refused by the owner's next publish.
-func TestAccountsAddRefusesAProfileTheRuleCannotBeAskedAbout(t *testing.T) {
-	cases := []struct {
-		name  string
-		local string
-		want  string
-	}{
-		{"no allow_repos", accountsAddLocalNoAllowRepos, "must write its own allow_repos"},
-		{"a wildcard", accountsAddLocalWildcard, "wildcard"},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			path := accountsAddFixture(t, tc.local)
-			before := readFileString(t, path)
-
-			_, _, err := execute(t, "accounts", "add", "team-a", "--repos", "acme/app", "--profile", "standard")
-			if err == nil {
-				t.Fatal("an account was added to a profile the rule cannot be asked about")
-			}
-			if ExitCode(err) != ExitUserError {
-				t.Errorf("exit %d, want a user error: %v", ExitCode(err), err)
-			}
-			for _, want := range []string{tc.want, "profiles.standard", "nothing was written"} {
-				if !strings.Contains(err.Error(), want) {
-					t.Errorf("the refusal does not say %q: %v", want, err)
-				}
-			}
-			if after := readFileString(t, path); after != before {
-				t.Errorf("a refused profile wrote the file:\n%s", after)
-			}
-		})
+	if !slices.Contains(lc.Profiles["standard"].ClaudeAccounts, "team-a") {
+		t.Errorf("the profile does not serve the new account: %v", lc.Profiles["standard"].ClaudeAccounts)
 	}
 }
 
