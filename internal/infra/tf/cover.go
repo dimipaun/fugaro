@@ -2319,6 +2319,13 @@ var credentialsServiceEnv = []string{
 	"FUGARO_VERIFIER_ACCOUNTS", "FUGARO_PERSON_ACCOUNTS",
 	"FUGARO_COORDINATOR_ACCOUNT", "FUGARO_REVIEW_JOB_ACCOUNTS",
 	"FUGARO_LAUNCHER_ACCOUNTS", "FUGARO_SHARED_JOB_ACCOUNTS",
+	// ... and the GitHub App ID the project records for each of its GitHub
+	// repositories (D3813), which credentials.tf renders as a JSON array of
+	// {repo, app_id} rows, only where the table has one. It is not a secret —
+	// the platform hands the same number to a job as FUGARO_GITHUB_APP_ID —
+	// and it is one variable holding every row rather than a member per
+	// repository, so adding a repository is no Terraform change.
+	"FUGARO_GITHUB_APP_IDS",
 	"FUGARO_BUILD_ACCOUNTS",
 	// ... and — only on an installation that runs a resident orchestrator —
 	// the account that class admits (F19, O2): the daemon's own identity, as
