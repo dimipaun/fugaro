@@ -3,7 +3,6 @@ package cli
 import (
 	"fmt"
 	"io"
-	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -684,7 +683,7 @@ const doctorUpdateCommand = "run `fugaro update`"
 func doctorStyle(w io.Writer) report.Style {
 	return report.NewStyle(report.Options{
 		Out:        w,
-		Getenv:     os.Getenv,
+		Getenv:     getenvOS,
 		IsTerminal: writerIsTerminal,
 	})
 }
@@ -808,23 +807,16 @@ type doctorGroup struct {
 // group each: `foo`, `foo-1`, `foo-2` and `foo-managed`, and three rows that
 // all carry `profile-account-covered`, are one line with a count. The detail
 // rows are not lost — --all and --json print every one of them.
-//
-// One check's instances fold together, not one ID shape's: two members are one
-// group only while they word the same finding (doctorShortProblem), so a check
-// that shares a prefix with another and says something else about it — the
-// managed deployer's own grants beside the numbered signers — keeps its own
-// line rather than disappearing into a count that is not about it.
 func doctorCollapse(items []doctorCheck) []doctorGroup {
 	var groups []doctorGroup
 	index := map[string]int{}
 	for _, c := range items {
 		k := doctorSeriesKey(c.ID)
-		key := k + "\x00" + doctorShortProblem(c)
-		if i, ok := index[key]; ok {
+		if i, ok := index[k]; ok {
 			groups[i].items = append(groups[i].items, c)
 			continue
 		}
-		index[key] = len(groups)
+		index[k] = len(groups)
 		groups = append(groups, doctorGroup{key: k, items: []doctorCheck{c}})
 	}
 	return groups
@@ -832,9 +824,19 @@ func doctorCollapse(items []doctorCheck) []doctorGroup {
 
 // doctorSeriesKey is the id a series is collapsed under: its trailing `-<n>` or
 // `-managed` is dropped (foo, foo-1, foo-2 and foo-managed are one series), and
-// every other id is its own key. An ID with no such suffix keys on itself, which
-// is what folds the repeated rows of one check.
+// every other id is its own key. An id with no such suffix keys on itself, which
+// is what folds the repeated rows of one check: doctor emits one
+// profile-account-covered per profile and account, and their sentences name
+// different names.
+//
+// An id with a short form of its own is its own key, whatever suffix it shares:
+// token-signers-managed words the managed deployer's own grants, and folding it
+// into the numbered signers would count it under a sentence about another
+// finding.
 func doctorSeriesKey(id string) string {
+	if _, own := doctorShorts[id]; own {
+		return id
+	}
 	if strings.HasSuffix(id, "-managed") {
 		return strings.TrimSuffix(id, "-managed")
 	}
