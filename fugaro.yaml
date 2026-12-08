@@ -243,7 +243,10 @@ workflows:
           # always-full set -- the module's pins, the selector and the read map -- plus the
           # files a named package cannot stand for: this command and its rerun helper.
           if [ -z "$swwhy" ]; then
-            for f in $(git diff --name-only --no-renames "$base" 2>/dev/null); do
+            changed=$(git diff --name-only --no-renames "$base" 2>/dev/null) || swwhy="the diff against the base could not be read"
+          fi
+          if [ -z "$swwhy" ]; then
+            for f in $changed; do
               case "$f" in
                 go.mod|go.sum|mise.toml|fugaro.yaml|scripts/ci-affected/*|scripts/verify-rerun.sh|internal/ciselect/*|internal/testlabels/*|docs/ci-affected-tests/*)
                   swwhy="$f is a shared file" ;;
