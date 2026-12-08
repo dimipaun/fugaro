@@ -33,15 +33,24 @@ package credsvc
 //     property of one constant and not of a check.
 //   - The key that signs is the bundle's and nothing else. A bundle with no App
 //     key is a refusal and never a fallback to a key the caller may hold.
-//   - The App ID is the caller's, and it is not a secret: the mint route's own
-//     answer (github.go). The service's environment does not hold it — Global
-//     Constraint 12 keeps this service's Terraform member count where it is —
-//     so the person supplies it from the project's own configuration
-//     (`repos.<owner/name>.github_app_id`, localcfg.Repo), which is the same
-//     fact the platform passes to a job as FUGARO_GITHUB_APP_ID. A caller that
-//     names the wrong App ID makes GitHub refuse the JWT and the mint fails; it
-//     cannot make the service sign with another App's key, because the key is
-//     the bundle's.
+//   - The App ID is the project's own record of the repository, and it is not
+//     a secret: the mint route's own answer (github.go). A call MAY name one
+//     and is then minted as it, which is what a caller holding the project's
+//     configuration still does; a call that names none is answered from the
+//     record the installation publishes for its repositories
+//     (Config.RepoAppIDs, read out of FUGARO_GITHUB_APP_IDS), so a machine that
+//     holds no configuration for the repository can still read its Dockerfile.
+//     A caller that names the wrong App ID makes GitHub refuse the JWT and the
+//     mint fails; it cannot make the service sign with another App's key,
+//     because the key is the bundle's.
+//
+// Why an App ID at all, and why the record is a table and not a member per
+// repository: a GitHub App mint is signed AS an App, so the number is not
+// optional to GitHub, and the service's environment holds none — Global
+// Constraint 12 keeps this service's Terraform member count where it is. One
+// variable carrying a table is a deployment fact like FUGARO_JOB_ACCOUNTS,
+// never a member per repository, so adding or removing a repository is not a
+// Terraform change.
 //
 // The route names ONE repository, and the service resolves it through the
 // installation's own inventory: a repository this installation does not hold is
@@ -101,12 +110,16 @@ const GitHubReadPath = "/v1/github/read-token"
 // mint" a property of the route and not a check inside it.
 //
 // AppID is the mint route's own field for the mint route's own reason: it is
-// the one thing the caller supplies to a GitHub App mint and it is not a
-// secret. It is validated to the App ID shape here so a body that could not
-// name an App is refused by this service rather than by GitHub.
+// the one thing a GitHub App mint needs that is not a secret. It is OPTIONAL,
+// and a call that names none is minted as the App ID this project records for
+// the repository (serviceAppID) — the caller then has to record nothing, and a
+// read works from a machine that holds no configuration for the repository at
+// all. A call that names one is minted as that one, exactly as it always was,
+// and it is validated to the App ID shape here so a body that names something
+// that is not an App is refused by this service rather than by GitHub.
 type GitHubReadRequest struct {
 	Repository string `json:"repository"`
-	AppID      string `json:"app_id"`
+	AppID      string `json:"app_id,omitempty"`
 }
 
 // GitHubReadResponse is the read mint's answer: the token, when it expires, and
@@ -150,6 +163,14 @@ var (
 	// ErrGitHubReadBadAppKey is a bundle whose App key is not a private key this
 	// code can sign with.
 	ErrGitHubReadBadAppKey = errors.New("credsvc: the credentials bundle's GitHub App key is not a usable private key")
+	// ErrGitHubReadNoAppID is a repository the project records no GitHub App
+	// ID for, and a call that named none: the mint is signed as an App, so
+	// there is nothing to sign it as. It is the project's own missing fact and
+	// never the call's — the fix is to record it for the repository (its
+	// `github_app_id` in the project's config, which the installation publishes
+	// to this service), which is what makes it a class of its own beside the
+	// bundle's own state.
+	ErrGitHubReadNoAppID = errors.New("credsvc: the project records no GitHub App ID for this repository")
 	// ErrGitHubReadGitHub is GitHub refusing the mint, or the call to it
 	// failing.
 	ErrGitHubReadGitHub = errors.New("credsvc: GitHub did not mint an installation token")
@@ -287,8 +308,12 @@ func readGitHubReadRequest(body []byte) (GitHubReadRequest, error) {
 	if _, _, ok := gitprov.SplitRepo(req.Repository); !ok {
 		return GitHubReadRequest{}, errors.New("the call names no repository (owner/name)")
 	}
-	if !appIDRE.MatchString(req.AppID) {
-		return GitHubReadRequest{}, errors.New("the call carries no GitHub App ID (1 to 20 digits)")
+	// An App ID the call does not name is not a fault any more: the project's
+	// own record answers for it (serviceAppID). One it does name is held to the
+	// shape here, so a call that named something that is not an App is refused
+	// by this service rather than by GitHub.
+	if req.AppID != "" && !appIDRE.MatchString(req.AppID) {
+		return GitHubReadRequest{}, errors.New("the GitHub App ID the call names is not 1 to 20 digits")
 	}
 	return req, nil
 }
@@ -314,6 +339,8 @@ func readGitHubReadRequest(body []byte) (GitHubReadRequest, error) {
 //     (F34): this route has no run.
 //   - the bundle and the App key, failing closed.
 //   - the repository, resolved through the installation's inventory.
+//   - the App the mint is signed as: the one the call named, else the one the
+//     project records for that repository.
 //   - the mint, against api.github.com and no other host.
 //   - the answer, built, audited and handed over in that order (answerGitHubRead).
 func (s *Server) githubRead(ctx context.Context, w http.ResponseWriter, r *http.Request) {
@@ -333,12 +360,12 @@ func (s *Server) githubRead(ctx context.Context, w http.ResponseWriter, r *http.
 		return
 	}
 	if id := r.Header.Get(HeaderRunIdentity); id != "" {
-		s.refuseGitHubRead(ctx, w, caller, "", StatusUnverified, ErrorUnverifiedRunIdentity,
+		s.refuseGitHubRead(ctx, w, caller, "", "", StatusUnverified, ErrorUnverifiedRunIdentity,
 			"this route takes no run identity: it mints for a person, and a caller presenting a run is a call of a shape it does not have")
 		return
 	}
 	if job := r.Header.Get(HeaderRunJob); job != "" {
-		s.refuseGitHubRead(ctx, w, caller, "", StatusUnverified, ErrorUnverifiedRunIdentity,
+		s.refuseGitHubRead(ctx, w, caller, "", "", StatusUnverified, ErrorUnverifiedRunIdentity,
 			"this route takes no run identity: it mints for a person, and a caller naming a job is a call of a shape it does not have")
 		return
 	}
@@ -347,7 +374,7 @@ func (s *Server) githubRead(ctx context.Context, w http.ResponseWriter, r *http.
 		// A body this service will not hold is a refused REQUEST and not an
 		// unavailable service. The read is also what registers the person's own
 		// token with the call's scrub, so nothing below this line can echo it.
-		s.refuseGitHubRead(ctx, w, caller, "", StatusRequestRefused, ErrorRequestRefused, requestRefused+err.Error())
+		s.refuseGitHubRead(ctx, w, caller, "", "", StatusRequestRefused, ErrorRequestRefused, requestRefused+err.Error())
 		return
 	}
 	req, err := readGitHubReadRequest(cl.body)
@@ -355,24 +382,24 @@ func (s *Server) githubRead(ctx context.Context, w http.ResponseWriter, r *http.
 		// The refusal names the field and never what the call sent, and it is
 		// answered before the bundle is read: a request this contract refuses
 		// reads no credential at all.
-		s.refuseGitHubRead(ctx, w, caller, "", StatusRequestRefused, ErrorRequestRefused, requestRefused+err.Error())
+		s.refuseGitHubRead(ctx, w, caller, "", "", StatusRequestRefused, ErrorRequestRefused, requestRefused+err.Error())
 		return
 	}
 	on, which, err := s.cfg.Kills.Stop(ctx, "")
 	if err != nil {
 		// An unreadable switch is not an off switch (budget's own rule), so the
 		// call is refused rather than served.
-		s.refuseGitHubRead(ctx, w, caller, "", StatusUnavailable, ErrorStateUnavailable, "the operator's stop switches could not be read")
+		s.refuseGitHubRead(ctx, w, caller, "", ClassStopped, StatusUnavailable, ErrorStateUnavailable, "the operator's stop switches could not be read")
 		return
 	}
 	if on {
-		s.refuseGitHubRead(ctx, w, caller, "", StatusUnavailable, ErrorStateUnavailable,
+		s.refuseGitHubRead(ctx, w, caller, "", ClassStopped, StatusUnavailable, ErrorStateUnavailable,
 			"the credentials service is stopped by the "+which+" kill switch")
 		return
 	}
 	b, err := s.cfg.Bundles.Load(ctx)
 	if err != nil {
-		s.refuseGitHubRead(ctx, w, caller, "", StatusUnavailable, ErrorStateUnavailable, BundleRefusal(err))
+		s.refuseGitHubRead(ctx, w, caller, "", ClassBundle, StatusUnavailable, ErrorStateUnavailable, BundleRefusal(err))
 		return
 	}
 	key, err := appKey(b)
@@ -386,14 +413,14 @@ func (s *Server) githubRead(ctx context.Context, w http.ResponseWriter, r *http.
 		} else {
 			err = ErrGitHubReadBadAppKey
 		}
-		s.refuseGitHubRead(ctx, w, caller, "", StatusUnavailable, ErrorStateUnavailable, err.Error())
+		s.refuseGitHubRead(ctx, w, caller, "", ClassAppKey, StatusUnavailable, ErrorStateUnavailable, err.Error())
 		return
 	}
 	br, admitted, err := admittedBodyRepo(ctx, s.cfg.Policy, s.cfg.Repos, gitprov.KindGitHub, req.Repository)
 	if err != nil {
 		// A policy that could not be read is the service's own failure and is
 		// answered as unavailable, never as a verdict about the call (R3).
-		s.refuseGitHubRead(ctx, w, caller, "", StatusUnavailable, ErrorStateUnavailable, err.Error())
+		s.refuseGitHubRead(ctx, w, caller, "", ClassPolicy, StatusUnavailable, ErrorStateUnavailable, err.Error())
 		return
 	}
 	if !admitted {
@@ -401,29 +428,63 @@ func (s *Server) githubRead(ctx context.Context, w http.ResponseWriter, r *http.
 		// not a credential: an operator reading it has to know which repository
 		// was asked about — and only while that text is a repository NAME, so
 		// nothing a caller sent that is not one is repeated (readRefusalMessage).
-		s.refuseGitHubRead(ctx, w, caller, "", StatusRequestRefused, ErrorRequestRefused,
+		s.refuseGitHubRead(ctx, w, caller, "", "", StatusRequestRefused, ErrorRequestRefused,
 			readRefusalMessage(ErrGitHubReadUnknownRepository, req.Repository))
 		return
 	}
+	// The App the mint is signed as: the one the call named, else the one this
+	// project records for the repository. The record is read LAST, after the
+	// repository is known to be one this installation serves, so a call naming
+	// no App ID for a repository the installation does not hold is still
+	// refused as the repository it named and never as a missing record.
+	appID := s.serviceAppID(req.AppID, br.slug)
+	if appID == "" {
+		s.refuseGitHubRead(ctx, w, caller, br.slug, ClassAppID, StatusUnavailable, ErrorStateUnavailable, ErrGitHubReadNoAppID.Error())
+		return
+	}
 	token, expires, err := github.MintInstallationToken(ctx, github.Options{
-		Owner: br.owner, Repo: br.name, AppID: req.AppID, PrivateKey: key,
+		Owner: br.owner, Repo: br.name, AppID: appID, PrivateKey: key,
 		HTTP: s.cfg.Client, Now: s.now,
 	}, github.PersonReadTokenPermissions())
 	if err != nil {
-		// The operator gets the class of the failure and, when GitHub answered,
-		// its status -- and never a byte of GitHub's own text: the request that
-		// failed carried the App's JWT, so an upstream that echoed the request
-		// would be putting a bearer credential in this service's log.
+		// The refusal carries the class and, when GitHub answered, the status
+		// it answered with — both as FIELDS of the body and not in its
+		// sentence, because a caller prints the fields and drops the sentence
+		// (the message is written for this operator's log). GitHub's own text
+		// rides in neither: the request that failed carried the App's JWT, so
+		// an upstream that echoed the request would be putting a bearer
+		// credential in this service's log.
 		attrs := []any{"purpose", purpose, "credential", credential, "repository", br.slug}
 		var se *httpjson.StatusError
+		upstream := 0
 		if errors.As(err, &se) {
-			attrs = append(attrs, "status", se.Status)
+			upstream = se.Status
+			attrs = append(attrs, "status", upstream)
 		}
 		s.log.Warn("credsvc: the GitHub read token could not be minted", attrs...)
-		s.refuseGitHubRead(ctx, w, caller, br.slug, StatusUnavailable, ErrorStateUnavailable, ErrGitHubReadGitHub.Error())
+		s.refuseGitHubReadWire(ctx, w, caller, br.slug, StatusUnavailable, WireError{
+			Error:          ErrorStateUnavailable,
+			Class:          ClassUpstream,
+			UpstreamStatus: upstream,
+			Message:        ErrGitHubReadGitHub.Error(),
+		})
 		return
 	}
 	s.answerGitHubRead(ctx, w, caller, br.slug, GitHubReadResponse{Token: token, ExpiresAt: expires, Repository: req.Repository})
+}
+
+// serviceAppID is the GitHub App a read mint for one repository is signed as:
+// the one the call named, else the one the installation records for it
+// (Config.RepoAppIDs, the project's own record of the repository). The empty
+// string is a repository this project records no App for, and the route refuses
+// it by that name rather than minting under another App's number — a mint signed
+// as the wrong App is one GitHub refuses, and one signed as another project's
+// App is a token this installation must never hold.
+func (s *Server) serviceAppID(named, slug string) string {
+	if named != "" {
+		return named
+	}
+	return s.cfg.RepoAppIDs[slug]
 }
 
 // answerGitHubRead builds the read mint's answer, audits the issuance and
@@ -436,12 +497,12 @@ func (s *Server) answerGitHubRead(ctx context.Context, w http.ResponseWriter, ca
 	body, err := json.Marshal(ans)
 	if err != nil {
 		s.log.Error("credsvc: the read mint's answer could not be built", "error", err)
-		s.refuseGitHubRead(ctx, w, caller, repository, StatusUnavailable, ErrorStateUnavailable, readAnswerRefusal)
+		s.refuseGitHubRead(ctx, w, caller, repository, ClassAnswer, StatusUnavailable, ErrorStateUnavailable, readAnswerRefusal)
 		return
 	}
 	if err := s.auditGitHubRead(ctx, caller, repository, StatusOK); err != nil {
 		s.log.Error("credsvc: the read mint's audit line was not written", "error", err)
-		s.refuseGitHubRead(ctx, w, caller, repository, StatusUnavailable, ErrorStateUnavailable, ErrGitHubReadUnaudited.Error())
+		s.refuseGitHubRead(ctx, w, caller, repository, ClassAudit, StatusUnavailable, ErrorStateUnavailable, ErrGitHubReadUnaudited.Error())
 		return
 	}
 	writeReadAnswer(w, body)
@@ -473,11 +534,21 @@ func (s *Server) auditGitHubRead(ctx context.Context, caller, repository, status
 // operator, and the caller's answer is the same whether or not the line lands
 // (D143).
 //
+// class is which of the causes the type does not name produced it (wire.go's
+// constants), and it is empty for the refusals whose type is the whole answer.
+//
 // It is reached only once the caller IS verified — the refusals above that point
 // are answered by refuse alone, with no line.
-func (s *Server) refuseGitHubRead(ctx context.Context, w http.ResponseWriter, caller, repository string, status int, typ, message string) {
-	if err := s.auditGitHubRead(ctx, caller, repository, typ); err != nil {
+func (s *Server) refuseGitHubRead(ctx context.Context, w http.ResponseWriter, caller, repository, class string, status int, typ, message string) {
+	s.refuseGitHubReadWire(ctx, w, caller, repository, status, WireError{Error: typ, Class: class, Message: message})
+}
+
+// refuseGitHubReadWire is refuseGitHubRead over a refusal body built whole, for
+// the one refusal of this route that carries a third field: the status the
+// upstream host answered the mint with.
+func (s *Server) refuseGitHubReadWire(ctx context.Context, w http.ResponseWriter, caller, repository string, status int, e WireError) {
+	if err := s.auditGitHubRead(ctx, caller, repository, e.Error); err != nil {
 		s.log.Error("credsvc: a refused read mint could not be audited", "error", err)
 	}
-	s.refuse(w, status, typ, message)
+	WriteWireError(w, status, e)
 }

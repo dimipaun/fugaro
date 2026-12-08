@@ -424,7 +424,7 @@ func runImageBuildCatalog(cmd *cobra.Command, o imageBuildOptions, env *cloudEnv
 		entryNames[i] = e.Name
 	}
 	plan := buildPlan{
-		Repo: repo, Origin: origin, Entries: entryNames, Kind: kind, Base: base,
+		Repo: repo, Slug: rs.Slug, Origin: origin, Entries: entryNames, Kind: kind, Base: base,
 		Account: gcp.BuildIdentityEmail(lc.GCPProject), Registry: registry, Machine: lc.Build.MachineType,
 		What: catalogBuildBanner(entries, lc.Build.MachineType, gcp.BuildIdentityEmail(lc.GCPProject), registry),
 	}
@@ -497,7 +497,7 @@ func runImageBuildCatalog(cmd *cobra.Command, o imageBuildOptions, env *cloudEnv
 		// this build, and the verdict is spent by the record this build writes
 		// after its submission. It comes before the lease and the copy so that
 		// an entry the gate refused leaves no trace in the bucket.
-		if err := m.admitEntry(ctx, cmd, conds, cat, e, rs.Slug, plan); err != nil {
+		if err := m.admitEntry(ctx, cmd, conds, cat, e, plan); err != nil {
 			if !began {
 				// Nothing of this run has run yet, so there is no account to
 				// end: the refusal is the whole of what the command says

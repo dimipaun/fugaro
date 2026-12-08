@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // The macOS login agent (O9, D1232).
@@ -202,16 +203,122 @@ func launchdDomain() string { return "gui/" + strconv.Itoa(os.Getuid()) }
 
 func launchdTarget(u Unit) string { return launchdDomain() + "/" + u.Name }
 
+// The bounds Reload waits under. They are variables so the tests drive them
+// through a clock of their own and never wait for real; production uses these
+// values.
+var (
+	// launchdPollInterval is how often Reload re-asks launchctl whether the
+	// label has left after a bootout.
+	launchdPollInterval = 200 * time.Millisecond
+	// launchdUnloadTimeout is the longest Reload waits for a booted-out label
+	// to disappear before it gives up and says so.
+	launchdUnloadTimeout = 10 * time.Second
+	// launchdBootstrapRetry is the pause before Reload retries a bootstrap
+	// launchd refused because it still held the label.
+	launchdBootstrapRetry = time.Second
+	// launchdBootstrapTries is how many times Reload retries such a bootstrap.
+	launchdBootstrapTries = 3
+)
+
+// launchdNow and launchdSleep are the clock the waits read, variables so a test
+// replaces them with one that advances on its own.
+var (
+	launchdNow   = time.Now
+	launchdSleep = launchdWait
+)
+
+// launchdRaceExit is the status `launchctl bootstrap` ends with when launchd
+// still holds the label: 5, "Input/output error". It is the one failure a retry
+// cures, because the label is on its way out.
+const launchdRaceExit = 5
+
 // Reload bootstraps the unit, booting out whatever the label was serving first.
 // The bootout's failure is ignored on purpose: a label that is not loaded is
 // the first install's ordinary case, and launchctl's error for it is not this
 // command's to report. The bootstrap is the load, and its failure is.
+//
+// Between the two it waits for the label to actually leave launchd, and it
+// retries a bootstrap that still raced the unload. That wait is the fix for the
+// owner's `fugaro update` of 2026-12-08: `bootout` returns before launchd has
+// finished unloading a running job, so a `bootstrap` sent straight after it
+// failed with "Bootstrap failed: 5: Input/output error", the login unit was
+// never loaded, the update's last step failed and no project was served. Every
+// wait is bounded, and the context stops them at once.
 func (launchd) Reload(ctx context.Context, u Unit) error {
 	_ = runManager(ctx, "launchctl", "bootout", launchdTarget(u))
-	if err := runManager(ctx, "launchctl", "bootstrap", launchdDomain(), u.Path); err != nil {
+	if err := waitLaunchdGone(ctx, u); err != nil {
 		return fmt.Errorf("loading the login unit at %s: %w", u.Path, err)
 	}
-	return nil
+	var err error
+	for tries := 0; ; tries++ {
+		err = runManager(ctx, "launchctl", "bootstrap", launchdDomain(), u.Path)
+		if err == nil {
+			return nil
+		}
+		// A failure that is not the exit-5 race — a plist launchd refuses — is
+		// not retried: no second call cures it.
+		if tries >= launchdBootstrapTries || !launchdRaced(err) {
+			break
+		}
+		if werr := launchdSleep(ctx, launchdBootstrapRetry); werr != nil {
+			err = werr
+			break
+		}
+		if werr := waitLaunchdGone(ctx, u); werr != nil {
+			err = werr
+			break
+		}
+	}
+	return fmt.Errorf("loading the login unit at %s: %w", u.Path, err)
+}
+
+// waitLaunchdGone returns once launchd no longer holds the label, or with an
+// error naming the real cause — the label still loaded — when the bound is up.
+// A print that fails is the label gone, the same ordinary case the bootout
+// ignores, and a context that ends stops the wait at once.
+func waitLaunchdGone(ctx context.Context, u Unit) error {
+	deadline := launchdNow().Add(launchdUnloadTimeout)
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if !launchdHolds(ctx, u) {
+			return nil
+		}
+		if !launchdNow().Before(deadline) {
+			return fmt.Errorf("the login unit is still loaded after %s: run launchctl bootout %s", launchdUnloadTimeout, launchdTarget(u))
+		}
+		if err := launchdSleep(ctx, launchdPollInterval); err != nil {
+			return err
+		}
+	}
+}
+
+// launchdHolds is whether launchd still has the label registered: `launchctl
+// print` succeeds while it does and fails once it is gone. A print that fails
+// for another reason (the tool missing) reads as gone, the safe direction here
+// because the bootstrap that follows reports its own failure.
+func launchdHolds(ctx context.Context, u Unit) bool {
+	return runManager(ctx, "launchctl", "print", launchdTarget(u)) == nil
+}
+
+// launchdRaced is whether a failed bootstrap failed on launchctl's exit-5 race
+// with an unload still finishing.
+func launchdRaced(err error) bool {
+	var e interface{ ExitCode() int }
+	return errors.As(err, &e) && e.ExitCode() == launchdRaceExit
+}
+
+// launchdWait waits for d, or returns as soon as ctx ends.
+func launchdWait(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
 }
 
 // Remove boots the label out: the running daemon stops and the manager stops

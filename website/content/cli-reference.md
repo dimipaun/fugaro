@@ -6329,7 +6329,9 @@ Load work into the orchestrator from one of two documents, never both.
 
 --plan <folder> imports a plan: it reads <folder>/implementation-plan.graph.json
 with fugaro plan's own reader and writes the plan's node (orchestrator <id>/
-plans/<plan>) one work item per node of the graph — the task's id, the plan's
+plans/<plan>) one work item per node of the graph (a contract_change the plan
+describes in no section is the placeholder it raises only when a task needs it,
+and gets no item) — the task's id, the plan's
 name as its spec, <plan>/<task> as its plan task, the graph's edges as its
 dependencies, and a brief that pins the plan's commit and the SHA-256 of the
 task's own section (D2704, D2737). A re-import writes only the items nothing
