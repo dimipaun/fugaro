@@ -85,6 +85,9 @@ func TestOneUnreadableRepositoryIsASkipNotAFailedCycle(t *testing.T) {
 		if rep.Outcome == orchestrator.CycleFailed {
 			t.Fatalf("cycle %d ended %q, and the one repository the read path refuses is not the cycle's failure", i, rep.Outcome)
 		}
+		if rep.Outcome != orchestrator.CycleProgress {
+			t.Fatalf("cycle %d ended %q, and the cycle carried the other repository's item: a project with one unreadable repository is a cycle that still served work", i, rep.Outcome)
+		}
 		if len(rep.UnreadableRepos) != 1 {
 			t.Fatalf("cycle %d reported %d unreadable repositories (%+v), want the one the launcher refused", i, len(rep.UnreadableRepos), rep.UnreadableRepos)
 		}
@@ -132,6 +135,63 @@ func TestOneUnreadableRepositoryIsASkipNotAFailedCycle(t *testing.T) {
 	}
 	if st := h.state(); len(st.Decisions) != 0 {
 		t.Errorf("the breaker asked a person a question over one unreadable repository: %+v", st.Decisions)
+	}
+}
+
+// TestAProjectWhoseEveryRepositoryIsUnreadableStillAsksAPerson is the other
+// edge of the skip, and the one the skip of 2026-12-08 must not lose: a read
+// that fails for EVERY repository of the project is the whole project's fact —
+// the forge is down, the credentials service serves no Bitbucket read, every
+// repository the node names lives on one — and the daemon must reach the
+// breaker's question rather than loop for a day saying it is in flight.
+//
+// What separates the two is what the cycle is left with. One unreadable
+// repository beside a readable one is a cycle that still carried work; the item
+// it could not read is one item's turn. Every repository unreadable is a cycle
+// that started nothing, folded nothing and read nothing, and the attempt each
+// refused launch committed is not work going anywhere: it is the same refusal
+// recorded, which is why the open intent it leaves must not read as in-flight
+// either.
+//
+// Mutation (run, restore): let the unreadable skip answer CycleInFlight with no
+// other work in the cycle — the run below ends after BreakerThreshold+3 cycles
+// with no question asked, which is the outage with the log line.
+func TestAProjectWhoseEveryRepositoryIsUnreadableStillAsksAPerson(t *testing.T) {
+	now := o6Now()
+	item := unreadableRepoItem("wi-1", "owner/repo", now.Add(-time.Minute))
+	h := newHarness(t, o6Node(t, now, item), now, "20261107-120000-aaaa", "20261107-120000-bbbb")
+	h.tick.Breaker = &orchestrator.Breaker{}
+	h.launcher.refuseRepos = map[string]error{
+		"owner/repo": unreadableRefusal("owner/repo", "no github_app_id recorded for it"),
+	}
+	at := now
+	h.tick.Now = func() (time.Time, bool) { return at, true }
+
+	for i := 1; i <= orchestrator.BreakerThreshold+3; i++ {
+		at = now.Add(time.Duration(i) * 2 * orchestrator.ClaimTTL)
+		rep, err := h.tick.Step(context.Background())
+		if err != nil {
+			t.Fatalf("cycle %d ended as %v, and the read path's refusal is the cycle's to skip", i, err)
+		}
+		if rep.Outcome == orchestrator.CycleProgress {
+			t.Fatalf("cycle %d ended %q, and the cycle carried no work: every repository the node names was unreadable", i, rep.Outcome)
+		}
+		// Up to the threshold the cycles are the streak the breaker counts, and
+		// an in-flight reading is the one that would never reach it: nothing is
+		// going, and the only intent the state carries is the refused launch's
+		// own. Past it the question stands and the daemon is paused on it, which
+		// is the reading a breaker-open cycle has always had.
+		if i <= orchestrator.BreakerThreshold && rep.Outcome == orchestrator.CycleInFlight {
+			t.Fatalf("cycle %d ended %q, and nothing was going: the only intent the cycle left is the refused launch's own", i, rep.Outcome)
+		}
+	}
+	got := h.state()
+	if len(got.Decisions) != 1 {
+		t.Fatalf("the node carries %d questions after %d cycles that achieved nothing, want the breaker's one", len(got.Decisions), orchestrator.BreakerThreshold+3)
+	}
+	d := got.Decisions[0]
+	if !strings.HasPrefix(d.ID, orchestrator.BreakerDecisionID+"-") || d.WaitingOn != orchestrator.OnPerson {
+		t.Errorf("the cycles that read no repository left %+v, and what they ask is a person's question", d)
 	}
 }
 

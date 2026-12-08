@@ -567,14 +567,18 @@ type cycle struct {
 // beside them rather than ending the cycle. It answers whether err was that
 // failure at all: anything else is the cycle's own and the caller returns it.
 //
-// It is a skip in the same sense a claim's is (Skipped): the item is not this
-// cycle's to start right now, the cycle is not a cycle that did nothing, and
-// three of them must not reach the breaker's threshold and pause the node over
-// one repository nobody can read. The line the loop logs is one per repository,
-// named with the cause in a few words and never a token (RepoUnavailable).
+// The item is not this cycle's to start right now, and the pass goes on with
+// the items beside it. It is not a claim's skip (Skipped) and it is not counted
+// as one: a claim's skip is another daemon's work going on somewhere, and this
+// is work nobody can read. What the cycle is left with is what outcome decides:
+// one unreadable repository beside a readable one is a cycle that carried the
+// rest, and a cycle whose every repository was unreadable carried nothing at
+// all and reaches the breaker's question like the failed cycle it replaced.
+// The line the loop logs is one per repository, named with the cause in a few
+// words and never a token (RepoUnavailable).
 //
 // A repository this cycle has already recorded adds nothing: one repository
-// whose read failed is one line and one skip, however many of its items the
+// whose read failed is one line and one record, however many of its items the
 // pass reached (repoIsUnreadable is what keeps the later ones off the launcher).
 func (c *cycle) skipUnreadableRepo(err error) bool {
 	var unreadable *RepoUnavailable
@@ -588,9 +592,37 @@ func (c *cycle) skipUnreadableRepo(err error) bool {
 		return true
 	}
 	c.unreadable[unreadable.Repo] = true
-	c.rep.Skipped++
 	c.rep.UnreadableRepos = append(c.rep.UnreadableRepos, *unreadable)
 	return true
+}
+
+// openIntentElsewhere answers whether the state holds an attempt that has not
+// reported for an item outside the repositories this cycle could not read. An
+// intent of one of those is the record of the launch this cycle refused — the
+// intent is committed before the launch is made (Starter.begin), so a refused
+// launch leaves one behind — and it is not work going anywhere: every cycle
+// that meets it leaves the same refusal, and read as in-flight it would hold a
+// project whose every repository is unreadable at "in flight" for as long as
+// the outage lasts, with no question ever asked (outcome).
+//
+// An intent outside them is in flight as it always was: it belongs to a
+// repository whose configuration was read, and a run may be going on it. A
+// cycle that read every repository it met is the plain reading of the state,
+// which is what this is outside one.
+func (c *cycle) openIntentElsewhere(s State) bool {
+	if len(c.unreadable) == 0 {
+		return hasOpenIntent(s)
+	}
+	for _, it := range s.Intents {
+		if it.Outcome != "" {
+			continue
+		}
+		if w, ok := s.Item(IntentItem(it.ID)); ok && c.unreadable[w.Repo] {
+			continue
+		}
+		return true
+	}
+	return false
 }
 
 // repoIsUnreadable answers whether the action's own repository is one this
@@ -1982,13 +2014,18 @@ func (c *cycle) resume(ctx context.Context) error {
 // is a call is read by what the call came to: a call that failed or answered
 // nothing is what the breaker counts (G10), and a cycle that also folded a run
 // is progress whatever the call beside it came to.
+//
+// A repository whose own configuration could not be read is the case nothing
+// above covers: a cycle that carried the project's other repositories is
+// progress, and one whose every repository was unreadable has nothing going and
+// counts toward the breaker as the failed cycle it replaced (openIntentElsewhere).
 func (c *cycle) outcome() CycleOutcome {
 	switch {
 	case c.rep.Folded > 0 || c.rep.Carried > 0 || c.rep.Triaged > 0 || c.rep.Escalated > 0 || c.rep.Stalled > 0 || c.rep.Decided > 0 || c.rep.Merged > 0 || c.rep.Blocked > 0 || c.rep.Resumed > 0 || c.rep.Closed > 0:
 		return CycleProgress
 	case c.rep.DecideOutcome != "":
 		return c.rep.DecideOutcome
-	case c.anyNode(func(s State) bool { return hasOpenIntent(s) || hasReviewWait(s) }) || c.rep.Waited > 0 || c.rep.Skipped > 0:
+	case c.anyNode(func(s State) bool { return c.openIntentElsewhere(s) || hasReviewWait(s) }) || c.rep.Waited > 0 || c.rep.Skipped > 0:
 		return CycleInFlight
 	}
 	return CycleEmpty
