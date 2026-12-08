@@ -1141,6 +1141,51 @@ func TestCredentialsServiceConfigReadsARepositoryRow(t *testing.T) {
 	}
 }
 
+// TestCredentialsServiceConfigSpellsTheProjectForAConvergedInstallation: the
+// job model's switch, run to its end (J5c), leaves an installation with no
+// per-repository job, no shared project job and no review job -- the document
+// names its repositories alone. Nothing is then left to derive the profile-job
+// class's project from, so the configuration must SPELL it (Config.GCPProject)
+// or the service refuses to start the one class that serves a switched
+// installation's runs, and the ticket route refuses every ask a run of it
+// makes.
+//
+// Both halves of that wiring are the CLI's to hold, and both are here: the
+// environment builds, and the project it carries is the deployment's own
+// FUGARO_GCP_PROJECT. Mutation (verified, run and restored): dropping
+// GCPProject from the AuthConfig literal in credentialsServiceConfig fails this
+// test on the build, the converged configuration refused as a service with no
+// job account of any class; dropping it from the returned credsvc.Config fails
+// on the project the test reads back, which is the line the ticket route's
+// domain check reads.
+func TestCredentialsServiceConfigSpellsTheProjectForAConvergedInstallation(t *testing.T) {
+	for _, n := range credentialsServiceEnvNames {
+		t.Setenv(n, credentialsServeEnv[n])
+	}
+	// The converged state (J5c): every account class is empty -- the document
+	// names its repositories and no job -- so the project is the only thing
+	// left that says where the installation's accounts live.
+	t.Setenv(envJobAccounts, `[{"provider":"github","repo":"acme/webapp"}]`)
+	for _, n := range []string{envVerifierAccounts, envReviewJobAccounts, envSharedJobAccounts, envPersonAccounts} {
+		t.Setenv(n, "")
+	}
+	fakeCredentialsService(t)
+
+	cfg, err := credentialsServiceConfig(context.Background(), os.Getenv, io.Discard)
+	if err != nil {
+		t.Fatalf("credentialsServiceConfig for a converged installation: %v (its job tables are empty by design, so the project the deployment spells is the profile-job class's only source)", err)
+	}
+	if cfg.GCPProject != credentialsServeEnv[envGCPProject] {
+		t.Errorf("cfg.GCPProject = %q, want %q: the profile-job project is the deployment's own %s", cfg.GCPProject, credentialsServeEnv[envGCPProject], envGCPProject)
+	}
+	if len(cfg.JobAccounts) != 0 || len(cfg.SharedAccounts) != 0 || len(cfg.ReviewAccounts) != 0 {
+		t.Errorf("the converged installation holds account rows (%d job, %d shared, %d review), want none", len(cfg.JobAccounts), len(cfg.SharedAccounts), len(cfg.ReviewAccounts))
+	}
+	if _, err := credsvc.NewServer(cfg); err != nil {
+		t.Fatalf("NewServer refused a converged installation's configuration: %v", err)
+	}
+}
+
 // fakeCredentialsService replaces the two constructors that would need
 // Application Default Credentials with ones that build nothing: the token
 // source is never asked for a token (nothing in the configuration reads the
