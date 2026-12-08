@@ -210,6 +210,12 @@ func (br Brief) String() string {
 			fmt.Fprintf(&b, "    its approval was spent at %s, so the next attempt needs a new one\n",
 				w.SpentApprovalAt.Format(time.RFC3339))
 		}
+		if w.Hold {
+			// An item can be queued and approved and still start nothing, and
+			// the hold is the whole of why: a phase read next to a standing
+			// approval is otherwise a launch a reader expects.
+			b.WriteString("    held: no launch until the hold is cleared\n")
+		}
 		if w.RunID != "" {
 			fmt.Fprintf(&b, "    run %s\n", safe(w.RunID))
 		}

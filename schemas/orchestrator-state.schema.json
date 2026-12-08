@@ -184,6 +184,10 @@
           "type": "boolean",
           "description": "Set on an item the daemon wrote for a run already in flight when it took the id over (D2702). The daemon's alone to write, and bookkeeping: it says how the item entered the node rather than what the work is, so it moves no digest. The ladder skips every rung that merges for such an item until a person approves it."
         },
+        "hold": {
+          "type": "boolean",
+          "description": "The pause a session puts on one item, set and cleared through the item's own upsert. While it stands the daemon's launch selection skips the item, so nothing new starts for it, and clearing it lets the approval already standing start the work. Bookkeeping like `adopted`: it moves no digest, so holding an approved item revokes nothing and releasing it needs no new approval. It moves no phase and touches no run in flight."
+        },
         "escalation": {
           "$ref": "#/$defs/escalation",
           "description": "The ladder's ledger on this item, absent until the ladder first acts on it. The daemon's alone to write, and bookkeeping: a rung change leaves a standing approval where it is."

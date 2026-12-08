@@ -1,0 +1,346 @@
+package orchestrator_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/santhosh-tekuri/jsonschema/v6"
+
+	"github.com/dimipaun/fugaro/internal/orchestrator"
+)
+
+// TestASessionCancelsAnItemNothingIsRunning is the stop direction a session
+// was missing: an item that is queued, failed or blocked — work nothing is
+// doing — goes to cancelled with the reason it was stopped for, carried by a
+// person or by the session acting for one, and the same write leaves no
+// approval standing for a later tick to launch from.
+//
+// Mutation: drop mayActForAPerson from applyCancel and the decision agent below
+// stops a plan's work; drop the phase switch and an item a run is in flight for
+// is cancelled out from under its run.
+func TestASessionCancelsAnItemNothingIsRunning(t *testing.T) {
+	now := time.Date(2026, 12, 8, 9, 0, 0, 0, time.UTC)
+	const reason = "stale since 2026-11-14: nothing has run for it"
+
+	for _, tc := range []struct {
+		name  string
+		phase orchestrator.Phase
+	}{
+		{"a queued item", orchestrator.PhaseQueued},
+		{"a failed item", orchestrator.PhaseFailed},
+		{"a blocked item", orchestrator.PhaseBlocked},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := stateWithAnItemAt(t, tc.phase, now)
+			for _, who := range []struct {
+				name  string
+				class orchestrator.Class
+				actor string
+			}{
+				{"the person", orchestrator.Person, "owner"},
+				{"a session for them", orchestrator.Session, "session:20261208-090000-abcd"},
+			} {
+				next := mustApply(t, s, who.class, who.actor, now, cancelOp("wi-1", reason))
+				w, ok := next.Item("wi-1")
+				if !ok {
+					t.Fatalf("%s cancelled the item out of the list, and cancelling is not archiving", who.name)
+				}
+				if w.Phase != orchestrator.PhaseCancelled {
+					t.Fatalf("%s cancelling a %s item left it %s", who.name, tc.phase, w.Phase)
+				}
+				if w.Note != reason {
+					t.Errorf("the cancelled item carries the note %q, want the reason %q", w.Note, reason)
+				}
+				if w.Approved != nil {
+					t.Error("the cancelled item still carries an approval, and a finished item with one is a launch a later tick could make")
+				}
+			}
+		})
+	}
+}
+
+// TestCancelStopsNothingThatIsRunningOrAlreadyOver is the other half of the
+// fence: an item a run is in flight for is refused by name — the run is what to
+// stop, and `fugaro cancel` stops it — and an item already done or cancelled is
+// refused because there is nothing left to stop. Nothing is written either way.
+//
+// Mutation: let a running item through and the daemon's own outcome for the run
+// lands on an item the session cancelled; drop the Done case and a cancelled
+// item is cancelled again.
+func TestCancelStopsNothingThatIsRunningOrAlreadyOver(t *testing.T) {
+	now := time.Date(2026, 12, 8, 9, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name  string
+		phase orchestrator.Phase
+		says  string
+	}{
+		{"a running item", orchestrator.PhaseRunning, "fugaro cancel"},
+		{"an item in review", orchestrator.PhaseReview, "fugaro cancel"},
+		{"a done item", orchestrator.PhaseDone, "already done"},
+		{"a cancelled item", orchestrator.PhaseCancelled, "already cancelled"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := stateWithAnItemAt(t, tc.phase, now)
+			before, _ := s.Item("wi-1")
+			_, err := applyAs(t, s, orchestrator.Session, "session:20261208-090000-abcd", now,
+				cancelOp("wi-1", "stale since 2026-11-14"))
+			if !errors.Is(err, orchestrator.ErrInvalid) {
+				t.Fatalf("cancelling %s: err = %v, want %v", tc.name, err, orchestrator.ErrInvalid)
+			}
+			if !strings.Contains(err.Error(), tc.says) {
+				t.Errorf("the refusal is %q, and it does not say %q", err, tc.says)
+			}
+			if after, _ := s.Item("wi-1"); after.Phase != before.Phase || after.Note != before.Note {
+				t.Errorf("the refused cancel still wrote: %+v", after)
+			}
+		})
+	}
+
+	// The classes that act with nobody watching are refused, which is what
+	// stops an agent's own proposal from becoming a stop: the decision agent
+	// proposes and the daemon moves phases through the upsert it already has.
+	for _, class := range []orchestrator.Class{orchestrator.DecisionAgent, orchestrator.Daemon} {
+		s := stateWithAnItemAt(t, orchestrator.PhaseQueued, now)
+		if _, err := applyAs(t, s, class, "orchestrator-a", now, cancelOp("wi-1", "stale")); !errors.Is(err, orchestrator.ErrActorNotAllowed) {
+			t.Fatalf("a %s actor stopped a queued item: err = %v, want %v", class, err, orchestrator.ErrActorNotAllowed)
+		}
+	}
+
+	// An op that names no item there, or carries no reason, is refused before
+	// anything is touched: a cancel with no reason is a stop nobody can read.
+	// The reason is required the way an archive's outcome is, and no further.
+	s := stateWithAnItemAt(t, orchestrator.PhaseQueued, now)
+	if _, err := applyAs(t, s, orchestrator.Session, "session:20261208-090000-abcd", now, cancelOp("wi-404", "stale")); !errors.Is(err, orchestrator.ErrNotFound) {
+		t.Errorf("cancelling an item that is not there: err = %v, want %v", err, orchestrator.ErrNotFound)
+	}
+	if _, err := applyAs(t, s, orchestrator.Session, "session:20261208-090000-abcd", now, cancelOp("wi-1", "")); !errors.Is(err, orchestrator.ErrInvalid) {
+		t.Errorf("cancelling with no reason: err = %v, want %v", err, orchestrator.ErrInvalid)
+	}
+}
+
+// TestACancelledItemArchivesWithDependentsFirst is the whole path the owner
+// needed: cancelling stops the item where it stands, and the archive that
+// already exists takes it out of the work list — after whatever still names it,
+// because the fence archivable keeps is not loosened for a cancelled item.
+//
+// Mutation: make applyCancel drop the item from the list itself and the archive
+// op's own rules stop mattering; loosen archivable for cancelled and the
+// dependent below is stranded on a reference nothing resolves.
+func TestACancelledItemArchivesWithDependentsFirst(t *testing.T) {
+	now := time.Date(2026, 12, 8, 9, 0, 0, 0, time.UTC)
+	s := stateWithAQueuedItem(t, now)
+	s = mustApply(t, s, orchestrator.Session, "session:20261208-090000-abcd", now,
+		upsertOp("wi-2", func(o *orchestrator.WorkItemOp) {
+			o.Title = ptr("retire the old node")
+			o.Repo = ptr("owner/repo")
+			o.Recipe = ptr("standard")
+			o.RigorTier = ptr("medium")
+			o.Brief = ptr("Once wi-1 has landed, the old node goes.")
+			o.DependsOn = &[]string{"wi-1"}
+		}))
+	s = mustApply(t, s, orchestrator.Session, "session:20261208-090000-abcd", now,
+		cancelOp("wi-1", "the plan was dropped"), cancelOp("wi-2", "the plan was dropped"))
+
+	// The dependent is still in the list, so the cancelled item does not leave
+	// yet: what names it has to go first.
+	_, err := applyAs(t, s, orchestrator.Session, "session:20261208-090000-abcd", now,
+		archiveOp("wi-1", "cancelled: the plan was dropped"))
+	if !errors.Is(err, orchestrator.ErrInvalid) || !strings.Contains(err.Error(), "wi-2") {
+		t.Fatalf("archiving a cancelled item a live dependent still names: err = %v", err)
+	}
+
+	s = mustApply(t, s, orchestrator.Session, "session:20261208-090000-abcd", now,
+		archiveOp("wi-2", "cancelled: the plan was dropped"))
+	s = mustApply(t, s, orchestrator.Session, "session:20261208-090000-abcd", now,
+		archiveOp("wi-1", "cancelled: the plan was dropped"))
+	if len(s.WorkItems) != 0 {
+		t.Fatalf("%d item(s) are left in the work list: %+v", len(s.WorkItems), s.WorkItems)
+	}
+	if len(s.Archived) != 2 {
+		t.Fatalf("the archived list carries %d item(s): %+v", len(s.Archived), s.Archived)
+	}
+	for _, a := range s.Archived {
+		if !strings.Contains(a.Outcome, "the plan was dropped") {
+			t.Errorf("%s was archived with %q, and a person reads how the work ended there", a.ID, a.Outcome)
+		}
+	}
+}
+
+// TestAHoldSkipsTheItemAndReleasingItRestoresTheLaunch is the pause: the hold
+// is a field of the item's own declaration, so a session sets it and clears it
+// through the upsert it already sends, and nothing else about the item moves —
+// the phase stays where the loop left it, the spec digest does not move, and
+// the approval the person gave still stands. A plan of the daemon's starts
+// nothing for a held item, and the very next plan after the release starts the
+// work under that same approval.
+//
+// Mutation: drop the Hold check from nextAttempt and the daemon launches what a
+// session paused; digest Hold and the release costs the person a new approval.
+func TestAHoldSkipsTheItemAndReleasingItRestoresTheLaunch(t *testing.T) {
+	now := o6Now()
+	approvedAt := now.Add(-time.Hour)
+	s := o6Node(t, now, o6Item("wi-1", orchestrator.PhaseQueued, approvedAt))
+	if got := orchestrator.Plan(s, orchestrator.RunView{}, o6Caps(), now); len(got) != 1 {
+		t.Fatalf("an approved, unheld item plans %d action(s), want one: %+v", len(got), got)
+	}
+	digest := orchestrator.SpecDigest(s.WorkItems[0])
+
+	held := mustApply(t, s, orchestrator.Session, "session:20261208-090000-abcd", now, holdOp("wi-1", true))
+	if !held.WorkItems[0].Hold {
+		t.Fatal("the session's hold did not land")
+	}
+	if got := orchestrator.Plan(held, orchestrator.RunView{}, o6Caps(), now); len(got) != 0 {
+		t.Fatalf("the plan starts work for an item a session held: %+v", got)
+	}
+	w := held.WorkItems[0]
+	if w.Phase != orchestrator.PhaseQueued {
+		t.Errorf("holding moved the phase to %s, and a hold is not a phase", w.Phase)
+	}
+	if w.Approved == nil {
+		t.Fatal("holding dropped the approval, and a hold is not an edit")
+	}
+	if got := orchestrator.SpecDigest(w); got != digest {
+		t.Errorf("holding moved the spec digest to %s, and an approval covers the digest it was given on", got)
+	}
+	if brief := orchestrator.Summarize(held); !strings.Contains(brief, "held") {
+		t.Errorf("the summary does not say the item is held:\n%s", brief)
+	}
+
+	released := mustApply(t, held, orchestrator.Person, "owner", now, holdOp("wi-1", false))
+	if released.WorkItems[0].Hold {
+		t.Fatal("the release did not clear the hold")
+	}
+	action := onlyAction(t, orchestrator.Plan(released, orchestrator.RunView{}, o6Caps(), now))
+	if action.Kind != orchestrator.ActionLaunch || action.ItemID != "wi-1" {
+		t.Fatalf("the release planned %+v, and the launch the approval already covers is what comes back", action)
+	}
+	if released.WorkItems[0].Approved == nil {
+		t.Fatal("the release lost the approval, and releasing a hold needs no new one")
+	}
+	if brief := orchestrator.Summarize(released); strings.Contains(brief, "held:") {
+		t.Errorf("the summary still prints a released item as held:\n%s", brief)
+	}
+}
+
+// TestAHoldNeverTouchesARunInFlight: a hold stops what would start, and a run
+// that is already going is left alone — the recovery that re-issues an attempt
+// nothing has reported still plans it, because the alternative is an attempt
+// nothing will ever report on.
+//
+// Mutation: gate the recovery on Hold as well and a held item's run is
+// abandoned with its intent open forever.
+func TestAHoldNeverTouchesARunInFlight(t *testing.T) {
+	now := o6Now()
+	approvedAt := now.Add(-time.Hour)
+	runID := "20261208-090000-abcd"
+	w, it := o6OpenItem("wi-1", runID, approvedAt, now.Add(-time.Hour))
+	s := o6Node(t, now, w)
+	s.Intents = []orchestrator.Intent{it}
+	if got := orchestrator.Plan(s, orchestrator.RunView{}, o6Caps(), now); len(got) != 1 {
+		t.Fatalf("an attempt nothing has reported plans %d action(s), want one: %+v", len(got), got)
+	}
+
+	held := mustApply(t, s, orchestrator.Session, "session:20261208-090000-abcd", now, holdOp("wi-1", true))
+	if got := orchestrator.Plan(held, orchestrator.RunView{}, o6Caps(), now); len(got) != 1 {
+		t.Fatalf("holding an item abandoned the attempt already committed for it: %+v", got)
+	}
+	if held.WorkItems[0].Phase != orchestrator.PhaseRunning {
+		t.Errorf("holding moved a running item to %s, and a hold never touches a run in flight", held.WorkItems[0].Phase)
+	}
+}
+
+// TestTheSchemasReadTheCancelOpAndTheHold (G1 at the wire): the two shapes a
+// session sends are the ones the published documents describe — the cancel op
+// with its id and reason, the hold flag on the upsert — and the shapes that
+// mean nothing are refused there as well as in Apply, so a caller that
+// validates first is not told to send something the fence then refuses.
+//
+// Mutation: leave the op out of the schema's oneOf and a validating client
+// cannot send a cancel at all; drop the reason's minLength and an empty reason
+// is a document the schema reads and Apply refuses.
+func TestTheSchemasReadTheCancelOpAndTheHold(t *testing.T) {
+	stateSch := compileSchema(t, "../../schemas/orchestrator-state.schema.json")
+	patchSch := compileSchema(t, "../../schemas/orchestrator-patch.schema.json")
+	validates := func(sch *jsonschema.Schema, raw []byte) error {
+		t.Helper()
+		doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sch.Validate(doc)
+	}
+	patch := func(ops ...any) []byte {
+		t.Helper()
+		raw, err := json.Marshal(map[string]any{"base_rev": 7, "ops": ops})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return raw
+	}
+
+	for _, tc := range []struct {
+		name string
+		raw  []byte
+		ok   bool
+	}{
+		{"a cancel with a reason", patch(map[string]any{"op": "work_item_cancel",
+			"cancel": map[string]any{"id": "wi-1", "reason": "stale since 2026-11-14"}}), true},
+		{"a cancel with no reason", patch(map[string]any{"op": "work_item_cancel",
+			"cancel": map[string]any{"id": "wi-1"}}), false},
+		{"a cancel with an empty reason", patch(map[string]any{"op": "work_item_cancel",
+			"cancel": map[string]any{"id": "wi-1", "reason": ""}}), false},
+		{"a cancel whose id is not a name", patch(map[string]any{"op": "work_item_cancel",
+			"cancel": map[string]any{"id": "wi 1", "reason": "stale"}}), false},
+		{"a cancel carrying the archive's payload", patch(map[string]any{"op": "work_item_cancel",
+			"archive": map[string]any{"id": "wi-1", "outcome": "stale"}}), false},
+		{"an upsert holding an item", patch(map[string]any{"op": "work_item_upsert",
+			"work_item": map[string]any{"id": "wi-1", "hold": true}}), true},
+		{"an upsert releasing one", patch(map[string]any{"op": "work_item_upsert",
+			"work_item": map[string]any{"id": "wi-1", "hold": false}}), true},
+		{"an upsert whose hold is not a flag", patch(map[string]any{"op": "work_item_upsert",
+			"work_item": map[string]any{"id": "wi-1", "hold": "yes"}}), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := validates(patchSch, tc.raw); (err == nil) != tc.ok {
+				t.Errorf("the patch schema reads %s as ok=%v, want %v (err = %v)", tc.name, err == nil, tc.ok, err)
+			}
+		})
+	}
+
+	// The state document carries the hold as an optional field of an item, and
+	// a document that predates it is one this release still reads: the item
+	// below is the fixture's, with nothing added.
+	s := mustDecode(t, readFixture(t), true)
+	raw, err := orchestrator.EncodeState(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := validates(stateSch, raw); err != nil {
+		t.Fatalf("a state without a hold is refused: %v", err)
+	}
+	held := s.Clone()
+	held.WorkItems[0].Hold = true
+	heldRaw, err := orchestrator.EncodeState(held)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := validates(stateSch, heldRaw); err != nil {
+		t.Fatalf("a state with a held item is refused: %v", err)
+	}
+}
+
+func cancelOp(id, reason string) orchestrator.Op {
+	return orchestrator.Op{Op: orchestrator.OpWorkItemCancel, Cancel: &orchestrator.CancelOp{ID: id, Reason: reason}}
+}
+
+func archiveOp(id, outcome string) orchestrator.Op {
+	return orchestrator.Op{Op: orchestrator.OpWorkItemArchive, Archive: &orchestrator.ArchiveOp{ID: id, Outcome: outcome}}
+}
+
+func holdOp(id string, hold bool) orchestrator.Op {
+	return upsertOp(id, func(o *orchestrator.WorkItemOp) { o.Hold = &hold })
+}

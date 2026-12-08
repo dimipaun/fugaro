@@ -49,6 +49,7 @@ const (
 	OpWorkItemUpsert  OpKind = "work_item_upsert"
 	OpWorkItemApprove OpKind = "work_item_approve"
 	OpPlanApprove     OpKind = "plan_approve"
+	OpWorkItemCancel  OpKind = "work_item_cancel"
 	OpWorkItemArchive OpKind = "work_item_archive"
 	OpDecisionAdd     OpKind = "decision_add"
 	OpDecisionResolve OpKind = "decision_resolve"
@@ -60,11 +61,11 @@ const (
 
 // OpKinds is the whole vocabulary.
 var OpKinds = []OpKind{
-	OpWorkItemUpsert, OpWorkItemApprove, OpPlanApprove, OpWorkItemArchive,
+	OpWorkItemUpsert, OpWorkItemApprove, OpPlanApprove, OpWorkItemCancel, OpWorkItemArchive,
 	OpDecisionAdd, OpDecisionResolve, OpFactSet, OpFactDelete, OpGoalSet, OpCompact,
 }
 
-// Known reports whether k is one of the ten ops.
+// Known reports whether k is one of the eleven ops.
 func (k OpKind) Known() bool {
 	for _, o := range OpKinds {
 		if o == k {
@@ -83,6 +84,7 @@ type Op struct {
 	WorkItem    *WorkItemOp    `json:"work_item,omitempty"`
 	Approve     *ApproveOp     `json:"approve,omitempty"`
 	PlanApprove *PlanApproveOp `json:"plan_approve,omitempty"`
+	Cancel      *CancelOp      `json:"cancel,omitempty"`
 	Archive     *ArchiveOp     `json:"archive,omitempty"`
 	Decision    *DecisionOp    `json:"decision,omitempty"`
 	Resolve     *ResolveOp     `json:"resolve,omitempty"`
@@ -110,6 +112,13 @@ type WorkItemOp struct {
 	// so writing one is an edit and an edit revokes a standing approval.
 	BodySHA256 *string `json:"body_sha256,omitempty"`
 	PlanTask   *string `json:"plan_task,omitempty"`
+	// Hold is the pause a session puts on one item: while it stands the daemon's
+	// launch selection skips the item, and clearing it lets the work go on. It is
+	// not digested — it is bookkeeping, like the phase — so holding an approved
+	// item does not revoke the approval and releasing it needs no new one. It is
+	// the session's own field rather than the daemon's: pausing and resuming one
+	// item is what a person's session does, and it moves no phase.
+	Hold *bool `json:"hold,omitempty"`
 
 	Phase           *Phase      `json:"phase,omitempty"`
 	RunID           *string     `json:"run_id,omitempty"`
@@ -158,6 +167,14 @@ type ApproveOp struct {
 type ArchiveOp struct {
 	ID      string `json:"id"`
 	Outcome string `json:"outcome"`
+}
+
+// CancelOp stops one work item that nothing is running: the item moves to
+// cancelled with the reason it was stopped for, and a later archive takes it
+// out of the work list like any other finished item.
+type CancelOp struct {
+	ID     string `json:"id"`
+	Reason string `json:"reason"`
 }
 
 // DecisionOp raises a question and names the class that has to answer it.
@@ -266,6 +283,8 @@ func applyOp(s *State, op Op, a Actor) error {
 		return applyApprove(s, *op.Approve, a)
 	case OpPlanApprove:
 		return applyPlanApprove(s, *op.PlanApprove, a)
+	case OpWorkItemCancel:
+		return applyCancel(s, *op.Cancel, a)
 	case OpWorkItemArchive:
 		return applyArchive(s, *op.Archive, a)
 	case OpDecisionAdd:
@@ -369,6 +388,12 @@ func applyUpsert(s *State, op WorkItemOp, a Actor) error {
 	}
 	if op.DependsOn != nil {
 		w.DependsOn = copyOf(*op.DependsOn)
+	}
+	if op.Hold != nil {
+		// The pause is a session's, like the declaration beside it: it is not
+		// digested, so setting or clearing it leaves an approval where it is,
+		// and it is not a phase, so it moves the item nowhere.
+		w.Hold = *op.Hold
 	}
 
 	if SpecDigest(w) != before {
@@ -588,6 +613,53 @@ func applyApprove(s *State, op ApproveOp, a Actor) error {
 	// off the intents stamped with its own At (AttemptsUnder) and not off the
 	// item's count, which runs on.
 	s.WorkItems[i].SpentApprovalAt = nil
+	return nil
+}
+
+// applyCancel stops an item nothing is running: queued, failed or blocked —
+// the moves CanMoveTo already allows into cancelled — land as cancelled with
+// the reason they were stopped for, recorded where an archive's outcome goes,
+// and a later work_item_archive takes the item out of the work list.
+//
+// It is the stop direction only, like applyArchive: it starts nothing, requeues
+// nothing and revokes nothing a person approved. An item a run is in flight for
+// is refused by name rather than cancelled under the run — the run is the thing
+// to stop, and `fugaro cancel` stops it — and an item already finished is
+// refused because there is nothing left to stop. A session lands it for the
+// person whose credentials it holds; the decision agent may not, for the same
+// reason it decides nothing: it proposes.
+//
+// The phase write is why this is an op of its own rather than an upsert: a
+// session may not set a phase (applyUpsert), and a stop that can only be typed
+// by a person at a terminal is a stop nobody can make from the session where
+// the stale item was found.
+func applyCancel(s *State, op CancelOp, a Actor) error {
+	if !mayActForAPerson(a.Class) {
+		return fmt.Errorf("%w: a %s may not cancel a work item", ErrActorNotAllowed, a.Class)
+	}
+	i, ok := s.indexOf(op.ID)
+	if !ok {
+		return fmt.Errorf("%w: no work item %q", ErrNotFound, safetext.OneLine(op.ID))
+	}
+	reason := cleanLine(op.Reason, MaxOutcomeRunes)
+	if reason == "" {
+		return fmt.Errorf("%w: a cancelled work item carries why it was stopped", ErrInvalid)
+	}
+	w := s.WorkItems[i]
+	switch w.Phase {
+	case PhaseQueued, PhaseFailed, PhaseBlocked:
+	case PhaseRunning, PhaseReview:
+		return fmt.Errorf("%w: %q is %s and a run is in flight: stop the run with `fugaro cancel`", ErrInvalid, safetext.OneLine(w.ID), w.Phase)
+	default:
+		return fmt.Errorf("%w: %q is already %s, and there is nothing to stop", ErrInvalid, safetext.OneLine(w.ID), w.Phase)
+	}
+	// A cancelled item may go, and an approval left standing would be one
+	// nextAttempt could still launch under: the same clearing the daemon's own
+	// phase write to a Done phase does (applyUpsert).
+	w.Phase = PhaseCancelled
+	w.Approved = nil
+	w.Note = reason
+	s.WorkItems[i] = w
 	return nil
 }
 

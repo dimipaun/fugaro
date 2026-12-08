@@ -253,7 +253,17 @@ func ladderCoveredDigest(s State, w WorkItem, at time.Time) (Digest, bool) {
 // nil for a caller that holds no such reading: an item depending on another
 // orchestrator's work then waits, which is the direction a plan that cannot see
 // the far end fails in.
+//
+// A held item is skipped here and nowhere else: the hold is the pause a session
+// puts on one item (WorkItem.Hold), and a plan that launched under it would be
+// launching exactly what the pause is for. Nothing else about the item changes
+// — the approval keeps standing, the phase stays where the loop left it — so
+// clearing the hold is the whole of releasing it, and the very next tick plans
+// the same attempt it would have planned before.
 func nextAttempt(s State, other crossPhases, w WorkItem) (Action, bool) {
+	if w.Hold {
+		return Action{}, false
+	}
 	approval := w.Approved
 	if approval == nil || !startable(w.Phase) {
 		return Action{}, false

@@ -435,6 +435,15 @@ type WorkItem struct {
 	// (AttemptsUnder), which the caps count from too.
 	Attempts int    `json:"attempts"`
 	Note     string `json:"note,omitempty"`
+	// Hold is the pause a session puts on one item: while it stands the daemon's
+	// launch selection skips the item (nextAttempt), so nothing new starts for it,
+	// and clearing it lets the approval already standing start the work. It is
+	// bookkeeping and not part of the spec — holding an approved item does not
+	// revoke the approval, and releasing it needs no new one — and it is the
+	// declaration's side of the fence: a session writes it through
+	// work_item_upsert like any other field, and it never moves the phase and
+	// never touches a run in flight.
+	Hold bool `json:"hold,omitempty"`
 	// Adopted marks an item the daemon wrote for a run already in flight when
 	// it took the id over (D2702): the run was started by something else, so
 	// the item is the daemon's record of it rather than a launch it planned,
@@ -713,7 +722,7 @@ func DecisionCalls(s State, now time.Time) Counters {
 // daemon records about the attempts at an item rather than what the person
 // approves. It is a skip list and not an include list on purpose, so a field
 // added to WorkItem later is digested without anyone remembering to add it
-// here (TestSpecDigestCoversEveryFieldButTheBookkeepingList pins the eight).
+// here (TestSpecDigestCoversEveryFieldButTheBookkeepingList pins the nine).
 //
 // The ledger is one of them, and it is the one whose absence would stop the
 // ladder: the daemon writes a transition every time it moves an item, and a
@@ -723,8 +732,10 @@ func DecisionCalls(s State, now time.Time) Counters {
 // than what the work is: the person approving an adopted item approves the
 // brief in front of them, and a digest that covered the mark would make "a
 // run the daemon took over" and "the work that was read" one question
-// (D2702).
-var bookkeepingFields = []string{"phase", "run_id", "spent_approval_at", "attempts", "note", "approved", "escalation", "adopted"}
+// (D2702). The hold is one because holding an approved item is a pause and
+// not an edit: a digested hold would revoke the approval the release is
+// supposed to leave standing, and releasing it would then need a new one.
+var bookkeepingFields = []string{"phase", "run_id", "spent_approval_at", "attempts", "note", "approved", "escalation", "adopted", "hold"}
 
 // SpecDigest is the digest of everything a person approves when they approve
 // a work item: every field but the bookkeeping list, hashed in declaration
