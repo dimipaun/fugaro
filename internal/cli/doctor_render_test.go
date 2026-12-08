@@ -644,24 +644,26 @@ func TestDoctorSweepWarningsAreOneLine(t *testing.T) {
 	}
 
 	// And on a real emission: a bucket grant the sweep cannot place, read from
-	// the rig's own policy. Its line is one sentence now, and the member, the
+	// the rig's own policy. The grants are one check, so the default view is the
+	// series — one counted line and the pointer under it — and the member, the
 	// role and the bucket are what --all carries.
 	g := gcpfake.NewGCS(t)
 	r := newDoctorRig(t)
 	odd := gcpfake.Binding{Role: "projects/example/roles/customWriter", Members: []string{"group:platform@example.com"}}
 	r.withRunsBucket(t, g, dbLists, append(hardenedPolicy(), odd)...)
 	got, _, _ := execute(t, "doctor", "--dir", t.TempDir())
-	want := doctorHead(doctorCheck{ID: "runs-bucket-iam-1", Severity: "warning",
-		Problem: "bucket fugaro-runs-proj-1234 grants projects/example/roles/customWriter to group:platform@example.com"})
-	if !strings.Contains(got, want) {
-		t.Fatalf("the default view does not print the sweep's warning finding:\n%s", got)
+	series := regexp.MustCompile(`(?m)^! runs-bucket-iam  \d+ grants on the runs bucket that Fugaro does not write, or one it could not read$`)
+	if !series.MatchString(got) {
+		t.Fatalf("the default view does not print the sweep's warning finding as its series:\n%s", got)
 	}
-	if !strings.Contains(got, "a grant on the runs bucket that Fugaro does not write, or one it could not read.") {
-		t.Errorf("the sweep's finding is not its short form:\n%s", got)
+	if strings.Contains(got, "runs-bucket-iam-1") {
+		t.Errorf("the default view prints the instance of a collapsed series at line length:\n%s", got)
 	}
 	all, _, _ := execute(t, "doctor", "--all", "--dir", t.TempDir())
-	if !strings.Contains(all, "group:platform@example.com") {
-		t.Errorf("--all does not carry the member the default line leaves out:\n%s", all)
+	for _, want := range []string{"runs-bucket-iam-1", "group:platform@example.com"} {
+		if !strings.Contains(all, want) {
+			t.Errorf("--all does not carry %q:\n%s", want, all)
+		}
 	}
 }
 
