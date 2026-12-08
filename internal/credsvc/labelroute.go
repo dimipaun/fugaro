@@ -588,7 +588,7 @@ func (s *Server) labelRoute(ctx context.Context, w http.ResponseWriter, r *http.
 			"the credentials service is stopped by the "+which+" kill switch")
 		return
 	}
-	host, err := labelHostOf(ctx, s.cfg.Policy, s.cfg.Repos, call.req.Repository)
+	host, err := labelHostOf(ctx, s.cfg.Policy, call.req.Repository)
 	if err != nil {
 		if bodyRepoFault(err) != nil {
 			s.refuseLabel(ctx, w, caller, "", credential, StatusUnavailable, ErrorStateUnavailable, err.Error())
@@ -781,8 +781,13 @@ func (s *Server) labelPerform(ctx context.Context, l gitprov.Labeler, call label
 		sort.Ints(numbers)
 		ans := creds.LabelAnswer{PullRequests: make([]creds.LabelPullRequest, 0, len(numbers))}
 		for _, number := range numbers {
+			// The draft state is always named on the listing, false included:
+			// the caller reads "no field" as a state it did not learn, so an
+			// answer that omitted a ready pull request would keep the failed
+			// label a person's ready marking should have cleared (D2441).
+			draft := labels[number].Draft
 			ans.PullRequests = append(ans.PullRequests, creds.LabelPullRequest{
-				Number: number, State: string(gitprov.PROpen), Labels: labels[number],
+				Number: number, State: string(gitprov.PROpen), Labels: labels[number].Labels, Draft: &draft,
 			})
 		}
 		return ans, nil

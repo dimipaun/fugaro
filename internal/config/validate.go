@@ -752,51 +752,6 @@ func validateGovernance(p string, g *Governance) []Problem {
 	return ps
 }
 
-// CheckCascadeGateway refuses a cascade workflow whose budget leaves the
-// gateway off. A cascade run has no credential of its own — the gateway is
-// what carries its calls to the credentials service and accounts for them
-// (D143) — so the mode has to be one this release accounts under, and a mode
-// that is not is refused, naming what it read.
-//
-// An unset mode is not one of those any more (AB2, D3010): a mode left unwritten
-// is observe, and observe carries a cascade run's calls exactly as enforce does
-// (runner.GatewayOn answers true for a cascade run in every mode, AB1b), which
-// is why the empty string passes here and no longer earns the sentence it did
-// while an absent mode and off were the same to the runner. The word that was a
-// mode until this release is refused where a document is read — the decoders of
-// a repository's file and of the policy node, both asking policy.ValidMode — and
-// the node's migration is the only reader that tolerates it (AB8a), so a word
-// reaching this rule is a word some caller read around the doors: refused rather
-// than left to a job whose first call would halt.
-//
-// mode is the run's *effective* budget mode (policy.Merge over the project's
-// ceiling and the file), not the file's own, and that is why this rule is a
-// function of a mode rather than a line inside Validate: Validate holds one
-// file, and the file's mode is only a lower bound on the run's (a later layer
-// may only tighten). A file that writes no budget under an installation whose
-// ceiling enforces is a cascade workflow whose gateway is on, and refusing it
-// here would refuse a valid repository.
-//
-// Its caller holds the merge, because Validate holds one file and the run's
-// mode is a function of the layers above it: the launch (internal/cli/run.go,
-// cascadeLaunchRefusal) refuses a cascade run whose effective mode leaves the
-// gateway off, before the claim is taken and before anything is written, rather
-// than letting the job fail on it. `fugaro validate` no longer asks this rule —
-// a repository has no auth mode to write, so a reader here has no cascade to
-// judge (R3).
-func CheckCascadeGateway(a Agent, mode string) []Problem {
-	if a.Auth != AuthCascade || mode == "" || policy.ValidMode(mode) {
-		return nil
-	}
-	found := fmt.Sprintf("budget.mode is %q", mode)
-	if policy.Mode(mode).Removed() {
-		found = "budget.mode: " + policy.ModeOffRefusal
-	}
-	return []Problem{{Path: "agent.auth", Message: fmt.Sprintf(
-		"%s needs the budget gateway: %s, and the gateway is what carries a cascade run's calls and accounts for them (a cascade run has no credential of its own). Set budget.mode to %s or %s — in the project config, or in fugaro.yaml",
-		AuthCascade, found, policy.ModeObserve, policy.ModeEnforce)}}
-}
-
 // A trusted account ID, per provider: GitHub's numeric user ID, and
 // Bitbucket's account_id in either of its forms (a site number and a UUID,
 // or 24 hex digits). bitbucketUUIDRE is the Bitbucket user UUID, which the

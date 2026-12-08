@@ -158,9 +158,7 @@ const (
 )
 
 // managedAddLocalWide is the fixture with a second repository on the profile's
-// own allow_repos: the world a widening is possible in at all. The subset rule
-// runs before the gate, so an account that covered less than the profile admits
-// would be refused by that rule and never reach the one this file is about.
+// own allow_repos: the world a widening is possible in at all.
 func managedAddLocalWide(t *testing.T) string {
 	t.Helper()
 	const listed = "      - github/owner/repo-a\n"
@@ -330,7 +328,7 @@ func TestAccountsAddManagedAdmitsTheDeclarationInAnAgentSession(t *testing.T) {
 	if rec.MarkerVersion != 1 {
 		t.Errorf("the record names creation fact version %d, want the one in force", rec.MarkerVersion)
 	}
-	for _, want := range []string{"reserved", "covers every repository", "widens no repository", "no token entry"} {
+	for _, want := range []string{"reserved", "widens no repository", "no token entry"} {
 		if !slices.ContainsFunc(rec.Rules, func(rule string) bool { return strings.Contains(rule, want) }) {
 			t.Errorf("the record's rules (%v) do not name the rule %q: the record is what an owner reads to see what was judged", rec.Rules, want)
 		}
@@ -367,7 +365,7 @@ func TestAccountsAddManagedFilesTheAdmissionOnlyAfterTheWrite(t *testing.T) {
 	doc := []byte("version: 1\n")
 	t.Setenv(accountsAddAgent, "1")
 
-	m, gate, err := accountsAddGate(t.Context(), gateCmd(), lc, accountsAddOptions{yes: true}, "team-a", "standard", nil, nil, doc)
+	m, gate, err := accountsAddGate(t.Context(), gateCmd(), lc, accountsAddOptions{yes: true}, "team-a", nil, nil, doc)
 	if err != nil {
 		t.Fatalf("a bounded declaration was refused: %v", err)
 	}
@@ -724,10 +722,7 @@ func TestAccountsAddManagedRefusesARunThatAnswersNothing(t *testing.T) {
 			want:  accountsAddRefusalRun,
 		},
 		{
-			// The widening's own fixture, which admits acme/other: the subset
-			// rule runs before the gate, and a declaration this run could not
-			// make at all would be refused by that rule and never reach the
-			// door this file is about.
+			// The widening's own fixture, which admits acme/other.
 			what:  "a widening",
 			local: managedAddLocalWide,
 			args:  []string{"--repos", "owner/repo-a,acme/other"},
@@ -999,7 +994,7 @@ func TestAccountsAddManagedOwnerTerminalRunsTheClaudeLogin(t *testing.T) {
 	ownerAtTheTerminal(t)
 
 	m, gate, err := accountsAddGate(t.Context(), gateCmd(), lc,
-		accountsAddOptions{claude: true}, "team-a", "standard", nil, []string{"owner/repo-a"}, []byte("version: 1\n"))
+		accountsAddOptions{claude: true}, "team-a", nil, []string{"owner/repo-a"}, []byte("version: 1\n"))
 	if err != nil {
 		t.Fatalf("--claude at the owner's own terminal was refused: %v", err)
 	}
@@ -1017,7 +1012,7 @@ func TestAccountsAddManagedOwnerTerminalRunsTheClaudeLogin(t *testing.T) {
 	// not the flag.
 	t.Setenv(accountsAddAgent, "1")
 	_, _, err = accountsAddGate(t.Context(), gateCmd(), lc,
-		accountsAddOptions{claude: true}, "team-a", "standard", nil, nil, []byte("version: 1\n"))
+		accountsAddOptions{claude: true}, "team-a", nil, nil, []byte("version: 1\n"))
 	if err == nil || err.Error() != accountsAddRefusalSession {
 		t.Fatalf("--claude in a coding agent's session was not refused in this command's own two lines: %v", err)
 	}
@@ -1038,7 +1033,7 @@ func TestAccountsAddManagedOwnerTerminalDeclaresTheCredential(t *testing.T) {
 	ownerAtTheTerminal(t)
 
 	m, gate, err := accountsAddGate(t.Context(), gateCmd(), lc,
-		accountsAddOptions{typ: "claude-oauth"}, "team-a", "standard", nil, []string{"owner/repo-a"}, []byte("version: 1\n"))
+		accountsAddOptions{typ: "claude-oauth"}, "team-a", nil, []string{"owner/repo-a"}, []byte("version: 1\n"))
 	if err != nil {
 		t.Fatalf("--type at the owner's own terminal was refused: %v", err)
 	}
@@ -1053,7 +1048,7 @@ func TestAccountsAddManagedOwnerTerminalDeclaresTheCredential(t *testing.T) {
 	}
 	t.Setenv(accountsAddAgent, "1")
 	_, _, err = accountsAddGate(t.Context(), gateCmd(), lc,
-		accountsAddOptions{typ: "claude-oauth"}, "team-a", "standard", nil, nil, []byte("version: 1\n"))
+		accountsAddOptions{typ: "claude-oauth"}, "team-a", nil, nil, []byte("version: 1\n"))
 	if err == nil || err.Error() != accountsAddRefusalCredential {
 		t.Fatalf("--type in a coding agent's session was not refused in this command's own two lines: %v", err)
 	}

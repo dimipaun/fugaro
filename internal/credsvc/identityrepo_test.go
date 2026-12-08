@@ -9,9 +9,9 @@ import (
 
 // These are T1's tests: what the repository claim is and how a route resolves a
 // run's repository from it. The claim's form is checked where the issuer signs
-// it (ValidateRepoClaim) and where a verifier reads it back; the resolution
-// prefers the claim and falls back to the scope's table, and holds the claim to
-// a scope whose table is the owner's own fence (R7, D3740).
+// it (ValidateRepoClaim) and where a verifier reads it back; the resolution is
+// the claim alone (T8, R1), and it is held to a scope whose table is the owner's
+// own fence (R7, D3740).
 
 // repoSlug is the slug a canonical name hashes to, built the way the launcher
 // and the issuer build it rather than hard-coded, so the test fails if the
@@ -65,22 +65,23 @@ func TestValidateRepoClaimRefusesAMalformedName(t *testing.T) {
 	}
 }
 
-// TestResolveRepoPrefersTheClaimAndFallsBackToTheTable: the claim answers where
-// the identity carries one, the table answers where it does not (the phase-1
-// fallback), and neither answering is a refusal rather than a name guessed from
-// the slug's text.
-func TestResolveRepoPrefersTheClaimAndFallsBackToTheTable(t *testing.T) {
+// TestResolveRepoAnswersTheClaim: the claim answers, a table is never consulted
+// for an installation, and an identity that carries none is refused rather than
+// named from the slug's text (T8, R1). The table is passed here holding the
+// claim's own repository, so a route that still fell back to it would answer the
+// row that used to stand in for the claim.
+func TestResolveRepoAnswersTheClaim(t *testing.T) {
 	slug := repoSlug(t, "github", "acme/app")
 	table := map[string]string{slug: "github/acme/app"}
 
 	if got, err := ResolveRepo("github/acme/app", slug, table, false); err != nil || got != "github/acme/app" {
 		t.Errorf("claim over the table = %q, %v", got, err)
 	}
-	if got, err := ResolveRepo("", slug, table, false); err != nil || got != "github/acme/app" {
-		t.Errorf("table fallback = %q, %v", got, err)
-	}
 	if got, err := ResolveRepo("github/acme/app", slug, nil, false); err != nil || got != "github/acme/app" {
 		t.Errorf("claim over an empty table = %q, %v (a glob-only repository has no row)", got, err)
+	}
+	if _, err := ResolveRepo("", slug, table, false); !errors.Is(err, ErrRepoUnresolved) {
+		t.Errorf("no claim with the table holding the slug = %v, want ErrRepoUnresolved: the table is gone (T8)", err)
 	}
 	if _, err := ResolveRepo("", slug, map[string]string{}, false); !errors.Is(err, ErrRepoUnresolved) {
 		t.Errorf("no claim and no row = %v, want ErrRepoUnresolved", err)
@@ -97,8 +98,8 @@ func TestResolveRepoHoldsTheClaimToAFence(t *testing.T) {
 	if got, err := ResolveRepo("github/acme/app", slug, fenced, true); err != nil || got != "github/acme/app" {
 		t.Errorf("a claim the fence holds = %q, %v", got, err)
 	}
-	if got, err := ResolveRepo("", slug, fenced, true); err != nil || got != "github/acme/app" {
-		t.Errorf("the fence's own answer = %q, %v", got, err)
+	if _, err := ResolveRepo("", slug, fenced, true); !errors.Is(err, ErrRepoUnresolved) {
+		t.Errorf("no claim with the fence holding the slug = %v, want ErrRepoUnresolved (T8)", err)
 	}
 	if _, err := ResolveRepo("github/acme/other", slug, fenced, true); !errors.Is(err, ErrRepoFence) {
 		t.Errorf("a claim outside the fence = %v, want ErrRepoFence", err)

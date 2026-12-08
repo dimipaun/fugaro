@@ -1348,10 +1348,10 @@ func TestDoctorResolvesTheSwitchOverTheRoutesARunCarries(t *testing.T) {
 	if strings.Contains(res.Problem, "-> openrouter") {
 		t.Errorf("the check prints a resolution a run of this repository does not take: %+v", res)
 	}
-	// The halt is the gateway's (D11, design §6.2): doctor reads the policy,
-	// not a repository's file, so it cannot say whether the run this line is
-	// about has one — the line says what halts, not that every run does.
-	for _, want := range []string{"halts", "gateway is on", "allow_data_to"} {
+	// The halt is the run's own (R1): every run of a configuration is the
+	// vertex arm, whose gateway is on, so the line says the run of this
+	// repository halts at the switch rather than naming a credential.
+	for _, want := range []string{"halts at it", "allow_data_to"} {
 		if !strings.Contains(res.Problem, want) {
 			t.Errorf("the unresolved line does not say %q: %+v", want, res)
 		}
@@ -1377,16 +1377,16 @@ func TestDoctorResolvesTheSwitchOverTheRoutesARunCarries(t *testing.T) {
 
 // TestDoctorDoesNotPromiseAHaltTheSwitchNeverReaches is the review finding on
 // the unresolved line: it said "a run of this repository whose gateway is on
-// halts" for every switch, which is false of two states doctor had the via to
-// read — via: auto keeps the pins direct when the job has an Anthropic API key
-// stored, and it never routes a Vertex run at all. The line is now worded from
-// the runner's own decision about the switch (routingReachOf —
-// runner.RoutingInertReason, the function applyRouting branches on), which is
-// the same question internal/runner's TestAutoDoesNotRouteAVertexRun pins.
+// halts" for every switch, which is false of a switch doctor had the via to
+// read — via: auto never routes a Vertex run, which is the one arm every run of
+// a configuration is (R1). The line is worded from the runner's own decision
+// about the switch (routingReachOf — runner.RoutingInertReason, the function
+// applyRouting branches on), which is the same question internal/runner's
+// TestAutoDoesNotRouteAVertexRun pins.
 //
 // doctor reads the policy and this machine's config, not the repository's
-// fugaro.yaml, so the credential and the stored key are not its to read: it
-// says which run halts, never that every one does.
+// fugaro.yaml, so the credential is not its to read: it says which run halts,
+// never that every one does.
 func TestDoctorDoesNotPromiseAHaltTheSwitchNeverReaches(t *testing.T) {
 	switchTo := func(via string) func(*projectpolicy.Policy) {
 		return func(p *projectpolicy.Policy) {
@@ -1410,34 +1410,33 @@ func TestDoctorDoesNotPromiseAHaltTheSwitchNeverReaches(t *testing.T) {
 	rows := func() string {
 		return doctorRunRoutes(`["acme/other"]`, routes)
 	}
-	// via: auto: the run with no Anthropic API key stored halts, the run with
-	// one keeps the pins direct, and a Vertex run is never routed by auto — the
-	// unconditional halt this line used to print is true of neither of the last
-	// two.
+	// via: auto: the switch routes no Vertex run, and every run of a
+	// configuration is the vertex arm (R1), so no run reaches the switch and
+	// the line says nothing halts under it.
 	doctorPolicyRig(t, doctorPolicy(switchTo(config.RouteAuto)), rows())
 	res := doctorChecksByID(t)["routing-resolution"]
 	if !strings.Contains(res.Problem, "acme/app: claude-sonnet-5-5 -> unresolved") {
 		t.Fatalf("the unresolved state is not printed: %+v", res)
 	}
-	for _, want := range []string{"halts", "gateway is on", "allow_data_to", "Anthropic API key stored", "Vertex run never reaches it"} {
+	for _, want := range []string{"allow_data_to", "via: auto does not route a Vertex run", "nothing halts under it"} {
 		if !strings.Contains(res.Problem, want) {
 			t.Errorf("the auto line does not say %q: %+v", want, res)
 		}
 	}
-	if strings.Contains(res.Problem, "so a run of this repository whose gateway is on halts (the project's routing switch is not usable)") {
-		t.Errorf("the halt is asserted unconditionally for via: auto: %+v", res)
+	if strings.Contains(res.Problem, "halts at it") {
+		t.Errorf("the halt is asserted for a switch no run of this configuration reaches: %+v", res)
 	}
-	// via: openrouter is the contrast on the same fixture: every run that has a
-	// gateway reaches the switch there, and the line says so.
+	// via: openrouter is the contrast on the same fixture: every run reaches the
+	// switch there, and the line says so.
 	doctorPolicyRig(t, doctorPolicy(switchTo(config.RouteOpenRouter)), rows())
 	res = doctorChecksByID(t)["routing-resolution"]
-	if !strings.Contains(res.Problem, "whose gateway is on halts at it") {
+	if !strings.Contains(res.Problem, "a run of this repository halts at it") {
 		t.Fatalf("an explicit switch's halt is not reported: %+v", res)
 	}
 	// The third state this test carried — the node's own mode off, where no
 	// run reached the switch at all and nothing halted — is gone with the mode
-	// (AB1b, D3009): no mode takes a gateway away from an api-key run, so the
-	// line above is the same one in every mode the node can name.
+	// (AB1b, D3009): no mode takes a gateway away from a run, so the line above
+	// is the same one in every mode the node can name.
 }
 
 // TestDoctorResolvesTheSwitchOverTheLayerARunMerges is the second review
@@ -1573,7 +1572,7 @@ func TestDoctorReadsTheJobModeANodeWithoutABudgetKeeps(t *testing.T) {
 	if !strings.Contains(res.Problem, "acme/app: claude-sonnet-5-5 -> unresolved") {
 		t.Fatalf("the unresolved state is not printed: %+v", res)
 	}
-	if !strings.Contains(res.Problem, "whose gateway is on halts at it") {
+	if !strings.Contains(res.Problem, "a run of this repository halts at it") {
 		t.Errorf("a node that sets no budget is not read with the job's own mode (enforce): %+v", res)
 	}
 	if strings.Contains(res.Problem, "budget.mode is off") {
@@ -1581,9 +1580,9 @@ func TestDoctorReadsTheJobModeANodeWithoutABudgetKeeps(t *testing.T) {
 	}
 	// The other direction — the same node under a machine whose mode is off,
 	// where nothing reached the switch — is gone with the mode (AB1b, D3009):
-	// the check asks its reach of an api-key credential (routingReachOf above),
-	// and an api-key run has a gateway whatever the mode says, so no mode of
-	// this machine leaves that line inert. The arm that words that state is the
+	// the check asks its reach of the vertex arm (routingReachOf above), and a
+	// vertex run has a gateway whatever the mode says, so no mode of this
+	// machine leaves that line inert. The arm that words that state is the
 	// CLI's own reading of the mode, and it is dead here rather than false.
 }
 

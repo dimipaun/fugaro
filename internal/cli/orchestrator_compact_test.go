@@ -476,7 +476,7 @@ func TestOrchestratorCompactJsonReportsTheDrops(t *testing.T) {
 // contract, so it is held to the schema with the new fields present.
 func TestOrchestratorCompactAgesOutFinishedItems(t *testing.T) {
 	f := newOrchestratorFixture(t)
-	seedOverTargetState(t, f, abandonedItemsState(t, 25))
+	seedOverTargetState(t, f, abandonedItemsState(t, 48))
 
 	out, _, err := runOrchestrator(t, "", "orchestrator", "compact", "--json")
 	if err != nil {

@@ -7563,6 +7563,7 @@
         "internal/rtdb/**",
         "internal/rtdb/client.go",
         "internal/runner/**",
+        "internal/testlabels/**",
         "internal/testutil/**",
         "internal/testutil/build.go",
         "internal/testutil/fixture.go",
@@ -7871,6 +7872,7 @@
         "docs/bucket-iam/spec.md",
         "docs/budget-token-channel/spec.md",
         "docs/c39-review-identity/**",
+        "docs/catalog-builds-are-the-projects/**",
         "docs/central-orchestrator/**",
         "docs/central-orchestrator/README.md",
         "docs/central-orchestrator/implementation-plan.md",
@@ -7940,6 +7942,8 @@
         "docs/forge-authorship-images/implementation-plan.md",
         "docs/forge-authorship-images/reconciliation.md",
         "docs/forge-authorship-images/shared-images.md",
+        "docs/forge-labels/reconciliation.md",
+        "docs/forge-labels/spec.md",
         "docs/fugaro-reviews/**",
         "docs/gcp-live-checklist.md",
         "docs/gcp-setup.md",
@@ -12123,6 +12127,7 @@
         "internal/claudeplugin/plan.go",
         "internal/cli/**",
         "internal/cli/catalog_provider.go",
+        "internal/cli/credentials_serve.go",
         "internal/cli/doctor.go",
         "internal/cli/doctor_brokering.go",
         "internal/cli/exec.go",
@@ -21886,6 +21891,15 @@
       ]
     },
     {
+      "package": "./internal/testlabels",
+      "reads": [
+        "**/*_test.go",
+        "docs/test-labels/map.json",
+        "internal/testlabels/**/*_test.go",
+        "internal/testlabels/optin_test.go"
+      ]
+    },
+    {
       "package": "./internal/testutil",
       "reads": [
         "cmd/fugaro/**",
@@ -24235,6 +24249,13 @@
         "website/src/pages/community.astro"
       ],
       "any": true
+    },
+    {
+      "package": "./scripts/ci-affected",
+      "reads": [
+        "docs/ci-affected-tests/read-map.json",
+        "docs/test-labels/map.json"
+      ]
     },
     {
       "package": "./scripts/orchdigest",

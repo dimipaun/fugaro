@@ -804,14 +804,18 @@ type Config struct {
 	// SharedJobAccounts makes: this installation has no shared project job, so
 	// no caller of that class exists.
 	SharedAccounts []SharedJobAccount
-	// Repos is the installation's repository table (RepositoryTableFor): the
-	// slug a run identity carries to the canonical repository name the
-	// published policy speaks. It is what pairs a review caller with a run,
-	// because a review job's account names no repository (review.go), and it
-	// is deliberately the same derivation the per-repository accounts are
-	// bound by rather than a second spelling of it. A slug it does not hold is
-	// refused, never guessed (D1066).
-	Repos map[string]string
+	// RepoAppIDs is the GitHub App ID the project records for each repository,
+	// keyed by the run identity's slug (the installation publishes it in
+	// FUGARO_GITHUB_APP_IDS). It is what a read mint that names no App ID is
+	// signed as (githubread.go's serviceAppID), so a person reads a
+	// repository's Dockerfile without recording the App's number on their own
+	// machine — the ID is not a secret, and a repository with no row here is
+	// refused by name rather than minted under another App.
+	//
+	// It is read from the deployment and not from the caller, and it is
+	// deliberately not a Terraform member per repository: it scales with
+	// neither secrets nor credentials (CLAUDE.md's orthogonality rule).
+	RepoAppIDs map[string]string
 	// Client is the HTTP client the upstream call is made with. nil is a client
 	// with the service's own bounds. Either way it is put through
 	// upstreamClient, so the client that carries a credential never follows a
@@ -1179,47 +1183,11 @@ func NewServer(cfg Config) (*Server, error) {
 		// service whose every issuance and every mint would refuse.
 		return nil, errors.New("credsvc: the service has no audit handler, so it cannot record a probe and a backed-off credential could never come back")
 	}
-	if len(cfg.JobAccounts) == 0 && len(cfg.Repos) == 0 && cfg.Resolver == nil {
-		// The table is the INSTALLATION's binding (N1): it is what
-		// installationResolver pairs a caller's verified account with, so an
-		// empty one leaves the deployment's own scope with nothing to bind — and
-		// a deployment that admits nobody is one an operator would read as
-		// healthy while every run halted (D143). Either table answers it and
-		// neither alone is the right question: they are the same rows read two
-		// ways, and the job model's switch (J5c) takes the job out of them and
-		// leaves the repository, so a switched installation has no per-repository
-		// account to bind and still resolves every run's slug through the
-		// repository table — while a deployment that holds neither is one that
-		// binds nothing. A deployment that hands in a
-		// resolver of its own binds its runs through that resolver instead: a
-		// workspace's scope takes the calling account's member and repositories
-		// from the published node (scope_workspace.go, C3), which is also the
-		// only place they can come from, because the workspace's container
-		// carries no job document and sets no FUGARO_JOB_ACCOUNTS
-		// (internal/infra/tf's WorkspaceServiceEnv, WS6). THIS TABLE is not what
-		// admits a caller there and its emptiness is not an admission: the
-		// resolver's own front door is the workspace's verifier, and a caller it
-		// does not admit is refused before any handler runs, while the handlers
-		// that verify their caller themselves read cfg.Auth above, whose table is
-		// the node's member accounts. Neither is this table, and a deployment
-		// that handed none in admits nobody here.
-		return nil, errors.New("credsvc: the service has no repository table, so it can bind no run to a repository")
-	}
-	if len(cfg.ReviewAccounts) > 0 && len(cfg.Repos) == 0 {
-		// The review class's pairing is the account's admission to the
-		// repository the run identity names, and the table is the only thing
-		// that can name it: a service with review accounts and no table would
-		// answer every review call with a refusal, which is fail-closed but is
-		// not the service the deployment configured.
-		return nil, errors.New("credsvc: the service has review job accounts and no repository table, so it can pair no review call with a run")
-	}
-	if len(cfg.SharedAccounts) > 0 && len(cfg.Repos) == 0 {
-		// The same refusal for the shared class and the same reason: its
-		// binding is the repository the run identity names, resolved through
-		// the table, so a service with shared accounts and no table would
-		// refuse every call of that class.
-		return nil, errors.New("credsvc: the service has shared project job accounts and no repository table, so it can pair no shared call with a run")
-	}
+	// The three guards that refused an empty repository table are gone (T8,
+	// F13, R6): the table is, so a service with no job account at all is the
+	// first-key case the owner's answer of 2026-12-04 lifted — an installation
+	// with no enrolled repository may run the service and its key bundle, and
+	// every run of one is refused at the pairing rather than at the start.
 	if cfg.Log == nil {
 		cfg.Log = slog.Default()
 	}
@@ -1701,15 +1669,13 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// itself (auditMint, refuseMint) takes both from the same rule.
 	purpose, credential := routeAct(r.URL.Path)
 	// The canonical repository the pairing resolved: the identity's own signed
-	// claim where it carries one, and the CALLER'S table (Repos, D1066) where it
-	// does not — never guessed from the slug's own text. The resolver refused a
-	// call it could not resolve, and the resolution is made here as well because
-	// the table and the claim are what the policy, the admission, the proxy and
-	// the mint are keyed by: a scope that answered a table without the slug it
-	// has just admitted is a deployment disagreeing with itself, and it is
-	// refused rather than served under an empty name. Where the table is a
-	// workspace's own FENCE, a claim that disagrees with it is refused here
-	// rather than allowed to widen it (R7).
+	// claim, never guessed from the slug's own text. The resolver refused a call
+	// it could not resolve, and the resolution is made here as well because the
+	// claim is what the policy, the admission, the proxy and the mint are keyed
+	// by: an identity that carries no claim is refused rather than served under
+	// an empty name (T8, R1). Where the scope's table is a workspace's own FENCE,
+	// a claim that disagrees with it is refused here rather than allowed to
+	// widen it (R7).
 	canonical, err := ResolveRepo(id.Repo, id.Slug, sc.Repos(), reposAreAFence(sc))
 	if err != nil {
 		s.refuseCall(ctx, w, id, purpose, credential, "", StatusUnverified, ErrorUnverifiedRunIdentity,
@@ -1921,8 +1887,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// admission and nothing below it is: the two identities have been
 		// verified, the pairing has fixed the repository this call is served
 		// for (canonical, G3) — the run's own job account's repository for a
-		// per-repository caller, and the run identity's own repository,
-		// resolved through the installation's table and admitted by the
+		// per-repository caller, and the run identity's own signed name,
+		// admitted by the
 		// calling job's profile, for a review caller and for a shared project
 		// job's caller (pairShared, G21) — and the operator's stop flag has
 		// been read, so a stopped service proxies nothing. It reads the
@@ -2957,10 +2923,9 @@ var runScopeSource RunScopeSource
 //
 // An identity that carries all three of RS7's claims (the workflow, the purpose
 // and the profile job) is answered its claim set: the repository is the
-// identity's own slug, the forge comes from the identity's signed name where it
-// carries one and the deployment's table otherwise, the context repositories
-// are the fcr claim's, and the workflow, the purpose and the job are the
-// identity's.
+// identity's own slug, the forge comes from the identity's signed name, the
+// context repositories are the fcr claim's, and the workflow, the purpose and
+// the job are the identity's.
 //
 // An identity that carries NONE of them is answered the zero scope, and that is
 // the release-behind path rather than an empty answer: callScope reads the zero
@@ -2979,16 +2944,14 @@ var runScopeSource RunScopeSource
 // completed from the identity's slug, and the day a launcher names all three the
 // full claim set is what the service answers by.
 //
-// The forge is read off the identity's own signed name where it carries one and
-// off the deployment's table where it does not (ResolveRepo, R1), and it is
-// never read off the run scope's `repo` claim, which stays a slug by contract
-// (F5): the canonical `provider/owner/name` is the identity's signed claim or
-// the installation's own word, and in neither case a caller's typed text. A
-// repository neither the claim nor the table answers — or one whose provider
-// this contract has no forge for — answers the empty forge, which Validate
-// refuses, and the refusal is the mint's and the proxy's own (mintWrongForge):
-// a repository this service cannot place is one it cannot choose a credential
-// for.
+// The forge is read off the identity's own signed name and off nothing else
+// (ResolveRepo, R1), and it is never read off the run scope's `repo` claim,
+// which stays a slug by contract (F5): the canonical `provider/owner/name` is
+// the identity's signed claim, and never a caller's typed text. An identity
+// that carries no name — or one whose provider this contract has no forge for —
+// answers the empty forge, which Validate refuses, and the refusal is the
+// mint's and the proxy's own (mintWrongForge): a repository this service cannot
+// place is one it cannot choose a credential for.
 func (src serverRunScope) RunScope(id Identity) identitywire.RunScope {
 	if id.Workflow == "" || id.Purpose == "" || id.ProfileJob == "" {
 		return identitywire.RunScope{}
@@ -3014,7 +2977,7 @@ func (src serverRunScope) RunScope(id Identity) identitywire.RunScope {
 // not: the provider segment of the canonical `provider/owner/name` either
 // answers (config.Providers' two spellings, C-RS's two forges).
 func (src serverRunScope) forge(id Identity) identitywire.Forge {
-	canonical, err := ResolveRepo(id.Repo, id.Slug, installationRepos(src.s), false)
+	canonical, err := ResolveRepo(id.Repo, id.Slug, nil, false)
 	if err != nil {
 		return ""
 	}

@@ -252,12 +252,13 @@ const ReasonCatalogContext = "catalog-context"
 const ReasonCatalogTemplate = "catalog-template"
 
 // CatalogRecordState is one catalog entry's build record, as
-// internal/backend/gcp's record step writes it to
-// CatalogRecordKey(slug, entry) and this check reads it: which copy the
-// build read (the sha256 of the bytes it built, the object's generation and
-// the commit PIC3's copy took it from), the base it was built FROM and the
-// image it produced. Its field names are the record's JSON keys, and the
-// ones whose meaning matches a workflow Record's are spelled the same.
+// internal/backend/gcp's record step writes it (gcp.CatalogLegacyRecordKey,
+// the per-repository key, until D3812's build task writes the project's own,
+// gcp.CatalogRecordKey) and this check reads it: which copy the build read
+// (the sha256 of the bytes it built, the object's generation and the commit
+// PIC3's copy took it from), the base it was built FROM and the image it
+// produced. Its field names are the record's JSON keys, and the ones whose
+// meaning matches a workflow Record's are spelled the same.
 type CatalogRecordState struct {
 	Version int    `json:"version"`
 	Entry   string `json:"entry"`
@@ -572,11 +573,12 @@ func releaseNumbers(v string) ([3]int, bool) {
 	return n, true
 }
 
-// CatalogCheckKey is where one catalog entry's check state is written, beside
-// its build record (gcp.CatalogRecordKey, whose directory it shares): under
+// CatalogCheckKey is where one catalog entry's check state is written: under
 // the repository whose build account the entry is built as, so the same
-// builds/<slug>/ grant the build account already holds covers it. It makes no
-// calls, and takes the slug and entry gcp.CatalogRecordKey validated.
+// builds/<slug>/ grant the build account already holds covers it. It is not
+// beside the build record, whose key is the project's (gcp.CatalogRecordKey,
+// D3812) and not a repository's. It makes no calls, and takes the slug and
+// entry gcp.CatalogLegacyRecordKey validated.
 func CatalogCheckKey(slug, entry string) string {
 	return "builds/" + slug + "/catalog/" + entry + "/check.json"
 }

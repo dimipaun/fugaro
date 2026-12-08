@@ -159,6 +159,7 @@ rigor_floor.go	next: fugaro update
 rigor_security.go	next: fugaro update
 run.go	run fugaro update
 run_image_floor.go	run fugaro update
+run_verify_scope.go	run fugaro update
 runs_reports.go	run fugaro update
 secrets.go	next: fugaro update
 secrets_allow.go	next: fugaro update

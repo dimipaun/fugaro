@@ -74,7 +74,7 @@ func catalogCheckoutFiles(t *testing.T, yaml string, extra map[string]string) st
 // entry, as internal/backend/gcp's record step writes it.
 func writeCatalogRecord(t *testing.T, f *cloudFixture, slug, entry, digest string) {
 	t.Helper()
-	key, err := gcp.CatalogRecordKey(slug, entry)
+	key, err := gcp.CatalogLegacyRecordKey(slug, entry)
 	if err != nil {
 		t.Fatal(err)
 	}

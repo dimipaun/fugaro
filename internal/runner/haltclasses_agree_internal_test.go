@@ -112,7 +112,10 @@ func TestStageErrorClassesAgreeWithTheReadersTable(t *testing.T) {
 	// credential. The runner answers the allowance before its own tables and
 	// reads the envelope only as its own opening sentence (stageFailureClass,
 	// stageErrorReason), so the reader has to answer it in the same place.
-	oauth := &run{cfg: &config.Config{Agent: config.Agent{Auth: "oauth"}}}
+	// A local `fugaro exec` run: the allowance is oauth's own, and oauth is the
+	// exec hold's alone after RA27 (R8, D3764) — a cloud run is the vertex arm
+	// whatever its file says.
+	oauth := &run{d: Deps{Local: true}, rawAuth: "oauth", cfg: &config.Config{}}
 	for _, text := range []string{
 		`API Error: 400 {"type":"error","error":{"type":"rate_limit_error","message":"your request is invalid: messages.0.content"}}`,
 		"Claude AI usage limit reached; the agent reported an error: the provider answered with status 403",

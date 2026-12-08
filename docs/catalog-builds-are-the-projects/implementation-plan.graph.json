@@ -1,0 +1,345 @@
+{
+  "schema_version": 3,
+  "plan": "docs/catalog-builds-are-the-projects/implementation-plan.md",
+  "stream": "cli",
+  "nodes": [
+    {
+      "id": "T1",
+      "title": "amend repo-image-removal",
+      "run": null,
+      "version": null,
+      "tier": "trivial",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "docs/repo-image-removal/spec.md",
+          "docs/repo-image-removal/reconciliation.md",
+          "docs/repo-image-removal/README.md"
+        ]
+      }
+    },
+    {
+      "id": "A1",
+      "title": "the project-wide record key",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/backend/gcp/catalog.go",
+          "internal/backend/gcp/names.go",
+          "internal/backend/gcp/catalog_record_test.go",
+          "internal/backend/gcp/names_test.go"
+        ]
+      }
+    },
+    {
+      "id": "G1",
+      "title": "the gate row in new words",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/image_build_managed.go",
+          "internal/cli/image_build_managed_test.go"
+        ]
+      }
+    },
+    {
+      "id": "D1",
+      "title": "the read mint names its refusal",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/credsvc/githubread.go",
+          "internal/credsvc/wire.go",
+          "internal/gitprov/github/serviceread.go",
+          "internal/credsvc/githubread_test.go",
+          "internal/gitprov/github/serviceread_test.go"
+        ]
+      }
+    },
+    {
+      "id": "F1",
+      "title": "retirement waits on an open lease",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/infra/retire.go",
+          "internal/infra/retire_test.go",
+          "internal/cli/init_retire.go"
+        ]
+      }
+    },
+    {
+      "id": "A2",
+      "title": "one records grant",
+      "run": null,
+      "version": null,
+      "tier": "large",
+      "size": 4,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "deploy/terraform/gcp/modules/installation/build_identity.tf",
+          "deploy/terraform/gcp/modules/installation/variables.tf",
+          "internal/infra/catalogcheck.go",
+          "internal/infra/build_identity.go",
+          "internal/infra/tf/cover.go"
+        ]
+      }
+    },
+    {
+      "id": "A3",
+      "title": "update moves the records",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/catalog_records_migrate.go",
+          "internal/cli/catalog_records_migrate_test.go"
+        ]
+      }
+    },
+    {
+      "id": "R1",
+      "title": "the nightly implements the resubmit",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/image_check_catalog.go",
+          "internal/cli/catalog_check_spec_test.go",
+          "internal/cli/catalog_resubmit.go"
+        ]
+      }
+    },
+    {
+      "id": "E1",
+      "title": "the repository build class goes",
+      "run": null,
+      "version": null,
+      "tier": "large",
+      "size": 4,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/credsvc/server.go",
+          "internal/credsvc/build.go",
+          "internal/credsvc/auth.go",
+          "internal/cli/credentials_serve.go",
+          "internal/cli/gitcred.go"
+        ]
+      }
+    },
+    {
+      "id": "B1",
+      "title": "image build from anywhere",
+      "run": null,
+      "version": null,
+      "tier": "large",
+      "size": 4,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/image_build_catalog.go",
+          "internal/cli/catalog_provider.go",
+          "internal/cli/image_build_catalog_test.go",
+          "internal/cli/catalog_provider_test.go"
+        ]
+      }
+    },
+    {
+      "id": "B2",
+      "title": "update rebuilds every stale entry",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/init_images_catalog.go",
+          "internal/cli/update_catalog_stale_test.go"
+        ]
+      }
+    },
+    {
+      "id": "E2",
+      "title": "doctor stops naming a build account",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/doctor.go",
+          "internal/cli/followups.go",
+          "internal/cli/gitsecret.go",
+          "internal/cli/doctor_test.go"
+        ]
+      }
+    },
+    {
+      "id": "E3",
+      "title": "the derived workflow path goes",
+      "run": null,
+      "version": null,
+      "tier": "large",
+      "size": 4,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/image.go",
+          "internal/cli/imagecheck.go",
+          "internal/infra/spec.go",
+          "internal/infra/discover.go",
+          "internal/cli/image_test.go"
+        ]
+      }
+    },
+    {
+      "id": "I1",
+      "title": "prove the whole",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/update_catalog_stale_test.go",
+          "internal/cli/testdata/laconic_allowlist.txt"
+        ]
+      }
+    },
+    {
+      "id": "I2",
+      "title": "docs and pins sweep",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/infra/tf/cover.go",
+          "SECURITY.md",
+          "docs/gcp-live-checklist.md",
+          "plugin/skills/images/SKILL.md",
+          "website/content/cli-reference.md"
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "task": "A2",
+      "needs": "A1",
+      "reason": "the condition it renders"
+    },
+    {
+      "task": "A3",
+      "needs": "A1",
+      "reason": "the keys it copies between"
+    },
+    {
+      "task": "R1",
+      "needs": "A1",
+      "reason": "the record key it reads"
+    },
+    {
+      "task": "B1",
+      "needs": "A1",
+      "reason": "the record key"
+    },
+    {
+      "task": "B1",
+      "needs": "D1",
+      "reason": "the service answers without an App ID only once D1 is deployed (behaviour)"
+    },
+    {
+      "task": "B1",
+      "needs": "G1",
+      "reason": "admitEntry's signature"
+    },
+    {
+      "task": "E1",
+      "needs": "D1",
+      "reason": "both edit the credentials service's wire and server tests"
+    },
+    {
+      "task": "B2",
+      "needs": "A3",
+      "reason": "it calls the migration"
+    },
+    {
+      "task": "E2",
+      "needs": "B1",
+      "reason": "B1 removes the last caller of what E2 deletes"
+    },
+    {
+      "task": "E3",
+      "needs": "B1",
+      "reason": "appliedBuildMountsServed loses its last catalog caller"
+    },
+    {
+      "task": "E3",
+      "needs": "E1",
+      "reason": "E1 removes the repository-build route the derived build used"
+    },
+    {
+      "task": "I1",
+      "needs": "R1",
+      "reason": "it wires R1's implementation"
+    },
+    {
+      "task": "I1",
+      "needs": "B2",
+      "reason": "it proves B2's update path"
+    },
+    {
+      "task": "I2",
+      "needs": "I1",
+      "reason": "it sweeps what I1 deleted"
+    },
+    {
+      "task": "I2",
+      "needs": "A2",
+      "reason": "the cover stops recognising what A2 retired"
+    },
+    {
+      "task": "I2",
+      "needs": "E3",
+      "reason": "the cover stops recognising what E3 removed"
+    },
+    {
+      "task": "B2",
+      "needs": "R1",
+      "reason": "it calls the resubmit R1 implements over the nightly's submit (behaviour)"
+    }
+  ],
+  "decoupling": [],
+  "contract_changes": []
+}

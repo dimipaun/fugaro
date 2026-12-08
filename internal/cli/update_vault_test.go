@@ -51,7 +51,7 @@ func vaultStateDoc(t *testing.T, addr string) string {
 // credentials service deployed and this repository switched on, and a
 // repository root whose state holds the accessor in addr while this tree's plan
 // deletes it. The checkout's agent.auth is cascade and the installation's
-// outputs carry the service, so CredentialsServiceServes answers true and
+// outputs carry the service, so the switch answers true and
 // Readiness takes the class off this job whatever the project's mode is; the
 // repository is not proxied, so the delete in the plan is the workflow secret's
 // accessor alone and nothing about the Bitbucket token or a model credential is

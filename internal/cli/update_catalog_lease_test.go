@@ -93,7 +93,7 @@ func leaseKey(t *testing.T, entry string) string {
 // does: the state the catalog check and the next update read.
 func (r *catalogLeaseRig) writeRecord(entry string, b catalogBuild) {
 	r.t.Helper()
-	key, err := gcp.CatalogRecordKey("acme-app", entry)
+	key, err := gcp.CatalogLegacyRecordKey("acme-app", entry)
 	if err != nil {
 		r.t.Fatal(err)
 	}

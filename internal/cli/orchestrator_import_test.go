@@ -327,6 +327,29 @@ const planImportSectionlessGraph = `{
 }
 `
 
+// planImportPlaceholderGraph is a graph carrying a contract_change node, which
+// is the plan's placeholder: a change request raised only when a task needs it
+// (D1812), so it stands for no work and the plan describes it in no section.
+const planImportPlaceholderGraph = `{
+  "schema_version": 3,
+  "plan": "docs/demo/implementation-plan.md",
+  "nodes": [
+    {"id": "A", "title": "build the thing", "run": null, "version": null, "tier": "trivial",
+     "footprint": {"prediction": true, "paths": ["internal/a.go"]}},
+    {"id": "R", "title": "a change request nobody raised", "run": null, "version": null,
+     "kind": "contract_change", "footprint": {"prediction": true, "paths": ["internal/contract.go"]}},
+    {"id": "B", "title": "use the thing", "run": null, "version": null, "tier": "large",
+     "footprint": {"prediction": true, "paths": ["internal/b.go"]}},
+    {"id": "C", "title": "describe the thing", "run": null, "version": null,
+     "footprint": {"prediction": true, "paths": ["internal/c.go"]}}
+  ],
+  "edges": [
+    {"task": "B", "needs": "A", "reason": "one file: both edit internal/b.go"},
+    {"task": "C", "needs": "A", "reason": "one file: both edit internal/a.go"}
+  ]
+}
+`
+
 // planImportPlanMD is the plan those tasks are described in: one section each,
 // which is what a brief pins the hash of.
 const planImportPlanMD = `# The demo plan
@@ -650,6 +673,33 @@ func TestOrchestratorImportPlanRefusedGraphWritesNothing(t *testing.T) {
 		t.Error("a graph with a task the plan does not describe was imported")
 	} else if !strings.Contains(err.Error(), "describes no section") {
 		t.Errorf("the refusal does not say the plan describes no such section: %v", err)
+	}
+}
+
+// TestOrchestratorImportPlanSkipsContractChangePlaceholder: a contract_change
+// node is the plan's placeholder (D1812) — raised only when a task needs it, and
+// with no section until then — so the import writes it no item and imports the
+// rest of the plan, rather than refusing over a section the plan never wrote.
+//
+// Mutation: drop the kind the CLI hands the import, and the placeholder reaches
+// the section rule and the whole plan is refused (D2737).
+func TestOrchestratorImportPlanSkipsContractChangePlaceholder(t *testing.T) {
+	f := newOrchestratorFixture(t)
+	dir := planImportCheckout(t, planImportPlaceholderGraph, planImportPlanMD)
+	t.Chdir(dir)
+
+	out, _, err := runOrchestrator(t, "", "orchestrator", "import", "--plan", "docs/demo")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	next := storedPlanState(t, f, "demo")
+	for _, id := range []string{"A", "B", "C"} {
+		if _, ok := next.Item(id); !ok {
+			t.Errorf("the import wrote no item %q, and only the placeholder is skipped", id)
+		}
+	}
+	if _, ok := next.Item("R"); ok {
+		t.Error("the import wrote an item for the contract_change placeholder")
 	}
 }
 

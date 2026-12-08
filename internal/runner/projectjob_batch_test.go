@@ -137,6 +137,7 @@ func TestABatchRunIsPlacedByItsDeployedJob(t *testing.T) {
 
 	t.Run("the name goes to the credentials service", func(t *testing.T) {
 		r := svcRun(t, config.AuthCascade, func(r *run) {
+			r.cfgRes = noAuthResolution()
 			r.d.Execution = batchExecution(batchJobID)
 			r.d.Env = append(append(batchTaskVars(), backend.DeployedJobEnv+"="+shared),
 				credentialsServiceURLEnv+"=https://creds.example")
@@ -298,6 +299,7 @@ func TestACloudRunIsPlacedByItsOwnExecution(t *testing.T) {
 
 	t.Run("the name goes to the credentials service", func(t *testing.T) {
 		r := svcRun(t, config.AuthCascade, func(r *run) {
+			r.cfgRes = noAuthResolution()
 			r.d.Env = append(cloudRunForgedVars(shared), credentialsServiceURLEnv+"=https://creds.example")
 		})
 		r.sess = svcSession(t)

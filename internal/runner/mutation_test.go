@@ -615,11 +615,14 @@ func TestMutationDenyRulesBelongToTheReviewJob(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "managed-settings.json")
 			r := svcRun(t, config.AuthCascade, func(r *run) {
+				// A resolved cloud run whose job carries the service's address:
+				// the served arm is the one with a gateway (RA27, R1).
+				r.cfgRes = noAuthResolution()
 				r.gwAgent = &agent.Gateway{BaseURL: "http://127.0.0.1:1", Token: "gateway-token-for-tests"}
 				r.review = c.review
-				r.d.Env = nil
+				r.d.Env = []string{credentialsServiceURLEnv + "=https://creds.example"}
 				if c.job {
-					r.d.Env = []string{EnvReviewJob + "=1"}
+					r.d.Env = append(r.d.Env, EnvReviewJob+"=1")
 				}
 				r.d.ManagedSettingsPath = path
 			})

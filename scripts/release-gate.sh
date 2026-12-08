@@ -142,7 +142,7 @@ if [ -z "$maintenance_branch" ] && bump_inherits_parent "$GITHUB_SHA" "$tag"; th
   echo "$tag's commit $GITHUB_SHA only bumps the version: the full ci run of its parent $bump_parent stands for it"
   GITHUB_SHA=$bump_parent
 elif [[ $(git log -1 --format=%s "$GITHUB_SHA") == "release: "* ]]; then
-  echo "not reading the parent's ci for $GITHUB_SHA: $bump_why" >&2
+  echo "not reading the parent's ci for $GITHUB_SHA: ${bump_why:-its tag is on the maintenance branch $maintenance_branch}" >&2
 fi
 # The wait: none at all as a workflow step (see the header), and a caller
 # outside one -- scripts/release.sh at a terminal -- waits up to

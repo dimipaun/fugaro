@@ -141,11 +141,16 @@ func (p *Provider) RemoveLabels(_ context.Context, number int, runID string, nam
 }
 
 // ListOpenPRLabels implements gitprov.Labeler: the open pull requests, keyed
-// by number. A number absent from the map is one this host does not report as
-// open — merged, closed, or never there — which is a different answer to the
-// caller from an open pull request with no labels, and the difference is what
-// makes it read such a number back by itself (R5).
-func (p *Provider) ListOpenPRLabels(_ context.Context) (map[int][]string, error) {
+// by number, each with its labels and its draft state. A number absent from
+// the map is one this host does not report as open — merged, closed, or never
+// there — which is a different answer to the caller from an open pull request
+// with no labels, and the difference is what makes it read such a number back
+// by itself (R5).
+//
+// The draft state is reported the way the GitHub adapter reports it: the pull
+// request's Draft, or the DraftPrefix on a title on a host that cannot make
+// real drafts (NoDrafts).
+func (p *Provider) ListOpenPRLabels(_ context.Context) (map[int]gitprov.OpenPR, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if err := p.load(); err != nil {
@@ -157,13 +162,16 @@ func (p *Provider) ListOpenPRLabels(_ context.Context) (map[int][]string, error)
 		p.FailListOpenPRLabels--
 		return nil, errors.New("fake provider: injected ListOpenPRLabels failure")
 	}
-	out := make(map[int][]string, len(p.State.PRs))
+	out := make(map[int]gitprov.OpenPR, len(p.State.PRs))
 	for i := range p.State.PRs {
 		st := &p.State.PRs[i]
 		if stateOf(st) != gitprov.PROpen {
 			continue
 		}
-		out[st.Number] = labelList(st.Labels)
+		out[st.Number] = gitprov.OpenPR{
+			Labels: labelList(st.Labels),
+			Draft:  st.Draft || strings.HasPrefix(p.titleOf(st), gitprov.DraftPrefix),
+		}
 	}
 	return out, nil
 }
