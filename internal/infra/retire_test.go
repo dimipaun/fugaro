@@ -2104,12 +2104,12 @@ func TestRetireBuildAccountWaitsOnOpenLease(t *testing.T) {
 	}
 
 	// No lease at all: nothing to wait for, and the retirement is unchanged.
-	if lease, running, warning := BuildInFlight(ctx, db, spec.Slug, now); running || warning != "" {
+	if lease, running, warning := BuildInFlight(ctx, db, spec, now); running || warning != "" {
 		t.Fatalf("with no lease: running=%v warning=%q lease=%+v, want neither", running, warning, lease)
 	}
 	// A build of this repository, still inside its deadline: the account stays.
 	put(spec.Slug, "b-1", budget.BuildLease{State: budget.BuildLeaseOpen, By: "owner@example.com", Exp: now.Add(time.Hour).UnixMilli()})
-	lease, running, warning := BuildInFlight(ctx, db, spec.Slug, now)
+	lease, running, warning := BuildInFlight(ctx, db, spec, now)
 	if !running || warning != "" {
 		t.Fatalf("with an open lease: running=%v warning=%q, want a build to wait for", running, warning)
 	}
@@ -2117,29 +2117,31 @@ func TestRetireBuildAccountWaitsOnOpenLease(t *testing.T) {
 		t.Errorf("the lease the hold names is %+v, want the one the database holds", lease)
 	}
 	// Another repository's build is not this one's.
-	if _, running, _ := BuildInFlight(ctx, db, spec.Slug+"-other", now); running {
+	other := spec
+	other.Slug = spec.Slug + "-other"
+	if _, running, _ := BuildInFlight(ctx, db, other, now); running {
 		t.Error("another repository's open lease held this repository's retirement")
 	}
 	// A lease past its deadline is a build the reclaim gives back, not one to
 	// wait for; a settled or released one is a build that ended.
 	put(spec.Slug, "b-1", budget.BuildLease{State: budget.BuildLeaseOpen, Exp: now.Add(-time.Minute).UnixMilli()})
-	if _, running, _ := BuildInFlight(ctx, db, spec.Slug, now); running {
+	if _, running, _ := BuildInFlight(ctx, db, spec, now); running {
 		t.Error("a lease past its deadline held the retirement: that build is the reclaim's")
 	}
 	for _, state := range []string{budget.BuildLeaseSettled, budget.BuildLeaseReleased} {
 		put(spec.Slug, "b-1", budget.BuildLease{State: state, Exp: now.Add(time.Hour).UnixMilli()})
-		if _, running, _ := BuildInFlight(ctx, db, spec.Slug, now); running {
+		if _, running, _ := BuildInFlight(ctx, db, spec, now); running {
 			t.Errorf("a %s lease held the retirement, want a build that ended to hold nothing", state)
 		}
 	}
-	// The read that fails holds too: the account may not be destroyed under a
-	// build nobody could see.
+	// The read that fails holds too, and names the repository whose build
+	// nobody could see: the account may not be destroyed under it.
 	f.DenyRead(budget.PathBuildLeases(spec.Slug))
-	if _, running, warning := BuildInFlight(ctx, db, spec.Slug, now); running || warning == "" {
-		t.Errorf("an unreadable database: running=%v warning=%q, want the hold's warning", running, warning)
+	if _, running, warning := BuildInFlight(ctx, db, spec, now); running || !strings.Contains(warning, spec.Name) {
+		t.Errorf("an unreadable database: running=%v warning=%q, want a hold naming %s", running, warning, spec.Name)
 	}
 	// An installation with no budget backend has no lease to read at all.
-	if _, running, warning := BuildInFlight(ctx, nil, spec.Slug, now); running || warning != "" {
+	if _, running, warning := BuildInFlight(ctx, nil, spec, now); running || warning != "" {
 		t.Errorf("no database: running=%v warning=%q, want the caller's own answer", running, warning)
 	}
 }

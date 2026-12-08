@@ -1060,7 +1060,8 @@ func (r *initRun) rootRetireHolds(ctx context.Context, c *infra.Clients, lc *loc
 		if act {
 			return false, remote(errors.New(buildWarning))
 		}
-		r.noteRootRetireHold(spec, buildWarning, "a later update retires it once that read answers")
+		r.noteRootRetireHold(spec, "whether a build of it is running could not be read", "a later update retires it once that read answers")
+		fmt.Fprintf(r.stageDetail(), "%s\n", buildWarning)
 		return false, nil
 	}
 	if buildWhy != "" {
@@ -1136,8 +1137,9 @@ func accountsNoSharedJobServes(policy *projectpolicy.Policy, lc *localcfg.Config
 //   - why is the line the note prints when a build of the repository may still
 //     be running (infra.BuildInFlight, D3816): the account the retirement
 //     destroys is the identity a derived `--workflow` build runs as.
-//   - warning is a read that failed. It holds too -- destroying the account
-//     under a build nobody could see is the direction this read may not take.
+//   - warning is a read that failed, named after the repository. It holds too
+//     -- destroying the account under a build nobody could see is the direction
+//     this read may not take.
 //
 // An installation with no budget backend has no build lease to read and no
 // build that took one (internal/cli's openBuildLease), so it asks nothing and
@@ -1149,10 +1151,10 @@ func (r *initRun) buildInFlight(ctx context.Context, lc *localcfg.Config, spec i
 	}
 	db, err := newBudgetClient(ctx, lc.Budget.RTDBURL, lc.Endpoints.NoAuth)
 	if err != nil {
-		return "", fmt.Sprintf("whether a build of it is running could not be read (%s)", oneLine(err.Error()))
+		return "", fmt.Sprintf("whether a build of %s is running could not be read (%s)", spec.Name, oneLine(err.Error()))
 	}
 	defer db.Close()
-	_, running, warning := infra.BuildInFlight(ctx, db, spec.Slug, time.Now())
+	_, running, warning := infra.BuildInFlight(ctx, db, spec, time.Now())
 	if warning != "" {
 		return "", warning
 	}

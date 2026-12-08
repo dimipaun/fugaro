@@ -336,13 +336,13 @@ var errExecutionRunning = errors.New("an execution is running")
 // destroying an account under a build nobody could see. An installation with no
 // budget backend has no lease to read at all -- its builds are submitted
 // unleased (openBuildLease) -- so its caller does not ask.
-func BuildInFlight(ctx context.Context, db *rtdb.Client, slug string, now time.Time) (lease budget.BuildLease, running bool, warning string) {
+func BuildInFlight(ctx context.Context, db *rtdb.Client, spec RepoSpec, now time.Time) (lease budget.BuildLease, running bool, warning string) {
 	if db == nil {
 		return budget.BuildLease{}, false, ""
 	}
 	var leases map[string]budget.BuildLease
-	if _, err := db.Get(ctx, budget.PathBuildLeases(slug), &leases); err != nil {
-		return budget.BuildLease{}, false, fmt.Sprintf("whether a build of it is running could not be read (%s)", strings.Join(strings.Fields(err.Error()), " "))
+	if _, err := db.Get(ctx, budget.PathBuildLeases(spec.Slug), &leases); err != nil {
+		return budget.BuildLease{}, false, fmt.Sprintf("whether a build of %s is running could not be read (%s)", spec.Name, strings.Join(strings.Fields(err.Error()), " "))
 	}
 	for _, id := range slices.Sorted(maps.Keys(leases)) {
 		l := leases[id]

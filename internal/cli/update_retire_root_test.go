@@ -576,6 +576,37 @@ func TestRetireWaitsOnAnOpenBuildLease(t *testing.T) {
 	}
 }
 
+// TestRetireWaitsWhenTheBuildLeaseCannotBeRead: D3816's failing direction. A
+// build lease database the update cannot read is not "no build is running": the
+// account may not be destroyed under a build nobody could see, so the whole
+// root waits -- the repository is held, and the line names the repository whose
+// build could not be read -- and nothing of the root is removed, planned or
+// deleted in the meantime.
+func TestRetireWaitsWhenTheBuildLeaseCannotBeRead(t *testing.T) {
+	const repo = enrolledRootsSandbox
+	r := newEnrolledRootsRig(t, enrolledRootsOpts{repos: []string{repo}, rooted: []string{repo}, proxy: true})
+	slug := r.slug[repo]
+	r.db.DenyRead(budget.PathBuildLeases(slug))
+	out, err := r.update(t)
+	if err == nil {
+		t.Fatalf("a run that held a repository reported success:\n%s", out)
+	}
+	if got := ExitCode(err); got != ExitUserError {
+		t.Fatalf("the run is exit %d, want %d: a read it could not make is held for the owner, never a failure of the whole update\n%s",
+			got, ExitUserError, out)
+	}
+	want := "held for you (repository): " + repo + ": its own root is not retired here: whether a build of " + repo + " is running could not be read"
+	if !strings.Contains(out, want) {
+		t.Errorf("the run does not hold %s with the read it could not make:\n  want %q\n%s", repo, want, out)
+	}
+	if callsPlanDestroy(r.calls(t)) || len(r.ran(t, "state rm")) != 0 || len(r.ran(t, "apply")) != 1 {
+		t.Errorf("the walk retired a root whose build leases it could not read: %q", r.retireCalls(t))
+	}
+	if names := r.stateObjects(t, repo); len(names) == 0 {
+		t.Errorf("the state object went, so a later update has nothing left to retire")
+	}
+}
+
 // TestUnservedRepoRunsOnDefault: D3458. A repository no profile of the project
 // serves keeps its own root — nothing else runs its workflows yet — and the
 // update prints one line naming the repository and the profile setting to add.
