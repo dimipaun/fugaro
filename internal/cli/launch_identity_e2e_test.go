@@ -167,7 +167,7 @@ func TestLaunchToSessionThroughTheIssuer(t *testing.T) {
 		envCredentialsServiceURL: svc.url(),
 		// The repository the fixture's installation has a job for, which is what
 		// derives both the account its runs go out as and its slug
-		// (credsvc.JobAccountsFor and RepositoryTableFor).
+		// (credsvc.JobAccountsFor).
 		envJobAccounts:      `[{"provider":"github","repo":"acme/app","workflow":"web"}]`,
 		envSignerAccount:    issuerSigner,
 		envLauncherAccounts: `["` + issuerPerson + `"]`,
