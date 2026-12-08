@@ -265,6 +265,76 @@ func TestOrchestratorIDTokenRespectsTheContextDeadline(t *testing.T) {
 	}
 }
 
+// TestOrchestratorIDTokenSourceBoundsTheRealImpersonationCall drives the REAL
+// impersonate.IDTokenSource — the one orchestratorIDTokenSource builds — against
+// a transport that never answers, and pins the two halves of the bound the
+// library leaves to its caller: it builds its request with http.NewRequest and
+// never applies the context it was handed (idtoken.go), so the mint's context
+// has to be stamped onto the request, and the client's own Timeout stands as the
+// backstop under that. The deadline test above measures the stub seam; this one
+// measures the library, where deleting either half leaves the call unbounded and
+// no other test green.
+func TestOrchestratorIDTokenSourceBoundsTheRealImpersonationCall(t *testing.T) {
+	gcloudForbidden(t)
+	oldADC, oldImp, oldBase := orchestratorDefaultCredentials, orchestratorImpersonatedIDToken, orchestratorTransportBase
+	orchestratorDefaultCredentials = func(context.Context, ...string) (*google.Credentials, error) {
+		return &google.Credentials{TokenSource: oauth2.StaticTokenSource(&oauth2.Token{AccessToken: identityADCToken})}, nil
+	}
+	orchestratorImpersonatedIDToken = impersonate.IDTokenSource
+	started := make(chan struct{})
+	orchestratorTransportBase = blockingTransport{started: started}
+	t.Cleanup(func() {
+		orchestratorDefaultCredentials, orchestratorImpersonatedIDToken, orchestratorTransportBase = oldADC, oldImp, oldBase
+	})
+
+	// The client's own Timeout, which is what bounds a transport that honoured
+	// no request context.
+	if got := orchestratorBaseClient(context.Background(), oauth2.StaticTokenSource(&oauth2.Token{AccessToken: identityADCToken})).Timeout; got != reviewIdentityTimeout {
+		t.Errorf("the mint's client has Timeout %v, want %v", got, reviewIdentityTimeout)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	src, err := orchestratorIDTokenSource(ctx, orchestratorIdentity{account: identityAccount, url: identityURL})
+	if err != nil {
+		t.Fatalf("building the impersonation source: %v", err)
+	}
+	done := make(chan error, 1)
+	go func() { _, err := src.Token(); done <- err }()
+	select {
+	case <-started:
+	case <-time.After(reviewIdentityTimeout):
+		t.Fatal("the impersonation call never reached the transport")
+	}
+	start := time.Now()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("a call that never answered returned a token")
+		}
+		if elapsed := time.Since(start); elapsed > reviewIdentityTimeout/2 {
+			t.Errorf("the call ran %s past its own context, want it stopped at the deadline", elapsed)
+		}
+	case <-time.After(reviewIdentityTimeout):
+		t.Fatal("the impersonation call outlived reviewIdentityTimeout: the mint's context reaches no request and nothing bounds the client")
+	}
+}
+
+// blockingTransport never answers: it reports that the request arrived and then
+// waits for the request's own context, which is the only thing that can stop it
+// — what the library's request would do against an endpoint that never replies.
+// A request whose context was never stamped waits for ever.
+type blockingTransport struct{ started chan struct{} }
+
+func (b blockingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	select {
+	case b.started <- struct{}{}:
+	default:
+	}
+	<-req.Context().Done()
+	return nil, req.Context().Err()
+}
+
 // TestOrchestratorIDTokenCachesNothingPastTheCallsOwnToken: the daemon asks the
 // token source per call and holds no token of its own, so no call can present
 // one the library has let expire. It is deliberately not a cache: a remembered

@@ -42,6 +42,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"net/http"
 	"os"
 	"strings"
 	"time"
@@ -229,9 +230,8 @@ var (
 // orchestratorIDTokenSource builds the impersonated ID token source the mint
 // reads a token from: impersonate.IDTokenSource over the operator's own
 // application-default credentials, for the daemon's account and the service's
-// URL. The base client is the ADC's own credential and its timeout is the
-// mint's, so the iamcredentials call is bounded exactly as the gcloud child it
-// replaces was.
+// URL. The client is orchestratorBaseClient's, so the iamcredentials call is
+// bounded exactly as the gcloud child it replaces was.
 //
 // A machine with no application-default credentials is errOrchestratorNoADC,
 // and it is the only error this distinguishes: everything else is the
@@ -241,13 +241,46 @@ func orchestratorIDTokenSource(ctx context.Context, id orchestratorIdentity) (oa
 	if err != nil {
 		return nil, errOrchestratorNoADC
 	}
-	base := oauth2.NewClient(ctx, creds.TokenSource)
-	base.Timeout = reviewIdentityTimeout
 	return orchestratorImpersonatedIDToken(ctx, impersonate.IDTokenConfig{
 		Audience:        id.url,
 		TargetPrincipal: id.account,
 		IncludeEmail:    true,
-	}, option.WithHTTPClient(base))
+	}, option.WithHTTPClient(orchestratorBaseClient(ctx, creds.TokenSource)))
+}
+
+// orchestratorTransportBase is the transport the mint's client carries under
+// the credential and the context stamp. nil is the network; a test replaces it
+// with one that never answers, to drive the real impersonate.IDTokenSource to
+// its deadline with no Google call.
+var orchestratorTransportBase http.RoundTripper
+
+// orchestratorBaseClient is the client the impersonation call runs on, and both
+// halves of its bound live here: the request's context, and the client's
+// Timeout. impersonate builds its request with http.NewRequest and never
+// applies the context it was handed (idtoken.go), so a context the daemon
+// cancelled — a shutdown — would not stop the call unless the transport stamps
+// it onto each request; Timeout is the backstop under that, for a transport
+// that ignores the request's context.
+func orchestratorBaseClient(ctx context.Context, ts oauth2.TokenSource) *http.Client {
+	return &http.Client{
+		Transport: orchestratorRequestContext{
+			ctx:  ctx,
+			base: &oauth2.Transport{Source: ts, Base: orchestratorTransportBase},
+		},
+		Timeout: reviewIdentityTimeout,
+	}
+}
+
+// orchestratorRequestContext is the transport that gives the impersonation
+// library's request the context its own http.NewRequest threw away, so the
+// daemon's deadline and cancellation reach the call.
+type orchestratorRequestContext struct {
+	ctx  context.Context
+	base http.RoundTripper
+}
+
+func (t orchestratorRequestContext) RoundTrip(req *http.Request) (*http.Response, error) {
+	return t.base.RoundTrip(req.WithContext(t.ctx))
 }
 
 // credsMergeMint adapts the credentials service's merge mint to the shape a
