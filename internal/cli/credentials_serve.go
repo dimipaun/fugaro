@@ -2030,7 +2030,7 @@ func credentialsServiceGitHubAppIDs(raw string) (map[string]string, error) {
 	dec := json.NewDecoder(strings.NewReader(raw))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&rows); err != nil {
-		return nil, fmt.Errorf("%s is not the GitHub App IDs this project records: it must be a JSON array of {\"repo\": ..., \"app_id\": ...} objects, one per GitHub repository the installation holds. Nothing was started and no credential was issued", envGitHubAppIDs)
+		return nil, fmt.Errorf("%s is not the GitHub App IDs this project records: expected a JSON array of {\"repo\": ..., \"app_id\": ...} objects", envGitHubAppIDs)
 	}
 	out := make(map[string]string, len(rows))
 	for i, r := range rows {
@@ -2038,11 +2038,11 @@ func credentialsServiceGitHubAppIDs(raw string) (map[string]string, error) {
 			return nil, fmt.Errorf("%s: entry %d names no repository or no App ID, and both are needed for a read mint that names neither", envGitHubAppIDs, i)
 		}
 		if !appIDRE.MatchString(r.AppID) {
-			return nil, fmt.Errorf("%s: entry %d records an App ID that is not 1 to 20 digits, which is the only shape GitHub signs a mint as. Nothing was started and no credential was issued", envGitHubAppIDs, i)
+			return nil, fmt.Errorf("%s: entry %d records an App ID that is not 1 to 20 digits, which is the only shape GitHub signs a mint as", envGitHubAppIDs, i)
 		}
 		slug, err := task.Slug(gitprov.KindGitHub, r.Repo)
 		if err != nil {
-			return nil, fmt.Errorf("%s: entry %d names a repository that is not a canonical GitHub path (owner/name), so the read route could never resolve it. Nothing was started and no credential was issued", envGitHubAppIDs, i)
+			return nil, fmt.Errorf("%s: entry %d names a repository that is not a canonical GitHub path (owner/name)", envGitHubAppIDs, i)
 		}
 		out[slug] = r.AppID
 	}
