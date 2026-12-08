@@ -224,8 +224,7 @@ func TestAccountsSwitchWritesEveryKeyAndConverges(t *testing.T) {
 // switchRigLocal is the converge rig's local config: the installation rig's own
 // shape (two accounts, a profile serving them, one GitHub repository) with every
 // choice key naming team-a, which is the account the command moves off. The
-// profile lists team-a alone, so the switch takes its single entry over and the
-// subset rule the write is judged by is asked of team-b.
+// profile lists team-a alone, so the switch takes its single entry over.
 const switchRigLocal = `version: 1
 name: aurora
 gcp_project: proj-1234
@@ -421,7 +420,7 @@ pools:
 // moves the keys onto an account this project may already spend, and a name that
 // is not one would leave the file the loader refuses. "default" is the third
 // case of that rule and not a fourth kind: the unsuffixed secret is no
-// claude_accounts entry, so it has no allow_data_to for the subset rule to read.
+// claude_accounts entry, so it has no allow_data_to for the write to read.
 func TestAccountsSwitchRefusesATargetItMayNotUse(t *testing.T) {
 	switchFixture(t, switchChoiceTail+`claude_account_aliases:
   reviewer: team-b
@@ -450,22 +449,13 @@ func TestAccountsSwitchRefusesATargetItMayNotUse(t *testing.T) {
 // TestAccountsSwitchRefusesAnAccountThatDoesNotCoverTheRepository: TO's own
 // allow_data_to has to cover every repository the keys it takes over serve,
 // because a repository's own claude_accounts list is what its runs are admitted
-// to spend, and a profile that lists an account covers every repository the
-// profile admits — the intersection of the two and never their union. Moving
-// either entry onto an account whose token may not reach the repository would
-// write a config the very next publish refuses.
+// to spend. Moving that entry onto an account whose token may not reach the
+// repository would write a config the very next publish refuses.
 //
-// The two cases are the two list keys, and the sentence each one prints is what
-// says which half refused: the repository's own list names the repository, and
-// the profile's names the profile. Both remedies are `accounts allow`, because
-// widening the account's own list is the one edit that settles either.
+// A profile's own allow_repos is not part of this: a profile lists accounts and
+// admits repositories, and the two are decided independently (spec §2.1, D3).
 func TestAccountsSwitchRefusesAnAccountThatDoesNotCoverTheRepository(t *testing.T) {
-	for _, tc := range []struct{ name, tail, want string }{
-		{
-			// No profile lists accounts at all, so the repository's own list is
-			// the only key the write has to judge.
-			name: "repos",
-			tail: `claude_accounts:
+	switchFixture(t, `claude_accounts:
   team-a: { allow_data_to: [acme/app] }
   team-c: { allow_data_to: [acme/other] }
 default_claude_account: team-a
@@ -476,78 +466,23 @@ repos:
     workflows: [web]
     claude_accounts:
       - team-a
-`,
-			want: "repos.acme/app.claude_accounts names team-c",
-		},
-		{
-			name: "profile",
-			tail: `claude_accounts:
-  team-a: { allow_data_to: [acme/app] }
-  team-c: { allow_data_to: [acme/other] }
-profiles:
-  standard:
-    provider: github
-    allow_repos: [github/acme/app]
-    claude_accounts: [team-a]
-`,
-			want: "profiles.standard.allow_repos lists github/acme/app",
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			switchFixture(t, tc.tail)
-			before := switchFile(t)
-			out, errOut, err := execute(t, "accounts", "switch", "team-a", "team-c")
-			if err == nil {
-				t.Fatalf("the switch onto an account that does not cover the repository was admitted:\n%s\n%s", out, errOut)
-			}
-			if !strings.Contains(err.Error(), tc.want) {
-				t.Errorf("the refusal does not name %q, so the half that refused is not the one this case is about: %v", tc.want, err)
-			}
-			// The remedy is spelled by accountsAllowCommand, which names the
-			// program the run was started as (selfCommand): the assertion is on
-			// the command and its arguments, not on the word in front of them.
-			if !strings.Contains(err.Error(), "accounts allow team-c acme/app") {
-				t.Errorf("the refusal does not name the command that widens the account's list: %v", err)
-			}
-			if after := switchFile(t); after != before {
-				t.Errorf("the refusal wrote the file anyway:\n%s", after)
-			}
-		})
-	}
-}
-
-// TestAccountsSwitchRefusesAProfileWhoseCoverageIsUndecidable is the subset
-// rule's own precondition, in accountsDenySubsetRule's words: a profile that
-// lists accounts writes its own exact allow_repos, and one that writes none or
-// writes a wildcard makes "does this account cover it" undecidable repository by
-// repository. Both states are ones `project policy publish` refuses, and a
-// switch would otherwise write the very config the owner's next publish refuses.
-func TestAccountsSwitchRefusesAProfileWhoseCoverageIsUndecidable(t *testing.T) {
-	for _, tc := range []struct{ name, allow, want string }{
-		{"no-allow-repos", "", "writes no allow_repos"},
-		{"wildcard", "    allow_repos: [\"github/acme/*\"]\n", "carries the wildcard github/acme/*"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			switchFixture(t, `claude_accounts:
-  team-a: {}
-  team-b: {}
-profiles:
-  standard:
-    provider: github
-`+tc.allow+`    claude_accounts: [team-a]
 `)
-			before := switchFile(t)
-			out, errOut, err := execute(t, "accounts", "switch", "team-a", "team-b")
-			if err == nil {
-				t.Fatalf("the switch was admitted over a profile whose coverage is undecidable:\n%s\n%s", out, errOut)
-			}
-			if !strings.Contains(err.Error(), tc.want) {
-				t.Errorf("the refusal does not say %q: %v", tc.want, err)
-			}
-			if after := switchFile(t); after != before {
-				t.Errorf("the refusal wrote the file anyway:\n%s", after)
-			}
-		})
+	before := switchFile(t)
+	out, errOut, err := execute(t, "accounts", "switch", "team-a", "team-c")
+	if err == nil {
+		t.Fatalf("the switch onto an account that does not cover the repository was admitted:\n%s\n%s", out, errOut)
+	}
+	if !strings.Contains(err.Error(), "repos.acme/app.claude_accounts names team-c") {
+		t.Errorf("the refusal does not name the repository's own list: %v", err)
+	}
+	// The remedy is spelled by accountsAllowCommand, which names the
+	// program the run was started as (selfCommand): the assertion is on
+	// the command and its arguments, not on the word in front of them.
+	if !strings.Contains(err.Error(), "accounts allow team-c acme/app") {
+		t.Errorf("the refusal does not name the command that widens the account's list: %v", err)
+	}
+	if after := switchFile(t); after != before {
+		t.Errorf("the refusal wrote the file anyway:\n%s", after)
 	}
 }
 
