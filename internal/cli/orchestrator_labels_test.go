@@ -385,9 +385,17 @@ func (f *labelFixture) seed(t *testing.T, s orchestrator.State) {
 }
 
 // labelPR is one pull request of a test's host: its number, its state (empty is
-// open) and the labels it carries.
+// open) and the labels it carries. It is a READY pull request, the state a
+// person leaves one in.
 func labelPR(number int, state gitprov.PRState, labels ...string) fake.PRState {
 	return fake.PRState{PR: gitprov.PR{Number: number}, State: state, Labels: labels}
+}
+
+// labelDraftPR is one open draft pull request of a test's host: the state a
+// run leaves its own pull request in (F2), which is where `fugaro:failed`
+// belongs (D2441).
+func labelDraftPR(number int, labels ...string) fake.PRState {
+	return fake.PRState{PR: gitprov.PR{Number: number, Draft: true}, Labels: labels}
 }
 
 // closePR merges or closes one pull request of the fixture's host, as a person
@@ -479,8 +487,9 @@ func wantPRLabels(t *testing.T, p *fake.Provider, number int, want ...string) {
 // left alone.
 func TestTickLabelsOnce(t *testing.T) {
 	// #7 is the running item's pull request and carries nothing yet; #8 is the
-	// failed one's, still carrying `fugaro:running` from when it was running.
-	f := newLabelFixture(t, labelPR(7, ""), labelPR(8, "", labelRunning))
+	// failed one's, still a draft and carrying `fugaro:running` from when it was
+	// running, which is where `fugaro:failed` still belongs (D2441).
+	f := newLabelFixture(t, labelPR(7, ""), labelDraftPR(8, labelRunning))
 	f.openRun(t, labelRunA, 7)
 	f.openRun(t, labelRunB, 8)
 	running := labelItem("wi-1", orchestrator.PhaseRunning, labelRunA, "forge-labels", 1)
@@ -559,7 +568,7 @@ func TestTickLabelsOnce(t *testing.T) {
 // syncer that walked only the item's own run id would leave the first pull
 // request carrying `fugaro:running` for good.
 func TestTickLabelsFailedThenRetry(t *testing.T) {
-	f := newLabelFixture(t, labelPR(7, "", labelRunning), labelPR(9, ""))
+	f := newLabelFixture(t, labelDraftPR(7, labelRunning), labelPR(9, ""))
 	f.openRun(t, labelRunA, 7)
 	f.openRun(t, labelRunC, 9)
 	retried := labelItem("wi-1", orchestrator.PhaseRunning, labelRunC, "", 2)
