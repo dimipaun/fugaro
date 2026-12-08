@@ -26,12 +26,12 @@ import (
 
 // The scope fixtures' repository and its storage slug: the slug is a hash of
 // the pair and names nothing back, which is why the ask carries the name (R2,
-// T8) and nothing is derived from the slug.
-const (
-	scopeSlug = "6f1c0f0a2b8e"
+// T8) and nothing is derived from the slug. It is DERIVED from the name so the
+// two agree, which the check holds an ask to (ValidateRepoClaim).
+var (
+	scopeRepo = "github/acme/app"
+	scopeSlug = mustSlug(scopeRepo)
 )
-
-var scopeRepo = "github/acme/app"
 
 // scopeRecords is the roles-and-scopes records as a test hands them over: one
 // node's answer, and the marker's, each replaceable by a failure.

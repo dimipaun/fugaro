@@ -1790,17 +1790,9 @@ func TestNewAuthenticatorRefusesAnIncompleteConfig(t *testing.T) {
 		"no project":          func(c *AuthConfig) { c.Project = "" },
 		"no firebase project": func(c *AuthConfig) { c.FirebaseProject = "" },
 		"no audience":         func(c *AuthConfig) { c.Audience = "" },
-		// No class at all, and not the per-repository one alone: an
-		// installation whose per-repository jobs the job model's switch
-		// retired (J5c) has none of them and starts on the classes it does
-		// have, so the empty class that is a defect is the empty service
-		// (D143).
-		"no job account of any class": func(c *AuthConfig) {
-			c.JobAccounts, c.SharedJobAccounts, c.ReviewJobAccounts, c.RepoBuildAccounts = nil, nil, nil, nil
-		},
-		"no keys":     func(c *AuthConfig) { c.Keys = nil },
-		"no job keys": func(c *AuthConfig) { c.JobKeys = nil },
-		"no outcomes": func(c *AuthConfig) { c.Outcomes = nil },
+		"no keys":             func(c *AuthConfig) { c.Keys = nil },
+		"no job keys":         func(c *AuthConfig) { c.JobKeys = nil },
+		"no outcomes":         func(c *AuthConfig) { c.Outcomes = nil },
 		"an empty shared job account": func(c *AuthConfig) {
 			c.SharedJobAccounts = []SharedJobAccount{sharedRow(), {Email: ""}}
 		},
@@ -1884,9 +1876,7 @@ func TestNewAuthenticatorRefusesAnIncompleteConfig(t *testing.T) {
 	// empty and the repositories' build rows are the only ones left. They are
 	// the rows that spell the GCP project the installation's accounts live in,
 	// which is what the profile-job class's one account is derived from — and
-	// that class is what serves a switched installation's runs, so a guard that
-	// counted the three job classes alone would refuse to start the service the
-	// switch exists for.
+	// that class is what serves a switched installation's runs.
 	converged := base
 	converged.JobAccounts, converged.SharedJobAccounts, converged.ReviewJobAccounts = nil, nil, nil
 	converged.RepoBuildAccounts = []RepoBuildAccount{{
@@ -1902,13 +1892,15 @@ func TestNewAuthenticatorRefusesAnIncompleteConfig(t *testing.T) {
 	if want := ProfileJobAccount(testFirebase); auth.profileJobAccount != want {
 		t.Errorf("a converged installation derives the profile-job class's account %q, want %q: the build rows are then the only ones that spell its project", auth.profileJobAccount, want)
 	}
-	// And the class is not conjured from nothing: the build rows are what
-	// spells the project, so a configuration that held none of them — every
-	// class empty — is still the empty service the guard refuses.
+	// And a configuration that holds no class at all is ACCEPTED since T8
+	// (F13, R6): the guard that refused the empty service went with the
+	// repository table, because an installation with no enrolled repository is
+	// a service that admits nobody — fail-closed, and a state `fugaro update`
+	// leaves an installation in rather than a defect.
 	empty := converged
 	empty.RepoBuildAccounts = nil
-	if _, err := NewAuthenticator(empty); err == nil {
-		t.Fatal("NewAuthenticator accepted a configuration whose every class, the repositories' builds included, is empty")
+	if _, err := NewAuthenticator(empty); err != nil {
+		t.Fatalf("NewAuthenticator refused a configuration whose every class is empty: %v", err)
 	}
 }
 

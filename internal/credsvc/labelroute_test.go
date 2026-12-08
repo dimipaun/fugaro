@@ -1373,13 +1373,19 @@ func TestLabelRouteAdmitsByThePublishedPolicy(t *testing.T) {
 		}
 	})
 
-	t.Run("with no published policy the table answers", func(t *testing.T) {
+	t.Run("with no published policy nothing is admitted", func(t *testing.T) {
 		s, _ := labelRouteSvcWith(t, func(s *svc, _ *Config) {
 			s.policy.sharedFound = false
 		})
+		// The installation's own repository is refused with the rest: the table
+		// that admitted it in phase 1 is gone (T8, R5), so with no allow_repos
+		// published there is nothing a label call may be served for.
 		resp, body := s.labelCall(t, labelBody(testRepoPath, creds.LabelActionList, "", 0, ""))
-		if resp.StatusCode != http.StatusOK {
-			t.Fatalf("with no published policy the table holds acme/aurora and the call was refused: HTTP %d %s", resp.StatusCode, body)
+		if resp.StatusCode != StatusRequestRefused {
+			t.Fatalf("with no published policy the installation's own repository was answered: HTTP %d %s", resp.StatusCode, body)
+		}
+		if e := refusal(t, resp.StatusCode, body); !strings.Contains(e.Message, ErrLabelUnknownRepository.Error()) {
+			t.Errorf("the refusal is %q, want it to name the class it refused (%s)", e.Message, ErrLabelUnknownRepository.Error())
 		}
 	})
 }

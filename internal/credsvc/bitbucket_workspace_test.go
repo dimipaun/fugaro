@@ -374,12 +374,14 @@ func (w *wsWorld) runTokenOf(t *testing.T, repo string) string {
 	slug := bitbucketSlug(t, repo)
 	tok := w.s.runToken(append(proxyClaims(w.s.proxyBranch()), func(c map[string]any) {
 		c["fs"] = slug
+		c["frp"] = testCanonical(t, repo)
 		c["sub"] = "r~" + slug + "~" + w.s.run
 		c["user_id"] = "r~" + slug + "~" + w.s.run
 	})...)
 	if _, ok := w.scopes[tok]; !ok {
 		sc := w.base
 		sc.caller.Slug = slug
+		sc.caller.Repo = testCanonical(t, repo)
 		w.scopes[tok] = sc
 	}
 	return tok

@@ -441,10 +441,12 @@ func (f *workflowFixture) siblingJobToken() string {
 
 // runTokenOf is the run identity of a run of another repository: the slug
 // claims of a run of it, which is what that repository's job account is bound
-// to.
+// to, and the name that run itself signed — every caller passes the OTHER
+// repository's slug, and the identity's name is held to it (T8, R1).
 func (f *workflowFixture) runTokenOf(slug string) string {
 	return f.runToken(
 		func(c map[string]any) { c["fs"] = slug },
+		func(c map[string]any) { c["frp"] = testOtherRepo },
 		func(c map[string]any) { c["sub"] = "r~" + slug + "~" + f.run },
 		func(c map[string]any) { c["user_id"] = "r~" + slug + "~" + f.run },
 	)
@@ -1744,12 +1746,18 @@ func (h *fileHost) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // of the route's resolution since T8 (R1), and the fixture's slug moves with
 // the name because a claim that does not hash to the run's slug is refused. The
 // fixture's own slug was the GitHub repository's, so the two have to move
-// together.
+// together — the job accounts included, since the pairing is the account's own
+// slug against the run's.
 func bitbucketRepoFiles(t *testing.T, srv *httptest.Server) func(*svc, *Config) {
 	t.Helper()
 	return func(s *svc, cfg *Config) {
 		s.slug = bitbucketSlug(t, bitbucketRepoPath)
 		s.repo = bitbucketRepo
+		cfg.JobAccounts = []JobAccount{
+			{Email: testJobSA, Slug: s.slug, Repo: bitbucketRepo, Workflow: testWorkflow},
+			{Email: testSiblingSA, Slug: s.slug, Repo: bitbucketRepo, Workflow: testOtherWorkflow},
+			{Email: testOtherSA, Slug: testSlug(t, testOtherRepoPath), Repo: testOtherRepo, Workflow: testWorkflow},
+		}
 		// The route holds the repository the table binds to the project's
 		// published admission on every call (R3, D3740, D3741), and this
 		// fixture's repository is a Bitbucket one: the policy has to admit what
@@ -1763,6 +1771,13 @@ func bitbucketRepoFiles(t *testing.T, srv *httptest.Server) func(*svc, *Config) 
 			client:  srv.Client(),
 			baseURL: srv.URL + "/2.0",
 		}
+		// The record is read for the repository the route serves, which is this
+		// one now, so the fixture's record moves with the slug (T8, R1).
+		recs, ok := cfg.WorkflowSecrets.(*fakeWorkflowRecords)
+		if !ok {
+			t.Fatalf("the fixture's workflow records are %T, want the fake this file seeds", cfg.WorkflowSecrets)
+		}
+		recs.recs[bitbucketSlug(t, bitbucketRepoPath)] = workflowRecord()
 	}
 }
 

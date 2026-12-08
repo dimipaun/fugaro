@@ -1395,6 +1395,7 @@ func TestMintRefusalsAreAuditedAndCarryNoToken(t *testing.T) {
 				other := testSlug(t, testOtherRepoPath)
 				run := s.runToken(func(c map[string]any) {
 					c["fs"] = other
+					c["frp"] = testOtherRepo
 					c["sub"] = "r~" + other + "~" + s.run
 					c["user_id"] = c["sub"]
 				})

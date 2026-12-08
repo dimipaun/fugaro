@@ -1425,12 +1425,19 @@ func TestIssueRouteAdmitsByThePublishedPolicy(t *testing.T) {
 		}
 	})
 
-	t.Run("with no published policy the table answers", func(t *testing.T) {
+	t.Run("with no published policy nothing is admitted", func(t *testing.T) {
 		s, _ := issueRouteSvcWith(t, func(_ *testing.T, s *svc, _ *Config, _ *issueFake) {
 			s.policy.sharedFound = false
 		})
-		if resp, body := s.issueRead(t, creds.IssueActionList, 0); resp.StatusCode != http.StatusOK {
-			t.Fatalf("with no published policy the table holds acme/aurora and the read was refused: HTTP %d %s", resp.StatusCode, body)
+		// The installation's own repository is refused with the rest: the table
+		// that admitted it in phase 1 is gone (T8, R5), so with no allow_repos
+		// published there is nothing an issue call may be served for.
+		resp, body := s.issueRead(t, creds.IssueActionList, 0)
+		if resp.StatusCode != StatusRequestRefused {
+			t.Fatalf("with no published policy the installation's own repository was answered: HTTP %d %s", resp.StatusCode, body)
+		}
+		if e := refusal(t, resp.StatusCode, body); !strings.Contains(e.Message, ErrIssueUnknownRepository.Error()) {
+			t.Errorf("the refusal is %q, want it to name the class it refused (%s)", e.Message, ErrIssueUnknownRepository.Error())
 		}
 		if resp, body := s.issueCall(t, issueBody("acme/elsewhere", creds.IssueActionList, 0, "", "")); resp.StatusCode != StatusRequestRefused {
 			t.Fatalf("with no published policy a repository the table does not hold was answered: HTTP %d %s", resp.StatusCode, body)

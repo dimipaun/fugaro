@@ -8,7 +8,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/bbtokens"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/identitywire"
-	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
 // The installation's scope (WS1, R1): the deployment this service has always
@@ -308,7 +307,7 @@ func (installationOffering) Offering(_ context.Context, b *Bundle) ([]creds.Cred
 }
 
 // installationForge is the installation's forge reader: the token store its
-// configuration wired, and the coverage its own table answers.
+// configuration wired, and the coverage the caller's own admission answers.
 type installationForge struct {
 	s *Server
 }
@@ -326,25 +325,21 @@ func (f installationForge) Bitbucket() bbtokens.Selector {
 	return legacySelector{}
 }
 
-// Covers reports whether this call's forge traffic may reach the canonical
-// repository at all (R3, F9): the project's published allow_repos admits it.
+// Covers answers true for every canonical repository, and reads nothing: an
+// installation's coverage is the project's published admission (R3, R5), and
+// that admission is asked by the caller — the Bitbucket proxy — on the SAME
+// snapshot, immediately before this (bitbucketproxy.go's AdmitRepo, whose
+// refusal is the rules' own not_admitted). Reading the policy here as well
+// would read one document twice for one request and could answer two different
+// things about one repository, which is what the phase-1 table was ordered to
+// avoid and what T8 keeps: the coverage fence a call passes here is a
+// WORKSPACE's own declaration (workspaceForge.Covers), and an installation
+// fences nothing beside the admission it has already made.
 //
-// The installation's table is gone (T8, R1), so the policy is the whole answer:
-// a repository covered only by an allow_repos glob is covered here exactly as
-// one a job row named, which the table could never answer. A policy that cannot
-// be read is unavailable rather than a repository nothing covers, and a project
-// that published none covers nothing — R5's phase 2 refuses such a project, and
-// covering every name would be the opposite (C1's ForgeReader).
-func (f installationForge) Covers(ctx context.Context, canonical string) (bool, error) {
-	shared, found, err := f.s.cfg.Policy.Shared(ctx)
-	if err != nil {
-		return false, err
-	}
-	if !found {
-		return false, nil
-	}
-	return projectpolicy.AdmitRepo(shared.AllowRepos, canonical), nil
-}
+// A caller that reached this reader without asking the admission would be
+// served a repository the project does not admit, so there is one caller and it
+// asks first (bitbucketproxy.go, and the tests that pin its refusal class).
+func (installationForge) Covers(context.Context, string) (bool, error) { return true, nil }
 
 // scopeOfCall is the scope of a call that reached the cascade or one of the
 // model path's other readers, and it is the installation's own when the context

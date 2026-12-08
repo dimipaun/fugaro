@@ -171,11 +171,11 @@ func TestInstallationScopeIsTodaysBehaviour(t *testing.T) {
 	if sc.Forge().Bitbucket() == nil {
 		t.Error("the installation's forge reader answered no Bitbucket token store, and an installation that wired none answers the legacy selector EXPLICITLY rather than nil (C1's rule 10: nil means refuse in both modes)")
 	}
+	// The coverage: the installation's reader adds no fence of its own, so it
+	// answers true and reads no document — the admission the proxy asks on the
+	// same snapshot is the whole of what covers a repository here (T8, R3).
 	if covered, err := sc.Forge().Covers(ctx, testRepo); err != nil || !covered {
-		t.Errorf("the installation's forge reader covers %s with %v/%v, want the repository its own table holds", testRepo, covered, err)
-	}
-	if covered, err := sc.Forge().Covers(ctx, "acme/no-such-repository"); err != nil || covered {
-		t.Errorf("the installation's forge reader covers a repository its table does not hold with %v/%v, want none", covered, err)
+		t.Errorf("the installation's forge reader covers %s with %v/%v, want true and no read", testRepo, covered, err)
 	}
 
 	// And the call itself: the model path serves the fixture's run through the
@@ -705,52 +705,42 @@ func policySharedReads(p *fakePolicy) int {
 	return p.sharedReads
 }
 
-// TestScopeCoversReadsThePublishedPolicy: the installation's forge coverage is
-// the project's published allow_repos and nothing else (T8, R3) — the
-// deployment's own table was the phase-1 answer and is gone — so a repository
-// covered only by a glob is covered, and a project that published no policy
-// covers nothing (R5's phase 2). A policy that cannot be read is answered as
-// unavailable rather than as a repository nothing covers (C1's ForgeReader).
-func TestScopeCoversReadsThePublishedPolicy(t *testing.T) {
+// TestScopeCoversAddsNoSecondFence: the installation's forge reader answers
+// true for every name and reads nothing at all (T8, R3). The coverage a call
+// passes is the project's published admission, and that admission is asked by
+// the proxy on the same snapshot immediately before this reader
+// (bitbucketproxy.go's AdmitRepo) — so a policy read here would be a second
+// read of one document for one request, and the two reads could disagree about
+// one repository.
+//
+// What keeps this from being a hole is that the route refuses before it: the
+// proxy's own refusal of a repository the policy does not admit is pinned in
+// bitbucketproxy_test.go (ReasonNotAdmitted), and this test pins that no read
+// happens here — the read count is the whole of the assertion.
+func TestScopeCoversAddsNoSecondFence(t *testing.T) {
 	ctx := context.Background()
-	const (
-		globbed = "github/acme/globbed"
-		denied  = "github/zeta/denied"
-	)
-
-	accounts := `"default": {"allow_repos": ["github/acme/globbed"]},
-		"` + testAccount + `": {"allow_repos": ["github/acme/globbed"]}`
-	s := newSvcWith(t, func(sv *svc, cfg *Config) {
-		sv.policy = &fakePolicy{
-			shared:      decodeTestPolicy(t, testPolicyDocAllowRepos(`["github/acme/*"]`, accounts)),
-			sharedFound: true,
-		}
-		cfg.Policy = sv.policy
-	})
+	s := newSvcWith(t, nil)
 	forge := installationForge{s.server}
 
-	if covered, err := forge.Covers(ctx, globbed); err != nil || !covered {
-		t.Errorf("Covers(%q) = %v/%v, want covered: the published policy admits it by glob", globbed, covered, err)
+	for _, canonical := range []string{testRepo, "github/acme/globbed", "github/zeta/denied"} {
+		if covered, err := forge.Covers(ctx, canonical); err != nil || !covered {
+			t.Errorf("Covers(%q) = %v/%v, want true: the admission is the caller's and this reader adds nothing", canonical, covered, err)
+		}
 	}
-	if covered, err := forge.Covers(ctx, denied); err != nil || covered {
-		t.Errorf("Covers(%q) = %v/%v, want not covered: the policy does not admit it", denied, covered, err)
-	}
-
-	// No published policy: nothing is covered, the repository the fixture's own
-	// job is bound to included.
-	s.policy.sharedFound = false
-	if covered, err := forge.Covers(ctx, testRepo); err != nil || covered {
-		t.Errorf("Covers(%q) with no policy = %v/%v, want not covered (R5, T8)", testRepo, covered, err)
+	if reads := policySharedReads(s.policy); reads != 0 {
+		t.Errorf("the coverage reader read the project's policy %d times, want none: the caller's admission is the whole answer", reads)
 	}
 
-	// A policy that cannot be read is not a policy that admits nothing.
+	// A policy that cannot be read is not this reader's question either: the
+	// caller's read fails first and it is the caller's refusal that is
+	// answered (the same test above, and R3).
 	broken := newSvcWith(t, func(sv *svc, cfg *Config) {
 		sv.policy.sharedFound = false
 		sv.policy.sharedErr = errors.New("the node could not be read")
 	})
 	brokenForge := installationForge{broken.server}
-	if covered, err := brokenForge.Covers(ctx, globbed); err == nil || covered {
-		t.Errorf("Covers(%q) over an unreadable policy = %v/%v, want an error and not covered", globbed, covered, err)
+	if covered, err := brokenForge.Covers(ctx, "github/acme/globbed"); err != nil || !covered {
+		t.Errorf("Covers over an unreadable policy = %v/%v, want true and no error: the read is the caller's", covered, err)
 	}
 }
 
@@ -826,9 +816,24 @@ func (r resolverWithout) Resolve(ctx context.Context, req *http.Request) (Scope,
 	if err != nil {
 		return nil, err
 	}
-	return scopeWithout{Scope: sc, path: r.path, noCaller: r.noCaller, noSlip: r.noSlip,
-		policy: r.policy, kills: r.kills, state: r.state, offering: r.offering}, nil
+	w := scopeWithout{Scope: sc, path: r.path, noCaller: r.noCaller, noSlip: r.noSlip,
+		policy: r.policy, kills: r.kills, state: r.state, offering: r.offering}
+	// The wrapper embeds the Scope INTERFACE, so a capability the concrete
+	// scope declares is not promoted through it and reposAreAFence would read
+	// an installation's nil table as a fence and refuse every claim (T8). The
+	// marker is forwarded rather than declared, because a wrapper that always
+	// claimed it would be wrong for a workspace's table.
+	if _, lookup := sc.(repoTableIsALookup); lookup {
+		return scopeWithoutLookup{w}, nil
+	}
+	return w, nil
 }
+
+// scopeWithoutLookup is scopeWithout with the wrapped scope's own answer about
+// its table, for the scope whose table is a lookup.
+type scopeWithoutLookup struct{ scopeWithout }
+
+func (scopeWithoutLookup) repoTableIsALookup() {}
 
 type scopeWithout struct {
 	Scope

@@ -142,10 +142,13 @@ func (f *tickets) person(addr string) IdentityCaller {
 
 // goodAsk is the ask a launcher of this installation makes: the fixture's own
 // repository and run, its job's account, the launcher's own name, a branch, and
-// a runtime inside the installation's maximum.
+// a runtime inside the installation's maximum. The ask NAMES its repository
+// (R2, T8): the installation resolves none from the slug, so an ask that named
+// none would be refused before any of this is judged.
 func (f *tickets) goodAsk() identitywire.TicketRequest {
 	return identitywire.TicketRequest{
 		Slug:              f.slug,
+		Repo:              testRepo,
 		Run:               f.run,
 		Account:           testJobSA,
 		Launcher:          testLauncherAccount,
@@ -1056,6 +1059,7 @@ func TestTicketRefusesJobNotMapped(t *testing.T) {
 		f := newTickets(t, func(s *svc, _ *Config) { s.policy.shared = decodeTestPolicy(t, doc) })
 		ask := f.goodAsk()
 		ask.Slug = testSlug(t, testOtherRepoPath)
+		ask.Repo = testOtherRepo
 		ask.Account = profileAccount()
 		rec, body := f.ask(t, f.person(testLauncherAccount), ask)
 		e := f.refused(t, rec, body, testLauncherAccount, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused)
@@ -1348,14 +1352,20 @@ func TestTicketRefusesAnAskOverTheCap(t *testing.T) {
 		t.Fatalf("the record of an ask inside the cap carries repository %q, want the ask's %q", full.Repo, testRepo)
 	}
 
-	// The context repo that puts the set one byte over the cap.
+	// The context repo that puts the set one byte over the cap. The ask is for
+	// a run of its own, so a record written for it would be a record this
+	// refusal left and not the one the ask above earned.
 	pad := token.MaxClaimsBytes + 1 - token.ClaimsSize(full)
 	if pad <= 0 {
 		t.Fatalf("the set is %d bytes, already over the %d cap: this test cannot state the boundary", token.ClaimsSize(full), token.MaxClaimsBytes)
 	}
+	const overCapRun = "20261020-090001-ab12"
 	ask := f.goodAsk()
+	ask.Run = overCapRun
 	ask.ContextRepos = []string{"acme/pad" + strings.Repeat("p", pad)}
 	rec, body := f.ask(t, f.person(testLauncherAccount), ask)
 	f.refused(t, rec, body, testLauncherAccount, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused)
-	f.nothingWritten(t)
+	if _, found, err := f.store.Get(context.Background(), f.slug, overCapRun); err != nil || found {
+		t.Errorf("the refused ask wrote a record (found=%v, err=%v): a claim set that does not fit the cap is refused before anything is stored", found, err)
+	}
 }

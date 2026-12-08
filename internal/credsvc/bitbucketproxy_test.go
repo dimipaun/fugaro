@@ -2004,13 +2004,16 @@ func (s *svc) proxyReviewCall(t *testing.T, method, path string, body []byte, mu
 }
 
 // reviewRunTokenOf is the review-only job's run identity for ANOTHER
-// repository: the slug claims of a run of that repository, with the fpr every
-// review identity carries. It is how a test presents an identity the pairing
-// must refuse — the account is the review job's and the repository is not the
-// one the installation serves it.
-func (s *svc) reviewRunTokenOf(slug string, prs ...int) string {
+// repository: the slug claims of a run of that repository, the name that run
+// itself signed (T8, R1) and the fpr every review identity carries. It is how a
+// test presents an identity the pairing must refuse — the account is the review
+// job's and the repository is not the one the installation serves it.
+func (s *svc) reviewRunTokenOf(t *testing.T, repo string, prs ...int) string {
+	t.Helper()
+	slug := bitbucketSlug(t, repo)
 	return s.runToken(
 		func(c map[string]any) { c["fs"] = slug },
+		func(c map[string]any) { c["frp"] = testCanonical(t, repo) },
 		func(c map[string]any) { c["sub"] = "r~" + slug + "~" + s.run },
 		func(c map[string]any) { c["user_id"] = "r~" + slug + "~" + s.run },
 		func(c map[string]any) { c["fpr"] = append([]int{}, prs...) },
@@ -2371,12 +2374,17 @@ func TestReviewCallerIsRefusedAnotherRepositoryThroughTheBitbucketProxy(t *testi
 
 // TestReviewCallerWithoutAPairedIdentityIsRefused: every call of this route is
 // made by a caller the pairing placed in one repository, and each way of not
-// being that caller is a refusal here — a run identity the installation's table
-// does not hold, one whose repository does not admit the review account and one
-// that carries a branch (the shape of a
+// being that caller is a refusal here — a run identity naming a repository the
+// project does not admit, one whose repository does not admit the review
+// account and one that carries a branch (the shape of a
 // coding run launched into the review job). All three are refused before the
 // route is reached, so bitbucket.org sees nothing and the one line each writes
 // is the audited refusal itself.
+//
+// The first was "a repository the installation's table does not hold" until T8:
+// the table answered which repository a slug was, and it is gone, so what holds
+// a run identity to a repository now is the project's own published admission
+// (R1, R3).
 func TestReviewCallerWithoutAPairedIdentityIsRefused(t *testing.T) {
 	fetch := proxyPath(proxyGitPath("info/refs") + "?service=git-upload-pack")
 	for _, tc := range []struct {
@@ -2386,8 +2394,8 @@ func TestReviewCallerWithoutAPairedIdentityIsRefused(t *testing.T) {
 		jobTok func(*svc) string
 	}{
 		{
-			name:   "a repository the installation's table does not hold",
-			runTok: func(s *svc) string { return s.reviewRunTokenOf(bitbucketSlug(t, proxySiblingRepo), 7) },
+			name:   "a repository the project's policy does not admit",
+			runTok: func(s *svc) string { return s.reviewRunTokenOf(t, testElsewhereRepo, 7) },
 			jobTok: func(s *svc) string { return s.reviewJobToken() },
 		},
 		{
