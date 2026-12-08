@@ -34,7 +34,9 @@ func newOrchestratorImportCmd() *cobra.Command {
 		Long: "Load work into the orchestrator from one of two documents, never both.\n\n" +
 			"--plan <folder> imports a plan: it reads <folder>/implementation-plan.graph.json\n" +
 			"with fugaro plan's own reader and writes the plan's node (orchestrator <id>/\n" +
-			"plans/<plan>) one work item per node of the graph — the task's id, the plan's\n" +
+			"plans/<plan>) one work item per node of the graph (a contract_change the plan\n" +
+			"describes in no section is the placeholder it raises only when a task needs it,\n" +
+			"and gets no item) — the task's id, the plan's\n" +
 			"name as its spec, <plan>/<task> as its plan task, the graph's edges as its\n" +
 			"dependencies, and a brief that pins the plan's commit and the SHA-256 of the\n" +
 			"task's own section (D2704, D2737). A re-import writes only the items nothing\n" +
@@ -216,12 +218,16 @@ func runOrchestratorPlanImport(cmd *cobra.Command, o *orchestratorImportOptions)
 	for _, n := range doc.Nodes {
 		// Every node is an ordinary item, the contract and integration kinds
 		// included (D2704): what the kind says is how the planner broke the
-		// work up, and a run reads its task from the plan's own section.
+		// work up, and a run reads its task from the plan's own section. A
+		// contract_change is the one kind with an exception, and only the
+		// sectionless one: it is the plan's placeholder, raised only when a task
+		// needs it (D1812), and the import writes no item for it. A described
+		// contract_change carries the change and imports as an ordinary item.
 		t := ""
 		if n.Tier != nil {
 			t = string(*n.Tier)
 		}
-		in.Nodes = append(in.Nodes, orchestrator.PlanImportNode{ID: n.ID, Title: n.Title, Tier: t})
+		in.Nodes = append(in.Nodes, orchestrator.PlanImportNode{ID: n.ID, Title: n.Title, Kind: n.Kind, Tier: t})
 	}
 	for _, e := range doc.Edges {
 		in.Edges = append(in.Edges, orchestrator.PlanImportEdge{Task: e.Task, Needs: e.Needs})

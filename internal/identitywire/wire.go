@@ -466,6 +466,14 @@ const (
 	// RefusalNoLaunchScope is the refusal of the launch-scope check (LM23):
 	// the caller is admitted, and this repository is not one it may launch.
 	RefusalNoLaunchScope = "no_launch_scope"
+	// RefusalRepoRequired is the ticket route's refusal of an ask that names
+	// no repository (R2, T8): the installation's slug table is gone, so a slug
+	// names no repository back and the launcher's own `repo` is the only
+	// source of one. It is a launcher of the release behind that sends none,
+	// and the code is one that release does not know — which is what makes its
+	// own answer name the fix, `fugaro update`, rather than read as a scope it
+	// does not hold.
+	RefusalRepoRequired = "repo_required"
 	// RefusalIdentityRefused is the refusal of the ask itself, of the ticket or
 	// of the claim: an account that is not the record's job account, a run that
 	// is another caller's record, a ticket already claimed or beside an

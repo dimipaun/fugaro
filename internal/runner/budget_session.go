@@ -618,7 +618,7 @@ func (r *run) noteVerify() {
 //
 // Silence is the gateway's, and only for the stages it serves — which is why
 // the gate is the two conditions and not either alone. Under a run with no
-// gateway at all (an oauth run: GatewayOn never sends an oauth token through
+// gateway at all (an oauth run: an oauth token never goes through
 // one) every stage is Claude Code's own and every figure is notional, exactly
 // as before a mixed run existed; a gate that admitted only the account stage
 // would leave an oauth installation's notional counters at zero, in silence.

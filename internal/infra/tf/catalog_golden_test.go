@@ -72,10 +72,10 @@ func TestCatalogCheckAddRepoGolden(t *testing.T) {
 	if len(conds) != 1 {
 		t.Fatalf("the created grant carries %d conditions, want the one repository's", len(conds))
 	}
-	if got, want := str(conds[0]["title"]), gcp.CatalogRecordsConditionTitle(slug); got != want {
+	if got, want := str(conds[0]["title"]), gcp.CatalogRepositoryRecordsConditionTitle(slug); got != want {
 		t.Errorf("the created grant's condition title is %q, want %q", got, want)
 	}
-	if got, want := str(conds[0]["expression"]), gcp.CatalogRecordsCondition("fugaro-runs-proj-1234", slug); got != want {
+	if got, want := str(conds[0]["expression"]), gcp.CatalogRepositoryRecordsCondition("fugaro-runs-proj-1234", slug); got != want {
 		t.Errorf("the created grant's condition is %q, want %q", got, want)
 	}
 

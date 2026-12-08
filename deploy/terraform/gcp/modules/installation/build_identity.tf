@@ -214,7 +214,7 @@ resource "google_storage_bucket_iam_member" "build_identity_definitions" {
 
 # The build record the catalog check reads back: one repository's
 # builds/<slug>/catalog/ and nothing else, under that repository's own
-# condition byte for byte (gcp.CatalogRecordsCondition) — the grant
+# condition byte for byte (gcp.CatalogRepositoryRecordsCondition) — the grant
 # catalogcheck.tf makes to the check job, made to the account that now writes
 # the record instead. One grant per repository, so the identity's reach is the
 # union of the repositories this project's catalog builds and never a

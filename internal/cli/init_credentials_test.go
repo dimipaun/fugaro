@@ -192,6 +192,14 @@ func seedCredentialsServiceWithVerifiers(t *testing.T, r *imagesRig, image strin
 // holds: the deploy wrote the table once and no run has ever revised it.
 func setCredentialsJobTable(t *testing.T, r *imagesRig, rows []any) {
 	t.Helper()
+	setCredentialsMember(t, r, "job_accounts", rows)
+}
+
+// setCredentialsMember writes one member of the installation's
+// credentials_service block into the root's tfvars, which is the state a later
+// run of the command finds.
+func setCredentialsMember(t *testing.T, r *imagesRig, key string, value any) {
+	t.Helper()
 	path := filepath.Join(r.root(), infra.VarsFile)
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -203,9 +211,9 @@ func setCredentialsJobTable(t *testing.T, r *imagesRig, rows []any) {
 	}
 	svc, _ := doc["credentials_service"].(map[string]any)
 	if svc == nil {
-		t.Fatalf("the installation's tfvars carry no credentials_service to set the job table of: %s", b)
+		t.Fatalf("the installation's tfvars carry no credentials_service to set %s on: %s", key, b)
 	}
-	svc["job_accounts"] = rows
+	svc[key] = value
 	out, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {
 		t.Fatal(err)
@@ -1186,6 +1194,76 @@ func TestUpdateRefreshesTheServicesJobTable(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("credentials_service.job_accounts = %v, want %v: the config's own repository job enters the table on the next run, and the row the deploy wrote stays — the service refuses a job whose row it does not hold, and nothing else writes this table\n%s", got, want, s)
+	}
+}
+
+// addConfigRepo adds a repository to the rig's local config, beside the one
+// entry it holds. The `repos:` block is not the file's last key — the rig
+// appends image_source and budget after it — so a repository cannot be
+// appended to the file.
+func addConfigRepo(t *testing.T, r *imagesRig, entry string) {
+	t.Helper()
+	b, err := os.ReadFile(r.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const anchor = "repos:\n"
+	i := strings.Index(string(b), anchor)
+	if i < 0 {
+		t.Fatalf("the rig's local config names no repos block: %s", b)
+	}
+	out := string(b)[:i+len(anchor)] + "  " + entry + "\n" + string(b)[i+len(anchor):]
+	if err := os.WriteFile(r.cfg, []byte(out), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestUpdateRefreshesTheServicesGitHubAppIDTable: the GitHub App ID table is a
+// member of the block this run carries, and the deploy is its only other writer
+// (infra.Credentials). Every installation that has the service carries a block
+// written before this release, so without the refresh at the carry the service
+// reads no App ID for any repository and refuses a person's read that names
+// none (credsvc's ErrGitHubReadNoAppID) at exactly the installations that have
+// it — the D3813 outcome unreachable where it was meant to land.
+//
+// The refresh is a UNION, as the job tables' is (a row the deploy wrote for a
+// repository this machine's config does not record is kept: a teammate's clone
+// must not take an App ID off the service), with one difference — a repository
+// this machine DOES record is written from the config. The App ID is the
+// config's own fact, and the carried value for a repository whose App has
+// changed is the wrong one: it would mint the read as an App that repository is
+// not installed on, which GitHub answers 401.
+//
+// Mutation (verified, run and restored): drop the
+// infra.RefreshCredentialsServiceGitHubAppIDs call in init_stages.go's
+// writeCarriedCredentials → this fails with the table the deploy left, holding
+// no row for acme/app at all.
+func TestUpdateRefreshesTheServicesGitHubAppIDTable(t *testing.T) {
+	r := credentialsRig(t)
+	r.setPlanAt(t, "installation", installationCredentialsPlan("update", r.credentialsRef())...)
+	credentialsOutputs(t, r)
+	seedCredentialsService(t, r, oldCredentialsRef("1.2.2"))
+	// The repository this machine's config records, with the App it is
+	// installed on now.
+	addConfigRepo(t, r, `acme/app: { provider: github, workflows: [app], github_app_id: "12345" }`)
+	// The table the deploy left: the same repository on the App it was
+	// installed on then, and one this machine's config does not record at all.
+	setCredentialsMember(t, r, "github_app_ids", []any{
+		map[string]any{"repo": "acme/gone", "app_id": "999"},
+		map[string]any{"repo": "acme/app", "app_id": "000"},
+	})
+	out, errOut, err := executeStdin(t, "", "update")
+	s := out + errOut
+	if err != nil {
+		t.Fatalf("an ordinary update of an installation whose App ID table is stale failed: %v\n%s", err, s)
+	}
+	got, _ := credentialsServiceEntry(t, r)["github_app_ids"].([]any)
+	want := []any{
+		map[string]any{"repo": "acme/app", "app_id": "12345"},
+		map[string]any{"repo": "acme/gone", "app_id": "999"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("credentials_service.github_app_ids = %v, want %v: the config's own repository enters the table on the next run with the App the config records, and the row the deploy wrote for a repository this machine does not record stays — a service that reads neither refuses a person's read that names no App ID, and a stale row mints it as an App the repository is not installed on\n%s", got, want, s)
 	}
 }
 

@@ -333,125 +333,36 @@ type VoiceService struct {
 	URL    string `json:"url,omitempty"`
 }
 
-// CredentialsServiceServes is the release-1 bridge's arm of the switch: whether
-// a repository whose file named one of the service's values may go through the
-// installation's credentials service. Nothing decides on it any more — the
-// switch is CredentialsServiceServesChains alone, read where a launch decides
-// (resolve, F5) — and it keeps its meaning and its signature for the callers
-// that still ask it (internal/cli's budget_stops, validate, init_credentials
-// and run).
-//
-// Its conditions were the switch's, and the two that still describe what the
-// service must hold are (docs/credentials-service/default-on.md §1.5):
-//
-//   - installed: the installation has the service's block. It is the
-//     precondition rather than a condition — without a service there is
-//     nothing to switch to — and each caller asks the source it has: the
-//     installation root's outputs where a repository root's spec is built,
-//     the local config's own record of them where a launch decides.
-//
-//   - ready: the bundle holds what THIS repository's runs need the service to
-//     hand back — a model credential for the cascade, and, for a repository the
-//     service serves, the credential its runs need under EVERY account those
-//     runs may go out on, beside the git credential its provider needs
-//     (internal/cli's credentialsBundleServes judges it). That is the condition
-//     that makes the switch safe: the mount it removes is exactly the credential
-//     the service must then hand back, and a `cascade` run has no credential of
-//     its own to fall back to (D143). It is read from the per-repository record
-//     `fugaro update` writes from the bundle AND the value its plan was built
-//     with — a record of an apply, so it carries the value that apply was made
-//     for, and an owner who applies a root before committing the cascade
-//     reads false here until a run of its own applies it again — because this
-//     package reads no cloud. The record is read through
-//     localcfg.Repo.CredentialsServiceOn: an entry with no record at all and
-//     one whose record says false are the same answer to the switch, and they
-//     differ only where the config is published (internal/localcfg's
-//     MergeShared, which must not let a machine that holds no record erase
-//     one another machine wrote).
-//
-// The third condition — the value the repository's file named, one of the
-// service's — went with the key: no file may write one any more (X2), so a
-// resolved config carries the value a vertex repository always had and this
-// answers false for it (A2).
-//
-// The published node's budget mode is no longer a condition (AB15, F15): it
-// existed for the named values alone (D2071) because the gateway is what
-// reaches the service and the gateway existed only in `observe` and `enforce`.
-// Every run has a gateway now (D3009), so a repository handed the address is
-// one whose run reads it whatever the project's mode says, and the mode that
-// used to hold a repository off the switch — `off` — is not a mode any more.
-// Nothing is dropped for a value the flip list does not carry
-// (config.ServiceServedAuths), and a root applied with the switch off still
-// reads false here through the record, so a held-off repository keeps
-// exactly the mounts it had and its run reads its own key, no service being
-// reached (D2071).
-//
-// It is one function on purpose. The plan a repository root writes and the
-// address a launcher puts on its job's execution have to come from the same
-// answer: a second implementation would be a second answer, and the state
-// where the two disagree is a job whose credential was dropped and whose
-// launch was told about no service to get it from.
-//
-// The bridge's other arm is CredentialsServiceServesChains, which the table
-// answers and which is what a launch decides on now (F5). This one keeps its
-// meaning and its signature until the owner retires the flip list and this
-// question with it (O7).
-func CredentialsServiceServes(installed bool, auth string) bool {
-	if !installed {
-		return false
-	}
-	return auth == config.AuthCascade || auth == config.AuthAPIKey || auth == config.AuthOAuth
-}
-
 // CredentialsServiceAddress answers whether this repository's root hands its
 // job accounts the installation's credentials service — the block in the
 // tfvars, which modules/workflow/sa.tf turns into each job account's
 // roles/run.invoker grant, and which the launcher puts on the execution as the
-// service's address — where CredentialsServiceServes above answers whether the
-// service serves this repository's CREDENTIALS (D3326, F17).
+// service's address (D3326, F17).
 //
-// The two come apart for exactly one repository, and that is the whole of what
-// this function exists for: a `vertex` one. A vertex repository's runs read no
-// model credential of the service's, so the address cannot move its model path
-// (internal/runner's ServiceSwitchedAuth admits `api-key` and `oauth` alone,
-// F17) and the block carries no drop with it: credentialsServiceOn is false for
-// it, so dropModelMounts keeps its mounts, and every drop in
+// The address is not the switch: a repository's runs read no model credential
+// of the service's (the switch is CredentialsServiceServesChains, which the
+// table answers), and the block carries no drop with it — credentialsServiceOn
+// is false for it, so dropModelMounts keeps its mounts, and every drop in
 // modules/workflow/sa.tf reads the serves fact travelling beside the block
 // (RepoInstallation.CredentialsServiceServes). What the address IS for is the
-// workflow secrets its runner fetches from the service at bootstrap
+// workflow secrets a run fetches from the service at bootstrap
 // (internal/runner's fetchWorkflowSecrets).
 //
 // It is handed whenever the installation HAS the service, and not on a
 // record's vouch: the record says a root was applied with the service serving
-// this repository's credentials, which is false for a vertex repository by
-// construction, so a root that waited for it would grant nothing at all. A
-// vertex run's fetch fails closed at the service if no root has granted its
-// account the call (D143).
+// this repository's credentials, which is false for every repository by
+// construction now the file names no auth — so a root that waited for it would
+// grant nothing at all. A run's fetch fails closed at the service if no root
+// has granted its account the call (D143).
 //
 // It is one function, read by both the spec the root plans from and the
-// address the launcher puts on the execution, for CredentialsServiceServes'
-// reason: a second implementation would be a second answer, and the state
-// where the two disagree is a job granted a call the launcher never told it to
-// make, or one told to make a call its account holds no grant for.
-//
-// A repository the switch HOLDS OFF and that is not a vertex one answers false
-// here as it does there: one whose record says off is handed nothing, because
-// telling it where the service is would move its model path onto a service it
-// keeps its own mount instead of reading (F17, D2071).
-func CredentialsServiceAddress(installed bool, auth string) bool {
-	if CredentialsServiceServes(installed, auth) {
-		return true
-	}
-	return installed && auth == authVertex
+// address the launcher puts on the execution, so a second implementation
+// cannot answer differently: the state where the two disagree is a job granted
+// a call the launcher never told it to make, or one told to make a call its
+// account holds no grant for.
+func CredentialsServiceAddress(installed bool) bool {
+	return installed
 }
-
-// authVertex is the value a repository's file named for the Vertex path, the
-// one repository the address reaches without the switch's vouch. config names
-// no constant for it — the literal is spelled in the places that judge it
-// (config's stage accounts, chain_spec's reachesVertex) — and this one is the
-// deployer's own reading of it. It goes with the bridge itself, not with the
-// constants a file used to name.
-const authVertex = "vertex"
 
 // repoCredentialsService is the installation's credentials service as a
 // REPOSITORY root reads it: the name, the region and the account the workflow
@@ -719,8 +630,8 @@ type RepoInstallation struct {
 	// same on it (B4.4).
 	CredentialsService *CredentialsService `json:"credentials_service,omitempty"`
 	// CredentialsServiceServes is whether that service serves THIS
-	// repository's credentials (CredentialsServiceServes), which is the half
-	// of the switch the module's drops are keyed on: the job's model-secret
+	// repository's credentials, which is the half of the switch the module's
+	// drops are keyed on: the job's model-secret
 	// accessors and mounts go, and the service's own account gets a
 	// secretAccessor on each secret the job mounts (D135, D145, D2074), while
 	// this is true.
@@ -1073,7 +984,7 @@ func resolve(in Inputs) (*repoCtx, error) {
 	c.credentialsServiceOn = CredentialsServiceServesChains(installed, c.chain)
 	// The address is not the switch: it is the installation's own block, handed
 	// to every repository of it, which is what a `vertex` repository got before
-	// the key went (CredentialsServiceAddress(installed, "vertex"), D3326, F17).
+	// the key went (CredentialsServiceAddress, D3326, F17).
 	c.credentialsServiceAddressed = installed
 	c.providerKeysServed = local.ProviderKeysServedOn()
 	c.stageAccountServed = local.StageAccountServedOn()
@@ -1774,8 +1685,7 @@ func (c *repoCtx) workflow(name string) (WorkflowSpec, error) {
 	// having a service says nothing about THIS repository. A repository
 	// the table places nowhere, or one whose bundle
 	// cannot hand its credential back, would be left with no model
-	// credential at all — which is the whole of what this gate is for
-	// (CredentialsServiceServes).
+	// credential at all — which is the whole of what this gate is for.
 	// R12's two facts, from the record the owner's own `fugaro update` wrote
 	// for this repository (KS19, F31, C1's names): this job's provider calls
 	// may be sent through the service rather than on the key it mounts, and
@@ -2900,97 +2810,4 @@ func Schedule(slug string) string {
 	sum := sha256.Sum256([]byte(slug))
 	n := binary.BigEndian.Uint16(sum[:2]) % 120
 	return fmt.Sprintf("%d %d * * *", n%60, 5+n/60)
-}
-
-// MixedStageAccounts answered which Claude accounts a repository's runs mixed
-// with their provider key, for the readers outside this package that had to ask
-// whether a repository mixed a stage account at all: internal/cli's
-// recordCredentialsServiceReady decided R12's second fact with it — "the record
-// names a stage account" — and it had to read the same set the job set was
-// built from, or a record could say the fact true for an account no job of the
-// repository existed for, and withhold it where one did (KS9, KS19).
-//
-// It answers nothing now: the mix was the arm for a named provider key's, and
-// that arm went with the key that named it (F3, R1) — a repository's file may
-// no longer write one (X2), so no run mixes a stage account and the record's
-// fact is always the empty set. The name stays, with its signature, for the
-// caller that still asks (init_credentials.go); RA27 deletes it.
-func MixedStageAccounts(cfg *config.Config, lc *localcfg.Config, repo string) []string {
-	return nil
-}
-
-// MixedDefaultAccount is mixedDefaultAccount for the readers outside this
-// package that have to ask which stages the project's default account serves:
-// internal/cli's accountStages decides whether a run needs the stored Anthropic
-// key with it, and it must read rung 4 the way the job set and the run do, or
-// the CLI would ask the owner for a key its reviews never read (or promise one
-// no job carries).
-func MixedDefaultAccount(cfg *config.Config, lc *localcfg.Config, repo string) string {
-	if lc == nil {
-		return ""
-	}
-	return mixedDefaultAccount(cfg, lc, config.AllowedClaudeAccounts(lc.ClaudeAccounts, repo))
-}
-
-// mixedDefaultAccount is rung 4's account for an api-key repository: the
-// project's default_claude_account where the owner's ruling of 2026-11-05
-// admits it as one of this repository's mixed accounts, "" otherwise
-// (docs/mixed-credentials/spec.md §11). It is the job set's half of the rung
-// the launch (mixedStageAccount, internal/cli/run.go) and the run
-// (r.mixedDefaultAccount, internal/runner) resolve, so a run that may hold the
-// account's token is a run a job exists for — and a repository the ruling
-// refuses gets neither, rather than a job whose token no run may read.
-//
-// The ruling's conditions, as the job set can read them:
-//
-//   - the key names an account of its own: "" and the unsuffixed-default
-//     sentinel (config.DefaultClaudeAccount) are the same answer, because an
-//     api-key job's base variant carries no OAuth token of its own;
-//   - the name is one this repository may use (config.AllowedClaudeAccounts):
-//     the mount is this repository's runs reading that account's credential,
-//     and the published policy carries no allow-list for a run to check, so
-//     the filter here is the only place it is applied;
-//   - no stage key of the mix names a *different* account: the run holds one
-//     Claude account and no second (the retired stage-account mix rule, which the
-//     launch and `fugaro validate` apply), so where a stage key names another
-//     account the default is not an account of this repository's mix and no
-//     job is built for it;
-//   - one of the mix's stages runs an Anthropic model (config.MixedStageModel,
-//     config.IsClaudeModel): a project that sets the key and reviews on
-//     another vendor has asked for no mix, and its key keeps the other meaning
-//     it has — the account an oauth run gives to every stage.
-//
-// The coder's provider route and the budget mode are deliberately not read
-// here. They are conditions of the run, not of the job set: they decide
-// whether a run of this repository may hold the token at all, and they change
-// with a branch's fugaro.yaml or a task's override that no deploy can see.
-// Reading them here would refuse a job for a configuration the next commit
-// makes admissible, and build one the current branch cannot use; the run
-// refuses it where it resolves (r.mixedDefaultAccount) with the reason.
-//
-// The key is resolved through the file's aliases first, for mixedStageAccounts'
-// reason: the default may be written as an alias (D2091), and the account the
-// node and the task carry is the one it stands for.
-func mixedDefaultAccount(cfg *config.Config, lc *localcfg.Config, allowed []string) string {
-	if cfg == nil {
-		return ""
-	}
-	def, _ := lc.ResolveAccount(lc.DefaultClaudeAccount)
-	if def == "" || def == config.DefaultClaudeAccount || !slices.Contains(allowed, def) {
-		return ""
-	}
-	for _, stage := range config.MixedAccountStages {
-		if name, _ := lc.ResolveAccount(lc.ClaudeAccountStages[stage].ClaudeAccount); name != "" && name != def {
-			return ""
-		}
-	}
-	for _, stage := range config.MixedAccountStages {
-		if lc.ClaudeAccountStages[stage].ClaudeAccount != "" {
-			continue
-		}
-		if config.IsClaudeModel(config.MixedStageModel(cfg.Agent, stage)) {
-			return def
-		}
-	}
-	return ""
 }

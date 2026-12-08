@@ -105,44 +105,30 @@ type labelHost struct {
 // both hosts: the two canonical spellings differ only by the provider's kind, so
 // each is put to the project's published policy with AdmitRepo and the answer is
 // which host this repository is. Both spellings are put to it every time. A name
-// the policy admits under both is not yet resolved — a wildcard allow_repos
-// entry admits every repository without saying which host one is on — so the
-// installation's table picks the host when exactly one of the two slugs is a
-// row, and the name is refused by name (ErrLabelAmbiguousRepository) only when
-// the table cannot break the tie either: a rule that preferred one host where
-// nothing names it would be a rule a caller could not see and the wrong answer
-// to it is a read of another repository's pull request. A name the policy admits
-// under neither is refused as unknown (ErrLabelUnknownRepository, the reading
-// the GitHub read mint gives the same name).
+// the policy admits under both is not resolved — a wildcard allow_repos entry
+// admits every repository without saying which host one is on — and it is
+// refused by name (ErrLabelAmbiguousRepository): the installation's table broke
+// that tie in phase 1 and is gone (T8, R1), and a rule that preferred one host
+// where nothing names it would be a rule a caller could not see, whose wrong
+// answer is a read of another repository's pull request. A name the policy
+// admits under neither is refused as unknown (ErrLabelUnknownRepository, the
+// reading the GitHub read mint gives the same name).
 //
-// A project with no published policy keeps the table's answer, phase 1's
-// fallback (R5): the table row's canonical value is then what decides the host,
-// as it did before the policy existed. The policy is read once, so an unreadable
-// policy is answered as unavailable (R3, ScopeFault) rather than as a refusal of
-// the caller's name.
-func labelHostOf(ctx context.Context, policy PolicyReader, repos map[string]string, repo string) (labelHost, error) {
+// A project with no published policy serves nothing (T8, R5): the table was the
+// phase-1 fallback and is gone, so every name is unknown. The policy is read
+// once, so an unreadable policy is answered as unavailable (R3, ScopeFault)
+// rather than as a refusal of the caller's name.
+func labelHostOf(ctx context.Context, policy PolicyReader, repo string) (labelHost, error) {
 	allow, published, err := bodyRepoPolicy(ctx, policy)
 	if err != nil {
 		return labelHost{}, err
 	}
 	gh, ghOK := bodyRepoOf(gitprov.KindGitHub, repo)
 	bb, bbOK := bodyRepoOf(gitprov.KindBitbucket, repo)
-	ghAdmitted := ghOK && bodyRepoAdmitted(allow, published, repos, gh)
-	bbAdmitted := bbOK && bodyRepoAdmitted(allow, published, repos, bb)
+	ghAdmitted := ghOK && bodyRepoAdmitted(allow, published, gh)
+	bbAdmitted := bbOK && bodyRepoAdmitted(allow, published, bb)
 	switch {
 	case ghAdmitted && bbAdmitted:
-		// Both spellings admitted (a wildcard) admits both without saying which
-		// host this repository is on: the table is what names it, so a row for
-		// exactly one slug picks that host and only a table that holds it on
-		// both (or neither) leaves the ambiguity.
-		ghRow := repos[gh.slug] == gh.canonical
-		bbRow := repos[bb.slug] == bb.canonical
-		switch {
-		case ghRow && !bbRow:
-			return labelHost{slug: gh.slug, owner: gh.owner, name: gh.name}, nil
-		case bbRow && !ghRow:
-			return labelHost{slug: bb.slug, bitbucket: true, owner: bb.owner, name: bb.name}, nil
-		}
 		return labelHost{}, ErrLabelAmbiguousRepository
 	case ghAdmitted:
 		return labelHost{slug: gh.slug, owner: gh.owner, name: gh.name}, nil

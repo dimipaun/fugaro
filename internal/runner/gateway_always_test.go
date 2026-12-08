@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/agent"
-	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gateway/anthropicfake"
 	"github.com/dimipaun/fugaro/internal/policy"
 	"github.com/dimipaun/fugaro/internal/pricing"
@@ -26,36 +25,19 @@ var allModes = []string{"", "off", policy.ModeObserve, policy.ModeEnforce}
 
 // TestTheGatewayNoLongerReadsTheMode (AB1b, D3009, F15): there is always a
 // budget, so whether a run has a gateway is a fact about its credential and
-// nothing else. GatewayOn takes the credential alone — I1 dropped the mode
-// argument its CLI callers used to pass it, which it ignored — and a run whose
-// job names no mode at all — the state the suite's own harness is in — starts
-// its gateway like any other.
+// nothing else. A run whose job names no mode at all — the state the suite's own
+// harness is in — starts its gateway like any other.
 //
-// Red step: with an unset mode (and with the word off) GatewayOn answered
-// false, so the run had no gateway and agent.BuildEnv's api-key arm mounted the
-// job's real key in the agent's environment. Both halves below are about that:
-// the predicate answers true for every mode, and the stage's environment
-// carries the gateway's per-run token where the key used to be.
+// Red step: with an unset mode (and with the word off) the run had no gateway,
+// so agent.BuildEnv's api-key arm mounted the job's real key in the agent's
+// environment. The half below is about that: the stage's environment carries the
+// gateway's per-run token where the key used to be.
 //
-// Hand mutation this fails on: giving GatewayOn its mode parameter back and
-// conditioning on the run's raw mode (`auth == "api-key" && mode != "" && mode
-// != "off"`), which leaves the harness's own runs — and every job of an
-// installation whose mode is unset — keyless and gateway-less again.
+// Hand mutation this fails on: conditioning the gateway on the run's raw mode
+// (`mode != "" && mode != "off"`), which leaves the harness's own runs — and
+// every job of an installation whose mode is unset — keyless and gateway-less
+// again.
 func TestTheGatewayNoLongerReadsTheMode(t *testing.T) {
-	// The predicate itself is the credential's, and I1 dropped the mode it used
-	// to be asked with (AB1b, D3009): there is no argument left for a run's own
-	// mode to be ignored through.
-	for _, auth := range []string{"api-key", "vertex", config.AuthCascade} {
-		if !runner.GatewayOn(auth) {
-			t.Errorf("GatewayOn(%q) = false: the mode is not a fact of the gateway any more (D3009)", auth)
-		}
-	}
-	// The credential's own arm is untouched: a credential the gateway cannot
-	// carry has no gateway in any mode, which is what keeps an oauth run the
-	// one that reaches Anthropic with a token of its own (D3026, R12).
-	if runner.GatewayOn("oauth") {
-		t.Errorf("GatewayOn(%q) = true: oauth is not a credential the gateway carries", "oauth")
-	}
 	for _, mode := range allModes {
 		// An enforcing run without a cap halts at bootstrap (HaltNoCap), which
 		// is a different rule than this one: the cap is what keeps that from

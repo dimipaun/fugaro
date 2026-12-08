@@ -19,17 +19,15 @@ import (
 // Deps.Local=false so the run is a job rather than a local invocation (the
 // harness defaults to local, runner_test.go).
 //
-// The rows are the three auths a job can carry:
+// There are two arms and no auth loop (RA27, R1): a cloud run reads no
+// agent.auth, so its environment is the cascade's where its job carries the
+// credentials service's address and the vertex arm where it does not — the
+// file's key makes no difference to either.
 //
-//   - an api-key job: chainServed is true, so the environment is the cascade's
-//     and the gateway's per-run token stands in for the key — the key the
-//     runner holds is in no environment (it is only registered for redaction).
-//   - an oauth job: chainServed is true, so its own arm — the one that mounts
-//     CLAUDE_CODE_OAUTH_TOKEN — is not the one built. The service does not serve
-//     this run, so it has no gateway, and the cascade's environment cannot be
-//     built: the shape is refused (and the launcher refuses it before it starts,
-//     oauthServiceGate). What must never happen, and did on the release-1 body,
-//     is an environment carrying the token.
+//   - a job the service serves: chainServed is true, so the environment is the
+//     cascade's and the gateway's per-run token stands in for the key — the key
+//     the runner holds is in no environment (it is only registered for
+//     redaction).
 //   - a vertex job: chainServed is false, the one exception. Its own arm holds
 //     no credential either — a Vertex run authenticates with the job's GCP
 //     identity — so it keeps the vertex environment, which points Claude Code at
@@ -53,47 +51,37 @@ func TestAJobBuildsTheCascadesEnvironment(t *testing.T) {
 	}
 	for _, c := range []struct {
 		name string
-		auth string
-		// gateway is whether this run has one: api-key and vertex do, an oauth
-		// run the service does not serve does not.
-		gateway bool
+		// served is whether this job carries the credentials service's address,
+		// which is the whole of what tells the two arms apart (RA27, R1).
+		served bool
 		// chainServed is what the run's own fact must answer.
 		chainServed bool
 		// want are variables the agent's environment must carry, with their
 		// values where the value is the point.
 		want []string
-		// refused is whether the shape has no environment at all.
-		refused bool
 	}{
 		{
-			name: "an api-key job", auth: "api-key", gateway: true, chainServed: true,
+			name: "a job the service serves", served: true, chainServed: true,
 			want: []string{"ANTHROPIC_BASE_URL=" + gwURL, "ANTHROPIC_API_KEY=" + gatewayToken},
 		},
 		{
-			name: "an oauth job", auth: "oauth", chainServed: true, refused: true,
-		},
-		{
-			name: "a vertex job", auth: "vertex", gateway: true, chainServed: false,
+			name: "a vertex job", chainServed: false,
 			want: []string{"CLAUDE_CODE_USE_VERTEX=1", "ANTHROPIC_VERTEX_BASE_URL=" + gwURL + "/v1"},
 		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			r := &run{d: Deps{Local: false, Env: parent}, cfg: &config.Config{Agent: config.Agent{Auth: c.auth}}}
-			if c.gateway {
-				r.gwAgent = &agent.Gateway{BaseURL: gwURL, Token: gatewayToken}
+			r := &run{d: Deps{Local: false, Env: parent}, cfg: &config.Config{}}
+			if c.served {
+				r.cfgRes = noAuthResolution()
+				r.d.Env = append(parent, credentialsServiceURLEnv+"=https://creds.example.run.app")
 			}
+			r.gwAgent = &agent.Gateway{BaseURL: gwURL, Token: gatewayToken}
 			if got := r.chainServed(); got != c.chainServed {
 				t.Fatalf("chainServed() = %v, want %v: X1 builds every job's agent as the cascade's, and a vertex job is the one that keeps its own credential-free arm", got, c.chainServed)
 			}
 			env, _, err := agent.BuildEnv(r.d.Env, agent.EnvSpec{
 				Auth: r.servedAuth(), Gateway: r.gateway(), ChainServed: r.chainServed(),
 			})
-			if c.refused {
-				if err == nil {
-					t.Fatalf("an oauth job the service does not serve built an environment: %v", env)
-				}
-				return
-			}
 			if err != nil {
 				t.Fatalf("building the agent's environment: %v", err)
 			}

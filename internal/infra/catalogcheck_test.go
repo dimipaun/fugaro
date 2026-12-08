@@ -227,10 +227,10 @@ func TestCatalogCheckAssignsEveryEntry(t *testing.T) {
 		t.Fatalf("the tfvars carry the records grant of %d repositories, want one per repository the spec names", len(cc.Repositories))
 	}
 	for _, r := range cc.Repositories {
-		if want := gcp.CatalogRecordsCondition("fugaro-runs-proj-1234", r.Slug); r.RecordsCondition.Expression != want {
+		if want := gcp.CatalogRepositoryRecordsCondition("fugaro-runs-proj-1234", r.Slug); r.RecordsCondition.Expression != want {
 			t.Errorf("the records condition of %s is %q, want %q", r.Slug, r.RecordsCondition.Expression, want)
 		}
-		if want := gcp.CatalogRecordsConditionTitle(r.Slug); r.RecordsCondition.Title != want {
+		if want := gcp.CatalogRepositoryRecordsConditionTitle(r.Slug); r.RecordsCondition.Title != want {
 			t.Errorf("the records title of %s is %q, want %q", r.Slug, r.RecordsCondition.Title, want)
 		}
 	}

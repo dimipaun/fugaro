@@ -43,7 +43,7 @@ workflows:
 
 // brokeringCascadeBitbucketYAML is that checkout with the agent.auth the
 // credentials service serves, which is the third condition of the flip's own
-// switch (infra.CredentialsServiceServes, read live from this file). A rig
+// switch (the routing table, read live from this file). A rig
 // whose repository is not served keeps its mount by design, which is a state
 // of its own.
 const brokeringCascadeBitbucketYAML = `version: 1
@@ -65,7 +65,7 @@ const brokeringConfig = "project_secrets:\n  bitbucket-token:\n    allow_data_to
 // workspace-a/repo-a may run a workflow under, and — when on — the repository
 // recorded as applied with the credentials service ON. The record is what an
 // ordinary `fugaro update --repo` writes for a root its apply deployed with the
-// service on (localcfg.RecordSwitch over infra.CredentialsServiceServes), and a
+// service on (localcfg.RecordSwitch over the repository's own switch), and a
 // record that is true is an apply whose agent.auth was cascade; a cascade
 // repository's root deploys the default variant of its workflow and no other
 // (infra.WorkflowAccounts), so team-a and team-b are the variants that
@@ -694,7 +694,7 @@ func assertUnreadReadFailure(t *testing.T, what, sentence string, checks []docto
 // since a row no run is ever minted for is the fail-closed direction
 // (infra.CredentialsJobAccounts). What holds a grant is narrower: a repository
 // ON the switch is a cascade one (the record the local config carries is
-// infra.CredentialsServiceServes as the apply that wrote it built it, so a
+// the switch as the apply that wrote it built it, so a
 // record that is true is an apply whose auth was config.AuthCascade), and a
 // cascade repository's root deploys the default variant of each workflow and no
 // other (infra.WorkflowAccounts). Counting the named variants' accounts

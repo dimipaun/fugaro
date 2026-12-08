@@ -39,6 +39,13 @@ import (
 type PlanImportNode struct {
 	ID    string
 	Title string
+	// Kind is what the node is, empty for an ordinary task (the graph's own
+	// parser spells the default out). A contract_change node the plan describes
+	// in no section is the one kind the import writes no item for: it is the
+	// plan's placeholder, a change request raised only when a task needs it
+	// (D1812), and it carries no work until it is raised. A described one is an
+	// ordinary item, the change a dependent waits on.
+	Kind string
 	// Tier is the planner's expectation tier, and it is optional in the graph:
 	// empty is a node the planner did not size, which is a different statement
 	// from naming a tier nothing knows (the graph's own parser refuses that one).
@@ -73,21 +80,29 @@ type PlanImportInput struct {
 }
 
 // PlanImportPatch is G1's whole write: the patch that makes the plan's node
-// hold one work item per node of the graph, and the ids of those items in node
-// order.
+// hold one work item per importable node of the graph, and the ids of those
+// items in node order.
 //
 // The ids are what the caller needs beside the patch — the `{id, digest}` list
 // `plan_approve` takes is built from them against the state the patch leaves —
 // and they name the item each node stands for, which is the node's own id
 // everywhere but where the daemon has already adopted a run for that task
 // (D2746): an adopted item's id is its run id, and the import links to it
-// rather than writing a second item.
+// rather than writing a second item. A node that stands for no item — the
+// contract_change placeholder of D1812 — names none.
 //
 // It is a pure function of the state and the graph, and it refuses rather than
 // guesses: a node id that is not an item id, a task the plan describes in no
 // section, two items standing for one plan task, a graph whose patch would be
 // longer than a patch may be. A refusal writes nothing, because the caller has
 // nothing to write with.
+//
+// A contract_change node the plan describes in no section is the exception to
+// one item per node: it is the plan's placeholder, an unraised change request
+// (D1812), so the import writes no item for it and drops any edge out of it. A
+// described one carries the change and is imported as an ordinary item, and a
+// task waiting on a sectionless placeholder is refused rather than dropped, so
+// nothing is launched against a contract no change amended.
 func PlanImportPatch(s State, in PlanImportInput) (Patch, []string, error) {
 	plan, ok := specName(in.Plan)
 	if !ok {
@@ -113,7 +128,11 @@ func PlanImportPatch(s State, in PlanImportInput) (Patch, []string, error) {
 		return Patch{}, nil, err
 	}
 
-	ids := make([]string, len(in.Nodes))
+	// item is the id of the item each node stands for, empty for a
+	// contract_change placeholder, which stands for none; digest is that node's
+	// section hash, computed once here because the placeholder test needs it.
+	item := make([]string, len(in.Nodes))
+	digestOf := make([]string, len(in.Nodes))
 	at := make(map[string]int, len(in.Nodes))
 	for i, n := range in.Nodes {
 		if n.ID == "" {
@@ -123,6 +142,15 @@ func PlanImportPatch(s State, in PlanImportInput) (Patch, []string, error) {
 			return Patch{}, nil, fmt.Errorf("%w: two nodes of the graph share the id %q", ErrInvalid, safetext.OneLine(n.ID))
 		}
 		at[n.ID] = i
+		digest, hasSection := PlanSectionDigest(in.PlanText, n.ID)
+		digestOf[i] = digest
+		if isContractChange(n.Kind) && !hasSection {
+			// D1812: a contract_change node the plan describes in no section is
+			// the change request the plan raises only when a task needs it, so
+			// it carries no work and no item is written for it. A described one
+			// carries the change and is imported as an ordinary item below.
+			continue
+		}
 		if p := task.PlanTaskProblem(plan + "/" + n.ID); p != "" {
 			return Patch{}, nil, fmt.Errorf("%w: the node %q is not a plan task: it %s", ErrInvalid, safetext.OneLine(n.ID), p)
 		}
@@ -137,7 +165,7 @@ func PlanImportPatch(s State, in PlanImportInput) (Patch, []string, error) {
 			// task the plan does not have.
 			return Patch{}, nil, fmt.Errorf("%w: the task id %q is not a work item id: an id is letters, digits, '-' and '_' (F37), so a plan whose tasks are numbered with dots cannot be imported until they are not", ErrInvalid, safetext.OneLine(n.ID))
 		}
-		ids[i] = id
+		item[i] = id
 	}
 
 	needs := make(map[string][]string, len(in.Nodes))
@@ -151,13 +179,30 @@ func PlanImportPatch(s State, in PlanImportInput) (Patch, []string, error) {
 		if e.Task == e.Needs {
 			return Patch{}, nil, fmt.Errorf("%w: the node %q depends on itself", ErrInvalid, safetext.OneLine(e.Task))
 		}
+		if item[at[e.Task]] == "" {
+			// An edge out of a placeholder is the pass's own scaffolding
+			// (D1812): the node stands for no item, so there is nothing for the
+			// edge to name. Dropped, the way the placeholder itself is.
+			continue
+		}
+		if item[at[e.Needs]] == "" {
+			// D1812: a dependency on a sectionless placeholder is real work
+			// waiting on a change the plan never raised, and dropping it would
+			// launch the dependent against the unamended contract. Refused
+			// rather than dropped, the way a task the plan describes in no
+			// section is (D2737).
+			return Patch{}, nil, fmt.Errorf("%w: the plan describes no section for the task %q, and %q waits on it: an unraised contract_change carries no work to depend on (D2737)", ErrInvalid, safetext.OneLine(e.Needs), safetext.OneLine(e.Task))
+		}
 		needs[e.Task] = append(needs[e.Task], e.Needs)
 	}
 
 	ops := make([]Op, 0, len(in.Nodes))
 	added := 0
 	for i, n := range in.Nodes {
-		id, planTask := ids[i], plan+"/"+n.ID
+		if item[i] == "" {
+			continue
+		}
+		id, planTask := item[i], plan+"/"+n.ID
 		w, exists := s.Item(id)
 		if exists {
 			// The id is taken by an item of another plan, which is a collision
@@ -191,10 +236,10 @@ func PlanImportPatch(s State, in PlanImportInput) (Patch, []string, error) {
 			}
 			rigor = tier.Tier(n.Tier)
 		}
-		digest, ok := PlanSectionDigest(in.PlanText, n.ID)
-		if !ok {
+		if digestOf[i] == "" {
 			return Patch{}, nil, fmt.Errorf("%w: the plan describes no section for the task %q, and a brief pins the section's hash: a task the plan does not describe cannot be imported (D2737)", ErrInvalid, safetext.OneLine(n.ID))
 		}
+		digest := digestOf[i]
 		brief := PlanBrief(plan, n.ID, title, in.Commit, digest)
 		if exists {
 			if pinned, ok := planBriefPin(w.Brief); ok && pinned == digest {
@@ -208,7 +253,7 @@ func PlanImportPatch(s State, in PlanImportInput) (Patch, []string, error) {
 		for _, dep := range needs[n.ID] {
 			// D2746: an edge naming a node the daemon adopted names the adopted
 			// item, which is what the validator reads inside this one node.
-			deps = append(deps, ids[at[dep]])
+			deps = append(deps, item[at[dep]])
 		}
 		slices.Sort(deps)
 		deps = slices.Compact(deps)
@@ -267,8 +312,22 @@ func PlanImportPatch(s State, in PlanImportInput) (Patch, []string, error) {
 			return Patch{}, nil, err
 		}
 	}
+	// The items the graph stands for, in its own order: the placeholders it
+	// skips name none, so no caller counts them as tasks.
+	ids := make([]string, 0, len(in.Nodes))
+	for _, id := range item {
+		if id != "" {
+			ids = append(ids, id)
+		}
+	}
 	return p, ids, nil
 }
+
+// isContractChange reports whether a graph node is the change request the plan
+// raises only when a task needs it (D1812), which the import writes no item for.
+// The value is internal/plan's own, and it is read through this function because
+// PlanImportPatch names its plan string `plan` and cannot reach the package.
+func isContractChange(kind string) bool { return kind == plan.KindContractChange }
 
 // planItemLaunched reports whether a work item has been launched, which is what
 // D2704's re-import leaves alone: an item out of `queued`, one carrying a run

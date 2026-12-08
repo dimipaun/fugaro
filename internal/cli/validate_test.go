@@ -548,19 +548,6 @@ func TestBudgetProblemsSkipPinsWhenPricesAreUnreadable(t *testing.T) {
 	}
 }
 
-// An oauth run has no gateway, so the pin rules don't apply to it.
-func TestBudgetProblemsSkipPinsForOAuth(t *testing.T) {
-	lc := &localcfg.Config{Name: "aurora", Budget: &localcfg.Budget{Mode: localcfg.BudgetObserve}}
-	cfg := &config.Config{Project: "aurora", Agent: config.Agent{Auth: "oauth"}}
-	if ps, _, _ := budgetProblems(context.Background(), cfg, lc, lc.Providers); len(ps) != 0 {
-		t.Fatalf("problems = %v", ps)
-	}
-	cfg.Agent.Auth = "api-key"
-	if ps, _, _ := budgetProblems(context.Background(), cfg, lc, lc.Providers); len(ps) == 0 {
-		t.Fatal("api-key with no models passed")
-	}
-}
-
 // fileWithBudget is budgetProject with a committed fugaro.yaml block (YAML
 // at top level, e.g. "budget: {...}\n") added to the file.
 func fileWithBudget(t *testing.T, projectBudget, fileBlock, agent string) string {
@@ -1770,8 +1757,8 @@ func TestValidateNotesTheCredentialsServicePrecondition(t *testing.T) {
 // TestValidatePrintsNoAuth: `fugaro validate` reports no verdict on the auth a
 // run has (R3, RA6). A repository's file may no longer choose one — release 2
 // drops `agent.auth` and gives every run the vertex path — so nothing validate
-// prints may read as a line about a mode: the cascade-gateway rule
-// (`config.CheckCascadeGateway`) is out of this command, and the only line left
+// prints may read as a line about a mode: the cascade-gateway rule is out of
+// this command, and the only line left
 // for a file that writes the key is the retirement note (`config.Resolution`'s,
 // D3761), which says there is no auth mode rather than naming one.
 //

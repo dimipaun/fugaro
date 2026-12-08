@@ -23,6 +23,26 @@ import (
 // interface is what the service performs its own writes through, and
 // OwnedLabel is the namespace test both sides answer with.
 
+// OpenPR is one open pull request of a repository's bulk listing: the label
+// names it carries and whether the host reports it as a draft.
+//
+// Draft is here rather than in a second read because the syncer's desired set
+// depends on it: `fugaro:failed` means "the last job on this pull request
+// failed", and a pull request no longer a draft has moved on from that job —
+// the draft becoming ready is the spec's own success signal — so the label is
+// cleared when the listing reports the pull request ready. A bulk read that
+// carried only the labels would force a second call per pull request to learn
+// it, which D2435 keeps out of a tick.
+type OpenPR struct {
+	// Labels is every label name the pull request carries, a person's and
+	// Fugaro's alike.
+	Labels []string
+	// Draft is true while the host reports the pull request as a draft. A host
+	// that cannot make real draft pull requests marks one with DraftPrefix in
+	// its title instead, and the adapter reports true for one of those too.
+	Draft bool
+}
+
 // Labeler is a provider's label capability.
 //
 // A caller that has found this interface must still ask Supported before it
@@ -60,15 +80,18 @@ type Labeler interface {
 	//
 	// runID has the meaning AddLabels gives it.
 	RemoveLabels(ctx context.Context, number int, runID string, names []string) error
-	// ListOpenPRLabels returns every open pull request's labels, keyed by
-	// pull request number, in one paged read of the repository.
+	// ListOpenPRLabels returns every open pull request's labels and draft
+	// state, keyed by pull request number, in one paged read of the
+	// repository.
 	//
 	// An open pull request with no labels is present with an empty list, and
 	// a number that is absent from the map is a pull request this host did
 	// not report as open — merged, closed, or gone. The two are different
 	// answers to the caller, which reads a number absent from the map back by
-	// itself rather than treating it as clean (R5).
-	ListOpenPRLabels(ctx context.Context) (map[int][]string, error)
+	// itself rather than treating it as clean (R5). The draft state travels
+	// with the labels so the caller's desired set is derived from one read
+	// (OpenPR).
+	ListOpenPRLabels(ctx context.Context) (map[int]OpenPR, error)
 	// PRLabels returns one pull request's state and its labels. It is the
 	// read for a pull request the open listing did not report, so it answers
 	// for a closed or merged one as well, and reports its state rather than

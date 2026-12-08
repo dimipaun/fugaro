@@ -474,9 +474,10 @@ var enrolledAnswered = regexp.MustCompile(`the service answered (\d{3})`)
 //
 // What each one means is the service's own route (credsvc): 400 is a call it
 // read and refused, and on this read that is the repository and never the
-// request — the body a read mint sends is two fields this read built (the
-// canonical name of the repository, and an App ID out of the project's own
-// config), and the installation's own inventory is what resolves them. 403 is a
+// request — the body a read mint sends is fields this read built (the canonical
+// name of the repository, and an App ID where the project's own config records
+// one; a call that names none is signed as the App ID the service records,
+// D3813). 403 is a
 // caller it would not verify. 503 is a service that cannot mint now: a kill
 // switch that is on, a bundle it cannot read, an App key it does not hold, or a
 // mint GitHub refused.

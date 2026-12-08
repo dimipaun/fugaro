@@ -159,10 +159,6 @@ func classMatrixSvc(t *testing.T) (*svc, *bitbucketFake) {
 		}
 		cfg.Auth, s.auth = auth, auth
 		cfg.ReviewAccounts = []ReviewJobAccount{{Email: testReviewSA, Account: testReviewAccount}}
-		cfg.Repos = map[string]string{
-			s.slug:                              testRepo,
-			bitbucketSlug(t, testBitbucketRepo): testCanonical(t, testBitbucketRepo),
-		}
 		// The body routes check the repository with the published allow_repos
 		// (D3741), so the matrix publishes one admitting the two repositories it
 		// aims a call at.

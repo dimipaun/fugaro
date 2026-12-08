@@ -9051,6 +9051,94 @@ func TestSharedJobAccountsReachTheCredentialsService(t *testing.T) {
 	}
 }
 
+// TestGitHubAppIDsReachTheCredentialsService pins the read mint's record of the
+// project's GitHub repositories to the deployment (D3813): the GitHub App ID
+// each repository is minted as, one {repo, app_id} row each, rendered as
+// FUGARO_GITHUB_APP_IDS from var.credentials_service.github_app_ids — which
+// internal/infra derives from the local config's own record
+// (CredentialsGitHubAppIDs over localcfg.Repo.GitHubAppID) and internal/cli's
+// credentialsServiceGitHubAppIDs reads into the service's RepoAppIDs. It is
+// what makes a read mint that names no App ID answerable at all: with no entry
+// the service refuses it by name (credsvc.ErrGitHubReadNoAppID).
+//
+// The member is declared in TWO files — the module's variables.tf and the
+// installation root's — and the root's copy is the one that matters most here,
+// because the root's type is what the tfvars decode against: an attribute the
+// root does not name is dropped in silence (Terraform discards an attribute
+// outside an object type), so the plan would carry a service with no entry and
+// nothing would fail — a `fugaro update` that reports success and a read mint
+// still refused. Both are read here, the way the shared table's test reads them.
+func TestGitHubAppIDsReachTheCredentialsService(t *testing.T) {
+	const path = "gcp/modules/installation/credentials.tf"
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code := stripComments(string(b))
+	if !strings.Contains(code, "FUGARO_GITHUB_APP_IDS") {
+		t.Fatalf("%s does not render FUGARO_GITHUB_APP_IDS: the process reads it as the project's record of the GitHub App ID each repository is minted as, and one that is never set refuses every read mint that names no App ID", path)
+	}
+	m := regexp.MustCompile(`(?s)dynamic "env" \{(.*?)name\s*=\s*"FUGARO_GITHUB_APP_IDS"`).FindStringSubmatch(code)
+	if m == nil {
+		t.Fatalf("%s: FUGARO_GITHUB_APP_IDS is not rendered by a dynamic env block, so an installation whose project records no App ID gets an empty value rather than no entry (credentialsServiceGitHubAppIDs reads an absent entry as the empty table, and an empty string is refused)", path)
+	}
+	block := squash(m[1])
+	if !strings.Contains(block, "jsonencode(var.credentials_service.github_app_ids)") {
+		t.Errorf("%s: the table is not jsonencode(var.credentials_service.github_app_ids): the value is a JSON array of rows and it is derived from the project's own record, never written here:\n%s", path, block)
+	}
+	if !strings.Contains(block, "length(var.credentials_service.github_app_ids) == 0 ? [] :") {
+		t.Errorf("%s: the table is rendered whatever the list holds, so an installation that records no App ID gets an empty entry where every other class list here gets none — and an entry the process reads as a document it cannot parse:\n%s", path, block)
+	}
+
+	// The member, in the module and in the root, with the two fields the Go
+	// side writes and the process reads: a name either side renames is a row
+	// the reader refuses with DisallowUnknownFields, which is a service that
+	// will not bind a port.
+	member := regexp.MustCompile(`(?m)^\s*github_app_ids\s*=\s*optional\(list\(object\(\{`)
+	for _, file := range []string{"gcp/modules/installation/variables.tf", "gcp/roots/installation/variables.tf"} {
+		src, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		vars := stripComments(string(src))
+		head := `variable "credentials_service" {`
+		i := strings.Index(vars, head)
+		if i < 0 {
+			t.Fatalf("%s holds no credentials_service variable", file)
+		}
+		open := i + len(head) - 1
+		end := matchBrace(vars, open)
+		if end < 0 {
+			t.Fatalf("%s: unbalanced braces in the credentials_service variable", file)
+		}
+		decl := vars[open+1 : end]
+		if !member.MatchString(decl) {
+			t.Errorf("%s: credentials_service declares no github_app_ids = optional(list(object({...}))), so the key internal/infra writes into the installation's tfvars is dropped — silently in the root, whose type is what the document decodes against", file)
+			continue
+		}
+		for _, field := range []string{
+			`(?m)^\s*repo\s+=\s+string\s*$`,
+			`(?m)^\s*app_id\s+=\s+string\s*$`,
+		} {
+			if !regexp.MustCompile(field).MatchString(decl) {
+				t.Errorf("%s: the github_app_ids row declares no %s, want the two members internal/infra's CredentialsGitHubApp writes and internal/cli's credentialsServiceGitHubAppIDs reads", file, strings.TrimSuffix(strings.TrimPrefix(field, `(?m)^\s*`), `\s*$`))
+			}
+		}
+	}
+
+	// The validation holds each row to what the reader requires — a repository
+	// and an App ID that is a number — so a plan does not carry a row the
+	// process refuses at start-up.
+	mb, err := os.ReadFile("gcp/modules/installation/variables.tf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	squashed := squash(stripComments(string(mb)))
+	if !strings.Contains(squashed, `alltrue([for a in var.credentials_service.github_app_ids :`) {
+		t.Error("the module's credentials_service validation does not hold every github_app_ids row to a repository and an App ID: a row the plan admits and the process refuses is an installation that cannot deploy its own service")
+	}
+}
+
 // TestTheIntakesPeopleAreHeldToTheLauncherAccountsShape (WC3, R5) pins the one
 // rule the two class lists share to the deployment, because the two are ONE
 // list by the time anything reads them: intake.tf composes var.intake.people

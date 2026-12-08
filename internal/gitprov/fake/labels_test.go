@@ -135,18 +135,27 @@ func TestFakeLabeler(t *testing.T) {
 	if len(open) != 1 {
 		t.Fatalf("the open listing = %v, want only pull request 1", open)
 	}
-	if got := open[1]; len(got) != 1 || got[0] != "spec:forge-labels" {
+	if got := open[1].Labels; len(got) != 1 || got[0] != "spec:forge-labels" {
 		t.Fatalf("open[1] = %v, want the spec label", got)
 	}
 	// An open pull request with no labels reads as an empty list, not as a
-	// number the map does not hold (the listing's own contract).
-	p.State.PRs = append(p.State.PRs, PRState{PR: gitprov.PR{Number: 3, URL: "https://example.invalid/pr/3"}})
+	// number the map does not hold (the listing's own contract). The draft
+	// state travels beside the labels, both the host's own field and the
+	// `[DRAFT]` title convention (D2441).
+	p.State.PRs = append(p.State.PRs,
+		PRState{PR: gitprov.PR{Number: 3, URL: "https://example.invalid/pr/3"}},
+		PRState{PR: gitprov.PR{Number: 4, URL: "https://example.invalid/pr/4", Draft: true}},
+		PRState{PR: gitprov.PR{Number: 6, URL: "https://example.invalid/pr/6"}, Title: gitprov.DraftPrefix + "a person's patch"},
+	)
 	open, err = l.ListOpenPRLabels(ctx)
 	if err != nil {
 		t.Fatalf("ListOpenPRLabels = %v", err)
 	}
-	if got, ok := open[3]; !ok || got == nil || len(got) != 0 {
-		t.Fatalf("an open pull request with no labels read as %v (present %t), want an empty list", got, ok)
+	if got, ok := open[3]; !ok || got.Labels == nil || len(got.Labels) != 0 || got.Draft {
+		t.Fatalf("an open pull request with no labels read as %v (present %t), want an empty list and no draft", got, ok)
+	}
+	if !open[4].Draft || !open[6].Draft {
+		t.Fatalf("the draft state read as 4:%t 6:%t, want both true (the field and the title)", open[4].Draft, open[6].Draft)
 	}
 
 	// A number the listing did not report is read back by itself, state and

@@ -286,9 +286,8 @@ var closedStdinFixtures = map[string]closedStdinFixture{
 	// spells it and the move it takes, printed before the write. The seed
 	// declares the two accounts and points the default at the first, so the run
 	// rewrites a key rather than answering "no change: no key of this config
-	// names team-a"; and no repository's own list and no profile names either
-	// account, which is what keeps the run off the subset rule the write is
-	// judged by.
+	// names team-a"; and no repository's own list names either account, which is
+	// what keeps the run off the coverage rule the write is judged by.
 	"fugaro accounts switch": {
 		args:    []string{"team-a", "team-b"},
 		reaches: "default_claude_account: team-a -> team-b",
@@ -1060,8 +1059,8 @@ func closedStdinAccountAliasSeed(t *testing.T, f *budgetFixture) {
 // before it has a key to rewrite: the account it moves onto has to be declared
 // (the resolve's own refusal, which would leave the fixture's list unproven),
 // and a key has to name the account it moves off — here the default, which is
-// the shortest of the five keys and names no repository, so the subset rule the
-// write is judged by has nothing to ask about it.
+// the shortest of the five keys and names no repository, so the coverage rule
+// the write is judged by has nothing to ask about it.
 func closedStdinAccountSwitchSeed(t *testing.T, f *budgetFixture) {
 	t.Helper()
 	f.appendConfig(t, "claude_accounts:\n  team-a: {}\n  team-b: {}\ndefault_claude_account: team-a\n")
