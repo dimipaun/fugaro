@@ -7941,6 +7941,8 @@
         "docs/forge-authorship-images/implementation-plan.md",
         "docs/forge-authorship-images/reconciliation.md",
         "docs/forge-authorship-images/shared-images.md",
+        "docs/forge-labels/reconciliation.md",
+        "docs/forge-labels/spec.md",
         "docs/fugaro-reviews/**",
         "docs/gcp-live-checklist.md",
         "docs/gcp-setup.md",
