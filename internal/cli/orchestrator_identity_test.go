@@ -18,6 +18,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -320,7 +321,7 @@ func TestOrchestratorIDTokenSourceBoundsTheRealImpersonationCall(t *testing.T) {
 // context — a proxy, a middleware — would leave the call unbounded if this
 // Timeout were zero, and a zero Timeout means no bound at all.
 func TestOrchestratorBaseClientPinsTheMintsTimeBound(t *testing.T) {
-	c := orchestratorBaseClient(context.Background(), oauth2.StaticTokenSource(&oauth2.Token{AccessToken: identityADCToken}))
+	c := orchestratorBaseClient(context.Background(), oauth2.StaticTokenSource(&oauth2.Token{AccessToken: identityADCToken}), "")
 	if c.Timeout != reviewIdentityTimeout {
 		t.Fatalf("the mint's client has Timeout %v, want %v: it is the only bound left when nothing honours the request's context", c.Timeout, reviewIdentityTimeout)
 	}
@@ -339,6 +340,81 @@ func (b blockingTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 	}
 	<-req.Context().Done()
 	return nil, req.Context().Err()
+}
+
+// TestOrchestratorMintSendsTheQuotaProjectTheLibraryLeavesOff drives the REAL
+// impersonate.IDTokenSource against a transport that records what it sends. The
+// library's client comes in through option.WithHTTPClient, which htransport
+// returns unchanged, so the X-Goog-User-Project header its own transport would
+// have filled — from the client option, GOOGLE_CLOUD_QUOTA_PROJECT, or the ADC
+// file's quota_project_id — never leaves, and iamcredentials refuses an
+// end-user credential with no quota project in words that blame the operators'
+// TokenCreator grant instead. The mint's own transport sets it, and this is the
+// test that reads it off the request.
+func TestOrchestratorMintSendsTheQuotaProjectTheLibraryLeavesOff(t *testing.T) {
+	gcloudForbidden(t)
+	for _, tc := range []struct {
+		name    string
+		account string
+		adcJSON string
+		env     string
+		want    string
+	}{
+		{"the installation's project, over both others", identityAccount, `{"quota_project_id":"adc-quota"}`, "env-quota", identityProject},
+		{"GOOGLE_CLOUD_QUOTA_PROJECT over the ADC file", "someone@example.com", `{"quota_project_id":"adc-quota"}`, "env-quota", "env-quota"},
+		{"the ADC file's own quota_project_id", "someone@example.com", `{"quota_project_id":"adc-quota"}`, "", "adc-quota"},
+		{"nothing to send, and so no header", "someone@example.com", `{}`, "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			oldADC, oldImp, oldBase := orchestratorDefaultCredentials, orchestratorImpersonatedIDToken, orchestratorTransportBase
+			orchestratorDefaultCredentials = func(context.Context, ...string) (*google.Credentials, error) {
+				return &google.Credentials{
+					TokenSource: oauth2.StaticTokenSource(&oauth2.Token{AccessToken: identityADCToken}),
+					JSON:        []byte(tc.adcJSON),
+				}, nil
+			}
+			orchestratorImpersonatedIDToken = impersonate.IDTokenSource
+			rec := &mintHeaderTransport{token: identityMintedToken}
+			orchestratorTransportBase = rec
+			t.Cleanup(func() {
+				orchestratorDefaultCredentials, orchestratorImpersonatedIDToken, orchestratorTransportBase = oldADC, oldImp, oldBase
+			})
+			t.Setenv(orchestratorQuotaProjectEnv, tc.env)
+
+			src, err := orchestratorIDTokenSource(context.Background(), orchestratorIdentity{account: tc.account, url: identityURL})
+			if err != nil {
+				t.Fatalf("building the impersonation source: %v", err)
+			}
+			tok, err := src.Token()
+			if err != nil {
+				t.Fatalf("the impersonation call: %v", err)
+			}
+			if tok.AccessToken != identityMintedToken {
+				t.Fatalf("the mint answered %q, want the token the transport sent", tok.AccessToken)
+			}
+			if got := rec.sent.Get(orchestratorQuotaProjectHeader); got != tc.want {
+				t.Errorf("the mint sent X-Goog-User-Project %q, want %q: an end-user credential with no quota project is a call iamcredentials refuses", got, tc.want)
+			}
+		})
+	}
+}
+
+// mintHeaderTransport answers the mint with a token and records the headers of
+// the request the real impersonate library built, so a test reads what went on
+// the wire with no network.
+type mintHeaderTransport struct {
+	token string
+	sent  http.Header
+}
+
+func (r *mintHeaderTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	r.sent = req.Header.Clone()
+	return &http.Response{
+		StatusCode: http.StatusOK,
+		Header:     http.Header{"Content-Type": []string{"application/json"}},
+		Body:       io.NopCloser(strings.NewReader(`{"token":"` + r.token + `"}`)),
+		Request:    req,
+	}, nil
 }
 
 // TestOrchestratorIDTokenCachesNothingPastTheCallsOwnToken: the daemon asks the

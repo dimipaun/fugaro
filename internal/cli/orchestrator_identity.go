@@ -41,6 +41,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"os"
@@ -245,7 +246,63 @@ func orchestratorIDTokenSource(ctx context.Context, id orchestratorIdentity) (oa
 		Audience:        id.url,
 		TargetPrincipal: id.account,
 		IncludeEmail:    true,
-	}, option.WithHTTPClient(orchestratorBaseClient(ctx, creds.TokenSource)))
+	}, option.WithHTTPClient(orchestratorBaseClient(ctx, creds.TokenSource, orchestratorQuotaProject(id, creds))))
+}
+
+// orchestratorQuotaProjectHeader is the header a Google API call carries to
+// name the project billed for it.
+const orchestratorQuotaProjectHeader = "X-Goog-User-Project"
+
+// orchestratorQuotaProjectEnv is the environment variable that names a quota
+// project, read in the same order the Google transport reads it.
+const orchestratorQuotaProjectEnv = "GOOGLE_CLOUD_QUOTA_PROJECT"
+
+// orchestratorQuotaProject is the project the mint's iamcredentials call is
+// billed against: the installation's own project first — the one the daemon's
+// account lives in, and the same precedence internal/backend/gcp gives the rest
+// of the CLI with option.WithQuotaProject — then GOOGLE_CLOUD_QUOTA_PROJECT,
+// then the application-default credentials file's own `quota_project_id`.
+//
+// It has to be set by hand because impersonate's client is handed in through
+// option.WithHTTPClient, which htransport returns unchanged: the header its own
+// transport would have filled from those three sources never leaves, and an
+// end-user credential with no quota project is a call iamcredentials refuses —
+// in words that read like the operators' TokenCreator grant being missing,
+// which is a different fault with a different fix.
+func orchestratorQuotaProject(id orchestratorIdentity, creds *google.Credentials) string {
+	if project := orchestratorInstallationProject(id.account); project != "" {
+		return project
+	}
+	if project := os.Getenv(orchestratorQuotaProjectEnv); project != "" {
+		return project
+	}
+	if creds == nil {
+		return ""
+	}
+	var v struct {
+		QuotaProject string `json:"quota_project_id"`
+	}
+	if err := json.Unmarshal(creds.JSON, &v); err != nil {
+		return ""
+	}
+	return v.QuotaProject
+}
+
+// orchestratorInstallationProject is the project the daemon's account lives in,
+// read from the one address the installation module creates it at
+// (`<account-id>@<project>.iam.gserviceaccount.com`): the identity carries the
+// account and not the project, because the account is the record the service's
+// class holds and the project is only ever a part of it.
+func orchestratorInstallationProject(account string) string {
+	at := strings.IndexByte(account, '@')
+	if at < 0 {
+		return ""
+	}
+	project, ok := strings.CutSuffix(account[at+1:], ".iam.gserviceaccount.com")
+	if !ok {
+		return ""
+	}
+	return project
 }
 
 // orchestratorTransportBase is the transport the mint's client carries under
@@ -260,12 +317,14 @@ var orchestratorTransportBase http.RoundTripper
 // applies the context it was handed (idtoken.go), so a context the daemon
 // cancelled — a shutdown — would not stop the call unless the transport stamps
 // it onto each request; Timeout is the backstop under that, for a transport
-// that ignores the request's context.
-func orchestratorBaseClient(ctx context.Context, ts oauth2.TokenSource) *http.Client {
+// that ignores the request's context. The transport also carries the quota
+// project, which the client option that handed us the credentials cannot.
+func orchestratorBaseClient(ctx context.Context, ts oauth2.TokenSource, quotaProject string) *http.Client {
 	return &http.Client{
 		Transport: orchestratorRequestContext{
-			ctx:  ctx,
-			base: &oauth2.Transport{Source: ts, Base: orchestratorTransportBase},
+			ctx:          ctx,
+			quotaProject: quotaProject,
+			base:         &oauth2.Transport{Source: ts, Base: orchestratorTransportBase},
 		},
 		Timeout: reviewIdentityTimeout,
 	}
@@ -273,14 +332,20 @@ func orchestratorBaseClient(ctx context.Context, ts oauth2.TokenSource) *http.Cl
 
 // orchestratorRequestContext is the transport that gives the impersonation
 // library's request the context its own http.NewRequest threw away, so the
-// daemon's deadline and cancellation reach the call.
+// daemon's deadline and cancellation reach the call, and stamps the quota
+// project the header the client option would have set.
 type orchestratorRequestContext struct {
-	ctx  context.Context
-	base http.RoundTripper
+	ctx          context.Context
+	quotaProject string
+	base         http.RoundTripper
 }
 
 func (t orchestratorRequestContext) RoundTrip(req *http.Request) (*http.Response, error) {
-	return t.base.RoundTrip(req.WithContext(t.ctx))
+	req = req.Clone(t.ctx)
+	if t.quotaProject != "" {
+		req.Header.Set(orchestratorQuotaProjectHeader, t.quotaProject)
+	}
+	return t.base.RoundTrip(req)
 }
 
 // credsMergeMint adapts the credentials service's merge mint to the shape a
