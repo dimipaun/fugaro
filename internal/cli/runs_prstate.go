@@ -353,6 +353,9 @@ func markPauses(rows []runview.Row, resumers map[string]string, pauses pauseLook
 				rows[i].ResumeAt = &at
 			}
 			rows[i].PauseReason = f.reason
+			if f.why != "" {
+				rows[i].Pause = &runview.RowPause{Cause: f.why}
+			}
 		}
 	}
 }
