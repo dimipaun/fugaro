@@ -23,7 +23,7 @@ const launchCredsURL = "https://fugaro-credentials-abcde-uc.a.run.app"
 // oauthLaunchYAML is cascadeLaunchYAML's shape for a repository the service
 // cannot serve: the same workflow, git provider and project, with agent.auth
 // `oauth`. The auth, and nothing else about the repository, is what the switch
-// reads (infra.CredentialsServiceServes), so the pair is what a test about that
+// reads (the switch), so the pair is what a test about that
 // one condition needs.
 const oauthLaunchYAML = `version: 1
 project: aurora
@@ -166,10 +166,9 @@ func TestTheCredentialsServiceURLReachesTheJobEnv(t *testing.T) {
 // apart (D2072, G17): B2.3 handed the address out while every mount was still
 // there, because `api-key` hashes its own key and `oauth` runs on its own
 // subscription until the flip hands the serving back, and B2.7's flip is what
-// took the two Claude mounts away afterwards (config.ServiceServedAuths;
-// internal/infra's TestFilledServiceServedAuthsDropsTheAnthropicMountsOnly and
-// TestFilledServiceServedAuthsKeepsProviderKeys are the plan's half of that
-// pair — a provider key stays mounted either way, R6, D1634).
+// took the two Claude mounts away afterwards (the service's serve list;
+// internal/infra's mount tests are the plan's half of that pair — a provider
+// key stays mounted either way, R6, D1634).
 //
 // mode are one answer here: the fourth condition the launch's answer used to
 // carry was the published node's budget mode (D2071), and AB15 took it out

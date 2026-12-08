@@ -2847,7 +2847,7 @@ func ownSecretNames(ws WorkflowSpec) []string {
 // claudeMountsOf are the two Claude mounts of a model-mount list: the pair the
 // credentials service serves whole for an `api-key` or `oauth` repository — the
 // Anthropic key and the OAuth token — and therefore the pair the switch takes
-// away (config.ServiceServedAuths). A provider's key is deliberately not
+// away (the service's serve list). A provider's key is deliberately not
 // one of them: it is spent on a route the service forwards rather than attaches
 // (R6, D1634).
 func claudeMountsOf(mounts []string) []string {
@@ -2877,7 +2877,7 @@ func withoutClaudeMounts(mounts []string) []string {
 // withoutModelMounts is mounts with every model credential taken out — the two
 // Claude names and every provider key — which is what a switched repository's
 // job mounts from KS13 on: the `all` arm behind an auth in
-// config.ServiceServedAuths, where before it the two Claude names alone went
+// the service's serve list, where before it the two Claude names alone went
 // (withoutClaudeMounts, the bridge's `anthropic` arm).
 func withoutModelMounts(mounts []string) []string {
 	var out []string

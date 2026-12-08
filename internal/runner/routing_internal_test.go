@@ -686,7 +686,7 @@ const (
 // is built with is the class's spelling, which carries the gateway's per-run
 // token and requires no secret of the job's.
 //
-// Red today: GatewayOn("oauth", enforce) is false, so a review class run starts
+// Red today: an oauth run has no gateway, so a review class run starts
 // no gateway — stagePins returns nil, the managed settings carry no gateway
 // variable, and agent.BuildEnv's oauth arm demands a CLI token the variant does
 // not mount — and the reviewer's calls have no path to a model at all unless

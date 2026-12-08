@@ -573,8 +573,8 @@ workflows:
 `
 
 // projectJobCascadeRepoYAML is the same clone checkout under agent.auth:
-// cascade, the one mode the credentials service serves (config.AuthCascade,
-// infra.CredentialsServiceServes). It is what a repository launched on an
+// cascade, the one auth the credentials service's bridge serves (config.AuthCascade).
+// It is what a repository launched on an
 // installation whose switch is on carries, which is the shape a test about
 // everything else the switch reads has to spell.
 const projectJobCascadeRepoYAML = `version: 1

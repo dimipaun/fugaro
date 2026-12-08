@@ -331,7 +331,7 @@ func TestReportNotionalIsTheAccountStagesAlone(t *testing.T) {
 
 // TestReportNotionalStaysForOauthRuns is the other half of that gate, and the
 // one it is easiest to take away while adding the account stage's. An oauth
-// run has no gateway at all (GatewayOn: an oauth token never goes through
+// run has no gateway at all (an oauth token never goes through
 // one), so every stage of it is Claude Code's own, every figure is notional,
 // and every stage reports -- exactly as it did before a mixed run existed.
 //

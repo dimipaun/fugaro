@@ -162,7 +162,7 @@ const stageAccountServedSince = "0.27.0"
 // readCredentialsBundle is the installation's credentials service's bundle as
 // this run read it: the NAME of every model credential it holds, or record
 // false where there was no reading at all. It is the readiness half of the
-// switch (infra.CredentialsServiceServes, docs/credentials-service/default-on.md
+// switch (infra's chain and profile arms, docs/credentials-service/default-on.md
 // §1.5), read once for the run and judged per repository by
 // recordCredentialsServiceReady.
 //

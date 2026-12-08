@@ -180,7 +180,7 @@ func TestUnswitchedAPIKeyRunUnchanged(t *testing.T) {
 
 // TestUnswitchedOAuthRunHasNoGateway: without the URL, a LOCAL oauth run is the
 // run it always was — its own token, no gateway, and nothing asked of the
-// credentials service (R8, D3764). GatewayOn answers false for oauth and only a
+// credentials service (R8, D3764). An oauth run has no gateway, and only a
 // local run still has that credential.
 func TestUnswitchedOAuthRunHasNoGateway(t *testing.T) {
 	r := svcRun(t, "oauth", func(r *run) {
