@@ -289,6 +289,15 @@ func TestDocsForgeLabelsStaleLabelAnswered(t *testing.T) {
 		// R4 and R8 read the new rule, and D2433 is the row it supersedes.
 		"while that pull request is still a draft",
 		"superseding D2433",
+		// The other half of the question — a pull request with no label at all —
+		// is recorded where a reader looks: the finding that owns the paths a
+		// run outside the daemon takes, and the open item carrying the two
+		// follow-ups. Which path the owner's three pull requests took is not
+		// claimed: the job that answered this could read no live state.
+		"**O5.**",
+		"label a run the daemon did not launch",
+		"label items in a plan shard",
+		"registered into plan shard `X` is never visited",
 	} {
 		if !strings.Contains(recon, want) {
 			t.Errorf("docs/forge-labels/reconciliation.md does not say %q: the stale-label question's answer has to live in the reconciliation's own resolutions and decisions", want)

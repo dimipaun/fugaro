@@ -668,6 +668,12 @@ func TestSyncClearsFailedOnReadyPR(t *testing.T) {
 // well, and the newest is what the label follows — the failure it superseded
 // does not stay on the pull request.
 //
+// The pull request is a DRAFT on purpose: on a ready one the draft rule clears
+// `fugaro:failed` whatever the newer item's phase is, so a draft is the state
+// where the newest run's phase is the only thing that takes the label off, and
+// the one that pins the merge rather than a wholesale replacement (the older
+// item's failure would otherwise stand, its own pull request being a draft).
+//
 // The write names the OPENER's run id, not the newest run's: the pull request is
 // on the branch the run that opened it pushed, `fugaro/<that run id>`, and the
 // credentials service refuses a write whose head branch is not exactly that
@@ -675,7 +681,7 @@ func TestSyncClearsFailedOnReadyPR(t *testing.T) {
 // its parent's, so a write carrying its id would be refused and the stale label
 // would stay.
 func TestSyncClearsFailedForNewerRun(t *testing.T) {
-	host := labelHost("o/a", labelPR(5, "", "spec:forge-labels", labelFailed))
+	host := labelHost("o/a", labelDraftPR(5, "spec:forge-labels", labelFailed))
 	// The node holds both runs: the older item's attempt failed, and a newer
 	// item on the same pull request carries the run that replaced it, whose own
 	// ending is the one the pull request shows.
