@@ -735,7 +735,7 @@ func launchTicketRefusal(req identitywire.TicketRequest, status int, body []byte
 		// slug (T8): the launcher's own name is the only source of one, and an
 		// ask that carries none is a CLI older than the service or a launch
 		// whose repository this machine could not name.
-		return fmt.Errorf("%w: %s — the service resolves no repository from a slug and this ask names none: run '%s update', which converges a CLI with the service its installation runs", errLaunchTicketRefused, code, selfCommand())
+		return fmt.Errorf("%w: %s — the service resolves no repository from a slug and this ask names none: run '%s update' to converge them", errLaunchTicketRefused, code, selfCommand())
 	case identitywire.RefusalIdentityRefused:
 		// A service of the release behind refuses this ask for what the ASK
 		// carries and not for anything about the run: its route decodes the
