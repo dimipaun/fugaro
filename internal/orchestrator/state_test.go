@@ -140,10 +140,11 @@ func TestOversizeOrMalformedStateIsRefusedClientSide(t *testing.T) {
 			// document that says the item has an allowance and has none.
 			workItemAt(t, m, 0)["spent_approval_at"] = "2026-11-07T08:00:00Z"
 		}, orchestrator.ErrInvalid},
-		{"a document over the size target with every field inside its cap", func(_ *testing.T, m map[string]any) {
+		{"a document over the size target with every field inside its cap", func(t *testing.T, m map[string]any) {
 			// Nothing here breaks a cap of its own: sixty-four facts of the
-			// longest value a fact may carry are a document of twenty-odd
-			// kilobytes, and the target is what says no.
+			// longest value a fact may carry and a work list of the longest
+			// briefs an item may carry are a document of forty-odd kilobytes,
+			// and the target is what says no.
 			facts := map[string]any{}
 			for i := range orchestrator.MaxFacts {
 				facts[factKey(i)] = map[string]any{
@@ -152,6 +153,19 @@ func TestOversizeOrMalformedStateIsRefusedClientSide(t *testing.T) {
 				}
 			}
 			m["facts"] = facts
+			template := listAt(t, m, "work_items")[1].(map[string]any)
+			items := listAt(t, m, "work_items")
+			for i := range 24 {
+				it := map[string]any{}
+				for k, v := range template {
+					it[k] = v
+				}
+				it["id"] = fmt.Sprintf("wi-pad-%02d", i)
+				it["brief"] = strings.Repeat("a", orchestrator.MaxBriefRunes)
+				it["depends_on"] = []any{}
+				items = append(items, it)
+			}
+			m["work_items"] = items
 		}, orchestrator.ErrTooLarge},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1593,11 +1607,15 @@ func TestRetentionKeepsTheDecisionsTheCountReads(t *testing.T) {
 			WaitingOn: orchestrator.OnPerson, At: now.Add(-time.Minute),
 		},
 	}
-	long := strings.Repeat("filler ", 250)
+	long := strings.Repeat("filler ", 280)
 	for i := range 12 {
 		w := workItemOf(intentItemID(i))
 		w.Phase = orchestrator.PhaseDone
 		w.Brief = long
+		// A note at its cap too, so the eight items retention keeps carry enough
+		// to leave the node over the target even once the passes above have run:
+		// the shrink step is what drops the decision past the day's count.
+		w.Note = strings.Repeat("n", orchestrator.MaxNoteRunes)
 		s.WorkItems = append(s.WorkItems, w)
 	}
 	s.Facts = map[string]orchestrator.Fact{}
@@ -1962,6 +1980,10 @@ func bloatedState(t *testing.T, now time.Time) orchestrator.State {
 		w := workItemOf(intentItemID(i))
 		w.Phase = orchestrator.PhaseDone
 		w.Brief = long
+		// The attempt-1 intent the node carries below is the one the item spent,
+		// or the document retention trims into does not validate: the pair is kept
+		// or dropped whole.
+		w.Attempts = 1
 		s.WorkItems = append(s.WorkItems, w)
 	}
 	s.Decisions = []orchestrator.Decision{{
