@@ -663,10 +663,17 @@ func TestSyncClearsFailedOnReadyPR(t *testing.T) {
 	wantCalls(t, host, "list", "remove #5 run="+runA+" fugaro:failed", "list")
 }
 
-// TestSyncClearsFailedForNewerRun is R8 and D2441: two runs on one pull
+// TestSyncClearsFailedForNewerRun is R8, D2441 and F17: two runs on one pull
 // request, the older ended failed and the newer one is still going or ended
 // well, and the newest is what the label follows — the failure it superseded
 // does not stay on the pull request.
+//
+// The write names the OPENER's run id, not the newest run's: the pull request is
+// on the branch the run that opened it pushed, `fugaro/<that run id>`, and the
+// credentials service refuses a write whose head branch is not exactly that
+// (F17, O3). A newer run on the same pull request is a follow-up, whose branch is
+// its parent's, so a write carrying its id would be refused and the stale label
+// would stay.
 func TestSyncClearsFailedForNewerRun(t *testing.T) {
 	host := labelHost("o/a", labelPR(5, "", "spec:forge-labels", labelFailed))
 	// The node holds both runs: the older item's attempt failed, and a newer
@@ -674,7 +681,9 @@ func TestSyncClearsFailedForNewerRun(t *testing.T) {
 	// ending is the one the pull request shows.
 	s := labelState(
 		workItem("item-a", "o/a", PhaseFailed, runA, "forge-labels"),
-		workItem("item-b", "o/a", PhaseReview, runB, "forge-labels"),
+		// The newer item may come from another plan: the pull request is still
+		// the opener's, so its spec label is the one that stays (R2).
+		workItem("item-b", "o/a", PhaseReview, runB, "other"),
 	)
 	s.WorkItems[0].Attempts = 1
 	s.WorkItems[1].Attempts = 1
@@ -686,16 +695,17 @@ func TestSyncClearsFailedForNewerRun(t *testing.T) {
 		&labelPRs{numbers: map[string]int{runA: 5, runB: 5}})
 
 	// The newer item is the one the pull request's label follows, so the failed
-	// label comes off and the write names the newer run (F17).
+	// label comes off — written with the id of the run whose branch the pull
+	// request is on, which is the opener's (F17, O3).
 	h.step()
-	wantCalls(t, host, "list", "remove #5 run="+runB+" fugaro:failed")
+	wantCalls(t, host, "list", "remove #5 run="+runA+" fugaro:failed")
 	if got := prLabels(t, host, 5); !slices.Equal(got, []string{"spec:forge-labels"}) {
 		t.Fatalf("the pull request carries %q, want the superseded failure gone", got)
 	}
 
 	// The item that follows still ends well on the next tick: nothing written.
 	h.step()
-	wantCalls(t, host, "list", "remove #5 run="+runB+" fugaro:failed", "list")
+	wantCalls(t, host, "list", "remove #5 run="+runA+" fugaro:failed", "list")
 }
 
 // TestSyncFailureLogsOnce is the spec's best-effort rule: a failed label call

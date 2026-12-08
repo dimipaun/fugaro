@@ -128,8 +128,10 @@ type labelGroup struct {
 // NEWEST run's: the run a person launched after a failure, or the retry that
 // replaced it, is what the label must follow, not the failure it superseded
 // (R8). The newer run is the later one in the order the node records the
-// attempts, which is why the later item replaces the earlier at one number
-// rather than being added beside it.
+// attempts, and the later item's phase is taken over the earlier's at one number
+// rather than being added beside it. Its run id is not: see replaceLabelItem —
+// the identity a write carries has to be the run the pull request's branch
+// belongs to.
 func labelGroups(ctx context.Context, seams *LabelSeams, mem *labelMemory, s State) []labelGroup {
 	var (
 		out []labelGroup
@@ -161,13 +163,25 @@ func labelGroups(ctx context.Context, seams *LabelSeams, mem *labelMemory, s Sta
 	return out
 }
 
-// replaceLabelItem adds it to items, replacing the earlier entry for its
-// number if one is there: one pull request has one newest run, and the caller
-// walks the node in attempt order, so the entry it replaces is the older one.
+// replaceLabelItem adds it to items, and for a number already there it takes the
+// newer item's phase in place of the older one's and keeps everything else.
+//
+// The phase is what follows the newest run: a pull request's label must show
+// what the run on it now ended with, not the failure a later run superseded
+// (R8). The run id is NOT the newest one's, and that is the whole point of this
+// function being a merge rather than a replacement: the credentials service
+// refuses a write whose pull request's head branch is not exactly
+// `fugaro/<the run id the write carries>` (F17, O3), and the branch is the one
+// the run that OPENED the pull request pushed. A newer run that names the same
+// pull request — a follow-up, whose push goes to its parent's branch (F21) — is
+// by construction not the opener, so a write sent with its id is refused and the
+// stale status label would stay. The opener's id is the entry already here. Its
+// spec label goes with it: the pull request is for the plan the opener's item
+// came from, and a follow-up's item need not carry that name at all.
 func replaceLabelItem(items []labelItem, it labelItem) []labelItem {
 	for i := range items {
 		if items[i].number == it.number {
-			items[i] = it
+			items[i].phase = it.phase
 			return items
 		}
 	}
