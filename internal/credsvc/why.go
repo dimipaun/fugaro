@@ -20,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/safetext"
 )
 
@@ -85,6 +86,34 @@ func usageLimitWhy(name string, status int, errType, source string, quota bool) 
 	b.WriteString(resetSourceWord(source, quota))
 	b.WriteString(" reset)")
 	return clipWhy(safetext.OneLine(b.String()))
+}
+
+// heldWhy names the class of the wait a selection answered, read off the mark
+// the instant belongs to (until.Earliest): a usage limit whose reset the mark
+// carries, or a backoff that reported none. It is the head a cause carries when
+// THIS call wrote no mark of its own — the incident's own case, a call that met
+// an exhaustion an earlier one had already marked (the pauses of 2026-12-08,
+// adb9/d00a/6d17/28a9) — and without it the cause could name the instant and the
+// credentials but never what kind of hold stood in the way.
+//
+// The class is read from the mark rather than recorded beside it. Mark is
+// decoded strictly by every release (creds.Mark), so a member added to it would
+// be a node a release behind refuses the whole of, and a second node holding the
+// same fact would be a copy that can go stale. The mark's state IS the class —
+// exhausted is a usage limit, backed_off is a hold with no reset named — and the
+// reset is the instant the answer already carries.
+//
+// A mark of any other state, or one that is absent, answers "": a broken
+// credential has no time to wait for and is never in Held, and a reader that
+// finds nothing must fall back to the plain head rather than invent a class.
+func heldWhy(mark creds.Mark, name string, reset time.Time) string {
+	switch mark.State {
+	case creds.StateExhausted:
+		return "usage limit on " + name + " until " + reset.UTC().Format(time.RFC3339)
+	case creds.StateBackedOff:
+		return "backoff on " + name + " until " + reset.UTC().Format(time.RFC3339)
+	}
+	return ""
 }
 
 // pauseCause is the cause a pause carries when no mark of THIS call named one.

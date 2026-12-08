@@ -1072,6 +1072,29 @@ func withHeld(tried []Tried, held []creds.Credential) []Tried {
 	return tried
 }
 
+// heldCause is the head of a cause when this call wrote no mark of its own: the
+// class of the hold the wait is about, read off that credential's mark
+// (heldWhy). It is what makes a pause decided on an EARLIER call's exhaustion
+// say which account ran out and what kind of hold it is — the incident's own
+// case, where the answer carried the instant and nothing else (the pauses of
+// 2026-12-08, adb9/d00a/6d17/28a9).
+//
+// The read is one more of the state and it can fail; a failure costs the cause
+// its class and nothing else, so the refusal stands with the plain head rather
+// than becoming a state_unavailable a run would halt on. A selector that is not
+// the one that answered (a nil, a hand-built answer) is the same: no class, and
+// the cause names the instant and the credentials.
+func (s *Server) heldCause(ctx context.Context, sel *creds.Selector, until *creds.ExhaustedUntil, reset time.Time) string {
+	if sel == nil || until.Earliest == "" {
+		return ""
+	}
+	marks, err := sel.Store.Marks(ctx)
+	if err != nil {
+		return ""
+	}
+	return heldWhy(marks[until.Earliest], until.Earliest, reset)
+}
+
 // forward answers the call: it selects, sends, and acts on what came back.
 //
 // The retry is the whole of the loop and it has exactly two rules. It happens
@@ -1149,7 +1172,7 @@ func (s *Server) forward(ctx context.Context, w http.ResponseWriter, cl *call, s
 			if due {
 				continue
 			}
-			s.refuseSelection(ctx, w, id, err, tried, cl.stageName, cl.why)
+			s.refuseSelection(ctx, w, sel, id, err, tried, cl.stageName, cl.why)
 			return
 		}
 		if sent[c.Name] {
@@ -1843,7 +1866,7 @@ const waitFloor = 15 * time.Second
 // would halt a run this release means to pause. A caller that sent no stage is
 // answered as it always was, and its run waits in its job. The name itself is
 // carried only into the log lines below, so a pause can be traced to its stage.
-func (s *Server) refuseSelection(ctx context.Context, w http.ResponseWriter, id Identity, err error, tried []Tried, stage, why string) {
+func (s *Server) refuseSelection(ctx context.Context, w http.ResponseWriter, sel *creds.Selector, id Identity, err error, tried []Tried, stage, why string) {
 	var until *creds.ExhaustedUntil
 	if errors.As(err, &until) {
 		// considered is the list the cause and the decision's line are built
@@ -1872,13 +1895,18 @@ func (s *Server) refuseSelection(ctx context.Context, w http.ResponseWriter, id 
 			s.log.Error("credsvc: a refused call could not be audited", "error", aerr)
 		}
 		ans := ExhaustedUntil{ResetAt: reset, Tried: tried}
-		// The cause: the mark THIS call wrote when it wrote one, and otherwise
-		// one built from the answer's own two facts — the instant every source
-		// is usable again and every credential the wait is about (pauseCause).
-		// It is built for every action and not only for a pause, because the
-		// decision's own log line names it whatever the action is; it reaches
-		// the run only when the action is a pause (below).
-		cause := pauseCause(reset, considered, why)
+		// The cause: the mark THIS call wrote when it wrote one, the class read
+		// off the mark the wait is about when it did not (heldWhy), and otherwise
+		// one built from the answer's own two facts — the instant every source is
+		// usable again and every credential the wait is about (pauseCause). It is
+		// built for every action and not only for a pause, because the decision's
+		// own log line names it whatever the action is; it reaches the run only
+		// when the action is a pause (below).
+		head := why
+		if head == "" {
+			head = s.heldCause(ctx, sel, until, reset)
+		}
+		cause := pauseCause(reset, considered, head)
 		if stage != "" {
 			// The action and the cause are this service's own and they ride
 			// together, under the stage header's rule (C3's PauseMemberAction):
@@ -1905,8 +1933,11 @@ func (s *Server) refuseSelection(ctx context.Context, w http.ResponseWriter, id 
 		// The selection's refusal is a refusal like every other and leaves the
 		// same diagnosis (logRefusal). The message is read off the very struct
 		// the answer is written from, so the run and the operator read one
-		// refusal and not two renderings of it.
-		s.logRefusal(ctx, id, ErrorExhaustedUntil, StatusExhaustedUntil, ans.Error(), err, tried)
+		// refusal and not two renderings of it — and the operator's tried field
+		// is the considered list, so the line names the account that ran out
+		// rather than the empty list a selection that failed on the state alone
+		// had sent to (the pauses of 2026-12-08, adb9/d00a/6d17/28a9).
+		s.logRefusal(ctx, id, ErrorExhaustedUntil, StatusExhaustedUntil, ans.Error(), err, considered)
 		WriteExhaustedUntil(w, ans, now)
 		return
 	}

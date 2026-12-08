@@ -374,7 +374,7 @@ func TestTheActionIsTheServices(t *testing.T) {
 			t.Helper()
 			rec := httptest.NewRecorder()
 			ctx := withCallSlip(context.Background(), binding)
-			s.server.refuseSelection(ctx, rec, id, &creds.ExhaustedUntil{At: reset}, nil, stage, "")
+			s.server.refuseSelection(ctx, rec, nil, id, &creds.ExhaustedUntil{At: reset}, nil, stage, "")
 			if rec.Code != StatusExhaustedUntil {
 				t.Fatalf("the answer is %d, want the typed wait (%d): %s", rec.Code, StatusExhaustedUntil, rec.Body)
 			}
