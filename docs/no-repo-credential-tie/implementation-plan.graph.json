@@ -1,0 +1,475 @@
+{
+  "schema_version": 3,
+  "plan": "docs/no-repo-credential-tie/implementation-plan.md",
+  "stream": "cli",
+  "nodes": [
+    {
+      "id": "T1",
+      "title": "account-record: allow_data_to, its reader, its mirror and the account's own derivation",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/projectpolicy/accounts.go",
+          "internal/projectpolicy/accounts_test.go",
+          "internal/projectpolicy/accounts_own.go",
+          "internal/projectpolicy/accounts_own_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T1b",
+      "title": "derive-callers: publish, jobs and the accounts commands call the own derivation",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/accounts_add_converge.go",
+          "internal/cli/project_profile.go",
+          "internal/infra/projectjobs.go",
+          "internal/cli/project_profile_reach_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T2",
+      "title": "service-admits-by-account: no child read in the cascade",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 3,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/credsvc/cascade.go",
+          "internal/credsvc/cascade_reach_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T3",
+      "title": "workspace-admits-by-account",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/credsvc/workspace.go",
+          "internal/credsvc/scope_workspace.go",
+          "internal/credsvc/workspace_reach_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T4",
+      "title": "launcher-guard-reads-reach",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/project_job.go",
+          "internal/cli/project_job_reach_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T5",
+      "title": "runner-guard-reads-reach",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runner/agentenv.go",
+          "internal/runner/poolchoice.go",
+          "internal/runner/projectjob.go",
+          "internal/runner/reach_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T6",
+      "title": "publish-silent: no per-repository line, children kept quiet, mirror written",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 3,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/init_policy_publish.go",
+          "internal/cli/project_cmd.go",
+          "internal/cli/update_route.go",
+          "internal/cli/project_repos_rm.go",
+          "internal/cli/project_publish_quiet_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T7",
+      "title": "accounts-commands-no-profile-coverage",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/accounts_add.go",
+          "internal/cli/accounts_allow.go",
+          "internal/cli/accounts_switch.go",
+          "internal/cli/accounts_managed.go",
+          "internal/cli/accounts_rm.go"
+        ]
+      }
+    },
+    {
+      "id": "T8",
+      "title": "doctor-reach: the profile-account check goes, one reach check comes",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/doctor.go",
+          "internal/cli/doctor_reach_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T9",
+      "title": "repo-claude-accounts-retired: the key leaves the local config, update drops it",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/localcfg/localcfg.go",
+          "internal/cli/init.go",
+          "internal/cli/update_drop_repo_accounts.go",
+          "internal/cli/update_drop_repo_accounts_test.go",
+          "internal/cli/update.go"
+        ]
+      }
+    },
+    {
+      "id": "T10",
+      "title": "console-reads-reach",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "console/src/renderer/manage/kinds/repos.ts",
+          "console/src/renderer/manage/kinds/read.ts",
+          "console/src/renderer/screens/accountkeys.ts",
+          "console/test/unit/accountkeys-reach.test.ts"
+        ]
+      }
+    },
+    {
+      "id": "T11",
+      "title": "docs-phase-1: the pages say what the account's own list is",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "docs/project-claude-accounts.md",
+          "SECURITY.md",
+          "website/content/security.md",
+          "website/content/cli-reference.md",
+          "docs/project-layer.md"
+        ]
+      }
+    },
+    {
+      "id": "T12",
+      "title": "schemas, plugin skills and the live checklist",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "schemas/settings.schema.json",
+          "plugin/skills/setup/SKILL.md",
+          "plugin/skills/setup/reference/decisions.md",
+          "docs/gcp-live-checklist.md"
+        ]
+      }
+    },
+    {
+      "id": "I1",
+      "title": "no-tie-end-to-end: an installation at the previous release converges with runs in flight",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 3,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/update_no_tie_test.go",
+          "internal/credsvc/no_tie_test.go",
+          "internal/cli/project_publish_no_tie_test.go"
+        ]
+      }
+    },
+    {
+      "id": "R1",
+      "title": "drop the mirror: the old field and its fallback leave, policy version 13",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/projectpolicy/accounts.go",
+          "internal/projectpolicy/accounts_test.go",
+          "internal/projectpolicy/version.go",
+          "internal/projectpolicy/version_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T13",
+      "title": "cli-deletes-children: update deletes the per-repository records and writes none",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/project_cmd.go",
+          "internal/cli/update_route.go",
+          "internal/cli/project_repos_rm.go",
+          "internal/cli/update_drop_repo_children.go",
+          "internal/cli/update_drop_repo_children_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T14",
+      "title": "service-drops-the-child-type: RepoPolicy, DecodeRepo and Admissions go",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/projectpolicy/policy.go",
+          "internal/credsvc/server.go",
+          "internal/credsvc/scope_workspace.go",
+          "internal/credsvc/workspace.go",
+          "internal/projectpolicy/policy_repo_gone_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T15",
+      "title": "docs-phase-2: the mirror and the child leave the pages",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "docs/project-claude-accounts.md",
+          "SECURITY.md",
+          "website/content/security.md",
+          "docs/gcp-live-checklist.md"
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "task": "T2",
+      "needs": "T1",
+      "reason": "kept: needs the field and the reader; breaking it adds a contract task as large as T1 and gains nothing"
+    },
+    {
+      "task": "T3",
+      "needs": "T1",
+      "reason": "kept: needs the field and the reader; breaking it adds a contract task as large as T1 and gains nothing"
+    },
+    {
+      "task": "T4",
+      "needs": "T1",
+      "reason": "kept: needs the field and the reader; breaking it adds a contract task as large as T1 and gains nothing"
+    },
+    {
+      "task": "T5",
+      "needs": "T1",
+      "reason": "kept: needs the field and the reader; breaking it adds a contract task as large as T1 and gains nothing"
+    },
+    {
+      "task": "T10",
+      "needs": "T1",
+      "reason": "kept: needs the field and the reader; breaking it adds a contract task as large as T1 and gains nothing"
+    },
+    {
+      "task": "T1b",
+      "needs": "T1",
+      "reason": "calls DeriveOwnAccounts"
+    },
+    {
+      "task": "T6",
+      "needs": "T1",
+      "reason": "writes through the record's constructor and calls DeriveOwnAccounts"
+    },
+    {
+      "task": "T9",
+      "needs": "T1b",
+      "reason": "kept: T1b stops calling PolicyRepoAccounts, which T9 deletes"
+    },
+    {
+      "task": "T9",
+      "needs": "T6",
+      "reason": "kept: T6 stops calling PolicyRepoAccounts at publish, which T9 deletes"
+    },
+    {
+      "task": "T12",
+      "needs": "T9",
+      "reason": "kept: the schema drops the key T9 retires"
+    },
+    {
+      "task": "T11",
+      "needs": "T1",
+      "reason": "documents what that task changes"
+    },
+    {
+      "task": "T11",
+      "needs": "T2",
+      "reason": "documents what that task changes"
+    },
+    {
+      "task": "T11",
+      "needs": "T6",
+      "reason": "documents what that task changes"
+    },
+    {
+      "task": "T11",
+      "needs": "T7",
+      "reason": "documents what that task changes"
+    },
+    {
+      "task": "T11",
+      "needs": "T9",
+      "reason": "documents what that task changes"
+    },
+    {
+      "task": "I1",
+      "needs": "T1",
+      "reason": "the end-to-end test needs every code task"
+    },
+    {
+      "task": "I1",
+      "needs": "T1b",
+      "reason": "the end-to-end test needs every code task"
+    },
+    {
+      "task": "I1",
+      "needs": "T2",
+      "reason": "the end-to-end test needs every code task"
+    },
+    {
+      "task": "I1",
+      "needs": "T3",
+      "reason": "the end-to-end test needs every code task"
+    },
+    {
+      "task": "I1",
+      "needs": "T4",
+      "reason": "the end-to-end test needs every code task"
+    },
+    {
+      "task": "I1",
+      "needs": "T5",
+      "reason": "the end-to-end test needs every code task"
+    },
+    {
+      "task": "I1",
+      "needs": "T6",
+      "reason": "the end-to-end test needs every code task"
+    },
+    {
+      "task": "I1",
+      "needs": "T7",
+      "reason": "the end-to-end test needs every code task"
+    },
+    {
+      "task": "I1",
+      "needs": "T8",
+      "reason": "the end-to-end test needs every code task"
+    },
+    {
+      "task": "I1",
+      "needs": "T9",
+      "reason": "the end-to-end test needs every code task"
+    },
+    {
+      "task": "I1",
+      "needs": "T10",
+      "reason": "the end-to-end test needs every code task"
+    },
+    {
+      "task": "R1",
+      "needs": "I1",
+      "reason": "kept: phase 2 starts only after the release carrying phase 1 has shipped and one identity lifetime has passed (R5)"
+    },
+    {
+      "task": "T13",
+      "needs": "R1",
+      "reason": "kept: the CLI stops writing the child only once the mirror is gone"
+    },
+    {
+      "task": "T14",
+      "needs": "R1",
+      "reason": "kept: the service drops the child type once nothing writes it"
+    },
+    {
+      "task": "T14",
+      "needs": "T13",
+      "reason": "kept: the type goes after its last CLI caller"
+    },
+    {
+      "task": "T15",
+      "needs": "T14",
+      "reason": "documents the end state"
+    },
+    {
+      "task": "T15",
+      "needs": "T11",
+      "reason": "same pages, a later write"
+    }
+  ],
+  "decoupling": [],
+  "contract_changes": []
+}
