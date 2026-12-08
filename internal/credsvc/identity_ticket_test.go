@@ -91,15 +91,10 @@ func newTickets(t *testing.T, mutate ...func(*svc, *Config)) *tickets {
 	scope := &fakeTicketScope{}
 	s := newSvcWith(t, func(s *svc, cfg *Config) {
 		cfg.DB = client
-		// The installation's own repository table, spelled out: a deployment
-		// with shared or review job accounts must carry one (NewServer refuses
-		// it otherwise, because a shared call is paired with a run through it),
-		// and the derived table is the same one.
-		cfg.Repos = map[string]string{s.slug: testRepo, testSlug(t, testOtherRepoPath): testOtherRepo}
 		// The sibling account is bound to the fixture's own repository and runs
 		// as a job of its own, so an ask that names it is refused by the
-		// ACCOUNT check and not by the repository table — which is what
-		// TestTicketRefusesUnknownRepositoryAndForeignAccount turns on.
+		// ACCOUNT check — which is what
+		// TestTicketRefusesAForeignAccount turns on.
 		cfg.JobAccounts = append(cfg.JobAccounts, JobAccount{Email: testSiblingSA, Slug: s.slug, Repo: testRepo})
 		cfg.Identity = IdentityConfig{
 			Signer:     testIssuer,
@@ -489,27 +484,12 @@ func TestTicketRefusedAfterClaimOrOutcome(t *testing.T) {
 	})
 }
 
-// TestTicketRefusesUnknownRepositoryAndForeignAccount is R4's second and fourth
-// checks: the repository must be one this installation has a job for, and the
-// account must be a job account its runs go out on.
-//
-// The unknown repository is answered the launch-scope refusal, which is the
-// reading this task took of R4's sentence: "this installation serves no
-// repository of that slug" and "you hold no launch action on it" are one thing
-// for a caller — it gets no ticket — and what it does about either is the same.
-func TestTicketRefusesUnknownRepositoryAndForeignAccount(t *testing.T) {
-	t.Run("a repository this installation does not serve", func(t *testing.T) {
-		f := newTickets(t)
-		ask := f.goodAsk()
-		ask.Slug = "acme-nowhere"
-		rec, body := f.ask(t, f.person(testLauncherAccount), ask)
-		f.refused(t, rec, body, testLauncherAccount, StatusUnverified, identitywire.RefusalNoLaunchScope, ReasonNotAdmitted)
-		if len(f.scope.asks) != 0 {
-			t.Errorf("the launch scope was asked about a repository this installation does not serve: the table is refused before the resolver")
-		}
-		f.nothingWritten(t)
-	})
-
+// TestTicketRefusesAForeignAccount is R4's fourth check: the account must be a
+// job account the repository's runs go out on. Since T8 the repository is not
+// looked up in an installation's table at all — it is the name the ask carries,
+// judged by the project's published allow-list — so a foreign account is the
+// route's own membership check.
+func TestTicketRefusesAForeignAccount(t *testing.T) {
 	t.Run("an account that is not this repository's job", func(t *testing.T) {
 		f := newTickets(t)
 		ask := f.goodAsk()
@@ -1273,78 +1253,53 @@ func TestTicketRefusesARepositoryThePolicyDoesNotAdmit(t *testing.T) {
 	}
 }
 
-// TestTicketSignsTheTablesNameWithNoPublishedPolicy: an installation that has
-// published no policy signs the table's name alone (R5, phase 1). AdmitRepo of
-// an empty list is false, but a project with NO published policy is a different
-// thing from one that published an empty allow-list, and refusing its launches
-// would be a fence this change did not come to add.
-func TestTicketSignsTheTablesNameWithNoPublishedPolicy(t *testing.T) {
-	// The first arm is phase 1's core path and the one every launch of this
-	// release takes: the table holds the slug AND the ask carries the same
-	// name, and the table's answer still wins. A route that treated any ask
-	// carrying a name as table-less would refuse every new-CLI launch of a
-	// policy-less project — the exact case this pins. The second arm is the
-	// launcher of the release behind, which names none.
-	for _, tc := range []struct {
-		name string
-		repo string
-	}{
-		{"a launcher that names the repository", testRepo},
-		{"a launcher of the release behind, which names none", ""},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f := newTickets(t, func(s *svc, _ *Config) { s.policy.sharedFound = false })
-			ask := f.goodAsk()
-			ask.Repo = tc.repo
-			rec, body := f.ask(t, f.person(testLauncherAccount), ask)
-			f.issued(t, rec, body)
-			if got := f.record(t, f.slug, f.run).Claims.Repo; got != testRepo {
-				t.Errorf("the record's claims carry repository %q, want the installation's own %q (R5: no published policy signs the table's name in phase 1, and the table answers where it holds the slug however the ask names it)", got, testRepo)
-			}
-		})
+// TestTicketRefusesAnAskThatNamesNoRepository is R2 and T8's red step at this
+// route: the repository name is the launcher's to send, and the installation's
+// table that answered an ask naming none is gone. A slug names its repository
+// back only against a table, so an ask that carries no name can be signed no
+// repository at all — and it is a launcher of the release behind, whose own
+// answer names the one fix.
+func TestTicketRefusesAnAskThatNamesNoRepository(t *testing.T) {
+	f := newTickets(t)
+	ask := f.goodAsk()
+	ask.Repo = ""
+	rec, body := f.ask(t, f.person(testLauncherAccount), ask)
+	e := f.refused(t, rec, body, testLauncherAccount, StatusUnverified, identitywire.RefusalRepoRequired, ReasonNotAdmitted)
+	if !strings.Contains(e.Message, "fugaro update") {
+		t.Errorf("the refusal does not name the fix: %s", e.Message)
 	}
+	f.nothingWritten(t)
 }
 
-// TestTicketSignsTheNameTheAskCarriesWhereTheTableHasNone: T7/D3740. A
-// launcher that carries the run's canonical repository is signed that name
-// where the installation's table has no row for the slug — an allow-list glob
-// the table does not carry, or an installation whose table is gone once phase 2
-// arrives (R1) — held to the same form and hash a table entry is (the route's
-// shape check) and to the project's published allow-list. The table's answer is
-// asked for and not found here: the fixture drops the row, so the name can only
-// come from the ask.
-func TestTicketSignsTheNameTheAskCarriesWhereTheTableHasNone(t *testing.T) {
-	f := newTickets(t, func(s *svc, cfg *Config) { delete(cfg.Repos, s.slug) })
+// TestTicketRefusesAnAskWithNoPublishedPolicy: R5 in phase 2. The ask carries
+// the repository's own name, but the project has published no policy — so there
+// is no allow_repos list that could admit it, and the name cannot be judged. A
+// project with NO published policy is a different thing from one that published
+// an empty allow-list, but both sign nothing (T8).
+func TestTicketRefusesAnAskWithNoPublishedPolicy(t *testing.T) {
+	f := newTickets(t, func(s *svc, _ *Config) { s.policy.sharedFound = false })
+	rec, body := f.ask(t, f.person(testLauncherAccount), f.goodAsk())
+	f.refused(t, rec, body, testLauncherAccount, StatusUnverified, identitywire.RefusalNoLaunchScope, ReasonNotAdmitted)
+	f.nothingWritten(t)
+}
+
+// TestTicketSignsTheNameTheAskCarries: T7/D3740. A launcher that carries the
+// run's canonical repository is signed that name, held to the form and hash a
+// table entry was held to (the route's shape check) and to the project's
+// published allow-list. Since T8 it is the only source of one.
+func TestTicketSignsTheNameTheAskCarries(t *testing.T) {
+	f := newTickets(t)
 	ask := f.goodAsk()
 	ask.Repo = testRepo
 	rec, body := f.ask(t, f.person(testLauncherAccount), ask)
 	f.issued(t, rec, body)
 	if got := f.record(t, f.slug, f.run).Claims.Repo; got != testRepo {
-		t.Errorf("the record's claims carry repository %q, want the name the ask carried, %q: the table has no row, and the ask's own name is what is signed (T7)", got, testRepo)
+		t.Errorf("the record's claims carry repository %q, want the name the ask carried, %q (T7)", got, testRepo)
 	}
 }
 
-// TestTicketRefusesANameTheTableLacksWithNoPublishedPolicy: R5 through T7. The
-// table has no row for the slug and the ask names its own repository, but the
-// project has published no policy — so there is no allow_repos list that could
-// admit the ask's word, and the name cannot be judged. It is refused, where the
-// table's own name is signed with no policy (the test above): a name the
-// installation holds is the installation's own, and a name the ask carries is
-// not.
-func TestTicketRefusesANameTheTableLacksWithNoPublishedPolicy(t *testing.T) {
-	f := newTickets(t, func(s *svc, cfg *Config) {
-		s.policy.sharedFound = false
-		delete(cfg.Repos, s.slug)
-	})
-	ask := f.goodAsk()
-	ask.Repo = testRepo
-	rec, body := f.ask(t, f.person(testLauncherAccount), ask)
-	f.refused(t, rec, body, testLauncherAccount, StatusUnverified, identitywire.RefusalNoLaunchScope, ReasonNotAdmitted)
-	f.nothingWritten(t)
-}
-
 // TestTicketRefusesANameThatIsNotTheSlugsRepository: the ask's own name is held
-// to the same rule a table entry is (ValidateRepoClaim): it must be canonical
+// to the same rule a table entry was (ValidateRepoClaim): it must be canonical
 // and hash to the run's slug. testOtherRepo is canonical but hashes to another
 // repository's slug, so the ask names a repository that is not its own and is
 // refused at the shape check — before anything of the installation is read, and
@@ -1372,135 +1327,35 @@ func TestTicketAnswersUnavailableWhenThePolicyCannotBeRead(t *testing.T) {
 	f.nothingWritten(t)
 }
 
-// TestTicketAnswersUnavailableWhenTheTableCannotNameTheRepository: the name is
-// the installation's own table's answer for the ask's slug, so an entry that is
-// not canonical, or that does not hash to the slug it is filed under, is the
-// installation's own table being wrong and never the caller's ask (D3740's
-// ValidateRepoClaim). It is answered as the service's own failure: a refusal
-// would tell a person they hold no scope over a repository this service could
-// not even name.
-func TestTicketAnswersUnavailableWhenTheTableCannotNameTheRepository(t *testing.T) {
-	f := newTickets(t, func(s *svc, cfg *Config) {
-		// A canonical name filed under another repository's slug: the form is
-		// right and the hash is not.
-		cfg.Repos = map[string]string{s.slug: testOtherRepo}
-	})
-	rec, body := f.ask(t, f.person(testLauncherAccount), f.goodAsk())
-	f.refused(t, rec, body, testLauncherAccount, StatusUnavailable, ErrorStateUnavailable, ErrorStateUnavailable)
-	f.nothingWritten(t)
-}
-
-// TestTicketClaimsDropTheNameOverTheCap: the repository claim is dropped, and
-// the ask is not refused, when it is what tips the claim set over the cap a
-// custom token may carry (F6, R1).
+// TestTicketRefusesAnAskOverTheCap: the repository claim is never dropped, so
+// an ask whose claim set does not fit the cap a custom token may carry is
+// refused rather than signed without a repository (T8, F6, R1).
 //
-// It is the phase-1 rule and not a preference: the installation's table still
-// answers, so a launch whose claim set sits at the cap keeps working exactly as
-// it did before this release, and the run falls back to the table. The set is
-// measured again by signableClaims, so a set that is over the cap WITHOUT the
-// name is still refused there — and that refusal is what phase 2 becomes, when
-// a name that does not fit leaves the run with no repository at all.
-func TestTicketClaimsDropTheNameOverTheCap(t *testing.T) {
-	c := token.Claims{
-		Slug: "acme-aurora-0123456789abcdef", Run: ticketTestRun(), FX: testNow().Add(time.Hour),
-		FP: testProject, RB: testLauncherAccount, Branch: "fugaro/" + ticketTestRun(),
-		ContextRepos: []string{"acme/pad"}, Repo: testRepo,
-	}
-	if token.ClaimsSize(c) > token.MaxClaimsBytes {
-		t.Fatalf("the set is %d bytes before any padding, over the %d cap: this test cannot state the boundary", token.ClaimsSize(c), token.MaxClaimsBytes)
-	}
-	// Grow the set one byte at a time until it crosses the cap. The last byte is
-	// inside the padding and the name's own bytes are what pushed the set over,
-	// so the set without the name is inside the cap by the width of the name.
-	for token.ClaimsSize(c) <= token.MaxClaimsBytes {
-		c.ContextRepos[0] += "x"
-	}
-	bare := c
-	bare.Repo = ""
-	if got := token.ClaimsSize(bare); got > token.MaxClaimsBytes {
-		t.Fatalf("the set without the name takes %d bytes, over the cap: this test needs a set the name alone tips over", got)
-	}
-
-	got := ticketClaimsForSigning(c)
-	if got.Repo != "" {
-		t.Errorf("a set of %d bytes keeps the name %q, over the %d cap: the table still answers in phase 1 and the name is dropped", token.ClaimsSize(c), got.Repo, token.MaxClaimsBytes)
-	}
-	if n := token.ClaimsSize(got); n > token.MaxClaimsBytes {
-		t.Errorf("the set the drop leaves takes %d bytes, over the %d cap: the drop must leave a set the signer takes", n, token.MaxClaimsBytes)
-	}
-	if !slices.Equal(got.ContextRepos, c.ContextRepos) || got.Branch != c.Branch || got.Slug != c.Slug {
-		t.Errorf("the drop changed more than the name: %+v", got)
-	}
-
-	// The set the drop leaves is still held to the cap by the check that signs
-	// it, which is what refuses a run whose claim set is too big with no name to
-	// drop (phase 2).
-	over := c
-	over.Repo = ""
-	over.ContextRepos = append([]string(nil), c.ContextRepos...)
-	for token.ClaimsSize(over) <= token.MaxClaimsBytes {
-		over.ContextRepos[0] += "x"
-	}
-	if err := signableClaims(over); err == nil {
-		t.Errorf("a set of %d bytes is signed, want the cap refused", token.ClaimsSize(over))
-	}
-}
-
-// TestTicketRouteDropsTheNameOverTheCap is the same rule at the route: an ask
-// whose claim set fits the cap without the name and goes over it with the name
-// is ISSUED, and the record it writes carries no repository (F6, R1).
-//
-// The helper above holds the drop on its own; this holds that the route calls
-// it, which is the whole of what keeps a launch at the cap — one that works
-// today, the table still answering in phase 1 — from being refused by
-// signableClaims one line later.
-func TestTicketRouteDropsTheNameOverTheCap(t *testing.T) {
+// Phase 1 dropped the name and let the installation's table answer for the run;
+// the table is gone, so a name that does not fit is a run with no repository at
+// all and the launcher has to narrow the ask.
+func TestTicketRefusesAnAskOverTheCap(t *testing.T) {
 	f := newTickets(t)
 
 	// One ask with a short context repo: the set the route builds for it, and
-	// the width the name's own bytes take in that set.
+	// the width the padding below is measured against.
 	base := f.goodAsk()
 	base.ContextRepos = []string{"acme/pad"}
 	res, body := f.ask(t, f.person(testLauncherAccount), base)
 	f.issued(t, res, body)
 	full := f.record(t, f.slug, f.run).Claims
 	if full.Repo != testRepo {
-		t.Fatalf("the record of an ask inside the cap carries repository %q, want the table's %q", full.Repo, testRepo)
-	}
-	bare := full
-	bare.Repo = ""
-	width := token.ClaimsSize(full) - token.ClaimsSize(bare)
-	if width <= 0 {
-		t.Fatalf("the name takes %d bytes of the claim set: this test cannot state the boundary", width)
+		t.Fatalf("the record of an ask inside the cap carries repository %q, want the ask's %q", full.Repo, testRepo)
 	}
 
-	// The context repo that puts the set exactly one byte over the cap once the
-	// name is on it, and inside it by width-1 without the name. Every byte of
-	// the padding is one byte of the set.
-	pad := token.MaxClaimsBytes - width + 1 - token.ClaimsSize(bare)
+	// The context repo that puts the set one byte over the cap.
+	pad := token.MaxClaimsBytes + 1 - token.ClaimsSize(full)
 	if pad <= 0 {
-		t.Fatalf("a set of %d bytes and a name of %d is already over the %d cap with no padding", token.ClaimsSize(bare), width, token.MaxClaimsBytes)
+		t.Fatalf("the set is %d bytes, already over the %d cap: this test cannot state the boundary", token.ClaimsSize(full), token.MaxClaimsBytes)
 	}
 	ask := f.goodAsk()
 	ask.ContextRepos = []string{"acme/pad" + strings.Repeat("p", pad)}
-
-	res, body = f.ask(t, f.person(testLauncherAccount), ask)
-	f.issued(t, res, body)
-	rec := f.record(t, f.slug, f.run)
-	if rec.Claims.Repo != "" {
-		t.Errorf("the route signed the name %q into a set of %d bytes, over the %d cap: the name is dropped and the launch keeps working off the table (F6)", rec.Claims.Repo, token.ClaimsSize(rec.Claims), token.MaxClaimsBytes)
-	}
-	if got := token.ClaimsSize(rec.Claims); got > token.MaxClaimsBytes {
-		t.Errorf("the record's set takes %d bytes, over the %d cap: the drop must leave a set the signer takes", got, token.MaxClaimsBytes)
-	}
-	named := rec.Claims
-	named.Repo = testRepo
-	if got := token.ClaimsSize(named); got <= token.MaxClaimsBytes {
-		t.Errorf("the set the record holds is %d bytes and %d with the name, inside the %d cap: this ask does not state the boundary", token.ClaimsSize(rec.Claims), got, token.MaxClaimsBytes)
-	}
-	// The set WITH the name is one signableClaims refuses, so the route's own
-	// check would have refused this ask had the drop not run first.
-	if err := signableClaims(named); err == nil {
-		t.Errorf("the set with the name is signed by signableClaims: the drop is not what keeps this ask at the cap")
-	}
+	rec, body := f.ask(t, f.person(testLauncherAccount), ask)
+	f.refused(t, rec, body, testLauncherAccount, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused)
+	f.nothingWritten(t)
 }

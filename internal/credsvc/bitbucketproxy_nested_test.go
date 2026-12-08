@@ -67,7 +67,7 @@ func TestProxyRefusesAnUncoveredSubmoduleRepo(t *testing.T) {
 	submodule := "bitbucket/" + proxySiblingRepo
 
 	resp, ans := s.proxySharedCall(t, http.MethodGet,
-		proxyPath(proxySiblingRepo+".git/info/refs?service=git-upload-pack"), nil, s.slug)
+		proxyPath(proxySiblingRepo+".git/info/refs?service=git-upload-pack"), nil, s.repo)
 	e := proxyRefused(t, resp, ans, StatusRequestRefused, ErrorRequestRefused, gitproxy.ReasonOtherRepository)
 
 	if !strings.Contains(e.Message, submodule) {
@@ -79,7 +79,7 @@ func TestProxyRefusesAnUncoveredSubmoduleRepo(t *testing.T) {
 
 	line := s.onlyAuditLine(t)
 	if line["run"] != s.run || line["repository"] != s.slug {
-		t.Errorf("the audit line = %v, want the run %q of %q", line, s.run, s.slug)
+		t.Errorf("the audit line = %v, want the run %q of %q", line, s.run, s.repo)
 	}
 	if line["status"] != ErrorRequestRefused {
 		t.Errorf("the audit line = %v, want the refusal's own wire type", line)
@@ -121,7 +121,7 @@ func TestProxyRefusesAnLFSWrite(t *testing.T) {
 			// line, and the line is the whole of what a test can read it in.
 			s, up, _ := proxySharedSvc(t)
 
-			resp, ans := s.proxySharedCall(t, tc.method, tc.path, []byte(`{"objects":[]}`), s.slug)
+			resp, ans := s.proxySharedCall(t, tc.method, tc.path, []byte(`{"objects":[]}`), s.repo)
 			proxyRefused(t, resp, ans, StatusRequestRefused, ErrorRequestRefused, gitproxy.ReasonCallNotAllowed)
 
 			if n := up.count(); n != 0 {
@@ -161,7 +161,7 @@ func TestProxyForwardsAnLFSReadToTheLFSRoute(t *testing.T) {
 			s, up, token := proxySharedSvc(t)
 			up.answerWith(http.StatusOK, `{"objects":[]}`)
 
-			resp, ans := s.proxySharedCall(t, tc.method, proxyPath(nestedLFSPath(testBitbucketRepo, tc.suffix)), []byte(tc.body), s.slug)
+			resp, ans := s.proxySharedCall(t, tc.method, proxyPath(nestedLFSPath(testBitbucketRepo, tc.suffix)), []byte(tc.body), s.repo)
 			if resp.StatusCode != http.StatusOK {
 				t.Fatalf("the LFS read answered %d, want 200 (%s)", resp.StatusCode, ans)
 			}
@@ -215,7 +215,7 @@ func TestProxyRefusesAnLFSBatchUpload(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			s, up, _ := proxySharedSvc(t)
 
-			resp, ans := s.proxySharedCall(t, http.MethodPost, proxyPath(nestedLFSPath(testBitbucketRepo, "batch")), []byte(tc.body), s.slug)
+			resp, ans := s.proxySharedCall(t, http.MethodPost, proxyPath(nestedLFSPath(testBitbucketRepo, "batch")), []byte(tc.body), s.repo)
 			proxyRefused(t, resp, ans, StatusRequestRefused, ErrorRequestRefused, gitproxy.ReasonCallNotAllowed)
 
 			if n := up.count(); n != 0 {

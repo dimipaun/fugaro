@@ -222,16 +222,13 @@ func bodyRepoPolicy(ctx context.Context, policy PolicyReader) (allow []string, p
 }
 
 // bodyRepoAdmitted reports whether the project serves one repository a body
-// route named (D3741). A published allow_repos is the whole gate and is
+// route named (D3741). The published allow_repos is the whole gate and is
 // re-read per call, so a repository removed from it stops being served within
-// the policy read's freshness (R3). Where no policy is published the
-// installation's table is the phase-1 fallback (R5): the repository is served
-// exactly when a row holds its slug under the same canonical name.
-func bodyRepoAdmitted(allow []string, published bool, repos map[string]string, r bodyRepo) bool {
-	if published {
-		return projectpolicy.AdmitRepo(allow, r.canonical)
-	}
-	return repos[r.slug] == r.canonical
+// the policy read's freshness (R3). A project that published no policy serves
+// nothing: the installation's table was phase 1's fallback and is gone (T8,
+// R5), and a name nothing published admits must not be served.
+func bodyRepoAdmitted(allow []string, published bool, r bodyRepo) bool {
+	return published && projectpolicy.AdmitRepo(allow, r.canonical)
 }
 
 // admittedBodyRepo resolves and judges one repository a body route named, in
@@ -242,7 +239,7 @@ func bodyRepoAdmitted(allow []string, published bool, repos map[string]string, r
 // the service's own failure, admitted false is the route's own
 // unknown-repository refusal, and neither is read for a name this code cannot
 // resolve at all (bodyRepoOf false), which needs no policy read.
-func admittedBodyRepo(ctx context.Context, policy PolicyReader, repos map[string]string, kind, repo string) (bodyRepo, bool, error) {
+func admittedBodyRepo(ctx context.Context, policy PolicyReader, kind, repo string) (bodyRepo, bool, error) {
 	r, ok := bodyRepoOf(kind, repo)
 	if !ok {
 		return bodyRepo{}, false, nil
@@ -251,7 +248,7 @@ func admittedBodyRepo(ctx context.Context, policy PolicyReader, repos map[string
 	if err != nil {
 		return bodyRepo{}, false, err
 	}
-	return r, bodyRepoAdmitted(allow, published, repos, r), nil
+	return r, bodyRepoAdmitted(allow, published, r), nil
 }
 
 // bodyRepoFault is err as the *ScopeFault a body route answers as the
@@ -389,7 +386,7 @@ func (s *Server) githubRead(ctx context.Context, w http.ResponseWriter, r *http.
 		s.refuseGitHubRead(ctx, w, caller, "", StatusUnavailable, ErrorStateUnavailable, err.Error())
 		return
 	}
-	br, admitted, err := admittedBodyRepo(ctx, s.cfg.Policy, s.cfg.Repos, gitprov.KindGitHub, req.Repository)
+	br, admitted, err := admittedBodyRepo(ctx, s.cfg.Policy, gitprov.KindGitHub, req.Repository)
 	if err != nil {
 		// A policy that could not be read is the service's own failure and is
 		// answered as unavailable, never as a verdict about the call (R3).

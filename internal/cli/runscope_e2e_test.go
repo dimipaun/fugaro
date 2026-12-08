@@ -315,10 +315,6 @@ func (w *rsE2EWorld) answer() {
 				TokenType:   "Bearer", Expiry: w.now.Add(time.Hour),
 			}), nil
 		},
-		Repos: map[string]string{
-			w.appSlug():                            w.appCanonical(),
-			w.slug(rsE2EOtherProv, rsE2EOtherRepo): w.canonical(rsE2EOtherProv, rsE2EOtherRepo),
-		},
 	})
 	if err != nil {
 		t.Fatalf("the fixture's credentials service could not be built: %v", err)

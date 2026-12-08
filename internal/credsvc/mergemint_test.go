@@ -308,7 +308,6 @@ func mergeMintSvcWith(t *testing.T, mutate func(*svc, *Config)) (*svc, *mergeFak
 			t.Fatalf("NewAuthenticator: %v", err)
 		}
 		cfg.Auth, s.auth = a, a
-		cfg.Repos = map[string]string{githubSlug(t, testRepoPath): testRepo}
 		cfg.Client = &http.Client{Transport: ghTransport{srv: gh.srv}}
 		s.src.docs = [][]byte{mintBundleDoc(t)}
 		if mutate != nil {

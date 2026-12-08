@@ -414,15 +414,11 @@ func issueRouteSvcWith(t *testing.T, mutate func(t *testing.T, s *svc, cfg *Conf
 		}
 		cfg.Auth, s.auth = auth, auth
 		cfg.ReviewAccounts = []ReviewJobAccount{{Email: testReviewSA, Account: testReviewAccount}}
-		// The inventory holds two GitHub repositories and one Bitbucket one:
-		// the second GitHub repository is what "the rate is per repository"
-		// needs, and the Bitbucket one is a repository this installation holds
-		// and this route still does not serve (D2718).
-		cfg.Repos = map[string]string{
-			githubSlug(t, testRepoPath):         testRepo,
-			githubSlug(t, testOtherRepoPath):    testOtherRepo,
-			bitbucketSlug(t, testBitbucketRepo): testCanonical(t, testBitbucketRepo),
-		}
+		// Two GitHub repositories and one Bitbucket one are in play: the second
+		// GitHub repository is what "the rate is per repository" needs, and the
+		// Bitbucket one is a repository this installation holds and this route
+		// still does not serve (D2718). Each call names its own through the run
+		// identity's claim (T8, R1), so no table is configured here.
 		cfg.Client = &http.Client{Transport: ghTransport{srv: gh.srv}}
 		s.src.docs = [][]byte{mintBundleDoc(t)}
 		if mutate != nil {

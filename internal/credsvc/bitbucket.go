@@ -361,7 +361,7 @@ func (s *Server) bitbucketRead(ctx context.Context, w http.ResponseWriter, r *ht
 		s.refuseRead(ctx, w, caller, "", StatusUnavailable, ErrorStateUnavailable, ErrReadNoConsumer.Error())
 		return
 	}
-	br, admitted, err := admittedBodyRepo(ctx, s.cfg.Policy, s.cfg.Repos, gitprov.KindBitbucket, req.Repository)
+	br, admitted, err := admittedBodyRepo(ctx, s.cfg.Policy, gitprov.KindBitbucket, req.Repository)
 	if err != nil {
 		s.refuseRead(ctx, w, caller, "", StatusUnavailable, ErrorStateUnavailable, err.Error())
 		return

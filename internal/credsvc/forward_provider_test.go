@@ -790,7 +790,6 @@ func routedReviewSvc(t *testing.T) (*svc, *logBuf) {
 		}
 		cfg.Auth, s.auth = auth, auth
 		cfg.ReviewAccounts = []ReviewJobAccount{{Email: testReviewSA, Account: testReviewAccount}}
-		cfg.Repos = map[string]string{s.slug: testRepo}
 	})
 }
 

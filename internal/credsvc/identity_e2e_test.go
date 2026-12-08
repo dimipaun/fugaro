@@ -77,10 +77,8 @@ func newIdentityE2E(t *testing.T, mutate ...func(*svc, *Config)) *identityE2E {
 	iam := gcpfake.NewIAMCredentials(t)
 	iam.AddSigner(testClaimSigner)
 	record, pauses := &recordFake{}, &pausesFake{}
-	repos := map[string]string{testSlug(t, testRepoPath): testRepo, testSlug(t, testOtherRepoPath): testOtherRepo}
 	scope, err := NewOrchestratedScope(
 		NewLaunchScope(LaunchScopeConfig{
-			Repos:   repos,
 			Records: RTDBAccess{DB: client},
 			Policy:  RTDBPolicy{DB: client},
 		}), record, pauses)
@@ -112,7 +110,6 @@ func newIdentityE2E(t *testing.T, mutate ...func(*svc, *Config)) *identityE2E {
 		// records and the scope's policy are all read over — one client, as
 		// the deployment has one.
 		cfg.DB = client
-		cfg.Repos = repos
 		cfg.Identity = IdentityConfig{
 			Signer:     testClaimSigner,
 			Operators:  []string{testLauncherAccount},
@@ -164,6 +161,7 @@ func newIdentityE2E(t *testing.T, mutate ...func(*svc, *Config)) *identityE2E {
 func (e *identityE2E) ask() identitywire.TicketRequest {
 	return identitywire.TicketRequest{
 		Slug:              e.slug,
+		Repo:              testRepo,
 		Run:               e.run,
 		Account:           testJobSA,
 		Launcher:          testLauncherAccount,

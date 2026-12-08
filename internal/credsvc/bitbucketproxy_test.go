@@ -51,6 +51,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/gitproxy"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/task"
 )
 
 // The names these tests stand on. The workspace and the repository are the
@@ -303,8 +304,8 @@ func proxySvc(t *testing.T, mutate ...func(*svc, *Config)) (*svc, *proxyUpstream
 	canonical := testCanonical(t, testBitbucketRepo)
 	s := newSvcWith(t, func(s *svc, cfg *Config) {
 		s.slug = slug
+		s.repo = canonical
 		cfg.JobAccounts = []JobAccount{{Email: testJobSA, Slug: slug, Repo: canonical}}
-		cfg.Repos = map[string]string{slug: canonical}
 		cfg.Client = up.client()
 		pol := &fakePolicy{shared: decodeTestPolicy(t, proxyPolicyDoc(t)), sharedFound: true}
 		cfg.Policy, s.policy = pol, pol
@@ -1967,7 +1968,7 @@ func proxySharedCodingPolicyDoc(t *testing.T) string {
 // the pull requests it reviews and no branch (reviewRunToken), and the
 // repository its slug names is the fixture's Bitbucket repository.
 //
-// The installation's table holds that ONE repository, and deliberately: the
+// The identity's claim names that ONE repository, and deliberately: the
 // sibling above is admitted by the block and by its own child node, so every
 // test that is about the pairing below is a test about the pairing and not
 // about a policy that would have refused the call anyway.
@@ -1978,7 +1979,7 @@ func proxyReviewSvc(t *testing.T, mutate ...func(*svc, *Config)) (*svc, *proxyUp
 	slug := bitbucketSlug(t, testBitbucketRepo)
 	s := newReviewSvcSpelled(t, testReviewSA, testReviewSA, func(s *svc, cfg *Config) {
 		s.slug = slug
-		cfg.Repos = map[string]string{slug: testCanonical(t, testBitbucketRepo)}
+		s.repo = testCanonical(t, testBitbucketRepo)
 		cfg.Client = up.client()
 		pol := &fakePolicy{shared: decodeTestPolicy(t, proxyReviewPolicyDoc(t)), sharedFound: true}
 		cfg.Policy, s.policy = pol, pol
@@ -2029,12 +2030,9 @@ func (s *svc) reviewRunTokenOf(slug string, prs ...int) string {
 // bound to its profile's repositories by the project's own answer
 // (projectpolicy.Admits) and the review document defines no profile at all.
 //
-// The repository table holds the fixture's OTHER repository beside the one the
-// caller's identity names, which the review fixture deliberately does not. A
-// shared caller's binding is the identity's own repository resolved through
-// that table, so a test that presents an identity of another repository has to
-// be able to reach the PROFILE's gate: with the table holding one row, every
-// such test would be a test about the table.
+// A shared caller's binding is the repository its identity's own claim names
+// (T8), so a test that presents an identity of another repository reaches the
+// PROFILE's gate directly, with no table between them.
 func proxySharedSvc(t *testing.T, mutate ...func(*svc, *Config)) (*svc, *proxyUpstream, string) {
 	t.Helper()
 	sibling := bitbucketSlug(t, proxySiblingRepo)
@@ -2051,7 +2049,6 @@ func proxySharedSvc(t *testing.T, mutate ...func(*svc, *Config)) (*svc, *proxyUp
 				s.slug:  decodeTestChild(t, testChildDoc(testReviewAccount)),
 				sibling: decodeTestChild(t, testChildDoc(testReviewAccount)),
 			}
-			cfg.Repos[sibling] = testCanonical(t, proxySiblingRepo)
 		},
 	}, mutate...)...)
 }
@@ -2090,18 +2087,32 @@ func sharedProfileAdmitsTheSibling(t *testing.T) func(*svc, *Config) {
 // identity of the repository given.
 //
 // The identity is a coding run's — the branch it pushes (fb) and the pull
-// requests it may write (fpr) over the slug claims of the repository it names —
+// requests it may write (fpr) over the claims of the repository it names —
 // because a shared job is a coding job, and the repository is a parameter
 // because the class serves every repository its profile admits: which one the
 // pairing resolves is exactly what the class's tests are about.
+//
+// The repository is named canonically, and the slug is derived from it: since
+// T8 a run identity's repository is its own claim (frp), which must hash to the
+// slug it carries, so a caller that passed a slug could name no repository at
+// all.
 //
 // The job name these calls report is the fixture's per-repository job's
 // (s.job) and deliberately not a shared one. The class comes off the verified
 // email and never off the X-Fugaro-Run-Job header, so a caller that writes the
 // wrong job name must still be answered as what its account is.
-func (s *svc) proxySharedCall(t *testing.T, method, path string, body []byte, slug string, mutate ...func(*http.Request)) (*http.Response, []byte) {
+func (s *svc) proxySharedCall(t *testing.T, method, path string, body []byte, canonical string, mutate ...func(*http.Request)) (*http.Response, []byte) {
 	t.Helper()
+	provider, repo, ok := strings.Cut(canonical, "/")
+	if !ok {
+		t.Fatalf("the repository %q the caller names is not a canonical provider/owner/name", canonical)
+	}
+	slug, err := task.Slug(provider, repo)
+	if err != nil {
+		t.Fatalf("the repository %q the caller names has no slug: %v", canonical, err)
+	}
 	claims := append(proxyClaims(s.proxyBranch()),
+		func(c map[string]any) { c["frp"] = canonical },
 		func(c map[string]any) { c["fs"] = slug },
 		func(c map[string]any) { c["sub"] = "r~" + slug + "~" + s.run },
 		func(c map[string]any) { c["user_id"] = "r~" + slug + "~" + s.run },
@@ -2452,7 +2463,7 @@ func TestBitbucketProxyPairsASharedJob(t *testing.T) {
 		s, up, token := proxySharedSvc(t)
 		up.answerWith(http.StatusOK, "001e# service=git-upload-pack\n0000")
 
-		resp, ans := s.proxySharedCall(t, http.MethodGet, proxyPath(proxyGitPath("info/refs")+"?service=git-upload-pack"), nil, s.slug)
+		resp, ans := s.proxySharedCall(t, http.MethodGet, proxyPath(proxyGitPath("info/refs")+"?service=git-upload-pack"), nil, s.repo)
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("the shared caller's fetch answered %d, want 200 (%s)", resp.StatusCode, ans)
 		}
@@ -2498,7 +2509,7 @@ func TestBitbucketProxyPairsASharedJob(t *testing.T) {
 		sibling := bitbucketSlug(t, proxySiblingRepo)
 
 		resp, ans := s.proxySharedCall(t, http.MethodGet,
-			proxyPath(proxySiblingRepo+".git/info/refs?service=git-upload-pack"), nil, sibling)
+			proxyPath(proxySiblingRepo+".git/info/refs?service=git-upload-pack"), nil, testCanonical(t, proxySiblingRepo))
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("the shared caller's fetch of the profile's other repository answered %d, want 200 (%s)", resp.StatusCode, ans)
 		}
@@ -2541,25 +2552,23 @@ func TestBitbucketProxyPairsASharedJob(t *testing.T) {
 // and to name the class's own account as the caller: a refused call is a call
 // bitbucket.org never sees, and it is recorded once like every other refusal.
 func TestBitbucketProxyRefusesARepoOutsideTheProfile(t *testing.T) {
-	slug := bitbucketSlug(t, testBitbucketRepo)
-	sibling := bitbucketSlug(t, proxySiblingRepo)
 	siblingCanonical := testCanonical(t, proxySiblingRepo)
 	own := proxyPath(proxyGitPath("info/refs") + "?service=git-upload-pack")
 	siblings := proxyPath(proxySiblingRepo + ".git/info/refs?service=git-upload-pack")
 	for _, tc := range []struct {
-		name   string
-		slug   string
-		path   string
-		asked  string
-		mutate func(*svc, *Config)
-		status int
-		typ    string
-		class  string
+		name      string
+		canonical string
+		path      string
+		asked     string
+		mutate    func(*svc, *Config)
+		status    int
+		typ       string
+		class     string
 	}{
 		{
-			name: "a run identity of a repository the calling job's profile does not admit",
-			slug: sibling,
-			path: siblings,
+			name:      "a run identity of a repository the calling job's profile does not admit",
+			canonical: siblingCanonical,
+			path:      siblings,
 			mutate: func(_ *svc, cfg *Config) {
 				// The row names the repository, so the gate that closes is the
 				// profile's and not the row's.
@@ -2573,27 +2582,27 @@ func TestBitbucketProxyRefusesARepoOutsideTheProfile(t *testing.T) {
 			typ:    ErrorUnverifiedRunIdentity,
 		},
 		{
-			name:   "a fetch of another repository of the same workspace",
-			slug:   slug,
-			path:   siblings,
-			asked:  proxySiblingRepo,
-			status: StatusRequestRefused,
-			typ:    ErrorRequestRefused,
-			class:  gitproxy.ReasonOtherRepository,
+			name:      "a fetch of another repository of the same workspace",
+			canonical: testCanonical(t, testBitbucketRepo),
+			path:      siblings,
+			asked:     proxySiblingRepo,
+			status:    StatusRequestRefused,
+			typ:       ErrorRequestRefused,
+			class:     gitproxy.ReasonOtherRepository,
 		},
 		{
-			name:   "a fetch of another workspace's repository",
-			slug:   slug,
-			path:   proxyPath(testElsewhereRepo + ".git/info/refs?service=git-upload-pack"),
-			asked:  testElsewhereRepo,
-			status: StatusRequestRefused,
-			typ:    ErrorRequestRefused,
-			class:  gitproxy.ReasonOtherRepository,
+			name:      "a fetch of another workspace's repository",
+			canonical: testCanonical(t, testBitbucketRepo),
+			path:      proxyPath(testElsewhereRepo + ".git/info/refs?service=git-upload-pack"),
+			asked:     testElsewhereRepo,
+			status:    StatusRequestRefused,
+			typ:       ErrorRequestRefused,
+			class:     gitproxy.ReasonOtherRepository,
 		},
 		{
-			name: "a repository the published block does not list",
-			slug: slug,
-			path: own,
+			name:      "a repository the published block does not list",
+			canonical: testCanonical(t, testBitbucketRepo),
+			path:      own,
 			mutate: func(_ *svc, cfg *Config) {
 				pol := cfg.Policy.(*fakePolicy)
 				pol.shared.BitbucketToken.AllowRepos = []string{siblingCanonical}
@@ -2603,9 +2612,9 @@ func TestBitbucketProxyRefusesARepoOutsideTheProfile(t *testing.T) {
 			class:  gitproxy.ReasonNotAdmitted,
 		},
 		{
-			name: "an installation that does not proxy",
-			slug: slug,
-			path: own,
+			name:      "an installation that does not proxy",
+			canonical: testCanonical(t, testBitbucketRepo),
+			path:      own,
 			mutate: func(_ *svc, cfg *Config) {
 				pol := cfg.Policy.(*fakePolicy)
 				pol.shared.BitbucketToken.Proxy = false
@@ -2622,7 +2631,7 @@ func TestBitbucketProxyRefusesARepoOutsideTheProfile(t *testing.T) {
 			}
 			s, up, _ := proxySharedSvc(t, extra...)
 
-			resp, ans := s.proxySharedCall(t, http.MethodGet, tc.path, nil, tc.slug)
+			resp, ans := s.proxySharedCall(t, http.MethodGet, tc.path, nil, tc.canonical)
 			if tc.class == "" {
 				if resp.StatusCode != tc.status {
 					t.Fatalf("the call answered %d, want %d (%s)", resp.StatusCode, tc.status, ans)
@@ -2644,8 +2653,13 @@ func TestBitbucketProxyRefusesARepoOutsideTheProfile(t *testing.T) {
 			// under — the identity's own — and never the one the request asked
 			// for: a refused call is recorded as the act it was, and the byte
 			// the caller sent is not what an audit line is for.
-			if line["run"] != s.run || line["repository"] != tc.slug {
-				t.Errorf("the audit line = %v, want the run %q of %q", line, s.run, tc.slug)
+			provider, rest, _ := strings.Cut(tc.canonical, "/")
+			wantSlug, slugErr := task.Slug(provider, rest)
+			if slugErr != nil {
+				t.Fatalf("the case's repository %q has no slug: %v", tc.canonical, slugErr)
+			}
+			if line["run"] != s.run || line["repository"] != wantSlug {
+				t.Errorf("the audit line = %v, want the run %q of %q", line, s.run, wantSlug)
 			}
 			// A refusal taken above the classification names no purpose and no
 			// credential (routeAct's rule for this route): the service had not
@@ -2690,7 +2704,6 @@ func TestBitbucketProxyPerRepoPairingUnchanged(t *testing.T) {
 		s, up, _ := proxySvc(t, func(s *svc, cfg *Config) {
 			pol := &fakePolicy{shared: decodeTestPolicy(t, proxyReviewPolicyDoc(t)), sharedFound: true}
 			cfg.Policy, s.policy = pol, pol
-			cfg.Repos[bitbucketSlug(t, proxySiblingRepo)] = testCanonical(t, proxySiblingRepo)
 		})
 		return s, up
 	}
@@ -2798,7 +2811,7 @@ func TestBitbucketScopeFromClaims(t *testing.T) {
 		withRunScope(t, repoClaimSet(sibling))
 
 		resp, ans := s.proxySharedCall(t, http.MethodGet,
-			proxyPath(proxySiblingRepo+".git/info/refs?service=git-upload-pack"), nil, s.slug)
+			proxyPath(proxySiblingRepo+".git/info/refs?service=git-upload-pack"), nil, testCanonical(t, proxySiblingRepo))
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("the fetch answered %d, want 200 (%s)", resp.StatusCode, ans)
 		}
@@ -2830,7 +2843,7 @@ func TestBitbucketScopeFromClaims(t *testing.T) {
 		// it, which is why the purpose has to.
 		body := proxyUpdateRequest("refs/heads/" + s.proxyBranch())
 		resp, ans := s.proxySharedCall(t, http.MethodPost,
-			proxyPath(proxySiblingRepo+".git/git-receive-pack"), []byte(body+"PACK"), s.slug)
+			proxyPath(proxySiblingRepo+".git/git-receive-pack"), []byte(body+"PACK"), testCanonical(t, proxySiblingRepo))
 		proxyRefused(t, resp, ans, StatusRequestRefused, ErrorRequestRefused, gitproxy.ReasonReadOnly)
 		if n := up.count(); n != 0 {
 			t.Fatalf("the upstream saw %d calls, and a review run's push forwards no byte: %+v", n, up.calls())
@@ -2842,36 +2855,41 @@ func TestBitbucketScopeFromClaims(t *testing.T) {
 		s.noTokenAnywhere(t, token, string(ans))
 	})
 
-	t.Run("a claim set this deployment does not serve is refused", func(t *testing.T) {
-		s, up, _ := proxySharedSvc(t, sharedProfileAdmitsTheSibling(t))
-		// The claims name a repository of the fixture's workspace that no table
-		// of this installation holds, and the CALL names the fixture's own: the
-		// refusal is the claims' and not the request's, which is what tells a
-		// claim set this deployment cannot honour from the pairing it used to
-		// fall back to.
-		withRunScope(t, repoClaimSet(bitbucketSlug(t, testWorkspace+"/repo-c")))
-
+	t.Run("an identity claiming a repository this deployment does not serve is refused", func(t *testing.T) {
+		s, up, _ := proxySharedSvc(t)
+		// The identity's claim names a repository of the fixture's workspace
+		// that no profile of this deployment admits, and the CALL names the
+		// fixture's own: the refusal is the claim's and not the request's,
+		// which is what tells an identity this deployment cannot serve from a
+		// repository the request asked for. T8 took the run-scope slug out of
+		// this question — for an installation the claim IS the repository, and
+		// the slug a launcher also mints cannot widen it.
 		resp, ans := s.proxySharedCall(t, http.MethodGet,
-			proxyPath(proxyGitPath("info/refs")+"?service=git-upload-pack"), nil, s.slug)
-		proxyRefused(t, resp, ans, StatusRequestRefused, ErrorRequestRefused, gitproxy.ReasonOtherRepository)
+			proxyPath(proxyGitPath("info/refs")+"?service=git-upload-pack"), nil, testCanonical(t, testWorkspace+"/repo-c"))
+		if resp.StatusCode != StatusUnverified {
+			t.Fatalf("an identity claiming a repository the deployment does not serve answered %d, want %d (%s)", resp.StatusCode, StatusUnverified, ans)
+		}
+		if e := refusal(t, resp.StatusCode, ans); e.Error != ErrorUnverifiedRunIdentity {
+			t.Errorf("the refusal is %q, want %q: %s", e.Error, ErrorUnverifiedRunIdentity, e.Message)
+		}
 		if n := up.count(); n != 0 {
-			t.Fatalf("the upstream saw %d calls, and a claim set this deployment cannot serve forwards nothing: %+v", n, up.calls())
+			t.Fatalf("the upstream saw %d calls, and a claim this deployment cannot serve forwards nothing: %+v", n, up.calls())
 		}
 		s.onlyAuditLine(t)
 	})
 
-	t.Run("a caller whose identity carries no claims keeps the pairing", func(t *testing.T) {
+	t.Run("the identity's claim is the whole of what the call may reach", func(t *testing.T) {
 		s, up, _ := proxySharedSvc(t, sharedProfileAdmitsTheSibling(t))
 
-		// The stub answers the zero scope — the claims no launcher has minted
-		// yet, which is every job of the release behind — so the repository the
-		// pairing resolved is the whole of what the call may reach, whatever the
-		// profile admits.
+		// The run-scope source answers the zero scope — the claims no launcher
+		// has minted yet, which is every job of the release behind — so the
+		// repository the front door's own resolution fixed is the whole of what
+		// the call may reach, whatever the profile admits.
 		resp, ans := s.proxySharedCall(t, http.MethodGet,
-			proxyPath(proxySiblingRepo+".git/info/refs?service=git-upload-pack"), nil, s.slug)
+			proxyPath(proxySiblingRepo+".git/info/refs?service=git-upload-pack"), nil, s.repo)
 		proxyRefused(t, resp, ans, StatusRequestRefused, ErrorRequestRefused, gitproxy.ReasonOtherRepository)
 		if n := up.count(); n != 0 {
-			t.Fatalf("the upstream saw %d calls, and a repository outside the pairing forwards nothing: %+v", n, up.calls())
+			t.Fatalf("the upstream saw %d calls, and a repository outside the claim forwards nothing: %+v", n, up.calls())
 		}
 	})
 }
@@ -2892,11 +2910,11 @@ func TestBitbucketProxyRechecksThePublishedAdmission(t *testing.T) {
 	canonical := testCanonical(t, testBitbucketRepo)
 
 	t.Run("a run's call for a repository the project's own list dropped", func(t *testing.T) {
-		s, up, _ := proxySvc(t, func(s *svc, cfg *Config) {
-			// The table still holds the repository and the node's own block
-			// still admits it with the proxy switch on: the project's top-level
-			// list is the one thing that dropped it, so what refuses the call
-			// below is this check and not another gate of the route.
+		s, up, _ := proxySvc(t, func(s *svc, _ *Config) {
+			// The identity's claim still names the repository and the node's own
+			// block still admits it with the proxy switch on: the project's
+			// top-level list is the one thing that dropped it, so what refuses
+			// the call below is this check and not another gate of the route.
 			s.policy.shared = decodeTestPolicy(t, `{
 				"version": 9,
 				"budget": `+testBudgetDoc+`,
@@ -2906,9 +2924,6 @@ func TestBitbucketProxyRechecksThePublishedAdmission(t *testing.T) {
 				"bitbucket_token": {"allow_repos": ["`+canonical+`"], "proxy": true}
 			}`)
 		})
-		if got := s.server.cfg.Repos[s.slug]; got != canonical {
-			t.Fatalf("the installation's table holds %q for %q, want %q: the call below would be refused by the table and not by the project's list", got, s.slug, canonical)
-		}
 
 		resp, body := s.proxyCall(t, http.MethodGet, fetch, nil)
 		proxyRefused(t, resp, body, http.StatusBadRequest, ErrorRequestRefused, gitproxy.ReasonNotAdmitted)

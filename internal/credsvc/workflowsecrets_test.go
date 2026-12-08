@@ -1697,6 +1697,10 @@ func TestRecordFallbackOnlyWhenUnreachable(t *testing.T) {
 // bitbucketBundleDoc is a bundle holding the one credential that read uses.
 const bitbucketRepo = "bitbucket/acme/web"
 
+// bitbucketRepoPath is bitbucketRepo without its provider segment: the form
+// task.Slug takes, and the slug these tests' run identity carries.
+const bitbucketRepoPath = "acme/web"
+
 // fallbackLine is the one line the fallback writes (logRepoFileFallback), which
 // is how a test tells a fallback from a refusal without reading the value.
 const fallbackLine = "the workflow secrets record is the fallback"
@@ -1736,18 +1740,16 @@ func (h *fileHost) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // bitbucketRepoFiles wires the fixture's route to the REAL reader over srv, for
-// the repository bitbucketRepo: the route's repository table is moved there —
-// the table is what the pairing resolves the run identity's slug through, and
-// the fixture's own two rows for one slug would otherwise leave the GitHub
-// spelling in place — while the slug stays the fixture's, so the record is
-// still the fallback the unreachable state is served from.
+// the repository bitbucketRepo: the run identity names it, which is the whole
+// of the route's resolution since T8 (R1), and the fixture's slug moves with
+// the name because a claim that does not hash to the run's slug is refused. The
+// fixture's own slug was the GitHub repository's, so the two have to move
+// together.
 func bitbucketRepoFiles(t *testing.T, srv *httptest.Server) func(*svc, *Config) {
 	t.Helper()
 	return func(s *svc, cfg *Config) {
-		cfg.Repos = map[string]string{
-			s.slug:                         bitbucketRepo,
-			testSlug(t, testOtherRepoPath): testOtherRepo,
-		}
+		s.slug = bitbucketSlug(t, bitbucketRepoPath)
+		s.repo = bitbucketRepo
 		// The route holds the repository the table binds to the project's
 		// published admission on every call (R3, D3740, D3741), and this
 		// fixture's repository is a Bitbucket one: the policy has to admit what

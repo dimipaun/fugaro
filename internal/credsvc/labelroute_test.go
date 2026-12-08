@@ -347,7 +347,6 @@ func labelRouteSvcWith(t *testing.T, mutate func(*svc, *Config)) (*svc, *labelFa
 		}
 		cfg.Auth, s.auth = auth, auth
 		cfg.ReviewAccounts = []ReviewJobAccount{{Email: testReviewSA, Account: testReviewAccount}}
-		cfg.Repos = map[string]string{githubSlug(t, testRepoPath): testRepo}
 		cfg.Client = &http.Client{Transport: ghTransport{srv: gh.srv}}
 		s.src.docs = [][]byte{mintBundleDoc(t)}
 		if mutate != nil {

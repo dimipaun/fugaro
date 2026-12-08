@@ -200,6 +200,12 @@ type fixture struct {
 	auth    *Authenticator
 	keys    staticKeys
 	jobKeys staticKeys
+	// repo is the canonical repository the fixture's run token claims (the
+	// frp claim, T1/T2). It is set where the fixture's slug is a real
+	// repository's (newSvcWith) and left empty on the bare auth fixture, whose
+	// slug is not a repository at all: a claim that does not hash to the slug
+	// is refused (ValidateRepoClaim), so an auth test must not carry one.
+	repo string
 }
 
 // testNow is the instant every test's clock stands at.
@@ -281,6 +287,9 @@ func (f *fixture) runClaims(mutate ...func(map[string]any)) map[string]any {
 		"fp":        testProject,
 		"fx":        f.now.Add(2 * time.Hour).UnixMilli(),
 		"rb":        "operator@example.invalid",
+	}
+	if f.repo != "" {
+		c["frp"] = f.repo
 	}
 	for _, m := range mutate {
 		m(c)
@@ -546,8 +555,9 @@ func TestAuthIdentityCarriesTheContextRepos(t *testing.T) {
 // launcher's intent, so a claim that names another run's repository is the
 // refusal its own shape check is.
 //
-// An absent claim is the identity of a launcher of the release behind: it reads
-// empty, and its repository is resolved from the scope's table instead.
+// An absent claim reads as empty, and every route refuses such an identity
+// since T8: the installation's table that used to answer for it is gone
+// (ResolveRepo).
 func TestVerifyReadsTheRepositoryClaim(t *testing.T) {
 	f := newFixture(t)
 	f.slug = testSlug(t, testRepoPath)
@@ -1711,14 +1721,11 @@ func TestReviewAccountRefusalsNameTheAxisAndNotAnAccount(t *testing.T) {
 		})
 	}
 
-	// The service's own table is configured beside the verifier's, and the
-	// repository table is what NewServer requires before it reads the review
-	// rows at all: a service that admits a review caller without it could pair
-	// no call with a run.
+	// The service's configuration is read back so the review rows can be
+	// varied against a configuration NewServer already accepted.
 	var captured *Config
-	newSvcWith(t, func(s *svc, cfg *Config) {
+	newSvcWith(t, func(_ *svc, cfg *Config) {
 		captured = cfg
-		cfg.Repos = map[string]string{s.slug: testRepo}
 	})
 	if captured == nil {
 		t.Fatal("the fixture handed the test no configuration")

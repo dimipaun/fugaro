@@ -234,7 +234,6 @@ func (w *vertexWorld) answers() {
 	t := w.t
 	cfg := e2eBaseConfig(w.svc, w.side, w.client)
 	cfg.JobAccounts = []credsvc.JobAccount{{Email: gvJobAccount, Slug: w.slug, Repo: w.repo}}
-	cfg.Repos = map[string]string{w.slug: w.repo}
 	auth, err := credsvc.NewAuthenticator(credsvc.AuthConfig{
 		Project:         gvProject,
 		FirebaseProject: gvFirebase,

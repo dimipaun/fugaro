@@ -342,8 +342,7 @@ func (w *keyE2EWorld) answers(bundle string) {
 		JobAccounts: []credsvc.JobAccount{
 			{Email: keyE2EAccount, Slug: w.slug, Repo: chainCanonical(t, keyE2EProv, keyE2ERepo)},
 		},
-		Repos: map[string]string{w.slug: chainCanonical(t, keyE2EProv, keyE2ERepo)},
-		Now:   func() time.Time { return w.now },
+		Now: func() time.Time { return w.now },
 	})
 	if err != nil {
 		t.Fatalf("the fixture's credentials service could not be built: %v", err)

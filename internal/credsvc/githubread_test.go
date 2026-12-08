@@ -75,7 +75,6 @@ func githubReadSvcWith(t *testing.T, mutate func(*svc, *Config), people ...strin
 			t.Fatalf("NewAuthenticator: %v", err)
 		}
 		cfg.Auth = a
-		cfg.Repos = map[string]string{githubSlug(t, testRepoPath): testRepo}
 		cfg.Client = &http.Client{Transport: ghTransport{srv: gh.srv}}
 		s.src.docs = [][]byte{mintBundleDoc(t)}
 		if mutate != nil {

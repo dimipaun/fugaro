@@ -730,6 +730,12 @@ func launchTicketRefusal(req identitywire.TicketRequest, status int, body []byte
 		return fmt.Errorf("%w: %s — a run's ticket is asked for by the people this installation's roster names, and this machine's credential is not one of them; '%s update' is what renders that roster into the service, and '%s doctor' prints the service's own answer if the refusal stays", errLaunchTicketRefused, code, selfCommand(), selfCommand())
 	case identitywire.RefusalNoLaunchScope:
 		return fmt.Errorf("%w: %s — this machine's credential is admitted, and the repository %s is not one it may launch; the roster the service verifies against names the repositories each caller may launch, and '%s update' is what renders it", errLaunchTicketRefused, code, oneLine(slug), selfCommand())
+	case identitywire.RefusalRepoRequired:
+		// The service of the phase-2 release resolves no repository from a
+		// slug (T8): the launcher's own name is the only source of one, and an
+		// ask that carries none is a CLI older than the service or a launch
+		// whose repository this machine could not name.
+		return fmt.Errorf("%w: %s — the service resolves no repository from a slug and this ask names none: run '%s update', which converges a CLI with the service its installation runs", errLaunchTicketRefused, code, selfCommand())
 	case identitywire.RefusalIdentityRefused:
 		// A service of the release behind refuses this ask for what the ASK
 		// carries and not for anything about the run: its route decodes the

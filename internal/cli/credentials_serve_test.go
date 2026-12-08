@@ -1074,20 +1074,9 @@ func TestCredentialsServiceConfigBuildsFromAFullEnvironment(t *testing.T) {
 	if len(cfg.JobAccounts) != 1 || cfg.JobAccounts[0] != want[0] {
 		t.Fatalf("job accounts = %+v, want %+v", cfg.JobAccounts, want)
 	}
-	// The repository table is the same rows read the other way round
-	// (RepositoryTableFor), and it is pinned by value for the same reason the
-	// accounts are: it is what resolves a review caller's slug to the
-	// repository the pairing is made against, so a table that lost a row would
-	// refuse review calls for a repository this installation serves.
-	wantRepos := map[string]string{"acme-webapp-cf67624405f4121a": "github/acme/webapp"}
-	if len(cfg.Repos) != len(wantRepos) {
-		t.Fatalf("repository table = %v, want %v", cfg.Repos, wantRepos)
-	}
-	for slug, repo := range wantRepos {
-		if got := cfg.Repos[slug]; got != repo {
-			t.Errorf("repository table[%q] = %q, want %q", slug, got, repo)
-		}
-	}
+	// The repository table the configuration used to carry is gone (T8, R1):
+	// the repository is the run identity's own signed name, so the row above
+	// is the whole of what this document says about one.
 	// Every piece NewServer requires is built here, and the one set that is
 	// deliberately left empty is the shared project jobs' accounts (Global
 	// Constraint 6: per-repository jobs only until C3.9).
@@ -1174,19 +1163,10 @@ func TestCredentialsServiceConfigReadsARepositoryRow(t *testing.T) {
 	if len(cfg.JobAccounts) != 0 {
 		t.Errorf("job accounts = %+v, want none: a row that names no workflow is a repository and no job, and an account derived from it is one no deployment creates", cfg.JobAccounts)
 	}
-	wantRepos := map[string]string{"acme-webapp-cf67624405f4121a": "github/acme/webapp"}
-	if len(cfg.Repos) != len(wantRepos) {
-		t.Fatalf("repository table = %v, want %v: the row still names the repository, which is what a run's slug is resolved with", cfg.Repos, wantRepos)
-	}
-	for slug, repo := range wantRepos {
-		if got := cfg.Repos[slug]; got != repo {
-			t.Errorf("repository table[%q] = %q, want %q", slug, got, repo)
-		}
-	}
-	// The build class is the same row read a third way (B4.3): the repository's
+	// The build class is the same row read a second way (B4.3): the repository's
 	// build exists exactly where its jobs are read, so the row that binds no
 	// caller still admits the repository's own build.
-	_, _, builds, err := credentialsServiceJobAccounts(
+	_, builds, err := credentialsServiceJobAccounts(
 		`[{"provider":"github","repo":"acme/webapp"}]`, credentialsServeEnv[envProject], credentialsServeEnv[envGCPProject])
 	if err != nil {
 		t.Fatalf("credentialsServiceJobAccounts over a repository row: %v", err)
@@ -1195,7 +1175,7 @@ func TestCredentialsServiceConfigReadsARepositoryRow(t *testing.T) {
 		t.Fatalf("build class = %+v, want one row: a repository whose job the switch took away still has its build", builds)
 	}
 	if _, err := credsvc.NewServer(cfg); err != nil {
-		t.Fatalf("NewServer refused a switched installation's configuration, whose per-repository class is empty and whose repository table is not: %v", err)
+		t.Fatalf("NewServer refused a switched installation's configuration, whose per-repository class is empty: %v", err)
 	}
 }
 

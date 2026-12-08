@@ -304,7 +304,6 @@ func agreeCheck(t *testing.T, f *launchBudgetFixture, env *cloudEnv, w agreeWorl
 		t.Fatal(err)
 	}
 	return credsvc.NewLaunchScope(credsvc.LaunchScopeConfig{
-		Repos:          map[string]string{appSlug: accessRepoA},
 		Records:        credsvc.RTDBAccess{DB: db},
 		Policy:         credsvc.RTDBPolicy{DB: db},
 		ImplicitAdmins: userImplicitAdmins(env.lc),

@@ -203,11 +203,9 @@ func proxyTokensWorldOf(t *testing.T, node string, doc []byte, values map[string
 	if err != nil {
 		t.Fatalf("the fake database's client: %v", err)
 	}
-	repos := map[string]string{}
 	canonicals := make([]string, 0, len(proxyTokenRepos()))
 	for _, repo := range proxyTokenRepos() {
 		canonicals = append(canonicals, testCanonical(t, repo))
-		repos[bitbucketSlug(t, repo)] = testCanonical(t, repo)
 	}
 	store := &creds.RTDBStore{DB: client}
 	var loader *BundleLoader
@@ -215,7 +213,6 @@ func proxyTokensWorldOf(t *testing.T, node string, doc []byte, values map[string
 		loader = cfg.Bundles
 		cfg.Policy = RTDBPolicy{DB: client}
 		cfg.State = store
-		cfg.Repos = repos
 		cfg.SharedAccounts = []SharedJobAccount{{
 			Email: testSharedSA, Profile: sharedCodingProfile, Repos: canonicals,
 		}}
@@ -359,7 +356,7 @@ func proxyTokenFetchPath(repo string) string {
 func (w *proxyTokensWorld) fetch(repo string) (proxySeen, map[string]any) {
 	w.t.Helper()
 	before, lines := w.up.count(), len(w.s.auditLines(w.t))
-	resp, ans := w.s.proxySharedCall(w.t, http.MethodGet, proxyTokenFetchPath(repo), nil, bitbucketSlug(w.t, repo))
+	resp, ans := w.s.proxySharedCall(w.t, http.MethodGet, proxyTokenFetchPath(repo), nil, testCanonical(w.t, repo))
 	if resp.StatusCode != http.StatusOK {
 		w.t.Fatalf("the fetch of %s answered %d, want 200 (%s)", repo, resp.StatusCode, ans)
 	}
@@ -382,7 +379,7 @@ func (w *proxyTokensWorld) fetch(repo string) (proxySeen, map[string]any) {
 func (w *proxyTokensWorld) refuse(repo string, wantStatus int, wantType, wantSentence string) map[string]any {
 	w.t.Helper()
 	lines := len(w.s.auditLines(w.t))
-	resp, ans := w.s.proxySharedCall(w.t, http.MethodGet, proxyTokenFetchPath(repo), nil, bitbucketSlug(w.t, repo))
+	resp, ans := w.s.proxySharedCall(w.t, http.MethodGet, proxyTokenFetchPath(repo), nil, testCanonical(w.t, repo))
 	if resp.StatusCode != wantStatus {
 		w.t.Fatalf("the fetch of %s answered %d, want %d (%s)", repo, resp.StatusCode, wantStatus, ans)
 	}
@@ -696,7 +693,7 @@ func TestProxyLegacyRecordIsNeverMarked(t *testing.T) {
 		w.unauthorized()
 
 		before := w.up.count()
-		resp, ans := w.s.proxySharedCall(t, http.MethodGet, proxyTokenFetchPath(testBitbucketRepo), nil, bitbucketSlug(t, testBitbucketRepo))
+		resp, ans := w.s.proxySharedCall(t, http.MethodGet, proxyTokenFetchPath(testBitbucketRepo), nil, testCanonical(t, testBitbucketRepo))
 		if resp.StatusCode != http.StatusUnauthorized {
 			t.Fatalf("the fetch answered %d, want bitbucket.org's own 401 (%s)", resp.StatusCode, ans)
 		}
@@ -711,7 +708,7 @@ func TestProxyLegacyRecordIsNeverMarked(t *testing.T) {
 		// than by a mark: that is what "keeps working with no step" means for
 		// the installation whose only token this is.
 		since := w.up.count()
-		resp, ans = w.s.proxySharedCall(t, http.MethodGet, proxyTokenFetchPath(testBitbucketRepo), nil, bitbucketSlug(t, testBitbucketRepo))
+		resp, ans = w.s.proxySharedCall(t, http.MethodGet, proxyTokenFetchPath(testBitbucketRepo), nil, testCanonical(t, testBitbucketRepo))
 		if resp.StatusCode != http.StatusUnauthorized {
 			t.Fatalf("the second fetch answered %d, want bitbucket.org's own 401 again (%s)", resp.StatusCode, ans)
 		}
@@ -725,7 +722,7 @@ func TestProxyLegacyRecordIsNeverMarked(t *testing.T) {
 		w := proxyTokensWorldOf(t, proxyTokenNode(t), doc, values, nil)
 		w.hold(testBitbucketRepo, 60)
 
-		resp, ans := w.s.proxySharedCall(t, http.MethodGet, proxyTokenFetchPath(testBitbucketRepo), nil, bitbucketSlug(t, testBitbucketRepo))
+		resp, ans := w.s.proxySharedCall(t, http.MethodGet, proxyTokenFetchPath(testBitbucketRepo), nil, testCanonical(t, testBitbucketRepo))
 		if resp.StatusCode != http.StatusTooManyRequests {
 			t.Fatalf("the fetch answered %d, want bitbucket.org's own 429 (%s)", resp.StatusCode, ans)
 		}
@@ -739,7 +736,7 @@ func TestProxyLegacyRecordIsNeverMarked(t *testing.T) {
 		// of the call it was: the wait nothing supports is the promise the
 		// upstream's own answer alone can make.
 		since := w.up.count()
-		resp, ans = w.s.proxySharedCall(t, http.MethodGet, proxyTokenFetchPath(testBitbucketRepo), nil, bitbucketSlug(t, testBitbucketRepo))
+		resp, ans = w.s.proxySharedCall(t, http.MethodGet, proxyTokenFetchPath(testBitbucketRepo), nil, testCanonical(t, testBitbucketRepo))
 		if resp.StatusCode != http.StatusTooManyRequests {
 			t.Fatalf("the second fetch answered %d, want bitbucket.org's own 429 (%s)", resp.StatusCode, ans)
 		}
@@ -810,7 +807,7 @@ func TestProxyThrottleDoesNotStopOtherTokens(t *testing.T) {
 			t.Errorf("the served fetch's line carries status %q, want %q: it was not the call that was held", got, StatusOK)
 		}
 
-		resp, ans := w.s.proxySharedCall(t, http.MethodGet, proxyTokenFetchPath(proxyTokenRepoThird), nil, bitbucketSlug(t, proxyTokenRepoThird))
+		resp, ans := w.s.proxySharedCall(t, http.MethodGet, proxyTokenFetchPath(proxyTokenRepoThird), nil, testCanonical(t, proxyTokenRepoThird))
 		if resp.StatusCode != http.StatusTooManyRequests {
 			t.Fatalf("the held fetch answered %d, want bitbucket.org's own 429 (%s)", resp.StatusCode, ans)
 		}
@@ -880,7 +877,7 @@ func TestProxyMarkKeepsTheFactsBesideIt(t *testing.T) {
 	})
 	w.hold(testBitbucketRepo, 60)
 
-	resp, ans := w.s.proxySharedCall(t, http.MethodGet, proxyTokenFetchPath(testBitbucketRepo), nil, bitbucketSlug(t, testBitbucketRepo))
+	resp, ans := w.s.proxySharedCall(t, http.MethodGet, proxyTokenFetchPath(testBitbucketRepo), nil, testCanonical(t, testBitbucketRepo))
 	if resp.StatusCode != http.StatusTooManyRequests {
 		t.Fatalf("the held fetch answered %d, want bitbucket.org's own 429 (%s)", resp.StatusCode, ans)
 	}

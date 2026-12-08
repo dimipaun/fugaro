@@ -246,10 +246,7 @@ func (w *pauseWorld) pauseAnswers() {
 	if err != nil {
 		t.Fatalf("the fixture's credentials service's front door could not be built: %v", err)
 	}
-	scope, err := credentialsIdentityScope(w.db, map[string]string{
-		chainSlug(t, chainProviderA, chainAppRepo):   chainCanonical(t, chainProviderA, chainAppRepo),
-		chainSlug(t, chainProviderB, chainOtherRepo): chainCanonical(t, chainProviderB, chainOtherRepo),
-	}, nil, "aurora")
+	scope, err := credentialsIdentityScope(w.db, nil, "aurora")
 	if err != nil {
 		t.Fatalf("the fixture's launch-scope check could not be built: %v", err)
 	}
@@ -286,10 +283,6 @@ func (w *pauseWorld) pauseAnswers() {
 		JobAccounts: []credsvc.JobAccount{
 			{Email: chainAppAccount, Slug: chainSlug(t, chainProviderA, chainAppRepo), Repo: chainCanonical(t, chainProviderA, chainAppRepo)},
 			{Email: chainOtherAccount, Slug: chainSlug(t, chainProviderB, chainOtherRepo), Repo: chainCanonical(t, chainProviderB, chainOtherRepo)},
-		},
-		Repos: map[string]string{
-			chainSlug(t, chainProviderA, chainAppRepo):   chainCanonical(t, chainProviderA, chainAppRepo),
-			chainSlug(t, chainProviderB, chainOtherRepo): chainCanonical(t, chainProviderB, chainOtherRepo),
 		},
 	})
 	if err != nil {

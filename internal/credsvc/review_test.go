@@ -86,7 +86,6 @@ func newReviewSvcSpelled(t *testing.T, verifierEmail, tableEmail string, extra .
 		// test can call either and be asking the same configuration.
 		cfg.Auth, s.auth = auth, auth
 		cfg.ReviewAccounts = []ReviewJobAccount{{Email: tableEmail, Account: testReviewAccount}}
-		cfg.Repos = map[string]string{s.slug: testRepo}
 		for _, m := range extra {
 			m(s, cfg)
 		}
@@ -125,18 +124,17 @@ func newAnthropicKeyReviewSvc(t *testing.T, extra ...func(*svc, *Config)) *svc {
 // the class decides, where a refusal cannot be about the identity, the pairing
 // or the bundle.
 //
-// Its repository table holds the installation's OTHER repository beside the one
-// the fixture's run identity names, because a mint's repository is only visible
-// against a second row: a table of one row answers the run identity's own
-// repository whichever row a mint read, so a mint that resolved the wrong one
-// would look right. TestReviewMintIsScopedToTheRunIdentitysRepository is what
-// reads the two rows apart.
+// Its policy admits the installation's OTHER repository beside the one the
+// fixture's run identity claims, because a mint's repository is only visible
+// against a second one: with a single admitted repository a mint answers the run
+// identity's own whichever repository it read, so a mint that resolved the wrong
+// one would look right. TestReviewMintIsScopedToTheRunIdentitysRepository is
+// what reads the two apart.
 func reviewMintSvc(t *testing.T) (*svc, *ghFake) {
 	t.Helper()
 	gh := newGHFake(t)
 	s := newReviewSvcSpelled(t, testReviewSA, testReviewSA, func(s *svc, cfg *Config) {
 		cfg.Client = &http.Client{Transport: ghTransport{srv: gh.srv}}
-		cfg.Repos[testSlug(t, testOtherRepoPath)] = testOtherRepo
 		s.src.docs = [][]byte{mintBundleDoc(t)}
 	})
 	return s, gh
@@ -823,66 +821,6 @@ func TestReviewTableIsKeyedTheWayTheVerifierKeysItsOwn(t *testing.T) {
 	}
 }
 
-// TestRepositoryTableResolvesASlugToItsCanonicalName: the table the pairing
-// resolves the run identity's slug through is the per-repository binding table
-// read the other way round, so a service cannot bind an account one way and
-// resolve a slug another. Its keys and values are the two derivations the run
-// identity and the mint already use, and a row that names no workflow — the job
-// model's own repository row (J5c) — resolves its repository exactly as a job's
-// row does.
-func TestRepositoryTableResolvesASlugToItsCanonicalName(t *testing.T) {
-	table, err := RepositoryTableFor("github", []RepoJob{
-		{Repo: testRepoPath},
-		{Repo: testOtherRepoPath, Workflow: "web"},
-	})
-	if err != nil {
-		t.Fatalf("RepositoryTableFor: %v", err)
-	}
-	want := map[string]string{
-		testSlug(t, testRepoPath):      testRepo,
-		testSlug(t, testOtherRepoPath): testOtherRepo,
-	}
-	if len(table) != len(want) {
-		t.Fatalf("the table holds %d rows, want %d: %v", len(table), len(want), table)
-	}
-	for slug, canonical := range want {
-		if got := table[slug]; got != canonical {
-			t.Errorf("table[%q] = %q, want %q", slug, got, canonical)
-		}
-	}
-}
-
-// TestRepositoryTableRefusesAnUnknownSlug: the table is the only place a slug
-// becomes a repository name, and a slug it does not hold is refused (D1066,
-// F4). The refusal is the pairing's, and it happens before the bundle is read:
-// a canonical name guessed from the slug's own text would be a repository the
-// installation's policy was never asked about.
-func TestRepositoryTableRefusesAnUnknownSlug(t *testing.T) {
-	s := newReviewSvc(t)
-	otherSlug := testSlug(t, testOtherRepoPath)
-	if _, ok := s.server.cfg.Repos[otherSlug]; ok {
-		t.Fatal("the fixture's own table holds the slug this test means to leave out")
-	}
-	resp, body := s.callTokens(t, callBody("review-unknown-slug"),
-		s.reviewRunToken(func(c map[string]any) {
-			c["fs"] = otherSlug
-			c["sub"] = "r~" + otherSlug + "~" + s.run
-			c["user_id"] = c["sub"]
-		}), s.reviewJobToken(), s.job)
-	if resp.StatusCode != StatusUnverified {
-		t.Fatalf("the answer is %d, want %d: %s", resp.StatusCode, StatusUnverified, body)
-	}
-	if got := refusal(t, resp.StatusCode, body); got.Error != ErrorUnverifiedRunIdentity {
-		t.Errorf("the refusal is %q, want %q", got.Error, ErrorUnverifiedRunIdentity)
-	}
-	if n := s.src.readCount(); n != 0 {
-		t.Errorf("the bundle was read %d times, want none", n)
-	}
-	if n := s.up.Count(); n != 0 {
-		t.Errorf("the upstream saw %d requests, want none", n)
-	}
-}
-
 // TestReviewIdentityRequiresNoBranchAndAtLeastOnePR: the claim rule (spec
 // §3.3) admits exactly the shape a review run has — it pushes nothing and it
 // reviews at least one pull request — and the rule is the review class's: a
@@ -1044,17 +982,16 @@ func TestReviewMintServesTheReadOnlySetForTheRunsRepository(t *testing.T) {
 }
 
 // TestReviewMintIsScopedToTheRunIdentitysRepository: a review caller's token is
-// minted for the repository its RUN IDENTITY names, resolved through the
-// installation's table (D1066) — and the table holds a second repository, so
-// the same call is made for each of its rows and each answer must name the one
-// the caller's run belongs to.
+// minted for the repository its RUN IDENTITY claims (frp, T8) — and the fixture
+// admits a second repository too, so the same call is made for each in turn and
+// each answer must name the one the caller's run claims.
 //
-// This is the test the fixture's second row exists for. Against a table of one
-// row the mint in TestReviewMintServesTheReadOnlySetForTheRunsRepository could
-// not have been seen resolving the wrong one: the row it read and the row it
-// should have read were the same. Here the two rows are asked for in turn, and
-// a mint that answered the other repository names it in the answer, in the
-// installation lookup and in the scope GitHub is asked to mint within.
+// This is the test the fixture's second admission exists for. With one
+// repository the mint in TestReviewMintServesTheReadOnlySetForTheRunsRepository
+// could not have been seen resolving the wrong one: the repository it read and
+// the repository it should have read were the same. Here the two are asked for
+// in turn, and a mint that answered the other repository names it in the answer,
+// in the installation lookup and in the scope GitHub is asked to mint within.
 //
 // The account is admitted to both repositories — the fixture's shared node
 // offers it both and each repository's own node names it — so the repository is
@@ -1069,17 +1006,18 @@ func TestReviewMintIsScopedToTheRunIdentitysRepository(t *testing.T) {
 		minted    string
 	}{
 		{"the fixture's own repository", testRepoPath, testRepo, "aurora"},
-		{"the table's other repository", testOtherRepoPath, testOtherRepo, "borealis"},
+		{"the other admitted repository", testOtherRepoPath, testOtherRepo, "borealis"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, gh := reviewMintSvc(t)
 			slug := testSlug(t, tc.repoPath)
 			// The fixture's admissions hold a node for the repository its own run
-			// is of; the other row gets one naming the same account, so the two
-			// calls differ in nothing but the repository the run identity names.
+			// is of; the other one gets a node naming the same account, so the two
+			// calls differ in nothing but the repository the run identity claims.
 			s.policy.admissions[slug] = decodeTestChild(t, testChildDoc("default", testAccount))
 			run := s.reviewRunToken(func(c map[string]any) {
 				c["fs"] = slug
+				c["frp"] = tc.canonical
 				c["sub"] = "r~" + slug + "~" + s.run
 				c["user_id"] = c["sub"]
 			})
@@ -1604,15 +1542,6 @@ func newSharedCodingSvc(t *testing.T, extra ...func(*svc, *Config)) *svc {
 		// test can call either and be asking the same configuration.
 		cfg.Auth, s.auth = auth, auth
 		cfg.SharedAccounts = []SharedJobAccount{sharedRow()}
-		// The installation's repository table: what resolves a run identity's
-		// slug to the canonical repository the pairing reads the profile's
-		// binding against. It holds the fixture's OTHER repository too, so that
-		// a shared caller refused for a repository outside its profile is
-		// refused by the profile and not by a table that names one repository.
-		cfg.Repos = map[string]string{
-			s.slug:                         testRepo,
-			testSlug(t, testOtherRepoPath): testOtherRepo,
-		}
 		pol := &fakePolicy{
 			shared:      decodeTestPolicy(t, testPolicyDocOneProfile(sharedCodingProfile, testAccount)),
 			sharedFound: true,
@@ -1640,9 +1569,10 @@ func (s *svc) sharedRunToken(mutate ...func(map[string]any)) string {
 // sharedRunTokenOf is the same identity for ANOTHER repository: the slug claims
 // of a run of that repository. It is how a test presents a shared caller whose
 // run is outside the repositories the calling job's profile is bound to.
-func (s *svc) sharedRunTokenOf(slug string) string {
+func (s *svc) sharedRunTokenOf(slug, canonical string) string {
 	return s.runToken(
 		func(c map[string]any) { c["fs"] = slug },
+		func(c map[string]any) { c["frp"] = canonical },
 		func(c map[string]any) { c["sub"] = "r~" + slug + "~" + s.run },
 		func(c map[string]any) { c["user_id"] = "r~" + slug + "~" + s.run },
 	)
@@ -1763,10 +1693,7 @@ func TestSharedCodingCallerServedForAProfileRepository(t *testing.T) {
 func TestSharedCodingCallerRefusedForARepositoryOutsideItsProfile(t *testing.T) {
 	s := newSharedCodingSvc(t)
 	other := testSlug(t, testOtherRepoPath)
-	if _, served := s.server.cfg.Repos[other]; !served {
-		t.Fatal("the fixture's table does not hold the other repository, so the refusal below would be the table's and not the profile's")
-	}
-	resp, body := s.callTokens(t, callBody("shared-other-repo"), s.sharedRunTokenOf(other), s.sharedJobToken(), s.job)
+	resp, body := s.callTokens(t, callBody("shared-other-repo"), s.sharedRunTokenOf(other, testOtherRepo), s.sharedJobToken(), s.job)
 	if resp.StatusCode != StatusUnverified {
 		t.Fatalf("the answer is %d, want %d: %s", resp.StatusCode, StatusUnverified, body)
 	}
@@ -1869,7 +1796,7 @@ func TestSharedCodingCallerRefusedForARepositoryTheProjectDenies(t *testing.T) {
 		}
 	})
 	other := testSlug(t, testOtherRepoPath)
-	resp, body := s.callTokens(t, callBody("shared-project-denies"), s.sharedRunTokenOf(other), s.sharedJobToken(), s.job)
+	resp, body := s.callTokens(t, callBody("shared-project-denies"), s.sharedRunTokenOf(other, testOtherRepo), s.sharedJobToken(), s.job)
 	if resp.StatusCode != StatusUnverified {
 		t.Fatalf("the answer is %d, want %d: %s", resp.StatusCode, StatusUnverified, body)
 	}
@@ -1907,7 +1834,7 @@ func TestSharedCodingCallerRefusedForARepositoryTheProjectDenies(t *testing.T) {
 				Repos:   []string{testRepo, testOtherRepo},
 			}}
 		})
-		resp, body := m.mintTokens(t, mintBody(testAppID), m.sharedRunTokenOf(other), m.sharedJobToken(), m.job)
+		resp, body := m.mintTokens(t, mintBody(testAppID), m.sharedRunTokenOf(other, testOtherRepo), m.sharedJobToken(), m.job)
 		if resp.StatusCode != StatusUnverified {
 			t.Fatalf("the mint answered %d, want %d: %s", resp.StatusCode, StatusUnverified, body)
 		}
@@ -1954,7 +1881,7 @@ func TestSharedCodingCallerRefusedForARepositoryTheRowDoesNotName(t *testing.T) 
 			t.Fatalf("the fixture's policy does not admit the second repository (%v, %v): the refusal below would be the project's, and this test would pin the other gate", admits, err)
 		}
 	})
-	resp, body := s.callTokens(t, callBody("shared-row-names-one-repo"), s.sharedRunTokenOf(other), s.sharedJobToken(), s.job)
+	resp, body := s.callTokens(t, callBody("shared-row-names-one-repo"), s.sharedRunTokenOf(other, testOtherRepo), s.sharedJobToken(), s.job)
 	if resp.StatusCode != StatusUnverified {
 		t.Fatalf("the answer is %d, want %d: %s", resp.StatusCode, StatusUnverified, body)
 	}
@@ -1987,7 +1914,7 @@ func TestSharedCodingCallerRefusedForARepositoryTheRowDoesNotName(t *testing.T) 
 				Repos:   []string{testRepo},
 			}}
 		})
-		resp, body := m.mintTokens(t, mintBody(testAppID), m.sharedRunTokenOf(other), m.sharedJobToken(), m.job)
+		resp, body := m.mintTokens(t, mintBody(testAppID), m.sharedRunTokenOf(other, testOtherRepo), m.sharedJobToken(), m.job)
 		if resp.StatusCode != StatusUnverified {
 			t.Fatalf("the mint answered %d, want %d: %s", resp.StatusCode, StatusUnverified, body)
 		}
@@ -2207,17 +2134,12 @@ func TestTheReviewJobGoesByTheTable(t *testing.T) {
 }
 
 // TestReviewPairingResolvesTheSignedRepositoryClaim: the profile-job and review
-// pairings resolve a run identity's repository from its signed claim, with the
-// installation's table as the phase-1 fallback (ResolveRepo, R1). A name the
-// table has no row for is exactly what the claim answers, and an identity
-// carrying neither is refused as it was.
+// pairings resolve a run identity's repository from its signed claim alone
+// (T8, R1) — the installation's table was the phase-1 fallback and is gone. An
+// identity that carries no claim is refused by both.
 func TestReviewPairingResolvesTheSignedRepositoryClaim(t *testing.T) {
 	ctx := context.Background()
-	// The table holds the installation's OTHER repository, so the run's own slug
-	// has no row: what resolves it is the signed claim alone.
-	s := newReviewSvcSpelled(t, testReviewSA, testReviewSA, func(_ *svc, cfg *Config) {
-		cfg.Repos = map[string]string{testSlug(t, testOtherRepoPath): testOtherRepo}
-	})
+	s := newReviewSvcSpelled(t, testReviewSA, testReviewSA)
 
 	if canonical, err := s.server.pairProfileJob(Identity{Slug: s.slug, Repo: testRepo}); err != nil || canonical != testRepo {
 		t.Errorf("the profile-job pairing answered %q/%v for a signed claim, want %q", canonical, err, testRepo)
@@ -2227,42 +2149,35 @@ func TestReviewPairingResolvesTheSignedRepositoryClaim(t *testing.T) {
 		t.Errorf("the review pairing answered %q/%v for a signed claim, want %q", canonical, err, testRepo)
 	}
 
-	// An identity of the release behind: no claim, and a table that holds no row
-	// for its slug. Both classes refuse it as they did before the claim existed.
+	// An identity that signed no claim: the claim is the whole of the
+	// repository's resolution, so both classes refuse it.
 	if _, err := s.server.pairProfileJob(Identity{Slug: s.slug}); !errors.Is(err, ErrUnverified) {
-		t.Errorf("the profile-job pairing answered %v for an identity with no claim and no table row, want ErrUnverified", err)
+		t.Errorf("the profile-job pairing answered %v for an identity with no claim, want ErrUnverified", err)
 	}
 	unclaimed := Identity{Slug: s.slug, JobAccount: testReviewSA, JobClass: ClassReview}
 	if _, err := s.server.pairReview(ctx, unclaimed); !errors.Is(err, ErrUnverified) {
-		t.Errorf("the review pairing answered %v for an identity with no claim and no table row, want ErrUnverified", err)
+		t.Errorf("the review pairing answered %v for an identity with no claim, want ErrUnverified", err)
 	}
 }
 
 // TestSharedPairingResolvesTheSignedRepositoryClaim: the shared class's pairing
 // resolves the repository through ResolveRepo off the run identity's signed
-// claim (T3's acceptance), so a shared run whose claim names a repository the
-// deployment's table has no row for is still paired on it. A pairing that
-// ignored id.Repo would refuse this call as unresolved.
+// claim (T3's acceptance), and since T8 the claim is the only source of it. A
+// pairing that ignored id.Repo would refuse this call as unresolved.
 func TestSharedPairingResolvesTheSignedRepositoryClaim(t *testing.T) {
 	ctx := context.Background()
-	// The table holds no row for the run's slug — the run's repository is one
-	// the installation serves by its signed claim alone (F9) — so only the
-	// claim can resolve it, and the calling job's profile already admits it.
-	s := newSharedCodingSvc(t, func(_ *svc, cfg *Config) {
-		cfg.Repos = map[string]string{testSlug(t, testOtherRepoPath): testOtherRepo}
-	})
+	s := newSharedCodingSvc(t)
 	claimed := Identity{Slug: s.slug, Repo: testRepo, JobAccount: testSharedSA}
 	canonical, err := s.server.pairShared(ctx, claimed)
 	if err != nil {
-		t.Fatalf("the shared pairing answered %v for a signed claim the table has no row for, want the claim's repository", err)
+		t.Fatalf("the shared pairing answered %v for a signed claim, want the claim's repository", err)
 	}
 	if canonical != testRepo {
 		t.Errorf("the shared pairing resolved %q, want the claim's %q", canonical, testRepo)
 	}
-	// An identity that signed no claim and has no table row is refused, as it
-	// was before the claim existed.
+	// An identity that signed no claim is refused.
 	unclaimed := Identity{Slug: s.slug, JobAccount: testSharedSA}
 	if _, err := s.server.pairShared(ctx, unclaimed); !errors.Is(err, ErrUnverified) {
-		t.Errorf("the shared pairing answered %v for an identity with no claim and no table row, want ErrUnverified", err)
+		t.Errorf("the shared pairing answered %v for an identity with no claim, want ErrUnverified", err)
 	}
 }
