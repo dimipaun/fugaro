@@ -490,6 +490,7 @@ func residentRunIsTheItems(spec orchestrator.Spec, slug string, ts *task.Spec) e
 		{ts.Promote != nil, "a promote pass"},
 		{ts.Batch != "", "a batch label"},
 		{ts.ReviewLevels != nil, "review levels"},
+		{ts.VerifyRun != "" || ts.VerifyPackages != "", "a verify scope"},
 		{ts.ExpectedScope != nil, "an expected scope"},
 		{ts.FollowUpOf != nil, "a follow-up link"},
 		{ts.ModelGrade != "", "a model grade"},

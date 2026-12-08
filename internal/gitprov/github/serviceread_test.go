@@ -171,7 +171,9 @@ func TestServiceReadTokens(t *testing.T) {
 		}{
 			{"no service URL", &ServiceReadTokens{Repository: testReadRepo, AppID: testReadAppID, IDToken: func(context.Context) (string, error) { return "x", nil }}},
 			{"no repository", &ServiceReadTokens{URL: f.srv.URL, AppID: testReadAppID, IDToken: func(context.Context) (string, error) { return "x", nil }}},
-			{"no app id", &ServiceReadTokens{URL: f.srv.URL, Repository: testReadRepo, IDToken: func(context.Context) (string, error) { return "x", nil }}},
+			// An empty App ID is deliberately NOT one of these: a call that
+			// names none is minted as the one the service records for the
+			// repository (D3813, TestServiceReadTokensNamesNoAppID).
 			{"no identity", &ServiceReadTokens{URL: f.srv.URL, Repository: testReadRepo, AppID: testReadAppID}},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
@@ -341,6 +343,98 @@ func TestServiceReadTokensKeepsTheRefusalWithNoSecondIdentity(t *testing.T) {
 	}
 	if want := []string{"the-only-token"}; len(asked) != 1 || asked[0] != want[0] {
 		t.Errorf("the service was asked with %q, want exactly %q", asked, want)
+	}
+}
+
+// TestServiceReadTokensNamesNoAppID: a client that holds no App ID of its own
+// for the repository names none — the field is OMITTED from the body rather
+// than sent empty — and the service signs as the App ID its own record holds
+// (D3813). It is what makes a read work on a machine with no configuration for
+// the repository.
+func TestServiceReadTokensNamesNoAppID(t *testing.T) {
+	f := newReadService(t)
+	s := f.tokens(testReadRepo)
+	s.AppID = ""
+	if _, _, err := s.Token(context.Background(), time.Minute); err != nil {
+		t.Fatalf("a read mint naming no App ID was refused by a service that records one: %v", err)
+	}
+	if strings.Contains(f.lastBody, `"app_id"`) {
+		t.Errorf("the read mint's body carries an app_id field a caller named none for: %s", f.lastBody)
+	}
+	if !strings.Contains(f.lastBody, `"repository":"`+testReadRepo+`"`) {
+		t.Errorf("the read mint's body does not name the repository: %s", f.lastBody)
+	}
+}
+
+// TestServiceReadTokensPrintsTheRefusalClass: the service's class and the
+// status the upstream answered with reach the command's own error, which is
+// what tells a project whose recorded App ID GitHub refuses from a service
+// that cannot read its bundle (D3813).
+//
+// The two fields are read and the sentence beside them is not: a command's
+// output relays nothing another writer wrote, and the words it does carry are
+// held to the shape this contract writes.
+func TestServiceReadTokensPrintsTheRefusalClass(t *testing.T) {
+	const sentence = "credsvc: GitHub did not mint an installation token, and this sentence is the operator's"
+	f := newReadService(t)
+	f.status = http.StatusServiceUnavailable
+	f.body = `{"error":"state_unavailable","class":"upstream","upstream_status":401,"message":"` + sentence + `"}`
+
+	_, _, err := f.tokens(testReadRepo).Token(context.Background(), time.Minute)
+	if err == nil {
+		t.Fatal("a refused read mint returned no error")
+	}
+	for _, want := range []string{"state_unavailable", "upstream", "401"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal does not carry %q, which is what a caller has to act on: %v", want, err)
+		}
+	}
+	if strings.Contains(err.Error(), sentence) {
+		t.Errorf("the refusal relays the service's own sentence: %v", err)
+	}
+}
+
+// TestServiceReadTokensDropsAClassItDidNotWrite: the class and the status are
+// another writer's, so a word outside the contract's shape and a number no host
+// could answer with are dropped with the rest of a body this code did not
+// write — a command prints the service's code and nothing an answer invented.
+func TestServiceReadTokensDropsAClassItDidNotWrite(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		body   string
+		absent []string
+	}{
+		{
+			name:   "a class that is not a word",
+			body:   `{"error":"state_unavailable","class":"upstream (401)","upstream_status":401}`,
+			absent: []string{"upstream", "401"},
+		},
+		{
+			// The class is the contract's own word and stays; the number is one
+			// no host answered with and goes, so a command is never told a
+			// status nobody sent.
+			name:   "a status no host answered",
+			body:   `{"error":"state_unavailable","class":"upstream","upstream_status":9999}`,
+			absent: []string{"answered 9999", "9999"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newReadService(t)
+			f.status = http.StatusServiceUnavailable
+			f.body = tc.body
+			_, _, err := f.tokens(testReadRepo).Token(context.Background(), time.Minute)
+			if err == nil {
+				t.Fatal("a refused read mint returned no error")
+			}
+			if !strings.Contains(err.Error(), "state_unavailable") {
+				t.Errorf("the refusal does not name the service's code: %v", err)
+			}
+			for _, absent := range tc.absent {
+				if strings.Contains(err.Error(), absent) {
+					t.Errorf("the refusal relays %q, which this contract did not write: %v", absent, err)
+				}
+			}
+		})
 	}
 }
 

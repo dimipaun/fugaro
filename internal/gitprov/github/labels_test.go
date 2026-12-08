@@ -157,20 +157,22 @@ func TestGitHubRemoveLabel(t *testing.T) {
 }
 
 // TestGitHubListOpenPRLabelsPaged: one read per repository gives every open
-// pull request's labels, keyed by number, and it follows the listing's pages
-// (D2435, R5). An open pull request with no labels is present with an empty
-// list — the caller must be able to tell it from a number the listing did not
-// report at all, which is a pull request that is no longer open.
+// pull request's labels and draft state, keyed by number, and it follows the
+// listing's pages (D2435, R5). An open pull request with no labels is present
+// with an empty list — the caller must be able to tell it from a number the
+// listing did not report at all, which is a pull request that is no longer
+// open. The draft state is read from the listing itself, the `draft` field and
+// the `[DRAFT]` title prefix both (D2441).
 func TestGitHubListOpenPRLabelsPaged(t *testing.T) {
 	l := labelerOf(t, open(t, "labels_open_paged.json"))
 	got, err := l.ListOpenPRLabels(ctx)
 	if err != nil {
 		t.Fatalf("ListOpenPRLabels: %v", err)
 	}
-	want := map[int][]string{
-		12: {"fugaro:running", "spec:forge-labels"},
-		9:  {},
-		7:  {"bug"},
+	want := map[int]gitprov.OpenPR{
+		12: {Labels: []string{"fugaro:running", "spec:forge-labels"}, Draft: true},
+		9:  {Labels: []string{}},
+		7:  {Labels: []string{"bug"}, Draft: true},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("ListOpenPRLabels = %v, want %v", got, want)

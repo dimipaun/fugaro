@@ -92,7 +92,9 @@
 # step of both paths is scripts/verify-release.sh, which waits for every workflow
 # the tag started.
 #
-# The ordinary path's step 4 dispatches the same run on the merge commit itself
+# The ordinary path's step 4 dispatches nothing for the bump's own merge commit:
+# the gate reads the full ci run of its first parent (scripts/release-bump.sh).
+# For any other merge commit it dispatches the same run on the merge commit itself
 # when that commit has none (`gh workflow run ci`, with `-f full=true` and `-f
 # live_scripts=always` when main's own ci.yml declares those inputs, R12): CI
 # starts on no commit by itself, and the release gate reads the checks of a full
@@ -112,6 +114,7 @@ set -eu
 repo_root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$repo_root"
 . scripts/retry.sh
+. scripts/release-bump.sh
 . scripts/versions.sh
 # The names that are the owner's own installation, refused by the precondition
 # below and by scripts/release-rehearsal.sh's own guard.
@@ -315,8 +318,8 @@ latest_released_version() {
 # behind -- and `write` rewrites it to X.Y.Z, byte for byte the same when it
 # already says X.Y.Z.
 released_version_docs_list=(
-  "docs/project-named-oauth-tokens/spec.md" "(released; the released CLI is " ")"
-  "docs/project-claude-accounts.md" "The released Fugaro is " ","
+  "${bump_doc_files[0]}" "(released; the released CLI is " ")"
+  "${bump_doc_files[1]}" "The released Fugaro is " ","
 )
 released_version_docs() {
   local mode=$1 want=$2 i file prefix suffix n tmp
@@ -1486,7 +1489,7 @@ Nothing else was changed.
 Without --dry-run this would:
   2. create $branch from main, bump the plugin to $version (scripts/bump-plugin-version.sh), record $version as the cli stream's current in docs/release-streams.yaml (moving its next name when the release opens a new minor), rewrite the two doc lines that name the released version, commit "release: $tag", push it, open a PR to main, and enable squash auto-merge
   3. wait up to ${timeout_minutes}m for that PR to merge
-  4. dispatch a full ci run on the merge commit when it has none (gh workflow run ci, with -f full=true and -f live_scripts=always where main's ci.yml declares them), then wait up to ${timeout_minutes}m for its test, terraform and rules checks, and require them to pass (the release gate)
+  4. dispatch nothing when the merge commit only bumps the version (the full ci run of its parent on main vouches for it, scripts/release-gate.sh), else a full ci run on the merge commit when it has none (gh workflow run ci, with -f full=true and -f live_scripts=always where main's ci.yml declares them), then wait up to ${timeout_minutes}m for its test, terraform and rules checks, and require them to pass (the release gate)
 EOF
   plan_rehearsal_line
   cat <<EOF
@@ -1597,6 +1600,11 @@ $stream_check" >&2
   # reason: only the release commit may move them.
   released_version_docs write "$version"
   if [ -n "$(git status --porcelain)" ]; then
+    # The gate lets this commit stand on its parent's green run only because it
+    # writes nothing outside scripts/release-bump.sh's list: refuse before it can.
+    while IFS= read -r changed; do
+      bump_path_allowed "$changed" || { echo "the bump would change $changed, which scripts/release-bump.sh does not list: add it there, with a test, or revert it" >&2; exit 1; }
+    done <<<"$(git status --porcelain | cut -c4-)"
     git add -A
     git commit --quiet -m "release: $tag" -m "$commit_body"
   fi
@@ -1715,7 +1723,11 @@ scripts/bump-plugin-version.sh --check "$version"
 # on no commit by itself, so the release puts that run on the merge commit here
 # (R12). It usually has none: nothing dispatches CI for a merge, and the gate
 # would wait out --timeout-minutes on checks that will never appear.
-ensure_full_ci_run "$head_sha"
+if bump_inherits_parent "$head_sha" "$tag"; then
+  echo "$head_sha only bumps the version: the gate reads the full ci run of its parent $bump_parent, and none is dispatched"
+else
+  ensure_full_ci_run "$head_sha"
+fi
 # Whether that run was dispatched above or was already on the commit, its checks
 # are missing or still running: the gate waits for them (up to
 # --timeout-minutes), naming what is pending, and fails at once on a conclusive

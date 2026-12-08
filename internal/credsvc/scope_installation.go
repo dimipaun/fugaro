@@ -8,7 +8,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/bbtokens"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/identitywire"
-	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
 // The installation's scope (WS1, R1): the deployment this service has always
@@ -93,16 +92,15 @@ func (res installationResolver) Resolve(ctx context.Context, r *http.Request) (S
 	// run token of another repository (review finding N1). A review job's
 	// account names none, so that comparison cannot be made and must not be
 	// replaced by "trust the run token": the repository is the run identity's
-	// own slug, resolved through the installation's table and admitted to by the
-	// calling account (pairReview). Either way the call reads the repository
-	// from the pairing and not from the job account, because a review caller has
-	// no job account to read it from.
+	// own signed name, and the calling account is admitted to it (pairReview).
+	// Either way the call reads the repository from the pairing and not from the
+	// job account, because a review caller has no job account to read it from.
 	switch id.JobClass {
 	case ClassProfileJob:
 		// The profile-job class's pairing (spec item 5, F4, F25): its one
 		// account names no repository, so — exactly as the review class's — the
-		// repository is the run identity's own slug, resolved through the
-		// installation's table. What BOUNDS the call is not here: it is the
+		// repository is the run identity's own signed name. What BOUNDS the call
+		// is not here: it is the
 		// run's claim set, which the route reads once (callScope), because the
 		// claim set is what a profile job's account cannot say and what the
 		// service therefore refuses to serve it without.
@@ -228,52 +226,19 @@ func (sc installationScope) Serves(string) bool { return true }
 // run of this installation claims one from the service it is calling.
 func (sc installationScope) AcceptsSlip() bool { return true }
 
-// Repos answers the installation's own repository table: every repository it
-// serves, as the deployment derived it from its job accounts
-// (RepositoryTableFor). The call's slug is resolved through it and never
-// guessed from its own text (D1066).
-//
-// The configuration's table answers it wherever the deployer set one, which
-// every deployment of this service does: it is the map the read mints, the
-// label and issue routes and the review and shared pairings already read. Where
-// it set none, the table is derived from the job rows it did give — and that is
-// not a second spelling of the deployer's rule, because Repos IS
-// RepositoryTableFor over the same job rows JobAccountsFor produced the
-// configured accounts from, so the two agree by construction. What the
-// derivation buys is that a service built without the field still resolves the
-// repositories its own jobs are bound to, which is what the pairing answered
-// for this class before C1 gave the table its name. An installation whose
-// deployment carries an EMPTY table keeps it: empty says this installation
-// serves no repository, which is a different answer from "none was given" and
-// one this accessor must not overrule.
-func (sc installationScope) Repos() map[string]string { return installationRepos(sc.s) }
+// Repos answers nil, and that is the whole of what an installation's table is
+// since T8 (R1): a run's repository is the name its own identity carries, and
+// there is nothing left to look a slug up in. The accessor is kept because a
+// Scope answers it, and only a workspace's is a real one — its owner's fence
+// (scope_workspace.go).
+func (sc installationScope) Repos() map[string]string { return nil }
 
-// repoTableIsALookup marks the installation's table a LOOKUP rather than its
-// owner's fence: an installation maps every repository it serves, and a claim
-// naming one covered only by an allow_repos glob has no row — which is exactly
-// what the claim answers and the table cannot (R7). A workspace's table is its
-// owner's fence and its scope leaves this undeclared.
+// repoTableIsALookup marks the installation's (nil) table a LOOKUP rather than
+// its owner's fence: an installation bounds no claim, and a claim naming a
+// repository covered only by an allow_repos glob is served like any other
+// (R7's other side). A workspace's table is its owner's fence and its scope
+// leaves this undeclared.
 func (installationScope) repoTableIsALookup() {}
-
-// installationRepos is that table, derived where the deployer set none, and it
-// is a function rather than a method body because the scope answers it twice:
-// this accessor answers the call's slug through it and the forge reader answers
-// the coverage from it (installationForge.Covers), and the two have to be the
-// same table. A coverage read off the CONFIGURED field alone would refuse a
-// repository the same deployment had just resolved and admitted — an
-// installation whose configuration carries no table resolves its repositories
-// from its job rows, and a coverage that did not follow would refuse every call
-// of such a deployment (WS16's gate is the first thing that asks).
-func installationRepos(s *Server) map[string]string {
-	if s.cfg.Repos != nil {
-		return s.cfg.Repos
-	}
-	out := make(map[string]string, len(s.cfg.JobAccounts))
-	for _, ja := range s.cfg.JobAccounts {
-		out[ja.Slug] = ja.Repo
-	}
-	return out
-}
 
 func (sc installationScope) Policy() PolicyReader { return sc.s.cfg.Policy }
 
@@ -342,7 +307,7 @@ func (installationOffering) Offering(_ context.Context, b *Bundle) ([]creds.Cred
 }
 
 // installationForge is the installation's forge reader: the token store its
-// configuration wired, and the coverage its own table answers.
+// configuration wired, and the coverage the caller's own admission answers.
 type installationForge struct {
 	s *Server
 }
@@ -360,38 +325,21 @@ func (f installationForge) Bitbucket() bbtokens.Selector {
 	return legacySelector{}
 }
 
-// Covers reports whether this call's forge traffic may reach the canonical
-// repository at all (R3, R5, F9): a repository this installation's table holds
-// is covered, and a repository the table has NO row for — one named only by the
-// call's signed claim and an allow_repos glob — is admitted by the project's
-// published policy. The table is the phase-1 answer and reads first, so a
-// deployment that published no policy covers exactly what it serves and a
-// one-snapshot request (the Bitbucket proxy) reads no document twice; the
-// policy is read only for a name the table cannot answer, and a policy that
-// cannot be read is answered as unavailable rather than as a repository nothing
-// covers (R3, C1's ForgeReader).
+// Covers answers true for every canonical repository, and reads nothing: an
+// installation's coverage is the project's published admission (R3, R5), and
+// that admission is asked by the caller — the Bitbucket proxy — on the SAME
+// snapshot, immediately before this (bitbucketproxy.go's AdmitRepo, whose
+// refusal is the rules' own not_admitted). Reading the policy here as well
+// would read one document twice for one request and could answer two different
+// things about one repository, which is what the phase-1 table was ordered to
+// avoid and what T8 keeps: the coverage fence a call passes here is a
+// WORKSPACE's own declaration (workspaceForge.Covers), and an installation
+// fences nothing beside the admission it has already made.
 //
-// The table is read through installationRepos, which is the very table this
-// scope's Repos accessor answers and not the configuration field beside it: a
-// deployment that set no table resolves its repositories from the job rows it
-// did give, and a coverage that read the field alone would refuse every one of
-// them — including the call whose canonical repository the pairing had just
-// resolved out of that same table. The two answers agree by construction (WS16).
-func (f installationForge) Covers(ctx context.Context, canonical string) (bool, error) {
-	for _, held := range installationRepos(f.s) {
-		if held == canonical {
-			return true, nil
-		}
-	}
-	shared, found, err := f.s.cfg.Policy.Shared(ctx)
-	if err != nil {
-		return false, err
-	}
-	if !found {
-		return false, nil
-	}
-	return projectpolicy.AdmitRepo(shared.AllowRepos, canonical), nil
-}
+// A caller that reached this reader without asking the admission would be
+// served a repository the project does not admit, so there is one caller and it
+// asks first (bitbucketproxy.go, and the tests that pin its refusal class).
+func (installationForge) Covers(context.Context, string) (bool, error) { return true, nil }
 
 // scopeOfCall is the scope of a call that reached the cascade or one of the
 // model path's other readers, and it is the installation's own when the context

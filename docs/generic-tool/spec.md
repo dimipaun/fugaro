@@ -31,7 +31,7 @@ Read from the code at `origin/main` 65a6a24. Each claim names its file.
 | 8 Cost preview | A worst-case reservation per call (`pricing.Model.WorstCase`), per-run, per-stage and daily caps, `budget.Precheck`, and per-run cost by model (`runstore.Cost.ModelBy`). | Cost per stage. `result.json`'s `StageTiming` keeps only the name and duration, so no average cost per round exists anywhere. |
 | 9 SECURITY.md | **It exists** (30 lines): reporting, supported versions, scope. The trust model is in design v1 §6, about 100 dense lines, and is honest about the gaps. | A readable trust model and its known limits in SECURITY.md itself. |
 | 10.1 Review-ready list | `result.json` has `PR`, `Outcome` (`ready`, `draft` or `none`) and `Reviews`. | Watch shows **no finished run at all**: a row exists only while `/agents/<slug>/<run>` exists, and `Session.Finish` deletes it (`internal/budget/registry.go:204`). |
-| 10.2 Expandable detail | A space key, but it **folds a repository block**. Selection is a repository slug (`model.sel`), never a run, so no run can be expanded. `AgentEntry` has `stage`, `round`, `spent`, `verify` and `prUrl`. The runner writes the first three and **never writes `verify` or `prUrl`**, although the database rules already accept both. | Per-run selection, the detail view, and the fields it needs (§10.2). |
+| 10.2 Expandable detail | A space key, and it **expands the selected run's detail**: the selection is a run (`watch.Cursor{Slug, Run}`), so any run can be expanded, and no row folds (D3704). `AgentEntry` carries `stage`, `round`, `spent`, `verify`, `prUrl`, `action` and `tokens`, and the runner writes them. | Nothing. |
 | 10.3 Completed-run filtering | Nothing to filter: finished runs are never shown. | All of it. |
 | 11 Pluggable control plane | `docs/backends.md` says Firebase stays GCP-bound. | One paragraph naming the seam. |
 
@@ -274,11 +274,11 @@ A section **"Ready for your review"** at the bottom lists runs whose `Outcome` i
 ### 10.2 Expandable job detail (G23, G24)
 
 **Plumbing.**
-- Selection becomes a row cursor over (block header, run row) pairs, keyed by `slug` and `run`, never by index.
-- Space on a run row toggles its detail and on a header folds the block. Every key rebuilds and redraws (it already does).
-- Space is ignored while help is open, which fixes today's "folds a hidden block" behaviour.
-- Blocks keep a **stable order**, by repository name, so they no longer re-sort by spend under the cursor. Within a block: running, then queued, then finished (§10.3). Veto alternative: keep the spend order, which moves the cursor's block.
-- When the selected row vanishes, the cursor moves to its neighbour in the same block, not to the top.
+- Selection becomes a row cursor over runs, keyed by `slug` and `run`, never by index. No row is a header: nothing folds (D3704).
+- Space on a run row toggles its detail. Every key rebuilds and redraws (it already does).
+- Space is ignored while help is open.
+- The list keeps a **stable order** — running, then queued, then finished (§10.3) — so it no longer re-sorts by spend under the cursor. Veto alternative: keep the spend order, which moves the cursor's row.
+- When the selected row vanishes, the cursor moves to the row that took its place in the list, else the one before it, never to the top.
 
 **Instrumentation first.** The runner fills these, all through the existing heartbeat (15 s):
 - `verify`: the latest verify summary, from the records it already reads;
@@ -371,7 +371,7 @@ Plus six tasks the plan wrote after 0.7.0 (plan Tasks 24 to 29), of which one is
 | G20 | Cost preview (§1.1) | `fugaro budget preview`: cap-based ceiling plus optional history from per-stage cost; taken as recommended (R3), released in 0.8.0 (R4) | Drop it (low priority) |
 | G21 | SECURITY.md | Add "Trust model and known limits" to the existing file | A separate `docs/security.md` |
 | G22 | Review-ready source | Runs bucket (`result.json`) through the queued scanner | RTDB `/outcomes` with a rules change |
-| G23 | Watch ordering and selection | Per-row cursor by (slug, run), blocks by name, space on run toggles detail | Keep spend order |
+| G23 | Watch ordering and selection | Per-row cursor by (slug, run), runs in watch's own order, space on run toggles detail | Keep spend order |
 | G24 | Detail data | Write `verify` and `prUrl` (already allowed); new `action` and `tokens` keys with a drop-once fallback | No `action` (narrower exposure) |
 | G25 | Filtering | `--keep` (three minutes since the owner spec of 2026-10-22; 6 h for a success and 24 h for a failure before it), `--keep-count 15`, any finished run until dismissed with `x`, `--all`, `a`, footer | Local-config keys |
 | G26 | Control plane | Document the seam in `docs/backends.md` only | Nothing |

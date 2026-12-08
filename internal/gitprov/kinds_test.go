@@ -47,6 +47,7 @@ var forgeKindGoSites = map[string]string{
 	"internal/catalog/fetch.go":                "the kinds whose catalog sources this build can read (Readable)",
 	"internal/claudeplugin/plan.go":            "NOT a forge kind: the plugin marketplace's source, which is GitHub whatever a repository's provider is",
 	"internal/cli/catalog_provider.go":         "the credential environment a catalog build reads a Dockerfile with",
+	"internal/cli/credentials_serve.go":        "the kind the App ID table's slug is derived with (task.Slug): the key the read route resolves a repository to, and the one kind whose read mint is signed as an App ID the project records (D3813)",
 	"internal/cli/doctor.go":                   "doctor's GitHub App checks and its slug",
 	"internal/cli/doctor_brokering.go":         "the repositories the brokering report reads",
 	"internal/cli/exec.go":                     "--provider's admission of the two kinds beside fake",

@@ -1965,7 +1965,7 @@ func TestCatalogCheckAccountIsItsOwnPrincipalKind(t *testing.T) {
 // modules' own. The ID and the project name the account; the reach is the
 // condition, which the module builds from its own input, one entry per
 // repository (catalogcheck.tf's catalog_check_records:
-// gcp.CatalogRecordsConditionTitle over gcp.CatalogRecordsCondition). That
+// gcp.CatalogRepositoryRecordsConditionTitle over gcp.CatalogRepositoryRecordsCondition). That
 // check is what keeps the row to the module's own condition: without it the row
 // covers a records condition retitled for another repository, one naming
 // another run's bucket, and one widened past the catalog segment. The
@@ -2017,7 +2017,7 @@ func TestCatalogCheckAccountIsItsOwnPrincipalKind(t *testing.T) {
 //     bit-granting mutations and not under the first.
 func TestCatalogCheckRecordsGrant(t *testing.T) {
 	const slug = "acme-web-0123456789abcdef"
-	records := gcp.CatalogRecordsCondition(cbBucket, slug)
+	records := gcp.CatalogRepositoryRecordsCondition(cbBucket, slug)
 	// proj-1 first — the installation's own project, which isCatalogCheckMember
 	// reads — with proj-1234 beside it, so the other kinds of principal below
 	// are read as accounts of this run rather than as strangers.
@@ -2036,10 +2036,10 @@ func TestCatalogCheckRecordsGrant(t *testing.T) {
 	}{
 		"the modules' grant, the job's account named outright": {
 			member: catalogCheckMember, role: "roles/storage.objectUser",
-			title: gcp.CatalogRecordsConditionTitle(slug), expr: records, covered: true},
+			title: gcp.CatalogRepositoryRecordsConditionTitle(slug), expr: records, covered: true},
 		"the modules' grant, the member computed from the account the module creates": {
 			sa: CatalogCheckAccountID, role: "roles/storage.objectUser",
-			title: gcp.CatalogRecordsConditionTitle(slug), expr: records, covered: true},
+			title: gcp.CatalogRepositoryRecordsConditionTitle(slug), expr: records, covered: true},
 		"no condition at all": {
 			member: catalogCheckMember, role: "roles/storage.objectUser", noCond: true,
 			want: "no condition"},
@@ -2056,15 +2056,15 @@ func TestCatalogCheckRecordsGrant(t *testing.T) {
 			want: "catalog check job"},
 		"the records condition retitled for another repository": {
 			member: catalogCheckMember, role: "roles/storage.objectUser",
-			title: gcp.CatalogRecordsConditionTitle("some-other-repo-0123456789abcdef"), expr: records,
+			title: gcp.CatalogRepositoryRecordsConditionTitle("some-other-repo-0123456789abcdef"), expr: records,
 			want: "catalog check job"},
 		"the records condition on another bucket": {
 			member: catalogCheckMember, role: "roles/storage.objectUser",
-			title: gcp.CatalogRecordsConditionTitle(slug), expr: gcp.CatalogRecordsCondition("fugaro-runs-other", slug),
+			title: gcp.CatalogRepositoryRecordsConditionTitle(slug), expr: gcp.CatalogRepositoryRecordsCondition("fugaro-runs-other", slug),
 			want: "catalog check job"},
 		"the records condition widened past the catalog segment": {
 			member: catalogCheckMember, role: "roles/storage.objectUser",
-			title: gcp.CatalogRecordsConditionTitle(slug),
+			title: gcp.CatalogRepositoryRecordsConditionTitle(slug),
 			expr:  gcp.BucketCondition(cbBucket, []string{"builds"}, slug), want: "catalog check job"},
 		// The title and the expression are BOTH the plan's words, and the
 		// module builds the expression from the slug the title carries, so a
@@ -2076,42 +2076,42 @@ func TestCatalogCheckRecordsGrant(t *testing.T) {
 		// refuse; the second walks a path out of the catalogue's own prefix.
 		"a title whose slug closes the condition's string literal": {
 			member: catalogCheckMember, role: "roles/storage.objectUser",
-			title: gcp.CatalogRecordsConditionTitle(`") || !resource.name.endsWith("`),
-			expr:  gcp.CatalogRecordsCondition(cbBucket, `") || !resource.name.endsWith("`),
+			title: gcp.CatalogRepositoryRecordsConditionTitle(`") || !resource.name.endsWith("`),
+			expr:  gcp.CatalogRepositoryRecordsCondition(cbBucket, `") || !resource.name.endsWith("`),
 			want:  "catalog check job"},
 		"a title whose slug walks out of the catalog segment": {
 			member: catalogCheckMember, role: "roles/storage.objectUser",
-			title: gcp.CatalogRecordsConditionTitle(`x/../../tokens/y`),
-			expr:  gcp.CatalogRecordsCondition(cbBucket, `x/../../tokens/y`),
+			title: gcp.CatalogRepositoryRecordsConditionTitle(`x/../../tokens/y`),
+			expr:  gcp.CatalogRepositoryRecordsCondition(cbBucket, `x/../../tokens/y`),
 			want:  "catalog check job"},
 		"the records condition with a description": {
 			member: catalogCheckMember, role: "roles/storage.objectUser",
-			title: gcp.CatalogRecordsConditionTitle(slug), expr: records, desc: "x", want: "description"},
+			title: gcp.CatalogRepositoryRecordsConditionTitle(slug), expr: records, desc: "x", want: "description"},
 		"another kind of principal: a repository's job account": {
 			member: cbJobSA, role: "roles/storage.objectUser",
-			title: gcp.CatalogRecordsConditionTitle(slug), expr: records, want: "condition"},
+			title: gcp.CatalogRepositoryRecordsConditionTitle(slug), expr: records, want: "condition"},
 		"another kind of principal: a build account": {
 			member: cbBuildSA, role: "roles/storage.objectUser",
-			title: gcp.CatalogRecordsConditionTitle(slug), expr: records, want: "condition"},
+			title: gcp.CatalogRepositoryRecordsConditionTitle(slug), expr: records, want: "condition"},
 		"another kind of principal: a person on the review screen": {
 			member: cbPerson, role: "roles/storage.objectUser",
-			title: gcp.CatalogRecordsConditionTitle(slug), expr: records, want: "to a person"},
+			title: gcp.CatalogRepositoryRecordsConditionTitle(slug), expr: records, want: "to a person"},
 		"another kind of principal: a lookalike account in another project": {
 			member: "serviceAccount:" + CatalogCheckAccountID + "@fp-2.iam.gserviceaccount.com",
-			role:   "roles/storage.objectUser", title: gcp.CatalogRecordsConditionTitle(slug), expr: records,
+			role:   "roles/storage.objectUser", title: gcp.CatalogRepositoryRecordsConditionTitle(slug), expr: records,
 			want: "not on the review screen"},
 		"another kind of principal: an account the module creates for something else": {
 			sa: "fugaro-history", role: "roles/storage.objectUser",
-			title: gcp.CatalogRecordsConditionTitle(slug), expr: records, want: "condition"},
+			title: gcp.CatalogRepositoryRecordsConditionTitle(slug), expr: records, want: "condition"},
 		"another role: objectAdmin under the records condition": {
 			member: catalogCheckMember, role: "roles/storage.objectAdmin",
-			title: gcp.CatalogRecordsConditionTitle(slug), expr: records, want: "the installation's modules do not grant it to"},
+			title: gcp.CatalogRepositoryRecordsConditionTitle(slug), expr: records, want: "the installation's modules do not grant it to"},
 		"another role: objectAdmin with no condition": {
 			member: catalogCheckMember, role: "roles/storage.objectAdmin", noCond: true,
 			want: "the installation's modules do not grant it to"},
 		"another role: objectViewer under the records condition": {
 			member: catalogCheckMember, role: "roles/storage.objectViewer",
-			title: gcp.CatalogRecordsConditionTitle(slug), expr: records, want: "the installation's modules do not grant it to"},
+			title: gcp.CatalogRepositoryRecordsConditionTitle(slug), expr: records, want: "the installation's modules do not grant it to"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			after := map[string]any{"bucket": cbBucket, "member": tc.member, "role": tc.role}

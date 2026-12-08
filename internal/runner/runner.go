@@ -4412,6 +4412,10 @@ func (r *run) bootstrap(ctx context.Context) error {
 		ReportsDeclared: r.cfgRes != nil &&
 			r.cfgRes.SourceOf("workflows."+r.rec.Workflow+".commands.reports") != config.SourceDefault,
 		TimeoutS: int(wf.Timeouts.Verify.Seconds()),
+		// The launch's verify scope, which every test verify of this run hands
+		// its command (docs/test-level-selection/verify-scope.md). Empty for a
+		// launch that named none.
+		VerifyRun: r.spec.VerifyRun, VerifyPackages: r.spec.VerifyPackages,
 	}); err != nil {
 		return fmt.Errorf("writing verify settings: %w", err)
 	}

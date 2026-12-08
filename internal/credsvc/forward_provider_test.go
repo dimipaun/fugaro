@@ -257,6 +257,7 @@ func (s *svc) callAs(t *testing.T, repo, path, body string, mutate ...func(*http
 	slug := testSlug(t, repo)
 	run := s.runToken(func(c map[string]any) {
 		c["fs"] = slug
+		c["frp"] = "github/" + repo
 		c["sub"] = "r~" + slug + "~" + s.run
 		c["user_id"] = c["sub"]
 	})
@@ -790,7 +791,6 @@ func routedReviewSvc(t *testing.T) (*svc, *logBuf) {
 		}
 		cfg.Auth, s.auth = auth, auth
 		cfg.ReviewAccounts = []ReviewJobAccount{{Email: testReviewSA, Account: testReviewAccount}}
-		cfg.Repos = map[string]string{s.slug: testRepo}
 	})
 }
 

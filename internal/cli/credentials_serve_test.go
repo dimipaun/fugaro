@@ -156,6 +156,11 @@ var credentialsServeEnv = map[string]string{
 	// are the triples CSR7 deploys the variant's jobs over, which is why they
 	// carry no repository: a review job's account names none (C3.9a).
 	envReviewJobAccounts: `[{"profile":"standard","provider":"github","account":""},{"profile":"standard","provider":"github","account":"team-a"}]`,
+	// The App ID the project records for the repository the job row above
+	// names (D3813). The NUMBER is not a secret — a job is handed the same one
+	// as FUGARO_GITHUB_APP_ID — and the test's own slug for that repository is
+	// the key the read route resolves it by (acme-webapp-cf67624405f4121a).
+	envGitHubAppIDs: `[{"repo":"acme/webapp","app_id":"1234"}]`,
 }
 
 // TestCredentialsServeStartsWithoutTheVerifierList is what the eighth name's
@@ -556,10 +561,9 @@ profiles:
 // refuses. The refusal names the variable and never an account, which is this
 // process's own no-echo rule.
 //
-// The second half is the empty half of the same wiring: an empty job document
-// is refused by name (a table that binds nothing admits nobody), and the
-// derivation is over the SAME per-provider list the job accounts come from, so
-// there is no state in which a repository has a build class and no jobs.
+// The derivation is over the SAME per-provider list the job accounts come
+// from, so there is no state in which a repository has a build class and no
+// jobs.
 //
 // Mutation (verified, run and restored): dropping RepoBuildAccounts from the
 // AuthConfig literal in credentialsServiceConfig — this test fails on the
@@ -594,11 +598,35 @@ func TestCredentialsServiceRepoBuildAccountsReachTheAuthenticator(t *testing.T) 
 	if strings.Contains(err.Error(), buildAccount) {
 		t.Errorf("err = %v, which carries the derived build account itself: the refusal names the variable and never an account", err)
 	}
+}
 
-	t.Setenv(envVerifierAccounts, "")
-	t.Setenv(envJobAccounts, "[]")
-	if _, err := credentialsServiceConfig(context.Background(), os.Getenv, io.Discard); err == nil || ExitCode(err) != ExitUserError {
-		t.Fatalf("err = %v, want a user error: a job document that names no job binds no run to a repository and is refused by name", err)
+// TestCredentialsServiceConfigAcceptsAnEmptyJobTable: an installation with no
+// enrolled repository deploys this service and its key bundle with an empty
+// job document (T8, F13, R6). The slug table is gone, so nothing here binds a
+// run to a repository and there is no reason left to refuse the document: a
+// project's first key is set through a service with no job at all, and every
+// run of such an installation is refused at the pairing instead, which is
+// fail-closed.
+//
+// The service really starts on it, which is the half the document alone cannot
+// show: NewServer's guards are what a deployment meets, and the loosening R6
+// records is theirs.
+func TestCredentialsServiceConfigAcceptsAnEmptyJobTable(t *testing.T) {
+	for _, n := range credentialsServiceEnvNames {
+		t.Setenv(n, credentialsServeEnv[n])
+	}
+	t.Setenv(envJobAccounts, `[]`)
+	fakeCredentialsService(t)
+
+	cfg, err := credentialsServiceConfig(context.Background(), os.Getenv, io.Discard)
+	if err != nil {
+		t.Fatalf("credentialsServiceConfig over an empty job document: %v", err)
+	}
+	if len(cfg.JobAccounts) != 0 {
+		t.Errorf("job accounts = %+v, want none: the document names no job", cfg.JobAccounts)
+	}
+	if _, err := credsvc.NewServer(cfg); err != nil {
+		t.Fatalf("NewServer refused an installation whose job document names no job, want it to start: %v", err)
 	}
 }
 
@@ -1047,12 +1075,13 @@ func TestCredentialsServiceConfigBuildsFromAFullEnvironment(t *testing.T) {
 		t.Setenv(n, credentialsServeEnv[n])
 	}
 	// The optional entries this installation's module would render beside them:
-	// the verify route's list and the review class's document. They are set
-	// here rather than in the loop above because the command reads them outside
-	// credentialsServiceEnvNames (an installation that has neither must start
-	// the same service it always did), and this is the test that pins what a
-	// complete environment builds.
-	for _, n := range []string{envVerifierAccounts, envReviewJobAccounts} {
+	// the verify route's list, the review class's document and the App IDs the
+	// project records for its repositories. They are set here rather than in the
+	// loop above because the command reads them outside
+	// credentialsServiceEnvNames (an installation that has none of them must
+	// start the same service it always did), and this is the test that pins what
+	// a complete environment builds.
+	for _, n := range []string{envVerifierAccounts, envReviewJobAccounts, envGitHubAppIDs} {
 		t.Setenv(n, credentialsServeEnv[n])
 	}
 	fakeCredentialsService(t)
@@ -1074,20 +1103,9 @@ func TestCredentialsServiceConfigBuildsFromAFullEnvironment(t *testing.T) {
 	if len(cfg.JobAccounts) != 1 || cfg.JobAccounts[0] != want[0] {
 		t.Fatalf("job accounts = %+v, want %+v", cfg.JobAccounts, want)
 	}
-	// The repository table is the same rows read the other way round
-	// (RepositoryTableFor), and it is pinned by value for the same reason the
-	// accounts are: it is what resolves a review caller's slug to the
-	// repository the pairing is made against, so a table that lost a row would
-	// refuse review calls for a repository this installation serves.
-	wantRepos := map[string]string{"acme-webapp-cf67624405f4121a": "github/acme/webapp"}
-	if len(cfg.Repos) != len(wantRepos) {
-		t.Fatalf("repository table = %v, want %v", cfg.Repos, wantRepos)
-	}
-	for slug, repo := range wantRepos {
-		if got := cfg.Repos[slug]; got != repo {
-			t.Errorf("repository table[%q] = %q, want %q", slug, got, repo)
-		}
-	}
+	// The repository table the configuration used to carry is gone (T8, R1):
+	// the repository is the run identity's own signed name, so the row above
+	// is the whole of what this document says about one.
 	// Every piece NewServer requires is built here, and the one set that is
 	// deliberately left empty is the shared project jobs' accounts (Global
 	// Constraint 6: per-repository jobs only until C3.9).
@@ -1174,19 +1192,10 @@ func TestCredentialsServiceConfigReadsARepositoryRow(t *testing.T) {
 	if len(cfg.JobAccounts) != 0 {
 		t.Errorf("job accounts = %+v, want none: a row that names no workflow is a repository and no job, and an account derived from it is one no deployment creates", cfg.JobAccounts)
 	}
-	wantRepos := map[string]string{"acme-webapp-cf67624405f4121a": "github/acme/webapp"}
-	if len(cfg.Repos) != len(wantRepos) {
-		t.Fatalf("repository table = %v, want %v: the row still names the repository, which is what a run's slug is resolved with", cfg.Repos, wantRepos)
-	}
-	for slug, repo := range wantRepos {
-		if got := cfg.Repos[slug]; got != repo {
-			t.Errorf("repository table[%q] = %q, want %q", slug, got, repo)
-		}
-	}
-	// The build class is the same row read a third way (B4.3): the repository's
+	// The build class is the same row read a second way (B4.3): the repository's
 	// build exists exactly where its jobs are read, so the row that binds no
 	// caller still admits the repository's own build.
-	_, _, builds, err := credentialsServiceJobAccounts(
+	_, builds, err := credentialsServiceJobAccounts(
 		`[{"provider":"github","repo":"acme/webapp"}]`, credentialsServeEnv[envProject], credentialsServeEnv[envGCPProject])
 	if err != nil {
 		t.Fatalf("credentialsServiceJobAccounts over a repository row: %v", err)
@@ -1195,7 +1204,7 @@ func TestCredentialsServiceConfigReadsARepositoryRow(t *testing.T) {
 		t.Fatalf("build class = %+v, want one row: a repository whose job the switch took away still has its build", builds)
 	}
 	if _, err := credsvc.NewServer(cfg); err != nil {
-		t.Fatalf("NewServer refused a switched installation's configuration, whose per-repository class is empty and whose repository table is not: %v", err)
+		t.Fatalf("NewServer refused a switched installation's configuration, whose per-repository class is empty: %v", err)
 	}
 }
 
@@ -1267,11 +1276,6 @@ func TestCredentialsServiceConfigRefusesAMalformedVariable(t *testing.T) {
 		{
 			name:  "the job accounts are an object",
 			set:   map[string]string{envJobAccounts: `{"provider":"github"}`},
-			names: []string{envJobAccounts},
-		},
-		{
-			name:  "the job accounts are empty",
-			set:   map[string]string{envJobAccounts: `[]`},
 			names: []string{envJobAccounts},
 		},
 		{
@@ -1428,6 +1432,35 @@ func TestCredentialsServiceConfigRefusesAMalformedVariable(t *testing.T) {
 			set:   map[string]string{envOrchestratorAccounts: `[{"email":"fugaro-orch@proj-1234.iam.gserviceaccount.com"}]`},
 			names: []string{envOrchestratorAccounts},
 		},
+		{
+			// The App ID table (D3813) is read by the class lists' rule, and the
+			// reason it is not read as an empty table is that its number reaches
+			// GitHub inside a signed JWT: a table half-read would sign as the row
+			// above it.
+			name:  "the GitHub App IDs are not JSON",
+			set:   map[string]string{envGitHubAppIDs: "acme/webapp 1234"},
+			names: []string{envGitHubAppIDs},
+		},
+		{
+			name:  "the GitHub App IDs carry a field nothing reads",
+			set:   map[string]string{envGitHubAppIDs: `[{"repo":"acme/webapp","app_id":"1234","owner":"acme"}]`},
+			names: []string{envGitHubAppIDs},
+		},
+		{
+			name:  "a row of the GitHub App IDs names no App ID",
+			set:   map[string]string{envGitHubAppIDs: `[{"repo":"acme/webapp"}]`},
+			names: []string{envGitHubAppIDs},
+		},
+		{
+			name:  "a row of the GitHub App IDs records something that is not an App ID",
+			set:   map[string]string{envGitHubAppIDs: `[{"repo":"acme/webapp","app_id":"app-1234"}]`},
+			names: []string{envGitHubAppIDs},
+		},
+		{
+			name:  "a row of the GitHub App IDs names a repository that is not a canonical path",
+			set:   map[string]string{envGitHubAppIDs: `[{"repo":"acme","app_id":"1234"}]`},
+			names: []string{envGitHubAppIDs},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			for _, n := range credentialsServiceEnvNames {
@@ -1524,14 +1557,14 @@ func TestCredentialsServiceRefusalsNeverCarryAValue(t *testing.T) {
 // The other direction is a name this command reads that nothing sets, which is
 // a fact the service silently does not have.
 //
-// The list is the seven REQUIRED names plus the twelve optional ones, which is
-// the whole of what the module renders and what this command reads: the
-// optional ones belong here because a name the module sets and this command
-// does not read is the same mistake whether the command requires it or reads it
-// outside the loop. Which of the names is which is pinned by the tests around
-// this one, not by this comparison.
+// The list is every REQUIRED name plus every optional one, which is the whole
+// of what the module renders and what this command reads: the optional ones
+// belong here because a name the module sets and this command does not read is
+// the same mistake whether the command requires it or reads it outside the
+// loop. Which of the names is which is pinned by the tests around this one,
+// not by this comparison.
 //
-// All twelve are rendered conditionally — the module sets each of them only on
+// All the optional ones are rendered conditionally — the module sets each only on
 // an installation where it applies — and the reason they belong here rather than
 // in credentialsServiceEnvNames is pinned by the tests around this one. The
 // conditionality is also what lets a reader arrive before the module that
@@ -1554,7 +1587,7 @@ func TestCredentialsServiceEnvIsTheDeploymentsOwn(t *testing.T) {
 		inModule[m[1]] = true
 	}
 	pending := infraTF.CredentialsServiceEnvAwaitingTheModule()
-	read := append(slices.Clone(credentialsServiceEnvNames), envVerifierAccounts, envPersonAccounts, envLauncherAccounts, envCoordinatorAccount, envReviewJobAccounts, envSharedJobAccounts, envBuildAccounts, envRunsBucket, envOrchestratorAccounts, envSignerAccount, envRosterServiceAccounts, envImplicitAdmins, envBatchEnabled)
+	read := append(slices.Clone(credentialsServiceEnvNames), envVerifierAccounts, envPersonAccounts, envLauncherAccounts, envCoordinatorAccount, envReviewJobAccounts, envSharedJobAccounts, envBuildAccounts, envRunsBucket, envOrchestratorAccounts, envSignerAccount, envRosterServiceAccounts, envImplicitAdmins, envBatchEnabled, envGitHubAppIDs)
 	for _, n := range read {
 		if slices.Contains(pending, n) {
 			if inModule[n] {
