@@ -397,3 +397,171 @@ func hasDuplicate(sorted []string) bool {
 	}
 	return false
 }
+
+// credentialsAppIDsLC is the local config the App ID table's two tests read:
+// two GitHub repositories that record an App, one GitHub repository that
+// records none, and one Bitbucket repository — the four states a row of the
+// table can be derived from.
+const credentialsAppIDsLC = `version: 3
+name: aurora
+gcp_project: proj-1234
+region: us-east5
+runs_bucket: fugaro-runs-proj-1234
+registry: us-east5-docker.pkg.dev/proj-1234/fugaro
+build: { service_account: fugaro-build@proj-1234.iam.gserviceaccount.com }
+user: test@example.com
+repos:
+  acme/one: { provider: github, base_branch: main, workflows: [web], github_app_id: "111111" }
+  acme/two: { provider: github, base_branch: main, workflows: [web], github_app_id: "222222" }
+  acme/none: { provider: github, base_branch: main, workflows: [web] }
+  acme/sand: { provider: bitbucket, base_branch: master, workflows: [web] }
+budget: {mode: observe, per_run_usd: 5, firebase_project: aurora-fp, rtdb_url: "https://aurora-fp-default-rtdb.firebaseio.com"}
+`
+
+// The GitHub App ID table is the project's own record, read off the config
+// (CredentialsGitHubAppIDs) rather than spelled a second time, and one row per
+// GitHub repository that RECORDS an App: the Bitbucket repository and the
+// GitHub one that records no ID are left out, because a row is the number a
+// read mint is signed as and there is nothing to sign those as — the service
+// refuses such a read by name, which is the fail-closed direction (D3813).
+//
+// Mutation (verified, run and restored): record the GitHub repository that
+// carries no App ID (drop that half of the guard) and this fails naming
+// acme/none. The two rows are asserted in order, so a writer that stops sorting
+// them fails whenever the config's map yields another order.
+func TestGitHubAppTableIsTheConfigsOwnRecord(t *testing.T) {
+	lc := parseLC(t, credentialsAppIDsLC)
+	got := CredentialsGitHubAppIDs(lc)
+	want := []CredentialsGitHubApp{
+		{Repo: "acme/one", AppID: "111111"},
+		{Repo: "acme/two", AppID: "222222"},
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("CredentialsGitHubAppIDs = %+v, want %+v: one row per GitHub repository that records an App, sorted by repository", got, want)
+	}
+}
+
+// RefreshCredentialsServiceGitHubAppIDs is the carry's writer of the table
+// (D3813). The deploy is its only other writer and every installation that has
+// the service carries a block written before this release, so without the
+// refresh Config.RepoAppIDs stays empty and a person's read that names no App
+// ID is refused at exactly the installations that have the service.
+//
+// It is a union, with the job tables' rule and one difference: a row for a
+// repository this machine's config does not record is KEPT — so a teammate's
+// narrower clone cannot take a teammate's App ID off the service and refuse
+// every read that names none — while a repository this machine DOES record is
+// written from the config. That is the App ID's own fact and not a job's: a
+// person who corrects a repository's github_app_id expects the next update to
+// deploy the correction, and the carried value is the wrong one, since it mints
+// the read as an App that repository is not installed on.
+//
+// The rows are also asserted against Credentials' own answer for the same
+// config, because the property that matters is that the two writers cannot
+// drift: the block an installation carries after an update has to be the block
+// the deploy would have written.
+//
+// Mutation (verified, run and restored): write the derived rows over the
+// document's own instead of unioning (drop `merged`), and the acme/gone row
+// vanishes and this fails on it; keep the carried row for a repository the
+// config records instead of correcting it, and it fails on acme/two.
+func TestRefreshCredentialsServiceGitHubAppIDsUnionsAndCorrects(t *testing.T) {
+	lc := parseLC(t, credentialsAppIDsLC)
+	deployed, err := Credentials(lc, credsVarsImage(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := credsVarsSpec()
+	svc.GitHubAppIDs = []CredentialsGitHubApp{
+		// A row the deploy wrote when the repository was installed on another
+		// App: the config has moved on since.
+		{Repo: "acme/two", AppID: "999999"},
+		// A repository this machine's config does not record at all.
+		{Repo: "acme/gone", AppID: "333333"},
+	}
+	vars, err := SetCredentialsService([]byte(credsVarsDiscovered), svc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := RefreshCredentialsServiceGitHubAppIDs(vars, lc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		CredentialsService *CredentialsServiceSpec `json:"credentials_service"`
+	}
+	if err := json.Unmarshal(got, &doc); err != nil {
+		t.Fatalf("the result is not a tfvars document: %v\n%s", err, got)
+	}
+	if doc.CredentialsService == nil {
+		t.Fatalf("credentials_service was dropped:\n%s", got)
+	}
+	want := []CredentialsGitHubApp{
+		{Repo: "acme/gone", AppID: "333333"},
+		{Repo: "acme/one", AppID: "111111"},
+		{Repo: "acme/two", AppID: "222222"},
+	}
+	if !slices.Equal(doc.CredentialsService.GitHubAppIDs, want) {
+		t.Errorf("github_app_ids after the refresh = %+v, want %+v: the row this machine does not record is kept, the one it does is corrected, and the one it derives is added", doc.CredentialsService.GitHubAppIDs, want)
+	}
+	if wantDeployed := []CredentialsGitHubApp{
+		{Repo: "acme/one", AppID: "111111"},
+		{Repo: "acme/two", AppID: "222222"},
+	}; !slices.Equal(deployed.GitHubAppIDs, wantDeployed) {
+		t.Errorf("Credentials' own table = %+v, want %+v: the deploy and the carry are one derivation", deployed.GitHubAppIDs, wantDeployed)
+	}
+	if wantDoc, have := credsVarsDoc(t, vars), credsVarsDoc(t, got); !mapsEqual(wantDoc, have) {
+		t.Errorf("the document changed beyond the credentials_service key:\nwant %v\ngot  %v", wantDoc, have)
+	}
+	// And it converges: a second refresh of the same document is byte for byte
+	// the same file, which is what an installation whose config has not changed
+	// carries into its plan.
+	again, err := RefreshCredentialsServiceGitHubAppIDs(got, lc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(again) != string(got) {
+		t.Errorf("a second refresh changed the document:\nfirst  %s\nsecond %s", got, again)
+	}
+}
+
+// A machine whose config records no GitHub App ID at all keeps every row the
+// installation deployed, and that is the union's whole point one table over: a
+// fresh checkout, or one that never ran `fugaro update --github-app-id`, would
+// otherwise take the table off the service and refuse every read naming no App
+// ID installation-wide. Only a document that carries no row either leaves the
+// key out — the state the deploy's own write produces, where a written `[]`
+// would be a new revision for no fact.
+func TestRefreshCredentialsServiceGitHubAppIDsKeepsTheDeploymentsRows(t *testing.T) {
+	narrow := parseLC(t, credentialsIdentityLC) // Bitbucket alone: no App ID anywhere
+	svc := credsVarsSpec()
+	svc.GitHubAppIDs = []CredentialsGitHubApp{{Repo: "acme/kept", AppID: "444444"}}
+	vars, err := SetCredentialsService([]byte(credsVarsDiscovered), svc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := RefreshCredentialsServiceGitHubAppIDs(vars, narrow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		CredentialsService *CredentialsServiceSpec `json:"credentials_service"`
+	}
+	if err := json.Unmarshal(got, &doc); err != nil {
+		t.Fatalf("the result is not a tfvars document: %v\n%s", err, got)
+	}
+	if want := []CredentialsGitHubApp{{Repo: "acme/kept", AppID: "444444"}}; !slices.Equal(doc.CredentialsService.GitHubAppIDs, want) {
+		t.Errorf("github_app_ids after a narrower machine's refresh = %+v, want %+v: a machine that records no App ID removes none", doc.CredentialsService.GitHubAppIDs, want)
+	}
+
+	// A block that carries an EMPTY table and a config that records none is the
+	// empty table: the key goes rather than being written as `[]`.
+	empty := []byte(`{"credentials_service":{"account_id":"fugaro-credentials","github_app_ids":[]}}`)
+	got, err = RefreshCredentialsServiceGitHubAppIDs(empty, narrow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(got), "github_app_ids") {
+		t.Errorf("an empty table was written rather than dropped:\n%s", got)
+	}
+}

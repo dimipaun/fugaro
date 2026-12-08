@@ -414,6 +414,9 @@ its `Recommendation` and both costs, so the answer and the price of the other re
   account, its credential and its secrets — so a project-level schedule must build each entry as its
   source repository's account, and a repository that is retired takes its entries' ability to rebuild
   with it. This is handed to D1148 as a constraint, and §5 repeats it.
+  **D1202 is reversed by the owner 2026-12-08:** the build accounts do not stay, and no catalog build
+  runs as a repository's account — [docs/catalog-builds-are-the-projects/](../catalog-builds-are-the-projects/)
+  supersedes this decision and the coupling it hands to §5.
 
 - **D1203 (readiness for an image) — default-by-owner: not objected, 2026-11-04.** No answer came back on this one, so the design's recommendation stands as the default — on the reason the recommendation itself gives below, which is the reason a reader should re-check before building it.
   Recommendation: **re-pointed, not deleted.** The repository-image probe (`MissingImage`,
@@ -459,6 +462,9 @@ its `Recommendation` and both costs, so the answer and the price of the other re
   it produces before it writes — becomes a promise about a command the gate can no longer read.
   Cost of the recommendation: a row set changes in the same release as the commands, so the managed
   build's own task order has to take the removal into account, which the plan's §5 states.
+  **D1206 is reversed by the owner 2026-12-08:** the `fugaro image build` row names the project's build
+  identity, one for every entry, not an entry's source repository's account —
+  [docs/catalog-builds-are-the-projects/](../catalog-builds-are-the-projects/) §6 (D3818) rewrites it.
 
 - **D1207 (`fugaro setup` and its first-build offer) — default-by-owner: not objected, 2026-11-04.** No answer came back on this one, so the design's recommendation stands as the default — on the reason the recommendation itself gives below, which is the reason a reader should re-check before building it.
   Recommendation: `setup` offers a **catalog** build where it offered a derived one — `fugaro image add`
@@ -507,6 +513,9 @@ its `Recommendation` and both costs, so the answer and the price of the other re
   X, or remove X's build account, and the entry can no longer be rebuilt — a project-level artifact with
   a repository-level dependency. The D1148 schedule has to live with it, and this design hands it over
   as a constraint rather than pretending the catalog is fully project-level.
+  **This coupling is reversed by the owner 2026-12-08:** a catalog build holds no repository account,
+  credential or secret — [docs/catalog-builds-are-the-projects/](../catalog-builds-are-the-projects/)
+  makes the catalog fully project-level.
 - **The `baked` refusal (D1191) is only as good as its completeness.** A prebuilt entry that passes it
   deploys a job whose first minute fails. The refusal is a list of source kinds, and a source kind added
   to the catalog later has to be added to it.

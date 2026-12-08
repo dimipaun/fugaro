@@ -310,6 +310,80 @@ func TestDocsRepoImageRemovalDecisionsAreInRange(t *testing.T) {
 	}
 }
 
+// TestDocsRepoImageRemovalRecordsTheReversal: on 2026-12-08 the owner reversed
+// the folder's §2.4, D1202 and the D1206 row -- a catalog build runs as one
+// project-level build identity, never a repository's build account -- and
+// [docs/catalog-builds-are-the-projects/](../catalog-builds-are-the-projects/)
+// carries the spec, the reconciliation and the plan (D3810) that supersede them.
+// A reader who meets any of the three is told, in place, that it no longer holds
+// and where the ruling lives: a decision reversed in one document and left
+// standing in the next is the misreading this folder's brief exists to stop, and
+// the sentence it reverses -- "the build accounts stay" -- is the one it was
+// written to say.
+func TestDocsRepoImageRemovalRecordsTheReversal(t *testing.T) {
+	const (
+		marker = "reversed by the owner 2026-12-08"
+		folder = "docs/catalog-builds-are-the-projects/"
+	)
+	// §2.4 and the D1206 row are the two places in the spec that claim a
+	// repository's build account, and the index's own status has to carry the
+	// amendment beside the one of 2026-11-09 rather than a reader meeting it first
+	// in the reconciliation.
+	for _, c := range []struct {
+		path string
+		what string
+		want string
+	}{
+		{rirSpec, "§2.4", "The build accounts stay is " + marker + ":"},
+		{rirSpec, "the D1206 row", "This row is " + marker + ":"},
+		{rirReadme, "the index", "Amended 2026-12-08: §2.4's build-account bullet and D1202 are " + marker + "."},
+	} {
+		doc := flattenDoc(readDoc(t, c.path))
+		if !strings.Contains(doc, c.want) {
+			t.Errorf("%s' %s carries no %q: the owner reversed it on 2026-12-08, and a claim left standing beside its reversal is the misreading the amendment exists to stop", c.path, c.what, c.want)
+		}
+		if !strings.Contains(doc, folder) {
+			t.Errorf("%s' %s does not point at %s: a reversal a reader cannot follow to the ruling that made it is a note with no author", c.path, c.what, folder)
+		}
+	}
+	// The two decisions are asked one at a time, so a note in D1202 cannot stand
+	// in for the one D1206 owes: both are reversed, and each is read alone.
+	raw := readDoc(t, rirReconciled)
+	for _, n := range []int{1202, 1206} {
+		block := rirDecisionBlock(t, raw, n)
+		if !strings.Contains(block, "D"+strconv.Itoa(n)+" is "+marker) {
+			t.Errorf("%s' D%d carries no reversal note: the owner reversed it on 2026-12-08, and its own recommendation still reads as the rule", rirReconciled, n)
+		}
+		if !strings.Contains(block, folder) {
+			t.Errorf("%s' D%d does not point at %s: the ruling that reversed it is not in this folder", rirReconciled, n, folder)
+		}
+	}
+}
+
+// rirDecisionBlock returns one decision entry's flattened text, from its
+// `- **D<n> (` line to the next decision's, so a guard can ask a single decision
+// a question without another's text answering it.
+func rirDecisionBlock(t *testing.T, raw string, n int) string {
+	t.Helper()
+	matches := rirDecisionRE.FindAllStringSubmatchIndex(raw, -1)
+	for i, m := range matches {
+		got, err := strconv.Atoi(raw[m[2]:m[3]])
+		if err != nil {
+			t.Fatalf("%s writes a decision number that is not a number: %v", rirReconciled, err)
+		}
+		if got != n {
+			continue
+		}
+		end := len(raw)
+		if i+1 < len(matches) {
+			end = matches[i+1][0]
+		}
+		return flattenDoc(raw[m[0]:end])
+	}
+	t.Fatalf("%s writes no D%d, so its reversal cannot be checked", rirReconciled, n)
+	return ""
+}
+
 // rirCitationRE finds a backtick-quoted repository path with a line number. The
 // extension list is the configuration-management folder's, plus the console's
 // `ts` and this folder's two: `sh` and `tsv`, because the one thing a migrated
