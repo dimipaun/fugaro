@@ -27,10 +27,12 @@
 #
 # The names, the argv, the condition titles and the alert filter are the ones
 # internal/infra writes (gcp.CatalogReadConditionTitle for the definitions
-# condition, and each repository's own records title, which the module takes
-# from its input because it is per repository): the run that asserts them is
-# the run that would have to move if any of those changed, and the Go tests
-# beside them pin the same bytes from the side that builds them.
+# condition, and the build identity's own records title, which the module takes
+# from its input because it is the identity's grant: the check job's own records
+# condition is the module's local, built from the bucket's layout because the
+# job writes its check state beside the records too — D3812): the run that
+# asserts them is the run that would have to move if any of those changed, and
+# the Go tests beside them pin the same bytes from the side that builds them.
 
 mock_provider "google" {}
 
@@ -155,8 +157,8 @@ run "exact_grants" {
         expression = "resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/builds/catalog/\")"
       }
       records_condition = {
-        title      = "fugaro-catalog-records-fugaro-catalog-check"
-        expression = "resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/builds/\") && (resource.name.extract(\"/catalog/{rest}\").endsWith(\"/check.json\") || resource.name.extract(\"/catalog/{rest}\").endsWith(\"/image.json\"))"
+        title      = "fugaro-catalog-records-fugaro-build-identity"
+        expression = "resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/builds/catalog/\") && resource.name.endsWith(\"/image.json\")"
       }
       repositories = [{
         slug = "acme-app-0123456789abcdef"
@@ -250,8 +252,8 @@ run "job_name_must_be_fugarochk" {
         expression = "resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/builds/catalog/\")"
       }
       records_condition = {
-        title      = "fugaro-catalog-records-fugaro-catalog-check"
-        expression = "resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/builds/\") && (resource.name.extract(\"/catalog/{rest}\").endsWith(\"/check.json\") || resource.name.extract(\"/catalog/{rest}\").endsWith(\"/image.json\"))"
+        title      = "fugaro-catalog-records-fugaro-build-identity"
+        expression = "resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/builds/catalog/\") && resource.name.endsWith(\"/image.json\")"
       }
       repositories = [{
         slug = "acme-app-0123456789abcdef"
@@ -296,8 +298,8 @@ run "account_id_must_be_the_one_the_cover_knows" {
         expression = "resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/builds/catalog/\")"
       }
       records_condition = {
-        title      = "fugaro-catalog-records-fugaro-catalog-check"
-        expression = "resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/builds/\") && (resource.name.extract(\"/catalog/{rest}\").endsWith(\"/check.json\") || resource.name.extract(\"/catalog/{rest}\").endsWith(\"/image.json\"))"
+        title      = "fugaro-catalog-records-fugaro-build-identity"
+        expression = "resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/builds/catalog/\") && resource.name.endsWith(\"/image.json\")"
       }
       repositories = [{
         slug = "acme-app-0123456789abcdef"
@@ -330,8 +332,8 @@ run "env_must_carry_the_spec" {
         expression = "resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/builds/catalog/\")"
       }
       records_condition = {
-        title      = "fugaro-catalog-records-fugaro-catalog-check"
-        expression = "resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/builds/\") && (resource.name.extract(\"/catalog/{rest}\").endsWith(\"/check.json\") || resource.name.extract(\"/catalog/{rest}\").endsWith(\"/image.json\"))"
+        title      = "fugaro-catalog-records-fugaro-build-identity"
+        expression = "resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/builds/catalog/\") && resource.name.endsWith(\"/image.json\")"
       }
       repositories = [{
         slug = "acme-app-0123456789abcdef"
@@ -366,8 +368,8 @@ run "no_lease_role_without_a_firebase_project" {
         expression = "resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/builds/catalog/\")"
       }
       records_condition = {
-        title      = "fugaro-catalog-records-fugaro-catalog-check"
-        expression = "resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/builds/\") && (resource.name.extract(\"/catalog/{rest}\").endsWith(\"/check.json\") || resource.name.extract(\"/catalog/{rest}\").endsWith(\"/image.json\"))"
+        title      = "fugaro-catalog-records-fugaro-build-identity"
+        expression = "resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/builds/catalog/\") && resource.name.endsWith(\"/image.json\")"
       }
       repositories = [{
         slug = "acme-app-0123456789abcdef"
@@ -420,8 +422,8 @@ run "lease_role_needs_a_project_id" {
         expression = "resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/builds/catalog/\")"
       }
       records_condition = {
-        title      = "fugaro-catalog-records-fugaro-catalog-check"
-        expression = "resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/builds/\") && (resource.name.extract(\"/catalog/{rest}\").endsWith(\"/check.json\") || resource.name.extract(\"/catalog/{rest}\").endsWith(\"/image.json\"))"
+        title      = "fugaro-catalog-records-fugaro-build-identity"
+        expression = "resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/builds/catalog/\") && resource.name.endsWith(\"/image.json\")"
       }
       repositories = [{
         slug = "acme-app-0123456789abcdef"
